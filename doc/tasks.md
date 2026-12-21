@@ -121,6 +121,7 @@ CLI carrier), **SEM-07** (M4),
 | DEP-01 | Switch cafebabe from the git pin to the first release with the 2026-11-13 hostile-input fix | PROJ-03 and a cafebabe release with the fix | light | S |  | any |
 | DEP-02 | Bump similar to 3.2.1 (Dependabot pzmi/jfastlsp#1, re-made as a task commit) | FORMAL-02 | light | S |  | any |
 | DEP-03 | Take the rest of Dependabot's cargo group, raise floors (pzmi/jfastlsp#6, re-made as a task commit) | DEP-02, commit 5c9478e | light | S |  | any |
+| DEP-04 | Bump mise-action, codeql-action and scorecard-action (Dependabot pzmi/jfastlsp#2, re-made as a task commit) | FND-05 | light | S |  | any |
 | SEM-01 | Resolver core per DEC-04 | PROJ-05, DEC-04 | deep | L |  | SEM-04 |
 | SEM-02 | Resolver: inferred receivers and generated members | SEM-01 | deep | L |  | SEM-05 |
 | SEM-03 | Exact answers in the envelope; envelope-honesty mutants | SEM-02 | deep | M |  | SEM-05 |
@@ -4221,3 +4222,29 @@ orchestrator checks pinned git dependencies for a release at every ⛳ checkpoin
   - [x] `spikes/e1-parse` (archived, outside the workspace) is left alone: its own lock still holds serde_json 1.0.154, and it is not built
   - [x] `just check` is green with the commit in place
 - **Impact:** dependency graph (production crates: the store's blake3 and postcard, the fs adapter's ignore, the Java adapter's regex).
+
+#### DEP-04: Bump mise-action, codeql-action and scorecard-action
+- **Depends on:** FND-05 (the workflows and their pinned actions). **Trigger:** Dependabot's pull
+  request pzmi/jfastlsp#2 ("Bump the actions-minor-and-patch group with 5 updates"), whose DCO
+  check rightly failed on the bot's unsigned commit. **Model:** light. **Size:** S. **Parallel
+  with:** any.
+- **Cites:** fnd §7.1, §7.4; sdlc §5; ADR 0002.
+- The same change as the bot's, made as one signed task commit: `jdx/mise-action` 5.2.9 → 5.3.0
+  (every job that installs the tools of `mise.lock`), `github/codeql-action` `init`, `analyze`
+  and `upload-sarif` 4.39.3 → 4.39.4 (`codeql.yml`, `scorecard.yml`) and `ossf/scorecard-action`
+  2.5.0 → 2.6.0 (`scorecard.yml`), each still pinned by commit SHA with its version comment. Each
+  new SHA is checked to be the commit its upstream tag points at (annotated tags dereferenced);
+  each release's notes are read against our use of the action: mise-action 5.3.0 adds a
+  `mise_env` input (unused: no `MISE_ENV` or `mise.<env>.toml` here) and has curl write the body
+  to a file with a newline-free `--write-out` (the binary download, still checked against our
+  pinned `sha256`); codeql-action 4.39.4 only moves the default bundle to 2.27.5; scorecard-action
+  2.6.0 runs Scorecard 5.7.0 and adds `fail_on_publish_error` (default `false`, unset here) and
+  two outputs, so `scorecard.yml` behaves as before. Newer releases (mise-action 5.6.2,
+  codeql-action 4.39.7) are left to Dependabot's next pull request.
+- **Reuse considered:** none needed: version bumps of actions already chosen (FND-05).
+- **Accept:**
+  - [x] every `uses:` of the three actions names the SHA of its new release tag (`git ls-remote` of the upstream repository, the annotated tag peeled); `just check-only workflows` passes (actionlint, zizmor's offline audits and the hash-pin policy, pinact's pin check)
+  - [x] no gate-pinned file changes (`.config/gate.sha256` pins no workflow)
+  - [x] `just check` is green with the commit in place
+  - [ ] `just workflows-verify` (pinact's version-comment check, which needs the GitHub API) passes in CI's security job
+- **Impact:** CI only (workflow action pins).
