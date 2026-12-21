@@ -1,5 +1,7 @@
-//! Component tests of the queries (IDX-10): definition, hover, document and workspace symbols
-//! over the fixture project `fixtures/java/projects/shop`, served by the view service over the
+//! Component tests of the queries (IDX-10) with Java's resolver (moved here from
+//! `jfl-application` by IDX-17's second slice, since they pin its rules): definition, hover,
+//! document and workspace symbols over the fixture project `fixtures/java/projects/shop`, served
+//! by the view service over the
 //! testkit's fakes (a fake tree, a scripted repository, the canned indexer answering with the
 //! project's golden summaries, an in-memory store, a fake wall clock). Answers chosen for M1's
 //! golden cases are compared with `tests/fixtures/queries/`.
@@ -28,6 +30,14 @@ use jfl_testkit::fakes::source_tree::FakeSourceTree;
 use jfl_testkit::fakes::summary_store::{Backing, MemorySummaryStore};
 use jfl_testkit::fakes::syntax_indexer::CannedSyntaxIndexer;
 use jfl_testkit::{golden, query_golden};
+
+use jfl_application::NameResolvers;
+use jfl_lang_java::JavaResolver;
+
+/// Java's resolver, the set composition wires for Java.
+fn resolvers() -> Arc<dyn NameResolvers> {
+    Arc::new(JavaResolver::new())
+}
 
 #[cfg(test)]
 mod given {
@@ -182,7 +192,7 @@ mod given {
             UTF16,
             &config,
             &deadline,
-            &QueryCache::new(),
+            &QueryCache::new(resolvers()),
         ))
     }
 
@@ -203,7 +213,7 @@ mod given {
             UTF16,
             config,
             &deadline,
-            &QueryCache::new(),
+            &QueryCache::new(resolvers()),
         ))
     }
 
@@ -756,7 +766,7 @@ fn should_answer_incomplete_with_deadline_when_the_clock_passes_it() {
         UTF16,
         &config,
         &ClockDeadline::new(&clock, config.definition_budget),
-        &QueryCache::new(),
+        &QueryCache::new(resolvers()),
     ))
     .unwrap();
     let symbols = block_on(workspace_symbols(
@@ -770,7 +780,7 @@ fn should_answer_incomplete_with_deadline_when_the_clock_passes_it() {
         UTF16,
         &config,
         &ClockDeadline::new(&slow, config.symbols_budget),
-        &QueryCache::new(),
+        &QueryCache::new(resolvers()),
     ));
     // then
     assert!(!envelope.complete());
@@ -867,7 +877,7 @@ fn should_describe_the_declaration_when_hovering_its_name_and_say_unresolved_at_
     let clock = still();
     let config = QueryConfig::default();
     let deadline = ClockDeadline::new(&clock, config.definition_budget);
-    let cache = QueryCache::new();
+    let cache = QueryCache::new(resolvers());
     let run = |answer, at| {
         block_on(hover(
             &pinned(answer),
@@ -954,7 +964,7 @@ fn should_rank_and_cap_workspace_symbols_when_a_query_matches_several() {
     let clock = still();
     let config = QueryConfig::default();
     let deadline = ClockDeadline::new(&clock, config.symbols_budget);
-    let cache = QueryCache::new();
+    let cache = QueryCache::new(resolvers());
     let run = |text, filter, limit| {
         block_on(workspace_symbols(
             &pinned(&shop),
@@ -1029,7 +1039,7 @@ fn should_build_the_name_tables_once_when_a_generation_is_queried_again() {
     let clock = still();
     let config = QueryConfig::default();
     let deadline = ClockDeadline::new(&clock, config.definition_budget);
-    let cache = QueryCache::new();
+    let cache = QueryCache::new(resolvers());
     let run = |service: &Service, answer: &Answer| {
         block_on(definition(
             &pinned(answer),
@@ -1098,7 +1108,7 @@ fn should_answer_as_a_fresh_cache_when_the_tables_are_made_from_the_previous_gen
     ];
     let clock = still();
     let config = QueryConfig::default();
-    let kept = QueryCache::new();
+    let kept = QueryCache::new(resolvers());
     let answers = |service: &Service, answer: &Answer, cache: &QueryCache| {
         let deadline = ClockDeadline::new(&clock, config.symbols_budget);
         let mut out = Vec::new();
@@ -1165,7 +1175,7 @@ fn should_answer_as_a_fresh_cache_when_the_tables_are_made_from_the_previous_gen
         }
         let after = ask(&mut service, "shop/Shop.java");
         let updated = answers(&service, &after, &kept);
-        let fresh = answers(&service, &after, &QueryCache::new());
+        let fresh = answers(&service, &after, &QueryCache::new(resolvers()));
         service.finish(after.id).unwrap();
         // then
         assert_eq!(updated, fresh, "after {file}");
@@ -1527,7 +1537,7 @@ fn should_say_incomplete_when_a_symbol_query_is_over_the_limit() {
         UTF16,
         &config,
         &ClockDeadline::new(&clock, config.symbols_budget),
-        &QueryCache::new(),
+        &QueryCache::new(resolvers()),
     ));
     // then
     assert!(symbols.symbols.is_empty());
@@ -1925,7 +1935,7 @@ fn should_answer_incomplete_with_deadline_when_references_pass_it() {
         UTF16,
         &config,
         &ClockDeadline::new(&clock, config.references_budget),
-        &QueryCache::new(),
+        &QueryCache::new(resolvers()),
     ))
     .unwrap();
     // then
@@ -1953,7 +1963,7 @@ fn should_count_a_declaration_s_references_when_hovering_its_name() {
             UTF16,
             &config,
             &deadline,
-            &QueryCache::new(),
+            &QueryCache::new(resolvers()),
         ))
         .unwrap()
     };
@@ -2096,7 +2106,7 @@ fn tally_answers(
         UTF16,
         &config,
         &deadline,
-        &QueryCache::new(),
+        &QueryCache::new(resolvers()),
     ))
     .unwrap();
     (definition, hovered.envelope, hovered.references)
@@ -2164,7 +2174,7 @@ fn should_answer_workspace_symbols_incomplete_when_a_kotlin_file_may_declare_one
             UTF16,
             &config,
             &ClockDeadline::new(&clock, config.symbols_budget),
-            &QueryCache::new(),
+            &QueryCache::new(resolvers()),
         ))
     };
     // when

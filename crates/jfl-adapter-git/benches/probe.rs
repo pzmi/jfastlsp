@@ -6,7 +6,7 @@
 //!
 //! Input: when `just bench-git SIZE` runs it, stdin holds the corpus checkout's path, a newline,
 //! and `git ls-files -z -- '*.java'` of that checkout. Before timing anything the benchmark checks
-//! the adapter against it: `tracked_java` must equal Git's list, a tracked file must resolve to the
+//! the adapter against it: `tracked_indexed` must equal Git's list, a tracked file must resolve to the
 //! checkout, and two snapshots with a status between them must be equal; a difference exits 1.
 //! Without stdin it times a synthetic repository of 2,000 files with an agent worktree, made in
 //! cargo's scratch directory.
@@ -169,7 +169,7 @@ fn load() -> Subject {
         fail("bench_git_wrong_root", &worktree.root);
     }
     let listed: BTreeSet<String> = probe
-        .tracked_java_blocking(&worktree)
+        .tracked_indexed_blocking(&worktree)
         .unwrap_or_else(|e| fail("bench_git_tracked_failed", e))
         .files
         .iter()
@@ -324,7 +324,7 @@ fn ls_files_z(bencher: Bencher) {
     let s = subject();
     let p = probe();
     bencher.bench_local(|| {
-        p.tracked_java_blocking(&s.worktree)
+        p.tracked_indexed_blocking(&s.worktree)
             .unwrap_or_else(|e| fail("ls-files", e))
     });
 }

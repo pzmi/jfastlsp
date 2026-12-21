@@ -1,0 +1,122 @@
+//! [`ByNameResolver`]: a `NameResolver` that knows no language's scope rules. Every site is a
+//! receiver of unknown type, so its candidates are every declaration of its name in the tables
+//! (capped), never one proved; it proves nothing, filters no site out of a references scan, and
+//! says every target may be used without its name, and every file's facts are
+//! [`FileFacts::UNKNOWN`] (members it may lack, a generator it may run). What a resolver may say when it knows
+//! nothing: never wrong, and never complete.
+//!
+//! Pinned by the `name_resolver` contract suite (`contracts::name_resolver::tests`).
+
+use jfl_application::queries::snapshot::{Hit, Lookup, Outcome};
+use jfl_application::resolver::{FileFacts, NameResolver, Reach};
+use jfl_application::syntax_indexer::SiteSyntax;
+use jfl_domain::{ByteOffset, ByteRange, FileSummary, Language, RefShape, ReferenceSite};
+
+/// Resolution by name alone, for `language`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ByNameResolver {
+    language: Language,
+}
+
+impl ByNameResolver {
+    /// A resolver by name for `language`'s files.
+    #[must_use]
+    pub const fn new(language: Language) -> Self {
+        Self { language }
+    }
+}
+
+/// Whether `c` may be part of an identifier, for [`ByNameResolver`]'s plain reading of a text.
+fn word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_' || c == '$'
+}
+
+impl NameResolver for ByNameResolver {
+    fn language(&self) -> Language {
+        self.language
+    }
+
+    fn facts(&self, _: &FileSummary) -> FileFacts {
+        FileFacts::UNKNOWN
+    }
+
+    fn provable(&self, _: &ReferenceSite, _: &str) -> bool {
+        false
+    }
+
+    fn resolve_site(
+        &self,
+        lookup: &Lookup<'_>,
+        file: u32,
+        _: &str,
+        site: &ReferenceSite,
+        cap: usize,
+    ) -> Outcome {
+        let Some(f) = lookup.file(file) else {
+            return Outcome::Unknown;
+        };
+        if !lookup.step() {
+            return Outcome::Unknown;
+        }
+        let all = lookup.declarations_named(f.summary.str(site.name));
+        Outcome::Receiver {
+            hits: all.iter().take(cap).copied().collect(),
+            capped: all.len() > cap,
+            method_ref: site.shape == RefShape::MethodRef,
+        }
+    }
+
+    fn prove(&self, _: &Lookup<'_>, _: u32, _: &ReferenceSite, _: &SiteSyntax) -> Option<Hit> {
+        None
+    }
+
+    fn reach(&self, _: &Lookup<'_>, _: Hit) -> Reach {
+        Reach::View
+    }
+
+    fn may_use(&self, _: &Lookup<'_>, _: Hit, _: &ReferenceSite) -> bool {
+        true
+    }
+
+    fn implicit_uses(&self, _: &Lookup<'_>, _: Hit) -> bool {
+        true
+    }
+
+    fn receiver_is_this(&self, _: &str, _: usize) -> bool {
+        false
+    }
+
+    fn identifiers(&self, text: &str, range: ByteRange, name: &str) -> Vec<ByteRange> {
+        let (Ok(start), Ok(end)) = (
+            usize::try_from(range.start().get()),
+            usize::try_from(range.end().get()),
+        ) else {
+            return Vec::new();
+        };
+        let Some(region) = text.get(start..end) else {
+            return Vec::new();
+        };
+        if name.is_empty() {
+            return Vec::new();
+        }
+        region
+            .match_indices(name)
+            .filter(|&(at, _)| {
+                let before = region.get(..at).and_then(|b| b.chars().next_back());
+                let after = region
+                    .get(at.saturating_add(name.len())..)
+                    .and_then(|a| a.chars().next());
+                !before.is_some_and(word) && !after.is_some_and(word)
+            })
+            .filter_map(|(at, _)| {
+                let from = u32::try_from(start.checked_add(at)?).ok()?;
+                let to = from.checked_add(u32::try_from(name.len()).ok()?)?;
+                ByteRange::new(ByteOffset::new(from), ByteOffset::new(to)).ok()
+            })
+            .collect()
+    }
+
+    fn documentation(&self, comment: &str) -> String {
+        comment.to_owned()
+    }
+}

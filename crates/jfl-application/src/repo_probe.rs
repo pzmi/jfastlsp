@@ -4,7 +4,7 @@
 //!
 //! Two paths, two costs (ADR 0024): [`RepoProbe::resolve`] and [`RepoProbe::snapshot`] are the
 //! per-request hot path and read the filesystem only (a confirmation of a newly seen root aside);
-//! [`RepoProbe::head_tree`], [`RepoProbe::changed_since`] and [`RepoProbe::tracked_java`] are the
+//! [`RepoProbe::head_tree`], [`RepoProbe::changed_since`] and [`RepoProbe::tracked_indexed`] are the
 //! reconcile path and run the `git` CLI.
 //!
 //! What any implementation must do is the `repo_probe` contract suite
@@ -369,8 +369,8 @@ pub trait RepoProbe: Send + Sync {
         base: Option<&ObjectId>,
     ) -> impl Future<Output = Result<ChangedFiles, RepoProbeError>> + Send;
 
-    /// The `.java` files the index tracks.
-    fn tracked_java(
+    /// The files of an indexed language the index tracks (`languages`: `.java` today).
+    fn tracked_indexed(
         &self,
         worktree: &Worktree,
     ) -> impl Future<Output = Result<TrackedFiles, RepoProbeError>> + Send;

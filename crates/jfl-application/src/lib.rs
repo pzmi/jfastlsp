@@ -20,7 +20,10 @@
 //! - [`diagnostics`] (LSP-04): the diagnostics coordinator: which compile results are published,
 //!   keyed by document, open session and input epoch, the transitions of `formal/diagnostics.qnt`.
 //! - [`queries`] (IDX-10): definition, hover, document and workspace symbols over a pinned
-//!   generation, each answer with its completeness (plan §2.1, §2.2, §2.7).
+//!   generation, each answer with its completeness (plan §2.1, §2.2, §2.7); its `snapshot`
+//!   module holds the name tables and the neutral vocabulary of resolution (IDX-17).
+//! - [`resolver`] (IDX-17): the `NameResolver` port, a language's rules for what a name binds
+//!   to, and the per-language set the queries reach them through.
 
 pub mod blocking;
 pub mod clock;
@@ -29,6 +32,7 @@ pub mod hints;
 pub mod languages;
 pub mod queries;
 pub mod repo_probe;
+pub mod resolver;
 pub mod shared_index;
 pub mod source_tree;
 pub mod summary_store;
@@ -49,6 +53,7 @@ pub use repo_probe::{
     ChangedFiles, GitFile, GitSnapshot, GitStat, GitStep, HeadState, ObjectId, RepoId, RepoProbe,
     RepoProbeError, StatRecord, TrackedFiles, Worktree, WorktreeKind,
 };
+pub use resolver::{FileFacts, NameResolver, NameResolvers, Reach};
 pub use shared_index::SharedIndex;
 pub use source_tree::{
     Exclusion, FileStat, FsKind, GitEntry, GitMarker, Hint, HintSubject, Hints, ListMode,

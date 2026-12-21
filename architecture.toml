@@ -4,7 +4,7 @@
 schema = 1
 
 [workspace]
-production = ["jfl-domain", "jfl-protocol", "jfl-application", "jfl-process", "jfl-adapter-fs", "jfl-adapter-git", "jfl-adapter-java", "jfl-adapter-classfile", "jfl-adapter-store", "jfl-adapter-ipc", "jfl-adapter-lsp", "jfl-adapter-javac", "jfl-adapter-gradle", "jfl-composition", "jfl-cli"]
+production = ["jfl-domain", "jfl-protocol", "jfl-application", "jfl-process", "jfl-adapter-fs", "jfl-adapter-git", "jfl-adapter-java", "jfl-adapter-classfile", "jfl-adapter-store", "jfl-adapter-ipc", "jfl-adapter-lsp", "jfl-adapter-javac", "jfl-adapter-gradle", "jfl-lang-java", "jfl-composition", "jfl-cli"]
 test_only = ["jfl-testkit", "jfl-conformance", "jfl-architecture"]
 tool_only = ["jfl-oracle", "jfl-eval", "jfl-bench", "xtask"]
 # fuzz_only = ["jfl-fuzz"] arrives with REL-03 (its own workspace under fuzz/).
@@ -13,7 +13,9 @@ tool_only = ["jfl-oracle", "jfl-eval", "jfl-bench", "xtask"]
 pure = ["jfl-domain", "jfl-protocol"]
 application = ["jfl-application"]
 support = ["jfl-process"]
-adapter = ["jfl-adapter-fs", "jfl-adapter-git", "jfl-adapter-java", "jfl-adapter-classfile", "jfl-adapter-store", "jfl-adapter-ipc", "jfl-adapter-lsp", "jfl-adapter-javac", "jfl-adapter-gradle"]
+# jfl-lang-java (IDX-17 slice 2, the owner's option (a), 2026-12-21): a language's rules behind
+# jfl-application's NameResolver port; the adapter role with no grants (plan §6.1).
+adapter = ["jfl-adapter-fs", "jfl-adapter-git", "jfl-adapter-java", "jfl-adapter-classfile", "jfl-adapter-store", "jfl-adapter-ipc", "jfl-adapter-lsp", "jfl-adapter-javac", "jfl-adapter-gradle", "jfl-lang-java"]
 root = ["jfl-composition", "jfl-cli"]
 
 # What each crate's clippy.toml may drop from the canonical disallowed list (fnd §2.4). The
@@ -46,7 +48,8 @@ jfl-adapter-ipc = ["jfl-domain", "jfl-protocol", "jfl-application"]
 jfl-adapter-lsp = ["jfl-domain", "jfl-protocol"]
 jfl-adapter-javac = ["jfl-domain", "jfl-application", "jfl-process"]
 jfl-adapter-gradle = ["jfl-domain", "jfl-application", "jfl-process"]
-jfl-composition = ["jfl-domain", "jfl-protocol", "jfl-application", "jfl-process", "jfl-adapter-fs", "jfl-adapter-git", "jfl-adapter-java", "jfl-adapter-classfile", "jfl-adapter-store", "jfl-adapter-ipc", "jfl-adapter-lsp", "jfl-adapter-javac", "jfl-adapter-gradle"]
+jfl-lang-java = ["jfl-domain", "jfl-application"]
+jfl-composition = ["jfl-domain", "jfl-protocol", "jfl-application", "jfl-process", "jfl-adapter-fs", "jfl-adapter-git", "jfl-adapter-java", "jfl-adapter-classfile", "jfl-adapter-store", "jfl-adapter-ipc", "jfl-adapter-lsp", "jfl-adapter-javac", "jfl-adapter-gradle", "jfl-lang-java"]
 jfl-cli = ["jfl-composition"]
 jfl-testkit = ["jfl-domain", "jfl-protocol", "jfl-application"]
 jfl-conformance = ["jfl-testkit", "jfl-domain", "jfl-protocol", "jfl-application", "jfl-adapter-ipc", "jfl-composition"]

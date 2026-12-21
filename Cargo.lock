@@ -828,6 +828,7 @@ dependencies = [
  "jfl-adapter-store",
  "jfl-application",
  "jfl-domain",
+ "jfl-lang-java",
  "jfl-process",
  "jfl-protocol",
  "jfl-testkit",
@@ -874,6 +875,15 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
+]
+
+[[package]]
+name = "jfl-lang-java"
+version = "0.1.0"
+dependencies = [
+ "jfl-application",
+ "jfl-domain",
+ "jfl-testkit",
 ]
 
 [[package]]

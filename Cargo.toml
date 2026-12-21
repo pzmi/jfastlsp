@@ -16,6 +16,7 @@ members = [
     "crates/jfl-adapter-lsp",
     "crates/jfl-adapter-javac",
     "crates/jfl-adapter-gradle",
+    "crates/jfl-lang-java",
     "crates/jfl-composition",
     "crates/jfl-cli",
     "crates/jfl-testkit",

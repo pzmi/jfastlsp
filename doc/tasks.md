@@ -1718,8 +1718,11 @@ target repository is private, only aggregated reports under `doc/eval/` are comm
 - **Cites:** plan §5.6, §9.3, §10.4; ADR 0009.
 - A draft ADR (Proposed) choosing the resolver (possibly a hybrid: javac-attributed `exact`,
   tree-sitter `possible`) and the coverage share M4's gate will require, per construct where it
-  differs, from `doc/eval/e2-results.md`; if our own, it names the crate `jfl-resolve` (pure) and
-  the edges it adds. It also says whether M4 keeps the SCIP baseline import (SEM-08).
+  differs, from `doc/eval/e2-results.md`. It also says whether M4 keeps the SCIP baseline import
+  (SEM-08). Where a resolver of our own lives is no longer DEC-04's to decide: the owner chose it
+  on 2026-12-21 (IDX-17, option (a); plan §5.6). It is a crate per language behind
+  `jfl-application`'s `NameResolver` port, `jfl-lang-java` for Java. A javac-attributed arm answers
+  through the same port.
 - **Accept:**
   - [ ] the draft ADR committed with the E2 numbers
   - [ ] (owner) decided; the Decisions table updated
@@ -2598,7 +2601,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   parse's work budget (`scopes::tests::should_walk_in_linear_steps_when_a_site_is_deep_or_its_method_is_long`
   counts steps on 60,000 parentheses and a 6,000-term concatenation); the adapter holds no clock
   (fnd §2.4), so the deadline is read before the parse and by the resolution after it.
-  `queries::resolve::prove` holds the allowlist, in one place (`ALLOWLIST`: form, innermost
+  `queries::resolve::prove` (now `jfl-lang-java`'s `resolve/prove.rs`, IDX-17) holds the allowlist, in one place (`ALLOWLIST`: form, innermost
   frame and summary shape to a construct), checks every frame against the summary (each type a
   member of the next, the callable a member of the innermost), and implements, conservatively:
   a bare name or call and `this.` in a method's or constructor's body (the innermost type with a
@@ -3135,8 +3138,10 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
     in).
   - **Goldens:** the 71 summary goldens under `fixtures/java/summaries/` gain one line,
     `"language": "java"`, and nothing else; `fixtures.lock` moves with them.
-- **Proposed (owner decides, with DEC-04):** where the Java resolution rules go in slice 2.
-  **This conflicts with the plan:** plan §5.6, plan §6.1, fnd §2.1 and DEC-04's card all say that
+- **Decided (owner, 2026-12-21, option (a)):** where the Java resolution rules go in slice 2.
+  The owner followed the recommendation; plan §5.6, §6.1, §6.2, §6.3, §6.4, fnd §2.1 and DEC-04's
+  and SEM-01's cards now say so (slice 2 below), and DEC-04 keeps the SCIP baseline question.
+  The question as it was put: **this conflicted with the plan:** plan §5.6, plan §6.1, fnd §2.1 and DEC-04's card all say that
   a resolver of our own is the pure crate `jfl-resolve`, named by DEC-04, an owner decision.
   Today's resolver awaits the async `Sources` and `Deadline` ports of `jfl-application`, which a
   pure crate may not name (plan §6.3). The two options:
@@ -3166,7 +3171,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   name; `params` erased by Java's rules (`erase_parameter_type`); `supertypes` and `permits`
   (`extends`/`implements`/`permits`); `annotations`; `javadoc`; `RefShape`'s `New`, `MethodRef`
   and `Annotation`; `SymbolId`'s text form (`pkg.Type$Nested#member(params)`, `<init>`, `$`
-  quoting); the API digest's reading of all of these. **Slice 2 splits them**: a neutral
+  quoting); the API digest's reading of all of these. **Slice 3 splits them**: a neutral
   declaration (kind as a neutral category plus the language's own kind code, name, ranges,
   container, signature) and a per-language extension table keyed by `DeclId` (for Java:
   modifiers, parameters, supertypes, permits, annotations, Javadoc), with imports and the package
@@ -3183,16 +3188,132 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   parse every open document with the Java one whatever its name. That coordinator must route by
   the registry before a second language lands; it is not routed here, because routing changes
   what a `.kt` document shows today. There is no `.lsp.json` yet (LSP-05).
-- **Remains (slice 2, a card of its own):** the resolver port and `jfl-lang-java`:
-  `queries/resolve.rs` (1.9k lines), `resolve/prove.rs` (0.6k), the Java lexical rules of
-  `queries/scan.rs` (1.0k: `$` in identifiers, text blocks, Javadoc words, `case` labels), the
-  annotation-processor list (`PROCESSOR_PACKAGES`), and the Java-shaped scope facts of
-  `syntax_indexer` (`SiteSyntax`, `SiteForm`, `Around`), with the generic queries (definition,
-  hover, references, symbols, the envelope, the completeness rules that are not Java's) left in
-  `jfl-application` over neutral `Hit`, `Outcome` and `Unproved` types; the vocabulary split
-  above; the diagnostics coordinator's routing; the port and method names that still say Java
-  (`RepoProbe::tracked_java`, the git adapter's `java_names`, `Listing`'s documentation), a
-  rename with no change of behaviour.
+- **Done (slice 2, option (a)):**
+  - **The port:** `jfl_application::resolver`'s `NameResolver` (one language's rules: `facts`,
+    `provable`, `resolve_site`, `prove`, `reach`, `may_use`, `implicit_uses`, `receiver_is_this`,
+    `identifiers`, `documentation`) and the `NameResolvers` set (one resolver is the set of its
+    one language, as with the indexers). It is synchronous and object-safe, since a resolver awaits
+    nothing. The `QueryCache` holds the set as `Arc<dyn NameResolvers>` (`QueryCache::new(resolvers)`),
+    so no query's signature names a language, and the tables are built with what each file's
+    language decides about it (`FileFacts`: members it may lack, a source generator).
+  - **The neutral vocabulary** stays in `jfl_application::queries::snapshot`: the name tables
+    (`Snapshot`, its update), `Hit`, `Outcome`, `Unproved`, `Cursor` and `Lookup` (one query's
+    budget of 20,000 lookups and its deadline, read every 64). The generic queries, the envelope,
+    `admit` (the allowlist of `exact`) and every completeness rule that is not Java's read only
+    these.
+  - **`jfl-lang-java`** (adapter, no grants; `jfl-domain` and `jfl-application` only):
+    `resolve.rs`, `resolve/prove.rs` and `scan.rs` moved as they were. The member walks and the
+    budget moved from the old `Resolver` to `Lookup`. Also moved: `PROCESSOR_PACKAGES` and the
+    Lombok rule (as `facts`), the shape filter `provable`, and the references rules `compatible`,
+    `implicit` and `package_private` (as `may_use`, `implicit_uses` and `reach`). `JavaResolver`
+    implements the port. Composition's `languages::resolvers()` wires it beside `indexers`, and
+    the daemon, the benches and the tests build their cache from it.
+  - **Tests moved with what they pin**, every test name kept: the scope and proof unit tests
+    moved to `jfl-lang-java`; the tables' unit tests (update ≡ fresh build, declared twice) stayed
+    in `jfl-application`. `jfl-application`'s `tests/queries.rs` and its query goldens moved to
+    `jfl-lang-java/tests/` (they pin the Java rules). The javac differential
+    (`tests/definitions/`, with `tests/fixtures/javac/`) moved from `jfl-adapter-java` to
+    `jfl-composition`, the one crate that sees both the indexer and the resolver; adapters never
+    name each other. `just javac-bindings` writes there now. Every fixture is byte-identical:
+    `fixtures.lock` moved only paths, and `fixtures/java/README.md` changed its paths.
+  - **The `name_resolver` contract suite** (`jfl_testkit::contracts::name_resolver`, ver §5) runs
+    against the testkit's `ByNameResolver` and against `JavaResolver` (`jfl-lang-java`'s
+    `tests/contract.rs`). Its ten cases run over the shop project's tables:
+    - a binding names only declarations of the site's name;
+    - what a resolver binds, a references scan for that target keeps;
+    - the cap on an unknown receiver's candidates;
+    - determinism;
+    - identifiers found by their text;
+    - a proof over canned syntax names a declaration of the site's name, is deterministic, and
+      a references scan keeps it (Java's test also asserts that Java proves some sites, so the
+      case does not pass by proving nothing);
+    - a spent budget claims nothing a full one does not;
+    - an unseen target may be used implicitly;
+    - facts depend on the summary alone.
+
+    Its tests run nine broken implementations, each failing its case and no other. The fake's
+    facts are `FileFacts::UNKNOWN`, as its documentation says.
+  - **The port's trust boundary is written down** (`resolver`'s module documentation). `prove`,
+    `reach`, `may_use`, `implicit_uses` and `facts` are trusted, and it says what checks each.
+    `admit` now drops a proof that is not a declaration of the tables declaring the site's name
+    (`queries::tests::should_not_answer_exact_when_a_resolver_proves_a_declaration_of_another_name`,
+    written first and failing before the guard). For Java nothing changes: the goldens, the
+    javac differential and the bench's exact counts are as before.
+  - **Renames, no change of behaviour:** `RepoProbe::tracked_java` became `tracked_indexed`
+    (`tracked_indexed_blocking` in the git adapter), the git adapter's `java_names` became
+    `indexed_names`, and `Listing`'s documentation was reworded.
+  - **Not moved: `SiteSyntax`, `SiteForm`, `Around`.** `jfl-adapter-java` produces them and
+    `jfl-lang-java` reads them. Two adapters never name each other, so this vocabulary stays where
+    both see it: `jfl-application`'s `syntax_indexer`, or `jfl-domain`.
+- **Remains (slice 3, a card of its own):**
+  - the vocabulary split above, which bumps the store format and renames goldens;
+  - the diagnostics coordinator's routing, which changes what a `.kt` document shows;
+  - the scope facts' home: `jfl-domain`, or a neutral form with a per-language payload;
+  - the references query's Java reading of imports: a type named by an import's qualifiers, and
+    the `module` flag;
+  - the language-neutral tests of `admit`, `other_languages` and `definition_others`: today
+    they are in `jfl-lang-java`'s `tests/queries.rs`, over Java. Porting them back over a fake
+    in `jfl-application` needs that file's view-service harness (about 300 lines) and a fake
+    indexer that gives syntax trees. The testkit's fake cannot serve `jfl-application`'s own
+    unit tests, because the testkit links its own copy of the crate. Not small, so it is left
+    here;
+  - four `jfl-composition` benches run on the system allocator, not the daemon's mimalloc:
+    `diagnostics`, `store`, `syntax` and `views` (the warm `bench-views`). They name no
+    `jfl_composition` item, so composition's `#[global_allocator]` is not linked into them
+    (`jfl-composition`'s `lib.rs`). They are not force-linked here, because that would move
+    their baselines; a card that does it re-measures them.
+
+  Each of these changes a golden, the store or what a document shows, so none fits a slice
+  whose criterion is "no behaviour changes".
+- **Accept (slice 2):**
+  - [x] the port and its set route a language to its resolver
+    (`resolver::tests::should_route_a_language_to_its_resolver_when_one_resolver_is_the_set`), and
+    every indexed language has one wired (`jfl-composition`'s
+    `languages::tests::should_wire_a_resolver_for_every_indexed_language_when_built`)
+  - [x] `jfl-lang-java` is an adapter with no grants whose only edges are `jfl-domain` and
+    `jfl-application` (`architecture.toml`, plan §6.3, `just check-only architecture`)
+  - [x] the contract suite passes for the fake and for Java, and fails each broken implementation
+    (`contracts::name_resolver::tests`, `jfl-lang-java`'s `tests/contract.rs`)
+  - [x] behaviour unchanged: every test of the base commit runs under its own name. There are
+    eight new tests: the port's routing, the composition wiring, the suite's two (fake and
+    broken implementations), Java's two contract tests, and `admit`'s guard with its control.
+    Goldens and fixtures are byte-identical, and the javac differential, `just javac-bindings
+    check` and the conformance replay are as before
+  - [x] speed and answers as before (`just bench-queries small`, 2026-12-21, on the session's
+    4-vCPU sandbox, not a fixed runner; load average 1.6 to 2.4, from the other lane). Method:
+    six runs of each binary, interleaved (base, new, base, new, ...). The new binary is this
+    commit's. Both binaries were on mimalloc (see below); the base one was the bench at 59ce1ac
+    with one added line in `main`,
+    `std::hint::black_box(jfl_composition::daemon::stop_running as fn(&Path, Duration) -> bool)`,
+    so it links composition's `#[global_allocator]`. That was a throwaway worktree, since
+    removed. Every run gave the same answers: definitions 37 exact, 32 outside the index, 88
+    possible only, 43 unresolved; references common 3 exact / 9915 possible, rare 46 exact /
+    123 possible. Per-run p50s in run order, and the median:
+
+    | Metric | Base runs (median) | New runs (median) |
+    |:--|:--|:--|
+    | definition alone (ms) | 0.894, 0.874, 1.028, 1.223, 1.131, 1.170 (1.079) | 0.859, 1.210, 1.182, 0.979, 1.090, 0.965 (1.034) |
+    | request and definition (ms) | 1.293, 1.185, 1.653, 1.742, 1.591, 1.560 (1.575) | 1.170, 1.810, 1.729, 1.351, 1.508, 1.357 (1.433) |
+    | hover (ms) | 0.252, 0.223, 0.257, 0.336, 0.331, 0.259 (0.258) | 0.229, 0.331, 0.367, 0.259, 0.287, 0.218 (0.273) |
+    | after an edit, definition alone (ms) | 1.033, 0.816, 1.435, 1.100, 1.144, 1.074 (1.087) | 1.019, 1.372, 1.334, 1.169, 1.117, 1.093 (1.143) |
+    | workspace symbols prefix (ms) | 3.219, 3.690, 3.465, 3.538, 2.872, 2.965 (3.342) | 2.794, 3.060, 2.926, 3.265, 3.912, 3.116 (3.088) |
+    | references common (ms) | 4.056, 5.093, 7.286, 8.212, 6.002, 6.188 (6.095) | 4.769, 6.863, 5.175, 7.618, 6.770, 5.709 (6.239) |
+    | references rare (ms) | 1.054, 1.741, 1.585, 1.900, 1.396, 1.143 (1.490) | 1.015, 1.272, 1.342, 1.279, 1.494, 1.595 (1.310) |
+    | first query of the generation (ms) | 8.7, 8.2, 11.7, 11.9, 13.7, 12.3 (11.8) | 7.8, 12.3, 14.0, 9.6, 11.9, 8.7 (10.75) |
+    | VmHWM after the open (MiB) | 39.9, 40.6, 39.8, 39.8, 41.5, 40.4 (40.1) | 38.7, 40.7, 40.3, 41.4, 39.4, 41.7 (40.5) |
+    | VmHWM at the end (MiB) | 105.1, 106.8, 100.2, 104.7, 104.0, 104.2 (104.5) | 101.1, 101.1, 101.1, 100.7, 100.1, 100.4 (100.9) |
+
+    The ranges of the two arms overlap on every metric, and the medians move both ways (from
+    -12% for references rare to +6% for hover). These runs report; they never
+    gate (ADR 0031). An earlier set of three pairs, before `admit`'s guard, gave the same
+    answers and the same picture.
+
+    **The allocator.** The bench now links composition's code, because it calls
+    `languages::resolvers()`, and with it composition's global allocator (mimalloc). Before this
+    change it ran on the system allocator: its old binary has no `_mi_` symbol, against 175 in
+    the new one. So a raw run against the base commit shows about 11 MiB more after the open
+    and 17 MiB more at the end. That is the allocator, not the port. The benches that still run
+    on the system allocator are listed under "Remains (slice 3)".
 - **Reuse considered:** none needed: a table over the existing name checks, and a generic port
   over the existing adapter.
 - **Accept:**
@@ -3937,10 +4058,11 @@ so citations stay valid; IDX-15 is M2's gate.
 #### SEM-01: Resolver core per DEC-04
 - **Depends on:** PROJ-05, DEC-04. **Model:** deep. **Size:** L. **Parallel with:** SEM-04.
 - **Cites:** plan §5.4, §5.6, §6.1, §10.4; ADR 0014; DEC-04's ADR.
-- The resolver DEC-04 chose (by default `jfl-resolve`, a pure crate: scopes, imports, type
-  hierarchy, member lookup, overload selection, expression types for receivers on fields,
-  parameters, locals and chains) over summaries and library APIs, at a pinned generation. A new
-  crate's `members`, policy and edges in this commit. Results carry their evidence. If DEC-04 picks
+- The resolver DEC-04 chose (our own grows in `jfl-lang-java` behind the `NameResolver` port,
+  plan §5.6, decided 2026-12-21 on IDX-17: scopes, imports, type hierarchy, member lookup,
+  overload selection, expression types for receivers on fields, parameters, locals and chains)
+  over summaries and library APIs, at a pinned generation. A new crate, if one is needed, takes
+  its `members`, policy and edges in this commit. Results carry their evidence. If DEC-04 picks
   the javac-attributed arm, this task consumes SEM-04's worker and lands after it; the orchestrator
   re-orders the two.
 - **Reuse considered:** whatever DEC-04 picks from E2's reused candidates (`ktcore`, `kmp-lsp`,

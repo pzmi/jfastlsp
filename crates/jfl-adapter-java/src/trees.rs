@@ -18,7 +18,7 @@
 //! entry, never across a parse.
 //!
 //! Pinned by: `trees::tests`, and every site of the fixture projects asked through the cache
-//! against javac's bindings (`tests/definitions/main.rs`).
+//! against javac's bindings (`jfl-composition`'s `tests/definitions/main.rs`).
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};

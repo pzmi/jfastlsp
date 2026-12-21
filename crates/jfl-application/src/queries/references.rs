@@ -7,21 +7,22 @@
 //! store keeps one beside declarations-only summaries for the large tier, and it is not checked
 //! against the sites, so nothing here reads it). Comments and string literals hold no site (the
 //! extractor's rule), so they never appear. Only what Java rules out with no name resolution is
-//! left out, each rule one line in [`compatible`]:
+//! left out, each rule one line in the language's `may_use` and `reach`
+//! ([`NameResolver::may_use`], [`NameResolver::reach`]; Java's in `jfl-lang-java`'s `references.rs`):
 //! - a site whose shape cannot use the target's kind (a call of a type or a field, `new` of a
 //!   method or a field, a type use or an annotation of a method);
 //! - a call or creation whose argument count no parameter list of the target accepts (JLS
 //!   15.12.2: no default arguments; a variable-arity method takes all but its last or more);
 //! - any site outside the file of a `private` target (JLS 6.6.1: only within the top-level type
 //!   around the declaration, which is in that file), and outside the package of a
-//!   package-private one (no access modifier written or implied, [`package_private`]).
+//!   package-private one (no access modifier written or implied).
 //!
 //! A type is also named by the segments of an import before its last (`import a.Outer.Inner;`,
 //! `import static a.Type.member;`), which the extractor keeps no site for: such an import of the
 //! name is a candidate, its segments found in its text (javac binds them; the differential found
 //! the gap).
 //!
-//! A site the syntax-tree resolver proves bound to the target (`resolve::prove`, the allowlist of
+//! A site the syntax-tree resolver proves bound to the target ([`NameResolver::prove`], the allowlist of
 //! IDX-10, checked against javac) is `exact`; every other candidate is `possible` with its reason,
 //! including a site proved bound to another declaration: the superset does not lean on the proofs.
 //! A proof cut short by the deadline only leaves the site `possible`, so it costs precision, never
@@ -31,7 +32,7 @@
 //! no pending change, a watched view) and is withdrawn, each with its reason, when:
 //! - the target is not one declaration (`TargetUnresolved`: the cursor's binding is not proved;
 //!   every site of the name is then `possible`);
-//! - the target may be used without its name (`ImplicitUses`, [`implicit`]): a method a type
+//! - the target may be used without its name (`ImplicitUses`, [`NameResolver::implicit_uses`]): a method a type
 //!   outside the index may declare too (a library supertype's, `Object`'s: implicit calls,
 //!   callers outside the view), a record component or its accessor (record patterns), a
 //!   constructor a zero-argument call reaches (a subclass's implicit `super()`) or of an enum
@@ -51,25 +52,25 @@
 //! kept in the store too) withdraws it as well (`SyntaxErrors`): the parser's error recovery may
 //! have lost its sites.
 //!
-//! Pinned by: `jfl-adapter-java`'s `tests/definitions/references.rs` (javac's bindings of the
+//! Pinned by: `jfl-composition`'s `tests/definitions/references.rs` (javac's bindings of the
 //! fixture projects within `exact ∪ possible`, `exact` within them; and the completeness oracle of
-//! ver §7.2) and `tests/queries.rs` (each reason, the goldens).
+//! ver §7.2) and `jfl-lang-java`'s `tests/queries.rs` (each reason, the goldens).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use jfl_domain::{
-    Arity, Completeness, DeclKind, Declaration, Envelope, EnvelopeParts, IncompleteReason,
-    Location, Modifiers, ModuleName, Position, PositionEncoding, PossibleHit, Reason, RefShape,
-    ReferenceSite, Target, TargetStatus, Why,
+    Arity, Completeness, Declaration, Envelope, EnvelopeParts, IncompleteReason, Location,
+    ModuleName, Position, PositionEncoding, PossibleHit, Reason, RefShape, ReferenceSite, Target,
+    TargetStatus, Why,
 };
 
-use super::resolve::{Cursor, Hit, Member, Outcome, Resolver, Snapshot};
-use super::scan;
+use super::snapshot::{Cursor, Hit, Lookup, Outcome, Snapshot};
 use super::{
     Bind, Bound, Deadline, FileText, Pinned, QueryCache, QueryConfig, QueryError, READS_IN_FLIGHT,
-    Sources, bind, convert, provable,
+    Sources, bind, convert,
 };
+use crate::resolver::{NameResolver, NameResolvers, Reach};
 use crate::view_service;
 
 /// What a references query asks.
@@ -111,7 +112,7 @@ impl ReferenceCounts {
 impl core::fmt::Display for ReferenceCounts {
     /// `12 exact, 3 possible, complete` or `… incomplete`.
     ///
-    /// Pinned by: `tests/queries.rs::should_count_a_declaration_s_references_when_hovering_its_name`.
+    /// Pinned by: `jfl-lang-java`'s `tests/queries.rs::should_count_a_declaration_s_references_when_hovering_its_name`.
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(
             f,
@@ -130,7 +131,7 @@ impl core::fmt::Display for ReferenceCounts {
 /// `jfl refs` (plan §2.2): the references of what the name at `position` of the request's file
 /// binds to (module documentation).
 ///
-/// Pinned by `tests/queries.rs` and `jfl-adapter-java`'s `tests/definitions/references.rs`.
+/// Pinned by `jfl-lang-java`'s `tests/queries.rs` and `jfl-composition`'s `tests/definitions/references.rs`.
 pub async fn references<S: Sources, D: Deadline>(
     pinned: &Pinned<'_>,
     sources: &S,
@@ -242,17 +243,26 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
     if target.is_none() {
         completeness = completeness.and(IncompleteReason::TargetUnresolved);
     }
-    let resolver = Resolver::with_deadline(snapshot, None);
+    let resolvers: &dyn NameResolvers = &*bound.resolvers;
+    // The target's language: its access rules, its shapes and argument counts, its implicit uses.
+    let rules: Option<&dyn NameResolver> = target
+        .and_then(|hit| snapshot.file(hit.file))
+        .and_then(|f| resolvers.resolver(f.summary.language()));
+    let lookup = Lookup::new(snapshot, None);
     // The scan: every site of the name the target's kind and parameters allow.
     let mut candidates: Vec<Candidate> = Vec::new();
     let mut capped = false;
     let mut cut = false;
-    let only_file = match (target, declaration) {
-        (Some(hit), Some(d)) if d.modifiers.contains(Modifiers::PRIVATE) => Some(hit.file),
+    let reach = match (target, declaration, rules) {
+        (Some(hit), Some(_), Some(rules)) => rules.reach(&lookup, hit),
+        _ => Reach::View,
+    };
+    let only_file = match (target, reach) {
+        (Some(hit), Reach::File) => Some(hit.file),
         _ => None,
     };
-    let only_package: Option<&str> = match (target, declaration) {
-        (Some(hit), Some(d)) if package_private(snapshot, hit, d) => Some(
+    let only_package: Option<&str> = match (target, reach) {
+        (Some(hit), Reach::Package) => Some(
             snapshot
                 .file(hit.file)
                 .and_then(|f| f.summary.package())
@@ -277,8 +287,8 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
             if f.summary.str(site.name) != name {
                 continue;
             }
-            if let (Some(hit), Some(d)) = (target, declaration)
-                && !compatible(&resolver, hit, d, site)
+            if let (Some(hit), Some(_)) = (target, declaration)
+                && rules.is_some_and(|rules| !rules.may_use(&lookup, hit, site))
             {
                 continue;
             }
@@ -370,7 +380,10 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
         let Some(text) = texts.get(&c.file) else {
             continue;
         };
-        let segments = scan::identifiers(&text.text, c.site.range, &name);
+        let segments = resolvers
+            .resolver(text.language)
+            .map(|rules| rules.identifiers(&text.text, c.site.range, &name))
+            .unwrap_or_default();
         // An import spelled with Unicode escapes is not found by its text: say so.
         unlocated |= segments.is_empty();
         for range in segments {
@@ -404,8 +417,11 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
             }),
             _ => {
                 let this = texts.get(&c.file).is_some_and(|t| {
-                    usize::try_from(c.site.range.start().get())
-                        .is_ok_and(|at| scan::before(&t.text, at) == scan::Before::This)
+                    usize::try_from(c.site.range.start().get()).is_ok_and(|at| {
+                        resolvers
+                            .resolver(t.language)
+                            .is_some_and(|rules| rules.receiver_is_this(&t.text, at))
+                    })
                 });
                 possible.push(PossibleHit {
                     location,
@@ -431,7 +447,7 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
                 exact.push(at);
             }
         }
-        if implicit(&resolver, hit, d) {
+        if rules.is_none_or(|rules| rules.implicit_uses(&lookup, hit)) {
             completeness = completeness.and(IncompleteReason::ImplicitUses);
         }
         if twice {
@@ -554,12 +570,14 @@ impl<S: Sources, D: Deadline> Job<'_, S, D> {
                 proofs: none,
             };
         };
-        // Only a site the allowlist could prove is parsed for, and only while the deadline allows.
-        let provable: Vec<usize> = match target {
-            Some(_) if !deadline.passed() => sites
+        // Only a site the allowlist could prove is parsed for, and only while the deadline allows;
+        // the file's own language proves its sites.
+        let rules = bound.resolvers.resolver(text.language);
+        let provable: Vec<usize> = match (target, rules) {
+            (Some(_), Some(rules)) if !deadline.passed() => sites
                 .iter()
                 .enumerate()
-                .filter(|(_, s)| provable(s, &text.text))
+                .filter(|(_, s)| rules.provable(s, &text.text))
                 .map(|(i, _)| i)
                 .collect(),
             _ => Vec::new(),
@@ -572,15 +590,15 @@ impl<S: Sources, D: Deadline> Job<'_, S, D> {
                 .collect();
             let facts = sources.sites_syntax(&text, ranges).await;
             for (&i, syntax) in provable.iter().zip(facts) {
-                let (Some(syntax), Some(site), Some(slot)) =
-                    (syntax, sites.get(i), proofs.get_mut(i))
+                let (Some(syntax), Some(site), Some(slot), Some(rules)) =
+                    (syntax, sites.get(i), proofs.get_mut(i), rules)
                 else {
                     continue;
                 };
                 // Each proof has its own lookup budget; a cut one proves nothing.
-                let resolver = Resolver::with_deadline(snapshot, Some(deadline));
-                let proved = resolver.prove(file, site, &syntax);
-                if !resolver.cut() {
+                let lookup = Lookup::new(snapshot, Some(deadline));
+                let proved = rules.prove(&lookup, file, site, &syntax);
+                if !lookup.cut() {
                     *slot = proved;
                 }
             }
@@ -620,120 +638,5 @@ fn why(site: &ReferenceSite, resolved: bool, this: bool) -> Why {
             Why::new(Reason::ReceiverTypeUnknown)
         }
         (_, true) => Why::with_detail(Reason::NameAndArity, "not proved"),
-    }
-}
-
-/// Whether `d` (`hit`) is accessible only from its own package (JLS 6.6.1): no access modifier,
-/// and none implied: not a member of an interface or an annotation type (public), not an enum
-/// constant, a record component (its accessor is public) or an annotation element. Its uses are
-/// then all in files of that package.
-///
-/// Pinned by: `tests/queries.rs::should_keep_a_package_private_member_s_references_to_its_package_when_another_package_uses_the_name`.
-fn package_private(snapshot: &Snapshot, hit: Hit, d: &Declaration) -> bool {
-    let access = Modifiers::PUBLIC
-        .with(Modifiers::PROTECTED)
-        .with(Modifiers::PRIVATE);
-    if d.modifiers.bits() & access.bits() != 0
-        || matches!(
-            d.kind,
-            DeclKind::EnumConstant | DeclKind::RecordComponent | DeclKind::AnnotationElement
-        )
-    {
-        return false;
-    }
-    match d.parent {
-        None => true,
-        Some(parent) => snapshot
-            .decl(Hit {
-                file: hit.file,
-                decl: parent,
-            })
-            .is_some_and(|p| !matches!(p.kind, DeclKind::Interface | DeclKind::Annotation)),
-    }
-}
-
-/// Whether `site` may use the declaration `d` (`hit`) as far as its shape and argument count
-/// tell, with no name resolution (module documentation). Every rule only removes what Java
-/// cannot bind there; anything unsure stays.
-///
-/// Pinned by: `jfl-adapter-java`'s `tests/definitions/references.rs` (javac's bindings within
-/// `exact ∪ possible`).
-fn compatible(resolver: &Resolver<'_>, hit: Hit, d: &Declaration, site: &ReferenceSite) -> bool {
-    use RefShape::{Annotation, Call, MethodRef, Name, New, QualifiedCall, QualifiedName, TypeUse};
-    let shape = match d.kind {
-        // A type: anything but a call (`T(…)` calls a method named like it).
-        kind if kind.is_type() => !matches!(site.shape, Call | QualifiedCall),
-        // A method: a call, a method reference, a static import's last segment.
-        DeclKind::Method => matches!(site.shape, Call | QualifiedCall | MethodRef | QualifiedName),
-        // A constructor: `new T(…)`, `this(…)`, `super(…)` (all `New`), `T::new`.
-        DeclKind::Constructor => matches!(site.shape, New | MethodRef),
-        // A field or an enum constant: a name, a field access, a static import, and a type use
-        // (a method reference's qualifier `a.b::m` may parse as a type where Java reads fields).
-        DeclKind::Field | DeclKind::EnumConstant => {
-            matches!(site.shape, Name | QualifiedName | TypeUse)
-        }
-        // A record component (its field and accessor) or an annotation element (a key, a call).
-        DeclKind::RecordComponent | DeclKind::AnnotationElement => {
-            !matches!(site.shape, New | Annotation)
-        }
-        _ => true,
-    };
-    // A type's creation passes its constructor's arguments, not the type's: no count applies.
-    shape && (d.kind.is_type() || !site.shape.has_arity() || resolver.applicable(hit, site.arity.0))
-}
-
-/// Whether the target may be used without its name (module documentation).
-///
-/// **No oracle sees these uses**: javac's recording (`tools/javac-bindings`) and the completeness
-/// oracle see only uses that write a name, and an implicit `super()`, a record pattern's accessor
-/// call or a library's call has no tree with a position. Each rule is pinned by a component test
-/// of `tests/queries.rs` instead, and a bytecode oracle (javac's `invoke*` targets against
-/// `exact ∪ possible`) is on the IDX-11 card's Left:
-/// - a method or record component whose type's hierarchy leaves the index, or that has one of
-///   `Object`'s names: `should_say_implicit_uses_when_a_method_may_be_called_without_its_name`;
-/// - a constructor a zero-argument call reaches (no parameters, or variable arity), private
-///   included (a nested subclass's implicit `super()`, JLS 6.6.1, 8.8.7), and an enum's:
-///   `should_list_this_super_and_method_references_when_a_constructor_s_references_are_asked`
-///   and `should_say_implicit_uses_when_an_implicit_super_may_call_the_constructor`;
-/// - a record component, and a method declared as one's accessor (a record pattern calls them,
-///   JLS 14.30.2): `should_say_implicit_uses_when_a_record_pattern_may_call_the_accessor`;
-/// - an annotation's `value` element (`@A(x)`):
-///   `should_say_implicit_uses_when_a_method_may_be_called_without_its_name`.
-fn implicit(resolver: &Resolver<'_>, hit: Hit, d: &Declaration) -> bool {
-    let private = d.modifiers.contains(Modifiers::PRIVATE);
-    let owner = d.parent.map(|decl| Hit {
-        file: hit.file,
-        decl,
-    });
-    let owner_kind = owner.and_then(|o| resolver.decl(o)).map(|o| o.kind);
-    let name = resolver
-        .file(hit.file)
-        .map_or("", |f| f.summary.str(d.name));
-    match d.kind {
-        DeclKind::RecordComponent => true,
-        DeclKind::Method
-            if owner_kind == Some(DeclKind::Record) && d.params.len == 0 && {
-                // An explicit accessor: a component of the record has its name.
-                owner.is_some_and(|o| {
-                    resolver
-                        .members(o, name, Member::Field)
-                        .hits
-                        .iter()
-                        .any(|&m| {
-                            resolver
-                                .decl(m)
-                                .is_some_and(|c| c.kind == DeclKind::RecordComponent)
-                        })
-                })
-            } =>
-        {
-            true
-        }
-        DeclKind::Method if !private && !d.modifiers.contains(Modifiers::STATIC) => {
-            owner.is_none_or(|owner| resolver.members(owner, name, Member::Method).outside)
-        }
-        DeclKind::Constructor => owner_kind == Some(DeclKind::Enum) || resolver.applicable(hit, 0),
-        DeclKind::AnnotationElement => name == "value",
-        _ => false,
     }
 }

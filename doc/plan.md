@@ -631,9 +631,18 @@ parameter, chain, `var`, lambda, stream, method reference, Lombok member), laten
 Stack Graphs is dropped: [github/stack-graphs](https://github.com/github/stack-graphs) was
 archived in September 2025. The likely outcome is a hybrid: javac for `exact` where the classpath
 is known and the file compiled, the tree-sitter index for `possible` and for files with no known
-classpath. DEC-04 records the choice; a resolver of our own is a pure crate `jfl-resolve`
-(SEM-01). Expected weak spots: inferred receivers and generated members, which fall to `possible`
-with their reason.
+classpath. DEC-04 records that choice, and keeps the question of the SCIP baseline. Where a
+resolver of our own lives is decided (the owner, 2026-12-21, option (a) of the IDX-17 card): one
+crate per language, with the adapter role and no grants, behind the `NameResolver` port that
+`jfl-application` owns (§6.4). Java's is `jfl-lang-java`, which depends on `jfl-domain` and
+`jfl-application` only and is wired by composition beside the indexer. Its JLS rules stay apart
+from the tree-sitter grammar (`jfl-adapter-java`), so nothing of the resolver builds C. The rules
+read the scope facts of a parse that the query hands them (`SiteSyntax`), so they never call the
+indexer. A javac-attributed arm, if DEC-04 takes one, answers through the same port. This
+replaces the pure crate `jfl-resolve` that this section named before: the resolver awaits
+nothing, but it reads `jfl-application`'s name tables and port vocabulary, which a pure crate may
+not name (§6.3). Expected weak spots: inferred receivers and generated members, which fall to
+`possible` with their reason.
 
 ### 5.7 Project model (Gradle)
 
@@ -718,6 +727,7 @@ migrated, when its version changes.
 | `jfl-adapter-lsp` | adapter | LSP 3.17 ↔ `jfl-protocol` translation for the `jfl lsp` proxy (`lsp-server`, `gen-lsp-types`, ADR 0020) |
 | `jfl-adapter-javac` | adapter | `Compiler`: the `javac` worker pool per `EnvironmentKey` (§3), workers from `java/javac-worker/` |
 | `jfl-adapter-gradle` | adapter | `ProjectModelSource`: the opt-in Gradle model (§5.7) through the `java/gradle-model/` helper |
+| `jfl-lang-java` | adapter, no grants | `NameResolver` for Java: the JLS scope rules, the syntax-tree prover and Java's lexical rules (§5.6; IDX-17), apart from the grammar |
 | `jfl-composition` | root | wiring for the daemon and the proxies, runtime and task supervision, the daemon launcher |
 | `jfl-cli` | root | the `jfl` binary: argument parsing, output formatting, exit codes; delegates to composition |
 | `jfl-testkit` | test only | fakes for every port, the contract suites, fixture builders, the `poll` helper |
@@ -729,7 +739,7 @@ migrated, when its version changes.
 | `xtask` (`tools/xtask`) | tool only, independent | the gate's composition: the stage catalog, its order, each stage's command and the preflight (fnd §9, ADR 0035, XT-01); lane XT moves the rest of the command surface in |
 | `jfl-fuzz` (`fuzz/`) | fuzz only | fuzz targets on the pinned nightly, its own workspace (REL-03) |
 
-`jfl-resolve` (pure) joins the map if DEC-04 picks our own resolver (SEM-01). Two JVM helpers
+A resolver for another language is one more `jfl-lang-*` crate in the same role (§5.6). Two JVM helpers
 are part of the repository but not of the Cargo workspace: `java/javac-worker/` (§3.1, our own)
 and `java/gradle-model/` (§5.7, wrapping the build server). Both are started only through
 `jfl-process` by their adapter, so the authority table (§6.5) is unchanged. Pure crates are
@@ -752,7 +762,9 @@ reason:
    and LSP carriers cannot drift apart in what they compute (ADR 0034).
 4. **Tool crates are independent oracles.** `jfl-oracle` and `jfl-eval` judge the product from
    outside (its binary and its JSON), so they import no production crate.
-5. **The resolver is not pre-cut.** Its crate depends on E2; a pure crate is the default.
+5. **The resolver is one crate per language, beside its indexer** (§5.6, decided 2026-12-21): an
+   adapter with no grants behind `jfl-application`'s `NameResolver` port, apart from the grammar's
+   C build. Its rules read the application's name tables, so it cannot be a pure crate.
 
 ### 6.3 Dependency law
 
@@ -767,6 +779,7 @@ between workspace crates (`[dependencies.normal]` in `architecture.toml`, ADR 00
 | `jfl-process` | — |
 | `jfl-adapter-fs`, `jfl-adapter-java`, `jfl-adapter-classfile`, `jfl-adapter-store` | `jfl-domain`, `jfl-application` |
 | `jfl-adapter-git`, `jfl-adapter-javac`, `jfl-adapter-gradle` | `jfl-domain`, `jfl-application`, `jfl-process` |
+| `jfl-lang-java` | `jfl-domain`, `jfl-application` |
 | `jfl-adapter-ipc` | `jfl-domain`, `jfl-protocol`, `jfl-application` |
 | `jfl-adapter-lsp` | `jfl-domain`, `jfl-protocol` |
 | `jfl-composition` | every production crate except `jfl-cli` |
@@ -784,7 +797,8 @@ fnd §2, §3).
 
 ### 6.4 Ports
 
-Owned by `jfl-application`, native `async fn` traits used through generics; each has a testkit
+Owned by `jfl-application`, native `async fn` traits used through generics, except a port
+that awaits nothing, which is synchronous and used as `dyn` (`NameResolver`); each has a testkit
 fake and a contract suite run against the fake and the real adapter (ver §5).
 
 | Port | Real adapter | What the contract pins |
@@ -792,6 +806,7 @@ fake and a contract suite run against the fake and the real adapter (ver §5).
 | `SourceTree` | `jfl-adapter-fs` | listing honours exclusions (nested worktrees, `.claude/worktrees/`), stat reflects writes, reads are bounded |
 | `RepoProbe` | `jfl-adapter-git` | innermost root, common directory, `HEAD`/index change detection, changed files after checkout, stash and reset |
 | `SyntaxIndexer` (one per language; the view service reaches the set as `SyntaxIndexers`, wired in composition's `languages`, IDX-17) | `jfl-adapter-java` | the golden corpus's summaries, each tagged with the indexer's language, syntax errors located, no panic on any input |
+| `NameResolver` (one per language; the queries reach the set as `NameResolvers`, held by the query cache and wired in composition's `languages`; synchronous and used as `dyn`, since it awaits nothing; IDX-17) | `jfl-lang-java` | a binding or a proof (over canned syntax) names only declarations of the site's name; what it binds or proves, a references scan for that target keeps; a proof is deterministic; a spent budget claims nothing a full one does not; an unseen target may be used implicitly; facts depend on the summary alone; the cap on an unknown receiver's candidates; determinism; identifiers found by their text. Whether the rules are the language's own is its own tests' (Java: the javac differential) |
 | `SummaryStore` | `jfl-adapter-store` | get after put by key, LRU cap honoured, a torn write never returns a corrupt summary |
 | `LibraryIndexer`, `LibraryStore` | `jfl-adapter-classfile`, `jfl-adapter-store` | API summaries of the fixture JARs, multi-release selection, malformed input refused |
 | `ProjectModelSource` | `jfl-adapter-gradle` | the fixture builds' models, fingerprint stability, refusal without opt-in |

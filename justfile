@@ -355,17 +355,17 @@ bench-queries corpus="small": _preflight
       | {{cargo}} bench --locked -p jfl-composition --bench queries
 
 # javac's binding of every name of the queries' differential projects (IDX-10, ver §7): compiles
-# fixtures/java/projects/shop and the generated corpus of crates/jfl-adapter-java/tests/fixtures/
+# fixtures/java/projects/shop and the generated corpus of crates/jfl-composition/tests/fixtures/
 # javac/generated with the pinned JDK (tools/javac-bindings/JavacBindings.java, attribution only)
 # and writes (`write`) or compares (`check`) tests/fixtures/javac/<project>.tsv, which
-# jfl-adapter-java's tests/definitions/main.rs reads without a JDK. Not a stage of `check`: the JDK is
+# jfl-composition's tests/definitions/main.rs reads without a JDK. Not a stage of `check`: the JDK is
 # installed with `bash scripts/bootstrap-tools.sh --formal-verify`; the java-fixtures stage
 # (EVAL-07) runs `just javac-bindings check`. `just javac-bindings write` after a fixture changes.
 javac-bindings mode="check": _preflight
     #!/usr/bin/env bash
     set -euo pipefail
     case {{quote(mode)}} in write|check) ;; *) echo "javac-bindings: mode must be write or check" >&2; exit 2;; esac
-    out=crates/jfl-adapter-java/tests/fixtures/javac
+    out=crates/jfl-composition/tests/fixtures/javac
     java tools/javac-bindings/JavacBindings.java {{quote(mode)}} "$out/shop.tsv" fixtures/java/projects/shop
     java tools/javac-bindings/JavacBindings.java {{quote(mode)}} "$out/generated.tsv" "$out/generated"
 

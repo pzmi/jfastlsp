@@ -33,14 +33,16 @@
 //!   file does not use Lombok, then its one constructor applicable by arity (or the implicit one
 //!   when it declares none).
 //!
-//! Pinned by: `jfl-adapter-java`'s `tests/definitions/main.rs` (each construct, and every site of the
+//! Pinned by: `jfl-composition`'s `tests/definitions/main.rs` (each construct, and every site of the
 //! fixture projects and the generated corpus against javac's recorded bindings) and
 //! `prove::tests` (each frame shape refused).
 
 use jfl_domain::{ByteRange, DeclId, DeclKind, RefShape, ReferenceSite};
 
-use super::{Hit, Member, Members, Outcome, Resolver, field_outcome};
-use crate::syntax_indexer::{Around, SiteForm, SiteSyntax};
+use jfl_application::queries::snapshot::{Hit, Outcome};
+use jfl_application::syntax_indexer::{Around, SiteForm, SiteSyntax};
+
+use super::{Member, Members, Resolver, field_outcome};
 
 /// A construct the resolver proves: the allowlist of `exact` beyond a declaration's own name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -167,7 +169,7 @@ fn exact(outcome: Outcome) -> Option<Hit> {
     }
 }
 
-impl Resolver<'_> {
+impl Resolver<'_, '_> {
     /// The declaration the reference `site` of `file` binds to, when `syntax` places it on the
     /// allowlist and the JLS rules of the module documentation prove it; `None` otherwise.
     pub(crate) fn prove(
@@ -374,8 +376,8 @@ mod tests {
         SyntaxInputs, SyntaxKey,
     };
 
-    use super::super::{FileEntry, Snapshot};
     use super::*;
+    use jfl_application::queries::snapshot::{FileEntry, Lookup, Snapshot};
 
     struct Zero;
 
@@ -462,11 +464,14 @@ mod tests {
             },
             Zero,
         );
-        Snapshot::new(vec![FileEntry {
-            path: RelPath::new("p/A.java").unwrap(),
-            key,
-            summary: Arc::new(b.finish()),
-        }])
+        Snapshot::new(
+            vec![FileEntry {
+                path: RelPath::new("p/A.java").unwrap(),
+                key,
+                summary: Arc::new(b.finish()),
+            }],
+            &crate::resolve::facts,
+        )
     }
 
     fn site(snapshot: &Snapshot, at: usize) -> ReferenceSite {
@@ -495,7 +500,8 @@ mod tests {
         form: SiteForm,
         around: Vec<Around>,
     ) -> Option<String> {
-        let resolver = Resolver::new(snapshot);
+        let lookup = Lookup::new(snapshot, None);
+        let resolver = Resolver(&lookup);
         let syntax = SiteSyntax {
             form,
             around,
@@ -537,7 +543,8 @@ mod tests {
     fn should_prove_nothing_when_any_frame_or_fact_is_off_the_allowlist() {
         // given
         let snapshot = snapshot();
-        let resolver = Resolver::new(&snapshot);
+        let lookup = Lookup::new(&snapshot, None);
+        let resolver = Resolver(&lookup);
         let count = site(&snapshot, 0);
         let with = |around: Vec<Around>, form: SiteForm, shadowed: bool| SiteSyntax {
             form,

@@ -625,7 +625,7 @@ impl RepoProbe for FakeRepoProbe {
         self.changed_now(worktree, base)
     }
 
-    async fn tracked_java(&self, worktree: &Worktree) -> Result<TrackedFiles, RepoProbeError> {
+    async fn tracked_indexed(&self, worktree: &Worktree) -> Result<TrackedFiles, RepoProbeError> {
         self.failure()?;
         self.tracked_now(worktree)
     }
@@ -652,7 +652,7 @@ mod tests {
         let failed = (
             block_on(probe.resolve(&root)).err(),
             block_on(probe.snapshot(&worktree)).err(),
-            block_on(probe.tracked_java(&worktree)).err(),
+            block_on(probe.tracked_indexed(&worktree)).err(),
         );
         probe.fail_with(None);
         let recovered = block_on(probe.snapshot(&worktree)).is_ok();

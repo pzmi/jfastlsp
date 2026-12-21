@@ -16,7 +16,7 @@
 //! `Deadline` when the scan was cut, and, for workspace symbols, `OtherLanguageSources` when the
 //! view holds files of other JVM languages, which may declare a symbol the index does not hold
 //! (IDX-16; pinned by
-//! `tests/queries.rs::should_answer_workspace_symbols_incomplete_when_a_kotlin_file_may_declare_one`). A workspace scan matches each distinct declaration name of
+//! `jfl-lang-java`'s `tests/queries.rs::should_answer_workspace_symbols_incomplete_when_a_kotlin_file_may_declare_one`). A workspace scan matches each distinct declaration name of
 //! the pinned generation once (the generation's name table, built once per generation and kept
 //! in the `QueryCache`); a symbol's location needs its file's text (`Sources`), read only for the
 //! symbols listed.
@@ -271,7 +271,7 @@ fn container(summary: &jfl_domain::FileSummary, parent: Option<DeclId>) -> Optio
 /// `jfl sym` / `workspace/symbol` (plan §2.2, §2.7): the declarations of the pinned generation
 /// whose names match `query`, best first, at most its limit.
 ///
-/// Pinned by `tests/queries.rs` and `symbols::tests`.
+/// Pinned by `jfl-lang-java`'s `tests/queries.rs` and `symbols::tests`.
 pub async fn workspace_symbols<S: Sources, D: Deadline>(
     pinned: &Pinned<'_>,
     sources: &S,
@@ -409,7 +409,7 @@ pub async fn workspace_symbols<S: Sources, D: Deadline>(
 
 /// `textDocument/documentSymbol`: every declaration of the request's file, in source order.
 ///
-/// Pinned by `tests/queries.rs::should_list_a_document_s_declarations_when_asked_for_its_symbols`.
+/// Pinned by `jfl-lang-java`'s `tests/queries.rs::should_list_a_document_s_declarations_when_asked_for_its_symbols`.
 pub async fn document_symbols<S: Sources>(
     pinned: &Pinned<'_>,
     sources: &S,

@@ -71,7 +71,7 @@ fn should_not_run_the_repositorys_fsmonitor_when_reading_the_status() {
         .probe()
         .changed_since_blocking(&worktree, None)
         .unwrap();
-    scratch.probe().tracked_java_blocking(&worktree).unwrap();
+    scratch.probe().tracked_indexed_blocking(&worktree).unwrap();
 
     // then
     assert!(!marker.exists());
@@ -204,7 +204,7 @@ fn should_refuse_the_output_whole_when_it_passes_the_limit() {
     );
 
     // when
-    let outcome = probe.tracked_java_blocking(&worktree);
+    let outcome = probe.tracked_indexed_blocking(&worktree);
 
     // then
     assert_eq!(
@@ -235,7 +235,7 @@ fn should_refuse_the_output_when_it_is_not_in_the_asked_for_form() {
 
     // when
     let head = echo.head_tree_blocking(&worktree);
-    let tracked = echo.tracked_java_blocking(&worktree);
+    let tracked = echo.tracked_indexed_blocking(&worktree);
 
     // then
     assert_eq!(head, Err(RepoProbeError::Malformed(GitStep::HeadTree)));

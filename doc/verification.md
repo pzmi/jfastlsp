@@ -136,6 +136,7 @@ delete, a worker crash), the fake can be told to fail the same way.
 | `repo_probe` | scripted repository, `jfl-adapter-git` | IDX-05 |
 | `syntax_indexer` | canned summaries, `jfl-adapter-java` | IDX-07 |
 | `summary_store` | in-memory store, `jfl-adapter-store` | IDX-08 |
+| `name_resolver` (bindings, proofs over canned syntax, a spent budget, implicit uses, facts) | resolution by name, `jfl-lang-java` | IDX-17 |
 | `process_runner` | scripted runner, `jfl-process` | IDX-04 |
 | `endpoint` | in-memory duplex, `jfl-adapter-ipc` | IDX-12 (built in IDX-12b) |
 | `library_indexer` | canned API summaries, `jfl-adapter-classfile` | PROJ-03 |

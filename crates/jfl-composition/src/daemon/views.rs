@@ -170,7 +170,7 @@ impl Views {
         );
         Ok(Self {
             engine,
-            cache: QueryCache::new(),
+            cache: QueryCache::new(languages::resolvers()),
             queries: QueryConfig::default(),
             clock: SystemClock,
             opened: BTreeSet::new(),

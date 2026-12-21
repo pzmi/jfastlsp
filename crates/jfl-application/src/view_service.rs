@@ -38,7 +38,7 @@
 //!   by the `should_keep_*_out_of_*` tests and
 //!   `should_drop_a_nested_view_s_files_from_the_parent_when_the_nested_view_opens`).
 //! - **The listing, unioned.** Every scan unions the listing with the files the index tracks
-//!   ([`RepoProbe::tracked_java`]), build-output directories included (IDX-06's card), and hands
+//!   ([`RepoProbe::tracked_indexed`]), build-output directories included (IDX-06's card), and hands
 //!   it to [`ViewRegistry::reconcile_start`], so a file created while no event could be raised is
 //!   read. What a scan could not see (an unreadable directory, an unrepresentable path, a failed
 //!   `ls-files`) and every file without a summary (unreadable, refused by the indexer) is a gap:
@@ -509,7 +509,7 @@ const MAX_ROUNDS: u32 = 8;
 /// A file's text for the queries, read through the service's ports: only while the file's bytes
 /// are the ones a generation's key names, so a position or a Javadoc never comes from a newer
 /// file than the summary it is read with (pinned by
-/// `tests/queries.rs::should_leave_out_a_file_and_say_so_when_it_changed_after_the_pin`).
+/// `jfl-lang-java`'s `tests/queries.rs::should_leave_out_a_file_and_say_so_when_it_changed_after_the_pin`).
 #[derive(Debug)]
 pub struct ServiceSources<'s, T, X, H> {
     tree: &'s T,
@@ -975,7 +975,7 @@ where
             }
             paths.insert(file.path.clone());
         }
-        match self.probe.tracked_java(worktree).await {
+        match self.probe.tracked_indexed(worktree).await {
             Ok(tracked) => {
                 gaps = gaps.saturating_add(tracked.unrepresentable);
                 for path in tracked.files {

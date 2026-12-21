@@ -38,7 +38,7 @@ pub mod snapshot;
 
 use cli::Git;
 
-/// The pathspecs of [`RepoProbe::tracked_java`]'s `ls-files`: each indexed language's extension
+/// The pathspecs of [`RepoProbe::tracked_indexed`]'s `ls-files`: each indexed language's extension
 /// (`jfl_application::INDEXED_LANGUAGES`, `.java` today) as the listing matches it, case and all,
 /// and each extension of `jfl_application::source_tree::OTHER_JVM_EXTENSIONS` and
 /// `BUILD_SCRIPT_SUFFIXES` (`.gradle.kts` is under `.kts`) without regard to case, as
@@ -187,12 +187,12 @@ impl<P: BlockingPool, E: EnvSource> GitRepoProbe<P, E> {
         self.inner.changed_since(worktree, base)
     }
 
-    /// [`RepoProbe::tracked_java`], on the calling thread.
-    pub fn tracked_java_blocking(
+    /// [`RepoProbe::tracked_indexed`], on the calling thread.
+    pub fn tracked_indexed_blocking(
         &self,
         worktree: &Worktree,
     ) -> Result<TrackedFiles, RepoProbeError> {
-        self.inner.tracked_java(worktree)
+        self.inner.tracked_indexed(worktree)
     }
 }
 
@@ -365,7 +365,7 @@ impl<E: EnvSource> Inner<E> {
         Ok(changed)
     }
 
-    fn tracked_java(&self, worktree: &Worktree) -> Result<TrackedFiles, RepoProbeError> {
+    fn tracked_indexed(&self, worktree: &Worktree) -> Result<TrackedFiles, RepoProbeError> {
         let mut args = vec!["ls-files", "-z", "--cached", "--full-name", "--"];
         args.extend(TRACKED_PATHSPECS);
         let printed = self.run(GitStep::LsFiles, worktree, &args, &[])?;
@@ -411,9 +411,11 @@ where
             .await?
     }
 
-    async fn tracked_java(&self, worktree: &Worktree) -> Result<TrackedFiles, RepoProbeError> {
+    async fn tracked_indexed(&self, worktree: &Worktree) -> Result<TrackedFiles, RepoProbeError> {
         let (inner, worktree) = (Arc::clone(&self.inner), worktree.clone());
-        self.pool.run(move || inner.tracked_java(&worktree)).await?
+        self.pool
+            .run(move || inner.tracked_indexed(&worktree))
+            .await?
     }
 }
 

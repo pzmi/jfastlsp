@@ -143,7 +143,7 @@ impl Tally {
 /// Asks the references of every declaration of `world` and checks each answer against javac.
 fn differential(world: &mut World, recorded: &Recording) -> Tally {
     let bound = bound_sites(world, recorded);
-    let cache = QueryCache::new();
+    let cache = QueryCache::new(jfl_composition::languages::resolvers());
     let mut tally = Tally::default();
     let paths: Vec<String> = world.files().iter().map(|(p, _)| p.clone()).collect();
     for path in &paths {
@@ -167,7 +167,7 @@ fn differential(world: &mut World, recorded: &Recording) -> Tally {
 /// answer against javac's sites of that declaration.
 fn differential_at_uses(world: &mut World, recorded: &Recording) -> Tally {
     let bound = bound_sites(world, recorded);
-    let cache = QueryCache::new();
+    let cache = QueryCache::new(jfl_composition::languages::resolvers());
     let mut tally = Tally::default();
     let mut summaries: BTreeMap<String, FileSummary> = BTreeMap::new();
     for ((path, start, end), binding) in &recorded.sites {
@@ -446,7 +446,11 @@ fn trial<X: SyntaxIndexer>(
     };
     let mut world = World::with_indexer(edited, make());
     let offset = inside(d.name_range.start().get(), d.name_range.end().get());
-    let envelope = world.refs(path, offset, &QueryCache::new());
+    let envelope = world.refs(
+        path,
+        offset,
+        &QueryCache::new(jfl_composition::languages::resolvers()),
+    );
     let text = world.text(&host_path);
     let want: Place = (
         host_path.clone(),
@@ -570,7 +574,7 @@ fn tally_post_with(extra: &[(&str, &str)]) -> Envelope {
     world.refs(
         path,
         u32::try_from(at).unwrap().saturating_add(1),
-        &QueryCache::new(),
+        &QueryCache::new(jfl_composition::languages::resolvers()),
     )
 }
 
@@ -630,8 +634,16 @@ fn should_say_syntax_errors_when_a_file_of_the_view_does_not_parse() {
         .unwrap()
         .saturating_add(1);
     // when
-    let references = world.refs(path, at, &QueryCache::new());
-    let definition = world.def(path, at, &QueryCache::new());
+    let references = world.refs(
+        path,
+        at,
+        &QueryCache::new(jfl_composition::languages::resolvers()),
+    );
+    let definition = world.def(
+        path,
+        at,
+        &QueryCache::new(jfl_composition::languages::resolvers()),
+    );
     // then: both answers withdraw `complete` for it
     let reason = jfl_domain::IncompleteReason::SyntaxErrors { files: 1 };
     assert_eq!(
@@ -671,8 +683,16 @@ fn should_count_build_scripts_and_build_src_only_for_build_logic_when_a_view_has
         .unwrap()
         .saturating_add(1);
     // when
-    let main = world.refs(tally, post, &QueryCache::new());
-    let build_logic = world.refs(plugin, pin, &QueryCache::new());
+    let main = world.refs(
+        tally,
+        post,
+        &QueryCache::new(jfl_composition::languages::resolvers()),
+    );
+    let build_logic = world.refs(
+        plugin,
+        pin,
+        &QueryCache::new(jfl_composition::languages::resolvers()),
+    );
     // then: the main source set's target stays complete; the plugin's counts all three scripts'
     // and sources' files
     assert!(main.complete(), "{:?}", main.incomplete_because());

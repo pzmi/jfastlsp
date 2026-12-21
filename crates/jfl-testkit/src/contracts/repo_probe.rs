@@ -130,8 +130,8 @@ pub fn check<F: Factory>(factory: &F) -> Vec<Violation> {
             changed_refuses_an_unknown_base,
         ),
         (
-            "tracked_lists_tracked_java_only",
-            tracked_lists_tracked_java_only,
+            "tracked_lists_tracked_indexed_only",
+            tracked_lists_tracked_indexed_only,
         ),
         (
             "tracked_lists_other_jvm_sources",
@@ -284,7 +284,7 @@ fn snapshot_is_stable<X: Fixture>(fx: &X) -> Result<(), String> {
     fx.write("main/src/U.java", b"class U {}\n")?;
     let base = head(fx, &main)?;
     changed(fx, &main, &base)?;
-    block_on(fx.probe().tracked_java(&main)).map_err(|e| e.to_string())?;
+    block_on(fx.probe().tracked_indexed(&main)).map_err(|e| e.to_string())?;
     resolve(fx, "main/src/A.java")?;
     let again = snap(fx, &main)?;
     let after = snap(fx, &main)?;
@@ -471,7 +471,7 @@ fn changed_refuses_an_unknown_base<X: Fixture>(fx: &X) -> Result<(), String> {
     )
 }
 
-fn tracked_lists_tracked_java_only<X: Fixture>(fx: &X) -> Result<(), String> {
+fn tracked_lists_tracked_indexed_only<X: Fixture>(fx: &X) -> Result<(), String> {
     fx.init(
         "main",
         &[
@@ -488,7 +488,7 @@ fn tracked_lists_tracked_java_only<X: Fixture>(fx: &X) -> Result<(), String> {
     fx.commit("main")?;
     fx.write("main/src/U.java", b"class U {}\n")?;
     let tracked =
-        block_on(fx.probe().tracked_java(&main)).map_err(|e: RepoProbeError| e.to_string())?;
+        block_on(fx.probe().tracked_indexed(&main)).map_err(|e: RepoProbeError| e.to_string())?;
     ensure(
         tracked.files == rel(&["gen/G.java", "src/A.java"])
             && tracked.unrepresentable == unrepresentable,
@@ -516,7 +516,7 @@ fn tracked_lists_other_jvm_sources<X: Fixture>(fx: &X) -> Result<(), String> {
     fx.commit("main")?;
     fx.write("main/src/U.kt", b"fun u() {}\n")?;
     let tracked =
-        block_on(fx.probe().tracked_java(&main)).map_err(|e: RepoProbeError| e.to_string())?;
+        block_on(fx.probe().tracked_indexed(&main)).map_err(|e: RepoProbeError| e.to_string())?;
     ensure(
         tracked.files == rel(&["src/A.java"])
             && tracked.other == rel(&["build.gradle", "gen/L.kt", "web/X.JSP"])
@@ -624,11 +624,14 @@ mod tests {
             Ok(changed)
         }
 
-        async fn tracked_java(&self, worktree: &Worktree) -> Result<TrackedFiles, RepoProbeError> {
+        async fn tracked_indexed(
+            &self,
+            worktree: &Worktree,
+        ) -> Result<TrackedFiles, RepoProbeError> {
             if K::DEFECT == Defect::WritesIndex {
                 self.fake.rewrite_index(&worktree.root);
             }
-            let mut tracked = self.fake.tracked_java(worktree).await?;
+            let mut tracked = self.fake.tracked_indexed(worktree).await?;
             if K::DEFECT == Defect::DropsUnrepresentable {
                 tracked.unrepresentable = 0;
             }
@@ -850,7 +853,7 @@ mod tests {
             failed,
             [
                 "changed_reports_working_states",
-                "tracked_lists_tracked_java_only"
+                "tracked_lists_tracked_indexed_only"
             ]
         );
     }

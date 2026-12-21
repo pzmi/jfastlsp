@@ -2,7 +2,7 @@
 //! §8, plan §11): no input makes one panic, and what `git` prints for a set of paths parses back to
 //! that set.
 
-use jfl_adapter_git::parse::{head, java_names, names, object_line, status, three_paths};
+use jfl_adapter_git::parse::{head, indexed_names, names, object_line, status, three_paths};
 use jfl_application::HeadState;
 use proptest::prelude::*;
 
@@ -24,7 +24,7 @@ proptest! {
         // when
         let parsed = (
             names(input).is_ok(),
-            java_names(input).is_ok(),
+            indexed_names(input).is_ok(),
             status(input).is_ok(),
             object_line(input).is_ok(),
             three_paths(input).is_ok(),

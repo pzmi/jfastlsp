@@ -363,7 +363,7 @@ mod given {
     /// Asks the definition at every reference site of `world` and checks each `exact` answer
     /// against `recorded`.
     pub(crate) fn differential(world: &mut World, recorded: &Recording) -> Tally {
-        let cache = QueryCache::new();
+        let cache = QueryCache::new(jfl_composition::languages::resolvers());
         let mut tally = Tally::default();
         let paths: Vec<String> = world.files.iter().map(|(p, _)| p.clone()).collect();
         for path in &paths {

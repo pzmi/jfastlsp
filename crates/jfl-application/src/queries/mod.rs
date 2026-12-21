@@ -14,21 +14,21 @@
 //!   definition is not proved exact or an AspectJ file can see it (definition and hover:
 //!   [`definition_others`]), and for any of them in the view (workspace symbols: they may
 //!   declare the symbol) (IDX-16);
-//! - `TargetUnresolved` when syntax could not prove the binding (resolution rules in
-//!   [`resolve`]), `TargetNotIndexed` when every place the name could be declared in the view was
+//! - `TargetUnresolved` when syntax could not prove the binding (resolution rules: the file's
+//!   language's [`crate::resolver::NameResolver`]), `TargetNotIndexed` when every place the name could be declared in the view was
 //!   searched and none declares it, `ResultsCapped` when more matched than the answer lists;
 //! - `Deadline` (plan §2.7) when the internal deadline passed: the answer holds what was found by
-//!   then (pinned by `tests/queries.rs::should_answer_incomplete_with_deadline_when_the_clock_passes_it`);
+//!   then (pinned by `jfl-lang-java`'s `tests/queries.rs::should_answer_incomplete_with_deadline_when_the_clock_passes_it`);
 //! - an answer with no hit is never complete: a definition always exists somewhere, so an empty
 //!   one says why (pinned by
-//!   `tests/queries.rs::should_say_why_when_a_definition_finds_nothing`).
+//!   `jfl-lang-java`'s `tests/queries.rs::should_say_why_when_a_definition_finds_nothing`).
 //!
 //! **`exact` only on the allowlist** (`admit`): the cursor on a declaration's own name, which
-//! needs no name resolution, and a site the syntax-tree resolver proves (`resolve::prove`, IDX-10's
+//! needs no name resolution, and a site the syntax-tree resolver proves ([`NameResolver::prove`](crate::resolver::NameResolver::prove), IDX-10's
 //! second slice): the indexer's parse of the request's file ([`Sources::site_syntax`]) places the
 //! site on an explicit allowlist of constructs and frames, and the JLS rules it implements bind it
 //! to one declaration; javac's recorded bindings check every such answer over the fixture
-//! projects (`jfl-adapter-java`'s `tests/definitions/main.rs`). A name the scope rules of [`resolve`]
+//! projects (`jfl-composition`'s `tests/definitions/main.rs`). A name the scope rules of the language
 //! bind without that proof is answered `possible` (its candidate kept, with the reason the
 //! binding is not proved) and incomplete: two adversarial reviews with javac as the oracle found
 //! the rules, read from summary ranges and a text scanner, binding wrong declarations, so they
@@ -37,8 +37,7 @@
 //! its location.
 
 mod references;
-mod resolve;
-mod scan;
+pub mod snapshot;
 mod symbols;
 
 use core::future::Future;
@@ -50,17 +49,18 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use jfl_domain::{
     ByteRange, Completeness, DeclKind, Envelope, EnvelopeParts, FileSummary, FileUri, Freshness,
     IncompleteReason, Language, LineIndex, Location, ModuleName, ObjectId, Position,
-    PositionEncoding, PositionError, PossibleHit, Range, Reason, RefShape, ReferenceSite, RelPath,
-    SymbolId, SyntaxKey, Target, TargetStatus, View, Why,
+    PositionEncoding, PositionError, PossibleHit, Range, Reason, ReferenceSite, RelPath, SymbolId,
+    SyntaxKey, Target, TargetStatus, View, Why,
 };
 
 use crate::clock::{WallClock, elapsed};
+use crate::resolver::NameResolvers;
 use crate::source_tree::{MTime, OtherSources};
 use crate::syntax_indexer::SiteSyntax;
 use crate::view_service::{self, Answer, GitObserved, Summary};
 use crate::views::{FileSeen, Published};
 
-use resolve::{Cursor, FileEntry, Hit, Outcome, Resolver, Snapshot, Unproved};
+use snapshot::{Cursor, FileEntry, Hit, Lookup, Outcome, Snapshot, Unproved};
 
 pub use references::{ReferenceCounts, ReferencesQuery, references};
 pub use symbols::{
@@ -250,20 +250,36 @@ type Cached = (Weak<Pinnable>, Arc<Snapshot>);
 /// beside the view service; a generation no request holds any more is let go with the next
 /// one's snapshot.
 ///
-/// Pinned by: `tests/queries.rs::should_build_the_name_tables_once_when_a_generation_is_queried_again`
-/// and `tests/queries.rs::should_answer_as_a_fresh_cache_when_the_tables_are_made_from_the_previous_generation`.
-#[derive(Debug, Default)]
+/// The cache holds the languages' resolvers too ([`NameResolvers`]): the tables are built with
+/// what each file's language decides about it, and every query resolves through them, so no
+/// query's signature names a language.
+///
+/// Pinned by: `jfl-lang-java`'s `tests/queries.rs::should_build_the_name_tables_once_when_a_generation_is_queried_again`
+/// and `jfl-lang-java`'s `tests/queries.rs::should_answer_as_a_fresh_cache_when_the_tables_are_made_from_the_previous_generation`.
+#[derive(Debug)]
 pub struct QueryCache {
+    resolvers: Arc<dyn NameResolvers>,
     views: Mutex<BTreeMap<FileUri, Cached>>,
     builds: AtomicUsize,
     updates: AtomicUsize,
 }
 
 impl QueryCache {
-    /// An empty cache.
+    /// An empty cache whose queries resolve names with `resolvers`.
     #[must_use]
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(resolvers: Arc<dyn NameResolvers>) -> Self {
+        Self {
+            resolvers,
+            views: Mutex::default(),
+            builds: AtomicUsize::new(0),
+            updates: AtomicUsize::new(0),
+        }
+    }
+
+    /// The resolvers its queries use.
+    #[must_use]
+    pub fn resolvers(&self) -> &Arc<dyn NameResolvers> {
+        &self.resolvers
     }
 
     /// How many snapshots it made, afresh or from the previous generation's.
@@ -305,18 +321,22 @@ impl QueryCache {
                 });
         // The previous snapshot is changed in place only when nothing else holds it: a query
         // still running on that generation keeps its own, and this one is built afresh.
+        let facts = |summary: &FileSummary| self.resolvers.facts(summary);
         let (snapshot, updated) = match previous {
             Some((held, snapshot)) => match Arc::try_unwrap(snapshot) {
-                Ok(previous) => previous.update(indexed),
+                Ok(previous) => previous.update(indexed, &facts),
                 Err(shared) => {
                     let Some(files) = Self::files(indexed, deadline) else {
                         self.keep(&answer.view, (held, shared));
                         return None;
                     };
-                    (Snapshot::new(files), false)
+                    (Snapshot::new(files, &facts), false)
                 }
             },
-            None => (Snapshot::new(Self::files(indexed, deadline)?), false),
+            None => (
+                Snapshot::new(Self::files(indexed, deadline)?, &facts),
+                false,
+            ),
         };
         let snapshot = Arc::new(snapshot);
         self.builds.fetch_add(1, Ordering::Relaxed);
@@ -363,7 +383,7 @@ impl QueryCache {
 /// recovery may have lost its declarations and sites, which every answer of the queries reads
 /// (before M3 the view is the target's one module).
 ///
-/// Pinned by: `jfl-adapter-java`'s `tests/definitions/references.rs::should_say_syntax_errors_when_a_file_of_the_view_does_not_parse`.
+/// Pinned by: `jfl-composition`'s `tests/definitions/references.rs::should_say_syntax_errors_when_a_file_of_the_view_does_not_parse`.
 fn syntax_errors(completeness: Completeness, snapshot: &Snapshot) -> Completeness {
     match snapshot.syntax_error_files() {
         0 => completeness,
@@ -377,8 +397,8 @@ fn syntax_errors(completeness: Completeness, snapshot: &Snapshot) -> Completenes
 /// binds to), the target's for references (one of them may use it). Build scripts and `buildSrc`'s sources count only for a path in build
 /// logic ([`OtherSources::seen_from`]).
 ///
-/// Pinned by: `tests/queries.rs::should_answer_incomplete_when_a_kotlin_file_of_the_view_may_use_the_target`
-/// and `jfl-adapter-java`'s `tests/definitions/references.rs::should_count_build_scripts_and_build_src_only_for_build_logic_when_a_view_has_them`.
+/// Pinned by: `jfl-lang-java`'s `tests/queries.rs::should_answer_incomplete_when_a_kotlin_file_of_the_view_may_use_the_target`
+/// and `jfl-composition`'s `tests/definitions/references.rs::should_count_build_scripts_and_build_src_only_for_build_logic_when_a_view_has_them`.
 fn other_languages(
     completeness: Completeness,
     others: &OtherSources,
@@ -401,8 +421,8 @@ fn other_languages(
 /// for every file that can see `path` (a type of another language in the package may be the one
 /// meant).
 ///
-/// Pinned by: `tests/queries.rs::should_keep_a_proved_definition_complete_when_only_kotlin_can_see_it`
-/// and `tests/queries.rs::should_withdraw_complete_from_a_proved_definition_when_an_aspect_can_see_it`.
+/// Pinned by: `jfl-lang-java`'s `tests/queries.rs::should_keep_a_proved_definition_complete_when_only_kotlin_can_see_it`
+/// and `jfl-lang-java`'s `tests/queries.rs::should_withdraw_complete_from_a_proved_definition_when_an_aspect_can_see_it`.
 fn definition_others(
     completeness: Completeness,
     others: &OtherSources,
@@ -491,7 +511,7 @@ async fn texts<S: Sources, D: Deadline>(
 
 /// `jfl def` (plan §2.2): the declaration the name at `position` of the request's file binds to.
 ///
-/// Pinned by `tests/queries.rs`.
+/// Pinned by `jfl-lang-java`'s `tests/queries.rs`.
 pub async fn definition<S: Sources, D: Deadline>(
     pinned: &Pinned<'_>,
     sources: &S,
@@ -512,6 +532,8 @@ pub async fn definition<S: Sources, D: Deadline>(
 /// hover and references.
 #[derive(Debug, Clone)]
 struct Bound {
+    /// The languages' resolvers, the query cache's.
+    resolvers: Arc<dyn NameResolvers>,
     snapshot: Arc<Snapshot>,
     /// The request's file in the snapshot.
     request_file: u32,
@@ -564,24 +586,32 @@ async fn bind<S: Sources, D: Deadline>(
         .await
         .ok_or(QueryError::Changed)?;
     let offset = own.lines.offset(position, encoding)?;
-    let cursor = resolve::cursor(summary, offset.get()).ok_or(QueryError::NoSymbol)?;
+    let cursor = snapshot::cursor(summary, offset.get()).ok_or(QueryError::NoSymbol)?;
     let hovered = match cursor {
         Cursor::Declaration(id) => summary.declaration(id).map(|d| d.name_range),
         Cursor::Site(site) => Some(site.range),
     }
     .and_then(|r| convert(&own, r, encoding));
+    // The request's file's language resolves its names; a language with none wired proves and
+    // ranks nothing (composition wires one for every indexed language).
+    let Some(rules) = cache.resolvers.resolver(own.language) else {
+        return Ok(Bind::Early(
+            completeness.and(IncompleteReason::TargetUnresolved),
+            hovered,
+        ));
+    };
     let Some(snapshot) = cache.snapshot(answer, deadline) else {
         return Ok(Bind::Early(completeness.deadline(), hovered));
     };
     let request_file = snapshot
         .file_at(&answer.path)
         .ok_or(QueryError::NotInGeneration)?;
-    let resolver = Resolver::with_deadline(&snapshot, Some(deadline));
+    let lookup = Lookup::new(&snapshot, Some(deadline));
     // The syntax tree around a site, read only while the deadline allows (its parse is bounded
     // by the indexer's work budget, not by the deadline) and only for a site the allowlist could
     // prove: the parse is most of a definition's time.
     let syntax = match cursor {
-        Cursor::Site(site) if !deadline.passed() && provable(&site, &own.text) => {
+        Cursor::Site(site) if !deadline.passed() && rules.provable(&site, &own.text) => {
             sources.site_syntax(&own, site.range).await
         }
         _ => None,
@@ -595,18 +625,19 @@ async fn bind<S: Sources, D: Deadline>(
             None,
         ),
         Cursor::Site(site) => (
-            resolver.resolve_site(request_file, &own.text, &site, config.candidates),
+            rules.resolve_site(&lookup, request_file, &own.text, &site, config.candidates),
             syntax
                 .as_ref()
-                .and_then(|syntax| resolver.prove(request_file, &site, syntax)),
+                .and_then(|syntax| rules.prove(&lookup, request_file, &site, syntax)),
         ),
     };
-    if resolver.cut() {
+    if lookup.cut() {
         // Every lookup after the deadline answered "outside": the outcome is no answer.
         return Ok(Bind::Early(completeness.deadline(), hovered));
     }
-    let outcome = admit(cursor, outcome, proved);
+    let outcome = admit(&snapshot, request_file, cursor, outcome, proved);
     Ok(Bind::Bound(Bound {
+        resolvers: Arc::clone(&cache.resolvers),
         snapshot,
         request_file,
         own,
@@ -650,6 +681,7 @@ async fn found<S: Sources, D: Deadline>(
         position_encoding: encoding,
     };
     let Bound {
+        resolvers,
         snapshot,
         request_file,
         own,
@@ -806,7 +838,7 @@ async fn found<S: Sources, D: Deadline>(
         // A definition always exists somewhere: an empty answer is never complete.
         completeness = completeness.and(IncompleteReason::TargetUnresolved);
     }
-    let described = describe(&snapshot, &described, &read);
+    let described = describe(&*resolvers, &snapshot, &described, &read);
     Found {
         envelope: Envelope::new(EnvelopeParts {
             target,
@@ -819,47 +851,45 @@ async fn found<S: Sources, D: Deadline>(
     }
 }
 
-/// Whether `site` has a shape `resolve::prove`'s allowlist can prove: a bare name or call, a type,
-/// an annotation or an instance creation, or a qualified name or call whose receiver is `this`.
-/// A filter before the parse, never evidence: when the text scanner misreads a receiver (a
-/// comment between `this` and the dot) the site is only left unproved.
-///
-/// Pinned by: `jfl-adapter-java`'s `tests/definitions/main.rs` (the floors of proved sites).
-fn provable(site: &ReferenceSite, text: &str) -> bool {
-    match site.shape {
-        RefShape::Name
-        | RefShape::Call
-        | RefShape::TypeUse
-        | RefShape::Annotation
-        | RefShape::New => true,
-        RefShape::QualifiedName | RefShape::QualifiedCall => {
-            usize::try_from(site.range.start().get())
-                .is_ok_and(|start| scan::before(text, start) == scan::Before::This)
-        }
-        RefShape::MethodRef => false,
-    }
-}
-
 /// **The allowlist of `exact`: the one place a definition may say `exact`.** A site is `exact`
 /// only when its binding needs no name resolution, or when the syntax-tree resolver proved it:
 ///
 /// - the cursor on a declaration's own name ([`Cursor::Declaration`]);
 /// - a site whose construct and every node around it are on the resolver's allowlist and whose
 ///   binding follows from the JLS rules it implements (`proved`, from
-///   [`resolve::Resolver::prove`]; the constructs are listed there, in one place).
+///   [`crate::resolver::NameResolver::prove`]; Java's constructs are listed in one place,
+///   `jfl-lang-java`'s `resolve/prove.rs`).
 ///
-/// Everything the scope rules of [`resolve`] bind without that proof is admitted only as
+/// Everything the scope rules of [`crate::resolver::NameResolver::resolve_site`] bind without that proof is admitted only as
 /// `possible` (its candidates kept, the owner of overloads no longer claimed): the rules read
 /// Java's structure from summary ranges and a text scanner, and two adversarial reviews found
 /// false `exact`s there (anonymous classes behind nested arguments, comments before keys and
 /// labels, class headers resolved in the body's scope, member types against a type's own name,
 /// annotations before type parameters).
 ///
-/// Pinned by: `tests/queries.rs::should_answer_exact_only_on_a_declaration_s_own_name_when_any_name_is_asked`
-/// (no tree: nothing proved) and `jfl-adapter-java`'s
+/// A proof is trusted, not re-derived: the queries cannot check a language's rules, so `exact`
+/// is as sound as its resolver's `prove` (`crate::resolver`'s documentation names what checks
+/// each trusted method). What they can check they do: a proof of a declaration that is not in
+/// the tables, or that declares another name than the site's, is dropped, and the site is
+/// admitted as if nothing proved it.
+///
+/// Pinned by: `jfl-lang-java`'s `tests/queries.rs::should_answer_exact_only_on_a_declaration_s_own_name_when_any_name_is_asked`
+/// (no tree: nothing proved), `jfl-composition`'s
 /// `tests/definitions/main.rs::should_match_javac_or_stay_possible_when_any_site_is_asked` (the tree,
-/// against javac's bindings).
-fn admit(cursor: Cursor, outcome: Outcome, proved: Option<Hit>) -> Outcome {
+/// against javac's bindings), and
+/// `queries::tests::should_not_answer_exact_when_a_resolver_proves_a_declaration_of_another_name`
+/// (the dropped proof).
+fn admit(
+    snapshot: &Snapshot,
+    file: u32,
+    cursor: Cursor,
+    outcome: Outcome,
+    proved: Option<Hit>,
+) -> Outcome {
+    let proved = proved.filter(|&hit| match cursor {
+        Cursor::Site(site) => names_the_site(snapshot, file, &site, hit),
+        Cursor::Declaration(_) => true,
+    });
     match (cursor, outcome, proved) {
         (Cursor::Declaration(_), outcome, _) => outcome,
         (Cursor::Site(_), _, Some(hit)) => Outcome::Exact(hit),
@@ -871,6 +901,16 @@ fn admit(cursor: Cursor, outcome: Outcome, proved: Option<Hit>) -> Outcome {
         }
         (Cursor::Site(_), other, None) => other,
     }
+}
+
+/// Whether `hit` is a declaration of the tables that declares the name `site` of `file` uses.
+fn names_the_site(snapshot: &Snapshot, file: u32, site: &ReferenceSite, hit: Hit) -> bool {
+    let used = snapshot.file(file).map(|f| f.summary.str(site.name));
+    let declared = snapshot
+        .file(hit.file)
+        .zip(snapshot.decl(hit))
+        .map(|(f, d)| f.summary.str(d.name));
+    used.is_some() && used == declared
 }
 
 /// A declaration hover describes.
@@ -907,7 +947,7 @@ impl Hover {
     /// The status line (plan §2.2): `exact`, `ambiguous (3 overloads)` or
     /// `unresolved: <reasons>`; ` (incomplete: …)` follows when the answer is not complete.
     ///
-    /// Pinned by: `tests/queries.rs::should_describe_the_declaration_when_hovering_a_call`.
+    /// Pinned by: `jfl-lang-java`'s `tests/queries.rs::should_describe_the_declaration_when_hovering_a_call`.
     #[must_use]
     pub fn status_line(&self) -> String {
         let reasons = || {
@@ -939,7 +979,7 @@ impl Hover {
 
 /// `jfl hover`: what [`definition`] finds, described.
 ///
-/// Pinned by `tests/queries.rs`.
+/// Pinned by `jfl-lang-java`'s `tests/queries.rs`.
 pub async fn hover<S: Sources, D: Deadline>(
     pinned: &Pinned<'_>,
     sources: &S,
@@ -988,6 +1028,7 @@ pub async fn hover<S: Sources, D: Deadline>(
 
 /// The hover description of each hit; Javadoc only from a file whose text was read.
 fn describe(
+    resolvers: &dyn NameResolvers,
     snapshot: &Snapshot,
     hits: &[Hit],
     read: &BTreeMap<u32, Arc<FileText>>,
@@ -1000,7 +1041,8 @@ fn describe(
                 let text = read.get(&hit.file)?;
                 let start = usize::try_from(javadoc.start().get()).ok()?;
                 let end = usize::try_from(javadoc.end().get()).ok()?;
-                Some(scan::javadoc_words(text.text.get(start..end)?))
+                let rules = resolvers.resolver(f.summary.language())?;
+                Some(rules.documentation(text.text.get(start..end)?))
             });
             Some(HoverDeclaration {
                 symbol: f.summary.symbol_id(hit.decl).ok(),
@@ -1010,4 +1052,193 @@ fn describe(
             })
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::resolver::{FileFacts, NameResolver, Reach};
+    use jfl_domain::{
+        Arity, ByteOffset, DeclId, DeclarationInput, Digest, KeyHasher, Modifiers, RefShape,
+        ReferenceSite, SummaryBuilder, SyntaxInputs,
+    };
+
+    struct Zero;
+
+    impl KeyHasher for Zero {
+        fn update(&mut self, _: &[u8]) {}
+
+        fn finish(self) -> Digest {
+            Digest::from_bytes([0; 32])
+        }
+    }
+
+    fn range(start: u32, end: u32) -> ByteRange {
+        ByteRange::new(ByteOffset::new(start), ByteOffset::new(end)).unwrap()
+    }
+
+    /// A resolver whose `prove` claims `claim` for every site, as a language adapter with a
+    /// wrong proof would; otherwise it knows nothing (every site a receiver of unknown type).
+    /// Local rather than the testkit's `ByNameResolver`: the testkit links its own copy of
+    /// this crate, whose trait is not this one.
+    #[derive(Debug)]
+    struct Lying {
+        claim: Hit,
+    }
+
+    impl NameResolver for Lying {
+        fn language(&self) -> Language {
+            Language::Java
+        }
+
+        fn facts(&self, _: &FileSummary) -> FileFacts {
+            FileFacts::UNKNOWN
+        }
+
+        fn provable(&self, _: &ReferenceSite, _: &str) -> bool {
+            true
+        }
+
+        fn resolve_site(
+            &self,
+            lookup: &Lookup<'_>,
+            file: u32,
+            _: &str,
+            site: &ReferenceSite,
+            _: usize,
+        ) -> Outcome {
+            let hits = lookup
+                .file(file)
+                .map(|f| lookup.declarations_named(f.summary.str(site.name)).to_vec())
+                .unwrap_or_default();
+            Outcome::Receiver {
+                hits,
+                capped: false,
+                method_ref: false,
+            }
+        }
+
+        fn prove(&self, _: &Lookup<'_>, _: u32, _: &ReferenceSite, _: &SiteSyntax) -> Option<Hit> {
+            Some(self.claim)
+        }
+
+        fn reach(&self, _: &Lookup<'_>, _: Hit) -> Reach {
+            Reach::View
+        }
+
+        fn may_use(&self, _: &Lookup<'_>, _: Hit, _: &ReferenceSite) -> bool {
+            true
+        }
+
+        fn implicit_uses(&self, _: &Lookup<'_>, _: Hit) -> bool {
+            true
+        }
+
+        fn receiver_is_this(&self, _: &str, _: usize) -> bool {
+            false
+        }
+
+        fn identifiers(&self, _: &str, _: ByteRange, _: &str) -> Vec<ByteRange> {
+            Vec::new()
+        }
+
+        fn documentation(&self, comment: &str) -> String {
+            comment.to_owned()
+        }
+    }
+
+    /// One file declaring classes `A` and `B`, with a type use of `A` at 40.
+    fn tables() -> (Snapshot, ReferenceSite) {
+        let mut builder = SummaryBuilder::new(Language::Java);
+        for (at, name) in [(0, "A"), (20, "B")] {
+            builder
+                .declaration(&DeclarationInput {
+                    kind: DeclKind::Class,
+                    modifiers: Modifiers::PUBLIC,
+                    parent: None,
+                    name,
+                    name_range: range(at, at.saturating_add(1)),
+                    range: range(at, at.saturating_add(10)),
+                    signature: name,
+                    params: &[],
+                    supertypes: &[],
+                    permits: &[],
+                    annotations: &[],
+                    javadoc: None,
+                })
+                .unwrap();
+        }
+        builder
+            .reference("A", range(40, 41), RefShape::TypeUse, Arity(0))
+            .unwrap();
+        let summary = builder.finish();
+        let site = summary.references()[0];
+        let key = SyntaxKey::derive(
+            &SyntaxInputs {
+                file: Digest::from_bytes([0; 32]),
+                grammar: "g",
+                grammar_version: "1",
+                summariser_version: 1,
+            },
+            Zero,
+        );
+        let file = FileEntry {
+            path: RelPath::new("p/A.java").unwrap(),
+            key,
+            summary: Arc::new(summary),
+        };
+        (Snapshot::new(vec![file], &|_| FileFacts::UNKNOWN), site)
+    }
+
+    #[test]
+    fn should_not_answer_exact_when_a_resolver_proves_a_declaration_of_another_name() {
+        // given: a site of `A`, and a resolver that proves it to `B` (the second declaration),
+        // then to a declaration that is not in the tables at all
+        let (snapshot, site) = tables();
+        let syntax = SiteSyntax {
+            form: crate::syntax_indexer::SiteForm::Type,
+            around: vec![crate::syntax_indexer::Around::Unit],
+            shadowed: false,
+        };
+        let claims = [
+            Hit {
+                file: 0,
+                decl: DeclId(1),
+            },
+            Hit {
+                file: 7,
+                decl: DeclId(0),
+            },
+        ];
+        for claim in claims {
+            let lying = Lying { claim };
+            let lookup = Lookup::new(&snapshot, None);
+            let outcome = lying.resolve_site(&lookup, 0, "", &site, 64);
+            let proved = lying.prove(&lookup, 0, &site, &syntax);
+            // when
+            let admitted = admit(&snapshot, 0, Cursor::Site(site), outcome, proved);
+            // then
+            assert!(
+                !matches!(admitted, Outcome::Exact(_)),
+                "{claim:?} admitted: {admitted:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn should_answer_exact_when_a_resolver_proves_a_declaration_of_the_site_s_name() {
+        // given: a site of `A`, proved to `A`
+        let (snapshot, site) = tables();
+        let claim = Hit {
+            file: 0,
+            decl: DeclId(0),
+        };
+        let lookup = Lookup::new(&snapshot, None);
+        let lying = Lying { claim };
+        let outcome = lying.resolve_site(&lookup, 0, "", &site, 64);
+        // when
+        let admitted = admit(&snapshot, 0, Cursor::Site(site), outcome, Some(claim));
+        // then
+        assert_eq!(admitted, Outcome::Exact(claim));
+    }
 }

@@ -262,7 +262,7 @@ pub struct Unlisted {
     pub why: UnlistedReason,
 }
 
-/// A listing of a root's `.java` files.
+/// A listing of a root's files of the indexed languages (`languages`: `.java` today).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Listing {
     /// Every listed file, sorted by path, each once.

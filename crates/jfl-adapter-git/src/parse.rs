@@ -77,9 +77,10 @@ pub fn names(bytes: &[u8]) -> Result<Paths, Malformed> {
     Ok(paths.finish())
 }
 
-/// `ls-files -z`, keeping `.java` files only (the pathspec already asked for them; a name that
-/// only matched it some other way is dropped here, by its bytes, before it is decoded).
-pub fn java_names(bytes: &[u8]) -> Result<Paths, Malformed> {
+/// `ls-files -z`, keeping the files of an indexed language only (`.java` today; the pathspec
+/// already asked for them; a name that only matched it some other way is dropped here, by its
+/// bytes, before it is decoded).
+pub fn indexed_names(bytes: &[u8]) -> Result<Paths, Malformed> {
     let mut paths = Paths::default();
     for record in records(bytes)? {
         if record.is_empty() {
@@ -355,7 +356,7 @@ mod tests {
         let output = b"a/B.java\0a/B.javax\0.java\0x/.java\0README\0c d/E.java\0x/\xfe.java\0";
 
         // when
-        let paths = java_names(output).unwrap();
+        let paths = indexed_names(output).unwrap();
 
         // then
         assert_eq!(strs(&paths), ["a/B.java", "c d/E.java"]);

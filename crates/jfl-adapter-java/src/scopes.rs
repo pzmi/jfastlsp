@@ -25,7 +25,7 @@
 //! differ); nor does one whose parse spends the indexer's work budget.
 //!
 //! Pinned by: `scopes::tests` (the table against the grammar, each form and frame) and
-//! `tests/definitions/main.rs` (every site of the fixture projects against javac's bindings).
+//! `jfl-composition`'s `tests/definitions/main.rs` (every site of the fixture projects against javac's bindings).
 
 use jfl_application::syntax_indexer::{Around, SiteForm, SiteSyntax};
 use jfl_domain::{ByteOffset, ByteRange};

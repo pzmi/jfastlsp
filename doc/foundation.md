@@ -49,10 +49,10 @@ the policy, or listed but absent, fails the checker.
 
 | Category | Crates (plan §6.1) | May be reached from production |
 |:--|:--|:--|
-| **pure** | `jfl-domain`, `jfl-protocol` (and `jfl-resolve` if DEC-04 adds it) | yes |
+| **pure** | `jfl-domain`, `jfl-protocol` | yes |
 | **application** | `jfl-application` | yes |
 | **support** | `jfl-process` | yes, from adapters that need it and composition |
-| **adapter** | `jfl-adapter-{fs,git,java,classfile,store,ipc,lsp,javac,gradle}` | yes |
+| **adapter** | `jfl-adapter-{fs,git,java,classfile,store,ipc,lsp,javac,gradle}`, `jfl-lang-java` (a language's resolver, no grants; plan §5.6) | yes |
 | **root** | `jfl-composition`, `jfl-cli` | yes |
 | **test_only** | `jfl-testkit`, `jfl-conformance`, `jfl-architecture` | never |
 | **tool_only** | `jfl-oracle`, `jfl-eval`, `jfl-bench`, `xtask` | never |
@@ -86,7 +86,7 @@ Plan §6.3 is the edge table. Rules over it:
 
 ### 2.3 Pure-crate restrictions
 
-Pure crates (`jfl-domain`, `jfl-protocol`, and `jfl-resolve` if it joins) are **`#![no_std]`
+Pure crates (`jfl-domain`, `jfl-protocol`) are **`#![no_std]`
 with `extern crate alloc`** (ADR 0030). In the crate's own code the compiler then refuses
 `std::fs`, `std::net`, `std::os::unix::net`, `std::process`, `std::env`, `std::thread`,
 `SystemTime`, `Instant`, the default-hashed `HashMap`/`HashSet` and `println!`/`eprintln!`/`dbg!`,

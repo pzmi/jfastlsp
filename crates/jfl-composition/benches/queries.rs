@@ -453,7 +453,7 @@ fn edits_then_queries(
         made.as_secs_f64(),
         opened.as_secs_f64()
     );
-    let cache = QueryCache::new();
+    let cache = QueryCache::new(jfl_composition::languages::resolvers());
     let mut sites = chosen.iter().cycle().skip(chosen.len() / 2);
     // The tables of the settled generation, made before the first edit (not timed).
     let (site, offset) = sites.next().ok_or("no site")?;
@@ -591,7 +591,7 @@ fn memory(
         freshness: freshness(),
     };
     let config = QueryConfig::default();
-    let cache = QueryCache::new();
+    let cache = QueryCache::new(jfl_composition::languages::resolvers());
     let deadline = ClockDeadline::new(&SystemClock, config.symbols_budget);
     let _ = block_on(workspace_symbols(
         &pinned,
@@ -756,7 +756,7 @@ fn main() -> Result<(), String> {
     let config = QueryConfig::default();
     let clock = SystemClock;
     let encoding = PositionEncoding::Utf16;
-    let cache = QueryCache::new();
+    let cache = QueryCache::new(jfl_composition::languages::resolvers());
 
     // The first query of a generation builds its name tables (`QueryCache`): timed alone.
     {
