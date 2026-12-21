@@ -179,26 +179,25 @@ pub fn definition(envelope: &WireEnvelope, echo: &Echo<'_>) -> Vec<Location> {
 }
 
 /// What `textDocument/references` sends (plan §2.5): the `exact` hits alone, or `exact` then
-/// `possible` (the envelope's superset, so a client that reads a prefix still sees the proven
-/// ones). Set per session by `initializationOptions.referencesMode` (`"exact"` | `"superset"`).
+/// `possible` (the envelope's superset, cut at the session's limit), so a client that reads a
+/// prefix still sees the proven ones. Set per session by `initializationOptions.referencesMode` (`"exact"` | `"superset"`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReferencesMode {
     /// `exact` only: what is proved, and nothing else.
     Exact,
-    /// `exact`, then every `possible` candidate.
+    /// `exact`, then the `possible` candidates, as many as the session's limit allows
+    /// ([`references_limit`]).
     Superset,
 }
 
 /// The `referencesMode` of a session whose client names none, or one this build does not know.
 ///
-/// **Provisional, pending DEC-06** (the owner, 2026-12-21): `superset` until DEC-06 decides the
-/// default from E0's numbers (plan §2.5, §9.2). Before SEM-03's resolver few sites are proved, and
-/// LSP's references carry no completeness, so `exact` would answer near-empty lists that look
-/// whole: the worst answer (ADR 0014). Read in one place, [`references_mode`]; flipping it changes
-/// this constant and its one golden, and nothing else assumes it (every other transcript names its
-/// mode).
+/// `superset` (ADR 0040, plan §2.5): before SEM-03's resolver few sites are proved, and LSP's
+/// references carry no completeness, so `exact` would answer near-empty lists that look whole:
+/// the worst answer (ADR 0014). [`DEFAULT_REFERENCES_LIMIT`] bounds what it costs. Read in one
+/// place, [`references_mode`].
 ///
-/// Pinned by: `fixtures/lsp/references-default-mode.jsonl`.
+/// Pinned by: `fixtures/lsp/references-default-mode.jsonl` and `references-default-limit.jsonl`.
 pub const DEFAULT_REFERENCES_MODE: ReferencesMode = ReferencesMode::Superset;
 
 /// The session's `referencesMode` from `initialize`'s params: `initializationOptions.referencesMode`
@@ -220,22 +219,34 @@ pub fn references_mode(initialize: &Value) -> ReferencesMode {
     }
 }
 
-/// The session's `initializationOptions.referencesLimit` (LSP-07): the most `possible` locations
-/// `textDocument/references` sends, a positive integer. Opt-in, with no default: a client that
-/// names none, or names anything but a positive integer (`0`, `-1`, `2.5`, `"50"`), gets every
-/// location, so nothing is cut that the client did not ask to cut. Read once, at `initialize`.
-/// The key sits inside `initializationOptions`, which `.lsp.json` documents (plan §2.6), so a
-/// plugin sets it with no undocumented key.
+/// The `referencesLimit` of a session whose client names none, or an invalid one: the 50 nearest
+/// `possible` locations (ADR 0040; the number's reasons are plan §2.5's). It is the server's, not
+/// a plugin's, so every client gets it. Read in one place, [`references_limit`].
 ///
-/// Pinned by: `translate::tests::should_read_the_references_limit_only_when_it_is_a_positive_integer`
-/// and `fixtures/lsp/references-limit.jsonl`.
+/// Pinned by: `fixtures/lsp/references-default-limit.jsonl`.
+pub const DEFAULT_REFERENCES_LIMIT: Option<NonZeroUsize> = NonZeroUsize::new(50);
+
+/// The most `possible` locations `textDocument/references` sends in this session, from
+/// `initializationOptions.referencesLimit`: a positive integer is that limit, `0` is no limit
+/// (`None`), and an absent or invalid one (`-1`, `2.5`, `"50"`) is [`DEFAULT_REFERENCES_LIMIT`].
+/// Only a JSON integer up to `u64::MAX` counts: a larger one, and a whole number written as a
+/// float (`50.0`), are invalid too. Read once, at `initialize`. The key sits inside
+/// `initializationOptions`, which `.lsp.json` documents (plan §2.6), so a plugin sets it with no
+/// undocumented key.
+///
+/// Pinned by: `translate::tests::should_read_the_references_limit_when_the_client_names_a_whole_number`
+/// and `fixtures/lsp/references-default-limit.jsonl`, `references-no-limit.jsonl`,
+/// `references-limit.jsonl`.
 #[must_use]
 pub fn references_limit(initialize: &Value) -> Option<NonZeroUsize> {
-    initialize
+    match initialize
         .pointer("/initializationOptions/referencesLimit")
         .and_then(Value::as_u64)
-        .and_then(|n| usize::try_from(n).ok())
-        .and_then(NonZeroUsize::new)
+    {
+        // A number past `usize` is past any list's length too.
+        Some(limit) => NonZeroUsize::new(usize::try_from(limit).unwrap_or(usize::MAX)),
+        None => DEFAULT_REFERENCES_LIMIT,
+    }
 }
 
 /// What `textDocument/references` sends, and what it left out.
@@ -342,9 +353,11 @@ pub fn implementation(envelope: &WireEnvelope, echo: &Echo<'_>) -> Vec<Location>
 /// Javadoc, and the hovered name's range. In `superset` `mode` with a `limit` below the summary's
 /// `possible` count, the summary says `textDocument/references` may cut its list (LSP-07): "may",
 /// since hover's count includes candidates the references query reads and can drop, so hover
-/// cannot know the cut; in `exact` mode references sends no `possible`, so nothing is said.
+/// cannot know the cut; in `exact` mode references sends no `possible`, so nothing is said. The
+/// summary's `complete` is about the counted sites, so it stands beside the note.
 ///
-/// Pinned by: `translate::tests::should_carry_the_daemon_s_status_line_when_hover_is_translated`
+/// Pinned by: `translate::tests::should_carry_the_daemon_s_status_line_when_hover_is_translated`,
+/// `translate::tests::should_say_the_list_may_be_cut_when_hover_s_counts_are_complete`
 /// and `crates/jfl-composition/tests/daemon.rs::should_carry_the_protocol_s_status_line_when_hover_is_asked_over_lsp`.
 #[must_use]
 pub fn hover(result: &HoverResult, mode: ReferencesMode, limit: Option<NonZeroUsize>) -> Value {
@@ -1164,17 +1177,53 @@ mod tests {
     }
 
     #[test]
-    fn should_read_the_references_limit_only_when_it_is_a_positive_integer() {
+    fn should_say_the_list_may_be_cut_when_hover_s_counts_are_complete() {
+        // given: a complete answer with one `possible` site more than the default limit
+        let json = format!(
+            r#"{{"schema_version":{{"major":1,"minor":0}},"position_encoding":"utf-16",{VIEW},"range":[40,16,40,22],"target":{{"symbol":"a.B#charge(Money)","status":"exact"}},"signature":null,"documentation":null,"module":null,"references":{{"exact":12,"possible":51,"complete":true}},"unresolved":null,"status":"exact"}}"#
+        );
+        let found: HoverResult = serde_json::from_str(&json).unwrap();
+        let text = |limit| {
+            hover(&found, ReferencesMode::Superset, limit)
+                .pointer("/contents/value")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        };
+
+        // when
+        let by_default = text(DEFAULT_REFERENCES_LIMIT);
+        let unlimited = text(None);
+
+        // then: `complete` is said of the counts, and the cut of the list, never one for the other
+        assert_eq!(
+            by_default.as_deref(),
+            Some(
+                "`exact`\n\nreferences: 12 exact, 51 possible, complete (textDocument/references may cut them: it sends at most 50 possible, nearest first: referencesLimit)"
+            )
+        );
+        assert_eq!(
+            unlimited.as_deref(),
+            Some("`exact`\n\nreferences: 12 exact, 51 possible, complete")
+        );
+    }
+
+    #[test]
+    fn should_read_the_references_limit_when_the_client_names_a_whole_number() {
         // given
         let named =
             |limit: Value| serde_json::json!({"initializationOptions": {"referencesLimit": limit}});
         let asked = [
-            named(Value::from(50)),
+            named(Value::from(7)),
             named(Value::from(1)),
             named(Value::from(0)),
             named(Value::from(-3)),
             named(Value::from(2.5)),
             named(Value::from("50")),
+            named(Value::from(7.0)),
+            serde_json::from_str(
+                r#"{"initializationOptions": {"referencesLimit": 18446744073709551616}}"#,
+            )
+            .unwrap(),
             serde_json::json!({"initializationOptions": {"referencesMode": "superset"}}),
             serde_json::json!({}),
         ];
@@ -1185,10 +1234,23 @@ mod tests {
             .map(|params| references_limit(params).map(NonZeroUsize::get))
             .collect();
 
-        // then: only a positive integer cuts; anything else sends every location
+        // then: `0` alone lifts the limit; an invalid or absent one is the default
+        let default = DEFAULT_REFERENCES_LIMIT.map(NonZeroUsize::get);
+        assert_eq!(default, Some(50));
         assert_eq!(
             limits,
-            [Some(50), Some(1), None, None, None, None, None, None]
+            [
+                Some(7),
+                Some(1),
+                None,
+                default,
+                default,
+                default,
+                default,
+                default,
+                default,
+                default
+            ]
         );
     }
 

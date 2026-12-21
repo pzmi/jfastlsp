@@ -30,7 +30,8 @@
 //!   lengths and the bytes of `textDocument/references`' JSON result in each `referencesMode`, p50,
 //!   p95 and max (the token cost of a long `possible` list); and, with the `possible` hits ranked
 //!   by proximity as a `superset` session of `jfl lsp` asks (LSP-07), the bytes of that result with
-//!   each `referencesLimit` of [`LIMITS`], how many answers each cuts, and how the hits fall into
+//!   each `referencesLimit` of [`LIMITS`] and with the defaults (DEC-06: what a client that sets no
+//!   option gets), how many answers each cuts, and how the hits fall into
 //!   the proximity groups; the query is timed with and without the ranks ("query alone" without,
 //!   as before LSP-07; "possible ranked by proximity" with);
 //! - **implementations** (LSP-03) at picked type declarations, at those of types whose name is
@@ -304,17 +305,19 @@ fn sizes_line(label: &str, sizes: &[Sized]) -> String {
 }
 
 /// The `initializationOptions.referencesLimit` values reported (LSP-07): what `superset` costs
-/// with each, for DEC-06 to weigh beside `exact` and `superset` alone.
+/// with each, beside `exact`, `superset` whole and the server's defaults.
 const LIMITS: [usize; 3] = [25, 50, 100];
 
-/// A references answer as `jfl lsp` sends it with each of [`LIMITS`] (LSP-07): the bytes of the
-/// LSP result in `superset` mode, the nearest `possible` hits kept, and how its `possible` hits
-/// fall into the proximity groups (the asked file, its package, files importing the declaring
-/// type, the rest, none ranked).
+/// A references answer as `jfl lsp` sends it with each of [`LIMITS`] (LSP-07) and to a client that
+/// sets no option (DEC-06): the bytes of the LSP result in `superset` mode, the nearest `possible`
+/// hits kept, and how its `possible` hits fall into the proximity groups (the asked file, its
+/// package, files importing the declaring type, the rest, none ranked).
 #[derive(Default, Clone, Copy)]
 struct Limited {
     bytes: [usize; 3],
     cut: [bool; 3],
+    default_bytes: usize,
+    default_cut: bool,
     groups: [usize; 5],
 }
 
@@ -335,6 +338,15 @@ impl Limited {
                 *c = sent.cut.is_some();
             }
         }
+        let unset = serde_json::Value::Null;
+        let sent = translate::references(
+            &wire,
+            translate::references_mode(&unset),
+            translate::references_limit(&unset),
+            &echo,
+        );
+        out.default_bytes = serde_json::to_vec(&sent.locations).map_or(0, |b| b.len());
+        out.default_cut = sent.cut.is_some();
         for hit in envelope.possible() {
             let group = match hit.proximity {
                 Some(Proximity::SameFile) => 0,
@@ -361,7 +373,8 @@ fn stat_of(values: &[usize]) -> String {
     )
 }
 
-/// The lines of [`Limited`]: bytes per limit, how many answers each cut, the proximity groups.
+/// The lines of [`Limited`]: bytes per limit and by default, how many answers each cut, the
+/// proximity groups.
 fn limited_lines(label: &str, limited: &[Limited]) -> Vec<String> {
     let mut lines = Vec::new();
     for (at, limit) in LIMITS.iter().enumerate() {
@@ -379,6 +392,13 @@ fn limited_lines(label: &str, limited: &[Limited]) -> Vec<String> {
             limited.len()
         ));
     }
+    let bytes: Vec<usize> = limited.iter().map(|l| l.default_bytes).collect();
+    lines.push(format!(
+        "{label}, default (no initializationOptions): LSP bytes {}; {} of {} answers cut",
+        stat_of(&bytes),
+        limited.iter().filter(|l| l.default_cut).count(),
+        limited.len()
+    ));
     let group = |at: usize| -> String {
         let v: Vec<usize> = limited
             .iter()

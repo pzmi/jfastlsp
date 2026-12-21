@@ -539,7 +539,7 @@ For each references answer above, and for fifty seeded type declarations and fif
 | implementations, methods | 0, 0, 0 | 0, 1, 8 | 2, 2, 2 | 2, 244, 1,992 | 3.2, 5.5 ms |
 | implementations, widely used types (200+ sites) | 0, 1, 16 | 1, 300, 300 | 2, 245, 3,951 | 236, 73,294, 73,321 | 9.6, 75.7 ms |
 
-Before SEM-03's resolver almost every reference to a widely used name is `possible`: `exact` mode answers `[]` (2 bytes) for those, and `superset` costs about 9k tokens at the median and 33k at p95. That trade is DEC-06's, from E0; the default is provisionally `superset` (plan §2.5). The implementation rows are the reviews' fixes (same day): local and lambda-body classes, which have no recorded header, are listed as `possible` from every file that uses the type's name, read as code with comments and literals blanked, so each answer reads those files (types p50 1.2 to 3.6 ms, p95 4.2 to 7.4 ms). The widely used types row (the 50 seeded picks among types whose name 200 or more sites use) is that cost's worst case, like references to a common name: p95 76 ms, inside plan §1.7's `refs` row (p95 300 ms).
+Before SEM-03's resolver almost every reference to a widely used name is `possible`: `exact` mode answers `[]` (2 bytes) for those, and `superset` costs about 9k tokens at the median and 33k at p95. DEC-06 settled that trade on 2026-12-21: `superset`, with `possible` cut to the 50 nearest by default (ADR 0040, plan §2.5; the "default" row below). The `superset` column here is the whole list, which a client gets with `referencesLimit` 0. The implementation rows are the reviews' fixes (same day): local and lambda-body classes, which have no recorded header, are listed as `possible` from every file that uses the type's name, read as code with comments and literals blanked, so each answer reads those files (types p50 1.2 to 3.6 ms, p95 4.2 to 7.4 ms). The widely used types row (the 50 seeded picks among types whose name 200 or more sites use) is that cost's worst case, like references to a common name: p95 76 ms, inside plan §1.7's `refs` row (p95 300 ms).
 
 #### A cut list: `referencesLimit` and the proximity order (LSP-07, `just bench-queries`)
 
@@ -548,10 +548,13 @@ For the same references answers, asked as a `superset` session of `jfl lsp` asks
 | common names (200+ sites), 50 answers | bytes (p50, p95, max) | about tokens (p50, p95) | answers cut |
 |:--|--:|--:|--:|
 | `exact` mode | 2, 2, 456 | 0, 0 | — |
-| `superset` | 35,694, 133,978, 362,716 | 8.9k, 33.5k | — |
+| `superset` whole (`referencesLimit` 0) | 35,694, 133,978, 362,716 | 8.9k, 33.5k | — |
 | `superset`, `referencesLimit` 25 | 5,714, 6,278, 6,545 | 1.4k, 1.6k | 37 |
 | `superset`, `referencesLimit` 50 | 11,267, 12,268, 12,673 | 2.8k, 3.1k | 34 |
 | `superset`, `referencesLimit` 100 | 22,653, 24,321, 24,559 | 5.7k, 6.1k | 30 |
+| **default** (no `initializationOptions`, DEC-06) | 11,267, 12,268, 12,673 | 2.8k, 3.1k | 34 |
+
+The default row was added and the bench rerun with DEC-06 (2026-12-21, 4 vCPU Xeon @ 2.30 GHz, another lane building beside it, one run): every size above repeated, and the default equals `referencesLimit` 50, on the rare names too (721, 2,134, 2,243 bytes, none cut). The ranked query took p50 4.2 ms, p95 26.8 ms on common names and 1.1, 2.6 ms on rare ones, within the noise of LSP-07's run: the cut is made after the query.
 
 The rare names (1 to 10 sites, `possible` max 9) are never cut. The common names' `possible` hits by group (p50, p95, max): the asked file 1, 60, 60; its package 10, 148, 171; files importing the declaring type 0, 269, 1,371; the rest 0, 486, 551. The query asked with and without the ranks, in turns (each order first on half the picks, since the second finds the texts read): common names p50 3.6 and 4.3 ms, p95 37 and 47 ms; rare names p50 1.0 and 1.2 ms, p95 2.8 and 4.7 ms; the ranking (a package comparison and an import scan per candidate file) is below the run's noise (the same picks before LSP-07, unranked: 5.8, 31.0 ms and 1.3, 3.4 ms). In the bench's output "references, X, query alone" keeps its meaning from before LSP-07, the unranked query, and "query alone, possible ranked by proximity" is the ranked one. What the agent reads may be smaller than the JSON: Claude Code formats a `findReferences` result itself (`doc/plugins.md`).
 

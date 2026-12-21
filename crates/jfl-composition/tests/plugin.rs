@@ -9,6 +9,7 @@
 //! It lives in `jfl-composition`, the crate that may name both `jfl-application`'s registry and
 //! the daemon's languages, and reads the files at compile time.
 
+use jfl_adapter_lsp::translate::DEFAULT_REFERENCES_LIMIT;
 use jfl_application::INDEXED_LANGUAGES;
 use jfl_domain::Language;
 use serde_json::{Map, Value};
@@ -17,6 +18,7 @@ const LSP_JSON: &str = include_str!("../../../plugin/lsp/.lsp.json");
 const MANIFEST: &str = include_str!("../../../plugin/lsp/.claude-plugin/plugin.json");
 const LSP_JSON_UNKNOWN_KEY: &str = include_str!("fixtures/plugin/lsp-unknown-key.json");
 const MANIFEST_UNKNOWN_FIELD: &str = include_str!("fixtures/plugin/manifest-unknown-field.json");
+const SKILL: &str = include_str!("../../../plugin/lsp/skills/navigate/SKILL.md");
 const CLI_MANIFEST: &str = include_str!("../../jfl-cli/Cargo.toml");
 const CLI_MAIN: &str = include_str!("../../jfl-cli/src/main.rs");
 
@@ -59,9 +61,10 @@ const MANIFEST_FIELDS: [&str; 8] = [
     "keywords",
 ];
 
-/// The `initializationOptions` the plugin must not set (the owner, 2026-12-21): both are
-/// provisional until DEC-06, and a user names them in their own copy of the entry.
-const UNDECIDED_OPTIONS: [&str; 2] = ["referencesMode", "referencesLimit"];
+/// The `initializationOptions` the plugin leaves out (ADR 0040): their defaults are the server's,
+/// the same for every client, so a copy here could only drift from them. A user who wants another
+/// value names it in their own copy of the entry.
+const SERVER_DEFAULTED_OPTIONS: [&str; 2] = ["referencesMode", "referencesLimit"];
 
 /// The LSP language identifier of each indexed language (LSP 3.17's `TextDocumentItem` table). An
 /// exhaustive `match`, so a new [`Language`] fails to compile here until its id is chosen.
@@ -275,12 +278,12 @@ fn should_map_exactly_the_indexed_extensions_when_the_lsp_plugin_attaches_jfl() 
 }
 
 #[test]
-fn should_set_no_undecided_option_when_the_lsp_plugin_starts_jfl() {
+fn should_leave_the_references_options_to_the_server_when_the_lsp_plugin_starts_jfl() {
     // given
     let server = jfl_server().unwrap();
 
     // when
-    let set: Vec<&str> = UNDECIDED_OPTIONS
+    let set: Vec<&str> = SERVER_DEFAULTED_OPTIONS
         .into_iter()
         .filter(|option| {
             ["initializationOptions", "settings"].iter().any(|key| {
@@ -294,6 +297,45 @@ fn should_set_no_undecided_option_when_the_lsp_plugin_starts_jfl() {
 
     // then
     assert_eq!(set, Vec::<&str>::new());
+}
+
+#[test]
+fn should_describe_itself_within_the_listing_s_cap_when_the_lsp_plugin_s_skill_is_read() {
+    // given: the frontmatter, the only part Claude Code puts in context before the skill is used
+    let (frontmatter, body) = SKILL
+        .strip_prefix("---\n")
+        .and_then(|rest| rest.split_once("\n---\n"))
+        .unwrap();
+
+    // when
+    let fields: Vec<(&str, &str)> = frontmatter
+        .lines()
+        .map(|line| line.split_once(": ").unwrap())
+        .collect();
+
+    // then: one field, one line, under the documented 1,536 characters
+    assert_eq!(fields.len(), 1);
+    assert!(
+        fields
+            .iter()
+            .all(|(key, value)| *key == "description" && value.chars().count() <= 1536)
+    );
+    assert!(!body.trim().is_empty());
+}
+
+#[test]
+fn should_state_the_server_s_default_limit_when_the_lsp_plugin_s_skill_guides_an_agent() {
+    // given
+    let limit = DEFAULT_REFERENCES_LIMIT.unwrap();
+
+    // when
+    let stated = SKILL.contains(&format!("at most the {limit} nearest"));
+
+    // then
+    assert!(
+        stated,
+        "the skill does not say `at most the {limit} nearest`"
+    );
 }
 
 #[test]

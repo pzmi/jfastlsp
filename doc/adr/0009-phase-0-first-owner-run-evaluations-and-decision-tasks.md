@@ -4,7 +4,7 @@ Date: 2026-11-16
 
 ## Status
 
-Accepted (owner, 2026-11-17); amended 2026-11-16.
+Accepted (owner, 2026-11-17); amended 2026-11-16. Superseded by [0040](0040-lsp-is-best-effort-the-cli-is-the-complete-interface.md) in part, for deciding `referencesMode` from E0 (2026-12-21).
 
 ## Context
 

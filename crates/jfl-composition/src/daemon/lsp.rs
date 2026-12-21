@@ -63,11 +63,13 @@
 //!   `textDocument/references` the `exact` hits, then in `superset` mode the `possible` ones
 //!   ([`translate::references`]; the mode is the client's `initializationOptions.referencesMode`
 //!   or [`translate::DEFAULT_REFERENCES_MODE`], read once at `initialize`), the `possible` ones
-//!   nearest the asked position first (the daemon ranks them when asked, `proximity`) and, with
-//!   the client's opt-in `initializationOptions.referencesLimit`, at most that many of them, the
-//!   cut said by `window/showMessage` before the result (not once the request is cancelled) and,
-//!   as a bound, in `superset` mode's hover counts (LSP-07; pinned by
-//!   `fixtures/lsp/references-proximity.jsonl` and `references-limit.jsonl`);
+//!   nearest the asked position first (the daemon ranks them when asked, `proximity`) and at most
+//!   the session's limit of them (`initializationOptions.referencesLimit`, `0` for no limit, or
+//!   [`translate::DEFAULT_REFERENCES_LIMIT`]; `exact` is never cut, ADR 0040), the cut said
+//!   by `window/showMessage` before the result (not once the request is cancelled) and, as a
+//!   bound, in `superset` mode's hover counts (LSP-07; pinned by
+//!   `fixtures/lsp/references-proximity.jsonl`, `references-limit.jsonl`,
+//!   `references-default-limit.jsonl` and `references-no-limit.jsonl`);
 //!   `textDocument/implementation` `exact` then `possible`; `textDocument/hover` Markdown with the
 //!   daemon's status line, LSP's only completeness channel; `textDocument/documentSymbol` the
 //!   document's declarations, nested; `workspace/symbol` the worktree of `initialize`'s `rootUri`
@@ -179,7 +181,8 @@ impl Navigation {
 struct Initialized {
     /// What `textDocument/references` sends ([`translate::references_mode`]).
     references: ReferencesMode,
-    /// The most `possible` locations it sends ([`translate::references_limit`]); `None`: all.
+    /// The most `possible` locations it sends ([`translate::references_limit`]); `None`: all,
+    /// which only a client that names `0` gets.
     limit: Option<NonZeroUsize>,
     /// The worktree `workspace/symbol` searches ([`translate::workspace_root`]).
     root: Option<DocumentUri>,

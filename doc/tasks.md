@@ -83,7 +83,7 @@ CLI carrier), **SEM-07** (M4),
 | DEC-03 | Storage tier (from E1) | EVAL-05 | deep | S |  | DEC-04, DEC-05, DEC-06, EVAL-09 |
 | DEC-04 | Resolver and the SCIP baseline (from E2) | EVAL-09 | deep | S |  | DEC-03, DEC-05, DEC-06 |
 | DEC-05 | Semantic diagnostics in v1 (from E3) | EVAL-10 | deep | S |  | DEC-03, DEC-04, DEC-06 |
-| DEC-06 | `referencesMode` default and operation priority (from E0) | EVAL-04, LSP-06's (owner) E0 rerun | deep | S |  | DEC-03, DEC-04, DEC-05 |
+| DEC-06 | `referencesMode` default (decided 2026-12-21) and operation priority (from E0) | EVAL-04 | deep | S |  | DEC-03, DEC-04, DEC-05 |
 | DEC-02 | Go/no-go memo, the kill criterion and the speed targets | DEC-03, DEC-04, DEC-05, DEC-06, DEC-07, EVAL-06, BENCH-03 | deep | M | ⛳ | — |
 | IDX-01 | Domain: paths, positions and encodings | DEC-02; started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton | standard | M |  | IDX-04, FORMAL-03 |
 | IDX-02 | Domain: summaries, symbols, cache keys, the envelope | IDX-01; started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton | deep | M |  | IDX-04, FORMAL-04 |
@@ -114,11 +114,13 @@ CLI carrier), **SEM-07** (M4),
 | IDX-28 | A watch's `try_next` off the daemon's runtime thread: `settle` and the mount-table read (IDX-22's review) | IDX-22 | standard | S |  | IDX-23, IDX-24, IDX-25, IDX-27 |
 | LSP-01 | LSP adapter on `lsp-server` and the LSP conformance harness | IDX-03; started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton | deep | L |  | IDX-09, IDX-10 |
 | LSP-02 | `jfl lsp`: lifecycle, encodings, document sync, deadlines | LSP-01, IDX-12 | deep | L |  | IDX-11 |
-| LSP-03 | Navigation methods (`referencesMode` default provisionally `superset`, DEC-06 decides it) | LSP-02, IDX-11 | standard | L |  | LSP-04 |
+| LSP-03 | Navigation methods (`referencesMode` default `superset`, DEC-06) | LSP-02, IDX-11 | standard | L |  | LSP-04 |
 | LSP-04 | Syntax diagnostics and the coordinator (diagnostics driver) | LSP-02, FORMAL-05 | deep | L |  | LSP-03, LSP-05 |
 | LSP-05 | LSP plugin and `.lsp.json` | LSP-03 | standard | M |  | LSP-04 |
-| LSP-07 | `references` list sizes: an opt-in limit, `possible` by proximity, the client's handling | LSP-03 | standard | M |  | LSP-04, LSP-05 |
-| LSP-06 | M1 gate suite and the blocking bench gate | LSP-03, LSP-04, LSP-05, LSP-07, IDX-19, IDX-21, IDX-22, DEC-06 | deep | M | ⛳ | — |
+| LSP-07 | `references` list sizes: a limit, `possible` by proximity, the client's handling | LSP-03 | standard | M |  | LSP-04, LSP-05 |
+| LSP-08 | `textDocument/implementation`: a limit for long lists | LSP-07, DEC-06's first half | standard | S |  | any |
+| LSP-09 | Say it over LSP when a `references` or `implementation` list missed sites | LSP-07 | standard | S |  | any |
+| LSP-06 | M1 gate suite and the blocking bench gate | LSP-03, LSP-04, LSP-05, LSP-07, IDX-19, IDX-21, IDX-22 | deep | M | ⛳ | — |
 | IDX-13 | `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls` | LSP-06 | standard | M |  | — |
 | IDX-14 | CLI plugin, skill, `AGENTS.md` and cloud setup | IDX-13 | standard | M |  | — |
 | IDX-15 | M2 gate: the CLI carrier | IDX-14 | standard | M | ⛳ | — |
@@ -1750,25 +1752,45 @@ target repository is private, only aggregated reports under `doc/eval/` are comm
 - **Impact:** none (decision).
 
 #### DEC-06: `referencesMode` default and operation priority (from E0)
-- **Depends on:** EVAL-04, LSP-06's (owner) E0 rerun item (the three-way numbers it decides from; the rest of LSP-06 waits on this decision). **Model:** deep. **Size:** S. **Parallel with:** DEC-03, DEC-04, DEC-05.
-- **Cites:** plan §2.5, §9.2; ADR 0034.
-- A draft ADR (Proposed): the `referencesMode` default, the order in which LSP operations and CLI
-  subcommands are built, and changes to the skill text, from `doc/eval/e0-results.md`.
-- Gates LSP-06 (the M1 gate), not LSP-03: LSP-03 ships a provisional `superset` default (the
-  owner, 2026-12-21), which this decision confirms or flips.
-- The token cost to weigh: common names cost about 9k, 33k and 90k tokens at p50, p95 and max
+- **Depends on:** EVAL-04 (the open half; the first half is decided and waits on nothing). **Model:** deep. **Size:** S. **Parallel with:** DEC-03, DEC-04, DEC-05.
+- **Cites:** plan §2.4, §2.5, §9.2; ADR 0034, ADR 0040.
+- Two halves. **First, the `referencesMode` default: decided** (below). **Second, the operation
+  priority** (the order in which LSP operations and CLI subcommands are built), and with it the
+  CLI's skill text: **open**, the owner's, from `doc/eval/e0-results.md`. The LSP plugin's skill
+  text is settled with the first half.
+- **Decided (first half):** 2026-12-21 (owner, on an advisor's recommendation; ADR 0040).
+  - `superset` is the default, no longer provisional. `exact` is never cut; `possible` is cut to
+    the 50 nearest by default.
+  - The default is the server's, for every client (`translate::DEFAULT_REFERENCES_LIMIT`).
+    `initializationOptions.referencesLimit`: absent or invalid is the default, `0` is no limit, a
+    positive integer is that limit.
+  - LSP is best effort; the CLI is the complete, labelled interface. Hover on the declaration is
+    the documented channel for the counts and for saying that the list may be cut.
+  - The CLI's compact output shrinks an oversized answer to counts per file and then to a total,
+    always labelled; `--json` is never cut (plan §2.4; IDX-13 builds it).
+  - The LSP plugin ships short guidance for agents (`plugin/lsp/skills/navigate/SKILL.md`).
+  - LSP-06's (owner) E0 rerun confirms the decision instead of preceding it.
+- **What reopens the first half:**
+  - the client delivers long lists whole, and an uncapped E0 arm clearly beats the capped one;
+  - E0 failures traced to sites beyond the cut;
+  - the client renders about 10 to 15 tokens per location rather than about 56 (a longer list
+    would then cost what 50 was chosen to cost);
+  - SEM-03 shows `exact` lists in the tens of thousands of tokens (`exact` is never cut).
+- The token cost that was weighed: common names cost about 9k, 33k and 90k tokens at p50, p95 and max
   under `superset`, and `exact` mode answers `[]` at p95, before SEM-03 (`doc/bench/README.md`,
-  the list sizes; LSP-03's Done). LSP-07 adds an opt-in limit and the proximity order, and
-  LSP-06's (owner) E0 rerun measures `exact`, `superset` and `superset` with that limit: this
-  decision reads those three; the post-SEM-03 sizes come later (SEM-03's card) and may reopen it.
+  the list sizes; LSP-03's Done). LSP-07 added the limit and the proximity
+  order; the post-SEM-03 sizes come later (SEM-03's card) and may reopen it.
   LSP-07's sizes on small (common names, p50 and p95): `superset` with `referencesLimit` 25, 50
   and 100 costs about 1.4k and 1.6k, 2.8k and 3.1k, 5.7k and 6.1k tokens, cutting 37, 34 and 30
   of 50 answers (LSP-07's Done); whether Claude Code truncates a long list itself, and shows the
   cut's `window/showMessage`, is LSP-07's (owner) check (`doc/plugins.md`).
 - **Accept:**
-  - [ ] the draft ADR committed
-  - [ ] (owner) decided; the Decisions table updated
-- **Impact:** none (decision).
+  - [x] (owner) the first half decided: ADR 0040; plan §2.5 and the Decisions table (plan §14) updated
+  - [x] the default built and pinned: `fixtures/lsp/references-default-limit.jsonl` (no `initializationOptions`, 53 possible, the 50 nearest sent, the cut said twice), `references-no-limit.jsonl` (`referencesLimit` 0, all 53), `translate::tests::should_read_the_references_limit_when_the_client_names_a_whole_number`, `::should_say_the_list_may_be_cut_when_hover_s_counts_are_complete`
+  - [x] the LSP plugin's guidance ships by a documented mechanism, its number held to the constant (`crates/jfl-composition/tests/plugin.rs::should_state_the_server_s_default_limit_when_the_lsp_plugin_s_skill_guides_an_agent`; `doc/plugins.md`)
+  - [ ] the second half's draft ADR committed, if it needs one (ADR 0038)
+  - [ ] (owner) the operation priority decided; the Decisions table updated
+- **Impact:** LSP capabilities (references cut by default); distribution (the plugin's skill); fixtures; bench (`queries`).
 
 #### DEC-02: ⛳ Go/no-go memo, the kill criterion and the speed targets
 - **Depends on:** DEC-03, DEC-04, DEC-05, DEC-06, DEC-07, EVAL-06, BENCH-03. **Model:** deep. **Size:** M. **Parallel with:** none.
@@ -4257,6 +4279,7 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   `referencesMode` default is provisionally `superset` (`exact` ∪ `possible`, `exact` first),
   one named constant read in one place and pinned by one transcript, so DEC-06's answer changes
   that constant and that golden only. DEC-06 stays the owner's and moves to LSP-06's dependencies.
+  (DEC-06 decided it the same day: `superset`, no longer provisional.)
 - `textDocument/definition`, `references` (`referencesMode` with the provisional default; `exact` first),
   `hover` (status line), `documentSymbol`, `workspace/symbol`, `implementation`; the
   implementation query in the application (proved subtype edges `exact`, unresolved supertypes
@@ -4490,6 +4513,8 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   `initializationOptions.referencesMode`. The same holds for LSP-07's opt-in
   `initializationOptions.referencesLimit` (orchestrator, 2026-12-21, from LSP-07's review): the
   plugin sets no limit, since DEC-06 decides whether one ships.
+  (2026-12-21, DEC-06: a limit ships, in the server; the plugin still sets neither option, since
+  it relies on the server's defaults, and gains a skill for agents.)
 - `plugin/lsp/` (the LSP-only plugin with `.lsp.json` using only the documented keys of plan §2.6;
   the CLI plugin of IDX-14 later carries the same entry); a test that checks `.lsp.json` against the
   documented key list; coexistence with `jdtls-lsp` investigated and
@@ -4528,9 +4553,13 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
     (a `marketplace.json` belongs with the release, REL-06, or IDX-14's CLI plugin).
 - **Impact:** distribution.
 
-#### LSP-07: `references` list sizes: an opt-in limit, `possible` by proximity, the client's handling
+#### LSP-07: `references` list sizes: a limit, `possible` by proximity, the client's handling
 - **Depends on:** LSP-03. **Model:** standard. **Size:** M. **Parallel with:** LSP-04, LSP-05.
 - **Cites:** plan §2.1, §2.5; ADR 0014, ADR 0034.
+- **Note (2026-12-21, DEC-06):** the opt-in limit became a default: a client that names no
+  `referencesLimit` gets the 50 nearest, and `0`, read below as "no limit" for being invalid, is
+  now the documented way to ask for every location; other invalid values mean the default. The
+  text below is LSP-07 as it was built.
 - **Why:** LSP-03's list sizes (`doc/bench/README.md`) put `superset` at about 9k, 33k and 90k
   tokens for common names (p50, p95, max) before SEM-03, while `exact` mode answers `[]` at p95.
   This card builds the middle way (a limit, and an order that keeps the likeliest under it) and
@@ -4572,7 +4601,7 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
 - **Reuse considered:** none: the ranks need the daemon's summaries; `std`'s stable sort orders
   them.
 - **Accept:**
-  - [x] `referencesLimit` read once at `initialize`, absent means no cut; a transcript with and one without it (`fixtures/lsp/references-limit.jsonl`: limit 2, the declaration and the proved call kept, the two nearest of five possible sent, the `window/showMessage` warning before the result, hover's counts saying it may cut, a list within the limit uncut and unannounced; `fixtures/lsp/references-proximity.jsonl` without one sends all six; `translate::tests::should_read_the_references_limit_only_when_it_is_a_positive_integer`, `::should_send_the_nearest_possible_hits_first_and_cut_only_them_when_a_limit_is_set`)
+  - [x] `referencesLimit` read once at `initialize`, absent means no cut; a transcript with and one without it (`fixtures/lsp/references-limit.jsonl`: limit 2, the declaration and the proved call kept, the two nearest of five possible sent, the `window/showMessage` warning before the result, hover's counts saying it may cut, a list within the limit uncut and unannounced; `fixtures/lsp/references-proximity.jsonl` without one sends all six; `translate::tests::should_read_the_references_limit_only_when_it_is_a_positive_integer`, since DEC-06 `should_read_the_references_limit_when_the_client_names_a_whole_number`, `::should_send_the_nearest_possible_hits_first_and_cut_only_them_when_a_limit_is_set`)
   - [x] `possible` in proximity order; a transcript pins each group's place (`fixtures/lsp/references-proximity.jsonl` over the fixture worktree's `src/demo/{near,a,b}/`: the files sort `a/`, `b/`, `near/Door`, `near/Porch` by URI and are sent `Door`, `Porch`, `b/Visitor` (imports `Door`), `a/Stranger`; asked at an unproved use in `Porch`, `Porch`, then `Door`, then the rest in file order; the ranks themselves, with static, nested-type and on-demand imports and a look-alike import, in `crates/jfl-composition/tests/definitions/references.rs::should_rank_possible_references_by_proximity_when_asked`; protocol goldens `jfl.references.request.proximity.json`, `jfl.references.response.proximity.json`, `tests/compat.rs::should_read_proximity_as_absent_when_it_is_not_sent_and_write_it_only_when_asked`)
   - [x] the client's truncation and `showMessage` handling recorded, with how it was checked (`doc/plugins.md`: from Claude Code's plugins and tools references, read 2026-12-21, and a static reading of the installed 2.1.353 binary's strings: `initializationOptions` is a documented key; bodies up to 32 MiB; no documented size limit for the LSP tool's results; no `window/showMessage` handler string found, so hover's counts say the cut too; the run that confirms it is the (owner) item below)
   - [ ] (owner) a Claude Code run on the small corpus confirms whether a long `findReferences` result is truncated (and at what size) and whether the `window/showMessage` warning reaches the agent (`doc/plugins.md`'s owner-side check)
@@ -4593,7 +4622,8 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   (owner) rerun and DEC-06's, not this card's (the bench reports 25, 50 and 100); the ranks are
   by file, not by distance inside the asked file or by the module graph (M3's project model could
   add "same module" between the package and the importers); `textDocument/implementation` keeps
-  the envelope's order and no limit (its lists are short but for widely used types, p95 300);
+  the envelope's order and no limit (its lists are short but for widely used types, p95 300;
+  LSP-08);
   `Near::of` ranks each candidate, not each file, scanning its file's imports: a per-file memo is
   a one-liner if medium or large show a cost (LOW; measure on medium); files in the declaring
   type's own package, when it is not the asked file's, rank `elsewhere` though they need no
@@ -4602,8 +4632,51 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   version change); application (the references query's ranks); fixtures (LSP transcripts, the
   fixture worktree, protocol goldens); bench (`queries`).
 
+#### LSP-08: `textDocument/implementation`: a limit for long lists
+- **Depends on:** LSP-07, DEC-06's first half (ADR 0040). **Model:** standard. **Size:** S. **Parallel with:** any.
+- **Cites:** plan §2.2, §2.5; ADR 0014, ADR 0040.
+- **Why:** DEC-06 cut `textDocument/references` by default; `textDocument/implementation` still
+  sends every location, in the envelope's order. Its lists are short but for widely used types:
+  `possible` p95 and max 300 locations, about 73 KB of LSP JSON (`doc/bench/README.md`, LSP-03's
+  sizes on small), several times what a cut references list costs.
+- Decide from the sizes whether `possible` gets the same treatment (cut by default, nearest
+  first, `exact` never cut), whether it shares `referencesLimit` or has its own option, and where
+  the cut is said: hover's counts are of references, so a cut implementation list has no
+  completeness channel but `window/showMessage` today. The ranks of LSP-07 are the references
+  query's; the implementation query has none. Golden first.
+- **Reuse considered:** `translate::references`' cut and `jfl_domain::Proximity`.
+- **Accept:**
+  - [ ] a transcript with more `possible` implementations than the limit, and one with no limit; `exact` whole in both
+  - [ ] the cut is said where an agent can read it, or the card records why it cannot be
+  - [ ] the implementation rows of `doc/bench/README.md` re-measured with the default
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** LSP capabilities (implementation).
+
+#### LSP-09: Say it over LSP when a list missed sites
+- **Depends on:** LSP-07. **Model:** standard. **Size:** S. **Parallel with:** any.
+- **Cites:** plan §2.1, §2.5, §2.7; ADR 0014, ADR 0040.
+- **Why:** found by DEC-06's review; older than DEC-06. `queries::references::collect` leaves out
+  a candidate it cannot locate: its file was not read before the deadline, or moved on since the
+  pin. The envelope says so (`complete=false`), but `daemon::lsp::answered` reports only the
+  limit's cut, so the list looks whole; and hover, which counts other files' candidates unread
+  (`counts_only`), can say `complete` for the same declaration. `textDocument/implementation`
+  drops its envelope's completeness the same way.
+- Decide how the carrier says it: the same `window/showMessage` warning as the cut (which the
+  client may not show, LSP-07's (owner) check), a failed request the client may retry
+  (`ContentModified` for a stale file), or the list with the reason where an agent reads it; and
+  whether a reason that is true of nearly every answer (other JVM languages, implicit uses) is
+  said or only one that dropped sites. Golden first where a transcript can force it, else in
+  process (a scripted daemon's envelope).
+- **Reuse considered:** `translate::references_cut_message` and the envelope's
+  `incomplete_because`.
+- **Accept:**
+  - [ ] a references answer whose envelope says `deadline` or a stale module is not sent as a list that looks whole, or the card records why it must be; the same for implementations
+  - [ ] a list that missed nothing is announced by nothing new
+  - [ ] plan §2.5's limit and the LSP plugin's skill say what is then true
+- **Impact:** LSP capabilities (references, implementation).
+
 #### LSP-06: ⛳ M1 gate suite and the blocking bench gate
-- **Depends on:** LSP-03, LSP-04, LSP-05, LSP-07 (the list sizes DEC-06 weighs, orchestrator 2026-12-21), IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), IDX-22 (a mount inside a watched view, a known `complete=true` hole, orchestrator 2026-12-21), DEC-06 (the `referencesMode` default, moved here from LSP-03 by the owner, 2026-12-21). **Model:** deep. **Size:** M. **Parallel with:** none.
+- **Depends on:** LSP-03, LSP-04, LSP-05, LSP-07, IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), IDX-22 (a mount inside a watched view, a known `complete=true` hole, orchestrator 2026-12-21). DEC-06's first half, the `referencesMode` default, is decided (2026-12-21) and no longer waits on this card's E0 rerun, nor this card on it. **Model:** deep. **Size:** M. **Parallel with:** none.
 - **Cites:** plan §1.7, §10.1; ver §7.2, §10, §11; ADR 0014, ADR 0017, ADR 0031, ADR 0034.
 - The M1 gate as tests, through `jfl lsp` (ADR 0034): the envelope on 50 golden cases (protocol
   goldens, and their LSP mapping); the completeness mutation test adding a caller in each module
@@ -4628,7 +4701,7 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   - [ ] the large tier's request queued behind a cold open's settle, measured through `jfl lsp`
     against the LSP plugin's `requestTimeout` of 10 s (plan §2.6, LSP-05's "Left"; medium's settle
     is 2.45 s, IDX-19); over it, the plan's timeout or the settle changes, by the owner's call
-  - [ ] (owner) the E0 task subset rerun once with the LSP plugin, three ways: `exact`, `superset`, and `superset` with LSP-07's `initializationOptions.referencesLimit` (each set through `initializationOptions`); aggregates in `doc/eval/m1.md` and the numbers in `doc/eval/e0-results.md`, so DEC-06 decides the default from them (this item comes before DEC-06, the rest of the card after it); the default then changes in `translate::DEFAULT_REFERENCES_MODE` and `fixtures/lsp/references-default-mode.jsonl` only
+  - [ ] (owner) the E0 task subset rerun once with the LSP plugin, three ways: `exact`, `superset` whole (`referencesLimit` 0), and `superset` with `referencesLimit` 50, the default; optionally a fourth at 100 (each set through `initializationOptions`); aggregates in `doc/eval/m1.md` and the numbers in `doc/eval/e0-results.md`. It confirms DEC-06's first half, or reopens it by that card's criteria: failures are traced to whether the missed site was beyond the cut
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** none.
 
@@ -4643,9 +4716,14 @@ so citations stay valid; IDX-15 is M2's gate.
 - **Cites:** plan §2.3, §2.4; ver §2, §4; ADR 0034.
 - `jfl-cli`: `def`, `refs`, `hover`, `sym`, `impls` (over LSP-03's implementation query), `status`, `sync`, `daemon` with `--json`,
   `--exact-only`, `--state-dir`; `file:line:col` parsing (1-based, byte columns); compact output
-  grouped by file, `exact` first, capped with a count; exit codes of plan §2.4. `--json` goldens
+  grouped by file, `exact` first, shrinking when oversized (below); exit codes of plan §2.4. `--json` goldens
   first (`insta` JSON snapshots with redactions; the JSON Schema generated by `schemars`, committed
   and checked). The `e2e-tests` stage joins the CI job LSP-01's `lsp-conformance` started.
+- **The shrink ladder** (DEC-06, the owner, 2026-12-21; plan §2.4): an oversized compact answer
+  goes from one line per hit to counts per file, then to a total, always labelled with the step
+  and what it left out, `exact` and `possible` counted apart and `complete` stated at every step.
+  `--json` is never cut. The CLI is the complete interface LSP's cut lists point to. The sizes at
+  which it steps are this card's to measure and record in plan §2.4.
 - **Note (IDX-03 review, L4):** a decoded `WireEnvelope` keeps the daemon's `schema_version`; a
   printer that re-encodes it after dropping a newer minor's unknown members must write
   `SCHEMA_VERSION`, or forward the daemon's bytes unchanged.
@@ -4653,7 +4731,7 @@ so citations stay valid; IDX-15 is M2's gate.
   2 of 12" output as an idea.
 - **Accept:**
   - [ ] e2e tests with `assert_cmd` over copies of the fixture projects for each subcommand and exit code
-  - [ ] `--json` goldens for every subcommand; compact output goldens for `refs` with more hits than the cap
+  - [ ] `--json` goldens for every subcommand; compact output goldens for `refs` at each step of the shrink ladder, each labelled; `--json` of the same answers whole
   - [ ] the first command against a stopped daemon spawns it and answers (e2e)
   - [ ] `jfl impls` e2e and golden; for the same position the `--json` envelope and the LSP carrier's answer agree (a test comparing carriers)
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
@@ -4667,6 +4745,8 @@ so citations stay valid; IDX-15 is M2's gate.
   root (for agents that use `jfl`: commands, the envelope, completeness, freshness and `sync`),
   and `doc/cloud-setup.md` with a setup-script snippet that installs a release binary for cloud
   sessions. Every behavioural claim in the skill and `AGENTS.md` names the test that pins it.
+  The LSP plugin's skill (`plugin/lsp/skills/navigate/`, DEC-06) says "grep for the name" where
+  its list may be cut; with the CLI shipped, both plugins' text says `jfl refs` there.
 - **Reuse considered:** the documented Claude Code plugin schema and `claude plugin validate`;
   LSAP's agent-shaped output and Code-Index-MCP's `index_unavailable` honesty pattern as ideas.
 - **Accept:**
@@ -4831,10 +4911,12 @@ so citations stay valid; IDX-15 is M2's gate.
 - The list sizes of LSP answers re-measured (`just bench-queries small`, LSP-03's rows in
   `doc/bench/README.md`): before this card nearly every reference is `possible`, so the token cost
   DEC-06 weighed (LSP-03's Done) is the pre-resolver one; the new numbers go to the owner in case
-  they reopen DEC-06 (orchestrator, 2026-12-21, from LSP-07).
+  they reopen DEC-06 (orchestrator, 2026-12-21, from LSP-07). They include the `exact` lists'
+  sizes, which are never cut (tens of thousands of tokens there reopen DEC-06), and how often the
+  default limit of 50 still cuts `possible` (the bench's "default" row).
 - **Accept:**
   - [ ] each curated mutant, applied, makes its named test fail; unapplied, the suite is green
-  - [ ] LSP-03's list-size rows re-measured in `doc/bench/README.md`, before and after
+  - [ ] LSP-03's list-size rows and LSP-07's limit rows re-measured in `doc/bench/README.md`, before and after: the `exact` sizes, and how many answers the default limit still cuts
   - [ ] the completeness oracle still passes with the resolver on
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** none (internal).

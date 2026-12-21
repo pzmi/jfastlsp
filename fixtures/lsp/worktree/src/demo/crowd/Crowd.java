@@ -1,0 +1,55 @@
+package demo.crowd;
+
+class Crowd {
+    void all(Mystery m) {
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+        m.ring();
+    }
+}

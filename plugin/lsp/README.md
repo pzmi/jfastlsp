@@ -6,7 +6,9 @@ through Claude Code's `LSP` tool: definition, references (`exact` first, then `p
 (with jfl's completeness status line), document symbols, workspace symbols (when the client's
 `initialize` names a workspace root), implementations.
 
-The plugin is configuration only: it does not install `jfl`. Put the `jfl` binary on the `PATH`
+A small skill (`skills/navigate`, `/jfl-lsp:navigate`) tells Claude how to read those answers.
+
+The plugin is configuration and that text only: it does not install `jfl`. Put the `jfl` binary on the `PATH`
 of the shell you start `claude` from (`which jfl`).
 
 ## Requirements
@@ -42,9 +44,10 @@ claude --plugin-dir /path/to/jfastlsp/plugin/lsp
 
 - Only `.java`, the extensions jfl indexes (a test keeps the two equal). A client that attaches
   jfl to other file types gets one `not-indexed` information diagnostic per such document.
-- No `initializationOptions`. `referencesMode` and `referencesLimit` are left to jfl's defaults,
-  which are not settled yet; to choose one, copy the entry and add, for example,
-  `"initializationOptions": {"referencesMode": "exact"}` (`doc/plugins.md`).
+- No `initializationOptions`: jfl's own defaults apply. References come as every `exact` hit, then
+  at most the 50 nearest `possible` ones. To change that, copy the entry and add
+  `"initializationOptions": {"referencesLimit": 0}` for every candidate (a positive number for
+  another limit), or `{"referencesMode": "exact"}` for the proven hits alone (`doc/plugins.md`).
 
 ## With `jdtls-lsp`
 

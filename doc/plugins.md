@@ -3,13 +3,14 @@
 The LSP plugin (`plugin/lsp/`, LSP-05), the keys its `.lsp.json` may use, the Claude Code
 version they need, its coexistence with `jdtls-lsp`, and what the Claude Code client does with
 the server's answers, as far as it bears on what jfl sends (LSP-07: long
-`textDocument/references` lists). The CLI plugin (IDX-14) carries the same `.lsp.json` entry.
+`textDocument/references` lists), and the skill that tells an agent how to read them. The CLI plugin (IDX-14) carries the same `.lsp.json` entry.
 
 ## The LSP plugin (LSP-05)
 
 `plugin/lsp/` holds `.claude-plugin/plugin.json` (the manifest: name `jfl-lsp`, version,
-description, author, links, licence), `.lsp.json` (plan §2.6's entry, below) and a `README.md`
-for the person installing it. There is no `bin/`: claude.ai and Cowork refuse a plugin with a
+description, author, links, licence), `.lsp.json` (plan §2.6's entry, below),
+`skills/navigate/SKILL.md` (guidance for the agent, below) and a `README.md` for the person
+installing it. There is no `bin/`: claude.ai and Cowork refuse a plugin with a
 top-level `bin/` (plan §2.6), and the plugin does not install `jfl`, which must be on the `PATH`
 of the shell that starts `claude`. Load it for one session with
 `claude --plugin-dir plugin/lsp`.
@@ -95,11 +96,44 @@ empty set that would read as clean (IDX-17 slice 3,
 name, never from `didOpen`'s `languageId`.
 
 **No `referencesMode`, no `referencesLimit`.** The plugin sets no `initializationOptions` and no
-`settings` (`should_set_no_undecided_option_when_the_lsp_plugin_starts_jfl`): both options are
-provisional until DEC-06, and a user who wants one names it in their own copy of the entry, e.g.
-`"initializationOptions": {"referencesMode": "exact"}`. On the wire the plugin's client sends an
-`initialize` without `initializationOptions`, which `fixtures/lsp/references-default-mode.jsonl`
-already pins; the plugin changes nothing jfl sends or reads, so no golden changed.
+`settings` (`should_leave_the_references_options_to_the_server_when_the_lsp_plugin_starts_jfl`): it relies
+on the server's defaults, `superset` with the 50 nearest `possible` (DEC-06, ADR 0040), which
+every client gets, so a copy here could only drift from them. A user who wants another value
+names it in their own copy of the entry, e.g. `"initializationOptions": {"referencesLimit": 0}`
+for every candidate or `{"referencesMode": "exact"}` for the proven hits alone. On the wire the plugin's client sends an
+`initialize` without `initializationOptions`, which `fixtures/lsp/references-default-mode.jsonl` and
+`references-default-limit.jsonl` pin.
+
+### The guidance for agents (DEC-06)
+
+LSP's references list cannot say which hits are proved or that it was cut, so the plugin tells
+the agent how to read it, in a **skill**: `plugin/lsp/skills/navigate/SKILL.md`
+(`/jfl-lsp:navigate`). Why a skill: the components page
+(`code.claude.com/docs/en/plugins/components`, "Skills", read 2026-12-21) says "To include
+instructions in a plugin, write them as a skill. Claude Code doesn't load a `CLAUDE.md` at the
+plugin root", and its example plugin carries skills beside an `.lsp.json`; `skills/` is scanned
+by default, so the manifest needs no field. The plugin README and an `AGENTS.md` snippet were the
+fallback: neither reaches the agent unless someone copies it. A hook could inject the text into
+every session, but it would run a command for a few lines of advice.
+
+What reaches the agent, by the skills page (`code.claude.com/docs/en/skills`, read 2026-12-21):
+the `description` is listed in context (cut at 1,536 characters, and it can be dropped when the
+listing of all skills is over its budget), the body only once the skill is used. So the description carries the essentials by itself (LSP before grep where
+the tool exists, lists can be cut or miss sites, hover for the counts, an empty answer proves
+nothing). Whether agents follow it is
+E0's to show (LSP-06's rerun).
+
+| The skill says | Pinned by |
+|:--|:--|
+| references: every proven hit first, then by default at most the 50 nearest candidates | `fixtures/lsp/references-default-limit.jsonl`; the number, `crates/jfl-composition/tests/plugin.rs::should_state_the_server_s_default_limit_when_the_lsp_plugin_s_skill_guides_an_agent` |
+| hover on the declaration gives the counts, whether those counts are complete, and that the list may be cut | the same transcript; `translate::tests::should_say_the_list_may_be_cut_when_hover_s_counts_are_complete`, `::should_carry_the_daemon_s_status_line_when_hover_is_translated` |
+| a list shorter than the counts is not whole | plan §2.5, "A limit of the carrier" (LSP-09) |
+| implementations: proven first, and nothing says whether the list is whole | `fixtures/lsp/implementation.jsonl`; `translate::implementation` sends no notice (LSP-08, LSP-09) |
+| without the `LSP` tool, grep | the tools reference: the tool stays inactive in cloud sessions |
+| an empty or failed answer is not proof of no usages | plan §2.5: LSP's list carries no completeness (`translate::references`) |
+
+It names no `jfl` command but the language server: the CLI's `jfl refs` does not exist yet
+(IDX-13), and IDX-14 adds it to the text.
 
 ### Coexistence with `jdtls-lsp`
 
@@ -148,16 +182,17 @@ On the owner's machine, Claude Code v2.1.288 or later in a terminal, `jfl` on th
   `possible` ones nearest the asked position first: the asked file, the other files of its
   package, the files importing the target's declaring type, then the rest, each group in file
   order (`fixtures/lsp/references-proximity.jsonl`).
-- `initializationOptions.referencesLimit` (a positive integer; opt-in, no default) caps the
-  `possible` locations sent; `exact` is never cut. A cut is said twice: a `window/showMessage`
+- `initializationOptions.referencesLimit` caps the `possible` locations sent; `exact` is never
+  cut. Absent or invalid is the server's default, 50 (DEC-06,
+  `fixtures/lsp/references-default-limit.jsonl`); `0` is no limit
+  (`references-no-limit.jsonl`); a positive integer is that limit. A cut is said twice: a `window/showMessage`
   warning before the result, and, in `superset` mode, hover's reference counts on the
   declaration, which say that references may cut them when the `possible` count is above the
   limit ("may": hover counts candidates the references query reads and can drop)
-  (`fixtures/lsp/references-limit.jsonl`). Anything but a positive integer is no limit
-  (`translate::tests::should_read_the_references_limit_only_when_it_is_a_positive_integer`).
-- LSP-05's plugin sets neither `referencesMode` nor `referencesLimit` (above): both are
-  provisional until DEC-06, and a user who wants them names them in the plugin entry's
-  `initializationOptions`.
+  (`fixtures/lsp/references-limit.jsonl`,
+  `translate::tests::should_read_the_references_limit_when_the_client_names_a_whole_number`).
+- LSP-05's plugin sets neither `referencesMode` nor `referencesLimit` (above): it relies on the
+  server's defaults.
 
 ### `initializationOptions` is a documented key
 
@@ -172,7 +207,7 @@ and the plugin does not load. `referencesMode` and `referencesLimit` live inside
 
 | Question | Answer | How it was checked |
 |:--|:--|:--|
-| Does a large result break the connection? | Not at jfl's sizes. Claude Code accepts message headers up to 64 KiB and bodies up to 32 MiB, and disconnects a server that sends more (counted as a crash). The largest `superset` result measured on small is 363 KB (`doc/bench/README.md`); jfl's own frame limit is 16 MiB (plan §2.5). | The plugins reference ("LSP servers", read 2026-12-21). |
+| Does a large result break the connection? | Not at jfl's sizes. Claude Code accepts message headers up to 64 KiB and bodies up to 32 MiB, and disconnects a server that sends more (counted as a crash). The largest `superset` result measured on small, uncut, is 363 KB (`doc/bench/README.md`); jfl's own frame limit is 16 MiB (plan §2.5). | The plugins reference ("LSP servers", read 2026-12-21). |
 | Does the LSP tool truncate a `findReferences` result before the agent reads it, and at what size? | **Not documented.** The tools reference describes the LSP tool's operations but no size limit for its results; the documented limits are the Bash tool's (about 30,000 characters inline, then a file and a 2,000-character preview). This environment's Claude Code persisted another tool's 90.7 KB result to a file with a 2,000-character preview, so a generic large-result path exists; whether the LSP tool takes it, and at what size, is unknown. | The tools reference (read 2026-12-21); one observation of another tool in this sandbox. **Owner-side check below.** |
 | In what form does the agent read the list? | Probably text grouped by file, not LSP's JSON: the 2.1.353 binary holds the strings of a `findReferences` formatter (`Found 1 reference:`, `references across`, a filter for locations with no URI). The bytes `doc/bench/README.md` reports are LSP's JSON and so an upper bound on what the agent pays. | Static reading of the strings in the installed Claude Code 2.1.353 binary; not run. **Owner-side check below.** |
 | Is `window/showMessage` shown to the agent or the user? | **Probably not.** The 2.1.353 binary contains `textDocument/references`, `publishDiagnostics` and `initializationOptions` but no `window/showMessage` (nor `window/logMessage`) string, which suggests no handler: a JSON-RPC client drops a notification it has none for. jfl therefore also says a cut in hover's counts, which the agent does read. | Static reading of the binary's strings; not run. **Owner-side check below.** |
@@ -182,16 +217,18 @@ and the plugin does not load. `referencesMode` and `referencesLimit` live inside
 Not run from the sandbox: Claude Code starts no plugin language server in cloud sessions. On the
 owner's machine, with the LSP plugin (LSP-05) on the small corpus (junit-framework):
 
-1. In the plugin entry set `"initializationOptions": {"referencesMode": "superset"}`. Ask the
+1. In the plugin entry set `"initializationOptions": {"referencesLimit": 0}` (every candidate). Ask the
    agent for the references of a widely used method (one of `just bench-queries small`'s common
    names; 150 to 1,500 locations, 36 to 363 KB as LSP JSON). Record whether the result reaches the
    agent whole, inline or as a saved file with a preview, and its size in characters
    (`ctrl+o` shows the tool result).
-2. Add `"referencesLimit": 25` and ask again. Record whether the `window/showMessage` warning
+2. Set `"referencesLimit": 25` instead and ask again. Record whether the `window/showMessage` warning
    ("jfl: textDocument/references sent … nearest of … possible locations …") appears anywhere:
    the transcript, the agent's context, the `--debug` log.
 3. Ask for hover on the same declaration and confirm the counts line carries
    "(textDocument/references may cut them: it sends at most 25 possible, nearest first:
    referencesLimit)".
 4. Write the three answers into the table above, with the Claude Code version, and tick LSP-07's
-   (owner) item. LSP-06's (owner) E0 rerun measures the three modes on the agent's tasks.
+   (owner) item. Note the tokens or characters per location the agent reads: DEC-06's
+   card says which answers reopen the default. LSP-06's (owner) E0 rerun measures the arms on the
+   agent's tasks.

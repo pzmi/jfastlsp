@@ -238,8 +238,10 @@ jfl daemon [--state-dir <dir>]   # the daemon itself (normally spawned on demand
 jfl lsp                          # the stdio language server (§2.5)
 ```
 
-- Output is compact by default: grouped by file, one line per hit, `exact` first, capped with a
-  count; `--json` prints the full envelope. The JSON shape is versioned (`schema_version`) and
+- Output is compact by default: grouped by file, one line per hit, `exact` first. An oversized
+  answer shrinks in steps, to counts per file and then to a total, and always says which step it
+  is and what it left out; `--json` prints the full envelope and is never cut (DEC-06, IDX-13).
+  The JSON shape is versioned (`schema_version`) and
   golden-tested; fields are only ever added (§6.6).
 - Exit codes: `0` answered (whatever `complete` says), `1` no such symbol at the position, `2`
   usage error, `3` the daemon could not be reached or started, `4` deadline passed with no answer.
@@ -248,17 +250,30 @@ jfl lsp                          # the stdio language server (§2.5)
 
 ### 2.5 The LSP carrier
 
-The first carrier (M1, ADR 0034), and lossy; it maps the envelope onto plain LSP 3.17:
+The first carrier (M1, ADR 0034), lossy and best effort (ADR 0040: the CLI is the complete,
+labelled interface); it maps the envelope onto plain LSP 3.17:
 
 - `textDocument/references` returns `exact` first, then `possible`, ordered so a truncated read
-  still sees the proven ones. The `referencesMode` setting (`exact` | `superset`) has a default,
-  provisionally `superset` until DEC-06 decides it from E0 (the owner, 2026-12-21: LSP-03 was
-  built before E0; the default is one constant of the LSP adapter and one transcript).
-  `possible` comes nearest the asked position first (the asked file, its package, the files
-  importing the declaring type, the rest; ranked by the daemon), and an opt-in
-  `initializationOptions.referencesLimit` caps how many are sent, never `exact`, saying the cut
-  with `window/showMessage` and in hover's counts (LSP-07).
-- `textDocument/hover` carries the status line, the only completeness channel LSP has.
+  still sees the proven ones. `initializationOptions.referencesMode` (`exact` | `superset`)
+  defaults to `superset` (DEC-06, the owner, 2026-12-21). `possible` comes nearest the asked
+  position first (the asked file, its package, the files importing the declaring type, the rest;
+  ranked by the daemon) and is **cut to the 50 nearest by default**; `exact` is never cut.
+  `initializationOptions.referencesLimit` sets another limit (a positive integer) or none (`0`);
+  absent or invalid is the default. Both defaults are the server's
+  (`translate::DEFAULT_REFERENCES_MODE`, `DEFAULT_REFERENCES_LIMIT`), so every client gets them.
+  Why 50: on small's common names it costs about 3k tokens of LSP JSON at p95 where the whole
+  superset costs about 33k, and rare names are never cut (`doc/bench/README.md`). The cut is
+  said with `window/showMessage` and in hover's counts (LSP-07).
+- `textDocument/hover` carries the status line, the only completeness channel LSP has; on a
+  declaration it also gives the reference counts, whether those counts are complete, and that
+  the references list may be cut.
+- **A limit of the carrier:** a references list can miss sites with nothing said. A candidate
+  whose file is not read before the 2 s deadline, or has moved on since the pin, cannot be
+  located and is left out; the envelope says so (`complete=false`, `deadline` or a stale module),
+  but the LSP result has no place for it and `jfl lsp` sends no notice. Hover is a query of its
+  own that counts other files' candidates from the index, unread, so it can say `complete` for
+  the same declaration. A list shorter than hover's counts is therefore not whole (the plugin's
+  skill says so); LSP-09 is to say it in the carrier.
 - `textDocument/definition` returns one location, or the bounded overload set.
 - `textDocument/documentSymbol`, `workspace/symbol`, `textDocument/implementation`, and the call
   hierarchy (`prepareCallHierarchy`, `incomingCalls`, `outgoingCalls`, M5).
@@ -292,7 +307,8 @@ The first carrier (M1, ADR 0034), and lossy; it maps the envelope onto plain LSP
 ```
 
 - Two plugin variants (claude.ai and Cowork refuse a plugin with a top-level `bin/`): an
-  **LSP-only plugin** (M1, LSP-05); a **CLI plugin** with `bin/jfl`, the skill and the LSP entry,
+  **LSP-only plugin** (M1, LSP-05), with a short skill on reading its answers
+  (DEC-06); a **CLI plugin** with `bin/jfl`, the skill and the LSP entry,
   for the terminal and IDE (M2, IDX-14). For
   cloud sessions (where Claude Code starts no plugin language server) the binary is installed by
   the environment's setup script and only the skill ships (IDX-14, LSP-05).
@@ -1013,7 +1029,7 @@ owner's machine, and only aggregated numbers come back (ADR 0004, ADR 0009).
 
 | Id | Experiment | Output | Decision it drives |
 |---|---|---|---|
-| **E0** | **Agent eval** on [Harbor](https://github.com/harbor-framework/harbor) (ADR 0029). 15 to 20 real tasks from the target repository's history (bug fixes, signature changes, cross-module features, a rename) plus 10 to 20 Gradle instances from [Multi-SWE-bench](https://github.com/multi-swe-bench/multi-swe-bench)'s Java set as an external control. Arms: grep only; the stock `jdtls-lsp` plugin (the jdtls baseline, §1.3); `kmp-lsp` at a pinned commit. 3 runs per task per arm | success, tool calls, tokens, broken-build edits, a histogram of the LSP operations Claude actually calls, its reaction to empty references, diagnostics wait time, whether the server starts on the first `.java` touch | kill criterion (§1.3); operation priority; `referencesMode` default (DEC-06) |
+| **E0** | **Agent eval** on [Harbor](https://github.com/harbor-framework/harbor) (ADR 0029). 15 to 20 real tasks from the target repository's history (bug fixes, signature changes, cross-module features, a rename) plus 10 to 20 Gradle instances from [Multi-SWE-bench](https://github.com/multi-swe-bench/multi-swe-bench)'s Java set as an external control. Arms: grep only; the stock `jdtls-lsp` plugin (the jdtls baseline, §1.3); `kmp-lsp` at a pinned commit. 3 runs per task per arm | success, tool calls, tokens, broken-build edits, a histogram of the LSP operations Claude actually calls, its reaction to empty references, diagnostics wait time, whether the server starts on the first `.java` touch | kill criterion (§1.3); operation priority (DEC-06); confirms the `referencesMode` default (ADR 0040) |
 | **E1** | Absolute parse + summarise time for a full worktree (cold and warm file cache), RSS of the in-memory summary index, and the parse-error rate of both Java grammars (ADR 0022), on the bench corpus and the target. **Spike done 2026-11-16** (§1.7, §5.5); EVAL-05 re-runs it in the harness | seconds, files per second, MB, error rate | storage tier (DEC-03) |
 | **E2** | **Resolver bake-off** (§5.6) on 200+ golden cases, the real-corpus cases and the target repository against a SCIP index from `scip-java` | precision, coverage by construct, latency, cost | resolver (DEC-04) |
 | **E3** | `javac` worker spike, our own worker with one warm javac context (ADR 0036): single-file compile latency with `-sourcepath`, per module; ECJ batch (`-proceedOnError`) as a comparison arm; whether javac checks dependency bodies under `-implicit:none`; the scip-java plugin's attribution cost and its output on files with errors | p50, p95, RSS, false errors, `EnvironmentKey` count across 10 worktrees | diagnostics in v1 (DEC-05) |
@@ -1164,7 +1180,8 @@ Each open choice is a task that records an ADR; nothing here is decided by an im
 | Storage tier | DEC-03 (owner): **decided 2026-11-18**, the §5.5 default | E1 |
 | Resolver | DEC-04 | E2 |
 | Semantic diagnostics in v1 | DEC-05 | E3 |
-| `referencesMode` default and operation priority | DEC-06 | E0 |
+| `referencesMode` default | DEC-06 (owner): **decided 2026-12-21**, `superset` with `possible` cut by default (ADR 0040) | the list sizes of LSP-03 and LSP-07; LSP-06's E0 rerun confirms it |
+| Operation priority | DEC-06 | E0 |
 | Confirm the Proposed defaults (ADRs 0005–0010, 0013–0031) | DEC-07 (owner): **decided 2026-11-17** (ADRs 0033–0036 and the amendments) | this plan and the survey evidence |
 | The §1.7 speed targets | DEC-02 ⛳ (owner) | the BENCH-03 baseline |
 | Shared skills plugin or repo-local skills | DEC-08 (owner): **decided 2026-11-17**, repo-local for now | the plugin-marketplace option of §16 |
