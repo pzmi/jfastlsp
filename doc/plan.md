@@ -400,7 +400,10 @@ commit without a tree walk. `jfl sync` is the explicit barrier: it returns once 
 change is in a published generation. A request stats `HEAD` and the index again when it pins, and
 a `complete=true` answer also needs its view's watcher trusted and caught up to the request
 (ADR 0037, Accepted 2026-11-18: a cookie through the in-order event stream; git's racy-mtime rule in every
-stat).
+stat). A filesystem mounted or unmounted inside a view raises no watcher event; on Linux the
+watch reads the process's mount table (`POLLPRI` on `/proc/self/mountinfo`) before it hands out
+each hint, and a change bearing on the view's root is a lost watch: re-watch, rescan, and the
+mounted filesystem is a gap of the listing (IDX-22).
 
 ### 4.4 Shell edits and overlays
 
@@ -735,7 +738,7 @@ migrated, when its version changes.
 | `jfl-protocol` | pure | the daemon wire protocol and the `--json` schema: versioned messages, handshake, frame limits (§6.6) |
 | `jfl-application` | application | use cases and queries (def, refs, hover, sym, impls, calls, status, sync), the view registry and generations (§4), the diagnostics coordinator (§3.2), the port traits (§6.4), the language registry (which language a file is, by name; IDX-17) |
 | `jfl-process` | support | the only child-process runner: argv only, cleared environment plus an allowlist, deadline, own process group, bounded output (§6.5) |
-| `jfl-adapter-fs` | adapter | `SourceTree`: scanning with nested-worktree exclusion (`ignore`), reading, stat, watcher hints (`notify`) |
+| `jfl-adapter-fs` | adapter | `SourceTree`: scanning with nested-worktree exclusion (`ignore`), reading, stat, watcher hints (`notify`), the mount table (Linux, IDX-22) |
 | `jfl-adapter-git` | adapter | `RepoProbe`: worktree roots, common directory, `HEAD` and index stat, changed files (the `git` CLI, ADR 0024) |
 | `jfl-adapter-java` | adapter | `SyntaxIndexer` for Java: tree-sitter Java parsing (ADR 0022) into file summaries and syntax diagnostics |
 | `jfl-adapter-classfile` | adapter | `LibraryIndexer`: class files, JARs, `ct.sym` and `jmods` into API summaries (ADR 0023) |
@@ -1250,7 +1253,7 @@ share a language server (§9.2), which makes the shared daemon the part to build
 | `gen-lsp-types` | 0.11.0 (2026-07-28) | MIT | `jfl-adapter-lsp` | LSP 3.18 metamodel; exact pin |
 | `line-index` | 0.1.2 | MIT OR Apache-2.0 | `jfl-domain`'s tests and benches | UTF-8 ↔ UTF-16; the property-test oracle |
 | `tokio`, `tokio-util` | 1.54, 0.7.20 | MIT | daemon side only | `peer_cred()`, `CancellationToken` |
-| `rustix` | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | `jfl-process`, `jfl-adapter-ipc`, daemon start | safe `setsid`, uid and mode checks; the group kill, `waitid`, pidfd and `poll(2)` of the child runner |
+| `rustix` | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | `jfl-process`, `jfl-adapter-ipc`, `jfl-adapter-fs`, daemon start | safe `setsid`, uid and mode checks; the group kill, `waitid`, pidfd and `poll(2)` of the child runner; `statfs` and a zero-timeout `poll(2)` of `/proc/self/mountinfo` (IDX-09, IDX-22) |
 | `tree-sitter`, `tree-sitter-java-orchard` | 0.27.3 (DEP-05), 0.5.25 (2026-11-15) | MIT | `jfl-adapter-java` | C via `cc` |
 | `cafebabe`, `zip` | 0.9.0 (then the fix commit, ADR 0023), 9.6.1 | 0BSD, MIT | `jfl-adapter-classfile` | `zip` without default features, `deflate` on |
 | `ristretto_jimage` | =0.35.0 | Apache-2.0 OR MIT | `jfl-adapter-classfile` | `lib/modules`; needs Rust 1.99.1 (FND-10) |

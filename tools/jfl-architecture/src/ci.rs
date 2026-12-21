@@ -15,7 +15,8 @@
 //! - a job whose first `just` step comes before a `rustup toolchain install` step: the justfile
 //!   builds xtask with the pinned toolchain while it parses, so every recipe needs it (FND-13:
 //!   the `security` and `dco` jobs died at parse time from XT-02 on);
-//! - a `run:` that is neither one of [`SETUP_RUNS`] nor exactly one line `just <recipe> [args]`, each argument a plain
+//! - a `run:` that is neither one of [`SETUP_RUNS`], nor its job's line of [`JOB_SETUP_RUNS`]
+//!   (the user-namespace `sysctl`, in the `mounts` job only), nor exactly one line `just <recipe> [args]`, each argument a plain
 //!   word or `"$VAR"` of the step's own `env:` (an allowed shape, so `||`, `&&`, `&`, `;`, `set`,
 //!   redirections and writes to `$GITHUB_ENV` or `$GITHUB_PATH` cannot appear); the aggregate's
 //!   one step differing from [`AGGREGATE_ENV`] and [`AGGREGATE_RUN`];
@@ -122,6 +123,19 @@ pub const PLATFORM_TESTS: [&str; 4] = [
 /// The `run:` lines a job may have besides `just` commands, exactly: setup that runs no stage.
 /// `rustup toolchain install` installs the toolchain rust-toolchain.toml pins.
 pub const SETUP_RUNS: [&str; 1] = [TOOLCHAIN_INSTALL];
+
+/// The job that runs the tests that mount (`just mount-tests`, IDX-22).
+pub const MOUNTS_JOB: &str = "mounts";
+
+/// Ubuntu 24.04's AppArmor refuses an unprivileged process a user namespace with capabilities;
+/// `just mount-tests` makes one (`unshare --user --map-root-user --mount`), so its job lifts the
+/// restriction first. The runner is a throwaway VM, and the setting leaves the gate's stages
+/// alone (each other job runs on its own VM).
+pub const MOUNTS_SYSCTL: &str = "sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0";
+
+/// Setup a `run:` may hold in one job only, exactly: (job id, run). Anywhere else the line is
+/// refused like any `run:` that is not a `just` command.
+pub const JOB_SETUP_RUNS: [(&str, &str); 1] = [(MOUNTS_JOB, MOUNTS_SYSCTL)];
 
 /// The setup step every job runs before its first `just` command: the justfile's `mise_bins`
 /// builds xtask through `scripts/xtask.sh` while `just` parses, and the launcher requires the
@@ -625,6 +639,7 @@ fn read_job(
             (Some(run), None) if SETUP_RUNS.contains(&run.trim()) => {
                 toolchain |= run.trim() == TOOLCHAIN_INSTALL;
             }
+            (Some(run), None) if JOB_SETUP_RUNS.contains(&(id, run.trim())) => {}
             (Some(run), None) => match gating_command(run, &env_keys, recipes) {
                 Ok(invocation) => {
                     if !toolchain && job.invocations.is_empty() {

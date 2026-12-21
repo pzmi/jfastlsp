@@ -1,10 +1,11 @@
 # Apalache's bounded verification and a Quint simulation of every model of formal/models.toml
 # (FORMAL-01, ver §6.3, ADR 0007), and for a model with a `progress` entry its liveness simulation
 # and liveness control (FORMAL-04): one job per model and part (Apalache; the simulations), weekly
-# and by hand, so each half has the job's 60 minutes to itself (IDX-09e: the views model's two
-# halves came within a minute of one job's limit at CI's estimated doubling; doc/formal-models.md,
-# Budget). A JVM per model, so it is outside `check` and `Required`; the `formal` job of ci.yml
-# typechecks and tests the models on every push. crates/jfl-conformance/tests/models.rs keeps the
+# and by hand, so each half has the job's 60 minutes to itself (IDX-09e; a runner has since taken
+# 0.60 to 1.02 of the local time, not the doubling IDX-09e assumed; a half past about 45 minutes
+# is split by invariant, ver §12: doc/formal-models.md, Budget). A JVM per model, so it is
+# outside `check` and `Required`; the `formal` job of ci.yml typechecks and tests the models on
+# every push. crates/jfl-conformance/tests/models.rs keeps the
 # matrix equal to the registry and the parts to xtask's. A red
 # run is reported to the owner and fixed as a task; its counterexample becomes a regression trace.
 name: Formal verification

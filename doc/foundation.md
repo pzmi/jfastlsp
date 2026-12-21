@@ -151,7 +151,7 @@ Plan §6.5's table is enforced per crate, because clippy has no module-level con
   | `jfl-process` | process, clock, env | it spawns; deadlines need `Instant`; it copies the allowlisted variables into the child |
   | `jfl-adapter-ipc` | socket, fs, spawn | the endpoint, the state directory and lock, per-connection tasks; the lock-wait thread (`LockWait`, IDX-12b), detached by necessity (`flock(2)` cannot be cancelled), which hands its lock back at once when its waiter is gone |
   | `jfl-adapter-lsp` | spawn | the session's reader and writer threads and its bounded request pool, all scoped and joined before the session returns (LSP-01) |
-  | fs adapters of plan §6.5 (`-fs`, `-git`, `-store`, `-classfile`, `-javac`, `-gradle`) | fs | their own files only; `jfl-adapter-fs` starts no thread itself, but a watch runs `notify`'s event-loop thread (notify's own, stopped when the watch drops, not joined) and a walk `ignore`'s scoped workers (joined before it returns) (IDX-06) |
+  | fs adapters of plan §6.5 (`-fs`, `-git`, `-store`, `-classfile`, `-javac`, `-gradle`) | fs | their own files only; `jfl-adapter-fs` starts no thread itself, but a watch runs `notify`'s event-loop thread (notify's own, stopped when the watch drops, not joined) and a walk `ignore`'s scoped workers (joined before it returns) (IDX-06); on Linux a watch holds `/proc/self/mountinfo` open and polls it with a zero timeout on the thread that takes a hint, never a wait; on the kernel's signal it reads the table again (at most 16 MiB), never under a lock the backend's thread takes: on its blocking pool from `next`, inline from `try_next`, which the daemon's view service calls on its runtime thread, as it does for `settle` (IDX-22; IDX-28 moves both off) |
   | `jfl-composition` | fs, spawn, clock, env, timer, rlimit | the system `Clock`, configuration, task supervision; timer for the daemon's idle tick and its handshake and write deadlines, in `daemon/timer.rs` only (ADR 0039); rlimit for the daemon's soft `RLIMIT_NOFILE`, raised at its start on macOS: `jfl-composition`'s daemon start (`daemon/limits.rs`) and the crate's tests that set their own process's limit, by review (IDX-21) |
   | `jfl-cli` | env | `--state-dir` defaults (`XDG_*`, `HOME`) |
   | `jfl-testkit` | process, fs, sleep, clock | fixture builders run `git` and create tempdirs; sleep and clock inside `poll` only (by review) |
@@ -453,7 +453,7 @@ reads next); the linters also run with explicit configuration (shellcheck `--nor
 `-config-file /dev/null`, zizmor `--config .github/zizmor.yml`, pinned), and no `rustfmt.toml`
 may exist. The architecture test repeats these checks
 with a real TOML parser (`ARCH-gate-config`) and pins the gate itself: the recipes of `check`,
-`quick`, `check-only`, `ci-parity`, `platform-tests` and `_preflight`, every stage of xtask's
+`quick`, `check-only`, `ci-parity`, `platform-tests`, `mount-tests` (IDX-22) and `_preflight`, every stage of xtask's
 catalog and their dependencies, the justfile's top-level lines, the xtask composition (its
 manifest and every file of `tools/xtask/src`, with the launcher `scripts/xtask.sh`; XT-01), the scripts the stages run (every `scripts/test-*.sh`, which
 `script-tests` runs by glob, included), the policies a stage reads by path
@@ -633,8 +633,13 @@ There is no event store (ADR 0008). What persists:
    still runs in one job. The macOS job runs in `macos.yml`, nightly and by hand, outside
    `required`: a red run is reported, not blocking (the owner's decision at the FORMAL
    checkpoint, 2026-11-18); `ARCH-ci-lockstep` holds it to the same job rules.
-5. Scheduled workflows are outside `required`; their failures are reported and fixed as tasks.
-6. A red job is fixed, never re-run to green. One re-run is allowed only when the runner died
+5. **The tests that mount** (IDX-22) run in `ci.yml`'s `mounts` job, inside `required`:
+   `just mount-tests`, which is not a stage of `check` (as `platform-tests` is not), runs them in
+   a user and mount namespace after the job's one extra setup line,
+   `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`, which `ARCH-ci-lockstep`
+   allows in that job only.
+6. Scheduled workflows are outside `required`; their failures are reported and fixed as tasks.
+7. A red job is fixed, never re-run to green. One re-run is allowed only when the runner died
    before a test body ran, and the reason is written down.
 
 ### 7.3 Workflow hygiene
@@ -878,6 +883,7 @@ needs one becomes a recipe parameter (`just conformance smoke 0x2a`).
 | `just workflows-online` | zizmor with its online audits over the workflows and `dependabot.yml`; needs the GitHub API (`GH_TOKEN`), so outside `check`; `security.yml` runs it | FND-05 |
 | `just ci-parity` | the cargo stages with CI's environment: the target directory inside the checkout and `ci.yml`'s workflow `env:` (`CARGO_TERM_COLOR=always`, `NEXTEST_PROFILE=ci`); outside `check` (a second build), run before landing a change to tests that start cargo, nextest or a scratch workspace | FND-05 |
 | `just platform-tests` | the unit, integration and doctest stages; what `ci.yml`'s `linux-arm` job and `macos.yml`'s `macos` job run natively (§7.2 rule 4); not a stage of `check` | FND-05 |
+| `just mount-tests` | clippy of `jfl-composition`'s `mounts` target with the `mount-tests` feature, then its tests in a new user and mount namespace (`unshare --user --map-root-user --mount`): Linux, root or a user namespace; what `ci.yml`'s `mounts` job runs (§7.2 rule 5); not a stage of `check` | IDX-22 |
 | `just bench-corpus` | fetch the pinned corpus of `doc/bench-corpus.md` into the cache directory | BENCH-01 |
 | `just bench [suite] [corpus=small]` | the benchmark suites with machine facts, JSON results; reports, never gates | BENCH-02 |
 | `just bench-gate` | compare a run with the history of the same runner class; `bench.yml` only | BENCH-04 |

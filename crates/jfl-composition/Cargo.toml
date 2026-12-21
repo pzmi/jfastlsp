@@ -86,3 +86,10 @@ proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 name = "jfl-composition-test-daemon"
 path = "src/bin/jfl-composition-test-daemon.rs"
 test = false
+
+# The tests that mount a tmpfs inside a watched view (IDX-22), which needs root: compiled only with
+# this feature (`tests/mounts.rs` is `#![cfg(feature = "mount-tests")]`), by `just mount-tests`
+# (Linux, as root). Not `required-features`: the gate's `--test '*'` refuses a target that names
+# one. No production code reads it.
+[features]
+mount-tests = []

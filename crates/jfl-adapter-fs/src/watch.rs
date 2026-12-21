@@ -56,6 +56,27 @@
 //! `doc/formal-models.md`). Pinned by: `crates/jfl-application/tests/view_service.rs`
 //! `::should_answer_incomplete_until_the_rewatch_and_its_rescan_publish_when_the_watch_is_lost`.
 //!
+//! **A filesystem mounted or unmounted under the root, or over it** (Linux): inotify has no mount
+//! event, and a watch on a mount point stays on the directory beneath, so the watch checks the
+//! process's mount table after it takes each hint and before it hands it out ([`crate::mounts`],
+//! IDX-22): a zero-timeout poll, and on the kernel's signal a read of the table (at most
+//! [`crate::mounts::MAX_TABLE`]), never under the pending lock. `next` reads it on the blocking
+//! pool; `try_next` reads it inline, as it runs `settle` inline, and the daemon's view service
+//! calls `try_next` on its runtime thread (`drain`, `wait_cookie`), so there the read runs on the
+//! runtime thread, only when the poll signalled a change (IDX-28 moves it off).
+//! When the mounts at, below or above the root changed since the watch read them, the taken hint
+//! is handed out as a `Rescan` holding `WatcherError(Other)`, a lost watch, so the view
+//! re-watches and rescans, and its listing records the mounted filesystem as a gap. The table is
+//! read before the first watch is added; a watch whose table cannot be read is refused. Checking
+//! after the take makes it atomic with the hand-out, as the views model's `deliver` is: a cookie
+//! written after a mount is never handed out before that loss, whoever wrote it. Pinned by:
+//! `crates/jfl-composition/tests/mounts.rs` (they mount: `just mount-tests`, as root or in a user
+//! namespace),
+//! `should_hand_out_a_lost_watch_before_a_later_write_when_a_tmpfs_is_mounted_under_the_root`
+//! among them, and `watch::tests::should_keep_the_reasons_and_lose_the_watch_when_a_taken_hint_meets_a_mount_change`.
+//! The check runs when a hint is taken, so a mount with no request after it is seen at the next
+//! one (every request takes its cookie through here).
+//!
 //! **What is not reported:** `notify` consumes inotify's `IN_IGNORED` (a watch removed by the
 //! kernel); network and FUSE filesystems may deliver no events at all (the view service refuses to
 //! rely on the watcher there, after its filesystem-type check); and the first walk races with
@@ -80,7 +101,11 @@ use jfl_domain::RelPath;
 use notify::event::{AccessKind, AccessMode, CreateKind, ModifyKind, RemoveKind};
 use notify::{Event, EventKind, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher};
 
+#[cfg(target_os = "linux")]
+use crate::mounts::MountTable;
 use crate::walk;
+#[cfg(target_os = "linux")]
+use jfl_application::source_tree::{Rescan, RescanReasons};
 
 /// Whether the adapter watches each directory itself (inotify) or the root recursively
 /// (FSEvents, which covers new directories from the start).
@@ -319,6 +344,19 @@ pub struct FsWatch<P> {
     watcher: Arc<Mutex<RecommendedWatcher>>,
     root: Arc<PathBuf>,
     walk_threads: usize,
+    /// The mount table, polled after each hint is taken and before it is handed out (Linux;
+    /// FSEvents reports a volume mounted below the root itself, as its `"mount"` hint, which
+    /// rescans).
+    #[cfg(target_os = "linux")]
+    mounts: MountTable,
+    /// A hint taken whose mount-table read has not finished: kept here so a `next` dropped while
+    /// the read runs on the pool loses neither the hint nor the change (the table is committed
+    /// only once the read is back).
+    ///
+    /// Pinned by: `crates/jfl-composition/tests/mounts.rs`
+    /// `::should_hand_out_the_lost_watch_once_when_next_is_dropped_during_its_mount_read`.
+    #[cfg(target_os = "linux")]
+    held: Option<Hint>,
     pool: P,
 }
 
@@ -332,6 +370,10 @@ impl<P> std::fmt::Debug for FsWatch<P> {
 enum Step {
     Settle,
     Took(Option<Hint>),
+    /// A hint was taken and held, and the mount table signalled a change: read it before the
+    /// hint is handed out.
+    #[cfg(target_os = "linux")]
+    Mounts,
 }
 
 impl<P> FsWatch<P> {
@@ -348,7 +390,8 @@ impl<P> FsWatch<P> {
 
     /// Takes a hint only while nothing is pending, holding the pending lock: a directory whose
     /// hint is in the queue was recorded as pending before its hint was pushed, so every hint
-    /// taken here names a directory that is already watched.
+    /// taken here names a directory that is already watched. The mount table is checked after
+    /// the take, outside the lock (`Step::Mounts`).
     fn poll_step(&mut self, cx: &mut std::task::Context<'_>) -> Poll<Step> {
         let pending = lock(&self.pending);
         if !pending.is_empty() {
@@ -356,7 +399,53 @@ impl<P> FsWatch<P> {
         }
         let taken = self.queue.poll_take(cx);
         drop(pending);
-        taken.map(Step::Took)
+        let Poll::Ready(taken) = taken else {
+            return Poll::Pending;
+        };
+        // After the take, so the check covers everything up to the hint handed out: a mount
+        // before a cookie's write is signalled by the time the cookie is taken, whoever wrote it
+        // and on whatever thread (the views model's `deliver`, which waits for `mountNoticed`).
+        #[cfg(target_os = "linux")]
+        if let Some(hint) = taken {
+            if self.mounts.signalled() {
+                self.held = Some(hint);
+                return Poll::Ready(Step::Mounts);
+            }
+            return Poll::Ready(Step::Took(Some(hint)));
+        }
+        Poll::Ready(Step::Took(taken))
+    }
+
+    /// The held hint, after the mounts read for it: itself if the mounts bearing on the root are
+    /// unchanged, else a lost watch in its place ([`lost`]).
+    #[cfg(target_os = "linux")]
+    fn release(&mut self, read: std::io::Result<Vec<crate::mounts::Mount>>) -> Option<Hint> {
+        let hint = self.held.take()?;
+        Some(if self.mounts.commit(read) {
+            lost(hint)
+        } else {
+            hint
+        })
+    }
+}
+
+/// A taken hint turned into a lost watch, because the mounts bearing on the root changed (IDX-22):
+/// a rescan keeps its reasons and gains `WatcherError(Other)`; a path hint is replaced, the
+/// rescan covering it.
+///
+/// Pinned by: `watch::tests::should_keep_the_reasons_and_lose_the_watch_when_a_taken_hint_meets_a_mount_change`.
+#[cfg(target_os = "linux")]
+fn lost(hint: Hint) -> Hint {
+    let other = RescanReason::WatcherError(WatchErrorKind::Other);
+    match hint {
+        Hint::Rescan(mut rescan) => {
+            rescan.reasons.insert(other);
+            Hint::Rescan(rescan)
+        }
+        Hint::Changed(_) => Hint::Rescan(Rescan {
+            reasons: RescanReasons::of(other),
+            dropped: 1,
+        }),
     }
 }
 
@@ -365,6 +454,14 @@ impl<P: BlockingPool + Clone> Hints for FsWatch<P> {
         let waker = std::task::Waker::noop();
         let mut cx = std::task::Context::from_waker(waker);
         loop {
+            // Inline, as `settle` below: on the daemon this is its runtime thread (the view
+            // service calls `try_next` there), bounded at MAX_TABLE and only after the poll
+            // signalled a change (IDX-28).
+            #[cfg(target_os = "linux")]
+            if self.held.is_some() {
+                let read = crate::mounts::read_bearing(&self.mounts.root());
+                return self.release(read);
+            }
             if let Some(pending) = self.take_pending() {
                 let failures = settle(&self.watcher, &self.root, pending, self.walk_threads);
                 self.report(&failures);
@@ -372,6 +469,8 @@ impl<P: BlockingPool + Clone> Hints for FsWatch<P> {
             }
             match self.poll_step(&mut cx) {
                 Poll::Ready(Step::Settle) => {}
+                #[cfg(target_os = "linux")]
+                Poll::Ready(Step::Mounts) => {}
                 Poll::Ready(Step::Took(hint)) => return hint,
                 Poll::Pending => return None,
             }
@@ -380,6 +479,20 @@ impl<P: BlockingPool + Clone> Hints for FsWatch<P> {
 
     async fn next(&mut self) -> Option<Hint> {
         loop {
+            // The table's read and parse run on the blocking pool, never on a runtime worker
+            // (fnd §4.4); a hint taken meanwhile waits in `held`.
+            #[cfg(target_os = "linux")]
+            if self.held.is_some() {
+                let root = self.mounts.root();
+                let read = self
+                    .pool
+                    .run(move || crate::mounts::read_bearing(&root))
+                    .await
+                    .unwrap_or_else(|_| {
+                        Err(std::io::Error::other("the mount read was interrupted"))
+                    });
+                return self.release(read);
+            }
             if let Some(pending) = self.take_pending() {
                 let (watcher, root) = (Arc::clone(&self.watcher), Arc::clone(&self.root));
                 let walk_threads = self.walk_threads;
@@ -393,6 +506,8 @@ impl<P: BlockingPool + Clone> Hints for FsWatch<P> {
             }
             match std::future::poll_fn(|cx| self.poll_step(cx)).await {
                 Step::Settle => {}
+                #[cfg(target_os = "linux")]
+                Step::Mounts => {}
                 Step::Took(hint) => return hint,
             }
         }
@@ -412,7 +527,8 @@ fn config() -> notify::Config {
 /// Starts watching `root`, a directory, with a hint queue of `capacity`, walking the whole tree on
 /// `walk_threads` threads (`FsConfig::walk_threads`, as the listing does). Every directory the rules
 /// accept is watched before this returns; reaching the system's watch limit is a refusal, any
-/// other directory that cannot be watched a `Rescan(WatcherError)` waiting in the queue.
+/// other directory that cannot be watched a `Rescan(WatcherError)` waiting in the queue. On Linux
+/// the mount table is read first ([`crate::mounts`]); a table that cannot be read is a refusal.
 ///
 /// Pinned by the `source_tree` contract suite (`watch_hints_a_write`, `watch_reports_queue_full`,
 /// `watch_leaves_out_agent_worktrees`, `watch_watches_a_new_directory_before_its_hint`, the
@@ -425,11 +541,16 @@ pub fn watch<P>(
 ) -> Result<FsWatch<P>, SourceTreeError> {
     let (sink, queue) = hint_queue(capacity);
     let pending: Arc<Mutex<Pending>> = Arc::default();
+    let canonical = std::fs::canonicalize(root).ok();
+    // Before the first watch: a mount after this read is a change the watch reports.
+    #[cfg(target_os = "linux")]
+    let mounts = MountTable::open(canonical.as_deref().unwrap_or(root))
+        .map_err(|_| SourceTreeError::WatchFailed(WatchErrorKind::Io))?;
     let handler = Handler {
         sink: sink.clone(),
         pending: Arc::clone(&pending),
         root: root.to_path_buf(),
-        canonical: std::fs::canonicalize(root).ok(),
+        canonical,
     };
     let mut watcher = RecommendedWatcher::new(handler, config())
         .map_err(|e| SourceTreeError::WatchFailed(kind(&e)))?;
@@ -466,6 +587,10 @@ pub fn watch<P>(
         watcher: Arc::new(Mutex::new(watcher)),
         root: Arc::new(root.to_path_buf()),
         walk_threads,
+        #[cfg(target_os = "linux")]
+        mounts,
+        #[cfg(target_os = "linux")]
+        held: None,
         pool,
     };
     watch.report(&failures);
@@ -756,5 +881,38 @@ mod tests {
         // then
         assert_eq!(queue.try_next(), rescan(RescanReason::WatchEnded, 0));
         assert_eq!(queue.try_next(), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn should_keep_the_reasons_and_lose_the_watch_when_a_taken_hint_meets_a_mount_change() {
+        // given: an overflow rescan and a path hint, each taken as the mount table changed
+        let overflow = Hint::Rescan(Rescan {
+            reasons: RescanReasons::of(RescanReason::Unnamed),
+            dropped: 3,
+        });
+        let path = Hint::Changed(RelPath::new("src/A.java").unwrap());
+
+        // when
+        let lost_overflow = super::lost(overflow);
+        let lost_path = super::lost(path);
+
+        // then: both are lost watches; the overflow keeps its reason and count
+        let mut both = RescanReasons::of(RescanReason::Unnamed);
+        both.insert(RescanReason::WatcherError(WatchErrorKind::Other));
+        assert_eq!(
+            lost_overflow,
+            Hint::Rescan(Rescan {
+                reasons: both,
+                dropped: 3
+            })
+        );
+        assert_eq!(
+            lost_path,
+            Hint::Rescan(Rescan {
+                reasons: RescanReasons::of(RescanReason::WatcherError(WatchErrorKind::Other)),
+                dropped: 1,
+            })
+        );
     }
 }

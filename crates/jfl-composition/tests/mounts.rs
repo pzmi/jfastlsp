@@ -1,0 +1,403 @@
+//! A filesystem mounted inside a watched view (IDX-22; plan §4.3, ADR 0014): the view service over
+//! the real adapters the daemon wires (the fs tree and its inotify watch, the git probe, the Java
+//! indexer; the summary store in memory), its deadlines on the daemon's runtime and clock, in a
+//! real Git worktree in a scratch directory. inotify has no mount event, so what makes the view
+//! lose its watch is the watch's check of its mount table before it hands out a hint
+//! (`jfl_adapter_fs::mounts`); the re-watch's listing then records the tmpfs as another
+//! filesystem, and every answer says the module is partly indexed. The views model's
+//! `remountInsideAView` is the same sequence (`formal/views.qnt`).
+//!
+//! These tests mount a filesystem, which needs root or a user namespace (`CAP_SYS_ADMIN` in it):
+//! their target compiles to nothing without the `mount-tests` feature, and `just mount-tests`
+//! builds and runs them in a user and mount namespace (Linux); ci.yml's `mounts` job runs that
+//! recipe. Without either they fail, never skip.
+//!
+//! The watch-level tests (`should_hand_out_*`, `should_hint_*`) exercise `jfl-adapter-fs` alone,
+//! whose own `tests/` would be their lowest level; they sit here so every test that mounts is in
+//! one target, behind one feature and one recipe, rather than a second root-only target in the
+//! adapter's crate.
+
+#![cfg(all(target_os = "linux", feature = "mount-tests"))]
+
+use std::future::Future as _;
+use std::sync::atomic::Ordering;
+
+use jfl_application::source_tree::{Hint, Hints as _};
+use jfl_domain::RelPath;
+use jfl_testkit::fixtures::mount::Mounted;
+
+use given::{GatedPool, SETTLE, World, first_hint_after, gated_watch, partly_indexed, scratch};
+use jfl_testkit::poll::wait_until;
+
+/// The world the tests run in: kept apart so clippy reads it as test code.
+#[cfg(test)]
+mod given {
+    use std::path::Path;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use std::future::Future;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use jfl_adapter_fs::watch::FsWatch;
+    use jfl_adapter_fs::{FsConfig, FsSourceTree};
+    use jfl_adapter_git::{GitConfig, GitRepoProbe};
+    use jfl_adapter_store::Blake3;
+    use jfl_application::source_tree::{Hint, Hints as _};
+    use jfl_application::{
+        Answer, BlockingPool, CountingClock, Interrupted, ServiceConfig, ViewService,
+    };
+    use jfl_composition::daemon::ports::{SystemClock, TokioPool, runtime};
+    use jfl_composition::languages::{self, Indexers};
+    use jfl_domain::{FileUri, IncompleteReason, ModuleName};
+    use jfl_testkit::exec::InlinePool;
+    use jfl_testkit::fakes::summary_store::{Backing, MemorySummaryStore};
+    use jfl_testkit::fixtures::ScratchDir;
+    use jfl_testkit::fixtures::git::Repo;
+    use jfl_testkit::poll::wait_until;
+
+    type Service = ViewService<
+        FsSourceTree<TokioPool>,
+        GitRepoProbe<TokioPool>,
+        Indexers<TokioPool>,
+        MemorySummaryStore,
+        SystemClock,
+        Blake3,
+    >;
+
+    /// How long a test waits for the view to settle into the answer it expects.
+    pub(super) const SETTLE: Duration = Duration::from_secs(30);
+
+    /// The daemon's runtime, and a view service over the real adapters on its blocking pool.
+    pub(super) struct World {
+        runtime: tokio::runtime::Runtime,
+        service: Service,
+        file: FileUri,
+    }
+
+    impl World {
+        /// A worktree at `root` holding `src/A.java` and an empty directory `mnt`.
+        pub(super) fn new(root: &Path) -> Self {
+            Repo::init(root, &[("src/A.java", b"package src;\nclass A {}\n")]).unwrap();
+            std::fs::create_dir_all(root.join("mnt")).unwrap();
+            let runtime = runtime().unwrap();
+            let pool = {
+                let _entered = runtime.enter();
+                TokioPool::current().unwrap()
+            };
+            let store = MemorySummaryStore::open(
+                Backing::new(),
+                1 << 30,
+                Arc::new(CountingClock::default()),
+            );
+            let service = ViewService::new(
+                (
+                    FsSourceTree::new(pool.clone(), FsConfig::default()),
+                    GitRepoProbe::new(pool.clone(), GitConfig::default()),
+                    languages::indexers(pool).unwrap(),
+                    store,
+                ),
+                SystemClock,
+                Blake3::default(),
+                ServiceConfig::new("t22"),
+            );
+            let file = FileUri::from_path(&root.join("src/A.java").to_string_lossy()).unwrap();
+            Self {
+                runtime,
+                service,
+                file,
+            }
+        }
+
+        /// One request on `src/A.java`, its pin let go: whether it was complete, and its reasons.
+        pub(super) fn ask(&mut self) -> (bool, Vec<IncompleteReason>) {
+            let answer: Answer = self
+                .runtime
+                .block_on(self.service.request(&self.file))
+                .unwrap();
+            self.service.finish(answer.id).unwrap();
+            (
+                answer.completeness.is_complete(),
+                answer.completeness.reasons().to_vec(),
+            )
+        }
+
+        /// Asks until an answer is complete, or for at most [`SETTLE`]; every answer, in order.
+        pub(super) fn ask_until_complete(&mut self) -> Vec<(bool, Vec<IncompleteReason>)> {
+            let mut seen = Vec::new();
+            let waited = wait_until(SETTLE, "a complete answer", || {
+                let answer = self.ask();
+                let complete = answer.0;
+                seen.push(answer);
+                complete
+            });
+            waited.map_err(|e| format!("{e}: {seen:?}")).unwrap();
+            seen
+        }
+
+        /// Asks until an answer names the tmpfs as unindexed or claims to be complete (which the
+        /// caller then refuses), for at most [`SETTLE`]; every answer, in order.
+        pub(super) fn ask_until_partly_indexed(&mut self) -> Vec<(bool, Vec<IncompleteReason>)> {
+            let mut seen = Vec::new();
+            let waited = wait_until(SETTLE, "an answer naming the other filesystem", || {
+                let answer = self.ask();
+                let decided = answer.0 || answer.1.contains(&partly_indexed());
+                seen.push(answer);
+                decided
+            });
+            waited.map_err(|e| format!("{e}: {seen:?}")).unwrap();
+            seen
+        }
+    }
+
+    /// `src/A.java` indexed, the tmpfs a gap of the listing: one of two.
+    pub(super) fn partly_indexed() -> IncompleteReason {
+        IncompleteReason::ModulePartlyIndexed {
+            module: ModuleName::worktree(),
+            indexed: 1,
+            files: 2,
+        }
+    }
+
+    pub(super) fn scratch(name: &str) -> ScratchDir {
+        ScratchDir::new(Path::new(env!("CARGO_TARGET_TMPDIR")), name).unwrap()
+    }
+
+    /// The first hint a live watch of `root` hands out after `change`, waiting for one.
+    pub(super) fn first_hint_after(root: &Path, change: impl FnOnce()) -> Hint {
+        let tree = FsSourceTree::new(InlinePool, FsConfig::default());
+        let mut watch = tree
+            .watch_blocking(&FileUri::from_path(&root.to_string_lossy()).unwrap())
+            .unwrap();
+        assert_eq!(watch.try_next(), None, "a quiet tree before the change");
+        change();
+        std::fs::write(root.join("src/B.java"), b"class B {}\n").unwrap();
+        let mut hint = None;
+        wait_until(SETTLE, "a hint", || {
+            hint = watch.try_next();
+            hint.is_some()
+        })
+        .unwrap();
+        hint.unwrap()
+    }
+
+    /// A blocking pool whose jobs never run: each `run` counts itself and stays pending, so a
+    /// test can drop a future while it waits on the pool.
+    #[derive(Debug, Clone, Default)]
+    pub(super) struct GatedPool {
+        pub(super) started: Arc<AtomicUsize>,
+    }
+
+    impl BlockingPool for GatedPool {
+        fn run<T, F>(&self, _job: F) -> impl Future<Output = Result<T, Interrupted>> + Send
+        where
+            T: Send + 'static,
+            F: FnOnce() -> T + Send + 'static,
+        {
+            self.started.fetch_add(1, Ordering::SeqCst);
+            std::future::pending()
+        }
+    }
+
+    /// A watch of `root` on a [`GatedPool`], quiet before the test changes anything.
+    pub(super) fn gated_watch(root: &Path, pool: &GatedPool) -> FsWatch<GatedPool> {
+        let tree = FsSourceTree::new(pool.clone(), FsConfig::default());
+        let mut watch = tree
+            .watch_blocking(&FileUri::from_path(&root.to_string_lossy()).unwrap())
+            .unwrap();
+        assert_eq!(watch.try_next(), None, "a quiet tree before the change");
+        watch
+    }
+}
+
+#[test]
+fn should_answer_incomplete_naming_the_other_filesystem_when_a_tmpfs_is_mounted_inside_the_view_after_its_listing()
+ {
+    // given: a watched view, listed and complete
+    let dir = scratch("mount-after-listing");
+    let root = dir.path().join("wt");
+    let mut world = World::new(&root);
+    world.ask_until_complete();
+
+    // when: a tmpfs mounted at `mnt`, which raises no inotify event, and a source written in it
+    let tmpfs = Mounted::tmpfs(&root.join("mnt")).unwrap();
+    std::fs::write(root.join("mnt/R.java"), b"class R {}\n").unwrap();
+    let seen = world.ask_until_partly_indexed();
+
+    // then: no answer after the mount is complete, and the other filesystem is named
+    assert!(seen.iter().all(|(complete, _)| !complete), "{seen:?}");
+    assert!(
+        seen.last()
+            .is_some_and(|(_, why)| why.contains(&partly_indexed()))
+    );
+    tmpfs.unmount().unwrap();
+}
+
+#[test]
+fn should_answer_incomplete_after_the_remount_when_a_mount_is_unmounted_rewatched_and_mounted_again()
+ {
+    // given: a view opened over a mounted tmpfs: partly indexed from its first listing
+    let dir = scratch("remount");
+    let root = dir.path().join("wt");
+    let mut world = World::new(&root);
+    let tmpfs = Mounted::tmpfs(&root.join("mnt")).unwrap();
+    std::fs::write(root.join("mnt/R.java"), b"class R {}\n").unwrap();
+    let opened = world.ask_until_partly_indexed();
+
+    // when: unmounted (a lost watch: the view re-watches, rescans and is complete again), then
+    // mounted again
+    tmpfs.unmount().unwrap();
+    let unmounted = world.ask_until_complete();
+    let tmpfs = Mounted::tmpfs(&root.join("mnt")).unwrap();
+    std::fs::write(root.join("mnt/R.java"), b"class R {}\n").unwrap();
+    let remounted = world.ask_until_partly_indexed();
+
+    // then: complete only while nothing was mounted; after the remount, never
+    assert!(opened.iter().all(|(complete, _)| !complete), "{opened:?}");
+    assert!(
+        opened
+            .last()
+            .is_some_and(|(_, why)| why.contains(&partly_indexed()))
+    );
+    assert!(unmounted.last().is_some_and(|(complete, _)| *complete));
+    assert!(
+        remounted.iter().all(|(complete, _)| !complete),
+        "{remounted:?}"
+    );
+    assert!(
+        remounted
+            .last()
+            .is_some_and(|(_, why)| why.contains(&partly_indexed()))
+    );
+    tmpfs.unmount().unwrap();
+}
+
+#[test]
+fn should_hand_out_a_lost_watch_before_a_later_write_when_a_tmpfs_is_mounted_under_the_root() {
+    // given
+    let dir = scratch("watch-mount");
+    let root = dir.path().join("wt");
+    World::new(&root);
+    let mut tmpfs = None;
+
+    // when: a tmpfs mounted at `mnt`, then a file written beside it
+    let hint = first_hint_after(&root, || {
+        tmpfs = Some(Mounted::tmpfs(&root.join("mnt")).unwrap());
+    });
+
+    // then: the watch is lost before the write is hinted
+    assert!(
+        matches!(&hint, Hint::Rescan(r) if r.reasons.degrade_the_watch()),
+        "{hint:?}"
+    );
+    tmpfs.map(Mounted::unmount).transpose().unwrap();
+}
+
+#[test]
+fn should_hint_the_write_and_keep_the_watch_when_a_tmpfs_is_mounted_outside_the_root() {
+    // given
+    let dir = scratch("watch-mount-outside");
+    let root = dir.path().join("wt");
+    World::new(&root);
+    std::fs::create_dir_all(dir.path().join("beside")).unwrap();
+    let mut tmpfs = None;
+
+    // when: a tmpfs mounted beside the root, then a file written in it
+    let hint = first_hint_after(&root, || {
+        tmpfs = Some(Mounted::tmpfs(&dir.path().join("beside")).unwrap());
+    });
+
+    // then: the mount table changed, but nothing bearing on the root did
+    assert_eq!(hint, Hint::Changed(RelPath::new("src/B.java").unwrap()));
+    tmpfs.map(Mounted::unmount).transpose().unwrap();
+}
+
+#[test]
+fn should_hand_out_a_lost_watch_before_a_later_write_when_an_ancestor_of_the_root_is_mounted_over()
+{
+    // given
+    let dir = scratch("watch-mount-above");
+    let root = dir.path().join("wt");
+    World::new(&root);
+    let mut bound = None;
+
+    // when: the root's parent bound over itself (the same inodes: the watch still hears the
+    // write), then a file written in the root
+    let hint = first_hint_after(&root, || {
+        bound = Some(Mounted::bind_over_itself(dir.path()).unwrap());
+    });
+
+    // then: a mount over an ancestor bears on the root, so the watch is lost first
+    assert!(
+        matches!(&hint, Hint::Rescan(r) if r.reasons.degrade_the_watch()),
+        "{hint:?}"
+    );
+    bound.map(Mounted::unmount).transpose().unwrap();
+}
+
+#[test]
+fn should_hand_out_a_lost_watch_before_a_later_write_when_a_mount_under_the_root_is_unmounted() {
+    // given: a tmpfs at `mnt` before the watch starts
+    let dir = scratch("watch-unmount");
+    let root = dir.path().join("wt");
+    World::new(&root);
+    let tmpfs = Mounted::tmpfs(&root.join("mnt")).unwrap();
+    let mut tmpfs = Some(tmpfs);
+
+    // when: it is unmounted, then a file written beside it
+    let hint = first_hint_after(&root, || {
+        tmpfs.take().map(Mounted::unmount).transpose().unwrap();
+    });
+
+    // then: an unmount alone is a lost watch too (inotify's `IN_UNMOUNT` on the tmpfs's watched
+    // directories says so as well, IDX-20, so this pins the behaviour, not the table's check)
+    assert!(
+        matches!(&hint, Hint::Rescan(r) if r.reasons.degrade_the_watch()),
+        "{hint:?}"
+    );
+}
+
+#[test]
+fn should_hand_out_the_lost_watch_once_when_next_is_dropped_during_its_mount_read() {
+    // given: a watch on a pool that never runs a job, a tmpfs mounted under the root, a write
+    let dir = scratch("watch-drop-next");
+    let root = dir.path().join("wt");
+    World::new(&root);
+    let pool = GatedPool::default();
+    let mut watch = gated_watch(&root, &pool);
+    let tmpfs = Mounted::tmpfs(&root.join("mnt")).unwrap();
+    std::fs::write(root.join("src/B.java"), b"class B {}\n").unwrap();
+
+    // when: `next` takes the write's hint, finds the table signalled and waits on the pool for
+    // its read; it is dropped there, and `try_next` takes over
+    {
+        let mut next = std::pin::pin!(watch.next());
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        wait_until(SETTLE, "next waiting on the mount read", || {
+            assert!(
+                next.as_mut().poll(&mut cx).is_pending(),
+                "next answered early"
+            );
+            pool.started.load(Ordering::SeqCst) == 1
+        })
+        .unwrap();
+    }
+    let first = watch.try_next();
+    let mut after = Vec::new();
+    while let Some(hint) = watch.try_next() {
+        after.push(hint);
+    }
+
+    // then: the held hint comes out as the lost watch, once, and nothing after it is another
+    assert!(
+        matches!(&first, Some(Hint::Rescan(r)) if r.reasons.degrade_the_watch()),
+        "{first:?}"
+    );
+    assert!(
+        !after
+            .iter()
+            .any(|h| matches!(h, Hint::Rescan(r) if r.reasons.degrade_the_watch())),
+        "{after:?}"
+    );
+    tmpfs.unmount().unwrap();
+}

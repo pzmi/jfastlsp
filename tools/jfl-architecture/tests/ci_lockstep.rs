@@ -228,6 +228,28 @@ fn should_fail_lockstep_when_a_run_ends_in_or_true() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn should_fail_lockstep_when_the_user_namespace_sysctl_runs_outside_the_mounts_job() -> TestResult {
+    // given: the `mounts` job's setup line in the `architecture` job too
+    let mut files = baseline()?;
+    edit(
+        &mut files.workflow,
+        "      - run: just check-only architecture deny",
+        "      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0\n      - run: just check-only architecture deny",
+    )?;
+
+    // when
+    let found = findings(&files);
+
+    // then: refused there, as any `run:` that is not a `just` command
+    assert_reported(
+        &found,
+        WORKFLOW,
+        "job `architecture`, step 5: `run:` must be exactly one line `just <recipe> [args]`",
+    );
+    Ok(())
+}
+
 /// The toolchain step and the cargo cache after it, as every job of `ci.yml` writes them.
 const TOOLCHAIN_AND_CACHE: &str = "      - name: Rust toolchain of rust-toolchain.toml
         run: rustup toolchain install

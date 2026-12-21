@@ -852,6 +852,41 @@ fn should_diverge_at_the_rescan_when_the_views_control_leaves_a_needed_path() ->
     Ok(())
 }
 
+const VIEWS_REMOUNT: &str = "formal/traces/regression/views-remount-inside-a-view.itf.json";
+
+#[test]
+fn should_diverge_at_the_mount_notice_when_the_views_control_misses_the_remount() -> TestResult {
+    // given
+    let text = fs::read_to_string(root().join(VIEWS_REMOUNT))?;
+    let context = Context {
+        model: "views",
+        seed: "0x3",
+        trace: VIEWS_REMOUNT,
+    };
+
+    // when
+    let conformed = replay::replay(
+        views::driver(),
+        &context,
+        trace::parse(VIEWS_REMOUNT, &text)?,
+    );
+    let control = replay::replay(
+        views::control_missing_the_remount(),
+        &context,
+        trace::parse(VIEWS_REMOUNT, &text)?,
+    );
+
+    // then: the unmount's notice loses the watch in both; the re-established watch of the
+    // control reads no mount table, so its view stays watched at the remount's notice
+    assert_eq!(conformed, Ok(13));
+    let Err(Failure::Diverged(divergence)) = control else {
+        return Err(format!("the views control did not diverge: {control:?}").into());
+    };
+    assert_eq!(divergence.step, 9);
+    assert_eq!(divergence.action, "mountNoticed");
+    Ok(())
+}
+
 /// The daemon regression traces with a shutdown, and the step of the first shutdown step in each.
 const DAEMON_SHUTDOWNS: [(&str, usize, &str); 3] = [
     (

@@ -88,6 +88,15 @@ disabled.
      - an `add_watch` error (ENOSPC, EMFILE);
      - `IN_IGNORED`, `IN_DELETE_SELF` or `IN_UNMOUNT`;
      - FSEvents' `RootChanged` or `EventIdsWrapped`.
+   - **A mount-table change at, below or above the root** (IDX-22) is a lost watch, not an
+     overflow. inotify has no mount event, and a watch on a mount point stays on the directory
+     the mount hides, so a mount or an unmount raises nothing, and the watches beneath a new
+     mount watch nothing anyone can write: one rescan would read the mounted files once and then
+     miss every edit in them. Only a new watch and its scan see the mount (the listing records it
+     as another filesystem). The watch notices the change only by reading its mount table, which
+     it does before it hands out each event, so no event of that view (a cookie included) is
+     delivered between the change and its notice (`mountChange`, `mountNoticed`; control
+     `deliverIgnoringMounts`).
    - **Re-establishing the watch** starts a rescan.
    - **A view becomes certain again** only when a full scan that started with its watch up, and
      saw no loss while it ran, publishes. This is watch, then scan.
@@ -158,6 +167,9 @@ model.
 3. **Treat every loss signal as a loss:**
    - an `add_watch` error (ENOSPC, EMFILE);
    - `IN_IGNORED`, `IN_DELETE_SELF` and `IN_UNMOUNT`;
+   - a change of the process's mount table at, below or above the root, which inotify does not
+     report (Linux: `POLLPRI` on `/proc/self/mountinfo`, read before each event is handed out;
+     IDX-22);
    - `IN_Q_OVERFLOW`, for every view sharing the inotify instance;
    - FSEvents' `MustScanSubDirs`, `UserDropped`, `KernelDropped`, `RootChanged` and
      `EventIdsWrapped`.
@@ -205,7 +217,15 @@ the testkit's fakes, and `tests/views_machine.rs` runs the registry against a re
   a hint under a nested root is dropped, and a rescan leaves out what its listing does not admit,
   so a parent never indexes a nested view's file (the model's assumption: `should_keep_*_out_of_*`).
 - **3, losses:** a `Rescan` whose reasons degrade the watch is `watchLost`, any other an overflow
-  of every view; either loses the view's queued cookies.
+  of every view; either loses the view's queued cookies. A mount-table change (IDX-22) is the
+  watch's check after it takes each hint and before it hands it out (`FsWatch::poll_step`, a
+  zero-timeout poll of `/proc/self/mountinfo`; on the kernel's signal the table is read again,
+  `jfl_adapter_fs::mounts`: on the blocking pool from `next`, inline from `try_next`): when the mounts that bear on the root changed, the
+  taken hint is handed out as a `Rescan` holding `WatcherError(Other)`, which degrades the watch.
+  The check is atomic with the hand-out, as `deliver` is in the model, so a cookie written after
+  the mount comes back only after the loss (`mountNoticed` before `deliver`), whatever thread
+  wrote it. Pinned, in a user and mount namespace, by `crates/jfl-composition/tests/mounts.rs`
+  (`just mount-tests`, ci.yml's `mounts` job).
 - **4, `statfs`:** only an allowlist of local filesystems is watched
   (`should_never_claim_complete_when_the_filesystem_cannot_be_watched`), and the walk does not
   cross into another device, which is a gap
@@ -312,7 +332,8 @@ A change that implements any of these extends the model first (ADR 0007).
 ### Stimuli: the driver's actions
 
 `step` picks one of four equally likely groups, `diskStep`, `watcherStep` (a delivery, or one of
-the rarer losses), `daemonStep` and `requestStep`, then an enabled action in it. Flat, the six
+the rarer losses), `daemonStep` and `requestStep`, then an enabled action in it. A mount change
+and its notice are one loss of `lossStep` (`mountStep`, IDX-22), as rare as a dropped event. Flat, the six
 disk and four watcher stimuli crowded out the request path: a complete answer through a second
 cookie was not reached in 40000 samples. Within `daemonStep`, `syncStart` and `syncDone` form a
 group of their own (`syncStep`), as rare as one build stimulus (IDX-09e): a started `sync` makes a
@@ -338,6 +359,8 @@ is `None`. The action itself is `mbt::actionTaken`.
 | `dropEvent` | `seq` | An overflow drops that event and reports a loss. |
 | `watchLost` | `view` | The view's watch is lost. |
 | `watchRestored` | `view` | The view's watch is re-established. |
+| `mountChange` | `path` | A filesystem is mounted or unmounted over the path (IDX-22): a new version, raising no event. If the view is watched, its watch's mount table has changed unnoticed. |
+| `mountNoticed` | `view` | The watch reads its mount table and finds it changed: the view's watch is lost. |
 | `reconcileStart` | `view`, `leave` | The registry starts the next build. On a rescan, the build takes every path a stat cannot prove unchanged, except `leave`: delivered paths it leaves unread and dirty (IDX-09e), never one a waiting request needs, and none without a rescan. `step` picks `leave` as nothing, every delivered path no request needs (the daemon's choice), every delivered path, or one of them; the last two may hold a needed path, which the guard refuses, so the simulation reaches the case the guard is for. |
 | `reconcilePart` | `view`, `take` | The registry starts a build of `take`, a part of the delivered events (IDX-09d: a settle's slice, or a request's own files during one); the rest stay delivered. Never while a rescan is due, and only with every path a waiting request needs (`needed`). `step` picks `take` as one delivered path, alone or with every needed path (not any subset: with every subset the simulation never took a part while a request waited). |
 | `summarise` | `view`, `path` | The build re-reads the path, summarises it and stores the summary. |
@@ -368,7 +391,7 @@ The model has six variables:
 | Variable | Type | Observed from |
 |:--|:--|:--|
 | `tree` | `{ files, heads, gitIndexes }` | The scripted tree: each file's `{ ver, present, stat, recent }`, and each worktree's HEAD and index. |
-| `watcher` | `{ events, nextSeq }` | The scripted watcher's queue. Each event is `{ seq, view, path, req }`: a file's or `m/.git`'s event, or a cookie (`path` `""`, `req` set). The scripted watcher numbers its events as the model does: a stimulus's events are `nextSeq + RANK`, and `nextSeq` then moves on by 4; a cookie or a duplicate is `nextSeq`, and it moves on by 1. |
+| `watcher` | `{ events, nextSeq, mountChanged }` | The scripted watcher's queue, and the views whose mount table changed since their watch last read it (IDX-22). Each event is `{ seq, view, path, req }`: a file's or `m/.git`'s event, or a cookie (`path` `""`, `req` set). The scripted watcher numbers its events as the model does: a stimulus's events are `nextSeq + RANK`, and `nextSeq` then moves on by 4; a cookie or a duplicate is `nextSeq`, and it moves on by 1. |
 | `views` | view → View | The registry, per view (below). |
 | `store` | set of `{ path, ver }` | The summaries the store holds. |
 | `requests` | req → Request | Each request the driver started (below). |
@@ -484,6 +507,7 @@ asserts the outcome.
 | `concurrentEditsDuringRequest` | 10 | The review's round 2 counterexample, with the fix. Edits land while a request waits, and `m/A` is summarised at its newest version beside the old `m/B`, a mix the disk never held. The summary was read after the cookie, so the answer is incomplete (`nonSnapshotIsIncompleteTest`; with a second cookie and the edits still arriving, `secondCookieWithEditsInFlightStaysIncompleteTest`). |
 | `headMovedOutsideTheRoot` | 15 | The review's round 1 counterexample, with the fix. `n` checks out while a request waits. Its file events are reconciled, but nothing sees its HEAD. The pin's re-stat does see it, so the answer is incomplete and a rescan starts. |
 | `rescanDuringASettle` | 24 | IDX-09e. Two files are delivered, as a settle delivers its deferred files. A commit moves HEAD, and a request on `m/A` sees it before the watcher's event (a linked worktree's commit raises none), so its stat sets the rescan. The rescan reads `m/A`, which the request needs, and leaves `m/B`; the request is answered from it, incomplete. The commit's `.git` event sets a second rescan (as a `.git` hint, an overflow or an escalated new file does), which leaves `m/B` again; a part takes it, and the next request is complete. A rescan may not leave a needed path (`rescanLeavingANeededPathIsRefusedTest`, `rescanLeavingAnotherPathIsTakenTest`) or leave anything without a rescan (`leavingWithoutARescanIsRefusedTest`); `sync` waits for the part (`syncWaitsForTheLeftPathsTest`). |
+| `remountInsideAView` | 12 | IDX-22. A filesystem unmounted inside `m` changes `m/A` and raises no event; the watch notices the mount table first (a lost watch), is re-established, and its full scan certifies `m` at generation 2. A filesystem mounted there again changes `m/A` once more. A request on `m/B` writes its cookie, which is not delivered until the mount is noticed (`deliveryWaitsForTheMountNoticeTest`); the notice loses the watch, so the answer is incomplete. `anotherViewDeliversDuringAMountChangeTest`: `n`'s cookie is delivered meanwhile; `mountWhileUnwatchedTest`: a mount while the watch is down is the restored watch's rescan. |
 | `settleInSlices` | 26 | IDX-09d. Two files are delivered; a part takes `m/A` and publishes generation 2. A request on `m/A` is answered from it between the slices, incomplete while `m/B` waits. `m/A` changes again; a request on `m/B` waits for the next part, which must take `m/B` (here beside `m/A`) (`partLeavingOutANeededPathIsRefusedTest`, `partTakingTheNeededPathIsTakenTest`); after its second cookie the answer is complete at generation 3. A part is refused while a rescan is due (`partDuringARescanIsRefusedTest`, `rescanTakesWhatAPartWouldTest`). |
 
 Three tests have no trace:
@@ -516,19 +540,21 @@ Each control is an action variant with a Quint test that expects its invariant t
 | `reconcileStartDroppingLeft` | A rescan leaves a path unread and drops it from `dirty` (IDX-09e): `rescanDroppingLeftViolatesCompleteIsHonestTest`, which `rescanLeavingIsIncompleteTest` passes. The simulation finds it in `reconcileStart`'s place in `daemonStep` (20,000 × 30 steps, as below) after about 3,620 samples (18 %) at each of the seeds 0x1 to 0x5 (2026-11-24; about 9,200 before `sync` became its own group). Apalache at length 5 cannot reach it (the shortest violation is about 9 steps: a write, its delivery, a commit and its event, the rescan, its publish, a request, its cookie and the pin). | `CompleteIsHonest` |
 | `reconcileStartLeavingNeeded` | A rescan leaves the file a waiting request's stat saw change (IDX-09e): `rescanLeavingNeededViolatesFreshAfterStatTest`. The simulation finds it in `reconcileStart`'s place within 30 samples at each of the seeds 0x1 to 0x5. | `FreshAfterStat` |
 | `syncDoneBeforeTheParts` | `sync` returns once its rescan has published, before the parts that take what it left (IDX-09e): `syncDoneBeforeThePartsViolatesSyncIsBarrierTest`. The simulation finds it in `syncDone`'s place within 110 samples at each of the seeds 0x1 to 0x5. | `SyncIsBarrier` |
+| `deliverIgnoringMounts` | Delivers an event of a view whose mount table changed unnoticed, as a watch that reads the table only when it opens would (IDX-22): `missedRemountViolatesCompleteIsHonestTest`, the remount scenario's request answered complete over the old `m/A`. The simulation finds it in `deliver`'s place in `watcherStep` (20,000 × 30 steps, as below) at each of the seeds 0x1 to 0x5: at 0x1 after about 100 samples, at the others after about 2,580 (13 %) (2026-12-21). | `CompleteIsHonest` |
 | `reconcilePartIgnoringRequests` | A part leaves out the file a waiting request's stat saw change (IDX-09d): `partIgnoringRequestsViolatesFreshAfterStatTest`. The simulation finds it too, put in `reconcilePart`'s place in `daemonStep`: `quint run --backend typescript --main views --step step --invariant FreshAfterStat --max-steps 30 --max-samples 20000 --seed <s>` found the violation within 12–13 s (about 1,800 samples) at each of the seeds 0x1 to 0x5 (2026-11-24), with IDX-09e's `leave` pick only after about 16,000 of the 20,000 samples, and with `sync` as its own group (IDX-09e, Stimuli above) after about 1,950 (10 %) at each of them; with the part picked from every subset of the delivered paths it found none in 20,000 (the IDX-09d review). Apalache at length 5 cannot reach it (the shortest violation is about 10 steps). | `FreshAfterStat` |
 
 **Every control is found within a quarter of the 20,000 samples** at each of the seeds 0x1 to
 0x5 (IDX-09e, 2026-11-24): `reconcilePartIgnoringRequests` about 1,950, `reconcileStartDroppingLeft`
 about 3,620, the other two within 110. Quint's simulator found each at nearly the same sample at
 every seed (1,945 to 1,962 for the first), so the seeds show that the step reaches each fault,
-not five independent draws. The counts are estimates: the time to the violation times Quint's
+not five independent draws. IDX-22's `deliverIgnoringMounts` is found within about 2,580 at
+every seed (about 100 at 0x1). The counts are estimates: the time to the violation times Quint's
 reported traces per second. Each run is a scratch copy of the model with the control in its
 action's place in `daemonStep`, then `quint run --backend typescript --main views --step step --invariant
 <its invariant> --max-steps 30 --max-samples 20000 --seed <s>`.
 
 Plan §7.1 names IDX-09's own negative control: publishing before the last summary is stored. The
-driver has four (`crates/jfl-conformance/src/views.rs`), each diverging where its fault first
+driver has five (`crates/jfl-conformance/src/views.rs`), each diverging where its fault first
 shows:
 
 - **The registered control** shows the registry a store that lags the observed one by its last
@@ -547,6 +573,11 @@ shows:
   paths the waiting requests need, as a shell leaving every deferred file would. The registry's
   guard refuses it (`NeededNotTaken`): step 8 of `views-rescan-during-a-settle`, whose rescan
   leaves `m/B` while the request on `m/A` waits (`tests/replay.rs::should_diverge_at_the_rescan_when_the_views_control_leaves_a_needed_path`).
+- **The missed-remount control** (IDX-22) reads the mount table only when a watch opens, as a
+  watch that never polls it would: the first notice, the unmount, is seen (the watch was opened
+  before it), and every notice after the watch is re-established changes nothing. The model's
+  next `mountNoticed` loses the watch; the driver's view stays watched, so it diverges there:
+  step 9 of `views-remount-inside-a-view` (`tests/replay.rs::should_diverge_at_the_mount_notice_when_the_views_control_misses_the_remount`).
 
 `conformance-replay` requires the registered control to diverge on the generated batch or the
 committed regression traces, so the requirement holds at every seed: in a batch of ten 30-step
@@ -561,27 +592,37 @@ Temurin JDK 21. The registry holds two numbers per model: `steps`, Apalache's bo
 
 | Check | Budget | Time |
 |:--|:--|:--|
-| `formal-typecheck` and `formal-test` (35 views tests, 1 smoke) | every `check` | about 6 s |
-| `formal-freshness`: nine traces regenerated | every `check` | about 2 s per trace |
-| `conformance-replay` | 10 traces of `sim_steps` (30), generated twice, every `check` | a few seconds; the views driver replays them and the eight regression traces, and its control diverges (IDX-09). |
-| `formal-verify views apalache` | `steps = 5`; weekly in `formal.yml`, a 60-minute job of its own | 858 s; 1169 s with IDX-09d's `reconcilePart` and its biased pick (2026-11-24, the other lane's work and this lane's benches running; 1093 s with the first, unbiased pick); 1540 s with IDX-09e's `leave`, and 1565 s with `syncStep` as well (2026-11-24, the other lane's gate running, load 4.5 to 8; the run as xtask times it, the JSON IR's compile included) |
-| `formal-verify views simulation` | 20000 samples of `sim_steps` (30); weekly, a 60-minute job of its own | 172 s; 185 s with `reconcilePart`; 205 s with `leave`; 212 s with `syncStep` (the run as xtask times it) |
-| `formal-verify views` in all | `just formal-verify views` locally (both halves, one after the other) | 1048 s; 1369 s with `reconcilePart` (23 min); 1762 s with `leave` (29 min); 1777 s with `syncStep` |
+| `formal-typecheck` and `formal-test` (51 views tests with IDX-22's, 1 smoke) | every `check` | about 6 s |
+| `formal-freshness`: ten traces regenerated | every `check` | about 2 s per trace |
+| `conformance-replay` | 10 traces of `sim_steps` (30), generated twice, every `check` | a few seconds; the views driver replays them and the ten regression traces, and its control diverges (IDX-09). |
+| `formal-verify views apalache` | `steps = 5`; weekly in `formal.yml`, a 60-minute job of its own | 858 s; 1169 s with IDX-09d's `reconcilePart` and its biased pick (2026-11-24, the other lane's work and this lane's benches running; 1093 s with the first, unbiased pick); 1540 s with IDX-09e's `leave`, and 1565 s with `syncStep` as well (2026-11-24, the other lane's gate running, load 4.5 to 8; the run as xtask times it, the JSON IR's compile included); **2279 s with IDX-22's `mountStep`** (2026-12-21, load 1.2 to 2.7, Apalache's own total 2260 s) |
+| `formal-verify views simulation` | 20000 samples of `sim_steps` (30); weekly, a 60-minute job of its own | 172 s; 185 s with `reconcilePart`; 205 s with `leave`; 212 s with `syncStep` (the run as xtask times it); 183 s with `mountStep` (2026-12-21, lighter load; Quint's 178 s at 112 traces/s) |
+| `formal-verify views` in all | `just formal-verify views` locally (both halves, one after the other) | 1048 s; 1369 s with `reconcilePart` (23 min); 1762 s with `leave` (29 min); 1777 s with `syncStep`; 2462 s with `mountStep` (41 min) |
 
-**Each half has a job of its own** (IDX-09e). Together the two came to 1,762 s on this loaded VM,
-about 59 minutes at the doubling assumed for a CI runner, a minute under the job's limit, so
-`formal.yml` runs one job per model and part (`just formal-verify <model> apalache|simulation`),
-each with 60 minutes; every bound and seed is unchanged. Sized from the local times with that
-doubling, not measured on a runner (the first weekly run checks it):
+**Each half has a job of its own** (IDX-09e): `formal.yml` runs one job per model and part
+(`just formal-verify <model> apalache|simulation`), each with 60 minutes; every bound and seed is
+unchanged. IDX-09e sized it from local times at an assumed doubling on a runner; the runs since
+measure the runner instead, and it is not slower than this VM but as fast or faster:
 
-| `formal.yml` job | local | at the doubling | headroom of 60 min |
+| `formal.yml` run of `apalache (views)` | commit | runner | local, same model | runner / local |
+|:--|:--|--:|--:|--:|
+| 2026-11-24 | `c03aa52` | 729 s | 858 s | 0.85 |
+| 2026-11-24 | `73f88eb` | 1086 s | 1169 s | 0.93 |
+| 2026-12-01 | `b61bda2` | 932 s | 1540 to 1565 s | 0.60 |
+| 2026-12-08 | `b61bda2` | 1594 s | 1565 s | 1.02 |
+| 2026-12-16 | `b61bda2` | 1326 s | 1565 s | 0.85 |
+
+| `formal.yml` job | local | on a runner (0.60 to 1.02 of local) | room in 60 min |
 |:--|--:|--:|--:|
-| `apalache (views)` | 1565 s (26 min) | about 52 min | about 8 min, and the job's setup (tools, toolchain) out of it |
-| `simulation (views)` | 212 s (3.5 min) | about 7 min | about 53 min (its job installs no JDK or Apalache) |
+| `apalache (views)` | 2279 s (38 min) with IDX-22's `mountStep`; 1565 s before | about 23 to 39 min | about 20 min at the slowest ratio |
+| `simulation (views)` | 183 s (3 min) | about 2 to 3 min | about 57 min (its job installs no JDK or Apalache) |
 
-**Apalache is now the long pole:** its half alone has about 8 minutes of room at the doubling.
-Another transition of `leave`'s cost (about 6 minutes here) would not fit; measure the first
-weekly run's time before adding one, and never lower `steps` to fit (ver §12).
+**Apalache is the long pole,** with about 20 minutes of room after IDX-22 (whose mount change and
+notice, two transitions in `lossStep` and `mountChanged` in every watcher record, took the half
+from 1565 s to 2279 s locally). The plan: when a weekly run of a half passes about 45 minutes,
+split that job by invariant (one Apalache job per conjunct of `allInvariants`, each exploring the
+same 5 steps), since a lane that outgrows its budget is split, never silently trimmed (ver §12);
+never lower `steps` to fit. A change of the job's timeout is the owner's.
 
 **Apalache's time grows steeply with the bound.** On round 3's model it took 188 s at length 4
 and 858 s at length 5. Round 2's model, without the request history and read stamps, took 40 s at

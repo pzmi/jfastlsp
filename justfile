@@ -120,6 +120,15 @@ conformance *args:
 formal-verify *model:
     bash {{xtask}} formal-verify "$@"
 
+# The tests that mount a filesystem inside a watched view (IDX-22), Linux only: linted, then run
+# in a new user and mount namespace, where the test is root (CAP_SYS_ADMIN) and its mounts are its
+# own and die with it; so it needs root or a user namespace, nothing more. Outside `check`, as
+# `platform-tests` is: ci.yml's `mounts` job runs it (doc/required-checks.md). Never skipped:
+# where no namespace can be made, `unshare` fails and so does the recipe.
+mount-tests: _preflight
+    {{cargo}} clippy --locked -p jfl-composition --features mount-tests --test mounts -- -D warnings
+    unshare --user --map-root-user --mount -- {{cargo}} nextest run --locked -p jfl-composition --features mount-tests --test mounts --no-fail-fast
+
 docs:
     bash {{xtask}} check-only docs
 

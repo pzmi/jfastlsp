@@ -11,7 +11,8 @@
 //!   directory the exclusion rules accept, added before a new directory's hint is handed out
 //!   (watch, then hint); on macOS one recursive FSEvents stream. Its hints go through a bounded,
 //!   coalescing `HintQueue`; what it reports and what it cannot are in [`watch`]'s doc (plan
-//!   §4.3).
+//!   §4.3). On Linux each watch also reads the process's mount table before it hands out a hint,
+//!   so a filesystem mounted inside a view is a lost watch (`mounts`, IDX-22).
 //!
 //! Every blocking job runs on the [`BlockingPool`] composition gives the adapter (fnd §4.4); the
 //! `*_blocking` methods are the same jobs for callers already off the runtime (the benchmark).
@@ -28,6 +29,8 @@ use jfl_application::{BlockingPool, DEFAULT_HINT_CAPACITY};
 use jfl_domain::{FileUri, RelPath};
 
 pub mod file;
+#[cfg(target_os = "linux")]
+pub mod mounts;
 pub mod walk;
 pub mod watch;
 

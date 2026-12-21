@@ -57,12 +57,14 @@ pub const MISE: &str = "mise.toml";
 /// rustup's toolchain file.
 pub const TOOLCHAIN: &str = "rust-toolchain.toml";
 /// The justfile recipes the gate starts from, besides the recipe of every stage of xtask's catalog.
-pub const ROOTS: [&str; 6] = [
+pub const ROOTS: [&str; 7] = [
     "quick",
     "check",
     "check-only",
     "ci-parity",
     "platform-tests",
+    // ci.yml's required `mounts` job runs it (IDX-22).
+    "mount-tests",
     "_preflight",
 ];
 /// mise's lockfile.

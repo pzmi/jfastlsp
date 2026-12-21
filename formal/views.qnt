@@ -1,8 +1,9 @@
 // The views model (FORMAL-03; plan §4, §7.1, §2.1; ADR 0014, ADR 0017, ADR 0037): worktrees with
 // files, HEADs and git indexes; checkouts, HEAD-only moves and staging; one watcher whose events
 // arrive in order and can be duplicated or dropped (an overflow), and whose watches can be lost
-// and re-established; reconcile steps, atomic publish; requests that stat, write a cookie, pin,
-// read and finish; and `sync`. It is the contract the view registry of IDX-09 conforms to;
+// and re-established; a filesystem mounted or unmounted inside a view, which raises no event and
+// which the watch notices only by its mount table (IDX-22); reconcile steps, atomic publish;
+// requests that stat, write a cookie, pin, read and finish; and `sync`. It is the contract the view registry of IDX-09 conforms to;
 // doc/formal-models.md states its stimuli, the observation the driver produces and the invariants.
 //
 // The design it fixes (ADR 0037, doc/formal-models.md):
@@ -64,7 +65,11 @@ module views {
   // path ""). Events are delivered in `seq` order: one inotify instance (or FSEvents stream)
   // delivers in order, which is what makes the cookie a barrier.
   type Event = { seq: int, view: str, path: str, req: str }
-  type Watcher = { events: Set[Event], nextSeq: int }
+  // `mountChanged`: the views whose mount table changed since their watch last read it (IDX-22: a
+  // mount or unmount under the root raises no event; Linux reports it only as POLLPRI on the
+  // watch's `/proc/self/mountinfo`). The watch reads the table before it hands out each event, so
+  // no event of such a view is delivered until the change is noticed (`mountNoticed`).
+  type Watcher = { events: Set[Event], nextSeq: int, mountChanged: Set[str] }
   // `readAt`: when each summary was read, on a daemon-local clock ordered with cookie writes (the
   // model uses the watcher's next sequence number): a summary read after a request's cookie was
   // written has `readAt` above the cookie's `seq`.
@@ -143,7 +148,7 @@ module views {
     g.head >= needHead,
   }
   // The events one stimulus raises in `view`'s watcher, after every queued one.
-  pure def raise(w: Watcher, view: str, paths: Set[str]): Watcher = {
+  pure def raise(w: Watcher, view: str, paths: Set[str]): Watcher = { ...w,
     events: w.events.union(paths.map(p => { seq: w.nextSeq + RANK.get(p), view: view, path: p, req: "" })),
     nextSeq: w.nextSeq + 4,
   }
@@ -177,7 +182,7 @@ module views {
     val files = PATHS.mapBy(_ => { ver: 1, present: true, stat: 1, recent: false })
     all {
       tree' = { files: files, heads: VIEWS.mapBy(_ => 1), gitIndexes: VIEWS.mapBy(_ => 1) },
-      watcher' = { events: Set(), nextSeq: 0 },
+      watcher' = { events: Set(), nextSeq: 0, mountChanged: Set() },
       views' = VIEWS.mapBy(w => {
         dirty: Set(), rescan: false, watched: true, certain: true, build: IDLE_BUILD,
         published: { gen: 1, head: 1, gitIndex: 1, index: restrict(files, w),
@@ -268,13 +273,17 @@ module views {
   // ---- The watcher ----
 
   // Delivers the next event in order; `keep` duplicates a file event (it arrives again later).
-  // A file event marks the path dirty, a git event a rescan, a cookie its request's barrier.
+  // A file event marks the path dirty, a git event a rescan, a cookie its request's barrier. The
+  // watch reads its mount table first (IDX-22): while its view's table changed unnoticed, nothing
+  // of that view is handed out, so a cookie written after a mount is never back before the
+  // mount is a lost watch.
   action deliver(keep: bool): bool = {
     val e = first(watcher)
     all {
       e.seq >= 0,
+      not(watcher.mountChanged.contains(e.view)),
       not(keep) or e.req == "",
-      watcher' = {
+      watcher' = { ...watcher,
         events: watcher.events.exclude(Set(e)).union(
           if (keep) Set({ ...e, seq: watcher.nextSeq }) else Set()),
         nextSeq: if (keep) watcher.nextSeq + 1 else watcher.nextSeq,
@@ -305,12 +314,49 @@ module views {
   }
 
   // A watch is lost: an add_watch error (ENOSPC, EMFILE), IN_IGNORED, IN_DELETE_SELF,
-  // IN_UNMOUNT, FSEvents' RootChanged or EventIdsWrapped. Changes now raise no event.
+  // IN_UNMOUNT, FSEvents' RootChanged or EventIdsWrapped. Changes now raise no event. The lost
+  // watch's mount table goes with it: the next watch reads the table afresh.
   action watchLost(view: str): bool = all {
     views.get(view).watched,
-    views' = views.setBy(view, v => { ...v, watched: false, certain: false, rescan: true,
-      build: { ...v.build, certifies: false } }),
-    tree' = tree, watcher' = watcher, store' = store, requests' = requests, syncs' = syncs,
+    views' = lostWatch(view),
+    watcher' = { ...watcher, mountChanged: watcher.mountChanged.exclude(Set(view)) },
+    tree' = tree, store' = store, requests' = requests, syncs' = syncs,
+  }
+
+  def lostWatch(view: str): str -> View =
+    views.setBy(view, v => { ...v, watched: false, certain: false, rescan: true,
+      build: { ...v.build, certifies: false } })
+
+  // A filesystem mounted or unmounted inside the view (IDX-22): what a path shows changes, and no
+  // event is raised (inotify has no mount event, and a watch on the mount point stays on the
+  // directory beneath). Modelled as the path's content changing silently; while the view is
+  // watched, its watch's mount table has changed unnoticed. A file the mount brings or hides is
+  // a coverage gap the shell's listing records (another filesystem), outside the model, as the
+  // open's deferred files are.
+  action mountChange(path: str): bool = {
+    val f = file(path)
+    val view = innermost(path)
+    val files = tree.files.set(path, { ver: f.ver + 1, present: true, stat: f.ver + 1, recent: true })
+    all {
+      f.ver < MAX_VER,
+      tree' = { ...tree, files: files },
+      watcher' = if (views.get(view).watched)
+          { ...watcher, mountChanged: watcher.mountChanged.union(Set(view)) }
+        else watcher,
+      requests' = recorded(files),
+      views' = views, store' = store, syncs' = syncs,
+    }
+  }
+
+  // The watch reads its mount table and finds it changed under the view: a lost watch (IDX-22).
+  // Not an overflow: the watches beneath a new mount stay on the directories it hides, so one
+  // rescan does not make the view safe again; the view re-watches, and is certain only after a
+  // full scan that started with the new watch up.
+  action mountNoticed(view: str): bool = all {
+    watcher.mountChanged.contains(view),
+    views' = lostWatch(view),
+    watcher' = { ...watcher, mountChanged: watcher.mountChanged.exclude(Set(view)) },
+    tree' = tree, store' = store, requests' = requests, syncs' = syncs,
   }
 
   // The watch is set up again: watch, then scan.
@@ -455,7 +501,7 @@ module views {
         cookie: if (queue) "queued" else "none", cookieSeq: watcher.nextSeq,
         cookies: if (queue) 1 else 0, history: Set(restrict(tree.files, view)),
         syncDisk: restrict(tree.files, view), syncHead: headOf(view), syncGitIndex: gitIndex(view) }),
-      watcher' = if (queue) {
+      watcher' = if (queue) { ...watcher,
           events: watcher.events.union(Set({ seq: watcher.nextSeq, view: view, path: "", req: req })),
           nextSeq: watcher.nextSeq + 1,
         } else watcher,
@@ -492,7 +538,7 @@ module views {
       lateReads(r, v) != Set(),
       requests' = requests.set(req, { ...r, cookie: "queued", cookieSeq: watcher.nextSeq,
         cookies: r.cookies + 1 }),
-      watcher' = {
+      watcher' = { ...watcher,
         events: watcher.events.union(Set({ seq: watcher.nextSeq, view: r.view, path: "", req: req })),
         nextSeq: watcher.nextSeq + 1,
       },
@@ -595,6 +641,13 @@ module views {
     all { watcher.events != Set(), nondet seq = watcher.events.map(e => e.seq).oneOf() dropEvent(seq) },
     nondet view = VIEWS.oneOf() watchLost(view),
     nondet view = VIEWS.oneOf() watchRestored(view),
+    mountStep,
+  }
+
+  // A mount change and its notice, as rare as one other loss (IDX-22).
+  action mountStep = any {
+    nondet path = PATHS.oneOf() mountChange(path),
+    nondet view = VIEWS.oneOf() mountNoticed(view),
   }
 
   action watcherStep = any {
@@ -1074,6 +1127,39 @@ module views {
           nondet req = Set("r2").oneOf() finish(req) },
   }
 
+  // A filesystem unmounted and mounted again inside `m` (IDX-22): the unmount is noticed as a lost
+  // watch; the view re-watches, rescans and is certain again. The remount raises no event either:
+  // a request on `m/B` writes its cookie, but the cookie is not handed out before the watch has
+  // read its changed mount table, which loses the watch again, so the answer is incomplete.
+  action remountInsideAView = any {
+    all { ver("m/A") == 1,
+          nondet path = Set("m/A").oneOf() mountChange(path) },
+    all { ver("m/A") == 2, watcher.mountChanged.contains("m"), gen("m") == 1,
+          nondet view = Set("m").oneOf() mountNoticed(view) },
+    all { ver("m/A") == 2, not(views.get("m").watched),
+          nondet view = Set("m").oneOf() watchRestored(view) },
+    all { ver("m/A") == 2, views.get("m").watched, views.get("m").rescan, gen("m") == 1,
+          not(views.get("m").build.active),
+          nondet view = Set("m").oneOf() nondet leave = Set(NO_PATHS).oneOf() reconcileStart(view, leave) },
+    all { views.get("m").build.pending == Set("m/A"),
+          nondet view = Set("m").oneOf() nondet path = Set("m/A").oneOf() summarise(view, path) },
+    all { gen("m") == 1, views.get("m").build.active, views.get("m").build.pending == Set(),
+          nondet view = Set("m").oneOf() publish(view) },
+    all { gen("m") == 2, ver("m/A") == 2, phase("r1") == "idle",
+          nondet path = Set("m/A").oneOf() mountChange(path) },
+    all { ver("m/A") == 3, phase("r1") == "idle",
+          nondet req = Set("r1").oneOf() nondet path = Set("m/B").oneOf() requestStart(req, path) },
+    all { phase("r1") == "waiting", watcher.mountChanged.contains("m"),
+          nondet view = Set("m").oneOf() mountNoticed(view) },
+    all { phase("r1") == "waiting", requests.get("r1").cookie == "queued",
+          not(views.get("m").watched),
+          nondet keep = Set(false).oneOf() deliver(keep) },
+    all { phase("r1") == "waiting", requests.get("r1").cookie == "delivered",
+          nondet req = Set("r1").oneOf() requestPin(req) },
+    all { phase("r1") == "pinned",
+          nondet req = Set("r1").oneOf() finish(req) },
+  }
+
   // The scenario tests replay each script as named actions, step for step (a test that draws a
   // nondeterministic value runs 10000 times, so the scripts themselves serve only the traces).
 
@@ -1459,6 +1545,66 @@ module views {
     deliveredWithARescanDue
       .then(reconcileStart("m", NO_PATHS))
       .expect(views.get("m").build.certifies and views.get("m").build.pending == Set("m/A"))
+
+  // The scenario's prefix: the unmount noticed, the view re-watched and rescanned, then the
+  // remount.
+  run unmountedRewatchedAndRemounted =
+    init
+      .then(mountChange("m/A"))
+      .then(mountNoticed("m"))
+      .then(watchRestored("m"))
+      .then(reconcileStart("m", NO_PATHS))
+      .then(summarise("m", "m/A"))
+      .then(publish("m"))
+      .then(mountChange("m/A"))
+
+  run remountInsideAViewTest =
+    unmountedRewatchedAndRemounted
+      .then(requestStart("r1", "m/B"))
+      .then(mountNoticed("m"))
+      .then(deliver(false))
+      .then(requestPin("r1"))
+      .then(finish("r1"))
+      .expect({
+        val r = requests.get("r1")
+        and {
+          // generation 2 certified the view after the unmount; the remount lost the watch again
+          r.phase == "done", r.gen == 2, r.snap.get("m/A").ver == 2, ver("m/A") == 3,
+          not(r.complete), not(views.get("m").watched), not(views.get("m").certain),
+          views.get("m").rescan, watcher.mountChanged == Set(), allInvariants,
+        }
+      })
+
+  // The unmount alone: the view is certain again only after the re-watch's full scan.
+  run unmountRewatchCertifiesTest =
+    unmountedRewatchedAndRemounted
+      .expect(and {
+        gen("m") == 2, views.get("m").certain, views.get("m").published.index.get("m/A").ver == 2,
+        watcher.mountChanged == Set("m"), allInvariants,
+      })
+
+  // While the mount change is unnoticed, nothing of the view is delivered, the cookie included;
+  // another view's events are.
+  run deliveryWaitsForTheMountNoticeTest =
+    unmountedRewatchedAndRemounted
+      .then(requestStart("r1", "m/B"))
+      .then(deliver(false))
+      .fail()
+
+  run anotherViewDeliversDuringAMountChangeTest =
+    unmountedRewatchedAndRemounted
+      .then(requestStart("r1", "n/A"))
+      .then(deliver(false))
+      .expect(and { requests.get("r1").cookie == "delivered", watcher.mountChanged == Set("m") })
+
+  // A mount while the watch is down changes no mount table of a live watch: the next watch reads
+  // the table afresh, and its full scan sees the change.
+  run mountWhileUnwatchedTest =
+    init
+      .then(watchLost("m"))
+      .then(mountChange("m/A"))
+      .then(watchRestored("m"))
+      .expect(and { watcher.mountChanged == Set(), views.get("m").rescan, allInvariants })
 
   // ---- Broken-model controls (ver §6.1): each must violate its named invariant ----
 
@@ -2009,4 +2155,36 @@ module views {
       .then(publish("m"))
       .then(syncDoneBeforeTheParts("m"))
       .expect(not(SyncIsBarrier))
+
+  // Hands out the next event without reading the mount table first: the remount is missed
+  // (IDX-22's fault).
+  action deliverIgnoringMounts(keep: bool): bool = {
+    val e = first(watcher)
+    all {
+      e.seq >= 0,
+      not(keep) or e.req == "",
+      watcher' = { ...watcher,
+        events: watcher.events.exclude(Set(e)).union(
+          if (keep) Set({ ...e, seq: watcher.nextSeq }) else Set()),
+        nextSeq: if (keep) watcher.nextSeq + 1 else watcher.nextSeq,
+      },
+      views' =
+        if (e.req != "") views
+        else if (PATHS.contains(e.path)) views.setBy(e.view, v => { ...v, dirty: v.dirty.union(Set(e.path)) })
+        else views.setBy(e.view, v => { ...v, rescan: true }),
+      requests' =
+        if (e.req != "") requests.setBy(e.req, r => { ...r, cookie: "delivered" }) else requests,
+      tree' = tree, store' = store, syncs' = syncs,
+    }
+  }
+
+  // The remount missed: the cookie comes back before the changed mount table is read, and the
+  // view, certain since the re-watch's scan, answers complete over `m/A`'s old version, a state
+  // the disk did not hold after the request's sync point (remountInsideAViewTest passes it).
+  run missedRemountViolatesCompleteIsHonestTest =
+    unmountedRewatchedAndRemounted
+      .then(requestStart("r1", "m/B"))
+      .then(deliverIgnoringMounts(false))
+      .then(requestPin("r1"))
+      .expect(and { requests.get("r1").complete, not(CompleteIsHonest) })
 }

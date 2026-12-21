@@ -42,6 +42,7 @@ without a row, a row without a job, or any difference fails the `architecture` s
 | `static` | Static quality | `ubuntu-24.04` | `check-only fmt-check clippy nostd docs` |
 | `tests` | Tests (Linux x86-64) | `ubuntu-24.04` | `check-only unit-tests integration-tests doctests script-tests lsp-conformance` |
 | `linux-arm` | Linux (arm64) | `ubuntu-24.04-arm` | `platform-tests` |
+| `mounts` | Mount tests (Linux, user namespace) | `ubuntu-24.04` | `mount-tests` |
 | `formal` | Formal models (Quint) | `ubuntu-24.04` | `doctor`, then `check-only formal-typecheck formal-test formal-freshness conformance-replay` |
 | `security` | Security | `ubuntu-24.04` | `check-only secrets workflows`, then `workflows-verify` |
 | `dco` | DCO | `ubuntu-24.04` | `dco-event` over the commits the event brought (a push's before..after; a pull request's base..head; the commit itself on a manual run; a push from the all-zero commit or a force-push fails) |
@@ -50,11 +51,16 @@ without a row, a row without a job, or any difference fails the `architecture` s
 Every stage of `just check` is in exactly one job. `platform-tests` is not a stage of `check`: it
 runs the unit, integration, doctest and LSP conformance stages natively on Linux arm64 here and on
 macOS arm64 in `macos.yml` (ADR 0006, fnd §7.2 rule 4; see "Reported checks"), which the `tests`
-job already runs on Linux x86-64. `workflows-verify` (pinact's
+job already runs on Linux x86-64. `mount-tests` is not a stage of `check` either, as
+`platform-tests` is not: its tests mount a filesystem inside a watched view (IDX-22), so it runs
+them in a user and mount namespace (`unshare --user --map-root-user --mount`), which a laptop
+gate may not be allowed to make; the `mounts` job runs it after its one extra setup line,
+`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` (Ubuntu 24.04's AppArmor refuses
+an unprivileged user namespace otherwise), which `ci.rs` allows in that job only. `workflows-verify` (pinact's
 version-comment check) and `dco-event` need the GitHub API or the pushed range, so they are
 recipes outside `check`; the lockstep test also requires `platform-tests` to depend on exactly
 `unit-tests`, `integration-tests`, `doctests` and `lsp-conformance` (LSP-02). It checks shapes it allows rather than bypasses
-it knows: every `run:` of a job is `rustup toolchain install` or exactly one line `just <recipe> [args]`, the first `just` of a job
+it knows: every `run:` of a job is `rustup toolchain install`, its job's line of `JOB_SETUP_RUNS` in `ci.rs` (the `mounts` job's `sysctl`, there only), or exactly one line `just <recipe> [args]`, the first `just` of a job
 after its `rustup toolchain install` (the justfile builds xtask with the pinned toolchain while it
 parses, so every recipe needs it; FND-13), each argument a plain
 word or `"$VAR"` of the step's own `env:` (so no `||`, `&&`, `&`, `;`, `set`, redirection or write

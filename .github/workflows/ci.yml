@@ -148,6 +148,37 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: just platform-tests
 
+  # The tests that mount (IDX-22): `just mount-tests` runs them in a user and mount namespace, so
+  # the job needs no root, only Ubuntu 24.04's AppArmor restriction on unprivileged user
+  # namespaces lifted first (the one setup line ci.rs allows, in this job only).
+  mounts:
+    name: Mount tests (Linux, user namespace)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: mise and the tools of mise.lock
+        uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+        with:
+          version: 2026.10.10
+          sha256: 7d79972e15549b286dcf9e25ef8c4fcef3d9fd7c0332d11cdfbc7d2842c418be # linux-x64
+          install_args: --locked just aqua:nextest-rs/nextest/cargo-nextest aqua:EmbarkStudios/cargo-deny github:joshrotenberg/adrs aqua:gitleaks/gitleaks aqua:rhysd/actionlint aqua:zizmorcore/zizmor aqua:suzuki-shunsuke/pinact aqua:koalaman/shellcheck aqua:sharkdp/hyperfine aqua:BurntSushi/ripgrep
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+          # mise.toml's [env] stays out of the gate's environment (ARCH-ci-lockstep).
+          env: false
+      - name: Rust toolchain of rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: mise-${{ hashFiles('mise.lock') }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: just mount-tests
+
   formal:
     name: Formal models (Quint)
     runs-on: ubuntu-24.04
@@ -248,7 +279,7 @@ jobs:
   required:
     name: Required
     if: always()
-    needs: [architecture, static, tests, linux-arm, formal, security, dco]
+    needs: [architecture, static, tests, linux-arm, mounts, formal, security, dco]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

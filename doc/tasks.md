@@ -111,6 +111,7 @@ CLI carrier), **SEM-07** (M4),
 | IDX-24 | The scope facts' home and the references query's reading of imports, out of Java's shape (IDX-17's remains) | IDX-17 | deep | M |  | IDX-25 |
 | IDX-25 | Language-neutral tests of `admit`, `other_languages` and `definition_others` over a fake in `jfl-application` (IDX-17's remains) | IDX-17 | standard | M |  | IDX-23, IDX-24 |
 | IDX-27 | The protocol's Java-shaped vocabulary made language-neutral: `SymbolKind`, `SymbolFilter`, `DiagnosticSource::Javac`, `Reason` wording (IDX-17's audit) | IDX-17 | standard | M |  | IDX-23, IDX-24, IDX-25 |
+| IDX-28 | A watch's `try_next` off the daemon's runtime thread: `settle` and the mount-table read (IDX-22's review) | IDX-22 | standard | S |  | IDX-23, IDX-24, IDX-25, IDX-27 |
 | LSP-01 | LSP adapter on `lsp-server` and the LSP conformance harness | IDX-03; started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton | deep | L |  | IDX-09, IDX-10 |
 | LSP-02 | `jfl lsp`: lifecycle, encodings, document sync, deadlines | LSP-01, IDX-12 | deep | L |  | IDX-11 |
 | LSP-03 | Navigation methods (`referencesMode` default provisionally `superset`, DEC-06 decides it) | LSP-02, IDX-11 | standard | L |  | LSP-04 |
@@ -2301,6 +2302,10 @@ but follow in lane CLI (M2). Starts after the go decision.
       safe only because a cookie written into an unwatched root never returns, so the answer is
       `cookie_lost` and incomplete. A filesystem mounted inside a watched view after its last
       listing raises no inotify event at all: **IDX-22**.
+    - *2026-12-21 (IDX-22):* a change of the process's mount table at, below or above a view's
+      root is now a lost watch on Linux: the watch polls `/proc/self/mountinfo` for `POLLPRI`
+      before it hands out each hint (`jfl_adapter_fs::mounts`), so the view re-watches and
+      rescans and its listing records the mount as another filesystem.
   - The union of the listing with the repository's tracked files (IDX-06's card), skipped
     build-output directories included.
 - **Obligations from the git adapter (IDX-05 and its review):** take `RepoProbe::snapshot` before
@@ -3727,15 +3732,54 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   crate of its own or a periodic `statfs` probe (a probe has no sync point, so it cannot certify a
   view); the view service's existing rescan and lost-watch paths rather than a new one.
 - **Accept:**
-  - [ ] the views model, its scenarios and the driver carry the mount-table change first; the
-    conformance replay green, with a negative control that misses the remount
-  - [ ] a real-adapter test of a tmpfs mounted inside a watched view after its listing (mounting
+  - [x] the views model, its scenarios and the driver carry the mount-table change first; the
+    conformance replay green, with a negative control that misses the remount. Decided: a
+    mount-table change is a **lost watch**, not a rescan (`doc/formal-models.md`, item 4: the
+    watches beneath a new mount stay on the directories it hides, so one rescan would miss every
+    later edit in it). `formal/views.qnt`: `watcher.mountChanged`, `mountChange` (a silent new
+    version), `mountNoticed` (a lost watch), `deliver` waits for the notice; the scenario
+    `remountInsideAView` (12 steps, trace `views-remount-inside-a-view`) and five tests
+    (`deliveryWaitsForTheMountNoticeTest` a `.fail()`); the model's control
+    `deliverIgnoringMounts` (`missedRemountViolatesCompleteIsHonestTest`, found by the
+    simulation at each seed 0x1 to 0x5); the driver's fifth control, `MountsOnlyAtOpen`,
+    diverges at step 9 (`crates/jfl-conformance/tests/replay.rs::should_diverge_at_the_mount_notice_when_the_views_control_misses_the_remount`).
+  - [x] a real-adapter test of a tmpfs mounted inside a watched view after its listing (mounting
     needs root, which the sandbox has and CI does not: decide how CI runs it, never a
     skipped-but-green check): the next answer is incomplete
-    (`ModulePartlyIndexed` for the other filesystem), never `complete=true`
-  - [ ] the unmount, re-watch, remount sequence answers incomplete after the remount
-  - [ ] runs on the bench corpus (small at least) and reports the metrics it affects (the watch's
-    start, `just bench-fs small`)
+    (`ModulePartlyIndexed` for the other filesystem), never `complete=true`:
+    `crates/jfl-composition/tests/mounts.rs::should_answer_incomplete_naming_the_other_filesystem_when_a_tmpfs_is_mounted_inside_the_view_after_its_listing`,
+    with the watch's own order (`should_hand_out_a_lost_watch_before_a_later_write_when_a_tmpfs_is_mounted_under_the_root`,
+    `should_hand_out_the_lost_watch_once_when_next_is_dropped_during_its_mount_read` for a
+    `next` dropped during its read on a gated pool,
+    `..._when_an_ancestor_of_the_root_is_mounted_over`, `..._when_a_mount_under_the_root_is_unmounted`;
+    a mount beside the root keeps the watch). With the table's signal disabled, the four that
+    rest on it fail (the unmount one passes: `IN_UNMOUNT` reports it too). **How CI runs it
+    (decided 2026-12-21, on the advisor's recommendation through the orchestrator):** in a user
+    and mount namespace, not as root: `just mount-tests` lints the target and runs it under
+    `unshare --user --map-root-user --mount`, and `ci.yml`'s `mounts` job, inside `required`,
+    runs that recipe after `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`
+    (Ubuntu 24.04's AppArmor refuses an unprivileged user namespace otherwise), a setup line
+    `ARCH-ci-lockstep` allows in that job only
+    (`tools/jfl-architecture/tests/ci_lockstep.rs::should_fail_lockstep_when_the_user_namespace_sysctl_runs_outside_the_mounts_job`).
+    Why: the tests need `CAP_SYS_ADMIN` only over their own mounts, which a namespace gives
+    without root on the runner or a laptop, and the mounts die with it. Evidence: `just
+    mount-tests` green (7/7) as root, and the test binary green unprivileged
+    (`setpriv --reuid=65534 --regid=65534 --clear-groups unshare -Urm <binary>`); the first CI
+    run of the `mounts` job confirms the runner.
+  - [x] the unmount, re-watch, remount sequence answers incomplete after the remount:
+    `should_answer_incomplete_after_the_remount_when_a_mount_is_unmounted_rewatched_and_mounted_again`,
+    in the same target and job.
+  - [x] runs on the bench corpus (small at least) and reports the metrics it affects (the watch's
+    start, `just bench-fs small`): junit-framework, 1813 files, 801 watched directories, 4 CPUs
+    with the other lane building (load 3.5 to 5): `watch_start` median 37.2 and 37.4 ms against
+    20.3 and 36.5 ms for `origin/main` in alternating runs (5 samples each: no difference above
+    the noise; IDX-20 had 32.35 ms); the listing, which IDX-22 does not touch, 10.3 ms with stat
+    on 1 thread, 7.7 ms on 4. Not measured: the poll per hint (one zero-timeout `poll(2)`) and
+    the read and parse of a container host's table, which runs only on the kernel's signal: on
+    the blocking pool from `next`, but inline from `try_next`, which the daemon's view service
+    calls on its runtime thread (as it does `settle`), bounded at 16 MiB: **IDX-28**. Apalache's half of `formal-verify views` grew from 1565 s to 2279 s,
+    within `formal.yml`'s 60 minutes at the runner's measured 0.60 to 1.02 of local time
+    (`doc/formal-models.md`, views, Budget).
 - **Impact:** behaviour (a mount inside a view seen where it was not); possibly authority (a
   descriptor polled by the fs adapter); none on the protocol.
 
@@ -3904,6 +3948,37 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [ ] the LSP transcripts and `--json` goldens move only where a wording changed, each change
     named in the commit
 - **Impact:** protocol (an additive minor); LSP and `--json` goldens.
+
+#### IDX-28: A watch's `try_next` off the daemon's runtime thread
+- **Depends on:** IDX-22. **Model:** standard. **Size:** S. **Parallel with:** IDX-23, IDX-24,
+  IDX-25, IDX-27.
+- **Cites:** fnd §4.4 rule 3 (no blocking in async), fnd §2.4; plan §1.7 (the freshness target);
+  `Hints::try_next`'s own doc ("call it off the async runtime").
+- **Why:** IDX-22's round-2 review: the view service takes its hints with `try_next` from async
+  code that runs on the daemon's current-thread runtime (`ViewService::drain` at the start of
+  each request, `wait_cookie` before it falls back to `next`), so `FsWatch::try_next`'s
+  blocking work runs on the runtime thread: `settle` (a walk and `inotify_add_watch` of each
+  new directory, since IDX-06) and, from IDX-22, the read and parse of `/proc/self/mountinfo`
+  (at most 16 MiB, only when the zero-timeout poll signalled a change; it may wait behind a
+  mount in progress). `next` already runs both on the blocking pool. Correctness is
+  unaffected; a large settle or a container host's mount churn stalls every request meanwhile.
+- **Scope:** move that work off the runtime thread (for example `drain` and `wait_cookie` taking
+  hints through a pool-backed path, or `try_next` returning "work pending" so the caller runs it
+  on the pool), keeping the order IDX-22 relies on: a hint is checked against the mount table
+  after it is taken and before it is handed out, and a dropped future loses no hint (`held`).
+  Or, if the cost is shown to be negligible, record a reasoned exception to fnd §4.4 rule 3
+  (the owner's to accept).
+- **Reuse considered:** the watch's existing `next` path and the injected `BlockingPool`
+  (`next` already runs `settle` and the mount read there) rather than a thread of the adapter's
+  own (no `spawn` grant) or a second watch API.
+- **Accept:**
+  - [ ] move `try_next`'s blocking work (`settle` and the mount read) off the daemon's runtime
+    thread, or record a reasoned fnd §4.4 exception
+  - [ ] a test pins that the view service's hint path runs no `settle` or mount read on the
+    runtime thread (or the exception names its measurement)
+  - [ ] the IDX-22 mount tests and the `source_tree` contract suite stay green
+- **Impact:** performance (the request path no longer blocks on a settle or a mount-table
+  read); none on the protocol.
 
 ### Lane LSP: M1, the LSP carrier
 

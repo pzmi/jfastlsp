@@ -19,7 +19,7 @@
 //! Every type of the observation, nested ones included, has `deny_unknown_fields` and a derived
 //! `PartialEq` (IDX-09's obligation 9), so the comparison covers the whole model state.
 //!
-//! Four negative controls, each diverging where its fault first shows (the first two: plan
+//! Five negative controls, each diverging where its fault first shows (the first two: plan
 //! §7.1, publishing before the last summary is stored):
 //!
 //! - [`control`], the registered one: the registry is shown a store that lags the observed one
@@ -40,6 +40,17 @@
 //!   `reconcileStart`: step 8 of `views-rescan-during-a-settle`, whose rescan leaves another path.
 //!   Pinned by
 //!   tests/replay.rs::should_diverge_at_the_rescan_when_the_views_control_leaves_a_needed_path.
+//!
+//! - [`control_missing_the_remount`] (IDX-22): only the watch a view opened with reads its mount
+//!   table, so the watch re-established after an unmount misses the remount; the registry's view
+//!   stays watched where the model's watch is lost: step 9 (`mountNoticed`) of
+//!   `views-remount-inside-a-view`. Pinned by
+//!   tests/replay.rs::should_diverge_at_the_mount_notice_when_the_views_control_misses_the_remount.
+//!
+//! A mount change (IDX-22) is the scripted watcher's: the path changes silently, the watch's
+//! mount table is marked changed, and no event of that view is delivered until `mountNoticed`,
+//! which is the registry's `watch_lost`. The registry has no mount state: the order is the
+//! watch's (`jfl_adapter_fs::watch`), and the model fixes what the registry sees of it.
 //!
 //! Cookie events carry their cookie's sequence number as its stamp, which is where the model
 //! writes it (`cookieSeq`). A rescan is given the scripted tree's listing of the view's present
@@ -150,6 +161,10 @@ pub struct Watcher {
     pub events: BTreeSet<WatchEvent>,
     /// The next sequence number.
     pub next_seq: i64,
+    /// The views whose mount table changed since their watch last read it (IDX-22): nothing of
+    /// theirs is delivered until the change is noticed, as `jfl_adapter_fs::watch` reads the
+    /// table before it hands out a hint.
+    pub mount_changed: BTreeSet<String>,
 }
 
 /// A published generation.
@@ -359,6 +374,9 @@ enum Fault {
     PartWithoutNeeded,
     /// A rescan leaves the paths the waiting requests need too.
     RescanLeavingNeeded,
+    /// Only the watch a view opened with reads its mount table: a watch re-established after a
+    /// loss misses every later mount change (IDX-22).
+    MountsOnlyAtOpen,
 }
 
 type Registry = ViewRegistry<Disk, GitVer, Summary>;
@@ -374,6 +392,8 @@ pub struct ViewsDriver {
     records: BTreeMap<String, Records>,
     needs: BTreeMap<String, (Index, i64)>,
     last_put: Option<Summary>,
+    /// The views whose watch was re-established since `init` (the `MountsOnlyAtOpen` control).
+    rewatched: BTreeSet<String>,
     fault: Fault,
 }
 
@@ -453,12 +473,14 @@ impl ViewsDriver {
             watcher: Watcher {
                 events: BTreeSet::new(),
                 next_seq: 0,
+                mount_changed: BTreeSet::new(),
             },
             watching: BTreeSet::new(),
             store: Store::default(),
             records: BTreeMap::new(),
             needs: BTreeMap::new(),
             last_put: None,
+            rewatched: BTreeSet::new(),
             fault,
         }
     }
@@ -603,6 +625,42 @@ impl ViewsDriver {
         Ok(())
     }
 
+    /// A filesystem mounted or unmounted inside the view: the path's content changes and no event
+    /// is raised; while the view is watched, its watch's mount table has changed unnoticed.
+    fn mount_change(&mut self, path: &str) -> Result<(), String> {
+        let f = self.file(path)?;
+        let ver = f.ver.saturating_add(1);
+        self.tree.files.insert(
+            path.to_owned(),
+            Disk {
+                ver,
+                present: true,
+                stat: ver,
+                recent: true,
+            },
+        );
+        let view = innermost(path).ok_or_else(|| format!("no file `{path}`"))?;
+        if self.watching.contains(view) {
+            self.watcher.mount_changed.insert(view.to_owned());
+        }
+        self.record_history();
+        Ok(())
+    }
+
+    /// The watch reads its changed mount table: a lost watch, unless the control's re-established
+    /// watch reads no table.
+    fn mount_noticed(&mut self, view: &str) -> Result<(), StepError> {
+        if !self.watcher.mount_changed.remove(view) {
+            return Err(refused("no mount change to notice"));
+        }
+        if self.fault == Fault::MountsOnlyAtOpen && self.rewatched.contains(view) {
+            return Ok(());
+        }
+        self.watching.remove(view);
+        let root = root_of(view).map_err(StepError::Harness)?;
+        self.registry.watch_lost(&root).map_err(refused)
+    }
+
     fn checkout(&mut self, view: &str) -> Result<(), String> {
         let mut raised = Vec::new();
         for (path, owner) in PATHS {
@@ -650,6 +708,9 @@ impl ViewsDriver {
         let Some(first) = self.watcher.events.iter().min_by_key(|e| e.seq).cloned() else {
             return Err(refused("no event to deliver"));
         };
+        if self.watcher.mount_changed.contains(&first.view) {
+            return Err(refused("the view's mount table changed unnoticed"));
+        }
         self.watcher.events.remove(&first);
         if keep {
             self.watcher.events.insert(WatchEvent {
@@ -927,15 +988,19 @@ impl ViewsDriver {
             "watchLost" => {
                 let view = view()?;
                 self.watching.remove(&view);
+                self.watcher.mount_changed.remove(&view);
                 let root = root_of(&view).map_err(StepError::Harness)?;
                 self.registry.watch_lost(&root).map_err(refused)
             }
             "watchRestored" => {
                 let view = view()?;
                 self.watching.insert(view.clone());
+                self.rewatched.insert(view.clone());
                 let root = root_of(&view).map_err(StepError::Harness)?;
                 self.registry.watch_restored(&root).map_err(refused)
             }
+            "mountChange" => self.mount_change(&path()?).map_err(StepError::Harness),
+            "mountNoticed" => self.mount_noticed(&view()?),
             "reconcileStart" => {
                 let leave = step
                     .pick::<BTreeSet<String>>("leave")?
@@ -958,7 +1023,8 @@ impl ViewsDriver {
                         Fault::None
                         | Fault::PublishAtStart
                         | Fault::PartWithoutNeeded
-                        | Fault::RescanLeavingNeeded => None,
+                        | Fault::RescanLeavingNeeded
+                        | Fault::MountsOnlyAtOpen => None,
                     },
                 };
                 self.registry
@@ -1229,4 +1295,11 @@ pub fn control_part_without_needed() -> Replayer {
 /// (`NeededNotTaken`), so it diverges at the `reconcileStart` that a request waits on.
 pub fn control_rescan_leaving_needed() -> Replayer {
     Replayer::new(ViewsDriver::new(Fault::RescanLeavingNeeded))
+}
+
+/// The fifth control (IDX-22): only the watch a view opened with reads its mount table, so a
+/// watch re-established after a loss misses the remount; the registry's view stays watched where
+/// the model's lost its watch, so it diverges at the remount's `mountNoticed`.
+pub fn control_missing_the_remount() -> Replayer {
+    Replayer::new(ViewsDriver::new(Fault::MountsOnlyAtOpen))
 }
