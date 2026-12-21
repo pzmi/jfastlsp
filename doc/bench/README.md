@@ -541,6 +541,20 @@ For each references answer above, and for fifty seeded type declarations and fif
 
 Before SEM-03's resolver almost every reference to a widely used name is `possible`: `exact` mode answers `[]` (2 bytes) for those, and `superset` costs about 9k tokens at the median and 33k at p95. That trade is DEC-06's, from E0; the default is provisionally `superset` (plan §2.5). The implementation rows are the reviews' fixes (same day): local and lambda-body classes, which have no recorded header, are listed as `possible` from every file that uses the type's name, read as code with comments and literals blanked, so each answer reads those files (types p50 1.2 to 3.6 ms, p95 4.2 to 7.4 ms). The widely used types row (the 50 seeded picks among types whose name 200 or more sites use) is that cost's worst case, like references to a common name: p95 76 ms, inside plan §1.7's `refs` row (p95 300 ms).
 
+#### A cut list: `referencesLimit` and the proximity order (LSP-07, `just bench-queries`)
+
+For the same references answers, asked as a `superset` session of `jfl lsp` asks (each `possible` hit ranked by proximity: the asked file, its package, the files importing the declaring type, the rest), the bytes of `textDocument/references`' JSON result with `initializationOptions.referencesLimit` 25, 50 and 100, how many answers each cuts, and where the hits fall. Measured 2026-12-21 on small (junit-framework), sandbox (the picks are seeded, so the sizes repeat; about 4 bytes a token):
+
+| common names (200+ sites), 50 answers | bytes (p50, p95, max) | about tokens (p50, p95) | answers cut |
+|:--|--:|--:|--:|
+| `exact` mode | 2, 2, 456 | 0, 0 | — |
+| `superset` | 35,694, 133,978, 362,716 | 8.9k, 33.5k | — |
+| `superset`, `referencesLimit` 25 | 5,714, 6,278, 6,545 | 1.4k, 1.6k | 37 |
+| `superset`, `referencesLimit` 50 | 11,267, 12,268, 12,673 | 2.8k, 3.1k | 34 |
+| `superset`, `referencesLimit` 100 | 22,653, 24,321, 24,559 | 5.7k, 6.1k | 30 |
+
+The rare names (1 to 10 sites, `possible` max 9) are never cut. The common names' `possible` hits by group (p50, p95, max): the asked file 1, 60, 60; its package 10, 148, 171; files importing the declaring type 0, 269, 1,371; the rest 0, 486, 551. The query asked with and without the ranks, in turns (each order first on half the picks, since the second finds the texts read): common names p50 3.6 and 4.3 ms, p95 37 and 47 ms; rare names p50 1.0 and 1.2 ms, p95 2.8 and 4.7 ms; the ranking (a package comparison and an import scan per candidate file) is below the run's noise (the same picks before LSP-07, unranked: 5.8, 31.0 ms and 1.3, 3.4 ms). In the bench's output "references, X, query alone" keeps its meaning from before LSP-07, the unranked query, and "query alone, possible ranked by proximity" is the ranked one. What the agent reads may be smaller than the JSON: Claude Code formats a `findReferences` result itself (`doc/plugins.md`).
+
 #### The speed gaps before M1's bench gate (IDX-18)
 
 Three gaps against plan §1.7 on medium: the first query after each publish rebuilt the generation's name tables; every definition and hover parsed its file again; and the full index after a page-cache drop was over 2.5 s (now IDX-19's). `just bench-queries` gained the rows that show the first two:

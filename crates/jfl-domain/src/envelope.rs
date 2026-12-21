@@ -730,6 +730,29 @@ pub struct PossibleHit {
     pub location: Location,
     /// Why it could not be proved.
     pub why: Why,
+    /// How near its file is to the asked position, when the query was asked to say
+    /// ([`Proximity`]); `None` otherwise.
+    pub proximity: Option<Proximity>,
+}
+
+/// How near a `possible` hit's file is to the position a references query was asked at (LSP-07):
+/// an order for a carrier that sends only a prefix of a long list, so that the prefix keeps the
+/// likeliest candidates. Never a claim about the hit: every candidate stays in the list, and
+/// `complete` does not depend on it. The variants are in order, nearest first.
+///
+/// Pinned by: `jfl-composition`'s `tests/definitions/references.rs::should_rank_possible_references_by_proximity_when_asked`
+/// and `envelope::tests::should_keep_each_hit_s_proximity_when_an_envelope_is_built_and_respelled`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Proximity {
+    /// The asked file itself.
+    SameFile,
+    /// Another file of the asked file's package.
+    SamePackage,
+    /// A file that imports the target's declaring type (or an enclosing type of it, a member of
+    /// it statically, or its package on demand).
+    ImportsDeclaringType,
+    /// Any other file.
+    Elsewhere,
 }
 
 /// How well the query's target is known (plan §2.2's hover status line).
@@ -898,6 +921,7 @@ impl Envelope {
                         range: p.location.range,
                     },
                     why: p.why.clone(),
+                    proximity: p.proximity,
                 })
             })
             .collect::<Option<Vec<PossibleHit>>>()?;
@@ -1295,6 +1319,53 @@ mod tests {
     }
 
     #[test]
+    fn should_keep_each_hit_s_proximity_when_an_envelope_is_built_and_respelled() {
+        // given: hits out of order, each ranked
+        let hit = |path: &str, proximity: Proximity| PossibleHit {
+            location: location(path, 1, 0),
+            why: Why::new(Reason::NameAndArity),
+            proximity: Some(proximity),
+        };
+        let built = Envelope::new(EnvelopeParts {
+            view: View {
+                worktree: FileUri::from_path("/private/var/wt").unwrap(),
+                head: None,
+                generation: Generation(3),
+            },
+            target: None,
+            exact: vec![],
+            possible: vec![
+                hit("/private/var/wt/b/Far.java", Proximity::Elsewhere),
+                hit("/private/var/wt/a/Here.java", Proximity::SameFile),
+            ],
+            completeness: Completeness::because(IncompleteReason::IndexLoading),
+            freshness: Freshness {
+                synced_at: None,
+                pending_events: 0,
+            },
+            position_encoding: PositionEncoding::Utf16,
+        });
+
+        // when
+        let respelled = built
+            .respelled(
+                &FileUri::from_path("/private/var/wt").unwrap(),
+                &FileUri::from_path("/var/wt").unwrap(),
+            )
+            .unwrap();
+
+        // then: the envelope's order stays by URI; each hit keeps its rank
+        let ranks = |e: &Envelope| -> Vec<Option<Proximity>> {
+            e.possible().iter().map(|h| h.proximity).collect()
+        };
+        assert_eq!(
+            ranks(&built),
+            [Some(Proximity::SameFile), Some(Proximity::Elsewhere)]
+        );
+        assert_eq!(ranks(&respelled), ranks(&built));
+    }
+
+    #[test]
     fn should_respell_the_view_and_every_hit_under_the_root_when_respelled() {
         // given: hits under the view's canonical root and one outside it, which sorts after them
         let why = Why::new(Reason::NameAndArity);
@@ -1310,10 +1381,12 @@ mod tests {
                 PossibleHit {
                     location: location("/private/var/wt/A.java", 2, 4),
                     why: why.clone(),
+                    proximity: None,
                 },
                 PossibleHit {
                     location: location("/somewhere/C.java", 0, 0),
                     why: why.clone(),
+                    proximity: None,
                 },
             ],
             completeness: Completeness::because(IncompleteReason::IndexLoading),
@@ -1344,10 +1417,12 @@ mod tests {
                 PossibleHit {
                     location: location("/somewhere/C.java", 0, 0),
                     why: why.clone(),
+                    proximity: None,
                 },
                 PossibleHit {
                     location: location("/var/wt/A.java", 2, 4),
                     why,
+                    proximity: None,
                 },
             ]
         );
@@ -1387,18 +1462,22 @@ mod tests {
             PossibleHit {
                 location: location("/r/B.java", 1, 0),
                 why: why(Reason::NameAndArity),
+                proximity: None,
             },
             PossibleHit {
                 location: location("/r/A.java", 9, 0),
                 why: why(Reason::NameAndArity),
+                proximity: None,
             },
             PossibleHit {
                 location: location("/r/A.java", 2, 4),
                 why: why(Reason::MethodReference),
+                proximity: None,
             },
             PossibleHit {
                 location: location("/r/A.java", 2, 4),
                 why: why(Reason::ReceiverTypeUnknown),
+                proximity: None,
             },
         ];
         // when
@@ -1413,11 +1492,13 @@ mod tests {
             [
                 PossibleHit {
                     location: location("/r/A.java", 2, 4),
-                    why: why(Reason::ReceiverTypeUnknown)
+                    why: why(Reason::ReceiverTypeUnknown),
+                    proximity: None,
                 },
                 PossibleHit {
                     location: location("/r/B.java", 1, 0),
-                    why: why(Reason::NameAndArity)
+                    why: why(Reason::NameAndArity),
+                    proximity: None,
                 },
             ]
         );

@@ -28,7 +28,11 @@
 //!   what the answers held; and hover at the same declarations, which counts their references;
 //!   with the size of each answer as `jfl lsp` sends it (LSP-03): the `exact` and `possible` list
 //!   lengths and the bytes of `textDocument/references`' JSON result in each `referencesMode`, p50,
-//!   p95 and max (the token cost of a long `possible` list);
+//!   p95 and max (the token cost of a long `possible` list); and, with the `possible` hits ranked
+//!   by proximity as a `superset` session of `jfl lsp` asks (LSP-07), the bytes of that result with
+//!   each `referencesLimit` of [`LIMITS`], how many answers each cuts, and how the hits fall into
+//!   the proximity groups; the query is timed with and without the ranks ("query alone" without,
+//!   as before LSP-07; "possible ranked by proximity" with);
 //! - **implementations** (LSP-03) at picked type declarations, at those of types whose name is
 //!   used at 200 or more sites (widely used: the worst case, as the query reads every file that
 //!   uses the name for local classes) and at method declarations: the query alone, and the same
@@ -68,8 +72,8 @@ use jfl_application::{
     WallClock,
 };
 use jfl_domain::{
-    ByteOffset, ByteRange, Envelope, FileUri, Freshness, LineIndex, PositionEncoding, RelPath,
-    TargetStatus,
+    ByteOffset, ByteRange, Envelope, FileUri, Freshness, LineIndex, PositionEncoding, Proximity,
+    RelPath, TargetStatus,
 };
 use jfl_protocol::WireEnvelope;
 
@@ -266,7 +270,8 @@ impl Sized {
         let wire = WireEnvelope::from_domain(envelope, None);
         let echo = Echo::default();
         let bytes = |mode| {
-            serde_json::to_vec(&translate::references(&wire, mode, &echo)).map_or(0, |b| b.len())
+            serde_json::to_vec(&translate::references(&wire, mode, None, &echo).locations)
+                .map_or(0, |b| b.len())
         };
         Self {
             exact: wire.exact.len(),
@@ -296,6 +301,100 @@ fn sizes_line(label: &str, sizes: &[Sized]) -> String {
         stat(|s| s.exact_bytes),
         stat(|s| s.superset_bytes)
     )
+}
+
+/// The `initializationOptions.referencesLimit` values reported (LSP-07): what `superset` costs
+/// with each, for DEC-06 to weigh beside `exact` and `superset` alone.
+const LIMITS: [usize; 3] = [25, 50, 100];
+
+/// A references answer as `jfl lsp` sends it with each of [`LIMITS`] (LSP-07): the bytes of the
+/// LSP result in `superset` mode, the nearest `possible` hits kept, and how its `possible` hits
+/// fall into the proximity groups (the asked file, its package, files importing the declaring
+/// type, the rest, none ranked).
+#[derive(Default, Clone, Copy)]
+struct Limited {
+    bytes: [usize; 3],
+    cut: [bool; 3],
+    groups: [usize; 5],
+}
+
+impl Limited {
+    fn of(envelope: &Envelope) -> Self {
+        let wire = WireEnvelope::from_domain(envelope, None);
+        let echo = Echo::default();
+        let mut out = Self::default();
+        for (at, limit) in LIMITS.iter().enumerate() {
+            let sent = translate::references(
+                &wire,
+                ReferencesMode::Superset,
+                std::num::NonZeroUsize::new(*limit),
+                &echo,
+            );
+            if let (Some(b), Some(c)) = (out.bytes.get_mut(at), out.cut.get_mut(at)) {
+                *b = serde_json::to_vec(&sent.locations).map_or(0, |b| b.len());
+                *c = sent.cut.is_some();
+            }
+        }
+        for hit in envelope.possible() {
+            let group = match hit.proximity {
+                Some(Proximity::SameFile) => 0,
+                Some(Proximity::SamePackage) => 1,
+                Some(Proximity::ImportsDeclaringType) => 2,
+                Some(Proximity::Elsewhere) => 3,
+                None => 4,
+            };
+            if let Some(n) = out.groups.get_mut(group) {
+                *n = n.saturating_add(1);
+            }
+        }
+        out
+    }
+}
+
+/// p50, p95 and max of `values`.
+fn stat_of(values: &[usize]) -> String {
+    format!(
+        "p50 {} p95 {} max {}",
+        count_percentile(values.to_vec(), 50),
+        count_percentile(values.to_vec(), 95),
+        values.iter().copied().max().unwrap_or_default()
+    )
+}
+
+/// The lines of [`Limited`]: bytes per limit, how many answers each cut, the proximity groups.
+fn limited_lines(label: &str, limited: &[Limited]) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (at, limit) in LIMITS.iter().enumerate() {
+        let bytes: Vec<usize> = limited
+            .iter()
+            .map(|l| l.bytes.get(at).copied().unwrap_or_default())
+            .collect();
+        let cut = limited
+            .iter()
+            .filter(|l| l.cut.get(at).copied().unwrap_or_default())
+            .count();
+        lines.push(format!(
+            "{label}, superset with referencesLimit {limit}: LSP bytes {}; {cut} of {} answers cut",
+            stat_of(&bytes),
+            limited.len()
+        ));
+    }
+    let group = |at: usize| -> String {
+        let v: Vec<usize> = limited
+            .iter()
+            .map(|l| l.groups.get(at).copied().unwrap_or_default())
+            .collect();
+        stat_of(&v)
+    };
+    lines.push(format!(
+        "{label}, possible by proximity: same file {}; same package {}; importing the declaring type {}; elsewhere {}; unranked {}",
+        group(0),
+        group(1),
+        group(2),
+        group(3),
+        group(4)
+    ));
+    lines
 }
 
 fn ms(d: Duration) -> f64 {
@@ -1000,6 +1099,8 @@ fn main() -> Result<(), String> {
             (0_usize, 0_usize, 0_usize, 0_usize);
         let mut widest = 0_usize;
         let mut sized: Vec<Sized> = Vec::new();
+        let mut limited: Vec<Limited> = Vec::new();
+        let mut ranked = Vec::new();
         let mut reasons: std::collections::BTreeMap<String, usize> =
             std::collections::BTreeMap::new();
         for _ in 0..REFS_QUERIES {
@@ -1022,21 +1123,39 @@ fn main() -> Result<(), String> {
                 freshness: freshness(),
             };
             let sources = service.sources();
-            let started = Instant::now();
-            let deadline = ClockDeadline::new(&clock, config.references_budget);
-            let envelope = block_on(references(
-                &pinned,
-                &sources,
-                ReferencesQuery {
-                    position,
-                    ..ReferencesQuery::default()
-                },
-                encoding,
-                &config,
-                &deadline,
-                &cache,
-            ));
-            alone.push(started.elapsed());
+            // With and without the proximity ranks (a `superset` session of `jfl lsp` asks for
+            // them, LSP-07; `jfl refs` and an `exact` session do not), in turns: the second query
+            // of a pick finds the files' texts read, so each order goes first on half the picks.
+            let ask = |proximity: bool| {
+                let started = Instant::now();
+                let deadline = ClockDeadline::new(&clock, config.references_budget);
+                let envelope = block_on(references(
+                    &pinned,
+                    &sources,
+                    ReferencesQuery {
+                        position,
+                        proximity,
+                        ..ReferencesQuery::default()
+                    },
+                    encoding,
+                    &config,
+                    &deadline,
+                    &cache,
+                ));
+                (envelope, started.elapsed())
+            };
+            let ranked_first = asked % 2 == 0;
+            let first = ask(ranked_first);
+            let second = ask(!ranked_first);
+            let ((envelope, ranked_took), (_, plain_took)) = if ranked_first {
+                (first, second)
+            } else {
+                (second, first)
+            };
+            // "query alone" keeps its meaning from before LSP-07 (unranked); the ranked query
+            // has its own label.
+            alone.push(plain_took);
+            ranked.push(ranked_took);
             if let Ok(envelope) = &envelope {
                 asked = asked.saturating_add(1);
                 exact = exact.saturating_add(envelope.exact().len());
@@ -1044,6 +1163,7 @@ fn main() -> Result<(), String> {
                 complete = complete.saturating_add(usize::from(envelope.complete()));
                 widest = widest.max(sites_of(name));
                 sized.push(Sized::of(envelope));
+                limited.push(Limited::of(envelope));
                 for reason in envelope.incomplete_because() {
                     let text = reason.to_string();
                     // The words before a count: one key per kind of reason.
@@ -1061,6 +1181,13 @@ fn main() -> Result<(), String> {
             service.finish(answer.id).map_err(|e| e.to_string())?;
         }
         println!(
+            "  {}",
+            line(
+                &format!("references, {label}, query alone, possible ranked by proximity"),
+                &ranked
+            )
+        );
+        println!(
             "  {}; {asked} answered: {exact} exact, {possible} possible, {complete} complete; widest name {widest} sites; {} methods to pick from",
             line(&format!("references, {label}, query alone"), &alone),
             pool.len()
@@ -1074,6 +1201,9 @@ fn main() -> Result<(), String> {
         );
         println!("  references, {label}, why incomplete: {reasons:?}");
         println!("  {}", sizes_line(&format!("references, {label}"), &sized));
+        for limited_line in limited_lines(&format!("references, {label}"), &limited) {
+            println!("  {limited_line}");
+        }
     }
 
     // Implementations (LSP-03): at type declarations, at those of widely used types (the cost

@@ -477,6 +477,7 @@ impl Views {
                     position,
                     exact_only: p.exact_only,
                     include_declaration: p.include_declaration,
+                    proximity: p.proximity,
                 };
                 references(
                     &pinned, &sources, query, encoding, queries, &deadline, cache,

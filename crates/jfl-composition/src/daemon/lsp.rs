@@ -62,7 +62,12 @@
 //!   locations, or a proved owner's overload set, or nothing ([`translate::definition`]);
 //!   `textDocument/references` the `exact` hits, then in `superset` mode the `possible` ones
 //!   ([`translate::references`]; the mode is the client's `initializationOptions.referencesMode`
-//!   or [`translate::DEFAULT_REFERENCES_MODE`], read once at `initialize`);
+//!   or [`translate::DEFAULT_REFERENCES_MODE`], read once at `initialize`), the `possible` ones
+//!   nearest the asked position first (the daemon ranks them when asked, `proximity`) and, with
+//!   the client's opt-in `initializationOptions.referencesLimit`, at most that many of them, the
+//!   cut said by `window/showMessage` before the result (not once the request is cancelled) and,
+//!   as a bound, in `superset` mode's hover counts (LSP-07; pinned by
+//!   `fixtures/lsp/references-proximity.jsonl` and `references-limit.jsonl`);
 //!   `textDocument/implementation` `exact` then `possible`; `textDocument/hover` Markdown with the
 //!   daemon's status line, LSP's only completeness channel; `textDocument/documentSymbol` the
 //!   document's declarations, nested; `workspace/symbol` the worktree of `initialize`'s `rootUri`
@@ -79,6 +84,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsString;
 use std::io;
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -92,7 +98,8 @@ use jfl_adapter_lsp::translate::ReferencesMode;
 use jfl_adapter_lsp::translate::{self, Echo, UriBook};
 use jfl_adapter_lsp::transport::End;
 use jfl_adapter_lsp::{
-    Config, Dispatch, Ended, Handler, Job, Notification, Notifier, Reply, Request, RequestId, serve,
+    Cancel, Config, Dispatch, Ended, Handler, Job, Notification, Notifier, Reply, Request,
+    RequestId, serve,
 };
 use jfl_domain::{FileUri, PositionEncoding};
 use jfl_protocol::messages::{
@@ -172,6 +179,8 @@ impl Navigation {
 struct Initialized {
     /// What `textDocument/references` sends ([`translate::references_mode`]).
     references: ReferencesMode,
+    /// The most `possible` locations it sends ([`translate::references_limit`]); `None`: all.
+    limit: Option<NonZeroUsize>,
     /// The worktree `workspace/symbol` searches ([`translate::workspace_root`]).
     root: Option<DocumentUri>,
     /// Whether `textDocument/documentSymbol` nests ([`translate::wants_hierarchical_symbols`]).
@@ -506,6 +515,8 @@ impl Session {
                     at,
                     exact_only: initialized.references == ReferencesMode::Exact,
                     include_declaration,
+                    // Only `superset` sends `possible`, nearest first.
+                    proximity: initialized.references == ReferencesMode::Superset,
                 });
                 Ok((ask, Some(uri)))
             }
@@ -572,9 +583,11 @@ impl Session {
         };
         let carrier = match method {
             Navigation::Definition => Carrier::Definition,
-            Navigation::References => Carrier::References(initialized.references),
+            Navigation::References => {
+                Carrier::References(initialized.references, initialized.limit)
+            }
             Navigation::Implementation => Carrier::Implementation,
-            Navigation::Hover => Carrier::Hover,
+            Navigation::Hover => Carrier::Hover(initialized.references, initialized.limit),
             Navigation::DocumentSymbol => Carrier::DocumentSymbols {
                 hierarchical: initialized.hierarchical,
             },
@@ -603,14 +616,22 @@ impl Session {
                 "the link to the daemon is gone",
             ));
         }
-        Dispatch::Pool(Job::new(move |book: &UriBook, _| {
+        let notifier = self.notifier.clone();
+        Dispatch::Pool(Job::new(move |book: &UriBook, cancelled: &Cancel| {
             let _held = cancel;
             let echo = Echo {
                 named: named.as_ref(),
                 opened: Some(book),
             };
             match answer.recv() {
-                Ok(Ok(found)) => answered(&found, carrier, &echo),
+                // A request cancelled meanwhile is answered `RequestCancelled`: no warning about
+                // a list the client never gets.
+                Ok(Ok(found)) => answered(
+                    &found,
+                    carrier,
+                    &echo,
+                    notifier.as_ref().filter(|_| !cancelled.is_cancelled()),
+                ),
                 // No name at the position: LSP's "no definition", "no hover", "no references".
                 Ok(Err(failure)) if failure.code == ErrorCode::NoSymbol => {
                     Reply::result(&serde_json::Value::Null)
@@ -700,6 +721,7 @@ impl Handler for Session {
                 self.encoding = translate::negotiate(&request.params);
                 let initialized = Initialized {
                     references: translate::references_mode(&request.params),
+                    limit: translate::references_limit(&request.params),
                     root: translate::workspace_root(&request.params),
                     hierarchical: translate::wants_hierarchical_symbols(&request.params),
                 };
@@ -998,27 +1020,44 @@ fn call<M: jfl_protocol::messages::Method>(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Carrier {
     Definition,
-    References(ReferencesMode),
+    References(ReferencesMode, Option<NonZeroUsize>),
     Implementation,
-    Hover,
+    Hover(ReferencesMode, Option<NonZeroUsize>),
     DocumentSymbols { hierarchical: bool },
     Symbols,
 }
 
 /// The LSP result for the daemon's answer `found`, an envelope carried as `carrier`, locations
-/// echoed through `echo`.
-fn answered(found: &Answer, carrier: Carrier, echo: &Echo<'_>) -> Reply {
+/// echoed through `echo`. A references list the session's `referencesLimit` cut is said with
+/// `window/showMessage` through `notifier`, sent before the result (LSP-07); `None` when the
+/// request was cancelled meanwhile.
+fn answered(
+    found: &Answer,
+    carrier: Carrier,
+    echo: &Echo<'_>,
+    notifier: Option<&Notifier>,
+) -> Reply {
     match (found, carrier) {
         (Answer::Envelope(envelope), Carrier::Definition) => {
             Reply::result(&translate::definition(envelope, echo))
         }
-        (Answer::Envelope(envelope), Carrier::References(mode)) => {
-            Reply::result(&translate::references(envelope, mode, echo))
+        (Answer::Envelope(envelope), Carrier::References(mode, limit)) => {
+            let sent = translate::references(envelope, mode, limit, echo);
+            if let (Some(cut), Some(notifier)) = (sent.cut, notifier) {
+                // A session that has ended takes nothing; the result is still the answer.
+                let _ = notifier.notify(
+                    "window/showMessage",
+                    &translate::references_cut_message(cut),
+                );
+            }
+            Reply::result(&sent.locations)
         }
         (Answer::Envelope(envelope), Carrier::Implementation) => {
             Reply::result(&translate::implementation(envelope, echo))
         }
-        (Answer::Hover(hover), Carrier::Hover) => Reply::result(&translate::hover(hover)),
+        (Answer::Hover(hover), Carrier::Hover(mode, limit)) => {
+            Reply::result(&translate::hover(hover, mode, limit))
+        }
         (Answer::DocumentSymbols(symbols), Carrier::DocumentSymbols { hierarchical: true }) => {
             Reply::result(&translate::document_symbols(symbols))
         }
@@ -1035,12 +1074,12 @@ fn answered(found: &Answer, carrier: Carrier, echo: &Echo<'_>) -> Reply {
         // broken invariant, never a client's mistake; listed, so a new variant needs its pairing.
         (
             Answer::Envelope(_),
-            Carrier::Hover | Carrier::DocumentSymbols { .. } | Carrier::Symbols,
+            Carrier::Hover(..) | Carrier::DocumentSymbols { .. } | Carrier::Symbols,
         )
         | (
             Answer::Hover(_),
             Carrier::Definition
-            | Carrier::References(_)
+            | Carrier::References(..)
             | Carrier::Implementation
             | Carrier::DocumentSymbols { .. }
             | Carrier::Symbols,
@@ -1048,17 +1087,17 @@ fn answered(found: &Answer, carrier: Carrier, echo: &Echo<'_>) -> Reply {
         | (
             Answer::DocumentSymbols(_),
             Carrier::Definition
-            | Carrier::References(_)
+            | Carrier::References(..)
             | Carrier::Implementation
-            | Carrier::Hover
+            | Carrier::Hover(..)
             | Carrier::Symbols,
         )
         | (
             Answer::Symbols(_),
             Carrier::Definition
-            | Carrier::References(_)
+            | Carrier::References(..)
             | Carrier::Implementation
-            | Carrier::Hover
+            | Carrier::Hover(..)
             | Carrier::DocumentSymbols { .. },
         ) => Reply::error(
             ErrorCode::InternalError,

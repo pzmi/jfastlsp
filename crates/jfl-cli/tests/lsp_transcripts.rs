@@ -78,6 +78,8 @@ fn should_pass_every_transcript_when_run_against_jfl_lsp() {
         "references-mode-superset",
         "references-mode-exact",
         "references-default-mode",
+        "references-proximity",
+        "references-limit",
         "hover",
         "implementation",
         "document-symbol",

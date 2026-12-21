@@ -827,6 +827,7 @@ async fn found<S: Sources, D: Deadline>(
             Some(PossibleHit {
                 location: locate(h)?,
                 why,
+                proximity: None,
             })
         })
         .collect();

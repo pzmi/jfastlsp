@@ -228,6 +228,7 @@ fn response_body(count: usize) -> Result<Vec<u8>, String> {
             Ok(PossibleHit {
                 location: location(&mut rng)?,
                 why: Why::new(Reason::NameAndArity),
+                proximity: None,
             })
         })
         .collect::<Result<_, String>>()?;

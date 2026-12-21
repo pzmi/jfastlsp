@@ -332,3 +332,33 @@ fn should_read_include_declaration_as_false_when_it_is_absent_and_write_it_only_
     assert_eq!(serde_json::to_string(&read_absent).unwrap(), absent);
     assert_eq!(serde_json::to_string(&read_set).unwrap(), set);
 }
+
+#[test]
+fn should_read_proximity_as_absent_when_it_is_not_sent_and_write_it_only_when_asked() {
+    // given: a request of an older proxy, one that asks, and a hit of an older daemon and of ours
+    let absent = r#"{"uri":"file:///w/A.java","line":1,"col":2,"position_encoding":"utf-16","exact_only":false}"#;
+    let asked = r#"{"uri":"file:///w/A.java","line":1,"col":2,"position_encoding":"utf-16","exact_only":false,"proximity":true}"#;
+    let older_hit = r#"{"uri":"file:///w/B.java","range":[1,2,1,4],"reason":"name_and_arity","why":"matched by name and arity"}"#;
+    let ranked_hit = r#"{"uri":"file:///w/B.java","range":[1,2,1,4],"reason":"name_and_arity","why":"matched by name and arity","proximity":"same_package"}"#;
+
+    // when
+    let read_absent: jfl_protocol::messages::ReferencesParams =
+        serde_json::from_str(absent).unwrap();
+    let read_asked: jfl_protocol::messages::ReferencesParams = serde_json::from_str(asked).unwrap();
+    let read_older: jfl_protocol::envelope::WirePossible = serde_json::from_str(older_hit).unwrap();
+    let read_ranked: jfl_protocol::envelope::WirePossible =
+        serde_json::from_str(ranked_hit).unwrap();
+
+    // then
+    assert!(!read_absent.proximity);
+    assert!(read_asked.proximity);
+    assert_eq!(serde_json::to_string(&read_absent).unwrap(), absent);
+    assert_eq!(serde_json::to_string(&read_asked).unwrap(), asked);
+    assert_eq!(read_older.proximity(), None);
+    assert_eq!(
+        read_ranked.proximity(),
+        Some(jfl_domain::Proximity::SamePackage)
+    );
+    assert_eq!(serde_json::to_string(&read_older).unwrap(), older_hit);
+    assert_eq!(serde_json::to_string(&read_ranked).unwrap(), ranked_hit);
+}

@@ -389,7 +389,11 @@ async fn collect<S: Sources, D: Deadline>(
         if let Some(location) = location {
             match why {
                 None => exact.push(location),
-                Some(why) => possible.push(PossibleHit { location, why }),
+                Some(why) => possible.push(PossibleHit {
+                    location,
+                    why,
+                    proximity: None,
+                }),
             }
         }
     };

@@ -166,6 +166,7 @@ fn envelope_parts(candidates: usize) -> Result<EnvelopeParts, String> {
                 } else {
                     Why::with_detail(Reason::ReceiverTypeUnknown, "var in lambda")
                 },
+                proximity: None,
             })
         })
         .collect::<Result<_, String>>()?;

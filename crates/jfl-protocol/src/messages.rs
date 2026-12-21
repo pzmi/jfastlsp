@@ -345,6 +345,14 @@ pub struct ReferencesParams {
     /// Pinned by: `tests/compat.rs::should_read_include_declaration_as_false_when_it_is_absent_and_write_it_only_when_true`.
     #[serde(default, skip_serializing_if = "core::ops::Not::not")]
     pub include_declaration: bool,
+    /// Say how near each `possible` hit's file is to the asked position
+    /// ([`crate::envelope::WirePossible::proximity`]), for a carrier that sends the nearest first
+    /// (LSP-07). Additive: written only when `true`, `false` when absent; a daemon that does not
+    /// know it answers without the ranks, and the carrier keeps the envelope's order.
+    ///
+    /// Pinned by: `tests/compat.rs::should_read_proximity_as_absent_when_it_is_not_sent_and_write_it_only_when_asked`.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub proximity: bool,
 }
 
 /// Which calls `jfl/calls` lists. Closed: a value this build does not know is `InvalidParams`.

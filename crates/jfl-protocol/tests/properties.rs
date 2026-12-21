@@ -145,6 +145,7 @@ mod support {
             |(location, reason, detail)| PossibleHit {
                 location,
                 why: detail.map_or(Why::new(reason), |d| Why::with_detail(reason, &d)),
+                proximity: None,
             },
         )
     }
@@ -417,6 +418,7 @@ proptest! {
             at: PositionParams { uri: DocumentUri::from(&uri), line, col, position_encoding: encoding, clamp: false },
             exact_only,
             include_declaration: exact_only,
+            proximity: !exact_only,
         };
         let change = notification::<DidChange>(DidChangeParams {
             uri: DocumentUri::from(&uri),

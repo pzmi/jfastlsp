@@ -1605,7 +1605,7 @@ fn should_carry_the_protocol_s_status_line_when_hover_is_asked_over_lsp() {
     // completeness channel)
     for hover in &hovers {
         let status = hover.status.as_deref().expect("a status line");
-        let shown = translate::hover(hover);
+        let shown = translate::hover(hover, translate::ReferencesMode::Superset, None);
         let markdown = shown["contents"]["value"].as_str().unwrap();
         assert!(
             markdown.contains(&format!("`{status}`")),

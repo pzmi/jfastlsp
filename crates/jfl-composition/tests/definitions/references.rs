@@ -18,9 +18,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use jfl_adapter_java::JavaIndexer;
-use jfl_application::QueryCache;
 use jfl_application::syntax_indexer::{Indexed, SyntaxIndexError, SyntaxIndexer};
-use jfl_domain::{DeclKind, Envelope, FileSummary, Language, Modifiers, Position, SummaryBuilder};
+use jfl_application::{QueryCache, ReferencesQuery};
+use jfl_domain::{
+    DeclKind, Envelope, FileSummary, Language, Modifiers, Position, Proximity, SummaryBuilder,
+};
 use jfl_testkit::exec::InlinePool;
 
 use super::generator::Rng;
@@ -767,4 +769,126 @@ fn should_keep_a_site_possible_saying_why_when_the_deadline_cuts_its_proof() {
         }
     }
     assert!(kept >= 1, "{kept}");
+}
+
+/// Each `possible` hit of `envelope` as its file's name and its rank, in the envelope's order.
+fn ranks(envelope: &Envelope) -> Vec<(String, Option<Proximity>)> {
+    envelope
+        .possible()
+        .iter()
+        .map(|hit| {
+            let name = hit
+                .location
+                .uri
+                .path()
+                .rsplit('/')
+                .next()
+                .unwrap_or("")
+                .to_owned();
+            (name, hit.proximity)
+        })
+        .collect()
+}
+
+#[test]
+fn should_rank_possible_references_by_proximity_when_asked() {
+    // given: `p.Outer.Inner#go()`, called on an unresolved receiver in its own file, its
+    // package, files importing its declaring type (or the type around it, its members statically,
+    // or its package on demand) and other files, one of them importing a type whose name only
+    // starts like it
+    let call = "    void f(Mystery m) { m.go(); }\n";
+    let file = |path: &str, head: &str, class: &str| {
+        (
+            path.to_owned(),
+            format!("{head}\nclass {class} {{\n{call}}}\n").into_bytes(),
+        )
+    };
+    let outer = "package p;\n\npublic class Outer {\n    public static class Inner {\n        public void go() {}\n        void self(Mystery m) { m.go(); }\n    }\n}\n";
+    let mut world = World::new(vec![
+        ("src/p/Outer.java".to_owned(), outer.as_bytes().to_vec()),
+        file("src/p/Same.java", "package p;\n", "Same"),
+        file(
+            "src/q/ImportsOuter.java",
+            "package q;\nimport p.Outer;\n",
+            "ImportsOuter",
+        ),
+        file(
+            "src/q/ImportsInner.java",
+            "package q;\nimport p.Outer.Inner;\n",
+            "ImportsInner",
+        ),
+        file("src/r/Star.java", "package r;\nimport p.*;\n", "Star"),
+        file(
+            "src/r/Static.java",
+            "package r;\nimport static p.Outer.*;\n",
+            "Static",
+        ),
+        file(
+            "src/s/Lookalike.java",
+            "package s;\nimport p.OuterX;\n",
+            "Lookalike",
+        ),
+        file(
+            "src/s/Other.java",
+            "package s;\nimport java.util.List;\n",
+            "Other",
+        ),
+    ]);
+    let cache = QueryCache::new(jfl_composition::languages::resolvers());
+    let at = u32::try_from(outer.find("go()").unwrap()).unwrap();
+    let use_at = u32::try_from(world.text("src/p/Same.java").find("go()").unwrap()).unwrap();
+    let asked = ReferencesQuery {
+        proximity: true,
+        ..ReferencesQuery::default()
+    };
+
+    // when
+    let ranked = world.refs_asked("src/p/Outer.java", at, asked, &cache);
+    let unranked = world.refs("src/p/Outer.java", at, &cache);
+    let from_a_use = world.refs_asked("src/p/Same.java", use_at, asked, &cache);
+
+    // then: every candidate is kept and ranked by its file; not asked, none is ranked; asked at
+    // an unproved use, the use's file comes first and no file imports a target
+    let (same_file, same_package, imports, elsewhere) = (
+        Some(Proximity::SameFile),
+        Some(Proximity::SamePackage),
+        Some(Proximity::ImportsDeclaringType),
+        Some(Proximity::Elsewhere),
+    );
+    let named = |list: &[(&str, Option<Proximity>)]| -> Vec<(String, Option<Proximity>)> {
+        list.iter().map(|(n, p)| ((*n).to_owned(), *p)).collect()
+    };
+    assert_eq!(
+        ranks(&ranked),
+        named(&[
+            ("Outer.java", same_file),
+            ("Same.java", same_package),
+            ("ImportsInner.java", imports),
+            ("ImportsOuter.java", imports),
+            ("Star.java", imports),
+            ("Static.java", imports),
+            ("Lookalike.java", elsewhere),
+            ("Other.java", elsewhere),
+        ])
+    );
+    assert_eq!(
+        ranks(&unranked),
+        ranks(&ranked)
+            .into_iter()
+            .map(|(name, _)| (name, None))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        ranks(&from_a_use),
+        named(&[
+            ("Outer.java", same_package),
+            ("Same.java", same_file),
+            ("ImportsInner.java", elsewhere),
+            ("ImportsOuter.java", elsewhere),
+            ("Star.java", elsewhere),
+            ("Static.java", elsewhere),
+            ("Lookalike.java", elsewhere),
+            ("Other.java", elsewhere),
+        ])
+    );
 }

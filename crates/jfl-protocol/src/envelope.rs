@@ -39,8 +39,8 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use jfl_domain::{
-    Completeness, Envelope, Location, ObjectId, PositionEncoding, PossibleHit, Range, Reason,
-    Target, TargetStatus, View,
+    Completeness, Envelope, Location, ObjectId, PositionEncoding, PossibleHit, Proximity, Range,
+    Reason, Target, TargetStatus, View,
 };
 use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -211,6 +211,25 @@ pub struct WirePossible {
     pub reason: String,
     /// The reason and its detail in words: `receiver type unknown (var in lambda)`.
     pub why: String,
+    /// How near the hit's file is to the asked position ([`proximity_code`]), when the request
+    /// asked (`ReferencesParams::proximity`); a code this build does not know is kept as sent.
+    /// Additive (LSP-07): written only when present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proximity: Option<String>,
+}
+
+impl WirePossible {
+    /// The hit's [`Proximity`], when it carries a code this build knows.
+    ///
+    /// Pinned by: `envelope::tests::should_read_back_every_proximity_code_when_codes_are_listed`.
+    #[must_use]
+    pub fn proximity(&self) -> Option<Proximity> {
+        let code = self.proximity.as_deref()?;
+        PROXIMITIES
+            .iter()
+            .copied()
+            .find(|p| proximity_code(*p) == code)
+    }
 }
 
 impl From<&PossibleHit> for WirePossible {
@@ -220,7 +239,30 @@ impl From<&PossibleHit> for WirePossible {
             range: WireRange(hit.location.range),
             reason: reason_code(hit.why.reason()).into(),
             why: hit.why.to_string(),
+            proximity: hit.proximity.map(|p| proximity_code(p).into()),
         }
+    }
+}
+
+/// Every [`Proximity`], nearest first.
+const PROXIMITIES: [Proximity; 4] = [
+    Proximity::SameFile,
+    Proximity::SamePackage,
+    Proximity::ImportsDeclaringType,
+    Proximity::Elsewhere,
+];
+
+/// The stable code of a [`Proximity`]: `same_file`, `same_package`, `imports_declaring_type`,
+/// `elsewhere`.
+///
+/// Pinned by: `envelope::tests::should_read_back_every_proximity_code_when_codes_are_listed`.
+#[must_use]
+pub const fn proximity_code(proximity: Proximity) -> &'static str {
+    match proximity {
+        Proximity::SameFile => "same_file",
+        Proximity::SamePackage => "same_package",
+        Proximity::ImportsDeclaringType => "imports_declaring_type",
+        Proximity::Elsewhere => "elsewhere",
     }
 }
 
@@ -481,6 +523,35 @@ mod tests {
 
         // then
         assert_eq!(codes.len(), reasons.len());
+    }
+
+    #[test]
+    fn should_read_back_every_proximity_code_when_codes_are_listed() {
+        // given
+        let hit = |code: Option<&str>| WirePossible {
+            uri: DocumentUri::parse("file:///w/A.java").unwrap(),
+            range: WireRange(
+                Range::new(
+                    jfl_domain::Position::new(0, 0),
+                    jfl_domain::Position::new(0, 1),
+                )
+                .unwrap(),
+            ),
+            reason: "name_and_arity".into(),
+            why: "matched by name and arity".into(),
+            proximity: code.map(Into::into),
+        };
+
+        // when
+        let read: Vec<Option<Proximity>> = PROXIMITIES
+            .iter()
+            .map(|p| hit(Some(proximity_code(*p))).proximity())
+            .collect();
+
+        // then: each code reads back as its rank; an unknown or absent one as none
+        assert_eq!(read, PROXIMITIES.map(Some));
+        assert_eq!(hit(Some("next_door")).proximity(), None);
+        assert_eq!(hit(None).proximity(), None);
     }
 
     #[test]

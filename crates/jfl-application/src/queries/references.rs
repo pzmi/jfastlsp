@@ -54,6 +54,11 @@
 //! kept in the store too) withdraws it as well (`SyntaxErrors`): the parser's error recovery may
 //! have lost its sites.
 //!
+//! **Proximity** (LSP-07): asked with [`ReferencesQuery::proximity`], each `possible` hit says how
+//! near its file is to the asked one ([`Proximity`]), for a carrier that sends only the nearest;
+//! an order, never a filter (`Near`). Pinned by `jfl-composition`'s
+//! `tests/definitions/references.rs::should_rank_possible_references_by_proximity_when_asked`.
+//!
 //! Pinned by: `jfl-composition`'s `tests/definitions/references.rs` (javac's bindings of the
 //! fixture projects within `exact ∪ possible`, `exact` within them; and the completeness oracle of
 //! ver §7.2) and `jfl-lang-java`'s `tests/queries.rs` (each reason, the goldens).
@@ -63,8 +68,8 @@ use std::sync::Arc;
 
 use jfl_domain::{
     Arity, Completeness, Declaration, Envelope, EnvelopeParts, IncompleteReason, Location,
-    ModuleName, Position, PositionEncoding, PossibleHit, Reason, RefShape, ReferenceSite, Target,
-    TargetStatus, Why,
+    ModuleName, Position, PositionEncoding, PossibleHit, Proximity, Reason, RefShape,
+    ReferenceSite, Target, TargetStatus, Why,
 };
 
 use super::snapshot::{Cursor, Hit, Lookup, Outcome, Snapshot};
@@ -85,6 +90,9 @@ pub struct ReferencesQuery {
     pub exact_only: bool,
     /// List the target's own declaration in `exact` too (LSP's `includeDeclaration`).
     pub include_declaration: bool,
+    /// Say how near each `possible` hit's file is to the asked position ([`Proximity`]), for a
+    /// carrier that sends only the nearest (LSP-07's `referencesLimit`).
+    pub proximity: bool,
 }
 
 /// A declaration's reference summary for hover (plan §2.2): `12 exact, 3 possible, complete`.
@@ -377,6 +385,7 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
         cut_proofs.insert(r.file, r.cut_proofs);
     }
     let twice = target.is_some_and(|hit| snapshot.declared_twice(hit));
+    let near = Near::new(snapshot, bound.request_file, target, query.proximity);
     // The candidates, located: exact when proved bound to the target, else possible.
     let mut exact: Vec<Location> = Vec::new();
     let mut possible: Vec<PossibleHit> = Vec::new();
@@ -397,6 +406,7 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
                 possible.push(PossibleHit {
                     location,
                     why: Why::with_detail(Reason::NameAndArity, "an import's qualifier"),
+                    proximity: near.of(c.file),
                 });
             }
         }
@@ -425,6 +435,7 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
                     Reason::NameAndArity,
                     "the syntax-tree resolver binds it to another declaration",
                 ),
+                proximity: near.of(c.file),
             }),
             _ => {
                 let this = texts.get(&c.file).is_some_and(|t| {
@@ -442,6 +453,7 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
                     } else {
                         why
                     },
+                    proximity: near.of(c.file),
                 });
             }
         }
@@ -510,6 +522,98 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
             ..parts(pinned, encoding, completeness)
         }),
         unread: u32::try_from(unread).unwrap_or(u32::MAX),
+    }
+}
+
+/// How near a candidate's file is to the asked position ([`Proximity`], LSP-07): the asked file,
+/// then the other files of its package, then the files importing the target's declaring type,
+/// then the rest. With no target (an unproved use asked) no file imports it, so the last two are
+/// one group. Only an order: every candidate is kept whatever its rank.
+struct Near<'a> {
+    snapshot: &'a Snapshot,
+    asked: u32,
+    package: &'a str,
+    /// The qualified names of the target's declaring type and of each type around it, innermost
+    /// first; empty with no target.
+    declaring: Vec<String>,
+    /// The declaring type's package.
+    declaring_package: &'a str,
+    asked_for: bool,
+}
+
+impl<'a> Near<'a> {
+    fn new(snapshot: &'a Snapshot, asked: u32, target: Option<Hit>, asked_for: bool) -> Self {
+        let package = snapshot
+            .file(asked)
+            .and_then(|f| f.summary.package())
+            .unwrap_or("");
+        let mut declaring = Vec::new();
+        let mut declaring_package = "";
+        if asked_for && let Some(hit) = target {
+            let mut next = Some(hit.decl);
+            while let Some(decl) = next {
+                let Some(d) = snapshot.decl(Hit {
+                    file: hit.file,
+                    decl,
+                }) else {
+                    break;
+                };
+                if d.kind.is_type() {
+                    declaring.push(snapshot.qualified(Hit {
+                        file: hit.file,
+                        decl,
+                    }));
+                }
+                next = d.parent;
+                if declaring.len() > super::snapshot::MAX_NESTING {
+                    break;
+                }
+            }
+            declaring_package = snapshot
+                .file(hit.file)
+                .and_then(|f| f.summary.package())
+                .unwrap_or("");
+        }
+        Self {
+            snapshot,
+            asked,
+            package,
+            declaring,
+            declaring_package,
+            asked_for,
+        }
+    }
+
+    /// The rank of the snapshot's `file`; `None` when the query did not ask for one.
+    fn of(&self, file: u32) -> Option<Proximity> {
+        if !self.asked_for {
+            return None;
+        }
+        if file == self.asked {
+            return Some(Proximity::SameFile);
+        }
+        let f = self.snapshot.file(file)?;
+        if f.summary.package().unwrap_or("") == self.package {
+            return Some(Proximity::SamePackage);
+        }
+        let imports = !self.declaring.is_empty()
+            && f.summary.imports().iter().any(|import| {
+                let name = f.summary.str(import.name);
+                !import.module
+                    && (self.declaring.iter().any(|qualified| {
+                        name == qualified
+                            || name
+                                .strip_prefix(qualified.as_str())
+                                .is_some_and(|rest| rest.starts_with('.'))
+                    }) || (import.on_demand
+                        && !import.is_static
+                        && name == self.declaring_package))
+            });
+        Some(if imports {
+            Proximity::ImportsDeclaringType
+        } else {
+            Proximity::Elsewhere
+        })
     }
 }
 

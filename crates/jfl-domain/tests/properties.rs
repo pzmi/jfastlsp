@@ -293,7 +293,11 @@ fn possible_hit() -> impl Strategy<Value = PossibleHit> {
     ];
     (location(), reason, prop::option::of("[a-z ]{0,6}")).prop_map(|(location, reason, detail)| {
         let why = detail.map_or(Why::new(reason), |detail| Why::with_detail(reason, &detail));
-        PossibleHit { location, why }
+        PossibleHit {
+            location,
+            why,
+            proximity: None,
+        }
     })
 }
 

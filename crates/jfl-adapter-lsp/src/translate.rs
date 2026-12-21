@@ -13,6 +13,7 @@
 //!   `jfl-domain`.
 
 use std::collections::HashMap;
+use std::num::NonZeroUsize;
 
 use gen_lsp_types::{
     Code, Diagnostic, DiagnosticSeverity, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
@@ -23,7 +24,9 @@ use jfl_domain::{
     ByteOffset, FileUri, LineIndex, PositionEncoding, PositionError, SymbolId, UriError,
 };
 use jfl_protocol::DocumentUri;
-use jfl_protocol::envelope::{WireEnvelope, WireLocation, WireRange, WireTargetStatus};
+use jfl_protocol::envelope::{
+    WireEnvelope, WireLocation, WirePossible, WireRange, WireTargetStatus,
+};
 use jfl_protocol::messages::{
     self, DiagnosticSource, DocumentSymbolsResult, HoverResult, PositionParams, Severity,
     SymbolKind, SymbolsResult, WireDiagnostic,
@@ -217,21 +220,109 @@ pub fn references_mode(initialize: &Value) -> ReferencesMode {
     }
 }
 
-/// `textDocument/references`' result for an envelope in `mode` (plan §2.5): the `exact`
-/// locations, then, in `superset` mode, the `possible` ones. LSP's result carries no
-/// completeness; hover's status line is its channel.
+/// The session's `initializationOptions.referencesLimit` (LSP-07): the most `possible` locations
+/// `textDocument/references` sends, a positive integer. Opt-in, with no default: a client that
+/// names none, or names anything but a positive integer (`0`, `-1`, `2.5`, `"50"`), gets every
+/// location, so nothing is cut that the client did not ask to cut. Read once, at `initialize`.
+/// The key sits inside `initializationOptions`, which `.lsp.json` documents (plan §2.6), so a
+/// plugin sets it with no undocumented key.
 ///
-/// Pinned by: `translate::tests::should_send_possible_hits_only_in_superset_mode_when_references_are_translated`.
+/// Pinned by: `translate::tests::should_read_the_references_limit_only_when_it_is_a_positive_integer`
+/// and `fixtures/lsp/references-limit.jsonl`.
 #[must_use]
-pub fn references(envelope: &WireEnvelope, mode: ReferencesMode, echo: &Echo<'_>) -> Vec<Location> {
-    match mode {
-        ReferencesMode::Exact => envelope
-            .exact
-            .iter()
-            .map(|hit| location(hit, echo))
-            .collect(),
-        ReferencesMode::Superset => locations(envelope, echo),
+pub fn references_limit(initialize: &Value) -> Option<NonZeroUsize> {
+    initialize
+        .pointer("/initializationOptions/referencesLimit")
+        .and_then(Value::as_u64)
+        .and_then(|n| usize::try_from(n).ok())
+        .and_then(NonZeroUsize::new)
+}
+
+/// What `textDocument/references` sends, and what it left out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct References {
+    /// The locations: `exact`, then the `possible` ones sent.
+    pub locations: Vec<Location>,
+    /// The cut, when the `referencesLimit` left `possible` locations out.
+    pub cut: Option<ReferencesCut>,
+}
+
+/// A `possible` list cut by the session's `referencesLimit`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReferencesCut {
+    /// The `exact` locations, all sent.
+    pub exact: usize,
+    /// The `possible` locations sent: the limit.
+    pub sent: usize,
+    /// The `possible` locations the daemon found.
+    pub possible: usize,
+}
+
+/// `textDocument/references`' result for an envelope in `mode` with the session's `limit` (plan
+/// §2.5, LSP-07): the `exact` locations, then, in `superset` mode, the `possible` ones nearest
+/// first (by [`WirePossible::proximity`]: the asked file, its package, the files importing the
+/// declaring type, the rest; each group in the envelope's order, by file, and a hit without a
+/// known rank last), at most `limit` of them. `exact` is never cut. LSP's result carries no
+/// completeness: hover's status line is its channel, and a cut is said by
+/// [`references_cut_message`] and in hover's counts ([`hover`]).
+///
+/// Pinned by: `translate::tests::should_send_possible_hits_only_in_superset_mode_when_references_are_translated`,
+/// `translate::tests::should_send_the_nearest_possible_hits_first_and_cut_only_them_when_a_limit_is_set`,
+/// `fixtures/lsp/references-proximity.jsonl` and `fixtures/lsp/references-limit.jsonl`.
+#[must_use]
+pub fn references(
+    envelope: &WireEnvelope,
+    mode: ReferencesMode,
+    limit: Option<NonZeroUsize>,
+    echo: &Echo<'_>,
+) -> References {
+    let exact = envelope.exact.iter().map(|hit| location(hit, echo));
+    if mode == ReferencesMode::Exact {
+        return References {
+            locations: exact.collect(),
+            cut: None,
+        };
     }
+    let mut possible: Vec<&WirePossible> = envelope.possible.iter().collect();
+    // Stable: each group keeps the envelope's order. Unknown ranks go last.
+    possible.sort_by_key(|hit| {
+        let rank = hit.proximity();
+        (rank.is_none(), rank)
+    });
+    let sent = limit.map_or(possible.len(), |n| n.get().min(possible.len()));
+    let cut = (sent < possible.len()).then_some(ReferencesCut {
+        exact: envelope.exact.len(),
+        sent,
+        possible: possible.len(),
+    });
+    let nearest = possible
+        .into_iter()
+        .take(sent)
+        .map(|hit| Location::new(Uri(echo.text(&hit.uri).to_owned()), range(hit.range)));
+    References {
+        locations: exact.chain(nearest).collect(),
+        cut,
+    }
+}
+
+/// LSP 3.17's `MessageType.Warning`.
+const WARNING: u32 = 2;
+
+/// The `window/showMessage` params that say a `textDocument/references` list was cut (LSP-07):
+/// a warning, since the list the client got is not the whole superset. Sent before the result.
+/// Whether Claude Code shows it to the agent is not documented (`doc/plugins.md`).
+///
+/// Pinned by: `fixtures/lsp/references-limit.jsonl`.
+#[must_use]
+pub fn references_cut_message(cut: ReferencesCut) -> Value {
+    serde_json::json!({
+        "type": WARNING,
+        "message": format!(
+            "jfl: textDocument/references sent {} exact and the {} nearest of {} possible \
+             locations (initializationOptions.referencesLimit)",
+            cut.exact, cut.sent, cut.possible
+        ),
+    })
 }
 
 /// `textDocument/implementation`'s result for an envelope: `exact` first, then `possible` (plan
@@ -248,12 +339,15 @@ pub fn implementation(envelope: &WireEnvelope, echo: &Echo<'_>) -> Vec<Location>
 /// `textDocument/hover`'s result for the daemon's hover (plan §2.2, §2.5): `null` when nothing is
 /// at the position; otherwise Markdown with the signature, the status line as the daemon wrote it
 /// (LSP's only completeness channel), the reference summary of a declaration, the module and the
-/// Javadoc, and the hovered name's range.
+/// Javadoc, and the hovered name's range. In `superset` `mode` with a `limit` below the summary's
+/// `possible` count, the summary says `textDocument/references` may cut its list (LSP-07): "may",
+/// since hover's count includes candidates the references query reads and can drop, so hover
+/// cannot know the cut; in `exact` mode references sends no `possible`, so nothing is said.
 ///
 /// Pinned by: `translate::tests::should_carry_the_daemon_s_status_line_when_hover_is_translated`
 /// and `crates/jfl-composition/tests/daemon.rs::should_carry_the_protocol_s_status_line_when_hover_is_asked_over_lsp`.
 #[must_use]
-pub fn hover(result: &HoverResult) -> Value {
+pub fn hover(result: &HoverResult, mode: ReferencesMode, limit: Option<NonZeroUsize>) -> Value {
     let status = result.status.clone().or_else(|| {
         result
             .unresolved
@@ -271,7 +365,7 @@ pub fn hover(result: &HoverResult) -> Value {
         parts.push(format!("`{}`", status.replace('`', "'")));
     }
     if let Some(counts) = &result.references {
-        parts.push(format!(
+        let mut line = format!(
             "references: {} exact, {} possible, {}",
             counts.exact,
             counts.possible,
@@ -280,7 +374,20 @@ pub fn hover(result: &HoverResult) -> Value {
             } else {
                 "incomplete"
             }
-        ));
+        );
+        // The session's limit may cut the list `textDocument/references` sends (LSP-07): say so
+        // where the counts are, LSP's one completeness channel. Only a bound: hover's count
+        // includes unread candidates the references query may drop.
+        if mode == ReferencesMode::Superset
+            && let Some(limit) = limit
+            && usize::try_from(counts.possible).is_ok_and(|possible| possible > limit.get())
+        {
+            line.push_str(&format!(
+                " (textDocument/references may cut them: it sends at most {limit} possible, \
+                 nearest first: referencesLimit)"
+            ));
+        }
+        parts.push(line);
     }
     if let Some(module) = &result.module {
         parts.push(format!("module `{module}`"));
@@ -998,7 +1105,8 @@ mod tests {
 
         // when
         let uris = |mode| -> Vec<String> {
-            references(&envelope, mode, &Echo::default())
+            references(&envelope, mode, None, &Echo::default())
+                .locations
                 .into_iter()
                 .map(|l| l.uri.0)
                 .collect()
@@ -1032,7 +1140,10 @@ mod tests {
         };
 
         // when
-        let got = hover(&found);
+        let got = hover(&found, ReferencesMode::Superset, None);
+        let under_limit = hover(&found, ReferencesMode::Superset, NonZeroUsize::new(3));
+        let over_limit = hover(&found, ReferencesMode::Superset, NonZeroUsize::new(2));
+        let exact_mode = hover(&found, ReferencesMode::Exact, NonZeroUsize::new(2));
 
         // then
         assert_eq!(
@@ -1042,7 +1153,140 @@ mod tests {
                 "range": {"start": {"line": 40, "character": 16}, "end": {"line": 40, "character": 22}},
             })
         );
-        assert_eq!(hover(&nothing), Value::Null);
+        assert_eq!(under_limit, got);
+        // exact mode sends no `possible`: no limit can cut them
+        assert_eq!(exact_mode, got);
+        assert!(
+            over_limit.pointer("/contents/value").and_then(Value::as_str).is_some_and(|v| v
+                .contains("references: 12 exact, 3 possible, incomplete (textDocument/references may cut them: it sends at most 2 possible, nearest first: referencesLimit)"))
+        );
+        assert_eq!(hover(&nothing, ReferencesMode::Superset, None), Value::Null);
+    }
+
+    #[test]
+    fn should_read_the_references_limit_only_when_it_is_a_positive_integer() {
+        // given
+        let named =
+            |limit: Value| serde_json::json!({"initializationOptions": {"referencesLimit": limit}});
+        let asked = [
+            named(Value::from(50)),
+            named(Value::from(1)),
+            named(Value::from(0)),
+            named(Value::from(-3)),
+            named(Value::from(2.5)),
+            named(Value::from("50")),
+            serde_json::json!({"initializationOptions": {"referencesMode": "superset"}}),
+            serde_json::json!({}),
+        ];
+
+        // when
+        let limits: Vec<Option<usize>> = asked
+            .iter()
+            .map(|params| references_limit(params).map(NonZeroUsize::get))
+            .collect();
+
+        // then: only a positive integer cuts; anything else sends every location
+        assert_eq!(
+            limits,
+            [Some(50), Some(1), None, None, None, None, None, None]
+        );
+    }
+
+    #[test]
+    fn should_send_the_nearest_possible_hits_first_and_cut_only_them_when_a_limit_is_set() {
+        // given: the envelope's order is by URI; the ranks say how near each file is
+        let hit = |uri: &str, proximity: Option<&str>| {
+            let mut hit = serde_json::json!({"uri": uri, "range": [1, 2, 1, 4], "reason": "name_and_arity", "why": "matched by name and arity"});
+            if let (Some(p), Some(o)) = (proximity, hit.as_object_mut()) {
+                o.insert("proximity".into(), Value::from(p));
+            }
+            hit
+        };
+        let possible = Value::Array(vec![
+            hit("file:///w/a/A.java", Some("elsewhere")),
+            hit("file:///w/b/B.java", Some("imports_declaring_type")),
+            hit("file:///w/c/C.java", None),
+            hit("file:///w/n/Door.java", Some("same_file")),
+            hit("file:///w/n/P.java", Some("same_package")),
+            hit("file:///w/n/Q.java", Some("same_package")),
+            hit("file:///w/z/Z.java", Some("next_door")),
+        ]);
+        let json = format!(
+            r#"{{"schema_version":{{"major":1,"minor":0}},"position_encoding":"utf-16","query":null,{VIEW},"target":{{"symbol":"a.E#m()","status":"exact"}},"exact":[{{"uri":"file:///w/x/E.java","range":[5,0,5,3]}},{{"uri":"file:///w/y/F.java","range":[5,0,5,3]}}],"possible":{possible},"complete":false,"incomplete_because":["deadline"],"freshness":{{"synced_at":null,"pending_events":0}}}}"#
+        );
+        let envelope: WireEnvelope = serde_json::from_str(&json).unwrap();
+        let uris = |answer: &References| -> Vec<String> {
+            answer.locations.iter().map(|l| l.uri.0.clone()).collect()
+        };
+
+        // when
+        let whole = references(&envelope, ReferencesMode::Superset, None, &Echo::default());
+        let cut = references(
+            &envelope,
+            ReferencesMode::Superset,
+            NonZeroUsize::new(3),
+            &Echo::default(),
+        );
+        let roomy = references(
+            &envelope,
+            ReferencesMode::Superset,
+            NonZeroUsize::new(7),
+            &Echo::default(),
+        );
+        let exact = references(
+            &envelope,
+            ReferencesMode::Exact,
+            NonZeroUsize::new(1),
+            &Echo::default(),
+        );
+
+        // then: exact first and whole; possible by rank, each rank in the envelope's order, an
+        // unknown or absent rank last; the limit cuts only possible, and says what it cut
+        assert_eq!(
+            uris(&whole),
+            [
+                "file:///w/x/E.java",
+                "file:///w/y/F.java",
+                "file:///w/n/Door.java",
+                "file:///w/n/P.java",
+                "file:///w/n/Q.java",
+                "file:///w/b/B.java",
+                "file:///w/a/A.java",
+                "file:///w/c/C.java",
+                "file:///w/z/Z.java",
+            ]
+        );
+        assert_eq!(whole.cut, None);
+        assert_eq!(
+            uris(&cut),
+            [
+                "file:///w/x/E.java",
+                "file:///w/y/F.java",
+                "file:///w/n/Door.java",
+                "file:///w/n/P.java",
+                "file:///w/n/Q.java",
+            ]
+        );
+        assert_eq!(
+            cut.cut,
+            Some(ReferencesCut {
+                exact: 2,
+                sent: 3,
+                possible: 7
+            })
+        );
+        assert_eq!(roomy.cut, None);
+        assert_eq!(roomy.locations, whole.locations);
+        assert_eq!(uris(&exact), ["file:///w/x/E.java", "file:///w/y/F.java"]);
+        assert_eq!(exact.cut, None);
+        assert_eq!(
+            references_cut_message(cut.cut.unwrap_or(ReferencesCut {
+                exact: 0,
+                sent: 0,
+                possible: 0
+            })),
+            serde_json::json!({"type": 2, "message": "jfl: textDocument/references sent 2 exact and the 3 nearest of 7 possible locations (initializationOptions.referencesLimit)"})
+        );
     }
 
     #[test]

@@ -254,6 +254,10 @@ The first carrier (M1, ADR 0034), and lossy; it maps the envelope onto plain LSP
   still sees the proven ones. The `referencesMode` setting (`exact` | `superset`) has a default,
   provisionally `superset` until DEC-06 decides it from E0 (the owner, 2026-12-21: LSP-03 was
   built before E0; the default is one constant of the LSP adapter and one transcript).
+  `possible` comes nearest the asked position first (the asked file, its package, the files
+  importing the declaring type, the rest; ranked by the daemon), and an opt-in
+  `initializationOptions.referencesLimit` caps how many are sent, never `exact`, saying the cut
+  with `window/showMessage` and in hover's counts (LSP-07).
 - `textDocument/hover` carries the status line, the only completeness channel LSP has.
 - `textDocument/definition` returns one location, or the bounded overload set.
 - `textDocument/documentSymbol`, `workspace/symbol`, `textDocument/implementation`, and the call

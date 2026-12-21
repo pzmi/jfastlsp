@@ -7,8 +7,8 @@
 use jfl_domain::{
     Completeness, DeclKind, Envelope, EnvelopeParts, FileUri, Freshness, Generation,
     IncompleteReason, IndexState, Location, ModuleIndex, ModuleName, ObjectId, Position,
-    PositionEncoding, PossibleHit, Range, Reason, SymbolId, Target, TargetStatus, UnixMillis, View,
-    Why, completeness,
+    PositionEncoding, PossibleHit, Proximity, Range, Reason, SymbolId, Target, TargetStatus,
+    UnixMillis, View, Why, completeness,
 };
 use jfl_protocol::codec::{
     self, decode_notification, decode_request, decode_response, notification, request,
@@ -67,6 +67,8 @@ mod support {
         golden!("jfl.references.request"),
         golden!("jfl.references.response"),
         golden!("jfl.references.response.other-languages"),
+        golden!("jfl.references.request.proximity"),
+        golden!("jfl.references.response.proximity"),
         golden!("jfl.hover.request"),
         golden!("jfl.hover.response"),
         golden!("jfl.hover.response.status"),
@@ -254,17 +256,59 @@ mod support {
                 PossibleHit {
                     location: location(SHOP, range(30, 20, 30, 26)),
                     why: Why::new(Reason::MethodReference),
+                    proximity: None,
                 },
                 PossibleHit {
                     location: location(CART, range(21, 4, 21, 10)),
                     why: Why::with_detail(Reason::ReceiverTypeUnknown, "var in lambda"),
+                    proximity: None,
                 },
                 PossibleHit {
                     location: location(SHOP, range(12, 16, 12, 22)),
                     why: Why::new(Reason::NameAndArity),
+                    proximity: None,
                 },
             ],
             completeness: reasons,
+            freshness: fresh(),
+            position_encoding: PositionEncoding::Utf16,
+        });
+        let query = Query {
+            op: Operation::Refs,
+            uri: uri(REFS_URI),
+            line: 40,
+            col: 18,
+        };
+        WireEnvelope::from_domain(&envelope, Some(query))
+    }
+
+    /// References asked with `proximity` (LSP-07): each `possible` hit says how near its file is to
+    /// the asked one, in the envelope's own order (by URI and range).
+    pub(super) fn proximity_references_envelope() -> WireEnvelope {
+        let envelope = Envelope::new(EnvelopeParts {
+            view: view(118, Some(HEAD)),
+            target: Some(exact_target()),
+            exact: vec![location(CART, range(7, 9, 7, 15))],
+            possible: vec![
+                PossibleHit {
+                    location: location(REFS_URI, range(3, 8, 3, 14)),
+                    why: Why::new(Reason::NameAndArity),
+                    proximity: Some(Proximity::SameFile),
+                },
+                PossibleHit {
+                    location: location(SHOP, range(30, 20, 30, 26)),
+                    why: Why::new(Reason::MethodReference),
+                    proximity: Some(Proximity::ImportsDeclaringType),
+                },
+                PossibleHit {
+                    location: location(CART, range(21, 4, 21, 10)),
+                    why: Why::with_detail(Reason::ReceiverTypeUnknown, "var in lambda"),
+                    proximity: Some(Proximity::SamePackage),
+                },
+            ],
+            completeness: Completeness::because(IncompleteReason::ModuleNotIndexed {
+                module: ModuleName::new(":payments").unwrap(),
+            }),
             freshness: fresh(),
             position_encoding: PositionEncoding::Utf16,
         });
@@ -285,6 +329,7 @@ mod support {
             possible: vec![PossibleHit {
                 location: location(CART, range(2, 13, 2, 17)),
                 why: Why::new(Reason::NameAndArity),
+                proximity: None,
             }],
             completeness: Completeness::because(IncompleteReason::IndexLoading),
             freshness: Freshness {
@@ -479,6 +524,7 @@ fn should_match_the_golden_when_every_envelope_query_is_encoded() {
         at: position(REFS_URI, 40, 18),
         exact_only: false,
         include_declaration: false,
+        proximity: false,
     };
     let calls = CallsParams {
         at: position(BILL, 40, 18),
@@ -501,6 +547,20 @@ fn should_match_the_golden_when_every_envelope_query_is_encoded() {
         response_case::<References>(
             "jfl.references.response.other-languages",
             ok(11, other_languages_references_envelope()),
+        ),
+        request_case::<References>(
+            "jfl.references.request.proximity",
+            12,
+            ReferencesParams {
+                at: position(REFS_URI, 40, 18),
+                exact_only: false,
+                include_declaration: false,
+                proximity: true,
+            },
+        ),
+        response_case::<References>(
+            "jfl.references.response.proximity",
+            ok(12, proximity_references_envelope()),
         ),
         request_case::<messages::Implementations>(
             "jfl.implementations.request",

@@ -173,11 +173,37 @@ mod given {
             self.refs_with(path, offset, &deadline, cache)
         }
 
+        /// The references at byte `offset` of `path` with `query`'s options.
+        pub(crate) fn refs_asked(
+            &mut self,
+            path: &str,
+            offset: u32,
+            query: ReferencesQuery,
+            cache: &QueryCache,
+        ) -> Envelope {
+            let clock = FakeWallClock::at(1_800_000_000);
+            let config = QueryConfig::default();
+            let deadline = ClockDeadline::new(&clock, config.references_budget);
+            self.refs_query(path, offset, query, &deadline, cache)
+        }
+
         /// The references at byte `offset` of `path` under `deadline`.
         pub(crate) fn refs_with<D: jfl_application::Deadline>(
             &mut self,
             path: &str,
             offset: u32,
+            deadline: &D,
+            cache: &QueryCache,
+        ) -> Envelope {
+            self.refs_query(path, offset, ReferencesQuery::default(), deadline, cache)
+        }
+
+        /// The references at byte `offset` of `path` with `query`'s options under `deadline`.
+        pub(crate) fn refs_query<D: jfl_application::Deadline>(
+            &mut self,
+            path: &str,
+            offset: u32,
+            query: ReferencesQuery,
             deadline: &D,
             cache: &QueryCache,
         ) -> Envelope {
@@ -195,10 +221,7 @@ mod given {
             block_on(references(
                 &pinned,
                 &self.service.sources(),
-                ReferencesQuery {
-                    position,
-                    ..ReferencesQuery::default()
-                },
+                ReferencesQuery { position, ..query },
                 UTF16,
                 &config,
                 deadline,

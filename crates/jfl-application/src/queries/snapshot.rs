@@ -23,7 +23,7 @@ use crate::resolver::FileFacts;
 
 /// The most links followed up a declaration's parents: a chain longer than any a summary holds
 /// (or a cycle) ends the walk.
-const MAX_NESTING: usize = 128;
+pub(super) const MAX_NESTING: usize = 128;
 
 /// The most lookups (a type's members, a type name) one query makes: hostile hierarchies (wide
 /// and deep supertype clauses) cannot make it slow. Past it, every further lookup answers

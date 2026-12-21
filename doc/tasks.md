@@ -1760,6 +1760,10 @@ target repository is private, only aggregated reports under `doc/eval/` are comm
   the list sizes; LSP-03's Done). LSP-07 adds an opt-in limit and the proximity order, and
   LSP-06's (owner) E0 rerun measures `exact`, `superset` and `superset` with that limit: this
   decision reads those three; the post-SEM-03 sizes come later (SEM-03's card) and may reopen it.
+  LSP-07's sizes on small (common names, p50 and p95): `superset` with `referencesLimit` 25, 50
+  and 100 costs about 1.4k and 1.6k, 2.8k and 3.1k, 5.7k and 6.1k tokens, cutting 37, 34 and 30
+  of 50 answers (LSP-07's Done); whether Claude Code truncates a long list itself, and shows the
+  cut's `window/showMessage`, is LSP-07's (owner) check (`doc/plugins.md`).
 - **Accept:**
   - [ ] the draft ADR committed
   - [ ] (owner) decided; the Decisions table updated
@@ -4324,7 +4328,9 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
 - The plugin, its `.lsp.json` and its docs neither hard-code nor advertise the `referencesMode`
   default (the owner, 2026-12-21): it is provisional until DEC-06 (LSP-03's `Ordering:`), and
   lives in one constant of the LSP adapter; a client that wants a mode names it in
-  `initializationOptions.referencesMode`.
+  `initializationOptions.referencesMode`. The same holds for LSP-07's opt-in
+  `initializationOptions.referencesLimit` (orchestrator, 2026-12-21, from LSP-07's review): the
+  plugin sets no limit, since DEC-06 decides whether one ships.
 - `plugin/lsp/` (the LSP-only plugin with `.lsp.json` using only the documented keys of plan §2.6;
   the CLI plugin of IDX-14 later carries the same entry); a test that checks `.lsp.json` against the
   documented key list; coexistence with `jdtls-lsp` investigated and
@@ -4358,12 +4364,62 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   likeliest.
 - A test of the client: whether Claude Code truncates an LSP result (and at what size), and
   whether it shows `window/showMessage` to the agent; the result recorded in `doc/plugins.md`.
+- **Decided (LSP-07):** the proximity ranks come from the daemon, which alone holds each file's
+  package and imports: `ReferencesParams::proximity` (written only when `true`) asks for them, and
+  each `possible` hit then carries `proximity` (`same_file`, `same_package`,
+  `imports_declaring_type`, `elsewhere`; written only when present, an unknown code kept as sent;
+  `jfl.references.*.proximity.json`). Both additive, no version bump (as LSP-03's members). The
+  envelope keeps its order by URI and range (the domain's rule, which every golden pins); the rank
+  is a field of each hit (`jfl_domain::Proximity`), and `jfl lsp` orders by it, stably, a hit
+  without a known rank last. A daemon that does not know the member answers unranked, and the
+  list keeps the envelope's order: correct, only not nearest first. "Same package" is the asked
+  file's; "imports the declaring type" is an import that names the target's declaring type or a
+  type around it, a member or nested type of one (static or not), or its package on demand; with
+  no target proved, no file imports it. Only an order: no hit is left out for its rank, and
+  `complete` does not read it. `jfl lsp` asks for the ranks in `superset` mode only.
+- **Decided (LSP-07):** `referencesLimit` is read at `initialize` as a positive integer
+  (`Value::as_u64`, non-zero); anything else (`0`, negative, fractional, a string) is no limit,
+  as an unknown `referencesMode` is the default: never a cut the client did not ask for. The cut
+  is said by a `window/showMessage` warning (`MessageType` 2) sent before the result (not when
+  the request was cancelled meanwhile), and in hover's counts line on the declaration, in
+  `superset` mode only and worded as a bound ("may cut them: it sends at most N possible"),
+  since hover's `possible` count includes candidates the references query reads and can drop. The warning is sent from the request's job through the
+  session's notifier, so it precedes the reply; a session whose input has ended takes no more
+  notifications (`serve` closes the notifier once the main loop ends), so a warning for a request
+  still in flight at `exit` is dropped while its reply is still written: harmless, the client is
+  leaving (the transcript waits for the warning, `await`).
+- **Reuse considered:** none: the ranks need the daemon's summaries; `std`'s stable sort orders
+  them.
 - **Accept:**
-  - [ ] `referencesLimit` read once at `initialize`, absent means no cut; a transcript with and one without it
-  - [ ] `possible` in proximity order; a transcript pins each group's place
-  - [ ] the client's truncation and `showMessage` handling recorded, with how it was checked
-  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects
-- **Impact:** LSP capabilities (references); fixtures (LSP transcripts); bench (`queries`).
+  - [x] `referencesLimit` read once at `initialize`, absent means no cut; a transcript with and one without it (`fixtures/lsp/references-limit.jsonl`: limit 2, the declaration and the proved call kept, the two nearest of five possible sent, the `window/showMessage` warning before the result, hover's counts saying it may cut, a list within the limit uncut and unannounced; `fixtures/lsp/references-proximity.jsonl` without one sends all six; `translate::tests::should_read_the_references_limit_only_when_it_is_a_positive_integer`, `::should_send_the_nearest_possible_hits_first_and_cut_only_them_when_a_limit_is_set`)
+  - [x] `possible` in proximity order; a transcript pins each group's place (`fixtures/lsp/references-proximity.jsonl` over the fixture worktree's `src/demo/{near,a,b}/`: the files sort `a/`, `b/`, `near/Door`, `near/Porch` by URI and are sent `Door`, `Porch`, `b/Visitor` (imports `Door`), `a/Stranger`; asked at an unproved use in `Porch`, `Porch`, then `Door`, then the rest in file order; the ranks themselves, with static, nested-type and on-demand imports and a look-alike import, in `crates/jfl-composition/tests/definitions/references.rs::should_rank_possible_references_by_proximity_when_asked`; protocol goldens `jfl.references.request.proximity.json`, `jfl.references.response.proximity.json`, `tests/compat.rs::should_read_proximity_as_absent_when_it_is_not_sent_and_write_it_only_when_asked`)
+  - [x] the client's truncation and `showMessage` handling recorded, with how it was checked (`doc/plugins.md`: from Claude Code's plugins and tools references, read 2026-12-21, and a static reading of the installed 2.1.353 binary's strings: `initializationOptions` is a documented key; bodies up to 32 MiB; no documented size limit for the LSP tool's results; no `window/showMessage` handler string found, so hover's counts say the cut too; the run that confirms it is the (owner) item below)
+  - [ ] (owner) a Claude Code run on the small corpus confirms whether a long `findReferences` result is truncated (and at what size) and whether the `window/showMessage` warning reaches the agent (`doc/plugins.md`'s owner-side check)
+  - [x] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects (`just bench-queries small`, below)
+- **Done (this card's commit): the list sizes for DEC-06** (`just bench-queries small`,
+  junit-framework, sandbox; the same 50 seeded picks as LSP-03; bytes are LSP's JSON with absolute
+  `file:` URIs, about 4 bytes a token): references at common names (200+ sites), p50, p95, max:
+  `exact` mode 2, 2, 456 bytes; `superset` 35.7, 134, 363 KB (about 9k, 33k, 90k tokens);
+  `superset` with `referencesLimit` 25: 5.7, 6.3, 6.5 KB (about 1.4k and 1.6k tokens at p50 and
+  p95; 37 of 50 answers cut), 50: 11.3, 12.3, 12.7 KB (about 2.8k and 3.1k; 34 cut), 100: 22.7,
+  24.3, 24.6 KB (about 5.7k and 6.1k; 30 cut). Rare names (1 to 10 sites) are never cut (`possible` max 9). Where
+  the common names' `possible` hits fall: the asked file p50 1, p95 60; its package p50 10, p95
+  148; files importing the declaring type p50 0, p95 269, max 1,371; the rest p50 0, p95 486. The
+  ranks cost nothing measurable: the query with and without them, in turns, p50 3.6 and 4.3 ms,
+  p95 37 and 47 ms (common), p50 1.0 and 1.2 ms (rare); before this card 5.8 and 31 ms (common),
+  1.3 and 3.4 ms (rare), the sandbox's noise.
+- **Left after LSP-07:** the (owner) client check above; which limit E0 runs with is LSP-06's
+  (owner) rerun and DEC-06's, not this card's (the bench reports 25, 50 and 100); the ranks are
+  by file, not by distance inside the asked file or by the module graph (M3's project model could
+  add "same module" between the package and the importers); `textDocument/implementation` keeps
+  the envelope's order and no limit (its lists are short but for widely used types, p95 300);
+  `Near::of` ranks each candidate, not each file, scanning its file's imports: a per-file memo is
+  a one-liner if medium or large show a cost (LOW; measure on medium); files in the declaring
+  type's own package, when it is not the asked file's, rank `elsewhere` though they need no
+  import; an `import module` never counts as importing the declaring type.
+- **Impact:** LSP capabilities (references, hover); protocol (two additive optional members, no
+  version change); application (the references query's ranks); fixtures (LSP transcripts, the
+  fixture worktree, protocol goldens); bench (`queries`).
 
 #### LSP-06: ⛳ M1 gate suite and the blocking bench gate
 - **Depends on:** LSP-03, LSP-04, LSP-05, LSP-07 (the list sizes DEC-06 weighs, orchestrator 2026-12-21), IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), IDX-22 (a mount inside a watched view, a known `complete=true` hole, orchestrator 2026-12-21), DEC-06 (the `referencesMode` default, moved here from LSP-03 by the owner, 2026-12-21). **Model:** deep. **Size:** M. **Parallel with:** none.
