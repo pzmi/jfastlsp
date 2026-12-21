@@ -7,7 +7,8 @@
 //!
 //! Each case asks the [`Factory`] for a fresh, empty tree ([`Fixture`]), builds what it needs
 //! through the fixture's own vocabulary (paths are `/`-separated, under the root), and drives the
-//! port. A watch is read with `try_next` under [`crate::poll::wait_until`], never with a sleep.
+//! port. A watch is read under [`crate::poll::wait_until`], never with a sleep, and every case that
+//! reads one runs twice: with the blocking `try_next` and with the async `next_ready`.
 //!
 //! The suite's own tests run it against deliberately broken implementations and assert each fails
 //! the case it should (`source_tree::tests`).
@@ -86,7 +87,20 @@ pub struct Violation {
 /// The hint queue capacity of every case but the overflow one.
 const ROOMY: usize = 1024;
 
-type Case<F> = fn(&F, Duration) -> Result<(), String>;
+/// How a hint case takes its hints: each runs once each way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Take {
+    /// [`Hints::try_next`], the blocking take.
+    Blocking,
+    /// [`Hints::next_ready`], the async take the view service uses.
+    Ready,
+}
+
+/// A case, and whether it reads a watch (then it runs once per [`Take`]).
+enum Run<F> {
+    Plain(fn(&F, Duration) -> Result<(), String>),
+    Hints(fn(&F, Duration, Take) -> Result<(), String>),
+}
 
 /// Runs every case with [`HINT_DEADLINE`]; an empty list is a pass.
 pub fn check<F: Factory>(factory: &F) -> Vec<Violation> {
@@ -95,63 +109,93 @@ pub fn check<F: Factory>(factory: &F) -> Vec<Violation> {
 
 /// Runs every case, waiting at most `hint_deadline` for each awaited hint.
 pub fn check_with<F: Factory>(factory: &F, hint_deadline: Duration) -> Vec<Violation> {
-    let cases: [(&'static str, Case<F>); 25] = [
-        ("lists_java_files_once", lists_java_files_once),
-        ("counts_other_jvm_sources", counts_other_jvm_sources),
-        ("lists_with_stat", lists_with_stat),
-        ("skips_nested_worktree", skips_nested_worktree),
-        ("skips_nested_repository", skips_nested_repository),
-        ("skips_agent_worktrees", skips_agent_worktrees),
-        ("skips_build_output", skips_build_output),
-        ("honours_gitignore", honours_gitignore),
-        ("never_follows_a_link", never_follows_a_link),
-        ("reports_a_non_utf8_name", reports_a_non_utf8_name),
+    let cases: [(&'static str, Run<F>); 25] = [
+        ("lists_java_files_once", Run::Plain(lists_java_files_once)),
+        (
+            "counts_other_jvm_sources",
+            Run::Plain(counts_other_jvm_sources),
+        ),
+        ("lists_with_stat", Run::Plain(lists_with_stat)),
+        ("skips_nested_worktree", Run::Plain(skips_nested_worktree)),
+        (
+            "skips_nested_repository",
+            Run::Plain(skips_nested_repository),
+        ),
+        ("skips_agent_worktrees", Run::Plain(skips_agent_worktrees)),
+        ("skips_build_output", Run::Plain(skips_build_output)),
+        ("honours_gitignore", Run::Plain(honours_gitignore)),
+        ("never_follows_a_link", Run::Plain(never_follows_a_link)),
+        (
+            "reports_a_non_utf8_name",
+            Run::Plain(reports_a_non_utf8_name),
+        ),
         (
             "reports_an_unreadable_directory",
-            reports_an_unreadable_directory,
+            Run::Plain(reports_an_unreadable_directory),
         ),
-        ("refuses_a_bad_root", refuses_a_bad_root),
-        ("stat_reflects_writes", stat_reflects_writes),
-        ("read_bounded", read_bounded),
+        ("refuses_a_bad_root", Run::Plain(refuses_a_bad_root)),
+        ("stat_reflects_writes", Run::Plain(stat_reflects_writes)),
+        ("read_bounded", Run::Plain(read_bounded)),
         (
             "read_refuses_what_is_not_a_file",
-            read_refuses_what_is_not_a_file,
+            Run::Plain(read_refuses_what_is_not_a_file),
         ),
-        ("prefetch_is_only_a_hint", prefetch_is_only_a_hint),
-        ("watch_hints_a_write", watch_hints_a_write),
-        ("watch_reports_queue_full", watch_reports_queue_full),
+        (
+            "prefetch_is_only_a_hint",
+            Run::Plain(prefetch_is_only_a_hint),
+        ),
+        ("watch_hints_a_write", Run::Hints(watch_hints_a_write)),
+        (
+            "watch_reports_queue_full",
+            Run::Hints(watch_reports_queue_full),
+        ),
         (
             "watch_leaves_out_agent_worktrees",
-            watch_leaves_out_agent_worktrees,
+            Run::Hints(watch_leaves_out_agent_worktrees),
         ),
         (
             "watch_hints_a_dotted_directory_move",
-            watch_hints_a_dotted_directory_move,
+            Run::Hints(watch_hints_a_dotted_directory_move),
         ),
         (
             "watch_hints_a_new_dotted_directory",
-            watch_hints_a_new_dotted_directory,
+            Run::Hints(watch_hints_a_new_dotted_directory),
         ),
         (
             "watch_watches_a_new_directory_before_its_hint",
-            watch_watches_a_new_directory_before_its_hint,
+            Run::Hints(watch_watches_a_new_directory_before_its_hint),
         ),
-        ("reports_a_local_filesystem", reports_a_local_filesystem),
+        (
+            "reports_a_local_filesystem",
+            Run::Plain(reports_a_local_filesystem),
+        ),
         (
             "cookie_follows_earlier_changes",
-            cookie_follows_earlier_changes,
+            Run::Hints(cookie_follows_earlier_changes),
         ),
         (
             "cookie_follows_earlier_changes_when_settled",
-            cookie_follows_earlier_changes_when_settled,
+            Run::Hints(cookie_follows_earlier_changes_when_settled),
         ),
     ];
     cases
         .into_iter()
         .filter_map(|(case, run)| {
-            run(factory, hint_deadline)
-                .err()
-                .map(|detail| Violation { case, detail })
+            let failed = match run {
+                Run::Plain(run) => run(factory, hint_deadline).err(),
+                Run::Hints(run) => {
+                    let failures: Vec<String> = [Take::Blocking, Take::Ready]
+                        .into_iter()
+                        .filter_map(|take| {
+                            run(factory, hint_deadline, take)
+                                .err()
+                                .map(|detail| format!("{take:?}: {detail}"))
+                        })
+                        .collect();
+                    (!failures.is_empty()).then(|| failures.join("; "))
+                }
+            };
+            failed.map(|detail| Violation { case, detail })
         })
         .collect()
 }
@@ -545,13 +589,17 @@ fn prefetch_is_only_a_hint<F: Factory>(factory: &F, _: Duration) -> Result<(), S
 /// Takes hints until `stop` says so or the deadline passes; returns every hint taken.
 fn hints_until(
     watch: &mut impl Hints,
+    take: Take,
     deadline: Duration,
     reason: &str,
     mut stop: impl FnMut(&Hint) -> bool,
 ) -> (Vec<Hint>, bool) {
     let mut seen = Vec::new();
     let waited = wait_until(deadline, reason, || {
-        while let Some(hint) = watch.try_next() {
+        while let Some(hint) = match take {
+            Take::Blocking => watch.try_next(),
+            Take::Ready => block_on(watch.next_ready()),
+        } {
             let done = stop(&hint);
             seen.push(hint);
             if done {
@@ -566,13 +614,18 @@ fn hints_until(
 /// A write and a removal are each hinted, or covered by a rescan taken after them; never neither.
 /// A rescan already waiting when the change is made (FSEvents' event on the root) folds the path
 /// into it, and the path is then never hinted on its own.
-fn watch_hints_a_write<F: Factory>(factory: &F, deadline: Duration) -> Result<(), String> {
+fn watch_hints_a_write<F: Factory>(
+    factory: &F,
+    deadline: Duration,
+    take: Take,
+) -> Result<(), String> {
     let fx = factory.fixture(ROOMY)?;
     fx.write("w/Old.java", b"class Old {}")?;
     let mut watch = block_on(fx.tree().watch(fx.root())).map_err(|e| format!("watch: {e}"))?;
     fx.write("w/A.java", b"class A {}")?;
     let (seen, ok) = hints_until(
         &mut watch,
+        take,
         deadline,
         "a hint for w/A.java or a rescan",
         |h| names_or_rescans(h, "w/A.java"),
@@ -585,6 +638,7 @@ fn watch_hints_a_write<F: Factory>(factory: &F, deadline: Duration) -> Result<()
     fx.remove("w/Old.java")?;
     let (seen, ok) = hints_until(
         &mut watch,
+        take,
         deadline,
         "a hint for w/Old.java or a rescan",
         |h| names_or_rescans(h, "w/Old.java"),
@@ -600,7 +654,11 @@ fn watch_hints_a_write<F: Factory>(factory: &F, deadline: Duration) -> Result<()
 /// The hint queue's own overflow: past its capacity, one `QueueFull` rescan replaces the paths. The
 /// backend's overflow (inotify `IN_Q_OVERFLOW`) cannot be forced without root `sysctl`s; the
 /// adapter's event mapping pins it (`jfl_adapter_fs::watch::tests`).
-fn watch_reports_queue_full<F: Factory>(factory: &F, deadline: Duration) -> Result<(), String> {
+fn watch_reports_queue_full<F: Factory>(
+    factory: &F,
+    deadline: Duration,
+    take: Take,
+) -> Result<(), String> {
     let capacity = 4;
     let fx = factory.fixture(capacity)?;
     fx.mkdir("d")?;
@@ -610,6 +668,7 @@ fn watch_reports_queue_full<F: Factory>(factory: &F, deadline: Duration) -> Resu
     }
     let (seen, ok) = hints_until(
         &mut watch,
+        take,
         deadline,
         "a rescan",
         |h| matches!(h, Hint::Rescan(r) if r.reasons.contains(RescanReason::QueueFull)),
@@ -633,6 +692,7 @@ fn watch_reports_queue_full<F: Factory>(factory: &F, deadline: Duration) -> Resu
 fn watch_leaves_out_agent_worktrees<F: Factory>(
     factory: &F,
     deadline: Duration,
+    take: Take,
 ) -> Result<(), String> {
     let fx = factory.fixture(ROOMY)?;
     fx.mkdir(".claude/worktrees/agent/src")?;
@@ -644,6 +704,7 @@ fn watch_leaves_out_agent_worktrees<F: Factory>(
     // event on a path with no name under the root, such as the root itself.
     let (seen, ok) = hints_until(
         &mut watch,
+        take,
         deadline,
         "a hint for w/B.java or a rescan",
         |h| names_or_rescans(h, "w/B.java"),
@@ -675,14 +736,19 @@ fn names_or_rescans(hint: &Hint, path: &str) -> bool {
 fn watch_hints_a_dotted_directory_move<F: Factory>(
     factory: &F,
     deadline: Duration,
+    take: Take,
 ) -> Result<(), String> {
     let fx = factory.fixture(ROOMY)?;
     fx.write("mod.a/src/A.java", b"class A {}")?;
     let mut watch = block_on(fx.tree().watch(fx.root())).map_err(|e| format!("watch: {e}"))?;
     fx.rename("mod.a", "mod.b")?;
-    let (seen, ok) = hints_until(&mut watch, deadline, "a hint for mod.a or mod.b", |h| {
-        names_or_rescans(h, "mod.a") || names_or_rescans(h, "mod.b")
-    });
+    let (seen, ok) = hints_until(
+        &mut watch,
+        take,
+        deadline,
+        "a hint for mod.a or mod.b",
+        |h| names_or_rescans(h, "mod.a") || names_or_rescans(h, "mod.b"),
+    );
     if !ok {
         return Err(format!("no hint for renaming mod.a to mod.b; saw {seen:?}"));
     }
@@ -694,12 +760,13 @@ fn watch_hints_a_dotted_directory_move<F: Factory>(
 fn watch_hints_a_new_dotted_directory<F: Factory>(
     factory: &F,
     deadline: Duration,
+    take: Take,
 ) -> Result<(), String> {
     let fx = factory.fixture(ROOMY)?;
     let mut watch = block_on(fx.tree().watch(fx.root())).map_err(|e| format!("watch: {e}"))?;
     fx.mkdir("x.y")?;
     fx.write("x.y/B.java", b"class B {}")?;
-    let (seen, ok) = hints_until(&mut watch, deadline, "a hint for x.y", |h| {
+    let (seen, ok) = hints_until(&mut watch, take, deadline, "a hint for x.y", |h| {
         names_or_rescans(h, "x.y")
     });
     if !ok {
@@ -714,21 +781,26 @@ fn watch_hints_a_new_dotted_directory<F: Factory>(
 fn watch_watches_a_new_directory_before_its_hint<F: Factory>(
     factory: &F,
     deadline: Duration,
+    take: Take,
 ) -> Result<(), String> {
     let fx = factory.fixture(ROOMY)?;
     let mut watch = block_on(fx.tree().watch(fx.root())).map_err(|e| format!("watch: {e}"))?;
     for round in 0..20 {
         let dir = format!("n{round}");
         fx.mkdir(&format!("{dir}/deep"))?;
-        let (seen, ok) = hints_until(&mut watch, deadline, "a hint for the new directory", |h| {
-            names_or_rescans(h, &dir)
-        });
+        let (seen, ok) = hints_until(
+            &mut watch,
+            take,
+            deadline,
+            "a hint for the new directory",
+            |h| names_or_rescans(h, &dir),
+        );
         if !ok {
             return Err(format!("no hint for the new directory {dir}; saw {seen:?}"));
         }
         let file = format!("{dir}/deep/C.java");
         fx.write(&file, b"class C {}")?;
-        let (seen, ok) = hints_until(&mut watch, deadline, "a hint for the file", |h| {
+        let (seen, ok) = hints_until(&mut watch, take, deadline, "a hint for the file", |h| {
             names_or_rescans(h, &file)
         });
         if !ok {
@@ -775,6 +847,7 @@ fn reports_a_local_filesystem<F: Factory>(factory: &F, _: Duration) -> Result<()
 fn cookie_follows_earlier_changes<F: Factory>(
     factory: &F,
     deadline: Duration,
+    take: Take,
 ) -> Result<(), String> {
     let fx = factory.fixture(ROOMY)?;
     let mut watch = block_on(fx.tree().watch(fx.root())).map_err(|e| format!("watch: {e}"))?;
@@ -782,9 +855,13 @@ fn cookie_follows_earlier_changes<F: Factory>(
     let name = cookie_name("contract", 7, 0).ok_or("no cookie name")?;
     block_on(fx.tree().write_cookie(fx.root(), &name)).map_err(|e| format!("cookie: {e}"))?;
     let cookie = Hint::Changed(name.clone());
-    let (seen, ok) = hints_until(&mut watch, deadline, "the cookie's hint or a rescan", |h| {
-        *h == cookie || matches!(h, Hint::Rescan(_))
-    });
+    let (seen, ok) = hints_until(
+        &mut watch,
+        take,
+        deadline,
+        "the cookie's hint or a rescan",
+        |h| *h == cookie || matches!(h, Hint::Rescan(_)),
+    );
     if !ok {
         return Err(format!(
             "no hint for the cookie and no rescan; saw {seen:?}"
@@ -820,12 +897,14 @@ fn cookie_follows_earlier_changes<F: Factory>(
 fn cookie_follows_earlier_changes_when_settled<F: Factory>(
     factory: &F,
     deadline: Duration,
+    take: Take,
 ) -> Result<(), String> {
     let fx = factory.fixture(ROOMY)?;
     let mut watch = block_on(fx.tree().watch(fx.root())).map_err(|e| format!("watch: {e}"))?;
     fx.write("Settle.java", b"class Settle {}")?;
     let (seen, ok) = hints_until(
         &mut watch,
+        take,
         deadline,
         "the sentinel's hint or a rescan",
         |h| names_or_rescans(h, "Settle.java"),
@@ -839,9 +918,13 @@ fn cookie_follows_earlier_changes_when_settled<F: Factory>(
     let name = cookie_name("contract", 8, 0).ok_or("no cookie name")?;
     block_on(fx.tree().write_cookie(fx.root(), &name)).map_err(|e| format!("cookie: {e}"))?;
     let cookie = Hint::Changed(name.clone());
-    let (seen, ok) = hints_until(&mut watch, deadline, "the cookie's hint or a rescan", |h| {
-        *h == cookie || matches!(h, Hint::Rescan(_))
-    });
+    let (seen, ok) = hints_until(
+        &mut watch,
+        take,
+        deadline,
+        "the cookie's hint or a rescan",
+        |h| *h == cookie || matches!(h, Hint::Rescan(_)),
+    );
     if !ok || seen.last() != Some(&cookie) {
         return Err(format!(
             "after the watch settled, no hint for the cookie, or a rescan; saw {seen:?}"
@@ -1123,6 +1206,9 @@ mod tests {
         fn try_next(&mut self) -> Option<Hint> {
             self.queue.try_next()
         }
+        fn next_ready(&mut self) -> impl Future<Output = Option<Hint>> + Send {
+            core::future::ready(self.try_next())
+        }
         fn next(&mut self) -> impl Future<Output = Option<Hint>> + Send {
             self.queue.next()
         }
@@ -1143,6 +1229,31 @@ mod tests {
         }
     });
 
+    /// A watch whose async take never hands a hint out: its blocking take works.
+    struct ReadyDeaf(FakeWatch);
+
+    impl Hints for ReadyDeaf {
+        fn try_next(&mut self) -> Option<Hint> {
+            self.0.try_next()
+        }
+        fn next_ready(&mut self) -> impl Future<Output = Option<Hint>> + Send {
+            core::future::ready(None)
+        }
+        fn next(&mut self) -> impl Future<Output = Option<Hint>> + Send {
+            self.0.next()
+        }
+    }
+
+    broken!(DeafWhenReady {
+        delegate!(list);
+        delegate!(read);
+        delegate!(stat);
+        type Watch = ReadyDeaf;
+        async fn watch(&self, root: &FileUri) -> Result<ReadyDeaf, SourceTreeError> {
+            Ok(ReadyDeaf(self.0.watch(root).await?))
+        }
+    });
+
     /// A watch that swallows rescans.
     struct NoRescan(FakeWatch);
 
@@ -1154,6 +1265,9 @@ mod tests {
                     changed => return Some(changed),
                 }
             }
+        }
+        fn next_ready(&mut self) -> impl Future<Output = Option<Hint>> + Send {
+            core::future::ready(self.try_next())
         }
         fn next(&mut self) -> impl Future<Output = Option<Hint>> + Send {
             self.0.next()
@@ -1191,6 +1305,9 @@ mod tests {
                     .map(Hint::Changed);
             }
             self.0.try_next()
+        }
+        fn next_ready(&mut self) -> impl Future<Output = Option<Hint>> + Send {
+            core::future::ready(self.try_next())
         }
         fn next(&mut self) -> impl Future<Output = Option<Hint>> + Send {
             self.0.next()
@@ -1250,6 +1367,9 @@ mod tests {
                     return Some(hint);
                 }
             }
+        }
+        fn next_ready(&mut self) -> impl Future<Output = Option<Hint>> + Send {
+            core::future::ready(self.try_next())
         }
         fn next(&mut self) -> impl Future<Output = Option<Hint>> + Send {
             self.0.next()
@@ -1341,6 +1461,9 @@ mod tests {
                 }),
                 rescan @ Hint::Rescan(_) => rescan,
             })
+        }
+        fn next_ready(&mut self) -> impl Future<Output = Option<Hint>> + Send {
+            core::future::ready(self.try_next())
         }
         fn next(&mut self) -> impl Future<Output = Option<Hint>> + Send {
             self.0.next()
@@ -1574,6 +1697,30 @@ mod tests {
     fn should_fail_the_watch_cases_when_the_watch_never_hints() {
         // given
         let suite_on_broken = || run::<DeafWatch>();
+
+        // when
+        let failed = suite_on_broken();
+
+        // then
+        assert_eq!(
+            failed,
+            [
+                "watch_hints_a_write",
+                "watch_reports_queue_full",
+                "watch_leaves_out_agent_worktrees",
+                "watch_hints_a_dotted_directory_move",
+                "watch_hints_a_new_dotted_directory",
+                "watch_watches_a_new_directory_before_its_hint",
+                "cookie_follows_earlier_changes",
+                "cookie_follows_earlier_changes_when_settled"
+            ]
+        );
+    }
+
+    #[test]
+    fn should_fail_the_watch_cases_when_only_the_async_take_never_hints() {
+        // given
+        let suite_on_broken = || run::<DeafWhenReady>();
 
         // when
         let failed = suite_on_broken();

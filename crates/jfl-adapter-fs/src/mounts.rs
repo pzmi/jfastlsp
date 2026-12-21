@@ -12,10 +12,10 @@
 //! [`MountTable::signalled`] polls the descriptor with a zero timeout and reads nothing; only when
 //! the kernel says the table changed is the table read again ([`read_bearing`], a fresh open, at
 //! most [`MAX_TABLE`]) and compared ([`MountTable::commit`]), so a mount namespace change outside
-//! every view costs one read of the table per open view and nothing else. `FsWatch::next` reads it
-//! on the watch's blocking pool; `FsWatch::try_next` reads it inline, as it runs `settle`, and the
-//! daemon calls `try_next` on its runtime thread, so there the read runs on that thread, only on
-//! a signal (IDX-28 moves it off). The watch polls after it takes each hint and before it hands it out (`watch::FsWatch`):
+//! every view costs one read of the table per open view and nothing else. The watch's async takes
+//! (`next`, and `next_ready`, the daemon's) read it on the watch's blocking pool, never on the
+//! runtime thread (IDX-28); the blocking `try_next`, for callers off the runtime, reads it inline.
+//! The watch polls after it takes each hint and before it hands it out (`watch::FsWatch`):
 //! the check is atomic with the take, as the views model's `deliver` is (it waits for
 //! `mountNoticed`), so a cookie written after a mount is never handed out before the mount is a
 //! lost watch, whatever thread wrote the cookie. When the mounts bearing on the root changed, the

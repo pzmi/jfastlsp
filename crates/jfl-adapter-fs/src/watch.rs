@@ -5,12 +5,12 @@
 //! repositories, `.claude/worktrees/` and build output get none; `.gitignore`d directories do,
 //! since a `.gitignore` edit can bring them back). When the backend reports a directory created or
 //! moved in, the handler records it as pending before it queues its hint, and the consumer's
-//! `try_next`/`next` watches every pending directory (and the accepted directories below it)
-//! before it hands out any hint. So once a new directory's hint is taken, the directory is
-//! watched: a scan on the hint misses nothing written afterwards. A directory that cannot be
-//! watched, or read for its subdirectories, is a `Rescan(WatcherError)`, never skipped. A backend
-//! overflow re-watches the whole tree before its rescan is handed out, since directory creations
-//! were lost with it.
+//! take (`try_next`, `next_ready` or `next`) watches every pending directory (and the accepted
+//! directories below it) before it hands out any hint. So once a new directory's hint is taken,
+//! the directory is watched: a scan on the hint misses nothing written afterwards. A directory
+//! that cannot be watched, or read for its subdirectories, is a `Rescan(WatcherError)`, never
+//! skipped. A backend overflow re-watches the whole tree before its rescan is handed out, since
+//! directory creations were lost with it.
 //!
 //! **macOS (FSEvents).** FSEvents watches a whole tree with one stream and restarts the stream for
 //! every path added, so the root is watched recursively and every new directory is covered from
@@ -60,10 +60,10 @@
 //! event, and a watch on a mount point stays on the directory beneath, so the watch checks the
 //! process's mount table after it takes each hint and before it hands it out ([`crate::mounts`],
 //! IDX-22): a zero-timeout poll, and on the kernel's signal a read of the table (at most
-//! [`crate::mounts::MAX_TABLE`]), never under the pending lock. `next` reads it on the blocking
-//! pool; `try_next` reads it inline, as it runs `settle` inline, and the daemon's view service
-//! calls `try_next` on its runtime thread (`drain`, `wait_cookie`), so there the read runs on the
-//! runtime thread, only when the poll signalled a change (IDX-28 moves it off).
+//! [`crate::mounts::MAX_TABLE`]), never under the pending lock. The async takes, `next` and
+//! `next_ready` (the daemon's view service takes with them), read it and run `settle` on the
+//! blocking pool, never on the runtime thread (fnd §4.4 rule 3, IDX-28); only the blocking
+//! `try_next`, for callers off the runtime, runs them inline.
 //! When the mounts at, below or above the root changed since the watch read them, the taken hint
 //! is handed out as a `Rescan` holding `WatcherError(Other)`, a lost watch, so the view
 //! re-watches and rescans, and its listing records the mounted filesystem as a gap. The table is
@@ -149,7 +149,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// New directories to watch before the next hint is handed out.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 struct Pending {
     dirs: BTreeSet<PathBuf>,
     everything: bool,
@@ -357,6 +357,12 @@ pub struct FsWatch<P> {
     /// `::should_hand_out_the_lost_watch_once_when_next_is_dropped_during_its_mount_read`.
     #[cfg(target_os = "linux")]
     held: Option<Hint>,
+    /// New directories taken from `pending` whose watching has not finished: kept here so a
+    /// future dropped while `settle` runs on the pool loses none of them, and no hint is taken
+    /// before they are watched (the next take watches them again first), as `held` keeps a hint.
+    ///
+    /// Pinned by: `tests/watch.rs::should_watch_a_new_directory_on_the_pool_before_its_hint_when_next_ready_is_dropped_during_the_settle`.
+    settling: Option<Pending>,
     pool: P,
 }
 
@@ -383,9 +389,22 @@ impl<P> FsWatch<P> {
         }
     }
 
-    fn take_pending(&self) -> Option<Pending> {
-        let mut pending = lock(&self.pending);
-        (!pending.is_empty()).then(|| std::mem::take(&mut *pending))
+    /// The directories to watch before the next take: those a dropped future left in
+    /// `settling`, else those pending, moved to `settling` until they are watched.
+    fn settle_first(&mut self) -> Option<&Pending> {
+        if self.settling.is_none() {
+            let mut pending = lock(&self.pending);
+            if !pending.is_empty() {
+                self.settling = Some(std::mem::take(&mut *pending));
+            }
+        }
+        self.settling.as_ref()
+    }
+
+    /// [`FsWatch::poll_step`] without waiting: `Pending` when no hint is waiting.
+    fn try_step(&mut self) -> Poll<Step> {
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        self.poll_step(&mut cx)
     }
 
     /// Takes a hint only while nothing is pending, holding the pending lock: a directory whose
@@ -449,38 +468,19 @@ fn lost(hint: Hint) -> Hint {
     }
 }
 
-impl<P: BlockingPool + Clone> Hints for FsWatch<P> {
-    fn try_next(&mut self) -> Option<Hint> {
-        let waker = std::task::Waker::noop();
-        let mut cx = std::task::Context::from_waker(waker);
+impl<P: BlockingPool + Clone> FsWatch<P> {
+    /// The next hint, waiting for one when `wait`: the async takes ([`Hints::next`],
+    /// [`Hints::next_ready`]). `settle` and the mount table's read and parse run on the blocking
+    /// pool, never on the caller's runtime thread (fnd §4.4 rule 3); the zero-timeout poll of the
+    /// table and the take stay here. A future dropped at either await loses nothing: the hint
+    /// waits in `held`, the directories in `settling`, and the next take finishes their work
+    /// before it takes another hint.
+    ///
+    /// Pinned by: `tests/watch.rs::should_watch_a_new_directory_on_the_pool_before_its_hint_when_next_ready_is_dropped_during_the_settle`
+    /// and `crates/jfl-composition/tests/mounts.rs`
+    /// `::should_read_the_mount_table_on_the_pool_when_next_ready_takes_a_hint_after_a_mount`.
+    async fn take(&mut self, wait: bool) -> Option<Hint> {
         loop {
-            // Inline, as `settle` below: on the daemon this is its runtime thread (the view
-            // service calls `try_next` there), bounded at MAX_TABLE and only after the poll
-            // signalled a change (IDX-28).
-            #[cfg(target_os = "linux")]
-            if self.held.is_some() {
-                let read = crate::mounts::read_bearing(&self.mounts.root());
-                return self.release(read);
-            }
-            if let Some(pending) = self.take_pending() {
-                let failures = settle(&self.watcher, &self.root, pending, self.walk_threads);
-                self.report(&failures);
-                continue;
-            }
-            match self.poll_step(&mut cx) {
-                Poll::Ready(Step::Settle) => {}
-                #[cfg(target_os = "linux")]
-                Poll::Ready(Step::Mounts) => {}
-                Poll::Ready(Step::Took(hint)) => return hint,
-                Poll::Pending => return None,
-            }
-        }
-    }
-
-    async fn next(&mut self) -> Option<Hint> {
-        loop {
-            // The table's read and parse run on the blocking pool, never on a runtime worker
-            // (fnd §4.4); a hint taken meanwhile waits in `held`.
             #[cfg(target_os = "linux")]
             if self.held.is_some() {
                 let root = self.mounts.root();
@@ -493,7 +493,7 @@ impl<P: BlockingPool + Clone> Hints for FsWatch<P> {
                     });
                 return self.release(read);
             }
-            if let Some(pending) = self.take_pending() {
+            if let Some(pending) = self.settle_first().cloned() {
                 let (watcher, root) = (Arc::clone(&self.watcher), Arc::clone(&self.root));
                 let walk_threads = self.walk_threads;
                 let failures = self
@@ -501,16 +501,60 @@ impl<P: BlockingPool + Clone> Hints for FsWatch<P> {
                     .run(move || settle(&watcher, &root, pending, walk_threads))
                     .await
                     .unwrap_or_else(|_| vec![WatchErrorKind::Other]);
+                self.settling = None;
                 self.report(&failures);
                 continue;
             }
-            match std::future::poll_fn(|cx| self.poll_step(cx)).await {
+            let step = if wait {
+                std::future::poll_fn(|cx| self.poll_step(cx)).await
+            } else {
+                match self.try_step() {
+                    Poll::Ready(step) => step,
+                    Poll::Pending => return None,
+                }
+            };
+            match step {
                 Step::Settle => {}
                 #[cfg(target_os = "linux")]
                 Step::Mounts => {}
                 Step::Took(hint) => return hint,
             }
         }
+    }
+}
+
+impl<P: BlockingPool + Clone> Hints for FsWatch<P> {
+    /// Runs `settle` and the mount read inline, on the calling thread: for a caller off the
+    /// runtime (the tests, the contract suite). The daemon takes with [`Hints::next_ready`].
+    fn try_next(&mut self) -> Option<Hint> {
+        loop {
+            #[cfg(target_os = "linux")]
+            if self.held.is_some() {
+                let read = crate::mounts::read_bearing(&self.mounts.root());
+                return self.release(read);
+            }
+            if self.settle_first().is_some() {
+                let pending = self.settling.take().unwrap_or_default();
+                let failures = settle(&self.watcher, &self.root, pending, self.walk_threads);
+                self.report(&failures);
+                continue;
+            }
+            match self.try_step() {
+                Poll::Ready(Step::Settle) => {}
+                #[cfg(target_os = "linux")]
+                Poll::Ready(Step::Mounts) => {}
+                Poll::Ready(Step::Took(hint)) => return hint,
+                Poll::Pending => return None,
+            }
+        }
+    }
+
+    fn next_ready(&mut self) -> impl Future<Output = Option<Hint>> + Send {
+        self.take(false)
+    }
+
+    fn next(&mut self) -> impl Future<Output = Option<Hint>> + Send {
+        self.take(true)
     }
 }
 
@@ -591,6 +635,7 @@ pub fn watch<P>(
         mounts,
         #[cfg(target_os = "linux")]
         held: None,
+        settling: None,
         pool,
     };
     watch.report(&failures);

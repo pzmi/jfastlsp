@@ -3777,7 +3777,8 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
     on 1 thread, 7.7 ms on 4. Not measured: the poll per hint (one zero-timeout `poll(2)`) and
     the read and parse of a container host's table, which runs only on the kernel's signal: on
     the blocking pool from `next`, but inline from `try_next`, which the daemon's view service
-    calls on its runtime thread (as it does `settle`), bounded at 16 MiB: **IDX-28**. Apalache's half of `formal-verify views` grew from 1565 s to 2279 s,
+    called on its runtime thread (as it did `settle`), bounded at 16 MiB: **IDX-28** (done: both
+    on the pool). Apalache's half of `formal-verify views` grew from 1565 s to 2279 s,
     within `formal.yml`'s 60 minutes at the runner's measured 0.60 to 1.02 of local time
     (`doc/formal-models.md`, views, Budget).
 - **Impact:** behaviour (a mount inside a view seen where it was not); possibly authority (a
@@ -3961,7 +3962,9 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   new directory, since IDX-06) and, from IDX-22, the read and parse of `/proc/self/mountinfo`
   (at most 16 MiB, only when the zero-timeout poll signalled a change; it may wait behind a
   mount in progress). `next` already runs both on the blocking pool. Correctness is
-  unaffected; a large settle or a container host's mount churn stalls every request meanwhile.
+  unaffected; a large settle or a container host's mount churn holds the runtime thread meanwhile
+  (its readers, writers and timers; the daemon answers one request at a time, so that request
+  and the queued ones wait for the settle either way).
 - **Scope:** move that work off the runtime thread (for example `drain` and `wait_cookie` taking
   hints through a pool-backed path, or `try_next` returning "work pending" so the caller runs it
   on the pool), keeping the order IDX-22 relies on: a hint is checked against the mount table
@@ -3972,13 +3975,40 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   (`next` already runs `settle` and the mount read there) rather than a thread of the adapter's
   own (no `spawn` grant) or a second watch API.
 - **Accept:**
-  - [ ] move `try_next`'s blocking work (`settle` and the mount read) off the daemon's runtime
-    thread, or record a reasoned fnd §4.4 exception
-  - [ ] a test pins that the view service's hint path runs no `settle` or mount read on the
-    runtime thread (or the exception names its measurement)
-  - [ ] the IDX-22 mount tests and the `source_tree` contract suite stay green
-- **Impact:** performance (the request path no longer blocks on a settle or a mount-table
-  read); none on the protocol.
+  - [x] move `try_next`'s blocking work (`settle` and the mount read) off the daemon's runtime
+    thread, or record a reasoned fnd §4.4 exception. Moved, no exception: `Hints::next_ready`,
+    the async `try_next` (a required method: only a watch that never blocks answers with
+    `try_next`), which the view service's `drain` now takes with (`wait_cookie` takes with
+    `next` alone, under the cookie's deadline); `FsWatch` runs `next` and `next_ready` through one
+    loop that hands `settle` and the mount read to its `BlockingPool`, leaving only the take and
+    the zero-timeout poll on the caller's thread. The order is IDX-22's (the check after the
+    take, before the hand-out); a dropped future keeps the hint in `held` and, new, the taken
+    directories in `settling`, watched before any later take (before, a `next` dropped during its
+    settle could hand out a new directory's hint before the pool had watched it). No model
+    change (ADR 0007): only where the blocking work runs moved, not the order of take, check and
+    hand-out. From the review: the view service keeps the hints it took until each is applied,
+    so a request future dropped in `drain`'s take loop (new here) or inside `apply` (older, the
+    stat of `other_unchanged`) loses none; before, either drop could leave a later answer
+    `complete=true` over a stale file (unreachable in the daemon, which never drops a request:
+    `request`, `sync` and `settle` now say so). No model change for that either: the model has
+    no cancellation, and a hint applied again after a drop delivers the same idempotent events in
+    the same order. The `source_tree` contract suite runs its hint cases through `try_next` and
+    `next_ready`.
+  - [x] a test pins that the view service's hint path runs no `settle` or mount read on the
+    runtime thread: `crates/jfl-application/tests/view_service.rs::should_take_every_hint_without_a_blocking_take_when_a_request_drains_and_waits_for_its_cookie`
+    (a watch whose `try_next` panics; fails with `drain` on `try_next`), the drops
+    `should_answer_fresh_or_incomplete_when_a_request_is_dropped_while_it_takes_hints` and
+    `..._while_it_applies_a_hint` (each fails with that window open), with the watch's own
+    `crates/jfl-adapter-fs/tests/watch.rs::should_watch_a_new_directory_on_the_pool_before_its_hint_when_next_ready_is_dropped_during_the_settle`
+    and `crates/jfl-composition/tests/mounts.rs::should_read_the_mount_table_on_the_pool_when_next_ready_takes_a_hint_after_a_mount`,
+    on `jfl_testkit::exec::GatedPool` (moved there from the mount tests).
+  - [x] the IDX-22 mount tests and the `source_tree` contract suite stay green: `just
+    mount-tests` 8/8 (IDX-22's seven and the new one).
+- **Impact:** performance: the runtime thread (readers, writers, timers) no longer blocks on a
+  settle or a mount-table read; the request being answered, and those queued behind it, still
+  wait for it, since the daemon answers one at a time. The gain is not measured: the benches
+  exercise no large settle or mount table on the request path, and their before/after
+  differences were noise. None on the protocol.
 
 ### Lane LSP: M1, the LSP carrier
 

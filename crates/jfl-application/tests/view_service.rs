@@ -7,8 +7,8 @@ use std::task::Poll;
 use std::time::Duration;
 
 use jfl_application::source_tree::{
-    FileStat, FsKind, ListMode, Listing, MTime, ReadBytes, SourceTree, SourceTreeError,
-    WatchErrorKind,
+    FileStat, FsKind, Hint, Hints, ListMode, Listing, MTime, ReadBytes, SourceTree,
+    SourceTreeError, WatchErrorKind,
 };
 use jfl_application::syntax_indexer::{GrammarId, Indexed, SyntaxIndexError, SyntaxIndexer};
 use jfl_application::{
@@ -219,6 +219,172 @@ mod given {
             .filter(|(_, e)| e.seen.stat.is_some())
             .map(|(p, _)| p.as_str().to_owned())
             .collect()
+    }
+
+    /// The fake tree, whose watch refuses the blocking take: `try_next` panics, `next_ready` and
+    /// `next` take from the fake's queue. The view service runs on the daemon's runtime thread, so
+    /// it must take every hint through the async path, where the fs watch's `settle` and
+    /// mount-table read run on the blocking pool (fnd §4.4 rule 3).
+    pub(crate) struct AsyncTakesOnly(pub(crate) FakeSourceTree);
+
+    /// [`AsyncTakesOnly`]'s watch.
+    pub(crate) struct NoBlockingTake(FakeWatch);
+
+    impl Hints for NoBlockingTake {
+        fn try_next(&mut self) -> Option<Hint> {
+            panic!("a blocking take of a hint on the runtime thread")
+        }
+        fn next_ready(&mut self) -> impl Future<Output = Option<Hint>> + Send {
+            core::future::ready(self.0.try_next())
+        }
+        fn next(&mut self) -> impl Future<Output = Option<Hint>> + Send {
+            self.0.next()
+        }
+    }
+
+    impl SourceTree for AsyncTakesOnly {
+        type Watch = NoBlockingTake;
+
+        async fn list(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
+            self.0.list(root, mode).await
+        }
+        async fn read(
+            &self,
+            root: &FileUri,
+            path: &RelPath,
+            limit: usize,
+        ) -> Result<ReadBytes, SourceTreeError> {
+            self.0.read(root, path, limit).await
+        }
+        async fn stat(&self, root: &FileUri, path: &RelPath) -> Result<FileStat, SourceTreeError> {
+            self.0.stat(root, path).await
+        }
+        async fn watch(&self, root: &FileUri) -> Result<NoBlockingTake, SourceTreeError> {
+            self.0.watch(root).await.map(NoBlockingTake)
+        }
+        async fn filesystem(&self, root: &FileUri) -> Result<FsKind, SourceTreeError> {
+            self.0.filesystem(root).await
+        }
+        async fn write_cookie(
+            &self,
+            root: &FileUri,
+            name: &RelPath,
+        ) -> Result<(), SourceTreeError> {
+            self.0.write_cookie(root, name).await
+        }
+    }
+
+    /// Where [`Stalls`] holds a request, so a test can drop it there.
+    #[derive(Debug, Default)]
+    pub(crate) struct Gates {
+        /// Stall the take after the first hint taken.
+        pub(crate) take: AtomicBool,
+        /// Stall a stat of this path (under the view's root).
+        pub(crate) stat: Mutex<Option<String>>,
+        /// The hints taken while `take` is set.
+        taken: AtomicUsize,
+        /// Whether a request is stalled at a gate now.
+        pub(crate) stalled: AtomicBool,
+    }
+
+    /// The fake tree, whose take and stat stall at [`Gates`]: a request future polled there stays
+    /// pending until the test drops it.
+    pub(crate) struct Stalls(pub(crate) FakeSourceTree, pub(crate) Arc<Gates>);
+
+    /// [`Stalls`]'s watch.
+    pub(crate) struct StallingWatch(FakeWatch, Arc<Gates>);
+
+    impl Hints for StallingWatch {
+        fn try_next(&mut self) -> Option<Hint> {
+            self.0.try_next()
+        }
+        fn next_ready(&mut self) -> impl Future<Output = Option<Hint>> + Send {
+            let gates = Arc::clone(&self.1);
+            let stall = gates.take.load(Ordering::SeqCst) && gates.taken.load(Ordering::SeqCst) > 0;
+            let mut hint = if stall { None } else { self.0.try_next() };
+            if hint.is_some() && gates.take.load(Ordering::SeqCst) {
+                gates.taken.fetch_add(1, Ordering::SeqCst);
+            }
+            core::future::poll_fn(move |_| {
+                if stall {
+                    gates.stalled.store(true, Ordering::SeqCst);
+                    Poll::Pending
+                } else {
+                    Poll::Ready(hint.take())
+                }
+            })
+        }
+        fn next(&mut self) -> impl Future<Output = Option<Hint>> + Send {
+            self.0.next()
+        }
+    }
+
+    impl SourceTree for Stalls {
+        type Watch = StallingWatch;
+
+        async fn list(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
+            self.0.list(root, mode).await
+        }
+        async fn read(
+            &self,
+            root: &FileUri,
+            path: &RelPath,
+            limit: usize,
+        ) -> Result<ReadBytes, SourceTreeError> {
+            self.0.read(root, path, limit).await
+        }
+        async fn stat(&self, root: &FileUri, path: &RelPath) -> Result<FileStat, SourceTreeError> {
+            let stall = self.1.stat.lock().unwrap().as_deref() == Some(path.as_str());
+            if stall {
+                self.1.stalled.store(true, Ordering::SeqCst);
+                core::future::pending::<()>().await;
+            }
+            self.0.stat(root, path).await
+        }
+        async fn watch(&self, root: &FileUri) -> Result<StallingWatch, SourceTreeError> {
+            Ok(StallingWatch(
+                self.0.watch(root).await?,
+                Arc::clone(&self.1),
+            ))
+        }
+        async fn filesystem(&self, root: &FileUri) -> Result<FsKind, SourceTreeError> {
+            self.0.filesystem(root).await
+        }
+        async fn write_cookie(
+            &self,
+            root: &FileUri,
+            name: &RelPath,
+        ) -> Result<(), SourceTreeError> {
+            self.0.write_cookie(root, name).await
+        }
+    }
+
+    /// Polls a request on `file` until it stalls at a gate, then drops it; opens the gates.
+    pub(crate) fn drop_at_a_gate<T: SourceTree>(
+        service: &mut ViewService<
+            T,
+            FakeRepoProbe,
+            Indexer,
+            MemorySummaryStore,
+            FakeWallClock,
+            FnvHasher,
+        >,
+        gates: &Gates,
+        file: &str,
+    ) {
+        let file = uri(file);
+        let mut request = core::pin::pin!(service.request(&file));
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(
+            request.as_mut().poll(&mut cx).is_pending(),
+            "the request answered before its gate"
+        );
+        assert!(
+            gates.stalled.load(Ordering::SeqCst),
+            "pending, not at a gate"
+        );
+        gates.take.store(false, Ordering::SeqCst);
+        *gates.stat.lock().unwrap() = None;
     }
 
     /// The fake tree, whose first listing writes `m/Late.java` once it has answered: a scan that
@@ -444,8 +610,9 @@ mod given {
     }
 }
 use given::{
-    DeadlinesCounted, LateWriter, MAIN, NESTED, Prefetches, RefusesTheRewatch, RefusingWatch,
-    RescanAtCookie, World, ask, indexed, paths, reasons, rel, summary_of, uri,
+    AsyncTakesOnly, DeadlinesCounted, Gates, LateWriter, MAIN, NESTED, Prefetches,
+    RefusesTheRewatch, RefusingWatch, RescanAtCookie, Stalls, World, ask, drop_at_a_gate, indexed,
+    paths, reasons, rel, summary_of, uri,
 };
 
 #[test]
@@ -616,6 +783,79 @@ fn should_answer_from_the_new_content_when_a_write_lands_before_the_request() {
     assert!(answer.generation.generation > first.generation.generation);
     assert!(answer.completeness.is_complete(), "{:?}", reasons(&answer));
     assert_eq!(answer.cookie_round_trips.len(), 2);
+}
+
+#[test]
+fn should_take_every_hint_without_a_blocking_take_when_a_request_drains_and_waits_for_its_cookie() {
+    // given: a view whose watch panics on a blocking take, and a write hinted between requests
+    let world = World::new(&[("A.java", b"class A {}")]);
+    let mut service = world.service_over(AsyncTakesOnly(world.tree.clone()));
+    let first = block_on(service.request(&uri("/w/m/A.java"))).unwrap();
+    service.finish(first.id).unwrap();
+    world.tree.write("m/A.java", b"class A { int x; }").unwrap();
+
+    // when: the request drains the write's hint and takes its cookies
+    let answer = block_on(service.request(&uri("/w/m/A.java"))).unwrap();
+
+    // then: every hint came through the async take, and the answer saw the write
+    assert!(answer.completeness.is_complete(), "{:?}", reasons(&answer));
+    assert!(answer.generation.generation > first.generation.generation);
+    assert_eq!(answer.cookie_round_trips.len(), 2);
+}
+
+#[test]
+fn should_answer_fresh_or_incomplete_when_a_request_is_dropped_while_it_takes_hints() {
+    // given: a request dropped in its drain, after it took the hint of a write to B.java
+    let world = World::new(&[("A.java", b"class A {}"), ("B.java", b"class B {}")]);
+    let gates = Arc::new(Gates::default());
+    let mut service = world.service_over(Stalls(world.tree.clone(), Arc::clone(&gates)));
+    let first = block_on(service.request(&uri("/w/m/A.java"))).unwrap();
+    service.finish(first.id).unwrap();
+    world.tree.write("m/B.java", b"class B { int x; }").unwrap();
+    world.tree.write("m/A.java", b"class A { int y; }").unwrap();
+    gates.take.store(true, Ordering::SeqCst);
+    drop_at_a_gate(&mut service, &gates, "/w/m/A.java");
+
+    // when
+    let answer = block_on(service.request(&uri("/w/m/A.java"))).unwrap();
+
+    // then: B.java's taken hint was not lost: the answer holds its new content, or is incomplete
+    let stale = summary_of(&answer, "B.java") == summary_of(&first, "B.java");
+    assert!(
+        !(answer.completeness.is_complete() && stale),
+        "complete with B.java stale: {:?}",
+        reasons(&answer)
+    );
+}
+
+#[test]
+fn should_answer_fresh_or_incomplete_when_a_request_is_dropped_while_it_applies_a_hint() {
+    // given: a request dropped while it applies the hint of a Kotlin edit (its stat), with the
+    // hint of a write to B.java taken behind it
+    let world = World::new(&[
+        ("A.java", b"class A {}"),
+        ("B.java", b"class B {}"),
+        ("src/L.kt", b"fun f() {}"),
+    ]);
+    let gates = Arc::new(Gates::default());
+    let mut service = world.service_over(Stalls(world.tree.clone(), Arc::clone(&gates)));
+    let first = block_on(service.request(&uri("/w/m/A.java"))).unwrap();
+    service.finish(first.id).unwrap();
+    world.tree.write("m/src/L.kt", b"fun g() {}").unwrap();
+    world.tree.write("m/B.java", b"class B { int x; }").unwrap();
+    *gates.stat.lock().unwrap() = Some("src/L.kt".to_owned());
+    drop_at_a_gate(&mut service, &gates, "/w/m/A.java");
+
+    // when
+    let answer = block_on(service.request(&uri("/w/m/A.java"))).unwrap();
+
+    // then
+    let stale = summary_of(&answer, "B.java") == summary_of(&first, "B.java");
+    assert!(
+        !(answer.completeness.is_complete() && stale),
+        "complete with B.java stale: {:?}",
+        reasons(&answer)
+    );
 }
 
 #[test]

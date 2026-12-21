@@ -1,4 +1,5 @@
-//! Running the ports' futures in tests without a runtime: [`block_on`] and [`InlinePool`].
+//! Running the ports' futures in tests without a runtime: [`block_on`], [`InlinePool`] and
+//! [`GatedPool`].
 //!
 //! The ports are native `async fn` traits (fnd §4.4) and the test crates hold no Tokio. A port's
 //! future that waits on an OS event (a watch's next hint) is not driven here: a test reads such a
@@ -7,6 +8,7 @@
 use core::future::Future;
 use core::pin::pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::{Context, Poll, Wake, Waker};
 use std::thread::{self, Thread};
 
@@ -55,6 +57,35 @@ impl BlockingPool for InlinePool {
     }
 }
 
+/// A [`BlockingPool`] whose jobs never run: each `run` counts itself in `started` and stays
+/// pending, so a test can see that work went to the pool rather than ran in place, and drop a
+/// future while it waits there.
+///
+/// Pinned by: `exec::tests::should_count_the_job_and_stay_pending_when_the_pool_is_gated`.
+#[derive(Debug, Clone, Default)]
+pub struct GatedPool {
+    started: Arc<AtomicUsize>,
+}
+
+impl GatedPool {
+    /// How many jobs were handed to the pool so far.
+    #[must_use]
+    pub fn started(&self) -> usize {
+        self.started.load(Ordering::SeqCst)
+    }
+}
+
+impl BlockingPool for GatedPool {
+    fn run<T, F>(&self, _job: F) -> impl Future<Output = Result<T, Interrupted>> + Send
+    where
+        T: Send + 'static,
+        F: FnOnce() -> T + Send + 'static,
+    {
+        self.started.fetch_add(1, Ordering::SeqCst);
+        core::future::pending()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -90,5 +121,19 @@ mod tests {
 
         // then
         assert_eq!(output, Ok(42));
+    }
+
+    #[test]
+    fn should_count_the_job_and_stay_pending_when_the_pool_is_gated() {
+        // given
+        let pool = GatedPool::default();
+        let mut cx = Context::from_waker(Waker::noop());
+
+        // when
+        let polled = pin!(pool.run(|| 1_u32)).as_mut().poll(&mut cx);
+
+        // then
+        assert!(polled.is_pending());
+        assert_eq!(pool.started(), 1);
     }
 }

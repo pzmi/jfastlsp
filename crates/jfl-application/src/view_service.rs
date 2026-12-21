@@ -90,7 +90,7 @@ use core::pin::pin;
 use core::task::Poll;
 use core::task::Waker;
 use core::time::Duration;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use jfl_domain::{
@@ -593,6 +593,14 @@ pub struct ViewService<T: SourceTree, P, X, S, C, H> {
     views: BTreeMap<FileUri, Opened<T::Watch>>,
     /// Each cookie waited for: (root, stamp) to its request.
     cookies: BTreeMap<(FileUri, u64), RequestId>,
+    /// Hints taken from a watch and not yet applied, in the order taken: a hint leaves only once
+    /// its [`ViewService::apply`] has finished, so a request future dropped while it takes or
+    /// applies hints loses none (the next drain applies them first; applying a hint twice is
+    /// harmless, every event it delivers being idempotent).
+    ///
+    /// Pinned by: `tests/view_service.rs::should_answer_fresh_or_incomplete_when_a_request_is_dropped_while_it_takes_hints`
+    /// and `tests/view_service.rs::should_answer_fresh_or_incomplete_when_a_request_is_dropped_while_it_applies_a_hint`.
+    taken: VecDeque<(FileUri, Hint)>,
     /// Summaries the indexer made that the store does not hold yet, by key: written after
     /// the publish, by [`ViewService::write_back`], since a generation holds its own summaries
     /// and the store is only the cache a view reopens from.
@@ -879,6 +887,7 @@ where
             registry: Registry::new(),
             views: BTreeMap::new(),
             cookies: BTreeMap::new(),
+            taken: VecDeque::new(),
             unwritten: BTreeMap::new(),
             next_request: 1,
             stamp: 0,
@@ -1235,18 +1244,34 @@ where
         Ok(())
     }
 
-    /// Takes every waiting hint of every open view and applies it.
+    /// Takes every waiting hint of every open view and applies it, after any a dropped request
+    /// left taken ([`ViewService::apply_taken`]). Hints are taken with [`Hints::next_ready`],
+    /// never the blocking `try_next`: the watch's blocking work before a hand-out runs off this
+    /// runtime (fnd §4.4 rule 3), and [`ViewService::wait_cookie`] takes with `next`.
+    ///
+    /// Pinned by: `tests/view_service.rs::should_take_every_hint_without_a_blocking_take_when_a_request_drains_and_waits_for_its_cookie`.
     async fn drain(&mut self) -> Result<(), ServiceError> {
-        let mut taken = Vec::new();
         for (root, opened) in &mut self.views {
             if let Some(watch) = opened.watch.as_mut() {
-                while let Some(hint) = watch.try_next() {
-                    taken.push((root.clone(), hint));
+                while let Some(hint) = watch.next_ready().await {
+                    self.taken.push_back((root.clone(), hint));
                 }
             }
         }
-        for (root, hint) in taken {
-            self.apply(&root, hint).await?;
+        self.apply_taken().await
+    }
+
+    /// Applies the taken hints in order, each removed once applied (or refused); a hint of a
+    /// view no longer open is dropped.
+    async fn apply_taken(&mut self) -> Result<(), ServiceError> {
+        while let Some((root, hint)) = self.taken.front().cloned() {
+            let applied = if self.views.contains_key(&root) {
+                self.apply(&root, hint).await
+            } else {
+                Ok(())
+            };
+            self.taken.pop_front();
+            applied?;
         }
         Ok(())
     }
@@ -1405,21 +1430,21 @@ where
                 self.registry.cookie_lost(id)?;
                 return Ok(());
             };
-            let hint = match watch.try_next() {
-                Some(hint) => hint,
-                None => match first(watch.next(), deadline.as_mut()).await {
-                    Either::Left(Some(hint)) => hint,
-                    Either::Left(None) => Hint::Rescan(Rescan {
-                        reasons: RescanReasons::of(RescanReason::WatchEnded),
-                        dropped: 0,
-                    }),
-                    Either::Right(()) => {
-                        self.registry.cookie_lost(id)?;
-                        return Ok(());
-                    }
-                },
+            // `next` before the deadline (`first` polls it first): a waiting hint is still taken
+            // after the deadline, and a settle or mount read on the pool is bounded by it.
+            let hint = match first(watch.next(), deadline.as_mut()).await {
+                Either::Left(Some(hint)) => hint,
+                Either::Left(None) => Hint::Rescan(Rescan {
+                    reasons: RescanReasons::of(RescanReason::WatchEnded),
+                    dropped: 0,
+                }),
+                Either::Right(()) => {
+                    self.registry.cookie_lost(id)?;
+                    return Ok(());
+                }
             };
-            self.apply(root, hint).await?;
+            self.taken.push_back((root.clone(), hint));
+            self.apply_taken().await?;
         }
     }
 
@@ -1621,6 +1646,13 @@ where
 
     /// Answers a request on `file`: bind, stat, cookie, reconcile, second cookie, pin. The answer
     /// holds the pinned generation until [`ViewService::finish`].
+    ///
+    /// Cancellation: a dropped call loses no hint it took (they wait in the service until
+    /// applied, pinned by `tests/view_service.rs::should_answer_fresh_or_incomplete_when_a_request_is_dropped_while_it_takes_hints`
+    /// and `..._while_it_applies_a_hint`); nothing else about a drop part-way is claimed (a
+    /// reconcile or a cookie in flight). The daemon never drops one: its serve loop awaits it in
+    /// a `select!` arm's body (`jfl-composition`'s `daemon/run.rs`), and a caller that would
+    /// must first show the rest of the call safe to drop (fnd §4.4 rule 2).
     pub async fn request(&mut self, file: &FileUri) -> Result<Answer, ServiceError> {
         let worktree = self
             .probe
@@ -1727,6 +1759,8 @@ where
 
     /// `sync` on the view of `file`'s worktree: returns once a rescan started after the call has
     /// published (plan §4.3).
+    ///
+    /// Cancellation: as [`ViewService::request`]'s.
     pub async fn sync(&mut self, file: &FileUri) -> Result<Generation, ServiceError> {
         let worktree = self
             .probe
@@ -1817,6 +1851,8 @@ where
     /// Pinned by: `tests/view_service.rs::should_answer_partly_indexed_and_then_complete_when_the_open_defers_the_rest`,
     /// `tests/view_service.rs::should_publish_a_generation_per_slice_and_answer_between_them_when_settled_in_slices`
     /// and `tests/view_service.rs::should_prefetch_the_slice_and_the_next_when_settling`.
+    ///
+    /// Cancellation: as [`ViewService::request`]'s.
     pub async fn settle(&mut self, slice: usize) -> Result<bool, ServiceError> {
         self.drain().await?;
         let roots: Vec<FileUri> = self.views.keys().cloned().collect();

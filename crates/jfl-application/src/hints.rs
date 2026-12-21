@@ -208,6 +208,11 @@ impl Hints for HintQueue {
         self.0.lock().take()
     }
 
+    /// The queue never blocks (one short lock): its `try_next`, at once.
+    fn next_ready(&mut self) -> impl Future<Output = Option<Hint>> + Send {
+        core::future::ready(self.try_next())
+    }
+
     fn next(&mut self) -> impl Future<Output = Option<Hint>> + Send {
         std::future::poll_fn(|cx| self.poll_take(cx))
     }

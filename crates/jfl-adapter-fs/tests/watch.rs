@@ -152,3 +152,72 @@ fn should_report_a_degraded_watch_when_a_directory_cannot_be_watched() {
         "readable: {readable}, first hint: {first:?}"
     );
 }
+
+/// The async take, the view service's (`Hints::next_ready`), watches a new directory on the
+/// blocking pool, never on the caller's thread (fnd §4.4 rule 3); a future dropped while
+/// the pool works loses the directory neither from the watch nor from the order: the next take
+/// watches it before it hands out its hint.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn should_watch_a_new_directory_on_the_pool_before_its_hint_when_next_ready_is_dropped_during_the_settle()
+ {
+    use std::fs;
+    use std::pin::pin;
+    use std::task::{Context, Poll, Waker};
+    use std::time::Duration;
+
+    use jfl_application::source_tree::{Hint, Hints};
+    use jfl_domain::RelPath;
+    use jfl_testkit::exec::GatedPool;
+    use jfl_testkit::poll::wait_until;
+
+    /// A deadline no healthy watcher comes near; a passing test returns at the hint.
+    const GENEROUS: Duration = Duration::from_secs(20);
+
+    // given: a quiet watch on a pool that never runs a job
+    let scratch = Scratch::new("watched-settle-pool");
+    let root = scratch.path().join("root");
+    write(&root, "A.java", b"class A {}").unwrap();
+    let pool = GatedPool::default();
+    let adapter = FsSourceTree::new(pool.clone(), FsConfig::default());
+    let mut watch = adapter.watch_blocking(&uri(&root)).unwrap();
+    assert_eq!(watch.try_next(), None, "a quiet tree before the change");
+
+    // when: a directory is created, and `next_ready` meets it pending, then is dropped; the
+    // blocking take then takes over, and a file is written into the new directory
+    fs::create_dir(root.join("sub")).unwrap();
+    let mut cx = Context::from_waker(Waker::noop());
+    wait_until(GENEROUS, "next_ready waiting on the settle", || {
+        let mut ready = pin!(watch.next_ready());
+        match ready.as_mut().poll(&mut cx) {
+            Poll::Ready(None) => false,
+            Poll::Ready(Some(hint)) => panic!("handed out before the pool watched it: {hint:?}"),
+            Poll::Pending => true,
+        }
+    })
+    .unwrap();
+    let started = pool.started();
+    let after_the_drop = watch.try_next();
+    fs::write(root.join("sub/B.java"), b"class B {}").unwrap();
+    let written = Hint::Changed(RelPath::new("sub/B.java").unwrap());
+    let mut seen = Vec::new();
+    let heard = wait_until(GENEROUS, "the hint for sub/B.java", || {
+        while let Some(hint) = watch.try_next() {
+            let done = hint == written;
+            seen.push(hint);
+            if done {
+                return true;
+            }
+        }
+        false
+    });
+
+    // then: the settle went to the pool; the directory's hint came next, and it was watched
+    assert_eq!(started, 1);
+    assert_eq!(
+        after_the_drop,
+        Some(Hint::Changed(RelPath::new("sub").unwrap()))
+    );
+    assert!(heard.is_ok(), "{seen:?}");
+    assert_eq!(seen.last(), Some(&written), "{seen:?}");
+}

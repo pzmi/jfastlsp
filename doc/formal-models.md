@@ -220,7 +220,8 @@ the testkit's fakes, and `tests/views_machine.rs` runs the registry against a re
   of every view; either loses the view's queued cookies. A mount-table change (IDX-22) is the
   watch's check after it takes each hint and before it hands it out (`FsWatch::poll_step`, a
   zero-timeout poll of `/proc/self/mountinfo`; on the kernel's signal the table is read again,
-  `jfl_adapter_fs::mounts`: on the blocking pool from `next`, inline from `try_next`): when the mounts that bear on the root changed, the
+  `jfl_adapter_fs::mounts`: on the blocking pool from `next` and `next_ready`, the daemon's
+  takes; inline only from `try_next`): when the mounts that bear on the root changed, the
   taken hint is handed out as a `Rescan` holding `WatcherError(Other)`, which degrades the watch.
   The check is atomic with the hand-out, as `deliver` is in the model, so a cookie written after
   the mount comes back only after the loss (`mountNoticed` before `deliver`), whatever thread
@@ -611,6 +612,7 @@ measure the runner instead, and it is not slower than this VM but as fast or fas
 | 2026-12-01 | `b61bda2` | 932 s | 1540 to 1565 s | 0.60 |
 | 2026-12-08 | `b61bda2` | 1594 s | 1565 s | 1.02 |
 | 2026-12-16 | `b61bda2` | 1326 s | 1565 s | 0.85 |
+| 2026-12-21 (IDX-22's `mountStep`; run 50899273801, `workflow_dispatch`) | `47470b3` | 1437 s, the whole job (21:07:49 to 21:31:46 UTC), passed | 2279 s | 0.63 |
 
 | `formal.yml` job | local | on a runner (0.60 to 1.02 of local) | room in 60 min |
 |:--|--:|--:|--:|
@@ -622,7 +624,10 @@ notice, two transitions in `lossStep` and `mountChanged` in every watcher record
 from 1565 s to 2279 s locally). The plan: when a weekly run of a half passes about 45 minutes,
 split that job by invariant (one Apalache job per conjunct of `allInvariants`, each exploring the
 same 5 steps), since a lane that outgrows its budget is split, never silently trimmed (ver §12);
-never lower `steps` to fit. A change of the job's timeout is the owner's.
+never lower `steps` to fit. A change of the job's timeout is the owner's. The first runner time
+with `mountStep` (2026-12-21, run 50899273801 on `47470b3`): `apalache (views)` about 24 minutes
+for the whole job, `simulation (views)` about 3.5 minutes, both passed: inside the 60-minute job
+with room, as predicted.
 
 **Apalache's time grows steeply with the bound.** On round 3's model it took 188 s at length 4
 and 858 s at length 5. Round 2's model, without the request history and read stamps, took 40 s at

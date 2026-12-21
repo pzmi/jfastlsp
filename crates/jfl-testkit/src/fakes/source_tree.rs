@@ -494,6 +494,10 @@ impl jfl_application::source_tree::Hints for FakeWatch {
         self.0.try_next()
     }
 
+    fn next_ready(&mut self) -> impl Future<Output = Option<jfl_application::Hint>> + Send {
+        self.0.next_ready()
+    }
+
     fn next(&mut self) -> impl Future<Output = Option<jfl_application::Hint>> + Send {
         self.0.next()
     }

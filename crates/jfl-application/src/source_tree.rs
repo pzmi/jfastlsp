@@ -662,9 +662,20 @@ pub fn cookie_stamp(owner: &str, path: &RelPath) -> Option<u64> {
 
 /// A stream of [`Hint`]s from one watch; dropping it stops the watch.
 pub trait Hints: Send {
-    /// The next hint, if one is waiting. May block briefly to watch a new directory before its
-    /// hint is handed out: call it off the async runtime.
+    /// The next hint, if one is waiting. May block to watch a new directory, or to read what the
+    /// hint is checked against, before the hint is handed out: call it off the async runtime (an
+    /// async caller uses [`Hints::next_ready`]).
     fn try_next(&mut self) -> Option<Hint>;
+
+    /// The next hint, if one is waiting, without waiting for one: [`Hints::try_next`] for a caller
+    /// on the async runtime. Whatever blocks before the hand-out runs off the runtime (the fs
+    /// watch's `settle` and mount-table read run on its blocking pool, fnd §4.4 rule 3). No
+    /// default: an implementation says how it keeps blocking work off the runtime, and only one
+    /// that never blocks (a bare queue) may answer with `try_next`. Cancel-safe: a dropped future
+    /// loses no hint.
+    ///
+    /// Pinned by the `source_tree` contract suite, whose hint cases run through both takes.
+    fn next_ready(&mut self) -> impl Future<Output = Option<Hint>> + Send;
 
     /// The next hint, waiting for one; `None` once the watch has ended and its last hint (a
     /// [`RescanReason::WatchEnded`] rescan) was taken. Cancel-safe: a hint is taken only when the

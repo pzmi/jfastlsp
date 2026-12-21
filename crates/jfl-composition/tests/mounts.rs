@@ -20,13 +20,13 @@
 #![cfg(all(target_os = "linux", feature = "mount-tests"))]
 
 use std::future::Future as _;
-use std::sync::atomic::Ordering;
 
 use jfl_application::source_tree::{Hint, Hints as _};
 use jfl_domain::RelPath;
 use jfl_testkit::fixtures::mount::Mounted;
 
-use given::{GatedPool, SETTLE, World, first_hint_after, gated_watch, partly_indexed, scratch};
+use given::{SETTLE, World, first_hint_after, gated_watch, partly_indexed, scratch};
+use jfl_testkit::exec::GatedPool;
 use jfl_testkit::poll::wait_until;
 
 /// The world the tests run in: kept apart so clippy reads it as test code.
@@ -36,21 +36,16 @@ mod given {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use std::future::Future;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
     use jfl_adapter_fs::watch::FsWatch;
     use jfl_adapter_fs::{FsConfig, FsSourceTree};
     use jfl_adapter_git::{GitConfig, GitRepoProbe};
     use jfl_adapter_store::Blake3;
     use jfl_application::source_tree::{Hint, Hints as _};
-    use jfl_application::{
-        Answer, BlockingPool, CountingClock, Interrupted, ServiceConfig, ViewService,
-    };
+    use jfl_application::{Answer, CountingClock, ServiceConfig, ViewService};
     use jfl_composition::daemon::ports::{SystemClock, TokioPool, runtime};
     use jfl_composition::languages::{self, Indexers};
     use jfl_domain::{FileUri, IncompleteReason, ModuleName};
-    use jfl_testkit::exec::InlinePool;
+    use jfl_testkit::exec::{GatedPool, InlinePool};
     use jfl_testkit::fakes::summary_store::{Backing, MemorySummaryStore};
     use jfl_testkit::fixtures::ScratchDir;
     use jfl_testkit::fixtures::git::Repo;
@@ -179,24 +174,6 @@ mod given {
         })
         .unwrap();
         hint.unwrap()
-    }
-
-    /// A blocking pool whose jobs never run: each `run` counts itself and stays pending, so a
-    /// test can drop a future while it waits on the pool.
-    #[derive(Debug, Clone, Default)]
-    pub(super) struct GatedPool {
-        pub(super) started: Arc<AtomicUsize>,
-    }
-
-    impl BlockingPool for GatedPool {
-        fn run<T, F>(&self, _job: F) -> impl Future<Output = Result<T, Interrupted>> + Send
-        where
-            T: Send + 'static,
-            F: FnOnce() -> T + Send + 'static,
-        {
-            self.started.fetch_add(1, Ordering::SeqCst);
-            std::future::pending()
-        }
     }
 
     /// A watch of `root` on a [`GatedPool`], quiet before the test changes anything.
@@ -378,7 +355,7 @@ fn should_hand_out_the_lost_watch_once_when_next_is_dropped_during_its_mount_rea
                 next.as_mut().poll(&mut cx).is_pending(),
                 "next answered early"
             );
-            pool.started.load(Ordering::SeqCst) == 1
+            pool.started() == 1
         })
         .unwrap();
     }
@@ -398,6 +375,41 @@ fn should_hand_out_the_lost_watch_once_when_next_is_dropped_during_its_mount_rea
             .iter()
             .any(|h| matches!(h, Hint::Rescan(r) if r.reasons.degrade_the_watch())),
         "{after:?}"
+    );
+    tmpfs.unmount().unwrap();
+}
+
+#[test]
+fn should_read_the_mount_table_on_the_pool_when_next_ready_takes_a_hint_after_a_mount() {
+    // given: a watch on a pool that never runs a job, a tmpfs mounted under the root, a write
+    let dir = scratch("watch-next-ready");
+    let root = dir.path().join("wt");
+    World::new(&root);
+    let pool = GatedPool::default();
+    let mut watch = gated_watch(&root, &pool);
+    let tmpfs = Mounted::tmpfs(&root.join("mnt")).unwrap();
+    std::fs::write(root.join("src/B.java"), b"class B {}\n").unwrap();
+
+    // when: `next_ready`, the view service's take, meets the write's hint and the signalled table
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    wait_until(SETTLE, "next_ready waiting on the mount read", || {
+        let mut ready = std::pin::pin!(watch.next_ready());
+        match ready.as_mut().poll(&mut cx) {
+            std::task::Poll::Ready(None) => false,
+            std::task::Poll::Ready(Some(hint)) => {
+                panic!("the hint was handed out without the pool's read: {hint:?}")
+            }
+            std::task::Poll::Pending => true,
+        }
+    })
+    .unwrap();
+
+    // then: the read went to the pool, not the caller's thread, and the hint waits for it
+    assert_eq!(pool.started(), 1);
+    let held = watch.try_next();
+    assert!(
+        matches!(&held, Some(Hint::Rescan(r)) if r.reasons.degrade_the_watch()),
+        "{held:?}"
     );
     tmpfs.unmount().unwrap();
 }
