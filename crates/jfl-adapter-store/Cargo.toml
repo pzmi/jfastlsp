@@ -12,9 +12,9 @@ description = "`SummaryStore`, `LibraryStore` and `ProjectModelCache`: the on-di
 [dependencies]
 jfl-domain = { path = "../jfl-domain" }
 jfl-application = { path = "../jfl-application" }
-blake3 = "1.8.7"
-postcard = { version = "1.1", default-features = false, features = ["alloc"] }
-serde = { version = "1", default-features = false, features = ["derive", "std"] }
+blake3 = "1.8.9"
+postcard = { version = "1.2.0", default-features = false, features = ["alloc"] }
+serde = { version = "1.0.230", default-features = false, features = ["derive", "std"] }
 thiserror = "2"
 
 [lints]

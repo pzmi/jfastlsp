@@ -53,8 +53,11 @@ allow-wildcard-paths = true
 # stays out of every other crate's closure (fnd §2.5). That this applies to workspace path crates
 # is pinned by tools/jfl-architecture/tests/gate_negative_cases.rs
 # ::should_fail_deny_bans_when_a_path_crate_is_wrapped_to_the_wrong_parent.
-# Until the adapters add these crates, cargo-deny warns `unused-wrapper` for each (it has no
-# setting to silence it); the warnings do not fail the stage.
+# Until the crates that are planned but not yet in the graph arrive (tokio-util, rusqlite, anyhow),
+# cargo-deny warns `unused-wrapper` for their rows and for tokio's tokio-util wrapper (it has no
+# setting to silence it); the warnings do not fail the stage. Every other wrapper is matched
+# (DEP-03 removed tree-sitter's stale tree-sitter-java-orchard wrapper: the grammar depends on
+# tree-sitter-language, not tree-sitter).
 # `use-instead`: the rejected options of plan §16.3.
 deny = [
   { crate = "tokio", wrappers = ["jfl-composition", "jfl-adapter-ipc", "tokio-util"], reason = "the async runtime is daemon-side only: composition and the IPC adapter (plan §16.2)" },
@@ -62,7 +65,7 @@ deny = [
   { crate = "rusqlite", wrappers = ["jfl-adapter-store"], reason = "storage is the store adapter's (ADR 0025)" },
   { crate = "postcard", wrappers = ["jfl-adapter-store"], reason = "the cache's entry format is the store adapter's (ADR 0025, IDX-08)" },
   { crate = "blake3", wrappers = ["jfl-adapter-store", "jfl-bench"], reason = "content keys and entry digests are the store adapter's (ADR 0025, IDX-08); the bench harness hashes the corpus on its own (ADR 0031)" },
-  { crate = "tree-sitter", wrappers = ["jfl-adapter-java", "jfl-bench", "tree-sitter-java-orchard"], reason = "the Java grammar is the Java adapter's (ADR 0022); the bench harness runs the E1 parse pipeline on its own (ADR 0031, amended 2026-11-17)" },
+  { crate = "tree-sitter", wrappers = ["jfl-adapter-java", "jfl-bench"], reason = "the Java grammar is the Java adapter's (ADR 0022); the bench harness runs the E1 parse pipeline on its own (ADR 0031, amended 2026-11-17)" },
   { crate = "tree-sitter-java-orchard", wrappers = ["jfl-adapter-java", "jfl-bench"], reason = "the Java grammar is the Java adapter's (ADR 0022); the bench harness runs the E1 parse pipeline on its own (ADR 0031, amended 2026-11-17)" },
   { crate = "tree-sitter-java", wrappers = ["jfl-adapter-java"], reason = "upstream tree-sitter-java is the switch-back grammar, parsed by the Java adapter's tests only (ADR 0022, amended 2026-11-17; IDX-07)" },
   { crate = "lsp-server", wrappers = ["jfl-adapter-lsp", "jfl-adapter-ipc"], reason = "LSP framing lives in the LSP and IPC adapters (ADR 0020, ADR 0021)" },
@@ -130,8 +133,15 @@ bypass = [
   # blake3: compiles its own vendored C and assembly (SSE/AVX/NEON) with the `cc` crate and sets
   # cfgs by target; no network, nothing outside the crate directory (it removes only its own stale
   # Windows-gnu .asm copies); jfl-bench's closure, and since IDX-08 jfl-adapter-store's (a production
-  # crate: the same file, checksum unchanged, at 1.8.7).
+  # crate: the same file, checksum unchanged, at 1.8.9 since DEP-03; 1.8.9's vendored assembly
+  # changed upstream, narrower ymm-to-xmm tail loads, while build.rs did not).
   { crate = "blake3", build-script = "9ec9b359db417071b525a459a191b810e3dd79b9708ae66be4085b2efd2ba7d9" },
+  # DEP-03: constant_time_eq 0.6.2, a required dependency of blake3 1.8.9 (0.4.2 had no build
+  # script; no blake3 feature drops it): reads CARGO_CFG_TARGET_ARCH and sets two cfgs
+  # (`inline_asm_is_stable`, `count_instructions_test` from a compile-time env read), with
+  # rustversion's macros (reviewed below) for the rustc gate; no process, no file written, no
+  # network. blake3's closure: jfl-adapter-store and jfl-bench.
+  { crate = "constant_time_eq", build-script = "4e23a60cd7315883885737a5d6cd91129bc29a3655a6166f6603fd265d5f4504" },
   # crossbeam-deque and crossbeam-epoch (the same file): a sanitizer cfg from TARGET; rayon's and
   # ignore's closure.
   { crate = "crossbeam-deque", build-script = "c8c35fc536a2e6481549bc13979293cb51244cd9c72d4ed9e35c22a1d70fa9ae" },
@@ -166,7 +176,8 @@ bypass = [
   # dashu-int: declares the `force_bits` check-cfg, nothing else; itf's big integers.
   { crate = "dashu-int", build-script = "1658ee74ee7b0ec2f28116ce8bf13085174177819c274cbd311b03f3984fdac2" },
   # rustversion: runs `$RUSTC --version` (its build/rustc.rs parses the output, read too) and
-  # writes the version into OUT_DIR, cfgs only; dashu-int's closure.
+  # writes the version into OUT_DIR, cfgs only; dashu-int's closure, and since DEP-03 a
+  # build-dependency of constant_time_eq (blake3's, so jfl-adapter-store's): the same file.
   { crate = "rustversion", build-script = "4438b108d5b198ca43ef0a78509da89861020674abd05166addd1c3058afbfa6" },
   # IDX-06: jfl-adapter-fs's watcher (notify) brings one more, read at the version pinned in
   # Cargo.lock. inotify-sys: reads CARGO_CFG_TARGET_OS and, only for NetBSD and OpenBSD (none of

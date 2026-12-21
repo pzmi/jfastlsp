@@ -120,6 +120,7 @@ CLI carrier), **SEM-07** (M4),
 | PROJ-05 | Library types in hover and definition; M3 gate | PROJ-02, PROJ-04 | standard | M |  | — |
 | DEP-01 | Switch cafebabe from the git pin to the first release with the 2026-11-13 hostile-input fix | PROJ-03 and a cafebabe release with the fix | light | S |  | any |
 | DEP-02 | Bump similar to 3.2.1 (Dependabot pzmi/jfastlsp#1, re-made as a task commit) | FORMAL-02 | light | S |  | any |
+| DEP-03 | Take the rest of Dependabot's cargo group, raise floors (pzmi/jfastlsp#6, re-made as a task commit) | DEP-02, commit 5c9478e | light | S |  | any |
 | SEM-01 | Resolver core per DEC-04 | PROJ-05, DEC-04 | deep | L |  | SEM-04 |
 | SEM-02 | Resolver: inferred receivers and generated members | SEM-01 | deep | L |  | SEM-05 |
 | SEM-03 | Exact answers in the envelope; envelope-honesty mutants | SEM-02 | deep | M |  | SEM-05 |
@@ -4192,3 +4193,31 @@ orchestrator checks pinned git dependencies for a release at every ⛳ checkpoin
   - [x] `bstr`, new in `similar`'s lockfile entry, is named in the commit with its licence and build script; `just check-only deny` passes
   - [x] fnd §7.4 and sdlc §5 record the Dependabot flow: bumps re-made as `DEP-nn` task commits, the bot's pull request never merged, no DCO exemption
 - **Impact:** dependency graph (test-only crate).
+
+#### DEP-03: Take the rest of Dependabot's cargo group, raise floors
+- **Depends on:** DEP-02 (the Dependabot flow) and commit 5c9478e, which cleared the weekly
+  Security workflow's findings (RUSTSEC-2026-0649, -0650 and -0659 by serde_json 1.0.157; the
+  yanked serde, serde_core, serde_derive and pin-project-lite by their next releases) and re-pinned
+  their build scripts. That commit's subject reads `DEP-01:`, but this file's DEP-01 is the
+  cafebabe switch above, still open. **Trigger:** Dependabot's group pull request pzmi/jfastlsp#6
+  (eight patch and minor bumps), red on `bans` and DCO. **Model:** light. **Size:** S.
+  **Parallel with:** any.
+- **Cites:** fnd §3.6, §7.4; sdlc §5; `deny.toml` `[bans.build]`.
+- Re-make what pzmi/jfastlsp#6 holds beyond 5c9478e as one signed task commit
+  (`cargo update -p <crate> --precise <version>`, the bot's versions): ignore 0.4.35, blake3
+  1.8.9 (constant_time_eq 0.4.2 to 0.6.2, which gains a build script), postcard 1.2.0, toml 1.2.3,
+  sha2 0.11.3, yaml-rust2 0.13.2, regex 1.13.2. Raise each workspace manifest's requirement for a
+  crate moved here or by 5c9478e to its locked version, so no resolution falls back below it (serde
+  was still at the yanked 1.0.229 floor). A new or changed build script is read at the locked
+  version before its SHA-256 enters `deny.toml` (and `deny.toml`'s pin in `.config/gate.sha256`
+  moves); a crate that gains one is weighed against holding its parent back. A `wrappers` entry
+  that matches nothing because the crate it names no longer depends on the banned one is removed (a
+  tightening); rows for crates the plan names but the graph does not hold yet stay.
+- **Reuse considered:** none needed: version bumps of crates already chosen.
+- **Accept:**
+  - [x] `Cargo.lock` holds pzmi/jfastlsp#6's versions, the build `--locked`; every workspace manifest's requirement for a moved crate is its locked version (serde 1.0.230, serde_json 1.0.157, blake3, ignore, toml, sha2, yaml-rust2, regex, postcard)
+  - [x] constant_time_eq 0.6.2's build script is named in the commit with what it does and allowed by checksum in `deny.toml`, whose comment says the same; blake3's note names 1.8.9
+  - [x] tree-sitter's stale `tree-sitter-java-orchard` wrapper is removed; `just check-only deny` passes
+  - [x] `spikes/e1-parse` (archived, outside the workspace) is left alone: its own lock still holds serde_json 1.0.154, and it is not built
+  - [x] `just check` is green with the commit in place
+- **Impact:** dependency graph (production crates: the store's blake3 and postcard, the fs adapter's ignore, the Java adapter's regex).
