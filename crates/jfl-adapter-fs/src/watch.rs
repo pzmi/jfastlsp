@@ -41,17 +41,26 @@
 //! no `RelPath` (the root itself, a name that is not UTF-8), and the end of the watch (the backend
 //! thread gone: a last `Rescan(WatchEnded)`, then `next()` resolves to `None`).
 //!
-//! **What is not a lost watch** (IDX-09's obligations, on its card): `notify` consumes inotify's
-//! `IN_IGNORED` (a watch removed by the kernel); since `notify` 9 it reports `IN_UNMOUNT` (a
-//! watched directory's filesystem unmounted) as `Remove(Other)` at that directory, info
-//! `"unmount"`, and FSEvents' root moved or deleted as `Remove` or `Modify(Name(From))` at the
-//! root or its ancestor, info `"root changed"`. The handler hints the first as a change of the
-//! directory and the second as `Rescan(Unnamed)` (the root has no `RelPath`), like any other event
-//! there, and neither as a lost watch yet (IDX-20 maps both to one). Network and FUSE filesystems
-//! may deliver no events at all; and the first walk races with directories created during it
-//! (watch, then list, makes the listing see them).
+//! **What is a lost watch** (IDX-09's obligations, on its card): besides a backend error and a
+//! directory that could not be watched, the two signals `notify` 9 gives for a watch that is gone
+//! for good. inotify's `IN_UNMOUNT` (a watched directory's filesystem unmounted: the kernel drops
+//! every watch on it) arrives as `Remove(Other)` at that directory, info `"unmount"`; FSEvents'
+//! root moved, deleted or recreated (the tree at the root's path is no longer the one watched;
+//! the stream, made with `kFSEventStreamCreateFlagWatchRoot`, stays on the path, so a lost watch
+//! is the conservative reading) as `Remove` or `Modify(Name(From))` at the root or its ancestor,
+//! info `"root changed"`. Each is a `Rescan(WatcherError(Other))`,
+//! whose reason [degrades the watch](RescanReason::degrades_the_watch), and no path hint: the
+//! view service records the loss, watches again and rescans, and the view is certain again only
+//! after a full scan that started with the new watch up (the views model's item 4 in
+//! `doc/formal-models.md`). Pinned by: `crates/jfl-application/tests/view_service.rs`
+//! `::should_answer_incomplete_until_the_rewatch_and_its_rescan_publish_when_the_watch_is_lost`.
 //!
-//! Pinned by: `watch::tests` (the event mapping, the unmount and root-changed events and the
+//! **What is not reported:** `notify` consumes inotify's `IN_IGNORED` (a watch removed by the
+//! kernel); network and FUSE filesystems may deliver no events at all (the view service refuses to
+//! rely on the watcher there, after its filesystem-type check); and the first walk races with
+//! directories created during it (watch, then list, makes the listing see them).
+//!
+//! Pinned by: `watch::tests` (the event mapping, the unmount and root-changed losses and the
 //! event kinds asked for), `tests/watch.rs` (the watched set) and the
 //! `source_tree`
 //! contract suite (a real watcher's hints, the order, and the queue's overflow).
@@ -87,6 +96,23 @@ const PER_DIRECTORY: bool = false;
 const EVENT_KINDS: EventKindMask = EventKindMask::CORE
     .union(EventKindMask::ACCESS_OPEN)
     .union(EventKindMask::ACCESS_CLOSE);
+
+/// The `info` `notify` 9.0.0 sets on inotify's `IN_UNMOUNT` (`src/inotify.rs:383`,
+/// `unmount_event`): a watched directory's filesystem was unmounted and the kernel dropped its
+/// watches.
+const UNMOUNT_INFO: &str = "unmount";
+
+/// The `info` `notify` 9.0.0 sets on FSEvents' `kFSEventStreamEventFlagRootChanged`
+/// (`src/fsevent.rs:307`, under `StreamFlags::ROOT_CHANGED`): the watched root was moved, deleted
+/// or recreated. The stream stays on the root's path, but the tree there is no longer the one
+/// watched; a lost watch is the conservative reading.
+const ROOT_CHANGED_INFO: &str = "root changed";
+
+/// Whether `event` says the watch is gone for good (not that some events were lost): matched on
+/// the `info` `notify` sets, since neither signal has an event kind of its own.
+fn loses_the_watch(event: &Event) -> bool {
+    matches!(event.info(), Some(UNMOUNT_INFO | ROOT_CHANGED_INFO))
+}
 
 /// The most new directories waiting to be watched; past it, the whole tree is re-watched before
 /// the next hint. A checkout that creates more directories than this costs one walk instead.
@@ -238,6 +264,15 @@ impl notify::EventHandler for Handler {
                 lock(&self.pending).everything = true;
             }
             self.sink.rescan(RescanReason::WatcherOverflow);
+            return;
+        }
+        // FSEvents' "mount" (a volume below the root mounted or unmounted) is not a loss: the walk
+        // never crosses devices, so a mounted volume is a gap, never complete, and the path hint's
+        // rescan lists the directory beneath once it is unmounted.
+        if loses_the_watch(&event) {
+            // No path hint: the view service re-watches and rescans the whole view.
+            self.sink
+                .rescan(RescanReason::WatcherError(WatchErrorKind::Other));
             return;
         }
         if let EventKind::Access(access) = event.kind
@@ -528,9 +563,13 @@ mod tests {
         assert_eq!(queue.try_next(), None);
     }
 
+    fn lost() -> Option<Hint> {
+        rescan(RescanReason::WatcherError(WatchErrorKind::Other), 0)
+    }
+
     #[test]
-    fn should_hint_the_directory_when_its_filesystem_is_unmounted() {
-        // given
+    fn should_lose_the_watch_when_a_watched_filesystem_is_unmounted() {
+        // given: inotify's IN_UNMOUNT, as `notify` 9 reports it
         let (mut handler, mut queue) = handler(8);
         let pending = Arc::clone(&handler.pending);
         let unmount = Event::new(EventKind::Remove(RemoveKind::Other))
@@ -541,18 +580,18 @@ mod tests {
         handler.handle_event(Ok(unmount));
 
         // then
-        assert_eq!(
-            queue.try_next(),
-            Some(Hint::Changed(RelPath::new("mnt").unwrap()))
-        );
-        assert_eq!(queue.try_next(), None);
-        assert!(lock(&pending).is_empty(), "a removal adds no directory");
+        let hint = queue.try_next();
+        assert_eq!(hint, lost());
+        assert!(matches!(hint, Some(Hint::Rescan(r)) if r.reasons.degrade_the_watch()));
+        assert_eq!(queue.try_next(), None, "no path hint");
+        assert!(lock(&pending).is_empty(), "an unmount adds no directory");
     }
 
     #[test]
-    fn should_report_a_rescan_when_the_root_is_moved_or_deleted() {
-        // given
+    fn should_lose_the_watch_when_the_root_is_moved_or_deleted() {
+        // given: FSEvents' root changed, as `notify` 9 reports it, at the root and at an ancestor
         let (mut handler, mut queue) = handler(8);
+        let pending = Arc::clone(&handler.pending);
         let moved = Event::new(EventKind::Modify(ModifyKind::Name(
             notify::event::RenameMode::From,
         )))
@@ -566,8 +605,32 @@ mod tests {
         handler.handle_event(Ok(moved));
         handler.handle_event(Ok(deleted));
 
+        // then: both fold into one lost watch
+        let hint = queue.try_next();
+        assert_eq!(hint, lost());
+        assert!(matches!(hint, Some(Hint::Rescan(r)) if r.reasons.degrade_the_watch()));
+        assert_eq!(queue.try_next(), None);
+        assert!(lock(&pending).is_empty(), "a moved root adds no directory");
+    }
+
+    #[test]
+    fn should_hint_the_directory_when_a_removal_carries_another_info() {
+        // given: a removal whose info is not a lost watch: FSEvents' "mount", a volume below the
+        // root unmounted, which leaves the root's stream up (the listing saw that volume only as
+        // another filesystem's gap, and the hint rescans)
+        let (mut handler, mut queue) = handler(8);
+        let removed = Event::new(EventKind::Remove(RemoveKind::Other))
+            .add_path(PathBuf::from("/w/root/mnt"))
+            .set_info("mount");
+
+        // when
+        handler.handle_event(Ok(removed));
+
         // then
-        assert_eq!(queue.try_next(), rescan(RescanReason::Unnamed, 0));
+        assert_eq!(
+            queue.try_next(),
+            Some(Hint::Changed(RelPath::new("mnt").unwrap()))
+        );
         assert_eq!(queue.try_next(), None);
     }
 

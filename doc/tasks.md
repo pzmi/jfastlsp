@@ -106,13 +106,14 @@ CLI carrier), **SEM-07** (M4),
 | IDX-19 | Cold index to plan §1.7 (blocks M1's bench gate) | IDX-18 | deep | M |  | LSP-03 |
 | IDX-20 | A watched filesystem unmounted, or the FSEvents root changed, is a lost watch | DEP-07, IDX-09 | standard | S |  | IDX-21 |
 | IDX-21 | Raise the daemon's soft `RLIMIT_NOFILE` on macOS (before M1) | DEP-07, IDX-12 | standard | S |  | IDX-20 |
+| IDX-22 | A filesystem mounted inside a watched view is seen on Linux (before M1) | IDX-20 | deep | M |  | IDX-21 |
 | LSP-01 | LSP adapter on `lsp-server` and the LSP conformance harness | IDX-03; started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton | deep | L |  | IDX-09, IDX-10 |
 | LSP-02 | `jfl lsp`: lifecycle, encodings, document sync, deadlines | LSP-01, IDX-12 | deep | L |  | IDX-11 |
 | LSP-03 | Navigation methods (`referencesMode` default provisionally `superset`, DEC-06 decides it) | LSP-02, IDX-11 | standard | L |  | LSP-04 |
 | LSP-04 | Syntax diagnostics and the coordinator (diagnostics driver) | LSP-02, FORMAL-05 | deep | L |  | LSP-03, LSP-05 |
 | LSP-05 | LSP plugin and `.lsp.json` | LSP-03 | standard | M |  | LSP-04 |
 | LSP-07 | `references` list sizes: an opt-in limit, `possible` by proximity, the client's handling | LSP-03 | standard | M |  | LSP-04, LSP-05 |
-| LSP-06 | M1 gate suite and the blocking bench gate | LSP-03, LSP-04, LSP-05, LSP-07, IDX-19, IDX-21, DEC-06 | deep | M | ⛳ | — |
+| LSP-06 | M1 gate suite and the blocking bench gate | LSP-03, LSP-04, LSP-05, LSP-07, IDX-19, IDX-21, IDX-22, DEC-06 | deep | M | ⛳ | — |
 | IDX-13 | `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls` | LSP-06 | standard | M |  | — |
 | IDX-14 | CLI plugin, skill, `AGENTS.md` and cloud setup | IDX-13 | standard | M |  | — |
 | IDX-15 | M2 gate: the CLI carrier | IDX-14 | standard | M | ⛳ | — |
@@ -2257,7 +2258,7 @@ but follow in lane CLI (M2). Starts after the go decision.
   serialises them); a hint that names a directory costs a full rescan; the backend gaps the
   shell cannot see (`notify` drops `IN_UNMOUNT` and `IN_IGNORED`; FSEvents' `RootChanged`) stay
   the fs adapter's (IDX-06's list; 2026-12-21: since DEP-07 `notify` 9 reports `IN_UNMOUNT` and
-  FSEvents' root changed, see obligation 3 below); placing the store's root under the daemon's 0700 state
+  FSEvents' root changed, and since IDX-20 both are lost watches, see obligation 3 below); placing the store's root under the daemon's 0700 state
   directory is the daemon's wiring (IDX-12; the store creates its own directories 0700).
 - **Accept:**
   - [x] `conformance-replay` replays the `views` regression and generated traces green (`crates/jfl-conformance/src/views.rs`; the seven regression traces, and 10 × 30-step generated traces at each `check`'s seed; seeds 0x1 to 0x5 also run)
@@ -2282,6 +2283,16 @@ but follow in lane CLI (M2). Starts after the go decision.
     - *2026-12-21 (DEP-07):* `notify` 9 now reports `IN_UNMOUNT` (as `Remove(Other)` at the
       directory, info `"unmount"`) and FSEvents' root moved or deleted (info `"root changed"`);
       `IN_IGNORED` is still consumed. Both are hinted, not yet a lost watch: IDX-20 maps them.
+    - *2026-12-21 (IDX-20):* both are now a lost watch: the handler reports each as
+      `Rescan(WatcherError(Other))`, which degrades the watch, so the view service re-watches and
+      rescans. `IN_IGNORED` stays consumed by `notify`.
+    - *2026-12-21 (IDX-20's review), known limitations:* FSEvents' `EventIdsWrapped` is ignored
+      by `notify` (events at or below a watch's `since` are dropped), so a wrap of the global
+      64-bit event-id counter could drop events unreported: practically unreachable, no card. The
+      root's own `IN_DELETE_SELF` is a `Rescan(Unnamed)`, an overflow rather than a lost watch:
+      safe only because a cookie written into an unwatched root never returns, so the answer is
+      `cookie_lost` and incomplete. A filesystem mounted inside a watched view after its last
+      listing raises no inotify event at all: **IDX-22**.
   - The union of the listing with the repository's tracked files (IDX-06's card), skipped
     build-output directories included.
 - **Obligations from the git adapter (IDX-05 and its review):** take `RepoProbe::snapshot` before
@@ -3550,7 +3561,9 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   later edit under `mnt/` raises no event, and an answer can be `complete=true` and wrong. Not a
   regression (`notify` 8 dropped `IN_UNMOUNT` entirely), and now closable. On macOS the root
   moved or deleted (info `"root changed"`) is today a `Rescan(Unnamed)`, an overflow for every
-  view: safe, but the stream itself is gone and only a re-watch brings it back.
+  view: safe, but the tree at the root's path is no longer the one watched (the stream, made
+  with `kFSEventStreamCreateFlagWatchRoot`, stays on the path), so mapping it to a lost watch is
+  the conservative reading.
 - In `Handler::handle_event` (`crates/jfl-adapter-fs/src/watch.rs`), an event whose
   `info()` is `"unmount"` (Linux, `Remove(Other)`) or `"root changed"` (macOS) pushes
   `RescanReason::WatcherError(..)` (a kind that `degrades_the_watch`) instead of a path hint, so
@@ -3564,15 +3577,72 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   `statfs` or `/proc/self/mountinfo` probe of our own; the view service's existing lost-watch path
   (`watch_lost`, re-watch, rescan) rather than a new one.
 - **Accept:**
-  - [ ] `watch::tests::should_hint_the_directory_when_its_filesystem_is_unmounted` flipped: the
+  - [x] `watch::tests::should_hint_the_directory_when_its_filesystem_is_unmounted` flipped: the
     unmount is a `Rescan` whose reasons `degrade_the_watch()`, and adds no pending directory
-  - [ ] `should_report_a_rescan_when_the_root_is_moved_or_deleted` flipped the same way for
-    `"root changed"`
-  - [ ] a view-service component test: a watched view whose watch reports the loss answers
+    (renamed for its outcome: `watch::tests::should_lose_the_watch_when_a_watched_filesystem_is_unmounted`;
+    the info strings are `UNMOUNT_INFO` and `ROOT_CHANGED_INFO`, each citing `notify` 9.0.0's
+    source line; `should_hint_the_directory_when_a_removal_carries_another_info` keeps FSEvents'
+    `"mount"` a path hint, since the root's stream stays up)
+  - [x] `should_report_a_rescan_when_the_root_is_moved_or_deleted` flipped the same way for
+    `"root changed"` (`watch::tests::should_lose_the_watch_when_the_root_is_moved_or_deleted`: the
+    move and the deletion fold into one lost watch, no pending directory)
+  - [x] a view-service component test: a watched view whose watch reports the loss answers
     `complete=false` until the re-watch and its rescan publish, then `complete=true`
-  - [ ] the conformance replay green, unchanged
-  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects
+    (`crates/jfl-application/tests/view_service.rs::should_answer_incomplete_until_the_rewatch_and_its_rescan_publish_when_the_watch_is_lost`:
+    the loss reported as `WatcherError(Other)` through the fake's new `lose_watches`, the first
+    re-watch refused, so the request in between answers `NotWatched`; the next re-watches, its
+    rescan publishes a file created after the loss, and the view is watched and certain)
+  - [x] the conformance replay green, unchanged (`just check`; no model, scenario or driver
+    change: `formal/views.qnt` already has both signals as lost watches, item 4, and the driver's
+    `watchLost` stimulus is the path they now take)
+  - [x] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects:
+    `just bench-fs small` (the walk and a watch's start, the adapter's only bench): watch start
+    median 32.35 ms (801 watched directories), list with stat 13.2 ms (1 thread) and 7.0 ms (4);
+    the change adds one `info` comparison per event and touches no request path, so no metric
+    moves
 - **Impact:** behaviour (a lost watch where a hint was); none on the protocol.
+
+#### IDX-22: A filesystem mounted inside a watched view is seen on Linux
+- **Depends on:** IDX-20 (the lost-watch mapping). **Blocks:** M1 (LSP-06): M1 does not ship a
+  known `complete=true` hole (orchestrator, 2026-12-21). **Model:** deep. **Size:** M.
+  **Parallel with:** IDX-21.
+- **Cites:** plan §4.3; IDX-09's obligation 3; `doc/formal-models.md` (the views model's item 4);
+  ADR 0007, ADR 0014.
+- **Why:** inotify has no mount event, and a watch on a mount-point directory stays on the
+  inode hidden beneath the new mount (`crates/jfl-adapter-fs/src/walk.rs`, `watched_dirs`, and
+  `watch.rs`'s module docs on what is and is not reported). A filesystem mounted inside a watched
+  view after its last listing raises nothing: the rescan that would record
+  `UnlistedReason::OtherFilesystem` never runs, the view stays certain, the root's cookie still
+  returns, and edits inside the mount raise no event. An answer can be `complete=true` over files
+  the index does not hold. Found in IDX-20's review; older than IDX-20, which makes it slightly
+  easier to reach (unmount, a lost watch, re-watch, certain, remount). macOS is not affected:
+  FSEvents' `"mount"` hint rescans.
+- **Model first (ADR 0007):** add a mount-table change to item 4 of the views model in
+  `doc/formal-models.md` (as a rescan or a lost watch, decided here with the reason), then to
+  `formal/views.qnt`, its scenarios and the conformance driver, before the Rust code.
+- The fix the review suggests: watch `/proc/self/mountinfo`, which wakes `poll`/`epoll` with
+  `POLLPRI`/`EPOLLPRI` when the process's mount table changes, and treat a change under a view's
+  root as a rescan or a lost watch of that view. Weigh where the descriptor lives (the fs adapter,
+  next to the inotify instance, through `notify`'s thread or a poll of our own) against fnd §2.4's
+  grants (no new thread without one), and that a mount namespace change outside any view costs
+  nothing but a read of the table.
+- **Reuse considered:** `notify` has no mount-table watch; `/proc/self/mountinfo`'s documented
+  `POLLPRI` signal (proc(5)) and rustix's `event::poll` (the fs adapter already depends on rustix; its `event` feature is
+  new there, already used by `jfl-adapter-ipc` and `jfl-process`) rather than a
+  crate of its own or a periodic `statfs` probe (a probe has no sync point, so it cannot certify a
+  view); the view service's existing rescan and lost-watch paths rather than a new one.
+- **Accept:**
+  - [ ] the views model, its scenarios and the driver carry the mount-table change first; the
+    conformance replay green, with a negative control that misses the remount
+  - [ ] a real-adapter test of a tmpfs mounted inside a watched view after its listing (mounting
+    needs root, which the sandbox has and CI does not: decide how CI runs it, never a
+    skipped-but-green check): the next answer is incomplete
+    (`ModulePartlyIndexed` for the other filesystem), never `complete=true`
+  - [ ] the unmount, re-watch, remount sequence answers incomplete after the remount
+  - [ ] runs on the bench corpus (small at least) and reports the metrics it affects (the watch's
+    start, `just bench-fs small`)
+- **Impact:** behaviour (a mount inside a view seen where it was not); possibly authority (a
+  descriptor polled by the fs adapter); none on the protocol.
 
 #### IDX-21: Raise the daemon's soft `RLIMIT_NOFILE` on macOS
 - **Depends on:** DEP-07 (the FSEvents root budget), IDX-12 (the daemon's start). **Blocks:**
@@ -4070,7 +4140,7 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
 - **Impact:** LSP capabilities (references); fixtures (LSP transcripts); bench (`queries`).
 
 #### LSP-06: ⛳ M1 gate suite and the blocking bench gate
-- **Depends on:** LSP-03, LSP-04, LSP-05, LSP-07 (the list sizes DEC-06 weighs, orchestrator 2026-12-21), IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), DEC-06 (the `referencesMode` default, moved here from LSP-03 by the owner, 2026-12-21). **Model:** deep. **Size:** M. **Parallel with:** none.
+- **Depends on:** LSP-03, LSP-04, LSP-05, LSP-07 (the list sizes DEC-06 weighs, orchestrator 2026-12-21), IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), IDX-22 (a mount inside a watched view, a known `complete=true` hole, orchestrator 2026-12-21), DEC-06 (the `referencesMode` default, moved here from LSP-03 by the owner, 2026-12-21). **Model:** deep. **Size:** M. **Parallel with:** none.
 - **Cites:** plan §1.7, §10.1; ver §7.2, §10, §11; ADR 0014, ADR 0017, ADR 0031, ADR 0034.
 - The M1 gate as tests, through `jfl lsp` (ADR 0034): the envelope on 50 golden cases (protocol
   goldens, and their LSP mapping); the completeness mutation test adding a caller in each module

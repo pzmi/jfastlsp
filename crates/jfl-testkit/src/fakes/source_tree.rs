@@ -297,8 +297,15 @@ impl FakeSourceTree {
     /// Reports a watcher error to every live watch, as a directory the backend could not watch
     /// does: a rescan whose reason degrades the watch.
     pub fn break_watches(&self) {
+        self.lose_watches(WatchErrorKind::Io);
+    }
+
+    /// Reports the loss of every live watch as a watcher error of `kind`, as the fs adapter does
+    /// for a watched filesystem unmounted or the FSEvents root moved or deleted
+    /// (`WatcherError(Other)`): a rescan whose reason degrades the watch.
+    pub fn lose_watches(&self, kind: WatchErrorKind) {
         for (_, sink) in &self.lock().sinks {
-            sink.rescan(RescanReason::WatcherError(WatchErrorKind::Io));
+            sink.rescan(RescanReason::WatcherError(kind));
         }
     }
 

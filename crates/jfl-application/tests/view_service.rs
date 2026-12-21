@@ -365,6 +365,46 @@ mod given {
         }
     }
 
+    /// The fake tree whose second watch is refused at the system's limit: the view opens
+    /// watched, and its first re-watch after a loss fails, so the view stays unwatched until a
+    /// later request watches it again.
+    pub(crate) struct RefusesTheRewatch(pub(crate) FakeSourceTree, pub(crate) Arc<AtomicUsize>);
+
+    impl SourceTree for RefusesTheRewatch {
+        type Watch = FakeWatch;
+
+        async fn list(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
+            self.0.list(root, mode).await
+        }
+        async fn read(
+            &self,
+            root: &FileUri,
+            path: &RelPath,
+            limit: usize,
+        ) -> Result<ReadBytes, SourceTreeError> {
+            self.0.read(root, path, limit).await
+        }
+        async fn stat(&self, root: &FileUri, path: &RelPath) -> Result<FileStat, SourceTreeError> {
+            self.0.stat(root, path).await
+        }
+        async fn watch(&self, root: &FileUri) -> Result<FakeWatch, SourceTreeError> {
+            if self.1.fetch_add(1, Ordering::Relaxed) == 1 {
+                return Err(SourceTreeError::WatchFailed(WatchErrorKind::LimitReached));
+            }
+            self.0.watch(root).await
+        }
+        async fn filesystem(&self, root: &FileUri) -> Result<FsKind, SourceTreeError> {
+            self.0.filesystem(root).await
+        }
+        async fn write_cookie(
+            &self,
+            root: &FileUri,
+            name: &RelPath,
+        ) -> Result<(), SourceTreeError> {
+            self.0.write_cookie(root, name).await
+        }
+    }
+
     /// The fake tree on a watchable filesystem whose every watch is refused at the system's
     /// limit, as `notify` 9 refuses an FSEvents root past its budget (`MaxFilesWatch`), counting
     /// the watches asked for.
@@ -404,8 +444,8 @@ mod given {
     }
 }
 use given::{
-    DeadlinesCounted, LateWriter, MAIN, NESTED, Prefetches, RefusingWatch, RescanAtCookie, World,
-    ask, indexed, paths, reasons, rel, summary_of, uri,
+    DeadlinesCounted, LateWriter, MAIN, NESTED, Prefetches, RefusesTheRewatch, RefusingWatch,
+    RescanAtCookie, World, ask, indexed, paths, reasons, rel, summary_of, uri,
 };
 
 #[test]
@@ -615,6 +655,50 @@ fn should_watch_again_and_rescan_when_the_watch_degrades() {
     let view = service.registry().view(&uri(MAIN)).unwrap();
     assert!(view.watched && view.certain);
     assert!(answer.completeness.is_complete(), "{:?}", reasons(&answer));
+}
+
+/// Pins the incomplete window of a lost watch: the regression tests of the fs adapter's mapping
+/// (an unmount, a changed FSEvents root) are its `watch::tests`, since the service never sees the
+/// backend's info strings.
+#[test]
+fn should_answer_incomplete_until_the_rewatch_and_its_rescan_publish_when_the_watch_is_lost() {
+    // given: a watched, complete view whose watch then reports its loss as the fs adapter does
+    // for a watched filesystem unmounted or the FSEvents root moved, with a file created
+    // after the loss and the first re-watch refused
+    let world = World::new(&[("A.java", b"class A {}")]);
+    let watches = Arc::new(AtomicUsize::new(0));
+    let mut service =
+        world.service_over(RefusesTheRewatch(world.tree.clone(), Arc::clone(&watches)));
+    let before = block_on(service.request(&uri("/w/m/A.java"))).unwrap();
+    service.finish(before.id).unwrap();
+    world.tree.lose_watches(WatchErrorKind::Other);
+    world.tree.write("m/mnt/D.java", b"class D {}").unwrap();
+
+    // when: the request that takes the loss, its re-watch refused
+    let lost = block_on(service.request(&uri("/w/m/A.java"))).unwrap();
+    service.finish(lost.id).unwrap();
+    let unwatched = service.registry().view(&uri(MAIN)).unwrap().watched;
+
+    // when: the next request, which watches again and rescans
+    let again = block_on(service.request(&uri("/w/m/A.java"))).unwrap();
+
+    // then: complete before the loss; incomplete while no watch is up; complete again only once
+    // the re-watch is up and its rescan has published
+    assert!(before.completeness.is_complete(), "{:?}", reasons(&before));
+    assert!(!lost.completeness.is_complete());
+    assert!(reasons(&lost).contains(&IncompleteReason::NotWatched));
+    assert!(lost.cookie_round_trips.is_empty());
+    assert!(!unwatched);
+    assert_eq!(
+        watches.load(Ordering::Relaxed),
+        3,
+        "opened, refused, re-watched"
+    );
+    assert!(again.completeness.is_complete(), "{:?}", reasons(&again));
+    assert!(again.generation.index.contains_key(&rel("mnt/D.java")));
+    assert!(again.generation.generation > before.generation.generation);
+    let view = service.registry().view(&uri(MAIN)).unwrap();
+    assert!(view.watched && view.certain);
 }
 
 #[test]
