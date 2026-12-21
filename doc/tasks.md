@@ -123,6 +123,7 @@ CLI carrier), **SEM-07** (M4),
 | DEP-03 | Take the rest of Dependabot's cargo group, raise floors (pzmi/jfastlsp#6, re-made as a task commit) | DEP-02, commit 5c9478e | light | S |  | any |
 | DEP-04 | Bump mise-action, codeql-action and scorecard-action (Dependabot pzmi/jfastlsp#2, re-made as a task commit) | FND-05 | light | S |  | any |
 | DEP-05 | Take the rest of Dependabot's cargo group #7: tree-sitter, tokio, similar (re-made as a task commit) | DEP-03 | light | S |  | any |
+| DEP-06 | Bump mise-action and codeql-action (Dependabot pzmi/jfastlsp#9, re-made as a task commit) | DEP-04 | light | S |  | any |
 | SEM-01 | Resolver core per DEC-04 | PROJ-05, DEC-04 | deep | L |  | SEM-04 |
 | SEM-02 | Resolver: inferred receivers and generated members | SEM-01 | deep | L |  | SEM-05 |
 | SEM-03 | Exact answers in the envelope; envelope-honesty mutants | SEM-02 | deep | M |  | SEM-05 |
@@ -4393,3 +4394,33 @@ orchestrator checks pinned git dependencies for a release at every ⛳ checkpoin
   - [x] `just javac-bindings check` is green and the javac differential tests of jfl-adapter-java pass unchanged
   - [x] `just check` is green with the commit in place
 - **Impact:** dependency graph (production crates: the Java adapter's parser runtime, the IPC adapter's and composition's tokio).
+
+#### DEP-06: Bump mise-action and codeql-action
+- **Depends on:** DEP-04, which took the previous releases of both actions. **Trigger:**
+  Dependabot's pull request pzmi/jfastlsp#9 ("Bump the actions-minor-and-patch group across 1
+  directory with 4 updates"), whose DCO check rightly failed on the bot's unsigned commit.
+  **Model:** light. **Size:** S. **Parallel with:** any.
+- **Cites:** fnd §7.1, §7.4; sdlc §5; ADR 0002.
+- The same change as the bot's, made as one signed task commit: `jdx/mise-action` 5.3.0 → 5.6.1
+  (all twelve jobs that install the tools of `mise.lock`) and `github/codeql-action` `init`,
+  `analyze` and `upload-sarif` 4.39.4 → 4.39.6 (`codeql.yml`, `scorecard.yml`), each still pinned
+  by commit SHA with its version comment; the workflow tree equals the bot's. Each new SHA is
+  checked to be the commit its upstream tag points at (mise-action's lightweight tag; codeql-action's
+  annotated tag peeled). The release notes, read against our use (`version`, `sha256`,
+  `install_args`, `cache_save`, `env: false`; GitHub-hosted Linux and macOS runners):
+  mise-action 5.4.0 runs the verified binary by its absolute path for every call and puts the
+  bin directory ahead of the shims on `PATH` (a tightening of our `sha256` pin: a shim can no
+  longer shadow the checked binary) and moves the data directory only on hosted Windows (unused);
+  5.5.0 adds `min_version` (inert with `version` set); 5.6.0 adds the opt-in `cache_tasks`
+  inputs (default off); 5.6.1 sends `github.token` to mise only on github.com (no change here).
+  The download check against our pinned `sha256`, the verifier sources and the cache key are
+  unchanged. codeql-action 4.39.5 moves the default bundle to 2.27.6 and 4.39.6 has no
+  user-facing change. Newer releases (mise-action 5.6.2, codeql-action 4.39.7) are left to
+  Dependabot's next pull request.
+- **Reuse considered:** none needed: version bumps of actions already chosen (FND-05).
+- **Accept:**
+  - [x] every `uses:` of the two actions names the SHA of its new release tag (`git ls-remote` of the upstream repository, the annotated tag peeled); `just check-only workflows` passes (actionlint, zizmor's offline audits and the hash-pin policy, pinact's pin check)
+  - [x] no gate-pinned file changes (`.config/gate.sha256` pins no workflow)
+  - [x] `just check` is green with the commit in place
+  - [ ] `just workflows-verify` (pinact's version-comment check, which needs the GitHub API) passes in CI's security job
+- **Impact:** CI only (workflow action pins).
