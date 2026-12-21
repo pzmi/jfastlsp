@@ -12,16 +12,19 @@
 //! - `scan`: Java's lexical rules over a file's text (comments, literals, text blocks, `$` in
 //!   identifiers, Javadoc's words);
 //! - `references`: a references query's rules (shapes, arities, access, implicit uses);
-//! - [`JavaResolver`]: the port's implementation over them.
+//! - [`JavaResolver`]: the port's implementation over them, and `JavaCode`, its reading of a
+//!   file's type uses for the implementations query (`scan::Code`).
 //!
 //! Moved as they were from `jfl-application`'s `queries` module; their behaviour is pinned by the
 //! same tests, moved beside them (`tests/queries.rs`, the unit tests) and by `jfl-composition`'s
 //! `tests/definitions/` (javac's bindings of the fixture projects).
 
 use jfl_application::queries::snapshot::{Hit, Lookup, Outcome};
-use jfl_application::resolver::{FileFacts, NameResolver, Reach};
+use jfl_application::resolver::{Clause, FileFacts, NameResolver, Reach, TypeUses};
 use jfl_application::syntax_indexer::SiteSyntax;
-use jfl_domain::{ByteRange, FileSummary, Language, Modifiers, RefShape, ReferenceSite};
+use jfl_domain::{
+    ByteOffset, ByteRange, FileSummary, Language, Modifiers, RefShape, ReferenceSite,
+};
 
 mod references;
 mod resolve;
@@ -129,5 +132,51 @@ impl NameResolver for JavaResolver {
 
     fn documentation(&self, comment: &str) -> String {
         scan::javadoc_words(comment)
+    }
+
+    fn opens_class_body(&self, text: &str, name_end: usize) -> Option<bool> {
+        scan::opens_class_body(text, name_end)
+    }
+
+    fn type_uses(&self, text: &str) -> Box<dyn TypeUses> {
+        Box::new(JavaCode(scan::Code::new(text)))
+    }
+
+    fn same_parameters(&self, lookup: &Lookup<'_>, a: Hit, b: Hit) -> bool {
+        Resolver(lookup).same_parameters(a, b, 0)
+    }
+}
+
+/// A Java file's code for the implementations query ([`TypeUses`]): `scan::Code`'s readings, its
+/// byte offsets as ranges. An offset past `u32` reads as unsure, never as no.
+///
+/// Pinned by: `scan::tests` (the readings) and `tests/contract.rs` (the port's cases).
+struct JavaCode(scan::Code);
+
+/// The range `from..to`, if both offsets fit.
+fn byte_range(from: usize, to: usize) -> Option<ByteRange> {
+    let at = |o: usize| u32::try_from(o).ok().map(ByteOffset::new);
+    ByteRange::new(at(from)?, at(to)?).ok()
+}
+
+impl TypeUses for JavaCode {
+    fn supertype_clause(&self, start: usize) -> Clause {
+        match self.0.supertype_clause(start) {
+            scan::Clause::No => Clause::No,
+            scan::Clause::Of(from, to) => byte_range(from, to).map_or(Clause::Unsure, Clause::Of),
+            scan::Clause::Unsure => Clause::Unsure,
+        }
+    }
+
+    fn declared_names(&self) -> Option<Vec<ByteRange>> {
+        self.0
+            .declared_names()?
+            .into_iter()
+            .map(|(from, to)| byte_range(from, to))
+            .collect()
+    }
+
+    fn opens_brace(&self, from: usize, to: usize) -> bool {
+        self.0.opens_brace(from, to)
     }
 }

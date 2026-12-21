@@ -1,0 +1,14 @@
+{"comment": "referencesMode \"exact\" (plan §2.5): textDocument/references sends the exact hits alone. The same requests as references-mode-superset: Greeter's import, a possible candidate, is left out, and Shape#area, whose three calls are all possible, answers an empty list (LSP carries no completeness: hover's status line says what is missing)."}
+{"send": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": {}, "initializationOptions": {"referencesMode": "exact"}}}}
+{"send": {"jsonrpc": "2.0", "method": "initialized", "params": {}}}
+{"send": {"jsonrpc": "2.0", "id": 2, "method": "textDocument/references", "params": {"textDocument": {"uri": "file://{{root}}/src/demo/greet/Greeter.java"}, "position": {"line": 2, "character": 30}, "context": {"includeDeclaration": false}}}}
+{"send": {"jsonrpc": "2.0", "id": 3, "method": "textDocument/references", "params": {"textDocument": {"uri": "file://{{root}}/src/demo/greet/Greeter.java"}, "position": {"line": 2, "character": 30}, "context": {"includeDeclaration": true}}}}
+{"send": {"jsonrpc": "2.0", "id": 4, "method": "textDocument/references", "params": {"textDocument": {"uri": "file://{{root}}/src/demo/shape/Shape.java"}, "position": {"line": 5, "character": 9}, "context": {"includeDeclaration": false}}}}
+{"send": {"jsonrpc": "2.0", "id": 5, "method": "shutdown"}}
+{"send": {"jsonrpc": "2.0", "method": "exit"}}
+{"expect": {"jsonrpc": "2.0", "id": 1, "result": {"capabilities": {"positionEncoding": "utf-16", "textDocumentSync": {"openClose": true, "change": 2}, "definitionProvider": true, "referencesProvider": true, "hoverProvider": true, "documentSymbolProvider": true, "implementationProvider": true}, "serverInfo": {"name": "jfl", "version": "<any>"}}}}
+{"expect": {"jsonrpc": "2.0", "id": 2, "result": [{"uri": "file://{{root_uri}}/src/demo/Main.java", "range": {"start": {"line": 12, "character": 27}, "end": {"line": 12, "character": 34}}}, {"uri": "file://{{root_uri}}/src/demo/Main.java", "range": {"start": {"line": 12, "character": 49}, "end": {"line": 12, "character": 56}}}]}}
+{"expect": {"jsonrpc": "2.0", "id": 3, "result": [{"uri": "file://{{root_uri}}/src/demo/Main.java", "range": {"start": {"line": 12, "character": 27}, "end": {"line": 12, "character": 34}}}, {"uri": "file://{{root_uri}}/src/demo/Main.java", "range": {"start": {"line": 12, "character": 49}, "end": {"line": 12, "character": 56}}}, {"uri": "file://{{root}}/src/demo/greet/Greeter.java", "range": {"start": {"line": 2, "character": 29}, "end": {"line": 2, "character": 36}}}]}}
+{"expect": {"jsonrpc": "2.0", "id": 4, "result": []}}
+{"expect": {"jsonrpc": "2.0", "id": 5, "result": null}}
+{"exit": 0}

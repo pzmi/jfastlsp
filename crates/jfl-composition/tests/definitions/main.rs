@@ -18,6 +18,8 @@
 #[cfg(test)]
 mod generator;
 #[cfg(test)]
+mod implementations;
+#[cfg(test)]
 mod references;
 
 #[cfg(test)]
@@ -26,7 +28,7 @@ mod given {
     use std::sync::Arc;
 
     use jfl_adapter_java::{Grammar, GrammarSpec, JavaIndexer};
-    use jfl_application::queries::{definition, references};
+    use jfl_application::queries::{definition, implementations, references};
     use jfl_application::syntax_indexer::SyntaxIndexer;
     use jfl_application::{
         Answer, ClockDeadline, CountingClock, Pinned, QueryCache, QueryConfig, ReferencesQuery,
@@ -66,6 +68,8 @@ mod given {
     pub(crate) struct World<X: SyntaxIndexer = JavaIndexer<InlinePool>> {
         files: Vec<(String, Vec<u8>)>,
         service: Service<X>,
+        /// The tree the service reads: a test writes to it to change a file after a pin.
+        pub(crate) tree: FakeSourceTree,
     }
 
     /// The fixture project `shop`'s files.
@@ -122,12 +126,16 @@ mod given {
                 Arc::new(CountingClock::starting_at(1)),
             );
             let service = ViewService::new(
-                (tree, probe, x, store),
+                (tree.clone(), probe, x, store),
                 FakeWallClock::at(1_800_000_000),
                 FnvHasher::default(),
                 ServiceConfig::new("t1"),
             );
-            Self { files, service }
+            Self {
+                files,
+                service,
+                tree,
+            }
         }
 
         pub(crate) fn files(&self) -> &[(String, Vec<u8>)] {
@@ -150,8 +158,29 @@ mod given {
             block_on(self.service.request(&uri(&format!("{ROOT}/{path}")))).unwrap()
         }
 
+        /// Opens the view of `path` and reads every file it deferred at its open (a view larger
+        /// than `ServiceConfig::open_whole`).
+        pub(crate) fn settle(&mut self, path: &str) {
+            let _ = self.ask(path);
+            while block_on(self.service.settle(usize::MAX)).unwrap() {}
+        }
+
         /// The references at byte `offset` of `path`.
         pub(crate) fn refs(&mut self, path: &str, offset: u32, cache: &QueryCache) -> Envelope {
+            let clock = FakeWallClock::at(1_800_000_000);
+            let config = QueryConfig::default();
+            let deadline = ClockDeadline::new(&clock, config.references_budget);
+            self.refs_with(path, offset, &deadline, cache)
+        }
+
+        /// The references at byte `offset` of `path` under `deadline`.
+        pub(crate) fn refs_with<D: jfl_application::Deadline>(
+            &mut self,
+            path: &str,
+            offset: u32,
+            deadline: &D,
+            cache: &QueryCache,
+        ) -> Envelope {
             let position = position(self.text(path), offset);
             let answer = self.ask(path);
             let pinned = Pinned {
@@ -162,9 +191,7 @@ mod given {
                     pending_events: 0,
                 },
             };
-            let clock = FakeWallClock::at(1_800_000_000);
             let config = QueryConfig::default();
-            let deadline = ClockDeadline::new(&clock, config.references_budget);
             block_on(references(
                 &pinned,
                 &self.service.sources(),
@@ -174,7 +201,49 @@ mod given {
                 },
                 UTF16,
                 &config,
-                &deadline,
+                deadline,
+                cache,
+            ))
+            .unwrap()
+        }
+
+        /// The implementations at byte `offset` of `path`.
+        pub(crate) fn impls(&mut self, path: &str, offset: u32, cache: &QueryCache) -> Envelope {
+            let clock = FakeWallClock::at(1_800_000_000);
+            let config = QueryConfig::default();
+            let deadline = ClockDeadline::new(&clock, config.references_budget);
+            self.impls_with(path, offset, &config, &deadline, cache, |_| {})
+        }
+
+        /// The implementations at byte `offset` of `path` under `config` and `deadline`, with
+        /// `after_pin` run on the tree once the request is pinned.
+        pub(crate) fn impls_with<D: jfl_application::Deadline>(
+            &mut self,
+            path: &str,
+            offset: u32,
+            config: &QueryConfig,
+            deadline: &D,
+            cache: &QueryCache,
+            after_pin: impl FnOnce(&FakeSourceTree),
+        ) -> Envelope {
+            let position = position(self.text(path), offset);
+            let answer = self.ask(path);
+            after_pin(&self.tree);
+            let pinned = Pinned {
+                answer: &answer,
+                head: None,
+                freshness: Freshness {
+                    synced_at: Some(UnixMillis(1_800_000_000_000)),
+                    pending_events: 0,
+                },
+            };
+            block_on(implementations(
+                &pinned,
+                &self.service.sources(),
+                position,
+                UTF16,
+                config,
+                deadline,
                 cache,
             ))
             .unwrap()

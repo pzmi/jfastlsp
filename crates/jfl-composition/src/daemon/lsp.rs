@@ -57,9 +57,24 @@
 //!   `fixtures/lsp/diagnostics-*.jsonl` and
 //!   `tests/pushed_diagnostics.rs::should_publish_the_empty_set_when_a_document_closes_and_no_daemon_can_be_reached`.
 //!
-//! `textDocument/definition` is the one navigation method served here; its LSP result is the
-//! `exact` locations, or a proved owner's overload set, or nothing ([`translate::definition`]).
-//! Hover, references and the others are LSP-03's, and no capability is announced for them.
+//! - **Navigation** (LSP-03, plan §2.2, §2.5). Each method asks the daemon's one `jfl/` method
+//!   ([`Ask`]) and maps its answer in [`translate`]: `textDocument/definition` the `exact`
+//!   locations, or a proved owner's overload set, or nothing ([`translate::definition`]);
+//!   `textDocument/references` the `exact` hits, then in `superset` mode the `possible` ones
+//!   ([`translate::references`]; the mode is the client's `initializationOptions.referencesMode`
+//!   or [`translate::DEFAULT_REFERENCES_MODE`], read once at `initialize`);
+//!   `textDocument/implementation` `exact` then `possible`; `textDocument/hover` Markdown with the
+//!   daemon's status line, LSP's only completeness channel; `textDocument/documentSymbol` the
+//!   document's declarations, nested; `workspace/symbol` the worktree of `initialize`'s `rootUri`
+//!   (or first workspace folder), searched by `jfl/symbols`. Pinned by the transcripts
+//!   `fixtures/lsp/{references-*,hover,implementation,document-symbol,workspace-symbol}.jsonl`.
+//!   `documentSymbol` nests (`DocumentSymbol[]`) only for a client that declares
+//!   `hierarchicalDocumentSymbolSupport`, and is flat (`SymbolInformation[]`) otherwise
+//!   (`fixtures/lsp/document-symbol-flat.jsonl`); `workspaceSymbolProvider` is offered only with a
+//!   root, and `workspace/symbol` without one is `RequestFailed` (-32803,
+//!   `fixtures/lsp/workspace-symbol-no-root.jsonl`). A daemon of an older build that does not know
+//!   a method answers `MethodNotFound`, which the session turns into `RequestFailed` saying what
+//!   works today ([`OLDER_DAEMON`]).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsString;
@@ -73,13 +88,18 @@ use std::time::{Duration, Instant};
 
 use jfl_adapter_ipc::{Bell, LockError, Ringer, SocketPath, StateDir};
 use jfl_adapter_lsp::document::Document;
+use jfl_adapter_lsp::translate::ReferencesMode;
 use jfl_adapter_lsp::translate::{self, Echo, UriBook};
 use jfl_adapter_lsp::transport::End;
 use jfl_adapter_lsp::{
     Config, Dispatch, Ended, Handler, Job, Notification, Notifier, Reply, Request, RequestId, serve,
 };
 use jfl_domain::{FileUri, PositionEncoding};
-use jfl_protocol::messages::{ClientKind, Definition, PositionParams};
+use jfl_protocol::messages::{
+    ClientKind, Definition, DocumentSymbols, DocumentSymbolsParams, DocumentSymbolsResult, Hover,
+    HoverResult, Implementations, PositionParams, References, ReferencesParams, Symbols,
+    SymbolsParams, SymbolsResult,
+};
 use jfl_protocol::rpc::{ErrorCode, Outcome};
 use jfl_protocol::{DocumentUri, WireEnvelope};
 
@@ -99,8 +119,100 @@ pub const CALL_BUDGET: Duration = Duration::from_secs(8);
 /// and the client may send it again.
 pub const SERVER_CANCELLED: ErrorCode = ErrorCode::Other(-32802);
 
-/// The requests served, by method; any other is `MethodNotFound` (after `initialize`).
-const METHODS: [&str; 3] = ["initialize", "shutdown", "textDocument/definition"];
+/// LSP 3.17's `RequestFailed`: a well-formed request the server cannot serve here (no root for
+/// `workspace/symbol`, or a daemon of an older build without the method).
+pub const REQUEST_FAILED: ErrorCode = ErrorCode::Other(-32803);
+
+/// What a request is answered when the daemon, of the same major but an older build, does not
+/// know its `jfl/` method. The session does not stop that daemon itself, as the proxy stops one
+/// of another major (`Proxy::stop_incompatible`, ADR 0021): every other client of the same major
+/// may be the older build, and each would stop the other's daemon in turn. What works today is
+/// ending that `jfl daemon` process, or waiting for its idle exit (`--idle-timeout`), after which
+/// the next request starts this build's; there is no `jfl daemon stop` before IDX-13.
+///
+/// Pinned by: `tests/lsp.rs::should_answer_request_failed_when_an_older_daemon_lacks_the_method`.
+pub const OLDER_DAEMON: &str = "the running jfl daemon is an older build without this method: \
+     end its `jfl daemon` process (or wait for its idle exit) and the next request starts this build's";
+
+/// The navigation methods, each asked of the daemon by one `jfl/` method ([`Ask`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Navigation {
+    Definition,
+    References,
+    Hover,
+    Implementation,
+    DocumentSymbol,
+    WorkspaceSymbol,
+}
+
+impl Navigation {
+    /// Every navigation method by its LSP name: the one list both [`Navigation::of`] and
+    /// [`served`] read.
+    const ALL: [(Self, &'static str); 6] = [
+        (Self::Definition, "textDocument/definition"),
+        (Self::References, "textDocument/references"),
+        (Self::Hover, "textDocument/hover"),
+        (Self::Implementation, "textDocument/implementation"),
+        (Self::DocumentSymbol, "textDocument/documentSymbol"),
+        (Self::WorkspaceSymbol, "workspace/symbol"),
+    ];
+
+    /// The navigation method named `method`, if it is one.
+    fn of(method: &str) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .find(|(_, name)| *name == method)
+            .map(|(navigation, _)| *navigation)
+    }
+}
+
+/// What `initialize` decided for the rest of the session; there is none before it, so nothing
+/// can read a default in its place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Initialized {
+    /// What `textDocument/references` sends ([`translate::references_mode`]).
+    references: ReferencesMode,
+    /// The worktree `workspace/symbol` searches ([`translate::workspace_root`]).
+    root: Option<DocumentUri>,
+    /// Whether `textDocument/documentSymbol` nests ([`translate::wants_hierarchical_symbols`]).
+    hierarchical: bool,
+}
+
+/// Whether `method` is a request served: the lifecycle's two and [`Navigation::ALL`]; any other
+/// is `MethodNotFound` (after `initialize`).
+fn served(method: &str) -> bool {
+    matches!(method, "initialize" | "shutdown") || Navigation::of(method).is_some()
+}
+
+/// One question for the daemon: the `jfl/` method an LSP request is served by, with its params.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ask {
+    /// `jfl/definition`, for `textDocument/definition`.
+    Definition(PositionParams),
+    /// `jfl/hover`, for `textDocument/hover`.
+    Hover(PositionParams),
+    /// `jfl/references`, for `textDocument/references`.
+    References(ReferencesParams),
+    /// `jfl/implementations`, for `textDocument/implementation`.
+    Implementations(PositionParams),
+    /// `jfl/documentSymbols`, for `textDocument/documentSymbol`.
+    DocumentSymbols(DocumentSymbolsParams),
+    /// `jfl/symbols`, for `workspace/symbol`.
+    Symbols(SymbolsParams),
+}
+
+/// The daemon's answer to an [`Ask`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Answer {
+    /// A definition's, references' or implementations' envelope.
+    Envelope(WireEnvelope),
+    /// A hover.
+    Hover(HoverResult),
+    /// A document's declarations.
+    DocumentSymbols(DocumentSymbolsResult),
+    /// A worktree's matching symbols.
+    Symbols(SymbolsResult),
+}
 
 /// Why the daemon gave no answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -128,12 +240,8 @@ pub trait Daemon {
     fn change(&mut self, uri: DocumentUri, version: i32, text: String);
     /// The client closed `uri`, or it parted from the client's text.
     fn close(&mut self, uri: &DocumentUri);
-    /// `jfl/definition`, answered within `budget`.
-    fn definition(
-        &mut self,
-        params: PositionParams,
-        budget: Duration,
-    ) -> Result<WireEnvelope, Failure>;
+    /// The daemon's answer to `ask`, within `budget`.
+    fn ask(&mut self, ask: Ask, budget: Duration) -> Result<Answer, Failure>;
 
     /// The client takes pushed diagnostics, ranges in `encoding`, sent through `notifier`. None
     /// by default.
@@ -162,16 +270,17 @@ pub enum Item {
     Close(DocumentUri),
     /// The client takes pushed diagnostics.
     Watch(PositionEncoding, Notifier),
-    /// A definition: its params, its deadline, its cancel flag, and where the answer goes.
-    Definition {
-        /// The daemon's params.
-        params: PositionParams,
+    /// A request for the daemon: what it asks, its deadline, its cancel flag, and where the answer
+    /// goes.
+    Ask {
+        /// The daemon's method and params.
+        ask: Ask,
         /// When the request must be answered by: [`CALL_BUDGET`] after its dispatch.
         deadline: Instant,
         /// Set by the session's main loop when `$/cancelRequest` names the request.
         cancel: Arc<AtomicBool>,
         /// The answer's way back to the job.
-        reply: SyncSender<Result<WireEnvelope, Failure>>,
+        reply: SyncSender<Result<Answer, Failure>>,
     },
 }
 
@@ -203,8 +312,8 @@ fn apply<D: Daemon>(item: Item, daemon: &mut D) {
         Item::Change(uri, version, text) => daemon.change(uri, version, text),
         Item::Close(uri) => daemon.close(&uri),
         Item::Watch(encoding, notifier) => daemon.watch(encoding, notifier),
-        Item::Definition {
-            params,
+        Item::Ask {
+            ask,
             deadline,
             cancel,
             reply,
@@ -221,7 +330,7 @@ fn apply<D: Daemon>(item: Item, daemon: &mut D) {
                     "the request's deadline passed while it waited for the daemon: ask again",
                 ))
             } else {
-                daemon.definition(params, left)
+                daemon.ask(ask, left)
             };
             // A job that is gone was cancelled before it ran: nobody waits.
             let _ = reply.send(answer);
@@ -275,6 +384,8 @@ pub fn exit_code(phase: Phase, ended: &Ended) -> u8 {
 pub struct Session {
     phase: Arc<AtomicU8>,
     encoding: PositionEncoding,
+    /// What `initialize` decided; `None` before it.
+    initialized: Option<Initialized>,
     version: String,
     docs: HashMap<FileUri, Document>,
     parted: HashSet<FileUri>,
@@ -290,7 +401,7 @@ pub struct Session {
 }
 
 /// A request queued for the link, as the main loop can still reach it.
-type Waiting = (Arc<AtomicBool>, SyncSender<Result<WireEnvelope, Failure>>);
+type Waiting = (Arc<AtomicBool>, SyncSender<Result<Answer, Failure>>);
 
 impl std::fmt::Debug for Session {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -311,6 +422,7 @@ impl Session {
         Self {
             phase,
             encoding: PositionEncoding::Utf16,
+            initialized: None,
             version: version.to_owned(),
             docs: HashMap::new(),
             parted: HashSet::new(),
@@ -345,39 +457,140 @@ impl Session {
         sent
     }
 
-    fn definition(&mut self, id: RequestId, params: serde_json::Value) -> Dispatch<UriBook> {
-        let now = |code, message: &str| Dispatch::Now(Reply::error(code, message));
-        let Some((uri, position)) = translate::text_document_position(params) else {
-            return now(ErrorCode::InvalidParams, "not a text document position");
-        };
-        let file = uri.file().clone();
-        if self.parted.contains(&file) {
-            return now(
-                ErrorCode::ContentModified,
-                "the document's changes did not fit its text: open it again",
-            );
+    /// The daemon's params for a position request on `uri` at `position`: the position clamped
+    /// within an open document's text (LSP 3.17), as sent for any other file; an error reply when
+    /// the document parted from the client's text or the position cannot be in it.
+    fn at(
+        &self,
+        uri: &DocumentUri,
+        position: jfl_adapter_lsp::Position,
+    ) -> Result<PositionParams, Reply> {
+        let file = uri.file();
+        if self.parted.contains(file) {
+            return Err(parted());
         }
-        let at = match self.docs.get(&file) {
-            Some(doc) => match doc.clamp(position, self.encoding) {
-                Ok(at) => at,
-                Err(e) => return now(ErrorCode::InvalidParams, &e.to_string()),
-            },
+        let at = match self.docs.get(file) {
+            Some(doc) => doc
+                .clamp(position, self.encoding)
+                .map_err(|e| Reply::error(ErrorCode::InvalidParams, e.to_string()))?,
             None => jfl_domain::Position::new(position.line, position.character),
         };
-        let params = PositionParams {
+        Ok(PositionParams {
             uri: uri.clone(),
             line: at.line(),
             col: at.column(),
             position_encoding: self.encoding,
             clamp: true,
+        })
+    }
+
+    /// What `method`'s `params` ask the daemon, and the document its locations echo; an error
+    /// reply when they cannot be asked.
+    fn asked(
+        &self,
+        initialized: &Initialized,
+        method: Navigation,
+        params: serde_json::Value,
+    ) -> Result<(Ask, Option<DocumentUri>), Reply> {
+        let invalid = |message: &str| Reply::error(ErrorCode::InvalidParams, message);
+        let position = |params| {
+            translate::text_document_position(params)
+                .ok_or_else(|| invalid("not a text document position"))
+        };
+        match method {
+            Navigation::References => {
+                let (uri, position, include_declaration) = translate::reference_position(params)
+                    .ok_or_else(|| invalid("not a text document position"))?;
+                let at = self.at(&uri, position)?;
+                let ask = Ask::References(ReferencesParams {
+                    at,
+                    exact_only: initialized.references == ReferencesMode::Exact,
+                    include_declaration,
+                });
+                Ok((ask, Some(uri)))
+            }
+            Navigation::DocumentSymbol => {
+                let uri = translate::text_document(&params)
+                    .ok_or_else(|| invalid("not a text document"))?;
+                if self.parted.contains(uri.file()) {
+                    return Err(parted());
+                }
+                let ask = Ask::DocumentSymbols(DocumentSymbolsParams {
+                    uri: uri.clone(),
+                    position_encoding: self.encoding,
+                });
+                Ok((ask, Some(uri)))
+            }
+            Navigation::WorkspaceSymbol => {
+                let query =
+                    translate::symbol_query(&params).ok_or_else(|| invalid("not a query"))?;
+                // The capability is not advertised without a root; a client that asks anyway is
+                // told so, never sent an empty list.
+                let worktree = initialized.root.clone().ok_or_else(|| {
+                    Reply::error(
+                        REQUEST_FAILED,
+                        "initialize named no rootUri or workspace folder to search",
+                    )
+                })?;
+                let ask = Ask::Symbols(SymbolsParams {
+                    worktree,
+                    query,
+                    kind: None,
+                    limit: None,
+                    position_encoding: self.encoding,
+                });
+                Ok((ask, None))
+            }
+            Navigation::Hover => {
+                let (uri, p) = position(params)?;
+                Ok((Ask::Hover(self.at(&uri, p)?), Some(uri)))
+            }
+            Navigation::Implementation => {
+                let (uri, p) = position(params)?;
+                Ok((Ask::Implementations(self.at(&uri, p)?), Some(uri)))
+            }
+            Navigation::Definition => {
+                let (uri, p) = position(params)?;
+                Ok((Ask::Definition(self.at(&uri, p)?), Some(uri)))
+            }
+        }
+    }
+
+    /// A navigation request: asked of the daemon through the link, answered on the pool once the
+    /// link has the daemon's answer ([`answered`]).
+    fn navigate(
+        &mut self,
+        id: RequestId,
+        method: Navigation,
+        params: serde_json::Value,
+    ) -> Dispatch<UriBook> {
+        let Some(initialized) = &self.initialized else {
+            return Dispatch::Now(Reply::error(
+                ErrorCode::HandshakeRequired,
+                "the server is not initialized: send initialize first",
+            ));
+        };
+        let carrier = match method {
+            Navigation::Definition => Carrier::Definition,
+            Navigation::References => Carrier::References(initialized.references),
+            Navigation::Implementation => Carrier::Implementation,
+            Navigation::Hover => Carrier::Hover,
+            Navigation::DocumentSymbol => Carrier::DocumentSymbols {
+                hierarchical: initialized.hierarchical,
+            },
+            Navigation::WorkspaceSymbol => Carrier::Symbols,
+        };
+        let (ask, named) = match self.asked(initialized, method, params) {
+            Ok(asked) => asked,
+            Err(reply) => return Dispatch::Now(reply),
         };
         let (reply, answer) = sync_channel(1);
         let cancel = Arc::new(AtomicBool::new(false));
         self.flags
             .retain(|_, (flag, _)| Arc::strong_count(flag) > 1);
         self.flags.insert(id, (Arc::clone(&cancel), reply.clone()));
-        let item = Item::Definition {
-            params,
+        let item = Item::Ask {
+            ask,
             deadline: Instant::now()
                 .checked_add(CALL_BUDGET)
                 .unwrap_or_else(Instant::now),
@@ -385,21 +598,28 @@ impl Session {
             reply,
         };
         if !self.send(item) {
-            return now(ErrorCode::InternalError, "the link to the daemon is gone");
+            return Dispatch::Now(Reply::error(
+                ErrorCode::InternalError,
+                "the link to the daemon is gone",
+            ));
         }
         Dispatch::Pool(Job::new(move |book: &UriBook, _| {
             let _held = cancel;
+            let echo = Echo {
+                named: named.as_ref(),
+                opened: Some(book),
+            };
             match answer.recv() {
-                Ok(Ok(envelope)) => {
-                    let echo = Echo {
-                        named: Some(&uri),
-                        opened: Some(book),
-                    };
-                    Reply::result(&translate::definition(&envelope, &echo))
-                }
-                // No name at the position: LSP's "no definition".
+                Ok(Ok(found)) => answered(&found, carrier, &echo),
+                // No name at the position: LSP's "no definition", "no hover", "no references".
                 Ok(Err(failure)) if failure.code == ErrorCode::NoSymbol => {
                     Reply::result(&serde_json::Value::Null)
+                }
+                // A daemon of an older build of the same major, still running, without this
+                // method: the client is told the request failed, never "no such method" for one
+                // `initialize` offered ([`OLDER_DAEMON`]).
+                Ok(Err(failure)) if failure.code == ErrorCode::MethodNotFound => {
+                    Reply::error(REQUEST_FAILED, OLDER_DAEMON)
                 }
                 Ok(Err(failure)) => Reply::error(failure.code, failure.message),
                 Err(_) => Reply::error(ErrorCode::InternalError, "the link to the daemon is gone"),
@@ -478,6 +698,13 @@ impl Handler for Session {
         match (self.phase(), method) {
             (Phase::Starting, "initialize") => {
                 self.encoding = translate::negotiate(&request.params);
+                let initialized = Initialized {
+                    references: translate::references_mode(&request.params),
+                    root: translate::workspace_root(&request.params),
+                    hierarchical: translate::wants_hierarchical_symbols(&request.params),
+                };
+                let workspace_symbols = initialized.root.is_some();
+                self.initialized = Some(initialized);
                 if translate::wants_diagnostics(&request.params)
                     && let Some(notifier) = self.notifier.clone()
                 {
@@ -487,6 +714,7 @@ impl Handler for Session {
                 Dispatch::Now(Reply::result(&translate::initialize_result(
                     self.encoding,
                     &self.version,
+                    workspace_symbols,
                 )))
             }
             // Every request before `initialize`, known or not (LSP 3.17).
@@ -494,7 +722,7 @@ impl Handler for Session {
                 ErrorCode::HandshakeRequired,
                 "the server is not initialized: send initialize first",
             ),
-            (_, _) if !METHODS.contains(&method) => Dispatch::MethodNotFound,
+            (_, _) if !served(method) => Dispatch::MethodNotFound,
             (Phase::Running, "initialize") => error(
                 ErrorCode::InvalidRequest,
                 "the server is already initialized",
@@ -503,7 +731,10 @@ impl Handler for Session {
                 self.set(Phase::ShutDown);
                 Dispatch::Now(Reply::result(&serde_json::Value::Null))
             }
-            (Phase::Running, _) => self.definition(request.id, request.params),
+            (Phase::Running, _) => match Navigation::of(method) {
+                Some(navigation) => self.navigate(request.id, navigation, request.params),
+                None => Dispatch::MethodNotFound,
+            },
             (Phase::ShutDown | Phase::ExitedClean | Phase::ExitedEarly, _) => {
                 error(ErrorCode::InvalidRequest, "the server is shut down")
             }
@@ -682,22 +913,26 @@ impl Daemon for ProxyDaemon {
         }
     }
 
-    fn definition(
-        &mut self,
-        params: PositionParams,
-        budget: Duration,
-    ) -> Result<WireEnvelope, Failure> {
+    fn ask(&mut self, ask: Ask, budget: Duration) -> Result<Answer, Failure> {
         let proxy = self.proxy()?;
-        match proxy.call::<Definition>(params, budget) {
-            Ok(response) => match response.outcome {
-                Outcome::Result(envelope) => Ok(envelope),
-                Outcome::Error(e) => Err(Failure::new(e.code, e.message)),
-            },
-            Err(e) => {
-                proxy.abandon();
-                Err(call_failure(&e))
+        let asked = match ask {
+            Ask::Definition(p) => call::<Definition>(proxy, p, budget).map(Answer::Envelope),
+            Ask::Hover(p) => call::<Hover>(proxy, p, budget).map(Answer::Hover),
+            Ask::References(p) => call::<References>(proxy, p, budget).map(Answer::Envelope),
+            Ask::Implementations(p) => {
+                call::<Implementations>(proxy, p, budget).map(Answer::Envelope)
             }
-        }
+            Ask::DocumentSymbols(p) => {
+                call::<DocumentSymbols>(proxy, p, budget).map(Answer::DocumentSymbols)
+            }
+            Ask::Symbols(p) => call::<Symbols>(proxy, p, budget).map(Answer::Symbols),
+        };
+        asked.map_err(|(failure, lost)| {
+            if lost {
+                proxy.abandon();
+            }
+            failure
+        })
     }
 
     fn watch(&mut self, encoding: PositionEncoding, notifier: Notifier) {
@@ -739,6 +974,105 @@ impl Daemon for ProxyDaemon {
         // publications are handed on after the next item.
         bell.wait(fd, IDLE_WAIT).is_ok()
     }
+}
+
+/// `M` asked through `proxy`: its result, or the failure and whether the connection is lost (the
+/// proxy is then abandoned, to reconnect at the next call).
+fn call<M: jfl_protocol::messages::Method>(
+    proxy: &mut Proxy<ProcessLauncher>,
+    params: M::Params,
+    budget: Duration,
+) -> Result<M::Result, (Failure, bool)> {
+    match proxy.call::<M>(params, budget) {
+        Ok(response) => match response.outcome {
+            Outcome::Result(result) => Ok(result),
+            Outcome::Error(e) => Err((Failure::new(e.code, e.message), false)),
+        },
+        Err(e) => Err((call_failure(&e), true)),
+    }
+}
+
+/// How an LSP method carries the daemon's answer (plan §2.5): a definition's proved targets, the
+/// references of the session's mode, every implementation, a hover, a document's declarations
+/// nested or flat, a worktree's symbols.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Carrier {
+    Definition,
+    References(ReferencesMode),
+    Implementation,
+    Hover,
+    DocumentSymbols { hierarchical: bool },
+    Symbols,
+}
+
+/// The LSP result for the daemon's answer `found`, an envelope carried as `carrier`, locations
+/// echoed through `echo`.
+fn answered(found: &Answer, carrier: Carrier, echo: &Echo<'_>) -> Reply {
+    match (found, carrier) {
+        (Answer::Envelope(envelope), Carrier::Definition) => {
+            Reply::result(&translate::definition(envelope, echo))
+        }
+        (Answer::Envelope(envelope), Carrier::References(mode)) => {
+            Reply::result(&translate::references(envelope, mode, echo))
+        }
+        (Answer::Envelope(envelope), Carrier::Implementation) => {
+            Reply::result(&translate::implementation(envelope, echo))
+        }
+        (Answer::Hover(hover), Carrier::Hover) => Reply::result(&translate::hover(hover)),
+        (Answer::DocumentSymbols(symbols), Carrier::DocumentSymbols { hierarchical: true }) => {
+            Reply::result(&translate::document_symbols(symbols))
+        }
+        (
+            Answer::DocumentSymbols(symbols),
+            Carrier::DocumentSymbols {
+                hierarchical: false,
+            },
+        ) => Reply::result(&translate::document_symbols_flat(symbols, echo)),
+        (Answer::Symbols(symbols), Carrier::Symbols) => {
+            Reply::result(&translate::workspace_symbols(symbols, echo))
+        }
+        // The link asks the daemon the method the carrier was made for, so each of these is a
+        // broken invariant, never a client's mistake; listed, so a new variant needs its pairing.
+        (
+            Answer::Envelope(_),
+            Carrier::Hover | Carrier::DocumentSymbols { .. } | Carrier::Symbols,
+        )
+        | (
+            Answer::Hover(_),
+            Carrier::Definition
+            | Carrier::References(_)
+            | Carrier::Implementation
+            | Carrier::DocumentSymbols { .. }
+            | Carrier::Symbols,
+        )
+        | (
+            Answer::DocumentSymbols(_),
+            Carrier::Definition
+            | Carrier::References(_)
+            | Carrier::Implementation
+            | Carrier::Hover
+            | Carrier::Symbols,
+        )
+        | (
+            Answer::Symbols(_),
+            Carrier::Definition
+            | Carrier::References(_)
+            | Carrier::Implementation
+            | Carrier::Hover
+            | Carrier::DocumentSymbols { .. },
+        ) => Reply::error(
+            ErrorCode::InternalError,
+            "the daemon's answer is not the asked method's",
+        ),
+    }
+}
+
+/// A content-modified reply for a document that parted from the client's text.
+fn parted() -> Reply {
+    Reply::error(
+        ErrorCode::ContentModified,
+        "the document's changes did not fit its text: open it again",
+    )
 }
 
 /// The first wait after a failed attach before the next is tried.
@@ -883,7 +1217,7 @@ mod tests {
         fn open(&mut self, _: DocumentUri, _: i32, _: String) {}
         fn change(&mut self, _: DocumentUri, _: i32, _: String) {}
         fn close(&mut self, _: &DocumentUri) {}
-        fn definition(&mut self, _: PositionParams, _: Duration) -> Result<WireEnvelope, Failure> {
+        fn ask(&mut self, _: Ask, _: Duration) -> Result<Answer, Failure> {
             self.0 = self.0.saturating_add(1);
             Err(Failure::new(ErrorCode::NoSymbol, "asked"))
         }
@@ -904,8 +1238,8 @@ mod tests {
         for deadline in [Instant::now(), Instant::now() + CALL_BUDGET] {
             let (reply, answer) = sync_channel(1);
             items
-                .send(Item::Definition {
-                    params: params.clone(),
+                .send(Item::Ask {
+                    ask: Ask::Definition(params.clone()),
                     deadline,
                     cancel: Arc::new(AtomicBool::new(false)),
                     reply,

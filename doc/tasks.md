@@ -83,7 +83,7 @@ CLI carrier), **SEM-07** (M4),
 | DEC-03 | Storage tier (from E1) | EVAL-05 | deep | S |  | DEC-04, DEC-05, DEC-06, EVAL-09 |
 | DEC-04 | Resolver and the SCIP baseline (from E2) | EVAL-09 | deep | S |  | DEC-03, DEC-05, DEC-06 |
 | DEC-05 | Semantic diagnostics in v1 (from E3) | EVAL-10 | deep | S |  | DEC-03, DEC-04, DEC-06 |
-| DEC-06 | `referencesMode` default and operation priority (from E0) | EVAL-04 | deep | S |  | DEC-03, DEC-04, DEC-05 |
+| DEC-06 | `referencesMode` default and operation priority (from E0) | EVAL-04, LSP-06's (owner) E0 rerun | deep | S |  | DEC-03, DEC-04, DEC-05 |
 | DEC-02 | Go/no-go memo, the kill criterion and the speed targets | DEC-03, DEC-04, DEC-05, DEC-06, DEC-07, EVAL-06, BENCH-03 | deep | M | ⛳ | — |
 | IDX-01 | Domain: paths, positions and encodings | DEC-02; started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton | standard | M |  | IDX-04, FORMAL-03 |
 | IDX-02 | Domain: summaries, symbols, cache keys, the envelope | IDX-01; started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton | deep | M |  | IDX-04, FORMAL-04 |
@@ -108,10 +108,11 @@ CLI carrier), **SEM-07** (M4),
 | IDX-21 | Raise the daemon's soft `RLIMIT_NOFILE` on macOS (before M1) | DEP-07, IDX-12 | standard | S |  | IDX-20 |
 | LSP-01 | LSP adapter on `lsp-server` and the LSP conformance harness | IDX-03; started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton | deep | L |  | IDX-09, IDX-10 |
 | LSP-02 | `jfl lsp`: lifecycle, encodings, document sync, deadlines | LSP-01, IDX-12 | deep | L |  | IDX-11 |
-| LSP-03 | Navigation methods | LSP-02, IDX-11, DEC-06 | standard | L |  | LSP-04 |
+| LSP-03 | Navigation methods (`referencesMode` default provisionally `superset`, DEC-06 decides it) | LSP-02, IDX-11 | standard | L |  | LSP-04 |
 | LSP-04 | Syntax diagnostics and the coordinator (diagnostics driver) | LSP-02, FORMAL-05 | deep | L |  | LSP-03, LSP-05 |
 | LSP-05 | LSP plugin and `.lsp.json` | LSP-03 | standard | M |  | LSP-04 |
-| LSP-06 | M1 gate suite and the blocking bench gate | LSP-03, LSP-04, LSP-05, IDX-19, IDX-21 | deep | M | ⛳ | — |
+| LSP-07 | `references` list sizes: an opt-in limit, `possible` by proximity, the client's handling | LSP-03 | standard | M |  | LSP-04, LSP-05 |
+| LSP-06 | M1 gate suite and the blocking bench gate | LSP-03, LSP-04, LSP-05, LSP-07, IDX-19, IDX-21, DEC-06 | deep | M | ⛳ | — |
 | IDX-13 | `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls` | LSP-06 | standard | M |  | — |
 | IDX-14 | CLI plugin, skill, `AGENTS.md` and cloud setup | IDX-13 | standard | M |  | — |
 | IDX-15 | M2 gate: the CLI carrier | IDX-14 | standard | M | ⛳ | — |
@@ -1743,10 +1744,17 @@ target repository is private, only aggregated reports under `doc/eval/` are comm
 - **Impact:** none (decision).
 
 #### DEC-06: `referencesMode` default and operation priority (from E0)
-- **Depends on:** EVAL-04. **Model:** deep. **Size:** S. **Parallel with:** DEC-03, DEC-04, DEC-05.
+- **Depends on:** EVAL-04, LSP-06's (owner) E0 rerun item (the three-way numbers it decides from; the rest of LSP-06 waits on this decision). **Model:** deep. **Size:** S. **Parallel with:** DEC-03, DEC-04, DEC-05.
 - **Cites:** plan §2.5, §9.2; ADR 0034.
 - A draft ADR (Proposed): the `referencesMode` default, the order in which LSP operations and CLI
   subcommands are built, and changes to the skill text, from `doc/eval/e0-results.md`.
+- Gates LSP-06 (the M1 gate), not LSP-03: LSP-03 ships a provisional `superset` default (the
+  owner, 2026-12-21), which this decision confirms or flips.
+- The token cost to weigh: common names cost about 9k, 33k and 90k tokens at p50, p95 and max
+  under `superset`, and `exact` mode answers `[]` at p95, before SEM-03 (`doc/bench/README.md`,
+  the list sizes; LSP-03's Done). LSP-07 adds an opt-in limit and the proximity order, and
+  LSP-06's (owner) E0 rerun measures `exact`, `superset` and `superset` with that limit: this
+  decision reads those three; the post-SEM-03 sizes come later (SEM-03's card) and may reopen it.
 - **Accept:**
   - [ ] the draft ADR committed
   - [ ] (owner) decided; the Decisions table updated
@@ -3171,6 +3179,10 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 
   Putting the rules into `jfl-adapter-java` was weighed and set aside: it would tie the JLS rules
   to the C grammar and its build. Slice 2 starts only once the owner has chosen.
+- **Decided (the owner, 2026-12-21): option (a).** Java's lookup rules go to a new
+  `jfl-lang-java` crate in slice 2, with the adapter role and no grants, as (a) describes; the
+  crate is not built yet. Plan §5.6's `jfl-resolve` wording is superseded by slice 2's commit,
+  with the plan rows and the crate's entries.
 - **Audit: the summary vocabulary (`jfl-domain`).** Language-neutral already: a declaration's
   name, range and name range, its container (`parent`), its header text (`signature`), the
   string arena, reference sites by name, range and arity, `syntax_errors`, `Declarations` and the
@@ -3784,17 +3796,96 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   (serves the views); fixtures (LSP transcripts, the LSP fixture worktree).
 
 #### LSP-03: Navigation methods
-- **Depends on:** LSP-02, IDX-11, DEC-06. **Model:** standard. **Size:** L. **Parallel with:** LSP-04.
+- **Depends on:** LSP-02, IDX-11. **Model:** standard. **Size:** L. **Parallel with:** LSP-04.
 - **Cites:** plan §2.2, §2.5; ADR 0014, ADR 0034.
-- `textDocument/definition`, `references` (`referencesMode` with DEC-06's default; `exact` first),
+- **Ordering:** started before E0 and DEC-06 by the owner's decision (2026-12-21): the
+  `referencesMode` default is provisionally `superset` (`exact` ∪ `possible`, `exact` first),
+  one named constant read in one place and pinned by one transcript, so DEC-06's answer changes
+  that constant and that golden only. DEC-06 stays the owner's and moves to LSP-06's dependencies.
+- `textDocument/definition`, `references` (`referencesMode` with the provisional default; `exact` first),
   `hover` (status line), `documentSymbol`, `workspace/symbol`, `implementation`; the
   implementation query in the application (proved subtype edges `exact`, unresolved supertypes
   `possible`). Transcripts. (`jfl impls` moved to IDX-13 with the CLI, ADR 0034.)
+- **Decided (LSP-03):** no new protocol major and no version bump, as LSP-02's `clamp` and
+  LSP-04's `watchDiagnostics` were added: three additive, optional members and one method.
+  `HoverResult::status` (the status line, `jfl.hover.response.status.json`), the minor LSP-02's
+  card foresaw for hover's completeness; `ReferencesParams::include_declaration` (written only
+  when `true`, LSP's `context.includeDeclaration`); and `jfl/documentSymbols` (a document's
+  declarations with their ranges and parents, `jfl.documentSymbols.*.json`), since `jfl/symbols`
+  searches a worktree by name. `jfl/symbols` binds the worktree it names through a probe name
+  under its root (`views::WORKSPACE_PROBE`), as a request binds a file.
+- **Decided (LSP-03): the LSP mappings** (`jfl_adapter_lsp::translate`). `references`: the
+  `exact` hits, then in `superset` mode the `possible` ones; the mode is the client's
+  `initializationOptions.referencesMode` (`"exact"` | `"superset"`), else
+  `DEFAULT_REFERENCES_MODE`. `implementation`: `exact` then `possible` (a subtype by name, an
+  anonymous class). `hover`: Markdown with the signature, the status line in code, a declaration's
+  reference counts, its module and Javadoc; `null` on no name. `documentSymbol`: hierarchical
+  `DocumentSymbol[]` (records as classes and annotation types as interfaces, as jdtls does) for a
+  client that declares `textDocument.documentSymbol.hierarchicalDocumentSymbolSupport`, flat
+  `SymbolInformation[]` with `containerName` otherwise (LSP 3.17).
+  `workspace/symbol`: `SymbolInformation[]` over the worktree of `initialize`'s `rootUri` (else its
+  first workspace folder); `workspaceSymbolProvider` is advertised only when one is named, and a
+  session that named neither and asks anyway gets `RequestFailed` (-32803), never an empty list.
+  A daemon of an older build that answers `MethodNotFound` for a new `jfl/` method is answered
+  `RequestFailed` saying what works today (end that `jfl daemon` process or wait for its idle
+  exit; there is no `jfl daemon stop` before IDX-13); the session does not stop a daemon of its
+  own major, since clients of two builds would stop each other's in turn. `jfl/symbols` matches without a `SymbolId` are counted
+  under a new `incomplete_because` string (`SymbolsUnaddressed`, additive), not as capped.
+- **Decided (LSP-03): the implementation query** (`jfl_application::queries::implementations`):
+  subtypes found by the last segment of every supertype clause, closed transitively, with
+  anonymous classes (`new N(…) {`) and enum constants with bodies; a method's are the same-name,
+  same-arity overrides in those subtypes. A type is `exact` only when every edge of its chain is
+  a simple supertype name the syntax-tree resolver proves to the target (`Around::TypeHeader`); a
+  method only when its owner is, neither is static or private, the parameters match, and the
+  target is inherited by JLS 8.4.8.1 (public, protected or an interface member, or both types in
+  one package). Enum-constant bodies are read for every enum found, not only the one asked.
+  Local, lambda and anonymous-body classes have no recorded header: each place a type name is
+  used in a supertype clause outside the recorded ones is `possible`, closed over the local
+  names of its file. The reading is an allowlist over the file's code with comments and literals
+  blanked, back from the use within 2 KB: only known non-clause contexts are left out, and an
+  unsure reading stays a candidate and has every local class of its file followed (a Unicode
+  escape in such a file withdraws completeness, `LocalClassesUnfollowed`, additive). Known and
+  not fixed here: a Unicode escape inside a string or char literal (`\u0022` ending a string
+  early, JLS 3.3) is not seen, so the blanking can drift there; the extractor shares the same
+  blind spot, so a fix belongs to both. That
+  reading, whether a creation opens a class body and whether two methods take the same
+  parameters are Java's, in `jfl-lang-java` behind the `NameResolver` port (`type_uses`,
+  `opens_class_body`, `same_parameters`, each a contract case with a broken implementation);
+  the query stays language-neutral in `jfl-application`.
+  One deadline rule for both queries: a proof the deadline cut costs precision, never
+  completeness (the hit stays `possible`, saying so); a scan, a read or the local-class pass
+  that the deadline cut withdraws it. Completeness follows `refs` (other JVM languages,
+  generated sources, the deadline, a stale module, the cap, local classes included), each
+  pinned in `crates/jfl-composition/tests/definitions/implementations.rs`.
 - **Accept:**
-  - [ ] a transcript per method over the fixture projects; `references` in both modes
-  - [ ] hover's status line matches the protocol envelope the daemon returns for the same position (a test comparing the LSP mapping with the protocol answer)
-  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
-- **Impact:** LSP capabilities.
+  - [x] a transcript per method over the fixture projects; `references` in both modes (`fixtures/lsp/`: `references-mode-superset`, `references-mode-exact`, `references-default-mode` (the only one that assumes the default), `hover`, `implementation`, `document-symbol`, `workspace-symbol`, `workspace-symbol-no-root`; the fixture worktree gains `src/demo/shape/`)
+  - [x] hover's status line matches the protocol envelope the daemon returns for the same position (a test comparing the LSP mapping with the protocol answer) (`crates/jfl-composition/tests/daemon.rs::should_carry_the_protocol_s_status_line_when_hover_is_asked_over_lsp`)
+  - [x] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05): `just bench-queries small` gains the list sizes and the implementation query (below); BENCH-05 has no cases yet
+- **Done (this card's commit): the token cost of long `possible` lists** (`just bench-queries
+  small`, junit-framework, sandbox; 50 seeded picks each; bytes are the LSP result's JSON with
+  absolute `file:` URIs of about 190 bytes, so about 240 bytes and 60 tokens per location):
+  - references, common names (200+ sites): `exact` p50 0, p95 0, max 2; `possible` p50 149, p95
+    555, max 1,519; `superset` result p50 35.7 KB, p95 134 KB, max 363 KB (about 9k, 33k and 90k
+    tokens); `exact` mode 2 bytes (`[]`) at p95;
+  - references, rare names (1 to 10 sites): `exact` p95 5, `possible` p95 8; `superset` p50
+    0.7 KB, p95 2.1 KB; `exact` mode p50 `[]`;
+  - implementations at types: `possible` p50 0, p95 4, max 300 (73 KB); at widely used types
+    (200+ sites) `possible` p50 1, p95 300 (73 KB); at methods `possible` max 8 (2 KB); `exact`
+    rare before SEM-03 (max 16).
+  Before SEM-03's resolver nearly every reference is `possible`, so `exact` mode answers `[]` for
+  common names, and `superset` costs tens of thousands of tokens there: the trade DEC-06 decides
+  from E0. The query times: references p50 6.9 ms, p95 56 ms (common), implementations p50
+  3.6 ms, p95 7.4 ms (types; 1.2 and 4.2 ms before the reviews' fixes read every file that uses
+  the type's name for local classes), p50 9.6 ms, p95 76 ms at widely used types.
+- **Left after LSP-03:** no `$/progress` or partial results for a long list (LSP's
+  `partialResultToken`); `workspace/symbol` has no `resolve` step; `include_declaration` adds
+  the declaration to `exact` (by file order) rather than first; hover on a same-package type in a
+  supertype clause is `unresolved` until SEM-03; LSP-05's plugin and `.lsp.json`; DEC-06 at
+  LSP-06.
+- **Impact:** LSP capabilities (references, hover, documentSymbol, workspace/symbol,
+  implementation); protocol (additive members and `jfl/documentSymbols`, no version change);
+  application (the implementation query); daemon; fixtures (LSP transcripts, the fixture
+  worktree); bench (`queries`).
 
 #### LSP-04: Syntax diagnostics and the coordinator (diagnostics driver)
 - **Depends on:** LSP-02, FORMAL-05. **Model:** deep. **Size:** L. **Parallel with:** LSP-03, LSP-05.
@@ -3938,6 +4029,10 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
 #### LSP-05: LSP plugin and `.lsp.json`
 - **Depends on:** LSP-03. **Model:** standard. **Size:** M. **Parallel with:** LSP-04.
 - **Cites:** plan §2.6; ADR 0034.
+- The plugin, its `.lsp.json` and its docs neither hard-code nor advertise the `referencesMode`
+  default (the owner, 2026-12-21): it is provisional until DEC-06 (LSP-03's `Ordering:`), and
+  lives in one constant of the LSP adapter; a client that wants a mode names it in
+  `initializationOptions.referencesMode`.
 - `plugin/lsp/` (the LSP-only plugin with `.lsp.json` using only the documented keys of plan §2.6;
   the CLI plugin of IDX-14 later carries the same entry); a test that checks `.lsp.json` against the
   documented key list; coexistence with `jdtls-lsp` investigated and
@@ -3950,9 +4045,32 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** distribution.
 
+#### LSP-07: `references` list sizes: an opt-in limit, `possible` by proximity, the client's handling
+- **Depends on:** LSP-03. **Model:** standard. **Size:** M. **Parallel with:** LSP-04, LSP-05.
+- **Cites:** plan §2.1, §2.5; ADR 0014, ADR 0034.
+- **Why:** LSP-03's list sizes (`doc/bench/README.md`) put `superset` at about 9k, 33k and 90k
+  tokens for common names (p50, p95, max) before SEM-03, while `exact` mode answers `[]` at p95.
+  This card builds the middle way (a limit, and an order that keeps the likeliest under it) and
+  checks what the client does with a long list; LSP-06's (owner) E0 rerun measures it for
+  DEC-06. Everything here can finish before M1.
+- An opt-in `initializationOptions.referencesLimit` (a positive integer; no default, so a client
+  that names none gets every location): `exact` is never cut, `possible` is cut to N after it, and
+  the cut is said where LSP can say it (hover's status line counts; `window/showMessage` if the
+  client shows it).
+- `possible` ordered by proximity to the asked position: the same file, the same package, files
+  importing the declaring type, then the rest (each group in file order), so a cut keeps the
+  likeliest.
+- A test of the client: whether Claude Code truncates an LSP result (and at what size), and
+  whether it shows `window/showMessage` to the agent; the result recorded in `doc/plugins.md`.
+- **Accept:**
+  - [ ] `referencesLimit` read once at `initialize`, absent means no cut; a transcript with and one without it
+  - [ ] `possible` in proximity order; a transcript pins each group's place
+  - [ ] the client's truncation and `showMessage` handling recorded, with how it was checked
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects
+- **Impact:** LSP capabilities (references); fixtures (LSP transcripts); bench (`queries`).
+
 #### LSP-06: ⛳ M1 gate suite and the blocking bench gate
-- **Depends on:** LSP-03, LSP-04, LSP-05, IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21
-  (macOS's 21-root ceiling, 2026-12-21). **Model:** deep. **Size:** M. **Parallel with:** none.
+- **Depends on:** LSP-03, LSP-04, LSP-05, LSP-07 (the list sizes DEC-06 weighs, orchestrator 2026-12-21), IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), DEC-06 (the `referencesMode` default, moved here from LSP-03 by the owner, 2026-12-21). **Model:** deep. **Size:** M. **Parallel with:** none.
 - **Cites:** plan §1.7, §10.1; ver §7.2, §10, §11; ADR 0014, ADR 0017, ADR 0031, ADR 0034.
 - The M1 gate as tests, through `jfl lsp` (ADR 0034): the envelope on 50 golden cases (protocol
   goldens, and their LSP mapping); the completeness mutation test adding a caller in each module
@@ -3971,7 +4089,7 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   - [ ] `bench-gate` blocks on `main` and fails a planted 20 % regression that reproduces; the M1 rows of plan §1.7 measured, with the reference-machine run (owner) where the sandbox differs
   - [ ] the full syntax index after a page-cache drop on the bench runner: medium within 2.5 s, confirming IDX-19's sandbox median (2,289 ms, 8 % headroom), and large measured against its 13 s (IDX-19 projects 8.4 to 14 s)
   - [ ] (owner) a real Claude Code smoke test with shell edits across 3 worktrees using the LSP plugin
-  - [ ] (owner) the E0 task subset rerun with the LSP plugin; aggregates in `doc/eval/m1.md`
+  - [ ] (owner) the E0 task subset rerun once with the LSP plugin, three ways: `exact`, `superset`, and `superset` with LSP-07's `initializationOptions.referencesLimit` (each set through `initializationOptions`); aggregates in `doc/eval/m1.md` and the numbers in `doc/eval/e0-results.md`, so DEC-06 decides the default from them (this item comes before DEC-06, the rest of the card after it); the default then changes in `translate::DEFAULT_REFERENCES_MODE` and `fixtures/lsp/references-default-mode.jsonl` only
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** none.
 
@@ -4171,8 +4289,13 @@ so citations stay valid; IDX-15 is M2's gate.
   status); the curated envelope-honesty mutants of ver §7.3 (flip a scoping rule, drop an import,
   treat an unindexed module as indexed, ignore a deadline), each with the named test that must
   fail, run in `integration-tests`.
+- The list sizes of LSP answers re-measured (`just bench-queries small`, LSP-03's rows in
+  `doc/bench/README.md`): before this card nearly every reference is `possible`, so the token cost
+  DEC-06 weighed (LSP-03's Done) is the pre-resolver one; the new numbers go to the owner in case
+  they reopen DEC-06 (orchestrator, 2026-12-21, from LSP-07).
 - **Accept:**
   - [ ] each curated mutant, applied, makes its named test fail; unapplied, the suite is green
+  - [ ] LSP-03's list-size rows re-measured in `doc/bench/README.md`, before and after
   - [ ] the completeness oracle still passes with the resolver on
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** none (internal).

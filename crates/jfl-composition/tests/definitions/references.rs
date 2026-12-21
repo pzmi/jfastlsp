@@ -701,3 +701,70 @@ fn should_count_build_scripts_and_build_src_only_for_build_logic_when_a_view_has
         [jfl_domain::IncompleteReason::OtherLanguageSources { files: 3 }]
     );
 }
+
+#[test]
+fn should_keep_a_site_possible_saying_why_when_the_deadline_cuts_its_proof() {
+    // given: `a.A` and the uses of it `b.B` imports, which the syntax-tree resolver proves
+    use super::implementations::{After, CUT_PROOF};
+    let mut world = World::new(vec![
+        (
+            "a/A.java".to_owned(),
+            b"package a;\n\npublic class A {}\n".to_vec(),
+        ),
+        (
+            "b/B.java".to_owned(),
+            b"package b;\n\nimport a.A;\n\nclass B {\n    A one;\n\n    A two() { return null; }\n}\n"
+                .to_vec(),
+        ),
+    ]);
+    let offset = u32::try_from(world.text("a/A.java").find("A {").unwrap()).unwrap();
+    let whole = world.refs_with(
+        "a/A.java",
+        offset,
+        &After::new(usize::MAX),
+        &QueryCache::new(jfl_composition::languages::resolvers()),
+    );
+    let all = |e: &Envelope| {
+        let mut out: Vec<Place> = places(e.exact().iter())
+            .into_iter()
+            .chain(places(e.possible().iter().map(|p| &p.location)))
+            .collect();
+        out.sort();
+        out
+    };
+    assert!(!whole.exact().is_empty());
+
+    // when: the deadline passes at each reading in turn, until one run never reaches it
+    let mut kept = 0_usize;
+    for n in 1..10_000 {
+        let deadline = After::new(n);
+        let cut = world.refs_with(
+            "a/A.java",
+            offset,
+            &deadline,
+            &QueryCache::new(jfl_composition::languages::resolvers()),
+        );
+        if !deadline.ever_passed() {
+            assert_eq!(all(&cut), all(&whole), "at reading {n}");
+            break;
+        }
+        if cut
+            .incomplete_because()
+            .contains(&jfl_domain::IncompleteReason::Deadline)
+        {
+            continue;
+        }
+        // then: a cut proof costs precision only: every site kept, completeness unchanged, the
+        // site that lost its proof `possible` saying why
+        assert_eq!(all(&cut), all(&whole), "at reading {n}");
+        assert_eq!(cut.complete(), whole.complete(), "at reading {n}");
+        let proved = places(whole.exact().iter());
+        for hit in cut.possible() {
+            if places(std::iter::once(&hit.location)).is_subset(&proved) {
+                kept = kept.saturating_add(1);
+                assert_eq!(hit.why.detail(), Some(CUT_PROOF), "at reading {n}");
+            }
+        }
+    }
+    assert!(kept >= 1, "{kept}");
+}

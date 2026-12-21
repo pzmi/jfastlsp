@@ -15,9 +15,8 @@ mod given {
 
     use jfl_adapter_lsp::memory::{PipeReader, PipeWriter, pipe};
     use jfl_adapter_lsp::{Config, Ended, serve};
-    use jfl_composition::daemon::lsp::{Daemon, Failure, LINK_QUEUE, Session, link};
+    use jfl_composition::daemon::lsp::{Answer, Ask, Daemon, Failure, LINK_QUEUE, Session, link};
     use jfl_protocol::frame::FrameDecoder;
-    use jfl_protocol::messages::PositionParams;
     use jfl_protocol::{DocumentUri, WireEnvelope};
     use serde_json::{Value, json};
 
@@ -33,7 +32,8 @@ mod given {
     }
 
     /// A daemon that reports each call on `heard` and answers each definition with what the test
-    /// sends on `answers` (waiting for it).
+    /// sends on `answers` (waiting for it); every other method it answers `MethodNotFound`, as a
+    /// daemon of an older build does.
     pub(crate) struct StandIn {
         heard: SyncSender<Heard>,
         answers: Arc<Mutex<Receiver<Result<WireEnvelope, Failure>>>>,
@@ -56,13 +56,20 @@ mod given {
             let _ = self.heard.send(Heard::Close(uri.as_str().to_owned()));
         }
 
-        fn definition(
-            &mut self,
-            params: PositionParams,
-            _budget: std::time::Duration,
-        ) -> Result<WireEnvelope, Failure> {
+        fn ask(&mut self, ask: Ask, _budget: std::time::Duration) -> Result<Answer, Failure> {
+            let Ask::Definition(params) = ask else {
+                return Err(Failure {
+                    code: jfl_protocol::rpc::ErrorCode::MethodNotFound,
+                    message: "the stand-in answers definitions only".to_owned(),
+                });
+            };
             let _ = self.heard.send(Heard::Definition(params.line, params.col));
-            self.answers.lock().unwrap().recv().unwrap()
+            self.answers
+                .lock()
+                .unwrap()
+                .recv()
+                .unwrap()
+                .map(Answer::Envelope)
         }
     }
 
@@ -356,4 +363,28 @@ fn should_answer_content_modified_without_asking_when_a_change_does_not_fit_or_g
         assert!(client.heard.try_recv().is_err());
         client.finish();
     }
+}
+
+#[test]
+fn should_answer_request_failed_when_an_older_daemon_lacks_the_method() {
+    // given: a daemon that knows no `jfl/documentSymbols` (an older build still running)
+    let mut client = Client::start();
+
+    // when
+    client.send(
+        &json!({"jsonrpc": "2.0", "id": 4, "method": "textDocument/documentSymbol",
+        "params": {"textDocument": {"uri": MAIN}}}),
+    );
+    let answer = client.answer(&json!(4));
+
+    // then: RequestFailed naming what works today, never MethodNotFound for a method initialize
+    // offered
+    assert_eq!(answer["error"]["code"], -32803, "{answer}");
+    assert_eq!(
+        answer["error"]["message"],
+        jfl_composition::daemon::lsp::OLDER_DAEMON,
+        "{answer}"
+    );
+    assert!(!jfl_composition::daemon::lsp::OLDER_DAEMON.contains("daemon stop"));
+    client.finish();
 }

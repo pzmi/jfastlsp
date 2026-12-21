@@ -416,6 +416,7 @@ proptest! {
         let references = ReferencesParams {
             at: PositionParams { uri: DocumentUri::from(&uri), line, col, position_encoding: encoding, clamp: false },
             exact_only,
+            include_declaration: exact_only,
         };
         let change = notification::<DidChange>(DidChangeParams {
             uri: DocumentUri::from(&uri),

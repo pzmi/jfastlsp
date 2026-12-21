@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use jfl_application::queries::{
-    definition, document_symbols, hover, references, workspace_symbols,
+    definition, document_symbols, hover, implementations, references, workspace_symbols,
 };
 use jfl_application::syntax_indexer::GrammarId;
 use jfl_application::{
@@ -230,6 +230,26 @@ mod given {
             &QueryConfig::default(),
             ReferencesQuery::default(),
         )
+    }
+
+    /// The implementations at `position` of `answer`'s file.
+    pub(crate) fn impls(
+        service: &Service,
+        answer: &Answer,
+        position: Position,
+    ) -> Result<Envelope, QueryError> {
+        let clock = still();
+        let config = QueryConfig::default();
+        let deadline = ClockDeadline::new(&clock, config.references_budget);
+        block_on(implementations(
+            &pinned(answer),
+            &service.sources(),
+            position,
+            UTF16,
+            &config,
+            &deadline,
+            &QueryCache::new(resolvers()),
+        ))
     }
 
     /// The `(file name, line)` of every location of `envelope`, exact and possible.
@@ -2186,5 +2206,100 @@ fn should_answer_workspace_symbols_incomplete_when_a_kotlin_file_may_declare_one
     assert_eq!(
         kotlin.completeness.reasons(),
         [IncompleteReason::OtherLanguageSources { files: 1 }]
+    );
+}
+
+#[test]
+fn should_list_every_subtype_as_possible_when_no_tree_proves_a_supertype_clause() {
+    // given: Billing, extended in its package (PremiumBilling), in another (Discount) and by a
+    // member type there (Retry.Again); created with no class body twice
+    let world = World::new();
+    let mut service = world.service();
+    let billing = ask(&mut service, "billing/Billing.java");
+    let at = world.at("billing/Billing.java", "class Billing", 0, 6);
+
+    // when
+    let envelope = impls(&service, &billing, at).unwrap();
+
+    // then: no tree here, so nothing is proved; every subtype is a candidate, no creation is
+    assert!(envelope.exact().is_empty());
+    assert_eq!(
+        possible_places(&envelope),
+        [
+            ("PremiumBilling.java".to_owned(), 5),
+            ("Discount.java".to_owned(), 5),
+            ("Retry.java".to_owned(), 10),
+        ]
+    );
+    assert_eq!(
+        envelope.target().map(|t| t.symbol.to_string()),
+        Some("com.acme.billing.Billing".to_owned())
+    );
+    assert!(
+        !envelope
+            .incomplete_because()
+            .contains(&IncompleteReason::TargetUnresolved)
+    );
+}
+
+#[test]
+fn should_list_each_anonymous_class_when_an_abstract_method_s_implementations_are_asked() {
+    // given: AnonBase.run(), implemented only by three anonymous classes
+    let world = World::new();
+    let mut service = world.service();
+    let anon = ask(&mut service, "probe2/AnonBase.java");
+    let at = world.at("probe2/AnonBase.java", "void run", 0, 5);
+
+    // when
+    let envelope = impls(&service, &anon, at).unwrap();
+
+    // then
+    assert!(envelope.exact().is_empty());
+    assert_eq!(
+        possible_places(&envelope),
+        [
+            ("AnonNested.java".to_owned(), 9),
+            ("AnonNested.java".to_owned(), 22),
+            ("AnonNested.java".to_owned(), 35),
+        ]
+    );
+    assert!(envelope.possible().iter().all(|p| p.why.to_string()
+        == "matched by name and arity (an anonymous class may extend the type)"));
+}
+
+#[test]
+fn should_answer_no_implementation_when_the_target_is_a_field() {
+    // given
+    let world = World::new();
+    let mut service = world.service();
+    let billing = ask(&mut service, "billing/Billing.java");
+    let at = world.at("billing/Billing.java", "charged;", 0, 1);
+
+    // when
+    let envelope = impls(&service, &billing, at).unwrap();
+
+    // then
+    assert!(envelope.exact().is_empty() && envelope.possible().is_empty());
+    assert!(envelope.target().is_some());
+}
+
+#[test]
+fn should_say_why_when_the_implementations_target_is_not_resolved() {
+    // given: a call on a receiver of unknown type
+    let world = World::new();
+    let mut service = world.service();
+    let batch = ask(&mut service, "refs/Audit.java");
+    let at = world.at("refs/Audit.java", "postAll(1", 0, 1);
+
+    // when
+    let envelope = impls(&service, &batch, at).unwrap();
+
+    // then
+    assert!(envelope.target().is_none());
+    assert!(envelope.exact().is_empty());
+    assert!(
+        envelope
+            .incomplete_because()
+            .contains(&IncompleteReason::TargetUnresolved)
     );
 }

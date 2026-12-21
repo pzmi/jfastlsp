@@ -314,3 +314,21 @@ fn should_read_clamp_as_false_when_it_is_absent_and_write_it_only_when_true() {
     assert_eq!(serde_json::to_string(&read_absent).unwrap(), absent);
     assert_eq!(serde_json::to_string(&read_set).unwrap(), set);
 }
+
+#[test]
+fn should_read_include_declaration_as_false_when_it_is_absent_and_write_it_only_when_true() {
+    // given
+    let absent = r#"{"uri":"file:///w/A.java","line":1,"col":2,"position_encoding":"utf-16","exact_only":false}"#;
+    let set = r#"{"uri":"file:///w/A.java","line":1,"col":2,"position_encoding":"utf-16","exact_only":false,"include_declaration":true}"#;
+
+    // when
+    let read_absent: jfl_protocol::messages::ReferencesParams =
+        serde_json::from_str(absent).unwrap();
+    let read_set: jfl_protocol::messages::ReferencesParams = serde_json::from_str(set).unwrap();
+
+    // then
+    assert!(!read_absent.include_declaration);
+    assert!(read_set.include_declaration);
+    assert_eq!(serde_json::to_string(&read_absent).unwrap(), absent);
+    assert_eq!(serde_json::to_string(&read_set).unwrap(), set);
+}

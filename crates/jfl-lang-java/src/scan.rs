@@ -785,9 +785,598 @@ pub(crate) fn identifiers(text: &str, range: ByteRange, name: &str) -> Vec<ByteR
     out
 }
 
+/// Whether the instance creation whose type name ends at `name_end` (`new T(…)`) opens a class
+/// body (`new T(…) { … }`, an anonymous class): `Some(true)` or `Some(false)` when the text says
+/// so plainly, `None` when it cannot tell (a comment or a text block inside, type arguments it
+/// does not follow, the end of the text). Every unsure case is `None`, which an implementations
+/// answer keeps as a candidate: only a creation proved to have no body is left out.
+///
+/// Pinned by: `scan::tests::should_tell_an_anonymous_class_only_when_the_text_is_plain`.
+pub(crate) fn opens_class_body(text: &str, name_end: usize) -> Option<bool> {
+    let bytes = text.as_bytes();
+    let mut at = skip_space(bytes, name_end);
+    if byte(bytes, at) == Some(b'<') {
+        let mut depth = 0_usize;
+        loop {
+            match byte(bytes, at)? {
+                b'<' => depth = depth.saturating_add(1),
+                b'>' => {
+                    depth = depth.checked_sub(1)?;
+                    if depth == 0 {
+                        at = at.saturating_add(1);
+                        break;
+                    }
+                }
+                b'/' | b'"' | b'\'' | b'(' | b')' | b'{' | b'}' | b';' => return None,
+                _ => {}
+            }
+            at = at.saturating_add(1);
+        }
+        at = skip_space(bytes, at);
+    }
+    match byte(bytes, at)? {
+        b'(' => {}
+        // An array creation or an initializer: no class body.
+        b'[' => return Some(false),
+        _ => return None,
+    }
+    let close = skip_parens(text, at)?;
+    let inside = bytes.get(at..close)?;
+    // A comment may hold an unbalanced parenthesis; a text block, quotes `skip_string` reads
+    // otherwise. Either leaves the end of the arguments unknown.
+    if inside.windows(2).any(|w| w == b"//" || w == b"/*")
+        || inside.windows(3).any(|w| w == b"\"\"\"")
+    {
+        return None;
+    }
+    match byte(bytes, skip_space(bytes, close))? {
+        b'{' => Some(true),
+        b'/' => None,
+        _ => Some(false),
+    }
+}
+
+/// What the code before a type use says of it as a supertype ([`Code::supertype_clause`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Clause {
+    /// Plainly not in a class's `extends` or `implements` clause, by one of the contexts the
+    /// reader knows: a parameter's, a field's or a variable's type (after `(`, `;`, `{`, `}`, a
+    /// modifier), a type argument (after `<` or a list in one), a type parameter's bound
+    /// (`<T extends`, `& X`), a wildcard's (`? extends`), a cast, `throws`, `instanceof`, an
+    /// import.
+    No,
+    /// In the `extends` or `implements` clause of the class, interface, enum or record whose name
+    /// spans these bytes.
+    Of(usize, usize),
+    /// Any other text (a construct the reader does not follow, a Unicode escape in the code, a
+    /// clause longer than [`CLAUSE_WINDOW`]): a caller keeps the use as a candidate.
+    Unsure,
+}
+
+/// The furthest the reader looks back from a use, in bytes: past it the answer is
+/// [`Clause::Unsure`], so a file of long lists costs each use at most this much, never the
+/// length of the list.
+pub(crate) const CLAUSE_WINDOW: usize = 2048;
+
+/// The words before a type use that say it is in no supertype clause: modifiers, statement and
+/// declaration keywords, and `module-info`'s. Any other word before a use is [`Clause::Unsure`].
+const NOT_A_CLAUSE: [&[u8]; 33] = [
+    b"final",
+    b"static",
+    b"public",
+    b"private",
+    b"protected",
+    b"abstract",
+    b"transient",
+    b"volatile",
+    b"synchronized",
+    b"native",
+    b"default",
+    b"strictfp",
+    b"return",
+    b"new",
+    b"throws",
+    b"throw",
+    b"instanceof",
+    b"case",
+    b"import",
+    b"permits",
+    b"super",
+    b"yield",
+    b"else",
+    b"do",
+    b"assert",
+    b"requires",
+    b"exports",
+    b"opens",
+    b"uses",
+    b"provides",
+    b"with",
+    b"to",
+    b"transitive",
+];
+
+/// A file's code for the backward readings: its bytes with every comment and the inside of every
+/// literal blanked to spaces (newlines kept), so whatever a comment or a string holds never reads
+/// as code, read forward once from the file's start, where nothing is ambiguous.
+pub(crate) struct Code {
+    bytes: Vec<u8>,
+    /// A backslash outside every literal: a Unicode escape, which may spell any byte of the code
+    /// (JLS 3.3), so no reading of this file is plain.
+    escapes: bool,
+}
+
+impl Code {
+    /// The code of `text`.
+    ///
+    /// Pinned by: `scan::tests::should_blank_comments_and_literals_when_code_is_read`.
+    pub(crate) fn new(text: &str) -> Self {
+        let mut bytes = text.as_bytes().to_vec();
+        let mut escapes = false;
+        let mut at = 0_usize;
+        let blank = |bytes: &mut [u8], from: usize, to: usize| {
+            for b in bytes.iter_mut().take(to).skip(from) {
+                if *b != b'\n' {
+                    *b = b' ';
+                }
+            }
+        };
+        let is = |bytes: &[u8], at: usize, s: &[u8]| {
+            bytes.get(at..at.saturating_add(s.len())) == Some(s)
+        };
+        while let Some(b) = byte(&bytes, at) {
+            let len = bytes.len();
+            let next = at.saturating_add(1);
+            if is(&bytes, at, b"//") {
+                let end = bytes
+                    .iter()
+                    .skip(at)
+                    .position(|&c| c == b'\n')
+                    .map_or(len, |p| at.saturating_add(p));
+                blank(&mut bytes, at, end);
+                at = end;
+            } else if is(&bytes, at, b"/*") {
+                let end = bytes
+                    .windows(2)
+                    .skip(at.saturating_add(2))
+                    .position(|w| w == b"*/")
+                    .map_or(len, |p| {
+                        at.saturating_add(2).saturating_add(p).saturating_add(2)
+                    });
+                blank(&mut bytes, at, end);
+                at = end;
+            } else if is(&bytes, at, b"\"\"\"") {
+                let mut end = at.saturating_add(3);
+                while end < len && !is(&bytes, end, b"\"\"\"") {
+                    end = end.saturating_add(if byte(&bytes, end) == Some(b'\\') {
+                        2
+                    } else {
+                        1
+                    });
+                }
+                let end = end.saturating_add(3).min(len);
+                blank(&mut bytes, at.saturating_add(1), end.saturating_sub(1));
+                at = end;
+            } else if b == b'"' || b == b'\'' {
+                let mut end = next;
+                while let Some(c) = byte(&bytes, end) {
+                    if c == b || c == b'\n' {
+                        break;
+                    }
+                    end = end.saturating_add(if c == b'\\' { 2 } else { 1 });
+                }
+                let end = end.min(len);
+                blank(&mut bytes, next, end);
+                at = end.saturating_add(1);
+            } else {
+                escapes |= b == b'\\';
+                at = next;
+            }
+        }
+        Self { bytes, escapes }
+    }
+
+    /// Whether the type use starting at `start` is a supertype in a class's `extends` or
+    /// `implements` clause, and of which class: read backwards past the use's qualifier, the
+    /// supertypes and type annotations before it in the list, to the keyword, then past an
+    /// `extends` before an `implements`, the class's record header and type parameters, to its
+    /// name and its `class`, `interface`, `enum` or `record`. A summary leaves local classes out
+    /// (IDX-07), so this is how an implementations answer finds them. The reading is an
+    /// allowlist: only the contexts [`Clause::No`] names are `No`; anything else it does not
+    /// follow is [`Clause::Unsure`], which the answer keeps as a candidate, never as nothing.
+    ///
+    /// Pinned by: `scan::tests::should_find_the_class_of_a_supertype_clause_only_when_the_text_is_plain`
+    /// and `::should_be_unsure_when_a_clause_is_longer_than_the_window`.
+    pub(crate) fn supertype_clause(&self, start: usize) -> Clause {
+        if self.escapes {
+            return Clause::Unsure;
+        }
+        // The window, begun where no word is cut.
+        let mut floor = start.saturating_sub(CLAUSE_WINDOW);
+        while floor > 0 && floor < start && byte(&self.bytes, floor).is_some_and(is_ident_byte) {
+            floor = floor.saturating_add(1);
+        }
+        let Some(window) = self.bytes.get(floor..) else {
+            return Clause::Unsure;
+        };
+        match clause(window, start.saturating_sub(floor)) {
+            Some(Clause::Of(from, to)) => {
+                Clause::Of(from.saturating_add(floor), to.saturating_add(floor))
+            }
+            Some(other) => other,
+            None => Clause::Unsure,
+        }
+    }
+
+    /// The names (byte ranges) of every class, interface, enum and record the code declares, by
+    /// the word before them; `None` when the file has a Unicode escape, which may spell one.
+    ///
+    /// Pinned by: `scan::tests::should_name_every_declared_class_when_the_code_is_plain`.
+    pub(crate) fn declared_names(&self) -> Option<Vec<(usize, usize)>> {
+        if self.escapes {
+            return None;
+        }
+        let b = &self.bytes;
+        let mut names = Vec::new();
+        let mut at = 0_usize;
+        while at < b.len() {
+            if !byte(b, at).is_some_and(is_ident_byte) {
+                at = at.saturating_add(1);
+                continue;
+            }
+            let end = ident_end(b, at);
+            let after_dot = skip_space_back(b, at)
+                .checked_sub(1)
+                .and_then(|p| byte(b, p))
+                == Some(b'.');
+            if matches!(
+                b.get(at..end),
+                Some(b"class" | b"interface" | b"enum" | b"record")
+            ) && !after_dot
+            {
+                let name = skip_space(b, end);
+                let name_end = ident_end(b, name);
+                if name_end > name && !byte(b, name).is_some_and(|c| c.is_ascii_digit()) {
+                    names.push((name, name_end));
+                }
+            }
+            at = end;
+        }
+        Some(names)
+    }
+
+    /// Whether the code opens a brace in `from..to`: everywhere in a file with a Unicode escape
+    /// in its code, since `\u007b` is a brace once the escape is decoded (JLS 3.3).
+    ///
+    /// Pinned by: `scan::tests::should_see_a_brace_when_the_file_has_a_unicode_escape`.
+    pub(crate) fn opens_brace(&self, from: usize, to: usize) -> bool {
+        if self.escapes {
+            return true;
+        }
+        self.bytes
+            .get(from..to.min(self.bytes.len()))
+            .is_none_or(|s| s.contains(&b'{'))
+    }
+}
+
+/// Before `end`, past one type as written in a supertype list (`a.b.C<D, E<F>>`): its start, or
+/// `None` when the code is not that plainly.
+fn type_back(text: &[u8], end: usize) -> Option<usize> {
+    let mut at = skip_space_back(text, end);
+    if byte(text, at.checked_sub(1)?) == Some(b'>') {
+        let mut depth = 0_usize;
+        loop {
+            at = at.checked_sub(1)?;
+            match byte(text, at)? {
+                b'>' => depth = depth.saturating_add(1),
+                b'<' => {
+                    depth = depth.checked_sub(1)?;
+                    if depth == 0 {
+                        break;
+                    }
+                }
+                b'"' | b'\'' | b'(' | b')' | b'{' | b'}' | b';' | b'@' => return None,
+                _ => {}
+            }
+        }
+        at = skip_space_back(text, at);
+    }
+    qualified_back(text, at)
+}
+
+/// Before `end`, past one dotted name (`a.b.C`): its start.
+fn qualified_back(text: &[u8], end: usize) -> Option<usize> {
+    let mut start = ident_back(text, end)?;
+    loop {
+        let before = skip_space_back(text, start);
+        if byte(text, before.checked_sub(1)?) != Some(b'.') {
+            return Some(start);
+        }
+        start = ident_back(text, skip_space_back(text, before.checked_sub(1)?))?;
+    }
+}
+
+/// Back from `end` past one balanced group closed at `end - 1` by `close` and opened by `open`:
+/// the group's start, or `None` when the code is not plain (a brace, a statement's end, the
+/// window's start). A literal's inside is blank in [`Code`], so its quotes are passed over.
+fn group_back(text: &[u8], end: usize, open: u8, close: u8) -> Option<usize> {
+    let mut at = end;
+    let mut depth = 0_usize;
+    loop {
+        at = at.checked_sub(1)?;
+        match byte(text, at)? {
+            b if b == close => depth = depth.saturating_add(1),
+            b if b == open => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(at);
+                }
+            }
+            b'{' | b'}' | b';' => return None,
+            _ => {}
+        }
+    }
+}
+
+/// Before `end`, past a type annotation (`@a.Ann`, `@Ann(x = 1)`) ending there: its `@`'s offset,
+/// or `None` when no annotation ends there.
+fn annotation_back(text: &[u8], end: usize) -> Option<usize> {
+    let mut at = skip_space_back(text, end);
+    if byte(text, at.checked_sub(1)?) == Some(b')') {
+        at = skip_space_back(text, group_back(text, at, b'(', b')')?);
+    }
+    let name = qualified_back(text, at)?;
+    let at = skip_space_back(text, name).checked_sub(1)?;
+    (byte(text, at) == Some(b'@')).then_some(at)
+}
+
+/// [`Code::supertype_clause`] over a window of code (`None`: [`Clause::Unsure`]).
+fn clause(b: &[u8], start: usize) -> Option<Clause> {
+    // The qualifier of a qualified use (`a.b.Shape` when the site is `Shape`).
+    let mut at = start;
+    loop {
+        let before = skip_space_back(b, at);
+        let dot = before.checked_sub(1)?;
+        if byte(b, dot) != Some(b'.') {
+            at = before;
+            break;
+        }
+        at = ident_back(b, skip_space_back(b, dot))?;
+    }
+    // The type annotations and supertypes before it in the list, to the keyword.
+    let mut listed = false;
+    let keyword = loop {
+        let prev = at.checked_sub(1)?;
+        match byte(b, prev)? {
+            b',' => {
+                at = skip_space_back(b, type_back(b, prev)?);
+                listed = true;
+            }
+            b'<' | b'(' | b'?' | b'&' | b'=' | b';' | b'{' | b'}' | b'>' | b'[' | b']' | b':'
+            | b'!' | b'|' | b'+' | b'-' | b'*' | b'/' | b'%' | b'^' | b'~' | b'@' => {
+                return Some(Clause::No);
+            }
+            b')' => at = skip_space_back(b, annotation_back(b, at)?),
+            c if is_ident_byte(c) => {
+                if let Some(annotation) = annotation_back(b, at) {
+                    at = skip_space_back(b, annotation);
+                    continue;
+                }
+                let word_start = ident_back(b, at)?;
+                let word = b.get(word_start..at)?;
+                if word == b"extends" || word == b"implements" {
+                    at = word_start;
+                    break word;
+                }
+                // In a list of types only a keyword or an annotation comes before an element: a
+                // word there makes the element a name, as in a parameter list.
+                return (listed || NOT_A_CLAUSE.contains(&word)).then_some(Clause::No);
+            }
+            _ => return None,
+        }
+    };
+    // An `extends` before an `implements`, then the class's record header and type parameters,
+    // then its name and keyword.
+    at = skip_space_back(b, at);
+    let mut prev = byte(b, at.checked_sub(1)?)?;
+    if prev == b'?' {
+        return Some(Clause::No);
+    }
+    if keyword == b"implements"
+        && let Some(base) = type_back(b, at)
+        && let base_end = skip_space_back(b, base)
+        && let Some(word) = ident_back(b, base_end)
+        && b.get(word..base_end) == Some(b"extends")
+    {
+        at = skip_space_back(b, word);
+        prev = byte(b, at.checked_sub(1)?)?;
+    }
+    if prev == b')' {
+        at = skip_space_back(b, group_back(b, at, b'(', b')')?);
+        prev = byte(b, at.checked_sub(1)?)?;
+    }
+    if prev == b'>' {
+        at = skip_space_back(b, group_back(b, at, b'<', b'>')?);
+    }
+    let name_end = at;
+    let name_start = ident_back(b, name_end)?;
+    let keyword_end = skip_space_back(b, name_start);
+    match byte(b, keyword_end.checked_sub(1)?)? {
+        // A type parameter's bound: `<T extends Shape>`, `<K, T extends Shape>`.
+        b'<' | b',' => Some(Clause::No),
+        c if is_ident_byte(c) => {
+            let word = b.get(ident_back(b, keyword_end)?..keyword_end)?;
+            matches!(word, b"class" | b"interface" | b"enum" | b"record")
+                .then_some(Clause::Of(name_start, name_end))
+        }
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn should_find_the_class_of_a_supertype_clause_only_when_the_text_is_plain() {
+        // given: each text with the use of `Shape` asked about (the last one)
+        let cases: [(&str, Clause); 33] = [
+            ("{ class Local implements Shape {", Clause::Of(8, 13)),
+            (
+                "{ record R(int x) implements Comparable<R>, Shape {",
+                Clause::Of(9, 10),
+            ),
+            (
+                "{ class L<T extends Number> extends a.b.Shape {",
+                Clause::Of(8, 9),
+            ),
+            ("{ interface I extends A, Shape {", Clause::Of(12, 13)),
+            ("{ enum E implements Op<X, Y>, Shape {", Clause::Of(7, 8)),
+            (
+                "{ class Local extends Base implements Shape {",
+                Clause::Of(8, 13),
+            ),
+            (
+                "{ class Local extends Base<T> implements Shape {",
+                Clause::Of(8, 13),
+            ),
+            (
+                "{ class L<T> extends Base<T> implements A, Shape {",
+                Clause::Of(8, 9),
+            ),
+            (
+                "{ non-sealed class L extends B implements Shape {",
+                Clause::Of(19, 20),
+            ),
+            (
+                "{ class Local // a local shape\n implements Shape {",
+                Clause::Of(8, 13),
+            ),
+            (
+                "{ class L implements\n // the one\n Shape {",
+                Clause::Of(8, 9),
+            ),
+            ("{ class L implements /* c */ Shape {", Clause::Of(8, 9)),
+            ("{ class L implements @Ann Shape {", Clause::Of(8, 9)),
+            ("{ class L implements @a.Ann Shape {", Clause::Of(8, 9)),
+            ("{ class L implements @a.b.Ann X, Shape {", Clause::Of(8, 9)),
+            ("{ class L implements @A(1) X, Shape {", Clause::Of(8, 9)),
+            (
+                "{ record R(@Size(max = 1, message = \"x\") String s) implements Shape {",
+                Clause::Of(9, 10),
+            ),
+            ("{ class L \\u0069mplements Shape {", Clause::Unsure),
+            ("{ class L implements Outer<X>.Shape {", Clause::Unsure),
+            ("{ class L wraps Shape {", Clause::Unsure),
+            ("void m(Shape s) {", Clause::No),
+            ("void m(int a, Shape s) {", Clause::No),
+            ("List<? extends Shape> all;", Clause::No),
+            ("<T extends Shape> void m() {", Clause::No),
+            ("class A<K, T extends Shape> {", Clause::No),
+            ("<T extends A & Shape> void m() {", Clause::No),
+            ("Map<K, Shape> m;", Clause::No),
+            ("final Shape s = null;", Clause::No),
+            ("{ Shape s;", Clause::No),
+            ("{ @Nullable Shape s;", Clause::No),
+            ("void m() throws A, Shape {", Clause::No),
+            ("x = (Shape) y;", Clause::No),
+            ("Shape s;", Clause::Unsure),
+        ];
+
+        // when
+        let got: Vec<Clause> = cases
+            .iter()
+            .map(|(text, _)| Code::new(text).supertype_clause(text.rfind("Shape").unwrap()))
+            .collect();
+
+        // then
+        let expected: Vec<Clause> = cases.iter().map(|(_, c)| *c).collect();
+        assert_eq!(got, expected);
+    }
+
+    #[test]
+    fn should_be_unsure_when_a_clause_is_longer_than_the_window() {
+        // given: a local class whose list puts the use further back than the window, and one
+        // just inside it
+        let list = |n: usize| format!("{{ class L implements {}Shape {{", "Other, ".repeat(n));
+        let far = list(CLAUSE_WINDOW / 7 + 1);
+        let near = list(CLAUSE_WINDOW / 7 - 10);
+
+        // when
+        let got = [&far, &near].map(|t| Code::new(t).supertype_clause(t.rfind("Shape").unwrap()));
+
+        // then
+        assert_eq!(got, [Clause::Unsure, Clause::Of(8, 9)]);
+    }
+
+    #[test]
+    fn should_blank_comments_and_literals_when_code_is_read() {
+        // given
+        let text = "a /* b */ c // d\n\"e\\\"f\" 'g' \"\"\"\nh\n\"\"\" i";
+
+        // when
+        let code = Code::new(text);
+
+        // then: the same length, newlines kept, only code left
+        assert_eq!(
+            String::from_utf8(code.bytes).unwrap(),
+            "a         c     \n\"    \" ' ' \"  \n \n  \" i"
+        );
+        assert!(!code.escapes);
+        assert!(Code::new("class \\u0041 {}").escapes);
+    }
+
+    #[test]
+    fn should_see_a_brace_when_the_file_has_a_unicode_escape() {
+        // given: a block opened by an escape, and the same text written plainly with no brace
+        let escaped = "class H implements T \\u007b \\u007b class L extends T {} \\u007d }";
+        let plain = "class H implements T  class L extends T {} }";
+        let to = |text: &str| text.find("class L").unwrap();
+        // when
+        let seen = Code::new(escaped).opens_brace(7, to(escaped));
+        let unseen = Code::new(plain).opens_brace(7, to(plain));
+        // then
+        assert_eq!((seen, unseen), (true, false));
+    }
+
+    #[test]
+    fn should_name_every_declared_class_when_the_code_is_plain() {
+        // given
+        let text = "class A { void m() { record R(int x) {} Object o = A.class; // class C\n enum E {} } }";
+
+        // when
+        let names = Code::new(text).declared_names().unwrap();
+
+        // then
+        let spans: Vec<&str> = names.iter().map(|&(s, e)| &text[s..e]).collect();
+        assert_eq!(spans, ["A", "R", "E"]);
+        assert_eq!(Code::new("class \\u0041 {}").declared_names(), None);
+    }
+
+    #[test]
+    fn should_tell_an_anonymous_class_only_when_the_text_is_plain() {
+        // given: each text with the end of `T`'s name after `new `
+        let cases = [
+            ("new T() {}", Some(true)),
+            ("new T(a, b)\n    { void m() {} }", Some(true)),
+            ("new T<String>(x) {", Some(true)),
+            ("new T<Map<K, V>>(f(1), \")\") {", Some(true)),
+            ("new T();", Some(false)),
+            ("new T(a).run();", Some(false)),
+            ("new T[3];", Some(false)),
+            ("new T(/* ) */ a) {}", None),
+            ("new T(a) // {\n;", None),
+            ("new T(\"\"\"\n)\n\"\"\") {", None),
+            ("new T(a", None),
+            ("new T", None),
+        ];
+        for (text, want) in cases {
+            // when
+            let got = opens_class_body(text, 5);
+            // then
+            assert_eq!(got, want, "{text}");
+        }
+    }
 
     fn at(text: &str, needle: &str) -> usize {
         text.find(needle).unwrap()

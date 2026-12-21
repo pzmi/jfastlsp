@@ -410,6 +410,20 @@ pub enum IncompleteReason {
         /// How many files.
         files: u32,
     },
+    /// Declarations matched that have no symbol identity the wire can carry (`jfl/symbols`
+    /// lists a symbol by its `SymbolId`), so they are left out: not a cap, which
+    /// [`IncompleteReason::ResultsCapped`] says (LSP-03).
+    SymbolsUnaddressed {
+        /// How many were left out.
+        count: u32,
+    },
+    /// Files hold a use of the type in a supertype clause the code does not show plainly, and a
+    /// Unicode escape that may spell a class's declaration, so the local classes below it cannot
+    /// be followed (implementations, LSP-03).
+    LocalClassesUnfollowed {
+        /// How many files.
+        files: u32,
+    },
 }
 
 /// The plan's wording: `module :payments not indexed`, `deadline`.
@@ -467,6 +481,16 @@ impl fmt::Display for IncompleteReason {
             Self::OtherLanguageSources { files } => {
                 write!(f, "{files} files in other JVM languages not indexed")
             }
+            Self::SymbolsUnaddressed { count } => {
+                write!(
+                    f,
+                    "{count} matching declarations have no symbol id and are not listed"
+                )
+            }
+            Self::LocalClassesUnfollowed { files } => write!(
+                f,
+                "local classes of {files} files could not be followed (a Unicode escape)"
+            ),
         }
     }
 }

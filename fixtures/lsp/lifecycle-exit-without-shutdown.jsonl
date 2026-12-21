@@ -3,5 +3,5 @@
 {"send": {"jsonrpc": "2.0", "method": "initialized", "params": {}}}
 {"send": {"jsonrpc": "2.0", "method": "exit"}}
 {"send": {"jsonrpc": "2.0", "id": 2, "method": "shutdown"}}
-{"expect": {"jsonrpc": "2.0", "id": 1, "result": {"capabilities": {"positionEncoding": "utf-16", "textDocumentSync": {"openClose": true, "change": 2}, "definitionProvider": true}, "serverInfo": {"name": "jfl", "version": "<any>"}}}}
+{"expect": {"jsonrpc": "2.0", "id": 1, "result": {"capabilities": {"positionEncoding": "utf-16", "textDocumentSync": {"openClose": true, "change": 2}, "definitionProvider": true, "referencesProvider": true, "hoverProvider": true, "documentSymbolProvider": true, "implementationProvider": true}, "serverInfo": {"name": "jfl", "version": "<any>"}}}}
 {"exit": 1}

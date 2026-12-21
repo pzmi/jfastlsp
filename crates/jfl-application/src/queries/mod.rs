@@ -36,6 +36,7 @@
 //! owner the rules found, never a same-name member of another type. A target is named only with
 //! its location.
 
+mod implementations;
 mod references;
 pub mod snapshot;
 mod symbols;
@@ -62,6 +63,7 @@ use crate::views::{FileSeen, Published};
 
 use snapshot::{Cursor, FileEntry, Hit, Lookup, Outcome, Snapshot, Unproved};
 
+pub use implementations::implementations;
 pub use references::{ReferenceCounts, ReferencesQuery, references};
 pub use symbols::{
     DocumentSymbol, DocumentSymbols, MAX_QUERY_BYTES, SymbolFilter, SymbolQuery, Symbols,
@@ -1057,7 +1059,7 @@ fn describe(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::resolver::{FileFacts, NameResolver, Reach};
+    use crate::resolver::{Clause, FileFacts, NameResolver, NameResolvers, Reach, TypeUses};
     use jfl_domain::{
         Arity, ByteOffset, DeclId, DeclarationInput, Digest, KeyHasher, Modifiers, RefShape,
         ReferenceSite, SummaryBuilder, SyntaxInputs,
@@ -1145,6 +1147,35 @@ mod tests {
         fn documentation(&self, comment: &str) -> String {
             comment.to_owned()
         }
+
+        fn opens_class_body(&self, _: &str, _: usize) -> Option<bool> {
+            None
+        }
+
+        fn type_uses(&self, _: &str) -> Box<dyn TypeUses> {
+            Box::new(Unplain)
+        }
+
+        fn same_parameters(&self, _: &Lookup<'_>, _: Hit, _: Hit) -> bool {
+            false
+        }
+    }
+
+    /// [`Lying`]'s reading of a file's code: nothing in it is plain.
+    struct Unplain;
+
+    impl TypeUses for Unplain {
+        fn supertype_clause(&self, _: usize) -> Clause {
+            Clause::Unsure
+        }
+
+        fn declared_names(&self) -> Option<Vec<ByteRange>> {
+            None
+        }
+
+        fn opens_brace(&self, _: usize, _: usize) -> bool {
+            true
+        }
     }
 
     /// One file declaring classes `A` and `B`, with a type use of `A` at 40.
@@ -1223,6 +1254,64 @@ mod tests {
                 "{claim:?} admitted: {admitted:?}"
             );
         }
+    }
+
+    #[test]
+    fn should_drop_a_header_proof_when_it_names_a_declaration_of_another_name() {
+        // given: a header site of `A`, and a resolver that proves it to `B`, then to `A`
+        let (snapshot, site) = tables();
+        let syntax = SiteSyntax {
+            form: crate::syntax_indexer::SiteForm::Type,
+            around: vec![crate::syntax_indexer::Around::Unit],
+            shadowed: false,
+        };
+        let lookup = Lookup::new(&snapshot, None);
+        let other = Hit {
+            file: 0,
+            decl: DeclId(1),
+        };
+        let named = Hit {
+            file: 0,
+            decl: DeclId(0),
+        };
+        // when
+        let lied =
+            implementations::header_proof(&Lying { claim: other }, &lookup, 0, &site, &syntax);
+        let proved =
+            implementations::header_proof(&Lying { claim: named }, &lookup, 0, &site, &syntax);
+        // then
+        assert_eq!((lied, proved), (None, Some(named)));
+    }
+
+    /// A set of resolvers with none wired.
+    #[derive(Debug)]
+    struct NoResolvers;
+
+    impl NameResolvers for NoResolvers {
+        fn resolver(&self, _: Language) -> Option<&dyn NameResolver> {
+            None
+        }
+    }
+
+    #[test]
+    fn should_read_nothing_plainly_when_a_file_s_language_has_no_resolver() {
+        // given: a local class whose clause any Java reading shows plainly
+        let source = "class H {\n  void m() {\n    class L extends B implements S {}\n  }\n}\n";
+        let text = FileText::new(Language::Java, source.to_owned()).unwrap();
+        let uses = source
+            .match_indices(['B', 'S'])
+            .map(|(at, _)| at)
+            .collect::<Vec<_>>();
+        // when
+        let (rules, code) = implementations::reading(&NoResolvers, &text);
+        // then: no proof, every use a candidate, and the file's local classes unfollowed
+        assert!(rules.is_none());
+        assert!(
+            uses.iter()
+                .all(|&at| code.supertype_clause(at) == Clause::Unsure)
+        );
+        assert_eq!(code.declared_names(), None);
+        assert!(code.opens_brace(0, source.len()));
     }
 
     #[test]

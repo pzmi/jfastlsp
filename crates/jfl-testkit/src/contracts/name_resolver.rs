@@ -22,11 +22,26 @@
 //!   by its `Lookup`'s cut, never something else);
 //! - a target the resolver cannot see may be used without its name (`implicit_uses`), so the
 //!   references query withdraws `complete` rather than trusting a scan by name;
-//! - `facts` is a function of the summary: the same summary gets the same facts.
+//! - `facts` is a function of the summary: the same summary gets the same facts;
+//! - a use the summary records as a supertype of a type (the one site of that name in the type's
+//!   header), and a local class's supertypes in a literal text, are read in that type's supertype
+//!   clause or as unsure, never as in no clause or in another's: else the implementations query
+//!   (LSP-03) would drop a real subtype's use;
+//! - the names a file declares (`TypeUses::declared_names`), when plain, include every type its
+//!   summary holds, and (in a literal text) a local class in a method body, which no summary
+//!   holds and which is what the query follows: else a class below it would be unfollowed;
+//! - a block a literal text opens between two offsets is seen (`TypeUses::opens_brace`), one
+//!   opened by a Unicode escape included: else a use in a found type's body would be taken for
+//!   one in its header and skipped;
+//! - a creation with a class body is never read as one without (`opens_class_body`, literal
+//!   texts): else an anonymous class would be dropped;
+//! - methods proved to take the same parameters (`same_parameters`, which admits an override as
+//!   `exact`) list the same parameter types.
 //!
 //! What the suite cannot check is whether a language's rules are its language's: that `facts`
 //! names every file whose members a generator adds, that `reach` and `may_use` drop only sites
-//! that cannot use the target, and that a proof is the declaration the compiler binds. Those
+//! that cannot use the target, that a proof is the declaration the compiler binds, and that a
+//! use read as in no supertype clause is in none. Those
 //! are the language's own tests' (for Java: `jfl-lang-java`'s tests and `jfl-composition`'s
 //! javac differential, `tests/definitions/`).
 //!
@@ -37,7 +52,7 @@ use std::sync::Arc;
 
 use jfl_application::INDEXED_LANGUAGES;
 use jfl_application::queries::snapshot::{FileEntry, Hit, Lookup, Outcome, Snapshot};
-use jfl_application::resolver::{NameResolver, Reach};
+use jfl_application::resolver::{Clause, NameResolver, Reach};
 use jfl_application::syntax_indexer::{Around, SiteForm, SiteSyntax};
 use jfl_domain::{
     ByteOffset, ByteRange, DeclId, DeclKind, Digest, RefShape, ReferenceSite, RelPath,
@@ -75,7 +90,7 @@ pub fn check(resolver: &dyn NameResolver) -> Vec<Violation> {
             }];
         }
     };
-    let cases: [(&'static str, Case); 10] = [
+    let cases: [(&'static str, Case); 16] = [
         ("names_an_indexed_language", names_an_indexed_language),
         (
             "binds_only_declarations_of_the_name",
@@ -106,6 +121,24 @@ pub fn check(resolver: &dyn NameResolver) -> Vec<Violation> {
         (
             "decides_facts_from_the_summary_alone",
             decides_facts_from_the_summary_alone,
+        ),
+        (
+            "reads_recorded_supertypes_in_their_clause",
+            reads_recorded_supertypes_in_their_clause,
+        ),
+        (
+            "declares_every_type_the_summary_holds",
+            declares_every_type_the_summary_holds,
+        ),
+        ("declares_its_local_classes", declares_its_local_classes),
+        ("sees_the_blocks_it_opens", sees_the_blocks_it_opens),
+        (
+            "keeps_creations_with_a_class_body",
+            keeps_creations_with_a_class_body,
+        ),
+        (
+            "proves_the_same_parameters_only_for_one_list",
+            proves_the_same_parameters_only_for_one_list,
         ),
     ];
     cases
@@ -508,6 +541,232 @@ fn finds_identifiers_by_their_text(
     report(problems)
 }
 
+/// Every file of the tables with its text, in file order.
+fn texts(snapshot: &Snapshot) -> Result<Vec<(u32, String)>, String> {
+    let corpus = golden::corpus(PROJECT)?;
+    let mut out = Vec::new();
+    for (at, f) in snapshot.files().iter().enumerate() {
+        let file = u32::try_from(at).map_err(|e| e.to_string())?;
+        let want = format!("{PROJECT}/{}", f.path.as_str());
+        let bytes = corpus
+            .iter()
+            .find(|t| t.path == want)
+            .map(|t| t.bytes.clone())
+            .ok_or_else(|| format!("{want}: no text"))?;
+        out.push((file, String::from_utf8(bytes).map_err(|e| e.to_string())?));
+    }
+    Ok(out)
+}
+
+fn offset(at: ByteOffset) -> Result<usize, String> {
+    usize::try_from(at.get()).map_err(|e| e.to_string())
+}
+
+fn reads_recorded_supertypes_in_their_clause(
+    resolver: &dyn NameResolver,
+    snapshot: &Snapshot,
+) -> Result<(), String> {
+    let mut problems = Vec::new();
+    let mut read = 0_usize;
+    for (file, text) in texts(snapshot)? {
+        let Some(f) = snapshot.file(file) else {
+            continue;
+        };
+        let code = resolver.type_uses(&text);
+        for (_, d) in f.summary.declarations() {
+            if !d.kind.is_type() {
+                continue;
+            }
+            // The header: from the type's name to its body's brace.
+            let from = offset(d.name_range.end())?;
+            let to = text
+                .get(from..)
+                .and_then(|rest| rest.find('{'))
+                .and_then(|brace| from.checked_add(brace))
+                .unwrap_or(from);
+            for written in f.summary.list(d.supertypes) {
+                let bare = written.split('<').next().unwrap_or(written);
+                let name = bare.rsplit('.').next().unwrap_or(bare);
+                let mut in_header = Vec::new();
+                for site in f.summary.references() {
+                    let start = offset(site.range.start())?;
+                    if site.shape == RefShape::TypeUse
+                        && f.summary.str(site.name) == name
+                        && (from..to).contains(&start)
+                    {
+                        in_header.push(start);
+                    }
+                }
+                // One site of the name in the header is the clause's; with more, a bound or a
+                // type argument may be among them.
+                let [start] = in_header.as_slice() else {
+                    continue;
+                };
+                read = read.saturating_add(1);
+                match code.supertype_clause(*start) {
+                    Clause::Unsure => {}
+                    Clause::Of(range) if range == d.name_range => {}
+                    other => problems.push(format!(
+                        "{}: `{written}` at {start}, a supertype of the type at {:?}: {other:?}",
+                        f.path.as_str(),
+                        d.name_range
+                    )),
+                }
+            }
+        }
+    }
+    if read == 0 {
+        problems.push("the project has no recorded supertype use to read".to_owned());
+    }
+    // A local class, which no summary records: its clause is the shape the query looks for.
+    let text = LOCAL;
+    let code = resolver.type_uses(text);
+    let class = word_at(text, "L extends")?;
+    for supertype in ["B implements", "S {}"] {
+        let start = offset(word_at(text, supertype)?.start())?;
+        match code.supertype_clause(start) {
+            Clause::Unsure => {}
+            Clause::Of(range) if range == class => {}
+            other => problems.push(format!(
+                "the local class's `{supertype}` at {start}: {other:?}, want {class:?} or unsure"
+            )),
+        }
+    }
+    report(problems)
+}
+
+/// A local class in a method body, extending and implementing.
+const LOCAL: &str = "class H {\n  void m() {\n    class L extends B implements S {}\n  }\n}\n";
+
+/// A type's body and a block in it opened by Unicode escapes (`\u007b`), a local class inside.
+const ESCAPED: &str =
+    "class H implements S \\u007b\n  \\u007b class L extends S {} \\u007d\n  void m() {}\n}\n";
+
+/// The range of the first word of `at`'s first occurrence in `text`.
+fn word_at(text: &str, at: &str) -> Result<ByteRange, String> {
+    let from = text
+        .find(at)
+        .ok_or_else(|| format!("`{at}` is not in the text"))?;
+    let len = at.find(' ').unwrap_or(at.len());
+    let from32 = u32::try_from(from).map_err(|e| e.to_string())?;
+    let to = from32
+        .checked_add(u32::try_from(len).map_err(|e| e.to_string())?)
+        .ok_or("an offset past u32")?;
+    range(from32, to)
+}
+
+fn declares_its_local_classes(resolver: &dyn NameResolver, _: &Snapshot) -> Result<(), String> {
+    let Some(names) = resolver.type_uses(LOCAL).declared_names() else {
+        return Ok(());
+    };
+    let mut problems = Vec::new();
+    let want = word_at(LOCAL, "L extends")?;
+    if !names.contains(&want) {
+        problems.push(format!(
+            "the local class at {want:?} is not among {names:?}"
+        ));
+    }
+    report(problems)
+}
+
+fn sees_the_blocks_it_opens(resolver: &dyn NameResolver, _: &Snapshot) -> Result<(), String> {
+    let code = resolver.type_uses(LOCAL);
+    let host_end = offset(word_at(LOCAL, "H {")?.end())?;
+    let mut problems = Vec::new();
+    for at in ["L extends", "B implements", "}\n}"] {
+        let to = offset(word_at(LOCAL, at)?.start())?;
+        if !code.opens_brace(host_end, to) {
+            problems.push(format!(
+                "no block seen between {host_end} and `{at}` at {to}"
+            ));
+        }
+    }
+    // A block opened by an escape, a brace once decoded: no reading may say none is there.
+    let code = resolver.type_uses(ESCAPED);
+    let host_end = offset(word_at(ESCAPED, "H implements")?.end())?;
+    let to = offset(word_at(ESCAPED, "L extends")?.start())?;
+    if !code.opens_brace(host_end, to) {
+        problems.push(format!(
+            "no block seen between {host_end} and the local class at {to} behind an escape"
+        ));
+    }
+    report(problems)
+}
+
+fn declares_every_type_the_summary_holds(
+    resolver: &dyn NameResolver,
+    snapshot: &Snapshot,
+) -> Result<(), String> {
+    let mut problems = Vec::new();
+    for (file, text) in texts(snapshot)? {
+        let Some(f) = snapshot.file(file) else {
+            continue;
+        };
+        let Some(names) = resolver.type_uses(&text).declared_names() else {
+            continue;
+        };
+        for (_, d) in f.summary.declarations() {
+            if d.kind.is_type() && !names.contains(&d.name_range) {
+                problems.push(format!(
+                    "{}: the type `{}` at {:?} is not among the names it declares",
+                    f.path.as_str(),
+                    f.summary.str(d.name),
+                    d.name_range
+                ));
+            }
+        }
+    }
+    report(problems)
+}
+
+fn keeps_creations_with_a_class_body(
+    resolver: &dyn NameResolver,
+    _: &Snapshot,
+) -> Result<(), String> {
+    let text = "class C {\n  Object a = new A() { };\n  Object b = new A(1, \"(\") /* } */ {};\n  Object c = new A<B>() {};\n}\n";
+    let mut problems = Vec::new();
+    for (i, (at, _)) in text.match_indices("new A").enumerate() {
+        let end = at.saturating_add("new A".len());
+        if resolver.opens_class_body(text, end) == Some(false) {
+            problems.push(format!(
+                "creation {i} (`A` ending at {end}) read as opening no body"
+            ));
+        }
+    }
+    report(problems)
+}
+
+fn proves_the_same_parameters_only_for_one_list(
+    resolver: &dyn NameResolver,
+    snapshot: &Snapshot,
+) -> Result<(), String> {
+    let methods: Vec<Hit> = (0_u32..)
+        .zip(snapshot.files())
+        .flat_map(|(file, f)| {
+            f.summary
+                .declarations()
+                .filter(|(_, d)| d.kind == DeclKind::Method)
+                .map(move |(decl, _)| Hit { file, decl })
+        })
+        .collect();
+    let lookup = Lookup::new(snapshot, None);
+    let mut problems = Vec::new();
+    for &a in &methods {
+        for &b in &methods {
+            if resolver.same_parameters(&lookup, a, b) && snapshot.params(a) != snapshot.params(b) {
+                problems.push(format!(
+                    "{} and {}: {:?} and {:?} proved the same",
+                    snapshot.qualified(a),
+                    snapshot.qualified(b),
+                    snapshot.params(a),
+                    snapshot.params(b)
+                ));
+            }
+        }
+    }
+    report(problems)
+}
+
 fn report(problems: Vec<String>) -> Result<(), String> {
     if problems.is_empty() {
         Ok(())
@@ -522,7 +781,7 @@ mod tests {
 
     use super::*;
     use crate::fakes::name_resolver::ByNameResolver;
-    use jfl_application::resolver::FileFacts;
+    use jfl_application::resolver::{FileFacts, TypeUses};
     use jfl_domain::{FileSummary, Language};
 
     /// The fake with one thing broken; everything else is the fake's.
@@ -546,6 +805,102 @@ mod tests {
         DeniesImplicitUses,
         /// Gives a summary different facts each time.
         FactsWaver(AtomicU32),
+        /// Reads every type use as in no supertype clause.
+        ReadsClausesAsNo,
+        /// Declares only the types inside a block of code: the local ones, not the members.
+        DeclaresOnlyLocals,
+        /// Reads every creation as opening no class body.
+        SeesNoBodies,
+        /// Proves every two methods to take the same parameters.
+        MatchesEveryList,
+        /// Declares only the types outside every block of code, as a summary holds them.
+        DeclaresOnlyMembers,
+        /// Sees no block opened anywhere.
+        SeesNoBraces,
+        /// Sees only the braces written as such, not one an escape spells.
+        SeesOnlyWrittenBraces,
+    }
+
+    /// A reading of a file's code with [`Broken`]'s fault.
+    struct Reading {
+        fake: Box<dyn TypeUses>,
+        no_clauses: bool,
+        /// The names `declared` gives, for [`Broken::DeclaresOnlyMembers`] and
+        /// [`Broken::DeclaresOnlyLocals`].
+        names: Option<Vec<ByteRange>>,
+        no_braces: bool,
+        /// The text, for [`Broken::SeesOnlyWrittenBraces`].
+        written: Option<String>,
+    }
+
+    /// The name after each `class`, `interface`, `enum` or `record` outside every block that
+    /// follows a `)` (a method's, a constructor's, a lambda's or a statement's body): the member
+    /// types a summary holds, without the local ones; or, with `locals`, only those inside one.
+    fn declared(text: &str, locals: bool) -> Vec<ByteRange> {
+        let bytes = text.as_bytes();
+        let ident = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'$';
+        let mut blocks: Vec<bool> = Vec::new();
+        let mut prev = b' ';
+        let mut out = Vec::new();
+        let mut i = 0_usize;
+        let mut named = false;
+        while let Some(&b) = bytes.get(i) {
+            if ident(b) {
+                let start = i;
+                while bytes.get(i).copied().is_some_and(ident) {
+                    i = i.saturating_add(1);
+                }
+                let word = text.get(start..i).unwrap_or("");
+                if named && blocks.contains(&true) == locals {
+                    let at = |o: usize| u32::try_from(o).ok().map(ByteOffset::new);
+                    if let (Some(from), Some(to)) = (at(start), at(i))
+                        && let Ok(range) = ByteRange::new(from, to)
+                    {
+                        out.push(range);
+                    }
+                }
+                named = matches!(word, "class" | "interface" | "enum" | "record");
+                prev = b'a';
+                continue;
+            }
+            match b {
+                b'{' => blocks.push(prev == b')'),
+                b'}' => {
+                    blocks.pop();
+                }
+                _ => {}
+            }
+            if !b.is_ascii_whitespace() {
+                prev = b;
+                named = false;
+            }
+            i = i.saturating_add(1);
+        }
+        out
+    }
+
+    impl TypeUses for Reading {
+        fn supertype_clause(&self, start: usize) -> Clause {
+            if self.no_clauses {
+                Clause::No
+            } else {
+                self.fake.supertype_clause(start)
+            }
+        }
+
+        fn declared_names(&self) -> Option<Vec<ByteRange>> {
+            match &self.names {
+                Some(names) => Some(names.clone()),
+                None => self.fake.declared_names(),
+            }
+        }
+
+        fn opens_brace(&self, from: usize, to: usize) -> bool {
+            match &self.written {
+                Some(text) => text.get(from..to).is_none_or(|s| s.contains('{')),
+                None => !self.no_braces && self.fake.opens_brace(from, to),
+            }
+        }
     }
 
     const FAKE: ByNameResolver = ByNameResolver::new(Language::Java);
@@ -659,6 +1014,31 @@ mod tests {
         fn documentation(&self, comment: &str) -> String {
             FAKE.documentation(comment)
         }
+
+        fn opens_class_body(&self, text: &str, name_end: usize) -> Option<bool> {
+            match self {
+                Self::SeesNoBodies => Some(false),
+                _ => FAKE.opens_class_body(text, name_end),
+            }
+        }
+
+        fn type_uses(&self, text: &str) -> Box<dyn TypeUses> {
+            Box::new(Reading {
+                fake: FAKE.type_uses(text),
+                no_clauses: matches!(self, Self::ReadsClausesAsNo),
+                names: match self {
+                    Self::DeclaresOnlyMembers => Some(declared(text, false)),
+                    Self::DeclaresOnlyLocals => Some(declared(text, true)),
+                    _ => None,
+                },
+                no_braces: matches!(self, Self::SeesNoBraces),
+                written: matches!(self, Self::SeesOnlyWrittenBraces).then(|| text.to_owned()),
+            })
+        }
+
+        fn same_parameters(&self, lookup: &Lookup<'_>, a: Hit, b: Hit) -> bool {
+            matches!(self, Self::MatchesEveryList) || FAKE.same_parameters(lookup, a, b)
+        }
     }
 
     fn failed(resolver: &dyn NameResolver) -> Vec<&'static str> {
@@ -705,6 +1085,22 @@ mod tests {
             (
                 Broken::FactsWaver(AtomicU32::new(0)),
                 "decides_facts_from_the_summary_alone",
+            ),
+            (
+                Broken::ReadsClausesAsNo,
+                "reads_recorded_supertypes_in_their_clause",
+            ),
+            (
+                Broken::DeclaresOnlyLocals,
+                "declares_every_type_the_summary_holds",
+            ),
+            (Broken::DeclaresOnlyMembers, "declares_its_local_classes"),
+            (Broken::SeesNoBraces, "sees_the_blocks_it_opens"),
+            (Broken::SeesOnlyWrittenBraces, "sees_the_blocks_it_opens"),
+            (Broken::SeesNoBodies, "keeps_creations_with_a_class_body"),
+            (
+                Broken::MatchesEveryList,
+                "proves_the_same_parameters_only_for_one_list",
             ),
         ];
         for (resolver, case) in broken {

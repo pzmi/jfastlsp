@@ -17,12 +17,14 @@ use jfl_protocol::envelope::{Operation, Query, WireLocation, WireRange, WireTarg
 use jfl_protocol::messages::{
     self, CallDirection, CallsParams, Cancel, CancelParams, ClientInfo, ClientKind, ContentChange,
     DaemonStatus, DiagnosticSource, Diagnostics, DiagnosticsParams, DiagnosticsResult, DidChange,
-    DidChangeParams, DidClose, DidCloseParams, DidOpen, DidOpenParams, Handshake, HandshakeParams,
-    HandshakeResult, Hover, HoverResult, NOTIFICATION_METHODS, PositionParams, PublishDiagnostics,
+    DidChangeParams, DidClose, DidCloseParams, DidOpen, DidOpenParams, DocumentSymbols,
+    DocumentSymbolsParams, DocumentSymbolsResult, Handshake, HandshakeParams, HandshakeResult,
+    Hover, HoverResult, NOTIFICATION_METHODS, PositionParams, PublishDiagnostics,
     PublishDiagnosticsParams, REQUEST_METHODS, ReferenceSummary, References, ReferencesParams,
     ServerInfo, Severity, Status, StatusParams, StatusResult, Stop, StopParams, StopResult,
     SymbolFilter, SymbolKind, Symbols, SymbolsParams, SymbolsResult, Sync, SyncParams, SyncResult,
-    ViewStatus, WatchDiagnostics, WatchDiagnosticsParams, WireDiagnostic, WireSymbol,
+    ViewStatus, WatchDiagnostics, WatchDiagnosticsParams, WireDiagnostic, WireDocumentSymbol,
+    WireSymbol,
 };
 use jfl_protocol::{
     ClaimedCompleteness, DocumentUri, ErrorCode, ErrorObject, Method, Notify, Outcome,
@@ -67,8 +69,11 @@ mod support {
         golden!("jfl.references.response.other-languages"),
         golden!("jfl.hover.request"),
         golden!("jfl.hover.response"),
+        golden!("jfl.hover.response.status"),
         golden!("jfl.symbols.request"),
         golden!("jfl.symbols.response"),
+        golden!("jfl.documentSymbols.request"),
+        golden!("jfl.documentSymbols.response"),
         golden!("jfl.implementations.request"),
         golden!("jfl.implementations.response"),
         golden!("jfl.calls.request"),
@@ -473,6 +478,7 @@ fn should_match_the_golden_when_every_envelope_query_is_encoded() {
     let references = ReferencesParams {
         at: position(REFS_URI, 40, 18),
         exact_only: false,
+        include_declaration: false,
     };
     let calls = CallsParams {
         at: position(BILL, 40, 18),
@@ -534,6 +540,12 @@ fn should_match_the_golden_when_hover_and_symbols_are_encoded() {
             complete: false,
         }),
         unresolved: None,
+        status: None,
+    };
+    let hover_with_status = HoverResult {
+        target: Some(WireTarget::from(&exact_target())),
+        status: Some("exact (incomplete: module :payments not indexed)".into()),
+        ..hover.clone()
     };
     let symbols_params = SymbolsParams {
         worktree: uri(WT),
@@ -561,12 +573,50 @@ fn should_match_the_golden_when_hover_and_symbols_are_encoded() {
         completeness: ClaimedCompleteness::from(&complete_at(118)),
     };
 
+    let document_symbols = DocumentSymbolsResult {
+        schema_version: SCHEMA_VERSION,
+        position_encoding: PositionEncoding::Utf16,
+        view: wire_view(),
+        uri: uri(BILL),
+        symbols: vec![
+            WireDocumentSymbol {
+                name: "Billing".into(),
+                kind: SymbolKind::from(DeclKind::Class),
+                symbol: Some("com.acme.Billing".into()),
+                detail: "public class Billing".into(),
+                range: WireRange(range(5, 0, 60, 1)),
+                selection_range: WireRange(range(5, 13, 5, 20)),
+                parent: None,
+            },
+            WireDocumentSymbol {
+                name: "charge".into(),
+                kind: SymbolKind::from(DeclKind::Method),
+                symbol: Some(SYMBOL.into()),
+                detail: "public Receipt charge(Money amount)".into(),
+                range: WireRange(range(40, 4, 44, 5)),
+                selection_range: WireRange(range(40, 16, 40, 22)),
+                parent: Some(0),
+            },
+        ],
+        completeness: ClaimedCompleteness::from(&complete_at(118)),
+    };
+
     // when
     let cases = [
         request_case::<Hover>("jfl.hover.request", "h-1", position(BILL, 40, 18)),
         response_case::<Hover>("jfl.hover.response", ok("h-1", hover)),
+        response_case::<Hover>("jfl.hover.response.status", ok("h-2", hover_with_status)),
         request_case::<Symbols>("jfl.symbols.request", 4, symbols_params),
         response_case::<Symbols>("jfl.symbols.response", ok(4, symbols)),
+        request_case::<DocumentSymbols>(
+            "jfl.documentSymbols.request",
+            7,
+            DocumentSymbolsParams {
+                uri: uri(BILL),
+                position_encoding: PositionEncoding::Utf16,
+            },
+        ),
+        response_case::<DocumentSymbols>("jfl.documentSymbols.response", ok(7, document_symbols)),
     ];
 
     // then

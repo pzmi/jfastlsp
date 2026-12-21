@@ -431,7 +431,7 @@ impl Resolver<'_, '_> {
     ///
     /// Pinned by: `tests/queries.rs::should_match_javac_or_stay_possible_when_the_review_s_probes_are_asked`
     /// (`def.probe.textual-override`).
-    fn same_parameters(&self, a: Hit, b: Hit, depth: usize) -> bool {
+    pub(crate) fn same_parameters(&self, a: Hit, b: Hit, depth: usize) -> bool {
         let (pa, pb) = (self.params(a), self.params(b));
         if pa != pb {
             return false;
@@ -1135,7 +1135,7 @@ impl At<'_> {
 }
 
 /// The declarations an outcome names, whatever it says of them.
-fn outcome_hits(outcome: Outcome) -> Vec<Hit> {
+pub(crate) fn outcome_hits(outcome: Outcome) -> Vec<Hit> {
     match outcome {
         Outcome::Exact(hit) => vec![hit],
         Outcome::Overloads { all, .. } => all,

@@ -1,0 +1,14 @@
+{"comment": "textDocument/implementation (plan §2.2): exact first, then possible. Shape's implementations: Circle, whose implements clause names Shape (a same-package name with no import, so a possible candidate until SEM-03 proves it), then the anonymous Shape in Use, a possible candidate (an anonymous class's supertype is a name, never a declaration); Shape#area's are Circle's override and the anonymous class's. A field or a position on no name has none."}
+{"send": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": {}}}}
+{"send": {"jsonrpc": "2.0", "method": "initialized", "params": {}}}
+{"send": {"jsonrpc": "2.0", "id": 2, "method": "textDocument/implementation", "params": {"textDocument": {"uri": "file://{{root}}/src/demo/shape/Shape.java"}, "position": {"line": 3, "character": 18}}}}
+{"send": {"jsonrpc": "2.0", "id": 3, "method": "textDocument/implementation", "params": {"textDocument": {"uri": "file://{{root}}/src/demo/shape/Shape.java"}, "position": {"line": 5, "character": 9}}}}
+{"send": {"jsonrpc": "2.0", "id": 4, "method": "textDocument/implementation", "params": {"textDocument": {"uri": "file://{{root}}/src/demo/shape/Shape.java"}, "position": {"line": 1, "character": 0}}}}
+{"send": {"jsonrpc": "2.0", "id": 5, "method": "shutdown"}}
+{"send": {"jsonrpc": "2.0", "method": "exit"}}
+{"expect": {"jsonrpc": "2.0", "id": 1, "result": {"capabilities": {"positionEncoding": "utf-16", "textDocumentSync": {"openClose": true, "change": 2}, "definitionProvider": true, "referencesProvider": true, "hoverProvider": true, "documentSymbolProvider": true, "implementationProvider": true}, "serverInfo": {"name": "jfl", "version": "<any>"}}}}
+{"expect": {"jsonrpc": "2.0", "id": 2, "result": [{"uri": "file://{{root_uri}}/src/demo/shape/Circle.java", "range": {"start": {"line": 2, "character": 13}, "end": {"line": 2, "character": 19}}}, {"uri": "file://{{root_uri}}/src/demo/shape/Use.java", "range": {"start": {"line": 4, "character": 27}, "end": {"line": 4, "character": 32}}}]}}
+{"expect": {"jsonrpc": "2.0", "id": 3, "result": [{"uri": "file://{{root_uri}}/src/demo/shape/Circle.java", "range": {"start": {"line": 3, "character": 15}, "end": {"line": 3, "character": 19}}}, {"uri": "file://{{root_uri}}/src/demo/shape/Use.java", "range": {"start": {"line": 4, "character": 27}, "end": {"line": 4, "character": 32}}}]}}
+{"expect": {"jsonrpc": "2.0", "id": 4, "result": null}}
+{"expect": {"jsonrpc": "2.0", "id": 5, "result": null}}
+{"exit": 0}

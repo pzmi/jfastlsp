@@ -7,6 +7,7 @@
 //! | `jfl/references` | request | [`ReferencesParams`] | [`WireEnvelope`] |
 //! | `jfl/hover` | request | [`PositionParams`] | [`HoverResult`] |
 //! | `jfl/symbols` | request | [`SymbolsParams`] | [`SymbolsResult`] |
+//! | `jfl/documentSymbols` | request | [`DocumentSymbolsParams`] | [`DocumentSymbolsResult`] |
 //! | `jfl/implementations` | request | [`PositionParams`] | [`WireEnvelope`] |
 //! | `jfl/calls` | request | [`CallsParams`] | [`WireEnvelope`] |
 //! | `jfl/diagnostics` | request | [`DiagnosticsParams`] | [`DiagnosticsResult`] |
@@ -153,6 +154,10 @@ method!(
     Symbols, "jfl/symbols", SymbolsParams, SymbolsResult
 );
 method!(
+    /// `jfl/documentSymbols`: a document's declarations (LSP's `textDocument/documentSymbol`).
+    DocumentSymbols, "jfl/documentSymbols", DocumentSymbolsParams, DocumentSymbolsResult
+);
+method!(
     /// `jfl/implementations` (`jfl impls`).
     Implementations, "jfl/implementations", PositionParams, WireEnvelope
 );
@@ -204,12 +209,13 @@ notification!(
 );
 
 /// Every request method name, in catalogue order.
-pub const REQUEST_METHODS: [&str; 11] = [
+pub const REQUEST_METHODS: [&str; 12] = [
     Handshake::NAME,
     Definition::NAME,
     References::NAME,
     Hover::NAME,
     Symbols::NAME,
+    DocumentSymbols::NAME,
     Implementations::NAME,
     Calls::NAME,
     Diagnostics::NAME,
@@ -331,6 +337,14 @@ pub struct ReferencesParams {
     /// Leave `possible` empty (`jfl refs --exact-only`); `false` when absent.
     #[serde(default)]
     pub exact_only: bool,
+    /// List the target's own declaration in `exact` too (LSP's `context.includeDeclaration`).
+    /// Additive (LSP-03): written only when `true`, `false` when absent; a daemon that does not
+    /// know it leaves the declaration out, which drops a hit `complete` never covered (the
+    /// declaration is not a reference).
+    ///
+    /// Pinned by: `tests/compat.rs::should_read_include_declaration_as_false_when_it_is_absent_and_write_it_only_when_true`.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub include_declaration: bool,
 }
 
 /// Which calls `jfl/calls` lists. Closed: a value this build does not know is `InvalidParams`.
@@ -390,6 +404,16 @@ pub struct HoverResult {
     pub references: Option<ReferenceSummary>,
     /// Why the target is unresolved, when it is: the `unresolved: <reason>` status line.
     pub unresolved: Option<String>,
+    /// The whole status line (plan §2.2): `exact`, `ambiguous (3 overloads)` or
+    /// `unresolved: <reasons>`, with ` (incomplete: <reasons>)` after a resolved target whose
+    /// definition is not complete. LSP's only completeness channel (plan §2.5): `jfl lsp` shows
+    /// it as the daemon wrote it. Additive (LSP-03): written only when present, so a daemon of
+    /// the minor before writes the same bytes as before; a reader that drops it keeps every
+    /// other member, and no hit hangs on it.
+    ///
+    /// Pinned by: `tests/golden.rs` (`jfl.hover.response.status`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
 }
 
 /// The `--kind` filter of `jfl sym`. Closed: a value this build does not know is `InvalidParams`.
@@ -493,6 +517,54 @@ pub struct SymbolsResult {
     /// The declarations found.
     pub symbols: Vec<WireSymbol>,
     /// Whether every declaration matching the query is listed.
+    #[serde(flatten)]
+    pub completeness: ClaimedCompleteness,
+}
+
+/// `jfl/documentSymbols` params.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocumentSymbolsParams {
+    /// The document, as the client wrote it.
+    pub uri: DocumentUri,
+    /// The encoding of the answer's ranges.
+    #[serde(with = "encoding")]
+    pub position_encoding: PositionEncoding,
+}
+
+/// One declaration of a document, as `jfl/documentSymbols` lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireDocumentSymbol {
+    /// Its simple name.
+    pub name: String,
+    /// Its kind.
+    pub kind: SymbolKind,
+    /// The `SymbolId` text, when it has one.
+    pub symbol: Option<String>,
+    /// Its header as written (the signature hover shows).
+    pub detail: String,
+    /// The whole declaration, Javadoc left out.
+    pub range: WireRange,
+    /// Its name.
+    pub selection_range: WireRange,
+    /// The index in `symbols` of the declaration around it; `null` for a top-level type.
+    pub parent: Option<u32>,
+}
+
+/// `jfl/documentSymbols` result: the declarations in source order, each after its parent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocumentSymbolsResult {
+    /// [`SCHEMA_VERSION`] when made by this build.
+    pub schema_version: Version,
+    /// The encoding of every range.
+    #[serde(with = "encoding")]
+    pub position_encoding: PositionEncoding,
+    /// The view and generation.
+    pub view: WireView,
+    /// The document, as the client wrote it.
+    pub uri: DocumentUri,
+    /// The declarations.
+    pub symbols: Vec<WireDocumentSymbol>,
+    /// Whether every declaration of the document is listed.
     #[serde(flatten)]
     pub completeness: ClaimedCompleteness,
 }
@@ -759,6 +831,7 @@ plain_payload!(
     ReferencesParams,
     CallsParams,
     SymbolsParams,
+    DocumentSymbolsParams,
     DiagnosticsParams,
     StatusParams,
     SyncParams,
@@ -807,6 +880,7 @@ schema_payload!(
     WireEnvelope,
     HoverResult,
     SymbolsResult,
+    DocumentSymbolsResult,
     DiagnosticsResult,
     StatusResult,
     SyncResult,

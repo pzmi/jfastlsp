@@ -2,13 +2,15 @@
 //! receiver of unknown type, so its candidates are every declaration of its name in the tables
 //! (capped), never one proved; it proves nothing, filters no site out of a references scan, and
 //! says every target may be used without its name, and every file's facts are
-//! [`FileFacts::UNKNOWN`] (members it may lack, a generator it may run). What a resolver may say when it knows
+//! [`FileFacts::UNKNOWN`] (members it may lack, a generator it may run). It reads no text's
+//! syntax: every type use is unsure, no file's declared names are plain, no creation is known to
+//! open no class body and no two methods are proved to take the same parameters. What a resolver may say when it knows
 //! nothing: never wrong, and never complete.
 //!
 //! Pinned by the `name_resolver` contract suite (`contracts::name_resolver::tests`).
 
 use jfl_application::queries::snapshot::{Hit, Lookup, Outcome};
-use jfl_application::resolver::{FileFacts, NameResolver, Reach};
+use jfl_application::resolver::{Clause, FileFacts, NameResolver, Reach, TypeUses};
 use jfl_application::syntax_indexer::SiteSyntax;
 use jfl_domain::{ByteOffset, ByteRange, FileSummary, Language, RefShape, ReferenceSite};
 
@@ -118,5 +120,35 @@ impl NameResolver for ByNameResolver {
 
     fn documentation(&self, comment: &str) -> String {
         comment.to_owned()
+    }
+
+    fn opens_class_body(&self, _: &str, _: usize) -> Option<bool> {
+        None
+    }
+
+    fn type_uses(&self, _: &str) -> Box<dyn TypeUses> {
+        Box::new(Unplain)
+    }
+
+    fn same_parameters(&self, _: &Lookup<'_>, _: Hit, _: Hit) -> bool {
+        false
+    }
+}
+
+/// [`ByNameResolver`]'s reading of a file's code: nothing in it is plain.
+#[derive(Debug, Clone, Copy)]
+struct Unplain;
+
+impl TypeUses for Unplain {
+    fn supertype_clause(&self, _: usize) -> Clause {
+        Clause::Unsure
+    }
+
+    fn declared_names(&self) -> Option<Vec<ByteRange>> {
+        None
+    }
+
+    fn opens_brace(&self, _: usize, _: usize) -> bool {
+        true
     }
 }

@@ -1,0 +1,10 @@
+{"comment": "workspace/symbol in a session whose initialize named no rootUri and no workspace folder: there is no worktree to search, so initialize offers no workspaceSymbolProvider, and a client that asks anyway gets RequestFailed (-32803) rather than an empty list that would read as \"no such symbol\"."}
+{"send": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": {}}}}
+{"send": {"jsonrpc": "2.0", "method": "initialized", "params": {}}}
+{"send": {"jsonrpc": "2.0", "id": 2, "method": "workspace/symbol", "params": {"query": "Circ"}}}
+{"send": {"jsonrpc": "2.0", "id": 3, "method": "shutdown"}}
+{"send": {"jsonrpc": "2.0", "method": "exit"}}
+{"expect": {"jsonrpc": "2.0", "id": 1, "result": {"capabilities": {"positionEncoding": "utf-16", "textDocumentSync": {"openClose": true, "change": 2}, "definitionProvider": true, "referencesProvider": true, "hoverProvider": true, "documentSymbolProvider": true, "implementationProvider": true}, "serverInfo": {"name": "jfl", "version": "<any>"}}}}
+{"expect": {"jsonrpc": "2.0", "id": 2, "error": {"code": -32803, "message": "<any>"}}}
+{"expect": {"jsonrpc": "2.0", "id": 3, "result": null}}
+{"exit": 0}

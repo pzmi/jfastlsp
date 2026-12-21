@@ -14,22 +14,36 @@
 //!
 //! **What the queries check, and what they trust (ADR 0014).** What
 //! [`NameResolver::resolve_site`] binds is never `exact` by itself: `queries::admit` demotes its
-//! `Exact` and `Overloads` to `possible`. Five methods are trusted, since the queries cannot
+//! `Exact` and `Overloads` to `possible`. Eight methods are trusted, since the queries cannot
 //! re-derive a language's rules, so `exact` and `complete=true` are exactly as sound as these:
-//! - [`NameResolver::prove`]: its hit is admitted as `exact` (in a definition and in a references
-//!   scan). The queries check only that it is a declaration of the tables declaring the site's
-//!   name; `admit` drops any other.
+//! - [`NameResolver::prove`]: its hit is admitted as `exact` (in a definition, in a references
+//!   scan, and as a chain edge of an implementations answer). The queries check only that it is
+//!   a declaration of the tables declaring the site's name; `admit` (and, for implementations,
+//!   `header_proof`) drops any other.
 //! - [`NameResolver::reach`] and [`NameResolver::may_use`]: what a references scan leaves out, so
 //!   a wrong one drops a real use from an answer that may then say `complete`.
 //! - [`NameResolver::implicit_uses`]: whether `complete` is withdrawn for uses without the name.
 //! - [`NameResolver::facts`]: whether `complete` is withdrawn for members a generator adds.
+//! - [`NameResolver::same_parameters`]: an override the implementations query (LSP-03) admits as
+//!   `exact` when its type is.
+//! - [`NameResolver::opens_class_body`] and [`NameResolver::type_uses`] (its
+//!   [`TypeUses::supertype_clause`], [`TypeUses::declared_names`] and [`TypeUses::opens_brace`]):
+//!   what an implementations answer leaves out of its superset (a creation with no class body, a
+//!   use plainly outside every supertype clause or in a found type's header, the local classes of
+//!   a file), so a wrong one drops a real implementation from an answer that may then say
+//!   `complete`.
 //!
 //! The `name_resolver` contract suite checks what holds whatever the language. A proof names a
 //! declaration of the site's name, is deterministic, and a references scan for it keeps it. A
 //! spent budget claims nothing a full one does not. An unseen target may be used implicitly.
-//! Facts depend on the summary alone. Whether the rules are the language's own is that
-//! language's tests' job: for Java, `jfl-lang-java`'s tests and `jfl-composition`'s javac
-//! differential (`tests/definitions/`).
+//! Facts depend on the summary alone. A use the summary records in a type's supertype clause is
+//! read as that type's clause or as unsure (and so is a local class's, in a literal text), the
+//! names a file declares include every type its summary holds and its local classes, a block a
+//! literal text opens is seen (one an escape opens included), a creation with a class body is
+//! never read as one without, and methods proved to take the same parameters list the same
+//! parameter types. Whether the rules are the language's own is that language's tests' job: for
+//! Java, `jfl-lang-java`'s tests and `jfl-composition`'s javac differential
+//! (`tests/definitions/`).
 //!
 //! **Synchronous and object-safe**: a resolver reads tables already in memory (no port of its
 //! own to await), so the set is held as `dyn` by the [`crate::QueryCache`] and no query's
@@ -77,6 +91,34 @@ pub enum Reach {
     File,
     /// Only files of the target's package (Java: package-private access, JLS 6.6.1).
     Package,
+}
+
+/// Where a use of a type's name stands, by its file's code alone ([`TypeUses::supertype_clause`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Clause {
+    /// Plainly in no supertype clause: the implementations query leaves the use out.
+    No,
+    /// In the supertype clause of the type whose name spans this range.
+    Of(ByteRange),
+    /// The code does not show it plainly: the use stays a candidate.
+    Unsure,
+}
+
+/// One file's code, read once, for the implementations query's pass over the classes a summary
+/// leaves out (local classes, IDX-07): built by [`NameResolver::type_uses`], then asked once per
+/// use of a found type's name, so a file is lexed once however many uses it has.
+pub trait TypeUses: Send {
+    /// Where the use of a type name starting at byte `start` stands ([`Clause`]).
+    fn supertype_clause(&self, start: usize) -> Clause;
+
+    /// The name of every type the file declares, local ones included; `None` when the code does
+    /// not show them plainly (Java: a Unicode escape may spell one).
+    fn declared_names(&self) -> Option<Vec<ByteRange>>;
+
+    /// Whether the code between bytes `from` and `to` opens a block (Java: a `{`). When the code
+    /// does not show it plainly, it says yes: a Java file with a Unicode escape in its code opens
+    /// a block everywhere (`\u007b` is a brace once decoded).
+    fn opens_brace(&self, from: usize, to: usize) -> bool;
 }
 
 /// One language's name resolution. Every method is a pure function of its arguments: a lookup
@@ -134,6 +176,18 @@ pub trait NameResolver: Send + Sync + fmt::Debug {
 
     /// The words of a documentation comment (`comment`, markers included), as hover shows them.
     fn documentation(&self, comment: &str) -> String;
+
+    /// Whether the instance creation whose type name ends at byte `name_end` of `text` opens a
+    /// class body (an anonymous class): `Some(false)` only when its text plainly opens none, so
+    /// the implementations query leaves it out; `None` when it cannot tell.
+    fn opens_class_body(&self, text: &str, name_end: usize) -> Option<bool>;
+
+    /// `text`'s code, read once for the uses of type names in it ([`TypeUses`]).
+    fn type_uses(&self, text: &str) -> Box<dyn TypeUses>;
+
+    /// Whether methods `a` and `b` are proved to take the same parameter types, so that one
+    /// overrides the other; `false` when it is not proved.
+    fn same_parameters(&self, lookup: &Lookup<'_>, a: Hit, b: Hit) -> bool;
 }
 
 /// The resolvers of every language the view indexes: what the queries hold.
@@ -220,6 +274,35 @@ mod tests {
 
         fn documentation(&self, comment: &str) -> String {
             comment.to_owned()
+        }
+
+        fn opens_class_body(&self, _: &str, _: usize) -> Option<bool> {
+            None
+        }
+
+        fn type_uses(&self, _: &str) -> Box<dyn TypeUses> {
+            Box::new(Unsure)
+        }
+
+        fn same_parameters(&self, _: &Lookup<'_>, _: Hit, _: Hit) -> bool {
+            false
+        }
+    }
+
+    /// A reading that shows nothing plainly.
+    struct Unsure;
+
+    impl TypeUses for Unsure {
+        fn supertype_clause(&self, _: usize) -> Clause {
+            Clause::Unsure
+        }
+
+        fn declared_names(&self) -> Option<Vec<ByteRange>> {
+            None
+        }
+
+        fn opens_brace(&self, _: usize, _: usize) -> bool {
+            true
         }
     }
 

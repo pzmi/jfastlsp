@@ -1,0 +1,899 @@
+//! `jfl impls` and LSP's `textDocument/implementation` (LSP-03; plan §2.2; ADR 0014): the
+//! implementations of the type or method at a position, over the pinned generation.
+//!
+//! **What an implementation is here.** For a type: every class, interface, enum or record whose
+//! `extends` or `implements` clause leads to it, directly or through others, including local
+//! classes and records (which a summary leaves out, IDX-07), and every anonymous class and enum
+//! constant body that does. For a method: every method of those types that overrides it, and every
+//! local class, anonymous class or enum constant body among them (whose members the summary does
+//! not hold, so the class itself is the candidate). A lambda or a method reference is not one (it
+//! declares no class), nor is a class that only inherits an implementation from a type outside the
+//! hierarchy (it declares no method).
+//!
+//! **`possible` is a superset by name** (plan §2.1, §2.2): every type declaration of the view
+//! whose supertype clause names, by its last segment, the target type or a type already found, to
+//! a fixpoint; every `new N(…)` of those names unless its text plainly opens no class body
+//! ([`NameResolver::opens_class_body`]: an unsure case stays); every other use of those names that the
+//! code shows in a supertype clause of a class the summary does not hold, or does not show plainly
+//! outside one ([`TypeUses::supertype_clause`]; Java's is an allowlist: only known non-clause contexts
+//! are left out), and, in its file, the local and anonymous classes below such a local class, and
+//! below every class the file declares outside the summary once a use there is not plain
+//! ([`TypeUses::declared_names`]); every constant with a brace of a target enum or of an enum
+//! found below it; for a method, every method of the name and parameter count those types declare.
+//!
+//! **`exact` only with evidence.** A type is `exact` when every edge of a chain from it to the
+//! target is proved: the supertype is written as a simple name in its clause, and the
+//! syntax-tree resolver ([`NameResolver::prove`]; Java's allowlist's `TypeInHeader`) proves every site of
+//! that name in the type's own header bound to one and the same declaration, the next type of the
+//! chain. A method is `exact` when its type is, the target is neither static nor private, it is
+//! not static, its parameter types are proved the same as the target's
+//! ([`NameResolver::same_parameters`]; Java's is the rule its member walks use), and the target is accessible
+//! from it (JLS 8.4.8.1: public, protected or an interface's member, or package-private in the
+//! subtype's own package). Local and anonymous classes and enum constants are never `exact`. A
+//! proof the deadline cut short leaves its type (and the types below it) or its override
+//! `possible`, saying so ("the deadline cut its proof short"): it costs precision, never
+//! completeness, the rule of the references query.
+//!
+//! These are the language's readings, reached through its resolver (the `NameResolver` port,
+//! IDX-17): the query itself reads no language's syntax. A file of a language with no resolver
+//! proves nothing, keeps every creation and use, and leaves its local classes unfollowed.
+//!
+//! **`complete`** starts from the pin and is withdrawn, each with its reason, when the target is
+//! not one proved declaration (`TargetUnresolved`), a file had a syntax error (`SyntaxErrors`),
+//! files of other JVM languages can see the target (`OtherLanguageSources`: a Kotlin class may
+//! extend it), an annotation processor is used in the view (`GeneratedSourcesUnknown`), the target
+//! type is declared twice (`TargetDeclaredTwice`, its subtypes left `possible`), a scan, a read or
+//! the local-class pass passed the deadline (`deadline`), a file moved on since the pin
+//! (`ModuleStale`), a file with a use not plain has a Unicode escape that may spell a local
+//! class (`LocalClassesUnfollowed`), or more subtypes, creations, uses or local classes matched
+//! than [`QueryConfig::references_limit`] (`ResultsCapped`).
+//!
+//! Pinned by: `jfl-composition`'s `tests/definitions/implementations.rs` (the proofs over the
+//! real parse; local classes in every shape the review probed, found enums' constants and the
+//! package rule; one test per reason above but `TargetUnresolved`, and every reading of the
+//! deadline in turn, a cut proof kept `possible`) and `jfl-lang-java`'s `tests/queries.rs`
+//! (the superset without trees, and `TargetUnresolved`).
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
+
+use jfl_domain::{
+    ByteRange, DeclKind, Envelope, EnvelopeParts, IncompleteReason, Location, Modifiers,
+    ModuleName, Position, PositionEncoding, PossibleHit, Reason, RefShape, ReferenceSite, Target,
+    TargetStatus, Why,
+};
+
+use super::references::{DEADLINE_CUT_PROOF, parts};
+use super::snapshot::{Cursor, Hit, Lookup, Outcome, Snapshot};
+use super::{
+    Bind, Bound, Deadline, FileText, Pinned, QueryCache, QueryConfig, QueryError, READS_IN_FLIGHT,
+    Sources, bind, convert,
+};
+use crate::resolver::{Clause, NameResolver, NameResolvers, TypeUses};
+use crate::syntax_indexer::{Around, SiteSyntax};
+use crate::view_service;
+
+/// How often the scans read the deadline, in files.
+const SCAN_DEADLINE_EVERY: usize = 256;
+
+/// How often the local-class pass reads the deadline, in uses read.
+const LOCAL_DEADLINE_EVERY: usize = 64;
+
+/// `jfl impls` (plan §2.2): the implementations of what the name at `position` of the request's
+/// file binds to (module documentation).
+///
+/// Pinned by `jfl-lang-java`'s `tests/queries.rs` and `jfl-composition`'s `tests/definitions/implementations.rs`.
+pub async fn implementations<S: Sources, D: Deadline>(
+    pinned: &Pinned<'_>,
+    sources: &S,
+    position: Position,
+    encoding: PositionEncoding,
+    config: &QueryConfig,
+    deadline: &D,
+    cache: &QueryCache,
+) -> Result<Envelope, QueryError> {
+    match bind(pinned, sources, position, encoding, config, deadline, cache).await? {
+        Bind::Bound(bound) => {
+            Ok(collect(pinned, sources, encoding, config, deadline, &bound).await)
+        }
+        Bind::Early(completeness, _) => Ok(Envelope::new(parts(pinned, encoding, completeness))),
+    }
+}
+
+/// A type found below the targets, with the supertypes its clause writes that led to it.
+#[derive(Debug, Default)]
+struct Found {
+    /// The written supertypes (as in the clause) whose last segment named a type of the closure.
+    written: Vec<String>,
+}
+
+/// What one candidate file's read gave: its text, and per supertype name written in the header of
+/// a found type of the file, the declarations its header's sites were proved bound to.
+struct Read {
+    file: u32,
+    text: Option<Arc<FileText>>,
+    cut: bool,
+    /// `(type, simple name) -> proofs`, one per site of that name in the type's header.
+    proofs: Vec<(Hit, String, Option<Hit>)>,
+    /// The found types of the file a proof of which the deadline cut short.
+    cut_proofs: Vec<Hit>,
+}
+
+async fn collect<S: Sources, D: Deadline>(
+    pinned: &Pinned<'_>,
+    sources: &S,
+    encoding: PositionEncoding,
+    config: &QueryConfig,
+    deadline: &D,
+    bound: &Bound,
+) -> Envelope {
+    let snapshot = &*bound.snapshot;
+    let mut completeness = super::syntax_errors(pinned.answer.completeness.clone(), snapshot);
+    let (targets, resolved) = match (bound.cursor, &bound.outcome) {
+        (Cursor::Declaration(decl), _) => (
+            vec![Hit {
+                file: bound.request_file,
+                decl,
+            }],
+            true,
+        ),
+        (Cursor::Site(_), Outcome::Exact(hit)) => (vec![*hit], true),
+        (Cursor::Site(_), outcome) => {
+            completeness = completeness.and(match outcome {
+                Outcome::Outside => IncompleteReason::TargetNotIndexed,
+                _ => IncompleteReason::TargetUnresolved,
+            });
+            (outcome_hits(outcome), false)
+        }
+    };
+    // The targets' types (a method's owner), and the method targets.
+    let mut roots: BTreeSet<Hit> = BTreeSet::new();
+    let mut methods: Vec<Hit> = Vec::new();
+    for &hit in &targets {
+        let Some(d) = snapshot.decl(hit) else {
+            continue;
+        };
+        if d.kind.is_type() {
+            roots.insert(hit);
+        } else if d.kind == DeclKind::Method
+            && let Some(parent) = d.parent
+        {
+            roots.insert(Hit {
+                file: hit.file,
+                decl: parent,
+            });
+            methods.push(hit);
+        }
+    }
+    let types_asked = targets
+        .iter()
+        .any(|&h| snapshot.decl(h).is_some_and(|d| d.kind.is_type()));
+    let mut cut = false;
+    let mut capped = false;
+    // Every type declaration by the last segment of each supertype its clause writes.
+    let mut by_super: HashMap<&str, Vec<(Hit, &str)>> = HashMap::new();
+    if !roots.is_empty() {
+        for (at, f) in snapshot.files().iter().enumerate() {
+            if at % SCAN_DEADLINE_EVERY == SCAN_DEADLINE_EVERY - 1 && deadline.passed() {
+                cut = true;
+                break;
+            }
+            let Ok(file) = u32::try_from(at) else {
+                break;
+            };
+            for (decl, d) in f.summary.declarations() {
+                if !d.kind.is_type() {
+                    continue;
+                }
+                for written in f.summary.list(d.supertypes) {
+                    let last = written.rsplit('.').next().unwrap_or(written);
+                    by_super
+                        .entry(last)
+                        .or_default()
+                        .push((Hit { file, decl }, written));
+                }
+            }
+        }
+    }
+    // The closure by name, from the targets' types.
+    let name_of = |hit: Hit| -> Option<&str> {
+        let f = snapshot.file(hit.file)?;
+        Some(f.summary.str(snapshot.decl(hit)?.name))
+    };
+    let mut names: BTreeSet<&str> = roots.iter().filter_map(|&h| name_of(h)).collect();
+    let mut queue: Vec<&str> = names.iter().copied().collect();
+    let mut found: BTreeMap<Hit, Found> = BTreeMap::new();
+    while let Some(name) = queue.pop() {
+        for &(hit, written) in by_super.get(name).map_or(&[][..], Vec::as_slice) {
+            if roots.contains(&hit) {
+                continue;
+            }
+            if !found.contains_key(&hit) && found.len() == config.references_limit {
+                capped = true;
+                continue;
+            }
+            found
+                .entry(hit)
+                .or_default()
+                .written
+                .push(written.to_owned());
+            if let Some(n) = name_of(hit)
+                && names.insert(n)
+            {
+                queue.push(n);
+            }
+        }
+    }
+    // Instance creations of those names, which may be anonymous classes; and their other type
+    // uses, which may be supertype clauses of local classes (never in a summary, IDX-07).
+    let mut creations: Vec<(u32, ReferenceSite)> = Vec::new();
+    let mut uses: Vec<(u32, ReferenceSite)> = Vec::new();
+    if !roots.is_empty() && !cut {
+        'files: for (at, f) in snapshot.files().iter().enumerate() {
+            if at % SCAN_DEADLINE_EVERY == SCAN_DEADLINE_EVERY - 1 && deadline.passed() {
+                cut = true;
+                break;
+            }
+            let Ok(file) = u32::try_from(at) else {
+                break;
+            };
+            for site in f.summary.references() {
+                if !names.contains(f.summary.str(site.name)) {
+                    continue;
+                }
+                let into = match site.shape {
+                    RefShape::New => &mut creations,
+                    RefShape::TypeUse => &mut uses,
+                    _ => continue,
+                };
+                if into.len() == config.references_limit {
+                    capped = true;
+                    break 'files;
+                }
+                into.push((file, *site));
+            }
+        }
+    }
+    // The constants of a target enum or of one found below it, which may have class bodies.
+    let constants: Vec<Hit> = roots
+        .iter()
+        .chain(found.keys())
+        .filter(|&&h| snapshot.decl(h).is_some_and(|d| d.kind == DeclKind::Enum))
+        .flat_map(|&owner| {
+            snapshot
+                .file(owner.file)
+                .into_iter()
+                .flat_map(move |f| f.summary.declarations())
+                .filter(move |(_, d)| {
+                    d.kind == DeclKind::EnumConstant && d.parent == Some(owner.decl)
+                })
+                .map(move |(decl, _)| Hit {
+                    file: owner.file,
+                    decl,
+                })
+        })
+        .collect();
+    // The reads: each candidate file once, proving the found types' header sites.
+    let mut by_file: BTreeMap<u32, Vec<Hit>> = BTreeMap::new();
+    for &hit in found.keys() {
+        by_file.entry(hit.file).or_default().push(hit);
+    }
+    for &(file, _) in creations.iter().chain(&uses) {
+        by_file.entry(file).or_default();
+    }
+    for hit in roots.iter().chain(&constants).chain(&targets) {
+        by_file.entry(hit.file).or_default();
+    }
+    let job = Job {
+        pinned,
+        snapshot,
+        sources,
+        deadline,
+        bound,
+        found: &found,
+        names: &names,
+    };
+    let reads = view_service::bounded(READS_IN_FLIGHT, by_file, |(file, types)| {
+        job.read(file, types)
+    })
+    .await;
+    let mut texts: BTreeMap<u32, Arc<FileText>> = BTreeMap::new();
+    let mut proved: HashMap<(Hit, String), Option<Hit>> = HashMap::new();
+    let mut cut_proofs: BTreeSet<Hit> = BTreeSet::new();
+    let mut stale = 0_u32;
+    for r in reads {
+        cut |= r.cut;
+        cut_proofs.extend(r.cut_proofs);
+        match r.text {
+            Some(text) => {
+                texts.insert(r.file, text);
+            }
+            None if r.cut => {}
+            None => stale = stale.saturating_add(1),
+        }
+        for (hit, name, proof) in r.proofs {
+            // A name proved bound to one declaration at every site, or to nothing.
+            proved
+                .entry((hit, name))
+                .and_modify(|seen| {
+                    if *seen != proof {
+                        *seen = None;
+                    }
+                })
+                .or_insert(proof);
+        }
+    }
+    let twice = roots.iter().any(|&h| snapshot.declared_twice(h));
+    // The proved chains: a type is exact once a proved edge leads from it to an exact one.
+    let mut exact_types: BTreeSet<Hit> = if resolved && !twice {
+        roots.clone()
+    } else {
+        BTreeSet::new()
+    };
+    loop {
+        let before = exact_types.len();
+        for (&hit, f) in &found {
+            if exact_types.contains(&hit) {
+                continue;
+            }
+            let up = f.written.iter().filter(|w| !w.contains('.')).any(|w| {
+                proved
+                    .get(&(hit, w.clone()))
+                    .copied()
+                    .flatten()
+                    .is_some_and(|p| exact_types.contains(&p))
+            });
+            if up {
+                exact_types.insert(hit);
+            }
+        }
+        if exact_types.len() == before {
+            break;
+        }
+    }
+    // The types a proof of whose chain the deadline cut: their own, or one above them.
+    loop {
+        let before = cut_proofs.len();
+        for (&hit, f) in &found {
+            if cut_proofs.contains(&hit) {
+                continue;
+            }
+            let up = f.written.iter().filter(|w| !w.contains('.')).any(|w| {
+                proved
+                    .get(&(hit, w.clone()))
+                    .copied()
+                    .flatten()
+                    .is_some_and(|p| cut_proofs.contains(&p))
+            });
+            if up {
+                cut_proofs.insert(hit);
+            }
+        }
+        if cut_proofs.len() == before {
+            break;
+        }
+    }
+    let root_path = &pinned.answer.view;
+    let locate_in = |file: u32, range: ByteRange| -> Option<Location> {
+        let f = snapshot.file(file)?;
+        let text = texts.get(&file)?;
+        Some(Location {
+            uri: root_path.join(&f.path).ok()?,
+            range: convert(text, range, encoding)?,
+        })
+    };
+    let locate = |hit: Hit, range: ByteRange| locate_in(hit.file, range);
+    let mut exact: Vec<Location> = Vec::new();
+    let mut possible: Vec<PossibleHit> = Vec::new();
+    let mut add = |location: Option<Location>, why: Option<Why>| {
+        if let Some(location) = location {
+            match why {
+                None => exact.push(location),
+                Some(why) => possible.push(PossibleHit { location, why }),
+            }
+        }
+    };
+    if types_asked {
+        for &hit in found.keys() {
+            let Some(d) = snapshot.decl(hit) else {
+                continue;
+            };
+            let why = (!exact_types.contains(&hit)).then(|| {
+                Why::with_detail(
+                    Reason::NameAndArity,
+                    if cut_proofs.contains(&hit) {
+                        DEADLINE_CUT_PROOF
+                    } else {
+                        "its supertype clause names the type; the binding is not proved"
+                    },
+                )
+            });
+            add(locate(hit, d.name_range), why);
+        }
+    }
+    let lookup = Lookup::new(snapshot, Some(deadline));
+    for &method in &methods {
+        let (Some(m), Some(method_file)) = (snapshot.decl(method), snapshot.file(method.file))
+        else {
+            continue;
+        };
+        // The method's language decides when parameters are the same; with no resolver none is.
+        let rules = bound.resolvers.resolver(method_file.summary.language());
+        let name = name_of(method).unwrap_or_default();
+        let overridable =
+            !m.modifiers.contains(Modifiers::STATIC) && !m.modifiers.contains(Modifiers::PRIVATE);
+        // JLS 8.4.8.1: a package-private method is overridden only from its own package; an
+        // interface's members are public.
+        let in_interface = m
+            .parent
+            .and_then(|parent| {
+                snapshot.decl(Hit {
+                    file: method.file,
+                    decl: parent,
+                })
+            })
+            .is_some_and(|o| matches!(o.kind, DeclKind::Interface | DeclKind::Annotation));
+        let accessible_anywhere = in_interface
+            || m.modifiers.contains(Modifiers::PUBLIC)
+            || m.modifiers.contains(Modifiers::PROTECTED);
+        let package_of = |file: u32| snapshot.file(file).and_then(|f| f.summary.package());
+        for &owner in found.keys() {
+            let Some(f) = snapshot.file(owner.file) else {
+                continue;
+            };
+            for (decl, c) in f.summary.declarations() {
+                if c.parent != Some(owner.decl)
+                    || c.kind != DeclKind::Method
+                    || f.summary.str(c.name) != name
+                    || c.params.len != m.params.len
+                {
+                    continue;
+                }
+                let hit = Hit {
+                    file: owner.file,
+                    decl,
+                };
+                let proved_override = overridable
+                    && (accessible_anywhere || package_of(owner.file) == package_of(method.file))
+                    && exact_types.contains(&owner)
+                    && !c.modifiers.contains(Modifiers::STATIC)
+                    && rules.is_some_and(|rules| rules.same_parameters(&lookup, hit, method))
+                    && !lookup.cut();
+                let why = (!proved_override).then(|| {
+                    Why::with_detail(
+                        Reason::OverloadNotProved,
+                        if lookup.cut() || cut_proofs.contains(&owner) {
+                            DEADLINE_CUT_PROOF
+                        } else {
+                            "same name and parameter count in a subtype; the override is not proved"
+                        },
+                    )
+                });
+                add(locate(hit, c.name_range), why);
+            }
+        }
+    }
+    let anonymous = || {
+        Why::with_detail(
+            Reason::NameAndArity,
+            "an anonymous class may extend the type",
+        )
+    };
+    for &(file, site) in &creations {
+        let Some(text) = texts.get(&file) else {
+            continue;
+        };
+        let body = usize::try_from(site.range.end().get())
+            .ok()
+            .zip(bound.resolvers.resolver(text.language))
+            .and_then(|(end, rules)| rules.opens_class_body(&text.text, end));
+        if body == Some(false) {
+            continue;
+        }
+        add(locate_in(file, site.range), Some(anonymous()));
+    }
+    for &constant in &constants {
+        let (Some(d), Some(text)) = (snapshot.decl(constant), texts.get(&constant.file)) else {
+            continue;
+        };
+        let body = usize::try_from(d.range.start().get())
+            .ok()
+            .zip(usize::try_from(d.range.end().get()).ok())
+            .and_then(|(s, e)| text.text.get(s..e))
+            .is_none_or(|t| t.contains('{'));
+        if body {
+            add(
+                locate(constant, d.name_range),
+                Some(Why::with_detail(
+                    Reason::NameAndArity,
+                    "an enum constant with a class body",
+                )),
+            );
+        }
+    }
+    // Local classes: a type use in a class's supertype clause the summary does not hold, then,
+    // in that file, the local and anonymous classes below them (a local class's name is seen only
+    // in its file). A clause the code does not show plainly stays a candidate, and every class
+    // the file declares outside the summary is then followed too, since that use may be its.
+    let local = |detail| Why::with_detail(Reason::NameAndArity, detail);
+    let unplain = "a use in a supertype clause the code does not show plainly";
+    let mut uses_by_file: BTreeMap<u32, Vec<ReferenceSite>> = BTreeMap::new();
+    for &(file, site) in &uses {
+        uses_by_file.entry(file).or_default().push(site);
+    }
+    let mut listed: BTreeSet<(u32, u32)> = BTreeSet::new();
+    let mut added = 0_usize;
+    let mut unfollowed = 0_u32;
+    let mut readings = 0_usize;
+    'local: for (&file, sites) in &uses_by_file {
+        let (Some(text), Some(f)) = (texts.get(&file), snapshot.file(file)) else {
+            continue;
+        };
+        let (rules, code) = reading(&*bound.resolvers, text);
+        let recorded = |range: ByteRange| {
+            f.summary
+                .declarations()
+                .any(|(_, d)| d.kind.is_type() && d.name_range == range)
+        };
+        // A use in the header of a type the summary holds and the answer already lists: after
+        // its name, before its first recorded member (the summary's bound, which a language's
+        // reading cannot widen), with no block opened between (`opens_brace`, a contract case).
+        let in_found_header = |at: usize| {
+            found.keys().filter(|h| h.file == file).any(|&h| {
+                snapshot.decl(h).is_some_and(|d| {
+                    let first_member = snapshot
+                        .children(h)
+                        .filter_map(|c| snapshot.decl(c))
+                        .map(|c| c.range.start())
+                        .min()
+                        .unwrap_or(d.range.end());
+                    let (Ok(name_end), Ok(end)) = (
+                        usize::try_from(d.name_range.end().get()),
+                        usize::try_from(first_member.get()),
+                    ) else {
+                        return false;
+                    };
+                    (name_end..end).contains(&at) && !code.opens_brace(name_end, at)
+                })
+            })
+        };
+        let mut known: BTreeSet<String> = BTreeSet::new();
+        let mut queue: Vec<String> = Vec::new();
+        let mut followed_all = false;
+        let mut by_name: Option<HashMap<&str, Vec<ReferenceSite>>> = None;
+        let mut pending: Vec<ReferenceSite> = sites.clone();
+        let mut below = false;
+        loop {
+            for site in pending.drain(..) {
+                readings = readings.saturating_add(1);
+                if readings.is_multiple_of(LOCAL_DEADLINE_EVERY) && deadline.passed() {
+                    cut = true;
+                    break 'local;
+                }
+                let (Ok(start), Ok(end)) = (
+                    usize::try_from(site.range.start().get()),
+                    usize::try_from(site.range.end().get()),
+                ) else {
+                    continue;
+                };
+                let (range, why) = match site.shape {
+                    RefShape::New => {
+                        if rules.and_then(|r| r.opens_class_body(&text.text, end)) == Some(false) {
+                            continue;
+                        }
+                        (site.range, anonymous())
+                    }
+                    RefShape::TypeUse => match code.supertype_clause(start) {
+                        Clause::No => continue,
+                        Clause::Of(range) => {
+                            if recorded(range) {
+                                continue;
+                            }
+                            if let Some(name) = slice(&text.text, range)
+                                && known.insert(name.to_owned())
+                            {
+                                queue.push(name.to_owned());
+                            }
+                            let detail = if below {
+                                "a local class below a local class of the type"
+                            } else {
+                                "a local class whose supertype clause names the type"
+                            };
+                            (range, local(detail))
+                        }
+                        Clause::Unsure => {
+                            if in_found_header(start) {
+                                continue;
+                            }
+                            if !followed_all {
+                                followed_all = true;
+                                match code.declared_names() {
+                                    Some(names) => {
+                                        for range in names {
+                                            let Some(name) = slice(&text.text, range) else {
+                                                continue;
+                                            };
+                                            if !recorded(range) && known.insert(name.to_owned()) {
+                                                queue.push(name.to_owned());
+                                            }
+                                        }
+                                    }
+                                    None => unfollowed = unfollowed.saturating_add(1),
+                                }
+                            }
+                            (site.range, local(unplain))
+                        }
+                    },
+                    _ => continue,
+                };
+                if listed.insert((file, range.start().get())) {
+                    if added == config.references_limit {
+                        capped = true;
+                        break 'local;
+                    }
+                    added = added.saturating_add(1);
+                    add(locate_in(file, range), Some(why));
+                }
+            }
+            let Some(name) = queue.pop() else {
+                break;
+            };
+            below = true;
+            let by_name = by_name.get_or_insert_with(|| {
+                let mut map: HashMap<&str, Vec<ReferenceSite>> = HashMap::new();
+                for site in f.summary.references() {
+                    if matches!(site.shape, RefShape::New | RefShape::TypeUse) {
+                        map.entry(f.summary.str(site.name)).or_default().push(*site);
+                    }
+                }
+                map
+            });
+            pending = by_name.get(name.as_str()).cloned().unwrap_or_default();
+        }
+    }
+    if unfollowed > 0 {
+        completeness =
+            completeness.and(IncompleteReason::LocalClassesUnfollowed { files: unfollowed });
+    }
+    // The target, named only with its location.
+    let named = match targets.as_slice() {
+        [one] if resolved => snapshot
+            .decl(*one)
+            .and_then(|d| locate(*one, d.name_range))
+            .and_then(|_| snapshot.file(one.file)?.summary.symbol_id(one.decl).ok())
+            .map(|symbol| Target {
+                symbol,
+                status: TargetStatus::Exact,
+            }),
+        _ => None,
+    };
+    if twice {
+        completeness = completeness.and(IncompleteReason::TargetDeclaredTwice);
+    }
+    let subject = targets
+        .first()
+        .and_then(|hit| snapshot.file(hit.file))
+        .map_or(&pinned.answer.path, |f| &f.path);
+    completeness = super::other_languages(completeness, &pinned.answer.other_sources, subject);
+    if snapshot.processor_files() > 0 {
+        completeness = completeness.and(IncompleteReason::GeneratedSourcesUnknown {
+            files: snapshot.processor_files(),
+        });
+    }
+    if cut {
+        completeness = completeness.deadline();
+    }
+    if stale > 0 {
+        completeness = completeness.and(IncompleteReason::ModuleStale {
+            module: ModuleName::worktree(),
+            stale,
+        });
+    }
+    if capped {
+        completeness = completeness.and(IncompleteReason::ResultsCapped {
+            limit: u32::try_from(config.references_limit).unwrap_or(u32::MAX),
+        });
+    }
+    Envelope::new(EnvelopeParts {
+        target: named,
+        exact,
+        possible,
+        ..parts(pinned, encoding, completeness)
+    })
+}
+
+/// What a header site of `file` is proved bound to: the resolver's proof, admitted only when it
+/// is a declaration of the site's name (the check `admit` makes for a definition), since a chain
+/// edge proved to a type of another name would make a wrong `exact`.
+///
+/// Pinned by: `queries::tests::should_drop_a_header_proof_when_it_names_a_declaration_of_another_name`.
+pub(super) fn header_proof(
+    rules: &dyn NameResolver,
+    lookup: &Lookup<'_>,
+    file: u32,
+    site: &ReferenceSite,
+    syntax: &SiteSyntax,
+) -> Option<Hit> {
+    rules
+        .prove(lookup, file, site, syntax)
+        .filter(|&hit| super::names_the_site(lookup, file, site, hit))
+}
+
+/// The text `range` of `text` spans, if it lies within it.
+fn slice(text: &str, range: ByteRange) -> Option<&str> {
+    let at = |o: jfl_domain::ByteOffset| usize::try_from(o.get()).ok();
+    text.get(at(range.start())?..at(range.end())?)
+}
+
+/// The declarations an outcome lists as candidates of a target not proved.
+fn outcome_hits(outcome: &Outcome) -> Vec<Hit> {
+    match outcome {
+        Outcome::Exact(hit) => vec![*hit],
+        Outcome::Overloads { all, .. } => all.clone(),
+        Outcome::Unproved(hits, _) | Outcome::Receiver { hits, .. } => hits.clone(),
+        Outcome::Outside | Outcome::Unknown => Vec::new(),
+    }
+}
+
+/// A file's resolver and its reading of the file's code: a file of a language with no resolver
+/// shows nothing plainly ([`Unplain`]).
+///
+/// Pinned by: `queries::tests::should_read_nothing_plainly_when_a_file_s_language_has_no_resolver`.
+pub(super) fn reading<'r>(
+    resolvers: &'r dyn NameResolvers,
+    text: &FileText,
+) -> (Option<&'r dyn NameResolver>, Box<dyn TypeUses>) {
+    let rules = resolvers.resolver(text.language);
+    let code = rules.map_or_else(
+        || Box::new(Unplain) as Box<dyn TypeUses>,
+        |rules| rules.type_uses(&text.text),
+    );
+    (rules, code)
+}
+
+/// The reading of a file whose language has no resolver: nothing is plain, so every use stays a
+/// candidate and its file's local classes are unfollowed (`LocalClassesUnfollowed`).
+struct Unplain;
+
+impl TypeUses for Unplain {
+    fn supertype_clause(&self, _: usize) -> Clause {
+        Clause::Unsure
+    }
+
+    fn declared_names(&self) -> Option<Vec<ByteRange>> {
+        None
+    }
+
+    fn opens_brace(&self, _: usize, _: usize) -> bool {
+        true
+    }
+}
+
+/// What every candidate file's read shares.
+struct Job<'a, S, D> {
+    pinned: &'a Pinned<'a>,
+    snapshot: &'a Snapshot,
+    sources: &'a S,
+    deadline: &'a D,
+    bound: &'a Bound,
+    found: &'a BTreeMap<Hit, Found>,
+    names: &'a BTreeSet<&'a str>,
+}
+
+impl<S: Sources, D: Deadline> Job<'_, S, D> {
+    /// Reads one file and proves, for each found type of it (`types`), the sites in its own header
+    /// of each simple supertype name its clause writes (one parse for all of them).
+    async fn read(&self, file: u32, types: Vec<Hit>) -> Read {
+        let Self {
+            pinned,
+            snapshot,
+            sources,
+            deadline,
+            bound,
+            found,
+            names,
+        } = *self;
+        if deadline.passed() {
+            return Read {
+                file,
+                text: None,
+                cut: true,
+                proofs: Vec::new(),
+                cut_proofs: Vec::new(),
+            };
+        }
+        let text = if file == bound.request_file {
+            Some(Arc::clone(&bound.own))
+        } else {
+            match snapshot.file(file) {
+                Some(f) => sources.text(&pinned.answer.view, &f.path, &f.key).await,
+                None => None,
+            }
+        };
+        let Some(text) = text else {
+            return Read {
+                file,
+                text: None,
+                cut: false,
+                proofs: Vec::new(),
+                cut_proofs: Vec::new(),
+            };
+        };
+        let Some(f) = snapshot.file(file) else {
+            return Read {
+                file,
+                text: Some(text),
+                cut: false,
+                proofs: Vec::new(),
+                cut_proofs: Vec::new(),
+            };
+        };
+        // Each found type's header sites of the simple names its clause writes.
+        let mut asked: Vec<(Hit, String, ReferenceSite, ByteRange)> = Vec::new();
+        for &hit in &types {
+            let (Some(d), Some(entry)) = (snapshot.decl(hit), found.get(&hit)) else {
+                continue;
+            };
+            let simple: BTreeSet<&str> = entry
+                .written
+                .iter()
+                .map(String::as_str)
+                .filter(|w| !w.contains('.') && names.contains(w))
+                .collect();
+            for site in f.summary.references() {
+                let name = f.summary.str(site.name);
+                if site.shape == RefShape::TypeUse
+                    && simple.contains(name)
+                    && site.range.start() >= d.name_range.end()
+                    && site.range.end() <= d.range.end()
+                {
+                    asked.push((hit, name.to_owned(), *site, d.name_range));
+                }
+            }
+        }
+        let rules: Option<&dyn NameResolver> = bound.resolvers.resolver(text.language);
+        let mut proofs = Vec::with_capacity(asked.len());
+        // A proof the deadline cut short proves nothing: its type stays `possible`, saying so,
+        // and the answer's completeness is unchanged (the references rule).
+        let mut cut_proofs: Vec<Hit> = Vec::new();
+        if !asked.is_empty() && deadline.passed() {
+            cut_proofs.extend(asked.iter().map(|(hit, ..)| *hit));
+        } else if !asked.is_empty() {
+            let ranges = asked.iter().map(|(_, _, site, _)| site.range).collect();
+            let facts = sources.sites_syntax(&text, ranges).await;
+            for ((hit, name, site, header), syntax) in asked.into_iter().zip(facts) {
+                // Only a site of the type's own header counts: one in its body (an initializer,
+                // a member) is resolved in another scope.
+                let in_header = syntax.as_ref().is_some_and(|s| {
+                    s.around.iter().find(|a| **a != Around::Code)
+                        == Some(&Around::TypeHeader(header))
+                });
+                let proof = match syntax {
+                    Some(syntax) if in_header && rules.is_some() => {
+                        let lookup = Lookup::new(snapshot, Some(deadline));
+                        let proved =
+                            rules.and_then(|r| header_proof(r, &lookup, file, &site, &syntax));
+                        if lookup.cut() {
+                            cut_proofs.push(hit);
+                            None
+                        } else {
+                            proved
+                        }
+                    }
+                    _ => None,
+                };
+                // A site of the body proves nothing and withdraws nothing.
+                if in_header {
+                    proofs.push((hit, name, proof));
+                }
+            }
+        }
+        Read {
+            file,
+            text: Some(text),
+            cut: false,
+            proofs,
+            cut_proofs,
+        }
+    }
+}

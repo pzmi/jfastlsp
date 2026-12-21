@@ -24,5 +24,7 @@ pub mod server;
 pub mod translate;
 pub mod transport;
 
+/// An LSP position as the client sends it, for the handler that clamps one ([`document::Document::clamp`]).
+pub use gen_lsp_types::Position;
 pub use lsp_server::{Notification, Request, RequestId};
 pub use server::{Cancel, Config, Dispatch, Ended, Handler, Job, Notifier, Reply, serve};

@@ -25,8 +25,10 @@
 //! A site the syntax-tree resolver proves bound to the target ([`NameResolver::prove`], the allowlist of
 //! IDX-10, checked against javac) is `exact`; every other candidate is `possible` with its reason,
 //! including a site proved bound to another declaration: the superset does not lean on the proofs.
-//! A proof cut short by the deadline only leaves the site `possible`, so it costs precision, never
-//! completeness.
+//! A proof cut short by the deadline only leaves the site `possible`, saying so in its reason
+//! ("the deadline cut its proof short"), so it costs precision, never completeness: the
+//! implementations query follows the same rule. Pinned by
+//! `jfl-composition`'s `tests/definitions/references.rs::should_keep_a_site_possible_saying_why_when_the_deadline_cuts_its_proof`.
 //!
 //! **`complete`** (plan §2.1) starts from the pin (every file of the worktree indexed and fresh,
 //! no pending change, a watched view) and is withdrawn, each with its reason, when:
@@ -158,7 +160,7 @@ pub async fn references<S: Sources, D: Deadline>(
     }
 }
 
-fn parts(
+pub(super) fn parts(
     pinned: &Pinned<'_>,
     encoding: PositionEncoding,
     completeness: Completeness,
@@ -195,6 +197,8 @@ struct Read {
     text: Option<Arc<FileText>>,
     cut: bool,
     proofs: Vec<Option<Hit>>,
+    /// Per candidate (in order), whether the deadline cut its proof short.
+    cut_proofs: Vec<bool>,
 }
 
 /// The references of `bound`'s target (module documentation).
@@ -359,6 +363,7 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
     .await;
     let mut texts: BTreeMap<u32, Arc<FileText>> = BTreeMap::new();
     let mut proofs: BTreeMap<u32, Vec<Option<Hit>>> = BTreeMap::new();
+    let mut cut_proofs: BTreeMap<u32, Vec<bool>> = BTreeMap::new();
     let mut stale = 0_u32;
     for r in reads {
         match r.text {
@@ -369,6 +374,7 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
             None => stale = stale.saturating_add(1),
         }
         proofs.insert(r.file, r.proofs);
+        cut_proofs.insert(r.file, r.cut_proofs);
     }
     let twice = target.is_some_and(|hit| snapshot.declared_twice(hit));
     // The candidates, located: exact when proved bound to the target, else possible.
@@ -402,6 +408,11 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
             .and_then(|p| p.get(*index))
             .copied()
             .flatten();
+        let proof_cut = cut_proofs
+            .get(&c.file)
+            .and_then(|p| p.get(*index))
+            .copied()
+            .unwrap_or(false);
         *index = index.saturating_add(1);
         let Some(location) = locate(snapshot, root, &texts, c.file, c.site.range, encoding) else {
             continue;
@@ -423,9 +434,14 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
                             .is_some_and(|rules| rules.receiver_is_this(&t.text, at))
                     })
                 });
+                let why = why(&c.site, target.is_some(), this);
                 possible.push(PossibleHit {
                     location,
-                    why: why(&c.site, target.is_some(), this),
+                    why: if proof_cut {
+                        Why::with_detail(why.reason(), DEADLINE_CUT_PROOF)
+                    } else {
+                        why
+                    },
                 });
             }
         }
@@ -546,12 +562,14 @@ impl<S: Sources, D: Deadline> Job<'_, S, D> {
             target,
         } = *self;
         let none = vec![None; sites.len()];
+        let mut cut_proofs = vec![false; sites.len()];
         if deadline.passed() {
             return Read {
                 file,
                 text: None,
                 cut: true,
                 proofs: none,
+                cut_proofs,
             };
         }
         let text = if file == bound.request_file {
@@ -568,13 +586,14 @@ impl<S: Sources, D: Deadline> Job<'_, S, D> {
                 text: None,
                 cut: false,
                 proofs: none,
+                cut_proofs,
             };
         };
         // Only a site the allowlist could prove is parsed for, and only while the deadline allows;
         // the file's own language proves its sites.
         let rules = bound.resolvers.resolver(text.language);
-        let provable: Vec<usize> = match (target, rules) {
-            (Some(_), Some(rules)) if !deadline.passed() => sites
+        let mut provable: Vec<usize> = match (target, rules) {
+            (Some(_), Some(rules)) => sites
                 .iter()
                 .enumerate()
                 .filter(|(_, s)| rules.provable(s, &text.text))
@@ -582,6 +601,14 @@ impl<S: Sources, D: Deadline> Job<'_, S, D> {
                 .collect(),
             _ => Vec::new(),
         };
+        if !provable.is_empty() && deadline.passed() {
+            for &i in &provable {
+                if let Some(slot) = cut_proofs.get_mut(i) {
+                    *slot = true;
+                }
+            }
+            provable.clear();
+        }
         let mut proofs = none;
         if !provable.is_empty() {
             let ranges = provable
@@ -598,7 +625,11 @@ impl<S: Sources, D: Deadline> Job<'_, S, D> {
                 // Each proof has its own lookup budget; a cut one proves nothing.
                 let lookup = Lookup::new(snapshot, Some(deadline));
                 let proved = rules.prove(&lookup, file, site, &syntax);
-                if !lookup.cut() {
+                if lookup.cut() {
+                    if let Some(c) = cut_proofs.get_mut(i) {
+                        *c = true;
+                    }
+                } else {
                     *slot = proved;
                 }
             }
@@ -608,6 +639,7 @@ impl<S: Sources, D: Deadline> Job<'_, S, D> {
             text: Some(text),
             cut: false,
             proofs,
+            cut_proofs,
         }
     }
 }
@@ -628,6 +660,10 @@ fn locate(
         range: convert(text, range, encoding)?,
     })
 }
+
+/// The detail of a candidate whose proof the deadline cut short: `possible` for want of time, not
+/// of evidence, and the answer's completeness unchanged (module documentation).
+pub(super) const DEADLINE_CUT_PROOF: &str = "the deadline cut its proof short";
 
 /// Why a candidate is only `possible`; `this`: its receiver is `this`.
 fn why(site: &ReferenceSite, resolved: bool, this: bool) -> Why {

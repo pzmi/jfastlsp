@@ -19,10 +19,15 @@ use gen_lsp_types::{
     DidOpenTextDocumentParams, Location, Position, PublishDiagnosticsParams, Range,
     TextDocumentContentChangeEvent, TextDocumentPositionParams, Uri,
 };
-use jfl_domain::{ByteOffset, FileUri, LineIndex, PositionEncoding, PositionError, UriError};
+use jfl_domain::{
+    ByteOffset, FileUri, LineIndex, PositionEncoding, PositionError, SymbolId, UriError,
+};
 use jfl_protocol::DocumentUri;
 use jfl_protocol::envelope::{WireEnvelope, WireLocation, WireRange, WireTargetStatus};
-use jfl_protocol::messages::{self, DiagnosticSource, PositionParams, Severity, WireDiagnostic};
+use jfl_protocol::messages::{
+    self, DiagnosticSource, DocumentSymbolsResult, HoverResult, PositionParams, Severity,
+    SymbolKind, SymbolsResult, WireDiagnostic,
+};
 use serde_json::Value;
 
 /// The client's spelling of each document it opened (`didOpen`), by the file it names.
@@ -170,6 +175,299 @@ pub fn definition(envelope: &WireEnvelope, echo: &Echo<'_>) -> Vec<Location> {
     Vec::new()
 }
 
+/// What `textDocument/references` sends (plan §2.5): the `exact` hits alone, or `exact` then
+/// `possible` (the envelope's superset, so a client that reads a prefix still sees the proven
+/// ones). Set per session by `initializationOptions.referencesMode` (`"exact"` | `"superset"`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReferencesMode {
+    /// `exact` only: what is proved, and nothing else.
+    Exact,
+    /// `exact`, then every `possible` candidate.
+    Superset,
+}
+
+/// The `referencesMode` of a session whose client names none, or one this build does not know.
+///
+/// **Provisional, pending DEC-06** (the owner, 2026-12-21): `superset` until DEC-06 decides the
+/// default from E0's numbers (plan §2.5, §9.2). Before SEM-03's resolver few sites are proved, and
+/// LSP's references carry no completeness, so `exact` would answer near-empty lists that look
+/// whole: the worst answer (ADR 0014). Read in one place, [`references_mode`]; flipping it changes
+/// this constant and its one golden, and nothing else assumes it (every other transcript names its
+/// mode).
+///
+/// Pinned by: `fixtures/lsp/references-default-mode.jsonl`.
+pub const DEFAULT_REFERENCES_MODE: ReferencesMode = ReferencesMode::Superset;
+
+/// The session's `referencesMode` from `initialize`'s params: `initializationOptions.referencesMode`
+/// when it is `"exact"` or `"superset"`, [`DEFAULT_REFERENCES_MODE`] otherwise. The one place the
+/// default is read.
+///
+/// Pinned by: `translate::tests::should_read_the_references_mode_when_the_client_names_one` and
+/// `fixtures/lsp/references-mode-exact.jsonl`, `references-mode-superset.jsonl`,
+/// `references-default-mode.jsonl`.
+#[must_use]
+pub fn references_mode(initialize: &Value) -> ReferencesMode {
+    match initialize
+        .pointer("/initializationOptions/referencesMode")
+        .and_then(Value::as_str)
+    {
+        Some("exact") => ReferencesMode::Exact,
+        Some("superset") => ReferencesMode::Superset,
+        _ => DEFAULT_REFERENCES_MODE,
+    }
+}
+
+/// `textDocument/references`' result for an envelope in `mode` (plan §2.5): the `exact`
+/// locations, then, in `superset` mode, the `possible` ones. LSP's result carries no
+/// completeness; hover's status line is its channel.
+///
+/// Pinned by: `translate::tests::should_send_possible_hits_only_in_superset_mode_when_references_are_translated`.
+#[must_use]
+pub fn references(envelope: &WireEnvelope, mode: ReferencesMode, echo: &Echo<'_>) -> Vec<Location> {
+    match mode {
+        ReferencesMode::Exact => envelope
+            .exact
+            .iter()
+            .map(|hit| location(hit, echo))
+            .collect(),
+        ReferencesMode::Superset => locations(envelope, echo),
+    }
+}
+
+/// `textDocument/implementation`'s result for an envelope: `exact` first, then `possible` (plan
+/// §2.2: same-name types whose supertype is not proved, anonymous classes), so a truncated read
+/// still sees the proven ones. Unlike a definition's, an implementation's candidates are never
+/// another target's: each is a subtype by name of the one asked about.
+///
+/// Pinned by: `fixtures/lsp/implementation.jsonl`.
+#[must_use]
+pub fn implementation(envelope: &WireEnvelope, echo: &Echo<'_>) -> Vec<Location> {
+    locations(envelope, echo)
+}
+
+/// `textDocument/hover`'s result for the daemon's hover (plan §2.2, §2.5): `null` when nothing is
+/// at the position; otherwise Markdown with the signature, the status line as the daemon wrote it
+/// (LSP's only completeness channel), the reference summary of a declaration, the module and the
+/// Javadoc, and the hovered name's range.
+///
+/// Pinned by: `translate::tests::should_carry_the_daemon_s_status_line_when_hover_is_translated`
+/// and `crates/jfl-composition/tests/daemon.rs::should_carry_the_protocol_s_status_line_when_hover_is_asked_over_lsp`.
+#[must_use]
+pub fn hover(result: &HoverResult) -> Value {
+    let status = result.status.clone().or_else(|| {
+        result
+            .unresolved
+            .as_ref()
+            .map(|reasons| format!("unresolved: {reasons}"))
+    });
+    if result.range.is_none() && result.signature.is_none() && status.is_none() {
+        return Value::Null;
+    }
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(signature) = &result.signature {
+        parts.push(format!("```java\n{signature}\n```"));
+    }
+    if let Some(status) = &status {
+        parts.push(format!("`{}`", status.replace('`', "'")));
+    }
+    if let Some(counts) = &result.references {
+        parts.push(format!(
+            "references: {} exact, {} possible, {}",
+            counts.exact,
+            counts.possible,
+            if counts.complete {
+                "complete"
+            } else {
+                "incomplete"
+            }
+        ));
+    }
+    if let Some(module) = &result.module {
+        parts.push(format!("module `{module}`"));
+    }
+    if let Some(documentation) = &result.documentation {
+        parts.push(documentation.clone());
+    }
+    let mut hover = serde_json::json!({
+        "contents": { "kind": "markdown", "value": parts.join("\n\n") },
+    });
+    if let (Some(r), Some(object)) = (result.range, hover.as_object_mut()) {
+        object.insert(
+            "range".to_owned(),
+            serde_json::to_value(range(r)).unwrap_or(Value::Null),
+        );
+    }
+    hover
+}
+
+/// `textDocument/documentSymbol`'s flat result for a client without hierarchical support:
+/// `SymbolInformation[]` in source order, each with its declaration's whole range as location
+/// (LSP 3.17: "the range ... including things like comments") and its enclosing declaration's
+/// name as container.
+///
+/// Pinned by: `fixtures/lsp/document-symbol-flat.jsonl`.
+#[must_use]
+pub fn document_symbols_flat(result: &DocumentSymbolsResult, echo: &Echo<'_>) -> Value {
+    Value::Array(
+        result
+            .symbols
+            .iter()
+            .map(|s| {
+                let at = WireLocation {
+                    uri: result.uri.clone(),
+                    range: s.range,
+                };
+                let mut info = serde_json::json!({
+                    "name": s.name,
+                    "kind": symbol_kind(s.kind),
+                    "location": location(&at, echo),
+                });
+                let container = s
+                    .parent
+                    .and_then(|p| usize::try_from(p).ok())
+                    .and_then(|p| result.symbols.get(p))
+                    .map(|p| Value::String(p.name.clone()));
+                if let (Some(container), Some(object)) = (container, info.as_object_mut()) {
+                    object.insert("containerName".to_owned(), container);
+                }
+                info
+            })
+            .collect(),
+    )
+}
+
+/// LSP 3.17's `SymbolKind` number for a declaration's kind: records as classes and annotation
+/// types as interfaces (jdtls' choice; LSP has neither), enum constants as enum members, record
+/// components as fields, annotation elements as methods.
+#[must_use]
+pub const fn symbol_kind(kind: SymbolKind) -> u32 {
+    match kind {
+        SymbolKind::Class | SymbolKind::Record => 5,
+        SymbolKind::Method | SymbolKind::AnnotationElement => 6,
+        SymbolKind::Field | SymbolKind::RecordComponent => 8,
+        SymbolKind::Constructor => 9,
+        SymbolKind::Enum => 10,
+        SymbolKind::Interface | SymbolKind::Annotation => 11,
+        SymbolKind::EnumConstant => 22,
+        SymbolKind::Other => 13,
+    }
+}
+
+/// `textDocument/documentSymbol`'s result: LSP's hierarchical `DocumentSymbol[]`, each
+/// declaration under the one around it, in source order.
+///
+/// Pinned by: `translate::tests::should_nest_each_symbol_under_its_parent_when_document_symbols_are_translated`
+/// and `fixtures/lsp/document-symbol.jsonl`.
+#[must_use]
+pub fn document_symbols(result: &DocumentSymbolsResult) -> Value {
+    let node = |s: &messages::WireDocumentSymbol| {
+        serde_json::json!({
+            "name": s.name,
+            "detail": s.detail,
+            "kind": symbol_kind(s.kind),
+            "range": range(s.range),
+            "selectionRange": range(s.selection_range),
+            "children": [],
+        })
+    };
+    let mut nodes: Vec<Value> = result.symbols.iter().map(node).collect();
+    let mut roots: Vec<usize> = Vec::new();
+    // A parent is always earlier: children are attached from the last, then their parents.
+    let parents: Vec<Option<usize>> = result
+        .symbols
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            s.parent
+                .and_then(|p| usize::try_from(p).ok())
+                .filter(|&p| p < i)
+        })
+        .collect();
+    for i in (0..nodes.len()).rev() {
+        match parents.get(i).copied().flatten() {
+            Some(p) => {
+                let child = nodes.get_mut(i).map(Value::take).unwrap_or(Value::Null);
+                if let Some(children) = nodes
+                    .get_mut(p)
+                    .and_then(|n| n.get_mut("children"))
+                    .and_then(Value::as_array_mut)
+                {
+                    children.insert(0, child);
+                }
+            }
+            None => roots.push(i),
+        }
+    }
+    roots.reverse();
+    Value::Array(
+        roots
+            .into_iter()
+            .filter_map(|i| nodes.get_mut(i).map(Value::take))
+            .collect(),
+    )
+}
+
+/// `workspace/symbol`'s result: LSP's `SymbolInformation[]`, each with its simple name, kind,
+/// location (its URI echoed) and container (the enclosing type, or the package of a top-level
+/// type), best match first as the daemon ranked them.
+///
+/// Pinned by: `translate::tests::should_name_and_contain_each_symbol_when_workspace_symbols_are_translated`
+/// and `fixtures/lsp/workspace-symbol.jsonl`.
+#[must_use]
+pub fn workspace_symbols(result: &SymbolsResult, echo: &Echo<'_>) -> Value {
+    Value::Array(
+        result
+            .symbols
+            .iter()
+            .map(|s| {
+                let (name, container) = match SymbolId::parse(&s.symbol) {
+                    Ok(id) => {
+                        let types: Vec<&str> = id.types().collect();
+                        let package: Vec<&str> = id.package().collect();
+                        match id.member() {
+                            Some(member) => (member.name().to_owned(), Some(types.join("."))),
+                            None => {
+                                let (last, outer) = types.split_last().unwrap_or((&"", &[]));
+                                let container = if outer.is_empty() {
+                                    (!package.is_empty()).then(|| package.join("."))
+                                } else {
+                                    Some(outer.join("."))
+                                };
+                                ((*last).to_owned(), container)
+                            }
+                        }
+                    }
+                    Err(_) => (s.symbol.clone(), None),
+                };
+                let mut info = serde_json::json!({
+                    "name": name,
+                    "kind": symbol_kind(s.kind),
+                    "location": location(&s.location, echo),
+                });
+                if let (Some(container), Some(object)) = (container, info.as_object_mut()) {
+                    object.insert("containerName".to_owned(), Value::String(container));
+                }
+                info
+            })
+            .collect(),
+    )
+}
+
+/// The worktree a session's `workspace/symbol` searches: `initialize`'s `rootUri`, else its first
+/// workspace folder (LSP 3.17); `None` when it names neither as a `file:` URI.
+///
+/// Pinned by: `translate::tests::should_take_the_root_uri_then_the_first_folder_when_a_session_names_its_workspace`.
+#[must_use]
+pub fn workspace_root(initialize: &Value) -> Option<DocumentUri> {
+    let root = initialize.get("rootUri").and_then(Value::as_str);
+    let folder = initialize
+        .pointer("/workspaceFolders/0/uri")
+        .and_then(Value::as_str);
+    root.into_iter()
+        .chain(folder)
+        .find_map(|text| DocumentUri::parse(text).ok())
+}
+
 /// The encoding a session uses, from `initialize`'s params: `utf-8` when the client offers it in
 /// `capabilities.general.positionEncodings`, `utf-16` otherwise (plan §2.3; `jfl-domain`'s
 /// [`PositionEncoding::negotiate`]). Params of any shape are read: what is not an offer is none.
@@ -251,20 +549,52 @@ fn diagnostic(d: &WireDiagnostic) -> Diagnostic {
 }
 
 /// What the server can do, as `initialize` answers it: capabilities only for what exists (the
-/// negotiated encoding, open and close with incremental changes, definition), and the server's
-/// name and version.
+/// negotiated encoding, open and close with incremental changes, definition, references, hover,
+/// document symbols, implementation, and workspace symbols when `workspace_symbols`: a session
+/// that named a root to search), and the server's name and version.
 ///
-/// Pinned by: `fixtures/lsp/lifecycle-shutdown-exit.jsonl`.
+/// Pinned by: `fixtures/lsp/lifecycle-shutdown-exit.jsonl` (no root) and
+/// `fixtures/lsp/workspace-symbol.jsonl` (a root).
 #[must_use]
-pub fn initialize_result(encoding: PositionEncoding, version: &str) -> Value {
-    serde_json::json!({
+pub fn initialize_result(
+    encoding: PositionEncoding,
+    version: &str,
+    workspace_symbols: bool,
+) -> Value {
+    let mut result = serde_json::json!({
         "capabilities": {
             "positionEncoding": encoding.lsp_name(),
             "textDocumentSync": { "openClose": true, "change": 2 },
             "definitionProvider": true,
+            "referencesProvider": true,
+            "hoverProvider": true,
+            "documentSymbolProvider": true,
+            "implementationProvider": true,
         },
         "serverInfo": { "name": "jfl", "version": version },
-    })
+    });
+    if workspace_symbols
+        && let Some(capabilities) = result
+            .get_mut("capabilities")
+            .and_then(Value::as_object_mut)
+    {
+        capabilities.insert("workspaceSymbolProvider".to_owned(), Value::Bool(true));
+    }
+    result
+}
+
+/// Whether the client takes `textDocument/documentSymbol`'s hierarchical `DocumentSymbol[]`
+/// (`capabilities.textDocument.documentSymbol.hierarchicalDocumentSymbolSupport`, LSP 3.17); a
+/// client that does not say so is sent the flat `SymbolInformation[]`.
+///
+/// Pinned by: `fixtures/lsp/document-symbol.jsonl` (declared) and
+/// `fixtures/lsp/document-symbol-flat.jsonl` (not).
+#[must_use]
+pub fn wants_hierarchical_symbols(initialize: &Value) -> bool {
+    initialize
+        .pointer("/capabilities/textDocument/documentSymbol/hierarchicalDocumentSymbolSupport")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
 }
 
 /// `textDocument/didOpen`'s document: its URI as sent, its version and text.
@@ -294,6 +624,37 @@ pub fn did_change(
 pub fn did_close(params: Value) -> Option<DocumentUri> {
     let params = serde_json::from_value::<DidCloseTextDocumentParams>(params).ok()?;
     DocumentUri::parse(&params.text_document.uri.0).ok()
+}
+
+/// `textDocument/references`' document, position and `context.includeDeclaration` (`false`
+/// when absent).
+#[must_use]
+pub fn reference_position(params: Value) -> Option<(DocumentUri, Position, bool)> {
+    let include = params
+        .pointer("/context/includeDeclaration")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let (uri, position) = text_document_position(params)?;
+    Some((uri, position, include))
+}
+
+/// A request's `textDocument` alone (`textDocument/documentSymbol`).
+#[must_use]
+pub fn text_document(params: &Value) -> Option<DocumentUri> {
+    let text = params
+        .pointer("/textDocument/uri")
+        .and_then(Value::as_str)?;
+    DocumentUri::parse(text).ok()
+}
+
+/// `workspace/symbol`'s query (`""` when absent: every symbol, up to the daemon's cap).
+#[must_use]
+pub fn symbol_query(params: &Value) -> Option<String> {
+    match params.get("query") {
+        None | Some(Value::Null) => Some(String::new()),
+        Some(Value::String(q)) => Some(q.clone()),
+        Some(_) => None,
+    }
 }
 
 /// A position request's document and position (`textDocument/definition` and the others).
@@ -593,6 +954,183 @@ mod tests {
         assert_eq!(
             serde_json::to_value(cleared(&sent)).unwrap(),
             serde_json::json!({"uri": "file:///w/a+b/A.java", "diagnostics": []})
+        );
+    }
+
+    const VIEW: &str = r#""view":{"worktree":"file:///w","head":null,"generation":1}"#;
+
+    #[test]
+    fn should_read_the_references_mode_when_the_client_names_one() {
+        // given
+        let named =
+            |mode: Value| serde_json::json!({"initializationOptions": {"referencesMode": mode}});
+        let asked = [
+            named(Value::from("exact")),
+            named(Value::from("superset")),
+            named(Value::from("everything")),
+            named(Value::from(3)),
+            serde_json::json!({"capabilities": {}}),
+        ];
+
+        // when
+        let modes: Vec<ReferencesMode> = asked.iter().map(references_mode).collect();
+
+        // then: a mode the client names wins; anything else is the one default
+        assert_eq!(
+            modes,
+            [
+                ReferencesMode::Exact,
+                ReferencesMode::Superset,
+                DEFAULT_REFERENCES_MODE,
+                DEFAULT_REFERENCES_MODE,
+                DEFAULT_REFERENCES_MODE,
+            ]
+        );
+    }
+
+    #[test]
+    fn should_send_possible_hits_only_in_superset_mode_when_references_are_translated() {
+        // given
+        let json = format!(
+            r#"{{"schema_version":{{"major":1,"minor":0}},"position_encoding":"utf-16","query":null,{VIEW},"target":{{"symbol":"a.E#m()","status":"exact"}},"exact":[{{"uri":"file:///w/E.java","range":[5,0,5,3]}}],"possible":[{{"uri":"file:///w/P.java","range":[1,2,1,4],"reason":"receiver_unresolved","why":"receiver not resolved"}}],"complete":false,"incomplete_because":["deadline"],"freshness":{{"synced_at":null,"pending_events":0}}}}"#
+        );
+        let envelope: WireEnvelope = serde_json::from_str(&json).unwrap();
+
+        // when
+        let uris = |mode| -> Vec<String> {
+            references(&envelope, mode, &Echo::default())
+                .into_iter()
+                .map(|l| l.uri.0)
+                .collect()
+        };
+
+        // then
+        assert_eq!(uris(ReferencesMode::Exact), ["file:///w/E.java"]);
+        assert_eq!(
+            uris(ReferencesMode::Superset),
+            ["file:///w/E.java", "file:///w/P.java"]
+        );
+    }
+
+    #[test]
+    fn should_carry_the_daemon_s_status_line_when_hover_is_translated() {
+        // given
+        let json = format!(
+            r#"{{"schema_version":{{"major":1,"minor":0}},"position_encoding":"utf-16",{VIEW},"range":[40,16,40,22],"target":{{"symbol":"a.B#charge(Money)","status":"exact"}},"signature":"public Receipt charge(Money amount)","documentation":"Charges.","module":":payments","references":{{"exact":12,"possible":3,"complete":false}},"unresolved":null,"status":"exact (incomplete: module :payments not indexed)"}}"#
+        );
+        let found: HoverResult = serde_json::from_str(&json).unwrap();
+        let nothing = HoverResult {
+            range: None,
+            target: None,
+            signature: None,
+            documentation: None,
+            module: None,
+            references: None,
+            unresolved: None,
+            status: None,
+            ..found.clone()
+        };
+
+        // when
+        let got = hover(&found);
+
+        // then
+        assert_eq!(
+            got,
+            serde_json::json!({
+                "contents": {"kind": "markdown", "value": "```java\npublic Receipt charge(Money amount)\n```\n\n`exact (incomplete: module :payments not indexed)`\n\nreferences: 12 exact, 3 possible, incomplete\n\nmodule `:payments`\n\nCharges."},
+                "range": {"start": {"line": 40, "character": 16}, "end": {"line": 40, "character": 22}},
+            })
+        );
+        assert_eq!(hover(&nothing), Value::Null);
+    }
+
+    #[test]
+    fn should_nest_each_symbol_under_its_parent_when_document_symbols_are_translated() {
+        // given
+        let json = format!(
+            r#"{{"schema_version":{{"major":1,"minor":0}},"position_encoding":"utf-16",{VIEW},"uri":"file:///w/B.java","symbols":[{{"name":"B","kind":"class","symbol":"a.B","detail":"class B","range":[0,0,9,1],"selection_range":[0,6,0,7],"parent":null}},{{"name":"In","kind":"record","symbol":"a.B$In","detail":"record In","range":[1,2,3,3],"selection_range":[1,9,1,11],"parent":0}},{{"name":"x","kind":"record_component","symbol":null,"detail":"int x","range":[1,12,1,17],"selection_range":[1,16,1,17],"parent":1}},{{"name":"go","kind":"method","symbol":"a.B#go()","detail":"void go()","range":[4,2,4,14],"selection_range":[4,7,4,9],"parent":0}},{{"name":"C","kind":"enum","symbol":"a.C","detail":"enum C","range":[10,0,10,9],"selection_range":[10,5,10,6],"parent":null}}],"complete":true,"incomplete_because":[]}}"#
+        );
+        let result: DocumentSymbolsResult = serde_json::from_str(&json).unwrap();
+
+        // when
+        let got = document_symbols(&result);
+
+        // then
+        let shape = |v: &Value| -> Value {
+            fn walk(v: &Value) -> Value {
+                serde_json::json!([
+                    v["name"],
+                    v["kind"],
+                    v["children"]
+                        .as_array()
+                        .map(|c| c.iter().map(walk).collect::<Vec<_>>())
+                ])
+            }
+            Value::Array(v.as_array().unwrap().iter().map(walk).collect())
+        };
+        assert_eq!(
+            shape(&got),
+            serde_json::json!([
+                ["B", 5, [["In", 5, [["x", 8, []]]], ["go", 6, []]]],
+                ["C", 10, []],
+            ])
+        );
+        assert_eq!(
+            got[0]["selectionRange"],
+            serde_json::json!({"start": {"line": 0, "character": 6}, "end": {"line": 0, "character": 7}})
+        );
+    }
+
+    #[test]
+    fn should_name_and_contain_each_symbol_when_workspace_symbols_are_translated() {
+        // given
+        let json = format!(
+            r#"{{"schema_version":{{"major":1,"minor":0}},"position_encoding":"utf-16",{VIEW},"symbols":[{{"symbol":"com.acme.Billing","kind":"class","location":{{"uri":"file:///w/Billing.java","range":[5,13,5,20]}}}},{{"symbol":"com.acme.Billing$Line","kind":"record","location":{{"uri":"file:///w/Billing.java","range":[9,9,9,13]}}}},{{"symbol":"com.acme.Billing#charge(Money)","kind":"method","location":{{"uri":"file:///w/Billing.java","range":[40,16,40,22]}}}},{{"symbol":"Top","kind":"interface","location":{{"uri":"file:///w/Top.java","range":[0,10,0,13]}}}}],"complete":true,"incomplete_because":[]}}"#
+        );
+        let result: SymbolsResult = serde_json::from_str(&json).unwrap();
+
+        // when
+        let got = workspace_symbols(&result, &Echo::default());
+
+        // then
+        let short: Vec<Value> = got
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| serde_json::json!([s["name"], s["kind"], s.get("containerName")]))
+            .collect();
+        assert_eq!(
+            short,
+            [
+                serde_json::json!(["Billing", 5, "com.acme"]),
+                serde_json::json!(["Line", 5, "Billing"]),
+                serde_json::json!(["charge", 6, "Billing"]),
+                serde_json::json!(["Top", 11, null]),
+            ]
+        );
+        assert_eq!(got[2]["location"]["uri"], "file:///w/Billing.java");
+    }
+
+    #[test]
+    fn should_take_the_root_uri_then_the_first_folder_when_a_session_names_its_workspace() {
+        // given
+        let both = serde_json::json!({"rootUri": "file:///r", "workspaceFolders": [{"uri": "file:///f", "name": "f"}]});
+        let folder = serde_json::json!({"rootUri": null, "workspaceFolders": [{"uri": "file:///f", "name": "f"}]});
+        let neither = serde_json::json!({"rootUri": "https://example.com/r"});
+
+        // when
+        let roots =
+            [both, folder, neither].map(|p| workspace_root(&p).map(|u| u.as_str().to_owned()));
+
+        // then
+        assert_eq!(
+            roots,
+            [
+                Some("file:///r".to_owned()),
+                Some("file:///f".to_owned()),
+                None
+            ]
         );
     }
 }

@@ -1,0 +1,10 @@
+{"comment": "The default referencesMode, for a client that names none (no initializationOptions) or one this build does not know: the one transcript that assumes the default, translate::DEFAULT_REFERENCES_MODE, provisionally \"superset\" until DEC-06 decides it from E0 (the owner, 2026-12-21). Flipping the default changes that constant and this transcript, nothing else. The answers are references-mode-superset's."}
+{"send": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": {}}}}
+{"send": {"jsonrpc": "2.0", "method": "initialized", "params": {}}}
+{"send": {"jsonrpc": "2.0", "id": 2, "method": "textDocument/references", "params": {"textDocument": {"uri": "file://{{root}}/src/demo/greet/Greeter.java"}, "position": {"line": 2, "character": 30}, "context": {"includeDeclaration": false}}}}
+{"send": {"jsonrpc": "2.0", "id": 3, "method": "shutdown"}}
+{"send": {"jsonrpc": "2.0", "method": "exit"}}
+{"expect": {"jsonrpc": "2.0", "id": 1, "result": {"capabilities": {"positionEncoding": "utf-16", "textDocumentSync": {"openClose": true, "change": 2}, "definitionProvider": true, "referencesProvider": true, "hoverProvider": true, "documentSymbolProvider": true, "implementationProvider": true}, "serverInfo": {"name": "jfl", "version": "<any>"}}}}
+{"expect": {"jsonrpc": "2.0", "id": 2, "result": [{"uri": "file://{{root_uri}}/src/demo/Main.java", "range": {"start": {"line": 12, "character": 27}, "end": {"line": 12, "character": 34}}}, {"uri": "file://{{root_uri}}/src/demo/Main.java", "range": {"start": {"line": 12, "character": 49}, "end": {"line": 12, "character": 56}}}, {"uri": "file://{{root_uri}}/src/demo/Main.java", "range": {"start": {"line": 2, "character": 18}, "end": {"line": 2, "character": 25}}}]}}
+{"expect": {"jsonrpc": "2.0", "id": 3, "result": null}}
+{"exit": 0}

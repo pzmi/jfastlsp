@@ -509,6 +509,20 @@ What they answered (the same picks every run): on small, the common names' 50 an
 
 Against plan §1.7's **`jfl refs`, warm, a widely used method (medium), p50 < 100 ms, p95 < 300 ms** (deadline 2 s): 24.1 ms p50 and 104.6 ms p95 in process, before a carrier's framing and IPC; the `rg` floor is 0.04 s for a whole-tree scan. The large tier (elasticsearch) was not measured: its corpus is not cached in this sandbox, and its references path (sites from the store through the name postings, plan §5.5) is not built yet (the card's Left).
 
+#### The size of an LSP answer (LSP-03, `just bench-queries`)
+
+For each references answer above, and for fifty seeded type declarations and fifty method declarations asked for their implementations, the lengths of `exact` and `possible` and the bytes of the JSON result `jfl lsp` sends: `textDocument/references` in `exact` mode (the `exact` hits alone) and in `superset` mode (`exact`, then `possible`; `textDocument/implementation` sends the same). A location is about 240 bytes with an absolute `file:` URI (about 60 tokens). Measured 2026-12-21 on small (junit-framework), sandbox, one run (the picks are seeded, so the sizes repeat; the times are one run's):
+
+| answers | `exact` (p50, p95, max) | `possible` (p50, p95, max) | `exact` mode bytes (p50, p95, max) | `superset` mode bytes (p50, p95, max) | query alone (p50, p95) |
+|:--|--:|--:|--:|--:|--:|
+| references, common names | 0, 0, 2 | 149, 555, 1,519 | 2, 2, 456 | 35,694, 133,978, 362,716 | 6.9, 56.3 ms |
+| references, rare names | 0, 5, 9 | 1, 8, 9 | 2, 1,196, 2,134 | 721, 2,134, 2,243 | 1.4, 4.5 ms |
+| implementations, types | 0, 0, 1 | 0, 4, 300 | 2, 2, 243 | 2, 954, 73,294 | 3.6, 7.4 ms |
+| implementations, methods | 0, 0, 0 | 0, 1, 8 | 2, 2, 2 | 2, 244, 1,992 | 3.2, 5.5 ms |
+| implementations, widely used types (200+ sites) | 0, 1, 16 | 1, 300, 300 | 2, 245, 3,951 | 236, 73,294, 73,321 | 9.6, 75.7 ms |
+
+Before SEM-03's resolver almost every reference to a widely used name is `possible`: `exact` mode answers `[]` (2 bytes) for those, and `superset` costs about 9k tokens at the median and 33k at p95. That trade is DEC-06's, from E0; the default is provisionally `superset` (plan §2.5). The implementation rows are the reviews' fixes (same day): local and lambda-body classes, which have no recorded header, are listed as `possible` from every file that uses the type's name, read as code with comments and literals blanked, so each answer reads those files (types p50 1.2 to 3.6 ms, p95 4.2 to 7.4 ms). The widely used types row (the 50 seeded picks among types whose name 200 or more sites use) is that cost's worst case, like references to a common name: p95 76 ms, inside plan §1.7's `refs` row (p95 300 ms).
+
 #### The speed gaps before M1's bench gate (IDX-18)
 
 Three gaps against plan §1.7 on medium: the first query after each publish rebuilt the generation's name tables; every definition and hover parsed its file again; and the full index after a page-cache drop was over 2.5 s (now IDX-19's). `just bench-queries` gained the rows that show the first two:

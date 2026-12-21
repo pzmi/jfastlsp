@@ -1552,3 +1552,129 @@ fn should_keep_the_log_when_it_is_under_its_cap() {
             .starts_with("an earlier daemon's warning\n")
     );
 }
+
+#[test]
+fn should_carry_the_protocol_s_status_line_when_hover_is_asked_over_lsp() {
+    // given: the LSP fixture worktree with its shapes (Shape#area's three calls all possible)
+    use jfl_adapter_lsp::translate;
+    use jfl_protocol::messages::{Hover, PositionParams};
+    let daemons = Daemons::new();
+    let root = daemons.root().join("wt");
+    jfl_testkit::fixtures::git::Repo::init(
+        &root,
+        &[
+            (
+                "src/demo/shape/Shape.java",
+                include_bytes!("../../../fixtures/lsp/worktree/src/demo/shape/Shape.java"),
+            ),
+            (
+                "src/demo/shape/Use.java",
+                include_bytes!("../../../fixtures/lsp/worktree/src/demo/shape/Use.java"),
+            ),
+        ],
+    )
+    .unwrap();
+    let uri = |file: &str| {
+        DocumentUri::from(
+            jfl_domain::FileUri::from_path(&root.join(file).to_string_lossy()).unwrap(),
+        )
+    };
+    let at = |file: &str, line, col| PositionParams {
+        uri: uri(file),
+        line,
+        col,
+        position_encoding: jfl_domain::PositionEncoding::Utf16,
+        clamp: false,
+    };
+    let mut proxy = daemons.proxy("hover", None);
+
+    // when: jfl/hover on a declaration and on a call no tree resolves, each rendered as
+    // `jfl lsp` renders it
+    let hovers: Vec<_> = [
+        at("src/demo/shape/Shape.java", 5, 9),
+        at("src/demo/shape/Use.java", 5, 18),
+    ]
+    .into_iter()
+    .map(|p| match proxy.call::<Hover>(p, BUDGET).unwrap().outcome {
+        Outcome::Result(hover) => hover,
+        refused => panic!("not answered: {refused:?}"),
+    })
+    .collect();
+
+    // then: LSP's hover shows the protocol's status line, word for word (plan §2.5: LSP's only
+    // completeness channel)
+    for hover in &hovers {
+        let status = hover.status.as_deref().expect("a status line");
+        let shown = translate::hover(hover);
+        let markdown = shown["contents"]["value"].as_str().unwrap();
+        assert!(
+            markdown.contains(&format!("`{status}`")),
+            "{status:?} not in {markdown:?}"
+        );
+    }
+    assert_eq!(hovers[0].status.as_deref(), Some("exact"));
+    assert!(
+        hovers[1]
+            .status
+            .as_deref()
+            .unwrap()
+            .starts_with("unresolved")
+    );
+}
+
+#[test]
+fn should_bind_the_worktree_s_view_through_the_probe_name_when_its_symbols_are_asked() {
+    // given: the LSP fixture worktree with its shapes
+    use jfl_composition::daemon::views::WORKSPACE_PROBE;
+    use jfl_protocol::messages::{Symbols, SymbolsParams};
+    let daemons = Daemons::new();
+    let root = daemons.root().join("wt");
+    jfl_testkit::fixtures::git::Repo::init(
+        &root,
+        &[
+            (
+                "src/demo/shape/Shape.java",
+                include_bytes!("../../../fixtures/lsp/worktree/src/demo/shape/Shape.java"),
+            ),
+            (
+                "src/demo/shape/Use.java",
+                include_bytes!("../../../fixtures/lsp/worktree/src/demo/shape/Use.java"),
+            ),
+        ],
+    )
+    .unwrap();
+    let uri = |file: &str| {
+        DocumentUri::from(
+            jfl_domain::FileUri::from_path(&root.join(file).to_string_lossy()).unwrap(),
+        )
+    };
+    let mut proxy = daemons.proxy("symbols", None);
+
+    // when: jfl/symbols on the worktree's root, which no request binds as a file
+    let symbols = proxy
+        .call::<Symbols>(
+            SymbolsParams {
+                worktree: uri(""),
+                query: "Shape".to_owned(),
+                kind: None,
+                limit: None,
+                position_encoding: jfl_domain::PositionEncoding::Utf16,
+            },
+            BUDGET,
+        )
+        .unwrap();
+
+    // then: the root's view answers through the probe name, which is no Java source of it
+    let Outcome::Result(symbols) = symbols.outcome else {
+        panic!("not answered: {:?}", symbols.outcome)
+    };
+    assert_eq!(
+        symbols
+            .symbols
+            .iter()
+            .map(|s| s.symbol.as_str())
+            .collect::<Vec<_>>(),
+        ["demo.shape.Shape"]
+    );
+    assert!(!WORKSPACE_PROBE.ends_with(".java"));
+}

@@ -26,6 +26,13 @@
 //! - **references** (IDX-11) at method declarations picked by seed among names used at 200 or
 //!   more sites of the view (common) and at 1 to 10 (rare): the query alone, p50 and p95, and
 //!   what the answers held; and hover at the same declarations, which counts their references;
+//!   with the size of each answer as `jfl lsp` sends it (LSP-03): the `exact` and `possible` list
+//!   lengths and the bytes of `textDocument/references`' JSON result in each `referencesMode`, p50,
+//!   p95 and max (the token cost of a long `possible` list);
+//! - **implementations** (LSP-03) at picked type declarations, at those of types whose name is
+//!   used at 200 or more sites (widely used: the worst case, as the query reads every file that
+//!   uses the name for local classes) and at method declarations: the query alone, and the same
+//!   list sizes for `textDocument/implementation`'s result (`exact` then `possible`);
 //! - **workspace symbols**: the first three letters of picked declaration names (prefix), the
 //!   whole names (exact), their humps' initials (`NPE` for `NullPointerException`), and one
 //!   letter (the widest scan), and the prefixes again with a limit of one (the scan with a single
@@ -51,8 +58,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use jfl_adapter_fs::{FsConfig, FsSourceTree};
 use jfl_adapter_git::{GitConfig, GitRepoProbe};
 use jfl_adapter_java::{Grammar, GrammarSpec, JavaIndexer};
+use jfl_adapter_lsp::translate::{self, Echo, ReferencesMode};
 use jfl_adapter_store::{Blake3, DiskSummaryStore};
-use jfl_application::queries::{definition, hover, references, workspace_symbols};
+use jfl_application::queries::{definition, hover, implementations, references, workspace_symbols};
 use jfl_application::source_tree::MTime;
 use jfl_application::{
     Answer, BlockingPool, ClockDeadline, CountingClock, Interrupted, Pinned, QueryCache,
@@ -63,6 +71,7 @@ use jfl_domain::{
     ByteOffset, ByteRange, Envelope, FileUri, Freshness, LineIndex, PositionEncoding, RelPath,
     TargetStatus,
 };
+use jfl_protocol::WireEnvelope;
 
 /// Reference sites picked when `--picks` is not given.
 const PICKS: usize = 200;
@@ -230,6 +239,63 @@ fn percentile(mut samples: Vec<Duration>, pct: usize) -> Duration {
         .get(at.min(samples.len().saturating_sub(1)))
         .copied()
         .unwrap_or_default()
+}
+
+/// The `pct` percentile of `counts`.
+fn count_percentile(mut counts: Vec<usize>, pct: usize) -> usize {
+    counts.sort_unstable();
+    let at = counts.len().saturating_mul(pct) / 100;
+    counts
+        .get(at.min(counts.len().saturating_sub(1)))
+        .copied()
+        .unwrap_or_default()
+}
+
+/// One answer's size as `jfl lsp` sends it: the `exact` and `possible` list lengths, and the
+/// bytes of the LSP result with the `exact` hits alone and with both (LSP-03).
+#[derive(Default, Clone, Copy)]
+struct Sized {
+    exact: usize,
+    possible: usize,
+    exact_bytes: usize,
+    superset_bytes: usize,
+}
+
+impl Sized {
+    fn of(envelope: &Envelope) -> Self {
+        let wire = WireEnvelope::from_domain(envelope, None);
+        let echo = Echo::default();
+        let bytes = |mode| {
+            serde_json::to_vec(&translate::references(&wire, mode, &echo)).map_or(0, |b| b.len())
+        };
+        Self {
+            exact: wire.exact.len(),
+            possible: wire.possible.len(),
+            exact_bytes: bytes(ReferencesMode::Exact),
+            superset_bytes: bytes(ReferencesMode::Superset),
+        }
+    }
+}
+
+/// p50, p95 and max of each of `sizes`' measures.
+fn sizes_line(label: &str, sizes: &[Sized]) -> String {
+    let stat = |f: fn(&Sized) -> usize| {
+        let v: Vec<usize> = sizes.iter().map(f).collect();
+        format!(
+            "p50 {} p95 {} max {}",
+            count_percentile(v.clone(), 50),
+            count_percentile(v.clone(), 95),
+            v.iter().copied().max().unwrap_or_default()
+        )
+    };
+    format!(
+        "{label} sizes over {}: exact {}; possible {}; LSP bytes exact mode {}; superset mode {}",
+        sizes.len(),
+        stat(|s| s.exact),
+        stat(|s| s.possible),
+        stat(|s| s.exact_bytes),
+        stat(|s| s.superset_bytes)
+    )
 }
 
 fn ms(d: Duration) -> f64 {
@@ -707,6 +773,8 @@ fn main() -> Result<(), String> {
     let mut names: Vec<String> = Vec::new();
     // Methods by name, and how many reference sites of the view use each name.
     let mut methods: Vec<(RelPath, u32, String)> = Vec::new();
+    // Type declarations, for implementations.
+    let mut types: Vec<(RelPath, u32, String)> = Vec::new();
     let mut uses: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     for (path, entry) in &answer.generation.index {
         if let Some(Summary::Indexed { summary, .. }) = &entry.summary {
@@ -741,6 +809,18 @@ fn main() -> Result<(), String> {
                     .declarations()
                     .filter(|(_, d)| d.kind.is_type())
                     .map(|(_, d)| summary.str(d.name).to_owned()),
+            );
+            types.extend(
+                summary
+                    .declarations()
+                    .filter(|(_, d)| d.kind.is_type())
+                    .map(|(_, d)| {
+                        (
+                            path.clone(),
+                            d.name_range.start().get(),
+                            summary.str(d.name).to_owned(),
+                        )
+                    }),
             );
         }
     }
@@ -919,6 +999,7 @@ fn main() -> Result<(), String> {
         let (mut exact, mut possible, mut complete, mut asked) =
             (0_usize, 0_usize, 0_usize, 0_usize);
         let mut widest = 0_usize;
+        let mut sized: Vec<Sized> = Vec::new();
         let mut reasons: std::collections::BTreeMap<String, usize> =
             std::collections::BTreeMap::new();
         for _ in 0..REFS_QUERIES {
@@ -962,6 +1043,7 @@ fn main() -> Result<(), String> {
                 possible = possible.saturating_add(envelope.possible().len());
                 complete = complete.saturating_add(usize::from(envelope.complete()));
                 widest = widest.max(sites_of(name));
+                sized.push(Sized::of(envelope));
                 for reason in envelope.incomplete_because() {
                     let text = reason.to_string();
                     // The words before a count: one key per kind of reason.
@@ -991,6 +1073,68 @@ fn main() -> Result<(), String> {
             )
         );
         println!("  references, {label}, why incomplete: {reasons:?}");
+        println!("  {}", sizes_line(&format!("references, {label}"), &sized));
+    }
+
+    // Implementations (LSP-03): at type declarations, at those of widely used types (the cost
+    // follows the files that use the name, read for local classes) and at method declarations,
+    // picked by seed.
+    let type_picks: Vec<(RelPath, u32)> = types.iter().map(|t| (t.0.clone(), t.1)).collect();
+    let common_type_picks: Vec<(RelPath, u32)> = types
+        .iter()
+        .filter(|t| sites_of(&t.2) >= COMMON_SITES)
+        .map(|t| (t.0.clone(), t.1))
+        .collect();
+    let method_picks: Vec<(RelPath, u32)> = methods.iter().map(|m| (m.0.clone(), m.1)).collect();
+    for (label, pool) in [
+        ("types", &type_picks),
+        ("methods", &method_picks),
+        // Last, so the rows before it keep their seeded picks.
+        ("widely used types", &common_type_picks),
+    ] {
+        let mut alone = Vec::new();
+        let mut sized: Vec<Sized> = Vec::new();
+        let mut complete = 0_usize;
+        for _ in 0..REFS_QUERIES {
+            let Some((path, offset)) = pool.get(picker.below(pool.len())) else {
+                break;
+            };
+            let uri = root.join(path).map_err(|e| e.to_string())?;
+            let bytes = std::fs::read(Path::new(checkout).join(path.as_str()))
+                .map_err(|e| e.to_string())?;
+            let text = String::from_utf8_lossy(jfl_application::syntax_indexer::strip_bom(&bytes))
+                .into_owned();
+            let lines = LineIndex::new(&text).map_err(|e| e.to_string())?;
+            let Ok(position) = lines.position(ByteOffset::new(*offset), encoding) else {
+                continue;
+            };
+            let answer: Answer = block_on(service.request(&uri)).map_err(|e| e.to_string())?;
+            let pinned = Pinned {
+                answer: &answer,
+                head: None,
+                freshness: freshness(),
+            };
+            let sources = service.sources();
+            let started = Instant::now();
+            let deadline = ClockDeadline::new(&clock, config.references_budget);
+            let envelope = block_on(implementations(
+                &pinned, &sources, position, encoding, &config, &deadline, &cache,
+            ));
+            alone.push(started.elapsed());
+            if let Ok(envelope) = &envelope {
+                complete = complete.saturating_add(usize::from(envelope.complete()));
+                sized.push(Sized::of(envelope));
+            }
+            service.finish(answer.id).map_err(|e| e.to_string())?;
+        }
+        println!(
+            "  {}; {complete} complete",
+            line(&format!("implementations, {label}, query alone"), &alone)
+        );
+        println!(
+            "  {}",
+            sizes_line(&format!("implementations, {label}"), &sized)
+        );
     }
     println!("  memory at the end: {}", rss());
     drop(service);

@@ -1,7 +1,11 @@
 //! The daemon's service (LSP-02): the view service over the real adapters (the fs tree, the git
 //! probe, the Java indexer, the summary store under the state directory), one [`QueryCache`]
-//! beside it, and `jfl/definition` and `jfl/hover` answered over a pinned generation (IDX-09,
-//! IDX-10's wiring notes).
+//! beside it, and the navigation methods answered over a pinned generation (IDX-09, IDX-10's
+//! wiring notes): `jfl/definition` and `jfl/hover` (LSP-02), `jfl/references`,
+//! `jfl/implementations`, `jfl/documentSymbols` and `jfl/symbols` (LSP-03). Hover carries its
+//! declaration's reference counts and a status line, the one `jfl lsp` shows (pinned by
+//! `tests/daemon.rs::should_carry_the_protocol_s_status_line_when_hover_is_asked_over_lsp`);
+//! `jfl/symbols` binds the worktree it names through [`WORKSPACE_PROBE`].
 //!
 //! - **A request** binds its file to its view (opening it on first use), pins a generation, runs
 //!   the query under its internal deadline (plan §2.7: 300 ms; at the deadline the answer is
@@ -53,18 +57,30 @@ use jfl_adapter_git::{GitConfig, GitRepoProbe};
 use jfl_adapter_ipc::Call;
 use jfl_adapter_store::{Blake3, DiskSummaryStore};
 use jfl_application::Sources as _;
-use jfl_application::queries::{definition, hover};
+use jfl_application::queries::{
+    definition, document_symbols, hover, implementations, references, workspace_symbols,
+};
 use jfl_application::syntax_indexer::{MAX_SOURCE_BYTES, strip_bom};
 use jfl_application::{
-    ClockDeadline, CountingClock, Hover, Pinned, QueryCache, QueryConfig, QueryError,
-    ServiceConfig, ServiceError, Summary, ViewService,
+    ClockDeadline, CountingClock, DocumentSymbols, Hover, Pinned, QueryCache, QueryConfig,
+    QueryError, ReferencesQuery, ServiceConfig, ServiceError, Summary, SymbolFilter, SymbolQuery,
+    Symbols, ViewService, WorkspaceSymbol,
 };
-use jfl_domain::{Envelope, FileUri, Freshness, Position};
+use jfl_domain::{
+    Envelope, FileUri, Freshness, IncompleteReason, Location, Position, PositionEncoding, RelPath,
+    View,
+};
 use jfl_protocol::codec;
-use jfl_protocol::envelope::{Operation, Query, WireRange, WireTarget, WireView};
-use jfl_protocol::messages::{self, HoverResult, Method, PositionParams};
+use jfl_protocol::envelope::{
+    ClaimedCompleteness, Operation, Query, WireLocation, WireRange, WireTarget, WireView,
+};
+use jfl_protocol::messages::{
+    self, DocumentSymbolsParams, DocumentSymbolsResult, HoverResult, Method, PositionParams,
+    ReferenceSummary, ReferencesParams, SymbolKind, SymbolsParams, SymbolsResult,
+    WireDocumentSymbol, WireSymbol,
+};
 use jfl_protocol::rpc::ErrorCode;
-use jfl_protocol::{SCHEMA_VERSION, WireEnvelope};
+use jfl_protocol::{DocumentUri, SCHEMA_VERSION, WireEnvelope};
 
 use super::ports::{SystemClock, TokioPool};
 use super::service::{Context, Overlay, Service, Working, error_body, result_body, unwired};
@@ -120,19 +136,114 @@ impl std::fmt::Debug for Views {
     }
 }
 
+/// What a request asks, its params read.
+enum Asked {
+    /// `jfl/definition`, `jfl/hover` or `jfl/implementations`.
+    Position(Operation, PositionParams),
+    /// `jfl/references`.
+    References(ReferencesParams),
+    /// `jfl/documentSymbols`.
+    DocumentSymbols(DocumentSymbolsParams),
+    /// `jfl/symbols`.
+    Symbols(SymbolsParams),
+}
+
+impl Asked {
+    /// The method's params, or the error its call is answered with; `None` for a method these
+    /// views do not serve.
+    fn read(call: &Call) -> Option<Result<Self, String>> {
+        let position = |op| {
+            codec::payload_from_value::<PositionParams>(call.params.clone())
+                .map(|p| Self::Position(op, p))
+                .map_err(|e| e.to_string())
+        };
+        Some(match call.method.as_str() {
+            messages::Definition::NAME => position(Operation::Def),
+            messages::Hover::NAME => position(Operation::Hover),
+            messages::Implementations::NAME => position(Operation::Impls),
+            messages::References::NAME => {
+                codec::payload_from_value::<ReferencesParams>(call.params.clone())
+                    .map(Self::References)
+                    .map_err(|e| e.to_string())
+            }
+            messages::DocumentSymbols::NAME => {
+                codec::payload_from_value::<DocumentSymbolsParams>(call.params.clone())
+                    .map(Self::DocumentSymbols)
+                    .map_err(|e| e.to_string())
+            }
+            messages::Symbols::NAME => {
+                codec::payload_from_value::<SymbolsParams>(call.params.clone())
+                    .map(Self::Symbols)
+                    .map_err(|e| e.to_string())
+            }
+            _ => return None,
+        })
+    }
+
+    /// The file the request binds to its view, as the client spelled it: the document, or for
+    /// workspace symbols a name under the worktree ([`WORKSPACE_PROBE`]).
+    fn file(&self) -> Option<FileUri> {
+        match self {
+            Self::Position(_, p) => Some(p.uri.file().clone()),
+            Self::References(p) => Some(p.at.uri.file().clone()),
+            Self::DocumentSymbols(p) => Some(p.uri.file().clone()),
+            Self::Symbols(p) => {
+                let probe = RelPath::new(WORKSPACE_PROBE).ok()?;
+                p.worktree.file().join(&probe).ok()
+            }
+        }
+    }
+
+    /// The position asked about, with its encoding and whether to clamp it.
+    fn position(&self) -> Option<&PositionParams> {
+        match self {
+            Self::Position(_, p) => Some(p),
+            Self::References(p) => Some(&p.at),
+            Self::DocumentSymbols(_) | Self::Symbols(_) => None,
+        }
+    }
+
+    fn encoding(&self) -> PositionEncoding {
+        match self {
+            Self::Position(_, p) => p.position_encoding,
+            Self::References(p) => p.at.position_encoding,
+            Self::DocumentSymbols(p) => p.position_encoding,
+            Self::Symbols(p) => p.position_encoding,
+        }
+    }
+}
+
+/// The name under a worktree that `jfl/symbols` binds to the worktree's view: a request binds a
+/// file, and the worktree's root is none (its relative path is empty). Never a Java source, so
+/// it is no file of the view; it is stat'ed like any request's file and found absent.
+///
+/// Pinned by: `tests/daemon.rs::should_bind_the_worktree_s_view_through_the_probe_name_when_its_symbols_are_asked`
+/// and `fixtures/lsp/workspace-symbol.jsonl`.
+pub const WORKSPACE_PROBE: &str = ".jfl-workspace-symbols";
+
 /// What one query found.
 enum Found {
-    Definition(Envelope),
+    /// Definition, references or implementations.
+    Envelope(Envelope),
     Hover(Hover),
+    DocumentSymbols(DocumentSymbols, View),
+    Symbols(Symbols),
 }
 
 impl Found {
     /// Every URI at or below `from` spelled below `to` ([`Envelope::respelled`]); kept in `from`'s
     /// spelling whole when one cannot be (too long).
     fn respelled(self, from: &FileUri, to: &FileUri) -> Self {
+        let spell = |uri: &FileUri| {
+            if uri == from || uri.relative_to(from).is_some() {
+                uri.respelled(from, to)
+            } else {
+                Some(uri.clone())
+            }
+        };
         match self {
-            Self::Definition(envelope) => {
-                Self::Definition(envelope.respelled(from, to).unwrap_or(envelope))
+            Self::Envelope(envelope) => {
+                Self::Envelope(envelope.respelled(from, to).unwrap_or(envelope))
             }
             Self::Hover(hover) => Self::Hover(Hover {
                 envelope: hover
@@ -141,6 +252,46 @@ impl Found {
                     .unwrap_or_else(|| hover.envelope.clone()),
                 ..hover
             }),
+            Self::DocumentSymbols(symbols, view) => {
+                let worktree = spell(&view.worktree).unwrap_or_else(|| view.worktree.clone());
+                Self::DocumentSymbols(symbols, View { worktree, ..view })
+            }
+            Self::Symbols(symbols) => {
+                let spelled: Option<Vec<WorkspaceSymbol>> = symbols
+                    .symbols
+                    .iter()
+                    .map(|s| {
+                        Some(WorkspaceSymbol {
+                            location: Location {
+                                uri: spell(&s.location.uri)?,
+                                range: s.location.range,
+                            },
+                            ..s.clone()
+                        })
+                    })
+                    .collect();
+                match (spelled, spell(&symbols.view.worktree)) {
+                    (Some(spelled), Some(worktree)) => Self::Symbols(Symbols {
+                        view: View {
+                            worktree,
+                            ..symbols.view.clone()
+                        },
+                        symbols: spelled,
+                        ..symbols
+                    }),
+                    _ => Self::Symbols(symbols),
+                }
+            }
+        }
+    }
+
+    /// Every location the answer points into: its hits, or its symbols'.
+    fn files(&self) -> BTreeSet<&FileUri> {
+        match self {
+            Self::Envelope(envelope) => hit_files(envelope),
+            Self::Hover(hover) => hit_files(&hover.envelope),
+            Self::DocumentSymbols(..) => BTreeSet::new(),
+            Self::Symbols(symbols) => symbols.symbols.iter().map(|s| &s.location.uri).collect(),
         }
     }
 }
@@ -180,15 +331,11 @@ impl Views {
     }
 
     async fn answer_call(&mut self, call: &Call, context: &Context<'_>) -> Vec<u8> {
-        let op = match call.method.as_str() {
-            messages::Definition::NAME => Operation::Def,
-            messages::Hover::NAME => Operation::Hover,
-            _ => return unwired(call, context),
-        };
         let id = call.id.clone();
-        let params = match codec::payload_from_value::<PositionParams>(call.params.clone()) {
-            Ok(params) => params,
-            Err(e) => return error_body(Some(id), ErrorCode::InvalidParams, &e.to_string()),
+        let asked = match Asked::read(call) {
+            None => return unwired(call, context),
+            Some(Err(e)) => return error_body(Some(id), ErrorCode::InvalidParams, &e),
+            Some(Ok(asked)) => asked,
         };
         let modified = |id| {
             error_body(
@@ -201,44 +348,66 @@ impl Views {
         // Open documents by spelling or canonical path (FND-17): whatever the spellings, a
         // modified one is found.
         let open = OpenDocuments::new(context.overlays);
-        if overlay_differs(&open, params.uri.file()) {
+        let Some(file) = asked.file() else {
+            return error_body(
+                Some(id),
+                ErrorCode::InvalidParams,
+                "the worktree's path is too long",
+            );
+        };
+        if !matches!(asked, Asked::Symbols(_)) && overlay_differs(&open, &file) {
             return modified(id);
         }
-        let found = self.query(op, &params).await;
+        let found = self.query(&asked, &file).await;
         self.write_back = true;
         // A hit in an open document the disk does not hold would be placed by the disk's
         // positions in a text the client does not have: refused like the request's own file.
-        let hits = match &found {
-            Ok(Found::Definition(envelope)) => Some(envelope),
-            Ok(Found::Hover(found)) => Some(&found.envelope),
-            Err(_) => None,
-        };
-        if hits.is_some_and(|envelope| hit_in_modified(&open, envelope)) {
+        if let Ok(found) = &found
+            && !open.is_empty()
+            && found.files().into_iter().any(|f| overlay_differs(&open, f))
+        {
             return modified(id);
         }
-        match found {
-            Ok(Found::Definition(envelope)) => {
-                let query = Query {
-                    op,
-                    uri: params.uri.clone(),
-                    line: params.line,
-                    col: params.col,
+        match (found, &asked) {
+            (Ok(Found::Envelope(envelope)), _) => {
+                let query = match &asked {
+                    Asked::Position(op, p) => Some(Query {
+                        op: *op,
+                        uri: p.uri.clone(),
+                        line: p.line,
+                        col: p.col,
+                    }),
+                    Asked::References(p) => Some(Query {
+                        op: Operation::Refs,
+                        uri: p.at.uri.clone(),
+                        line: p.at.line,
+                        col: p.at.col,
+                    }),
+                    Asked::DocumentSymbols(_) | Asked::Symbols(_) => None,
                 };
-                result_body(id, &WireEnvelope::from_domain(&envelope, Some(query)))
+                result_body(id, &WireEnvelope::from_domain(&envelope, query))
             }
-            Ok(Found::Hover(found)) => result_body(id, &hover_result(&found)),
-            Err((code, message)) => error_body(Some(id), code, &message),
+            (Ok(Found::Hover(found)), _) => result_body(id, &hover_result(&found)),
+            (Ok(Found::DocumentSymbols(symbols, view)), Asked::DocumentSymbols(p)) => {
+                result_body(id, &document_symbols_result(&symbols, &view, &p.uri))
+            }
+            (Ok(Found::Symbols(symbols)), _) => result_body(id, &symbols_result(&symbols)),
+            (Ok(Found::DocumentSymbols(..)), _) => error_body(
+                Some(id),
+                ErrorCode::InternalError,
+                "an answer of another method",
+            ),
+            (Err((code, message)), _) => error_body(Some(id), code, &message),
         }
     }
 
     async fn query(
         &mut self,
-        op: Operation,
-        params: &PositionParams,
+        asked: &Asked,
+        asked_file: &FileUri,
     ) -> Result<Found, (ErrorCode, String)> {
         // Bound by its canonical path, answered in the request's spelling of the root (FND-17).
-        let asked = params.uri.file();
-        let file = super::spelling::canonical(asked).unwrap_or_else(|| asked.clone());
+        let file = super::spelling::canonical(asked_file).unwrap_or_else(|| asked_file.clone());
         let answer = self.engine.request(&file).await.map_err(|e| match e {
             ServiceError::NotInWorktree => (ErrorCode::NotInWorktree, e.to_string()),
             other => (ErrorCode::InternalError, other.to_string()),
@@ -270,43 +439,82 @@ impl Views {
                 pending_events: pending,
             },
         };
-        let deadline = ClockDeadline::new(&self.clock, self.queries.definition_budget);
-        let encoding = params.position_encoding;
-        let mut position = Position::new(params.line, params.col);
-        if params.clamp
+        let encoding = asked.encoding();
+        let mut position = asked
+            .position()
+            .map_or(Position::new(0, 0), |p| Position::new(p.line, p.col));
+        if asked.position().is_some_and(|p| p.clamp)
             && let Some(clamped) = self.clamped(&answer, position, encoding).await
         {
             position = clamped;
         }
         let sources = self.engine.sources();
-        let found = if op == Operation::Hover {
-            hover(
-                &pinned,
-                &sources,
-                position,
-                encoding,
-                &self.queries,
-                &deadline,
-                &self.cache,
+        let (queries, cache, clock) = (&self.queries, &self.cache, &self.clock);
+        let budget = match asked {
+            Asked::Position(Operation::Def | Operation::Hover, _) => queries.definition_budget,
+            Asked::Symbols(_) => queries.symbols_budget,
+            _ => queries.references_budget,
+        };
+        let deadline = ClockDeadline::new(clock, budget);
+        let found = match asked {
+            Asked::Position(Operation::Hover, _) => hover(
+                &pinned, &sources, position, encoding, queries, &deadline, cache,
             )
             .await
-            .map(Found::Hover)
-        } else {
-            definition(
-                &pinned,
-                &sources,
-                position,
-                encoding,
-                &self.queries,
-                &deadline,
-                &self.cache,
+            .map(Found::Hover),
+            Asked::Position(Operation::Impls, _) => implementations(
+                &pinned, &sources, position, encoding, queries, &deadline, cache,
             )
             .await
-            .map(Found::Definition)
+            .map(Found::Envelope),
+            Asked::Position(..) => definition(
+                &pinned, &sources, position, encoding, queries, &deadline, cache,
+            )
+            .await
+            .map(Found::Envelope),
+            Asked::References(p) => {
+                let query = ReferencesQuery {
+                    position,
+                    exact_only: p.exact_only,
+                    include_declaration: p.include_declaration,
+                };
+                references(
+                    &pinned, &sources, query, encoding, queries, &deadline, cache,
+                )
+                .await
+                .map(Found::Envelope)
+            }
+            Asked::DocumentSymbols(_) => {
+                let view = View {
+                    worktree: answer.view.clone(),
+                    head,
+                    generation: answer.generation.generation,
+                };
+                document_symbols(&pinned, &sources, encoding)
+                    .await
+                    .map(|symbols| Found::DocumentSymbols(symbols, view))
+            }
+            Asked::Symbols(p) => {
+                let query = SymbolQuery {
+                    text: &p.query,
+                    filter: p.kind.map(|k| match k {
+                        messages::SymbolFilter::Class => SymbolFilter::Type,
+                        messages::SymbolFilter::Method => SymbolFilter::Method,
+                        messages::SymbolFilter::Field => SymbolFilter::Field,
+                    }),
+                    limit: p.limit.and_then(|l| usize::try_from(l).ok()),
+                };
+                Ok(Found::Symbols(
+                    workspace_symbols(
+                        &pinned, &sources, query, encoding, queries, &deadline, cache,
+                    )
+                    .await,
+                ))
+            }
         };
         let id = answer.id;
-        let respell =
-            super::spelling::client_root(asked, &answer.view).map(|to| (answer.view.clone(), to));
+        let respell = super::spelling::client_root(asked_file, &answer.view)
+            .map(|to| (answer.view.clone(), to));
         drop(answer);
         // The pin is let go whatever the query found; a registry that refuses is this service's
         // defect, and the answer stands.
@@ -390,7 +598,11 @@ fn hover_result(found: &Hover) -> HoverResult {
         signature: first.map(|d| d.signature.clone()),
         documentation: first.and_then(|d| d.documentation.clone()),
         module: Some(found.module.to_string()),
-        references: None,
+        references: found.references.map(|r| ReferenceSummary {
+            exact: r.exact,
+            possible: r.possible,
+            complete: r.complete,
+        }),
         unresolved: target.is_none().then(|| {
             status
                 .strip_prefix("unresolved: ")
@@ -398,28 +610,86 @@ fn hover_result(found: &Hover) -> HoverResult {
                 .to_owned()
         }),
         target,
+        status: Some(status),
     }
 }
 
-/// Whether any hit of `envelope` (`exact` or `possible`) is in an open document that differs from
-/// the disk ([`overlay_differs`]), each file checked once.
+/// `jfl/documentSymbols`' result: the declarations of `uri` in source order, each after its
+/// parent (by index).
+fn document_symbols_result(
+    symbols: &DocumentSymbols,
+    view: &View,
+    uri: &DocumentUri,
+) -> DocumentSymbolsResult {
+    DocumentSymbolsResult {
+        schema_version: SCHEMA_VERSION,
+        position_encoding: symbols.position_encoding,
+        view: WireView::from(view),
+        uri: uri.clone(),
+        symbols: symbols
+            .symbols
+            .iter()
+            .map(|s| WireDocumentSymbol {
+                name: s.name.clone(),
+                kind: SymbolKind::from(s.kind),
+                symbol: s.symbol.as_ref().map(ToString::to_string),
+                detail: s.detail.clone(),
+                range: WireRange(s.range),
+                selection_range: WireRange(s.selection),
+                parent: s.parent.and_then(|p| u32::try_from(p).ok()),
+            })
+            .collect(),
+        completeness: ClaimedCompleteness::from(&symbols.completeness),
+    }
+}
+
+/// `jfl/symbols`' result. A declaration with no `SymbolId` (one the summary cannot address) has
+/// no wire form: it is left out, and the answer says how many (`SymbolsUnaddressed`, a reason
+/// string on the wire, additive like every reason), never that a cap cut them.
+///
+/// Pinned by: `views::tests::should_say_unaddressed_not_capped_when_a_symbol_has_no_id`.
+fn symbols_result(symbols: &Symbols) -> SymbolsResult {
+    let listed: Vec<WireSymbol> = symbols
+        .symbols
+        .iter()
+        .filter_map(|s| {
+            Some(WireSymbol {
+                symbol: s.symbol.as_ref()?.to_string(),
+                kind: SymbolKind::from(s.kind),
+                location: WireLocation::from(&s.location),
+            })
+        })
+        .collect();
+    let mut completeness = symbols.completeness.clone();
+    let left_out = symbols.symbols.len().saturating_sub(listed.len());
+    if left_out > 0 {
+        completeness = completeness.and(IncompleteReason::SymbolsUnaddressed {
+            count: u32::try_from(left_out).unwrap_or(u32::MAX),
+        });
+    }
+    SymbolsResult {
+        schema_version: SCHEMA_VERSION,
+        position_encoding: symbols.position_encoding,
+        view: WireView::from(&symbols.view),
+        symbols: listed,
+        completeness: ClaimedCompleteness::from(&completeness),
+    }
+}
+
+/// The files of every hit of `envelope`, `exact` and `possible`, each once.
 ///
 /// Pinned by: `fixtures/lsp/document-sync.jsonl` (Greeter.java open with lines inserted, a
 /// definition from Main.java) and, whatever the spellings,
 /// `tests/daemon.rs::should_refuse_a_hit_in_a_modified_document_when_it_was_opened_through_a_link`,
 /// `tests/daemon.rs::should_refuse_a_hit_in_a_modified_document_when_the_request_goes_through_a_link_inside_the_worktree`
 /// and `tests/daemon.rs::should_refuse_a_hit_in_a_modified_document_when_a_link_leads_from_another_worktree`.
-fn hit_in_modified(open: &OpenDocuments<'_, Overlay>, envelope: &Envelope) -> bool {
-    if open.is_empty() {
-        return false;
-    }
-    let files: BTreeSet<&FileUri> = envelope
+fn hit_files(envelope: &Envelope) -> BTreeSet<&FileUri> {
+    envelope
         .exact()
         .iter()
         .map(|l| &l.uri)
         .chain(envelope.possible().iter().map(|p| &p.location.uri))
-        .collect();
-    files.into_iter().any(|file| overlay_differs(open, file))
+        .collect()
 }
 
 /// Whether the client's open document `file` holds another text than the file on disk, and the
@@ -447,5 +717,55 @@ fn disk_written_after(meta: &std::fs::Metadata, overlay: &Overlay) -> bool {
         (Some(now), Some(then)) => now > then,
         (Some(_), None) => true,
         (None, _) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use jfl_application::WorkspaceSymbol;
+    use jfl_domain::{
+        Completeness, DeclKind, FileUri, Generation, Location, Position, Range, View,
+    };
+
+    #[test]
+    fn should_say_unaddressed_not_capped_when_a_symbol_has_no_id() {
+        // given: two matches, one of them with no symbol identity
+        let at = Range::new(Position::new(0, 0), Position::new(0, 1)).unwrap();
+        let worktree = FileUri::from_path("/w").unwrap();
+        let symbol = |id: Option<&str>| WorkspaceSymbol {
+            name: "A".to_owned(),
+            kind: DeclKind::Class,
+            symbol: id.map(|t| jfl_domain::SymbolId::parse(t).unwrap()),
+            location: Location {
+                uri: FileUri::from_path("/w/A.java").unwrap(),
+                range: at,
+            },
+            container: None,
+        };
+        let symbols = Symbols {
+            view: View {
+                worktree,
+                head: None,
+                generation: Generation(1),
+            },
+            symbols: vec![symbol(Some("a.A")), symbol(None)],
+            completeness: Completeness::because(IncompleteReason::Deadline),
+            position_encoding: PositionEncoding::Utf16,
+        };
+
+        // when
+        let result = symbols_result(&symbols);
+
+        // then
+        assert_eq!(result.symbols.len(), 1);
+        let reasons = result.completeness.incomplete_because();
+        assert!(
+            reasons
+                .iter()
+                .any(|r| r == "1 matching declarations have no symbol id and are not listed"),
+            "{reasons:?}"
+        );
+        assert!(!reasons.iter().any(|r| r.contains("capped")), "{reasons:?}");
     }
 }
