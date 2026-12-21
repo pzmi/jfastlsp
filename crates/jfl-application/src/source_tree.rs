@@ -328,7 +328,8 @@ pub struct ReadBytes {
 /// Why a watcher failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WatchErrorKind {
-    /// The system's limit on watches was reached (Linux `max_user_watches`).
+    /// The system's limit on watches was reached (Linux `max_user_watches`; on macOS the
+    /// process's FSEvents root budget, about one root per twelve descriptors of `RLIMIT_NOFILE`).
     LimitReached,
     /// Any other I/O error.
     Io,

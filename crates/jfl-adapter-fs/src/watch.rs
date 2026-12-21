@@ -17,25 +17,42 @@
 //! the start; excluded directories are watched too and only `hint_excluded` filters their events.
 //! FSEvents says nothing about a directory it cannot read, so the start walks the accepted
 //! directories as Linux's does, and one that cannot be read is a `Rescan(WatcherError)` there too.
+//! `notify` 9 refuses a watch that would take the process past its FSEvents root budget,
+//! `floor(soft RLIMIT_NOFILE / 12)` stream roots across all its watchers (21 at the usual soft
+//! limit of 256; past about a tenth of the limit FSEvents closes a descriptor it does not own).
+//! Each view is one root, so the view past the budget is refused with `MaxFilesWatch`, which
+//! [`kind`] makes `WatchFailed(LimitReached)` (pinned by
+//! `should_report_a_rescan_when_the_backend_fails`): it opens unwatched and never claims `complete`
+//! (an `add_watch` error is a lost watch: the views model's item 4 in `doc/formal-models.md`).
+//! Pinned by: `crates/jfl-application/tests/view_service.rs`
+//! `::should_never_claim_complete_when_the_watch_is_refused_at_the_limit`. Until IDX-21 raises the
+//! daemon's soft limit, 21 roots is macOS's ceiling (plan §5.9).
 //!
 //! Everything flows through a bounded, coalescing `jfl_application::hints` queue (no debounce
 //! timer, no unbounded channel). Access events are dropped (inotify reports every open, and the
-//! indexer's own reads would flood the queue), except a close after writing. `notify` does not
-//! follow links (it does by default), and its event-loop thread is its own (fnd §2.4: the crate
-//! holds no `spawn` grant; the thread is notify's, stopped when the watch drops).
+//! indexer's own reads would flood the queue), except a close after writing. The backend is asked
+//! for exactly `notify` 8's event kinds ([`EVENT_KINDS`]), so a change of `notify`'s default
+//! cannot take the close after writing away. `notify` does not follow links (it does by default),
+//! and its event-loop thread is its own (fnd §2.4: the crate holds no `spawn` grant; the thread is
+//! notify's, stopped when the watch drops).
 //!
 //! **What is reported:** the backend's overflow (inotify `IN_Q_OVERFLOW`, FSEvents' must-scan
 //! flags), every backend error, every directory that could not be watched, a change at a path with
 //! no `RelPath` (the root itself, a name that is not UTF-8), and the end of the watch (the backend
 //! thread gone: a last `Rescan(WatchEnded)`, then `next()` resolves to `None`).
 //!
-//! **What is not** (IDX-09's obligations, on its card): `notify` ignores inotify's `IN_UNMOUNT`
-//! and `IN_IGNORED` (a watched directory's filesystem unmounted, or a watch removed by the kernel);
-//! FSEvents never reports the root moved or deleted (`notify` does not ask for `RootChanged`);
-//! network and FUSE filesystems may deliver no events at all; and the first walk races with
-//! directories created during it (watch, then list, makes the listing see them).
+//! **What is not a lost watch** (IDX-09's obligations, on its card): `notify` consumes inotify's
+//! `IN_IGNORED` (a watch removed by the kernel); since `notify` 9 it reports `IN_UNMOUNT` (a
+//! watched directory's filesystem unmounted) as `Remove(Other)` at that directory, info
+//! `"unmount"`, and FSEvents' root moved or deleted as `Remove` or `Modify(Name(From))` at the
+//! root or its ancestor, info `"root changed"`. The handler hints the first as a change of the
+//! directory and the second as `Rescan(Unnamed)` (the root has no `RelPath`), like any other event
+//! there, and neither as a lost watch yet (IDX-20 maps both to one). Network and FUSE filesystems
+//! may deliver no events at all; and the first walk races with directories created during it
+//! (watch, then list, makes the listing see them).
 //!
-//! Pinned by: `watch::tests` (the event mapping), `tests/watch.rs` (the watched set) and the
+//! Pinned by: `watch::tests` (the event mapping, the unmount and root-changed events and the
+//! event kinds asked for), `tests/watch.rs` (the watched set) and the
 //! `source_tree`
 //! contract suite (a real watcher's hints, the order, and the queue's overflow).
 
@@ -51,7 +68,7 @@ use jfl_application::source_tree::{
 };
 use jfl_domain::RelPath;
 use notify::event::{AccessKind, AccessMode, CreateKind, ModifyKind, RemoveKind};
-use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{Event, EventKind, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher};
 
 use crate::walk;
 
@@ -61,6 +78,15 @@ use crate::walk;
 const PER_DIRECTORY: bool = true;
 #[cfg(target_os = "macos")]
 const PER_DIRECTORY: bool = false;
+
+/// The event kinds the backend is asked for: `notify` 8's (on inotify `IN_CREATE`, `IN_DELETE`,
+/// `IN_MOVED_FROM`, `IN_MOVED_TO`, `IN_MODIFY`, `IN_ATTRIB`, `IN_OPEN` and `IN_CLOSE_WRITE`), which
+/// `notify` 9's `Config::default()` also names today. Named here because the handler needs the
+/// close after writing ([`subject`]), and `notify` changed its default once during 9's release
+/// candidates. Opens reach the handler only to be dropped.
+const EVENT_KINDS: EventKindMask = EventKindMask::CORE
+    .union(EventKindMask::ACCESS_OPEN)
+    .union(EventKindMask::ACCESS_CLOSE);
 
 /// The most new directories waiting to be watched; past it, the whole tree is re-watched before
 /// the next hint. A checkout that creates more directories than this costs one walk instead.
@@ -337,6 +363,16 @@ impl<P: BlockingPool + Clone> Hints for FsWatch<P> {
     }
 }
 
+/// The backend's configuration: links not followed, and exactly [`EVENT_KINDS`] asked for.
+///
+/// Pinned by:
+/// `watch::tests::should_ask_the_backend_for_the_close_after_writing_when_a_watch_starts`.
+fn config() -> notify::Config {
+    notify::Config::default()
+        .with_follow_symlinks(false)
+        .with_event_kinds(EVENT_KINDS)
+}
+
 /// Starts watching `root`, a directory, with a hint queue of `capacity`, walking the whole tree on
 /// `walk_threads` threads (`FsConfig::walk_threads`, as the listing does). Every directory the rules
 /// accept is watched before this returns; reaching the system's watch limit is a refusal, any
@@ -359,8 +395,7 @@ pub fn watch<P>(
         root: root.to_path_buf(),
         canonical: std::fs::canonicalize(root).ok(),
     };
-    let config = notify::Config::default().with_follow_symlinks(false);
-    let mut watcher = RecommendedWatcher::new(handler, config)
+    let mut watcher = RecommendedWatcher::new(handler, config())
         .map_err(|e| SourceTreeError::WatchFailed(kind(&e)))?;
     let failures = if PER_DIRECTORY {
         let watcher = Mutex::new(watcher);
@@ -491,6 +526,66 @@ mod tests {
         // then
         assert_eq!(queue.try_next(), rescan(RescanReason::Unnamed, 0));
         assert_eq!(queue.try_next(), None);
+    }
+
+    #[test]
+    fn should_hint_the_directory_when_its_filesystem_is_unmounted() {
+        // given
+        let (mut handler, mut queue) = handler(8);
+        let pending = Arc::clone(&handler.pending);
+        let unmount = Event::new(EventKind::Remove(RemoveKind::Other))
+            .add_path(PathBuf::from("/w/root/mnt"))
+            .set_info("unmount");
+
+        // when
+        handler.handle_event(Ok(unmount));
+
+        // then
+        assert_eq!(
+            queue.try_next(),
+            Some(Hint::Changed(RelPath::new("mnt").unwrap()))
+        );
+        assert_eq!(queue.try_next(), None);
+        assert!(lock(&pending).is_empty(), "a removal adds no directory");
+    }
+
+    #[test]
+    fn should_report_a_rescan_when_the_root_is_moved_or_deleted() {
+        // given
+        let (mut handler, mut queue) = handler(8);
+        let moved = Event::new(EventKind::Modify(ModifyKind::Name(
+            notify::event::RenameMode::From,
+        )))
+        .add_path(PathBuf::from("/real/root"))
+        .set_info("root changed");
+        let deleted = Event::new(EventKind::Remove(RemoveKind::Folder))
+            .add_path(PathBuf::from("/real"))
+            .set_info("root changed");
+
+        // when
+        handler.handle_event(Ok(moved));
+        handler.handle_event(Ok(deleted));
+
+        // then
+        assert_eq!(queue.try_next(), rescan(RescanReason::Unnamed, 0));
+        assert_eq!(queue.try_next(), None);
+    }
+
+    #[test]
+    fn should_ask_the_backend_for_the_close_after_writing_when_a_watch_starts() {
+        // given
+        let close_after_writing = EventKind::Access(AccessKind::Close(AccessMode::Write));
+
+        // when
+        let config = config();
+        let asked = config.event_kinds();
+
+        // then
+        assert_eq!(asked, EVENT_KINDS);
+        assert!(!config.follow_symlinks());
+        assert!(asked.matches(&close_after_writing));
+        assert!(asked.contains(EventKindMask::CORE));
+        assert!(!asked.intersects(EventKindMask::ACCESS_CLOSE_NOWRITE));
     }
 
     #[test]

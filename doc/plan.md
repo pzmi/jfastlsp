@@ -699,6 +699,12 @@ idle eviction), Gradle runs (one at a time per fingerprint). A limit reached is 
 or backpressure with a reason in `status`, never an unbounded buffer. Exact numbers are set from
 measurements (REL-02).
 
+**Known limit, macOS (DEP-07, until IDX-21):** `notify` 9 gives a process at most
+`floor(soft RLIMIT_NOFILE / 12)` FSEvents stream roots, 21 at macOS's usual soft limit of 256,
+shared by every view of every repository the one daemon serves. A view past it opens unwatched and
+answers `complete=false` (`NotWatched`), never wrongly complete. Plan §1's 10 worktrees fit; agent
+fan-out across several repositories may not. IDX-21 raises the daemon's soft limit at start.
+
 ### 5.10 No event sourcing
 
 The index is a rebuildable cache, not business history (ADR 0008). There is no journal, no event
@@ -1213,7 +1219,7 @@ share a language server (§9.2), which makes the shared daemon the part to build
 | Java syntax | reuse `tree-sitter` + `tree-sitter-java-orchard`; own queries | 0022 |
 | Class files and the JDK API | reuse `cafebabe` + `zip`, `ristretto_jimage` for `lib/modules`; `ct.sym`; own signature parser | 0023 |
 | Git | reuse the `git` CLI; stat-only hot path | 0024 |
-| Watching and walking | reuse `notify` 8.2 (without `notify-debouncer-mini`, §16.2), `ignore` 0.4; turborepo's cookie file for `jfl sync` | 0019, 0037 |
+| Watching and walking | reuse `notify` 9.0 (without `notify-debouncer-mini`, §16.2), `ignore` 0.4; turborepo's cookie file for `jfl sync` | 0019, 0037 |
 | Storage | reuse `rusqlite`, `fst`, `postcard`, `blake3`; own CAS directory | 0025 |
 | Gradle model | **wrap** microsoft/build-server-for-gradle | 0026 |
 | javac worker | **build** a small worker with one warm javac context; scip-java plugin | 0036 |
@@ -1236,7 +1242,7 @@ share a language server (§9.2), which makes the shared daemon the part to build
 | `tree-sitter`, `tree-sitter-java-orchard` | 0.27.3 (DEP-05), 0.5.25 (2026-11-15) | MIT | `jfl-adapter-java` | C via `cc` |
 | `cafebabe`, `zip` | 0.9.0 (then the fix commit, ADR 0023), 9.6.1 | 0BSD, MIT | `jfl-adapter-classfile` | `zip` without default features, `deflate` on |
 | `ristretto_jimage` | =0.35.0 | Apache-2.0 OR MIT | `jfl-adapter-classfile` | `lib/modules`; needs Rust 1.99.1 (FND-10) |
-| `notify`, `ignore` | 8.2.2, 0.4.35 | CC0-1.0 (its Linux backend `inotify`: ISC, a per-crate exception), Unlicense OR MIT | `jfl-adapter-fs` | `notify` 9 when final; `notify-debouncer-mini` not taken (IDX-06, 2026-11-18): its path-keyed map drops the backend's overflow event, its channel is unbounded and it carries `tempfile`; a bounded, coalescing hint queue in `jfl-application` (`hints.rs`) replaces it |
+| `notify`, `ignore` | 9.0.0 (DEP-07), 0.4.35 | CC0-1.0 (its Linux backend `inotify`: ISC, and its `xxhash-rust`: BSL-1.0, per-crate exceptions), Unlicense OR MIT | `jfl-adapter-fs` | `notify` 9 asked for `notify` 8's event kinds; on macOS it caps a process's FSEvents roots (one per view) at a twelfth of the soft `RLIMIT_NOFILE`; `notify-debouncer-mini` not taken (IDX-06, 2026-11-18): its path-keyed map drops the backend's overflow event, its channel is unbounded and it carries `tempfile`; a bounded, coalescing hint queue in `jfl-application` (`hints.rs`) replaces it |
 | `mimalloc` | 0.1.52 (libmimalloc-sys 0.1.49, mimalloc v3) | MIT | `jfl-composition`, Linux only | the global allocator, `override` (tree-sitter's C allocates through it) and `no_thp`, no default features; IDX-19 measured it: a cold full index of medium 0.2–0.3 s faster for about 25 MiB more RSS (`doc/bench/README.md`). Linux only: every measurement was made there, and on macOS `override` would replace the default malloc zone untested; macOS opts in after a `macos.yml` run |
 | `rusqlite` (bundled), `fst`, `postcard`, `blake3` | 0.43.0, 0.4.7, 1.2.0, 1.8.9 | MIT, Unlicense OR MIT, MIT OR Apache-2.0, CC0-1.0 OR Apache-2.0 | `jfl-adapter-store` | tier by DEC-03 |
 | `scip` | 0.10.0 | Apache-2.0 | `jfl-oracle`, SEM-08 | pins `protobuf` =3.7.2 exactly |

@@ -104,12 +104,14 @@ CLI carrier), **SEM-07** (M4),
 | IDX-17 | The language seam: a registry, an indexer per language, language-tagged summaries | IDX-16 | deep | L |  | — |
 | IDX-18 | Name tables per edit and parsed trees for the queries; the cold index profiled (before M1's bench gate) | IDX-09e, IDX-10, IDX-17 | deep | L |  | LSP-03 |
 | IDX-19 | Cold index to plan §1.7 (blocks M1's bench gate) | IDX-18 | deep | M |  | LSP-03 |
+| IDX-20 | A watched filesystem unmounted, or the FSEvents root changed, is a lost watch | DEP-07, IDX-09 | standard | S |  | IDX-21 |
+| IDX-21 | Raise the daemon's soft `RLIMIT_NOFILE` on macOS (before M1) | DEP-07, IDX-12 | standard | S |  | IDX-20 |
 | LSP-01 | LSP adapter on `lsp-server` and the LSP conformance harness | IDX-03; started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton | deep | L |  | IDX-09, IDX-10 |
 | LSP-02 | `jfl lsp`: lifecycle, encodings, document sync, deadlines | LSP-01, IDX-12 | deep | L |  | IDX-11 |
 | LSP-03 | Navigation methods | LSP-02, IDX-11, DEC-06 | standard | L |  | LSP-04 |
 | LSP-04 | Syntax diagnostics and the coordinator (diagnostics driver) | LSP-02, FORMAL-05 | deep | L |  | LSP-03, LSP-05 |
 | LSP-05 | LSP plugin and `.lsp.json` | LSP-03 | standard | M |  | LSP-04 |
-| LSP-06 | M1 gate suite and the blocking bench gate | LSP-03, LSP-04, LSP-05, IDX-19 | deep | M | ⛳ | — |
+| LSP-06 | M1 gate suite and the blocking bench gate | LSP-03, LSP-04, LSP-05, IDX-19, IDX-21 | deep | M | ⛳ | — |
 | IDX-13 | `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls` | LSP-06 | standard | M |  | — |
 | IDX-14 | CLI plugin, skill, `AGENTS.md` and cloud setup | IDX-13 | standard | M |  | — |
 | IDX-15 | M2 gate: the CLI carrier | IDX-14 | standard | M | ⛳ | — |
@@ -124,6 +126,7 @@ CLI carrier), **SEM-07** (M4),
 | DEP-04 | Bump mise-action, codeql-action and scorecard-action (Dependabot pzmi/jfastlsp#2, re-made as a task commit) | FND-05 | light | S |  | any |
 | DEP-05 | Take the rest of Dependabot's cargo group #7: tree-sitter, tokio, similar (re-made as a task commit) | DEP-03 | light | S |  | any |
 | DEP-06 | Bump mise-action and codeql-action (Dependabot pzmi/jfastlsp#9, re-made as a task commit) | DEP-04 | light | S |  | any |
+| DEP-07 | Take notify 9.0.0, a major version, for the fs adapter's watcher (Dependabot pzmi/jfastlsp#4, re-made as a task commit) | DEP-03, IDX-09 | standard | M |  | any |
 | SEM-01 | Resolver core per DEC-04 | PROJ-05, DEC-04 | deep | L |  | SEM-04 |
 | SEM-02 | Resolver: inferred receivers and generated members | SEM-01 | deep | L |  | SEM-05 |
 | SEM-03 | Exact answers in the envelope; envelope-honesty mutants | SEM-02 | deep | M |  | SEM-05 |
@@ -2245,7 +2248,8 @@ but follow in lane CLI (M2). Starts after the go decision.
   generation (DEC-03, IDX-11); requests served one at a time (`&mut self`; the daemon, IDX-12,
   serialises them); a hint that names a directory costs a full rescan; the backend gaps the
   shell cannot see (`notify` drops `IN_UNMOUNT` and `IN_IGNORED`; FSEvents' `RootChanged`) stay
-  the fs adapter's (IDX-06's list); placing the store's root under the daemon's 0700 state
+  the fs adapter's (IDX-06's list; 2026-12-21: since DEP-07 `notify` 9 reports `IN_UNMOUNT` and
+  FSEvents' root changed, see obligation 3 below); placing the store's root under the daemon's 0700 state
   directory is the daemon's wiring (IDX-12; the store creates its own directories 0700).
 - **Accept:**
   - [x] `conformance-replay` replays the `views` regression and generated traces green (`crates/jfl-conformance/src/views.rs`; the seven regression traces, and 10 × 30-step generated traces at each `check`'s seed; seeds 0x1 to 0x5 also run)
@@ -2267,6 +2271,9 @@ but follow in lane CLI (M2). Starts after the go decision.
     filesystems may deliver no events (refuse to rely on the watcher there, after a `statfs`
     filesystem-type check); and a directory created during the first walk is seen by the listing
     that follows the watch, not by a hint.
+    - *2026-12-21 (DEP-07):* `notify` 9 now reports `IN_UNMOUNT` (as `Remove(Other)` at the
+      directory, info `"unmount"`) and FSEvents' root moved or deleted (info `"root changed"`);
+      `IN_IGNORED` is still consumed. Both are hinted, not yet a lost watch: IDX-20 maps them.
   - The union of the listing with the repository's tracked files (IDX-06's card), skipped
     build-output directories included.
 - **Obligations from the git adapter (IDX-05 and its review):** take `RepoProbe::snapshot` before
@@ -3521,6 +3528,75 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   and about 25 MiB more RSS after a cold open of medium; `SourceTree::prefetch` added to the
   port with a no-op default (the contract's `prefetch_is_only_a_hint`).
 
+#### IDX-20: A watched filesystem unmounted, or the FSEvents root changed, is a lost watch
+- **Depends on:** DEP-07 (`notify` 9 delivers both signals), IDX-09 (the views driver and its
+  lost-watch path). **Model:** standard. **Size:** S. **Parallel with:** IDX-21.
+- **Cites:** plan §4.3; IDX-09's obligation 3; `doc/formal-models.md` (the views model's item 4:
+  `IN_UNMOUNT` and `RootChanged` are lost watches); ADR 0007.
+- **Why:** a filesystem mounted inside a worktree and then unmounted drops every inotify watch on
+  it, but `watch.rs`'s handler only hints `Changed(mnt)`: the view stays watched and certain, a
+  later edit under `mnt/` raises no event, and an answer can be `complete=true` and wrong. Not a
+  regression (`notify` 8 dropped `IN_UNMOUNT` entirely), and now closable. On macOS the root
+  moved or deleted (info `"root changed"`) is today a `Rescan(Unnamed)`, an overflow for every
+  view: safe, but the stream itself is gone and only a re-watch brings it back.
+- In `Handler::handle_event` (`crates/jfl-adapter-fs/src/watch.rs`), an event whose
+  `info()` is `"unmount"` (Linux, `Remove(Other)`) or `"root changed"` (macOS) pushes
+  `RescanReason::WatcherError(..)` (a kind that `degrades_the_watch`) instead of a path hint, so
+  the view service degrades the view, records `watch_lost`, re-watches and rescans, and the view
+  is certain again only after a full scan that started with the new watch up (the model's item 4).
+  Match the info strings `notify` 9.0 sets (`inotify.rs` `unmount_event`, `fsevent.rs`'s
+  `ROOT_CHANGED`) as named constants, each with its source line.
+- **Views model:** none to change: it already has both as lost watches, and the driver's
+  `watch_lost` stimulus covers them; say so in the commit (ADR 0007).
+- **Reuse considered:** `notify` 9's own signals (the event `info` it sets) rather than a
+  `statfs` or `/proc/self/mountinfo` probe of our own; the view service's existing lost-watch path
+  (`watch_lost`, re-watch, rescan) rather than a new one.
+- **Accept:**
+  - [ ] `watch::tests::should_hint_the_directory_when_its_filesystem_is_unmounted` flipped: the
+    unmount is a `Rescan` whose reasons `degrade_the_watch()`, and adds no pending directory
+  - [ ] `should_report_a_rescan_when_the_root_is_moved_or_deleted` flipped the same way for
+    `"root changed"`
+  - [ ] a view-service component test: a watched view whose watch reports the loss answers
+    `complete=false` until the re-watch and its rescan publish, then `complete=true`
+  - [ ] the conformance replay green, unchanged
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects
+- **Impact:** behaviour (a lost watch where a hint was); none on the protocol.
+
+#### IDX-21: Raise the daemon's soft `RLIMIT_NOFILE` on macOS
+- **Depends on:** DEP-07 (the FSEvents root budget), IDX-12 (the daemon's start). **Blocks:**
+  M1 (LSP-06). **Model:** standard. **Size:** S. **Parallel with:** IDX-20.
+- **Cites:** plan §5.9 (the known limit), §6.5; fnd §2.4, §5; ADR 0006 (targets).
+- **Why:** `notify` 9 gives a process `floor(soft RLIMIT_NOFILE / 12)` FSEvents roots, 21 at
+  macOS's default soft limit of 256. One daemon per user serves every repository's worktrees, so
+  the 21 are shared across repositories, and the daemon's own descriptors (stores, sockets) come
+  out of the same 256. A view past the budget opens unwatched (`NotWatched`, honest but never
+  complete); agent fan-out can pass it.
+- At daemon start (`crates/jfl-composition/src/daemon/mod.rs`, `serve`, before `run::run`), a
+  `#[cfg(target_os = "macos")]` item reads `rustix::process::getrlimit(Resource::Nofile)` and sets
+  the soft limit to `min(hard, OPEN_MAX = 10240, kern.maxfilesperproc)` (macOS refuses values above
+  `OPEN_MAX` when hard is unlimited): about 853 roots. A refusal is logged with a fixed
+  `snake_case` `tracing` event (for example `nofile_limit_not_raised`, the errno and the limits in
+  fields) and the daemon goes on at the old limit, never fails to start. `jfl-composition` already
+  has rustix's `process` feature.
+- **Children:** decide whether `jfl-process` restores the inherited soft limit for its children
+  (git, javac, Gradle) or lets them inherit the raised one, and pin the choice with a test; the
+  JVMs may rely on their own `-XX:+MaxFDLimit`.
+- **Authority:** add the line to plan §6.5's table and fnd §2.4 (process resource limits:
+  `jfl-composition`'s daemon start only), and the clippy list or architecture-test row that keeps
+  `setrlimit` there.
+- **Reuse considered:** `rustix::process::{getrlimit, setrlimit}` (already a dependency) rather
+  than `libc` or the `rlimit` crate; `notify`'s own budget rather than a cap of our own; asking
+  the user to raise `ulimit -n` (rejected: one daemon serves every client, and the launcher's
+  environment is not the user's shell).
+- **Accept:**
+  - [ ] on macOS the daemon's soft limit is raised at start, and a refusal is logged and survived
+    (a test of the `#[cfg]` item's decision over given limits, pure)
+  - [ ] `macos.yml` opens more than 21 views in one daemon and each is watched (`complete=true`)
+  - [ ] the children's limit is decided and pinned by a test
+  - [ ] plan §6.5, fnd §2.4 and the architecture policy name the grant; plan §5.9's known limit
+    is removed
+- **Impact:** process-wide configuration on macOS; authority (a new process-limit grant).
+
 ### Lane LSP: M1, the LSP carrier
 
 The first carrier (ADR 0034): the engine of lane IDX reaches agents through `jfl lsp` and the LSP
@@ -3875,7 +3951,8 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
 - **Impact:** distribution.
 
 #### LSP-06: ⛳ M1 gate suite and the blocking bench gate
-- **Depends on:** LSP-03, LSP-04, LSP-05, IDX-19 (the cold index, orchestrator 2026-11-25). **Model:** deep. **Size:** M. **Parallel with:** none.
+- **Depends on:** LSP-03, LSP-04, LSP-05, IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21
+  (macOS's 21-root ceiling, 2026-12-21). **Model:** deep. **Size:** M. **Parallel with:** none.
 - **Cites:** plan §1.7, §10.1; ver §7.2, §10, §11; ADR 0014, ADR 0017, ADR 0031, ADR 0034.
 - The M1 gate as tests, through `jfl lsp` (ADR 0034): the envelope on 50 golden cases (protocol
   goldens, and their LSP mapping); the completeness mutation test adding a caller in each module
@@ -4424,3 +4501,58 @@ orchestrator checks pinned git dependencies for a release at every ⛳ checkpoin
   - [x] `just check` is green with the commit in place
   - [ ] `just workflows-verify` (pinact's version-comment check, which needs the GitHub API) passes in CI's security job
 - **Impact:** CI only (workflow action pins).
+
+#### DEP-07: Take notify 9.0.0 for the fs adapter's watcher
+- **Depends on:** DEP-03 (the Dependabot flow), IDX-09 (the watcher's obligations and the views
+  model it feeds). **Trigger:** Dependabot's pull request pzmi/jfastlsp#4 ("Bump notify from
+  8.2.2 to 9.0.0"), red on `bans`, `licenses` and DCO. **Model:** standard. **Size:** M.
+  **Parallel with:** any.
+- **Cites:** plan §4.3, §16.2; fnd §2.4, §3.6, §7.4; `doc/formal-models.md` (the views model's
+  items 4 and IDX-09's obligation 3); ADR 0007; `deny.toml` `[bans.build]`.
+- Re-make the bump as one signed task commit, at the bot's version (notify 9.0.0, not 9.0.1, which
+  appeared since and moves Windows' windows-sys), with behaviour on Linux and macOS kept: read
+  notify's v8-to-v9 upgrade guide and changelog, and the inotify backend's source at both
+  versions, against `watch.rs`. What reaches us:
+  - API: `ErrorKind` is `#[non_exhaustive]` (our matches already end in `_`), `Config` is no
+    longer `Copy`, builders are `#[must_use]`, MSRV 1.91: `watch.rs` compiles unchanged.
+  - Event kinds: `notify` 9 filters at the kernel by `Config::with_event_kinds`; its default is
+    v8's mask (`IN_CREATE`, `IN_DELETE`, `IN_MOVED_*`, `IN_MODIFY`, `IN_ATTRIB`, `IN_OPEN`,
+    `IN_CLOSE_WRITE`), after an rc dropped and restored part of it. The adapter now names that mask
+    itself (`EVENT_KINDS`), since the handler needs the close after writing.
+  - inotify's event translation for our kinds is the same: create and delete by `ISDIR`,
+    `MOVED_FROM`/`MOVED_TO`/`Both` with the cookie, `IN_Q_OVERFLOW` as `Other` with the rescan flag,
+    `IN_DELETE_SELF` as a removal, `IN_IGNORED` consumed; errors map as before (`ENOSPC` to
+    `MaxFilesWatch`, `ENOENT` to `PathNotFound`). New: `IN_UNMOUNT` arrives as `Remove(Other)`,
+    info `"unmount"`, which the handler hints as a change of the directory; a path that two watches
+    reach is reported under each. Both only add hints, which the views model allows (item 4:
+    hints, duplicates allowed).
+  - FSEvents: the root moved or deleted now arrives (info `"root changed"`), hinted as
+    `Rescan(Unnamed)`; a process may hold at most `floor(soft RLIMIT_NOFILE / 12)` stream roots
+    (21 at 256; FSEvents closed an unowned descriptor past about a tenth), so the view past it is
+    refused with `MaxFilesWatch`, `WatchFailed(LimitReached)`, and opens unwatched: the model's
+    lost watch. Plan §1's target of 10 worktrees fits.
+  - Neither new signal is mapped to a lost watch here (IDX-20 does): IDX-09's obligation 3 stays
+    as open as it was, and the views model, its scenarios and the conformance driver do not change.
+- Supply chain: notify 9.0.0 gains a build script (FreeBSD only: runs `/bin/freebsd-version -u` on
+  a native FreeBSD build; prints cfgs and returns on every other target), allowed by checksum in
+  `deny.toml`; one new crate, xxhash-rust 0.8.21 (BSL-1.0, pure Rust, no build script, no
+  dependencies; PollWatcher's content hash, a normal dependency on every target), allowed by a
+  per-crate licence exception with its reason. The manifest floor is the locked 9.0.0;
+  `deny.toml`'s pin moves in `.config/gate.sha256`.
+- Not taken here:
+  - mapping `"unmount"` and `"root changed"` to a lost watch (IDX-09's obligation 3): **IDX-20**;
+  - raising the daemon's soft `RLIMIT_NOFILE` on macOS, past the 21-root ceiling (plan §5.9's
+    known limit): **IDX-21**, before M1;
+  - each a card of its own if wanted: asking for `CORE | ACCESS_CLOSE` only (the indexer's own
+    opens would no longer reach the inotify queue, measured against the overflow rate); batching
+    the per-directory watches with `Watcher::update_paths`.
+- **Reuse considered:** none needed: a version bump of a crate already chosen (IDX-06).
+- **Accept:**
+  - [x] `Cargo.lock` holds notify 9.0.0 and xxhash-rust 0.8.21 exactly as pzmi/jfastlsp#4's lock, the build `--locked`; `crates/jfl-adapter-fs/Cargo.toml` requires `9.0.0`
+  - [x] the watcher asks for `notify` 8's event kinds by name (its `config()`, asserted by `should_ask_the_backend_for_the_close_after_writing_when_a_watch_starts`), and the module's docs say what `notify` 9 reports now (unmount, root changed, the FSEvents root budget); the mapping tests pin each
+  - [x] a watch refused at the limit opens the view unwatched, never `complete=true` (`crates/jfl-application/tests/view_service.rs::should_never_claim_complete_when_the_watch_is_refused_at_the_limit`)
+  - [x] notify's build script and xxhash-rust's licence are allowed narrowly in `deny.toml`, each with its reason; `just check-only deny` passes
+  - [x] `just check` is green with the commit in place (the watch tests, the `source_tree` contract suite on the real adapter, the conformance replay)
+  - [x] `just bench-views small cold`, `just bench-views small` (the cookie round trip) and `just bench-fs small` (the watch's start) before and after: no regression
+  - [ ] `macos.yml` (FSEvents) passes in CI
+- **Impact:** dependency graph (the production fs adapter's watcher backend); `deny.toml` policy.

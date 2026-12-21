@@ -38,10 +38,15 @@ unused-allowed-license = "allow"
 # inotify and inotify-sys (ISC, a permissive licence equivalent to MIT) are notify's Linux backend,
 # which jfl-adapter-fs's watcher cannot do without (plan §16.2 lists notify, not its backends); ADR
 # 0019, amended 2026-11-18 (IDX-06).
+# xxhash-rust (BSL-1.0, the Boost licence: permissive, OSI-approved, no notice required in a binary)
+# is a normal dependency of notify 9 on every target, for PollWatcher's content comparison (xxh3
+# only), which jfl-adapter-fs never constructs; notify has no feature to drop it (DEP-07). Pure
+# Rust, no build script (`build = false`), no dependencies of its own.
 exceptions = [
   { allow = ["Zlib"], crate = "foldhash" },
   { allow = ["ISC"], crate = "inotify" },
   { allow = ["ISC"], crate = "inotify-sys" },
+  { allow = ["BSL-1.0"], crate = "xxhash-rust" },
 ]
 
 [bans]
@@ -189,6 +194,13 @@ bypass = [
   # ADR 0006's targets), asks pkg-config for libinotify's directory and links it; on our targets
   # it prints nothing.
   { crate = "inotify-sys", build-script = "8070368f4661803c760dc05c9946f654af5ca54a0b224abc3c10f01e5e295a3a" },
+  # DEP-07: notify 9.0.0 gains one, read at the locked version with the file it includes
+  # (src/freebsd_version.rs, a pure parser of `freebsd-version -u` output). It prints two
+  # rerun-if-changed lines and a check-cfg, and on every target but FreeBSD returns there. Only on
+  # a native FreeBSD build does it run /bin/freebsd-version -u (no shell, fixed argv) and set
+  # `notify_freebsd_inotify` for 14.5 or later. None of ADR 0006's targets is FreeBSD: no process,
+  # no file written, no network.
+  { crate = "notify", build-script = "63681acdd01ddd4cb1bce30af0ea56a723d617e4cdac6dd23b1591aada2f6dfe" },
   # IDX-19: jfl-composition's global allocator on Linux (mimalloc 0.1.52, MIT) brings one more, read at the
   # version pinned in Cargo.lock. libmimalloc-sys: compiles its vendored mimalloc (v3) static.c with
   # `cc`, with defines from its features (override, no_thp) and the target, and links libatomic on

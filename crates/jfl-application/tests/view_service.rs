@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use jfl_application::source_tree::{
     FileStat, FsKind, ListMode, Listing, MTime, ReadBytes, SourceTree, SourceTreeError,
+    WatchErrorKind,
 };
 use jfl_application::syntax_indexer::{GrammarId, Indexed, SyntaxIndexError, SyntaxIndexer};
 use jfl_application::{
@@ -363,10 +364,48 @@ mod given {
             self.0.write_cookie(root, name).await
         }
     }
+
+    /// The fake tree on a watchable filesystem whose every watch is refused at the system's
+    /// limit, as `notify` 9 refuses an FSEvents root past its budget (`MaxFilesWatch`), counting
+    /// the watches asked for.
+    pub(crate) struct RefusingWatch(pub(crate) FakeSourceTree, pub(crate) Arc<AtomicUsize>);
+
+    impl SourceTree for RefusingWatch {
+        type Watch = FakeWatch;
+
+        async fn list(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
+            self.0.list(root, mode).await
+        }
+        async fn read(
+            &self,
+            root: &FileUri,
+            path: &RelPath,
+            limit: usize,
+        ) -> Result<ReadBytes, SourceTreeError> {
+            self.0.read(root, path, limit).await
+        }
+        async fn stat(&self, root: &FileUri, path: &RelPath) -> Result<FileStat, SourceTreeError> {
+            self.0.stat(root, path).await
+        }
+        async fn watch(&self, _root: &FileUri) -> Result<FakeWatch, SourceTreeError> {
+            self.1.fetch_add(1, Ordering::Relaxed);
+            Err(SourceTreeError::WatchFailed(WatchErrorKind::LimitReached))
+        }
+        async fn filesystem(&self, root: &FileUri) -> Result<FsKind, SourceTreeError> {
+            self.0.filesystem(root).await
+        }
+        async fn write_cookie(
+            &self,
+            root: &FileUri,
+            name: &RelPath,
+        ) -> Result<(), SourceTreeError> {
+            self.0.write_cookie(root, name).await
+        }
+    }
 }
 use given::{
-    DeadlinesCounted, LateWriter, MAIN, NESTED, Prefetches, RescanAtCookie, World, ask, indexed,
-    paths, reasons, rel, summary_of, uri,
+    DeadlinesCounted, LateWriter, MAIN, NESTED, Prefetches, RefusingWatch, RescanAtCookie, World,
+    ask, indexed, paths, reasons, rel, summary_of, uri,
 };
 
 #[test]
@@ -430,6 +469,38 @@ fn should_never_claim_complete_when_the_filesystem_cannot_be_watched() {
     assert!(reasons(&answer).contains(&IncompleteReason::NotWatched));
     assert!(answer.cookie_round_trips.is_empty());
     assert_eq!(service.filesystem(&uri(MAIN)), Some(FsKind::Network));
+}
+
+#[test]
+fn should_never_claim_complete_when_the_watch_is_refused_at_the_limit() {
+    // given: a watchable filesystem whose watch is refused (the FSEvents root budget, inotify's
+    // max_user_watches)
+    let world = World::new(&[("A.java", b"class A {}")]);
+    let watches = Arc::new(AtomicUsize::new(0));
+    let mut service = world.service_over(RefusingWatch(world.tree.clone(), Arc::clone(&watches)));
+
+    // when
+    let first = block_on(service.request(&uri("/w/m/A.java"))).unwrap();
+    service.finish(first.id).unwrap();
+    let again = block_on(service.request(&uri("/w/m/A.java"))).unwrap();
+
+    // then
+    for answer in [&first, &again] {
+        assert!(!answer.completeness.is_complete(), "{:?}", reasons(answer));
+        assert!(reasons(answer).contains(&IncompleteReason::NotWatched));
+        assert!(answer.cookie_round_trips.is_empty());
+    }
+    assert!(first.generation.index.contains_key(&rel("A.java")));
+    assert!(
+        service
+            .filesystem(&uri(MAIN))
+            .is_some_and(FsKind::watchable)
+    );
+    assert_eq!(
+        watches.load(Ordering::Relaxed),
+        2,
+        "the second request asks again"
+    );
 }
 
 #[test]
