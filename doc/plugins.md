@@ -1,9 +1,144 @@
 # Plugins: how Claude Code runs `jfl lsp`
 
-What the Claude Code client does with the LSP plugin's server, as far as it bears on what jfl
-sends. LSP-05 adds the plugin, its `.lsp.json`, the key-list test, the minimum Claude Code
-version and the coexistence with `jdtls-lsp`; this page starts with LSP-07's part: long
-`textDocument/references` lists.
+The LSP plugin (`plugin/lsp/`, LSP-05), the keys its `.lsp.json` may use, the Claude Code
+version they need, its coexistence with `jdtls-lsp`, and what the Claude Code client does with
+the server's answers, as far as it bears on what jfl sends (LSP-07: long
+`textDocument/references` lists). The CLI plugin (IDX-14) carries the same `.lsp.json` entry.
+
+## The LSP plugin (LSP-05)
+
+`plugin/lsp/` holds `.claude-plugin/plugin.json` (the manifest: name `jfl-lsp`, version,
+description, author, links, licence), `.lsp.json` (plan §2.6's entry, below) and a `README.md`
+for the person installing it. There is no `bin/`: claude.ai and Cowork refuse a plugin with a
+top-level `bin/` (plan §2.6), and the plugin does not install `jfl`, which must be on the `PATH`
+of the shell that starts `claude`. Load it for one session with
+`claude --plugin-dir plugin/lsp`.
+
+```json
+{
+  "jfl": {
+    "command": "jfl",
+    "args": ["lsp"],
+    "extensionToLanguage": { ".java": "java" },
+    "startupTimeout": 5000,
+    "requestTimeout": 10000,
+    "diagnostics": true
+  }
+}
+```
+
+### The plugin's keys, checked against the reference
+
+Claude Code's plugin manifest reference
+(`code.claude.com/docs/en/plugins/manifest-reference`, its `lspServers` section; the page
+`plugins-reference` now redirects there), read 2026-12-21, lists fourteen keys for a server config,
+"a strict object": `command` and `extensionToLanguage` (required), `args`, `transport`, `env`,
+`initializationOptions`, `settings`, `workspaceFolder`, `startupTimeout`, `shutdownTimeout`,
+`requestTimeout`, `restartOnCrash`, `maxRestarts` and `diagnostics`. An unknown key fails the
+config and the plugin's servers do not load. The plugin uses six of them:
+
+| Key | The reference says | The plugin sets | Version note in the reference |
+|:--|:--|:--|:--|
+| `command` | the server binary; no spaces unless it starts with `/` | `jfl`, from the `PATH` | none |
+| `args` | arguments passed to the server | `["lsp"]` | none |
+| `extensionToLanguage` | extension (with its dot) to LSP language id, at least one | `{".java": "java"}` | none |
+| `startupTimeout` | ms to wait for the answer to `initialize`; a server that exceeds it is stopped | 5000: `initialize` never waits on the daemon (plan §2.5) and answers in about 4 ms (`doc/bench/README.md`, `jfl lsp` end to end) | none |
+| `requestTimeout` | ms to wait for any request's answer; default 60000 | 10000 | **v2.1.288 or later** |
+| `diagnostics` | push diagnostics into context after edits; default `true` | `true` | none |
+
+**Minimum Claude Code version: v2.1.288**, for `requestTimeout`; no other key the plugin sets has
+a version note, and `shutdownTimeout`'s note (its default from v2.1.333) concerns a key the
+plugin does not set. Re-checked 2026-12-21 against the page above. The plugin's manifest uses
+`name`, `version`, `description`, `author`, `homepage`, `repository`, `license` and `keywords`,
+which the same page's Fields table lists with no version note. The manifest's `engines` field
+(`{"claude-code": ">=2.1.288"}`) was considered and left out: the reference says Claude Code
+enforces it only from v2.1.323, and v2.0.15 through v2.1.75 reject a manifest that has it, so it
+would refuse old clients without checking the versions between; the README states the minimum
+instead.
+
+**The two timeouts against measurements.** `just bench jfl-lsp small`, 2026-12-21, this sandbox
+(Intel Xeon @ 2.30 GHz, 4 vCPU, another lane building beside it), release build: `initialize`
+4.5 ms cold and warm (`startupTimeout` 5000 leaves three orders of magnitude), the first
+definition from a fresh state directory 79 ms, definition p50 0.80 ms and p95 1.49 ms, a breaking
+`didChange` to `publishDiagnostics` p50 0.89 ms, p95 3.6 ms, largest file 18 ms. The slowest
+request measured so far is a request queued behind a cold open's settle, which takes 2.45 s on
+medium (`doc/bench/README.md`, IDX-19); references to a common name are p95 105 ms warm on medium.
+The large tier is not measured (its corpus is not cached here), so whether a request behind a
+cold settle there stays under `requestTimeout`'s 10 s is open for LSP-06's bench gate.
+
+**What holds the file to these keys.** `crates/jfl-composition/tests/plugin.rs`:
+`should_use_only_documented_keys_when_the_lsp_plugin_s_lsp_json_is_read` checks every server of
+`.lsp.json` against the fourteen keys, the two required ones and the value shapes the reference
+states, and `should_report_the_key_when_an_lsp_json_has_an_undocumented_one` shows it failing on
+a fixture with `referencesMode` beside them (`tests/fixtures/plugin/lsp-unknown-key.json`). The
+manifest's fields are held the same way. The test is needed because **`claude plugin validate`
+does not read `.lsp.json`**: the components page says an invalid `.lsp.json` still passes it, and
+Claude Code 2.1.353 in this sandbox passed `--strict` on a copy of the plugin whose `.lsp.json`
+had `referencesMode` beside the documented keys ("Provides: not listed, as a file could not be
+read"), while it failed the same entry declared inline under `lspServers` in `plugin.json`
+(`lspServers.x: Unrecognized key: "referencesMode"`). The same build passed
+`claude plugin validate --strict plugin/lsp` on the real plugin, with one plugin-directory
+warning (no icon) that does not change the result. Claude Code reports a bad `.lsp.json` only
+when it loads the plugin, as `Invalid LSP server config for ".lsp.json"` in the `/plugin`
+**Errors** tab. The key descriptions in the 2.1.353 binary's own config schema match the
+reference's fourteen keys.
+
+**`extensionToLanguage` is the registry.** Its keys are exactly the extensions of
+`jfl_application::INDEXED_LANGUAGES` (`.java` today), each mapped to its language's LSP id
+(`should_map_exactly_the_indexed_extensions_when_the_lsp_plugin_attaches_jfl`, whose exhaustive
+`match` on `Language` fails to compile until a new language's id is chosen). A client that
+attaches jfl to other file types (a user's own entry with `.kt` or `.gradle`, say) gets, by
+design, one `not-indexed` information diagnostic per such document, at its start: "this file is
+in no indexed language; its syntax was not checked", never Java's syntax errors and never an
+empty set that would read as clean (IDX-17 slice 3,
+`fixtures/lsp/diagnostics-unindexed-language.jsonl`). jfl reads the language from the file's
+name, never from `didOpen`'s `languageId`.
+
+**No `referencesMode`, no `referencesLimit`.** The plugin sets no `initializationOptions` and no
+`settings` (`should_set_no_undecided_option_when_the_lsp_plugin_starts_jfl`): both options are
+provisional until DEC-06, and a user who wants one names it in their own copy of the entry, e.g.
+`"initializationOptions": {"referencesMode": "exact"}`. On the wire the plugin's client sends an
+`initialize` without `initializationOptions`, which `fixtures/lsp/references-default-mode.jsonl`
+already pins; the plugin changes nothing jfl sends or reads, so no golden changed.
+
+### Coexistence with `jdtls-lsp`
+
+**They cannot both serve `.java`.** Claude Code gives each file extension one server: "when two
+enabled servers claim the same extension, the first registered handles those files and the other
+isn't used for them, whether the servers come from one plugin or two", and the `/plugin`
+**Errors** tab shows `LSP server "<name>" is not used for <ext> files` (the components page,
+"LSP servers", read 2026-12-21). `jdtls-lsp` (the official marketplace's entry, read
+2026-12-21: server `jdtls`, `{".java": "java"}`, `startupTimeout` 120000) claims `.java`, as
+`jfl-lsp` does. Which one is registered first is not documented. The 2.1.353 binary holds the
+message fragments of that rule (`LSP: extension "`, `already handled by "`, `will not be used
+for`), so the server that loses serves no `.java` file; nothing merges the two servers' answers.
+
+**What to do:** enable only one of the two in a project (`/plugin` to disable the other, or the
+project's `enabledPlugins` setting). Running jdtls beside jfl for other purposes (an editor) is
+unaffected: the rule is per Claude Code session.
+
+**How it was checked:** the components and manifest reference pages and the official
+marketplace's `marketplace.json`, read 2026-12-21, and the strings of the Claude Code 2.1.353
+binary in this sandbox. Not run: Claude Code starts no plugin language server in a cloud session,
+and the sandbox has no `jdtls`. Which plugin wins with both enabled is the owner's check below.
+
+### Owner-side checks (LSP-05)
+
+On the owner's machine, Claude Code v2.1.288 or later in a terminal, `jfl` on the `PATH`:
+
+1. `claude --version`, then `claude plugin validate --strict plugin/lsp` from the repository
+   root: expect `Validation passed` (a missing-icon plugin-directory warning does not change the
+   result). Record the version and tick LSP-05's (owner) item. This does not check `.lsp.json`
+   (above), so also do step 2.
+2. `claude --debug --plugin-dir plugin/lsp` in a copy of a fixture project or the small corpus;
+   ask Claude to open and edit a `.java` file. Expect no `Invalid LSP server config` row in
+   `/plugin`'s **Errors** tab, and a `Registered diagnostics handler for` line naming `jfl` in the
+   debug log. A diagnostics line after an edit that breaks the file shows that Claude Code
+   declares `textDocument.publishDiagnostics` in its `initialize` (LSP-04's open question, left
+   to E0; else `jfl lsp` pushes it nothing).
+3. With `jdtls-lsp` also installed and enabled, start a session, edit a `.java` file, and record
+   which server the **Errors** tab says is not used for `.java` files; then disable one and
+   confirm the warning is gone. Write the result in the section above, with the version.
 
 ## Long references lists (LSP-07)
 
@@ -20,9 +155,9 @@ version and the coexistence with `jdtls-lsp`; this page starts with LSP-07's par
   limit ("may": hover counts candidates the references query reads and can drop)
   (`fixtures/lsp/references-limit.jsonl`). Anything but a positive integer is no limit
   (`translate::tests::should_read_the_references_limit_only_when_it_is_a_positive_integer`).
-- LSP-05's plugin, not built yet, will set neither `referencesMode` nor `referencesLimit`
-  (LSP-05's card): both are provisional until DEC-06, and a user who wants them names them in the
-  plugin entry's `initializationOptions`.
+- LSP-05's plugin sets neither `referencesMode` nor `referencesLimit` (above): both are
+  provisional until DEC-06, and a user who wants them names them in the plugin entry's
+  `initializationOptions`.
 
 ### `initializationOptions` is a documented key
 

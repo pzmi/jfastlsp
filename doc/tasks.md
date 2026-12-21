@@ -4411,15 +4411,37 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   documented key list; coexistence with `jdtls-lsp` investigated and
   written down in `doc/plugins.md` (which wins for `.java`, or that they cannot coexist).
 - **Accept:**
-  - [ ] the key-list test passes and fails on a fixture with an unknown key
-  - [ ] `doc/plugins.md` and the plugin README state the minimum Claude Code version the keys need (`requestTimeout` needs v2.1.288 or later, re-checked against the current plugins reference)
+  - [x] the key-list test passes and fails on a fixture with an unknown key
+    (`crates/jfl-composition/tests/plugin.rs`:
+    `should_use_only_documented_keys_when_the_lsp_plugin_s_lsp_json_is_read`,
+    `should_report_the_key_when_an_lsp_json_has_an_undocumented_one` over
+    `tests/fixtures/plugin/lsp-unknown-key.json`; the manifest's fields likewise)
+  - [x] `doc/plugins.md` and the plugin README state the minimum Claude Code version the keys need (`requestTimeout` needs v2.1.288 or later, re-checked against the current plugins reference)
+    (re-checked 2026-12-21 against the manifest reference's `lspServers` table, where
+    `plugins-reference` now redirects: v2.1.288, and no other key the plugin sets has a note)
   - [ ] (owner) `claude plugin validate --strict` passes for the LSP plugin
-  - [ ] `doc/plugins.md` states the coexistence result and how it was checked
-  - [ ] `.lsp.json`'s `extensionToLanguage` keys equal the registry's indexed extensions
+    (steps in `doc/plugins.md`, "Owner-side checks (LSP-05)"; it passed in the sandbox on
+    Claude Code 2.1.353, which does not read `.lsp.json`, so step 2 loads the plugin too)
+  - [x] `doc/plugins.md` states the coexistence result and how it was checked
+    (they cannot both serve `.java`: the first registered wins, an order not documented; from the
+    components page, the official marketplace's `jdtls-lsp` entry and the 2.1.353 binary's
+    strings; which one wins with both enabled is the owner's step 3)
+  - [x] `.lsp.json`'s `extensionToLanguage` keys equal the registry's indexed extensions
     (`jfl_application::INDEXED_LANGUAGES`), with a test that fails when the two differ
-  - [ ] `doc/plugins.md` says that a client which attaches jfl to other file types gets, by
+    (`should_map_exactly_the_indexed_extensions_when_the_lsp_plugin_attaches_jfl`)
+  - [x] `doc/plugins.md` says that a client which attaches jfl to other file types gets, by
     design, one `not-indexed` information diagnostic per such document (IDX-17 slice 3)
-  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+  - [x] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+    (no product code changed; `just bench jfl-lsp small` measures what the two timeouts bound:
+    `initialize` 4.5 ms, definition p95 1.49 ms, diagnostics p95 3.6 ms, in `doc/plugins.md`; no
+    real-corpus case applies to configuration files)
+- **Left:**
+  - the large tier's request behind a cold settle against `requestTimeout`'s 10 s: on LSP-06's
+    Accept (`doc/plugins.md`);
+  - LSP-04's open question, whether Claude Code declares `textDocument.publishDiagnostics`: the
+    owner's step 2 in `doc/plugins.md`, and on LSP-06's (owner) smoke test;
+  - no marketplace lists the plugin yet: it loads with `claude --plugin-dir plugin/lsp`
+    (a `marketplace.json` belongs with the release, REL-06, or IDX-14's CLI plugin).
 - **Impact:** distribution.
 
 #### LSP-07: `references` list sizes: an opt-in limit, `possible` by proximity, the client's handling
@@ -4515,7 +4537,13 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   - [ ] every automatable gate item has a passing test named in `doc/eval/m1.md`
   - [ ] `bench-gate` blocks on `main` and fails a planted 20 % regression that reproduces; the M1 rows of plan §1.7 measured, with the reference-machine run (owner) where the sandbox differs
   - [ ] the full syntax index after a page-cache drop on the bench runner: medium within 2.5 s, confirming IDX-19's sandbox median (2,289 ms, 8 % headroom), and large measured against its 13 s (IDX-19 projects 8.4 to 14 s)
-  - [ ] (owner) a real Claude Code smoke test with shell edits across 3 worktrees using the LSP plugin
+  - [ ] (owner) a real Claude Code smoke test with shell edits across 3 worktrees using the LSP plugin,
+    recording whether Claude Code declares `textDocument.publishDiagnostics` in its `initialize`
+    (LSP-04's open question; else `jfl lsp` pushes it no diagnostics; `doc/plugins.md`, LSP-05's
+    owner step 2)
+  - [ ] the large tier's request queued behind a cold open's settle, measured through `jfl lsp`
+    against the LSP plugin's `requestTimeout` of 10 s (plan §2.6, LSP-05's "Left"; medium's settle
+    is 2.45 s, IDX-19); over it, the plan's timeout or the settle changes, by the owner's call
   - [ ] (owner) the E0 task subset rerun once with the LSP plugin, three ways: `exact`, `superset`, and `superset` with LSP-07's `initializationOptions.referencesLimit` (each set through `initializationOptions`); aggregates in `doc/eval/m1.md` and the numbers in `doc/eval/e0-results.md`, so DEC-06 decides the default from them (this item comes before DEC-06, the rest of the card after it); the default then changes in `translate::DEFAULT_REFERENCES_MODE` and `fixtures/lsp/references-default-mode.jsonl` only
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** none.

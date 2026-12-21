@@ -1,0 +1,7 @@
+{
+  "name": "jfl-lsp",
+  "version": "0.1.0",
+  "description": "a manifest with a field the manifest reference does not list",
+  "author": { "name": "jfastlsp contributors" },
+  "languageServer": "jfl"
+}

@@ -1,0 +1,13 @@
+{
+  "name": "jfl-lsp",
+  "version": "0.1.0",
+  "description": "Java code intelligence for large Gradle repositories and their Git worktrees: jfl lsp, a fast language server with honest completeness",
+  "author": {
+    "name": "jfastlsp contributors",
+    "url": "https://github.com/pzmi/jfastlsp"
+  },
+  "homepage": "https://github.com/pzmi/jfastlsp/blob/main/doc/plugins.md",
+  "repository": "https://github.com/pzmi/jfastlsp",
+  "license": "MIT",
+  "keywords": ["java", "lsp", "code-intelligence", "gradle", "worktrees"]
+}

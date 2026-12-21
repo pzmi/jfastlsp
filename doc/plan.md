@@ -274,7 +274,9 @@ The first carrier (M1, ADR 0034), and lossy; it maps the envelope onto plain LSP
 ### 2.6 Plugins and distribution
 
 - Claude Code's `.lsp.json` is strict: an unknown key fails validation and the plugin does not
-  load. Only documented keys are used:
+  load. `claude plugin validate` does not read `.lsp.json`, so a test holds it to the documented
+  keys, and `requestTimeout` sets the minimum Claude Code version, v2.1.288 (`doc/plugins.md`).
+  Only documented keys are used:
 
 ```json
 {

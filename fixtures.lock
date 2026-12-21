@@ -42,6 +42,8 @@ f4bcdfd6c1ed0a72ea41356faf35effe9eb4a88e371d358918a342d0b6944d66  crates/jfl-com
 4066f111bfba12f73e6afe610438483888ec95bd7db8d14d23e9f34fff2f1f7f  crates/jfl-composition/tests/fixtures/javac/generated/src/main/java/gen/other/PBase1.java
 067c5084f50a749cdd1ff1fe6a399e6b8b13052eb7c1089747aaf099cc63b207  crates/jfl-composition/tests/fixtures/javac/generated/src/main/java/gen/other/PBase2.java
 deedbc7367ed642766ebbb1da84f502a569a274661ae6c0eff5e1327270f80b2  crates/jfl-composition/tests/fixtures/javac/shop.tsv
+94984ca657a2dd7b1d6b090c9332f38f327ed44935dc5e45e275bcaa0f4c7abc  crates/jfl-composition/tests/fixtures/plugin/lsp-unknown-key.json
+ed7484b12740529877c4295ccd0b594f31432869aa07361c1f9e61d1181fb116  crates/jfl-composition/tests/fixtures/plugin/manifest-unknown-field.json
 9c951569ba7294a18b25fe4c6831302dec89e9ec70602f03bae02d102cabc154  crates/jfl-lang-java/tests/fixtures/queries/def.anonymous-class.json
 0aca89de5037aea644e732beb798fb1f4a0ba15cd8ac8be8b7e47407ac9ee297  crates/jfl-lang-java/tests/fixtures/queries/def.bounded-ambiguity.json
 88dbd0541eaaf6657d1df09d21fb06037e297a3585cb1d7a1506c5363e7a400f  crates/jfl-lang-java/tests/fixtures/queries/def.deadline.json

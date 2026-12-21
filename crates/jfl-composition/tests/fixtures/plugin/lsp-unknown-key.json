@@ -1,0 +1,8 @@
+{
+  "jfl": {
+    "command": "jfl",
+    "args": ["lsp"],
+    "extensionToLanguage": { ".java": "java" },
+    "referencesMode": "exact"
+  }
+}
