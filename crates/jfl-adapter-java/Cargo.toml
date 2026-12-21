@@ -12,7 +12,7 @@ description = "`SyntaxIndexer` over tree-sitter Java: file summaries and syntax 
 [dependencies]
 jfl-domain = { path = "../jfl-domain" }
 jfl-application = { path = "../jfl-application" }
-tree-sitter = "=0.27.2"
+tree-sitter = "=0.27.3"
 tree-sitter-java-orchard = "=0.5.25"
 
 [lints]
