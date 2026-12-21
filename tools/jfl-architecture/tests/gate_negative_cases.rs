@@ -372,7 +372,7 @@ fn should_fail_deny_bans_when_a_bypassed_build_script_changes() -> TestResult {
     // given: the repository's deny.toml with one reviewed checksum no longer matching
     let policy = std::fs::read_to_string(repo_root().join("deny.toml"))?;
     let reviewed =
-        "build-script = \"e2ea6a7a82f5404c3e28cb055883c737ee7903367a10206fbb47b75c009f0eb3\"";
+        "build-script = \"227f2cba0fd20ae91813662f12ce2c41d9d17fafa5e5951d218decea7449712b\"";
     assert!(policy.contains(reviewed), "serde's reviewed checksum moved");
     let changed = fresh_target("deny-build-script-checksum")?.join("deny.toml");
     std::fs::write(

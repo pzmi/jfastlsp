@@ -21,4 +21,4 @@ workspace = true
 
 [dev-dependencies]
 jfl-testkit = { path = "../jfl-testkit" }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
