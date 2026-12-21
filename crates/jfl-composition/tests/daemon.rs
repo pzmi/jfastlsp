@@ -725,6 +725,37 @@ fn should_stop_the_daemon_of_another_major_and_start_its_own_when_a_proxy_connec
 }
 
 #[test]
+fn should_serve_a_proxy_of_an_older_and_of_a_newer_minor_when_the_major_is_the_daemon_s() {
+    // given: a daemon of this build, and a proxy on each side of its minor (to the newer proxy the
+    // daemon is the older peer)
+    use jfl_protocol::{PROTOCOL_VERSION, Version};
+    let daemons = Daemons::new();
+    let mut same = daemons.proxy("same", None);
+    let first = pid_of(
+        &same
+            .call::<Status>(StatusParams { worktree: None }, BUDGET)
+            .unwrap(),
+    );
+    let mut older = daemons.proxy("older", None).with_protocol(Version {
+        minor: PROTOCOL_VERSION.minor.checked_sub(1).unwrap(),
+        ..PROTOCOL_VERSION
+    });
+    let mut newer = daemons.proxy("newer", None).with_protocol(Version {
+        minor: PROTOCOL_VERSION.minor.checked_add(1).unwrap(),
+        ..PROTOCOL_VERSION
+    });
+
+    // when
+    let to_older = older.call::<Status>(StatusParams { worktree: None }, BUDGET);
+    let to_newer = newer.call::<Status>(StatusParams { worktree: None }, BUDGET);
+
+    // then: the running daemon answered both, and no proxy stopped it or started another
+    assert_eq!(to_older.map(|r| pid_of(&r)).ok(), Some(first));
+    assert_eq!(to_newer.map(|r| pid_of(&r)).ok(), Some(first));
+    assert_eq!(daemons.spawned().len(), 1, "{:?}", daemons.spawned());
+}
+
+#[test]
 fn should_wait_for_a_stopping_daemon_and_start_one_that_serves_when_a_proxy_finds_none() {
     // given: a host that took its shutdown's first step: it no longer accepts, and it still holds
     // the lock (FND-18's window, held here as long as the test likes)

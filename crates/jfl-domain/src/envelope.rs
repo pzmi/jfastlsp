@@ -404,8 +404,10 @@ pub enum IncompleteReason {
         /// How many files.
         files: u32,
     },
-    /// Files of other JVM languages (Kotlin, Groovy, Scala, …) can see the target and are not
-    /// indexed (plan §1.4): any of them may use it, or declare what a name binds to (IDX-16).
+    /// Files of languages that are not indexed (plan §1.4) can see the target: any of them may use
+    /// it, or declare what a name binds to (IDX-16). Only files that can matter are counted (for
+    /// Java, the other JVM languages' sources and, for build logic, build scripts), and the words
+    /// name no family of languages, which would be wrong for a target that is not Java (IDX-27).
     OtherLanguageSources {
         /// How many files.
         files: u32,
@@ -479,7 +481,7 @@ impl fmt::Display for IncompleteReason {
             }
             Self::SyntaxErrors { files } => write!(f, "{files} files have syntax errors"),
             Self::OtherLanguageSources { files } => {
-                write!(f, "{files} files in other JVM languages not indexed")
+                write!(f, "{files} files in other languages not indexed")
             }
             Self::SymbolsUnaddressed { count } => {
                 write!(
@@ -635,13 +637,15 @@ pub enum Reason {
     OverloadNotProved,
     /// Matched by simple name and arity only.
     NameAndArity,
-    /// A method reference, matched by name whatever the arity.
+    /// A method reference (a method named as a value, not called: Java's `Foo::bar`), matched by
+    /// name whatever the arity.
     MethodReference,
     /// An import that does not resolve.
     ImportUnresolved,
     /// A member that generated code (an annotation processor, Lombok) may declare.
     GeneratedMember,
-    /// No classpath is known for the file.
+    /// No classpath is known for the file: Java's reason, in Java's words. A language whose missing
+    /// dependencies are called something else adds a reason of its own (IDX-27).
     NoClasspath,
     /// The file has a syntax error around the site.
     SyntaxError,
@@ -1549,7 +1553,7 @@ mod tests {
                 "the target's type is declared more than once in the view",
                 "3 possible references left out (exact only)",
                 "4 files have syntax errors",
-                "5 files in other JVM languages not indexed",
+                "5 files in other languages not indexed",
             ]
         );
         assert_eq!(

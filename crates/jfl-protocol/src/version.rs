@@ -1,13 +1,16 @@
 //! Protocol and schema versions (plan §6.6, fnd §6).
 //!
-//! A version is a major and a minor. Minors are additive: a newer minor only adds optional fields
-//! and new messages, which an older reader ignores, so two peers of one major always understand
-//! each other. **A minor never adds a member that `complete` covers** (hits, or anything else
-//! that changes what `complete=true` asserts): an older reader would drop it unseen and still
-//! pass `complete=true` on, which would then be wrong for it (ADR 0014). Such a change is a new
-//! major (`crate::messages` documents the rule and the test that pins today's covered members). A different major is refused loudly ([`Version::check`]), never misread: the
-//! handshake refuses it on connect, and every versioned result is checked before it is used
-//! ([`crate::codec::decode_versioned`]).
+//! A version is a major and a minor. Minors are additive: a newer minor only adds optional fields,
+//! new messages and new enum values. An older reader ignores the first two and reads a new value as
+//! `other`. The closed request enums have no `other` (`crate::messages`): there a minor adds a
+//! value the daemon reads, which a proxy writes only to a daemon of that minor or a newer one. So
+//! two peers of one major always understand each other. **A minor never adds a member that
+//! `complete` covers** (hits, or anything else that changes what `complete=true` asserts): an older
+//! reader would drop it unseen and still pass `complete=true` on, which would then be wrong for it
+//! (ADR 0014). Such a change is a new major (`crate::messages` documents the rule and the test that
+//! pins today's covered members). A different major is refused loudly ([`Version::check`]), never
+//! misread: the handshake refuses it on connect, and every versioned result is checked before it is
+//! used ([`crate::codec::decode_versioned`]).
 
 use core::fmt;
 
@@ -18,15 +21,22 @@ use serde::{Deserialize, Serialize};
 pub struct Version {
     /// Bumped by a rename, removal or retyped field: a new major and an ADR (plan §6.6).
     pub major: u16,
-    /// Bumped by an added optional field or message.
+    /// Bumped by an added optional field, message or enum value.
     pub minor: u16,
 }
 
 /// The protocol a proxy and the daemon speak, checked by the handshake (`jfl/handshake`).
-pub const PROTOCOL_VERSION: Version = Version { major: 1, minor: 0 };
+///
+/// - 1.0: protocol v1 (IDX-03), and the optional members and messages added to it before any
+///   release (LSP-02 to LSP-04, LSP-07), each documented as additive where it is declared.
+/// - 1.1 (IDX-27): `type` read as [`SymbolFilter::Type`](crate::messages::SymbolFilter).
+///
+/// Pinned by: `tests/compat.rs::should_decode_the_messages_of_protocol_1_0_when_this_build_speaks_a_newer_minor`.
+pub const PROTOCOL_VERSION: Version = Version { major: 1, minor: 1 };
 
 /// The `schema_version` of every result a carrier prints (`--json`, plan §2.4): the envelope,
-/// hover, symbols, diagnostics, status and sync.
+/// hover, symbols, diagnostics, status and sync. A reason's words (`why`, `incomplete_because`)
+/// are text, not schema: rewording one moves its goldens and leaves this version alone.
 pub const SCHEMA_VERSION: Version = Version { major: 1, minor: 0 };
 
 /// A peer's version whose major is not ours.

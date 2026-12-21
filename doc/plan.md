@@ -175,7 +175,7 @@ Every navigation query returns one envelope (ADR 0014):
   one allowlist (`jfl_application::source_tree::OTHER_JVM_EXTENSIONS`: Kotlin, Groovy, Scala,
   Clojure, Xtend, JSP and tag files, AspectJ, BeanShell, GSP, jte; each with its reason) and
   counts them, never reading them, unioned with the tracked ones (`git ls-files`) as `.java`
-  files are. References withdraw `complete` with `N files in other JVM languages not indexed`
+  files are. References withdraw `complete` with `N files in other languages not indexed`
   when any can see the target's file; workspace symbols when the view holds any; definitions and
   hover when any can see the request's file and the binding is not proved exact, and even a
   proved one when an AspectJ file can see it (inter-type declarations and `declare parents` add
@@ -897,6 +897,14 @@ Enforced by `#![no_std]` and the `nostd` stage on the pure crates, per-crate cli
 - Frozen across majors, so any proxy can refuse and stop any daemon: `jfl/handshake` with its
   `protocol` member, the version-mismatch error (-32010) and its `data`, and `jfl/stop` (params
   `{}`, `null` or omitted; result `{}`).
+- An enum a newer minor may extend has an `other` variant, so an older reader survives a new value.
+  The request enums `CallDirection` and `SymbolFilter` are closed (only the daemon reads them, and
+  it refuses a value it does not know), so a minor first teaches the daemon to read a new value,
+  and a proxy writes it only to a daemon whose handshake names that minor or a newer one.
+  `position_encoding` is the exception among results: it refuses an unknown name, and is safe
+  because it only echoes the encoding the request asked for.
+- The words of a reason (`why`, `incomplete_because`) name no language unless the reason is that
+  language's own (IDX-27); they are text, so rewording one is no schema change.
 - Golden JSON fixtures pin every message and the `--json` output (ver §4).
 
 ---

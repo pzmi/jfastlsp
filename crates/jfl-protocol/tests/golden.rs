@@ -610,7 +610,7 @@ fn should_match_the_golden_when_hover_and_symbols_are_encoded() {
     let symbols_params = SymbolsParams {
         worktree: uri(WT),
         query: "Bill".into(),
-        kind: Some(SymbolFilter::Class),
+        kind: Some(SymbolFilter::Type),
         limit: Some(50),
         position_encoding: PositionEncoding::Utf8,
     };

@@ -388,7 +388,7 @@ pub struct ReferenceSummary {
     pub complete: bool,
 }
 
-/// `jfl/hover` result (plan §2.2): the signature, Javadoc, module and the status line's parts.
+/// `jfl/hover` result (plan §2.2): the signature, documentation, module and the status line's parts.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HoverResult {
     /// [`SCHEMA_VERSION`] when made by this build.
@@ -404,7 +404,7 @@ pub struct HoverResult {
     pub target: Option<WireTarget>,
     /// The declaration's signature.
     pub signature: Option<String>,
-    /// Its Javadoc.
+    /// Its documentation comment (Javadoc in Java).
     pub documentation: Option<String>,
     /// Its module (`:payments`).
     pub module: Option<String>,
@@ -425,14 +425,21 @@ pub struct HoverResult {
 }
 
 /// The `--kind` filter of `jfl sym`. Closed: a value this build does not know is `InvalidParams`.
+///
+/// Three groups any language's declarations fall into, not kinds: `class` is every type, whatever
+/// its language calls it. Since protocol 1.1 that group is also read as `type`; `class` stays what
+/// is written, because a daemon of 1.0 refuses `type` (IDX-27).
+///
+/// Pinned by: `tests/compat.rs::should_read_the_type_filter_and_write_class_when_types_are_asked_for`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SymbolFilter {
-    /// Types: classes, interfaces, enums, records and annotation types.
-    Class,
-    /// Methods and constructors.
+    /// Types: in Java classes, interfaces, enums, records and annotation types.
+    #[serde(rename = "class", alias = "type")]
+    Type,
+    /// What is called by its own name: in Java methods and annotation elements.
     Method,
-    /// Fields, enum constants and record components.
+    /// Named values a type holds: in Java fields, enum constants and record components.
     Field,
 }
 
@@ -452,7 +459,13 @@ pub struct SymbolsParams {
     pub position_encoding: PositionEncoding,
 }
 
-/// A declaration's kind on the wire.
+/// A declaration's kind on the wire: the kinds of the languages indexed today, which is Java's.
+///
+/// A language whose declarations fit none of these adds its own variant in a minor, with its number
+/// in LSP's `SymbolKind` set, which an older reader reads as `other`. None is added before a
+/// language needs it (IDX-27).
+///
+/// Pinned by: `tests/compat.rs::should_fall_back_when_a_newer_minor_names_another_language_s_kind_source_or_reason`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SymbolKind {
@@ -550,7 +563,7 @@ pub struct WireDocumentSymbol {
     pub symbol: Option<String>,
     /// Its header as written (the signature hover shows).
     pub detail: String,
-    /// The whole declaration, Javadoc left out.
+    /// The whole declaration, its documentation comment left out.
     pub range: WireRange,
     /// Its name.
     pub selection_range: WireRange,
@@ -606,7 +619,11 @@ pub enum Severity {
     Other,
 }
 
-/// Who produced a diagnostic (plan §2.2, §3).
+/// Who produced a diagnostic (plan §2.2, §3): the tool itself, as LSP's `source` names it, so a
+/// person can tell whose message it is. Another language's compiler adds its own variant in a
+/// minor, which an older reader reads as `other` (IDX-27).
+///
+/// Pinned by: `tests/compat.rs::should_fall_back_when_a_newer_minor_names_another_language_s_kind_source_or_reason`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DiagnosticSource {

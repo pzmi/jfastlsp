@@ -3117,10 +3117,10 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   (`TRACKED_PATHSPECS`), so a tracked file under a `.gitignore`d or build-output directory is
   unioned in as `.java` files are. The view service keeps the last scan's `OtherSources` and
   hands it to each request. `OtherLanguageSources { files }`, worded
-  `N files in other JVM languages not indexed`, is added by references (files that can see the
-  target's file), workspace symbols (any in the view), and definition and hover (files that can
-  see the request's file) unless the binding is proved exact; a proved binding keeps `complete`
-  except when an AspectJ file can see the request's file (inter-type declarations and
+  `N files in other JVM languages not indexed` (IDX-27 dropped "JVM"), is added by references
+  (files that can see the target's file), workspace symbols (any in the view), and definition and
+  hover (files that can see the request's file) unless the binding is proved exact; a proved
+  binding keeps `complete` except when an AspectJ file can see the request's file (inter-type declarations and
   `declare parents` add members and supertypes to Java classes). Build scripts and `buildSrc`'s
   sources count only for a file in build logic (under `buildSrc`, or below a directory other
   than the root holding a settings file). Hints for those names are no longer dropped
@@ -4017,13 +4017,58 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Scope:** a neutral form for each item, or a recorded reason to keep it, added under plan
   §6.6's rule (old readers stay correct; new variants fall back to `Other`). Golden first for
   every message, `--json` output and LSP mapping it touches.
+- **Done, item by item.** The test for each was whether a second language would be answered
+  wrongly, or could not be added later without breaking a peer; no vocabulary was added for a
+  language nobody indexes.
+  - **Changed: the reason wording of IDX-16** is `N files in other languages not indexed`. "Other
+    JVM languages" would be false for a target that is not Java. The files counted are as
+    before, not every file that is not Java: those of `OTHER_JVM_EXTENSIONS` (Kotlin, Groovy,
+    Scala, Clojure, Xtend, JSP, AspectJ, BeanShell, GSP and jte) and, for build logic, Gradle build
+    scripts, where they can see the target; `.py`, `.js` and `.xml` never. `incomplete_because` is
+    text, so no reader breaks.
+  - **Changed: `SymbolFilter::Class` is `SymbolFilter::Type`**, read from `type` as well as `class`
+    and written `class`. It always meant every type, and Go has no classes. This is the one
+    closed enum of the audit (a daemon refuses a value it does not know), so a daemon must learn a
+    spelling before anyone writes it, which is what makes it worth a minor now. A carrier may write
+    `type` only to a daemon of protocol 1.1 or newer. The proxy drops the daemon's version after
+    the handshake (`proxy.rs`), which is harmless while `class` is always written; whoever first
+    writes a newer value must keep it. `method` and `field` stay: they
+    are documented as groups (what is called, what holds a value), and a Go `func` or a Python
+    `def` falls into the first.
+  - **Kept: `SymbolKind`.** LSP's own set, weighed first, has numbers for what is missing
+    (`Function` 12, `Struct` 23, `Module` 2), so a language that needs one adds a variant and its
+    number in one additive step, and an older reader reads `other`. Nothing could emit such a
+    variant today. The Java-only kinds (`record`, `annotation`, `record_component`,
+    `annotation_element`) are true of the declarations they name, and folding them into a neutral
+    kind would lose detail and rename wire values (a major).
+  - **Kept: `DiagnosticSource::Javac`.** It names the tool that spoke, which is what LSP's `source`
+    is for; "compiler" would tell a reader less. Another compiler is another variant, read as
+    `other` before its minor.
+  - **Kept: `Reason::NoClasspath`** (`no_classpath`, "no classpath known"). It is Java's own fact, and
+    no query emits it yet. The code is an open string on the wire (an unknown one is kept as sent),
+    so another language adds its own reason; renaming this one would be a major for no gain.
+  - **Kept: `method_reference`** ("method reference, matched by name"). A method named as a value is
+    not only Java's (Go's method values, Python's bound methods), and the words hold for them.
+    `RefShape::MethodRef`, behind it, is IDX-23's.
+  - **Versions:** `PROTOCOL_VERSION` is 1.1. `SCHEMA_VERSION` stays 1.0: no result gained or lost a
+    member, and a reason's words are not schema (plan §6.6), so the `--json` goldens keep their
+    version line.
+- **For IDX-13:** two notes on its card (open enums in the JSON Schema; `--kind type`).
 - **Reuse considered:** LSP's own `SymbolKind` set (the mapping's target) before inventing
   categories.
 - **Accept:**
-  - [ ] each item is neutral, or is kept with its reason written in the card
-  - [ ] the protocol minor is bumped, and an old reader's golden still decodes
-  - [ ] the LSP transcripts and `--json` goldens move only where a wording changed, each change
-    named in the commit
+  - [x] each item is neutral, or is kept with its reason written in the card (above; the fallbacks
+    the kept ones rely on:
+    `tests/compat.rs::should_fall_back_when_a_newer_minor_names_another_language_s_kind_source_or_reason`)
+  - [x] the protocol minor is bumped, and an old reader's golden still decodes
+    (`should_decode_the_messages_of_protocol_1_0_when_this_build_speaks_a_newer_minor`, over the
+    1.0 goldens kept as `tests/fixtures/compat/*.minor-0.json`;
+    `should_read_the_type_filter_and_write_class_when_types_are_asked_for`)
+  - [x] the LSP transcripts and `--json` goldens move only where a wording changed, each change
+    named in the commit (`jfl.references.response.other-languages`; no LSP transcript moved; the
+    handshake, status and version-mismatch goldens move by the protocol's minor)
+  - [x] peers of different minors work over the socket, both ways (`jfl-composition`'s
+    `tests/daemon.rs::should_serve_a_proxy_of_an_older_and_of_a_newer_minor_when_the_major_is_the_daemon_s`)
 - **Impact:** protocol (an additive minor); LSP and `--json` goldens.
 
 #### IDX-28: A watch's `try_next` off the daemon's runtime thread
@@ -4727,6 +4772,10 @@ so citations stay valid; IDX-15 is M2's gate.
 - **Note (IDX-03 review, L4):** a decoded `WireEnvelope` keeps the daemon's `schema_version`; a
   printer that re-encodes it after dropping a newer minor's unknown members must write
   `SCHEMA_VERSION`, or forward the daemon's bytes unchanged.
+- **Note (IDX-27):** schema v1 publishes every enum that has an `other` variant (`SymbolKind`,
+  `DiagnosticSource`, `Severity`, `WireTargetStatus`, `Operation`) as open: known values listed,
+  any string valid. `schemars` closes them by default, and a later value would then fail a strict
+  v1 validator. `--kind` can take `type` as well as `class`, always written `class`.
 - **Reuse considered:** `clap`, `schemars`, `insta`, `assert_cmd`, `trycmd`; LSAP's compact "Showing
   2 of 12" output as an idea.
 - **Accept:**

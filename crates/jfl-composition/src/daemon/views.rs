@@ -499,7 +499,7 @@ impl Views {
                 let query = SymbolQuery {
                     text: &p.query,
                     filter: p.kind.map(|k| match k {
-                        messages::SymbolFilter::Class => SymbolFilter::Type,
+                        messages::SymbolFilter::Type => SymbolFilter::Type,
                         messages::SymbolFilter::Method => SymbolFilter::Method,
                         messages::SymbolFilter::Field => SymbolFilter::Field,
                     }),

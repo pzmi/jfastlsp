@@ -3,9 +3,12 @@
 //! decodes. Fixtures in `tests/fixtures/compat/`.
 
 use jfl_protocol::codec::{self, DecodeError, decode_payload, decode_request, decode_response};
-use jfl_protocol::messages::{ClientKind, Definition, Handshake, HandshakeParams, Hover, Stop};
+use jfl_protocol::messages::{
+    ClientKind, Definition, DiagnosticSource, Handshake, HandshakeParams, Hover, References,
+    Status, Stop, SymbolFilter, SymbolKind, Symbols, VersionMismatchData,
+};
 use jfl_protocol::{
-    MajorMismatch, Outcome, PROTOCOL_VERSION, SCHEMA_VERSION, Version, WireEnvelope,
+    ErrorCode, MajorMismatch, Outcome, PROTOCOL_VERSION, SCHEMA_VERSION, Version, WireEnvelope,
 };
 
 /// The fixtures and their decoding.
@@ -361,4 +364,85 @@ fn should_read_proximity_as_absent_when_it_is_not_sent_and_write_it_only_when_as
     );
     assert_eq!(serde_json::to_string(&read_older).unwrap(), older_hit);
     assert_eq!(serde_json::to_string(&read_ranked).unwrap(), ranked_hit);
+}
+
+#[test]
+fn should_decode_the_messages_of_protocol_1_0_when_this_build_speaks_a_newer_minor() {
+    // given: what a proxy and a daemon of protocol 1.0 wrote
+    let request = include_bytes!("fixtures/compat/handshake.minor-0.json");
+    let response = include_bytes!("fixtures/compat/handshake-response.minor-0.json");
+    let status = include_bytes!("fixtures/compat/status.minor-0.json");
+    let references = include_bytes!("fixtures/compat/references.minor-0.json");
+    let mismatch = include_bytes!("fixtures/compat/error.version-mismatch.minor-0.json");
+    let old = Version { major: 1, minor: 0 };
+
+    // when
+    let request = decode_request::<Handshake>(request).unwrap();
+    let response = decode_response::<Handshake>(response).unwrap();
+    let status = decode_response::<Status>(status).unwrap();
+    let references = decode_response::<References>(references).unwrap();
+    let Outcome::Error(mismatch) = decode_response::<Handshake>(mismatch).unwrap().outcome else {
+        panic!("a version mismatch decoded as a result");
+    };
+
+    // then: they decode here, the old wording is kept as sent, and the old side accepts ours
+    assert_eq!(request.params.protocol, old);
+    assert!(matches!(response.outcome, Outcome::Result(r) if r.protocol == old));
+    assert!(matches!(status.outcome, Outcome::Result(s) if s.daemon.protocol == old));
+    assert!(matches!(
+        references.outcome,
+        Outcome::Result(e) if e.completeness.incomplete_because()
+            == ["396 files in other JVM languages not indexed"]
+    ));
+    assert_eq!(mismatch.code, ErrorCode::VersionMismatch);
+    assert_eq!(
+        serde_json::from_value::<VersionMismatchData>(mismatch.data.unwrap()).unwrap(),
+        VersionMismatchData {
+            daemon: old,
+            client: V2
+        }
+    );
+    assert!(PROTOCOL_VERSION > old);
+    assert_eq!(old.check(PROTOCOL_VERSION), Ok(()));
+}
+
+#[test]
+fn should_read_the_type_filter_and_write_class_when_types_are_asked_for() {
+    // given: the filter's two spellings, and a value no build knows
+    let class = include_str!("fixtures/v1/jfl.symbols.request.json").trim_end();
+    let neutral = include_str!("fixtures/compat/symbols.type-filter.json");
+    let unknown = neutral.replace(r#""kind":"type""#, r#""kind":"struct""#);
+
+    // when
+    let from_class = decode_request::<Symbols>(class.as_bytes()).unwrap();
+    let from_type = decode_request::<Symbols>(neutral.as_bytes()).unwrap();
+    let from_unknown = decode_request::<Symbols>(unknown.as_bytes());
+
+    // then: `class` is what is written, since a daemon of 1.0 refuses `type`
+    assert_eq!(from_type.params, from_class.params);
+    assert_eq!(from_type.params.kind, Some(SymbolFilter::Type));
+    assert_eq!(
+        serde_json::to_string(&SymbolFilter::Type).unwrap(),
+        r#""class""#
+    );
+    assert!(from_unknown.is_err(), "{from_unknown:?}");
+}
+
+#[test]
+fn should_fall_back_when_a_newer_minor_names_another_language_s_kind_source_or_reason() {
+    // given: what a daemon that indexes a second language might add
+    let kind = r#""struct""#;
+    let source = r#""another_compiler""#;
+    let hit =
+        r#"{"uri":"file:///w/b.x","range":[1,2,1,4],"reason":"another_reason","why":"words"}"#;
+
+    // when
+    let kind: SymbolKind = serde_json::from_str(kind).unwrap();
+    let source: DiagnosticSource = serde_json::from_str(source).unwrap();
+    let read: jfl_protocol::envelope::WirePossible = serde_json::from_str(hit).unwrap();
+
+    // then
+    assert_eq!(kind, SymbolKind::Other);
+    assert_eq!(source, DiagnosticSource::Other);
+    assert_eq!(serde_json::to_string(&read).unwrap(), hit);
 }
