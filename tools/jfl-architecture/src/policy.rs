@@ -13,8 +13,8 @@ const FILE: &str = "architecture.toml";
 
 /// The grants of fnd §2.4, which are also the `# grant: <name>` sections of the root
 /// `clippy.toml`.
-pub const GRANTS: [&str; 8] = [
-    "process", "socket", "fs", "spawn", "sleep", "timer", "clock", "env",
+pub const GRANTS: [&str; 9] = [
+    "process", "socket", "fs", "spawn", "sleep", "timer", "rlimit", "clock", "env",
 ];
 
 #[derive(Deserialize)]
@@ -59,6 +59,7 @@ struct RawGrants {
     spawn: Option<Vec<String>>,
     sleep: Option<Vec<String>>,
     timer: Option<Vec<String>>,
+    rlimit: Option<Vec<String>>,
     clock: Option<Vec<String>>,
     env: Option<Vec<String>>,
     independent: Option<Vec<String>>,
@@ -246,6 +247,7 @@ pub fn parse(text: &str) -> Result<Policy, Finding> {
         present("spawn", raw.grants.spawn),
         present("sleep", raw.grants.sleep),
         present("timer", raw.grants.timer),
+        present("rlimit", raw.grants.rlimit),
         present("clock", raw.grants.clock),
         present("env", raw.grants.env),
     ];

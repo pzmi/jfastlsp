@@ -700,11 +700,14 @@ idle eviction), Gradle runs (one at a time per fingerprint). A limit reached is 
 or backpressure with a reason in `status`, never an unbounded buffer. Exact numbers are set from
 measurements (REL-02).
 
-**Known limit, macOS (DEP-07, until IDX-21):** `notify` 9 gives a process at most
-`floor(soft RLIMIT_NOFILE / 12)` FSEvents stream roots, 21 at macOS's usual soft limit of 256,
-shared by every view of every repository the one daemon serves. A view past it opens unwatched and
-answers `complete=false` (`NotWatched`), never wrongly complete. Plan §1's 10 worktrees fit; agent
-fan-out across several repositories may not. IDX-21 raises the daemon's soft limit at start.
+**Open files, macOS (DEP-07, IDX-21):** `notify` 9 gives a process at most
+`floor(soft RLIMIT_NOFILE / 12)` FSEvents stream roots, one per view, shared by every view of
+every repository the one daemon serves: 21 at macOS's usual soft limit of 256. The daemon raises
+its soft limit at start to `min(hard, OPEN_MAX = 10240)` (halved on `EINVAL`, a
+`kern.maxfilesperproc` below it), about 853 roots (unproven until `macos.yml` runs IDX-21's test); a refusal is logged
+(`nofile_limit_not_raised`) and the daemon goes on at the old limit. A view past the budget still
+opens unwatched and answers `complete=false` (`NotWatched`), never wrongly complete. Children
+inherit the raised limit (`daemon/limits.rs` says why).
 
 ### 5.10 No event sourcing
 
@@ -832,6 +835,7 @@ proxies (`jfl lsp`, CLI) speak `jfl-protocol` through the IPC client.
 | Sockets | `jfl-adapter-ipc` (Unix domain only) | names no `std::net` or `std::os::unix::net`; no TCP anywhere |
 | Filesystem | `jfl-adapter-fs`, `-git`, `-store`, `-ipc`, `-classfile`, `-javac`, `-gradle`, `jfl-composition` | pure and application crates name no `std::fs` |
 | Clock and environment | `jfl-composition` (provides `Clock`, reads configuration), `jfl-process` (deadlines, the child's allowlisted environment), `jfl-cli` (environment only, for defaults) | adapters take time from the `Clock` port; pure and application crates name none |
+| Process resource limits | `jfl-composition`'s daemon start (`daemon/limits.rs`) and the crate's tests that set their own process's limit, by review (the `rlimit` grant: rustix's `setrlimit`): the soft `RLIMIT_NOFILE` raised on macOS (§5.9, IDX-21) | names no `setrlimit`; `prlimit` (another process's limits) is denied everywhere; children inherit the daemon's limits through `jfl-process` unchanged |
 | Sleeping | no production crate (waits are deadlines on the `Clock` port or channels, or `poll(2)` bounded by the time left); a deadline on an event or a periodic tick only in `jfl-composition`'s `daemon/timer.rs` (the `timer` grant, ADR 0039) | `jfl-testkit`'s `poll` is the only sleep in the workspace; no polling loop anywhere |
 | Randomness | none in v0.x | pure crates name none; a future need is a port |
 

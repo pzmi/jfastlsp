@@ -29,6 +29,10 @@ sleep = ["jfl-testkit"]
 # A deadline on an event or a periodic tick (Tokio's timeout and interval), never a plain sleep or a
 # polling loop: jfl-composition's daemon/timer.rs only, by review (ADR 0039).
 timer = ["jfl-composition"]
+# Process resource limits (setrlimit on the process's own limits; prlimit is in no grant): the daemon's
+# soft RLIMIT_NOFILE raised at its start on macOS. jfl-composition's daemon start (daemon/limits.rs)
+# and the crate's tests that set their own process's limit, by review (IDX-21).
+rlimit = ["jfl-composition"]
 clock = ["jfl-process", "jfl-composition", "jfl-testkit", "jfl-bench", "jfl-eval"]
 env = ["jfl-process", "jfl-composition", "jfl-cli", "jfl-conformance", "jfl-architecture", "jfl-bench", "jfl-eval", "xtask"]
 independent = ["jfl-oracle", "jfl-eval", "jfl-bench", "xtask"]

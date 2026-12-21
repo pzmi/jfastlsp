@@ -25,8 +25,9 @@
 //! `should_report_a_rescan_when_the_backend_fails`): it opens unwatched and never claims `complete`
 //! (an `add_watch` error is a lost watch: the views model's item 4 in `doc/formal-models.md`).
 //! Pinned by: `crates/jfl-application/tests/view_service.rs`
-//! `::should_never_claim_complete_when_the_watch_is_refused_at_the_limit`. Until IDX-21 raises the
-//! daemon's soft limit, 21 roots is macOS's ceiling (plan §5.9).
+//! `::should_never_claim_complete_when_the_watch_is_refused_at_the_limit`. The daemon raises its
+//! soft limit at start (`jfl-composition`'s `daemon/limits.rs`, about 853 roots, unproven until
+//! `macos.yml` runs its platform test; plan §5.9).
 //!
 //! Everything flows through a bounded, coalescing `jfl_application::hints` queue (no debounce
 //! timer, no unbounded channel). Access events are dropped (inotify reports every open, and the

@@ -18,6 +18,7 @@
 
 pub mod diagnostics;
 pub mod host;
+pub mod limits;
 pub mod lsp;
 pub mod ports;
 pub mod proxy;
@@ -105,9 +106,10 @@ impl DaemonConfig {
 }
 
 /// Runs the daemon of `config`, serving the views ([`views::Views`], its summary store under the
-/// state directory): why it stopped and what its shutdown handled, or why it failed (the process
-/// exits 1).
+/// state directory), its soft `RLIMIT_NOFILE` raised first on macOS ([`limits`]): why it stopped
+/// and what its shutdown handled, or why it failed (the process exits 1).
 pub fn serve(config: &DaemonConfig) -> Result<run::Stopped, String> {
+    limits::raise_at_start();
     run::run(config, |state| {
         let pool = ports::TokioPool::current()
             .ok_or_else(|| "the views need the daemon's runtime".to_owned())?;

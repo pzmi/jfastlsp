@@ -49,7 +49,10 @@ disallowed-methods = [
   { path = "rustix::process::kill_process", reason = "signalling a process is the child runner's: it needs the process grant (fnd §2.4, ARCH-process-authority)", allow-invalid = true },
   { path = "rustix::process::kill_process_group", reason = "signalling a process is the child runner's: it needs the process grant (fnd §2.4, ARCH-process-authority)", allow-invalid = true },
   { path = "rustix::process::pidfd_send_signal", reason = "signalling a process is the child runner's: it needs the process grant (fnd §2.4, ARCH-process-authority)", allow-invalid = true },
+  # grant: rlimit
+  { path = "rustix::process::setrlimit", reason = "process resource limits are the daemon start's: the rlimit grant, jfl-composition's daemon/limits.rs and the crate's tests that set their own process's limit (fnd §2.4, plan §6.5, IDX-21)", allow-invalid = true },
   # grant: none
+  { path = "rustix::process::prlimit", reason = "no process sets another's resource limits: setrlimit on its own, under the rlimit grant (fnd §2.4, IDX-21)", allow-invalid = true },
   { path = "lsp_server::Connection::connect", reason = "lsp-server's transports read without a length limit and log every message's text at debug: frame through jfl-protocol (fnd §5, ADR 0021, LSP-01)", allow-invalid = true },
   { path = "lsp_server::Connection::listen", reason = "lsp-server's transports read without a length limit and log every message's text at debug: frame through jfl-protocol (fnd §5, ADR 0021, LSP-01)", allow-invalid = true },
   { path = "lsp_server::Connection::stdio", reason = "lsp-server's transports read without a length limit and log every message's text at debug: frame through jfl-protocol (fnd §5, ADR 0021, LSP-01)", allow-invalid = true },

@@ -3656,7 +3656,10 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - At daemon start (`crates/jfl-composition/src/daemon/mod.rs`, `serve`, before `run::run`), a
   `#[cfg(target_os = "macos")]` item reads `rustix::process::getrlimit(Resource::Nofile)` and sets
   the soft limit to `min(hard, OPEN_MAX = 10240, kern.maxfilesperproc)` (macOS refuses values above
-  `OPEN_MAX` when hard is unlimited): about 853 roots. A refusal is logged with a fixed
+  `OPEN_MAX` when hard is unlimited): about 853 roots. `kern.maxfilesperproc` has no safe binding
+  (rustix has no `sysctl`; `sysctlbyname` through `libc` is `unsafe`), and XNU answers `EINVAL`
+  above it, so an `EINVAL` halves the value and tries again while it still raises the limit
+  (IDX-21's commit). A refusal is logged with a fixed
   `snake_case` `tracing` event (for example `nofile_limit_not_raised`, the errno and the limits in
   fields) and the daemon goes on at the old limit, never fails to start. `jfl-composition` already
   has rustix's `process` feature.
@@ -3670,13 +3673,51 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   than `libc` or the `rlimit` crate; `notify`'s own budget rather than a cap of our own; asking
   the user to raise `ulimit -n` (rejected: one daemon serves every client, and the launcher's
   environment is not the user's shell).
+- **Done** (2026-12-21, this card's commit):
+  - `jfl-composition`'s `daemon/limits.rs`: `raise_open_files`, a `#[cfg(target_os = "macos")]`
+    item over getrlimit and setrlimit (its `#[cfg(not(target_os = "macos"))]` twin keeps the
+    limit), and the pure decision `raise` (`#[cfg(any(target_os = "macos", test))]`) over given
+    limits and a setter; `raise_at_start` writes a refusal to the daemon's log (its stderr) as
+    `WARN nofile_limit_not_raised errno=… soft=… hard=… tried=…`, itself from the library
+    (no tracing subscriber is installed yet; unlike `run::Warning`, which `run` returns for its
+    caller to write). `daemon::serve` and the test daemon call it first.
+    Type-checked and linted for `aarch64-apple-darwin` (clippy `--all-targets`, the C of the
+    build scripts stubbed: no macOS SDK in the sandbox).
+  - **Children inherit the raised limit** (decided here): `jfl-process` neither restores nor
+    changes it. A restore needs code between `fork` and `exec` (`pre_exec`, `unsafe`, forbidden)
+    or a `prlimit(2)` after the start (Linux only, racing the child's opens), and `posix_spawn`
+    has no resource-limit attribute; git and `javac` use few descriptors and `poll` rather than
+    `select`, and the JVMs raise their own (`-XX:+MaxFDLimit`, on by default on macOS).
+  - **Authority:** a new grant, `rlimit` (rustix's `setrlimit`, the process's own limits),
+    `jfl-composition`'s daemon start (`daemon/limits.rs`) and the crate's tests that set their own
+    process's limit, by review; rustix's `prlimit` (another process's limits) is in no grant,
+    denied everywhere: root `clippy.toml`'s sections, the
+    generated lists, `architecture.toml`'s `[grants]`, `jfl-architecture`'s `GRANTS`, the
+    generator (`scripts/clippy-lists.sh`, its gate pin moved), plan §6.5's row, fnd §2.4.
+  - No model change (ADR 0007): the raise happens before `run::run`, so no state of
+    `daemon.qnt` (lock, socket, spawn, reconnect) moves, and `views.qnt` already has a refused
+    watch as `NotWatched`; the raise only makes it rarer. No bench: the query and index paths
+    are untouched (one syscall at the start).
 - **Accept:**
-  - [ ] on macOS the daemon's soft limit is raised at start, and a refusal is logged and survived
-    (a test of the `#[cfg]` item's decision over given limits, pure)
-  - [ ] `macos.yml` opens more than 21 views in one daemon and each is watched (`complete=true`)
-  - [ ] the children's limit is decided and pinned by a test
-  - [ ] plan §6.5, fnd §2.4 and the architecture policy name the grant; plan §5.9's known limit
-    is removed
+  - [x] on macOS the daemon's soft limit is raised at start, and a refusal is logged and survived
+    (a test of the `#[cfg]` item's decision over given limits, pure): `daemon::limits::tests`
+    (raised to `OPEN_MAX` under an unlimited hard limit and to the hard one below it, nothing
+    asked at the target, halved on `EINVAL`, a refusal kept with its log line)
+  - [ ] `macos.yml` opens more than 21 views in one daemon and each is watched (`complete=true`):
+    `tests/daemon.rs::should_watch_every_view_when_one_daemon_started_at_macos_s_default_limit_opens_24`
+    (`#[cfg(target_os = "macos")]`, its soft limit at most 256 before the spawn) is in the
+    platform tests; it compiles for `aarch64-apple-darwin` here, and only the next macOS run
+    proves it (and with it the "about 853 roots" of plan §5.9)
+  - [ ] the first `macos.yml` run also shows that test failing with the raise disabled (by hand:
+    `limits::raise_at_start` removed from the test daemon), so the 24 views prove the raise and
+    not a limit raised elsewhere (std or the runtime); recorded here with the run. No test-daemon
+    knob skips the raise today, and a `status` field for the limit would change the protocol
+  - [x] the children's limit is decided and pinned by a test: inherited,
+    `tests/limits.rs::should_give_a_child_the_parent_s_soft_limit_when_jfl_process_starts_it`
+    (every platform)
+  - [x] plan §6.5, fnd §2.4 and the architecture policy name the grant; plan §5.9's known limit
+    is removed (§5.9 now states the raise and what is left: a view past the raised budget is
+    still `NotWatched`)
 - **Impact:** process-wide configuration on macOS; authority (a new process-limit grant).
 
 ### Lane LSP: M1, the LSP carrier

@@ -1678,3 +1678,74 @@ fn should_bind_the_worktree_s_view_through_the_probe_name_when_its_symbols_are_a
     );
     assert!(!WORKSPACE_PROBE.ends_with(".java"));
 }
+
+/// macOS only (`macos.yml`'s platform tests): `notify` 9 gives a process
+/// `floor(soft RLIMIT_NOFILE / 12)` FSEvents roots, one per view, 21 at macOS's default soft
+/// limit of 256; the daemon raises its soft limit at start (`daemon/limits.rs`), so one daemon
+/// started at 256 watches more views than that, each complete. Without the raise the 22nd view
+/// opens unwatched and is never complete, and the wait below fails.
+#[cfg(target_os = "macos")]
+#[test]
+fn should_watch_every_view_when_one_daemon_started_at_macos_s_default_limit_opens_24() {
+    // given: the test's soft limit at most 256, which the daemon it spawns inherits, and 24
+    // worktrees of one class each. The limit is this test process's own: nextest runs each test
+    // in a process of its own, so no other test sees it.
+    use jfl_protocol::messages::{Definition, PositionParams};
+    use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
+    let now = getrlimit(Resource::Nofile);
+    setrlimit(
+        Resource::Nofile,
+        Rlimit {
+            current: Some(now.current.unwrap_or(256).min(256)),
+            maximum: now.maximum,
+        },
+    )
+    .unwrap();
+    let daemons = Daemons::new();
+    let views: Vec<PositionParams> = (0..24)
+        .map(|n| {
+            let root = daemons.root().join(format!("wt{n}"));
+            jfl_testkit::fixtures::git::Repo::init(
+                &root,
+                &[("a/Main.java", b"package a;\nclass Main {}\n".as_slice())],
+            )
+            .unwrap();
+            PositionParams {
+                uri: DocumentUri::from(
+                    jfl_domain::FileUri::from_path(&root.join("a/Main.java").to_string_lossy())
+                        .unwrap(),
+                ),
+                line: 1,
+                col: 6,
+                position_encoding: jfl_domain::PositionEncoding::Utf16,
+                clamp: false,
+            }
+        })
+        .collect();
+    let mut proxy = daemons.proxy("many", None);
+
+    // when: each view is opened (a definition on the class's own name: exact, so only the view
+    // can make it incomplete), then asked until it is complete
+    for at in &views {
+        let _opened = proxy.call::<Definition>(at.clone(), BUDGET).unwrap();
+    }
+    // One deadline for every view, well under nextest's 120 s, so a failure names the views
+    // still incomplete rather than ending as a timeout.
+    let mut incomplete: Vec<usize> = (0..views.len()).collect();
+    let _waited = wait_until(Duration::from_secs(45), "every view complete", || {
+        incomplete.retain(|&n| {
+            match proxy
+                .call::<Definition>(views[n].clone(), BUDGET)
+                .unwrap()
+                .outcome
+            {
+                Outcome::Result(found) => !found.completeness.complete(),
+                Outcome::Error(e) => panic!("view {n} not answered: {e:?}"),
+            }
+        });
+        incomplete.is_empty()
+    });
+
+    // then: every view is watched and complete, the 22nd and later included
+    assert!(incomplete.is_empty(), "never complete: {incomplete:?}");
+}

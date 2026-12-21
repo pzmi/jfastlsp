@@ -16,7 +16,7 @@ use std::process::ExitCode;
 use jfl_adapter_ipc::Call;
 use jfl_composition::daemon::service::{Context, Service, Working};
 use jfl_composition::daemon::views::Views;
-use jfl_composition::daemon::{DaemonConfig, ports, run};
+use jfl_composition::daemon::{DaemonConfig, limits, ports, run};
 
 /// The marker that holds the background work, in the state directory.
 const HOLD_SETTLE: &str = "test-hold-settle";
@@ -42,6 +42,7 @@ impl Service for Held {
 
 /// `daemon::serve` with the hook.
 fn serve(config: &DaemonConfig) -> Result<run::Stopped, String> {
+    limits::raise_at_start();
     run::run(config, |state| {
         let pool = ports::TokioPool::current()
             .ok_or_else(|| "the views need the daemon's runtime".to_owned())?;

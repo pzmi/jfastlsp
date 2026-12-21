@@ -122,6 +122,10 @@ Plan §6.5's table is enforced per crate, because clippy has no module-level con
   - `timer`: a deadline on an event or a periodic tick (ADR 0039): Tokio's `timeout`,
     `timeout_at`, `interval` and `interval_at`, granted to `jfl-composition` for its
     `daemon/timer.rs` only (by review); a plain sleep or a polling loop is never a timer;
+  - `rlimit`: the process's own resource limits, rustix's `setrlimit`, granted to
+    `jfl-composition`'s daemon start (`daemon/limits.rs`) and the crate's tests that set their
+    own process's limit, by review (IDX-21); rustix's `prlimit`, which sets another process's
+    limits, is in no grant;
   - `clock`: `SystemTime::now`, `Instant::now`, `SystemTime::elapsed`, `Instant::elapsed`,
     Tokio's `Instant::now`;
   - `env`: `std::env::var`, `var_os`, `vars`, `vars_os`, `set_var`, `remove_var`, `home_dir`,
@@ -148,7 +152,7 @@ Plan §6.5's table is enforced per crate, because clippy has no module-level con
   | `jfl-adapter-ipc` | socket, fs, spawn | the endpoint, the state directory and lock, per-connection tasks; the lock-wait thread (`LockWait`, IDX-12b), detached by necessity (`flock(2)` cannot be cancelled), which hands its lock back at once when its waiter is gone |
   | `jfl-adapter-lsp` | spawn | the session's reader and writer threads and its bounded request pool, all scoped and joined before the session returns (LSP-01) |
   | fs adapters of plan §6.5 (`-fs`, `-git`, `-store`, `-classfile`, `-javac`, `-gradle`) | fs | their own files only; `jfl-adapter-fs` starts no thread itself, but a watch runs `notify`'s event-loop thread (notify's own, stopped when the watch drops, not joined) and a walk `ignore`'s scoped workers (joined before it returns) (IDX-06) |
-  | `jfl-composition` | fs, spawn, clock, env, timer | the system `Clock`, configuration, task supervision; timer for the daemon's idle tick and its handshake and write deadlines, in `daemon/timer.rs` only (ADR 0039) |
+  | `jfl-composition` | fs, spawn, clock, env, timer, rlimit | the system `Clock`, configuration, task supervision; timer for the daemon's idle tick and its handshake and write deadlines, in `daemon/timer.rs` only (ADR 0039); rlimit for the daemon's soft `RLIMIT_NOFILE`, raised at its start on macOS: `jfl-composition`'s daemon start (`daemon/limits.rs`) and the crate's tests that set their own process's limit, by review (IDX-21) |
   | `jfl-cli` | env | `--state-dir` defaults (`XDG_*`, `HOME`) |
   | `jfl-testkit` | process, fs, sleep, clock | fixture builders run `git` and create tempdirs; sleep and clock inside `poll` only (by review) |
   | `jfl-conformance` | fs, env | committed traces; seed and step parameters from the recipe |
