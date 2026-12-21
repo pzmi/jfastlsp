@@ -17,10 +17,11 @@
 //!   around the declaration, which is in that file), and outside the package of a
 //!   package-private one (no access modifier written or implied).
 //!
-//! A type is also named by the segments of an import before its last (`import a.Outer.Inner;`,
-//! `import static a.Type.member;`), which the extractor keeps no site for: such an import of the
-//! name is a candidate, its segments found in its text (javac binds them; the differential found
-//! the gap).
+//! A type is also named in imports, as its file's language reads them
+//! ([`NameResolver::imports_naming`]; Java: the segments of an import before its last,
+//! `import a.Outer.Inner;`, `import static a.Type.member;`, which the extractor keeps no site
+//! for): such an import of the name is a candidate, its segments found in its text (javac binds
+//! them; the differential found the gap).
 //!
 //! A site the syntax-tree resolver proves bound to the target ([`NameResolver::prove`], the allowlist of
 //! IDX-10, checked against javac) is `exact`; every other candidate is `possible` with its reason,
@@ -67,8 +68,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use jfl_domain::{
-    Arity, Completeness, Declaration, Envelope, EnvelopeParts, IncompleteReason, Location,
-    ModuleName, Position, PositionEncoding, PossibleHit, Proximity, Reason, RefShape,
+    ByteRange, Completeness, Declaration, Envelope, EnvelopeParts, IncompleteReason, Language,
+    Location, ModuleName, Position, PositionEncoding, PossibleHit, Proximity, Reason, RefShape,
     ReferenceSite, Target, TargetStatus, Why,
 };
 
@@ -187,15 +188,23 @@ pub(super) fn parts(
 /// How often the scan reads the deadline, in files.
 const SCAN_DEADLINE_EVERY: usize = 256;
 
-/// One candidate: its file in the snapshot and the site.
+/// One candidate: its file in the snapshot and what was found there.
 #[derive(Debug, Clone, Copy)]
 struct Candidate {
     file: u32,
-    site: ReferenceSite,
-    /// An import naming the target in a segment before its last (`import a.Outer.Inner;`,
-    /// `import static a.Type.member;`): the extractor keeps only an import's last segment as a
-    /// site, so `site.range` is the whole import and the segments are found in its text.
-    import: bool,
+    found: Found,
+}
+
+/// What a candidate is.
+#[derive(Debug, Clone, Copy)]
+enum Found {
+    /// A reference site of the name.
+    Site(ReferenceSite),
+    /// An import that may name the target in a segment ([`NameResolver::imports_naming`];
+    /// Java: `import a.Outer.Inner;`, `import static a.Type.member;`): the extractor keeps only an
+    /// import's last segment as a site, so this is the whole import and the segments are found
+    /// in its text.
+    Import(ByteRange),
 }
 
 /// What one candidate file gave: its text (`None`: moved on since the pin, or not read before
@@ -265,6 +274,9 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
     let mut candidates: Vec<Candidate> = Vec::new();
     let mut capped = false;
     let mut cut = false;
+    // The resolver that reads imports, looked up once per run of files of one language rather
+    // than once per file.
+    let mut readers: Option<(Language, Option<&dyn NameResolver>)> = None;
     let reach = match (target, declaration, rules) {
         (Some(hit), Some(_), Some(rules)) => rules.reach(&lookup, hit),
         _ => Reach::View,
@@ -310,30 +322,34 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
             }
             candidates.push(Candidate {
                 file,
-                site: *site,
-                import: false,
+                found: Found::Site(*site),
             });
         }
-        // A type is also named by the qualifiers of imports (javac binds them).
-        if declaration.is_none_or(|d| d.kind.is_type()) {
-            for import in f.summary.imports() {
-                let dotted = f.summary.str(import.name);
-                if import.module || !dotted.split('.').any(|segment| segment == name) {
-                    continue;
+        // A type is also named in imports, as the file's language reads them (Java: by their
+        // qualifiers, which javac binds). A file with no resolver has no import read: its facts
+        // are unknown, so the answer is incomplete anyway (`GeneratedSourcesUnknown`).
+        let reader = if declaration.is_none_or(|d| d.kind.is_type()) {
+            let language = f.summary.language();
+            match readers {
+                Some((seen, reader)) if seen == language => reader,
+                _ => {
+                    let reader = resolvers.resolver(language);
+                    readers = Some((language, reader));
+                    reader
                 }
+            }
+        } else {
+            None
+        };
+        if let Some(reader) = reader {
+            for range in reader.imports_naming(&f.summary, &name) {
                 if candidates.len() == config.references_limit {
                     capped = true;
                     break 'files;
                 }
                 candidates.push(Candidate {
                     file,
-                    site: ReferenceSite {
-                        name: import.name,
-                        range: import.range,
-                        shape: RefShape::QualifiedName,
-                        arity: Arity(0),
-                    },
-                    import: true,
+                    found: Found::Import(range),
                 });
             }
         }
@@ -347,8 +363,8 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
     let mut by_file: BTreeMap<u32, Vec<ReferenceSite>> = BTreeMap::new();
     for c in &candidates {
         let sites = by_file.entry(c.file).or_default();
-        if !c.import {
-            sites.push(c.site);
+        if let Found::Site(site) = c.found {
+            sites.push(site);
         }
     }
     if let Some(hit) = target
@@ -385,19 +401,28 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
         cut_proofs.insert(r.file, r.cut_proofs);
     }
     let twice = target.is_some_and(|hit| snapshot.declared_twice(hit));
-    let near = Near::new(snapshot, bound.request_file, target, query.proximity);
+    let near = Near::new(
+        snapshot,
+        resolvers,
+        bound.request_file,
+        target,
+        query.proximity,
+    );
     // The candidates, located: exact when proved bound to the target, else possible.
     let mut exact: Vec<Location> = Vec::new();
     let mut possible: Vec<PossibleHit> = Vec::new();
     let mut seen: BTreeMap<u32, usize> = BTreeMap::new();
     let mut unlocated = false;
-    for c in candidates.iter().filter(|c| c.import) {
+    for c in &candidates {
+        let Found::Import(import) = c.found else {
+            continue;
+        };
         let Some(text) = texts.get(&c.file) else {
             continue;
         };
         let segments = resolvers
             .resolver(text.language)
-            .map(|rules| rules.identifiers(&text.text, c.site.range, &name))
+            .map(|rules| rules.identifiers(&text.text, import, &name))
             .unwrap_or_default();
         // An import spelled with Unicode escapes is not found by its text: say so.
         unlocated |= segments.is_empty();
@@ -411,7 +436,10 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
             }
         }
     }
-    for c in candidates.iter().filter(|c| !c.import) {
+    for c in &candidates {
+        let Found::Site(site) = c.found else {
+            continue;
+        };
         let index = seen.entry(c.file).or_insert(0);
         let proof = proofs
             .get(&c.file)
@@ -424,7 +452,7 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
             .copied()
             .unwrap_or(false);
         *index = index.saturating_add(1);
-        let Some(location) = locate(snapshot, root, &texts, c.file, c.site.range, encoding) else {
+        let Some(location) = locate(snapshot, root, &texts, c.file, site.range, encoding) else {
             continue;
         };
         match (target, proof) {
@@ -439,13 +467,13 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
             }),
             _ => {
                 let this = texts.get(&c.file).is_some_and(|t| {
-                    usize::try_from(c.site.range.start().get()).is_ok_and(|at| {
+                    usize::try_from(site.range.start().get()).is_ok_and(|at| {
                         resolvers
                             .resolver(t.language)
                             .is_some_and(|rules| rules.receiver_is_this(&t.text, at))
                     })
                 });
-                let why = why(&c.site, target.is_some(), this);
+                let why = why(&site, target.is_some(), this);
                 possible.push(PossibleHit {
                     location,
                     why: if proof_cut {
@@ -531,6 +559,8 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
 /// one group. Only an order: every candidate is kept whatever its rank.
 struct Near<'a> {
     snapshot: &'a Snapshot,
+    /// Who reads a file's imports: the resolver of its language.
+    resolvers: &'a dyn NameResolvers,
     asked: u32,
     package: &'a str,
     /// The qualified names of the target's declaring type and of each type around it, innermost
@@ -542,7 +572,13 @@ struct Near<'a> {
 }
 
 impl<'a> Near<'a> {
-    fn new(snapshot: &'a Snapshot, asked: u32, target: Option<Hit>, asked_for: bool) -> Self {
+    fn new(
+        snapshot: &'a Snapshot,
+        resolvers: &'a dyn NameResolvers,
+        asked: u32,
+        target: Option<Hit>,
+        asked_for: bool,
+    ) -> Self {
         let package = snapshot
             .file(asked)
             .and_then(|f| f.summary.package())
@@ -576,6 +612,7 @@ impl<'a> Near<'a> {
         }
         Self {
             snapshot,
+            resolvers,
             asked,
             package,
             declaring,
@@ -597,18 +634,12 @@ impl<'a> Near<'a> {
             return Some(Proximity::SamePackage);
         }
         let imports = !self.declaring.is_empty()
-            && f.summary.imports().iter().any(|import| {
-                let name = f.summary.str(import.name);
-                !import.module
-                    && (self.declaring.iter().any(|qualified| {
-                        name == qualified
-                            || name
-                                .strip_prefix(qualified.as_str())
-                                .is_some_and(|rest| rest.starts_with('.'))
-                    }) || (import.on_demand
-                        && !import.is_static
-                        && name == self.declaring_package))
-            });
+            && self
+                .resolvers
+                .resolver(f.summary.language())
+                .is_some_and(|r| {
+                    r.imports_type(&f.summary, &self.declaring, self.declaring_package)
+                });
         Some(if imports {
             Proximity::ImportsDeclaringType
         } else {

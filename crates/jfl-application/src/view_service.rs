@@ -104,13 +104,14 @@ use crate::queries::{FileText, Sources};
 use crate::repo_probe::{
     GitFile, GitSnapshot, GitStat, HeadState, RepoProbe, RepoProbeError, Worktree,
 };
+use crate::scope_facts::SiteSyntax;
 use crate::source_tree::{
     BUILD_FILES, Exclusion, FileStat, FsKind, Hint, Hints, ListMode, MTime, OtherSources, Rescan,
     RescanReason, RescanReasons, SourceTree, SourceTreeError, cookie_name, cookie_stamp, is_cookie,
     is_indexed_file_name,
 };
 use crate::summary_store::SummaryStore;
-use crate::syntax_indexer::{MAX_SOURCE_BYTES, SiteSyntax, SyntaxIndexers, strip_bom};
+use crate::syntax_indexer::{MAX_SOURCE_BYTES, SyntaxIndexers, strip_bom};
 use crate::views::{
     Cookie, Entry, Event, FileSeen, GitSeen, Observed, Published, RequestId, Stamp, Stored,
     ViewError, ViewRegistry,

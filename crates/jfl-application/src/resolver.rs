@@ -14,7 +14,7 @@
 //!
 //! **What the queries check, and what they trust (ADR 0014).** What
 //! [`NameResolver::resolve_site`] binds is never `exact` by itself: `queries::admit` demotes its
-//! `Exact` and `Overloads` to `possible`. Eight methods are trusted, since the queries cannot
+//! `Exact` and `Overloads` to `possible`. Ten methods are trusted, since the queries cannot
 //! re-derive a language's rules, so `exact` and `complete=true` are exactly as sound as these:
 //! - [`NameResolver::prove`]: its hit is admitted as `exact` (in a definition, in a references
 //!   scan, and as a chain edge of an implementations answer). The queries check only that it is
@@ -32,6 +32,15 @@
 //!   use plainly outside every supertype clause or in a found type's header, the local classes of
 //!   a file), so a wrong one drops a real implementation from an answer that may then say
 //!   `complete`.
+//! - [`NameResolver::in_type_header`]: whether a site's proof is taken for a chain edge of an
+//!   implementations answer (and so may make a type `exact`).
+//! - [`NameResolver::imports_naming`]: what a references scan for a type reads in imports, so a
+//!   wrong one drops a real use. A file of a language with no resolver has no import read, which
+//!   is sound only because its facts are [`FileFacts::UNKNOWN`]: it uses a generator, so no
+//!   references answer says `complete` (pinned by
+//!   `queries::tests::should_count_a_file_as_using_a_generator_when_its_language_has_no_resolver`).
+//!
+//! [`NameResolver::imports_type`] is not trusted: it only orders `possible`.
 //!
 //! The `name_resolver` contract suite checks what holds whatever the language. A proof names a
 //! declaration of the site's name, is deterministic, and a references scan for it keeps it. A
@@ -41,14 +50,19 @@
 //! names a file declares include every type its summary holds and its local classes, a block a
 //! literal text opens is seen (one an escape opens included), a creation with a class body is
 //! never read as one without, and methods proved to take the same parameters list the same
-//! parameter types. Whether the rules are the language's own is that language's tests' job: for
-//! Java, `jfl-lang-java`'s tests and `jfl-composition`'s javac differential
-//! (`tests/definitions/`).
+//! parameter types. No site whose syntax shows no type header is placed in one, a file importing
+//! a type or something inside it by its qualified name has that import among those naming the
+//! type (and nothing but imports is named), and a file importing the type is ranked as such.
+//! Whether the rules are the language's own is that language's tests' job: for Java,
+//! `jfl-lang-java`'s tests and `jfl-composition`'s javac differential (`tests/definitions/`).
 //!
 //! **Synchronous and object-safe**: a resolver reads tables already in memory (no port of its
 //! own to await), so the set is held as `dyn` by the [`crate::QueryCache`] and no query's
 //! signature names a language. The scope facts a proof reads ([`SiteSyntax`]) are the indexer's,
-//! read by the query before it asks the resolver.
+//! fetched by the query before it asks the resolver and handed over unopened: no query reads a
+//! language's scope facts or its imports' flags; it asks the resolver
+//! ([`NameResolver::in_type_header`], [`NameResolver::imports_naming`],
+//! [`NameResolver::imports_type`]; IDX-24).
 //!
 //! The `name_resolver` contract suite (`jfl_testkit::contracts::name_resolver`) checks every
 //! implementation against the same cases: the testkit's by-name fake and `jfl-lang-java`'s
@@ -59,7 +73,7 @@ use core::fmt;
 use jfl_domain::{ByteRange, FileSummary, Language, ReferenceSite};
 
 use crate::queries::snapshot::{Hit, Lookup, Outcome};
-use crate::syntax_indexer::SiteSyntax;
+use crate::scope_facts::SiteSyntax;
 
 /// What a file's language decides about it when the name tables are built: kept per file, so a
 /// generation's update asks again only for the files that changed.
@@ -188,6 +202,24 @@ pub trait NameResolver: Send + Sync + fmt::Debug {
     /// Whether methods `a` and `b` are proved to take the same parameter types, so that one
     /// overrides the other; `false` when it is not proved.
     fn same_parameters(&self, lookup: &Lookup<'_>, a: Hit, b: Hit) -> bool;
+
+    /// Whether the site whose scope facts are `syntax` stands in the header of the type whose
+    /// name spans `header` (its supertype clauses, IDX-24), so that the implementations query may
+    /// take its proof for a chain edge; `false` when the facts do not show it, or are another
+    /// language's.
+    fn in_type_header(&self, syntax: &SiteSyntax, header: ByteRange) -> bool;
+
+    /// The ranges of `summary`'s file where its imports may name a type called `name` (Java: a
+    /// segment of a single-type, on-demand or static import, javac binding each qualifier), each
+    /// searched by its text ([`NameResolver::identifiers`]) for the name. A references scan for a
+    /// type reads these besides the reference sites (IDX-24).
+    fn imports_naming(&self, summary: &FileSummary, name: &str) -> Vec<ByteRange>;
+
+    /// Whether `summary`'s file imports the type whose qualified name is `declaring`'s first, a
+    /// type around it (the rest, innermost first), something inside one of them, or every type
+    /// of their `package` on demand: a references answer ranks such a file's candidates nearer
+    /// (LSP-07's proximity). Only an order, never a filter.
+    fn imports_type(&self, summary: &FileSummary, declaring: &[String], package: &str) -> bool;
 }
 
 /// The resolvers of every language the view indexes: what the queries hold.
@@ -285,6 +317,18 @@ mod tests {
         }
 
         fn same_parameters(&self, _: &Lookup<'_>, _: Hit, _: Hit) -> bool {
+            false
+        }
+
+        fn in_type_header(&self, _: &SiteSyntax, _: ByteRange) -> bool {
+            false
+        }
+
+        fn imports_naming(&self, _: &FileSummary, _: &str) -> Vec<ByteRange> {
+            Vec::new()
+        }
+
+        fn imports_type(&self, _: &FileSummary, _: &[String], _: &str) -> bool {
             false
         }
     }

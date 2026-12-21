@@ -6,9 +6,9 @@ use core::future::Future;
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use jfl_application::syntax_indexer::{
-    GrammarId, Indexed, SiteSyntax, SyntaxIndexError, SyntaxIndexer,
-};
+use jfl_application::scope_facts::SiteSyntax;
+use jfl_application::scope_facts::java::JavaSiteSyntax;
+use jfl_application::syntax_indexer::{GrammarId, Indexed, SyntaxIndexError, SyntaxIndexer};
 use jfl_application::{BlockingPool, FileText};
 use jfl_domain::ByteRange;
 use jfl_domain::Language;
@@ -44,12 +44,19 @@ fn summarise_on_thread(
 
 /// The syntax facts of the site at `name` of `text` ([`scopes`]), parsed on this thread's worker.
 fn site_on_thread(grammar: &Grammar, text: &str, name: ByteRange) -> Option<SiteSyntax> {
-    WORKER.with(|cell| match cell.try_borrow_mut() {
-        Ok(mut slot) => {
-            scopes::site_syntax(grammar, slot.get_or_insert_with(Worker::new), text, name)
-        }
-        Err(_) => scopes::site_syntax(grammar, &mut Worker::new(), text, name),
-    })
+    WORKER
+        .with(|cell| match cell.try_borrow_mut() {
+            Ok(mut slot) => {
+                scopes::site_syntax(grammar, slot.get_or_insert_with(Worker::new), text, name)
+            }
+            Err(_) => scopes::site_syntax(grammar, &mut Worker::new(), text, name),
+        })
+        .map(SiteSyntax::Java)
+}
+
+/// Java's facts, tagged as Java's for the port.
+fn tagged(facts: Vec<Option<JavaSiteSyntax>>) -> Vec<Option<SiteSyntax>> {
+    facts.into_iter().map(|f| f.map(SiteSyntax::Java)).collect()
 }
 
 /// [`site_on_thread`] for each of `names`, over the tree `trees` keeps for `text` (parsed on this
@@ -72,7 +79,7 @@ fn sites_kept(
             Err(_) => scopes::parse_for_facts(grammar, &mut Worker::new(), &text.text),
         })
     });
-    scopes::facts_of(&parsed, &text.text, names).0
+    tagged(scopes::facts_of(&parsed, &text.text, names).0)
 }
 
 /// The tree-sitter `SyntaxIndexer`: parsing runs on the injected [`BlockingPool`] (fnd §4.4).
@@ -127,7 +134,7 @@ impl<P> JavaIndexer<P> {
         text: &str,
         names: &[ByteRange],
     ) -> Vec<Option<SiteSyntax>> {
-        WORKER.with(|cell| match cell.try_borrow_mut() {
+        tagged(WORKER.with(|cell| match cell.try_borrow_mut() {
             Ok(mut slot) => scopes::sites_syntax(
                 &self.grammar,
                 slot.get_or_insert_with(Worker::new),
@@ -135,7 +142,7 @@ impl<P> JavaIndexer<P> {
                 names,
             ),
             Err(_) => scopes::sites_syntax(&self.grammar, &mut Worker::new(), text, names),
-        })
+        }))
     }
 }
 

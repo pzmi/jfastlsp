@@ -21,7 +21,8 @@
 
 use jfl_application::queries::snapshot::{Hit, Lookup, Outcome};
 use jfl_application::resolver::{Clause, FileFacts, NameResolver, Reach, TypeUses};
-use jfl_application::syntax_indexer::SiteSyntax;
+use jfl_application::scope_facts::SiteSyntax;
+use jfl_application::scope_facts::java::Around;
 use jfl_domain::{
     ByteOffset, ByteRange, FileSummary, Language, Modifiers, RefShape, ReferenceSite,
 };
@@ -99,6 +100,9 @@ impl NameResolver for JavaResolver {
         site: &ReferenceSite,
         syntax: &SiteSyntax,
     ) -> Option<Hit> {
+        let SiteSyntax::Java(syntax) = syntax else {
+            return None;
+        };
         Resolver(lookup).prove(file, site, syntax)
     }
 
@@ -145,6 +149,33 @@ impl NameResolver for JavaResolver {
     fn same_parameters(&self, lookup: &Lookup<'_>, a: Hit, b: Hit) -> bool {
         Resolver(lookup).same_parameters(a, b, 0)
     }
+
+    fn in_type_header(&self, syntax: &SiteSyntax, header: ByteRange) -> bool {
+        in_type_header(syntax, header)
+    }
+
+    fn imports_naming(&self, summary: &FileSummary, name: &str) -> Vec<ByteRange> {
+        references::imports_naming(summary, name)
+    }
+
+    fn imports_type(&self, summary: &FileSummary, declaring: &[String], package: &str) -> bool {
+        references::imports_type(summary, declaring, package)
+    }
+}
+
+/// Whether `syntax` places its site in the header of the type whose name is `header`: the first
+/// node around it that is not code is that type's header (IDX-24; moved from the implementations
+/// query). A site in the type's body, an initializer or a member, is resolved in another scope.
+///
+/// Pinned by: `tests::should_place_a_site_in_a_type_header_only_when_its_first_frame_is_that_header`
+/// (both ways) and the `name_resolver` contract's `places_no_body_site_in_a_header` (never a body
+/// site); `jfl-composition`'s `tests/definitions/implementations.rs` (against javac) catches only
+/// a header site left unplaced.
+fn in_type_header(syntax: &SiteSyntax, header: ByteRange) -> bool {
+    let SiteSyntax::Java(syntax) = syntax else {
+        return false;
+    };
+    syntax.around.iter().find(|a| **a != Around::Code) == Some(&Around::TypeHeader(header))
 }
 
 /// A Java file's code for the implementations query ([`TypeUses`]): `scan::Code`'s readings, its
@@ -178,5 +209,57 @@ impl TypeUses for JavaCode {
 
     fn opens_brace(&self, from: usize, to: usize) -> bool {
         self.0.opens_brace(from, to)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use jfl_application::scope_facts::java::{JavaSiteSyntax, SiteForm};
+
+    fn range(from: u32, to: u32) -> ByteRange {
+        ByteRange::new(ByteOffset::new(from), ByteOffset::new(to)).unwrap()
+    }
+
+    fn site(around: Vec<Around>) -> SiteSyntax {
+        SiteSyntax::Java(JavaSiteSyntax {
+            form: SiteForm::Type,
+            around,
+            shadowed: false,
+        })
+    }
+
+    #[test]
+    fn should_place_a_site_in_a_type_header_only_when_its_first_frame_is_that_header() {
+        // given
+        let a = range(6, 7);
+        let b = range(20, 21);
+        let cases = [
+            (
+                vec![Around::Code, Around::TypeHeader(a), Around::Unit],
+                true,
+            ),
+            (vec![Around::TypeHeader(a), Around::Unit], true),
+            (
+                vec![Around::Code, Around::TypeHeader(b), Around::Unit],
+                false,
+            ),
+            (vec![Around::Code, Around::TypeBody(a), Around::Unit], false),
+            (
+                vec![Around::TypeHeader(b), Around::TypeBody(a), Around::Unit],
+                false,
+            ),
+            (
+                vec![Around::Denied("lambda_expression"), Around::TypeHeader(a)],
+                false,
+            ),
+            (vec![Around::Unit], false),
+        ];
+        for (around, want) in cases {
+            // when
+            let placed = JavaResolver::new().in_type_header(&site(around.clone()), a);
+            // then
+            assert_eq!(placed, want, "{around:?}");
+        }
     }
 }

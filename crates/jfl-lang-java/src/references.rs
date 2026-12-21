@@ -3,10 +3,13 @@
 //! resolution, where its uses can be, and whether it may be used without its name. The query
 //! (`jfl_application::queries::references`) scans the view's sites by name and asks these
 //! through the `NameResolver` port; every rule only removes what Java cannot bind there, and
-//! anything unsure stays.
+//! anything unsure stays. Also how Java's imports name a type ([`imports_naming`],
+//! [`imports_type`]; moved from the query by IDX-24).
 
 use jfl_application::queries::snapshot::{Hit, Snapshot};
-use jfl_domain::{DeclKind, Declaration, Modifiers, RefShape, ReferenceSite};
+use jfl_domain::{
+    ByteRange, DeclKind, Declaration, FileSummary, Modifiers, RefShape, ReferenceSite,
+};
 
 use crate::resolve::{Member, Resolver};
 
@@ -127,5 +130,117 @@ pub(crate) fn implicit(resolver: &Resolver<'_, '_>, hit: Hit, d: &Declaration) -
         DeclKind::Constructor => owner_kind == Some(DeclKind::Enum) || resolver.applicable(hit, 0),
         DeclKind::AnnotationElement => name == "value",
         _ => false,
+    }
+}
+
+/// The ranges of `summary`'s imports with a segment `name`: a single-type, on-demand or static
+/// import, whose every qualifier javac binds (`import a.Outer.Inner;` uses `Outer`), so a
+/// references scan for a type reads them. Never a module import (JEP 511): its name is a
+/// module's, which names no type.
+///
+/// Pinned by: `references::tests::should_name_a_type_in_every_import_but_a_module_s_when_a_segment_is_its_name`,
+/// and `jfl-composition`'s `tests/definitions/references.rs` (against javac).
+pub(crate) fn imports_naming(summary: &FileSummary, name: &str) -> Vec<ByteRange> {
+    summary
+        .imports()
+        .iter()
+        .filter(|import| {
+            !import.module
+                && summary
+                    .str(import.name)
+                    .split('.')
+                    .any(|segment| segment == name)
+        })
+        .map(|import| import.range)
+        .collect()
+}
+
+/// Whether `summary`'s file imports the type whose qualified name is `declaring`'s first or a
+/// type around it (the rest): an import of one of them or of something inside one (a nested
+/// type, a static member), or a type-import-on-demand of their `package` (`import p.*;`, not
+/// `import static p.*;`, which names a type's members). A module import is never counted: it
+/// imports packages, not this type by name.
+///
+/// Pinned by: `references::tests::should_rank_a_file_as_importing_when_an_import_names_the_type_or_its_package_on_demand`.
+pub(crate) fn imports_type(summary: &FileSummary, declaring: &[String], package: &str) -> bool {
+    summary.imports().iter().any(|import| {
+        let name = summary.str(import.name);
+        !import.module
+            && (declaring.iter().any(|qualified| {
+                name == qualified
+                    || name
+                        .strip_prefix(qualified.as_str())
+                        .is_some_and(|rest| rest.starts_with('.'))
+            }) || (import.on_demand && !import.is_static && name == package))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use jfl_domain::{ByteOffset, Language, SummaryBuilder};
+
+    fn range(at: u32) -> ByteRange {
+        ByteRange::new(ByteOffset::new(at), ByteOffset::new(at.saturating_add(1))).unwrap()
+    }
+
+    /// A file with these imports, each `(name, static, on demand, module)`, the n-th at byte n.
+    fn importing(imports: &[(&str, bool, bool, bool)]) -> FileSummary {
+        let mut builder = SummaryBuilder::new(Language::Java);
+        builder.package("q").unwrap();
+        for (at, &(name, is_static, on_demand, module)) in (0_u32..).zip(imports) {
+            if module {
+                builder.module_import(name, range(at)).unwrap();
+            } else {
+                builder
+                    .import(name, is_static, on_demand, range(at))
+                    .unwrap();
+            }
+        }
+        builder.finish()
+    }
+
+    #[test]
+    fn should_name_a_type_in_every_import_but_a_module_s_when_a_segment_is_its_name() {
+        // given
+        let summary = importing(&[
+            ("a.Outer.Inner", false, false, false),
+            ("a.Outer", true, true, false),
+            ("a.Outer", false, false, true),
+            ("a.Outerwise", false, false, false),
+        ]);
+        // when
+        let outer = imports_naming(&summary, "Outer");
+        let inner = imports_naming(&summary, "Inner");
+        let none = imports_naming(&summary, "Out");
+        // then
+        assert_eq!(outer, vec![range(0), range(1)]);
+        assert_eq!(inner, vec![range(0)]);
+        assert_eq!(none, Vec::new());
+    }
+
+    #[test]
+    fn should_rank_a_file_as_importing_when_an_import_names_the_type_or_its_package_on_demand() {
+        // given
+        let declaring = ["p.Outer.Inner".to_owned(), "p.Outer".to_owned()];
+        let cases = [
+            (("p.Outer.Inner", false, false, false), true),
+            (("p.Outer", false, false, false), true),
+            (("p.Outer.Inner.member", true, false, false), true),
+            (("p.Outer", true, true, false), true),
+            (("p", false, true, false), true),
+            (("p", true, true, false), false),
+            (("p.Outer", false, false, true), false),
+            (("p", false, false, true), false),
+            (("p.Outerwise", false, false, false), false),
+            (("r.Outer", false, false, false), false),
+        ];
+        for (import, want) in cases {
+            let summary = importing(&[import]);
+            // when
+            let ranked = imports_type(&summary, &declaring, "p");
+            // then
+            assert_eq!(ranked, want, "{import:?}");
+        }
     }
 }

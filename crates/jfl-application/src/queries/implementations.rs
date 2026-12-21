@@ -70,7 +70,7 @@ use super::{
     Sources, bind, convert,
 };
 use crate::resolver::{Clause, NameResolver, NameResolvers, TypeUses};
-use crate::syntax_indexer::{Around, SiteSyntax};
+use crate::scope_facts::SiteSyntax;
 use crate::view_service;
 
 /// How often the scans read the deadline, in files.
@@ -867,13 +867,13 @@ impl<S: Sources, D: Deadline> Job<'_, S, D> {
             let facts = sources.sites_syntax(&text, ranges).await;
             for ((hit, name, site, header), syntax) in asked.into_iter().zip(facts) {
                 // Only a site of the type's own header counts: one in its body (an initializer,
-                // a member) is resolved in another scope.
-                let in_header = syntax.as_ref().is_some_and(|s| {
-                    s.around.iter().find(|a| **a != Around::Code)
-                        == Some(&Around::TypeHeader(header))
-                });
+                // a member) is resolved in another scope. With no resolver no site is placed,
+                // which proves as little as a header site proved to nothing.
+                let in_header = rules
+                    .zip(syntax.as_ref())
+                    .is_some_and(|(r, s)| r.in_type_header(s, header));
                 let proof = match syntax {
-                    Some(syntax) if in_header && rules.is_some() => {
+                    Some(syntax) if in_header => {
                         let lookup = Lookup::new(snapshot, Some(deadline));
                         let proved =
                             rules.and_then(|r| header_proof(r, &lookup, file, &site, &syntax));

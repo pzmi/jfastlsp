@@ -3288,7 +3288,8 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
     `indexed_names`, and `Listing`'s documentation was reworded.
   - **Not moved: `SiteSyntax`, `SiteForm`, `Around`.** `jfl-adapter-java` produces them and
     `jfl-lang-java` reads them. Two adapters never name each other, so this vocabulary stays where
-    both see it: `jfl-application`'s `syntax_indexer`, or `jfl-domain`.
+    both see it: `jfl-application`'s `syntax_indexer`, or `jfl-domain`. (IDX-24 decided:
+    `jfl-application`'s `scope_facts`, language-tagged.)
 - **Remains after slice 2 (2026-12-21: split, as "a card of its own" was too large for one
   commit):** slice 3, below, takes the diagnostics coordinator's routing and the benches'
   allocator, the two items that change no store format, existing golden or summary. The rest became cards of their
@@ -3902,10 +3903,63 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   `NameResolver`. Adapters never name each other, so the vocabulary stays where both see it.
 - **Reuse considered:** none needed: this moves existing rules behind the existing
   `NameResolver` port.
+- **Decided (2026-12-21, this card's commit): the scope facts' home** is `jfl-application`'s new
+  `scope_facts` module: a language-tagged `SiteSyntax` (`#[non_exhaustive]`, one variant per
+  language) whose payload is the language's own (`scope_facts::java`: `JavaSiteSyntax`,
+  `SiteForm`, `Around`, moved as they were from `syntax_indexer`). Java's indexer writes it
+  (`jfl-adapter-java` tags its facts at the port), Java's resolver reads it (`prove` and
+  `in_type_header` take the Java payload and prove nothing from another language's), and the
+  queries carry it unopened. Not `jfl-domain`: IDX-23 makes that vocabulary language-neutral, and
+  Java's frames would be the first thing it had to move out again. Not a neutral frame
+  vocabulary either: one language cannot show what is common, so a second language's resolver
+  promotes what it shares. `#[non_exhaustive]` makes every reader outside the crate say what it
+  does with another language's facts already.
+- **Done (2026-12-21, this card's commit):**
+  - **The port grows three methods** (`resolver`'s module documentation, trust boundary
+    updated): `in_type_header` (trusted: the implementations query's chain edge, formerly its own
+    reading of `Around`), `imports_naming` (trusted: the references scan's import candidates,
+    formerly its reading of `Import::module` and the segments) and `imports_type` (only an order:
+    LSP-07's proximity, formerly its reading of `module`, `on_demand` and `is_static`). The
+    references query asks the resolver of each file's language; a file with no resolver has no
+    import read, which is sound because its facts are `FileFacts::UNKNOWN` (references then say
+    `GeneratedSourcesUnknown`). With no resolver the implementations query places no header site,
+    which proves as little as before (every such site's proof was `None`).
+  - **Java's rules moved as they were:** `jfl-lang-java`'s `references::imports_naming` and
+    `imports_type`, and `in_type_header` in its `lib.rs`, each with a unit test of the rule's
+    edges (a module import names nothing; `import static p.*;` does not import the package's
+    types; a header is the first frame that is not code).
+  - **The contract suite** has three more cases, run against the fake and Java, each with a broken
+    implementation that fails it and no other: `places_no_body_site_in_a_header` (over the canned
+    syntax, now built per language), `names_a_type_where_an_import_names_it` (an import of a type's
+    qualified name names it, and nothing but imports is named) and
+    `ranks_the_importers_of_a_type`; an import of something inside the type (`import a.Outer.Inner`,
+    `import static a.Type.m`) must name it too, so a reading of only the last segment fails. The
+    fake reads imports by name, flags ignored (a superset). A file with no resolver is counted as
+    using a generator
+    (`queries::tests::should_count_a_file_as_using_a_generator_when_its_language_has_no_resolver`).
 - **Accept:**
-  - [ ] no query of `jfl-application` reads an import's Java flags or a Java scope fact directly
-  - [ ] the `name_resolver` contract suite covers the moved rules, against the fake and Java
-  - [ ] answers, goldens and `just bench-queries small` as before
+  - [x] no query of `jfl-application` reads an import's Java flags or a Java scope fact directly
+    (`grep -rn '\.is_static\|\.on_demand\|\.module\b\|Around\|SiteForm'
+    crates/jfl-application/src/queries` finds only the canned syntax two unit tests hand a lying
+    resolver)
+  - [x] the `name_resolver` contract suite covers the moved rules, against the fake and Java
+    (`contracts::name_resolver::tests`, `jfl-lang-java`'s `tests/contract.rs`)
+  - [x] answers, goldens and `just bench-queries small` as before: no golden or fixture changed,
+    every answer count and size of the bench identical (junit-framework, 1813 files; definition
+    37 exact, 88 possible only; references 3 and 46 exact, 9915 and 123 possible; proximity
+    groups as before). Timings, settled in review by 8 interleaved pairs of the parent's and
+    this commit's bench binaries, order alternating, on the 4-CPU Linux sandbox shared with
+    another lane: p50 median (range), and the median of each pair's change (range).
+    - per-file resolver lookup (load 3.1-4.2): references, common names 4.91 (4.58-5.78) →
+      5.43 (4.31-7.38) ms, +9.2 % (-14..+46); rare 1.18 → 1.17 ms, -5.3 % (-19..+52);
+      implementations, types 3.52 → 3.58 ms, +6.1 % (-25..+70); workspace symbols (code
+      unchanged, a control) 3.25 → 3.16 ms, -5.1 % (-17..+35).
+    - the committed scan, which looks the import reader up once per run of files of one language
+      (load 1.8-2.6): references, common names 5.11 (4.39-6.32) → 4.94 (4.11-5.13) ms,
+      -6.3 % (-30..+16); rare 1.36 → 1.30 ms, -5.6 % (-22..+19); implementations, types
+      3.74 → 3.72 ms, +3.1 % (-24..+58); control 3.21 → 2.98 ms, -9.3 % (-24..+29).
+    No change beyond the spread. The scan adds one call through the port per file scanned and
+    per header site, no allocation on a file without a matching import
 - **Impact:** none observable; the port grows.
 
 #### IDX-25: Language-neutral tests of `admit`, `other_languages` and `definition_others`

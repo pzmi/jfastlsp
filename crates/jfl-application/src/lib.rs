@@ -24,6 +24,8 @@
 //!   module holds the name tables and the neutral vocabulary of resolution (IDX-17).
 //! - [`resolver`] (IDX-17): the `NameResolver` port, a language's rules for what a name binds
 //!   to, and the per-language set the queries reach them through.
+//! - [`scope_facts`] (IDX-24): the syntax tree's facts about a reference site, in its language's
+//!   shape, carried from a language's indexer to its resolver.
 
 pub mod blocking;
 pub mod clock;
@@ -33,6 +35,7 @@ pub mod languages;
 pub mod queries;
 pub mod repo_probe;
 pub mod resolver;
+pub mod scope_facts;
 pub mod shared_index;
 pub mod source_tree;
 pub mod summary_store;
@@ -54,6 +57,7 @@ pub use repo_probe::{
     RepoProbeError, StatRecord, TrackedFiles, Worktree, WorktreeKind,
 };
 pub use resolver::{FileFacts, NameResolver, NameResolvers, Reach};
+pub use scope_facts::SiteSyntax;
 pub use shared_index::SharedIndex;
 pub use source_tree::{
     Exclusion, FileStat, FsKind, GitEntry, GitMarker, Hint, HintSubject, Hints, ListMode,
@@ -66,8 +70,8 @@ pub use summary_store::{
     StoreStats, SummaryStore, SummaryStoreError,
 };
 pub use syntax_indexer::{
-    Around, GrammarId, Indexed, KeyInputs, SiteForm, SiteSyntax, SyntaxDiagnostic,
-    SyntaxIndexError, SyntaxIndexer, SyntaxIndexers, SyntaxProblem,
+    GrammarId, Indexed, KeyInputs, SyntaxDiagnostic, SyntaxIndexError, SyntaxIndexer,
+    SyntaxIndexers, SyntaxProblem,
 };
 pub use view_service::{
     Answer, GitObserved, ServiceConfig, ServiceError, ServiceSources, Summary, ViewService,

@@ -56,8 +56,8 @@ use jfl_domain::{
 
 use crate::clock::{WallClock, elapsed};
 use crate::resolver::NameResolvers;
+use crate::scope_facts::SiteSyntax;
 use crate::source_tree::{MTime, OtherSources};
-use crate::syntax_indexer::SiteSyntax;
 use crate::view_service::{self, Answer, GitObserved, Summary};
 use crate::views::{FileSeen, Published};
 
@@ -1160,6 +1160,18 @@ mod tests {
         fn same_parameters(&self, _: &Lookup<'_>, _: Hit, _: Hit) -> bool {
             false
         }
+
+        fn in_type_header(&self, _: &SiteSyntax, _: ByteRange) -> bool {
+            true
+        }
+
+        fn imports_naming(&self, _: &FileSummary, _: &str) -> Vec<ByteRange> {
+            Vec::new()
+        }
+
+        fn imports_type(&self, _: &FileSummary, _: &[String], _: &str) -> bool {
+            false
+        }
     }
 
     /// [`Lying`]'s reading of a file's code: nothing in it is plain.
@@ -1227,11 +1239,11 @@ mod tests {
         // given: a site of `A`, and a resolver that proves it to `B` (the second declaration),
         // then to a declaration that is not in the tables at all
         let (snapshot, site) = tables();
-        let syntax = SiteSyntax {
-            form: crate::syntax_indexer::SiteForm::Type,
-            around: vec![crate::syntax_indexer::Around::Unit],
+        let syntax = SiteSyntax::Java(crate::scope_facts::java::JavaSiteSyntax {
+            form: crate::scope_facts::java::SiteForm::Type,
+            around: vec![crate::scope_facts::java::Around::Unit],
             shadowed: false,
-        };
+        });
         let claims = [
             Hit {
                 file: 0,
@@ -1261,11 +1273,11 @@ mod tests {
     fn should_drop_a_header_proof_when_it_names_a_declaration_of_another_name() {
         // given: a header site of `A`, and a resolver that proves it to `B`, then to `A`
         let (snapshot, site) = tables();
-        let syntax = SiteSyntax {
-            form: crate::syntax_indexer::SiteForm::Type,
-            around: vec![crate::syntax_indexer::Around::Unit],
+        let syntax = SiteSyntax::Java(crate::scope_facts::java::JavaSiteSyntax {
+            form: crate::scope_facts::java::SiteForm::Type,
+            around: vec![crate::scope_facts::java::Around::Unit],
             shadowed: false,
-        };
+        });
         let lookup = Lookup::new(&snapshot, None);
         let other = Hit {
             file: 0,
@@ -1313,6 +1325,21 @@ mod tests {
         );
         assert_eq!(code.declared_names(), None);
         assert!(code.opens_brace(0, source.len()));
+    }
+
+    #[test]
+    fn should_count_a_file_as_using_a_generator_when_its_language_has_no_resolver() {
+        // given: a file whose language no resolver is wired for (the references scan then reads
+        // none of its imports)
+        let (tables, _) = tables();
+        let files = tables.files().to_vec();
+        // when
+        let facts = NameResolvers::facts(&NoResolvers, &files[0].summary);
+        let snapshot = Snapshot::new(files, &|summary| NoResolvers.facts(summary));
+        // then: its facts are unknown, so every references answer says generated sources are
+        // unknown and never `complete`
+        assert_eq!(facts, FileFacts::UNKNOWN);
+        assert_eq!(snapshot.processor_files(), 1);
     }
 
     #[test]

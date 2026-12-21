@@ -15,7 +15,7 @@
 //! two explicit lists ([`NAME_PLACES`], [`TYPE_PLACES`]) and the call, `this.` and annotation
 //! shapes; anything else is [`SiteForm::Other`].
 //!
-//! **Shadowing** ([`SiteSyntax::shadowed`]): whether the site's name is declared as a variable,
+//! **Shadowing** ([`JavaSiteSyntax::shadowed`]): whether the site's name is declared as a variable,
 //! parameter, pattern, lambda parameter, local type or type parameter anywhere in a callable
 //! around it, or as a type parameter of a type around it. Anywhere, not only before the site: a
 //! pattern variable's flow scope is not followed, so any binder of the name counts. Names are
@@ -27,7 +27,7 @@
 //! Pinned by: `scopes::tests` (the table against the grammar, each form and frame) and
 //! `jfl-composition`'s `tests/definitions/main.rs` (every site of the fixture projects against javac's bindings).
 
-use jfl_application::syntax_indexer::{Around, SiteForm, SiteSyntax};
+use jfl_application::scope_facts::java::{Around, JavaSiteSyntax, SiteForm};
 use jfl_domain::{ByteOffset, ByteRange};
 use tree_sitter::{Node, Tree};
 
@@ -330,7 +330,7 @@ pub(crate) fn site_syntax(
     worker: &mut Worker,
     text: &str,
     name: ByteRange,
-) -> Option<SiteSyntax> {
+) -> Option<JavaSiteSyntax> {
     if text.len() > MAX_FACTS_BYTES {
         return None;
     }
@@ -344,7 +344,7 @@ pub(crate) fn sites_syntax(
     worker: &mut Worker,
     text: &str,
     names: &[ByteRange],
-) -> Vec<Option<SiteSyntax>> {
+) -> Vec<Option<JavaSiteSyntax>> {
     facts(grammar, worker, text, names).0
 }
 
@@ -355,7 +355,7 @@ pub(crate) fn facts(
     worker: &mut Worker,
     text: &str,
     names: &[ByteRange],
-) -> (Vec<Option<SiteSyntax>>, usize) {
+) -> (Vec<Option<JavaSiteSyntax>>, usize) {
     facts_of(&parse_for_facts(grammar, worker, text), text, names)
 }
 
@@ -404,7 +404,7 @@ pub(crate) fn facts_of(
     parsed: &Parsed,
     text: &str,
     names: &[ByteRange],
-) -> (Vec<Option<SiteSyntax>>, usize) {
+) -> (Vec<Option<JavaSiteSyntax>>, usize) {
     let Some(tree) = &parsed.tree else {
         return (vec![None; names.len()], 0);
     };
@@ -458,7 +458,7 @@ fn path<'t>(root: Node<'t>, start: usize, end: usize, budget: &Budget) -> Option
 }
 
 /// The facts about the identifier at `name` under `root`.
-fn at<'t>(root: Node<'t>, src: &[u8], name: ByteRange, budget: &Budget) -> Option<SiteSyntax> {
+fn at<'t>(root: Node<'t>, src: &[u8], name: ByteRange, budget: &Budget) -> Option<JavaSiteSyntax> {
     let start = usize::try_from(name.start().get()).ok()?;
     let end = usize::try_from(name.end().get()).ok()?;
     let path = path(root, start, end, budget)?;
@@ -469,7 +469,7 @@ fn at<'t>(root: Node<'t>, src: &[u8], name: ByteRange, budget: &Budget) -> Optio
     // Only a walk that reached the unit can be proved; the binder scan is spent only then, and
     // such a walk passes at most one callable.
     let shadowed = around.last() == Some(&Around::Unit) && shadowed(&path, &spelled, src, budget);
-    Some(SiteSyntax {
+    Some(JavaSiteSyntax {
         form,
         around,
         shadowed,
@@ -783,7 +783,7 @@ mod tests {
     }
 
     /// The facts at the `nth` occurrence of `needle` in `text`.
-    fn facts(text: &str, needle: &str, nth: usize) -> Option<SiteSyntax> {
+    fn facts(text: &str, needle: &str, nth: usize) -> Option<JavaSiteSyntax> {
         let grammar = Grammar::new(&GrammarSpec::orchard()).unwrap();
         let start = text.match_indices(needle).nth(nth).unwrap().0;
         let end = start.saturating_add(needle.len());
@@ -959,7 +959,7 @@ mod tests {
 
     /// The units the walk from the `count` `skip` bytes into the first `needle` spends, and its
     /// facts.
-    fn walked(text: &str, needle: &str, skip: u32) -> (Option<SiteSyntax>, usize) {
+    fn walked(text: &str, needle: &str, skip: u32) -> (Option<JavaSiteSyntax>, usize) {
         let grammar = Grammar::new(&GrammarSpec::orchard()).unwrap();
         let start = range_of(text, needle, 0).start().get().saturating_add(skip);
         let name = ByteRange::new(

@@ -36,7 +36,16 @@
 //! - a creation with a class body is never read as one without (`opens_class_body`, literal
 //!   texts): else an anonymous class would be dropped;
 //! - methods proved to take the same parameters (`same_parameters`, which admits an override as
-//!   `exact`) list the same parameter types.
+//!   `exact`) list the same parameter types;
+//! - no site whose syntax shows no type header around it is placed in one (`in_type_header`,
+//!   over the canned syntax, which places every site in a body or the unit): else the
+//!   implementations query would take a body site's proof for a chain edge;
+//! - a file importing a type, or something inside it, by its qualified name (`a.Outer`,
+//!   `a.Outer.Inner`, a static member `a.Outer.m`) has that import among the ones that may name
+//!   the type (`imports_naming`), and every range it gives is one of the file's imports: else a
+//!   references scan for the type would miss a qualifier no reference site holds, or read past
+//!   the imports;
+//! - a file importing a type by its qualified name is ranked as importing it (`imports_type`).
 //!
 //! What the suite cannot check is whether a language's rules are its language's: that `facts`
 //! names every file whose members a generator adds, that `reach` and `may_use` drop only sites
@@ -53,9 +62,10 @@ use std::sync::Arc;
 use jfl_application::INDEXED_LANGUAGES;
 use jfl_application::queries::snapshot::{FileEntry, Hit, Lookup, Outcome, Snapshot};
 use jfl_application::resolver::{Clause, NameResolver, Reach};
-use jfl_application::syntax_indexer::{Around, SiteForm, SiteSyntax};
+use jfl_application::scope_facts::SiteSyntax;
+use jfl_application::scope_facts::java::{Around, JavaSiteSyntax, SiteForm};
 use jfl_domain::{
-    ByteOffset, ByteRange, DeclId, DeclKind, Digest, RefShape, ReferenceSite, RelPath,
+    ByteOffset, ByteRange, DeclId, DeclKind, Digest, Language, RefShape, ReferenceSite, RelPath,
     SyntaxInputs, SyntaxKey,
 };
 
@@ -90,7 +100,7 @@ pub fn check(resolver: &dyn NameResolver) -> Vec<Violation> {
             }];
         }
     };
-    let cases: [(&'static str, Case); 16] = [
+    let cases: [(&'static str, Case); 19] = [
         ("names_an_indexed_language", names_an_indexed_language),
         (
             "binds_only_declarations_of_the_name",
@@ -139,6 +149,18 @@ pub fn check(resolver: &dyn NameResolver) -> Vec<Violation> {
         (
             "proves_the_same_parameters_only_for_one_list",
             proves_the_same_parameters_only_for_one_list,
+        ),
+        (
+            "places_no_body_site_in_a_header",
+            places_no_body_site_in_a_header,
+        ),
+        (
+            "names_a_type_where_an_import_names_it",
+            names_a_type_where_an_import_names_it,
+        ),
+        (
+            "ranks_the_importers_of_a_type",
+            ranks_the_importers_of_a_type,
         ),
     ];
     cases
@@ -363,12 +385,27 @@ const fn form(site: &ReferenceSite) -> SiteForm {
     }
 }
 
-/// Canned syntax around `site` of `file`, as an indexer might give it: the compilation unit
-/// alone, and the declarations around the site (innermost first) read from the summary's
-/// ranges. Neither is the tree's own reading, so a resolver may prove less from them, never a
-/// declaration of another name.
-fn canned(snapshot: &Snapshot, file: u32, site: &ReferenceSite) -> Vec<SiteSyntax> {
-    let unit = SiteSyntax {
+/// Canned syntax around `site` of `file`, as `language`'s indexer might give it: the
+/// compilation unit alone, and the declarations around the site (innermost first) read from the
+/// summary's ranges, each a body. Neither is the tree's own reading, so a resolver may prove less
+/// from them, never a declaration of another name; and neither places the site in a header.
+fn canned(
+    language: Language,
+    snapshot: &Snapshot,
+    file: u32,
+    site: &ReferenceSite,
+) -> Vec<SiteSyntax> {
+    match language {
+        Language::Java => canned_java(snapshot, file, site)
+            .into_iter()
+            .map(SiteSyntax::Java)
+            .collect(),
+    }
+}
+
+/// [`canned`] for Java.
+fn canned_java(snapshot: &Snapshot, file: u32, site: &ReferenceSite) -> Vec<JavaSiteSyntax> {
+    let unit = JavaSiteSyntax {
         form: form(site),
         around: vec![Around::Unit],
         shadowed: false,
@@ -393,7 +430,7 @@ fn canned(snapshot: &Snapshot, file: u32, site: &ReferenceSite) -> Vec<SiteSynta
     around.push(Around::Unit);
     vec![
         unit,
-        SiteSyntax {
+        JavaSiteSyntax {
             form: form(site),
             around,
             shadowed: false,
@@ -412,7 +449,7 @@ fn proofs(
         if !resolver.provable(&site, &text) {
             continue;
         }
-        for syntax in canned(snapshot, file, &site) {
+        for syntax in canned(resolver.language(), snapshot, file, &site) {
             let lookup = Lookup::new(snapshot, None);
             if let Some(hit) = resolver.prove(&lookup, file, &site, &syntax) {
                 out.push((file, site, syntax, hit));
@@ -767,6 +804,120 @@ fn proves_the_same_parameters_only_for_one_list(
     report(problems)
 }
 
+fn places_no_body_site_in_a_header(
+    resolver: &dyn NameResolver,
+    snapshot: &Snapshot,
+) -> Result<(), String> {
+    let mut problems = Vec::new();
+    for (file, _, site) in sites(snapshot)? {
+        let Some(f) = snapshot.file(file) else {
+            continue;
+        };
+        for syntax in canned(resolver.language(), snapshot, file, &site) {
+            for (_, d) in f.summary.declarations().filter(|(_, d)| d.kind.is_type()) {
+                if resolver.in_type_header(&syntax, d.name_range) {
+                    problems.push(format!(
+                        "file {file} at {}: placed in the header of the type at {:?} by {syntax:?}",
+                        site.range.start().get(),
+                        d.name_range
+                    ));
+                }
+            }
+        }
+    }
+    report(problems)
+}
+
+/// Every type the tables declare: its qualified name, its simple name and its file's package.
+fn types(snapshot: &Snapshot) -> Vec<(String, String, String)> {
+    (0_u32..)
+        .zip(snapshot.files())
+        .flat_map(|(file, f)| {
+            f.summary
+                .declarations()
+                .filter(|(_, d)| d.kind.is_type())
+                .map(move |(decl, d)| {
+                    (
+                        snapshot.qualified(Hit { file, decl }),
+                        f.summary.str(d.name).to_owned(),
+                        f.summary.package().unwrap_or("").to_owned(),
+                    )
+                })
+        })
+        .collect()
+}
+
+fn names_a_type_where_an_import_names_it(
+    resolver: &dyn NameResolver,
+    snapshot: &Snapshot,
+) -> Result<(), String> {
+    let mut problems = Vec::new();
+    let mut read = 0_usize;
+    for (qualified, name, _) in types(snapshot) {
+        for f in snapshot.files() {
+            let imports = f.summary.imports();
+            let named = resolver.imports_naming(&f.summary, &name);
+            for range in &named {
+                if !imports.iter().any(|i| i.range == *range) {
+                    problems.push(format!(
+                        "{}: `{name}` named at {range:?}, which is no import",
+                        f.path.as_str()
+                    ));
+                }
+            }
+            // An import of the type, or of something inside it (a nested type, a static member):
+            // the type's name is then a qualifier, which no reference site holds.
+            let of_the_type = |n: &str| {
+                n.strip_prefix(qualified.as_str())
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+            };
+            for import in imports
+                .iter()
+                .filter(|i| of_the_type(f.summary.str(i.name)))
+            {
+                read = read.saturating_add(1);
+                if !named.contains(&import.range) {
+                    problems.push(format!(
+                        "{}: the import `{}` at {:?} does not name `{name}`",
+                        f.path.as_str(),
+                        f.summary.str(import.name),
+                        import.range
+                    ));
+                }
+            }
+        }
+    }
+    if read == 0 {
+        problems.push("the project has no import of its own types to read".to_owned());
+    }
+    report(problems)
+}
+
+fn ranks_the_importers_of_a_type(
+    resolver: &dyn NameResolver,
+    snapshot: &Snapshot,
+) -> Result<(), String> {
+    let mut problems = Vec::new();
+    for (qualified, _, package) in types(snapshot) {
+        let declaring = [qualified];
+        for f in snapshot.files() {
+            let imports = f.summary.imports();
+            if imports
+                .iter()
+                .any(|i| f.summary.str(i.name) == declaring[0])
+                && !resolver.imports_type(&f.summary, &declaring, &package)
+            {
+                problems.push(format!(
+                    "{}: imports `{}` and is not ranked as importing it",
+                    f.path.as_str(),
+                    declaring[0]
+                ));
+            }
+        }
+    }
+    report(problems)
+}
+
 fn report(problems: Vec<String>) -> Result<(), String> {
     if problems.is_empty() {
         Ok(())
@@ -782,7 +933,7 @@ mod tests {
     use super::*;
     use crate::fakes::name_resolver::ByNameResolver;
     use jfl_application::resolver::{FileFacts, TypeUses};
-    use jfl_domain::{FileSummary, Language};
+    use jfl_domain::FileSummary;
 
     /// The fake with one thing broken; everything else is the fake's.
     #[derive(Debug)]
@@ -819,6 +970,16 @@ mod tests {
         SeesNoBraces,
         /// Sees only the braces written as such, not one an escape spells.
         SeesOnlyWrittenBraces,
+        /// Places every site in every type's header.
+        ReadsEveryHeader,
+        /// Reads no import as naming anything.
+        IgnoresImports,
+        /// Names a type at its reference sites too, besides the imports.
+        NamesBeyondImports,
+        /// Reads only an import's last segment, which a reference site already holds.
+        ReadsOnlyLastSegments,
+        /// Ranks no file as importing anything.
+        RanksNoImporter,
     }
 
     /// A reading of a file's code with [`Broken`]'s fault.
@@ -1039,6 +1200,38 @@ mod tests {
         fn same_parameters(&self, lookup: &Lookup<'_>, a: Hit, b: Hit) -> bool {
             matches!(self, Self::MatchesEveryList) || FAKE.same_parameters(lookup, a, b)
         }
+
+        fn in_type_header(&self, syntax: &SiteSyntax, header: ByteRange) -> bool {
+            matches!(self, Self::ReadsEveryHeader) || FAKE.in_type_header(syntax, header)
+        }
+
+        fn imports_naming(&self, summary: &FileSummary, name: &str) -> Vec<ByteRange> {
+            match self {
+                Self::IgnoresImports => Vec::new(),
+                Self::NamesBeyondImports => {
+                    let mut named = FAKE.imports_naming(summary, name);
+                    named.extend(
+                        summary
+                            .references()
+                            .iter()
+                            .filter(|site| summary.str(site.name) == name)
+                            .map(|site| site.range),
+                    );
+                    named
+                }
+                Self::ReadsOnlyLastSegments => summary
+                    .imports()
+                    .iter()
+                    .filter(|i| summary.str(i.name).rsplit('.').next() == Some(name))
+                    .map(|i| i.range)
+                    .collect(),
+                _ => FAKE.imports_naming(summary, name),
+            }
+        }
+
+        fn imports_type(&self, summary: &FileSummary, declaring: &[String], package: &str) -> bool {
+            !matches!(self, Self::RanksNoImporter) && FAKE.imports_type(summary, declaring, package)
+        }
     }
 
     fn failed(resolver: &dyn NameResolver) -> Vec<&'static str> {
@@ -1102,6 +1295,20 @@ mod tests {
                 Broken::MatchesEveryList,
                 "proves_the_same_parameters_only_for_one_list",
             ),
+            (Broken::ReadsEveryHeader, "places_no_body_site_in_a_header"),
+            (
+                Broken::IgnoresImports,
+                "names_a_type_where_an_import_names_it",
+            ),
+            (
+                Broken::NamesBeyondImports,
+                "names_a_type_where_an_import_names_it",
+            ),
+            (
+                Broken::ReadsOnlyLastSegments,
+                "names_a_type_where_an_import_names_it",
+            ),
+            (Broken::RanksNoImporter, "ranks_the_importers_of_a_type"),
         ];
         for (resolver, case) in broken {
             // when

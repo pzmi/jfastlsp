@@ -1,11 +1,11 @@
 //! The syntax-tree resolver (IDX-10's second slice): the bindings `super::super::admit` may
-//! answer `exact`, proved from the syntax tree around the site ([`SiteSyntax`], the indexer's
+//! answer `exact`, proved from the syntax tree around the site ([`JavaSiteSyntax`], the indexer's
 //! parse of the request's file) and the summaries of the pinned generation.
 //!
 //! **The allowlist, in one place** ([`Construct`]). A site is proved only when its form and the
 //! nodes around it match one construct below exactly, every type around it is a top-level or
 //! member type the summary holds, and no local, parameter, pattern or type parameter of its name
-//! is declared in the callables and types around it ([`SiteSyntax::shadowed`]). The indexer
+//! is declared in the callables and types around it ([`JavaSiteSyntax::shadowed`]). The indexer
 //! classifies every node kind of its grammar (`jfl-adapter-java`'s `scopes.rs`); a kind it does
 //! not place, or a node in a position it does not know, makes the site [`Around::Denied`].
 //!
@@ -40,7 +40,7 @@
 use jfl_domain::{ByteRange, DeclId, DeclKind, RefShape, ReferenceSite};
 
 use jfl_application::queries::snapshot::{Hit, Outcome};
-use jfl_application::syntax_indexer::{Around, SiteForm, SiteSyntax};
+use jfl_application::scope_facts::java::{Around, JavaSiteSyntax, SiteForm};
 
 use super::{Member, Members, Resolver, field_outcome};
 
@@ -176,7 +176,7 @@ impl Resolver<'_, '_> {
         &self,
         file: u32,
         site: &ReferenceSite,
-        syntax: &SiteSyntax,
+        syntax: &JavaSiteSyntax,
     ) -> Option<Hit> {
         if syntax.shadowed {
             return None;
@@ -218,7 +218,7 @@ impl Resolver<'_, '_> {
 
     /// The site's construct on the allowlist and the types around it, checked against the
     /// summary: each frame's declaration is there, and each encloses the one inside it.
-    fn place(&self, file: u32, site: &ReferenceSite, syntax: &SiteSyntax) -> Option<Placed> {
+    fn place(&self, file: u32, site: &ReferenceSite, syntax: &JavaSiteSyntax) -> Option<Placed> {
         let mut frames = syntax.around.iter().copied().peekable();
         while frames.next_if_eq(&Around::Code).is_some() {}
         let (frame, member, header) = match frames.next()? {
@@ -502,7 +502,7 @@ mod tests {
     ) -> Option<String> {
         let lookup = Lookup::new(snapshot, None);
         let resolver = Resolver(&lookup);
-        let syntax = SiteSyntax {
+        let syntax = JavaSiteSyntax {
             form,
             around,
             shadowed: false,
@@ -546,7 +546,7 @@ mod tests {
         let lookup = Lookup::new(&snapshot, None);
         let resolver = Resolver(&lookup);
         let count = site(&snapshot, 0);
-        let with = |around: Vec<Around>, form: SiteForm, shadowed: bool| SiteSyntax {
+        let with = |around: Vec<Around>, form: SiteForm, shadowed: bool| JavaSiteSyntax {
             form,
             around,
             shadowed,

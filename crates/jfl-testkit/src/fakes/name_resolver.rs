@@ -4,14 +4,17 @@
 //! says every target may be used without its name, and every file's facts are
 //! [`FileFacts::UNKNOWN`] (members it may lack, a generator it may run). It reads no text's
 //! syntax: every type use is unsure, no file's declared names are plain, no creation is known to
-//! open no class body and no two methods are proved to take the same parameters. What a resolver may say when it knows
+//! open no class body and no two methods are proved to take the same parameters, and no site is
+//! placed in a type's header. It reads imports by their names alone, whatever kind they are: an
+//! import with a segment of the name may name it, and one of a declaring type's names, of
+//! something inside it, or of its package imports it. What a resolver may say when it knows
 //! nothing: never wrong, and never complete.
 //!
 //! Pinned by the `name_resolver` contract suite (`contracts::name_resolver::tests`).
 
 use jfl_application::queries::snapshot::{Hit, Lookup, Outcome};
 use jfl_application::resolver::{Clause, FileFacts, NameResolver, Reach, TypeUses};
-use jfl_application::syntax_indexer::SiteSyntax;
+use jfl_application::scope_facts::SiteSyntax;
 use jfl_domain::{ByteOffset, ByteRange, FileSummary, Language, RefShape, ReferenceSite};
 
 /// Resolution by name alone, for `language`.
@@ -132,6 +135,30 @@ impl NameResolver for ByNameResolver {
 
     fn same_parameters(&self, _: &Lookup<'_>, _: Hit, _: Hit) -> bool {
         false
+    }
+
+    fn in_type_header(&self, _: &SiteSyntax, _: ByteRange) -> bool {
+        false
+    }
+
+    fn imports_naming(&self, summary: &FileSummary, name: &str) -> Vec<ByteRange> {
+        summary
+            .imports()
+            .iter()
+            .filter(|import| summary.str(import.name).split('.').any(|s| s == name))
+            .map(|import| import.range)
+            .collect()
+    }
+
+    fn imports_type(&self, summary: &FileSummary, declaring: &[String], package: &str) -> bool {
+        summary.imports().iter().any(|import| {
+            let name = summary.str(import.name);
+            name == package
+                || declaring.iter().any(|qualified| {
+                    name.strip_prefix(qualified.as_str())
+                        .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+                })
+        })
     }
 }
 
