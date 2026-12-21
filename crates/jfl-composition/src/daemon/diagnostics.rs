@@ -30,6 +30,15 @@
 //! - **A re-sent document keeps the client's version** (obligation 11): `jfl/didOpen`'s version is
 //!   passed on as sent. Pinned by
 //!   `diagnostics::tests::should_publish_with_the_client_version_when_a_document_is_re_sent`.
+//! - **Each document is checked by its own language** (IDX-17): the worker classifies the
+//!   document by its name with the registry (`jfl_application::languages`, as a listing does) and
+//!   parses it with that language's indexer ([`languages::index_blocking`]), never `didOpen`'s
+//!   `languageId`, which a client may leave out or spell its own way. A document no indexed
+//!   language reads (a `.kt` file, a `README`) is not parsed: its publication is one information
+//!   remark, `not-indexed`, that its syntax was not checked. Not the empty set, which a client
+//!   shows as a clean file, and not another language's errors, which are wrong. Pinned by
+//!   `diagnostics::tests::should_not_parse_a_document_as_java_when_no_indexed_language_reads_its_name`
+//!   and the transcript `fixtures/lsp/diagnostics-unindexed-language.jsonl`.
 //!
 //! Pinned by `diagnostics::tests` and the transcripts `fixtures/lsp/diagnostics-*.jsonl`.
 
@@ -42,10 +51,13 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use jfl_application::diagnostics::{Coordinator, Delivery, Incarnation, Job, JobId, Reply, Text};
+use jfl_application::languages::indexed_language;
 use jfl_application::syntax_indexer::{
     MAX_SOURCE_BYTES, SyntaxDiagnostic, SyntaxProblem, strip_bom,
 };
-use jfl_domain::{ByteOffset, ByteRange, FileUri, LineIndex, Position, PositionEncoding, Range};
+use jfl_domain::{
+    ByteOffset, ByteRange, FileUri, Language, LineIndex, Position, PositionEncoding, Range,
+};
 use jfl_protocol::DocumentUri;
 use jfl_protocol::codec;
 use jfl_protocol::envelope::WireRange;
@@ -92,8 +104,10 @@ pub struct Work {
 }
 
 impl Work {
-    /// The syntax pass over the job's own input, its ranges counted in [`Work::encoding`] on that
-    /// very text. A document whose input is absent (no overlay, no file) has no diagnostics.
+    /// The syntax pass of the document's language over the job's own input, its ranges counted in
+    /// [`Work::encoding`] on that very text. A document whose input is absent (no overlay, no
+    /// file) has no diagnostics; one whose name no indexed language reads is not parsed
+    /// ([`not_indexed`]).
     #[must_use]
     pub fn compile(&self, indexer: &Indexers<()>) -> Compiled {
         let text = self
@@ -102,9 +116,17 @@ impl Work {
             .get(&self.job.document)
             .and_then(Option::as_ref)
             .map(|t| Arc::clone(t.content()));
-        let diagnostics = match text {
-            Some(text) => syntax(indexer, &text, self.encoding),
-            None => Vec::new(),
+        let name = self
+            .job
+            .document
+            .path()
+            .rsplit('/')
+            .next()
+            .unwrap_or_default();
+        let diagnostics = match (text, indexed_language(name)) {
+            (None, _) => Vec::new(),
+            (Some(_), None) => not_indexed(),
+            (Some(text), Some(language)) => syntax(indexer, language, &text, self.encoding),
         };
         Compiled {
             conn: self.conn,
@@ -186,15 +208,29 @@ fn failed(work: &Work) -> Compiled {
     }
 }
 
-/// The syntax diagnostics of `text`, ranges in `encoding`.
+/// The publication of a document whose name no indexed language reads: one information remark at
+/// its start that it was not checked (the module's documentation says why not the empty set).
+fn not_indexed() -> Vec<WireDiagnostic> {
+    remark(
+        Position::default(),
+        Severity::Information,
+        "not-indexed",
+        "this file is in no indexed language; its syntax was not checked".to_owned(),
+    )
+    .into_iter()
+    .collect()
+}
+
+/// The syntax diagnostics of `text` by `language`'s indexer, ranges in `encoding`.
 #[must_use]
 pub fn syntax(
     indexer: &Indexers<()>,
+    language: Language,
     text: &str,
     encoding: PositionEncoding,
 ) -> Vec<WireDiagnostic> {
     let bytes = strip_bom(text.as_bytes());
-    let indexed = match indexer.index_blocking(bytes) {
+    let indexed = match languages::index_blocking(indexer, language, bytes) {
         Ok(indexed) => indexed,
         Err(refused) => {
             let message = format!("the file was not checked: {refused}");
@@ -916,6 +952,54 @@ mod tests {
     }
 
     #[test]
+    fn should_not_parse_a_document_as_java_when_no_indexed_language_reads_its_name() {
+        // given: the same broken Java text open as a Kotlin file and as a Java file
+        let dir = Scratch::new();
+        let kotlin = uri(dir.path(), "A.kt");
+        let java = uri(dir.path(), "A.java");
+        let (mut d, works) = held();
+        let indexer = indexer();
+        let _ = d.watch(CONN, PositionEncoding::Utf16, 0, []);
+        for (seq, doc) in [(1, &kotlin), (2, &java)] {
+            let _ = d.document(
+                CONN,
+                seq,
+                doc,
+                Change::Open {
+                    version: 1,
+                    text: BROKEN,
+                },
+            );
+        }
+
+        // when
+        let mut out = d.compiled(works.try_recv().unwrap().compile(&indexer));
+        out.extend(d.compiled(works.try_recv().unwrap().compile(&indexer)));
+
+        // then: the Kotlin file has the one remark that it was not checked; the Java file its error
+        let got = published(&out);
+        let of = |doc: &DocumentUri| {
+            got.iter()
+                .find(|p| &p.uri == doc)
+                .map(|p| {
+                    p.diagnostics
+                        .iter()
+                        .map(|w| (w.severity, w.code.clone()))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap()
+        };
+        assert_eq!(
+            of(&kotlin),
+            vec![(Severity::Information, Some("not-indexed".to_owned()))]
+        );
+        assert_eq!(
+            of(&java),
+            vec![(Severity::Error, Some("missing".to_owned()))]
+        );
+    }
+
+    #[test]
     fn should_count_the_byte_order_mark_when_the_compiled_text_keeps_one() {
         // given: the same broken line 0, with and without a leading U+FEFF
         let plain = "class A { int x = 1 }\n";
@@ -923,7 +1007,7 @@ mod tests {
 
         // when
         let at = |text: &str, encoding| {
-            syntax(&indexer(), text, encoding)
+            syntax(&indexer(), Language::Java, text, encoding)
                 .first()
                 .map(|d| d.range.0.start())
         };
@@ -951,8 +1035,8 @@ mod tests {
         let text = "class A {\n  String s = \"\u{1F600}\"\n}\n";
 
         // when
-        let utf16 = syntax(&indexer(), text, PositionEncoding::Utf16);
-        let utf8 = syntax(&indexer(), text, PositionEncoding::Utf8);
+        let utf16 = syntax(&indexer(), Language::Java, text, PositionEncoding::Utf16);
+        let utf8 = syntax(&indexer(), Language::Java, text, PositionEncoding::Utf8);
 
         // then
         let at = |d: &[WireDiagnostic]| d.first().map(|d| d.range.0.start());

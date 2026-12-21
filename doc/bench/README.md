@@ -274,6 +274,12 @@ and it drops below 5 ms once a plain `git status` has refreshed the index.
 
 ### The syntax index (IDX-07, `just bench-syntax`)
 
+**Allocator (2026-12-21, IDX-17 slice 3).** Until IDX-17's slice 3, this bench ran on the system allocator, not the
+daemon's mimalloc: it named no item of `jfl-composition`, so the crate's `#[global_allocator]`
+was not linked into it. Every figure below that predates 2026-12-21 is a system-allocator
+figure. The mimalloc baseline (on small: wall time 854 → 784.5 ms on 1 thread and 335 → 271 ms on 4, per-file p50 0.205 → 0.1745 ms, VmHWM 23.9 → 45.7 MiB; six interleaved runs per arm, every run listed) is
+in `doc/tasks.md`, under IDX-17's "Done (slice 3)".
+
 `crates/jfl-composition/benches/syntax.rs` reads every tracked `.java` file of the corpus into memory, then indexes them all with `jfl-adapter-java`, using orchard.
 - Each file goes through: the BOM, the bounds and the `\u` translation, then the parse, the queries' table, the summary and the diagnostics, all within one work budget.
 - It runs on 1 and 4 threads, one parser per thread. Each thread count gets a warm-up and three runs; the median is reported.
@@ -331,6 +337,12 @@ E1 extracts no reference sites, no locals and no signatures.
 
 ### The summary store (IDX-08, `just bench-store`)
 
+**Allocator (2026-12-21, IDX-17 slice 3).** Until IDX-17's slice 3, this bench ran on the system allocator, not the
+daemon's mimalloc: it named no item of `jfl-composition`, so the crate's `#[global_allocator]`
+was not linked into it. Every figure below that predates 2026-12-21 is a system-allocator
+figure. The mimalloc baseline (on small the timings overlap between the two allocators (full write on 4 threads 46.5 → 47 ms, whole view 10.5 → 12 ms), and VmHWM goes from 46.2 to 59.6 MiB; six interleaved runs per arm, every run listed) is
+in `doc/tasks.md`, under IDX-17's "Done (slice 3)".
+
 `crates/jfl-composition/benches/store.rs` summarises every tracked `.java` file with `jfl-adapter-java` (4 threads), keys each by its blake3 `SyntaxKey`, then measures `jfl-adapter-store` in a scratch directory under cargo's `CARGO_TARGET_TMPDIR` (removed at the end).
 - A full write into an empty store on 1 and 4 threads, then every entry read back and compared with what was put; the store's open (the scan its cap needs); the load of the whole view: every whole summary (the small and medium tier), and every file's declarations plus the name postings built from them (the large tier, plan §5.5).
 - With `cold` (`just bench-store medium cold`), also loads after dropping the page cache (Linux, root; it disturbs the whole machine, so only when asked).
@@ -354,6 +366,12 @@ Measured 2026-11-18 (IDX-08) on the 4 vCPU Xeon VM **while another lane was runn
 - **What memory the large tier keeps**: declarations hold the whole string arena, reference names included, so they are about 0.7 of a whole summary; dropping the strings only reference sites use would cut that further (a later optimisation, if EVAL-05's RSS asks for it).
 
 ### The view registry (IDX-09, `just bench-views`)
+
+**Allocator (2026-12-21, IDX-17 slice 3).** Until IDX-17's slice 3, this bench ran on the system allocator, not the
+daemon's mimalloc: it named no item of `jfl-composition`, so the crate's `#[global_allocator]`
+was not linked into it. Every figure below that predates 2026-12-21 is a system-allocator
+figure. The mimalloc baseline (on small the registry's open goes from 0.20 to 0.11 ms, and the request path overlaps (p50 0.69 µs in both). The view-service half of `bench-views` (`view_service`) was on mimalloc already; six interleaved runs per arm, every run listed) is
+in `doc/tasks.md`, under IDX-17's "Done (slice 3)".
 
 `crates/jfl-composition/benches/views.rs` `lstat`s every tracked `.java` file and measures `jfl-application`'s view registry over those real stats (warm; no summary read or stored, no cookie file written: the store and the syntax index have their own suites, and the cookie's round trip through the watcher lands with the registry's async shell).
 - The stat of every file and the open of a view from them (generation 1 published).
@@ -708,6 +726,12 @@ answer 52 ms (small) and 239–243 ms (medium), definition p50 0.66–0.86 ms an
 - Hover through the proxy is not measured: LSP-03 announces it (the LSP-02 card's "Left").
 
 ### Syntax diagnostics through the coordinator (LSP-04, `just bench-diagnostics`)
+
+**Allocator (2026-12-21, IDX-17 slice 3).** Until IDX-17's slice 3, this bench ran on the system allocator, not the
+daemon's mimalloc: it named no item of `jfl-composition`, so the crate's `#[global_allocator]`
+was not linked into it. Every figure below that predates 2026-12-21 is a system-allocator
+figure. The mimalloc baseline (on small: edit p50 0.2045 → 0.1905 ms, p95 1.739 → 1.63 ms, and the coordinator's own cycle about 5 µs → 0.9 µs; six interleaved runs per arm, every run listed) is
+in `doc/tasks.md`, under IDX-17's "Done (slice 3)".
 
 `crates/jfl-composition/benches/diagnostics.rs` reads every tracked `.java` file into memory, then
 per file, on one thread: opens it in `jfl-application`'s diagnostics coordinator and publishes its

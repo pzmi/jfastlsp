@@ -335,7 +335,10 @@ its inputs (every file javac read, and every name it looked up and did not find:
 later is a change) and on every `didOpen` (a client may number a reopened document from 1 again), never
 by the LSP version alone; every change makes a compile pending at once, so only a result for the
 current inputs is published. Diagnostics of disk content newer than the client's overlay carry no
-version; only open documents get diagnostics, and a close publishes an empty set. The request
+version; only open documents get diagnostics, and a close publishes an empty set. A document is
+checked by the language its name says (the registry, never `didOpen`'s `languageId`); one in no
+indexed language is not parsed, and gets one information remark that it was not checked, never
+an empty set that reads as clean (IDX-17). The request
 path never waits on the JVM: diagnostics are push, not request. `jfl diag` waits for the current
 version's result with a deadline. Modelled in `formal/diagnostics.qnt` (§7.3).
 

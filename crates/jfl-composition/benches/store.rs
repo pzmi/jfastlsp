@@ -34,6 +34,10 @@ use jfl_application::syntax_indexer::strip_bom;
 use jfl_application::{CountingClock, Declarations, NamePostings};
 use jfl_domain::{FileSummary, SyntaxInputs, SyntaxKey};
 
+// Linked for its global allocator alone: the store is timed on the daemon's mimalloc
+// (`jfl-composition`'s `lib.rs`), as every bench of this crate is (IDX-17).
+use jfl_composition as _;
+
 /// Timed runs; the median is reported.
 const RUNS: usize = 3;
 /// elasticsearch's Java files (plan §1.7), for the projections.

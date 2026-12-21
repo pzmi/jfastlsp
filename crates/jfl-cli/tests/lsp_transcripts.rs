@@ -74,6 +74,7 @@ fn should_pass_every_transcript_when_run_against_jfl_lsp() {
         "diagnostics-broken-string-template",
         "diagnostics-position-encoding-utf16-astral",
         "diagnostics-position-encoding-utf8",
+        "diagnostics-unindexed-language",
         "references-mode-superset",
         "references-mode-exact",
         "references-default-mode",

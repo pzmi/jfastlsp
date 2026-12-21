@@ -18,14 +18,18 @@
 //! method `match`es on the language. Each set has its test below.
 //!
 //! The daemon's syntax diagnostics (`daemon::diagnostics`) take their indexer from here too, as
-//! `Indexers<()>`, and call it on their own thread. Until that coordinator routes by language
-//! (IDX-17's third slice), it parses every open document with this set's Java indexer, as it did
-//! before IDX-17.
+//! `Indexers<()>`, and call it on their own thread through [`index_blocking`], which routes by
+//! language as the set does: the coordinator classifies each open document by its name
+//! (`jfl_application::languages`), and a document no indexed language reads is not parsed at all
+//! (IDX-17's third slice). A second language adds its arm to [`index_blocking`]'s `match`, which
+//! fails to compile until it does.
 
 use std::sync::Arc;
 
 use jfl_adapter_java::{Grammar, GrammarSpec, JavaIndexer};
 use jfl_application::NameResolvers;
+use jfl_application::syntax_indexer::{Indexed, SyntaxIndexError};
+use jfl_domain::Language;
 use jfl_lang_java::JavaResolver;
 
 /// Every indexed language's indexer, its blocking jobs on `P` (`()` for a caller that runs each
@@ -39,6 +43,25 @@ pub type Indexers<P> = JavaIndexer<P>;
 pub fn indexers<P>(pool: P) -> Result<Indexers<P>, String> {
     let java = Grammar::new(&GrammarSpec::orchard()).map_err(|e| e.to_string())?;
     Ok(JavaIndexer::new(java, pool))
+}
+
+/// `bytes` indexed on the caller's thread by `language`'s indexer of `indexers`: the blocking
+/// form of [`SyntaxIndexers::index`](jfl_application::SyntaxIndexers::index), for a caller that
+/// runs each parse on its own thread (the daemon's syntax diagnostics, their benchmark).
+///
+/// Pinned by: `languages::tests::should_index_by_the_language_when_the_blocking_form_is_called`.
+///
+/// # Errors
+///
+/// The indexer's refusal of the text, as [`SyntaxIndexError`].
+pub fn index_blocking(
+    indexers: &Indexers<()>,
+    language: Language,
+    bytes: &[u8],
+) -> Result<Indexed, SyntaxIndexError> {
+    match language {
+        Language::Java => indexers.index_blocking(bytes),
+    }
 }
 
 /// Every indexed language's name resolver, as the query cache holds them
@@ -69,6 +92,18 @@ mod tests {
             .collect();
         // then
         assert_eq!(unwired, Vec::<&str>::new());
+    }
+
+    #[test]
+    fn should_index_by_the_language_when_the_blocking_form_is_called() {
+        // given: Java text with one syntax error
+        let set = indexers(()).unwrap();
+        let text = b"class A { int x = 1 }\n";
+        // when
+        let indexed = index_blocking(&set, Language::Java, text).unwrap();
+        // then: Java's indexer read it
+        assert_eq!(indexed.summary.language(), Language::Java);
+        assert_eq!(indexed.diagnostics.len(), 1, "{:?}", indexed.diagnostics);
     }
 
     #[test]

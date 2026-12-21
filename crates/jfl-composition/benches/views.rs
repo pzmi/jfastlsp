@@ -30,6 +30,10 @@ use jfl_application::source_tree::{FileStat, MTime};
 use jfl_application::views::{Event, FileSeen, GitSeen, RequestId, Stamp, Stored, ViewRegistry};
 use jfl_domain::{FileUri, RelPath};
 
+// Linked for its global allocator alone: the registry is timed on the daemon's mimalloc
+// (`jfl-composition`'s `lib.rs`), as every bench of this crate is (IDX-17).
+use jfl_composition as _;
+
 /// Timed runs; the median is reported.
 const RUNS: usize = 5;
 /// Requests timed per run.

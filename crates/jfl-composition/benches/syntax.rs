@@ -16,7 +16,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use jfl_adapter_java::{Grammar, GrammarSpec, JavaIndexer};
+use jfl_composition::languages::{self, Indexers};
 use jfl_domain::FileSummary;
 
 /// Thread counts: E1's (plan §1.7).
@@ -38,7 +38,7 @@ struct Run {
 /// syntax errors (`None`: refused).
 type FileResult = (Duration, Option<(usize, usize, usize, bool)>);
 
-fn index_all(indexer: &JavaIndexer<()>, files: &[Vec<u8>], threads: usize) -> Run {
+fn index_all(indexer: &Indexers<()>, files: &[Vec<u8>], threads: usize) -> Run {
     let next = AtomicUsize::new(0);
     let started = Instant::now();
     let parts: Vec<Vec<FileResult>> = std::thread::scope(|scope| {
@@ -131,8 +131,7 @@ fn main() -> Result<(), String> {
     }
     let total: usize = files.iter().map(Vec::len).sum();
     let mb = total as f64 / 1e6;
-    let grammar = Grammar::new(&GrammarSpec::orchard()).map_err(|e| e.to_string())?;
-    let indexer = JavaIndexer::new(grammar, ());
+    let indexer = languages::indexers(())?;
     println!(
         "corpus {}: {} files, {mb:.1} MB",
         root.display(),

@@ -5,8 +5,9 @@
 //! line, then `git ls-files -z '*.java'`). Then, per file, on one thread, as the daemon will run
 //! it: the document is opened and its first compile published; then a `didChange` that breaks
 //! the file (an unclosed class appended) is timed from the coordinator's `did_change` to the
-//! publication it decides: start the job, the syntax pass (`jfl-adapter-java`: parse, summary and
-//! diagnostics, as `index_blocking`), deliver. Prints the per-edit p50, p95 and max, the
+//! publication it decides: start the job, the syntax pass (Java's, through composition's
+//! `languages::index_blocking` as the daemon's worker calls it: parse, summary and diagnostics),
+//! deliver. Prints the per-edit p50, p95 and max, the
 //! coordinator's own share (the same cycle without the parse), the largest file's cost, and how
 //! many diagnostics the edit produced.
 //!
@@ -19,8 +20,9 @@ use std::io::Read as _;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use jfl_adapter_java::{Grammar, GrammarSpec, JavaIndexer};
 use jfl_application::diagnostics::{Coordinator, Delivery, Reply, Text};
+use jfl_composition::languages::{self, Indexers};
+use jfl_domain::Language;
 
 /// Appended by the timed edit: a class left open, so every file gets at least one diagnostic.
 const BREAK: &[u8] = b"\nclass Broken {\n";
@@ -41,14 +43,13 @@ fn ms(d: Duration) -> f64 {
 /// deliver. Returns the diagnostics published.
 fn cycle(
     coordinator: &mut Coordinator<usize>,
-    indexer: &JavaIndexer<()>,
+    indexer: &Indexers<()>,
     doc: usize,
     bytes: Option<&[u8]>,
 ) -> Result<usize, String> {
     let job = coordinator.start(&doc).map_err(|e| e.to_string())?;
     let diagnostics = match bytes {
-        Some(bytes) => indexer
-            .index_blocking(bytes)
+        Some(bytes) => languages::index_blocking(indexer, Language::Java, bytes)
             .map(|i| i.diagnostics.len())
             .unwrap_or_default(),
         None => 0,
@@ -84,8 +85,7 @@ fn main() -> Result<(), String> {
         names.push(rel.to_owned());
     }
     let total: usize = files.iter().map(Vec::len).sum();
-    let grammar = Grammar::new(&GrammarSpec::orchard()).map_err(|e| e.to_string())?;
-    let indexer = JavaIndexer::new(grammar, ());
+    let indexer = languages::indexers(())?;
     println!(
         "corpus {}: {} files, {:.1} MB",
         root.display(),

@@ -107,6 +107,10 @@ CLI carrier), **SEM-07** (M4),
 | IDX-20 | A watched filesystem unmounted, or the FSEvents root changed, is a lost watch | DEP-07, IDX-09 | standard | S |  | IDX-21 |
 | IDX-21 | Raise the daemon's soft `RLIMIT_NOFILE` on macOS (before M1) | DEP-07, IDX-12 | standard | S |  | IDX-20 |
 | IDX-22 | A filesystem mounted inside a watched view is seen on Linux (before M1) | IDX-20 | deep | M |  | IDX-21 |
+| IDX-23 | The summary vocabulary split: a neutral declaration and a per-language extension table (IDX-17's remains) | IDX-17, IDX-24 | deep | L |  | IDX-25 |
+| IDX-24 | The scope facts' home and the references query's reading of imports, out of Java's shape (IDX-17's remains) | IDX-17 | deep | M |  | IDX-25 |
+| IDX-25 | Language-neutral tests of `admit`, `other_languages` and `definition_others` over a fake in `jfl-application` (IDX-17's remains) | IDX-17 | standard | M |  | IDX-23, IDX-24 |
+| IDX-27 | The protocol's Java-shaped vocabulary made language-neutral: `SymbolKind`, `SymbolFilter`, `DiagnosticSource::Javac`, `Reason` wording (IDX-17's audit) | IDX-17 | standard | M |  | IDX-23, IDX-24, IDX-25 |
 | LSP-01 | LSP adapter on `lsp-server` and the LSP conformance harness | IDX-03; started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton | deep | L |  | IDX-09, IDX-10 |
 | LSP-02 | `jfl lsp`: lifecycle, encodings, document sync, deadlines | LSP-01, IDX-12 | deep | L |  | IDX-11 |
 | LSP-03 | Navigation methods (`referencesMode` default provisionally `superset`, DEC-06 decides it) | LSP-02, IDX-11 | standard | L |  | LSP-04 |
@@ -3202,7 +3206,8 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   name; `params` erased by Java's rules (`erase_parameter_type`); `supertypes` and `permits`
   (`extends`/`implements`/`permits`); `annotations`; `javadoc`; `RefShape`'s `New`, `MethodRef`
   and `Annotation`; `SymbolId`'s text form (`pkg.Type$Nested#member(params)`, `<init>`, `$`
-  quoting); the API digest's reading of all of these. **Slice 3 splits them**: a neutral
+  quoting); the API digest's reading of all of these. **The split** (planned for slice 3; moved
+  to IDX-23 on 2026-12-21): a neutral
   declaration (kind as a neutral category plus the language's own kind code, name, ranges,
   container, signature) and a per-language extension table keyed by `DeclId` (for Java:
   modifiers, parameters, supertypes, permits, annotations, Javadoc), with imports and the package
@@ -3214,11 +3219,10 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   `struct`, a Python `def` needs new variants; `Other` keeps old readers safe); `SymbolFilter`'s
   `class`/`method`/`field` grouping; `DiagnosticSource::Javac`; `Reason::NoClasspath` and its
   wording, and `method_ref`; IDX-16's reason wording ("files in other JVM languages not
-  indexed"). The LSP adapter ignores `didOpen`'s `languageId`. The daemon's syntax diagnostics
-  (`jfl-composition`'s `daemon/diagnostics.rs`) take their indexer from `languages`, but they
-  parse every open document with the Java one whatever its name. That coordinator must route by
-  the registry before a second language lands; it is not routed here, because routing changes
-  what a `.kt` document shows today. There is no `.lsp.json` yet (LSP-05).
+  indexed"). These items are carded as IDX-27 (2026-12-21). The LSP adapter ignores `didOpen`'s
+  `languageId`. ~~The daemon's syntax diagnostics parse every open document with the Java
+  indexer whatever its name; that coordinator is not routed here.~~ Routed by the registry in
+  slice 3 (2026-12-21; see "Done (slice 3)"). There is no `.lsp.json` yet (LSP-05).
 - **Done (slice 2, option (a)):**
   - **The port:** `jfl_application::resolver`'s `NameResolver` (one language's rules: `facts`,
     `provable`, `resolve_site`, `prove`, `reach`, `may_use`, `implicit_uses`, `receiver_is_this`,
@@ -3276,26 +3280,12 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - **Not moved: `SiteSyntax`, `SiteForm`, `Around`.** `jfl-adapter-java` produces them and
     `jfl-lang-java` reads them. Two adapters never name each other, so this vocabulary stays where
     both see it: `jfl-application`'s `syntax_indexer`, or `jfl-domain`.
-- **Remains (slice 3, a card of its own):**
-  - the vocabulary split above, which bumps the store format and renames goldens;
-  - the diagnostics coordinator's routing, which changes what a `.kt` document shows;
-  - the scope facts' home: `jfl-domain`, or a neutral form with a per-language payload;
-  - the references query's Java reading of imports: a type named by an import's qualifiers, and
-    the `module` flag;
-  - the language-neutral tests of `admit`, `other_languages` and `definition_others`: today
-    they are in `jfl-lang-java`'s `tests/queries.rs`, over Java. Porting them back over a fake
-    in `jfl-application` needs that file's view-service harness (about 300 lines) and a fake
-    indexer that gives syntax trees. The testkit's fake cannot serve `jfl-application`'s own
-    unit tests, because the testkit links its own copy of the crate. Not small, so it is left
-    here;
-  - four `jfl-composition` benches run on the system allocator, not the daemon's mimalloc:
-    `diagnostics`, `store`, `syntax` and `views` (the warm `bench-views`). They name no
-    `jfl_composition` item, so composition's `#[global_allocator]` is not linked into them
-    (`jfl-composition`'s `lib.rs`). They are not force-linked here, because that would move
-    their baselines; a card that does it re-measures them.
-
-  Each of these changes a golden, the store or what a document shows, so none fits a slice
-  whose criterion is "no behaviour changes".
+- **Remains after slice 2 (2026-12-21: split, as "a card of its own" was too large for one
+  commit):** slice 3, below, takes the diagnostics coordinator's routing and the benches'
+  allocator, the two items that change no store format, existing golden or summary. The rest became cards of their
+  own: the vocabulary split (IDX-23), the scope facts' home and the references query's reading of
+  imports (IDX-24), and the language-neutral tests of `admit`, `other_languages` and
+  `definition_others` (IDX-25). The protocol audit's items, which had no card, are IDX-27.
 - **Accept (slice 2):**
   - [x] the port and its set route a language to its resolver
     (`resolver::tests::should_route_a_language_to_its_resolver_when_one_resolver_is_the_set`), and
@@ -3344,7 +3334,105 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
     change it ran on the system allocator: its old binary has no `_mi_` symbol, against 175 in
     the new one. So a raw run against the base commit shows about 11 MiB more after the open
     and 17 MiB more at the end. That is the allocator, not the port. The benches that still run
-    on the system allocator are listed under "Remains (slice 3)".
+    on the system allocator were listed under the remains; slice 3 moved them to mimalloc and
+    re-measured them.
+- **Done (slice 3):**
+  - **The syntax diagnostics route by language.** The daemon's worker
+    (`jfl-composition`'s `daemon/diagnostics.rs`, `Work::compile`) classifies each open document
+    by its name with the registry (`jfl_application::languages::indexed_language`, as a listing
+    does), never by `didOpen`'s `languageId`, which a client may omit or spell its own way. It
+    parses the text with that language's indexer through composition's new
+    `languages::index_blocking`, a `match` on the `Language`, so a second language fails to
+    compile until it has an arm. A document that no indexed language reads (a `.kt` file, a
+    `README`) is no longer parsed as Java. Its one publication is an information remark at its
+    start, code `not-indexed`: "this file is in no indexed language; its syntax was not checked".
+    Not the empty set, which a client shows as a clean file (plan §2.1's honesty applied to a
+    push), and not Java's errors, which are wrong. The coordinator, its epochs and what is
+    published when are unchanged: every job is still answered, so `formal/diagnostics.qnt` and
+    its driver do not move. Golden first: `fixtures/lsp/diagnostics-unindexed-language.jsonl`
+    (named in `jfl-cli`'s `tests/lsp_transcripts.rs`). It also sends a `.kt` file labelled
+    `languageId: "java"` and a `.java` file labelled `"kotlin"`, which pins "never the
+    `languageId`" end to end: the first gets the remark, the second Java's error. Then
+    `diagnostics::tests::should_not_parse_a_document_as_java_when_no_indexed_language_reads_its_name`
+    and `languages::tests::should_index_by_the_language_when_the_blocking_form_is_called`.
+    Before this slice the worker parsed that Kotlin text as Java, where `package demo` without
+    its semicolon is already an error.
+  - **Every `jfl-composition` bench runs on the daemon's allocator.** `diagnostics` and
+    `syntax` build their indexer with composition's `languages::indexers(())`, and `diagnostics`
+    times the routed `languages::index_blocking`, the call the daemon's worker makes. `store` and
+    `views` name nothing of composition, so each has `use jfl_composition as _;` for the
+    allocator alone (`store`'s indexer stays its own, since it reads the grammar's id before
+    building it). Each binary had no `_mi_` symbol before and has 187 now
+    (`nm <bench> | grep -c _mi_`); `lib.rs`'s documentation says so.
+  - **Re-measured, small corpus** (junit-framework, 1,813 files; 2026-12-21, the session's
+    4-vCPU sandbox, not a fixed runner; load average 2.4 to 3.3, from the other lane). Six runs
+    of each binary, interleaved base, new, base, new. The base binaries are the four benches at
+    82fec7f, on the system allocator; the new ones are this commit's, on mimalloc. Every run gave
+    the same answers: 1,813 diagnostics published, 1,813 of 1,813 store entries read back equal,
+    the same encoded and summary bytes, and 9,065 of 9,065 requests complete. Per-run values in
+    run order, and the median:
+
+    `diagnostics`:
+
+    | Metric | Base (system allocator) runs (median) | New (mimalloc) runs (median) |
+    |:--|:--|:--|
+    | edit p50 ms | 0.263, 0.196, 0.199, 0.202, 0.281, 0.207 (0.2045) | 0.206, 0.177, 0.183, 0.191, 0.19, 0.222 (0.1905) |
+    | edit p95 ms | 2.115, 1.703, 1.732, 1.746, 2.349, 1.636 (1.739) | 1.969, 1.567, 1.549, 1.616, 1.643, 2.083 (1.6295) |
+    | coordinator p50 us | 6.8, 4.7, 4.8, 5.1, 6.5, 5 (5.05) | 1, 0.9, 0.9, 0.9, 0.9, 1.1 (0.9) |
+    | largest file ms | 14.6, 9.2, 10.2, 10.2, 12.8, 9.9 (10.2) | 11.6, 9.4, 9.2, 13.5, 9.9, 9.7 (9.8) |
+
+    `store`:
+
+    | Metric | Base (system allocator) runs (median) | New (mimalloc) runs (median) |
+    |:--|:--|:--|
+    | full write 1t ms | 66, 66, 69, 68, 63, 64 (66) | 78, 67, 80, 68, 61, 58 (67.5) |
+    | full write 4t ms | 41, 49, 44, 50, 36, 56 (46.5) | 47, 45, 42, 47, 51, 47 (47) |
+    | open ms | 3, 5, 5, 5, 6, 6 (5) | 5, 4, 3, 5, 4, 4 (4) |
+    | whole view ms | 9, 14, 9, 14, 11, 10 (10.5) | 12, 12, 8, 13, 12, 12 (12) |
+    | decl+postings ms | 14, 19, 16, 20, 22, 17 (18) | 16, 15, 12, 21, 16, 14 (15.5) |
+    | lookup ns | 130, 136, 132, 207, 203, 131 (134) | 179, 127, 132, 205, 135, 210 (157) |
+    | refs String ms | 5.8, 7, 6.7, 10.9, 8.7, 12.9 (7.85) | 7.1, 8, 5.5, 11, 6.7, 9.2 (7.55) |
+    | VmHWM MiB | 45.9, 46.5, 44, 47.1, 46.6, 45.9 (46.2) | 62.8, 56.5, 61.7, 58.9, 59.5, 59.6 (59.55) |
+
+    `syntax`:
+
+    | Metric | Base (system allocator) runs (median) | New (mimalloc) runs (median) |
+    |:--|:--|:--|
+    | wall 1t ms | 878, 913, 808, 957, 830, 824 (854) | 874, 759, 776, 827, 793, 747 (784.5) |
+    | wall 4t ms | 437, 417, 275, 325, 317, 345 (335) | 353, 270, 283, 272, 261, 265 (271) |
+    | p50 1t ms | 0.215, 0.232, 0.194, 0.222, 0.194, 0.195 (0.205) | 0.192, 0.172, 0.176, 0.186, 0.173, 0.169 (0.1745) |
+    | p95 1t ms | 1.654, 1.854, 1.569, 1.948, 1.615, 1.603 (1.6345) | 1.764, 1.519, 1.576, 1.706, 1.673, 1.488 (1.6245) |
+    | VmHWM MiB | 23.8, 23.9, 23.8, 23.8, 24.2, 24.1 (23.85) | 43.7, 35.6, 44.4, 47.7, 46.9, 47.2 (45.65) |
+
+    `views`:
+
+    | Metric | Base (system allocator) runs (median) | New (mimalloc) runs (median) |
+    |:--|:--|:--|
+    | stat all ms | 1.8, 2.1, 1.8, 1.9, 1.9, 1.8 (1.85) | 1.6, 1.9, 2.2, 1.8, 1.5, 1.6 (1.7) |
+    | open ms | 0.2, 0.2, 0.18, 0.21, 0.2, 0.19 (0.2) | 0.11, 0.13, 0.16, 0.11, 0.1, 0.11 (0.11) |
+    | request p50 us | 0.68, 0.7, 0.69, 1.08, 0.68, 0.69 (0.69) | 0.73, 0.69, 0.86, 0.68, 0.67, 0.69 (0.69) |
+    | request p95 us | 2.06, 2.17, 2.11, 2.67, 1.97, 2.05 (2.085) | 2.32, 2.42, 2.93, 2.25, 2.12, 2.17 (2.285) |
+    | reconcile ms | 0.01, 0.01, 0.01, 0.02, 0.01, 0.01 (0.01) | 0.01, 0.01, 0.01, 0.01, 0.01, 0.01 (0.01) |
+    | rescan ms | 2.3, 2.6, 2.3, 2.8, 2.3, 2.3 (2.3) | 2.1, 2.6, 2.4, 2.1, 2, 2.2 (2.15) |
+
+    What moves is the allocator. The syntax pass is about 8 % faster on one thread and 19 % on
+    four (median wall time), with the per-file p50 15 % lower, and the diagnostics edit's p50
+    7 % lower. The coordinator's own cycle, all small allocations, drops from about 5 µs to
+    under 1 µs, and the view registry's open from 0.20 to 0.11 ms. Resident memory rises: the
+    syntax bench's VmHWM goes from 24 to 46 MiB and the store bench's from 46 to 60 MiB, as
+    IDX-19 found on a cold index. The store's timings and the registry's request path overlap
+    between the arms. These are the benches' new baselines; they report and never gate
+    (ADR 0031). The routing itself costs one suffix match per compile, inside the noise.
+- **Accept (slice 3):**
+  - [x] a document is checked by its own language's indexer, and one no indexed language reads
+    is not parsed but answered with the `not-indexed` remark
+    (`diagnostics::tests::should_not_parse_a_document_as_java_when_no_indexed_language_reads_its_name`,
+    `fixtures/lsp/diagnostics-unindexed-language.jsonl`)
+  - [x] the blocking form routes by language
+    (`languages::tests::should_index_by_the_language_when_the_blocking_form_is_called`)
+  - [x] every `.java` transcript, golden and diagnostics test as before
+  - [x] every `jfl-composition` bench links mimalloc (187 `_mi_` symbols in each), re-measured
+    against the base above
 - **Reuse considered:** none needed: a table over the existing name checks, and a generic port
   over the existing adapter.
 - **Accept:**
@@ -3375,8 +3463,11 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
     request path adds one extension lookup per file read; re-measure on a quiet machine before
     M1's bench gate takes these as a baseline (**moved to IDX-19**)
 - **Impact:** the `SyntaxIndexer` port (a `language()` method, the `SyntaxIndexers` set); the
-  summary store's format (3); the summary goldens' format (a `language` line); no protocol, LSP
-  or `--json` change; no change of any answer.
+  summary store's format (3); the summary goldens' format (a `language` line); no protocol or
+  `--json` change. Slices 1 and 2 change no answer. Slice 3 changes what an LSP client receives
+  for an open document in no indexed language: one information diagnostic, `not-indexed`, where
+  it used to get Java's syntax errors (`fixtures/lsp/diagnostics-unindexed-language.jsonl`). It
+  also moves the `diagnostics`, `store`, `syntax` and `views` benches' baselines to mimalloc.
 
 #### IDX-18: Name tables per edit and parsed trees for the queries; the cold index profiled
 - **Depends on:** IDX-09e, IDX-10, IDX-17. **Model:** deep. **Size:** L. **Parallel with:** LSP-03.
@@ -3719,6 +3810,96 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
     is removed (§5.9 now states the raise and what is left: a view past the raised budget is
     still `NotWatched`)
 - **Impact:** process-wide configuration on macOS; authority (a new process-limit grant).
+
+#### IDX-23: The summary vocabulary split: a neutral declaration and a per-language extension table
+- **Depends on:** IDX-17, IDX-24. IDX-24 first: once the references query stops reading
+  `Import`'s Java flags, those flags can move into Java's extension without two lanes editing the
+  same fields. **Model:** deep. **Size:** L. **Parallel with:** IDX-25.
+- **Cites:** plan §5.5, §6.1, §6.3; fnd §6 (persistent state, format versions); ver §4
+  (goldens); ADR 0014, ADR 0031.
+- **Why:** IDX-17's audit of `jfl-domain`'s summary found it Java-shaped: `DeclKind`'s eleven
+  kinds, `Modifiers` (Java's fourteen and `varargs`), `Import`'s `is_static`, `on_demand` and
+  `module`, `package` as a dotted name, `params` erased by Java's rules, `supertypes`, `permits`,
+  `annotations`, `javadoc`, `RefShape`'s `New`, `MethodRef` and `Annotation`, and `SymbolId`'s
+  text form (`pkg.Type$Nested#member(params)`). A second language would have to fit Java's
+  fields or leave them empty.
+- **Scope:** a neutral declaration (a neutral category plus the language's own kind code, the
+  name, ranges, container and signature) and a per-language extension table keyed by `DeclId`
+  (for Java: modifiers, parameters, supertypes, permits, annotations, Javadoc), with the imports
+  and the package in the same extension; `SymbolId`'s text form per language; the API digest
+  reading the extension. The store's format is bumped (a cache, fnd §6), and goldens change only
+  by renames.
+- **Reuse considered:** to be weighed at intake (a tagged union per language versus a side table;
+  the store's existing codec).
+- **Accept:**
+  - [ ] the neutral declaration names no Java concept, and Java's extension carries what the
+    summary carried (round trip of every summary golden, renamed only)
+  - [ ] the store's format is bumped and an old store is refused and rebuilt
+  - [ ] answers, the javac differential and the query goldens as before; `just bench-store small`
+    and `just bench-syntax small` re-measured
+- **Impact:** the store's format (a cache); summary goldens renamed.
+
+#### IDX-24: The scope facts' home and the references query's reading of imports
+- **Depends on:** IDX-17. **Blocks:** IDX-23 (the same `Import` fields). **Model:** deep.
+  **Size:** M. **Parallel with:** IDX-25.
+- **Cites:** plan §5.6, §6.3; ADR 0014.
+- **Why:** after IDX-17's slice 2, two Java readings stay in shared code. The scope facts
+  (`SiteSyntax`, `SiteForm`, `Around`, produced by `jfl-adapter-java` and read by
+  `jfl-lang-java`) live in `jfl-application`'s `syntax_indexer`, in Java's shape. The references
+  query reads imports as Java does: a type named by an import's qualifiers, and the `module` flag
+  (JEP 511).
+- **Scope:** decide the scope facts' home: `jfl-domain`, or a neutral form with a per-language
+  payload that the language's resolver reads; move the references query's import reading behind
+  `NameResolver`. Adapters never name each other, so the vocabulary stays where both see it.
+- **Reuse considered:** none needed: this moves existing rules behind the existing
+  `NameResolver` port.
+- **Accept:**
+  - [ ] no query of `jfl-application` reads an import's Java flags or a Java scope fact directly
+  - [ ] the `name_resolver` contract suite covers the moved rules, against the fake and Java
+  - [ ] answers, goldens and `just bench-queries small` as before
+- **Impact:** none observable; the port grows.
+
+#### IDX-25: Language-neutral tests of `admit`, `other_languages` and `definition_others`
+- **Depends on:** IDX-17. **Model:** standard. **Size:** M. **Parallel with:** IDX-23, IDX-24.
+- **Cites:** ver §2 (the lowest level that can fail), §5 (contract suites).
+- **Why:** these rules are the core's, not Java's, but their tests sit in `jfl-lang-java`'s
+  `tests/queries.rs`, over Java, since slice 2 moved the file whole. Porting them back over a fake
+  in `jfl-application` needs that file's view-service harness (about 300 lines) and a fake
+  indexer that gives syntax trees; the testkit's fake cannot serve `jfl-application`'s own unit
+  tests, because the testkit links its own copy of the crate.
+- **Reuse considered:** none needed: tests only. They reuse `jfl-lang-java`'s view-service
+  harness and the testkit fakes' shape.
+- **Accept:**
+  - [ ] the tests of `admit`'s allowlist, `other_languages` and `definition_others` run in
+    `jfl-application` over a fake resolver and indexer, every test name kept
+  - [ ] `jfl-lang-java` keeps only the tests that pin Java's rules
+- **Impact:** tests only.
+
+#### IDX-27: The protocol's Java-shaped vocabulary made language-neutral
+- **Depends on:** IDX-17. **Model:** standard. **Size:** M. **Parallel with:** IDX-23, IDX-24,
+  IDX-25.
+- **Cites:** plan §2.1, §2.4, §6.6 (additive protocol changes); ver §4 (goldens); ADR 0014.
+- **Why:** IDX-17's audit of `jfl-protocol` and the LSP mapping found no message that carries a
+  language, but several shaped by Java:
+  - `SymbolKind`'s variants mirror `DeclKind`, so a Go `func` or `struct`, or a Python `def`,
+    needs new variants; `Other` keeps old readers safe.
+  - `SymbolFilter`'s `class`/`method`/`field` grouping.
+  - `DiagnosticSource::Javac`.
+  - `Reason::NoClasspath` and its wording, and `method_ref`.
+  - IDX-16's reason wording ("files in other JVM languages not indexed").
+
+  Each fix is additive, and each is a protocol minor and a golden.
+- **Scope:** a neutral form for each item, or a recorded reason to keep it, added under plan
+  §6.6's rule (old readers stay correct; new variants fall back to `Other`). Golden first for
+  every message, `--json` output and LSP mapping it touches.
+- **Reuse considered:** LSP's own `SymbolKind` set (the mapping's target) before inventing
+  categories.
+- **Accept:**
+  - [ ] each item is neutral, or is kept with its reason written in the card
+  - [ ] the protocol minor is bumped, and an old reader's golden still decodes
+  - [ ] the LSP transcripts and `--json` goldens move only where a wording changed, each change
+    named in the commit
+- **Impact:** protocol (an additive minor); LSP and `--json` goldens.
 
 ### Lane LSP: M1, the LSP carrier
 
@@ -4153,6 +4334,10 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   - [ ] `doc/plugins.md` and the plugin README state the minimum Claude Code version the keys need (`requestTimeout` needs v2.1.288 or later, re-checked against the current plugins reference)
   - [ ] (owner) `claude plugin validate --strict` passes for the LSP plugin
   - [ ] `doc/plugins.md` states the coexistence result and how it was checked
+  - [ ] `.lsp.json`'s `extensionToLanguage` keys equal the registry's indexed extensions
+    (`jfl_application::INDEXED_LANGUAGES`), with a test that fails when the two differ
+  - [ ] `doc/plugins.md` says that a client which attaches jfl to other file types gets, by
+    design, one `not-indexed` information diagnostic per such document (IDX-17 slice 3)
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** distribution.
 
