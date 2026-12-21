@@ -29,12 +29,12 @@ allow = [
 # The allowlist is the plan's, not the graph's: most are not encountered yet.
 unused-allowed-license = "allow"
 
-# A per-crate exception, with its ADR (fnd §7.4). foldhash (Zlib, a permissive licence) is in the
-# graph only as a host build dependency: tree-sitter 0.27.2 declares `serde_json` with the
-# `preserve_order` feature (indexmap, hashbrown, foldhash) in its own [build-dependencies],
-# unconditionally, so no feature choice of ours avoids it; it is never linked into a binary
-# (`cargo tree -e normal -i foldhash` is empty). ADR 0031, amended 2026-11-17 (BENCH-02); IDX-07
-# meets the same crate through jfl-adapter-java.
+# A per-crate exception, with its ADR (fnd §7.4). foldhash (Zlib, a permissive licence) was admitted
+# for tree-sitter 0.27.2, which declared `serde_json` with `preserve_order` (indexmap, hashbrown,
+# foldhash) in its own [build-dependencies]; ADR 0031, amended 2026-11-17 (BENCH-02). tree-sitter
+# 0.27.3 (DEP-05) dropped that build dependency, so no production crate's closure holds foldhash
+# now. It stays in the graph as hashbrown's default hasher under the tool-only jfl-architecture
+# (yaml-rust2's hashlink, serde_norway's indexmap): `cargo tree -i foldhash` ends there alone.
 # inotify and inotify-sys (ISC, a permissive licence equivalent to MIT) are notify's Linux backend,
 # which jfl-adapter-fs's watcher cannot do without (plan §16.2 lists notify, not its backends); ADR
 # 0019, amended 2026-11-18 (IDX-06).
@@ -153,9 +153,14 @@ bypass = [
   { crate = "rayon-core", build-script = "fa31cb198b772600d100a7c403ddedccef637d2e6b2da431fa7f02ca41307fc6" },
   # tree-sitter: compiles the vendored lib.c with `cc` (wasm and bindgen paths are off); jfl-bench's
   # closure, and since IDX-07 jfl-adapter-java's (a production crate: the review is the same file,
-  # checksum unchanged, at the exact pin 0.27.2).
+  # checksum unchanged, at the exact pin 0.27.3 since DEP-05; it also copies one fixed text file,
+  # src/wasm-stdlib/imports.txt, into OUT_DIR. 0.27.3's vendored C runtime changed upstream: GLR
+  # stack merges now compare external scanner states (a no-op for the orchard grammar, which has
+  # no externals), node reuse on reparse is stricter (we never reparse), a zero-width token can
+  # stop the advance loop, and integer types are made explicit; build.rs did not change).
   { crate = "tree-sitter", build-script = "43ca3c9ae1aa23c926c598b62f317edd7d731282e32f071f3cea88d24f450469" },
-  # tree-sitter-java-orchard: compiles the vendored parser.c and scanner.c with `cc`, sets query cfgs.
+  # tree-sitter-java-orchard: compiles the vendored parser.c with `cc` (its build.rs adds scanner.c
+  # only if one exists; 0.5.25 ships none, `EXTERNAL_TOKEN_COUNT 0`), sets query cfgs.
   { crate = "tree-sitter-java-orchard", build-script = "1c8e689d24768981ddd36565e57655216cbe63c9117fc53d03d80973b7f74006" },
   # tree-sitter-language: emits wasm header paths only when TARGET is wasm32-unknown.
   { crate = "tree-sitter-language", build-script = "6d00d018c0917c1561428210e5cf17e87425efd0c989c29fae2c190c0d9b8ad2" },

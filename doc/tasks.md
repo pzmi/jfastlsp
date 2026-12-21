@@ -122,6 +122,7 @@ CLI carrier), **SEM-07** (M4),
 | DEP-02 | Bump similar to 3.2.1 (Dependabot pzmi/jfastlsp#1, re-made as a task commit) | FORMAL-02 | light | S |  | any |
 | DEP-03 | Take the rest of Dependabot's cargo group, raise floors (pzmi/jfastlsp#6, re-made as a task commit) | DEP-02, commit 5c9478e | light | S |  | any |
 | DEP-04 | Bump mise-action, codeql-action and scorecard-action (Dependabot pzmi/jfastlsp#2, re-made as a task commit) | FND-05 | light | S |  | any |
+| DEP-05 | Take the rest of Dependabot's cargo group #7: tree-sitter, tokio, similar (re-made as a task commit) | DEP-03 | light | S |  | any |
 | SEM-01 | Resolver core per DEC-04 | PROJ-05, DEC-04 | deep | L |  | SEM-04 |
 | SEM-02 | Resolver: inferred receivers and generated members | SEM-01 | deep | L |  | SEM-05 |
 | SEM-03 | Exact answers in the envelope; envelope-honesty mutants | SEM-02 | deep | M |  | SEM-05 |
@@ -4248,3 +4249,25 @@ orchestrator checks pinned git dependencies for a release at every ⛳ checkpoin
   - [x] `just check` is green with the commit in place
   - [ ] `just workflows-verify` (pinact's version-comment check, which needs the GitHub API) passes in CI's security job
 - **Impact:** CI only (workflow action pins).
+
+#### DEP-05: Take the rest of Dependabot's cargo group #7: tree-sitter, tokio, similar
+- **Depends on:** DEP-03, which took ignore, blake3, postcard, toml, sha2, yaml-rust2 and regex
+  from the same group. **Trigger:** Dependabot's group pull request pzmi/jfastlsp#7 (ten patch and
+  minor bumps), seven of them already on `main` by DEP-03. **Model:** light. **Size:** S.
+  **Parallel with:** any.
+- **Cites:** fnd §3.6, §7.4; sdlc §5; `deny.toml` `[bans.build]`; ADR 0022 (the parser runtime).
+- Re-make the three bumps DEP-03 left as one signed task commit
+  (`cargo update -p <crate> --precise <version>`, the bot's versions): tree-sitter 0.27.3 (the
+  parser runtime of jfl-adapter-java, exact pin, and jfl-bench), tokio 1.54.2 (jfl-adapter-ipc and
+  composition), similar 3.3.0 (jfl-conformance's divergence diff). Raise each manifest requirement
+  to its locked version. A changed build script is read at the locked version before its SHA-256
+  is re-pinned in `deny.toml`; a vendored C change in the parser runtime is named; the changelogs
+  are read for behaviour that touches us. The javac differential stays exact.
+- **Reuse considered:** none needed: version bumps of crates already chosen.
+- **Accept:**
+  - [x] `Cargo.lock` holds tree-sitter 0.27.3, tokio 1.54.2 and similar 3.3.0, the build `--locked`; the manifests require `=0.27.3` (jfl-adapter-java), `0.27.3` (jfl-bench), `1.54.2` (jfl-adapter-ipc, jfl-composition) and `3.3.0` (jfl-conformance)
+  - [x] tree-sitter's build script is read at 0.27.3 (unchanged, checksum unchanged) and its vendored C change named in `deny.toml`; tokio and similar have no build script; `just check-only deny` passes
+  - [x] foldhash's licence exception says why it stays now that tree-sitter 0.27.3 dropped its `serde_json` build dependency (only the tool-only jfl-architecture reaches it)
+  - [x] `just javac-bindings check` is green and the javac differential tests of jfl-adapter-java pass unchanged
+  - [x] `just check` is green with the commit in place
+- **Impact:** dependency graph (production crates: the Java adapter's parser runtime, the IPC adapter's and composition's tokio).

@@ -1218,12 +1218,12 @@ share a language server (§9.2), which makes the shared daemon the part to build
 | `line-index` | 0.1.2 | MIT OR Apache-2.0 | `jfl-domain`'s tests and benches | UTF-8 ↔ UTF-16; the property-test oracle |
 | `tokio`, `tokio-util` | 1.54, 0.7.20 | MIT | daemon side only | `peer_cred()`, `CancellationToken` |
 | `rustix` | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | `jfl-process`, `jfl-adapter-ipc`, daemon start | safe `setsid`, uid and mode checks; the group kill, `waitid`, pidfd and `poll(2)` of the child runner |
-| `tree-sitter`, `tree-sitter-java-orchard` | 0.27.2, 0.5.25 (2026-11-15) | MIT | `jfl-adapter-java` | C via `cc` |
+| `tree-sitter`, `tree-sitter-java-orchard` | 0.27.3 (DEP-05), 0.5.25 (2026-11-15) | MIT | `jfl-adapter-java` | C via `cc` |
 | `cafebabe`, `zip` | 0.9.0 (then the fix commit, ADR 0023), 9.6.1 | 0BSD, MIT | `jfl-adapter-classfile` | `zip` without default features, `deflate` on |
 | `ristretto_jimage` | =0.35.0 | Apache-2.0 OR MIT | `jfl-adapter-classfile` | `lib/modules`; needs Rust 1.99.1 (FND-10) |
-| `notify`, `ignore` | 8.2.2, 0.4.34 | CC0-1.0 (its Linux backend `inotify`: ISC, a per-crate exception), Unlicense OR MIT | `jfl-adapter-fs` | `notify` 9 when final; `notify-debouncer-mini` not taken (IDX-06, 2026-11-18): its path-keyed map drops the backend's overflow event, its channel is unbounded and it carries `tempfile`; a bounded, coalescing hint queue in `jfl-application` (`hints.rs`) replaces it |
+| `notify`, `ignore` | 8.2.2, 0.4.35 | CC0-1.0 (its Linux backend `inotify`: ISC, a per-crate exception), Unlicense OR MIT | `jfl-adapter-fs` | `notify` 9 when final; `notify-debouncer-mini` not taken (IDX-06, 2026-11-18): its path-keyed map drops the backend's overflow event, its channel is unbounded and it carries `tempfile`; a bounded, coalescing hint queue in `jfl-application` (`hints.rs`) replaces it |
 | `mimalloc` | 0.1.52 (libmimalloc-sys 0.1.49, mimalloc v3) | MIT | `jfl-composition`, Linux only | the global allocator, `override` (tree-sitter's C allocates through it) and `no_thp`, no default features; IDX-19 measured it: a cold full index of medium 0.2–0.3 s faster for about 25 MiB more RSS (`doc/bench/README.md`). Linux only: every measurement was made there, and on macOS `override` would replace the default malloc zone untested; macOS opts in after a `macos.yml` run |
-| `rusqlite` (bundled), `fst`, `postcard`, `blake3` | 0.43.0, 0.4.7, 1.1.3, 1.8.7 | MIT, Unlicense OR MIT, MIT OR Apache-2.0, CC0-1.0 OR Apache-2.0 | `jfl-adapter-store` | tier by DEC-03 |
+| `rusqlite` (bundled), `fst`, `postcard`, `blake3` | 0.43.0, 0.4.7, 1.2.0, 1.8.9 | MIT, Unlicense OR MIT, MIT OR Apache-2.0, CC0-1.0 OR Apache-2.0 | `jfl-adapter-store` | tier by DEC-03 |
 | `scip` | 0.10.0 | Apache-2.0 | `jfl-oracle`, SEM-08 | pins `protobuf` =3.7.2 exactly |
 | `clap`, `serde`, `serde_json`, `schemars`, `camino`, `thiserror`, `anyhow` | 4.6, 1, 1, 1.2, 1.2, 2, 1 | MIT OR Apache-2.0 (schemars MIT) | CLI, protocol | `anyhow` only in binaries and tools |
 | `tracing`, `tracing-subscriber`, `tracing-appender` | 0.1.44, 0.3.23, 0.2.5 | MIT | composition | the LSP proxy never logs to stdout |

@@ -150,11 +150,12 @@ jfl-adapter-fs = { ignore = ["default"], libc = [], notify = ["default"], rustix
 jfl-adapter-git = { libc = [] }
 
 jfl-bench = { blake3 = ["default"], ignore = ["default"], rayon = ["default"], serde = ["default", "derive"], serde_json = ["default"], toml = ["default"], tree-sitter = ["default"], tree-sitter-java-orchard = ["default"] }
-# jfl-adapter-java (IDX-07, ADR 0022 as amended 2026-11-17): tree-sitter 0.27.2 (MIT; its vendored C
+# jfl-adapter-java (IDX-07, ADR 0022 as amended 2026-11-17): tree-sitter 0.27.3 (MIT; its vendored C
 # runtime, compiled by its build script with `cc`) and tree-sitter-java-orchard 0.5.25 (MIT; the
-# generated parser.c and scanner.c, compiled the same way), both pinned exactly (`=`); default
-# features only (tree-sitter's `std`; no wasm, no bindgen). Wrapped to this crate and jfl-bench in
-# deny.toml; their build scripts are reviewed there.
+# generated parser.c, compiled the same way; its build script adds scanner.c only if one exists, and
+# 0.5.25 ships none), both pinned exactly (`=`); default features only (tree-sitter's `std`; no
+# wasm, no bindgen). Wrapped to this crate and jfl-bench in deny.toml; their build scripts are
+# reviewed there.
 jfl-adapter-java = { tree-sitter = ["default"], tree-sitter-java-orchard = ["default"] }
 # jfl-adapter-store (IDX-08, ADR 0025): blake3 (CC0-1.0 OR Apache-2.0; its build script compiles its
 # vendored C and assembly, reviewed in deny.toml for jfl-bench at the same version) for the key
