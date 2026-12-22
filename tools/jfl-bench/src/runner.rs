@@ -68,7 +68,7 @@ pub fn run(args: &Args, drop: &dyn CacheDrop) -> Result<Report> {
     let driven: &[&str] = match args.suite.kind {
         Kind::RgFloor => &["rg", "hyperfine"],
         Kind::KmpLsp => &["hyperfine"],
-        Kind::E1 | Kind::Incremental | Kind::Jdtls | Kind::JflLsp => &[],
+        Kind::E1 | Kind::Incremental | Kind::Jdtls | Kind::JflLsp | Kind::JflWorktrees => &[],
     };
     for tool in driven {
         if machine::find_on_path(tool).is_some_and(|p| machine::is_shim(&p)) {
@@ -158,6 +158,30 @@ pub fn run(args: &Args, drop: &dyn CacheDrop) -> Result<Report> {
                 .as_ref()
                 .context("jdtls suite without [jdtls]")?;
             let (m, slots) = jdtls_suite(args, j, &mut notes)?;
+            query_slots = slots;
+            m
+        }
+        Kind::JflWorktrees => {
+            let w = args
+                .suite
+                .jfl_worktrees
+                .as_ref()
+                .context("jfl-worktrees suite without [jfl_worktrees]")?;
+            let jfl = args.jfl.clone().context("no jfl binary: pass --jfl PATH")?;
+            let run = &args.suite.run;
+            let (m, slots) = crate::worktrees::worktrees_suite(
+                &crate::jfl::JflRun {
+                    size: &args.size,
+                    root: &args.corpus_root,
+                    jfl: &jfl,
+                    scratch: &args.scratch,
+                    warmup: run.warmup,
+                    runs: run.runs,
+                    seed: run.seed,
+                },
+                w,
+                &mut notes,
+            )?;
             query_slots = slots;
             m
         }

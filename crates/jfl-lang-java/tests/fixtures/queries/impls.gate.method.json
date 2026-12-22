@@ -1,0 +1,30 @@
+{
+  "schema_version": {
+    "major": 1,
+    "minor": 0
+  },
+  "position_encoding": "utf-16",
+  "query": {
+    "op": "impls",
+    "uri": "file:///w/m/src/main/java/com/acme/billing/Billing.java",
+    "line": 11,
+    "col": 20
+  },
+  "view": {
+    "worktree": "file:///w/m",
+    "head": null,
+    "generation": 1
+  },
+  "target": {
+    "symbol": "com.acme.billing.Billing#charge(Money)",
+    "status": "exact"
+  },
+  "exact": [],
+  "possible": [],
+  "complete": true,
+  "incomplete_because": [],
+  "freshness": {
+    "synced_at": 1800000000000,
+    "pending_events": 0
+  }
+}

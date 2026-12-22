@@ -184,7 +184,7 @@ bench-corpus size="small" cache="":
 # `just bench kmp-lsp medium`, `just bench jdtls fixture`, `just bench jfl-lsp medium`,
 # `just bench path/to/suite.toml small`. Fetches what the suite needs first: the corpus (and its
 # commit pairs for `incremental`), the pinned kmp-lsp build or the pinned jdtls, or builds `jfl`
-# (release) for `jfl-lsp`; `fixture` is the synthetic project in tools/jfl-bench.
+# (release) for `jfl-lsp` and `jfl-worktrees`; `fixture` is the synthetic project in tools/jfl-bench.
 bench suite="rg-floor" corpus="small" out="target/bench": _preflight (_require "hyperfine") (_require "rg")
     #!/usr/bin/env bash
     set -euo pipefail
@@ -199,7 +199,7 @@ bench suite="rg-floor" corpus="small" out="target/bench": _preflight (_require "
     case "$suite" in
       kmp-lsp) bash scripts/kmp-lsp-fetch.sh ;;
       jdtls) bash scripts/jdtls-fetch.sh ;;
-      jfl-lsp)
+      jfl-lsp|jfl-worktrees)
         {{cargo}} build --locked --release --bin jfl
         extra=(--jfl "${CARGO_TARGET_DIR:-target}/release/jfl") ;;
     esac

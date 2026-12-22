@@ -1,5 +1,6 @@
-//! `jfl daemon` for this crate's own tests (`tests/daemon.rs`): the same entry the `jfl` binary
-//! calls, `daemon [--state-dir DIR] [--notify PATH] [--idle-timeout SECONDS]`. A bin of this crate
+//! `jfl daemon` and `jfl lsp` for this crate's own tests (`tests/daemon.rs`, `tests/m1_gate.rs`):
+//! the same entries the `jfl` binary calls, `daemon [--state-dir DIR] [--notify PATH]
+//! [--idle-timeout SECONDS]` and `lsp [--state-dir DIR] [--idle-timeout SECONDS]`. A bin of this crate
 //! because only a crate's own tests get a bin's path (`CARGO_BIN_EXE_*`), and composition's tests
 //! cannot depend on `jfl-cli` (ARCH-forbidden-dev-edge); no release artefact ships it.
 //!
@@ -14,6 +15,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use jfl_adapter_ipc::Call;
+use jfl_composition::daemon::lsp::{self, LspConfig};
 use jfl_composition::daemon::service::{Context, Service, Working};
 use jfl_composition::daemon::views::Views;
 use jfl_composition::daemon::{DaemonConfig, limits, ports, run};
@@ -71,6 +73,13 @@ fn main() -> ExitCode {
                     ExitCode::from(1)
                 }
             },
+            Err(why) => {
+                eprintln!("{why}");
+                ExitCode::from(2)
+            }
+        },
+        Some((command, rest)) if command == "lsp" => match LspConfig::from_args(rest) {
+            Ok(config) => ExitCode::from(lsp::run(&config)),
             Err(why) => {
                 eprintln!("{why}");
                 ExitCode::from(2)

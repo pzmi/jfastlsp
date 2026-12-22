@@ -1,0 +1,141 @@
+{
+  "schema_version": {
+    "major": 1,
+    "minor": 0
+  },
+  "position_encoding": "utf-16",
+  "query": {
+    "op": "refs",
+    "uri": "file:///w/m/src/main/java/com/acme/refs/Tally.java",
+    "line": 3,
+    "col": 14
+  },
+  "view": {
+    "worktree": "file:///w/m",
+    "head": null,
+    "generation": 1
+  },
+  "target": {
+    "symbol": "com.acme.refs.Tally",
+    "status": "exact"
+  },
+  "exact": [],
+  "possible": [
+    {
+      "uri": "file:///w/m/src/main/java/com/acme/refs/Audit.java",
+      "range": [
+        3,
+        20,
+        3,
+        25
+      ],
+      "reason": "name_and_arity",
+      "why": "matched by name and arity (not proved)"
+    },
+    {
+      "uri": "file:///w/m/src/main/java/com/acme/refs/Audit.java",
+      "range": [
+        5,
+        8,
+        5,
+        13
+      ],
+      "reason": "name_and_arity",
+      "why": "matched by name and arity (not proved)"
+    },
+    {
+      "uri": "file:///w/m/src/main/java/com/acme/refs/Audit.java",
+      "range": [
+        10,
+        19,
+        10,
+        24
+      ],
+      "reason": "name_and_arity",
+      "why": "matched by name and arity (not proved)"
+    },
+    {
+      "uri": "file:///w/m/src/main/java/com/acme/refs/Audit.java",
+      "range": [
+        14,
+        13,
+        14,
+        18
+      ],
+      "reason": "name_and_arity",
+      "why": "matched by name and arity (not proved)"
+    },
+    {
+      "uri": "file:///w/m/src/main/java/com/acme/refs/Clerk.java",
+      "range": [
+        9,
+        18,
+        9,
+        23
+      ],
+      "reason": "name_and_arity",
+      "why": "matched by name and arity (not proved)"
+    },
+    {
+      "uri": "file:///w/m/src/main/java/com/acme/refs/Clerk.java",
+      "range": [
+        9,
+        36,
+        9,
+        41
+      ],
+      "reason": "name_and_arity",
+      "why": "matched by name and arity (not proved)"
+    },
+    {
+      "uri": "file:///w/m/src/main/java/com/acme/refs/Clerk.java",
+      "range": [
+        23,
+        33,
+        23,
+        38
+      ],
+      "reason": "name_and_arity",
+      "why": "matched by name and arity (not proved)"
+    },
+    {
+      "uri": "file:///w/m/src/main/java/com/acme/refs/Clerk.java",
+      "range": [
+        24,
+        17,
+        24,
+        22
+      ],
+      "reason": "name_and_arity",
+      "why": "matched by name and arity (not proved)"
+    },
+    {
+      "uri": "file:///w/m/src/main/java/com/acme/refs/Clerk.java",
+      "range": [
+        24,
+        32,
+        24,
+        37
+      ],
+      "reason": "method_reference",
+      "why": "method reference, matched by name"
+    },
+    {
+      "uri": "file:///w/m/src/main/java/com/acme/refs/Tally.java",
+      "range": [
+        11,
+        8,
+        11,
+        12
+      ],
+      "reason": "name_and_arity",
+      "why": "matched by name and arity (not proved)"
+    }
+  ],
+  "complete": true,
+  "incomplete_because": [],
+  "freshness": {
+    "synced_at": 1800000000000,
+    "pending_events": 0
+  }
+}

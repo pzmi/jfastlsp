@@ -348,12 +348,12 @@ pub fn compare(a: &Report, b: &Report, band_pct: f64) -> Vec<Delta> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
 
-    fn report(metrics: Vec<Metric>) -> Report {
+    pub(crate) fn report(metrics: Vec<Metric>) -> Report {
         Report {
             schema: 1,
             suite: "rg-floor".to_string(),

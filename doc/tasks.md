@@ -112,6 +112,7 @@ CLI carrier), **SEM-07** (M4),
 | IDX-25 | Language-neutral tests of `admit`, `other_languages` and `definition_others` over a fake in `jfl-application` (IDX-17's remains) | IDX-17 | standard | M |  | IDX-23, IDX-24 |
 | IDX-27 | The protocol's Java-shaped vocabulary made language-neutral: `SymbolKind`, `SymbolFilter`, `DiagnosticSource::Javac`, `Reason` wording (IDX-17's audit) | IDX-17 | standard | M |  | IDX-23, IDX-24, IDX-25 |
 | IDX-28 | A watch's `try_next` off the daemon's runtime thread: `settle` and the mount-table read (IDX-22's review) | IDX-22 | standard | S |  | IDX-23, IDX-24, IDX-25, IDX-27 |
+| IDX-29 | Summaries shared in memory between worktrees (over plan §1.7, LSP-06) | IDX-18 | deep | M |  | any |
 | LSP-01 | LSP adapter on `lsp-server` and the LSP conformance harness | IDX-03; started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton | deep | L |  | IDX-09, IDX-10 |
 | LSP-02 | `jfl lsp`: lifecycle, encodings, document sync, deadlines | LSP-01, IDX-12 | deep | L |  | IDX-11 |
 | LSP-03 | Navigation methods (`referencesMode` default `superset`, DEC-06) | LSP-02, IDX-11 | standard | L |  | LSP-04 |
@@ -120,7 +121,8 @@ CLI carrier), **SEM-07** (M4),
 | LSP-07 | `references` list sizes: a limit, `possible` by proximity, the client's handling | LSP-03 | standard | M |  | LSP-04, LSP-05 |
 | LSP-08 | `textDocument/implementation`: a limit for long lists | LSP-07, DEC-06's first half | standard | S |  | any |
 | LSP-09 | Say it over LSP when a `references` or `implementation` list missed sites | LSP-07 | standard | S |  | any |
-| LSP-06 | M1 gate suite and the blocking bench gate | LSP-03, LSP-04, LSP-05, LSP-07, IDX-19, IDX-21, IDX-22 | deep | M | ⛳ | — |
+| LSP-10 | `workspace/symbol` without a rescan of the worktree on every request (over plan §1.7, LSP-06) | LSP-03 | deep | S |  | any |
+| LSP-06 | M1 gate suite and the blocking bench gate | BENCH-04, LSP-03, LSP-04, LSP-05, LSP-07, IDX-19, IDX-21, IDX-22 | deep | M | ⛳ | — |
 | IDX-13 | `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls` | LSP-06 | standard | M |  | — |
 | IDX-14 | CLI plugin, skill, `AGENTS.md` and cloud setup | IDX-13 | standard | M |  | — |
 | IDX-15 | M2 gate: the CLI carrier | IDX-14 | standard | M | ⛳ | — |
@@ -1156,6 +1158,7 @@ dispatch jobs or `(owner)` items.
 - **Accept:**
   - [ ] a dispatch run stores its results in the history
   - [ ] a planted 20 % slowdown in a test suite raises the alert and fails `bench-gate` after the rerun; a one-off slow run that does not reproduce passes
+  - [ ] before the gate blocks (LSP-06), an A/A run on the runner class is green: `bench-gate` over unchanged code, several times, with no metric failing (`doc/eval/m1.md`: with single-shot metrics it fails 82 % of the time in the sandbox)
   - [ ] `just check` and `land.sh` do not run `bench-gate` (a test over the `justfile` dump)
   - [ ] zizmor and actionlint clean on `bench.yml`
   - [ ] (owner) the `gh-pages` branch allowed for GitHub Pages, if the owner wants the charts published
@@ -4131,6 +4134,25 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   exercise no large settle or mount table on the request path, and their before/after
   differences were noise. None on the protocol.
 
+#### IDX-29: Summaries shared in memory between worktrees
+- **Depends on:** IDX-18. **Model:** deep. **Size:** M. **Parallel with:** any.
+- **Cites:** plan §1.7, §4.6, §5.4, §5.5; ADR 0031.
+- **Why:** LSP-06 measured an extra worktree at the same commit at 90 MiB (94 MB) on medium, against
+  50 MB, and 474 MiB (497 MB) on large, where ten took the daemon to 5.2 GiB (5.6 GB); one large view
+  peaks at 587 MiB (616 MB), against the syntax tier's 250 MB. The store shares summaries by content on disk, but `SummaryStore::get`
+  decodes a new `FileSummary` for each view, and each view has its own name tables (54 and 20 MiB
+  on medium, `doc/bench/README.md`).
+- Profile first (what one large view holds beyond its summaries and tables), then share: one decoded
+  summary per key while any view holds it; the name tables of a view as a difference from
+  another's, if the summaries alone do not reach the row.
+- **Reuse considered:** `std::sync::Weak` in a map by `SyntaxKey` rather than a cache crate: the views
+  are the owners, so there is nothing to evict.
+- **Accept:**
+  - [ ] two views at one commit hold one summary per key (test), and a view closed frees what only it held
+  - [ ] `just bench jfl-worktrees medium`: `rss_per_worktree/10` under 50 MB (47.7 MiB, the unit it reports)
+  - [ ] the large tier's RSS explained part by part, and within 250 MB or put to the owner
+- **Impact:** speed (memory).
+
 ### Lane LSP: M1, the LSP carrier
 
 The first carrier (ADR 0034): the engine of lane IDX reaches agents through `jfl lsp` and the LSP
@@ -4720,8 +4742,27 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   - [ ] plan §2.5's limit and the LSP plugin's skill say what is then true
 - **Impact:** LSP capabilities (references, implementation).
 
+#### LSP-10: `workspace/symbol` without a rescan
+- **Depends on:** LSP-03. **Model:** deep. **Size:** S. **Parallel with:** any.
+- **Cites:** plan §1.7, §4.3; ADR 0007, ADR 0014.
+- **Why:** LSP-06 measured `workspace/symbol` at p95 378 ms on large and 107 ms on medium, against
+  50 ms on large. `jfl/symbols` binds its view through `WORKSPACE_PROBE`, a name no index holds;
+  `ViewRegistry::request_start` finds no entry that proves it unchanged, so every request marks it
+  dirty and waits for a new generation. Each request publishes two: the build for the dirty path
+  finds it inadmissible and asks for a rescan, which lists the whole worktree and publishes again.
+  The search is about 10 ms of it.
+- A request that names no file: bound to the view, its `HEAD` and index stat'ed and its cookie waited
+  for as any other's, with no file to prove. The views model first (ADR 0007): what certifies such a
+  request is a change of its rule.
+- **Reuse considered:** the registry's own pin and cookie.
+- **Accept:**
+  - [ ] the views model, its scenario and the driver first; a workspace-symbol request on an unchanged view publishes no generation (test)
+  - [ ] a file created, edited or removed before the request is in the answer, or the answer is incomplete
+  - [ ] `just bench jfl-lsp large`: `symbol/p95` within 50 ms
+- **Impact:** speed.
+
 #### LSP-06: ⛳ M1 gate suite and the blocking bench gate
-- **Depends on:** LSP-03, LSP-04, LSP-05, LSP-07, IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), IDX-22 (a mount inside a watched view, a known `complete=true` hole, orchestrator 2026-12-21). DEC-06's first half, the `referencesMode` default, is decided (2026-12-21) and no longer waits on this card's E0 rerun, nor this card on it. **Model:** deep. **Size:** M. **Parallel with:** none.
+- **Depends on:** BENCH-04 (the workflow, its runner class and its history; found missing 2026-12-22), LSP-03, LSP-04, LSP-05, LSP-07, IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), IDX-22 (a mount inside a watched view, a known `complete=true` hole, orchestrator 2026-12-21). DEC-06's first half, the `referencesMode` default, is decided (2026-12-21) and no longer waits on this card's E0 rerun, nor this card on it. **Model:** deep. **Size:** M. **Parallel with:** none.
 - **Cites:** plan §1.7, §10.1; ver §7.2, §10, §11; ADR 0014, ADR 0017, ADR 0031, ADR 0034.
 - The M1 gate as tests, through `jfl lsp` (ADR 0034): the envelope on 50 golden cases (protocol
   goldens, and their LSP mapping); the completeness mutation test adding a caller in each module
@@ -4735,17 +4776,35 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   that regresses by more than 10 % on its fixed runner class fails the run on `main`, and a red
   `bench-gate` is fixed like red CI. It stays out of `ci.yml`, `check` and `land.sh` (fnd §9).
   `doc/eval/m1.md` lists the gate items and their tests.
+- **Slice 1 (2026-12-22): the gate as tests, the M1 rows measured, the gate's comparison.**
+  - `crates/jfl-composition/tests/m1_gate.rs` asks a real daemon through its protocol and through
+    `jfl lsp`; no wrong `complete=true` was found. The completeness oracle adds a use in each module of
+    `tools/jfl-bench`'s multi-module fixture, the only one until PROJ's.
+  - `jfl-bench` gains the `jfl-worktrees` suite, the other operations and the settle in `jfl-lsp`,
+    and `gate`, the comparison `bench-gate` will run.
+  - **Three rows of plan §1.7 are over budget here** (`doc/eval/m1.md`): `workspace/symbol` (LSP-10), and
+    the memory of an extra worktree and of the large tier (IDX-29).
+  - **`bench-gate` is not switched on:** BENCH-04 has not built `bench.yml`, and with today's metrics
+    the 10 % rule fails unchanged code in 82 % of comparisons on this VM.
+- **Remains:** BENCH-04 (which this card needs and did not name), then the planted regression and the
+  cold rows on its runner; LSP-10 and IDX-29, or the owner's word on their budgets; the (owner)
+  items, their steps in `doc/eval/m1.md`.
+- **Reuse considered:** the goldens of IDX-10, the oracle of IDX-11 and the transcript client of LSP-01,
+  extended; `jfl-bench compare`'s band has no direction, history or rerun, so `gate` is its own.
 - **Accept:**
-  - [ ] every automatable gate item has a passing test named in `doc/eval/m1.md`
+  - [x] every automatable gate item has a passing test named in `doc/eval/m1.md`
   - [ ] `bench-gate` blocks on `main` and fails a planted 20 % regression that reproduces; the M1 rows of plan §1.7 measured, with the reference-machine run (owner) where the sandbox differs
-  - [ ] the full syntax index after a page-cache drop on the bench runner: medium within 2.5 s, confirming IDX-19's sandbox median (2,289 ms, 8 % headroom), and large measured against its 13 s (IDX-19 projects 8.4 to 14 s)
+  - [ ] the full syntax index after a page-cache drop on the bench runner: medium within 2.5 s, confirming IDX-19's sandbox median (2,289 ms, 8 % headroom), and large measured against its 13 s (IDX-19 projects 8.4 to 14 s). In the sandbox, 2026-12-22,
+    medians of three: medium 2,171 ms, large 11,847 ms (one of three 13,122); the runner's are open
   - [ ] (owner) a real Claude Code smoke test with shell edits across 3 worktrees using the LSP plugin,
     recording whether Claude Code declares `textDocument.publishDiagnostics` in its `initialize`
     (LSP-04's open question; else `jfl lsp` pushes it no diagnostics; `doc/plugins.md`, LSP-05's
     owner step 2)
-  - [ ] the large tier's request queued behind a cold open's settle, measured through `jfl lsp`
+  - [x] the large tier's request queued behind a cold open's settle, measured through `jfl lsp`
     against the LSP plugin's `requestTimeout` of 10 s (plan §2.6, LSP-05's "Left"; medium's settle
-    is 2.45 s, IDX-19); over it, the plan's timeout or the settle changes, by the owner's call
+    is 2.45 s, IDX-19); over it, the plan's timeout or the settle changes, by the owner's call (at most 0.54 s of the 10 s
+    on large, in the sandbox, for a hover, the only request timed: a request waits behind one slice of the settle, not all of it;
+    `just bench jfl-lsp large`'s `settle_request_max_ms`)
   - [ ] (owner) the E0 task subset rerun once with the LSP plugin, three ways: `exact`, `superset` whole (`referencesLimit` 0), and `superset` with `referencesLimit` 50, the default; optionally a fourth at 100 (each set through `initializationOptions`); aggregates in `doc/eval/m1.md` and the numbers in `doc/eval/e0-results.md`. It confirms DEC-06's first half, or reopens it by that card's criteria: failures are traced to whether the missed site was beyond the cut
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** none.

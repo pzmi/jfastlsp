@@ -105,24 +105,26 @@ fn should_name_the_fetch_command_when_the_corpus_is_not_checked_out() {
     assert!(stderr.contains("bench-corpus.sh fetch small"), "{stderr}");
 }
 
+/// A report of one metric at `value` ms.
+fn report(value: f64) -> String {
+    serde_json::json!({
+        "schema": 1, "suite": "s",
+        "corpus": {"size": "small", "repo": "r", "commit": "c", "java_files": 1},
+        "machine": {"cpu_model": "x", "logical_cpus": 1, "ram_mib": null, "os": "o", "kernel": "k",
+                    "arch": "a", "disk": null, "tools": {}, "commit": "c", "dirty": false},
+        "build": {"profile": "bench-tool", "debug_assertions": false, "toolchain": "1.97.0"}, "queries": [],
+        "config": {"runs": 1, "warmup": 0, "seed": 1},
+        "metrics": [{"name": "s/small/m", "unit": "ms", "better": "smaller", "value": value,
+                     "stat": "1 run", "runs": [value], "spread_pct": null}],
+        "notes": []
+    })
+    .to_string()
+}
+
 #[test]
 fn should_fail_in_strict_mode_only_when_a_metric_is_outside_the_band() {
     // given: two reports differing by 50 % in one metric
     let dir = Dir::new("cli-compare").unwrap();
-    let report = |value: f64| {
-        serde_json::json!({
-            "schema": 1, "suite": "s",
-            "corpus": {"size": "small", "repo": "r", "commit": "c", "java_files": 1},
-            "machine": {"cpu_model": "x", "logical_cpus": 1, "ram_mib": null, "os": "o", "kernel": "k",
-                        "arch": "a", "disk": null, "tools": {}, "commit": "c", "dirty": false},
-            "build": {"profile": "bench-tool", "debug_assertions": false, "toolchain": "1.97.0"}, "queries": [],
-            "config": {"runs": 1, "warmup": 0, "seed": 1},
-            "metrics": [{"name": "s/small/m", "unit": "ms", "better": "smaller", "value": value,
-                         "stat": "1 run", "runs": [value], "spread_pct": null}],
-            "notes": []
-        })
-        .to_string()
-    };
     let (a, b) = (dir.path().join("a.json"), dir.path().join("b.json"));
     std::fs::write(&a, report(100.0)).unwrap();
     std::fs::write(&b, report(150.0)).unwrap();
@@ -187,4 +189,35 @@ fn should_ignore_a_global_gitignore_and_parent_ignore_files_when_listing() {
     // then: only the checkout's own .gitignore applies (Local.java); the other three are listed
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(v["files"], 3, "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
+fn should_fail_the_gate_only_when_a_planted_slowdown_is_in_both_runs() {
+    // given: a baseline, a run and a rerun 20 % slower, and one 6 % slower
+    let dir = Dir::new("cli-gate").unwrap();
+    let file = |name: &str, value: f64| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, report(value)).unwrap();
+        path.to_str().unwrap().to_string()
+    };
+    let base = format!("{},{}", file("old.json", 100.0), file("older.json", 102.0));
+    let (slow, again, calm) = (
+        file("slow.json", 122.0),
+        file("again.json", 121.0),
+        file("calm.json", 106.0),
+    );
+    let gate = |runs: &[&str]| run(&[&["gate", "--base", &base], runs].concat()).unwrap();
+    // when
+    let (alert_ok, _, alert) = gate(&[&slow]);
+    let (planted_ok, stdout, planted) = gate(&[&slow, &again]);
+    let (once_ok, _, _) = gate(&[&slow, &calm]);
+    let (calm_ok, _, _) = gate(&[&calm]);
+    // then
+    assert!(
+        !alert_ok && alert.contains("run the suite again"),
+        "{alert}"
+    );
+    assert!(!planted_ok && planted.contains("in both runs"), "{planted}");
+    assert!(stdout.contains("s/small/m"), "{stdout}");
+    assert!(once_ok && calm_ok);
 }

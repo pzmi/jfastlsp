@@ -8,7 +8,8 @@
 //! reviewed before it passes. A deliberate change deletes the golden, reruns, reviews the new file
 //! and moves its line in `fixtures.lock` (`just fixtures-lock`).
 //!
-//! Used by `jfl-application`'s `tests/queries.rs`.
+//! Used by `jfl-lang-java`'s `tests/queries.rs`; `jfl-composition`'s `tests/m1_gate.rs` asks a real
+//! daemon and `jfl lsp` the same questions.
 
 use std::path::Path;
 
@@ -52,6 +53,24 @@ pub fn references(
 ) -> Result<String, String> {
     let query = Query {
         op: Operation::Refs,
+        uri: DocumentUri::from(uri),
+        line: position.line(),
+        col: position.column(),
+    };
+    pretty(serde_json::to_string_pretty(&WireEnvelope::from_domain(
+        envelope,
+        Some(query),
+    )))
+}
+
+/// The `jfl/implementations` result of `envelope`, asked at `position` of `uri`.
+pub fn implementations(
+    envelope: &Envelope,
+    uri: &FileUri,
+    position: Position,
+) -> Result<String, String> {
+    let query = Query {
+        op: Operation::Impls,
         uri: DocumentUri::from(uri),
         line: position.line(),
         col: position.column(),

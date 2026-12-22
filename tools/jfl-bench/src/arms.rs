@@ -489,7 +489,7 @@ fn position(site: &Site) -> Value {
 }
 
 /// The four operations at a site: method and params.
-fn operations(site: &Site) -> [(&'static str, &'static str, Value); 4] {
+pub(crate) fn operations(site: &Site) -> [(&'static str, &'static str, Value); 4] {
     let mut refs = position(site);
     if let Some(m) = refs.as_object_mut() {
         m.insert("context".into(), json!({"includeDeclaration": false}));

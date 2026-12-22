@@ -19,6 +19,10 @@ pub const BUILTIN: &[(&str, &str)] = &[
     ("kmp-lsp", include_str!("../suites/kmp-lsp.toml")),
     ("jdtls", include_str!("../suites/jdtls.toml")),
     ("jfl-lsp", include_str!("../suites/jfl-lsp.toml")),
+    (
+        "jfl-worktrees",
+        include_str!("../suites/jfl-worktrees.toml"),
+    ),
 ];
 
 /// What a suite does.
@@ -37,6 +41,8 @@ pub enum Kind {
     Jdtls,
     /// The built `jfl lsp` over LSP, from a fresh state directory (LSP-02).
     JflLsp,
+    /// Freshness lag and the marginal cost of linked worktrees through `jfl lsp` (LSP-06).
+    JflWorktrees,
 }
 
 /// Repetition knobs shared by every suite.
@@ -161,6 +167,18 @@ pub struct JflLsp {
     pub diagnostics: usize,
 }
 
+/// The `jfl-worktrees` suite's knobs.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JflWorktrees {
+    /// Types picked by seed; each is asked about at a use in another file.
+    pub sites: usize,
+    /// The session's deadline (`timeout`), seconds.
+    pub deadline_secs: u64,
+    /// The numbers of open worktrees to report at, ascending.
+    pub counts: Vec<usize>,
+}
+
 /// One suite.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -186,6 +204,8 @@ pub struct Suite {
     pub jdtls: Option<Jdtls>,
     /// `jfl-lsp` only.
     pub jfl_lsp: Option<JflLsp>,
+    /// `jfl-worktrees` only.
+    pub jfl_worktrees: Option<JflWorktrees>,
 }
 
 impl Suite {
@@ -222,6 +242,11 @@ impl Suite {
             ("[kmp]", self.kmp.is_some(), Kind::KmpLsp),
             ("[jdtls]", self.jdtls.is_some(), Kind::Jdtls),
             ("[jfl_lsp]", self.jfl_lsp.is_some(), Kind::JflLsp),
+            (
+                "[jfl_worktrees]",
+                self.jfl_worktrees.is_some(),
+                Kind::JflWorktrees,
+            ),
         ];
         if let Some((section, _, owner)) = sections
             .iter()
@@ -288,6 +313,19 @@ impl Suite {
                 {
                     return Err(BenchError::new(
                         "suite: [jfl_lsp] needs sites >= 1 and a deadline",
+                    ));
+                }
+            }
+            Kind::JflWorktrees => {
+                if let Some(w) = &self.jfl_worktrees
+                    && (w.sites == 0
+                        || w.deadline_secs == 0
+                        || w.counts.is_empty()
+                        || w.counts.contains(&0)
+                        || !w.counts.is_sorted())
+                {
+                    return Err(BenchError::new(
+                        "suite: [jfl_worktrees] needs sites >= 1, a deadline and ascending counts >= 1",
                     ));
                 }
             }

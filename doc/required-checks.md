@@ -136,7 +136,8 @@ Not in `required`:
 | `formal.yml` | weekly, dispatch | `just formal-verify <model> <part>`, one job per model of `formal/models.toml` and part: `apalache` (Apalache's bounded verification; a JVM per model, so outside `check`) and `simulation` (the Quint simulations), each with the job's 60 minutes to itself (IDX-09e); `crates/jfl-conformance/tests/models.rs` keeps the matrix equal to the registry and the parts to xtask's (FORMAL-01) |
 
 Planned: `bench.yml` (the corpus suites on one fixed runner class, history upload, and its
-`bench-gate` job, which blocks `main` from LSP-06, the M1 gate (ADR 0034): red there is fixed like red CI; it is kept out
+`bench-gate` job, which is to block `main` from M1 (ADR 0034; not yet: BENCH-04 builds it, and
+`doc/eval/m1.md` says what must hold first): red there is fixed like red CI; it is kept out
 of `ci.yml` because wall times are comparable only on one runner class, fnd §9), `fuzz.yml` (nightly), `mutation.yml` (weekly), `release.yml`
 (tags). A red run of any of them is reported to the owner and fixed as a task (fnd §7.1).
 

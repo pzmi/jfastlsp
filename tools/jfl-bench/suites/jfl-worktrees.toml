@@ -1,0 +1,19 @@
+# Agents' worktrees through the built `jfl lsp` (LSP-06, plan §1.7): linked worktrees of the corpus
+# checkout under its `.claude/worktrees/`, made at its pin and removed at the end (the checkout's own
+# files are never edited). For each worktree, the time to its first answer and to its whole index;
+# at each of `counts` open worktrees, the daemon's RSS per worktree over the checkout alone. Then
+# freshness lag, `runs` edits of each target in one worktree: from the end of a write on disk to the
+# reply that shows it, asked in the edited file and from another file.
+name = "jfl-worktrees"
+description = "Freshness lag after a disk edit, and the time and daemon RSS of 1, 3 and 10 linked worktrees, through jfl lsp."
+kind = "jfl-worktrees"
+
+[run]
+warmup = 1
+runs = 10
+seed = 1
+
+[jfl_worktrees]
+sites = 20
+deadline_secs = 900
+counts = [1, 3, 10]

@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use crate::corpus;
 use crate::e1::{self, Stage};
 use crate::error::{BenchError, Context, Result};
+use crate::gate;
 use crate::incremental;
 use crate::machine;
 use crate::queries;
@@ -32,8 +33,11 @@ usage: jfl-bench <command>
       --jdtls-home DIR     the jdtls arm's verified install (default: scripts/jdtls-fetch.sh's)
       --trusted-build      let the jdtls arm import a corpus checkout's Gradle build (never in the
                            sandbox: a bench.yml dispatch job or the owner)
-      --jfl PATH           the jfl-lsp suite's `jfl` binary (a release build)
+      --jfl PATH           the jfl-lsp and jfl-worktrees suites' `jfl` (a release build)
   compare A.json B.json  per-metric change between two reports [--band PCT, default 20] [--strict]
+  gate --base OLD.json[,OLD.json...] NEW.json [RERUN.json]
+                         fail on a metric more than 10 % worse than the median of the old reports of
+                         its runner class, in both runs when a rerun is given (bench-gate, BENCH-04)
   parse ROOT             the E1 pipeline once, one JSON line [--threads N] [--upto read|hash|parse|extract]
   queries ROOT           queries picked by seed [--count N] [--seed N]
   fanout ROOT            the most-imported project types and their dependants [--count N]
@@ -42,8 +46,9 @@ usage: jfl-bench <command>
 
 SIZE is a corpus size of scripts/bench-corpus.sh, or `fixture` (the synthetic multi-module
 project of tools/jfl-bench/fixtures, the jdtls arm's sandbox input).
-Suites built in: rg-floor, e1, incremental, kmp-lsp, jdtls, jfl-lsp; or a path to a .toml suite.
-Reports, never gates.";
+Suites built in: rg-floor, e1, incremental, kmp-lsp, jdtls, jfl-lsp,
+jfl-worktrees; or a path to a .toml suite.
+Suites report, never gate.";
 
 /// Parsed `--flag value` pairs and positionals.
 #[derive(Default)]
@@ -125,6 +130,7 @@ pub fn run(args: Vec<OsString>) -> Result<()> {
     match command.to_string_lossy().as_ref() {
         "run" => cmd_run(parse_args(rest, &["allow-debug", "trusted-build"])?),
         "compare" => cmd_compare(parse_args(rest, &["strict"])?),
+        "gate" => cmd_gate(parse_args(rest, &[])?),
         "parse" => cmd_parse(parse_args(rest, &[])?),
         "queries" => cmd_queries(parse_args(rest, &[])?),
         "fanout" => cmd_fanout(parse_args(rest, &[])?),
@@ -267,6 +273,46 @@ fn cmd_compare(p: Parsed) -> Result<()> {
         )));
     }
     Ok(())
+}
+
+fn cmd_gate(p: Parsed) -> Result<()> {
+    p.only(&["base"])?;
+    let history: Vec<Report> = p
+        .flag("base")
+        .context("gate needs --base with the runner class's last reports")?
+        .split(',')
+        .map(read_report)
+        .collect::<Result<_>>()?;
+    let (new, rerun) = match p.positional.as_slice() {
+        [new] => (read_report(new)?, None),
+        [new, rerun] => (read_report(new)?, Some(read_report(rerun)?)),
+        _ => {
+            return Err(BenchError::new(
+                "gate needs a report, and at most one rerun",
+            ));
+        }
+    };
+    let found = gate::regressions(&history, &new, rerun.as_ref(), gate::THRESHOLD_PCT)?;
+    for r in &found {
+        println!(
+            "{:<58} {:>12.3} -> {:?} {} {:+.1}%",
+            r.name, r.base, r.runs, r.unit, r.worse_pct
+        );
+    }
+    if found.is_empty() {
+        println!("no metric more than {}% worse", gate::THRESHOLD_PCT);
+        return Ok(());
+    }
+    Err(BenchError::new(format!(
+        "{} metric(s) more than {}% worse{}",
+        found.len(),
+        gate::THRESHOLD_PCT,
+        if rerun.is_some() {
+            " in both runs"
+        } else {
+            ": run the suite again and pass both"
+        }
+    )))
 }
 
 fn cmd_parse(p: Parsed) -> Result<()> {

@@ -6,7 +6,11 @@
 //!   daemon, plan §2.5), then the first `textDocument/definition` at a usage site, which starts
 //!   the daemon, opens the view (its own directory read first, plan §2.7) and answers: plan §1.7's
 //!   "time to first useful answer on a fresh worktree" (< 2 s on medium), from the process's start.
-//!   Then `warmup + runs` rounds of a definition at every site, each request's round trip timed.
+//!   Then hovers until the status no longer says the index is partial (`whole_ms`, from the
+//!   process's start) and the slowest of them (`settle_request_max_ms`: what a client waits behind
+//!   a cold open's settle, against the plugin's `requestTimeout`, plan §2.6; LSP-06).
+//!   Then `warmup + runs` rounds of a definition at every site, each request's round trip timed,
+//!   and as many of hover, references and `workspace/symbol` at the same sites (LSP-06).
 //! - **The warm session**: a second `jfl lsp` while the first one's daemon still runs: its
 //!   `initialize` (plan §1.7's "`initialize` against a warm daemon", < 200 ms, reported and never
 //!   asserted) and its first definition, the daemon already holding the view.
@@ -22,7 +26,8 @@
 //! The daemon is started with a one-second idle period and exits on its own once the warm
 //! session closes (it holds no connection then); the harness has no grant to wait for it.
 //! Metrics: `jfl-lsp/<size>/initialize_ms`, `first_definition_ms`, `initialize_warm_ms`,
-//! `first_definition_warm_ms`, `definition/p50`, `definition/p95`, `definition/found`.
+//! `first_definition_warm_ms`, `definition/p50`, `definition/p95`, `definition/found`,
+//! and `p50` and `p95` of `hover`, `references` and `symbol`.
 //!
 //! Pinned by: this module's tests (the command line).
 
@@ -33,7 +38,7 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
-use crate::arms::{Site, usage_sites};
+use crate::arms::{Site, operations, usage_sites};
 use crate::error::{BenchError, Context, Result};
 use crate::lsp::{self, Client};
 use crate::queries;
@@ -79,14 +84,20 @@ pub fn argv(jfl: &Path, state: &Path, deadline_secs: u64) -> Vec<String> {
 }
 
 /// One session: the child, ended by `exit` and waited for when dropped.
-struct Session {
+pub(crate) struct Session {
     child: Child,
-    client: Client<BufReader<std::process::ChildStdout>, std::process::ChildStdin>,
+    pub(crate) client: Client<BufReader<std::process::ChildStdout>, std::process::ChildStdin>,
 }
 
 impl Session {
-    fn start(r: &JflRun<'_>, j: &JflLsp, state: &Path, name: &str) -> Result<Self> {
-        let argv = argv(r.jfl, state, j.deadline_secs);
+    /// `jfl lsp` in `state` under `timeout` (`deadline_secs`), its errors in `<name>.stderr`.
+    pub(crate) fn start(
+        r: &JflRun<'_>,
+        deadline_secs: u64,
+        state: &Path,
+        name: &str,
+    ) -> Result<Self> {
+        let argv = argv(r.jfl, state, deadline_secs);
         let (program, rest) = argv.split_first().context("empty jfl command")?;
         let stderr = std::fs::File::create(r.scratch.join(format!("{name}.stderr")))
             .context("create the server's stderr file")?;
@@ -111,7 +122,17 @@ impl Session {
         })
     }
 
-    fn end(mut self) -> Result<()> {
+    /// An error once the server has exited (its `timeout` ended it), so a loop that asks again
+    /// after a refusal ends.
+    pub(crate) fn alive(&mut self) -> Result<()> {
+        match self.child.try_wait().context("look at jfl lsp")? {
+            None => Ok(()),
+            Some(status) => Err(BenchError::new(format!("jfl lsp ended early: {status}"))),
+        }
+    }
+
+    /// `shutdown`, `exit`, and its exit code checked.
+    pub(crate) fn end(mut self) -> Result<()> {
         self.client.request("shutdown", Value::Null)?;
         self.client.notify("exit", Value::Null)?;
         let status = self.child.wait().context("wait for jfl lsp")?;
@@ -133,14 +154,15 @@ impl Drop for Session {
     }
 }
 
-fn definition(site: &Site) -> Value {
+pub(crate) fn definition(site: &Site) -> Value {
     json!({
         "textDocument": {"uri": lsp::file_uri(&site.file)},
         "position": {"line": site.line, "character": site.character}
     })
 }
 
-fn initialize(client: &mut Session, diagnostics: bool) -> Result<()> {
+/// `initialize` and `initialized`, the workspace at `root` (what `workspace/symbol` searches).
+pub(crate) fn initialize(client: &mut Session, root: &Path, diagnostics: bool) -> Result<()> {
     let capabilities = if diagnostics {
         json!({"textDocument": {"publishDiagnostics": {"versionSupport": true}}})
     } else {
@@ -148,12 +170,41 @@ fn initialize(client: &mut Session, diagnostics: bool) -> Result<()> {
     };
     let (result, _) = client.client.request(
         "initialize",
-        json!({"processId": std::process::id(), "capabilities": capabilities}),
+        json!({"processId": std::process::id(), "rootUri": lsp::file_uri(root),
+            "capabilities": capabilities}),
     )?;
     if result.get("capabilities").is_none() {
         return Err(BenchError::new("initialize answered without capabilities"));
     }
     client.client.notify("initialized", json!({}))
+}
+
+/// Whether a hover's text says the view's index is still partial (`jfl-domain`'s wording of a
+/// module partly indexed), or says nothing yet.
+fn partial(hover: &Value) -> bool {
+    let text = hover
+        .get("contents")
+        .and_then(|c| c.get("value"))
+        .and_then(Value::as_str);
+    text.is_none_or(|t| t.contains("partly indexed") || t.contains("deadline"))
+}
+
+/// Hovers `site` until its view is wholly indexed: the slowest reply on the way, in milliseconds
+/// (a request that comes while the daemon reads the rest of a view waits behind a slice of it).
+pub(crate) fn settle(session: &mut Session, site: &Site) -> Result<f64> {
+    let mut slowest = 0.0_f64;
+    loop {
+        let t = Instant::now();
+        // A request past its deadline is refused, and asked again.
+        let hover = session
+            .client
+            .request("textDocument/hover", definition(site));
+        slowest = slowest.max(t.elapsed().as_secs_f64() * 1e3);
+        if hover.is_ok_and(|(h, _)| !partial(&h)) {
+            return Ok(slowest);
+        }
+        session.alive()?;
+    }
 }
 
 /// The arm: a cold session, then a warm one.
@@ -187,8 +238,8 @@ pub fn jfl_lsp_suite(
     let size = r.size;
 
     let t0 = Instant::now();
-    let mut cold = Session::start(r, j, &state, "cold")?;
-    initialize(&mut cold, j.diagnostics > 0)?;
+    let mut cold = Session::start(r, j.deadline_secs, &state, "cold")?;
+    initialize(&mut cold, r.root, j.diagnostics > 0)?;
     let initialize_ms = ms(t0);
     let (answer, _) = cold
         .client
@@ -197,6 +248,8 @@ pub fn jfl_lsp_suite(
     if !lsp::is_found(&answer) {
         notes.push("jfl-lsp: the first definition found nothing (a partial first answer)".into());
     }
+    let settle_request_max = settle(&mut cold, first)?;
+    let whole_ms = ms(t0);
     let mut times = Vec::new();
     let mut found = 0_u64;
     for round in 0..r.warmup.saturating_add(r.runs) {
@@ -212,10 +265,25 @@ pub fn jfl_lsp_suite(
             }
         }
     }
+    // Definition was timed above; the other operations an agent asks at the same sites.
+    let mut others: Vec<(&str, Vec<f64>)> = Vec::new();
+    for round in 0..r.warmup.saturating_add(r.runs) {
+        for site in &sites {
+            for (i, (name, method, params)) in operations(site).into_iter().skip(1).enumerate() {
+                let (_, elapsed) = cold.client.request(method, params)?;
+                if others.len() <= i {
+                    others.push((name, Vec::new()));
+                }
+                if let Some((_, times)) = others.get_mut(i).filter(|_| round >= r.warmup) {
+                    times.push(elapsed);
+                }
+            }
+        }
+    }
     // The warm session starts before the cold one ends, so the daemon is certainly still up.
     let t1 = Instant::now();
-    let mut warm = Session::start(r, j, &state, "warm")?;
-    initialize(&mut warm, false)?;
+    let mut warm = Session::start(r, j.deadline_secs, &state, "warm")?;
+    initialize(&mut warm, r.root, false)?;
     let initialize_warm_ms = ms(t1);
     let _ = warm
         .client
@@ -231,6 +299,18 @@ pub fn jfl_lsp_suite(
 
     let what = format!("requests ({} sites x {} rounds)", sites.len(), r.runs);
     let mut metrics = vec![
+        Metric::single(
+            format!("jfl-lsp/{size}/whole_ms"),
+            "ms",
+            Better::Smaller,
+            whole_ms,
+        ),
+        Metric::single(
+            format!("jfl-lsp/{size}/settle_request_max_ms"),
+            "ms",
+            Better::Smaller,
+            settle_request_max,
+        ),
         Metric::single(
             format!("jfl-lsp/{size}/initialize_ms"),
             "ms",
@@ -266,6 +346,19 @@ pub fn jfl_lsp_suite(
             label,
             &what,
         ));
+    }
+    for (name, times) in others {
+        for (label, p) in [("p50", 0.5), ("p95", 0.95)] {
+            metrics.push(Metric::percentile_over(
+                format!("jfl-lsp/{size}/{name}/{label}"),
+                "ms",
+                Better::Smaller,
+                times.clone(),
+                p,
+                label,
+                &what,
+            ));
+        }
     }
     metrics.push(Metric::single(
         format!("jfl-lsp/{size}/definition/found"),
@@ -421,5 +514,20 @@ mod tests {
                 "1"
             ]
         );
+    }
+
+    #[test]
+    fn should_call_a_hover_partial_when_it_names_a_partial_index_or_says_nothing() {
+        // given
+        let hover = |text: &str| json!({"contents": {"kind": "markdown", "value": text}});
+        // when
+        let partials = [
+            partial(&Value::Null),
+            partial(&hover("`exact`; module : partly indexed (3 of 9 files)")),
+            partial(&hover("`exact`; deadline")),
+            partial(&hover("`exact`\n\nmodule `:`")),
+        ];
+        // then
+        assert_eq!(partials, [true, true, true, false]);
     }
 }

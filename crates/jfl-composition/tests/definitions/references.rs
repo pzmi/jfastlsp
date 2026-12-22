@@ -27,8 +27,8 @@ use jfl_testkit::exec::InlinePool;
 
 use super::generator::Rng;
 use super::given::{
-    Binding, ROOT, Recording, World, assert_fresh, declared, generated_files, indexer, position,
-    recording, shop_files,
+    Binding, ROOT, Recording, World, assert_fresh, declared, generated_files, indexer,
+    ledger_files, position, recording, shop_files,
 };
 
 /// A place as the differential compares it: the file under the project, and the range.
@@ -379,10 +379,12 @@ fn use_of(summary: &FileSummary, d: &jfl_domain::Declaration) -> Option<(String,
     ))
 }
 
-/// One seeded trial over `files` (module documentation), indexed by `make`'s indexer.
+/// One seeded trial over `files` (module documentation), indexed by `make`'s indexer, its use
+/// added to a file under `module` (`""` for any).
 fn trial<X: SyntaxIndexer>(
     files: &[(String, Vec<u8>)],
     summaries: &[FileSummary],
+    module: &str,
     seed: u64,
     make: impl Fn() -> X,
 ) -> Trial {
@@ -414,6 +416,11 @@ fn trial<X: SyntaxIndexer>(
     // The file the use goes in: any, or one of the declaration's package.
     let package = summary.package().unwrap_or("");
     let hosts: Vec<usize> = (0..files.len())
+        .filter(|&f| {
+            files
+                .get(f)
+                .is_some_and(|(path, _)| path.starts_with(module))
+        })
         .filter(|&f| {
             !package_private(summary, d)
                 || summaries
@@ -477,9 +484,10 @@ fn trial<X: SyntaxIndexer>(
     }
 }
 
-/// The trials of `seeds` over `files`.
+/// The trials of `seeds` over `files`, their uses added under `module`.
 fn oracle<X: SyntaxIndexer>(
     files: &[(String, Vec<u8>)],
+    module: &str,
     seeds: core::ops::Range<u64>,
     make: impl Fn() -> X + Copy,
 ) -> Vec<Trial> {
@@ -494,7 +502,7 @@ fn oracle<X: SyntaxIndexer>(
         })
         .collect();
     seeds
-        .map(|seed| trial(files, &summaries, ORACLE_SEED ^ seed, make))
+        .map(|seed| trial(files, &summaries, module, ORACLE_SEED ^ seed, make))
         .collect()
 }
 
@@ -528,13 +536,30 @@ fn should_find_every_added_use_or_say_incomplete_when_the_oracle_adds_one_to_eac
     let projects = [("shop", shop_files()), ("generated", generated_files())];
     for (name, files) in &projects {
         // when
-        let trials = oracle(files, 0..TRIALS, indexer);
+        let trials = oracle(files, "", 0..TRIALS, indexer);
         // then
         let (found, incomplete, counter) = summarise(&trials);
         assert!(counter.is_empty(), "{name}: {}", counter.join("\n"));
         assert!(
             found >= ORACLE_FOUND,
             "{name}: only {found} of {TRIALS} trials found their use ({incomplete} incomplete)"
+        );
+    }
+}
+
+#[test]
+fn should_find_every_added_use_or_say_incomplete_when_each_module_of_the_ledger_gets_one() {
+    // given
+    let files = ledger_files();
+    for module in ["ledger-core/", "ledger-api/", "ledger-app/"] {
+        // when
+        let trials = oracle(&files, module, 0..TRIALS, indexer);
+        // then
+        let (found, incomplete, counter) = summarise(&trials);
+        assert!(counter.is_empty(), "{module}: {}", counter.join("\n"));
+        assert!(
+            found >= LEDGER_FOUND,
+            "{module}: only {found} of {TRIALS} trials found their use ({incomplete} incomplete)"
         );
     }
 }
@@ -549,7 +574,7 @@ fn should_find_a_counterexample_when_the_index_ignores_the_edited_file() {
         marker: PROBE,
     };
     // when
-    let trials = oracle(&files, 0..TRIALS, ignoring);
+    let trials = oracle(&files, "", 0..TRIALS, ignoring);
     // then
     let (found, _, counter) = summarise(&trials);
     assert_eq!(found, 0);
@@ -562,6 +587,8 @@ fn should_find_a_counterexample_when_the_index_ignores_the_edited_file() {
 /// Trials that must find their use: fewer means the trials stopped testing anything (every
 /// answer incomplete or skipped).
 const ORACLE_FOUND: usize = 40;
+/// The same floor for each module of the ledger, which has fewer uses a trial can write.
+const LEDGER_FOUND: usize = 34;
 
 /// `shop` with `extra` files added, and the references of `Tally.post(int)` over it.
 fn tally_post_with(extra: &[(&str, &str)]) -> Envelope {

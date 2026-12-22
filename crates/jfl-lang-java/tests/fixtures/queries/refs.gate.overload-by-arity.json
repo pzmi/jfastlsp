@@ -1,0 +1,42 @@
+{
+  "schema_version": {
+    "major": 1,
+    "minor": 0
+  },
+  "position_encoding": "utf-16",
+  "query": {
+    "op": "refs",
+    "uri": "file:///w/m/src/main/java/com/acme/billing/Billing.java",
+    "line": 18,
+    "col": 20
+  },
+  "view": {
+    "worktree": "file:///w/m",
+    "head": null,
+    "generation": 1
+  },
+  "target": {
+    "symbol": "com.acme.billing.Billing#charge(Money,String)",
+    "status": "exact"
+  },
+  "exact": [],
+  "possible": [
+    {
+      "uri": "file:///w/m/src/main/java/com/acme/billing/Billing.java",
+      "range": [
+        28,
+        15,
+        28,
+        21
+      ],
+      "reason": "name_and_arity",
+      "why": "matched by name and arity (not proved)"
+    }
+  ],
+  "complete": true,
+  "incomplete_because": [],
+  "freshness": {
+    "synced_at": 1800000000000,
+    "pending_events": 0
+  }
+}

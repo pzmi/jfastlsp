@@ -91,6 +91,14 @@ mod given {
         golden::files_under(&fixtures().join("generated"), ".java").unwrap()
     }
 
+    /// The multi-module fixture's files: `ledger-core`, `ledger-api` over it, `ledger-app` over
+    /// both.
+    pub(crate) fn ledger_files() -> Vec<(String, Vec<u8>)> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let ledger = root.join("../../tools/jfl-bench/fixtures/multi-module");
+        golden::files_under(&ledger, ".java").unwrap()
+    }
+
     impl World {
         pub(crate) fn new(files: Vec<(String, Vec<u8>)>) -> Self {
             World::with_indexer(files, indexer())

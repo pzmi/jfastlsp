@@ -2303,3 +2303,139 @@ fn should_say_why_when_the_implementations_target_is_not_resolved() {
             .contains(&IncompleteReason::TargetUnresolved)
     );
 }
+
+/// One of the gate's references and implementations goldens: the name, the file, the text whose
+/// `nth` occurrence is asked at (`skip` bytes in), and whether implementations are asked.
+struct Gate {
+    name: &'static str,
+    file: &'static str,
+    needle: &'static str,
+    skip: usize,
+    implementations: bool,
+}
+
+const fn gate(
+    name: &'static str,
+    file: &'static str,
+    needle: &'static str,
+    skip: usize,
+    implementations: bool,
+) -> Gate {
+    Gate {
+        name,
+        file,
+        needle,
+        skip,
+        implementations,
+    }
+}
+
+/// Completes M1's golden envelope cases (plan §10.1): references by the kind of their target, and
+/// implementations. Each golden was reviewed against a `grep` of the project for the name.
+const GATE: [Gate; 14] = [
+    gate("refs.gate.class", "refs/Tally.java", "Tally {", 1, false),
+    gate("refs.gate.enum", "refs/Kind.java", "Kind {", 1, false),
+    gate(
+        "refs.gate.enum-constant",
+        "refs/Kind.java",
+        "DEBIT(1)",
+        1,
+        false,
+    ),
+    gate(
+        "refs.gate.constructor",
+        "refs/Tally.java",
+        "Tally(int start)",
+        1,
+        false,
+    ),
+    gate(
+        "refs.gate.record-component",
+        "refs/Entry.java",
+        "amount) {",
+        1,
+        false,
+    ),
+    gate(
+        "refs.gate.annotation-element",
+        "refs/Note.java",
+        "weight()",
+        1,
+        false,
+    ),
+    gate(
+        "refs.gate.private-field",
+        "refs/Tally.java",
+        "count;",
+        1,
+        false,
+    ),
+    gate(
+        "refs.gate.private-method",
+        "billing/Billing.java",
+        "log(Money",
+        1,
+        false,
+    ),
+    gate(
+        "refs.gate.static-method",
+        "billing/Billing.java",
+        "standard()",
+        1,
+        false,
+    ),
+    gate(
+        "refs.gate.overload-by-arity",
+        "billing/Billing.java",
+        "charge(Money amount, String",
+        1,
+        false,
+    ),
+    gate(
+        "refs.gate.unproved-use",
+        "refs/Clerk.java",
+        "post(amount);",
+        1,
+        false,
+    ),
+    gate("impls.gate.class", "refs/Tally.java", "Tally {", 1, true),
+    gate(
+        "impls.gate.class-across-packages",
+        "billing/Billing.java",
+        "Billing {",
+        1,
+        true,
+    ),
+    gate(
+        "impls.gate.method",
+        "billing/Billing.java",
+        "charge(Money amount) {",
+        1,
+        true,
+    ),
+];
+
+#[test]
+fn should_match_its_golden_when_each_of_the_gate_s_references_and_implementations_is_asked() {
+    // given
+    let world = World::new();
+    let mut service = world.service();
+    let mut failures = Vec::new();
+    for case in &GATE {
+        let answer = ask(&mut service, case.file);
+        let at = world.at(case.file, case.needle, 0, case.skip);
+        // when
+        let file = uri(&source(case.file));
+        let text = if case.implementations {
+            let envelope = impls(&service, &answer, at).unwrap();
+            query_golden::implementations(&envelope, &file, at)
+        } else {
+            let envelope = refs(&service, &answer, at).unwrap();
+            query_golden::references(&envelope, &file, at)
+        };
+        // then
+        failures.extend(query_golden::check(&goldens(), case.name, &text.unwrap()).err());
+        service.finish(answer.id).unwrap();
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

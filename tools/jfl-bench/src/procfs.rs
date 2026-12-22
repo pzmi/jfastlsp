@@ -55,6 +55,26 @@ pub fn children(pid: u32) -> Option<Vec<u32>> {
     parse_children(&std::fs::read_to_string(Path::new(&path)).ok()?)
 }
 
+/// The one process whose command line holds every one of `words` as whole arguments, where
+/// `/proc` has them; `None` when there is none or more than one. The jfl daemon is found this way:
+/// it runs in its own session, no child of the harness, and its state directory names it.
+///
+/// Pinned by: `tests::should_find_only_itself_when_its_own_arguments_are_asked`.
+pub fn find(words: &[&str]) -> Option<u32> {
+    let mut found = None;
+    for entry in std::fs::read_dir("/proc").ok()?.flatten() {
+        let Ok(pid) = entry.file_name().to_string_lossy().parse::<u32>() else {
+            continue;
+        };
+        let line = std::fs::read(entry.path().join("cmdline")).unwrap_or_default();
+        let args: Vec<&[u8]> = line.split(|b| *b == 0).collect();
+        if words.iter().all(|w| args.contains(&w.as_bytes())) && found.replace(pid).is_some() {
+            return None;
+        }
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -91,5 +111,19 @@ mod tests {
         assert_eq!(parse_children(""), Some(vec![]));
         assert_eq!(parse_children("12 x"), None);
         assert_eq!(parse_children("-1"), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn should_find_only_itself_when_its_own_arguments_are_asked() {
+        // given: this test process's own arguments (nextest names the test in them)
+        let args: Vec<String> = std::env::args().collect();
+        let words: Vec<&str> = args.iter().map(String::as_str).collect();
+        // when
+        let found = find(&words);
+        let none = find(&["no-process-has-this-argument-7c1e"]);
+        // then
+        assert_eq!(found, Some(std::process::id()));
+        assert_eq!(none, None);
     }
 }

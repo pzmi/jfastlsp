@@ -3,7 +3,8 @@
 How jfastlsp is measured (ADR 0031, plan §1.7, ver §10). Speed is the product's primary value, so
 every claim about latency, memory or throughput names the suite that measured it, the machine, the
 corpus and the numbers. The harness is `tools/jfl-bench`; it **reports and never gates**. The gate
-is `bench.yml`'s `bench-gate` (BENCH-04), which reads what this harness writes.
+will be `bench.yml`'s `bench-gate` (BENCH-04), through `jfl-bench gate` (below), which reads what
+this harness writes.
 
 ## Run it
 
@@ -50,7 +51,8 @@ A suite is a TOML file (`tools/jfl-bench/suites/`, embedded in the binary; or an
 | `incremental` | syntax-tier **proxies** for an index kept fresh (BENCH-03): one edit, a rebase and a switch between the pinned commit pairs of `doc/bench-corpus.md`, the fan-out of the most-imported types, a warm reopen | `jfl-bench`, `git` | `<case>/proxy/...`: `edit/proxy/{rehash,reparse,decl_diff,total}_ms/{p50,p95}` (over edits of 20 seed-picked files), `{rebase,switch}/proxy/diff_ms`, `t4/reparse_ms`, `t4/total_ms`, `changed_files`, `deleted_files`; `fanout/kNN/proxy/{dependants,importers,mentions,scan_ms,t4/reparse_ms}`; `reopen/proxy/{walk_ms,stat_ms,t4/rehash_ms,t4/cold/rehash_ms}` |
 | `kmp-lsp` | the kmp-lsp arm at its pinned release (`scripts/kmp-lsp-fetch.sh`): `kmp-lsp index` with an empty cache and with its cache, `refs` and `find` for the first 10 of `rg-floor`'s picks | hyperfine 2.0.0 | `index_ms`, `index_rss_peak`, `index_cached_ms`; `refs/p50`, `refs/p95`, `find/p50`, `find/p95` (median over queries), `refs/rss_peak`, `find/rss_peak`; `refs/qNN/matches`, `find/qNN/matches` (result lines of one untimed run; an exit that is neither a result nor kmp-lsp's "nothing found" fails the run) |
 | `jdtls` | the pinned stock jdtls (`scripts/jdtls-fetch.sh`, checksum-verified; started by `src/jdtls.rs` with a fresh `-data` per run, nothing of ours in between) over LSP: `initialize`, time to `ServiceReady`, then `definition`, `references`, `hover`, `workspace/symbol` at usage sites of seed-picked types; only `fixture` in the sandbox | `jfl-bench` (an LSP client) | `initialize_ms`, `ready_ms` (one session); per operation `p50`, `p95` (over all requests), `found`; `backend_rss_peak`, `backend_rss` (the JVM, found as the `timeout`'s child in `/proc`, bounded by the configured heap: `-Xms` is the cap up to 1 GiB), `backend_heap_used`, `backend_heap_committed` (`jcmd GC.heap_info`) |
-| `jfl-lsp` | the built `jfl lsp` (LSP-02; `just bench jfl-lsp SIZE` builds it, release) over LSP from a fresh state directory: a cold session (`initialize`, then the first `textDocument/definition` at a usage site, which starts the daemon and opens the view), definition round trips at the usage sites of seed-picked types, a warm session against the same daemon, and pushed diagnostics in the cold session (LSP-04: a breaking `didChange` to its `publishDiagnostics`, over `diagnostics` files spread over the corpus and its largest) | `jfl-bench` (an LSP client) | `initialize_ms`, `first_definition_ms` (both from the process's start), `initialize_warm_ms`, `first_definition_warm_ms`; `definition/p50`, `definition/p95` (over all timed requests), `definition/found`; `diagnostics/p50`, `diagnostics/p95`, `diagnostics/largest_ms` |
+| `jfl-lsp` | the built `jfl lsp` (LSP-02; `just bench jfl-lsp SIZE` builds it, release) over LSP from a fresh state directory: a cold session (`initialize`, then the first `textDocument/definition` at a usage site, which starts the daemon and opens the view), definition round trips at the usage sites of seed-picked types, a warm session against the same daemon, and pushed diagnostics in the cold session (LSP-04: a breaking `didChange` to its `publishDiagnostics`, over `diagnostics` files spread over the corpus and its largest) | `jfl-bench` (an LSP client) | `initialize_ms`, `first_definition_ms` (both from the process's start), `initialize_warm_ms`, `first_definition_warm_ms`; `definition/p50`, `definition/p95` (over all timed requests), `definition/found`; `p50` and `p95` of `hover`, `references` and `symbol` (`workspace/symbol`) at the same sites; `whole_ms` (the start to a whole index) and `settle_request_max_ms` (the slowest hover asked meanwhile); `diagnostics/p50`, `diagnostics/p95`, `diagnostics/largest_ms` |
+| `jfl-worktrees` | agents' worktrees through the built `jfl lsp` (LSP-06): ten linked worktrees of the checkout, made at its commit under `.claude/worktrees/` and removed at the end; the time and the daemon's RSS each costs, then the freshness lag of disk edits in one of them (from the write's end to the reply that shows it) | `jfl-bench` (an LSP client), `git` | `rss_base_peak`, `rss_base`, `rss_per_worktree/{1,3,10}` (MiB over the checkout alone, per worktree); `first_answer`, `whole` (medians over the worktrees); `freshness/{edited_file,other_file}/{p50,p95}`, `freshness/.../stale` (replies that did not show the edit yet) |
 | `e1` | the E1 pipeline in process, stage by stage (`jfl-bench parse`, one process per measurement) | `jfl-bench` | per thread count `tN` and stage `read`, `hash`, `parse`, `extract` (cumulative): `work_ms`, `total_ms`; for the full index also `list_ms`, `files_per_s`, `mb_per_s`, `file_p50_ms`, `file_p95_ms`, `file_max_ms`, `rss_peak_mib`, `rss_steady_mib`, and the counts `files`, `err_files`, `failed_files`, `decls`; `cold/<stage>/work_ms` and `total_ms` |
 
 **Queries are picked from the corpus by seed**, not by hand, and **series are keyed by slot**
@@ -220,10 +222,8 @@ owns it. The convention, for the first product task with a hot path (IDX-07 onwa
   in `architecture.toml`'s `[external.dev]`, and its card says so (a benchmark with no subject is
   not added early: BENCH-02 writes the convention only).
 
-What needs a product arrives with it: freshness lag after an edit and `initialize` against a warm
-daemon with LSP-06 (the M1 gate) for `jfl`; the marginal cost of 1, 3 and 10 worktrees (the
-corpus helper `scripts/bench-corpus.sh worktrees` creates them) with LSP-06 for `jfl` and with E4 (EVAL-06) for
-jdtls; BENCH-03 added the comparison arms beside `rg`.
+Freshness lag and the marginal cost of 1, 3 and 10 worktrees are the `jfl-worktrees` suite's for
+`jfl` (LSP-06) and E4's (EVAL-06) for jdtls; BENCH-03 added the comparison arms beside `rg`.
 
 ### The walk (IDX-06, `just bench-fs`)
 
@@ -805,6 +805,55 @@ code (a first run, before the disk check at each change became a stat, in bracke
 - Medium's largest file takes about 15 ms more than its in-process parse (61 ms). Not broken down:
   the loaded VM, and a background step of the cold session's daemon (a settle or write-back slice
   runs to its end once started) are candidates.
+
+### M1's rows through `jfl lsp` (LSP-06, `just bench jfl-lsp`, `just bench jfl-worktrees`)
+
+Measured 2026-12-22 on the 4 vCPU Xeon VM (Intel Xeon @ 2.30 GHz, 16 GB), load average 1.4 to 2.9,
+no build beside it; release build. Medians over runs: small six, medium three (its
+worktree rows four), large two (its worktree rows one). `doc/eval/m1.md` holds them against plan §1.7.
+
+| | small | medium | large (elasticsearch) |
+|:--|--:|--:|--:|
+| `initialize`, cold / warm daemon | 5.5 / 4.8 ms | 5.5 / 5.0 ms | 5.0 / 4.9 ms |
+| first definition, from the process's start | 86 ms | 228 ms | 952 ms |
+| whole index, from the process's start (page cache not dropped) | 447 ms | 2.66 s | 14.1, 15.3 s |
+| the slowest hover asked before that | 142 ms | 208 ms | 408, 538 ms |
+| definition p50 / p95 | 0.96 / 1.7 ms | 1.1 / 1.4 ms | 1.6 / 14 ms |
+| hover p50 / p95 | 1.8 / 6.1 ms | 2.4 / 28 ms | 2.2 / 140 ms |
+| references p50 / p95 | 7.1 / 14 ms | 23 / 36 ms | 123 / 154 ms |
+| `workspace/symbol` p50 / p95 | 28 / 35 ms | 91 / 107 ms | 317 / 378 ms |
+| daemon RSS, the checkout alone | 41 MiB | 133 MiB | 583 MiB |
+| daemon peak RSS then (`rss_base_peak`, one run) | not run | 131 MiB (138 MB) | 587 MiB (616 MB) |
+| RSS per worktree, at 1 / 3 / 10 | 15 / 15 / 16 MiB | 90 / 88 / 90 MiB | 478 / 477 / 474 MiB |
+| a worktree's first answer / whole index | 82 / 144 ms | 243 / 793 ms | 1.15 / 3.44 s |
+| freshness, edited file, p50 / p95 | 1.8 / 3.0 ms | 2.4 / 2.9 ms | 3.5 / 4.7 ms |
+| freshness, another file, p50 / p95 | 2.0 / 3.2 ms | 2.4 / 4.8 ms | 3.3 / 4.1 ms |
+
+- **`workspace/symbol` is a rescan.** A query that matches nothing takes 72 ms on medium, as long as a
+  listing of the tree: the request binds a name that is never in the index, so it always asks for a
+  new generation (LSP-10).
+- **A worktree costs its own copy of the index in memory** (IDX-29), at the same commit too: the
+  store shares summaries on disk, not decoded.
+- Three earlier medium runs, before the suite waited for the settle, timed definitions during it:
+  p95 7.8 to 8.9 ms instead of 1.4 ms. They are not in the table.
+- The large peak is from a second run (2026-12-22, other work on the machine, load 3.7 to 5.4); its RSS rows
+  agree with the first's (587 MiB alone, 473, 477 and 477 MiB a worktree), its times are not used.
+- References are asked at uses of seed-picked types, not of widely used methods.
+- The cold rows (`just bench-views SIZE cold`, three opens each, the same day): medium 2,171, 2,381
+  and 2,165 ms; large 13,122, 11,847 and 11,668 ms, against 13 s. This VM's disk sits on its host's
+  cache, so a dropped guest cache may not be a cold disk.
+
+## Comparing a run with its history (`jfl-bench gate`)
+
+`jfl-bench gate --base OLD.json[,OLD.json...] NEW.json [RERUN.json]` exits non-zero when a metric is
+more than 10 % worse than the median of the old reports, in its own direction, in both runs when a
+rerun is given (`src/gate.rs`). It refuses another machine class, suite, corpus or commit, a debug
+build, and a run that lost a metric any of the old reports tracks. Nothing calls it yet: `bench-gate` is BENCH-04's.
+
+**Today's metrics are too noisy for it.** Over six runs of the same build on small (27 metrics), with
+every three as history and every ordered two of the rest as run and rerun, it fails 98 of 120. The
+worst are `initialize_ms`, `rss_per_worktree/1` and the freshness percentiles: single shots and
+times under 3 ms. BENCH-04 makes each a median of sessions, or an instruction count, first.
 
 ## Adding a suite
 

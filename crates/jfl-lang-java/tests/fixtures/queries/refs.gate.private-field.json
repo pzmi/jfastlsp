@@ -1,0 +1,53 @@
+{
+  "schema_version": {
+    "major": 1,
+    "minor": 0
+  },
+  "position_encoding": "utf-16",
+  "query": {
+    "op": "refs",
+    "uri": "file:///w/m/src/main/java/com/acme/refs/Tally.java",
+    "line": 4,
+    "col": 17
+  },
+  "view": {
+    "worktree": "file:///w/m",
+    "head": null,
+    "generation": 1
+  },
+  "target": {
+    "symbol": "com.acme.refs.Tally#count",
+    "status": "exact"
+  },
+  "exact": [],
+  "possible": [
+    {
+      "uri": "file:///w/m/src/main/java/com/acme/refs/Tally.java",
+      "range": [
+        19,
+        8,
+        19,
+        13
+      ],
+      "reason": "name_and_arity",
+      "why": "matched by name and arity (not proved)"
+    },
+    {
+      "uri": "file:///w/m/src/main/java/com/acme/refs/Tally.java",
+      "range": [
+        34,
+        15,
+        34,
+        20
+      ],
+      "reason": "name_and_arity",
+      "why": "matched by name and arity (not proved)"
+    }
+  ],
+  "complete": true,
+  "incomplete_because": [],
+  "freshness": {
+    "synced_at": 1800000000000,
+    "pending_events": 0
+  }
+}

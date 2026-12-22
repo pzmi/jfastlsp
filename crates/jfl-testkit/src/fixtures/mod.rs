@@ -83,3 +83,21 @@ pub fn fifo(path: &Path) -> Result<(), String> {
 pub fn symlink(target: &Path, link: &Path) -> Result<(), String> {
     std::os::unix::fs::symlink(target, link).map_err(|e| format!("symlink {}: {e}", link.display()))
 }
+
+/// Runs `argv` in `dir`, as an agent's shell edit does (`sed -i`, `rm`): argv only, no shell.
+pub fn run(dir: &Path, argv: &[&str]) -> Result<(), String> {
+    let (program, args) = argv.split_first().ok_or("no command")?;
+    let output = Command::new(program)
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .map_err(|e| format!("{argv:?}: {e}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{argv:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ))
+    }
+}
