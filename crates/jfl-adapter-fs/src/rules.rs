@@ -1,7 +1,7 @@
 //! A worktree's ignore rules as Git reads them, for the walk (IDX-41).
 //!
-//! The patterns are parsed and matched by `ignore` ([`Gitignore`]); what is here is which files they
-//! come from and which file's count, in Git's order: the `.gitignore` nearest the path first, then
+//! A line is read as Git reads it by [`crate::pattern`] and matched by `ignore` ([`Gitignore`]); what is
+//! here is which files the lines come from and which file's count, in Git's order: the `.gitignore` nearest the path first, then
 //! those above it up to the root, then `$GIT_DIR/info/exclude`, and the first that has a match
 //! decides. A path below an ignored directory is never asked about, since the walk does not enter
 //! one. `ignore`'s own walk is not used for this. It follows a `.gitignore` that is a link, where Git
@@ -12,7 +12,7 @@
 //! A rule file is untrusted input (plan §11): at most [`MAX_BYTES`] of a regular file, opened
 //! without blocking, a `.gitignore` never through a link, and no more than [`MAX_HELD`] of all of them
 //! at a time. One Git would read and this does not (too long, one too many, a read that failed, a
-//! pattern of a `!` line that does not parse) could show what the files above it hide, so below it
+//! `!` line no glob is known for) could show what the files above it hide, so below it
 //! nothing those say counts: the listing holds more, never less, and says how many there were
 //! ([`Listing::unknown_ignores`](jfl_application::Listing::unknown_ignores)).
 //!
@@ -35,6 +35,8 @@ use ignore::Match;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use rustix::fs::{Mode, OFlags};
 use rustix::io::Errno;
+
+use crate::pattern::{self, Line};
 
 /// The longest file read here, `.git` and `commondir` included.
 const MAX_BYTES: u64 = 256 * 1024;
@@ -299,9 +301,14 @@ fn patterns(dir: &Path, bytes: &[u8]) -> Option<Gitignore> {
     let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
     for line in bytes.split(|byte| *byte == b'\n') {
         let line = line.strip_suffix(b"\r").unwrap_or(line);
-        let added =
-            std::str::from_utf8(line).is_ok_and(|line| builder.add_line(None, line).is_ok());
-        if !added && line.starts_with(b"!") {
+        let known = match pattern::read(line) {
+            Line::Nothing => true,
+            Line::Globs(globs) => globs
+                .iter()
+                .all(|glob| builder.add_line(None, glob).is_ok()),
+            Line::Unknown => false,
+        };
+        if !known && line.starts_with(b"!") {
             return None;
         }
     }

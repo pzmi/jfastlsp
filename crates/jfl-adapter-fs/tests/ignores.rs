@@ -1,5 +1,5 @@
-//! A tree with a `.gitignore` that is a symbolic link is listed as the installed Git lists it
-//! (IDX-41): Git from 2.32, which reads no rules from the link.
+//! A tree is listed as the installed Git lists it: with a `.gitignore` that is a symbolic link (IDX-41:
+//! Git from 2.32, which reads no rules from the link) and whatever a line of one says (IDX-42).
 
 use std::fs;
 use std::os::unix::fs::symlink;
@@ -188,7 +188,7 @@ fn should_hide_nothing_below_when_a_gitignore_is_too_long_or_a_line_of_it_is_unk
     let mut long = b"!X.java\n".to_vec();
     long.resize(256 * 1024 + 1, b'#');
     write(root, "long/.gitignore", &long).unwrap();
-    write(root, "unknown/.gitignore", b"![z-aX].java\n").unwrap();
+    write(root, "unknown/.gitignore", "![éX].java\n".as_bytes()).unwrap();
     for file in ["X.java", "long/X.java", "long/sub/X.java", "unknown/X.java"] {
         write(root, file, b"").unwrap();
     }
@@ -202,4 +202,178 @@ fn should_hide_nothing_below_when_a_gitignore_is_too_long_or_a_line_of_it_is_unk
     // then: and both are counted, though neither is a gap
     assert_eq!(files, ["long/X.java", "long/sub/X.java", "unknown/X.java"]);
     assert_eq!((listing.unknown_ignores, listing.unlisted_count), (2, 0));
+}
+
+/// Lines whose meaning differs between Git and other readers of globs, or once did here.
+const LINES: [&[u8]; 49] = [
+    b"{A,B}.java",
+    b"*.{java,class}",
+    b"/{A,B}.java",
+    b"\\{A,B\\}.java",
+    b"a{b",
+    b"a{b*",
+    b"a}b,.java",
+    b"***",
+    b"***.java",
+    b"d/***/A.java",
+    b"/***/A.java",
+    b"***/A.java",
+    b"d/***",
+    b"d**/A.java",
+    b"d**/**/A.java",
+    b"d**",
+    b"/d**",
+    b"d/A**",
+    b"d/e**/A.java",
+    b"d**e/A.java",
+    b"d/**\\/A.java",
+    b"d\\/A.java",
+    b"**/e/**/A.java",
+    b"[AB].java",
+    b"[!A].java",
+    b"d[!x]A.java",
+    b"d/[^A]*",
+    b"[AB.java",
+    b"[ab",
+    b"[]A].java",
+    b"[]-a].java",
+    b"[z-aA].java",
+    b"[\\]A].java",
+    b"[A\\-B].java",
+    b"[A-\\B].java",
+    b"[[:upper:]].java",
+    b"[[:nope:]A].java",
+    b"[[:].java",
+    b"[!-~].java",
+    b"[!^].java",
+    b"A.java\\",
+    b"\\A.java",
+    b"A.java  ",
+    b"a\\ b.java",
+    b"?.java",
+    b"??.java",
+    b"d//A.java",
+    b"d/",
+    b"A.java\r",
+];
+
+/// What is below the directory each line is tried in.
+const NAMES: [&str; 19] = [
+    "A.java",
+    "B.java",
+    "C.java",
+    "-.java",
+    "].java",
+    "^.java",
+    "é.java",
+    "a b.java",
+    "a{b/A.java",
+    "a}b,.java",
+    "[ab/A.java",
+    "[AB.java",
+    "{A,B}.java",
+    "d/A.java",
+    "d/B.java",
+    "d/e/A.java",
+    "d/e/f/A.java",
+    "de/A.java",
+    "dA.java",
+];
+
+/// Writes each of `lines` as a directory's only rule, and as the one that shows again what the line
+/// before it hides, over `NAMES`; the directories are `<n>/hides` and `<n>/shows`.
+fn try_lines<'l>(root: &Path, lines: impl Iterator<Item = &'l [u8]>) -> Result<(), String> {
+    for (n, line) in lines.enumerate() {
+        for (dir, before) in [("hides", b"".as_slice()), ("shows", b"*.java\n!")] {
+            let dir = format!("{n}/{dir}");
+            write(root, &format!("{dir}/.gitignore"), &[before, line].concat())
+                .map_err(|e| e.to_string())?;
+            for name in NAMES {
+                write(root, &format!("{dir}/{name}"), b"").map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn should_list_what_git_lists_when_a_line_is_read_otherwise_by_other_globs() {
+    // given
+    let scratch = Scratch::new("odd-lines");
+    let repo = Repo::init(&scratch.path().join("main"), &[("README", b"")]).unwrap();
+    try_lines(repo.root(), LINES.into_iter()).unwrap();
+
+    // when
+    let (git, walked) = lists(repo.root()).unwrap();
+
+    // then
+    let differs = |of: &[String], from: &[String]| -> Vec<String> {
+        let missing = of.iter().filter(|path| !from.contains(path));
+        missing.cloned().collect()
+    };
+    assert_eq!(
+        differs(&git, &walked),
+        [""; 0],
+        "hidden, and Git shows them"
+    );
+    assert_eq!(differs(&walked, &git), [""; 0], "shown, and Git hides them");
+}
+
+#[test]
+fn should_hide_nothing_git_shows_when_a_class_holds_some_bytes_outside_ascii() {
+    // given: Git compares bytes, and the last one of `é` is in the class, that of `ł` is not
+    let scratch = Scratch::new("bytes-in-a-class");
+    let repo = Repo::init(&scratch.path().join("main"), &[("README", b"")]).unwrap();
+    let root = repo.root();
+    write(root, ".gitignore", "*[é].java\n".as_bytes()).unwrap();
+    for name in ["é.java", "ł.java", "A.java"] {
+        write(root, name, b"").unwrap();
+    }
+
+    // when
+    let (git, walked) = lists(root).unwrap();
+
+    // then: no glob says so, so the line hides nothing
+    assert_eq!(git.len(), 2, "{git:?}");
+    assert_eq!(walked, ["A.java", "é.java", "ł.java"]);
+}
+
+#[test]
+fn should_hide_nothing_git_shows_when_a_line_is_any_three_pieces_of_a_pattern() {
+    // given: some of these no glob is known for, which may only show more
+    let pieces: [&[u8]; 13] = [
+        b"A",
+        b"d",
+        b"*",
+        b"**",
+        b"***",
+        b"/",
+        b"?",
+        b"{A,B}",
+        b"[!A]",
+        b"[A",
+        b"\\",
+        b".java",
+        b"[\xc3\xa9]",
+    ];
+    let mut lines = Vec::new();
+    for first in pieces {
+        for second in pieces {
+            lines.extend(pieces.map(|third| [first, second, third].concat()));
+        }
+    }
+    let scratch = Scratch::new("any-lines");
+    let repo = Repo::init(&scratch.path().join("main"), &[("README", b"")]).unwrap();
+    // One in five, so that a run stays short; every pair of pieces is among them.
+    let tried = lines.iter().step_by(5).map(Vec::as_slice);
+    try_lines(repo.root(), tried).unwrap();
+
+    // when
+    let (git, walked) = lists(repo.root()).unwrap();
+
+    // then
+    let walked: std::collections::HashSet<String> = walked.into_iter().collect();
+    let hidden: Vec<&String> = git.iter().filter(|path| !walked.contains(*path)).collect();
+    assert!(git.len() > 1_000, "{} files", git.len());
+    assert!(hidden.is_empty(), "{hidden:?}");
 }

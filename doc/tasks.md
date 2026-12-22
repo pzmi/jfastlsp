@@ -122,6 +122,7 @@ CLI carrier), **SEM-07** (M4),
 | IDX-32 | The change fuzzer as a seeded test of the daemon against the disk (blocks LSP-06) | LSP-10, IDX-39 | standard | M |  | any |
 | IDX-39 | Nothing behind a symbolic link is in a view, however its path was found (blocks IDX-32, which found it) | LSP-10 | deep | S |  | any |
 | IDX-41 | A `.gitignore` that is a symbolic link hides nothing Git shows (blocks LSP-06; IDX-39's review) | IDX-39 | deep | S |  | any |
+| IDX-42 | A line of a `.gitignore` means what it means to Git: braces, `***`, odd classes (blocks LSP-06; IDX-41's review) | IDX-41 | deep | S |  | any |
 | IDX-34 | `complete` in a repository that also has Kotlin (after M1) | IDX-16, LSP-06 | deep | M |  | any |
 | IDX-36 | Compact summaries in memory, one block each (the memory lane, with IDX-23) | IDX-23 | deep | M |  | IDX-13 |
 | IDX-37 | Flat name tables (the memory lane) | IDX-36 | deep | M |  | IDX-13, IDX-14 |
@@ -137,7 +138,7 @@ CLI carrier), **SEM-07** (M4),
 | LSP-10 | `workspace/symbol` without a rescan of the worktree on every request (over plan §1.7, LSP-06) | LSP-03 | deep | S |  | any |
 | LSP-11 | Say in hover why the reference counts are incomplete (blocks LSP-06; EVAL-13) | LSP-03 | standard | S |  | any |
 | LSP-12 | Answer for a declaration inside a body, now a null hover and null references (after M1) | LSP-11, LSP-06 | standard | M |  | any |
-| LSP-06 | M1 gate suite and the blocking bench gate | BENCH-04, LSP-03, LSP-04, LSP-05, LSP-07, LSP-11, IDX-19, IDX-21, IDX-22, IDX-30, IDX-32, IDX-41 | deep | M | ⛳ | — |
+| LSP-06 | M1 gate suite and the blocking bench gate | BENCH-04, LSP-03, LSP-04, LSP-05, LSP-07, LSP-11, IDX-19, IDX-21, IDX-22, IDX-30, IDX-32, IDX-41, IDX-42 | deep | M | ⛳ | — |
 | IDX-13 | `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls`, in two steps | LSP-06 | standard | L |  | IDX-23, IDX-36, IDX-37, IDX-38 |
 | IDX-14 | CLI plugin, skill, `AGENTS.md` and cloud setup | IDX-13 | standard | M |  | — |
 | IDX-15 | M2 gate: the CLI carrier | IDX-14 | standard | M | ⛳ | — |
@@ -4583,6 +4584,36 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
     same file)
 - **Impact:** `complete=true` no longer leaves out a file Git shows.
 
+#### IDX-42: A line of a `.gitignore` means what it means to Git
+- **Depends on:** IDX-41. **Blocks:** LSP-06. **Model:** deep. **Size:** S. **Parallel with:** any.
+- **Cites:** plan §2.1, §4.2, §11; ADR 0014; IDX-41's review.
+- **Why:** `ignore` expands braces and Git does not: `{A,B}.java` or `*.{log,java}` in a `.gitignore` hides files
+  Git shows, and symbols and references leave them out under `complete=true` (reproduced by the review).
+  `!a/***/A.java`, a class that does not close and a `\` at the end lose files too. All were there before IDX-41.
+- **Scope:** match Git, rather than a gap for every tree with such a line. No walk by Git per rescan.
+- **As built (2026-12-22):** `crates/jfl-adapter-fs/src/pattern.rs` reads each line by the rules of Git's `dir.c` and
+  `wildmatch.c` and writes it again as a glob `ignore` reads the same way: literals escaped, classes spelled
+  as the bytes they match, `***` as `**` between slashes and as `*` elsewhere, a pattern that matches nothing in
+  Git left out. The matching stays `ignore`'s, on every tree: there is no second path for odd lines.
+  - A line no glob is known for (part of a character outside ASCII in a class, `lib**//x`) hides nothing, and
+    when it starts with `!` nothing is hidden below its directory: the listing holds more, never less.
+  - **Differential against Git 2.43.0**, random trees of 25 directories, each with its own
+    rules, half of them a `!` line over a broad rule: 6,400 trees, 3,400 of them of odd pieces. None hides a
+    file Git shows; on small, medium and large the listing is what it was.
+  - **Cost:** none measured: `walk` on `jfl-instructions small` 40.05 M for 39.96 M, `open` 7.762 G as before; a
+    listing of medium 30.7 ms for 30.8 (median of 420, 4 threads).
+- **Left:** `core.ignoreCase`, Git's default on macOS, is not read. A line that hides more there only shows more
+  here, but `!keep.java` shows `Keep.java` again in Git and not here. Needs a card.
+- **Reuse considered:** escaping only the braces for `ignore`: leaves `***`, classes and escapes wrong.
+  `gix-glob`, a port of `wildmatch`: new dependencies, and each pattern tried in turn for each path. `git ls-files --others`: IDX-41.
+- **Accept:**
+  - [x] 49 odd lines, each as what hides and as what shows again, list what the installed Git lists
+    (`crates/jfl-adapter-fs/tests/ignores.rs::should_list_what_git_lists_when_a_line_is_read_otherwise_by_other_globs`)
+  - [x] no file Git shows is hidden by lines made of any three pieces of a pattern (the same file)
+  - [x] the differential shows nothing hidden, the odd patterns included
+  - [x] both long runs of the change fuzzer, linked ignore files in them: nothing wrong, nothing stuck
+- **Impact:** `complete=true` no longer leaves out a file Git shows because of how a pattern is written.
+
 #### IDX-34: `complete` in a repository that also has Kotlin
 - **Depends on:** IDX-16, LSP-06 (after M1, unless intake finds it small). **Model:** deep. **Size:** M.
   **Parallel with:** any.
@@ -5362,7 +5393,7 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
 - **Impact:** hover and references over LSP; perhaps a protocol minor.
 
 #### LSP-06: ⛳ M1 gate suite and the blocking bench gate
-- **Depends on:** BENCH-04 (the workflow, its runner class and its history; found missing 2026-12-22), LSP-03, LSP-04, LSP-05, LSP-07, IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), IDX-22 (a mount inside a watched view, a known `complete=true` hole, orchestrator 2026-12-21), IDX-30 (a deleted worktree's view is never freed, orchestrator 2026-12-22), IDX-32 (the change fuzzer, orchestrator 2026-12-22), IDX-41 (a `.gitignore` that is a link, a known `complete=true` hole, IDX-39's review, 2026-12-22), LSP-11 (hover's unexplained `incomplete`, EVAL-13, 2026-12-22), the owner's word on ADR 0041 (LSP-10). DEC-06's first half, the `referencesMode` default, is decided (2026-12-21) and no longer waits on this card's E0 rerun, nor this card on it. **Model:** deep. **Size:** M. **Parallel with:** none.
+- **Depends on:** BENCH-04 (the workflow, its runner class and its history; found missing 2026-12-22), LSP-03, LSP-04, LSP-05, LSP-07, IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), IDX-22 (a mount inside a watched view, a known `complete=true` hole, orchestrator 2026-12-21), IDX-30 (a deleted worktree's view is never freed, orchestrator 2026-12-22), IDX-32 (the change fuzzer, orchestrator 2026-12-22), IDX-41 (a `.gitignore` that is a link, a known `complete=true` hole, IDX-39's review, 2026-12-22), IDX-42 (braces in a `.gitignore`, the same, IDX-41's review, 2026-12-22), LSP-11 (hover's unexplained `incomplete`, EVAL-13, 2026-12-22), the owner's word on ADR 0041 (LSP-10). DEC-06's first half, the `referencesMode` default, is decided (2026-12-21) and no longer waits on this card's E0 rerun, nor this card on it. **Model:** deep. **Size:** M. **Parallel with:** none.
 - **Cites:** plan §1.7, §10.1; ver §7.2, §10, §11; ADR 0014, ADR 0017, ADR 0031, ADR 0034.
 - The M1 gate as tests, through `jfl lsp` (ADR 0034): the envelope on 50 golden cases (protocol
   goldens, and their LSP mapping); the completeness mutation test adding a caller in each module

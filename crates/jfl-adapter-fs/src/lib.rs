@@ -34,6 +34,7 @@ pub mod beneath;
 pub mod file;
 #[cfg(target_os = "linux")]
 pub mod mounts;
+mod pattern;
 pub mod root;
 mod rules;
 pub mod walk;
