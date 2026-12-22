@@ -78,6 +78,19 @@ pub fn fifo(path: &Path) -> Result<(), String> {
     }
 }
 
+/// Writes the script `text` to `path`, executable, so that it can be started at once whatever other
+/// threads do. Linux refuses to start a file that any process has open for writing (`ETXTBSY`), and a
+/// test that writes one itself can lose that race though it has closed it: another test's `fork` in
+/// the same process copies the open descriptor and holds it until its `exec`. So a shell writes it,
+/// and no other child can have that descriptor.
+///
+/// Pinned by: `fixtures::tests::should_start_a_script_when_it_was_never_open_in_this_process`.
+pub fn executable(path: &Path, text: &str) -> Result<(), String> {
+    let to = path.to_str().ok_or("not a UTF-8 path")?;
+    let write = "printf '%s' \"$1\" > \"$2\" && chmod 755 \"$2\"";
+    run(Path::new("/"), &["/bin/sh", "-c", write, "sh", text, to])
+}
+
 /// Makes a symbolic link at `link` to `target`, for a test crate that holds no fs grant (a
 /// worktree spelled through a link, as macOS's temporary directory is).
 pub fn symlink(target: &Path, link: &Path) -> Result<(), String> {
@@ -99,5 +112,44 @@ pub fn run(dir: &Path, argv: &[&str]) -> Result<(), String> {
             "{argv:?}: {}",
             String::from_utf8_lossy(&output.stderr)
         ))
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use std::fs::{OpenOptions, Permissions};
+    use std::io::ErrorKind;
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Stdio;
+
+    use super::*;
+
+    #[test]
+    fn should_start_a_script_when_it_was_never_open_in_this_process() {
+        // given: one written here, whose descriptor a child still has, as a `fork` has until its `exec`
+        let scratch = ScratchDir::new(Path::new("/tmp"), "jfl-executable").unwrap();
+        let (own, other) = (scratch.path().join("own"), scratch.path().join("other"));
+        let text = "#!/bin/sh\nexit 7\n";
+        std::fs::write(&own, text).unwrap();
+        std::fs::set_permissions(&own, Permissions::from_mode(0o755)).unwrap();
+        let writer = OpenOptions::new().append(true).open(&own).unwrap();
+        let mut child = Command::new("cat")
+            .stdin(Stdio::piped())
+            .stdout(writer)
+            .spawn()
+            .unwrap();
+
+        // when
+        executable(&other, text).unwrap();
+        let started = [&own, &other].map(|script| Command::new(script).status());
+        drop(child.stdin.take());
+        child.wait().unwrap();
+        let after = Command::new(&own).status().unwrap();
+
+        // then
+        let [own, other] = started;
+        assert_eq!(own.unwrap_err().kind(), ErrorKind::ExecutableFileBusy);
+        assert_eq!(other.unwrap().code(), Some(7));
+        assert_eq!(after.code(), Some(7));
     }
 }

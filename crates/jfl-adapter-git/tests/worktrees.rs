@@ -2,7 +2,7 @@
 //! operation does to a worktree's stat set and changed-file set (plan §4.3).
 
 use std::fs;
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
 use jfl_adapter_git::{GitConfig, GitRepoProbe};
@@ -11,7 +11,7 @@ use jfl_testkit::exec::InlinePool;
 use jfl_application::{
     ChangedFiles, GitSnapshot, ObjectId, RepoProbeError, Worktree, WorktreeKind,
 };
-use jfl_testkit::fixtures::git::Repo;
+use jfl_testkit::fixtures::{executable, git::Repo};
 
 #[cfg(test)]
 mod support;
@@ -341,15 +341,11 @@ fn counting(scratch: &Scratch) -> (GitRepoProbe<InlinePool>, PathBuf) {
 #[cfg(test)]
 fn counting_with(scratch: &Scratch, prelude: &str) -> (GitRepoProbe<InlinePool>, PathBuf) {
     let (wrapper, log) = (scratch.path().join("git.sh"), scratch.path().join("spawns"));
-    fs::write(
-        &wrapper,
-        format!(
-            "#!/bin/sh\necho x >> '{}'\n{prelude}\nexec git \"$@\"\n",
-            log.display()
-        ),
-    )
-    .unwrap();
-    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+    let log_then_run = format!(
+        "#!/bin/sh\necho x >> '{}'\n{prelude}\nexec git \"$@\"\n",
+        log.display()
+    );
+    executable(&wrapper, &log_then_run).unwrap();
     let probe = GitRepoProbe::new(
         InlinePool,
         GitConfig {

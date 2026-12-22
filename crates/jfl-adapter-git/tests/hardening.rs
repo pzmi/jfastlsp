@@ -6,7 +6,6 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs::{self, File};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -14,7 +13,7 @@ use jfl_adapter_git::{GitConfig, GitRepoProbe};
 use jfl_application::{GitStep, NameCase, RepoProbeError, Worktree};
 use jfl_process::{Command, Runner};
 use jfl_testkit::exec::InlinePool;
-use jfl_testkit::fixtures::git::Repo;
+use jfl_testkit::fixtures::{executable, git::Repo};
 
 #[cfg(test)]
 mod support;
@@ -27,12 +26,8 @@ const SEARCH_PATH: &str = "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin";
 #[cfg(test)]
 /// An executable script at `path` that creates `marker` when run.
 fn marker_script(path: &Path, marker: &Path) {
-    fs::write(
-        path,
-        format!("#!/bin/sh\n: > '{}'\nexit 0\n", marker.display()),
-    )
-    .unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    let script = format!("#!/bin/sh\n: > '{}'\nexit 0\n", marker.display());
+    executable(path, &script).unwrap();
 }
 
 #[cfg(test)]
