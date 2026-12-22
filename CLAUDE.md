@@ -32,9 +32,9 @@ Citations read "plan §4.3", "fnd §3", "ver §6"; read the sections a task cite
 documents. Decisions in `doc/tasks.md` and Accepted ADRs override earlier plan text. The owner
 decided every record at the FND checkpoint (DEC-07, 2026-11-17) and the FORMAL checkpoint
 (2026-11-18): all are Accepted (owner) except 0001, 0005, 0011–0013, 0027 and 0030, which are
-superseded; 0010's sleep rule is superseded by 0039, and 0018, 0019, 0020, 0023, 0025, 0028 and
-0029 are Retired (owner, 2026-11-24: their detail lives in the doc each names). A new record is
-Proposed until the owner's next checkpoint.
+superseded; 0010's sleep rule is superseded by 0039, 0009's choice of `referencesMode` from E0 by
+0040, and 0018, 0019, 0020, 0023, 0025, 0028 and 0029 are Retired (owner, 2026-11-24: their detail
+lives in the doc each names). A new record is Proposed until the owner's next checkpoint.
 
 ## Workflow
 
@@ -120,8 +120,10 @@ allowlist or a pinned shape, never a list of bad patterns (fnd §3).
 - **Dependencies**: reuse first; a card's `Reuse considered:` line says what was weighed (plan §16). `cargo add`, reason in the commit; `Cargo.lock` committed, builds `--locked`;
   licences per `deny.toml`; tools pinned in `mise.toml`; GitHub Actions pinned by commit SHA.
 - **Speed** (ADR 0031): a product task runs on the bench corpus (small at least) and reports the
-  metrics it changes; from M1 a >10 % regression fails `bench.yml`'s `bench-gate` on its fixed
-  runner class (local runs report, never gate). Never loosen a budget.
+  metrics it changes; a >10 % regression of a gating metric (plan §1.7 names the eleven) fails
+  `bench.yml`'s `bench-gate` on its fixed runner class (local runs report, never gate); red there
+  is red CI, and only the owner accepts a slower product (`doc/bench/README.md`, "When `bench-gate`
+  is red"). Never loosen a budget.
 - **Decisions** (`doc/adr/README.md`, ADR 0038): an ADR only for an important decision whose
   context is worth recalling later; a detail goes in plan, foundation or the card and the commit
   message says why, and a code comment explains a non-obvious constraint. An Accepted ADR's text
