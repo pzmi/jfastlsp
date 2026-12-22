@@ -189,6 +189,11 @@ model.
 
 1. **Watch, then scan, then publish:** at view open, at daemon start and after every watch is
    re-established.
+   Registering a view's directories in batches (IDX-45) changes no transition. The model sets a view's watch up in
+   one step and has no directories. What that step stands for still holds: every registration is answered before
+   the scan starts; a directory that could not be watched is a `watchLost` or named by `Hints::uncovered`; and events
+   raised during a batch are handed on in order before any later one, so `deliver` stays in order and a cookie
+   never overtakes a change. Pinned by: `crates/jfl-adapter-fs/tests/watch.rs`, `batches::`.
 2. **Scan each new directory after adding its watch.** Files created in it before the watch was
    added raise no event.
 3. **Treat every loss signal as a loss:**

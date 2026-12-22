@@ -670,7 +670,7 @@ thirds of it tree-sitter's own parse. Large is not measured here (the corpus is 
 (6.1×) projects about 14 s against the large row's 13 s, by files (3.6×) about 8.4 s; it is open
 (LSP-06's card). What would take more: the extraction's share (the cursor
 walk, a third of the instructions with declarations and reference sites), and batching the
-inotify registrations (`notify` 8 adds each watch through its event loop).
+inotify registrations (`notify` 8 adds each watch through its event loop; done since, IDX-45 below).
 
 #### The cold index of the large tier (IDX-33)
 
@@ -751,6 +751,65 @@ alternated pairs on one thread, load 3 to 8, spread tens of percent):
   the fix belongs upstream; carrying it before a release has it would need a fork or a vendored copy.
   No release of either crate is newer than the pin (2026-12-22);
   tree-sitter's issue 6139 is open on it.
+
+#### The first answer of a cold open (IDX-40)
+
+Where it goes, in ms, three opens each, an empty store and a warm page cache (4 vCPU sandbox VM, other lanes
+building, load 5.5 for large and 7.6 for medium, 2026-12-22, on 6921e98; from timers not in this repository):
+
+| part | large | medium |
+|:--|--:|--:|
+| the watch: the walk of its directories and their registration | 514, 387, 403 | 104, 118, 120 |
+| the listing | 149, 320, 168 | 45, 37, 39 |
+| `git ls-files` | 74, 84, 69 | 19, 24, 28 |
+| the listing's maps and union | 27, 35, 36 | 7, 7, 8 |
+| what is read now and what later | 12, 13, 13 | 4, 3, 4 |
+| the request's directory, read and parsed | 5, 16, 4 | 4, 4, 5 |
+| registry and counts | 13, 21, 14 | 3, 3, 4 |
+| the rest | under 2 | under 2 |
+| **the whole first answer** | **808, 910, 732** | **194, 212, 225** |
+
+In a later run the walk was 109 of the watch's 748 ms on large and 16 of 130 on medium (medians): the rest is the registrations.
+
+Two prototypes, medians of 30 alternated rounds, load 2.5 to 10: indexing files while the first answer is made, three at a time, and
+registering 256 directories a call.
+
+| | large, first answer | medium, first answer |
+|:--|--:|--:|
+| neither | 1,332 ms | 224 ms |
+| early indexing (941 files on large, 426 on medium) | 1,214 ms | 220 ms |
+| batches | 870 ms | 134 ms |
+| both | 1,036 ms | 150 ms |
+
+Neither showed in the whole view's time, whose spread was tens of percent. Early indexing was not taken; the batches are IDX-45.
+
+#### Watches registered in batches (IDX-45)
+
+**The batch's size**, on large's 15,221 directories (the fs adapter's watch alone, medians of 15 alternated starts, load 5 to 6, from
+a program not in this repository; "one" is the call for each directory from before):
+
+| directories a call | one | 16 | 64 | **256** | 1,024 | 4,096 | all |
+|:--|--:|--:|--:|--:|--:|--:|--:|
+| the start | 408 ms | 353 ms | 360 ms | **350 ms** | 345 ms | 370 ms | 349 ms |
+| its longest call | – | 10 ms | 11 ms | **13 ms** | 24 ms | 65 ms | 204 ms |
+
+**The first answer**, from the request to its reply through the built `jfl lsp`, main (e61920d) and this change alternated, an empty
+store and a warm page cache each time, the page's VM with other lanes building. "In a row" opens linked worktrees one after
+another in one daemon, each while the ones before it are still being indexed:
+
+| | rounds, load | main | batches | faster in |
+|:--|:--|--:|--:|--:|
+| large, one worktree | 24, 6 to 8 | 1,156 ms | **873 ms** | 20 of 24 |
+| large, five in a row, added up | 8, 5 to 7 | 7,515 ms | **5,142 ms** | 8 of 8 |
+| medium, one worktree | 24, 8 to 9 | 286 ms | 280 ms | 16 of 24 |
+| medium, ten in a row, added up | 10, 7 to 9 | 5,729 ms | 5,142 ms | 6 of 10 |
+
+**Medium's gain is not shown:** one worktree's median pair differs by 3 ms, and the ten vary more than they differ. Large stops at five because
+ten need about 152,000 watches and this VM allows a user 125,000 (`max_user_watches`), shared with the other lanes. Past
+that limit a view opens unwatched and claims nothing complete, as before.
+
+`just bench jfl-instructions small`: all eight operations within 0.1 % of main (`open` 7.761 G for 7.762 G, `index` 7.593 G for both). The
+gain is waiting, not work, so an instruction count does not show it.
 
 #### Other JVM languages (IDX-16)
 

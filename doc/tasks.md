@@ -107,7 +107,8 @@ CLI carrier), **SEM-07** (M4),
 | IDX-18 | Name tables per edit and parsed trees for the queries; the cold index profiled (before M1's bench gate) | IDX-09e, IDX-10, IDX-17 | deep | L |  | LSP-03 |
 | IDX-19 | Cold index to plan §1.7 (blocks M1's bench gate) | IDX-18 | deep | M |  | LSP-03 |
 | IDX-33 | The cold index of the large tier within plan §1.7, with headroom (over on the bench runner, LSP-06) | IDX-19 | deep | M |  | any |
-| IDX-40 | Index while the first answer is still being made (blocks LSP-06 only if large is over on the reference machine) | IDX-33, LSP-10 | deep | M |  | any |
+| IDX-40 | Index while the first answer is still being made (measured, not taken) | IDX-33, LSP-10 | deep | M |  | any |
+| IDX-45 | Register a view's inotify watches in batches | IDX-40, IDX-42 | deep | S |  | any |
 | IDX-20 | A watched filesystem unmounted, or the FSEvents root changed, is a lost watch | DEP-07, IDX-09 | standard | S |  | IDX-21 |
 | IDX-21 | Raise the daemon's soft `RLIMIT_NOFILE` on macOS (before M1) | DEP-07, IDX-12 | standard | S |  | IDX-20 |
 | IDX-22 | A filesystem mounted inside a watched view is seen on Linux (before M1) | IDX-20 | deep | M |  | IDX-21 |
@@ -3805,7 +3806,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   REL-06. If the row is still over on the reference machine, the fallback is a fork of the grammar with that fix alone, pinned by
   its full SHA, with a committed differential test against the released grammar and a trigger for its removal: the
   first release that has the fix.
-- **Moved to IDX-40:** large's first answer takes 0.85 to 1.11 s, on a little over one CPU, before the settle begins.
+- **Moved to IDX-40, then IDX-45:** large's first answer takes 0.85 to 1.11 s, on a little over one CPU, before the settle begins.
 - **Remains:** a `cold-index` run on the runner; (owner) the reference machine's run, and sending the fix upstream.
 - **Accept:**
   - [x] the profile of a cold large open by part, in `doc/bench/README.md`, before any change
@@ -3828,16 +3829,58 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   against must stay what proves it fresh: the watch before the listing, the stat before the read.
 - **Model first** (ADR 0007) if it changes when a generation is published or which stat proves a read fresh: `views.qnt`, its
   scenarios and the driver before the Rust code. A summary made early and published by the settle as today may need none; say which.
-- **Blocks LSP-06 only if** the reference machine's run is over budget on large (the orchestrator, 2026-12-22; the row is the owner's); next in the queue
-  either way.
+- **Closed: measured, not taken** (2026-12-22, the orchestrator's decision on the numbers; it blocks nothing). Only the profile and
+  prototypes were made; no code of it is kept.
+  - **Why:** early indexing took about 0.12 s off large's first answer in a prototype, under the 0.3 s this card was to stop
+    at, and 0.004 s off medium's. What it would save the whole view was worked out, not seen: the first 1,000 files hold 6.3 of 334 MB,
+    about 0.23 s over the runner's four CPUs. The whole view's time showed no change either way (spread tens of percent).
+  - **The first answer's largest part was the watch:** a call to `notify`'s thread for each directory, 0.4 to 0.5 s of 0.7 to 0.9 s on
+    large. Registered in batches, large's first answer went from 1,332 to 870 ms in the same prototype, and early indexing on top
+    made it slower (1,036 ms): it takes the CPUs the first answer needs. IDX-45 has the batches.
+  - The tables are in `doc/bench/README.md`, "The first answer of a cold open (IDX-40)".
 - **Reuse considered:** at intake: the pool, `SourceTree::prefetch` and the settle's own slices, before any new queue.
 - **Accept:**
-  - [ ] where large's first answer spends its time, by part, in `doc/bench/README.md`, before any change
-  - [ ] the summaries, diagnostics and final generation are the same as without it (test, and over the corpora)
-  - [ ] the first answer is not slower, on medium and large, alternated before and after
-  - [ ] large's and medium's cold rows on the bench runner (`job` `cold-index`), before and after
-  - [ ] behaviour unchanged: every test, golden and transcript; `complete=true` still never wrong while files are read early
+  - [x] where large's first answer spends its time, by part, in `doc/bench/README.md`, before any change
+  - [ ] (not taken) the summaries, diagnostics and final generation are the same as without it (test, and over the corpora)
+  - [ ] (not taken) the first answer is not slower, on medium and large, alternated before and after
+  - [ ] (not taken) large's and medium's cold rows on the bench runner (`job` `cold-index`), before and after
+  - [ ] (not taken) behaviour unchanged: every test, golden and transcript; `complete=true` still never wrong while files are read early
 - **Impact:** speed.
+
+#### IDX-45: Register a view's inotify watches in batches
+- **Depends on:** IDX-40 (the profile), IDX-42. **Model:** deep. **Size:** S. **Parallel with:** any that leaves the fs adapter's
+  watch alone.
+- **Cites:** plan §1.7, §4.3; ADR 0007, ADR 0014, ADR 0037; IDX-40's profile; IDX-09's obligations 1 to 3 (`doc/formal-models.md`).
+- **Why:** a view opens with one inotify watch per directory (15,221 on large), each a call answered by `notify`'s
+  thread: the largest part of the first answer. Agents open many worktrees.
+- **What:** `Watcher::update_paths` with 256 directories a call (`crates/jfl-adapter-fs/src/watch.rs`, `register`). `complete=true` rests on
+  every directory a listing admits being watched or named as not, so what counts as watched stays exact when a
+  batch fails.
+- **As built (2026-12-22):**
+  - **A failed batch says nothing.** Whatever its error names, each of its directories is registered again by itself and only
+    that answer counts. Registering one twice changes nothing. So the watch limit, a directory gone, unreadable or replaced
+    between the walk and its registration, and an error that names no directory are all one path, and it is the one from before.
+  - **The order holds**, read from `notify` 9.0.0's source and written at `register`: the reply comes after the last registration;
+    parents are registered first; events that came meanwhile are handed on in the kernel's order before any later one.
+  - **256 a call:** 16 and more all take about the same time, and the longest call grows with the size (13 ms at 256, 24 ms at
+    1,024, 204 ms for the whole tree at once), during which that thread hands on no event.
+  - **No transition of `views.qnt` changes** (`doc/formal-models.md`, obligation 1).
+  - **macOS:** nothing changes. One recursive stream covers a view's root; `register` never runs. Naming directories
+    there would take a root of the process's budget (21 at the usual limit) for each.
+- **Measured and not taken:** directories made later. A deep `mkdir -p` is one start and so is batched already; hundreds side by side are one
+  call each, as before. Watching those starts together first and walking below them after was no more than 10 % faster (3,000
+  directories: 101 ms for 110), within the spread, for a second path through `settle`.
+- **Not tried:** `git ls-files` (70 to 95 ms on large) while the watch is being set up. It reads Git's index before the watch is up, so
+  `views.qnt` must first show that a change of the index between that read and the watch is still noticed (the model
+  opens a view watched and scanned in one step).
+- **Reuse considered:** `notify`'s own batch call; no new dependency.
+- **Accept:**
+  - [x] exactly what the backend watches counts as covered when a batch fails part-way, also when the error names nothing
+    (`crates/jfl-adapter-fs/tests/watch.rs`, `batches::`), and eight planted defects are each caught
+  - [x] the watch contract suite, the mount tests and both long runs of the change fuzzer: nothing wrong
+  - [x] the first answer on large and medium, one worktree and several, alternated with main (`doc/bench/README.md`)
+  - [ ] large's and medium's cold rows on the bench runner (`job` `cold-index`), before and after
+- **Impact:** speed: large's first answer.
 
 #### IDX-20: A watched filesystem unmounted, or the FSEvents root changed, is a lost watch
 - **Depends on:** DEP-07 (`notify` 9 delivers both signals), IDX-09 (the views driver and its

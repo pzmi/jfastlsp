@@ -6,16 +6,17 @@
 //! since a `.gitignore` edit can bring them back). When the backend reports a directory created or
 //! moved in, the handler records it as pending before it queues its hint, and the consumer's
 //! take (`try_next`, `next_ready` or `next`) watches every pending directory (and the accepted
-//! directories below it) before it hands out any hint. So once a new directory's hint is taken,
-//! the directory is watched: a scan on the hint misses nothing written afterwards. A directory
-//! that cannot be watched, or read for its subdirectories, is a `Rescan(WatcherError)`, never
-//! skipped. A backend overflow re-watches the whole tree before its rescan is handed out, since
-//! directory creations were lost with it.
+//! directories below it, [`WATCH_BATCH`] a call: [`register`]) before it hands out any hint. So
+//! once a new directory's hint is taken, the directory is watched: a scan on the hint misses
+//! nothing written afterwards. A directory that cannot be watched, or read for its subdirectories,
+//! is a `Rescan(WatcherError)`, never skipped. A backend overflow re-watches the whole tree before
+//! its rescan is handed out, since directory creations were lost with it.
 //!
 //! **macOS (FSEvents).** FSEvents watches a whole tree with one stream and restarts the stream for
 //! every path added, so the root is watched recursively and every new directory is covered from
-//! the start; excluded directories are watched too and only `hint_excluded` filters their events.
-//! FSEvents says nothing about a directory it cannot read, so the start walks the accepted
+//! the start, in one call: there is nothing to batch, and each directory named would take a root of
+//! the budget below. Excluded directories are watched too, and only `hint_excluded` filters their
+//! events. FSEvents says nothing about a directory it cannot read, so the start walks the accepted
 //! directories as Linux's does, and one that cannot be read is a `Rescan(WatcherError)` there too.
 //! `notify` 9 refuses a watch that would take the process past its FSEvents root budget,
 //! `floor(soft RLIMIT_NOFILE / 12)` stream roots across all its watchers (21 at the usual soft
@@ -110,7 +111,7 @@ use jfl_application::source_tree::{
 };
 use jfl_domain::RelPath;
 use notify::event::{AccessKind, AccessMode, CreateKind, ModifyKind, RemoveKind, RenameMode};
-use notify::{Event, EventKind, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{Event, EventKind, EventKindMask, PathOp, RecommendedWatcher, RecursiveMode, Watcher};
 
 #[cfg(target_os = "linux")]
 use crate::mounts::MountTable;
@@ -232,12 +233,68 @@ fn vanished(error: &notify::Error) -> bool {
     }
 }
 
+/// How many directories one call to the backend registers ([`register`]). `notify`'s thread reads
+/// no event while it answers one, so this bounds how long a change, or the watch's end, waits
+/// behind it: the longest of a start's 60 calls took 13 ms, a median on a loaded 4 vCPU VM, and
+/// larger calls gained nothing (`doc/bench/README.md`, IDX-45).
+pub const WATCH_BATCH: usize = 256;
+
+/// Watches `dirs`, each by itself and in their order, [`WATCH_BATCH`] of them a call: `notify`
+/// answers each call from its own thread, and the round trip costs more than the registration.
+/// Returns the directories watched and every failure; one gone since it was named is in neither.
+///
+/// **A call that fails says nothing about its directories**, whatever its error names (the
+/// applied part is unknown when it names none): each is registered again by itself, where one
+/// already watched stays so, and only its own answer counts.
+///
+/// **What a call for each directory promised holds for a batch**, read from `notify` 9.0.0's
+/// `src/inotify.rs` (`handle_messages`, `UpdatePaths`):
+/// - The answer is sent after the last registration, so what is listed next is already watched.
+/// - The registrations are made in the order given, parents first (the walk's order), so a
+///   directory made, replaced or removed below one already registered raises an event.
+/// - The thread that registers also reads the events. Those that came meanwhile it reads before it
+///   answers and hands to the handler after, in the kernel's order and before it reads any later
+///   one, so a cookie's event never overtakes an earlier change's.
+///
+/// Not used under FSEvents, where one stream covers the root ([`watch`]).
+///
+/// Pinned by: `tests/watch.rs`
+/// `::batches::should_watch_every_directory_when_a_tree_takes_several_batches`,
+/// `::batches::should_watch_every_other_directory_when_some_of_a_batch_cannot_be`,
+/// `::batches::should_count_only_its_own_answer_when_a_batch_fails_without_saying_where`,
+/// `::batches::should_watch_up_to_the_limit_when_it_is_met_inside_a_batch`,
+/// `::batches::should_hear_what_happens_below_a_registered_directory_when_its_batch_is_under_way`
+/// and `::batches::should_hint_changes_in_their_order_when_batches_are_registered_between_them`.
+pub fn register<'d, W: Watcher>(
+    watcher: &mut W,
+    dirs: &'d [PathBuf],
+) -> (Vec<&'d Path>, Vec<WatchErrorKind>) {
+    let (mut watched, mut failures) = (Vec::with_capacity(dirs.len()), Vec::new());
+    for batch in dirs.chunks(WATCH_BATCH) {
+        let ops = batch.iter().map(PathOp::watch_non_recursive).collect();
+        if watcher.update_paths(ops).is_ok() {
+            watched.extend(batch.iter().map(PathBuf::as_path));
+            continue;
+        }
+        for dir in batch {
+            match watcher.watch(dir, RecursiveMode::NonRecursive) {
+                Ok(()) => watched.push(dir.as_path()),
+                // Gone between the walk and the watch: not covered, though nothing would follow
+                // from saying so, since the next directory at the path is settled as new.
+                Err(error) if vanished(&error) => {}
+                Err(error) => failures.push(kind(&error)),
+            }
+        }
+    }
+    (watched, failures)
+}
+
 /// Watches what `pending` names: the directories the rules accept at and below each pending
 /// directory, or below the root, the whole tree on `walk_threads` threads
 /// ([`walk::watched_dirs`]). `covered` follows: a pending directory is new at its path, so what was
 /// covered at or below it is another directory's. Returns every failure; the caller reports them.
-fn settle(
-    watcher: &Mutex<RecommendedWatcher>,
+fn settle<W: Watcher>(
+    watcher: &Mutex<W>,
     covered: &Mutex<Covered>,
     root: &Path,
     pending: Pending,
@@ -261,19 +318,9 @@ fn settle(
         let (dirs, unreadable) = walk::watched_dirs(root, &start, walk_threads);
         failures.extend(read_failures(&unreadable));
         let mut watcher = lock(watcher);
-        for dir in dirs {
-            match watcher.watch(&dir, RecursiveMode::NonRecursive) {
-                Ok(()) => {
-                    if let Some(path) = below(&dir) {
-                        lock(covered).insert(path);
-                    }
-                }
-                // Gone between the walk and the watch: not covered, though nothing would follow
-                // from saying so, since the next directory at the path is settled as new.
-                Err(error) if vanished(&error) => {}
-                Err(error) => failures.push(kind(&error)),
-            }
-        }
+        let (watched, refused) = register(&mut *watcher, &dirs);
+        lock(covered).extend(watched.into_iter().filter_map(below));
+        failures.extend(refused);
     }
     failures
 }
@@ -783,6 +830,47 @@ mod tests {
         let covered = covered.into_inner().unwrap();
         assert!(covered.contains("src"));
         assert!(!covered.contains("gone") && !covered.contains("gone/below"));
+    }
+
+    /// A backend that refuses every directory named `src`.
+    struct RefusesSrc;
+
+    impl Watcher for RefusesSrc {
+        fn new<F: EventHandler>(_: F, _: notify::Config) -> notify::Result<Self> {
+            Ok(Self)
+        }
+        fn watch(&mut self, path: &Path, _: RecursiveMode) -> notify::Result<()> {
+            if path.ends_with("src") {
+                return Err(notify::Error::generic("refused"));
+            }
+            Ok(())
+        }
+        fn unwatch(&mut self, _: &Path) -> notify::Result<()> {
+            Ok(())
+        }
+        fn kind() -> notify::WatcherKind {
+            notify::WatcherKind::NullWatcher
+        }
+    }
+
+    #[test]
+    fn should_not_cover_a_directory_when_the_backend_refuses_it() {
+        // given
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let covered = Mutex::default();
+        let everything = Pending {
+            everything: true,
+            ..Pending::default()
+        };
+
+        // when
+        let failures = settle(&Mutex::new(RefusesSrc), &covered, root, everything, 1);
+
+        // then
+        assert_eq!(failures, [WatchErrorKind::Other]);
+        let covered = covered.into_inner().unwrap();
+        assert!(covered.contains("tests") && covered.contains(""));
+        assert!(!covered.contains("src"));
     }
 
     #[test]
