@@ -442,13 +442,14 @@ others at the same paths all day. The view is closed, and everything it owns fre
 directory is no longer a worktree's root at the path: deleted, moved away, replaced, or its `.git`
 gone or naming another repository. A request looks at the root before it starts, so a worktree made
 again is never answered from the old view; the daemon's tick has every open view's looked at, so one
-nobody asks about again is freed within seconds. Nothing waits for that look: a filesystem that hangs
-keeps one thread, and while it does only requests close views. A view in use is closed after the
+nobody asks about again is freed within seconds. Nothing waits for that look, and there is one at a
+time for all views, so the slowest filesystem among them sets the pace: a view is freed at most two
+whole looks after its directory went (24 s measured with 50 views at 100 ms a call), and while one
+hangs, keeping one thread, only requests close views. A view in use is closed after the
 request, and a root that could not be looked at (permissions, an unmounted or hanging filesystem) keeps
 its view. Another filesystem mounted over the root is a lost watch: the view goes on over what is there
-now, read again. The view
-opened next at the path starts at generation 1, so a generation number compares only within one
-opening. Views whose worktrees exist are never closed (§5.9).
+now, read again. The view opened next at the path starts at generation 1, so a generation number
+compares only within one opening. Views whose worktrees exist are never closed (§5.9).
 
 ### 4.2 Nested worktrees
 

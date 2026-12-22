@@ -390,7 +390,9 @@ struct Opened<W> {
     delivered: bool,
     /// What the watch cannot tell, as the last scan found it.
     unheard: Unheard,
-    /// Whether the last cookie could not be written.
+    /// Whether the last cookie could not be written for a reason that lasts (a read-only worktree).
+    ///
+    /// Pinned by: `tests/view_service.rs::should_say_the_cookie_can_be_written_when_only_the_git_entry_was_away`.
     cookie_refused: bool,
     /// Whether the next rescan reads every file again, trusting no stat: the directory may be another
     /// than the one the entries were read from, with equal stats ([`ViewService::doubt_the_stats`]).
@@ -1617,8 +1619,8 @@ where
         Ok(())
     }
 
-    /// Another filesystem shows a worktree at the root of the open view of `root`: its watch, if it has
-    /// one, is on the directory beneath and lost (IDX-22's lost watch; the model's `watchLost`). The
+    /// Another filesystem shows a worktree at the root of the open view of `root`: its watch, if it
+    /// has one, is on the directory beneath and lost (IDX-22's lost watch; the model's `watchLost`). The
     /// next request takes the directory there now for the view's, watches it and reads it whole
     /// ([`ViewService::watch_again`]).
     ///
@@ -1686,8 +1688,9 @@ where
     ///
     /// It never waits: one job looks at every root ([`SourceTree::roots_seen`]), a later call takes what
     /// it saw, and no other look starts while it is out. So a filesystem that hangs keeps one thread
-    /// of the blocking pool whatever the number of views on it, and a slow one holds up nothing.
-    /// Until such a look is back no view is closed here; a request still looks at its own.
+    /// of the blocking pool whatever the number of views on it, and a slow one holds up no request.
+    /// Until such a look is back no view is closed here, wherever it is: a view is freed at most two
+    /// whole looks after its directory went. A request still looks at its own.
     ///
     /// What was seen counts only for the view it was asked for: one opened on another directory
     /// meanwhile is looked at next time.
@@ -1952,19 +1955,22 @@ where
     }
 
     /// Writes the cookie, under the next attempt's name when a file already holds one (never
-    /// removing it: it may not be ours), at most [`COOKIE_ATTEMPTS`] names.
-    async fn write_cookie(&self, root: &FileUri, stamp: Stamp) -> bool {
+    /// removing it: it may not be ours), at most [`COOKIE_ATTEMPTS`] names. The error is the last
+    /// attempt's.
+    async fn write_cookie(&self, root: &FileUri, stamp: Stamp) -> Result<(), SourceTreeError> {
+        let mut taken = SourceTreeError::Io(std::io::ErrorKind::InvalidInput);
         for attempt in 0..COOKIE_ATTEMPTS {
             let Some(name) = cookie_name(&self.config.owner, stamp.0, attempt) else {
-                return false;
+                break;
             };
             match self.tree.write_cookie(root, &name).await {
-                Ok(()) => return true,
-                Err(SourceTreeError::Io(std::io::ErrorKind::AlreadyExists)) => {}
-                Err(_) => return false,
+                Err(error @ SourceTreeError::Io(std::io::ErrorKind::AlreadyExists)) => {
+                    taken = error;
+                }
+                written => return written,
             }
         }
-        false
+        Err(taken)
     }
 
     async fn wait_cookie(
@@ -1975,9 +1981,11 @@ where
     ) -> Result<(), ServiceError> {
         let written = self.write_cookie(root, stamp).await;
         if let Some(opened) = self.views.get_mut(root) {
-            opened.cookie_refused = !written;
+            // `NotFound` is a `.git` or a root away at that moment, not a worktree that takes no cookie:
+            // it is back by the next request, or that one closes the view.
+            opened.cookie_refused = !matches!(written, Ok(()) | Err(SourceTreeError::NotFound));
         }
-        if !written {
+        if written.is_err() {
             self.registry.cookie_lost(id)?;
             return Ok(());
         }

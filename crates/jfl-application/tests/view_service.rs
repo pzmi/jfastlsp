@@ -3231,6 +3231,7 @@ fn should_free_a_deleted_view_when_nothing_asks_for_it() {
     // then: its watch and what it alone held are freed, what the other view holds is kept
     assert_eq!(closed, 1);
     assert_eq!(service.take_closed(), [uri(NESTED)]);
+    assert_eq!(world.probe.forgotten(), [uri(NESTED)]);
     assert!(service.registry().view(&uri(NESTED)).is_none());
     assert_eq!(world.tree.live_watches(), 1);
     assert_eq!((own.strong_count(), shared.strong_count() > 0), (0, true));
@@ -3543,6 +3544,50 @@ fn should_read_every_file_again_when_a_root_made_again_cannot_be_told_from_the_o
         assert!(after.completeness.is_complete(), "{:?}", reasons(&after));
         let (was, is) = (held(&before, "Own.java"), held(&after, "Own.java"));
         assert!(!Arc::ptr_eq(&was, &is), "lost: {lost}");
+        service.finish(after.id).unwrap();
+        // and once it has, a rescan with no such doubt reads only what a stat cannot prove
+        let (listings, reads) = (world.tree.listings(), world.tree.reads());
+        world.tree.event_on_root();
+        let later = ask(&mut service, NESTED_A);
+        service.finish(later.id).unwrap();
+        assert!(world.tree.listings() > listings, "a rescan");
+        assert_eq!(world.tree.reads(), reads, "lost: {lost}");
+    }
+}
+
+#[test]
+fn should_say_the_cookie_can_be_written_when_only_the_git_entry_was_away() {
+    for (read_only, lasting) in [(false, false), (true, true)] {
+        // given
+        let world = main_and_nested();
+        let moment = given::Moment::default();
+        let tree = given::Interrupted(world.tree.clone(), Arc::clone(&moment));
+        let mut service = world.service_over(tree);
+        let before = block_on(service.request(&uri(NESTED_A))).unwrap();
+        service.finish(before.id).unwrap();
+
+        // when: no cookie can be written, for the `.git` is away just then or for good
+        let disk = world.tree.clone();
+        let act = Box::new(move || {
+            if read_only {
+                disk.refuse_cookies(true);
+            } else {
+                disk.remove("m/.claude/worktrees/n/.git").unwrap();
+            }
+        });
+        *moment.lock().unwrap() = Some((given::Call::WriteCookie, false, act));
+        let during = block_on(service.request(&uri(NESTED_A))).unwrap();
+        service.finish(during.id).unwrap();
+
+        // then: incomplete both times, and only the read-only worktree stays so
+        assert!(!during.completeness.is_complete());
+        assert_eq!(during.progress.cookies, !lasting);
+        let git = "m/.claude/worktrees/n/.git";
+        if !read_only {
+            world.tree.write(git, b"gitdir: x").unwrap();
+        }
+        let next = block_on(service.request(&uri(NESTED_A))).unwrap();
+        assert_eq!(next.completeness.is_complete(), !lasting);
     }
 }
 
@@ -3638,6 +3683,7 @@ fn should_give_the_files_to_the_parent_when_an_open_nested_root_loses_its_git_en
         let second = ask(&mut service, "/w/m/sub/X.java");
 
         // then
+        assert_eq!(world.probe.forgotten(), [uri("/w/m/sub")], "{looked}");
         assert_eq!(first.view, uri(MAIN));
         assert_eq!(paths(&second), ["A.java", "sub/X.java"], "{looked}");
         assert!(second.completeness.is_complete(), "{:?}", reasons(&second));

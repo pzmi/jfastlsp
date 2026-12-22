@@ -476,7 +476,8 @@ pub struct Progress {
     /// Files its open deferred are still to be read. `false`: a partly indexed view lacks only
     /// files no indexer could read, and stays so.
     pub indexing: bool,
-    /// Its cookie can be written. `false` (a read-only worktree): nothing certifies that every
+    /// Its cookie can be written, though one may have failed for the moment (the root's `.git` away).
+    /// `false` (a read-only worktree): nothing certifies that every
     /// change was seen, so each answer has changes pending.
     pub cookies: bool,
 }

@@ -119,6 +119,7 @@ CLI carrier), **SEM-07** (M4),
 | IDX-29 | Summaries shared in memory between worktrees (over plan §1.7, LSP-06) | IDX-18 | deep | M |  | any |
 | IDX-30 | A deleted worktree's view is closed and freed (blocks LSP-06; IDX-29's review) | IDX-29 | deep | M |  | any |
 | IDX-31 | A stat audit for changes no event told of, started by a request (after M1) | LSP-10, LSP-06 | deep | S |  | any |
+| IDX-44 | A hung mount stops only the requests on it, never the daemon or SIGTERM (after M1; IDX-30's second review) | IDX-30, LSP-06 | deep | M |  | any |
 | IDX-32 | The change fuzzer as a seeded test of the daemon against the disk (blocks LSP-06) | LSP-10, IDX-39 | standard | M |  | any |
 | IDX-39 | Nothing behind a symbolic link is in a view, however its path was found (blocks IDX-32, which found it) | LSP-10 | deep | S |  | any |
 | IDX-41 | A `.gitignore` that is a symbolic link hides nothing Git shows (blocks LSP-06; IDX-39's review) | IDX-39 | deep | S |  | any |
@@ -4404,10 +4405,12 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **As built (2026-12-22):**
   - **The trigger is a look at the root** (`SourceTree::root_seen`, `crates/jfl-application/src/root.rs`):
     one or two `lstat`s, on the run loop's existing tick (2 s) for every open view and before each
-    request for its own. The tick sends one job for all of them and a later tick takes what it saw (a
-    deleted view is freed within about 4 s); the loop never waits for it and no second one starts, so a
-    hanging mount keeps one of the pool's four threads, and only requests close views meanwhile. Not the watch's events alone: a deletion is raised only once no process stands in
-    the directory, a parent moved away raises nothing, and nobody takes a view's hints while nobody asks.
+    request for its own. The tick sends one job for all of them and a later tick takes what it saw; the
+    loop never waits for it and no second one starts. A deleted view is freed within about 4 s; with a
+    slow filesystem among the views within two whole looks (23.9 s in the second review, 50 views at
+    100 ms a call); while a mount hangs, keeping one of the pool's four threads, only by a request.
+    Not the watch's events alone: a deletion is raised only once no process stands in the directory, a
+    parent moved away raises nothing, and nobody takes a view's hints while nobody asks.
     The watch does say when its root went (it is a lost watch now, no longer an unnamed change).
   - **Gone is proven.** The root is gone when the mount it was on is still there and shows no directory,
     another one (device, inode and birth time: ext4 reuses the inode at once) or one without a
@@ -4426,7 +4429,10 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - **No cookie into a worktree being deleted:** a file made between a deleting tool's last listing and its
     `rmdir` fails the deletion with "Directory not empty". `write_cookie` looks for the root's `.git`
     first, which is gone by then. `git worktree remove --force` of a three-file worktree under constant
-    requests failed 27 times in 500 without the look and 0 in 500 with it (2026-12-22).
+    requests failed 27 times in 500 without the look and 0 in 750 with it (2026-12-22; 0 in 600 in the second
+    review). `rm -r` without `-f` can still fail (4 of 200): it lists a cookie that jfl then removes.
+  - **Noted:** under plain `cargo test` the last unmount of a mount test can find the mount busy (3 of 40
+    runs), probably held by another test's child; `just mount-tests` runs one process a test (0 of 60).
 - **Impact:** memory of a long-lived daemon; `formal/views.qnt` gains two transitions; one `lstat` or two
   beside each request's resolve.
 
@@ -4449,6 +4455,41 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [ ] a view that is not asked is not audited (test), and an unchanged view publishes nothing
   - [ ] the age and the cost on medium and large, measured; definition p50 unchanged
 - **Impact:** ADR 0041's second limit is bounded in time.
+
+#### IDX-44: A hung mount stops only the requests on it
+- **Depends on:** IDX-30, LSP-06 (after M1). **Model:** deep. **Size:** M. **Parallel with:** any that leaves
+  `daemon/run.rs`, `daemon/views.rs` and `view_service.rs` alone.
+- **Cites:** plan §2.7, §4.1, §5.2, §7.1, §7.2; fnd §4.4; ADR 0007, ADR 0014, ADR 0016.
+- **Why:** one request on a worktree whose mount never answers (a dead NFS, SMB or sshfs server) stops the
+  daemon for every repository. IDX-30's second review measured it with a FUSE mount, the same on main
+  before IDX-30 (d5a1d30) and after: after one hover there, another client's asks on a healthy
+  repository all fail at their 8 s deadline, the main thread is in state D, and SIGTERM does nothing
+  until the mount fails. IDX-30 took only the tick's look off the loop.
+- **Step 1, no blocking path call on the loop.** They go to the blocking pool, bounded so that hung ones
+  cannot take all its threads: `canonical` before a query, `OpenDocuments::new` (every open document),
+  `overlay_differs`, and `resolve_blocking` and `head_commit` after the answer, all reached from
+  `daemon/views.rs`. By itself this frees nobody: `daemon/run.rs` awaits each request (`handle`) and
+  each background step (`step.await`: a settle on a mount that starts to hang, with nobody asking) in
+  its `select!` arm, and the service takes `&mut self`.
+- **Step 2, the loop can let go of what it awaits:** SIGTERM raced against both (the smaller half, landable
+  alone), then a deadline that drops a request or a step. **A dropped request needs a rule for its
+  registration:** today it stays waiting in the registry, its view `InUse` for good, so the view is
+  never closed and refuses requests once its directory is replaced. `ViewService::request` claims
+  nothing about a drop beyond the hints it took (fnd §4.4 rule 2), so each await of it, of `sync` and
+  of `settle` is shown safe to drop.
+- **Model first:** `formal/views.qnt`, a waiting request (or `sync`) abandoned at any step, after which its
+  view can be closed and no pin or cookie of it is left, with the registry's transition and the views
+  driver. `formal/daemon.qnt` only if a dropped request is answered otherwise than with an error, or
+  the shutdown's order changes; decide at intake.
+- **Reuse considered:** `timer::within` and the `BlockingPool` port; IDX-30's `ViewService::close_gone` as the
+  shape of one job out at a time; `given::SmallPool` of its tests, a pool a hung root uses up.
+- **Accept:**
+  - [ ] with a request out on a hung root, requests on another repository are answered as before (test over a bounded pool; the FUSE case measured before and after)
+  - [ ] SIGTERM ends the daemon within a second meanwhile, and during a settle on a mount that hangs (test)
+  - [ ] repeated requests on the hung root leave threads for the others (test), and are answered with an error
+  - [ ] a dropped request leaves its view closable, and later answers right (the model, the driver, a test at each await)
+  - [ ] definition and hover p50 on medium unchanged
+- **Impact:** the daemon's availability with network mounts; `formal/views.qnt` gains a transition.
 
 #### IDX-32: The change fuzzer as a seeded test of the daemon
 - **Depends on:** LSP-10, IDX-39. **Blocks:** LSP-06. **Model:** standard. **Size:** M. **Parallel with:** any.

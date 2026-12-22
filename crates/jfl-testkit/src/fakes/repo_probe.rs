@@ -65,6 +65,8 @@ struct Model {
     /// Every distinct tree content, by id.
     contents: Vec<Files>,
     clock: u64,
+    /// The roots told to be gone ([`FakeRepoProbe::forgotten`]).
+    forgotten: Vec<FileUri>,
 }
 
 /// The scripted repository. Clones share one model.
@@ -231,6 +233,12 @@ impl FakeRepoProbe {
 
     fn model(&self) -> MutexGuard<'_, Model> {
         self.model.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The roots [`RepoProbe::forget`] was called with, in order.
+    #[must_use]
+    pub fn forgotten(&self) -> Vec<FileUri> {
+        self.model().forgotten.clone()
     }
 
     /// Makes every call fail with `error` (an I/O error, a deadline, a failed `git`) until it is
@@ -635,6 +643,10 @@ impl FakeRepoProbe {
 }
 
 impl RepoProbe for FakeRepoProbe {
+    fn forget(&self, root: &FileUri) {
+        self.model().forgotten.push(root.clone());
+    }
+
     async fn resolve(&self, path: &FileUri) -> Result<Option<Worktree>, RepoProbeError> {
         self.failure()?;
         Ok(self.resolve_now(path))

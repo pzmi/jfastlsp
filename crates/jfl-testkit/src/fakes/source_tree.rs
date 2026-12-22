@@ -80,6 +80,8 @@ struct State {
     denied: Vec<String>,
     /// The listings taken ([`FakeSourceTree::listings`]).
     listings: usize,
+    /// The files read ([`FakeSourceTree::reads`]).
+    reads: usize,
     /// What [`SourceTree::root_seen`] answers in place of the tree ([`FakeSourceTree::hide_roots`]).
     roots: Option<Result<RootSeen, SourceTreeError>>,
 }
@@ -151,6 +153,7 @@ impl FakeSourceTree {
                 deaf: Vec::new(),
                 denied: Vec::new(),
                 listings: 0,
+                reads: 0,
                 roots: None,
             })),
         }
@@ -436,6 +439,12 @@ impl FakeSourceTree {
     #[must_use]
     pub fn listings(&self) -> usize {
         self.lock().listings
+    }
+
+    /// How many files were read.
+    #[must_use]
+    pub fn reads(&self) -> usize {
+        self.lock().reads
     }
 
     /// Makes a batch's stat of `path` fail for want of permission, or not.
@@ -831,6 +840,9 @@ impl SourceTree for FakeSourceTree {
         limit: usize,
     ) -> Result<ReadBytes, SourceTreeError> {
         let (mut bytes, _) = self.file(root, path)?;
+        let mut state = self.lock();
+        state.reads = state.reads.saturating_add(1);
+        drop(state);
         let truncated = bytes.len() > limit;
         bytes.truncate(limit);
         Ok(ReadBytes { bytes, truncated })

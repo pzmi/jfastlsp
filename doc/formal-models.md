@@ -388,8 +388,9 @@ the testkit's fakes, and `tests/views_machine.rs` runs the registry against a re
     file again. So does the one after an overflow of the operating system's queue, which may have held
     the deletion (`should_read_every_file_again_when_a_root_made_again_cannot_be_told_from_the_old_one`).
   - A `.git` removed with the directory kept is the root gone too. The files are then the
-    parent's, but for a directory the parent never lists (`.claude/worktrees/`), which it learns from its own stat of that `.git` (`ViewService::untold`); a deleted
-    root's leave nothing to join. Which files are whose is the shell's listing, outside the model
+    parent's, which it learns from its own stat of that `.git` (`ViewService::untold`). Those in a
+    directory the parent never lists (`.claude/worktrees/`) are in no view, and a deleted root's
+    leave nothing to join. Which files are whose is the shell's listing, outside the model
     (`should_give_the_files_to_the_parent_when_an_open_nested_root_loses_its_git_entry`,
     `should_keep_a_deleted_nested_view_s_files_out_of_the_parent_when_it_is_closed`).
   - The disk changed at every call of an open and of a request:

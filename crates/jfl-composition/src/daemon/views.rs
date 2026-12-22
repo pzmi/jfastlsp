@@ -28,10 +28,12 @@
 //!   `tests/view_service.rs::should_leave_the_deferred_files_to_the_settle_when_a_request_finds_a_commit`.
 //! - **A deleted worktree** (IDX-30) is let go of on the run loop's tick, asked about or not:
 //!   [`ViewService::close_gone`] sends one job to look at every open view's root (an `lstat` or two
-//!   each) and a later tick closes the views whose directory went, within about 4 s. The loop never
+//!   each) and a later tick closes the views whose directory went: within about 4 s, or two whole
+//!   looks when a slow filesystem among the views makes each longer than a tick. The loop never
 //!   waits for that job and no second one starts while it is out, so a filesystem that hangs keeps
-//!   one of [`super::ports::BLOCKING_THREADS`] and no request, tick or SIGTERM waits for it. A request looks at its own view's root too, so a worktree made again at the
-//!   path is never answered from the old one's view. A closed view's name tables, its place among
+//!   one of [`super::ports::BLOCKING_THREADS`] and no request, tick or SIGTERM waits for it.
+//!   A request looks at its own view's root too, so a worktree made again at the path is never
+//!   answered from the old one's view. A closed view's name tables, its place among
 //!   the settled and its warning go with it, and one opened at the path again is settled again.
 //!   Views that still exist are never closed, idle or many as they may be: each costs about 21 MiB
 //!   on medium (IDX-29), and closing one in use again would cost its next request the reopening.
