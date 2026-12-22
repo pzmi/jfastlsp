@@ -302,9 +302,9 @@ mod given {
 #[cfg(test)]
 mod checks {
     use std::collections::BTreeSet;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
-    use super::given::{BOUND, Lsp, Place, Protocol, at, place, places, set, uri, words};
+    use super::given::{BOUND, Lsp, Place, Protocol, World, at, place, places, set, uri, words};
     use jfl_protocol::envelope::WireEnvelope;
     use jfl_testkit::fixtures::files_under;
     use jfl_testkit::fixtures::git::Repo;
@@ -655,7 +655,75 @@ mod checks {
         pub(crate) symbols_first: bool,
     }
 
-    impl RightAfter<'_> {
+    /// The files of [`Links::repo`] an answer names.
+    pub(crate) const LINKABLE: [&str; 4] = ["src/A.java", "src/S.java", "a/d/F.java", "a/G.java"];
+
+    /// Files outside every worktree, each with a text to find, and links to them.
+    pub(crate) struct Links<'w> {
+        world: &'w World,
+        outside: PathBuf,
+    }
+
+    impl<'w> Links<'w> {
+        pub(crate) fn new(world: &'w World) -> Self {
+            let outside = world.path("outside");
+            for (file, class) in [("d/F.java", "F"), ("a/d/F.java", "F"), ("G.java", "G")] {
+                let file = outside.join(file);
+                std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                std::fs::write(file, ringer(class, false)).unwrap();
+            }
+            Self { world, outside }
+        }
+
+        /// A worktree of [`LINKABLE`], all tracked and `a/` ignored.
+        pub(crate) fn repo(&self, name: &str) -> Repo {
+            let first = [(".gitignore", &b"a/\n"[..]), (BELL, BELL_TEXT.as_bytes())];
+            let repo = Repo::init(&self.world.path(name), &first).unwrap();
+            for file in LINKABLE {
+                Self::write(&repo, file);
+            }
+            repo.git(&["add", "--all", "--force"]).unwrap();
+            repo
+        }
+
+        fn write(repo: &Repo, file: &str) {
+            let class = file.rsplit('/').next().unwrap().trim_end_matches(".java");
+            repo.write(file, ringer(class, false).as_bytes()).unwrap();
+        }
+
+        /// A link to `to`, outside, in the place of what is `at`.
+        pub(crate) fn put(&self, repo: &Repo, to: &str, at: &str) {
+            let at = repo.root().join(at);
+            if at.is_dir() {
+                std::fs::remove_dir_all(&at).unwrap();
+            } else {
+                std::fs::remove_file(&at).unwrap();
+            }
+            std::os::unix::fs::symlink(self.outside.join(to), at).unwrap();
+        }
+
+        /// `file` in the place of the link `at`, which is it or a directory above it.
+        pub(crate) fn real(&self, repo: &Repo, at: &str, file: &str) {
+            std::fs::remove_file(repo.root().join(at)).unwrap();
+            Self::write(repo, file);
+        }
+
+        /// Another text in `file`, outside.
+        pub(crate) fn edit(&self, file: &str) {
+            std::fs::write(self.outside.join(file), ringer("Edited", false)).unwrap();
+        }
+    }
+
+    impl<'a> RightAfter<'a> {
+        pub(crate) fn new(name: &'a str, root: &'a Path, protocol: &'a mut Protocol) -> Self {
+            Self {
+                name,
+                root,
+                protocol,
+                symbols_first: false,
+            }
+        }
+
         /// `knob`'s declarations and `ring`'s calls at once after `what`, never complete and wrong,
         /// until each is complete and exactly those of `files`; the generation that was.
         pub(crate) fn check(&mut self, what: &str, files: &[&str]) -> u64 {
@@ -717,9 +785,9 @@ use std::collections::BTreeSet;
 use std::sync::Barrier;
 
 use checks::{
-    BAR, BAR_TEXT, BELL, BELL_TEXT, DOOR, LATCH, LATCH_TEXT, MODULES, RightAfter, SCRIPTED,
-    TARGETS, VISITOR, Verdict, check_view, copy, door, knocks, mapped, owed, promised, repository,
-    ringer, settle, settle_lsp, verdict, visitor,
+    BAR, BAR_TEXT, BELL, BELL_TEXT, DOOR, LATCH, LATCH_TEXT, LINKABLE, Links, MODULES, RightAfter,
+    SCRIPTED, TARGETS, VISITOR, Verdict, check_view, copy, door, knocks, mapped, owed, promised,
+    repository, ringer, settle, settle_lsp, verdict, visitor,
 };
 use given::{BOUND, Place, World, at, place, places, set, uri, words};
 use jfl_domain::PositionEncoding;
@@ -1246,4 +1314,69 @@ fn should_answer_with_a_change_no_directory_watch_hears_or_say_incomplete_when_a
     write("trees/one/X.java", false);
     now.push("trees/one/X.java");
     after.check("an edit in the once hidden repository", &now);
+}
+
+#[test]
+fn should_leave_out_what_is_behind_a_link_when_one_replaces_a_tracked_directory() {
+    // given: `a/` is ignored, so the walk names nothing in it, no link either
+    let world = World::new();
+    let links = Links::new(&world);
+    let (fresh, open) = (links.repo("fresh"), links.repo("open"));
+    let mut protocol = world.protocol("links");
+    links.put(&fresh, "d", "a/d");
+    let without = ["src/A.java", "src/S.java", "a/G.java"];
+
+    // when: the link is there before the view opens
+    let mut after = RightAfter::new("fresh", fresh.root(), &mut protocol);
+    let opened = after.check("the open", &without);
+
+    // then: every answer is complete without it, and nothing more is published
+    assert_eq!(after.check("no change", &without), opened);
+
+    // when: it comes and goes under an open view, each answer is as the disk is
+    let mut after = RightAfter::new("open", open.root(), &mut protocol);
+    after.check("the open", &LINKABLE);
+    links.put(&open, "d", "a/d");
+    after.check("the directory made a link", &without);
+    links.edit("d/F.java");
+    after.check("a write behind the link", &without);
+    links.real(&open, "a/d", "a/d/F.java");
+    after.check("the directory real again", &LINKABLE);
+    links.put(&open, "a", "a");
+    after.check("the ignored one made a link", &["src/A.java", "src/S.java"]);
+    links.real(&open, "a", "a/d/F.java");
+    let back = ["src/A.java", "src/S.java", "a/d/F.java"];
+    after.check("the ignored one real again", &back);
+}
+
+#[test]
+fn should_answer_complete_without_it_when_a_tracked_file_is_a_link() {
+    // given: one tracked as the link it is, one where a file was tracked, both in an ignored directory
+    let world = World::new();
+    let links = Links::new(&world);
+    let (fresh, open) = (links.repo("fresh"), links.repo("open"));
+    let mut protocol = world.protocol("links");
+    links.put(&fresh, "G.java", "a/G.java");
+    fresh.git(&["add", "--force", "a/G.java"]).unwrap();
+    let without = ["src/A.java", "src/S.java", "a/d/F.java"];
+
+    // when: the link is there before the view opens
+    let mut after = RightAfter::new("fresh", fresh.root(), &mut protocol);
+    let opened = after.check("the open", &without);
+
+    // then: every answer is complete without it, and nothing more is published
+    assert_eq!(after.check("no change", &without), opened);
+
+    // when: it comes and goes under an open view, for a listed file too, each answer is as the disk is
+    let mut after = RightAfter::new("open", open.root(), &mut protocol);
+    after.check("the open", &LINKABLE);
+    links.put(&open, "G.java", "a/G.java");
+    after.check("the ignored file made a link", &without);
+    links.real(&open, "a/G.java", "a/G.java");
+    after.check("the ignored file real again", &LINKABLE);
+    links.put(&open, "G.java", "src/S.java");
+    let listed = ["src/A.java", "a/d/F.java", "a/G.java"];
+    after.check("a listed file made a link", &listed);
+    links.real(&open, "src/S.java", "src/S.java");
+    after.check("the listed file real again", &LINKABLE);
 }

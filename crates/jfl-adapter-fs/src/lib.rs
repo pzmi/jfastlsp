@@ -6,7 +6,8 @@
 //!   `.ignore`), hidden directories walked, symbolic links never followed, and the exclusions of
 //!   `jfl_application::source_tree::exclusion` (plan §4.2).
 //! - Reads are bounded and refuse anything but a regular file; the file is opened non-blocking, so
-//!   a FIFO cannot block a read ([`file`]).
+//!   a FIFO cannot block a read ([`file`]). No read or stat of a view's file goes through a symbolic
+//!   link below the root, whatever named the path ([`beneath`]).
 //! - The watcher ([`watch`]) is `notify`'s recommended backend: on Linux one inotify watch per
 //!   directory the exclusion rules accept, added before a new directory's hint is handed out
 //!   (watch, then hint); on macOS one recursive FSEvents stream. Its hints go through a bounded,
@@ -28,12 +29,14 @@ use jfl_application::source_tree::{
 use jfl_application::{BlockingPool, DEFAULT_HINT_CAPACITY};
 use jfl_domain::{FileUri, RelPath};
 
+pub mod beneath;
 pub mod file;
 #[cfg(target_os = "linux")]
 pub mod mounts;
 pub mod walk;
 pub mod watch;
 
+use beneath::Root;
 pub use watch::FsWatch;
 
 /// The most files one listing holds before it stops and reports `TooManyFiles`: ten times the
@@ -50,6 +53,10 @@ pub struct FsConfig {
     pub hint_capacity: usize,
     /// The file cap of one listing.
     pub max_files: usize,
+    /// What `openat2` answers in the kernel's place: `None` asks the kernel. A test stands in a
+    /// sandbox that refuses the call with it ([`beneath`]).
+    #[cfg(target_os = "linux")]
+    pub openat2_refused: Option<rustix::io::Errno>,
 }
 
 impl Default for FsConfig {
@@ -58,6 +65,8 @@ impl Default for FsConfig {
             walk_threads: 0,
             hint_capacity: DEFAULT_HINT_CAPACITY,
             max_files: DEFAULT_MAX_FILES,
+            #[cfg(target_os = "linux")]
+            openat2_refused: None,
         }
     }
 }
@@ -92,7 +101,7 @@ impl<P: BlockingPool> FsSourceTree<P> {
         path: &RelPath,
         limit: usize,
     ) -> Result<ReadBytes, SourceTreeError> {
-        file::read(&root_dir(root)?, path, limit)
+        file::read(&open_root(root, &self.config)?, path, limit)
     }
 
     /// [`SourceTree::stat`], on the calling thread.
@@ -101,7 +110,7 @@ impl<P: BlockingPool> FsSourceTree<P> {
         root: &FileUri,
         path: &RelPath,
     ) -> Result<FileStat, SourceTreeError> {
-        file::stat(&root_dir(root)?, path)
+        file::stat(&open_root(root, &self.config)?, path)
     }
 
     /// [`SourceTree::watch`], on the calling thread.
@@ -139,15 +148,17 @@ impl<P: BlockingPool + Clone> SourceTree for FsSourceTree<P> {
         limit: usize,
     ) -> Result<ReadBytes, SourceTreeError> {
         let (root, path) = (root.clone(), path.clone());
+        let config = self.config;
         self.pool
-            .run(move || file::read(&root_dir(&root)?, &path, limit))
+            .run(move || file::read(&open_root(&root, &config)?, &path, limit))
             .await?
     }
 
     async fn stat(&self, root: &FileUri, path: &RelPath) -> Result<FileStat, SourceTreeError> {
         let (root, path) = (root.clone(), path.clone());
+        let config = self.config;
         self.pool
-            .run(move || file::stat(&root_dir(&root)?, &path))
+            .run(move || file::stat(&open_root(&root, &config)?, &path))
             .await?
     }
 
@@ -158,25 +169,21 @@ impl<P: BlockingPool + Clone> SourceTree for FsSourceTree<P> {
         links: Links,
     ) -> Vec<Result<Option<FileStat>, SourceTreeError>> {
         let root = root.clone();
+        let config = self.config;
         let asked = paths.len();
         self.pool
-            .run(move || {
-                let root = Path::new(root.path());
-                paths
-                    .iter()
-                    .map(|path| file::stat_any(root, path, links))
-                    .collect()
-            })
+            .run(move || file::stat_any(Path::new(root.path()), &paths, links, &config))
             .await
             .unwrap_or_else(|_| vec![Err(SourceTreeError::Interrupted); asked])
     }
 
     async fn prefetch(&self, root: &FileUri, paths: &[RelPath], limit: usize) {
         let (root, paths) = (root.clone(), paths.to_vec());
+        let config = self.config;
         let _ = self
             .pool
             .run(move || {
-                if let Ok(root) = root_dir(&root) {
+                if let Ok(root) = open_root(&root, &config) {
                     file::prefetch(&root, &paths, limit);
                 }
             })
@@ -295,6 +302,14 @@ fn write_cookie(root: &Path, name: &RelPath) -> Result<(), SourceTreeError> {
     // `create_new` refuses an existing name, link or not, with `AlreadyExists`.
     drop(create().map_err(|e| file::map_io(&e))?);
     std::fs::remove_file(&path).map_err(|e| file::map_io(&e))
+}
+
+/// The root, open: refused as [`root_dir`] refuses it.
+fn open_root(root: &FileUri, config: &FsConfig) -> Result<Root, SourceTreeError> {
+    Root::open(Path::new(root.path()), config).map_err(|error| match root_dir(root) {
+        Err(refusal) => refusal,
+        Ok(_) => file::map_io(&error),
+    })
 }
 
 /// The root as a directory path, refused when it is missing or not a directory.

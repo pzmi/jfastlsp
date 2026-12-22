@@ -327,7 +327,9 @@ the testkit's fakes, and `tests/views_machine.rs` runs the registry against a re
     than one name; files mounted alone over one of the view's, where even a write through the view's
     own path raises nothing; `.gitignore` files that are a link, have more than one name or are such a
     mount; each nested root's `.git`; and the places where a `.git` would take a tracked file out of
-    the view. A change is delivered as a file event or a rescan, made by the shell as the settle's
+    the view. A file behind a symbolic link is stat'ed as one that is not there (IDX-39): which files
+    the view holds is the model's input, so the rule changes no transition. A change is delivered as
+    a file event or a rescan, made by the shell as the settle's
     are: an over-approximation of `deliver`. An equal stat at the pin proves the file has not changed
     since it was read, so it was the generation's when the cookie was written, as every watched
     file was: the snapshot stands.

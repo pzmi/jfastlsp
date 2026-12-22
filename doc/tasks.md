@@ -119,7 +119,9 @@ CLI carrier), **SEM-07** (M4),
 | IDX-29 | Summaries shared in memory between worktrees (over plan §1.7, LSP-06) | IDX-18 | deep | M |  | any |
 | IDX-30 | A deleted worktree's view is closed and freed (blocks LSP-06; IDX-29's review) | IDX-29 | deep | M |  | any |
 | IDX-31 | A stat audit for changes no event told of, started by a request (after M1) | LSP-10, LSP-06 | deep | S |  | any |
-| IDX-32 | The change fuzzer as a seeded test of the daemon against the disk (blocks LSP-06) | LSP-10 | standard | M |  | any |
+| IDX-32 | The change fuzzer as a seeded test of the daemon against the disk (blocks LSP-06) | LSP-10, IDX-39 | standard | M |  | any |
+| IDX-39 | Nothing behind a symbolic link is in a view, however its path was found (blocks IDX-32, which found it) | LSP-10 | deep | S |  | any |
+| IDX-41 | A `.gitignore` that is a symbolic link hides nothing Git shows (blocks LSP-06; IDX-39's review) | IDX-39 | deep | S |  | any |
 | IDX-34 | `complete` in a repository that also has Kotlin (after M1) | IDX-16, LSP-06 | deep | M |  | any |
 | IDX-36 | Compact summaries in memory, one block each (the memory lane, with IDX-23) | IDX-23 | deep | M |  | IDX-13 |
 | IDX-37 | Flat name tables (the memory lane) | IDX-36 | deep | M |  | IDX-13, IDX-14 |
@@ -135,7 +137,7 @@ CLI carrier), **SEM-07** (M4),
 | LSP-10 | `workspace/symbol` without a rescan of the worktree on every request (over plan §1.7, LSP-06) | LSP-03 | deep | S |  | any |
 | LSP-11 | Say in hover why the reference counts are incomplete (blocks LSP-06; EVAL-13) | LSP-03 | standard | S |  | any |
 | LSP-12 | Answer for a declaration inside a body, now a null hover and null references (after M1) | LSP-11, LSP-06 | standard | M |  | any |
-| LSP-06 | M1 gate suite and the blocking bench gate | BENCH-04, LSP-03, LSP-04, LSP-05, LSP-07, LSP-11, IDX-19, IDX-21, IDX-22, IDX-30, IDX-32 | deep | M | ⛳ | — |
+| LSP-06 | M1 gate suite and the blocking bench gate | BENCH-04, LSP-03, LSP-04, LSP-05, LSP-07, LSP-11, IDX-19, IDX-21, IDX-22, IDX-30, IDX-32, IDX-41 | deep | M | ⛳ | — |
 | IDX-13 | `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls`, in two steps | LSP-06 | standard | L |  | IDX-23, IDX-36, IDX-37, IDX-38 |
 | IDX-14 | CLI plugin, skill, `AGENTS.md` and cloud setup | IDX-13 | standard | M |  | — |
 | IDX-15 | M2 gate: the CLI carrier | IDX-14 | standard | M | ⛳ | — |
@@ -4410,7 +4412,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Impact:** ADR 0041's second limit is bounded in time.
 
 #### IDX-32: The change fuzzer as a seeded test of the daemon
-- **Depends on:** LSP-10. **Blocks:** LSP-06. **Model:** standard. **Size:** M. **Parallel with:** any.
+- **Depends on:** LSP-10, IDX-39. **Blocks:** LSP-06. **Model:** standard. **Size:** M. **Parallel with:** any.
 - **Cites:** ver §3, §7, §8; plan §4; ADR 0014, ADR 0041.
 - **Why:** LSP-10's review wrote it: random bursts of changes on a small tree, each asked about at once
   through symbols or references, the answer compared with the admission rules read off the disk. It
@@ -4431,6 +4433,67 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [ ] three planted defects of LSP-10 (an uncovered directory not asked, links kept in the hint filter, the unheard stats skipped) each fail it
   - [ ] a wrong answer and one that never becomes complete are told apart, and both fail
 - **Impact:** none on the product.
+
+#### IDX-39: Nothing behind a symbolic link is in a view
+- **Depends on:** LSP-10. **Blocks:** IDX-32. **Model:** deep. **Size:** S. **Parallel with:** any.
+- **Cites:** plan §4.3, §11; ADR 0014, ADR 0041.
+- **Why:** IDX-32's fuzzer found answers that named text outside the worktree, or never became complete.
+  A scan adds the tracked files the walk left out and dropped those behind a link by the links the walk
+  met, and the walk enters no ignored directory:
+  1. a tracked directory in an ignored one, replaced by a link out of the worktree: symbols and
+     references named the file behind it under `complete=true`, on a fresh view and on an open one;
+  2. a tracked file that is itself a link there: incomplete for ever, and its sites read through the link;
+  3. found while fixing them, with nothing ignored: a **listed** file replaced by a link under an open
+     view. Its event is a file event, whose read followed the link: `complete=true` again.
+- **The rule:** a path is in the view only if no component of it below the root is a symbolic link, however
+  the path was found.
+- **As built (2026-12-22):** in the `SourceTree` port, not in the scan: `read`, `stat` and `prefetch` find
+  nothing behind a link, in the call that opens the path (`crates/jfl-adapter-fs/src/beneath.rs`), so no
+  change fits between a check and the read. A path behind a link is then a tracked file that is not on the
+  disk, which the view service already had right: no entry, nothing incomplete, and the stat before each pin
+  that sees it come back (`Links::Refuse`).
+  - **Other ways in, checked:** a request on a path through a link is bound by its canonical path; a
+    path with mode 120000 or 160000 in the index is judged by what is on the disk; a nested root's `.git`
+    is asked of real directories only, and may itself be a link; build files are asked for by name and
+    never read.
+  - **Weighed:** an `lstat` of each component in `scan` (a race with the read, a stat per directory, and
+    case 3 left open).
+- **Open:**
+  - A `.gitignore` that is a link is still followed (LSP-10), where Git from 2.32 ignores it: IDX-41.
+  - A tracked file of another JVM language behind a link, or deleted, still withdraws `complete` (IDX-16
+    counts the index's paths and stats none): never wrong. IDX-34 is where it matters.
+- **Reuse considered:** `rustix` (in the crate): `openat2` and `O_NOFOLLOW_ANY`. `cap-std`, which confines
+  paths to a directory, follows links that stay inside it.
+- **Accept:**
+  - [x] cases 1 to 3 on a real daemon, fresh and open, and the real file or directory back in
+    (`m1_gate.rs::should_leave_out_what_is_behind_a_link_when_one_replaces_a_tracked_directory`,
+    `m1_gate.rs::should_answer_complete_without_it_when_a_tracked_file_is_a_link`)
+  - [x] the port's contract, with an implementation that follows links failing it
+    (`contracts::source_tree`: `reaches_nothing_through_a_link`)
+  - [x] the view service settles where no watch hears
+    (`tests/view_service.rs::should_leave_a_tracked_file_out_and_stay_complete_when_a_link_takes_its_place`)
+  - [x] no stat more per listed file; `jfl-instructions small`: `walk` 39.95 M before and after, `open`
+    8.360 G before, 8.356 G after; `jfl-lsp small`: `definition/p50` 0.62 and 0.80 ms before, 0.66 and
+    0.80 ms after (two runs each, a loaded machine). One stat before a pin: 1.0 µs before, 1.6 µs after
+- **Impact:** `complete=true` no longer names text outside the worktree; no source file outside one is
+  read for a view.
+
+#### IDX-41: A `.gitignore` that is a symbolic link hides nothing Git shows
+- **Depends on:** IDX-39. **Blocks:** LSP-06. **Model:** deep. **Size:** S. **Parallel with:** any.
+- **Cites:** plan §2.1, §4.2, §4.3; ADR 0014, ADR 0041; LSP-10; IDX-39's review.
+- **Why:** Git from 2.32 does not follow a `.gitignore` that is a symbolic link; the walk does. An
+  untracked file that only such a link hides is a file Git shows, and symbols and references leave it
+  out under `complete=true` (reproduced by the review). A tracked file is safe: the index adds it.
+- **Scope:** match Git and do not follow it, without a second parser of ignore rules. A Git older than
+  2.32 does follow it: what is answered has to be sound for both. `.git/info/exclude` as Git treats it.
+  LSP-10's tests, its stat set and IDX-32's oracle pin the present behaviour and change with it.
+- **Reuse considered:** the `ignore` crate's own rules and options, before anything of ours.
+- **Accept:**
+  - [ ] an untracked file only a linked `.gitignore` hides is in the answer, or the answer is incomplete,
+    fresh and on an open view, through a real daemon (test)
+  - [ ] a link that takes a real `.gitignore`'s place, and the reverse, is heard (test)
+  - [ ] `.git/info/exclude` as a link does what the installed Git does (test)
+- **Impact:** `complete=true` no longer leaves out a file Git shows.
 
 #### IDX-34: `complete` in a repository that also has Kotlin
 - **Depends on:** IDX-16, LSP-06 (after M1, unless intake finds it small). **Model:** deep. **Size:** M.
@@ -5211,7 +5274,7 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
 - **Impact:** hover and references over LSP; perhaps a protocol minor.
 
 #### LSP-06: ⛳ M1 gate suite and the blocking bench gate
-- **Depends on:** BENCH-04 (the workflow, its runner class and its history; found missing 2026-12-22), LSP-03, LSP-04, LSP-05, LSP-07, IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), IDX-22 (a mount inside a watched view, a known `complete=true` hole, orchestrator 2026-12-21), IDX-30 (a deleted worktree's view is never freed, orchestrator 2026-12-22), IDX-32 (the change fuzzer, orchestrator 2026-12-22), LSP-11 (hover's unexplained `incomplete`, EVAL-13, 2026-12-22), the owner's word on ADR 0041 (LSP-10). DEC-06's first half, the `referencesMode` default, is decided (2026-12-21) and no longer waits on this card's E0 rerun, nor this card on it. **Model:** deep. **Size:** M. **Parallel with:** none.
+- **Depends on:** BENCH-04 (the workflow, its runner class and its history; found missing 2026-12-22), LSP-03, LSP-04, LSP-05, LSP-07, IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), IDX-22 (a mount inside a watched view, a known `complete=true` hole, orchestrator 2026-12-21), IDX-30 (a deleted worktree's view is never freed, orchestrator 2026-12-22), IDX-32 (the change fuzzer, orchestrator 2026-12-22), IDX-41 (a `.gitignore` that is a link, a known `complete=true` hole, IDX-39's review, 2026-12-22), LSP-11 (hover's unexplained `incomplete`, EVAL-13, 2026-12-22), the owner's word on ADR 0041 (LSP-10). DEC-06's first half, the `referencesMode` default, is decided (2026-12-21) and no longer waits on this card's E0 rerun, nor this card on it. **Model:** deep. **Size:** M. **Parallel with:** none.
 - **Cites:** plan §1.7, §10.1; ver §7.2, §10, §11; ADR 0014, ADR 0017, ADR 0031, ADR 0034.
 - The M1 gate as tests, through `jfl lsp` (ADR 0034): the envelope on 50 golden cases (protocol
   goldens, and their LSP mapping); the completeness mutation test adding a caller in each module

@@ -2305,6 +2305,94 @@ fn should_hear_the_real_file_or_directory_when_a_link_is_replaced_by_it() {
 }
 
 #[test]
+fn should_leave_a_tracked_file_out_and_stay_complete_when_a_link_takes_its_place() {
+    // given: tracked files the listing leaves out, where the watch hears and where it does not
+    for dir in ["gen", "build"] {
+        let (deep, flat) = (format!("{dir}/d/F.java"), format!("{dir}/G.java"));
+        let world = World::new(&[
+            ("A.java", b"class A {}"),
+            ("pom.xml", b"<project/>"),
+            (&deep, b"class F {}"),
+            (&flat, b"class G {}"),
+        ]);
+        world.tree.write("m/.gitignore", b"gen/").unwrap();
+        world.tree.write("m/out.txt", b"class O {}").unwrap();
+        let link_dir = || {
+            world.tree.remove(&format!("m/{dir}/d")).unwrap();
+            world.tree.link(&format!("m/{dir}/d"), true).unwrap();
+        };
+        let link_file = || {
+            world.tree.remove(&format!("m/{flat}")).unwrap();
+            let at = format!("m/{flat}");
+            world.tree.link_to(&at, "m/out.txt").unwrap();
+        };
+        let mut open = world.service();
+        let before = ask_view(&mut open);
+        // Right after a change an answer may be incomplete, never complete and wrong; then it settles.
+        let mut settled = |want: &[&str]| {
+            let first = ask_view(&mut open);
+            never_wrong(&first, want);
+            let next = ask_view(&mut open);
+            assert_eq!(paths(&next), want, "{dir}");
+            assert!(next.completeness.is_complete(), "{:?}", reasons(&next));
+        };
+
+        // when
+        link_dir();
+        settled(&["A.java", &flat]);
+        link_file();
+        settled(&["A.java"]);
+        let mut fresh = world.service();
+        let opened = ask_view(&mut fresh);
+        let asked = ask(&mut fresh, &format!("/w/m/{flat}"));
+        let again = ask_view(&mut fresh);
+        world.tree.remove(&format!("m/{dir}/d")).unwrap();
+        world
+            .tree
+            .write(&format!("m/{deep}"), b"class F {}")
+            .unwrap();
+        settled(&["A.java", &deep]);
+        world.tree.remove(&format!("m/{flat}")).unwrap();
+        world
+            .tree
+            .write(&format!("m/{flat}"), b"class G {}")
+            .unwrap();
+
+        // then
+        settled(&["A.java", &flat, &deep]);
+        assert_eq!(paths(&before), ["A.java", &flat, &deep]);
+        for answer in [&opened, &again] {
+            assert_eq!(paths(answer), ["A.java"]);
+            assert!(answer.completeness.is_complete(), "{:?}", reasons(answer));
+        }
+        assert_eq!(paths(&asked), ["A.java"]);
+    }
+}
+
+#[test]
+fn should_read_nothing_through_a_link_when_it_takes_a_listed_file_s_place() {
+    // given
+    let world = World::new(&[("A.java", b"class A {}"), ("S.java", b"class S {}")]);
+    world.tree.write("m/out.txt", b"class O {}").unwrap();
+    let mut service = world.service();
+    ask_view(&mut service);
+
+    // when
+    world.tree.remove("m/S.java").unwrap();
+    world.tree.link_to("m/S.java", "m/out.txt").unwrap();
+    let linked = ask_view(&mut service);
+    world.tree.remove("m/S.java").unwrap();
+    world.tree.write("m/S.java", b"class S {}").unwrap();
+    let real = ask_view(&mut service);
+
+    // then
+    assert_eq!(paths(&linked), ["A.java"]);
+    assert!(linked.completeness.is_complete(), "{:?}", reasons(&linked));
+    assert_eq!(paths(&real), ["A.java", "S.java"]);
+    assert!(real.completeness.is_complete(), "{:?}", reasons(&real));
+}
+
+#[test]
 fn should_answer_from_a_tracked_file_of_the_same_size_and_mtime_when_it_is_edited() {
     // given: the last of two tracked files in a build's output, where no watch is
     let world = World::new(&[

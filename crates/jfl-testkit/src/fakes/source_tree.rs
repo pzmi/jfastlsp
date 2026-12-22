@@ -311,8 +311,9 @@ impl FakeSourceTree {
         self.put(path, Entry::Link { to_dir, target })
     }
 
-    /// A symbolic link at `path` to `target`, a path under the root: a stat, a read or an ignore
-    /// rule read through it is the target's.
+    /// A symbolic link at `path` to `target`, a path under the root: a [`Links::Follow`] stat or an
+    /// ignore rule read through it is the target's, and nothing else goes through it. No entry lies
+    /// below a link, so a path through a linked directory names nothing.
     pub fn link_to(&self, path: &str, target: &str) -> Result<(), String> {
         let to_dir = matches!(self.lock().entries.get(target), Some(Entry::Dir { .. }));
         let target = Some(target.to_owned());
@@ -507,8 +508,9 @@ impl FakeSourceTree {
         let base = self.base(root)?;
         let key = join(&base, path.as_str());
         let state = self.lock();
-        match resolved(&state, &key) {
+        match state.entries.get(&key) {
             Some(Entry::File { bytes, stat }) => Ok((bytes.clone(), *stat)),
+            Some(Entry::Link { .. }) => Err(SourceTreeError::NotFound),
             Some(_) => Err(SourceTreeError::NotAFile),
             None => Err(SourceTreeError::NotFound),
         }
@@ -773,6 +775,10 @@ impl SourceTree for FakeSourceTree {
                 let entry = match links {
                     Links::Follow => resolved(&state, &key),
                     Links::Keep => state.entries.get(&key),
+                    Links::Refuse => state
+                        .entries
+                        .get(&key)
+                        .filter(|entry| !matches!(entry, Entry::Link { .. })),
                 };
                 Ok(entry.map(|entry| match entry {
                     Entry::File { stat, .. } => *stat,

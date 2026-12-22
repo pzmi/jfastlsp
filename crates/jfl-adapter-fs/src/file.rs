@@ -1,20 +1,24 @@
 //! Bounded reads and stats of one file under a root.
 //!
-//! Both follow symbolic links, at the file itself and at any directory on its path, as an editor
-//! opening the path would: a `RelPath` through a linked directory can name a file outside the root.
-//! The walk never lists such a path (plan §11), so only a path a client named can reach one, and
-//! the daemon reads only what its own user can read. Both refuse anything but a regular file. A
-//! read opens the file with `O_NONBLOCK` and checks the opened file's type before reading, so a
-//! FIFO, which would block an ordinary open until a writer comes, is refused even when it replaces
-//! the file between a stat and the open (a regular file ignores the flag).
+//! Neither goes through a symbolic link below the root, at the file itself or at any directory on
+//! its path ([`crate::beneath`]): nothing is there, however the path was found (plan §11, IDX-39).
+//! The one stat that follows a link is an ignore file's ([`Links::Follow`]), whose rules the walk
+//! reads through it. Both refuse anything but a regular file. A read opens the file with
+//! `O_NONBLOCK` and checks the opened file's type before reading, so a FIFO, which would block an
+//! ordinary open until a writer comes, is refused even when it replaces the file between a stat and
+//! the open (a regular file ignores the flag).
 
-use std::fs::{self, Metadata, OpenOptions};
+use std::fs::{self, Metadata};
 use std::io::{self, Read};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 use jfl_application::source_tree::{FileStat, Links, MTime, ReadBytes, SourceTreeError};
 use jfl_domain::RelPath;
+use rustix::fs::{FileType, Stat};
+
+use crate::FsConfig;
+use crate::beneath::Root;
 
 /// Maps an I/O error to the port's error. A missing component or a component that is a file is
 /// `NotFound`: either way nothing is at the path.
@@ -45,29 +49,65 @@ pub fn file_stat(meta: &Metadata) -> FileStat {
     }
 }
 
-/// Stats whatever is at `root/path`, through a symbolic link or not: `None` when nothing is.
+/// [`file_stat`] of a stat taken below an open directory, whose fields' types differ by platform.
+fn below_stat(stat: &Stat) -> FileStat {
+    let unsigned = |n: i128| u64::try_from(n).unwrap_or(0);
+    let time = |secs: i128, nanos: i128| MTime {
+        secs: i64::try_from(secs).unwrap_or(0),
+        nanos: u32::try_from(nanos).unwrap_or(0),
+    };
+    FileStat {
+        size: unsigned(stat.st_size.into()),
+        mtime: time(stat.st_mtime.into(), stat.st_mtime_nsec.into()),
+        inode: unsigned(stat.st_ino.into()),
+        ctime: time(stat.st_ctime.into(), stat.st_ctime_nsec.into()),
+        links: unsigned(stat.st_nlink.into()),
+    }
+}
+
+/// Stats whatever is at each of `root/paths`, in order: `None` when nothing is, as `links` has it.
 ///
-/// Pinned by the `source_tree` contract suite (`stats_a_batch`).
+/// Pinned by the `source_tree` contract suite (`stats_a_batch`, `reaches_nothing_through_a_link`).
 pub fn stat_any(
     root: &Path,
-    path: &RelPath,
+    paths: &[RelPath],
     links: Links,
-) -> Result<Option<FileStat>, SourceTreeError> {
-    let path = root.join(path.as_str());
-    let found = match links {
-        Links::Follow => fs::metadata(path),
-        Links::Keep => fs::symlink_metadata(path),
+    config: &FsConfig,
+) -> Vec<Result<Option<FileStat>, SourceTreeError>> {
+    if links == Links::Follow {
+        return paths
+            .iter()
+            .map(|path| match fs::metadata(root.join(path.as_str())) {
+                Ok(meta) => Ok(Some(file_stat(&meta))),
+                Err(error) if error.raw_os_error() == Some(libc::ELOOP) => Ok(None),
+                Err(error) => nothing(&error),
+            })
+            .collect();
+    }
+    let root = match Root::open(root, config) {
+        Ok(root) => root,
+        Err(error) => return vec![nothing(&error); paths.len()],
     };
-    if let Err(error) = &found
-        && error.raw_os_error() == Some(libc::ELOOP)
-    {
-        return Ok(None);
+    paths
+        .iter()
+        .map(|path| match root.stat(path.as_str()) {
+            Ok(stat) if links == Links::Refuse && is(&stat, FileType::Symlink) => Ok(None),
+            Ok(stat) => Ok(Some(below_stat(&stat))),
+            Err(error) => nothing(&error),
+        })
+        .collect()
+}
+
+/// A failed stat: nothing there, or it could not be told.
+fn nothing(error: &io::Error) -> Result<Option<FileStat>, SourceTreeError> {
+    match map_io(error) {
+        SourceTreeError::NotFound => Ok(None),
+        error => Err(error),
     }
-    match found.map_err(|e| map_io(&e)) {
-        Ok(meta) => Ok(Some(file_stat(&meta))),
-        Err(SourceTreeError::NotFound) => Ok(None),
-        Err(error) => Err(error),
-    }
+}
+
+fn is(stat: &Stat, kind: FileType) -> bool {
+    FileType::from_raw_mode(stat.st_mode) == kind
 }
 
 fn regular(meta: &Metadata) -> Result<(), SourceTreeError> {
@@ -78,13 +118,19 @@ fn regular(meta: &Metadata) -> Result<(), SourceTreeError> {
     }
 }
 
-/// Stats the regular file `root/path`.
+/// Stats the regular file `path` below `root`.
 ///
-/// Pinned by the `source_tree` contract suite (`stat_reflects_writes`) and `tests/files.rs`.
-pub fn stat(root: &Path, path: &RelPath) -> Result<FileStat, SourceTreeError> {
-    let meta = fs::metadata(root.join(path.as_str())).map_err(|e| map_io(&e))?;
-    regular(&meta)?;
-    Ok(file_stat(&meta))
+/// Pinned by the `source_tree` contract suite (`stat_reflects_writes`,
+/// `reaches_nothing_through_a_link`) and `tests/files.rs`.
+pub fn stat(root: &Root, path: &RelPath) -> Result<FileStat, SourceTreeError> {
+    let stat = root.stat(path.as_str()).map_err(|e| map_io(&e))?;
+    if is(&stat, FileType::RegularFile) {
+        Ok(below_stat(&stat))
+    } else if is(&stat, FileType::Symlink) {
+        Err(SourceTreeError::NotFound)
+    } else {
+        Err(SourceTreeError::NotAFile)
+    }
 }
 
 /// Starts the kernel reading the first `limit` bytes of each regular file `root/path` into the
@@ -98,14 +144,10 @@ pub fn stat(root: &Path, path: &RelPath) -> Result<FileStat, SourceTreeError> {
 ///
 /// Pinned by the `source_tree` contract suite (`prefetch_is_only_a_hint`) and
 /// `tests/files.rs::should_pass_over_a_fifo_without_blocking_when_it_is_prefetched`.
-pub fn prefetch(root: &Path, paths: &[RelPath], limit: usize) {
+pub fn prefetch(root: &Root, paths: &[RelPath], limit: usize) {
     #[cfg(target_os = "linux")]
     for path in paths {
-        let Ok(file) = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NONBLOCK)
-            .open(root.join(path.as_str()))
-        else {
+        let Ok(file) = root.file(path.as_str()) else {
             continue;
         };
         let length = core::num::NonZeroU64::new(u64::try_from(limit).unwrap_or(u64::MAX));
@@ -120,14 +162,10 @@ pub fn prefetch(root: &Path, paths: &[RelPath], limit: usize) {
 /// Reads at most `limit` bytes of the regular file `root/path`. The buffer grows to the smaller
 /// of the file's size and the limit, never to a size the caller did not allow.
 ///
-/// Pinned by the `source_tree` contract suite (`read_bounded`, `read_refuses_what_is_not_a_file`)
-/// and `tests/files.rs` (a FIFO).
-pub fn read(root: &Path, path: &RelPath, limit: usize) -> Result<ReadBytes, SourceTreeError> {
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK)
-        .open(root.join(path.as_str()))
-        .map_err(|e| map_io(&e))?;
+/// Pinned by the `source_tree` contract suite (`read_bounded`, `read_refuses_what_is_not_a_file`,
+/// `reaches_nothing_through_a_link`) and `tests/files.rs` (a FIFO).
+pub fn read(root: &Root, path: &RelPath, limit: usize) -> Result<ReadBytes, SourceTreeError> {
+    let file = root.file(path.as_str()).map_err(|e| map_io(&e))?;
     let meta = file.metadata().map_err(|e| map_io(&e))?;
     regular(&meta)?;
     let limit_bytes = u64::try_from(limit).unwrap_or(u64::MAX);

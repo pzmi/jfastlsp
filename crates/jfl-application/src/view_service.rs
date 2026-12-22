@@ -43,6 +43,13 @@
 //!   read. What a scan could not see (an unreadable directory, an unrepresentable path, a failed
 //!   `ls-files`) and every file without a summary (unreadable, refused by the indexer) is a gap:
 //!   the answer is `ModulePartlyIndexed`, never complete.
+//! - **Nothing behind a symbolic link** (plan §11, IDX-39). A scan leaves out the links the walk met,
+//!   but a tracked path may lie behind one it never saw, in an ignored directory, and a link may take
+//!   any file's place after the scan. So the rule is not the scan's: [`SourceTree::read`] and
+//!   [`SourceTree::stat`] find nothing behind a link, and such a path is a tracked file that is not on
+//!   the disk, back in the view once it is a real file
+//!   (`should_leave_a_tracked_file_out_and_stay_complete_when_a_link_takes_its_place`,
+//!   `should_read_nothing_through_a_link_when_it_takes_a_listed_file_s_place`).
 //! - **Other JVM languages** (IDX-16). Each scan's listing, unioned with the tracked ones as
 //!   `.java` files are (`.gitignore`d or in build output), counts the view's Kotlin, Groovy,
 //!   Scala, … sources and Gradle build scripts ([`OtherSources`]); a request's [`Answer`] carries
@@ -1202,7 +1209,7 @@ where
                     .filter(|p| !paths.contains(p) && !nested.iter().any(|o| under(p, o)))
                     .collect();
                 // The walk never entered an ignored directory, so it could not say that one below
-                // is a nested root.
+                // is a nested root (nor that one is a link, which every read refuses by itself).
                 let above = markers_above(&left_out);
                 let found = self.stat_batches(&worktree.root, &above, Links::Keep).await;
                 for (marker, stat) in above.into_iter().zip(found) {
@@ -1971,7 +1978,15 @@ where
         let (through, plain): (Vec<_>, Vec<_>) = checks
             .into_iter()
             .partition(|check| matches!(check, Check::Ignore { .. }));
-        for (checks, links) in [(through, Links::Follow), (plain, Links::Keep)] {
+        // A held file behind a link is gone from the view; a `.git` that is one still marks a root.
+        let (held, markers): (Vec<_>, Vec<_>) = plain
+            .into_iter()
+            .partition(|check| matches!(check, Check::File(_)));
+        for (checks, links) in [
+            (through, Links::Follow),
+            (markers, Links::Keep),
+            (held, Links::Refuse),
+        ] {
             let asked: Vec<RelPath> = checks
                 .iter()
                 .map(|check| match check {

@@ -110,7 +110,7 @@ pub fn check<F: Factory>(factory: &F) -> Vec<Violation> {
 
 /// Runs every case, waiting at most `hint_deadline` for each awaited hint.
 pub fn check_with<F: Factory>(factory: &F, hint_deadline: Duration) -> Vec<Violation> {
-    let cases: [(&'static str, Run<F>); 30] = [
+    let cases: [(&'static str, Run<F>); 31] = [
         ("lists_java_files_once", Run::Plain(lists_java_files_once)),
         (
             "counts_other_jvm_sources",
@@ -167,6 +167,10 @@ pub fn check_with<F: Factory>(factory: &F, hint_deadline: Duration) -> Vec<Viola
             Run::Hints(watch_hears_what_it_covers),
         ),
         ("stats_a_batch", Run::Plain(stats_a_batch)),
+        (
+            "reaches_nothing_through_a_link",
+            Run::Plain(reaches_nothing_through_a_link),
+        ),
         (
             "lists_the_directories_it_reads",
             Run::Plain(lists_the_directories_it_reads),
@@ -862,7 +866,7 @@ fn stats_a_batch<F: Factory>(factory: &F, _: Duration) -> Result<(), String> {
         .collect::<Result<Vec<_>, _>>()?;
     let file = block_on(fx.tree().stat(fx.root(), &rel("d/A.java")?)).map_err(|e| e.to_string())?;
     let mut found = Vec::new();
-    for links in [Links::Keep, Links::Follow] {
+    for links in [Links::Keep, Links::Follow, Links::Refuse] {
         let stats = block_on(fx.tree().stat_batch(fx.root(), paths.clone(), links));
         let stats: Vec<Option<FileStat>> = stats
             .into_iter()
@@ -872,13 +876,16 @@ fn stats_a_batch<F: Factory>(factory: &F, _: Duration) -> Result<(), String> {
     }
     let there = |stats: &[Option<FileStat>]| stats.iter().map(Option::is_some).collect::<Vec<_>>();
     let is_file = |stats: &[Option<FileStat>], n: usize| stats.get(n) == Some(&Some(file));
-    let [keep, follow] = found.as_slice() else {
-        return Err("two batches".to_owned());
+    let [keep, follow, refuse] = found.as_slice() else {
+        return Err("three batches".to_owned());
     };
     if there(keep) != [true, true, true, true, true, false]
         || there(follow) != [true, true, true, false, false, false]
+        || there(refuse) != [true, true, false, false, false, false]
     {
-        return Err(format!("kept {keep:?}, followed {follow:?}"));
+        return Err(format!(
+            "kept {keep:?}, followed {follow:?}, refused {refuse:?}"
+        ));
     }
     if !is_file(keep, 0) || !is_file(follow, 0) || !is_file(follow, 2) || is_file(keep, 2) {
         return Err(format!(
@@ -886,6 +893,50 @@ fn stats_a_batch<F: Factory>(factory: &F, _: Duration) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+/// No read or stat goes through a link, at the file or at a directory above it, inside the root or
+/// out of it, whoever named the path (IDX-39); a real file in the link's place is read.
+fn reaches_nothing_through_a_link<F: Factory>(factory: &F, _: Duration) -> Result<(), String> {
+    let fx = factory.fixture(ROOMY)?;
+    fx.write("d/e/A.java", b"class A {}")?;
+    fx.mkdir("p")?;
+    fx.link_inside("alias", "d")?;
+    fx.link_inside("Alias.java", "d/e/A.java")?;
+    fx.link_outside("p/escape")?;
+    let links = [
+        rel("alias/e/A.java")?,
+        rel("Alias.java")?,
+        rel("p/escape/Outside.java")?,
+    ];
+    let nothing = Some(SourceTreeError::NotFound);
+    block_on(fx.tree().prefetch(fx.root(), &links, ROOMY));
+    for path in &links {
+        let read = block_on(fx.tree().read(fx.root(), path, ROOMY));
+        let stat = block_on(fx.tree().stat(fx.root(), path));
+        if read.as_ref().err() != nothing.as_ref() || stat.err() != nothing {
+            return Err(format!("{path}: read {read:?}, stat {stat:?}"));
+        }
+    }
+    let there = |links_as| {
+        let stats = block_on(fx.tree().stat_batch(fx.root(), links.to_vec(), links_as));
+        stats
+            .into_iter()
+            .map(|stat| stat.map(|stat| stat.is_some()))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("{links_as:?}: {e}"))
+    };
+    let (refused, kept) = (there(Links::Refuse)?, there(Links::Keep)?);
+    if refused != [false; 3] || kept != [false, true, false] {
+        return Err(format!("refused {refused:?}, kept {kept:?}"));
+    }
+    fx.remove("alias")?;
+    fx.write("alias/e/A.java", b"class Real {}")?;
+    let [real, ..] = &links;
+    match block_on(fx.tree().read(fx.root(), real, ROOMY)) {
+        Ok(read) if read.bytes == b"class Real {}" => Ok(()),
+        read => Err(format!("a real file in the link's place: {read:?}")),
+    }
 }
 
 /// Every directory read, an empty one too, and none the rules or an ignore file leave out.
@@ -1368,6 +1419,39 @@ mod tests {
         async fn read(&self, root: &FileUri, path: &RelPath, _limit: usize)
             -> Result<ReadBytes, SourceTreeError> {
             self.0.read(root, path, usize::MAX).await
+        }
+    });
+
+    /// Where the links of `reaches_nothing_through_a_link` lead `path`.
+    fn followed(path: &RelPath) -> RelPath {
+        match path.as_str() {
+            "alias/e/A.java" | "Alias.java" => RelPath::new("d/e/A.java").unwrap(),
+            _ => path.clone(),
+        }
+    }
+
+    // Reads through a link, as a plain `open` does.
+    broken!(ReadFollows {
+        delegate!(list);
+        delegate!(stat);
+        delegate!(watch);
+        async fn read(&self, root: &FileUri, path: &RelPath, limit: usize)
+            -> Result<ReadBytes, SourceTreeError> {
+            self.0.read(root, &followed(path), limit).await
+        }
+    });
+
+    // Stats one path through a link, as a plain `stat` does.
+    broken!(StatFollows {
+        delegate!(list);
+        delegate!(read);
+        delegate!(watch);
+        async fn stat(&self, root: &FileUri, path: &RelPath) -> Result<FileStat, SourceTreeError> {
+            self.0.stat(root, &followed(path)).await
+        }
+        async fn stat_batch(&self, root: &FileUri, paths: Vec<RelPath>, links: Links)
+            -> Vec<Result<Option<FileStat>, SourceTreeError>> {
+            self.0.stat_batch(root, paths, links).await
         }
     });
 
@@ -2158,6 +2242,20 @@ mod tests {
 
         // then
         assert_eq!(failed, ["read_bounded"]);
+    }
+
+    #[test]
+    fn should_fail_reaches_nothing_through_a_link_when_a_read_or_a_stat_follows_one() {
+        // given
+        let on_read = || run::<ReadFollows>();
+        let on_stat = || run::<StatFollows>();
+
+        // when
+        let failed = [on_read(), on_stat()];
+
+        // then
+        assert_eq!(failed[0], ["reaches_nothing_through_a_link"]);
+        assert_eq!(failed[1], ["reaches_nothing_through_a_link"]);
     }
 
     #[test]

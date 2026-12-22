@@ -53,6 +53,8 @@ What is known not to work yet:
 - There are no release binaries.
 - In a repository with Kotlin (or another JVM language), jfl marks its reference counts
   `incomplete`, because it does not read those files.
+- Java files reachable only through a symbolic link inside the worktree are not in jfl's answers, even
+  when the answer says `complete`.
 - `goToDefinition` often has no answer until type resolution exists.
 - The memory of a deleted worktree is not freed until the daemon stops (IDX-30).
 
@@ -69,7 +71,7 @@ What is known not to work yet:
 
 ## Platforms
 
-Linux (x86-64, arm64) and macOS (arm64). Windows is out of scope for now
+Linux (x86-64, arm64) and macOS 11 or later (arm64). Windows is out of scope for now
 ([ADR 0006](doc/adr/0006-platforms-linux-x86-64-and-arm64-macos-arm64.md)).
 
 ## Development

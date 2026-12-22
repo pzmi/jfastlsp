@@ -96,7 +96,8 @@ impl Drop for Real {
     }
 }
 
-struct Reals;
+/// Makes adapters of this configuration, but for the hint capacity.
+struct Reals(FsConfig);
 
 impl Factory for Reals {
     type Fixture = Real;
@@ -108,7 +109,7 @@ impl Factory for Reals {
         fs::create_dir_all(&root).map_err(|e| e.to_string())?;
         let config = FsConfig {
             hint_capacity,
-            ..FsConfig::default()
+            ..self.0
         };
         Ok(Real {
             root_uri: uri(&root),
@@ -124,7 +125,7 @@ impl Factory for Reals {
 #[test]
 fn should_pass_the_source_tree_contract_when_the_tree_is_on_disk() {
     // given
-    let factory = Reals;
+    let factory = Reals(FsConfig::default());
 
     // when
     let violations = check(&factory);
@@ -133,10 +134,29 @@ fn should_pass_the_source_tree_contract_when_the_tree_is_on_disk() {
     assert_eq!(violations, []);
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn should_pass_the_source_tree_contract_when_openat2_is_refused() {
+    // given: a kernel without the call, and a sandbox that forbids it
+    let refusals = [rustix::io::Errno::NOSYS, rustix::io::Errno::PERM];
+    let factories = refusals.map(|error| {
+        Reals(FsConfig {
+            openat2_refused: Some(error),
+            ..FsConfig::default()
+        })
+    });
+
+    // when
+    let violations = factories.map(|factory| check(&factory));
+
+    // then
+    assert_eq!(violations, [vec![], vec![]]);
+}
+
 #[test]
 fn should_write_or_refuse_a_non_utf8_name_as_the_platform_does_when_the_fixture_makes_one() {
     // given: Linux holds the name; APFS refuses it with EILSEQ (PLATFORM_NON_UTF8_NAME)
-    let fixture = Reals.fixture(1).unwrap();
+    let fixture = Reals(FsConfig::default()).fixture(1).unwrap();
     fixture.mkdir("a").unwrap();
 
     // when

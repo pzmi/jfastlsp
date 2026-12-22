@@ -473,7 +473,9 @@ by the watch, or the watch counts as lost. What decides the view and can change 
 stat'ed before every pin: tracked files the listing leaves out, files and ignore files with more than
 one name or mounted alone, ignore files that are a link, and the `.git` that makes a directory a
 nested root or would (one per nested root, and one per directory above a tracked file left out). A
-pin stats at most 4,096 of these, at about 1 µs each. Past that no answer is complete, the reason
+path with a symbolic link at any component below the root is not in the view, however it was found:
+it counts as a file that is not there, until a real one is (IDX-39). A pin stats at most 4,096 of
+these, at 1 to 2 µs each (about 10 µs for a deep path where a sandbox refuses `openat2`). Past that no answer is complete, the reason
 says of what there is too much, and each pin takes the next 4,096 in turn, so the view is whole again
 once they are gone; a request that names no file rescans. FAT and exFAT keep no `ctime`, so a view on
 them is never complete. The limits are listed once, in `doc/formal-models.md` ("Not modelled yet").
@@ -1208,7 +1210,7 @@ runs in the javac worker, so it is SEM-08 in M4, kept or dropped by DEC-04 (ADR 
 | Running untrusted build code | the Gradle model is opt-in per repository; never on the request path | PROJ-01 |
 | Command injection through file names | argv only through `jfl-process`, never a shell | IDX-04 |
 | Leaking source text | logs carry no source text or file contents; no telemetry | fnd §5 review |
-| Symlinks escaping a worktree | the scanner does not follow symlinked directories out of the root | IDX-06 |
+| Symlinks escaping a worktree | the scanner follows no link; every read and stat of a view's file refuses one at any component below the root, in the call that opens it (`openat2` with `RESOLVE_NO_SYMLINKS`, `O_NOFOLLOW_ANY` on macOS), whatever named the path. Exceptions: the patterns of a `.gitignore` that is a link, and the client's own open document | IDX-06, IDX-39 |
 
 ---
 

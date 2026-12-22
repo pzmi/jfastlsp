@@ -210,13 +210,18 @@ pub struct FileStat {
     pub links: u64,
 }
 
-/// Whether [`SourceTree::stat_batch`] looks through a symbolic link.
+/// What [`SourceTree::stat_batch`] makes of a symbolic link.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Links {
-    /// The stat of what the link leads to (`stat`).
+    /// The stat of what the path leads to (`stat`), outside the root too: only for an ignore file,
+    /// which the walk reads through a link.
     Follow,
-    /// The stat of the link itself (`lstat`).
+    /// The stat of a link at the path itself (`lstat`); nothing is there when a directory on the way
+    /// is a link.
     Keep,
+    /// Nothing is there when the path or a directory on the way is a link: what
+    /// [`SourceTree::stat`] and [`SourceTree::read`] see.
+    Refuse,
 }
 
 /// One listed file.
@@ -727,7 +732,13 @@ pub trait Hints: Send {
 }
 
 /// A worktree's source files (plan §6.4). Every call takes the worktree root; paths below it are
-/// [`RelPath`]s, which cannot leave it.
+/// [`RelPath`]s, which cannot leave it by name.
+///
+/// **Nor through a symbolic link** (plan §11, IDX-39): a path is in the tree only if no component of
+/// it below the root is a link. [`SourceTree::read`], [`SourceTree::stat`] and
+/// [`SourceTree::prefetch`] find nothing at any other, in the call that would open it, so whoever
+/// admitted the path (a listing, Git's index, a request) and whenever a link took its place, no text
+/// behind one is ever a view's. A listing's links are [`Exclusion::Symlink`].
 ///
 /// What any implementation must do is the `source_tree` contract suite
 /// (`jfl_testkit::contracts::source_tree`).
@@ -745,7 +756,10 @@ pub trait SourceTree: Send + Sync {
         mode: ListMode,
     ) -> impl Future<Output = Result<Listing, SourceTreeError>> + Send;
 
-    /// Reads at most `limit` bytes of the regular file `root/path`. Cancel-safe.
+    /// Reads at most `limit` bytes of the regular file `root/path`; `NotFound` when a link is on the
+    /// way or at the path. Cancel-safe.
+    ///
+    /// Pinned by the `source_tree` contract suite (`reaches_nothing_through_a_link`).
     fn read(
         &self,
         root: &FileUri,
@@ -753,7 +767,9 @@ pub trait SourceTree: Send + Sync {
         limit: usize,
     ) -> impl Future<Output = Result<ReadBytes, SourceTreeError>> + Send;
 
-    /// Stats the regular file `root/path`. Cancel-safe.
+    /// Stats the regular file `root/path`; `NotFound` as [`SourceTree::read`] has it. Cancel-safe.
+    ///
+    /// Pinned by the `source_tree` contract suite (`reaches_nothing_through_a_link`).
     fn stat(
         &self,
         root: &FileUri,
@@ -763,8 +779,9 @@ pub trait SourceTree: Send + Sync {
     /// Stats every one of `root/paths`, whatever is there, in one job on the blocking pool: a hand-off
     /// to the pool costs more than ten stats (`doc/bench/README.md`), so the caller cuts a long
     /// list into a few batches rather than one call per path. In `paths`' order: `Ok(None)` when
-    /// nothing is there (with [`Links::Follow`], a link that leads nowhere too: dangling, or a loop), `Err` when it could not be
-    /// told. The default cannot tell, so a caller proves nothing with it. Cancel-safe.
+    /// nothing is there ([`Links`] says when a link is something; with [`Links::Follow`] one that
+    /// leads nowhere, dangling or a loop, is not), `Err` when it could not be told. The default cannot
+    /// tell, so a caller proves nothing with it. Cancel-safe.
     ///
     /// Pinned by the `source_tree` contract suite (`stats_a_batch`).
     fn stat_batch(

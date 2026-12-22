@@ -143,10 +143,11 @@ jfl-application = { thiserror = ["default"] }
 # OR MIT) and notify (inotify, FSEvents; CC0-1.0) with its default features (FSEvents on macOS).
 # notify-debouncer-mini, which the card named, was weighed and not taken: it drops the backend's
 # overflow event and feeds its thread through an unbounded channel (jfl_application::hints).
-# libc (IDX-06 review): the O_NONBLOCK flag for opening a file to read, so a FIFO swapped in for it
-# never blocks the read; no default features, in the graph already (notify, rustix), its build
-# script reviewed in deny.toml. notify's event-loop thread is notify's own, started and stopped with
-# a watch: the crate holds no `spawn` grant and starts no thread itself (fnd §2.4). rustix (IDX-09):
+# libc (IDX-06 review): the ELOOP error number, for an ignore file that is a loop of links (the
+# O_NONBLOCK it was taken for is rustix's since IDX-39); no default features, in the graph already
+# (notify, rustix), its build script reviewed in deny.toml. notify's event-loop thread is notify's
+# own, started and stopped with a watch: the crate holds no `spawn` grant and starts no thread itself
+# (fnd §2.4). rustix (IDX-09):
 # a safe `statfs(2)`, so a view on a network, FUSE or overlay filesystem is never watched (ADR 0037);
 # its `fs` feature only, in the graph already (jfl-process), its build script reviewed in deny.toml.
 # rustix `event` (IDX-22): a zero-timeout poll(2) of /proc/self/mountinfo for POLLPRI, the kernel's
