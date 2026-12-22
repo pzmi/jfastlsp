@@ -72,17 +72,20 @@ const REQUESTS: usize = 200;
 /// Opens timed after a page-cache drop (`cold`); the median is reported.
 const COLD_RUNS: usize = 3;
 
-/// Drops the page cache, dentries and inodes (Linux, root), as E1's cold runs did (plan §1.7):
-/// the next open reads every file from the disk. On this kind of VM the host's own cache may
-/// still serve the guest's reads. A CI runner is not root and has passwordless sudo.
+/// Writes what is dirty, then drops the page cache, dentries and inodes (Linux, root), as E1's
+/// cold runs did (plan §1.7): the next open reads every file from the disk. The kernel drops clean
+/// pages only, so without the `sync` a corpus fetched just before stays in memory. On this kind of
+/// VM the host's own cache may still serve the guest's reads. A CI runner is not root and has
+/// passwordless sudo.
 fn drop_caches() -> bool {
-    let sudo = Command::new("sudo")
-        .args(["-n", "sysctl", "-w", "vm.drop_caches=3"])
-        .inherit_env("PATH");
-    std::fs::write("/proc/sys/vm/drop_caches", b"3\n").is_ok()
-        || Runner::new()
-            .run(&sudo, Duration::from_secs(60))
+    let succeeds = |command: Command| {
+        Runner::new()
+            .run(&command.inherit_env("PATH"), Duration::from_secs(60))
             .is_ok_and(|o| o.ending == Ending::Exited(Exit::Code(0)))
+    };
+    succeeds(Command::new("sync"))
+        && (std::fs::write("/proc/sys/vm/drop_caches", b"3\n").is_ok()
+            || succeeds(Command::new("sudo").args(["-n", "sysctl", "-w", "vm.drop_caches=3"])))
 }
 
 /// The blocking pool's threads: E1's four cores (plan §1.7).
@@ -881,7 +884,8 @@ fn main() -> Result<(), String> {
             let _ = std::fs::remove_dir_all(&store);
             if !drop_caches() {
                 return Err(
-                    "dropping the page cache needs root or passwordless sudo on Linux".to_owned(),
+                    "dropping the page cache needs `sync`, and root or passwordless sudo on Linux"
+                        .to_owned(),
                 );
             }
             let opened = open(&store, &pool, &config, &first, slice)?;

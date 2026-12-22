@@ -141,14 +141,15 @@ of several runs, reproduced once; instruction counts where the suite allows), an
 gate checks the budgets on the recorded reference machine (ver §10). A local or sandbox run
 reports and never gates (fnd §9).
 
-**How that is met today (BENCH-04, 2026-12-22):** nothing blocks before LSP-06; `bench-gate`
-warns. What it judges is not the rows themselves but eleven metrics steady enough for 10 %: the
+**How that is met (BENCH-04, LSP-06, 2026-12-22):** `bench-gate` fails the push. What it
+judges is not the rows themselves but eleven metrics steady enough for 10 %: the
 instructions of eight in-process operations (`index`, `walk`, `open`, `name_tables`, `definition`,
 `hover`, `references`, `symbols`) and three of the daemon's memory on medium (`rss_base_peak`,
 `rss_base`, `rss_per_worktree/10`). Every latency and index-time row is measured on each push where
-a suite has it and reported only: over unchanged code, wall times fail the 10 % rule more often
-than not, even as medians (`doc/bench/README.md`, "What gates"). The rows are held at each milestone
-gate.
+a suite has it and reported only: over unchanged code, wall times fail the 10 % rule in half of the
+comparisons, even as medians (`doc/bench/README.md`, "What gates"). A regression is accepted only by the
+owner (there, "When `bench-gate` is red"). The rows are held at each milestone gate, on the
+reference machine: a sandbox's or the runner's number for a row is evidence, not the verdict.
 
 ---
 

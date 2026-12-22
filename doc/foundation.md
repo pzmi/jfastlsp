@@ -918,7 +918,10 @@ Two recipes are deliberately **outside** `check`:
   regression must reproduce once in a second run before it counts (ver §10). It judges the metrics
   whose measured run-to-run spread is well inside 10 %: the in-process operations' instruction
   counts (callgrind) and the daemon's memory; wall times, medians of several sessions, are reported
-  (`doc/bench/README.md`, "What gates"). `just bench` on a laptop
+  (`doc/bench/README.md`, "What gates"). It blocks (LSP-06): a push that regresses is red and is not
+  stored, so `main` stays red until the change is fixed or reverted, the owner accepts it, or, when only
+  what is measured changed (a corpus pin, the runner class, a metric's name), the orchestrator starts the
+  baseline again (`doc/bench/README.md`, "When `bench-gate` is red"). `just bench` on a laptop
   or in the sandbox reports and never gates, and neither `check` nor `land.sh` runs it.
 
 The diff base of `changed-lines` and `mutants-diff` is

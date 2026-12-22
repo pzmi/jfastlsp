@@ -104,6 +104,7 @@ CLI carrier), **SEM-07** (M4),
 | IDX-17 | The language seam: a registry, an indexer per language, language-tagged summaries | IDX-16 | deep | L |  | — |
 | IDX-18 | Name tables per edit and parsed trees for the queries; the cold index profiled (before M1's bench gate) | IDX-09e, IDX-10, IDX-17 | deep | L |  | LSP-03 |
 | IDX-19 | Cold index to plan §1.7 (blocks M1's bench gate) | IDX-18 | deep | M |  | LSP-03 |
+| IDX-33 | The cold index of the large tier within plan §1.7, with headroom (over on the bench runner, LSP-06) | IDX-19 | deep | M |  | any |
 | IDX-20 | A watched filesystem unmounted, or the FSEvents root changed, is a lost watch | DEP-07, IDX-09 | standard | S |  | IDX-21 |
 | IDX-21 | Raise the daemon's soft `RLIMIT_NOFILE` on macOS (before M1) | DEP-07, IDX-12 | standard | S |  | IDX-20 |
 | IDX-22 | A filesystem mounted inside a watched view is seen on Linux (before M1) | IDX-20 | deep | M |  | IDX-21 |
@@ -1167,15 +1168,15 @@ dispatch jobs or `(owner)` items.
     fifty stored runs; it blocks nothing (LSP-06's card).
   - The planted slowdown is `jfl-bench gate-run --plant`, the dispatch input `plant`. In the sandbox, in
     mode `block`: `always` fails, `once` passes after the second run.
-- **Remains:** the dispatches of `doc/bench/README.md` ("Dispatches"), the orchestrator's: a stored run, the
-  A/A runs, both planted runs, LSP-06's cold rows, and BENCH-03's jdtls run, which has never run on a
-  corpus. Then LSP-06 changes the default of `mode`.
+- **Run on the runner (2026-12-22):** seven stored runs, both planted runs and LSP-06's cold rows
+  (`doc/bench/README.md`); LSP-06 then made `block` the default of `mode`.
+- **Remains:** BENCH-03's jdtls run (`job` `jdtls`), which has never run on a corpus.
 - **Reuse considered:** github-action-benchmark (no account or token) over bencher.dev (the
   runner-up: statistical thresholds, but a SaaS and a token); own history storage rejected.
 - **Accept:**
-  - [ ] a dispatch run stores its results in the history
-  - [ ] a planted 20 % slowdown in a test suite raises the alert and fails `bench-gate` after the rerun; a one-off slow run that does not reproduce passes
-  - [ ] before the gate blocks (LSP-06), an A/A run on the runner class is green: `bench-gate` over unchanged code, several times, with no metric failing (`doc/eval/m1.md`: with single-shot metrics it fails 82 % of the time in the sandbox)
+  - [x] a dispatch run stores its results in the history: 50996614302, 50997687823, 51000636802, 51001725573 and 51002950868, beside the pushes 50995254858 (which made `gh-pages`) and 50999348128
+  - [x] a planted 20 % slowdown in a test suite raises the alert and fails `bench-gate` after the rerun (run 51004009201: `definition` +19.5 % twice); a one-off slow run that does not reproduce passes (run 51005562018)
+  - [x] before the gate blocks (LSP-06), an A/A run on the runner class is green: `bench-gate` over unchanged code, several times, with no metric failing: the five dispatches above, on four CPU models with the pushes, no warning (before it, `doc/eval/m1.md`: with single-shot metrics it fails 82 % of the time in the sandbox)
   - [x] `just check` and `land.sh` do not run `bench-gate` (a test over the `justfile` dump): `tools/jfl-architecture/tests/bench_workflow.rs::should_reach_bench_gate_from_its_own_recipe_only_when_the_justfile_is_dumped`
   - [x] zizmor and actionlint clean on `bench.yml`
   - [ ] (owner) the `gh-pages` branch allowed for GitHub Pages, if the owner wants the charts published
@@ -3682,6 +3683,8 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   2,289 ms projects to about 14 s against the large row's 13 s; by files (3.6×) to about 8.4 s.
   The parse scales with bytes, so the large row is open and likely over: EVAL-05 and LSP-06 measure
   it.
+- **Measured since on the bench runner** (LSP-06, run 51006859317): medium 2,289 ms, within; large
+  13,446 ms, over, its page cache mostly warm. IDX-33 has it.
 - **Left:** the large row (above); the extraction's share (the cursor walk, declarations and reference sites, a third of
   the instructions); the watch's inotify registrations, one round trip to `notify`'s thread each
   (about 100 ms on medium); the `jfl lsp` end-to-end rows, LSP-06's.
@@ -3693,6 +3696,32 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Impact:** speed; a new product dependency (`mimalloc`, the process's allocator on Linux, plan §16.2)
   and about 25 MiB more RSS after a cold open of medium; `SourceTree::prefetch` added to the
   port with a no-op default (the contract's `prefetch_is_only_a_hint`).
+
+#### IDX-33: The cold index of the large tier within plan §1.7, with headroom
+- **Depends on:** IDX-19. **Model:** deep. **Size:** M. **Parallel with:** any that leaves the syntax
+  adapter and `ViewService::settle` alone.
+- **Cites:** plan §1.7, §4, §5.5; ver §10; ADR 0007, ADR 0031; IDX-19's profile.
+- **Why:** on the bench runner the full index of large took 13,377, 13,446 and 13,742 ms against 13 s, with
+  most of its sources still in the page cache (run 51006859317, `doc/bench/README.md`, "M1's rows"); in the sandbox
+  11,847 ms, one of three over. Medium is within 2.5 s by 8 % on the runner (13 % in the sandbox),
+  less than the 10 % a single change may cost under `bench-gate`, which does not judge this row at all.
+- **Profile first, on large.** What is known from that run: 0.55 to 0.73 s to the first answer, then a settle of
+  about 48 s of CPU in 12.8 s, 94 % of four CPUs. So it is the CPU's work and not waiting: reads,
+  hand-offs and slices have at most the other 6 % to give. IDX-19's callgrind over medium files gave the
+  parse 67 % of the instructions, the cursor walk 12 %, `malloc` 6 %, declarations 4 %, reference sites 3 %;
+  whether large has the same shape is the first question (its CPU per file is 1.8 times medium's).
+- **Candidates, each measured alone before it is kept:** the C flags tree-sitter and the grammar are built
+  with, and profile-guided optimisation of them; fewer node visits in the cursor walk (subtrees that hold no
+  declaration or reference); the outliers of the slowest slices (0.42 s against a median of 0.17).
+- **The budget is not this card's to change.** If the profile shows no way under it, say so with the numbers: the
+  owner decides. Whether this row holds up M1 is the owner's too, as IDX-29's is.
+- **Reuse considered:** at intake: tree-sitter's own releases since the pin, before any change of ours to a parse.
+- **Accept:**
+  - [ ] the profile of a cold large open by part, in `doc/bench/README.md`, before any change
+  - [ ] `just bench-views large cold` and `medium cold` on the bench runner (`job` `cold-index`), the cache cold (the settle's "MiB read"): each of three opens within its budget, and the medians at least 10 % under (the headroom is proposed here, not plan §1.7's)
+  - [ ] every change measured alone, before and after; none that does not pay is kept; `bench-gate` green
+  - [ ] behaviour unchanged: every test, golden and transcript
+- **Impact:** speed.
 
 #### IDX-20: A watched filesystem unmounted, or the FSEvents root changed, is a lost watch
 - **Depends on:** DEP-07 (`notify` 9 delivers both signals), IDX-09 (the views driver and its
@@ -4882,18 +4911,33 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
     the memory of an extra worktree (within since IDX-29) and of the large tier (IDX-29, still over).
   - **`bench-gate` is not switched on:** BENCH-04 had not built `bench.yml`, and with the metrics of then
     the 10 % rule fails unchanged code in 82 % of comparisons on this VM.
-- **Remains:** BENCH-04 (which this card needs and did not name), then the planted regression and the
-  cold rows on its runner; LSP-10, IDX-30 and IDX-29, or the owner's word on their budgets; the (owner)
-  items, their steps in `doc/eval/m1.md`.
+- **Slice 2 (2026-12-22): `bench-gate` blocks.** `block` is the default of `mode`, after seven stored runs of
+  unchanged code on four CPU models, no warning in the six that had a baseline, and both planted runs. A failed run is not stored, so
+  a regression keeps `main` red until it is fixed, reverted or accepted by the owner (`doc/bench/README.md`,
+  "When `bench-gate` is red"). The cold rows on the runner: medium within, **large over** (IDX-33). Its large
+  opens were not cold, since the bench dropped the page cache without a `sync`; it now calls it.
+- **Creep: a warning, until the owner chooses.** The gate needs no fixed point to block; failing on creep does, and
+  a fixed point is a second budget for each metric beside plan §1.7. The options:
+  1. **leave it a warning** against the best five-run median of the last fifty stored runs. Costs nothing;
+     creep slower than 10 % in fifty runs shows only in the chart;
+  2. **fail against values recorded at the last ⛳** (advised): the medians of the last five stored runs,
+     committed to the repository at each checkpoint, moved only there or with a regression the owner accepts.
+     Bounds what may add up between two checkpoints to 10 %; costs a file and a step of the checkpoint;
+  3. **fail on the present warning**, the moving window. No file, but a regression the owner accepted
+     would keep failing until the better runs have left the window, so it needs an exception list.
+- **Remains:** the first push that runs in `block`, this slice's own; the cold large row from a cold cache;
+  IDX-30, LSP-10, IDX-29 and IDX-33, or the owner's word on their budgets; the (owner) items, their steps in
+  `doc/eval/m1.md`.
 - **Reuse considered:** the goldens of IDX-10, the oracle of IDX-11 and the transcript client of LSP-01,
   extended; `jfl-bench compare`'s band has no direction, history or rerun, so `gate` is its own.
 - **Accept:**
   - [x] every automatable gate item has a passing test named in `doc/eval/m1.md`
-  - [ ] before it blocks: whether creep (`doc/bench/README.md`) fails too, and against what fixed point: the
-    warning's window of fifty runs moves, so slower creep passes it
-  - [ ] `bench-gate` blocks on `main` and fails a planted 20 % regression that reproduces; the M1 rows of plan §1.7 measured, with the reference-machine run (owner) where the sandbox differs
-  - [ ] the full syntax index after a page-cache drop on the bench runner: medium within 2.5 s, confirming IDX-19's sandbox median (2,289 ms, 8 % headroom), and large measured against its 13 s (IDX-19 projects 8.4 to 14 s). In the sandbox, 2026-12-22,
-    medians of three: medium 2,171 ms, large 11,847 ms (one of three 13,122); the runner's are open
+  - [ ] (owner) whether creep (`doc/bench/README.md`) fails too, and against what fixed point: the options above;
+    it warns until then
+  - [x] `bench-gate` blocks on `main` (`tools/jfl-architecture/tests/bench_workflow.rs::should_block_when_a_push_or_a_plain_dispatch_starts_it`) and fails a planted 20 % regression that reproduces (run 51004009201)
+  - [ ] the M1 rows of plan §1.7 measured (done in the sandbox, `doc/eval/m1.md`), with the reference-machine run (owner) where the sandbox differs: the cold large row does, on the bench runner
+  - [x] the full syntax index of medium after a page-cache drop on the bench runner within 2.5 s, confirming IDX-19's sandbox median (2,289 ms, 8 % headroom): 2,227, 2,289 and 2,346 ms (run 51006859317); in the sandbox, 2026-12-22, a median of 2,171 ms
+  - [ ] the same of large, measured against its 13 s (IDX-19 projects 8.4 to 14 s): **over**, 13,377, 13,446 and 13,742 ms in the same run, though its cache was mostly warm; to be run again with the bench's `sync`. In the sandbox a median of 11,847 ms (one of three 13,122)
   - [ ] (owner) a real Claude Code smoke test with shell edits across 3 worktrees using the LSP plugin,
     recording whether Claude Code declares `textDocument.publishDiagnostics` in its `initialize`
     (LSP-04's open question; else `jfl lsp` pushes it no diagnostics; `doc/plugins.md`, LSP-05's

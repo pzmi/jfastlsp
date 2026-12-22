@@ -337,7 +337,7 @@ at the end (ADR 0031, BENCH lane).
    by more than 10 % against that class's history: a regression must reproduce in a second run
    (§1), and only a metric whose measured run-to-run spread is well inside 10 % gates: the
    in-process suite's instruction counts and the daemon's memory, with wall time, the median of
-   several sessions, reported beside them (BENCH-04; until LSP-06 the job reports). A local or sandbox `just bench`
+   several sessions, reported beside them (BENCH-04; blocking since LSP-06). A local or sandbox `just bench`
    reports and never gates; `check` and `land.sh` do not run `bench-gate` (fnd §9). Each
    milestone gate checks the absolute targets on the recorded reference machine. A budget is
    changed only by the owner, never loosened to make a run pass.

@@ -115,7 +115,7 @@ fn should_reach_bench_gate_from_its_own_recipe_only_when_the_justfile_is_dumped(
 }
 
 #[test]
-fn should_only_report_when_a_push_or_a_plain_dispatch_starts_it() -> TestResult {
+fn should_block_when_a_push_or_a_plain_dispatch_starts_it() -> TestResult {
     // given
     let workflow = bench_yml()?;
     // when
@@ -133,14 +133,62 @@ fn should_only_report_when_a_push_or_a_plain_dispatch_starts_it() -> TestResult 
             .get("default")?
             .as_str()
     };
-    // then: never a pull request, whose code would run beside a token that may write
+    let measure = workflow
+        .get("jobs")
+        .and_then(|jobs| jobs.get("bench-gate")?.get("steps")?.as_sequence())
+        .ok_or("no gate steps")?
+        .iter()
+        .find_map(|step| step.get("env").filter(|env| env.get("MODE").is_some()))
+        .ok_or("no step with a MODE")?;
+    // then: never a pull request, whose code would run beside a token that may write; and a push,
+    // which has no inputs, takes the same values as a dispatch that sets none
     assert_eq!(triggers, ["push", "workflow_dispatch"]);
     assert_eq!(
         on.get("push"),
         Some(&serde_norway::from_str("branches: [main]")?)
     );
-    assert_eq!(default("mode"), Some("report"));
+    assert_eq!(default("mode"), Some("block"));
     assert_eq!(default("plant"), Some("none"));
+    assert_eq!(
+        measure,
+        &serde_norway::from_str::<Value>(
+            "{MODE: \"${{ inputs.mode || 'block' }}\", PLANT: \"${{ inputs.plant || 'none' }}\"}"
+        )?
+    );
+    Ok(())
+}
+
+#[test]
+fn should_store_nothing_when_the_gate_failed_or_a_slowdown_was_planted() -> TestResult {
+    // given
+    let workflow = bench_yml()?;
+    // when
+    let store = workflow
+        .get("jobs")
+        .and_then(|jobs| jobs.get("store"))
+        .ok_or("no store job")?;
+    let gate = workflow
+        .get("jobs")
+        .and_then(|jobs| jobs.get("bench-gate"))
+        .ok_or("no gate job")?;
+    // then: a condition with no status function (`always()`, `failure()`) keeps the implied
+    // `success()` of what the job needs, and nothing turns the gate's failure into a success
+    assert_eq!(
+        store.get("needs").and_then(Value::as_str),
+        Some("bench-gate")
+    );
+    assert_eq!(
+        store.get("if").and_then(Value::as_str),
+        Some("github.ref == 'refs/heads/main' && (inputs.plant || 'none') == 'none'")
+    );
+    assert_eq!(gate.get("continue-on-error"), None);
+    assert!(
+        gate.get("steps")
+            .and_then(Value::as_sequence)
+            .ok_or("no gate steps")?
+            .iter()
+            .all(|step| step.get("continue-on-error").is_none())
+    );
     Ok(())
 }
 

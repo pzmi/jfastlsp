@@ -593,6 +593,43 @@ fn cmd_sample(p: Parsed) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::report::tests::report as report_of;
+
+    /// The verdict on a run of `value` after `stored`, as `gate-run` takes it.
+    fn verdict_after(stored: &[f64], value: f64) -> gate::Verdict {
+        let run = |v: f64| {
+            report_of(vec![
+                report::Metric::single(
+                    "s/small/i".into(),
+                    "instructions",
+                    report::Better::Smaller,
+                    v,
+                )
+                .gating(),
+            ])
+        };
+        let history: Vec<Report> = stored.iter().map(|v| run(*v)).collect();
+        let recent = history.len().saturating_sub(BASELINE_RUNS);
+        gate::judge(&history[recent..], &run(value), gate::THRESHOLD_PCT, || {
+            Ok(run(value))
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn should_take_an_accepted_regression_as_the_baseline_when_it_was_stored_three_times() {
+        // given: seven stored runs, then the accepted level's (doc/bench/README.md, "When
+        // `bench-gate` is red")
+        let stored = |accepted: usize| [vec![100.0; 7], vec![120.0; accepted]].concat();
+        // when
+        let after_two = verdict_after(&stored(2), 120.0);
+        let after_three = verdict_after(&stored(3), 120.0);
+        let slower_again = verdict_after(&stored(3), 133.0);
+        // then: and the gate still holds the new level
+        assert!(matches!(after_two, gate::Verdict::Failed(_)));
+        assert_eq!(after_three, gate::Verdict::Pass);
+        assert!(matches!(slower_again, gate::Verdict::Failed(_)));
+    }
 
     #[test]
     fn should_fail_only_in_mode_block_when_a_run_did_not_pass() {

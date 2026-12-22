@@ -2,8 +2,9 @@
 # ver §10; doc/bench/README.md, "The history and the gate"). On a push to main and by hand; never on
 # a pull request. Outside ci.yml, `Required`, `just check` and land.sh (fnd §9).
 #
-# **It reports.** A regression that reproduces is a warning on the run until LSP-06 makes `block` the
-# default of `mode`, after green runs over unchanged code on this class.
+# **It blocks** (LSP-06). A regression that reproduces fails the run and is not stored, so the baseline
+# stays where it was. `report` only warns, and stores what it measured: the way past the gate for a
+# regression accepted on purpose or a baseline that has to start again ("When `bench-gate` is red").
 #
 # **Privilege.** The jobs that build and run code of this repository, or of a corpus, hold a
 # read-only token. `store` alone may write: it checks nothing out, runs no code of this repository, and
@@ -26,8 +27,8 @@ on:
       mode:
         description: What a regression in both runs does (gate)
         type: choice
-        options: [report, block]
-        default: report
+        options: [block, report]
+        default: block
       plant:
         description: Slow one operation by 20 % in the first run or in both (gate; stores nothing)
         type: choice
@@ -84,7 +85,7 @@ jobs:
       - run: just bench-valgrind
       - name: Measure and compare
         env:
-          MODE: ${{ inputs.mode || 'report' }}
+          MODE: ${{ inputs.mode || 'block' }}
           PLANT: ${{ inputs.plant || 'none' }}
         run: just bench-gate "$RUNNER_CLASS" "$MODE" "$PLANT"
       - name: Keep the reports
@@ -98,7 +99,8 @@ jobs:
   store:
     name: Store the history
     needs: bench-gate
-    # Only main's runs, never a planted one, and (in mode block) never one that failed the gate.
+    # Only main's runs, never a planted one, and never one that failed the gate: with no status
+    # function in the condition, a failed `needs` skips the job.
     if: github.ref == 'refs/heads/main' && (inputs.plant || 'none') == 'none'
     runs-on: ubuntu-24.04
     timeout-minutes: 10

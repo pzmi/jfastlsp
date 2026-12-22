@@ -111,10 +111,10 @@ bad patterns (fnd §3).
 Tools come from `bash scripts/bootstrap-tools.sh` (mise and just) and `mise install --locked`
 (the rest). The stages of `check` are listed in fnd §9 and by `just --list`; each CI job runs
 `just check-only <stage>…` ([`required-checks.md`](required-checks.md)). `bench-gate` is not a
-stage of `check`: from M1 on `bench.yml`'s `bench-gate` job, on one fixed runner class, fails a
-tracked metric that regresses by more than 10 % (plan §1.7, fnd §9). Until LSP-06 it only warns, and
-what it judges is eleven instruction counts and memory metrics; latencies and index times are
-reported (plan §1.7 names them).
+stage of `check` nor part of `Required`: `bench.yml`'s `bench-gate` job, on one fixed runner class, fails
+the push of a commit when a tracked metric regresses by more than 10 % (plan §1.7, fnd §9). What it
+judges is eleven instruction counts and memory metrics; latencies and index times are reported
+(plan §1.7 names them).
 
 ## 5. Integration procedure
 
@@ -132,6 +132,9 @@ reported (plan §1.7 names them).
   (`<ID>: fix <what>`). A test is never skipped, ignored or retried to green; a job is re-run at
   most once, and only when it died before any test ran or the failure is shown not to be the
   commit's. After three red attempts the work stops and the owner hears the failing job and step.
+- **A red `bench-gate` is red CI too**, though outside `Required`: read it for each pushed commit, and
+  while it is red land only what settles it. Only the owner accepts a slower product; the steps are in
+  `doc/bench/README.md`, "When `bench-gate` is red".
 - **Outside contributions** arrive as pull requests, which run the same CI; the maintainer
   integrates an accepted one as a signed-off commit on `main`.
 - **Dependabot's pull requests are never merged**: each bump is re-made as a signed `DEP-nn`

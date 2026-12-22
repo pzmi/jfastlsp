@@ -843,6 +843,12 @@ worktree rows four), large two (its worktree rows one). `doc/eval/m1.md` holds t
 - The cold rows (`just bench-views SIZE cold`, three opens each, the same day): medium 2,171, 2,381
   and 2,165 ms; large 13,122, 11,847 and 11,668 ms, against 13 s. This VM's disk sits on its host's
   cache, so a dropped guest cache may not be a cold disk.
+- The same on the bench runner (run 51006859317 on 7d6d363, Intel Xeon 6975P-C, 4 CPUs): medium 2,227,
+  2,289 and 2,346 ms; **large 13,377, 13,446 and 13,742 ms, over 13 s, and that with most of the sources still in
+  memory**: its settles read 0, 0 and 6.6 MiB from the disk (medium's 71 each). The job opened large 25 seconds
+  after it began to fetch it, and the kernel drops only pages already written back. The bench now calls `sync` first; a
+  cold large row on the runner is still to be measured. The settle is the CPU's: about 48 s of it on
+  large in 12.8 s of wall time, 94 % of four CPUs; 7.3 s in 2.0 s on medium, 92 % (IDX-33).
 
 ### Memory, part by part (IDX-29)
 
@@ -952,44 +958,48 @@ is in every report and names the history's series). Its `bench-gate` job runs `j
 2. `jfl-lsp` on small (five sessions), reported only.
 3. What the history stores, unless a slowdown was planted.
 
-**It reports.** A regression is a warning on the run (`mode` `report`) until LSP-06 changes the
-default to `block`, after green runs over unchanged code on the runner. A suite that cannot be measured
-fails in either mode (its second run only in `block`). In `block`, so does what cannot be compared: a new class or a moved corpus pin has
-no stored run, and a renamed or removed metric is still in the last five. Dispatches on `main` in
-`report` store past it, one for a new series, five for a lost metric.
+**It blocks** (`mode` `block`, the default since LSP-06): a regression fails the run, and a failed run is
+not stored. A suite that cannot be measured fails in either mode (its second run only in `block`). In
+`block`, so does what cannot be compared: a new class or a moved corpus pin has no stored run, and a
+renamed or removed metric is still in the last five. `mode` `report` turns each into a warning and stores
+the run; what it is for is "When `bench-gate` is red", below.
 
 ### What gates
 
-Measured 2026-12-22 in the sandbox (Intel Xeon @ 2.10 GHz, 4 vCPU, 16 GB, shared; load average about
-3): six runs of `just bench-gate` over unchanged code. The spread is `(max - min) / median` of the six
-stored values. The instruction rows are of six later runs, two at a time, since the walk's thread is
-counted. **The runner's own spread is not measured yet.**
+Measured 2026-12-22, the spread being `(max - min) / median` of the stored values:
 
-| Metric | Value | Spread | Gates |
-|:--|--:|--:|:--|
-| `jfl-instructions/small/index` | 8.19 G | 0.00 % | yes |
-| `…/walk` | 43 M | 0.03 % | yes |
-| `…/open` | 8.36 G | 0.00 % | yes |
-| `…/name_tables` | 34 M | 0.07 % | yes |
-| `…/definition` | 3.65 G | 0.00 % | yes |
-| `…/hover` | 3.56 G | 0.00 % | yes |
-| `…/references` | 4.07 G | 0.00 % | yes |
-| `…/symbols` | 1.24 G | 0.00 % | yes |
-| `jfl-worktrees/medium/rss_base_peak` | 114 MiB | 4.2 % | yes |
-| `…/rss_base` | 114 MiB | 2.9 % | yes |
-| `…/rss_per_worktree/10` | 21.8 MiB | 2.3 % | yes |
-| `…/rss_per_worktree/1`, `/3` | 29, 25 MiB | 10, 6 % | no |
-| `…/first_answer`, `whole` | 207, 721 ms | 6, 7 % | no |
-| `…/freshness/*` | 2.6 to 3.3 ms | 46 to 67 % | no |
-| `jfl-lsp/small/*` (17 times) | 0.8 to 513 ms | 12 to 42 % | no |
+- **the runner**: the first seven stored runs, on 96025e7 and 7d6d363, between which no product code
+  changed (runs 50995254858, 50996614302, 50997687823, 50999348128, 51000636802, 51001725573 and
+  51002950868; 4 CPUs, 16 GB). They met **four CPU models**: AMD EPYC 9V45 and 9V74 (one run each), Intel Xeon
+  6975P-C (three) and Xeon Platinum 8573C (two);
+- **the sandbox** (Intel Xeon @ 2.10 GHz, 4 vCPU, 16 GB, shared; load average about 3): six runs of `just
+  bench-gate` over unchanged code; the instruction rows are of six later runs, two at a time, since
+  the walk's thread is counted.
 
-Taking every three of the six as history and every ordered two of the rest as run and rerun, as
-LSP-06 did for single shots (98 of 120 failed): **the gating metrics raise no alert in 120, and the
-others, medians of sessions as they are, would fail 66 of 120.** A median of sessions steadies a
-time against one slow session, not against a machine that is slower for ten minutes, and a hosted
-class is known to hand out more than one CPU model (the runs will show it; not measured here). So no wall
-time gates. `first_answer` and `whole` were the
-steadiest; the runner's history says whether they can.
+| Metric | Runner | Spread | Sandbox | Spread | Gates |
+|:--|--:|--:|--:|--:|:--|
+| `jfl-instructions/small/index` | 8.19 G | 0.00 % | 8.19 G | 0.00 % | yes |
+| `…/walk` | 43 M | 0.11 % | 43 M | 0.03 % | yes |
+| `…/open` | 8.36 G | 0.00 % | 8.36 G | 0.00 % | yes |
+| `…/name_tables` | 34 M | 0.14 % | 34 M | 0.07 % | yes |
+| `…/definition` | 3.65 G | 0.00 % | 3.65 G | 0.00 % | yes |
+| `…/hover` | 3.56 G | 0.00 % | 3.56 G | 0.00 % | yes |
+| `…/references` | 4.07 G | 0.00 % | 4.07 G | 0.00 % | yes |
+| `…/symbols` | 1.24 G | 0.01 % | 1.24 G | 0.00 % | yes |
+| `jfl-worktrees/medium/rss_base_peak` | 116 MiB | 3.0 % | 114 MiB | 4.2 % | yes |
+| `…/rss_base` | 116 MiB | 3.0 % | 114 MiB | 2.9 % | yes |
+| `…/rss_per_worktree/10` | 21.6 MiB | 2.7 % | 21.8 MiB | 2.3 % | yes |
+| `…/rss_per_worktree/1`, `/3` | 27, 24 MiB | 19, 25 % | 29, 25 MiB | 10, 6 % | no |
+| `…/first_answer`, `whole` | 175, 489 ms | 49, 66 % | 207, 721 ms | 6, 7 % | no |
+| `…/freshness/*` | 1.8 to 2.1 ms | 39 to 48 % | 2.6 to 3.3 ms | 46 to 67 % | no |
+| `jfl-lsp/small/*` (17 times) | 0.4 to 383 ms | 38 to 72 % | 0.8 to 513 ms | 12 to 42 % | no |
+
+Taking every three of the runs as history and every ordered two of the rest as run and rerun, as
+LSP-06 did for single shots (98 of 120 failed): **the gating metrics raise no alert, in 420
+comparisons of the runner's and 120 of the sandbox's; the others, medians of sessions as they are, would
+fail 210 of 420 and 66 of 120.** A median of sessions steadies a time against one slow session, not
+against another CPU. So no wall time gates; `first_answer` and `whole`, the steadiest in the
+sandbox, are no steadier than the rest on the runner.
 
 **What that leaves unguarded.** The counts are of the operation's own thread and of the walk's (one, where
 the product uses several), with no deadline. Not counted: the `git` child processes, the watcher's
@@ -998,9 +1008,9 @@ the IPC and `jfl lsp` included. Nor is waiting: locks, idle threads, the cookie,
 there moves only the reported times: read their charts, and the budgets of plan §1.7 at each milestone.
 
 `jfl-instructions` runs `crates/jfl-composition/benches/instructions.rs` under callgrind, which counts
-inside one function, and in the walk's thread (`tools/jfl-bench/src/instructions.rs`). That another CPU model
-gives the same counts is expected, since valgrind presents its own CPU, and unmeasured until the A/A runs. A compiler bump moves the counts, as
-it moves the product. It takes about three minutes and needs the pinned valgrind 3.22.0
+inside one function, and in the walk's thread (`tools/jfl-bench/src/instructions.rs`). Another CPU model
+gives the same counts, since valgrind presents its own CPU: measured on the runner's four, above. A
+compiler bump moves the counts, as it moves the product. It takes about three minutes and needs the pinned valgrind 3.22.0
 (`just bench-valgrind` on a runner).
 
 ### Reading the history
@@ -1020,17 +1030,43 @@ its `bench-gate` artifact holds the full reports for 90 days.
   held to the best five-run median of the last fifty stored runs, and a metric more than 10 % worse than
   that is a `bench-gate (creep)` warning, in either mode; it fails nothing. An accepted regression warns
   too, until the better runs are fifty runs old. Creep slower than 10 % in fifty runs shows only in the
-  chart.
-- **An accepted regression** (in `block`): dispatch with `mode` `report` on `main` three times; the median
-  then holds it.
+  chart. Whether creep should fail, and against what fixed point, is the owner's to choose (LSP-06's card has the options).
+
+### When `bench-gate` is red
+
+Red on `main` is fixed at once, like red CI. The failed run is not stored, so the baseline does not move and
+**every later push fails too**. Land nothing else until one of these has ended it:
+
+1. **Fix or revert** (the default, and what to do while waiting for an answer to 2). The next push is
+   compared with the old baseline and passes.
+2. **Accept a slower product: the owner decides**, whatever made it slower, a toolchain or dependency
+   bump included. Write on the task's card the metric, its old and new value, the reason and the owner's date. Then
+   dispatch on `main` with `mode` `report` **three times**, one after another: the new level is then the
+   median of the last five stored runs
+   (`tools/jfl-bench/src/cli.rs::should_take_an_accepted_regression_as_the_baseline_when_it_was_stored_three_times`).
+3. **Start a baseline again: the orchestrator decides**, when what is measured changed and not the product.
+   The commit that changes it says so, and brings no product change, which the new baseline would hide.
+   The same dispatch, as many times as it takes:
+
+   | Changed | The gate says | Dispatches in `report` |
+   |:--|:--|--:|
+   | a corpus pin, or the runner class | no stored run to compare with | 1 |
+   | the counted program or valgrind, so that a count is of other work | more than 10 % worse | 3 |
+   | a gating metric renamed or removed | no value for it, which the history tracks | 5 |
+
+4. **Nothing was measured** (a fetch, an install or the job itself died): re-run once, as any CI job.
+
+`report` stores whatever it measures, a second regression included, so in 2 and 3 read each run's
+warnings: they may name only what was accepted. A run with the default inputs then has to be green. Use
+`report` on `main` for nothing else.
 
 **Rights.** The job that builds and runs code has a read-only token. The job that stores
 (`contents: write`) checks nothing out, runs nothing of this repository and gives one JSON file to one action
 pinned by SHA; it makes the branch on its first run. It runs for `main` only, and no pull request
 starts the workflow.
 
-**Time.** `just bench-gate` took 5.3 minutes here with the builds warm, about 4 more with a rerun of the
-instructions; the job stops at 60 minutes.
+**Time.** The gate's job took 5.5 to 7 minutes on the runner, once 17, and 7 and 9 with a rerun of the
+instructions; it stops at 60 minutes.
 
 ### Dispatches
 
@@ -1038,11 +1074,11 @@ instructions; the job stops at 60 minutes.
 
 | What | Branch and inputs | Expect |
 |:--|:--|:--|
-| Store a run | `main`, all defaults | green; the first makes `gh-pages` and warns that it has no baseline |
-| Unchanged code (A/A) | `main` at one commit, defaults, at least five more times | no warning; the spread of each gating metric, and the CPU models met, in the table above |
-| A slowdown that reproduces | `main`, `mode` `block`, `plant` `always` | red: `definition` +19.5 % in both runs (as in the sandbox); nothing stored |
-| A slow run that does not | `main`, `mode` `block`, `plant` `once` | green after the second run; nothing stored |
-| The cold index (LSP-06) | `main`, `job` `cold-index` | the "view open, empty store, page cache dropped" lines of each size |
+| Unchanged code (A/A) | `main`, defaults | green, no warning, and stored: so were all six runs after the first (2026-12-22, above) |
+| Move the baseline | `main`, `mode` `report` | only as "When `bench-gate` is red" says; a new series warns that it has no baseline |
+| A slowdown that reproduces | `main`, `plant` `always` | red: `definition` +19.5 % in both runs, nothing stored (run 51004009201) |
+| A slow run that does not | `main`, `plant` `once` | green after the second run, nothing stored (run 51005562018) |
+| The cold index (LSP-06) | `main`, `job` `cold-index` | the "view open, empty store, page cache dropped" lines of each size; the settle's "MiB read" says whether the cache was cold |
 | jdtls on medium (BENCH-03) | `main`, `job` `jdtls` | the `jdtls-medium` artifact |
 
 `plant` makes the counted program ask `definition` for six rounds in place of five; no other run passes it.
