@@ -608,7 +608,7 @@ There is no event store (ADR 0008). What persists:
 | `security.yml` | weekly, dispatch | advisories, licences, secret scan over full history, zizmor online audits | FND-04, FND-05 |
 | `codeql.yml` | push to `main`, pull request, weekly | CodeQL for Rust and Actions | FND-05 |
 | `scorecard.yml` | push to `main`, weekly | OpenSSF Scorecard, SARIF upload | FND-05 |
-| `bench.yml` | push to `main`, dispatch | the corpus benchmarks on one fixed runner class; history in `gh-pages` per runner class; the `bench-gate` job (§9) fails a >10 % regression from M1 on | BENCH-04 |
+| `bench.yml` | push to `main`, dispatch | the corpus benchmarks on one fixed runner class; history in `gh-pages` per runner class, written by the one job with `contents: write`, which runs no code of this repository; the `bench-gate` job (§9) reports a >10 % regression, and fails on it from LSP-06 on | BENCH-04 |
 | `formal.yml` | weekly, dispatch | Apalache bounded verification per model (fresh-seed conformance runs in every `ci.yml` run: `conformance-replay` draws a new seed each time) | FORMAL-01, FORMAL-02 |
 | `fuzz.yml` | nightly, dispatch | each fuzz target for a time budget; crash inputs uploaded | REL-03 |
 | `mutation.yml` | weekly, dispatch | `cargo-mutants` over the configured scope | REL-05 |
@@ -886,7 +886,9 @@ needs one becomes a recipe parameter (`just conformance smoke 0x2a`).
 | `just mount-tests` | clippy of `jfl-composition`'s `mounts` target with the `mount-tests` feature, then its tests in a new user and mount namespace (`unshare --user --map-root-user --mount`): Linux, root or a user namespace; what `ci.yml`'s `mounts` job runs (§7.2 rule 5); not a stage of `check` | IDX-22 |
 | `just bench-corpus` | fetch the pinned corpus of `doc/bench-corpus.md` into the cache directory | BENCH-01 |
 | `just bench [suite] [corpus=small]` | the benchmark suites with machine facts, JSON results; reports, never gates | BENCH-02 |
-| `just bench-gate` | compare a run with the history of the same runner class; `bench.yml` only | BENCH-04 |
+| `just bench-gate <class> [report\|block] [none\|once\|always]` | run the gating suites and compare the metrics steady enough with the history of runner class `<class>`, again on an alert; `once` and `always` plant a slowdown; `bench.yml` only | BENCH-04 |
+| `just bench-valgrind` | install the pinned valgrind on a CI runner (sudo, apt's exact version: mise has none) | BENCH-04 |
+| `just bench-jdtls [corpus=medium]` | the stock jdtls arm on a corpus checkout, whose Gradle build it runs: `bench.yml`'s dispatch or the owner, never the sandbox | BENCH-04 |
 | `just formal-typecheck`, `just formal-test`, `just formal-verify [model]` | the stages `formal-typecheck` (every model of `formal/models.toml` typechecks; an unregistered `formal/**/*.qnt` fails) and `formal-test` (each model's Quint tests on the TypeScript backend; a model without a test fails); `formal-verify` (`bash scripts/xtask.sh formal-verify [MODEL]`) is Apalache's bounded verification of `allInvariants` for the model's `steps` plus a 20000-sample Quint simulation of its `sim_steps` steps, outside `check` (a JVM per model; `formal.yml`, weekly and by hand). Every one fails closed, naming `mise install --locked`, when Node or Quint (or Java or Apalache) is missing | FORMAL-01 |
 | `just formal-freshness`, `just conformance-replay`, `just conformance [model\|all] [seed] [traces] [steps]` | the stages `formal-freshness` (every committed regression trace regenerates byte for byte outside its `#meta`) and `conformance-replay` (seeded `quint run --mbt` traces of every model, generated twice to prove the seed reproduces them, then the committed ones, replayed through the drivers with their negative controls; the seed printed); `conformance` repeats a run (`bash scripts/xtask.sh conformance`). Each fails closed when Node or Quint is missing | FORMAL-02 |
 | `just java-fixtures` | compile the golden Java corpus with the pinned JDK | EVAL-07 |
@@ -911,11 +913,12 @@ Two recipes are deliberately **outside** `check`:
   `coverage` job, and the orchestrator runs it before landing a task sized `L` (or one touching
   `jfl-domain`, `jfl-protocol` or `jfl-application`), with a time cap of 20 minutes; a run cut by
   the cap reports which mutants it did not reach and never counts as green.
-- `bench-gate` compares wall times, which are only comparable on one machine class. It runs only
-  in `bench.yml` on a fixed runner class against the history recorded by that class, on the
-  median of N runs written by `jfl-bench`, and a regression must reproduce once in a second run
-  before it fails (ver §10). In-process suites gate on instruction counts (a deterministic metric
-  from `gungraun` or cachegrind) where available and report wall time. `just bench` on a laptop
+- `bench-gate` compares with a history that is only comparable on one machine class. It runs only
+  in `bench.yml` on a fixed runner class against the history recorded by that class, and a
+  regression must reproduce once in a second run before it counts (ver §10). It judges the metrics
+  whose measured run-to-run spread is well inside 10 %: the in-process operations' instruction
+  counts (callgrind) and the daemon's memory; wall times, medians of several sessions, are reported
+  (`doc/bench/README.md`, "What gates"). `just bench` on a laptop
   or in the sandbox reports and never gates, and neither `check` nor `land.sh` runs it.
 
 The diff base of `changed-lines` and `mutants-diff` is

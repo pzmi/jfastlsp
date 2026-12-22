@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::corpus::CorpusFacts;
-use crate::error::{Context, Result};
+use crate::error::{BenchError, Context, Result};
 use crate::machine::{Build, Machine};
 use crate::stats;
 
@@ -54,9 +54,20 @@ pub struct Metric {
     /// `(max - min) / median` of `runs` in percent; `None` when `runs` are not repetitions of one
     /// measurement (one run, or an aggregate over queries).
     pub spread_pct: Option<f64>,
+    /// Whether `bench-gate` judges it: its run-to-run spread was measured and is well inside the
+    /// gate's 10 % (`doc/bench/README.md`, "What gates"). Every other metric is reported only.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub gates: bool,
 }
 
 impl Metric {
+    /// This metric, judged by `bench-gate`.
+    #[must_use]
+    pub fn gating(mut self) -> Self {
+        self.gates = true;
+        self
+    }
+
     /// The median of `runs`, repetitions of one measurement.
     pub fn median_of(name: String, unit: &str, better: Better, runs: Vec<f64>) -> Self {
         let n = runs.len();
@@ -71,6 +82,7 @@ impl Metric {
             },
             value: stats::median(&runs),
             spread_pct: (n > 1).then(|| stats::spread_pct(&runs)),
+            gates: false,
             runs,
         }
     }
@@ -92,6 +104,7 @@ impl Metric {
             stat: format!("{label} of {n} runs"),
             value: stats::percentile(&runs, p),
             spread_pct: (n > 1).then(|| stats::spread_pct(&runs)),
+            gates: false,
             runs,
         }
     }
@@ -106,6 +119,7 @@ impl Metric {
             stat: format!("max of {n} runs"),
             value: stats::percentile(&runs, 1.0),
             spread_pct: (n > 1).then(|| stats::spread_pct(&runs)),
+            gates: false,
             runs,
         }
     }
@@ -125,6 +139,7 @@ impl Metric {
             stat: format!("median over {} {what}", values.len()),
             value: stats::median(&values),
             spread_pct: None,
+            gates: false,
             runs: values,
         }
     }
@@ -147,6 +162,7 @@ impl Metric {
             stat: format!("{label} over {} {what}", values.len()),
             value: stats::percentile(&values, p),
             spread_pct: None,
+            gates: false,
             runs: values,
         }
     }
@@ -165,6 +181,7 @@ impl Metric {
             value,
             runs: vec![value],
             spread_pct: None,
+            gates: false,
         }
     }
 }
@@ -212,6 +229,42 @@ pub struct Report {
     pub metrics: Vec<Metric>,
     /// What was skipped or could not be measured, and why.
     pub notes: Vec<String>,
+    /// Whether a slowdown was planted (`--plant`), to see the gate fail: never stored.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub planted: bool,
+}
+
+/// One report out of several sessions of one suite: each metric's value is the median of the
+/// sessions' values, and its `runs` are those values, so its spread is that from session to
+/// session. A metric that a session lacks is an error, never a median of fewer.
+pub fn merge_sessions(sessions: Vec<Report>) -> Result<Report> {
+    let n = sessions.len();
+    let mut merged = sessions.first().cloned().context("no session to merge")?;
+    if n == 1 {
+        return Ok(merged);
+    }
+    for m in &mut merged.metrics {
+        let values: Vec<f64> = sessions
+            .iter()
+            .filter_map(|s| s.metrics.iter().find(|x| x.name == m.name))
+            .map(|x| x.value)
+            .collect();
+        if values.len() != n {
+            return Err(BenchError::new(format!(
+                "{}: measured in {} of {n} sessions",
+                m.name,
+                values.len()
+            )));
+        }
+        m.value = stats::median(&values);
+        m.spread_pct = Some(stats::spread_pct(&values));
+        m.stat = format!("median of {n} sessions ({})", m.stat);
+        m.runs = values;
+    }
+    merged
+        .notes
+        .push(format!("{n} sessions, each metric their median"));
+    Ok(merged)
 }
 
 /// An entry of github-action-benchmark's `custom*IsBetter` input.
@@ -232,6 +285,17 @@ pub struct HistoryEntry {
     pub extra: Option<String>,
 }
 
+/// The corpus a history entry was measured on, as its `extra` names it: a change of pin starts a new
+/// baseline (`history::baseline`).
+#[must_use]
+pub fn subject(corpus: &CorpusFacts) -> String {
+    let commit = corpus.commit.get(..12).unwrap_or(&corpus.commit);
+    format!("{}@{commit}", corpus.repo)
+}
+
+/// The part of a history entry's `extra` that marks a metric that gates.
+pub const GATES: &str = "gates";
+
 /// The history tool's entries for the metrics that improve in direction `better`.
 pub fn history_entries(report: &Report, better: Better) -> Vec<HistoryEntry> {
     report
@@ -244,15 +308,20 @@ pub fn history_entries(report: &Report, better: Better) -> Vec<HistoryEntry> {
             value: m.value,
             range: m.spread_pct.map(|s| format!("± {:.1}%", s / 2.0)),
             extra: Some(format!(
-                "{}; {}; {}; commit {}",
+                "{}; {}; {}; commit {}{}",
                 m.stat,
                 report.machine.cpu_model,
-                report.corpus.repo,
+                subject(&report.corpus),
                 report
                     .machine
                     .commit
                     .get(..12)
-                    .unwrap_or(&report.machine.commit)
+                    .unwrap_or(&report.machine.commit),
+                if m.gates {
+                    format!("; {GATES}")
+                } else {
+                    String::new()
+                }
             )),
         })
         .collect()
@@ -374,6 +443,7 @@ pub(crate) mod tests {
                 tools: BTreeMap::new(),
                 commit: "0123456789abcdef0123".to_string(),
                 dirty: false,
+                runner_class: None,
             },
             build: Build {
                 profile: "bench-tool".to_string(),
@@ -391,6 +461,7 @@ pub(crate) mod tests {
             },
             metrics,
             notes: vec![],
+            planted: false,
         }
     }
 
@@ -544,5 +615,35 @@ pub(crate) mod tests {
         assert!(deltas[0].within_band);
         assert!(!deltas[1].within_band);
         assert!((deltas[1].change_pct - 30.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn should_take_the_median_of_the_sessions_when_they_are_merged() {
+        // given: three sessions, one of them slow
+        let session = |v: f64| {
+            report(vec![
+                Metric::single("t".into(), "ms", Better::Smaller, v),
+                Metric::single("i".into(), "instructions", Better::Smaller, 7.0).gating(),
+            ])
+        };
+        // when
+        let merged = merge_sessions(vec![session(5.0), session(9.0), session(4.0)]).unwrap();
+        // then
+        assert_eq!(merged.metrics[0].value, 5.0);
+        assert_eq!(merged.metrics[0].runs, [5.0, 9.0, 4.0]);
+        assert_eq!(merged.metrics[0].spread_pct, Some(100.0));
+        assert_eq!(merged.metrics[0].stat, "median of 3 sessions (1 run)");
+        assert!(!merged.metrics[0].gates && merged.metrics[1].gates);
+    }
+
+    #[test]
+    fn should_refuse_to_merge_when_a_session_lost_a_metric() {
+        // given
+        let whole = report(vec![Metric::single("t".into(), "ms", Better::Smaller, 1.0)]);
+        // when
+        let merged = merge_sessions(vec![whole, report(vec![])]);
+        // then
+        let why = merged.unwrap_err().to_string();
+        assert!(why.contains("t: measured in 1 of 2 sessions"), "{why}");
     }
 }

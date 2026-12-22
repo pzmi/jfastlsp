@@ -71,6 +71,12 @@ harness = false
 name = "queries"
 harness = false
 
+# The operations `jfl-bench run jfl-instructions` counts the instructions of, under callgrind
+# (BENCH-04): the one suite `bench-gate` can hold to 10 % on a shared runner.
+[[bench]]
+name = "instructions"
+harness = false
+
 # The daemon's IPC as a client meets it (`just bench-daemon`, IDX-12): spawn to ready, connect and
 # handshake, a trivial request's round trip; reports, never gates.
 [[bench]]

@@ -182,9 +182,10 @@ bench-corpus size="small" cache="":
 # machine's facts in `out`. Reports, never gates: `check` and `land.sh` do not run it (fnd §9).
 # `just bench rg-floor small`, `just bench e1 medium`, `just bench incremental lombok`,
 # `just bench kmp-lsp medium`, `just bench jdtls fixture`, `just bench jfl-lsp medium`,
-# `just bench path/to/suite.toml small`. Fetches what the suite needs first: the corpus (and its
+# `just bench jfl-instructions small`, `just bench path/to/suite.toml small`. Fetches what the suite needs first: the corpus (and its
 # commit pairs for `incremental`), the pinned kmp-lsp build or the pinned jdtls, or builds `jfl`
-# (release) for `jfl-lsp` and `jfl-worktrees`; `fixture` is the synthetic project in tools/jfl-bench.
+# (release) for `jfl-lsp` and `jfl-worktrees`, or the program `jfl-instructions` counts (needs the
+# pinned valgrind: `bench-valgrind`); `fixture` is the synthetic project in tools/jfl-bench.
 bench suite="rg-floor" corpus="small" out="target/bench": _preflight (_require "hyperfine") (_require "rg")
     #!/usr/bin/env bash
     set -euo pipefail
@@ -202,6 +203,8 @@ bench suite="rg-floor" corpus="small" out="target/bench": _preflight (_require "
       jfl-lsp|jfl-worktrees)
         {{cargo}} build --locked --release --bin jfl
         extra=(--jfl "${CARGO_TARGET_DIR:-target}/release/jfl") ;;
+      jfl-instructions)
+        extra=(--instructions "$({{quote(just_executable())}} --justfile {{quote(justfile())}} _instructions)") ;;
     esac
     {{cargo}} build --locked --profile bench-tool "${packages[@]}"
     # The real binaries first on PATH: a mise shim in front of rg or hyperfine adds its own launcher's
@@ -209,6 +212,69 @@ bench suite="rg-floor" corpus="small" out="target/bench": _preflight (_require "
     PATH="$(dirname "$(mise which hyperfine)"):$(dirname "$(mise which rg)"):$PATH" \
       "${CARGO_TARGET_DIR:-target}/bench-tool/jfl-bench" run "$suite" "$corpus" --out {{quote(out)}} \
       ${extra[@]+"${extra[@]}"}
+
+# Build the program the `jfl-instructions` suite counts, and print its path.
+_instructions:
+    @{{cargo}} bench --locked -p jfl-composition --bench instructions --no-run --message-format=json \
+      | sed -n 's/.*"name":"instructions".*"executable":"\([^"]*\)".*/\1/p'
+
+# The pinned valgrind (Ubuntu 24.04's; `VALGRIND` in tools/jfl-bench/src/instructions.rs) on a CI
+# runner, with sudo. mise has no valgrind and the project ships no binaries, so apt's exact version
+# is the pin: once the archive replaces it, the install fails and the pin moves in a commit.
+bench-valgrind:
+    sudo apt-get update
+    sudo apt-get install --yes --no-install-recommends valgrind=1:3.22.0-0ubuntu3
+
+# The regression gate (ADR 0031, fnd §9), `bench.yml` only: never a stage of `check`, never in
+# `land.sh`. Runs the gating suites, holds each metric marked `gates` to the median of runner class
+# `class`'s last stored runs, measures again on a metric more than 10 % worse, and only then says
+# it regressed: a warning in mode `report`, a failure in mode `block`. Then the wall-time suite,
+# reported only, and what the history stores, in `out`/store. `history` is a data.js to compare with
+# (default: origin's gh-pages branch, none while it has none). `plant` slows one operation by 20 %
+# in the first run (`once`) or in both (`always`), to see the gate pass or fail; such a run stores nothing.
+bench-gate class mode="report" plant="none" history="" out="target/bench-gate": _preflight
+    #!/usr/bin/env bash
+    set -euo pipefail
+    class={{quote(class)}} mode={{quote(mode)}} plant={{quote(plant)}} history={{quote(history)}} out={{quote(out)}}
+    bash scripts/bench-corpus.sh fetch small
+    bash scripts/bench-corpus.sh fetch medium
+    mkdir -p "$out"
+    if [ -z "$history" ] && [ -n "$(git ls-remote --heads origin gh-pages)" ]; then
+      git fetch --quiet --depth 1 origin gh-pages
+      if git cat-file -e FETCH_HEAD:dev/bench/data.js; then
+        history="$out/data.js"
+        git show FETCH_HEAD:dev/bench/data.js >"$history"
+      fi
+    fi
+    {{cargo}} build --locked --release --bin jfl
+    {{cargo}} build --locked --profile bench-tool -p jfl-bench
+    counted="$({{quote(just_executable())}} --justfile {{quote(justfile())}} _instructions)"
+    target="${CARGO_TARGET_DIR:-target}"
+    bench="$target/bench-tool/jfl-bench"
+    run=(--runner-class "$class" --out "$out" --jfl "$target/release/jfl" --instructions "$counted")
+    gate=(--mode "$mode" ${history:+--history "$history"})
+    failed=0
+    "$bench" gate-run jfl-instructions small "${run[@]}" "${gate[@]}" --plant "$plant" || failed=1
+    "$bench" gate-run jfl-worktrees medium "${run[@]}" "${gate[@]}" --sessions 3 || failed=1
+    "$bench" run jfl-lsp small "${run[@]}" --sessions 5
+    if [ "$plant" = none ]; then
+      "$bench" history --out "$out/store" \
+        "$out/jfl-instructions-small.json" "$out/jfl-worktrees-medium.json" "$out/jfl-lsp-small.json"
+    fi
+    exit "$failed"
+
+# The stock jdtls arm on a corpus checkout, whose Gradle build it imports and so runs: only a
+# `bench.yml` dispatch (a runner with a read-only token and no secret) or the owner, never the sandbox
+# (BENCH-03). It runs on the pinned JDK (jdtls needs 21), never the machine's `JAVA_HOME`.
+# `just bench-jdtls medium`.
+bench-jdtls corpus="medium" out="target/bench": _preflight
+    #!/usr/bin/env bash
+    set -euo pipefail
+    bash scripts/bench-corpus.sh fetch {{quote(corpus)}}
+    bash scripts/jdtls-fetch.sh
+    JAVA_HOME="$(mise where java)"
+    export JAVA_HOME
+    {{cargo}} run --locked --profile bench-tool -p jfl-bench -- run jdtls {{quote(corpus)}} --trusted-build --out {{quote(out)}}
 
 # jfl-domain's in-process position benchmark (IDX-01, divan): synthetic text, then every tracked
 # `.java` file of the pinned corpus, streamed on stdin with a NUL after each (jfl-domain holds no
@@ -335,7 +401,8 @@ bench-store corpus="small" cold="warm": _preflight
 # real adapters (each stage of an open alone; the view opened with an empty store and with a filled
 # one, first answer and whole view; the cookie's round trip through inotify; a rescan with the
 # listing). With `cold`, only the view service: three opens with an empty store, each after a
-# page-cache drop (Linux, root; it disturbs everything else on the machine). Reports, never gates.
+# page-cache drop (Linux, root or passwordless sudo; it disturbs everything else on the machine), after
+# the CPU's name and count. Reports, never gates.
 # `just bench-views medium`, `just bench-views medium cold`.
 bench-views corpus="small" cold="warm": _preflight
     #!/usr/bin/env bash
@@ -346,6 +413,9 @@ bench-views corpus="small" cold="warm": _preflight
     if [ {{quote(cold)}} = warm ]; then
       { printf '%s\n' "$root"; git -C "$root" ls-files -z -- '*.java'; } \
         | {{cargo}} bench --locked -p jfl-composition --bench views
+    else
+      grep -m 1 'model name' /proc/cpuinfo
+      nproc
     fi
     { printf '%s\n' "$root"; git -C "$root" ls-files -z -- '*.java'; } \
       | {{cargo}} bench --locked -p jfl-composition --bench view_service -- {{quote(cold)}}

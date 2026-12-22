@@ -36,6 +36,11 @@ use crate::queries;
 use crate::report::{Better, Metric, QuerySlot};
 use crate::suite::JflWorktrees;
 
+/// The corpus size on which the daemon's memory is steady enough to gate: over five sessions the base
+/// spread by 4 % and the mean of ten worktrees by 6 % on medium, by 10 % and 7 % on small, whose
+/// few tens of MiB the allocator's own steps move (`doc/bench/README.md`, "What gates").
+const MEMORY_GATES_ON: &str = "medium";
+
 /// Linked worktrees of a checkout, removed when dropped.
 struct Trees<'a> {
     root: &'a Path,
@@ -168,16 +173,23 @@ pub fn worktrees_suite(
     if base.is_none() {
         notes.push("jfl-worktrees: no /proc to read the daemon's RSS from: left out".into());
     }
+    let memory = |name: String, mib: f64, steady: bool| {
+        let metric = Metric::single(
+            format!("jfl-worktrees/{size}/{name}"),
+            "MiB",
+            Better::Smaller,
+            mib,
+        );
+        if steady && size == MEMORY_GATES_ON {
+            metric.gating()
+        } else {
+            metric
+        }
+    };
     let mut metrics = Vec::new();
     if let Some((peak, now)) = base {
-        for (name, mib) in [("rss_base_peak", peak), ("rss_base", now)] {
-            metrics.push(Metric::single(
-                format!("jfl-worktrees/{size}/{name}"),
-                "MiB",
-                Better::Smaller,
-                mib,
-            ));
-        }
+        metrics.push(memory("rss_base_peak".to_string(), peak, true));
+        metrics.push(memory("rss_base".to_string(), now, true));
     }
 
     let (mut answers, mut wholes) = (Vec::new(), Vec::new());
@@ -194,11 +206,11 @@ pub fn worktrees_suite(
             wholes.push(ms(t));
         }
         if let (Some((_, base)), Some((_, now))) = (base, rss_mib(daemon)) {
-            metrics.push(Metric::single(
-                format!("jfl-worktrees/{size}/rss_per_worktree/{count}"),
-                "MiB",
-                Better::Smaller,
+            // The mean of fewer worktrees spreads by 10 % (three) and 39 % (one).
+            metrics.push(memory(
+                format!("rss_per_worktree/{count}"),
                 (now - base) / count as f64,
+                count >= 10,
             ));
         }
     }

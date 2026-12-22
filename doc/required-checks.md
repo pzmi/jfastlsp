@@ -134,11 +134,9 @@ Not in `required`:
 | `.github/dependabot.yml` | weekly | cargo and github-actions, minor and patch grouped, a 7-day cooldown |
 | `macos.yml` | nightly, dispatch | `just platform-tests` on `macos-15` (see "Reported checks") |
 | `formal.yml` | weekly, dispatch | `just formal-verify <model> <part>`, one job per model of `formal/models.toml` and part: `apalache` (Apalache's bounded verification; a JVM per model, so outside `check`) and `simulation` (the Quint simulations), each with the job's 60 minutes to itself (IDX-09e); `crates/jfl-conformance/tests/models.rs` keeps the matrix equal to the registry and the parts to xtask's (FORMAL-01) |
+| `bench.yml` | push to `main`, dispatch | `just bench-gate` on `ubuntu-24.04`, reporting (a warning) until LSP-06 makes it block: then red there is fixed like red CI; then a job with `contents: write` and no code of this repository stores the results in `gh-pages`. By dispatch also `just bench-views <size> cold` and `just bench-jdtls medium`. Kept out of `ci.yml` because its history is comparable only on one runner class (fnd §9); `tools/jfl-architecture/tests/bench_workflow.rs` holds its triggers, permissions and runner (BENCH-04) |
 
-Planned: `bench.yml` (the corpus suites on one fixed runner class, history upload, and its
-`bench-gate` job, which is to block `main` from M1 (ADR 0034; not yet: BENCH-04 builds it, and
-`doc/eval/m1.md` says what must hold first): red there is fixed like red CI; it is kept out
-of `ci.yml` because wall times are comparable only on one runner class, fnd §9), `fuzz.yml` (nightly), `mutation.yml` (weekly), `release.yml`
+Planned: `fuzz.yml` (nightly), `mutation.yml` (weekly), `release.yml`
 (tags). A red run of any of them is reported to the owner and fixed as a task (fnd §7.1).
 
 ## When a check goes red

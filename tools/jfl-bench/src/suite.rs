@@ -23,6 +23,10 @@ pub const BUILTIN: &[(&str, &str)] = &[
         "jfl-worktrees",
         include_str!("../suites/jfl-worktrees.toml"),
     ),
+    (
+        "jfl-instructions",
+        include_str!("../suites/jfl-instructions.toml"),
+    ),
 ];
 
 /// What a suite does.
@@ -43,6 +47,9 @@ pub enum Kind {
     JflLsp,
     /// Freshness lag and the marginal cost of linked worktrees through `jfl lsp` (LSP-06).
     JflWorktrees,
+    /// Instructions of the in-process operations, counted by callgrind (BENCH-04). No knobs: the
+    /// work is `crates/jfl-composition/benches/instructions.rs`'s, one count of it is enough.
+    JflInstructions,
 }
 
 /// Repetition knobs shared by every suite.
@@ -316,6 +323,7 @@ impl Suite {
                     ));
                 }
             }
+            Kind::JflInstructions => {}
             Kind::JflWorktrees => {
                 if let Some(w) = &self.jfl_worktrees
                     && (w.sites == 0

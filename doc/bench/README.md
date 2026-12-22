@@ -2,9 +2,8 @@
 
 How jfastlsp is measured (ADR 0031, plan §1.7, ver §10). Speed is the product's primary value, so
 every claim about latency, memory or throughput names the suite that measured it, the machine, the
-corpus and the numbers. The harness is `tools/jfl-bench`; it **reports and never gates**. The gate
-will be `bench.yml`'s `bench-gate` (BENCH-04), through `jfl-bench gate` (below), which reads what
-this harness writes.
+corpus and the numbers. The harness is `tools/jfl-bench`; `just bench` **reports and never gates**. The
+gate is `bench.yml`'s `bench-gate` job ("The history and the gate", below).
 
 ## Run it
 
@@ -15,6 +14,7 @@ just bench e1 medium               # the E1 parse pipeline on spring-framework
 just bench incremental lombok      # the incremental proxies on fineract (fetches the commit pairs)
 just bench kmp-lsp medium          # the kmp-lsp arm (builds the pinned kmp-lsp once)
 just bench jdtls fixture           # the stock jdtls arm, on the synthetic fixture
+just bench jfl-instructions small  # instructions of the in-process operations (needs valgrind 3.22.0)
 just bench path/to/suite.toml small
 jfl-bench compare a/e1-small.json b/e1-small.json     # two runs of one suite (default band 20 %)
 just bench-domain small            # jfl-domain's position conversions in process (divan), after a corpus round-trip check
@@ -54,6 +54,7 @@ A suite is a TOML file (`tools/jfl-bench/suites/`, embedded in the binary; or an
 | `jfl-lsp` | the built `jfl lsp` (LSP-02; `just bench jfl-lsp SIZE` builds it, release) over LSP from a fresh state directory: a cold session (`initialize`, then the first `textDocument/definition` at a usage site, which starts the daemon and opens the view), definition round trips at the usage sites of seed-picked types, a warm session against the same daemon, and pushed diagnostics in the cold session (LSP-04: a breaking `didChange` to its `publishDiagnostics`, over `diagnostics` files spread over the corpus and its largest) | `jfl-bench` (an LSP client) | `initialize_ms`, `first_definition_ms` (both from the process's start), `initialize_warm_ms`, `first_definition_warm_ms`; `definition/p50`, `definition/p95` (over all timed requests), `definition/found`; `p50` and `p95` of `hover`, `references` and `symbol` (`workspace/symbol`) at the same sites; `whole_ms` (the start to a whole index) and `settle_request_max_ms` (the slowest hover asked meanwhile); `diagnostics/p50`, `diagnostics/p95`, `diagnostics/largest_ms` |
 | `jfl-worktrees` | agents' worktrees through the built `jfl lsp` (LSP-06): ten linked worktrees of the checkout, made at its commit under `.claude/worktrees/` and removed at the end; the time and the daemon's RSS each costs, then the freshness lag of disk edits in one of them (from the write's end to the reply that shows it) | `jfl-bench` (an LSP client), `git` | `rss_base_peak`, `rss_base`, `rss_per_worktree/{1,3,10}` (MiB over the checkout alone, per worktree); `first_answer`, `whole` (medians over the worktrees); `freshness/{edited_file,other_file}/{p50,p95}`, `freshness/.../stale` (replies that did not show the edit yet) |
 | `e1` | the E1 pipeline in process, stage by stage (`jfl-bench parse`, one process per measurement) | `jfl-bench` | per thread count `tN` and stage `read`, `hash`, `parse`, `extract` (cumulative): `work_ms`, `total_ms`; for the full index also `list_ms`, `files_per_s`, `mb_per_s`, `file_p50_ms`, `file_p95_ms`, `file_max_ms`, `rss_peak_mib`, `rss_steady_mib`, and the counts `files`, `err_files`, `failed_files`, `decls`; `cold/<stage>/work_ms` and `total_ms` |
+| `jfl-instructions` | instructions of the product's in-process operations, on one thread (BENCH-04; what `bench-gate` judges) | callgrind (valgrind 3.22.0) | `index`, `walk`, `open`, `name_tables`, `definition`, `hover`, `references`, `symbols` (instructions) |
 
 **Queries are picked from the corpus by seed**, not by hand, and **series are keyed by slot**
 (`q00` is the first fixed word, `q01`... the picked type names in pick order), never by name: a
@@ -216,8 +217,8 @@ owns it. The convention, for the first product task with a hot path (IDX-07 onwa
   does, or the corpus files on stdin from a recipe, as `jfl-domain`'s `positions` does (a pure
   crate holds no filesystem grant; `just bench-domain`). A benchmark function is named for what it measures (`parse_declarations_of_a_large_file`),
   not `should_...`: benchmarks are not tests, and `check` never runs them.
-- Tracked in-process suites gate on instruction counts where available (`gungraun` or cachegrind,
-  BENCH-04), which do not depend on a noisy neighbour, with wall time reported beside them.
+- What gates in process is an instruction count, which does not depend on a noisy neighbour: an
+  operation of `crates/jfl-composition/benches/instructions.rs` (BENCH-04); the timed benches report.
 - A product crate that adds `benches/` adds divan or criterion with `cargo add --dev`, lists it
   in `architecture.toml`'s `[external.dev]`, and its card says so (a benchmark with no subject is
   not added early: BENCH-02 writes the convention only).
@@ -937,17 +938,117 @@ The whole-index times are the loaded machine's (4.6 to 7.0 s before, 4.6 to 6.2 
 54 s in either arm, which says nothing). So the cold index was compared by instructions too: callgrind
 over a whole small run counted 1.0 million in `SharedSummaries::share` out of 9.0 billion (0.01 %).
 
-## Comparing a run with its history (`jfl-bench gate`)
+## The history and the gate (BENCH-04)
 
-`jfl-bench gate --base OLD.json[,OLD.json...] NEW.json [RERUN.json]` exits non-zero when a metric is
-more than 10 % worse than the median of the old reports, in its own direction, in both runs when a
-rerun is given (`src/gate.rs`). It refuses another machine class, suite, corpus or commit, a debug
-build, and a run that lost a metric any of the old reports tracks. Nothing calls it yet: `bench-gate` is BENCH-04's.
+`.github/workflows/bench.yml` runs on every push to `main` and by hand, on one runner class,
+**`github-hosted ubuntu-24.04 x64`** (GitHub's free hosted runner for public repositories; the class
+is in every report and names the history's series). Its `bench-gate` job runs `just bench-gate`:
 
-**Today's metrics are too noisy for it.** Over six runs of the same build on small (27 metrics), with
-every three as history and every ordered two of the rest as run and rerun, it fails 98 of 120. The
-worst are `initialize_ms`, `rss_per_worktree/1` and the freshness percentiles: single shots and
-times under 3 ms. BENCH-04 makes each a median of sessions, or an instruction count, first.
+1. `jfl-instructions` on small and `jfl-worktrees` on medium (three sessions), each through
+   `jfl-bench gate-run`: every metric marked `gates` against the median of the class's last five
+   stored runs at the same corpus commit; on one more than 10 % worse, the suite once more; a
+   regression is a metric more than 10 % worse in both runs (`tools/jfl-bench/src/gate.rs`). A metric
+   the history tracks and the run lost is named beside the regressions.
+2. `jfl-lsp` on small (five sessions), reported only.
+3. What the history stores, unless a slowdown was planted.
+
+**It reports.** A regression is a warning on the run (`mode` `report`) until LSP-06 changes the
+default to `block`, after green runs over unchanged code on the runner. A suite that cannot be measured
+fails in either mode (its second run only in `block`). In `block`, so does what cannot be compared: a new class or a moved corpus pin has
+no stored run, and a renamed or removed metric is still in the last five. Dispatches on `main` in
+`report` store past it, one for a new series, five for a lost metric.
+
+### What gates
+
+Measured 2026-12-22 in the sandbox (Intel Xeon @ 2.10 GHz, 4 vCPU, 16 GB, shared; load average about
+3): six runs of `just bench-gate` over unchanged code. The spread is `(max - min) / median` of the six
+stored values. The instruction rows are of six later runs, two at a time, since the walk's thread is
+counted. **The runner's own spread is not measured yet.**
+
+| Metric | Value | Spread | Gates |
+|:--|--:|--:|:--|
+| `jfl-instructions/small/index` | 8.19 G | 0.00 % | yes |
+| `…/walk` | 43 M | 0.03 % | yes |
+| `…/open` | 8.36 G | 0.00 % | yes |
+| `…/name_tables` | 34 M | 0.07 % | yes |
+| `…/definition` | 3.65 G | 0.00 % | yes |
+| `…/hover` | 3.56 G | 0.00 % | yes |
+| `…/references` | 4.07 G | 0.00 % | yes |
+| `…/symbols` | 1.24 G | 0.00 % | yes |
+| `jfl-worktrees/medium/rss_base_peak` | 114 MiB | 4.2 % | yes |
+| `…/rss_base` | 114 MiB | 2.9 % | yes |
+| `…/rss_per_worktree/10` | 21.8 MiB | 2.3 % | yes |
+| `…/rss_per_worktree/1`, `/3` | 29, 25 MiB | 10, 6 % | no |
+| `…/first_answer`, `whole` | 207, 721 ms | 6, 7 % | no |
+| `…/freshness/*` | 2.6 to 3.3 ms | 46 to 67 % | no |
+| `jfl-lsp/small/*` (17 times) | 0.8 to 513 ms | 12 to 42 % | no |
+
+Taking every three of the six as history and every ordered two of the rest as run and rerun, as
+LSP-06 did for single shots (98 of 120 failed): **the gating metrics raise no alert in 120, and the
+others, medians of sessions as they are, would fail 66 of 120.** A median of sessions steadies a
+time against one slow session, not against a machine that is slower for ten minutes, and a hosted
+class is known to hand out more than one CPU model (the runs will show it; not measured here). So no wall
+time gates. `first_answer` and `whole` were the
+steadiest; the runner's history says whether they can.
+
+**What that leaves unguarded.** The counts are of the operation's own thread and of the walk's (one, where
+the product uses several), with no deadline. Not counted: the `git` child processes, the watcher's
+thread (176 M over the whole program, beside `open`'s 8.36 G), what the kernel does in a system call, and everything outside those operations, the daemon,
+the IPC and `jfl lsp` included. Nor is waiting: locks, idle threads, the cookie, the disk. A regression
+there moves only the reported times: read their charts, and the budgets of plan §1.7 at each milestone.
+
+`jfl-instructions` runs `crates/jfl-composition/benches/instructions.rs` under callgrind, which counts
+inside one function, and in the walk's thread (`tools/jfl-bench/src/instructions.rs`). That another CPU model
+gives the same counts is expected, since valgrind presents its own CPU, and unmeasured until the A/A runs. A compiler bump moves the counts, as
+it moves the product. It takes about three minutes and needs the pinned valgrind 3.22.0
+(`just bench-valgrind` on a runner).
+
+### Reading the history
+
+The `gh-pages` branch holds `dev/bench/data.js` and a page of charts, `dev/bench/index.html`, written
+by github-action-benchmark: one series named as the runner class, a chart per metric, a point per
+commit; a point's tooltip has the statistic, the CPU model, the corpus commit and, for a metric that
+gates, `gates`. Without GitHub Pages
+(the owner's switch), check the branch out and open the page. Each run's log prints every metric, and
+its `bench-gate` artifact holds the full reports for 90 days.
+
+- **A step in a metric that gates** is the commit's. For the function behind it, run callgrind on both commits
+  (`just _instructions` prints the program) and compare with `callgrind_annotate`.
+- **A step in any other** counts once it stays for several commits; look at the CPU model first.
+- **Creep:** the baseline moves: on consecutive runs its median is the value three runs back, so about 3 %
+  a commit passes for ever, and 9 % does when three stored runs lie between the steps. So each run is also
+  held to the best five-run median of the last fifty stored runs, and a metric more than 10 % worse than
+  that is a `bench-gate (creep)` warning, in either mode; it fails nothing. An accepted regression warns
+  too, until the better runs are fifty runs old. Creep slower than 10 % in fifty runs shows only in the
+  chart.
+- **An accepted regression** (in `block`): dispatch with `mode` `report` on `main` three times; the median
+  then holds it.
+
+**Rights.** The job that builds and runs code has a read-only token. The job that stores
+(`contents: write`) checks nothing out, runs nothing of this repository and gives one JSON file to one action
+pinned by SHA; it makes the branch on its first run. It runs for `main` only, and no pull request
+starts the workflow.
+
+**Time.** `just bench-gate` took 5.3 minutes here with the builds warm, about 4 more with a rerun of the
+instructions; the job stops at 60 minutes.
+
+### Dispatches
+
+*Actions → Benchmarks → Run workflow*, one at a time, each after the last has ended:
+
+| What | Branch and inputs | Expect |
+|:--|:--|:--|
+| Store a run | `main`, all defaults | green; the first makes `gh-pages` and warns that it has no baseline |
+| Unchanged code (A/A) | `main` at one commit, defaults, at least five more times | no warning; the spread of each gating metric, and the CPU models met, in the table above |
+| A slowdown that reproduces | `main`, `mode` `block`, `plant` `always` | red: `definition` +19.5 % in both runs (as in the sandbox); nothing stored |
+| A slow run that does not | `main`, `mode` `block`, `plant` `once` | green after the second run; nothing stored |
+| The cold index (LSP-06) | `main`, `job` `cold-index` | the "view open, empty store, page cache dropped" lines of each size |
+| jdtls on medium (BENCH-03) | `main`, `job` `jdtls` | the `jdtls-medium` artifact |
+
+`plant` makes the counted program ask `definition` for six rounds in place of five; no other run passes it.
+
+`jfl-bench gate --base OLD.json[,OLD.json...] NEW.json [RERUN.json]` is the same comparison between report
+files, by hand.
 
 ## Adding a suite
 

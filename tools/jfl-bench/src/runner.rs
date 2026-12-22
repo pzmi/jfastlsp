@@ -47,6 +47,11 @@ pub struct Args {
     /// The `jfl` binary for the jfl-lsp suite (default: the release build under the target
     /// directory, `just bench jfl-lsp` builds it).
     pub jfl: Option<PathBuf>,
+    /// The program the jfl-instructions suite counts
+    /// (`crates/jfl-composition/benches/instructions.rs`, built).
+    pub instructions: Option<PathBuf>,
+    /// Ask that program for its planted 20 % slowdown (`bench-gate`'s test; the report is marked).
+    pub plant: bool,
 }
 
 /// The size name of the synthetic multi-module fixture (`tools/jfl-bench/fixtures/multi-module`),
@@ -57,6 +62,11 @@ pub const FIXTURE_SIZE: &str = "fixture";
 
 /// Run the suite and return its report.
 pub fn run(args: &Args, drop: &dyn CacheDrop) -> Result<Report> {
+    if args.plant && args.suite.kind != Kind::JflInstructions {
+        return Err(BenchError::new(
+            "only jfl-instructions can plant a slowdown",
+        ));
+    }
     std::fs::create_dir_all(&args.scratch).context(format!("create {}", args.scratch.display()))?;
     let tools: &[&str] = match args.suite.kind {
         Kind::Jdtls => &["hyperfine", "rg", "git", "java"],
@@ -68,7 +78,12 @@ pub fn run(args: &Args, drop: &dyn CacheDrop) -> Result<Report> {
     let driven: &[&str] = match args.suite.kind {
         Kind::RgFloor => &["rg", "hyperfine"],
         Kind::KmpLsp => &["hyperfine"],
-        Kind::E1 | Kind::Incremental | Kind::Jdtls | Kind::JflLsp | Kind::JflWorktrees => &[],
+        Kind::E1
+        | Kind::Incremental
+        | Kind::Jdtls
+        | Kind::JflLsp
+        | Kind::JflWorktrees
+        | Kind::JflInstructions => &[],
     };
     for tool in driven {
         if machine::find_on_path(tool).is_some_and(|p| machine::is_shim(&p)) {
@@ -161,6 +176,23 @@ pub fn run(args: &Args, drop: &dyn CacheDrop) -> Result<Report> {
             query_slots = slots;
             m
         }
+        Kind::JflInstructions => {
+            let program = args
+                .instructions
+                .clone()
+                .context("no program to count: pass --instructions PATH (`just bench` does)")?;
+            machine.tools.insert(
+                "valgrind".to_string(),
+                crate::instructions::VALGRIND.to_string(),
+            );
+            crate::instructions::suite(
+                &program,
+                &args.corpus_root,
+                &args.size,
+                &args.scratch,
+                args.plant,
+            )?
+        }
         Kind::JflWorktrees => {
             let w = args
                 .suite
@@ -224,6 +256,7 @@ pub fn run(args: &Args, drop: &dyn CacheDrop) -> Result<Report> {
         },
         metrics,
         notes,
+        planted: args.plant,
     })
 }
 
@@ -773,6 +806,8 @@ mod tests {
             jdtls_home: Some(scratch.join("no-such-jdtls")),
             trusted_build: false,
             jfl: None,
+            instructions: None,
+            plant: false,
         }
     }
 

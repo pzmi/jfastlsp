@@ -89,6 +89,11 @@ pub struct Machine {
     pub commit: String,
     /// Whether that checkout had uncommitted changes.
     pub dirty: bool,
+    /// The runner class the caller named (`--runner-class`, `bench.yml`'s): what a history series
+    /// belongs to. A hosted class hands out more than one CPU model, so the model is recorded
+    /// beside it and does not split the series; without a class it does (`gate`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runner_class: Option<String>,
 }
 
 /// The first `model name` of `/proc/cpuinfo`.
@@ -233,6 +238,7 @@ pub fn collect(repo_root: &Path, corpus_path: &Path, tools: &[&str]) -> Machine 
         tools,
         commit,
         dirty,
+        runner_class: None,
     }
 }
 

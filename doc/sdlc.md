@@ -112,7 +112,9 @@ Tools come from `bash scripts/bootstrap-tools.sh` (mise and just) and `mise inst
 (the rest). The stages of `check` are listed in fnd §9 and by `just --list`; each CI job runs
 `just check-only <stage>…` ([`required-checks.md`](required-checks.md)). `bench-gate` is not a
 stage of `check`: from M1 on `bench.yml`'s `bench-gate` job, on one fixed runner class, fails a
-tracked metric that regresses by more than 10 % (plan §1.7, fnd §9).
+tracked metric that regresses by more than 10 % (plan §1.7, fnd §9). Until LSP-06 it only warns, and
+what it judges is eleven instruction counts and memory metrics; latencies and index times are
+reported (plan §1.7 names them).
 
 ## 5. Integration procedure
 

@@ -9,7 +9,9 @@
 //! hyperfine, stock jdtls over LSP, started by `jdtls`) and the `incremental` suite of proxies for an
 //! index kept fresh; LSP-02 the `jfl-lsp` suite (`jfl`), the built `jfl lsp` over LSP; LSP-06
 //! the `jfl-worktrees` suite (`worktrees`): freshness lag and the cost of 1, 3 and 10 worktrees.
-//! Every suite reports and never gates; `gate` is the comparison `bench-gate` (BENCH-04) runs.
+//! BENCH-04 adds the `jfl-instructions` suite (`instructions`): in-process operations counted under
+//! callgrind. A suite reports and never gates; `gate-run` measures one and holds its steady metrics
+//! to the runner class's stored `history` (`gate`), which only `bench.yml`'s `bench-gate` does.
 
 pub mod arms;
 pub mod cli;
@@ -17,8 +19,10 @@ pub mod corpus;
 pub mod e1;
 pub mod error;
 pub mod gate;
+pub mod history;
 pub mod hyperfine;
 pub mod incremental;
+pub mod instructions;
 pub mod jdtls;
 pub mod jfl;
 pub mod lsp;

@@ -1154,14 +1154,29 @@ dispatch jobs or `(owner)` items.
   reports here and becomes blocking at LSP-06 (the M1 gate). Dispatch jobs for corpus work the sandbox must not
   do: the jdtls arm of BENCH-03 on the medium corpus (with its Gradle import), and a hook for
   BENCH-05's `scip-java` indexes. A short guide to reading the history in `doc/bench/README.md`.
+- **Built (2026-12-22), before any run on the runner:**
+  - The gate judges only metrics measured steady: eight instruction counts (callgrind) and three of the
+    daemon's memory (plan §1.7 names them). Six runs over unchanged code in the sandbox: no alert in 120 comparisons. Wall
+    times, now medians of sessions, would still fail 66 of 120, so they are reported
+    (`doc/bench/README.md`, "What gates").
+  - The writing job runs no code of this repository; github-action-benchmark's own alert is not used
+    (it compares with one previous run and has no rerun).
+  - valgrind is pinned by apt's exact version: mise has none, and valgrind ships no binaries.
+  - Steps each within 10 % that add up to more warn as creep, against the best five-run median of the last
+    fifty stored runs; it blocks nothing (LSP-06's card).
+  - The planted slowdown is `jfl-bench gate-run --plant`, the dispatch input `plant`. In the sandbox, in
+    mode `block`: `always` fails, `once` passes after the second run.
+- **Remains:** the dispatches of `doc/bench/README.md` ("Dispatches"), the orchestrator's: a stored run, the
+  A/A runs, both planted runs, LSP-06's cold rows, and BENCH-03's jdtls run, which has never run on a
+  corpus. Then LSP-06 changes the default of `mode`.
 - **Reuse considered:** github-action-benchmark (no account or token) over bencher.dev (the
   runner-up: statistical thresholds, but a SaaS and a token); own history storage rejected.
 - **Accept:**
   - [ ] a dispatch run stores its results in the history
   - [ ] a planted 20 % slowdown in a test suite raises the alert and fails `bench-gate` after the rerun; a one-off slow run that does not reproduce passes
   - [ ] before the gate blocks (LSP-06), an A/A run on the runner class is green: `bench-gate` over unchanged code, several times, with no metric failing (`doc/eval/m1.md`: with single-shot metrics it fails 82 % of the time in the sandbox)
-  - [ ] `just check` and `land.sh` do not run `bench-gate` (a test over the `justfile` dump)
-  - [ ] zizmor and actionlint clean on `bench.yml`
+  - [x] `just check` and `land.sh` do not run `bench-gate` (a test over the `justfile` dump): `tools/jfl-architecture/tests/bench_workflow.rs::should_reach_bench_gate_from_its_own_recipe_only_when_the_justfile_is_dumped`
+  - [x] zizmor and actionlint clean on `bench.yml`
   - [ ] (owner) the `gh-pages` branch allowed for GitHub Pages, if the owner wants the charts published
 - **Impact:** CI topology.
 
@@ -4851,7 +4866,10 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   freshness lag (edit a file, time until the next request sees it) and the marginal cost of 1, 3
   and 10 linked worktrees. `bench.yml`'s `bench-gate` becomes blocking: from here a tracked metric
   that regresses by more than 10 % on its fixed runner class fails the run on `main`, and a red
-  `bench-gate` is fixed like red CI. It stays out of `ci.yml`, `check` and `land.sh` (fnd §9).
+  `bench-gate` is fixed like red CI. The tracked metrics are the eleven BENCH-04 measured steady:
+  `jfl-instructions/small/` `index`, `walk`, `open`, `name_tables`, `definition`, `hover`, `references`,
+  `symbols`, and `jfl-worktrees/medium/` `rss_base_peak`, `rss_base`, `rss_per_worktree/10`; latencies and
+  index times are reported only. It stays out of `ci.yml`, `check` and `land.sh` (fnd §9).
   `doc/eval/m1.md` lists the gate items and their tests.
 - **Slice 1 (2026-12-22): the gate as tests, the M1 rows measured, the gate's comparison.**
   - `crates/jfl-composition/tests/m1_gate.rs` asks a real daemon through its protocol and through
@@ -4861,7 +4879,7 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
     and `gate`, the comparison `bench-gate` will run.
   - **Three rows of plan §1.7 are over budget here** (`doc/eval/m1.md`): `workspace/symbol` (LSP-10), and
     the memory of an extra worktree (within since IDX-29) and of the large tier (IDX-29, still over).
-  - **`bench-gate` is not switched on:** BENCH-04 has not built `bench.yml`, and with today's metrics
+  - **`bench-gate` is not switched on:** BENCH-04 had not built `bench.yml`, and with the metrics of then
     the 10 % rule fails unchanged code in 82 % of comparisons on this VM.
 - **Remains:** BENCH-04 (which this card needs and did not name), then the planted regression and the
   cold rows on its runner; LSP-10, IDX-30 and IDX-29, or the owner's word on their budgets; the (owner)
@@ -4870,6 +4888,8 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   extended; `jfl-bench compare`'s band has no direction, history or rerun, so `gate` is its own.
 - **Accept:**
   - [x] every automatable gate item has a passing test named in `doc/eval/m1.md`
+  - [ ] before it blocks: whether creep (`doc/bench/README.md`) fails too, and against what fixed point: the
+    warning's window of fifty runs moves, so slower creep passes it
   - [ ] `bench-gate` blocks on `main` and fails a planted 20 % regression that reproduces; the M1 rows of plan §1.7 measured, with the reference-machine run (owner) where the sandbox differs
   - [ ] the full syntax index after a page-cache drop on the bench runner: medium within 2.5 s, confirming IDX-19's sandbox median (2,289 ms, 8 % headroom), and large measured against its 13 s (IDX-19 projects 8.4 to 14 s). In the sandbox, 2026-12-22,
     medians of three: medium 2,171 ms, large 11,847 ms (one of three 13,122); the runner's are open

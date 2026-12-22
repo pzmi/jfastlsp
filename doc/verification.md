@@ -334,9 +334,10 @@ at the end (ADR 0031, BENCH lane).
 5. **Budgets** are plan §1.7's table. History is kept by github-action-benchmark in the
    `gh-pages` branch, one series per runner class. From M1 on, the `bench-gate` job of
    `bench.yml`, on one fixed runner class, fails a push to `main` when a tracked metric regresses
-   by more than 10 % against that class's history: `jfl-bench` writes the median of N runs, a
-   regression must reproduce in a second run (§1), and in-process suites gate on instruction
-   counts where available, with wall time reported beside them. A local or sandbox `just bench`
+   by more than 10 % against that class's history: a regression must reproduce in a second run
+   (§1), and only a metric whose measured run-to-run spread is well inside 10 % gates: the
+   in-process suite's instruction counts and the daemon's memory, with wall time, the median of
+   several sessions, reported beside them (BENCH-04; until LSP-06 the job reports). A local or sandbox `just bench`
    reports and never gates; `check` and `land.sh` do not run `bench-gate` (fnd §9). Each
    milestone gate checks the absolute targets on the recorded reference machine. A budget is
    changed only by the owner, never loosened to make a run pass.
@@ -379,7 +380,7 @@ at the end (ADR 0031, BENCH lane).
 | Lane | Runs | Where |
 |:--|:--|:--|
 | `check` | every stage of fnd §9 | every push (CI jobs), before every commit (local) |
-| `bench.yml` | the corpus benchmarks and real-corpus cases; the >10 % gate from M1, on one fixed runner class | every push to `main`, by hand |
+| `bench.yml` | the corpus benchmarks and real-corpus cases; the >10 % gate on one fixed runner class, reporting until LSP-06 | every push to `main`, by hand |
 | `formal.yml` | Apalache per model, fresh-seed conformance | weekly, by hand |
 | `fuzz.yml` | each target for a time budget | nightly, by hand |
 | `mutation.yml` | `cargo-mutants` | weekly, by hand |

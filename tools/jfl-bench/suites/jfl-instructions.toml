@@ -1,0 +1,12 @@
+# Instructions of the product's in-process operations (BENCH-04, ver §10), counted by callgrind in
+# crates/jfl-composition/benches/instructions.rs: the full index, a view's open and settle, a
+# generation's name tables, and definition, hover, references and workspace symbols over it. One
+# thread, one run: the count of one build moves by hundredths of a percent, whatever else the
+# machine does, so `bench-gate` can hold it to 10 % on a shared runner. Needs the pinned valgrind.
+name = "jfl-instructions"
+description = "Instructions executed by the index, a view's open and each query, in process, under callgrind."
+kind = "jfl-instructions"
+
+[run]
+warmup = 0
+runs = 1

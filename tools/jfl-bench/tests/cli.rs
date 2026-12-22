@@ -115,7 +115,7 @@ fn report(value: f64) -> String {
         "build": {"profile": "bench-tool", "debug_assertions": false, "toolchain": "1.97.0"}, "queries": [],
         "config": {"runs": 1, "warmup": 0, "seed": 1},
         "metrics": [{"name": "s/small/m", "unit": "ms", "better": "smaller", "value": value,
-                     "stat": "1 run", "runs": [value], "spread_pct": null}],
+                     "stat": "1 run", "runs": [value], "spread_pct": null, "gates": true}],
         "notes": []
     })
     .to_string()
@@ -220,4 +220,47 @@ fn should_fail_the_gate_only_when_a_planted_slowdown_is_in_both_runs() {
     assert!(!planted_ok && planted.contains("in both runs"), "{planted}");
     assert!(stdout.contains("s/small/m"), "{stdout}");
     assert!(once_ok && calm_ok);
+}
+
+#[test]
+fn should_fail_only_in_mode_block_when_the_class_has_no_stored_run() {
+    // given: a suite that takes a moment, on a tree of one file
+    let dir = Dir::new("cli-gate-run").unwrap();
+    std::fs::write(dir.path().join("A.java"), "class A {}\n").unwrap();
+    let suite = dir.path().join("e1.toml");
+    std::fs::write(
+        &suite,
+        "name = \"e1\"\ndescription = \"d\"\nkind = \"e1\"\n[run]\nwarmup = 0\nruns = 1\ncold_runs = 0\n\
+         [e1]\nthreads = [1]\nstages = [\"read\"]\n",
+    )
+    .unwrap();
+    let out = dir.path().join("out");
+    let gate_run = |mode: &str| {
+        run(&[
+            "gate-run",
+            suite.to_str().unwrap(),
+            "small",
+            "--allow-debug",
+            "--corpus-path",
+            dir.path().to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--runner-class",
+            "hosted",
+            "--mode",
+            mode,
+        ])
+        .unwrap()
+    };
+    // when
+    let (reported, stdout, _) = gate_run("report");
+    let (blocked, _, stderr) = gate_run("block");
+    let report = std::fs::read_to_string(out.join("e1-small.json")).unwrap();
+    // then
+    assert!(
+        reported && stdout.contains("::warning") && stdout.contains("no stored run"),
+        "{stdout}"
+    );
+    assert!(!blocked && stderr.contains("no stored run"), "{stderr}");
+    assert!(report.contains("\"runner_class\": \"hosted\""), "{report}");
 }

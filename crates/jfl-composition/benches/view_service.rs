@@ -21,7 +21,7 @@
 //!   for (IDX-09d); the request between slices is what a client waits beyond the slice it arrived
 //!   in. One run. With the argument `cold` (`just
 //!   bench-views SIZE cold`) only this, three times, each after a page-cache drop, as plan §1.7's
-//!   cold rows mean it (Linux, root).
+//!   cold rows mean it (Linux, root or passwordless sudo).
 //! - **View open, warm:** the same with the store filled (a daemon restart). Three runs.
 //! - **Cookie round trip:** a request on an unchanged file writes its cookie into the checkout's
 //!   root and waits for the watcher to deliver it (plan §1.7's 100 ms freshness target); p50 and
@@ -65,6 +65,7 @@ use jfl_application::{
 };
 use jfl_composition::daemon::views::{SETTLE_SLICE, WRITE_SLICE};
 use jfl_domain::{FileSummary, FileUri, RelPath, SyntaxInputs, SyntaxKey};
+use jfl_process::{Command, Ending, Exit, Runner};
 
 /// Requests timed for the cookie round trip.
 const REQUESTS: usize = 200;
@@ -73,9 +74,15 @@ const COLD_RUNS: usize = 3;
 
 /// Drops the page cache, dentries and inodes (Linux, root), as E1's cold runs did (plan §1.7):
 /// the next open reads every file from the disk. On this kind of VM the host's own cache may
-/// still serve the guest's reads.
+/// still serve the guest's reads. A CI runner is not root and has passwordless sudo.
 fn drop_caches() -> bool {
+    let sudo = Command::new("sudo")
+        .args(["-n", "sysctl", "-w", "vm.drop_caches=3"])
+        .inherit_env("PATH");
     std::fs::write("/proc/sys/vm/drop_caches", b"3\n").is_ok()
+        || Runner::new()
+            .run(&sudo, Duration::from_secs(60))
+            .is_ok_and(|o| o.ending == Ending::Exited(Exit::Code(0)))
 }
 
 /// The blocking pool's threads: E1's four cores (plan §1.7).
@@ -873,7 +880,9 @@ fn main() -> Result<(), String> {
         for _ in 0..arg_after("--runs").unwrap_or(COLD_RUNS) {
             let _ = std::fs::remove_dir_all(&store);
             if !drop_caches() {
-                return Err("dropping the page cache needs root on Linux".to_owned());
+                return Err(
+                    "dropping the page cache needs root or passwordless sudo on Linux".to_owned(),
+                );
             }
             let opened = open(&store, &pool, &config, &first, slice)?;
             println!(

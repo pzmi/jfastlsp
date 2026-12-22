@@ -1,0 +1,241 @@
+//! Where the benchmark gate runs and with which rights (BENCH-04, fnd §7.1, §9): `bench-gate` is
+//! reached from `bench.yml` alone, never from `just check` or `scripts/land.sh`, and of
+//! `bench.yml`'s jobs only the one that runs no code of this repository may write.
+
+use std::collections::BTreeSet;
+use std::error::Error;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use jfl_architecture::ci;
+use serde_json::Value as Json;
+use serde_norway::Value;
+
+type TestResult = Result<(), Box<dyn Error>>;
+
+/// The one script of the `store` job, whose token may write: it creates the history's branch through
+/// GitHub's API when there is none, and passes when another run created it meanwhile.
+const CREATE_BRANCH: &str = r#"branches="$(gh api "repos/$REPO/git/matching-refs/heads/gh-pages" --jq '.[].ref')"
+if ! grep -qx refs/heads/gh-pages <<<"$branches"; then
+  tree="$(gh api "repos/$REPO/git/trees" -f 'tree[][path]=README.md' -f 'tree[][mode]=100644' \
+    -f 'tree[][type]=blob' -f 'tree[][content]=The benchmark history (bench.yml).' --jq .sha)"
+  commit="$(gh api "repos/$REPO/git/commits" -f message='Start the benchmark history' -f tree="$tree" --jq .sha)"
+  gh api "repos/$REPO/git/refs" -f ref=refs/heads/gh-pages -f sha="$commit" --silent \
+    || gh api "repos/$REPO/git/ref/heads/gh-pages" --silent
+fi
+"#;
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn bench_yml() -> Result<Value, Box<dyn Error>> {
+    let text = std::fs::read_to_string(root().join(".github/workflows/bench.yml"))?;
+    Ok(serde_norway::from_str(&text)?)
+}
+
+/// The justfile as `just` reads it.
+fn justfile_dump() -> Result<Json, Box<dyn Error>> {
+    let out = Command::new("just")
+        .args(["--dump", "--dump-format", "json", "--justfile"])
+        .arg(root().join("justfile"))
+        .output()?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).into_owned().into());
+    }
+    Ok(serde_json::from_slice(&out.stdout)?)
+}
+
+/// Every string in `value`.
+fn strings(value: &Json, out: &mut Vec<String>) {
+    match value {
+        Json::String(s) => out.push(s.clone()),
+        Json::Array(items) => items.iter().for_each(|v| strings(v, out)),
+        Json::Object(map) => map.values().for_each(|v| strings(v, out)),
+        _ => {}
+    }
+}
+
+/// The recipes of `dump` whose body, parameters or dependencies name `bench-gate` or run
+/// `jfl-bench gate-run`.
+fn recipes_that_gate(dump: &Json) -> Result<BTreeSet<String>, Box<dyn Error>> {
+    let recipes = dump
+        .get("recipes")
+        .and_then(Json::as_object)
+        .ok_or("no recipes in the dump")?;
+    let mut found = BTreeSet::new();
+    for (name, recipe) in recipes {
+        let mut said = Vec::new();
+        for part in ["body", "dependencies", "parameters"] {
+            strings(
+                recipe.get(part).ok_or("a recipe without its parts")?,
+                &mut said,
+            );
+        }
+        if said
+            .iter()
+            .any(|s| s.contains("bench-gate") || s.contains("gate-run"))
+        {
+            found.insert(name.clone());
+        }
+    }
+    Ok(found)
+}
+
+#[test]
+fn should_reach_bench_gate_from_its_own_recipe_only_when_the_justfile_is_dumped() -> TestResult {
+    // given
+    let mut dump = justfile_dump()?;
+    let catalog = ci::xtask_catalog(&root()).map_err(|f| f.to_string())?;
+    let scripts = std::fs::read_dir(root().join("scripts"))?
+        .map(|entry| Ok(std::fs::read_to_string(entry?.path())?))
+        .collect::<Result<Vec<String>, Box<dyn Error>>>()?;
+
+    // when
+    let gating = recipes_that_gate(&dump)?;
+    // The negative control: `check` made to depend on it.
+    let check = dump
+        .pointer_mut("/recipes/check/dependencies")
+        .and_then(Json::as_array_mut)
+        .ok_or("no dependencies of check")?;
+    check.push(serde_json::json!({"recipe": "bench-gate", "arguments": []}));
+    let planted = recipes_that_gate(&dump)?;
+
+    // then: `check` and `quick` run the catalog's stages, `land.sh` is one of the scripts
+    assert_eq!(gating, BTreeSet::from(["bench-gate".to_owned()]));
+    assert!(planted.contains("check"));
+    assert!(!catalog.contains("bench"), "{catalog}");
+    assert!(scripts.len() > 10);
+    assert!(
+        scripts
+            .iter()
+            .all(|text| !text.contains("bench-gate") && !text.contains("gate-run"))
+    );
+    Ok(())
+}
+
+#[test]
+fn should_only_report_when_a_push_or_a_plain_dispatch_starts_it() -> TestResult {
+    // given
+    let workflow = bench_yml()?;
+    // when
+    let on = workflow.get("on").ok_or("no triggers")?;
+    let triggers: Vec<&str> = on
+        .as_mapping()
+        .ok_or("on is no mapping")?
+        .keys()
+        .filter_map(Value::as_str)
+        .collect();
+    let default = |input: &str| {
+        on.get("workflow_dispatch")?
+            .get("inputs")?
+            .get(input)?
+            .get("default")?
+            .as_str()
+    };
+    // then: never a pull request, whose code would run beside a token that may write
+    assert_eq!(triggers, ["push", "workflow_dispatch"]);
+    assert_eq!(
+        on.get("push"),
+        Some(&serde_norway::from_str("branches: [main]")?)
+    );
+    assert_eq!(default("mode"), Some("report"));
+    assert_eq!(default("plant"), Some("none"));
+    Ok(())
+}
+
+#[test]
+fn should_let_only_store_write_when_it_runs_no_code_of_the_repository() -> TestResult {
+    // given
+    let workflow = bench_yml()?;
+    let jobs = workflow
+        .get("jobs")
+        .and_then(Value::as_mapping)
+        .ok_or("no jobs")?;
+    // when
+    let mut writers = Vec::new();
+    for (id, job) in jobs {
+        assert_eq!(
+            job.get("runs-on").and_then(Value::as_str),
+            Some("ubuntu-24.04")
+        );
+        assert!(
+            job.get("timeout-minutes").is_some(),
+            "{id:?} has no time limit"
+        );
+        if job.get("permissions").is_some() {
+            writers.push((id.as_str().unwrap_or_default(), job));
+        }
+    }
+    // then
+    assert_eq!(
+        workflow.get("permissions"),
+        Some(&serde_norway::from_str("contents: read")?)
+    );
+    let [("store", store)] = writers.as_slice() else {
+        return Err(format!("jobs with permissions of their own: {writers:?}").into());
+    };
+    assert_eq!(
+        store.get("permissions"),
+        Some(&serde_norway::from_str("contents: write")?)
+    );
+    let steps = store
+        .get("steps")
+        .and_then(Value::as_sequence)
+        .ok_or("no steps")?;
+    let actions: Vec<&str> = steps
+        .iter()
+        .filter_map(|s| s.get("uses")?.as_str()?.split('@').next())
+        .collect();
+    let runs: Vec<&str> = steps
+        .iter()
+        .filter_map(|s| s.get("run")?.as_str())
+        .collect();
+    assert_eq!(
+        actions,
+        [
+            "actions/download-artifact",
+            "benchmark-action/github-action-benchmark"
+        ],
+        "the action leaves its clone behind, so it runs once in a job"
+    );
+    let [script] = runs.as_slice() else {
+        return Err(format!("scripts in store: {runs:?}").into());
+    };
+    assert_eq!(*script, CREATE_BRANCH);
+    Ok(())
+}
+
+#[test]
+fn should_store_in_the_series_the_gate_reads_when_the_history_is_written() -> TestResult {
+    // given
+    let recipe = std::fs::read_to_string(root().join("justfile"))?;
+    let workflow = bench_yml()?;
+    let steps = |job: &str| workflow.get("jobs")?.get(job)?.get("steps")?.as_sequence();
+    // when
+    let class = workflow
+        .get("env")
+        .and_then(|e| e.get("RUNNER_CLASS"))
+        .and_then(Value::as_str);
+    let stored = steps("store")
+        .and_then(|s| s.last()?.get("with")?.as_mapping())
+        .ok_or("no store step")?;
+    let gate_reads = steps("bench-gate").ok_or("no gate steps")?.iter().any(|s| {
+        s.get("run").and_then(Value::as_str)
+            == Some("just bench-gate \"$RUNNER_CLASS\" \"$MODE\" \"$PLANT\"")
+    });
+    // then: the series is named as the class, for the action and for `jfl-bench`
+    // (`history::baseline`), and the file is the one the recipe writes
+    assert!(class.is_some_and(|c| c.contains("ubuntu-24.04")));
+    assert_eq!(
+        stored.get("name").and_then(Value::as_str),
+        Some("${{ env.RUNNER_CLASS }}")
+    );
+    assert_eq!(
+        stored.get("output-file-path").and_then(Value::as_str),
+        Some("bench-gate/store/history.json")
+    );
+    assert!(gate_reads);
+    assert!(recipe.contains("history --out \"$out/store\""));
+    Ok(())
+}
