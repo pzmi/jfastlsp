@@ -4426,12 +4426,24 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   of steps in `check`, a longer run with a printed seed as a recipe; a failure prints its seed and its last
   steps. The oracle (`truth_of`) reads the disk and shares no code with the product. **No operation ADR
   0041 leaves uncovered.**
-- **Reuse considered:** `proptest` for the generation and the shrinking (in the workspace; a real daemon
-  per case may make shrinking too slow); `m1_gate.rs`'s client.
+- **Reuse considered:** `proptest` for the generation and the shrinking (in the workspace): not used. A
+  fixed seed has to mean the same plan after a dependency moves, and dropping runs of changes needs far
+  fewer daemons than shrinking each value. `m1_gate.rs`'s client: a small copy, since a module both
+  targets include leaves unused code in one of them.
+- **As built (2026-12-22):** `crates/jfl-composition/tests/change_fuzzer/`, ver §7.4. 24 kinds of change; beyond
+  the list above, whole linked worktrees made, ended four ways and asked about, sources and directories
+  swapped for a link and back (IDX-39), and commits.
+  - **Fixed seeds:** 1, 2, 3 and 45 quiet, 1 and 2 with the second thread, 60 bursts each: 11 to 19 s on
+    4 CPUs beside other builds; 102 runs, six at a time (load average 22 to 37, 20 to 44 s each), none failed.
+  - **Long runs:** 50 seeds of 150 bursts, quiet (224 s, 7,500 complete answers) and with the second thread
+    (778 s, 34,252): none wrong, none stuck.
+  - **Switched off, one constant each in `changes.rs`:** a `.gitignore` that is a link
+    (`LINKED_IGNORE_FILES`, IDX-41), and asking a worktree made again at a path another had
+    (`ASK_PATHS_USED_AGAIN`, IDX-30). Whoever lands those turns them on; the plans stay the same.
 - **Accept:**
-  - [ ] the fixed seeds pass in `check` within a budget stated here, and the recipe runs at least 50 seeds of 150 bursts
-  - [ ] three planted defects of LSP-10 (an uncovered directory not asked, links kept in the hint filter, the unheard stats skipped) each fail it
-  - [ ] a wrong answer and one that never becomes complete are told apart, and both fail
+  - [x] the fixed seeds pass in `check` within a budget stated here (20 s on 4 CPUs), and the recipe runs at least 50 seeds of 150 bursts
+  - [x] three planted defects of LSP-10 (an uncovered directory not asked, links kept in the hint filter, the unheard stats skipped) each fail it: seeds 45, 2 and 1 of the fixed ones, five runs of five
+  - [x] a wrong answer and one that never becomes complete are told apart, and both fail
 - **Impact:** none on the product.
 
 #### IDX-39: Nothing behind a symbolic link is in a view

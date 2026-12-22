@@ -286,6 +286,18 @@ import, treat an unindexed module as indexed, ignore a deadline): each must make
 with a wrong `exact` or a wrong `complete=true` caught (SEM-03). The suite runs in
 `integration-tests`.
 
+### 7.4 The change fuzzer
+
+`crates/jfl-composition/tests/change_fuzzer/` (IDX-32) makes seeded bursts of one to four changes to a
+small Java tree with linked worktrees in it, asks a real daemon for symbols or references at once after
+each, and holds every answer to the view's rules read off the disk by an oracle that shares no code with
+the product. In a second mode another thread makes, moves and deletes directories while it asks. Two
+failures, told apart: `Wrong` (`complete=true` and not the truth, or a file of another worktree) and
+`NeverRight` (no complete and right answer within 30 s). What the oracle models and leaves out is
+in `oracle.rs`; no change is one ADR 0041 leaves uncovered. Fixed seeds, 60 bursts each, run in
+`integration-tests`; `just fuzz-changes` runs more, and shrinks what fails by dropping changes. A seed
+fixes the changes, not what they race with in the daemon: a replay may need several runs.
+
 ---
 
 ## 8. Fuzzing

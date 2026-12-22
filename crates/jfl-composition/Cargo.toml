@@ -99,3 +99,7 @@ test = false
 # one. No production code reads it.
 [features]
 mount-tests = []
+# The change fuzzer's long run (`tests/change_fuzzer`, IDX-32), whose seeds `just fuzz-changes` names in
+# the environment: compiled only with this feature, so nothing in the environment changes what the
+# gate's fixed seeds run.
+long-fuzz = []

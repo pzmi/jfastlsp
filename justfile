@@ -129,6 +129,15 @@ mount-tests: _preflight
     {{cargo}} clippy --locked -p jfl-composition --features mount-tests --test mounts -- -D warnings
     unshare --user --map-root-user --mount -- {{cargo}} nextest run --locked -p jfl-composition --features mount-tests --test mounts --no-fail-fast
 
+# The change fuzzer's long run (IDX-32, ver §7.4): `seeds` seeds from `from`, each `bursts` bursts of
+# changes asked about at once, `quiet` or with another thread at work meanwhile (`churn`). Prints each
+# seed as it ends; a failing one with the disk and the fewest changes found that still fail. Not a
+# stage of `check`, which runs fixed seeds. `just fuzz-changes`, `just fuzz-changes 1 50 150 churn`,
+# or what a failure printed.
+fuzz-changes from="1" seeds="50" bursts="150" mode="quiet": _preflight
+    {{cargo}} clippy --locked -p jfl-composition --features long-fuzz --test change_fuzzer -- -D warnings
+    JFL_FUZZ_FROM={{quote(from)}} JFL_FUZZ_SEEDS={{quote(seeds)}} JFL_FUZZ_BURSTS={{quote(bursts)}} JFL_FUZZ_MODE={{quote(mode)}} {{cargo}} test --locked -p jfl-composition --features long-fuzz --test change_fuzzer -- --nocapture --exact daemon_or_jvm::should_answer_as_the_disk_has_it_or_say_incomplete_when_a_recipe_names_the_seeds
+
 docs:
     bash {{xtask}} check-only docs
 
