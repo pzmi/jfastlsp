@@ -69,8 +69,8 @@ use std::sync::Arc;
 
 use jfl_domain::{
     ByteRange, Completeness, Declaration, Envelope, EnvelopeParts, IncompleteReason, Language,
-    Location, ModuleName, Position, PositionEncoding, PossibleHit, Proximity, Reason, RefShape,
-    ReferenceSite, Target, TargetStatus, Why,
+    Location, ModuleName, Position, PositionEncoding, PossibleHit, Progress, Proximity, Reason,
+    RefShape, ReferenceSite, Target, TargetStatus, Why,
 };
 
 use super::snapshot::{Cursor, Hit, Lookup, Outcome, Snapshot};
@@ -97,7 +97,7 @@ pub struct ReferencesQuery {
 }
 
 /// A declaration's reference summary for hover (plan §2.2): `12 exact, 3 possible, complete`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReferenceCounts {
     /// References bound with evidence.
     pub exact: u32,
@@ -105,17 +105,41 @@ pub struct ReferenceCounts {
     pub possible: u32,
     /// Whether `exact ∪ possible` holds every reference.
     pub complete: bool,
+    /// Why not, when not: the counts' own reasons, which the definition's (hover's status line) may
+    /// lack. A module they name is the hover's own, since before the project model a view is one.
+    pub reasons: Vec<CountsReason>,
+}
+
+/// One reason a declaration's counts are incomplete.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CountsReason {
+    /// The reason.
+    pub reason: IncompleteReason,
+    /// Whether asking again soon may settle it ([`IncompleteReason::passes`]).
+    pub passing: bool,
 }
 
 impl ReferenceCounts {
-    /// The counts of a references answer.
+    /// The counts of a references answer, from a view with this `progress`
+    /// ([`crate::view_service::Answer::progress`]).
+    ///
+    /// Pinned by: `jfl-lang-java`'s `tests/queries.rs::should_say_which_reasons_pass_when_the_counts_are_incomplete`
+    /// and `::should_call_unseen_changes_lasting_when_the_view_cannot_be_certified`.
     #[must_use]
-    pub fn of(envelope: &Envelope) -> Self {
+    pub fn of(envelope: &Envelope, progress: Progress) -> Self {
         let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
         Self {
             exact: count(envelope.exact().len()),
             possible: count(envelope.possible().len()),
             complete: envelope.complete(),
+            reasons: envelope
+                .incomplete_because()
+                .iter()
+                .map(|reason| CountsReason {
+                    passing: reason.passes(envelope.incomplete_because(), progress),
+                    reason: reason.clone(),
+                })
+                .collect(),
         }
     }
 }
@@ -665,8 +689,8 @@ pub(super) struct Collected {
 
 impl ReferenceCounts {
     /// The counts of what [`collect`] found.
-    pub(super) fn of_collected(collected: &Collected) -> Self {
-        let counts = Self::of(&collected.envelope);
+    pub(super) fn of_collected(collected: &Collected, progress: Progress) -> Self {
+        let counts = Self::of(&collected.envelope, progress);
         Self {
             possible: counts.possible.saturating_add(collected.unread),
             ..counts

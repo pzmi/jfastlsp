@@ -108,7 +108,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use jfl_domain::{
     ByteRange, Completeness, FileSummary, FileUri, Generation, IncompleteReason, KeyHasher,
-    ModuleName, RelPath, SyntaxInputs, SyntaxKey, UnheardKind,
+    ModuleName, Progress, RelPath, SyntaxInputs, SyntaxKey, UnheardKind,
 };
 
 use crate::clock::{WallClock, elapsed};
@@ -337,6 +337,8 @@ pub struct Answer {
     pub generation: Arc<Published<FileSeen, GitObserved, Summary>>,
     /// Its completeness (ADR 0037), gaps included.
     pub completeness: Completeness,
+    /// What the view can still catch up with, so which of the completeness's reasons pass.
+    pub progress: Progress,
     /// The view the completeness was computed from.
     pub complete_view: FileUri,
     /// The view's other JVM languages' sources and build scripts, as its last scan listed them:
@@ -370,6 +372,8 @@ struct Opened<W> {
     delivered: bool,
     /// What the watch cannot tell, as the last scan found it.
     unheard: Unheard,
+    /// Whether the last cookie could not be written.
+    cookie_refused: bool,
 }
 
 /// What decides the view and can change with no event, as the last scan and the published
@@ -1519,6 +1523,7 @@ where
                 deferred: BTreeSet::new(),
                 delivered: false,
                 unheard,
+                cookie_refused: false,
             },
         );
         self.recount(&root);
@@ -1693,7 +1698,11 @@ where
         root: &FileUri,
         stamp: Stamp,
     ) -> Result<(), ServiceError> {
-        if !self.write_cookie(root, stamp).await {
+        let written = self.write_cookie(root, stamp).await;
+        if let Some(opened) = self.views.get_mut(root) {
+            opened.cookie_refused = !written;
+        }
+        if !written {
             self.registry.cookie_lost(id)?;
             return Ok(());
         }
@@ -2165,6 +2174,16 @@ where
             }
             let git = self.git(&worktree).await;
             let opened = self.views.get(&root).map(|o| (o.counts, o.scan_gaps));
+            let progress = self.views.get(&root).map_or(
+                Progress {
+                    indexing: false,
+                    cookies: false,
+                },
+                |o| Progress {
+                    indexing: !o.deferred.is_empty(),
+                    cookies: !o.cookie_refused,
+                },
+            );
             let other_sources = self
                 .views
                 .get(&root)
@@ -2196,6 +2215,7 @@ where
                 path,
                 generation: Arc::clone(&pin.generation),
                 completeness,
+                progress,
                 complete_view: pin.complete_view.clone(),
                 other_sources,
                 cookie_round_trips: round_trips,

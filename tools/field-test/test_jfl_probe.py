@@ -10,6 +10,10 @@ import time
 import unittest
 from pathlib import Path
 
+# Importing the probe leaves no `__pycache__` in the checkout.
+sys.dont_write_bytecode = True
+from jfl_probe import why_incomplete  # noqa: E402
+
 PROBE = Path(__file__).with_name("jfl_probe.py")
 JFL = sys.argv.pop(1) if len(sys.argv) > 1 else "jfl"
 GIT = [
@@ -58,8 +62,9 @@ class Probe(unittest.TestCase):
         files = {p: p.stat().st_mtime_ns for t in trees for p in t.rglob("*.java")}
         return self.git("worktree", "list"), self.git("stash", "list"), files
 
-    def start(self, **more):
+    def start(self, *extra, **more):
         args = ["--jfl", JFL, "--out", str(self.out), "--fresh", "--types", "4", "--rounds", "1"]
+        args += extra
         return subprocess.Popen(
             [sys.executable, str(PROBE), str(self.repo), *args],
             stdout=subprocess.PIPE,
@@ -97,6 +102,27 @@ class Probe(unittest.TestCase):
         self.assertEqual({k: v for k, v in summary["checks"].items() if v["fail"]}, {})
         self.check_clean(there)
 
+    def test_should_say_why_counts_are_incomplete_when_a_kotlin_file_is_there(self):
+        # given
+        (self.repo / "secretmodule/SecretUse.kt").write_text("package secretpkg\n")
+        there = self.left()
+
+        # when
+        probe = self.start("--no-edits", "--worktrees", "1")
+        output, _ = probe.communicate(timeout=120)
+
+        # then
+        self.assertEqual(probe.returncode, 0, output)
+        text = next(self.out.glob("summary-*.json")).read_text()
+        summary = json.loads(text)
+        self.assertNotIn("secret", text.lower())
+        self.assertEqual(summary["shares"]["answers marked complete"]["yes"], 0)
+        self.assertEqual(
+            summary["worktrees"][0]["still_incomplete_because"], ["files in other languages"]
+        )
+        self.assertIn("files in other languages (lasting)", summary["counts_incomplete_because"])
+        self.check_clean(there)
+
     def test_should_remove_what_it_made_when_it_is_stopped_in_the_edits(self):
         # given
         there = self.left()
@@ -114,6 +140,41 @@ class Probe(unittest.TestCase):
         # then
         self.assertNotEqual(probe.returncode, 0)
         self.check_clean(there)
+
+
+class Reasons(unittest.TestCase):
+    def test_should_tell_lasting_reasons_from_passing_ones_when_a_hover_is_read(self):
+        # given
+        kotlin, partly = (
+            "3 files in other languages not indexed",
+            "module : partly indexed (1 of 9)",
+        )
+        head = "references: 1 exact, 2 possible, "
+        note = " (textDocument/references may cut them: it sends at most 1 possible)"
+        texts = [
+            f"`exact`\n\n{head}incomplete: {kotlin}{note}\n\nmodule `:`",
+            f"`exact`\n\n{head}incomplete for now: deadline",
+            f"`exact (incomplete: {partly})`\n\n{head}incomplete: {kotlin}; 2 more; for now: as above",
+            f"`exact (incomplete: {partly})`\n\n{head}incomplete for now: as above; deadline",
+            f"`exact`\n\n{head}incomplete",
+            f"`exact`\n\n{head}complete{note}",
+        ]
+
+        # when
+        read = [why_incomplete(text) for text in texts]
+
+        # then
+        self.assertEqual(
+            read,
+            [
+                (["files in other languages"], []),
+                ([], ["deadline"]),
+                (["files in other languages", "more, not named"], ["module partly indexed"]),
+                ([], ["deadline", "module partly indexed"]),
+                None,
+                None,
+            ],
+        )
 
 
 if __name__ == "__main__":

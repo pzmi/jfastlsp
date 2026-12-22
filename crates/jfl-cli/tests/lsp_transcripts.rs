@@ -83,6 +83,7 @@ fn should_pass_every_transcript_when_run_against_jfl_lsp() {
         "references-default-limit",
         "references-no-limit",
         "hover",
+        "hover-other-languages",
         "implementation",
         "document-symbol",
         "document-symbol-flat",

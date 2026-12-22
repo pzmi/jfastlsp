@@ -407,6 +407,39 @@ fn should_decode_the_messages_of_protocol_1_0_when_this_build_speaks_a_newer_min
 }
 
 #[test]
+fn should_read_the_counts_without_reasons_when_a_daemon_of_1_1_answers() {
+    // given: a hover of a daemon of 1.1, and ours as a proxy of 1.1 reads it
+    #[derive(serde::Deserialize)]
+    struct SummaryOf1_1 {
+        exact: u32,
+        possible: u32,
+        complete: bool,
+    }
+    let older = include_bytes!("fixtures/compat/hover.minor-1.json");
+    let ours = result(include_str!("fixtures/v1/jfl.hover.response.counts.json"));
+
+    // when
+    let older = decode_response::<Hover>(older).unwrap();
+    let read_there: SummaryOf1_1 =
+        serde_json::from_value(ours.get("references").cloned().unwrap()).unwrap();
+
+    // then: incomplete either way, with no reason known from the older one
+    let Outcome::Result(older) = older.outcome else {
+        panic!("a hover decoded as an error");
+    };
+    let counts = older.references.unwrap();
+    assert_eq!(
+        (counts.exact, counts.possible, counts.complete),
+        (12, 3, false)
+    );
+    assert!(counts.reasons.is_empty());
+    assert_eq!(
+        (read_there.exact, read_there.possible, read_there.complete),
+        (12, 3, false)
+    );
+}
+
+#[test]
 fn should_read_the_type_filter_and_write_class_when_types_are_asked_for() {
     // given: the filter's two spellings, and a value no build knows
     let class = include_str!("fixtures/v1/jfl.symbols.request.json").trim_end();

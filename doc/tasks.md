@@ -134,6 +134,7 @@ CLI carrier), **SEM-07** (M4),
 | LSP-09 | Say it over LSP when a `references` or `implementation` list missed sites | LSP-07 | standard | S |  | any |
 | LSP-10 | `workspace/symbol` without a rescan of the worktree on every request (over plan §1.7, LSP-06) | LSP-03 | deep | S |  | any |
 | LSP-11 | Say in hover why the reference counts are incomplete (blocks LSP-06; EVAL-13) | LSP-03 | standard | S |  | any |
+| LSP-12 | Answer for a declaration inside a body, now a null hover and null references (after M1) | LSP-11, LSP-06 | standard | M |  | any |
 | LSP-06 | M1 gate suite and the blocking bench gate | BENCH-04, LSP-03, LSP-04, LSP-05, LSP-07, LSP-11, IDX-19, IDX-21, IDX-22, IDX-30, IDX-32 | deep | M | ⛳ | — |
 | IDX-13 | `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls`, in two steps | LSP-06 | standard | L |  | IDX-23, IDX-36, IDX-37, IDX-38 |
 | IDX-14 | CLI plugin, skill, `AGENTS.md` and cloud setup | IDX-13 | standard | M |  | — |
@@ -5165,10 +5166,49 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   already gives need not be said twice.
 - **Reuse considered:** `incomplete_because` and its wording (`IncompleteReason`'s `Display`).
 - **Accept:**
-  - [ ] a hover whose counts are incomplete says why, with a Kotlin file in the view and while indexing (goldens)
-  - [ ] a daemon of the older minor, which sends no reason, is still read (compat test)
-  - [ ] the plugin's skill says how to read it, and the probe reads the counts' reasons
-- **Impact:** protocol (an additive field); hover's text.
+  - [x] a hover whose counts are incomplete says why, with a Kotlin file in the view and while indexing (goldens): `fixtures/lsp/hover-other-languages.jsonl`, `jfl.hover.response.counts`; which reasons pass while a view is indexed, `jfl-lang-java`'s `tests/queries.rs::should_say_which_reasons_pass_when_the_counts_are_incomplete`
+  - [x] a daemon of the older minor, which sends no reason, is still read (compat test): `should_read_the_counts_without_reasons_when_a_daemon_of_1_1_answers`
+  - [x] the plugin's skill says how to read it, and the probe reads the counts' reasons
+- **Done:** `ReferenceSummary.reasons` (protocol 1.2), each reason with `passing`. Hover writes the lasting
+  ones first and the passing ones after `for now`; the status line's reasons, when all of one sort, are
+  `as above`, and are named again when they are of both.
+  - "Partly indexed" is two things: files not read yet (passes) and files no indexer can read (lasts), in
+    the same words. `Answer::progress` tells them apart.
+  - "Changes seen and not yet indexed" and "watcher lost events" never clear on a view that is not watched
+    (overlay, network and FUSE filesystems, macOS past the watch budget), nor the first in a read-only
+    worktree, whose cookie cannot be written: both last there (the review, 2026-12-22).
+  - `filesystem not watched` counts as lasting though a watch may come back: a wrong `for now` would
+    have an agent ask for ever.
+  - The status line itself does not mark its reasons; on a declaration the counts line does it for both.
+  - `schema_version` stays 1.0: no carrier prints a result before the CLI (M2).
+- **Open:** the project model (M3) gives reasons that name other modules than the hover's own; hover must
+  then count them rather than name them (plan §2.5).
+- **Impact:** protocol (an additive field, minor 1.2); hover's text.
+
+#### LSP-12: Answer for a declaration inside a body
+- **Depends on:** LSP-11, LSP-06 (after M1). **Model:** standard. **Size:** M. **Parallel with:** any.
+- **Cites:** plan §2.1, §2.2, §2.5; ADR 0014.
+- **Why:** found by LSP-11's review with EVAL-13's probe. A declaration inside a body (a local class and its
+  members, an anonymous class's method, a parameter, a local variable) has no symbol identity, so the index
+  keeps none (`extract.rs`), the query says `NoSymbol`, and `jfl lsp` answers `null` for hover and for
+  references, as for whitespace. A null list reads as "no usages", against plan §2.1: no empty answer
+  without a completeness statement.
+- **First half:** hover says the declaration is local and not indexed. Not done in LSP-11: the query knows
+  only that no indexed name is at the position, which is as true of a keyword, a comment or a string, so
+  telling them apart needs the file's syntax tree, a new question to the indexer. Only a position with no
+  symbol pays for that parse.
+- **Second half, weighed:** references from that same tree. A local variable's or a parameter's scope is
+  one block, so its uses are all in the file and could be `exact` and complete. A local class's members and
+  an anonymous class's overrides can be reached through a supertype elsewhere, so they need the superset
+  or stay incomplete.
+- Decide how references says it over LSP when it has nothing to list (LSP-09 has the same question).
+- **Reuse considered:** `SyntaxIndexer::site_syntax`, which already parses the request's file for a site.
+- **Accept:**
+  - [ ] hover on each kind above says it is local and not indexed, or describes it; on a keyword, a comment and a string it is still `null` (transcript)
+  - [ ] references on each is a list proved whole, or says it is not; never a bare empty answer
+  - [ ] a shadowed local variable's uses are not mixed with the outer one's, if references are answered
+  - [ ] hover's cost on a position with no symbol is measured on small
+- **Impact:** hover and references over LSP; perhaps a protocol minor.
 
 #### LSP-06: ⛳ M1 gate suite and the blocking bench gate
 - **Depends on:** BENCH-04 (the workflow, its runner class and its history; found missing 2026-12-22), LSP-03, LSP-04, LSP-05, LSP-07, IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), IDX-22 (a mount inside a watched view, a known `complete=true` hole, orchestrator 2026-12-21), IDX-30 (a deleted worktree's view is never freed, orchestrator 2026-12-22), IDX-32 (the change fuzzer, orchestrator 2026-12-22), LSP-11 (hover's unexplained `incomplete`, EVAL-13, 2026-12-22), the owner's word on ADR 0041 (LSP-10). DEC-06's first half, the `referencesMode` default, is decided (2026-12-21) and no longer waits on this card's E0 rerun, nor this card on it. **Model:** deep. **Size:** M. **Parallel with:** none.

@@ -23,8 +23,8 @@ use jfl_protocol::messages::{
     PublishDiagnosticsParams, REQUEST_METHODS, ReferenceSummary, References, ReferencesParams,
     ServerInfo, Severity, Status, StatusParams, StatusResult, Stop, StopParams, StopResult,
     SymbolFilter, SymbolKind, Symbols, SymbolsParams, SymbolsResult, Sync, SyncParams, SyncResult,
-    ViewStatus, WatchDiagnostics, WatchDiagnosticsParams, WireDiagnostic, WireDocumentSymbol,
-    WireSymbol,
+    ViewStatus, WatchDiagnostics, WatchDiagnosticsParams, WireCountsReason, WireDiagnostic,
+    WireDocumentSymbol, WireSymbol,
 };
 use jfl_protocol::{
     ClaimedCompleteness, DocumentUri, ErrorCode, ErrorObject, Method, Notify, Outcome,
@@ -73,6 +73,7 @@ mod support {
         golden!("jfl.hover.request"),
         golden!("jfl.hover.response"),
         golden!("jfl.hover.response.status"),
+        golden!("jfl.hover.response.counts"),
         golden!("jfl.symbols.request"),
         golden!("jfl.symbols.response"),
         golden!("jfl.documentSymbols.request"),
@@ -629,6 +630,7 @@ fn should_match_the_golden_when_hover_and_symbols_are_encoded() {
             exact: 12,
             possible: 3,
             complete: false,
+            reasons: vec![],
         }),
         unresolved: None,
         status: None,
@@ -636,6 +638,24 @@ fn should_match_the_golden_when_hover_and_symbols_are_encoded() {
     let hover_with_status = HoverResult {
         target: Some(WireTarget::from(&exact_target())),
         status: Some("exact (incomplete: module :payments not indexed)".into()),
+        ..hover.clone()
+    };
+    let reason = |reason: IncompleteReason, passing| WireCountsReason {
+        why: reason.to_string(),
+        passing,
+    };
+    let hover_with_counts = HoverResult {
+        target: Some(WireTarget::from(&exact_target())),
+        references: Some(ReferenceSummary {
+            exact: 12,
+            possible: 3,
+            complete: false,
+            reasons: vec![
+                reason(IncompleteReason::PendingChanges { events: 2 }, true),
+                reason(IncompleteReason::OtherLanguageSources { files: 154 }, false),
+            ],
+        }),
+        status: Some("exact".into()),
         ..hover.clone()
     };
     let symbols_params = SymbolsParams {
@@ -697,6 +717,7 @@ fn should_match_the_golden_when_hover_and_symbols_are_encoded() {
         request_case::<Hover>("jfl.hover.request", "h-1", position(BILL, 40, 18)),
         response_case::<Hover>("jfl.hover.response", ok("h-1", hover)),
         response_case::<Hover>("jfl.hover.response.status", ok("h-2", hover_with_status)),
+        response_case::<Hover>("jfl.hover.response.counts", ok("h-3", hover_with_counts)),
         request_case::<Symbols>("jfl.symbols.request", 4, symbols_params),
         response_case::<Symbols>("jfl.symbols.response", ok(4, symbols)),
         request_case::<DocumentSymbols>(

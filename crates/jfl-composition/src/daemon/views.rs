@@ -76,7 +76,7 @@ use jfl_protocol::envelope::{
 };
 use jfl_protocol::messages::{
     self, DocumentSymbolsParams, DocumentSymbolsResult, HoverResult, Method, PositionParams,
-    ReferenceSummary, ReferencesParams, SymbolKind, SymbolsParams, SymbolsResult,
+    ReferenceSummary, ReferencesParams, SymbolKind, SymbolsParams, SymbolsResult, WireCountsReason,
     WireDocumentSymbol, WireSymbol,
 };
 use jfl_protocol::rpc::ErrorCode;
@@ -629,10 +629,18 @@ fn hover_result(found: &Hover) -> HoverResult {
         signature: first.map(|d| d.signature.clone()),
         documentation: first.and_then(|d| d.documentation.clone()),
         module: Some(found.module.to_string()),
-        references: found.references.map(|r| ReferenceSummary {
+        references: found.references.as_ref().map(|r| ReferenceSummary {
             exact: r.exact,
             possible: r.possible,
             complete: r.complete,
+            reasons: r
+                .reasons
+                .iter()
+                .map(|r| WireCountsReason {
+                    why: r.reason.to_string(),
+                    passing: r.passing,
+                })
+                .collect(),
         }),
         unresolved: target.is_none().then(|| {
             status

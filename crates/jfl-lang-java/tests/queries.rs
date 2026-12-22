@@ -2156,6 +2156,134 @@ fn should_keep_a_proved_definition_complete_when_only_kotlin_can_see_it() {
 }
 
 #[test]
+fn should_say_which_reasons_pass_when_the_counts_are_incomplete() {
+    // given: a Kotlin file beside `Tally.post(int)`, in a view that defers files at its open, and
+    // in one whose only missing file no indexer can read
+    let world = World::new();
+    world.tree.write(KOTLIN_CALLER.0, KOTLIN_CALLER.1).unwrap();
+    let mut config = ServiceConfig::new("t1");
+    config.open_whole = 1;
+    let mut deferring = world.service_with(config);
+    let clock = still();
+    let config = QueryConfig::default();
+    let deadline = ClockDeadline::new(&clock, config.definition_budget);
+    let at = world.at("refs/Tally.java", "post(int amount)", 0, 1);
+    let reasons = |service: &Service, answer: &Answer| {
+        let hovered = block_on(hover(
+            &pinned(answer),
+            &service.sources(),
+            at,
+            UTF16,
+            &config,
+            &deadline,
+            &QueryCache::new(resolvers()),
+        ))
+        .unwrap();
+        let sort = |passing| {
+            hovered
+                .references
+                .iter()
+                .flat_map(|c| &c.reasons)
+                .filter(|r| r.passing == passing)
+                .map(|r| r.reason.clone())
+                .collect::<Vec<_>>()
+        };
+        (sort(false), sort(true))
+    };
+    // when
+    let first = ask(&mut deferring, "refs/Tally.java");
+    let indexing = reasons(&deferring, &first);
+    deferring.finish(first.id).unwrap();
+    let more = block_on(deferring.settle(usize::MAX)).unwrap();
+    let settled = ask(&mut deferring, "refs/Tally.java");
+    let settled = reasons(&deferring, &settled);
+    world.tree.mount("m/mnt").unwrap();
+    world.tree.write("m/mnt/R.java", b"class R {}").unwrap();
+    let mut gap = world.service();
+    let missing = ask(&mut gap, "refs/Tally.java");
+    let missing = reasons(&gap, &missing);
+    // then: the same words last when nothing more will be read
+    let kotlin = IncompleteReason::OtherLanguageSources { files: 1 };
+    assert_eq!(indexing.0, core::slice::from_ref(&kotlin));
+    assert!(
+        matches!(
+            indexing.1.first(),
+            Some(IncompleteReason::ModulePartlyIndexed { .. })
+        ),
+        "{indexing:?}"
+    );
+    assert!(!more);
+    assert_eq!(settled, (vec![kotlin.clone()], vec![]));
+    assert!(
+        matches!(
+            missing.0.as_slice(),
+            [IncompleteReason::ModulePartlyIndexed { .. }, last] if *last == kotlin
+        ),
+        "{missing:?}"
+    );
+    assert!(missing.1.is_empty(), "{missing:?}");
+}
+
+#[test]
+fn should_call_unseen_changes_lasting_when_the_view_cannot_be_certified() {
+    // given: a view on a filesystem that cannot be watched, and a watched one that is read-only,
+    // whose cookie cannot be written
+    let clock = still();
+    let config = QueryConfig::default();
+    let deadline = ClockDeadline::new(&clock, config.definition_budget);
+    let asked = |unwatched: bool| {
+        let world = World::new();
+        if unwatched {
+            world
+                .tree
+                .set_filesystem(jfl_application::source_tree::FsKind::Network);
+        } else {
+            world.tree.refuse_cookies(true);
+        }
+        let mut service = world.service();
+        let mut ask_again = || {
+            let tally = ask(&mut service, "refs/Tally.java");
+            let hovered = block_on(hover(
+                &pinned(&tally),
+                &service.sources(),
+                world.at("refs/Tally.java", "post(int amount)", 0, 1),
+                UTF16,
+                &config,
+                &deadline,
+                &QueryCache::new(resolvers()),
+            ))
+            .unwrap();
+            service.finish(tally.id).unwrap();
+            hovered.references.unwrap().reasons
+        };
+        [ask_again(), ask_again()]
+    };
+    let named = |reasons: &[jfl_application::CountsReason], reason: &IncompleteReason| {
+        reasons
+            .iter()
+            .any(|r| core::mem::discriminant(&r.reason) == core::mem::discriminant(reason))
+    };
+    // when
+    let unwatched = asked(true);
+    let read_only = asked(false);
+    // then: asking again changes nothing, so nothing is said to pass
+    for reasons in unwatched.iter().chain(&read_only) {
+        assert!(
+            named(reasons, &IncompleteReason::PendingChanges { events: 1 }),
+            "{reasons:?}"
+        );
+        assert!(reasons.iter().all(|r| !r.passing), "{reasons:?}");
+    }
+    for reasons in &unwatched {
+        assert!(named(reasons, &IncompleteReason::NotWatched), "{reasons:?}");
+        assert!(
+            named(reasons, &IncompleteReason::WatcherLostEvents),
+            "{reasons:?}"
+        );
+    }
+}
+
+#[test]
 fn should_withdraw_complete_from_a_proved_definition_when_an_aspect_can_see_it() {
     // given: an AspectJ aspect, whose inter-type declarations can add a `post` to `Tally`
     let aspect: (&str, &[u8]) = (

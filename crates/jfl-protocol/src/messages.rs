@@ -376,7 +376,7 @@ pub struct CallsParams {
 }
 
 /// `12 exact, 3 possible, complete` for a declaration under the cursor (plan §2.2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReferenceSummary {
     /// References bound with evidence.
     pub exact: u32,
@@ -386,6 +386,24 @@ pub struct ReferenceSummary {
     /// [`ClaimedCompleteness`], never a proof, and covered by the minor rule (module
     /// documentation).
     pub complete: bool,
+    /// Why `complete` is `false`: the counts' own reasons, those [`HoverResult::status`] gives too
+    /// included. Additive (protocol 1.2): left out when empty, so `complete: false` with none is a
+    /// daemon of an older minor; a reader that drops it keeps `complete`, which it only explains.
+    ///
+    /// Pinned by: `tests/golden.rs` (`jfl.hover.response.counts`) and
+    /// `tests/compat.rs::should_read_the_counts_without_reasons_when_a_daemon_of_1_1_answers`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reasons: Vec<WireCountsReason>,
+}
+
+/// One reason a declaration's reference counts are incomplete.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireCountsReason {
+    /// The reason in words, as in an envelope's `incomplete_because`.
+    pub why: String,
+    /// `true` when it passes by itself (the index is catching up), so asking again is worth it;
+    /// `false` when it lasts.
+    pub passing: bool,
 }
 
 /// `jfl/hover` result (plan §2.2): the signature, documentation, module and the status line's parts.

@@ -469,6 +469,76 @@ pub enum IncompleteReason {
     },
 }
 
+/// What a view can still catch up with, which its reasons do not say
+/// ([`IncompleteReason::passes`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Progress {
+    /// Files its open deferred are still to be read. `false`: a partly indexed view lacks only
+    /// files no indexer could read, and stays so.
+    pub indexing: bool,
+    /// Its cookie can be written. `false` (a read-only worktree): nothing certifies that every
+    /// change was seen, so each answer has changes pending.
+    pub cookies: bool,
+}
+
+impl IncompleteReason {
+    /// Whether the same question asked again soon may be answered without this reason: the index
+    /// is catching up, or time ran out. Every other reason stays until something outside `jfl`
+    /// changes (sources it does not read, code the syntax cannot prove), and asking again is wasted.
+    ///
+    /// `among` is every reason of the answer, this one included: on a view that is not watched
+    /// ([`Self::NotWatched`]) nothing ever settles which changes were seen, so
+    /// [`Self::PendingChanges`] and [`Self::WatcherLostEvents`] last. In doubt a reason lasts: a
+    /// wrong "for now" would have an agent ask for ever.
+    ///
+    /// Pinned by: `envelope::tests::should_pass_only_while_the_index_catches_up_when_a_reason_is_judged`.
+    #[must_use]
+    pub fn passes(&self, among: &[Self], progress: Progress) -> bool {
+        let watched = !among.contains(&Self::NotWatched);
+        match self {
+            Self::ModulePartlyIndexed { .. } => progress.indexing,
+            Self::PendingChanges { .. } => watched && progress.cookies,
+            Self::WatcherLostEvents => watched,
+            Self::ModuleNotIndexed { .. }
+            | Self::ModuleAtOtherGeneration { .. }
+            | Self::ModuleStale { .. }
+            | Self::GenerationMismatch { .. }
+            | Self::IndexLoading
+            | Self::Deadline => true,
+            Self::NoVisibleModules
+            | Self::GeneratedSourcesMissing { .. }
+            | Self::NotWatched
+            | Self::UnheardPathsOverLimit { .. }
+            | Self::TargetUnresolved
+            | Self::TargetNotIndexed
+            | Self::ResultsCapped { .. }
+            | Self::ImplicitUses
+            | Self::GeneratedSourcesUnknown { .. }
+            | Self::TargetDeclaredTwice
+            | Self::PossibleLeftOut { .. }
+            | Self::SyntaxErrors { .. }
+            | Self::OtherLanguageSources { .. }
+            | Self::SymbolsUnaddressed { .. }
+            | Self::LocalClassesUnfollowed { .. } => false,
+        }
+    }
+}
+
+/// `1 file`, `2 files`.
+struct Counted(u32, &'static str);
+
+impl fmt::Display for Counted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{} {}{}",
+            self.0,
+            self.1,
+            if self.0 == 1 { "" } else { "s" }
+        )
+    }
+}
+
 /// The plan's wording: `module :payments not indexed`, `deadline`.
 impl fmt::Display for IncompleteReason {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -489,10 +559,18 @@ impl fmt::Display for IncompleteReason {
                 generation.0
             ),
             Self::ModuleStale { module, stale } => {
-                write!(f, "module {module} stale ({stale} files changed on disk)")
+                write!(
+                    f,
+                    "module {module} stale ({} changed on disk)",
+                    Counted(*stale, "file")
+                )
             }
             Self::GeneratedSourcesMissing { module, roots } => {
-                write!(f, "generated sources missing in {module} ({roots} roots)")
+                write!(
+                    f,
+                    "generated sources missing in {module} ({})",
+                    Counted(*roots, "root")
+                )
             }
             Self::GenerationMismatch { computed, view } => write!(
                 f,
@@ -500,7 +578,7 @@ impl fmt::Display for IncompleteReason {
                 computed.0, view.0
             ),
             Self::PendingChanges { events } => {
-                write!(f, "{events} changes seen and not yet indexed")
+                write!(f, "{} seen and not yet indexed", Counted(*events, "change"))
             }
             Self::IndexLoading => f.write_str("index loading"),
             Self::Deadline => f.write_str("deadline"),
@@ -522,17 +600,32 @@ impl fmt::Display for IncompleteReason {
             Self::ImplicitUses => f.write_str("the target may be used without its name"),
             Self::GeneratedSourcesUnknown { files } => write!(
                 f,
-                "annotation processors may generate sources ({files} files use one)"
+                "annotation processors may generate sources ({} {} one)",
+                Counted(*files, "file"),
+                if *files == 1 { "uses" } else { "use" }
             ),
             Self::TargetDeclaredTwice => {
                 f.write_str("the target's type is declared more than once in the view")
             }
             Self::PossibleLeftOut { count } => {
-                write!(f, "{count} possible references left out (exact only)")
+                write!(
+                    f,
+                    "{} left out (exact only)",
+                    Counted(*count, "possible reference")
+                )
             }
-            Self::SyntaxErrors { files } => write!(f, "{files} files have syntax errors"),
+            Self::SyntaxErrors { files } => write!(
+                f,
+                "{} {} syntax errors",
+                Counted(*files, "file"),
+                if *files == 1 { "has" } else { "have" }
+            ),
             Self::OtherLanguageSources { files } => {
-                write!(f, "{files} files in other languages not indexed")
+                write!(
+                    f,
+                    "{} in other languages not indexed",
+                    Counted(*files, "file")
+                )
             }
             Self::SymbolsUnaddressed { count } => {
                 write!(
@@ -542,7 +635,8 @@ impl fmt::Display for IncompleteReason {
             }
             Self::LocalClassesUnfollowed { files } => write!(
                 f,
-                "local classes of {files} files could not be followed (a Unicode escape)"
+                "local classes of {} could not be followed (a Unicode escape)",
+                Counted(*files, "file")
             ),
         }
     }
@@ -1129,6 +1223,45 @@ mod tests {
     }
 
     #[test]
+    fn should_pass_only_while_the_index_catches_up_when_a_reason_is_judged() {
+        // given
+        let module = ModuleName::worktree;
+        let partly = IncompleteReason::ModulePartlyIndexed {
+            module: module(),
+            indexed: 1,
+            files: 2,
+        };
+        let pending = IncompleteReason::PendingChanges { events: 1 };
+        let lost = IncompleteReason::WatcherLostEvents;
+        let all = [
+            partly,
+            pending,
+            IncompleteReason::Deadline,
+            lost,
+            IncompleteReason::TargetUnresolved,
+            IncompleteReason::OtherLanguageSources { files: 154 },
+        ];
+        let unwatched = [&all[..], &[IncompleteReason::NotWatched]].concat();
+        let passing = |reasons: &[IncompleteReason], indexing, cookies| -> Vec<bool> {
+            let progress = Progress { indexing, cookies };
+            reasons
+                .iter()
+                .map(|r| r.passes(reasons, progress))
+                .collect()
+        };
+        // when
+        let indexing = passing(&all, true, true);
+        let settled = passing(&all, false, true);
+        let read_only = passing(&all, false, false);
+        let unwatched = passing(&unwatched, false, true);
+        // then
+        assert_eq!(indexing, [true, true, true, true, false, false]);
+        assert_eq!(settled, [false, true, true, true, false, false]);
+        assert_eq!(read_only, [false, false, true, true, false, false]);
+        assert_eq!(unwatched, [false, false, true, false, false, false, false]);
+    }
+
+    #[test]
     fn should_demote_completeness_when_it_does_not_match_the_answer() {
         // given
         let index = IndexState::new(Generation(7), vec![state(":", 7, 2, 2, 0, 0)]).unwrap();
@@ -1341,7 +1474,7 @@ mod tests {
                 roots: 1
             }
             .to_string(),
-            "generated sources missing in :api (1 roots)"
+            "generated sources missing in :api (1 root)"
         );
     }
 

@@ -29,7 +29,12 @@ TOKEN = re.compile(
     r'"""(?:\\.|[^\\])*?"""|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|//[^\n]*|/\*.*?\*/', re.S
 )
 TYPE = re.compile(r"\b(?:class|interface|enum|record)\s+([A-Z][A-Za-z0-9_]{5,})\b")
-COUNTS = re.compile(r"references: (\d+) exact, (\d+) possible, (complete|incomplete)")
+COUNTS = re.compile(
+    r"references: (\d+) exact, (\d+) possible, (?:(complete)|incomplete(?:( for now)?: (.*?))?)"
+    r"(?: \(textDocument/references may cut .*)?$",
+    re.M,
+)
+STATUS = re.compile(r"incomplete: (.*?)\)`")
 
 
 def blank(text):
@@ -112,11 +117,33 @@ REASONS = [
     (r"^target not resolved", "target not resolved"),
     (r"used without its name", "implicit uses"),
     (r"can change with no event", "paths with no event"),
+    (r"^\d+ more$", "more, not named"),
 ]
 
 
 def kind_of(reason):
     return next((kind for shape, kind in REASONS if re.search(shape, reason)), "another reason")
+
+
+def why_incomplete(text):
+    """The kinds of reason a hover gives for its counts: (lasting, for now). None when it gives
+    none: the counts are complete, or `jfl` is older than the reasons."""
+    counts = COUNTS.search(text)
+    if not counts or not counts[5]:
+        return None
+    if counts[4]:
+        lasting, passing = "", counts[5]
+    else:
+        lasting, _, passing = counts[5].partition("; for now: ")
+    status = STATUS.search(text)
+    above = {kind_of(r) for r in status[1].split("; ")} if status else set()
+
+    def kinds(reasons):
+        # `as above` is every reason of the status line, which are then of one sort.
+        named = {kind_of(r) for r in reasons.split("; ") if r and r != "as above"}
+        return sorted(named | (above if "as above" in reasons.split("; ") else set()))
+
+    return kinds(lasting), kinds(passing)
 
 
 class Refused(Exception):
@@ -196,22 +223,29 @@ class Lsp:
         return self.ask(method, params, timeout)
 
     def counts(self, path, where):
-        """(exact, possible, complete) from hover on a declaration, or None."""
+        """(exact, possible, complete, why not) from hover on a declaration, or None."""
         hover = self.at("textDocument/hover", path, where)
-        found = COUNTS.search(hover["contents"]["value"]) if hover else None
-        return (int(found[1]), int(found[2]), found[3] == "complete") if found else None
+        text = hover["contents"]["value"] if hover else ""
+        found = COUNTS.search(text)
+        if not found:
+            return None
+        return int(found[1]), int(found[2]), bool(found[3]), why_incomplete(text)
 
     def ready(self, path, where):
         """Whether the worktree is indexed and up to date. Answers can still be incomplete then,
-        for a lasting reason (Kotlin files, generated sources), kept in `why`."""
+        for a lasting reason (Kotlin files, generated sources), kept in `why`. The counts say which
+        of their reasons pass; the status line's are judged by their kind."""
         try:
             hover = self.at("textDocument/hover", path, where)
         except Refused:
             self.why = ["a request failed"]
             return False
-        found = re.search(r"incomplete: (.*?)\)`", hover["contents"]["value"]) if hover else None
-        self.why = sorted({kind_of(reason) for reason in found[1].split("; ")} if found else [])
-        return bool(hover) and not PASSING & set(self.why)
+        text = hover["contents"]["value"] if hover else ""
+        found = STATUS.search(text)
+        status = {kind_of(reason) for reason in found[1].split("; ")} if found else set()
+        lasting, passing = why_incomplete(text) or ([], [])
+        self.why = sorted(status | {*lasting, *passing})
+        return bool(hover) and not passing and not (PASSING & status) - set(lasting)
 
     def close(self):
         try:
@@ -228,6 +262,14 @@ class Report:
         self.checks = {}
         self.details = []
         self.shares = {}
+        self.reasons = {}
+
+    def because(self, reasons):
+        """Counts the kinds of reason a hover gave for its incomplete counts."""
+        for sort, kinds in zip(("lasting", "for now"), reasons or ()):
+            for kind in kinds:
+                key = f"{kind} ({sort})"
+                self.reasons[key] = self.reasons.get(key, 0) + 1
 
     def share(self, name, yes):
         row = self.shares.setdefault(name, {"yes": 0, "no": 0})
@@ -255,6 +297,7 @@ class Report:
             "times": {k: spread(v) for k, v in self.times.items()},
             "checks": self.checks,
             "shares": self.shares,
+            "counts_incomplete_because": self.reasons,
         }
 
 
@@ -332,7 +375,9 @@ def navigation(lsp, root, others, files, report, rng, wanted, deep):
         foreign = [p for p, _, _ in places if any(under(p, other) for other in others)]
         foreign += [p for p, _, _ in places if not under(p, root)]
         report.check("references stay in their worktree", not foreign, {"files": foreign[:5]})
+        report.share("declarations with a hover", counts is not None)
         report.share("answers marked complete", bool(counts and counts[2]))
+        report.because(counts and counts[3])
         if deep and lsp.ready(path, where):
             missed = sorted(expected_places(name, (path, offset), sources) - places)
             sure = "complete" if counts and counts[2] else "incomplete"
@@ -609,6 +654,8 @@ def main():
                 row = report.shares.setdefault(name, {"yes": 0, "no": 0})
                 row["yes"] += counted["yes"]
                 row["no"] += counted["no"]
+            for name, count in mine.reasons.items():
+                report.reasons[name] = report.reasons.get(name, 0) + count
             report.details += mine.details
         if not args.no_edits:
             scratch = Path(tempfile.mkdtemp(prefix="jfl-probe-tree-")).resolve() / "tree"

@@ -221,7 +221,7 @@ The envelope is a `jfl-domain` type; its JSON form is a `jfl-protocol` golden (ย
 |---|---|---|
 | definition | `exact` when proved | **Bounded ambiguity**: when the owner type is proved but the overload is not, all overloads of that name in that type. Never a same-name match from another type |
 | references | `exact` plus the `possible` superset | Recall matters most: agents use references for impact analysis before changing a signature |
-| hover | Signature, Javadoc, declaring type and module, and a status line: `exact`, `ambiguous (3 overloads)` or `unresolved: <reason>`; for a declaration also the reference summary `12 exact, 3 possible, complete` | Replaces a file read and gives the LSP carrier its only completeness channel |
+| hover | Signature, Javadoc, declaring type and module, and a status line: `exact`, `ambiguous (3 overloads)` or `unresolved: <reason>`; for a declaration also the reference summary `12 exact, 3 possible, complete`, or `incomplete` with its own reasons, those that pass marked `for now` (ยง2.5) | Replaces a file read and gives the LSP carrier its only completeness channel |
 | documentSymbol / workspaceSymbol | Declarations from the syntax index; candidates are fine because this is search | n/a |
 | implementation | Proved subtype edges in `exact`; same-name types that extend an unresolved supertype in `possible` | n/a |
 | call hierarchy | As references, from call sites; virtual-dispatch targets listed and marked | n/a |
@@ -296,7 +296,12 @@ labelled interface); it maps the envelope onto plain LSP 3.17:
   said with `window/showMessage` and in hover's counts (LSP-07).
 - `textDocument/hover` carries the status line, the only completeness channel LSP has; on a
   declaration it also gives the reference counts, whether those counts are complete, and that
-  the references list may be cut.
+  the references list may be cut. Incomplete counts say why (LSP-11), since the status line's reasons
+  are the definition's: `incomplete: 154 files in other languages not indexed` lasts,
+  `incomplete for now: deadline` is worth asking again. Up to three reasons of each sort are
+  spelled out, the rest counted; the status line's, when all of one sort, are `as above`. On a view that
+  is not watched, or cannot hold a cookie, unseen changes last: no later answer can settle them. A reason may name
+  no module, path or class that hover does not show already: before M3 every view is one module.
 - **A limit of the carrier:** a references list can miss sites with nothing said. A candidate
   whose file is not read before the 2 s deadline, or has moved on since the pin, cannot be
   located and is left out; the envelope says so (`complete=false`, `deadline` or a stale module),

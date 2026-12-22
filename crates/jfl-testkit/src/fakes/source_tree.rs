@@ -62,6 +62,8 @@ struct State {
     kind: FsKind,
     /// Whether a cookie's events are lost ([`FakeSourceTree::lose_cookies`]).
     lose_cookies: bool,
+    /// Whether a cookie cannot be written ([`FakeSourceTree::refuse_cookies`]).
+    refuse_cookies: bool,
     /// Directories on another filesystem than the tree's ([`FakeSourceTree::mount`]).
     mounts: Vec<String>,
     /// Directories no hint is raised in ([`FakeSourceTree::deafen`]).
@@ -128,6 +130,7 @@ impl FakeSourceTree {
                 sinks: Vec::new(),
                 kind: FsKind::Local,
                 lose_cookies: false,
+                refuse_cookies: false,
                 mounts: Vec::new(),
                 deaf: Vec::new(),
                 denied: Vec::new(),
@@ -370,6 +373,11 @@ impl FakeSourceTree {
     /// kernel queued it would: a waiter's deadline passes.
     pub fn lose_cookies(&self, lose: bool) {
         self.lock().lose_cookies = lose;
+    }
+
+    /// Refuses to write cookies, as a read-only worktree does.
+    pub fn refuse_cookies(&self, refuse: bool) {
+        self.lock().refuse_cookies = refuse;
     }
 
     /// Makes `dir` a mount point of another filesystem: a listing does not walk it and reports
@@ -820,6 +828,9 @@ impl SourceTree for FakeSourceTree {
         let key = join(&self.base(root)?, name.as_str());
         if self.lock().entries.contains_key(&key) {
             return Err(SourceTreeError::Io(std::io::ErrorKind::AlreadyExists));
+        }
+        if self.lock().refuse_cookies {
+            return Err(SourceTreeError::Io(std::io::ErrorKind::PermissionDenied));
         }
         if self.lock().lose_cookies {
             return Ok(());

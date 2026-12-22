@@ -29,8 +29,8 @@ pub use digest::{Digest, KeyHasher};
 pub use envelope::{
     Completeness, Envelope, EnvelopeParts, Freshness, Generation, IncompleteReason, IndexState,
     IndexStateError, Location, ModuleIndex, ModuleName, ModuleNameError, ObjectId, ObjectIdError,
-    PossibleHit, Proximity, Reason, Target, TargetStatus, UnheardKind, UnixMillis, View, Why,
-    completeness,
+    PossibleHit, Progress, Proximity, Reason, Target, TargetStatus, UnheardKind, UnixMillis, View,
+    Why, completeness,
 };
 pub use keys::{
     EnvironmentInputs, EnvironmentKey, JdkIdentity, SemanticKey, SyntaxInputs, SyntaxKey,

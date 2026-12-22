@@ -29,7 +29,7 @@ use jfl_protocol::envelope::{
 };
 use jfl_protocol::messages::{
     self, DiagnosticSource, DocumentSymbolsResult, HoverResult, PositionParams, Severity,
-    SymbolKind, SymbolsResult, WireDiagnostic,
+    SymbolKind, SymbolsResult, WireCountsReason, WireDiagnostic,
 };
 use serde_json::Value;
 
@@ -354,7 +354,8 @@ pub fn implementation(envelope: &WireEnvelope, echo: &Echo<'_>) -> Vec<Location>
 /// `possible` count, the summary says `textDocument/references` may cut its list (LSP-07): "may",
 /// since hover's count includes candidates the references query reads and can drop, so hover
 /// cannot know the cut; in `exact` mode references sends no `possible`, so nothing is said. The
-/// summary's `complete` is about the counted sites, so it stands beside the note.
+/// summary's `complete` is about the counted sites, so it stands beside the note, and `incomplete`
+/// is followed by why ([`incomplete_counts`]).
 ///
 /// Pinned by: `translate::tests::should_carry_the_daemon_s_status_line_when_hover_is_translated`,
 /// `translate::tests::should_say_the_list_may_be_cut_when_hover_s_counts_are_complete`
@@ -383,9 +384,9 @@ pub fn hover(result: &HoverResult, mode: ReferencesMode, limit: Option<NonZeroUs
             counts.exact,
             counts.possible,
             if counts.complete {
-                "complete"
+                "complete".to_owned()
             } else {
-                "incomplete"
+                incomplete_counts(&counts.reasons, status.as_deref())
             }
         );
         // The session's limit may cut the list `textDocument/references` sends (LSP-07): say so
@@ -418,6 +419,62 @@ pub fn hover(result: &HoverResult, mode: ReferencesMode, limit: Option<NonZeroUs
         );
     }
     hover
+}
+
+/// How many of the counts' reasons of one sort (lasting, or for now) hover spells out, and the most
+/// characters of each: a hover is paid for in tokens on every call.
+const COUNTS_REASONS: usize = 3;
+const COUNTS_REASON_CHARS: usize = 120;
+
+/// `incomplete` with the counts' reasons, so that an agent knows whether to ask again: those that
+/// last first, then those that hold `for now`. When every reason of the `status` line above is
+/// of one sort, those are `as above`; were they of both, that would not say which is which, so each is
+/// named. With no reason (a daemon of protocol 1.1) it is the
+/// bare word.
+///
+/// Pinned by: `translate::tests::should_tell_a_lasting_reason_from_a_passing_one_when_hover_s_counts_are_incomplete`,
+/// `translate::tests::should_count_the_reasons_left_out_when_hover_s_counts_have_many`
+/// and `fixtures/lsp/hover-other-languages.jsonl`.
+fn incomplete_counts(reasons: &[WireCountsReason], status: Option<&str>) -> String {
+    // The status line is text the daemon wrote (`HoverResult::status`). Were its shape another, a
+    // reason would only be said twice.
+    let said: Vec<&str> = status
+        .and_then(|s| s.split_once("(incomplete: "))
+        .and_then(|(_, reasons)| reasons.strip_suffix(')'))
+        .map(|reasons| reasons.split("; ").collect())
+        .unwrap_or_default();
+    let words = |passing: bool| {
+        let sort = || {
+            reasons
+                .iter()
+                .filter(|r| r.passing == passing)
+                .map(|r| r.why.as_str())
+        };
+        let above = !said.is_empty() && said.iter().all(|why| sort().any(|w| w == *why));
+        let new: Vec<&str> = sort().filter(|why| !above || !said.contains(why)).collect();
+        let shown = new.iter().take(COUNTS_REASONS).map(|why| {
+            match why.char_indices().nth(COUNTS_REASON_CHARS) {
+                Some((end, _)) => format!("{}…", why.get(..end).unwrap_or_default()),
+                None => (*why).to_owned(),
+            }
+        });
+        let mut words: Vec<String> = above
+            .then(|| "as above".to_owned())
+            .into_iter()
+            .chain(shown)
+            .collect();
+        let more = new.len().saturating_sub(COUNTS_REASONS);
+        if more > 0 {
+            words.push(format!("{more} more"));
+        }
+        (!words.is_empty()).then(|| words.join("; "))
+    };
+    match (words(false), words(true)) {
+        (None, None) => "incomplete".to_owned(),
+        (Some(lasting), None) => format!("incomplete: {lasting}"),
+        (None, Some(passing)) => format!("incomplete for now: {passing}"),
+        (Some(lasting), Some(passing)) => format!("incomplete: {lasting}; for now: {passing}"),
+    }
 }
 
 /// `textDocument/documentSymbol`'s flat result for a client without hierarchical support:
@@ -1174,6 +1231,97 @@ mod tests {
                 .contains("references: 12 exact, 3 possible, incomplete (textDocument/references may cut them: it sends at most 2 possible, nearest first: referencesLimit)"))
         );
         assert_eq!(hover(&nothing, ReferencesMode::Superset, None), Value::Null);
+    }
+
+    /// The counts line of a hover whose status line is `status` and whose counts have `reasons`
+    /// (each with whether it passes).
+    fn counts_line(status: &str, reasons: &[(&str, bool)]) -> String {
+        let reasons: Vec<Value> = reasons
+            .iter()
+            .map(|(why, passing)| serde_json::json!({"why": why, "passing": passing}))
+            .collect();
+        let json = format!(
+            r#"{{"schema_version":{{"major":1,"minor":0}},"position_encoding":"utf-16",{VIEW},"range":[40,16,40,22],"target":{{"symbol":"a.B#charge(Money)","status":"exact"}},"signature":null,"documentation":null,"module":null,"references":{{"exact":12,"possible":3,"complete":false,"reasons":{}}},"unresolved":null,"status":"{status}"}}"#,
+            Value::from(reasons)
+        );
+        let found: HoverResult = serde_json::from_str(&json).unwrap();
+        hover(&found, ReferencesMode::Superset, None)
+            .pointer("/contents/value")
+            .and_then(Value::as_str)
+            .and_then(|text| text.split_once("references: 12 exact, 3 possible, "))
+            .map(|(_, line)| line.to_owned())
+            .unwrap()
+    }
+
+    #[test]
+    fn should_tell_a_lasting_reason_from_a_passing_one_when_hover_s_counts_are_incomplete() {
+        // given
+        const KOTLIN: (&str, bool) = ("154 files in other languages not indexed", false);
+        const PARTLY: (&str, bool) = ("module : partly indexed (10 of 900 files)", true);
+        const LATE: (&str, bool) = ("deadline", true);
+        const OVER: (&str, bool) = ("5000 paths can change with no event", false);
+        let both = "exact (incomplete: 5000 paths can change with no event; module : partly indexed (10 of 900 files))";
+        let indexing = "exact (incomplete: module : partly indexed (10 of 900 files))";
+
+        // when
+        let lines = [
+            counts_line("exact", &[KOTLIN]),
+            counts_line("exact", &[LATE]),
+            counts_line("exact", &[KOTLIN, LATE]),
+            counts_line(indexing, &[PARTLY]),
+            counts_line(indexing, &[PARTLY, KOTLIN]),
+            counts_line(indexing, &[PARTLY, LATE]),
+            counts_line(
+                "exact (incomplete: 154 files in other languages not indexed)",
+                &[KOTLIN],
+            ),
+            counts_line(
+                "exact (incomplete: 1154 files in other languages not indexed)",
+                &[KOTLIN],
+            ),
+            counts_line(both, &[OVER, PARTLY]),
+            counts_line(both, &[OVER, PARTLY, KOTLIN]),
+            counts_line("exact", &[]),
+        ];
+
+        // then: what the status line gives is not said twice, unless its reasons are of both sorts
+        assert_eq!(
+            lines,
+            [
+                "incomplete: 154 files in other languages not indexed",
+                "incomplete for now: deadline",
+                "incomplete: 154 files in other languages not indexed; for now: deadline",
+                "incomplete for now: as above",
+                "incomplete: 154 files in other languages not indexed; for now: as above",
+                "incomplete for now: as above; deadline",
+                "incomplete: as above",
+                "incomplete: 154 files in other languages not indexed",
+                "incomplete: 5000 paths can change with no event; for now: module : partly indexed (10 of 900 files)",
+                "incomplete: 5000 paths can change with no event; 154 files in other languages not indexed; for now: module : partly indexed (10 of 900 files)",
+                "incomplete",
+            ]
+        );
+    }
+
+    #[test]
+    fn should_count_the_reasons_left_out_when_hover_s_counts_have_many() {
+        // given: more reasons than hover spells out, and one longer than it shows
+        let long = "é".repeat(200);
+        let many = [
+            ("a", false),
+            ("b", false),
+            ("c", false),
+            ("d", false),
+            ("e", false),
+        ];
+
+        // when
+        let many = counts_line("exact", &many);
+        let cut = counts_line("exact", &[(&long, false)]);
+
+        // then
+        assert_eq!(many, "incomplete: a; b; c; 2 more");
+        assert_eq!(cut, format!("incomplete: {}…", "é".repeat(120)));
     }
 
     #[test]

@@ -64,7 +64,7 @@ use crate::views::{FileSeen, Published};
 use snapshot::{Cursor, FileEntry, Hit, Lookup, Outcome, Snapshot, Unproved};
 
 pub use implementations::implementations;
-pub use references::{ReferenceCounts, ReferencesQuery, references};
+pub use references::{CountsReason, ReferenceCounts, ReferencesQuery, references};
 pub use symbols::{
     DocumentSymbol, DocumentSymbols, MAX_QUERY_BYTES, SymbolFilter, SymbolQuery, Symbols,
     WorkspaceSymbol, document_symbols, workspace_symbols,
@@ -1015,7 +1015,10 @@ pub async fn hover<S: Sources, D: Deadline>(
                 bound,
             )
             .await;
-            Some(ReferenceCounts::of_collected(&collected))
+            Some(ReferenceCounts::of_collected(
+                &collected,
+                pinned.answer.progress,
+            ))
         }
         _ => None,
     };

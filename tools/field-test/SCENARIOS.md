@@ -27,7 +27,8 @@ there, with one subagent per scenario where it says so, and end with the report.
    (`git ls-files '*.kt' | wc -l`).
 
 Known today, so record them but do not call them new: with Kotlin files in the repository jfl marks
-reference counts `incomplete`; `goToDefinition` often has no answer; `findReferences` returns every proven
+reference counts `incomplete: N files in other languages not indexed`, which lasts (only a reason after
+`for now` passes when you ask again); `goToDefinition` often has no answer; `findReferences` returns every proven
 use but only the 50 nearest unproven ones, and `hover` on the declaration gives the full count.
 
 ## 2. The measured part
