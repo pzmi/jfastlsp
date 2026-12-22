@@ -11,9 +11,6 @@
 //! - a tracked file is in however it is ignored or built over, unless it lies in another worktree,
 //!   below `.claude/worktrees/` or behind a link.
 //!
-//! **Pending, IDX-41:** the daemon still follows a `.gitignore` that is a link, so the fuzzer makes none
-//! until that lands (`changes::LINKED_IGNORE_FILES`).
-//!
 //! **What it leaves out**, so the fuzzer never makes it: every other ignore pattern (`!`, `/`, `*`,
 //! comments), the other build files and output directories, `.gradle`, names that are not plain
 //! ASCII, unreadable files, other languages (their files make the counts incomplete for good), mounts

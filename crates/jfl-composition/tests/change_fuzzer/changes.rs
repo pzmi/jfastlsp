@@ -15,10 +15,6 @@ use crate::client::HUB;
 use crate::fuzzer::CHURNED;
 use crate::oracle::{join, names, other_roots};
 
-/// Whether a `.gitignore` is made a symbolic link. Off until IDX-41 lands: the daemon follows one, Git
-/// from 2.32 does not, and the oracle holds what Git does. A plan is the same either way.
-const LINKED_IGNORE_FILES: bool = false;
-
 /// Whether a linked worktree made at the path of one that is gone is asked too, or only made: the old
 /// one's view is closed and never answers for it (IDX-30). A plan is the same either way.
 pub(crate) const ASK_PATHS_USED_AGAIN: bool = true;
@@ -492,7 +488,7 @@ impl Disk {
     fn ignore(&self, at: &Spot, how: IgnoreHow, lines: &str) -> Option<()> {
         let shared = self.outside.join("rules");
         let own = self.at(at)?;
-        if !own.is_dir() || (matches!(how, IgnoreHow::Linked) && !LINKED_IGNORE_FILES) {
+        if !own.is_dir() {
             return None;
         }
         let own = own.join(".gitignore");

@@ -567,6 +567,31 @@ fn should_refuse_a_repository_when_its_reftable_directory_is_a_link() {
 }
 
 #[test]
+fn should_say_what_the_installed_git_does_when_a_gitignore_is_a_link() {
+    // given
+    let scratch = Scratch::new("linked-ignore");
+    let main = Repo::init(&scratch.path().join("main"), &[("README", b"")]).unwrap();
+    fs::write(scratch.path().join("rules"), "A.java\n").unwrap();
+    symlink("../rules", main.root().join(".gitignore")).unwrap();
+    main.write("A.java", b"class A {}\n").unwrap();
+    let (probe, log) = counting(&scratch);
+    let worktree = probe
+        .resolve_blocking(&scratch.uri("main"))
+        .unwrap()
+        .unwrap();
+    let before = spawns(&log);
+
+    // when
+    let said = [(); 2].map(|()| probe.follows_linked_ignores_blocking(&worktree));
+    let args = ["ls-files", "--others", "--exclude-standard", "--", "A.java"];
+    let hidden = main.git(&args).unwrap().is_empty();
+
+    // then: asked of Git once
+    assert_eq!(said, [Ok(hidden), Ok(hidden)]);
+    assert_eq!(spawns(&log), before + 1);
+}
+
+#[test]
 fn should_confirm_again_when_the_config_behind_a_linked_git_directory_changes() {
     // given
     let scratch = Scratch::new("gitlink");

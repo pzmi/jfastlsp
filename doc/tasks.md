@@ -4475,9 +4475,9 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
     4 CPUs beside other builds; 102 runs, six at a time (load average 22 to 37, 20 to 44 s each), none failed.
   - **Long runs:** 50 seeds of 150 bursts, quiet (224 s, 7,500 complete answers) and with the second thread
     (778 s, 34,252): none wrong, none stuck.
-  - **Switched off, a constant in `changes.rs`:** a `.gitignore` that is a link (`LINKED_IGNORE_FILES`,
-    IDX-41). Whoever lands that turns it on; the plans stay the same. Asking a worktree made again at a
-    path another had (`ASK_PATHS_USED_AGAIN`) is on since IDX-30.
+  - **Switched off once, a constant in `changes.rs` each, and on since:** a `.gitignore` that is a link
+    (IDX-41) and asking a worktree made again at a path another had (`ASK_PATHS_USED_AGAIN`, IDX-30). The
+    plans stay the same.
 - **Accept:**
   - [x] the fixed seeds pass in `check` within a budget stated here (20 s on 4 CPUs), and the recipe runs at least 50 seeds of 150 bursts
   - [x] three planted defects of LSP-10 (an uncovered directory not asked, links kept in the hint filter, the unheard stats skipped) each fail it: seeds 45, 2 and 1 of the fixed ones, five runs of five
@@ -4536,13 +4536,51 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   out under `complete=true` (reproduced by the review). A tracked file is safe: the index adds it.
 - **Scope:** match Git and do not follow it, without a second parser of ignore rules. A Git older than
   2.32 does follow it: what is answered has to be sound for both. `.git/info/exclude` as Git treats it.
-  LSP-10's tests, its stat set and IDX-32's oracle pin the present behaviour and change with it.
-- **Reuse considered:** the `ignore` crate's own rules and options, before anything of ours.
+  LSP-10's tests and its stat set pin the present behaviour and change with it.
+- **As built (2026-12-22):** no rule is read through a `.gitignore` that is a link, at the walk.
+  - `ignore`'s walk follows such a link and has no option against it, so the walk no longer lets it read
+    ignore files: `crates/jfl-adapter-fs/src/rules.rs` reads each one once, as the walk enters its
+    directory, and applies them in Git's order with `ignore`'s own parser and matcher. A link is refused by the
+    call that opens the file, so nothing behind it is opened (a FIFO never returned, `/dev/zero` took all
+    memory: the review). It is one walk for every tree, with or without a link. The first version walked a tree
+    with a link twice; the crate still opened the link in the first walk.
+  - **Untrusted input** (plan §11): a rule file is read up to 256 KiB (the corpus's longest is 2.2 KiB) and
+    only when it is a regular file, `info/exclude`, `.git` and `commondir` too. The crate read them without a
+    bound. One Git would read and jfl does not could re-include a file (`!Kept.java`), so below it nothing
+    is hidden: the listing holds more, never less.
+  - **Memory:** a matcher takes some 500 times its file. Rules are dropped once nothing below their directory
+    is left to walk, and a walk holds those of at most 512 KiB of files at a time; the next file is one jfl
+    does not read. Peak of one listing, before IDX-41 and after: 12 directories with a 256 KiB file each 616 and
+    272 MB, 200 with 20 KB each 69 and 89 MB. The daemon warns of such files
+    once per view (`ignore_rules_unknown`), and a log that cannot be written fails nothing.
+  - **Cost:** none measured. `jfl-instructions small`: `walk` 39.96 M for 39.95 M, `open` 7.762 G for 7.768 G. Wall
+    time of a listing of medium, 4 threads, warm, 490 runs each, interleaved: median 29.3 ms for 29.4 ms, best
+    23.5 for 23.9. A thread keeps the rules of the directory it is in: no name takes a lock, and a
+    directory only when it or one around it, below the root, has rules of its own.
+  - **An older Git.** It follows the link. What the link hides is then in the view beside what Git shows,
+    which is sound; what it re-includes (`!Kept.java`) is missing, which is not. So a view with such a link
+    asks `git version` once per daemon, and below 2.32, or when Git does not say, the links are gaps and
+    no answer is complete.
+  - **`.git/info/exclude`:** every Git follows it when it is a link, as jfl did: unchanged. Its stat follows
+    the link too, so a change of what it leads to is seen.
+  - **What it changed of LSP-10:** a linked ignore file is no longer in the stat set, since what it leads to
+    decides nothing, and `Links::Follow` is gone. A `.gitignore` with a second name or a mount of its own
+    stays. The tests that pinned the link as followed now pin the reverse.
+- **For IDX-32:** the change fuzzer makes such links from here on; its oracle takes no rules from one.
+- **Reuse considered:** the `ignore` crate: its walker, parser and matcher are used; its walk's rule reading
+  cannot be told to skip one file, and its `IncrementalIgnore` follows links too. `git ls-files --others` unioned into
+  the listing: a walk by Git per rescan, and the exclusion rules of plan §4.2 to apply to it again.
 - **Accept:**
-  - [ ] an untracked file only a linked `.gitignore` hides is in the answer, or the answer is incomplete,
-    fresh and on an open view, through a real daemon (test)
-  - [ ] a link that takes a real `.gitignore`'s place, and the reverse, is heard (test)
-  - [ ] `.git/info/exclude` as a link does what the installed Git does (test)
+  - [x] an untracked file only a linked `.gitignore` hides is in the answer, or the answer is incomplete,
+    fresh and on an open view, through a real daemon
+    (`m1_gate.rs::should_answer_with_a_change_no_directory_watch_hears_or_say_incomplete_when_asked_right_after`),
+    and with an older Git (`tests/view_service.rs::should_never_claim_complete_when_git_follows_a_linked_ignore_file`)
+  - [x] a link that takes a real `.gitignore`'s place, and the reverse, is heard (the same test, and
+    `tests/view_service.rs::should_hold_what_only_a_linked_ignore_file_hides_when_git_does_not_follow_it`)
+  - [x] the listing is the installed Git's, `.git/info/exclude` as a link included, in a main and a linked
+    worktree (`crates/jfl-adapter-fs/tests/ignores.rs`)
+  - [x] nothing behind such a link is opened, and no rule file blocks the walk or is read without a bound (the
+    same file)
 - **Impact:** `complete=true` no longer leaves out a file Git shows.
 
 #### IDX-34: `complete` in a repository that also has Kotlin

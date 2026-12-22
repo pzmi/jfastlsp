@@ -2859,31 +2859,77 @@ fn should_stay_complete_when_a_nested_root_s_git_entry_is_a_dangling_link() {
 
 #[test]
 fn should_list_again_when_an_ignore_file_changes_under_another_name() {
-    // given: an ignore file that is a link out of the worktree, and one with a second name
-    for hard in [false, true] {
-        let world = World::new(&[("A.java", b"class A {}")]);
-        world.tree.write("rules.txt", b"Skip.java").unwrap();
-        world.tree.write("m/d/Skip.java", b"class Skip {}").unwrap();
-        if hard {
-            world.tree.write("m/d/.gitignore", b"Skip.java").unwrap();
-            world.tree.set_links("m/d/.gitignore", 2).unwrap();
-        } else {
-            world.tree.link_to("m/d/.gitignore", "rules.txt").unwrap();
-        }
-        let mut service = world.service();
-        let (before, again) = twice(&mut service);
+    // given
+    let world = World::new(&[("A.java", b"class A {}")]);
+    world.tree.write("m/d/Skip.java", b"class Skip {}").unwrap();
+    world.tree.write("m/d/.gitignore", b"Skip.java").unwrap();
+    world.tree.set_links("m/d/.gitignore", 2).unwrap();
+    let mut service = world.service();
+    let (before, again) = twice(&mut service);
 
-        // when
-        let target = if hard { "m/d/.gitignore" } else { "rules.txt" };
-        world.tree.write_unheard(target, b"Other.java").unwrap();
-        let after = ask_view(&mut service);
+    // when
+    let changed = b"Other.java";
+    world.tree.write_unheard("m/d/.gitignore", changed).unwrap();
+    let after = ask_view(&mut service);
 
-        // then
-        assert_eq!(paths(&before), ["A.java"]);
-        assert_eq!(before.generation.generation, again.generation.generation);
-        assert_eq!(paths(&after), ["A.java", "d/Skip.java"], "hard {hard}");
-        assert!(after.completeness.is_complete(), "{:?}", reasons(&after));
+    // then
+    assert_eq!(paths(&before), ["A.java"]);
+    assert_eq!(before.generation.generation, again.generation.generation);
+    assert_eq!(paths(&after), ["A.java", "d/Skip.java"]);
+    assert!(after.completeness.is_complete(), "{:?}", reasons(&after));
+}
+
+#[test]
+fn should_hold_what_only_a_linked_ignore_file_hides_when_git_does_not_follow_it() {
+    // given
+    let world = World::new(&[("A.java", b"class A {}")]);
+    world.tree.write("rules.txt", b"Skip.java").unwrap();
+    world.tree.write("m/d/Skip.java", b"class Skip {}").unwrap();
+    world.tree.link_to("m/d/.gitignore", "rules.txt").unwrap();
+    let mut service = world.service();
+
+    // when: the view opens over the link, a real file takes its place, and the link comes back
+    let (linked, again) = twice(&mut service);
+    world.tree.remove("m/d/.gitignore").unwrap();
+    world.tree.write("m/d/.gitignore", b"Skip.java").unwrap();
+    let real = ask_view(&mut service);
+    world.tree.remove("m/d/.gitignore").unwrap();
+    world.tree.link_to("m/d/.gitignore", "rules.txt").unwrap();
+    let back = ask_view(&mut service);
+
+    // then
+    assert_eq!(linked.generation.generation, again.generation.generation);
+    for (answer, want) in [
+        (&linked, &["A.java", "d/Skip.java"][..]),
+        (&real, &["A.java"]),
+        (&back, &["A.java", "d/Skip.java"]),
+    ] {
+        assert_eq!(paths(answer), want);
+        assert!(answer.completeness.is_complete(), "{:?}", reasons(answer));
     }
+}
+
+#[test]
+fn should_never_claim_complete_when_git_follows_a_linked_ignore_file() {
+    // given: an older Git, which reads rules this listing does not, one that re-includes among them
+    let world = World::new(&[("A.java", b"class A {}")]);
+    world.tree.write("rules.txt", b"!Kept.java").unwrap();
+    world.tree.link_to("m/d/.gitignore", "rules.txt").unwrap();
+    world.probe.follow_linked_ignores(true);
+    let mut service = world.service();
+
+    // when
+    let (first, second) = twice(&mut service);
+    world.tree.remove("m/d/.gitignore").unwrap();
+    let without = ask_view(&mut service);
+
+    // then
+    assert!(!first.completeness.is_complete() && !second.completeness.is_complete());
+    assert!(
+        without.completeness.is_complete(),
+        "{:?}",
+        reasons(&without)
+    );
 }
 
 #[test]
@@ -3059,10 +3105,13 @@ fn should_stay_complete_when_an_ignore_file_is_a_loop_or_cannot_be_reached() {
     for denied in [false, true] {
         let world = World::new(&[("A.java", b"class A {}")]);
         world.tree.write("m/d/B.java", b"class B {}").unwrap();
-        world
-            .tree
-            .link_to("m/d/.gitignore", "m/d/.gitignore")
-            .unwrap();
+        if denied {
+            world.tree.write("m/d/.gitignore", b"Skip.java").unwrap();
+            world.tree.set_links("m/d/.gitignore", 2).unwrap();
+        } else {
+            let itself = "m/d/.gitignore";
+            world.tree.link_to(itself, itself).unwrap();
+        }
         world.tree.deny("m/d/.gitignore", denied);
         let mut service = world.service();
 
@@ -3081,8 +3130,8 @@ fn should_list_again_when_an_ignore_file_was_written_as_the_listing_began() {
     // given: the clock read just before the listing is the instant the rules were written, so an
     // equal stat proves nothing of them, though it is taken an hour later
     let world = World::new(&[("A.java", b"class A {}")]);
-    world.tree.link_to("m/d/.gitignore", "rules.txt").unwrap();
-    world.tree.write("rules.txt", b"Skip.java").unwrap();
+    world.tree.write("m/d/.gitignore", b"Skip.java").unwrap();
+    world.tree.set_links("m/d/.gitignore", 2).unwrap();
     let written = world.tree.now();
     let clock = FakeWallClock::at(written);
     let tree = SlowListing(world.tree.clone(), clock.clone());

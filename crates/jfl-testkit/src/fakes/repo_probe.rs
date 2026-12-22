@@ -58,6 +58,8 @@ struct Tree {
 struct Model {
     /// The error every call returns while set ([`FakeRepoProbe::fail_with`]).
     failure: Option<RepoProbeError>,
+    /// Whether it is a Git older than 2.32 ([`FakeRepoProbe::follow_linked_ignores`]).
+    follows_linked_ignores: bool,
     repos: Vec<Repo>,
     trees: Vec<Tree>,
     /// Every distinct tree content, by id.
@@ -238,6 +240,12 @@ impl FakeRepoProbe {
     /// Pinned by: `fakes::repo_probe::tests::should_fail_every_call_when_told_to`.
     pub fn fail_with(&self, error: Option<RepoProbeError>) {
         self.model().failure = error;
+    }
+
+    /// Reads rules through a `.gitignore` that is a link, as Git before 2.32 does, or not (a new
+    /// model does not).
+    pub fn follow_linked_ignores(&self, follow: bool) {
+        self.model().follows_linked_ignores = follow;
     }
 
     fn failure(&self) -> Result<(), RepoProbeError> {
@@ -654,6 +662,11 @@ impl RepoProbe for FakeRepoProbe {
     async fn tracked_indexed(&self, worktree: &Worktree) -> Result<TrackedFiles, RepoProbeError> {
         self.failure()?;
         self.tracked_now(worktree)
+    }
+
+    async fn follows_linked_ignores(&self, _: &Worktree) -> Result<bool, RepoProbeError> {
+        self.failure()?;
+        Ok(self.model().follows_linked_ignores)
     }
 }
 

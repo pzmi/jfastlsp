@@ -341,7 +341,7 @@ the testkit's fakes, and `tests/views_machine.rs` runs the registry against a re
   - **What else decides the view is stat'ed just before each pin** (`ViewService::untold`, `ctime`
     included): tracked files the listing left out (in a build's output, or ignored); files with more
     than one name; files mounted alone over one of the view's, where even a write through the view's
-    own path raises nothing; `.gitignore` files that are a link, have more than one name or are such a
+    own path raises nothing; `.gitignore` files that have more than one name or are such a
     mount; each nested root's `.git`; and the places where a `.git` would take a tracked file out of
     the view. A file behind a symbolic link is stat'ed as one that is not there (IDX-39): which files
     the view holds is the model's input, so the rule changes no transition. A change is delivered as

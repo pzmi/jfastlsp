@@ -20,8 +20,7 @@ unseen, and its review reproduced a wrong `complete=true` from it.
 
 **"Fresh" means: every change made through the view's own paths is seen.** A change made in place
 through another path is covered where the daemon can know of that path: a file or ignore file with
-more than one name when the view read it, an ignore file that is a link, a file mounted alone over
-one of the view's.
+more than one name when the view read it, a file mounted alone over one of the view's.
 
 Not covered:
 

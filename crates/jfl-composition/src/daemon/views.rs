@@ -60,7 +60,7 @@
 
 use std::collections::BTreeSet;
 use std::fs::File;
-use std::io::Read;
+use std::io::{Read, Write as _};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -136,6 +136,8 @@ pub struct Views {
     opened: BTreeSet<FileUri>,
     /// The views [`Views::warn_once_over_limit`] has warned of.
     over_limit: BTreeSet<FileUri>,
+    /// The views [`Views::warn_once_of_unknown_ignores`] has warned of.
+    unknown_ignores: BTreeSet<FileUri>,
     settle: bool,
     write_back: bool,
 }
@@ -341,6 +343,7 @@ impl Views {
             clock: SystemClock,
             opened: BTreeSet::new(),
             over_limit: BTreeSet::new(),
+            unknown_ignores: BTreeSet::new(),
             settle: false,
             write_back: false,
         })
@@ -437,6 +440,7 @@ impl Views {
             self.settle = true;
         }
         self.warn_once_over_limit(&answer);
+        self.warn_once_of_unknown_ignores(&answer.view);
         let head = self
             .engine
             .ports()
@@ -557,6 +561,12 @@ impl Views {
     }
 }
 
+/// Writes a warning to the daemon's log. One that cannot be written (a full disk) is lost, where
+/// `eprintln!` would panic and take the answer with it.
+fn warn(event: core::fmt::Arguments<'_>) {
+    let _lost = writeln!(std::io::stderr(), "jfl daemon: WARN {event}");
+}
+
 impl Views {
     /// Drops what is kept here for the views closed since the last call: before a view opened again
     /// at the same path is taken for one already settled.
@@ -564,6 +574,7 @@ impl Views {
         for root in self.engine.take_closed() {
             self.opened.remove(&root);
             self.over_limit.remove(&root);
+            self.unknown_ignores.remove(&root);
             self.cache.forget(&root);
         }
     }
@@ -581,11 +592,22 @@ impl Views {
             } = reason
                 && self.over_limit.insert(answer.view.clone())
             {
-                eprintln!(
-                    "jfl daemon: WARN unheard_paths_over_limit paths={paths} limit={limit} \
-                     largest={largest:?} of_largest={of_largest}"
-                );
+                warn(format_args!(
+                    "unheard_paths_over_limit paths={paths} limit={limit} largest={largest:?} \
+                     of_largest={of_largest}"
+                ));
             }
+        }
+    }
+
+    /// Writes to the daemon's log that rules of a view's ignore files are not known, so that what they
+    /// hide is listed: once per view, however often it is listed.
+    ///
+    /// Pinned by: `tests/daemon.rs::should_warn_once_and_answer_when_a_gitignore_is_too_long`.
+    fn warn_once_of_unknown_ignores(&mut self, view: &FileUri) {
+        let files = self.engine.unknown_ignores(view);
+        if files > 0 && self.unknown_ignores.insert(view.clone()) {
+            warn(format_args!("ignore_rules_unknown files={files}"));
         }
     }
 
@@ -842,9 +864,10 @@ mod tests {
             assert!(answer.contains("a.Main"), "{answer}");
         }
         views.over_limit.extend(views.opened.clone());
+        views.unknown_ignores.extend(views.opened.clone());
         let kept = |views: &Views| {
-            let (opened, warned) = (views.opened.len(), views.over_limit.len());
-            (opened, warned, views.cache.views())
+            let warned = (views.over_limit.len(), views.unknown_ignores.len());
+            (views.opened.len(), warned, views.cache.views())
         };
         let before = kept(&views);
 
@@ -857,7 +880,7 @@ mod tests {
 
         // then
         let_go.unwrap();
-        assert_eq!((before, kept(&views)), ((2, 2, 2), (1, 1, 1)));
+        assert_eq!((before, kept(&views)), ((2, (2, 2), 2), (1, (1, 1), 1)));
     }
 
     #[test]

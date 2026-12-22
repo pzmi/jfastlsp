@@ -42,7 +42,6 @@ enum Entry {
     },
     Link {
         to_dir: bool,
-        target: Option<String>,
     },
     NonUtf8Java,
 }
@@ -77,7 +76,7 @@ struct State {
     mounts: Vec<String>,
     /// Directories no hint is raised in ([`FakeSourceTree::deafen`]).
     deaf: Vec<String>,
-    /// Paths a stat through is refused ([`FakeSourceTree::deny`]).
+    /// Paths a batch's stat is refused ([`FakeSourceTree::deny`]).
     denied: Vec<String>,
     /// The listings taken ([`FakeSourceTree::listings`]).
     listings: usize,
@@ -348,17 +347,14 @@ impl FakeSourceTree {
 
     /// A symbolic link at `path`, to a directory (`to_dir`) or a file, inside or outside the root.
     pub fn link(&self, path: &str, to_dir: bool) -> Result<(), String> {
-        let target = None;
-        self.put(path, Entry::Link { to_dir, target })
+        self.put(path, Entry::Link { to_dir })
     }
 
-    /// A symbolic link at `path` to `target`, a path under the root: a [`Links::Follow`] stat or an
-    /// ignore rule read through it is the target's, and nothing else goes through it. No entry lies
-    /// below a link, so a path through a linked directory names nothing.
+    /// A symbolic link at `path` to `target`, a path under the root. Nothing goes through it, an
+    /// ignore rule neither, and no entry lies below it.
     pub fn link_to(&self, path: &str, target: &str) -> Result<(), String> {
         let to_dir = matches!(self.lock().entries.get(target), Some(Entry::Dir { .. }));
-        let target = Some(target.to_owned());
-        self.put(path, Entry::Link { to_dir, target })
+        self.link(path, to_dir)
     }
 
     /// Changes the file `path` and raises no hint, as a write through another of its names does,
@@ -442,7 +438,7 @@ impl FakeSourceTree {
         self.lock().listings
     }
 
-    /// Makes a stat through `path` fail for want of permission, or not.
+    /// Makes a batch's stat of `path` fail for want of permission, or not.
     pub fn deny(&self, path: &str, denied: bool) {
         let mut state = self.lock();
         state.denied.retain(|p| p != path);
@@ -654,21 +650,6 @@ fn children<'s>(state: &'s State, dir: &str) -> Vec<(&'s str, &'s Entry)> {
         .collect()
 }
 
-/// The entry at `key`, through links whose targets are known: none at the end of a loop.
-fn resolved<'s>(state: &'s State, key: &str) -> Option<&'s Entry> {
-    let mut entry = state.entries.get(key);
-    for _ in 0..8 {
-        match entry {
-            Some(Entry::Link {
-                target: Some(target),
-                ..
-            }) => entry = state.entries.get(target),
-            entry => return entry,
-        }
-    }
-    None
-}
-
 /// The exclusion rule for the directory `key` below `base`.
 fn excluded(state: &State, base: &str, key: &str) -> Option<Exclusion> {
     let dir = parent_of(key).unwrap_or("");
@@ -707,7 +688,7 @@ fn accepted_dirs(state: &State, base: &str, start: &str) -> Vec<String> {
 }
 
 fn gitignore_lines(state: &State, dir: &str) -> Option<Vec<String>> {
-    match resolved(state, &join(dir, ".gitignore")) {
+    match state.entries.get(&join(dir, ".gitignore")) {
         Some(Entry::File { bytes, .. }) => Some(
             String::from_utf8_lossy(bytes)
                 .lines()
@@ -736,13 +717,12 @@ fn walk(
     listing: &mut Listing,
 ) {
     let ignore = join(dir, ".gitignore");
-    let indirect = match state.entries.get(&ignore) {
-        Some(Entry::Link { .. }) => true,
-        Some(Entry::File { stat, .. }) => stat.links > 1,
-        _ => false,
-    };
-    if indirect {
-        listing.indirect_ignores.extend(under(base, &ignore));
+    match state.entries.get(&ignore) {
+        Some(Entry::Link { .. }) => listing.linked_ignores.extend(under(base, &ignore)),
+        Some(Entry::File { stat, .. }) if stat.links > 1 => {
+            listing.indirect_ignores.extend(under(base, &ignore));
+        }
+        _ => {}
     }
     if dir != base {
         listing.dirs.extend(under(base, dir));
@@ -888,11 +868,10 @@ impl SourceTree for FakeSourceTree {
             .iter()
             .map(|path| {
                 let key = join(&base, path.as_str());
-                if links == Links::Follow && state.denied.contains(&key) {
+                if state.denied.contains(&key) {
                     return Err(SourceTreeError::PermissionDenied);
                 }
                 let entry = match links {
-                    Links::Follow => resolved(&state, &key),
                     Links::Keep => state.entries.get(&key),
                     Links::Refuse => state
                         .entries

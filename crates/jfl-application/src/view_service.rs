@@ -75,7 +75,7 @@
 //!   watched again and then scanned, and until then no answer is complete. What decides the view
 //!   from outside those directories is stat'ed before every pin (`ViewService::untold`), at most
 //!   [`UNHEARD_CAP`] paths: tracked files the listing left out, files with more than one name,
-//!   ignore files read through a link, nested roots' `.git`.
+//!   ignore files with another name or mounted alone, nested roots' `.git`.
 //! - **A request that names no file** ([`ViewService::request_on_view`]) has no stat of its own and
 //!   rests on the rest: the cookie, the Git stat set, the watch up and the view certain, and the
 //!   item above. It lists the worktree only when one of them fails.
@@ -371,6 +371,8 @@ struct Opened<W> {
     watch: Option<W>,
     /// What the last scan could not see.
     scan_gaps: u64,
+    /// The last scan's [`Listing::unknown_ignores`](crate::source_tree::Listing::unknown_ignores).
+    unknown_ignores: u64,
     /// What the last scan counted of other JVM languages and build scripts (IDX-16).
     other: Arc<OtherSources>,
     /// The roots of other views below this one, as the last scan skipped them (nested worktrees
@@ -489,14 +491,14 @@ enum Check<'a> {
     File(&'a RelPath),
     /// A `.git` that was there or not.
     Git { path: &'a RelPath, there: bool },
-    /// An ignore file, against what the last scan saw through it.
+    /// An ignore file, against what the last scan saw of it.
     Ignore {
         path: &'a RelPath,
         was: &'a IgnoreSeen,
     },
 }
 
-/// What a stat through an ignore file saw, or why it could not see.
+/// What a stat of an ignore file saw, or why it could not see.
 type IgnoreSeen = Result<FileSeen, SourceTreeError>;
 
 /// Whether `now` shows the ignore file as `was`. The same refusal twice is no change: what cannot be
@@ -526,6 +528,7 @@ struct Scan {
     paths: BTreeSet<RelPath>,
     stats: BTreeMap<RelPath, FileStat>,
     gaps: u64,
+    unknown_ignores: u64,
     nested: Vec<RelPath>,
     other: OtherSources,
     unheard: Unheard,
@@ -1143,6 +1146,12 @@ where
         self.views.get(root).map(|o| o.kind)
     }
 
+    /// How many ignore files of the view of `root` had rules the last scan did not know.
+    #[must_use]
+    pub fn unknown_ignores(&self, root: &FileUri) -> u64 {
+        self.views.get(root).map_or(0, |o| o.unknown_ignores)
+    }
+
     fn tick(&mut self) -> Stamp {
         self.stamp = self.stamp.saturating_add(1);
         Stamp(self.stamp)
@@ -1189,6 +1198,12 @@ where
             .await
             .ok()?;
         let mut gaps = listing.unlisted_count;
+        // The listing took no rule from these, as Git from 2.32 does not. An older Git does, and a
+        // file one re-includes is then missing here (one it hides is merely listed too).
+        let linked = u64::try_from(listing.linked_ignores.len()).unwrap_or(u64::MAX);
+        if linked > 0 && self.probe.follows_linked_ignores(worktree).await != Ok(false) {
+            gaps = gaps.saturating_add(linked);
+        }
         let mut nested: Vec<RelPath> = listing
             .skipped
             .iter()
@@ -1211,7 +1226,7 @@ where
         }
         let ignores = listing.indirect_ignores;
         let stats_of = self
-            .stat_batches(&worktree.root, &ignores, Links::Follow)
+            .stat_batches(&worktree.root, &ignores, Links::Keep)
             .await;
         for (path, stat) in ignores.into_iter().zip(stats_of) {
             unheard
@@ -1273,6 +1288,7 @@ where
             paths,
             stats,
             gaps,
+            unknown_ignores: listing.unknown_ignores,
             // A link is left out of the tracked files above and stays out of here: one replaced by
             // a real file or directory is the view's, and its hint has to be heard.
             nested: nested
@@ -1548,6 +1564,7 @@ where
                 kind,
                 watch,
                 scan_gaps: scan.gaps,
+                unknown_ignores: scan.unknown_ignores,
                 other: Arc::new(scan.other),
                 nested: scan.nested,
                 counts: (Generation(0), 0, 0),
@@ -2098,6 +2115,7 @@ where
                 listed = Some(scan.paths);
                 if let Some(opened) = self.views.get_mut(root) {
                     opened.scan_gaps = scan.gaps;
+                    opened.unknown_ignores = scan.unknown_ignores;
                     opened.other = Arc::new(scan.other);
                     opened.nested = scan.nested;
                     opened.unheard = scan.unheard;
@@ -2231,18 +2249,11 @@ where
         };
         let mut rescan = false;
         let mut files = BTreeSet::new();
-        let (through, plain): (Vec<_>, Vec<_>) = checks
-            .into_iter()
-            .partition(|check| matches!(check, Check::Ignore { .. }));
         // A held file behind a link is gone from the view; a `.git` that is one still marks a root.
-        let (held, markers): (Vec<_>, Vec<_>) = plain
+        let (held, rest): (Vec<_>, Vec<_>) = checks
             .into_iter()
             .partition(|check| matches!(check, Check::File(_)));
-        for (checks, links) in [
-            (through, Links::Follow),
-            (markers, Links::Keep),
-            (held, Links::Refuse),
-        ] {
+        for (checks, links) in [(rest, Links::Keep), (held, Links::Refuse)] {
             let asked: Vec<RelPath> = checks
                 .iter()
                 .map(|check| match check {

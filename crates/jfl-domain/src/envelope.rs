@@ -314,7 +314,7 @@ pub enum UnheardKind {
     /// Places where a `.git` made or removed moves files into the view or out of it: one per
     /// nested root, and one per directory above a tracked file the listing leaves out.
     GitEntries,
-    /// Ignore files read through a link, a second name or a mount.
+    /// Ignore files with a second (hard) link or a mount of their own.
     IgnoreFiles,
     /// Files mounted alone over a path of the view.
     MountedFiles,

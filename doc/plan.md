@@ -486,7 +486,7 @@ What `complete=true` covers is every change made through the view's own paths (A
 That the watch hears them is checked, not assumed: each directory a listing admits has to be covered
 by the watch, or the watch counts as lost. What decides the view and can change with no event is
 stat'ed before every pin: tracked files the listing leaves out, files and ignore files with more than
-one name or mounted alone, ignore files that are a link, and the `.git` that makes a directory a
+one name or mounted alone, and the `.git` that makes a directory a
 nested root or would (one per nested root, and one per directory above a tracked file left out). A
 path with a symbolic link at any component below the root is not in the view, however it was found:
 it counts as a file that is not there, until a real one is (IDX-39). A pin stats at most 4,096 of
@@ -1234,7 +1234,7 @@ runs in the javac worker, so it is SEM-08 in M4, kept or dropped by DEC-04 (ADR 
 | Running untrusted build code | the Gradle model is opt-in per repository; never on the request path | PROJ-01 |
 | Command injection through file names | argv only through `jfl-process`, never a shell | IDX-04 |
 | Leaking source text | logs carry no source text or file contents; no telemetry | fnd §5 review |
-| Symlinks escaping a worktree | the scanner follows no link; every read and stat of a view's file refuses one at any component below the root, in the call that opens it (`openat2` with `RESOLVE_NO_SYMLINKS`, `O_NOFOLLOW_ANY` on macOS), whatever named the path. Exceptions: the patterns of a `.gitignore` that is a link, and the client's own open document | IDX-06, IDX-39 |
+| Symlinks escaping a worktree | the scanner follows no link; every read and stat of a view's file refuses one at any component below the root, in the call that opens it (`openat2` with `RESOLVE_NO_SYMLINKS`, `O_NOFOLLOW_ANY` on macOS), whatever named the path. A `.gitignore` that is a link has no rules, as in Git, and is not opened. Exceptions: Git's own files, `info/exclude` among them, and the client's own open document | IDX-06, IDX-39, IDX-41 |
 
 ---
 

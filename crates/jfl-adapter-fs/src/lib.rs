@@ -3,7 +3,8 @@
 //!
 //! - The walk ([`walk`]) is `ignore`'s parallel walker (ripgrep's): `.gitignore`, `.git/info/exclude`
 //!   and nothing outside the root (no parent directories' ignore files, no global gitignore, no
-//!   `.ignore`), hidden directories walked, symbolic links never followed, and the exclusions of
+//!   `.ignore`), each read here and never a `.gitignore` that is a link (`rules`), hidden directories
+//!   walked, symbolic links never followed, and the exclusions of
 //!   `jfl_application::source_tree::exclusion` (plan §4.2).
 //! - Reads are bounded and refuse anything but a regular file; the file is opened non-blocking, so
 //!   a FIFO cannot block a read ([`file`]). No read or stat of a view's file goes through a symbolic
@@ -34,6 +35,7 @@ pub mod file;
 #[cfg(target_os = "linux")]
 pub mod mounts;
 pub mod root;
+mod rules;
 pub mod walk;
 pub mod watch;
 

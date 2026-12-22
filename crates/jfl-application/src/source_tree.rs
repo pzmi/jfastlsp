@@ -215,9 +215,6 @@ pub struct FileStat {
 /// What [`SourceTree::stat_batch`] makes of a symbolic link.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Links {
-    /// The stat of what the path leads to (`stat`), outside the root too: only for an ignore file,
-    /// which the walk reads through a link.
-    Follow,
     /// The stat of a link at the path itself (`lstat`); nothing is there when a directory on the way
     /// is a link.
     Keep,
@@ -310,8 +307,15 @@ pub struct Listing {
     /// has to hold for the view's changes to be heard ([`Hints::uncovered`], LSP-10).
     pub dirs: Vec<RelPath>,
     /// The `.gitignore` files that decided this listing and can change with no event in the tree:
-    /// a symbolic link, or a file with other names. Sorted.
+    /// a file with other names, or a mount point. Sorted.
     pub indirect_ignores: Vec<RelPath>,
+    /// The `.gitignore` files that are symbolic links, sorted: none of their rules decided this
+    /// listing, as Git from 2.32 has it. An older Git follows them
+    /// (`RepoProbe::follows_linked_ignores`), and what one re-includes may then be missing here.
+    pub linked_ignores: Vec<RelPath>,
+    /// How many ignore files Git may read have rules this listing does not know. It hides nothing
+    /// below one, so it holds more than Git shows, never less: no gap, but worth a warning.
+    pub unknown_ignores: u64,
     /// The mount points below the root that are no directory and are on the root's own filesystem,
     /// sorted: a write to one raises no event, not even through the view's own path (the watch
     /// hears the directory the file is really in). One from another filesystem is a gap.
@@ -352,6 +356,7 @@ impl Listing {
         self.other.sort_unstable();
         self.dirs.sort_unstable();
         self.indirect_ignores.sort_unstable();
+        self.linked_ignores.sort_unstable();
         self.mounted.sort_unstable();
     }
 }
@@ -753,7 +758,7 @@ pub trait SourceTree: Send + Sync {
     type Watch: Hints;
 
     /// Lists the `.java` regular files under `root`, applying `.gitignore` and [`exclusion`].
-    /// Symbolic links are never followed. A tracked file that matches a `.gitignore` pattern is
+    /// Symbolic links are never followed, one that is a `.gitignore` included. A tracked file that matches a `.gitignore` pattern is
     /// not listed, though Git still tracks it: a caller that must know every tracked file unions
     /// the listing with the repository's. Cancel-safe (it only reads).
     fn list(
@@ -812,8 +817,7 @@ pub trait SourceTree: Send + Sync {
     /// Stats every one of `root/paths`, whatever is there, in one job on the blocking pool: a hand-off
     /// to the pool costs more than ten stats (`doc/bench/README.md`), so the caller cuts a long
     /// list into a few batches rather than one call per path. In `paths`' order: `Ok(None)` when
-    /// nothing is there ([`Links`] says when a link is something; with [`Links::Follow`] one that
-    /// leads nowhere, dangling or a loop, is not), `Err` when it could not be told. The default cannot
+    /// nothing is there ([`Links`] says when a link is something), `Err` when it could not be told. The default cannot
     /// tell, so a caller proves nothing with it. Cancel-safe.
     ///
     /// Pinned by the `source_tree` contract suite (`stats_a_batch`).

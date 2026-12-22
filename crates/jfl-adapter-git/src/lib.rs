@@ -21,7 +21,7 @@ use std::ffi::OsString;
 use std::io;
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use jfl_application::{
@@ -116,7 +116,12 @@ struct Inner<E> {
     git: Git<E>,
     config: GitConfig,
     roots: resolve::Roots,
+    /// Git's version once it said: one spawn for the daemon's lifetime.
+    version: OnceLock<(u32, u32)>,
 }
+
+/// The first Git that reads no rules from a `.gitignore` that is a symbolic link.
+const IGNORES_NOT_FOLLOWED: (u32, u32) = (2, 32);
 
 /// The `git` CLI `RepoProbe`.
 #[derive(Debug)]
@@ -151,6 +156,7 @@ impl<P: BlockingPool, E: EnvSource> GitRepoProbe<P, E> {
                 git: Git::new(runner, config.program.clone()),
                 config,
                 roots: resolve::Roots::default(),
+                version: OnceLock::new(),
             }),
         }
     }
@@ -193,6 +199,16 @@ impl<P: BlockingPool, E: EnvSource> GitRepoProbe<P, E> {
         worktree: &Worktree,
     ) -> Result<TrackedFiles, RepoProbeError> {
         self.inner.tracked_indexed(worktree)
+    }
+
+    /// [`RepoProbe::follows_linked_ignores`], on the calling thread.
+    ///
+    /// Pinned by: `tests/worktrees.rs::should_say_what_the_installed_git_does_when_a_gitignore_is_a_link`.
+    pub fn follows_linked_ignores_blocking(
+        &self,
+        worktree: &Worktree,
+    ) -> Result<bool, RepoProbeError> {
+        Ok(self.inner.version(worktree)? < IGNORES_NOT_FOLLOWED)
     }
 }
 
@@ -365,6 +381,16 @@ impl<E: EnvSource> Inner<E> {
         Ok(changed)
     }
 
+    fn version(&self, worktree: &Worktree) -> Result<(u32, u32), RepoProbeError> {
+        if let Some(version) = self.version.get() {
+            return Ok(*version);
+        }
+        let printed = self.run(GitStep::Version, worktree, &["version"], &[])?;
+        let version = parse::version(&printed.stdout)
+            .map_err(|_| RepoProbeError::Malformed(GitStep::Version))?;
+        Ok(*self.version.get_or_init(|| version))
+    }
+
     fn tracked_indexed(&self, worktree: &Worktree) -> Result<TrackedFiles, RepoProbeError> {
         let mut args = vec!["ls-files", "-z", "--cached", "--full-name", "--"];
         args.extend(TRACKED_PATHSPECS);
@@ -420,6 +446,12 @@ where
         self.pool
             .run(move || inner.tracked_indexed(&worktree))
             .await?
+    }
+
+    async fn follows_linked_ignores(&self, worktree: &Worktree) -> Result<bool, RepoProbeError> {
+        let (inner, worktree) = (Arc::clone(&self.inner), worktree.clone());
+        let version = self.pool.run(move || inner.version(&worktree)).await??;
+        Ok(version < IGNORES_NOT_FOLLOWED)
     }
 }
 

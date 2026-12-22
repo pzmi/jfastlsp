@@ -1241,6 +1241,13 @@ fn should_answer_with_a_change_no_directory_watch_hears_or_say_incomplete_when_a
     link("dir", "linked").unwrap();
     write("dangling/Z.java", true);
     link("nowhere", "dangling/.git").unwrap();
+    // Git follows a linked `info/exclude`, and no linked `.gitignore` (from 2.32).
+    let exclude = repo.root().join(".git/info/exclude");
+    let _ = std::fs::remove_file(&exclude);
+    std::fs::create_dir_all(exclude.parent().unwrap()).unwrap();
+    std::fs::write(outside.join("exclude"), "\n").unwrap();
+    std::os::unix::fs::symlink(outside.join("exclude"), exclude).unwrap();
+    write("excluded/Ex.java", false);
     let mut protocol = world.protocol("unheard");
     let mut after = RightAfter {
         name: "unheard",
@@ -1248,7 +1255,7 @@ fn should_answer_with_a_change_no_directory_watch_hears_or_say_incomplete_when_a
         protocol: &mut protocol,
         symbols_first: false,
     };
-    let mut now = vec!["src/A.java"];
+    let mut now = vec!["src/A.java", "ruled/Skip.java", "excluded/Ex.java"];
 
     // when: nothing changed
     let opened = after.check("the open", &now);
@@ -1256,12 +1263,20 @@ fn should_answer_with_a_change_no_directory_watch_hears_or_say_incomplete_when_a
 
     // then: nothing is published; and each change below, asked at once, is in the answer
     assert_eq!(again, opened);
+    std::fs::write(outside.join("exclude"), "excluded/\n").unwrap();
+    now.pop();
+    after.check("a change of the linked exclude file", &now);
+    remove("ruled/.gitignore");
+    repo.write("ruled/.gitignore", b"Skip.java\n").unwrap();
+    now.pop();
+    after.check("a linked .gitignore made real", &now);
+    remove("ruled/.gitignore");
+    link("rules", "ruled/.gitignore").unwrap();
+    now.push("ruled/Skip.java");
+    after.check("a real .gitignore made a link", &now);
     std::fs::write(outside.join("Two.java"), ringer("Two", false)).unwrap();
     now.push("src/Two.java");
     after.check("a write through a hard link outside", &now);
-    std::fs::write(outside.join("rules"), "Other.java\n").unwrap();
-    now.push("ruled/Skip.java");
-    after.check("a change of the rules a linked .gitignore leads to", &now);
     std::fs::write(outside.join("named"), "Other.java\n").unwrap();
     now.push("named/Skip.java");
     after.check("a change of a .gitignore through its other name", &now);

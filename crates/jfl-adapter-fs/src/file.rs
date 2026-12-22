@@ -2,13 +2,12 @@
 //!
 //! Neither goes through a symbolic link below the root, at the file itself or at any directory on
 //! its path ([`crate::beneath`]): nothing is there, however the path was found (plan §11, IDX-39).
-//! The one stat that follows a link is an ignore file's ([`Links::Follow`]), whose rules the walk
-//! reads through it. Both refuse anything but a regular file. A read opens the file with
+//! Both refuse anything but a regular file. A read opens the file with
 //! `O_NONBLOCK` and checks the opened file's type before reading, so a FIFO, which would block an
 //! ordinary open until a writer comes, is refused even when it replaces the file between a stat and
 //! the open (a regular file ignores the flag).
 
-use std::fs::{self, Metadata};
+use std::fs::Metadata;
 use std::io::{self, Read};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -74,16 +73,6 @@ pub fn stat_any(
     links: Links,
     config: &FsConfig,
 ) -> Vec<Result<Option<FileStat>, SourceTreeError>> {
-    if links == Links::Follow {
-        return paths
-            .iter()
-            .map(|path| match fs::metadata(root.join(path.as_str())) {
-                Ok(meta) => Ok(Some(file_stat(&meta))),
-                Err(error) if error.raw_os_error() == Some(libc::ELOOP) => Ok(None),
-                Err(error) => nothing(&error),
-            })
-            .collect();
-    }
     let root = match Root::open(root, config) {
         Ok(root) => root,
         Err(error) => return vec![nothing(&error); paths.len()],

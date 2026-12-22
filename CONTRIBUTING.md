@@ -34,6 +34,8 @@ just check                       # the full blocking gate: before every commit
 just bench                       # benchmarks on the pinned corpus (`just bench-corpus` fetches it)
 ```
 
+The tests need Git 2.32 or later: an older one reads rules through a `.gitignore` that is a link.
+
 `quick` is not `check`; a pull request says which stages it ran. `just check-only <stage>...`
 runs named stages through the same recipes CI runs. Speed is the product's main value: a change
 to indexing or queries reports what it does to the benchmarks.

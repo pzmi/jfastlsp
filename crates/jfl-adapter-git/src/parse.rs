@@ -38,6 +38,17 @@ pub fn rel_path(bytes: &[u8]) -> Option<RelPath> {
         .and_then(|text| RelPath::new(text).ok())
 }
 
+/// `git version`'s major and minor numbers (`git version 2.39.5 (Apple Git-154)`).
+pub fn version(bytes: &[u8]) -> Result<(u32, u32), Malformed> {
+    let numbers = core::str::from_utf8(bytes)
+        .ok()
+        .and_then(|text| text.strip_prefix("git version "))
+        .ok_or(Malformed)?;
+    let mut numbers = numbers.split(|c: char| !c.is_ascii_digit());
+    let mut number = || numbers.next().and_then(|n| n.parse().ok()).ok_or(Malformed);
+    Ok((number()?, number()?))
+}
+
 /// Paths collected from Git's output: each once, sorted, and those with no [`RelPath`] counted.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Paths {
@@ -348,6 +359,29 @@ mod tests {
         // then
         assert_eq!(strs(&paths), ["src/A.java"]);
         assert_eq!(paths.unrepresentable, 1);
+    }
+
+    #[test]
+    fn should_read_the_first_two_numbers_when_git_names_its_version() {
+        // given
+        let printed = [
+            "git version 2.43.0\n",
+            "git version 2.39.5 (Apple Git-154)\n",
+            "git version 2.32.0.rc1\n",
+            "git version 3.0",
+            "git version two",
+            "version 2.43.0",
+            "",
+        ];
+
+        // when
+        let read = printed.map(|text| version(text.as_bytes()));
+
+        // then
+        let refused = Err(Malformed);
+        let want = [Ok((2, 43)), Ok((2, 39)), Ok((2, 32)), Ok((3, 0))];
+        assert_eq!(read[..4], want);
+        assert_eq!(read[4..], [refused; 3]);
     }
 
     #[test]

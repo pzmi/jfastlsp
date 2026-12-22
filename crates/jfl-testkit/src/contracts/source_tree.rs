@@ -181,8 +181,8 @@ pub fn check_with<F: Factory>(factory: &F, hint_deadline: Duration) -> Vec<Viola
             Run::Plain(lists_the_directories_it_reads),
         ),
         (
-            "names_an_indirect_gitignore",
-            Run::Plain(names_an_indirect_gitignore),
+            "takes_no_rule_from_a_linked_gitignore",
+            Run::Plain(takes_no_rule_from_a_linked_gitignore),
         ),
         (
             "watch_hints_a_new_dotted_directory",
@@ -853,8 +853,8 @@ fn watch_hears_what_it_covers<F: Factory>(
     Ok(())
 }
 
-/// Whatever is there is stat'ed, in the order asked: a file, a directory, a link itself or what it
-/// leads to, and nothing for what is missing or a link leads nowhere to.
+/// Whatever is there is stat'ed, in the order asked: a file, a directory, a link itself where links
+/// are kept, and nothing for what is missing.
 fn stats_a_batch<F: Factory>(factory: &F, _: Duration) -> Result<(), String> {
     let fx = factory.fixture(ROOMY)?;
     fx.write("d/A.java", b"class A {}")?;
@@ -875,7 +875,7 @@ fn stats_a_batch<F: Factory>(factory: &F, _: Duration) -> Result<(), String> {
         .collect::<Result<Vec<_>, _>>()?;
     let file = block_on(fx.tree().stat(fx.root(), &rel("d/A.java")?)).map_err(|e| e.to_string())?;
     let mut found = Vec::new();
-    for links in [Links::Keep, Links::Follow, Links::Refuse] {
+    for links in [Links::Keep, Links::Refuse] {
         let stats = block_on(fx.tree().stat_batch(fx.root(), paths.clone(), links));
         let stats: Vec<Option<FileStat>> = stats
             .into_iter()
@@ -885,20 +885,17 @@ fn stats_a_batch<F: Factory>(factory: &F, _: Duration) -> Result<(), String> {
     }
     let there = |stats: &[Option<FileStat>]| stats.iter().map(Option::is_some).collect::<Vec<_>>();
     let is_file = |stats: &[Option<FileStat>], n: usize| stats.get(n) == Some(&Some(file));
-    let [keep, follow, refuse] = found.as_slice() else {
-        return Err("three batches".to_owned());
+    let [keep, refuse] = found.as_slice() else {
+        return Err("two batches".to_owned());
     };
     if there(keep) != [true, true, true, true, true, false]
-        || there(follow) != [true, true, true, false, false, false]
         || there(refuse) != [true, true, false, false, false, false]
     {
-        return Err(format!(
-            "kept {keep:?}, followed {follow:?}, refused {refuse:?}"
-        ));
+        return Err(format!("kept {keep:?}, refused {refuse:?}"));
     }
-    if !is_file(keep, 0) || !is_file(follow, 0) || !is_file(follow, 2) || is_file(keep, 2) {
+    if !is_file(keep, 0) || !is_file(refuse, 0) || is_file(keep, 2) {
         return Err(format!(
-            "not the file's stat {file:?}: {keep:?}, {follow:?}"
+            "not the file's stat {file:?}: {keep:?}, {refuse:?}"
         ));
     }
     Ok(())
@@ -1018,23 +1015,44 @@ fn lists_the_directories_it_reads<F: Factory>(factory: &F, _: Duration) -> Resul
     Ok(())
 }
 
-/// A `.gitignore` that is a link is named, one that is a plain file is not.
-fn names_an_indirect_gitignore<F: Factory>(factory: &F, _: Duration) -> Result<(), String> {
+/// A `.gitignore` that is a link is named and hides nothing, as Git from 2.32 has it (IDX-41); every
+/// other one beside it still does, the one that takes its place too.
+fn takes_no_rule_from_a_linked_gitignore<F: Factory>(
+    factory: &F,
+    _: Duration,
+) -> Result<(), String> {
     let fx = factory.fixture(ROOMY)?;
-    fx.write("rules.txt", b"Skip.java\n")?;
+    fx.write("rules.txt", b"Skip.java\nsub/\n")?;
+    fx.write(".gitignore", b"gen/\n")?;
     fx.write("plain/.gitignore", b"Other.java\n")?;
-    fx.write("linked/Skip.java", b"class Skip {}")?;
-    fx.link_inside("linked/.gitignore", "rules.txt")?;
-    let listing = list(&fx, ListMode::Paths)?;
-    let named: Vec<&str> = listing
-        .indirect_ignores
-        .iter()
-        .map(RelPath::as_str)
-        .collect();
-    if named != ["linked/.gitignore"] {
-        return Err(format!("indirect ignore files {named:?}"));
+    for path in [
+        "gen/G.java",
+        "linked/Skip.java",
+        "linked/gen/G.java",
+        "linked/sub/S.java",
+        "plain/Other.java",
+    ] {
+        fx.write(path, b"class X {}")?;
     }
-    expect_files(&listing, &[])
+    fx.link_inside("linked/.gitignore", "rules.txt")?;
+    let named = |listing: &Listing| {
+        let linked = listing.linked_ignores.iter();
+        linked
+            .map(|path| path.as_str().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let listing = list(&fx, ListMode::Paths)?;
+    if named(&listing) != ["linked/.gitignore"] || !listing.indirect_ignores.is_empty() {
+        return Err(format!("linked ignore files {listing:?}"));
+    }
+    expect_files(&listing, &["linked/Skip.java", "linked/sub/S.java"])?;
+    fx.remove("linked/.gitignore")?;
+    fx.write("linked/.gitignore", b"Skip.java\n")?;
+    let listing = list(&fx, ListMode::Paths)?;
+    if !named(&listing).is_empty() {
+        return Err(format!("no link left: {listing:?}"));
+    }
+    expect_files(&listing, &["linked/sub/S.java"])
 }
 
 /// Whether `hint` names `path` or asks for a rescan.
@@ -1475,6 +1493,18 @@ mod tests {
             let mut listing = self.0.list(root, mode).await?;
             listing.unlisted.clear();
             listing.unlisted_count = 0;
+            Ok(listing)
+        }
+    });
+
+    // Takes no rule from a linked `.gitignore` and does not say that there is one.
+    broken!(HidesLinkedIgnores {
+        delegate!(read);
+        delegate!(stat);
+        delegate!(watch);
+        async fn list(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
+            let mut listing = self.0.list(root, mode).await?;
+            listing.linked_ignores.clear();
             Ok(listing)
         }
     });
@@ -2362,6 +2392,18 @@ mod tests {
 
         // then
         assert_eq!(failed, ["counts_other_jvm_sources"]);
+    }
+
+    #[test]
+    fn should_fail_the_linked_gitignore_case_when_the_link_is_not_named() {
+        // given
+        let suite_on_broken = || run::<HidesLinkedIgnores>();
+
+        // when
+        let failed = suite_on_broken();
+
+        // then
+        assert_eq!(failed, ["takes_no_rule_from_a_linked_gitignore"]);
     }
 
     #[test]

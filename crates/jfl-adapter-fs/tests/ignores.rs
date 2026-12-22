@@ -1,0 +1,205 @@
+//! A tree with a `.gitignore` that is a symbolic link is listed as the installed Git lists it
+//! (IDX-41): Git from 2.32, which reads no rules from the link.
+
+use std::fs;
+use std::os::unix::fs::symlink;
+use std::path::Path;
+
+use jfl_adapter_fs::{FsConfig, FsSourceTree};
+use jfl_application::source_tree::ListMode;
+use jfl_testkit::exec::InlinePool;
+use jfl_testkit::fixtures::{fifo, git::Repo};
+
+#[cfg(test)]
+mod support;
+use support::{Scratch, uri, write};
+
+/// Every rule file but the links, and each file one of them may decide.
+const TREE: [(&str, &[u8]); 21] = [
+    (
+        ".gitignore",
+        b"*.gen.java\n!Keep.gen.java\n/top/\nall/**\ndeep/x/\n",
+    ),
+    ("b/.gitignore", b"!Ex.java\n!exdir/\n"),
+    ("b/c/.gitignore", b"Ex.java\n"),
+    ("a/A.java", b""),
+    ("a/B.gen.java", b""),
+    ("a/Keep.gen.java", b""),
+    ("a/sub/A.java", b""),
+    ("top/T.java", b""),
+    ("q/top/T.java", b""),
+    ("all/O.java", b""),
+    ("deep/x/D.java", b""),
+    ("q/deep/x/D.java", b""),
+    ("b/Ex.java", b""),
+    ("b/exdir/E.java", b""),
+    ("b/c/Ex.java", b""),
+    ("b/c/d/Ex.java", b""),
+    ("c/Ex.java", b""),
+    ("c/exdir/E.java", b""),
+    ("c/C.java", b""),
+    ("f/F.java", b""),
+    ("f/Keep.gen.java", b""),
+];
+
+/// Git's list of `root`'s `.java` files, tracked and not, and the walk's, each sorted.
+fn lists(root: &Path) -> Result<(Vec<String>, Vec<String>), String> {
+    let args = [
+        "ls-files",
+        "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "--",
+        "*.java",
+    ];
+    let printed = Repo::open(root).git(&args)?;
+    let names = printed.split(char::from(0)).map(str::trim);
+    let mut git: Vec<String> = names
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect();
+    git.sort_unstable();
+    Ok((git, walked(root)?))
+}
+
+#[test]
+fn should_list_what_git_lists_when_a_gitignore_is_a_link() {
+    // given: a main worktree and one linked to it; `info/exclude` is a link, which Git does follow
+    let scratch = Scratch::new("linked-ignores");
+    let outside = scratch.path().join("outside");
+    write(&outside, "all", b"*.java\nsub/\n").unwrap();
+    write(&outside, "exclude", b"Ex.java\nexdir/\n").unwrap();
+    let main = Repo::init(&scratch.path().join("main"), &[("README", b"")]).unwrap();
+    let linked = main
+        .add_worktree(&scratch.path().join("linked"), "other")
+        .unwrap();
+    let exclude = main.root().join(".git/info/exclude");
+    let _ = fs::remove_file(&exclude);
+    fs::create_dir_all(exclude.parent().unwrap()).unwrap();
+    symlink(outside.join("exclude"), exclude).unwrap();
+    for (n, root) in [main.root(), linked.root()].into_iter().enumerate() {
+        for (path, bytes) in TREE {
+            write(root, path, bytes).unwrap();
+        }
+
+        // when
+        let (git, plain) = lists(root).unwrap();
+        symlink(outside.join("all"), root.join("a/.gitignore")).unwrap();
+        symlink(outside.join("nowhere"), root.join("f/.gitignore")).unwrap();
+        let (git_linked, with_links) = lists(root).unwrap();
+
+        // then: the links hide nothing, and every other rule counts as it did
+        assert_eq!(plain, git, "worktree {n}");
+        assert_eq!(with_links, git_linked, "worktree {n}");
+        assert_eq!(with_links, plain, "worktree {n}");
+        assert_eq!(plain.len(), 10, "worktree {n}: {plain:?}");
+    }
+}
+
+/// The `.java` files the walk lists below `root`.
+fn walked(root: &Path) -> Result<Vec<String>, String> {
+    let tree = FsSourceTree::new(InlinePool, FsConfig::default());
+    let listing = tree
+        .list_blocking(&uri(root), ListMode::Paths)
+        .map_err(|e| e.to_string())?;
+    let files = listing.files.iter();
+    Ok(files.map(|file| file.path.as_str().to_owned()).collect())
+}
+
+#[test]
+fn should_open_nothing_behind_a_link_and_block_on_nothing_when_a_gitignore_is_no_file() {
+    // given: a read of the FIFO never returns and one of `/dev/zero` never ends
+    let scratch = Scratch::new("odd-ignores");
+    let pipe = scratch.path().join("pipe");
+    fifo(&pipe).unwrap();
+    let root = scratch.path().join("main");
+    write(&root, ".gitignore", b"X.java\n").unwrap();
+    for dir in ["link", "endless", "pipe", "dir"] {
+        write(&root, &format!("{dir}/A.java"), b"").unwrap();
+        write(&root, &format!("{dir}/X.java"), b"").unwrap();
+    }
+    symlink(&pipe, root.join("link/.gitignore")).unwrap();
+    symlink("/dev/zero", root.join("endless/.gitignore")).unwrap();
+    fifo(&root.join("pipe/.gitignore")).unwrap();
+    fs::create_dir(root.join("dir/.gitignore")).unwrap();
+    fs::create_dir_all(root.join(".git/info")).unwrap();
+    fifo(&root.join(".git/info/exclude")).unwrap();
+
+    // when
+    let below = walked(&root).unwrap();
+    fs::remove_file(root.join(".gitignore")).unwrap();
+    symlink(&pipe, root.join(".gitignore")).unwrap();
+    let at_the_root = walked(&root).unwrap();
+
+    // then: they have no rules, and the root's count until it is such a link too
+    let named = ["dir/A.java", "endless/A.java", "link/A.java", "pipe/A.java"];
+    assert_eq!(below, named);
+    assert_eq!(at_the_root.len(), 8, "{at_the_root:?}");
+}
+
+#[test]
+fn should_apply_the_rules_of_every_directory_when_together_they_are_more_than_is_held_at_once() {
+    // given: 2.5 MB of rules in all, a few KB of them needed at any time
+    let scratch = Scratch::new("many-ignores");
+    let mut rules = b"X.java\n".to_vec();
+    rules.resize(12 * 1024, b'#');
+    for n in 0..200 {
+        let dir = format!("{}/{n}", n % 20);
+        write(scratch.path(), &format!("{dir}/.gitignore"), &rules).unwrap();
+        write(scratch.path(), &format!("{dir}/A.java"), b"").unwrap();
+        write(scratch.path(), &format!("{dir}/below/X.java"), b"").unwrap();
+    }
+
+    // when
+    let files = walked(scratch.path()).unwrap();
+
+    // then
+    assert_eq!(files.len(), 200);
+    assert!(files.iter().all(|file| file.ends_with("/A.java")));
+}
+
+#[test]
+fn should_hide_nothing_below_when_nested_gitignores_are_together_more_than_is_held_at_once() {
+    // given: each directory needs its own rules and those of every one above it
+    let scratch = Scratch::new("deep-ignores");
+    let mut rules = b"X.java\n".to_vec();
+    rules.resize(200 * 1024, b'#');
+    let mut dir = String::new();
+    for _ in 0..4 {
+        dir.push_str("d/");
+        write(scratch.path(), &format!("{dir}.gitignore"), &rules).unwrap();
+        write(scratch.path(), &format!("{dir}X.java"), b"").unwrap();
+    }
+
+    // when
+    let files = walked(scratch.path()).unwrap();
+
+    // then: two of them fit; the third is not known and drops those above it, so the fourth fits
+    assert_eq!(files, ["d/d/d/X.java"]);
+}
+
+#[test]
+fn should_hide_nothing_below_when_a_gitignore_is_too_long_or_a_line_of_it_is_unknown() {
+    // given: Git reads `!X.java` in each, which shows what the root's file hides
+    let scratch = Scratch::new("unread-ignores");
+    let root = scratch.path();
+    write(root, ".gitignore", b"X.java\n").unwrap();
+    let mut long = b"!X.java\n".to_vec();
+    long.resize(256 * 1024 + 1, b'#');
+    write(root, "long/.gitignore", &long).unwrap();
+    write(root, "unknown/.gitignore", b"![z-aX].java\n").unwrap();
+    for file in ["X.java", "long/X.java", "long/sub/X.java", "unknown/X.java"] {
+        write(root, file, b"").unwrap();
+    }
+
+    // when
+    let files = walked(root).unwrap();
+    let listing = FsSourceTree::new(InlinePool, FsConfig::default())
+        .list_blocking(&uri(root), ListMode::Paths)
+        .unwrap();
+
+    // then: and both are counted, though neither is a gap
+    assert_eq!(files, ["long/X.java", "long/sub/X.java", "unknown/X.java"]);
+    assert_eq!((listing.unknown_ignores, listing.unlisted_count), (2, 0));
+}

@@ -11,6 +11,9 @@
 //!   files do not, so a listing depends on the worktree alone. A file that is tracked and also
 //!   matches a `.gitignore` pattern is left out, where Git keeps it (`just bench-fs` compares the
 //!   listing with `git ls-files` on the corpus to catch that).
+//! - The rules are read and applied here ([`crate::rules`]), not by `ignore`: a `.gitignore` that is a
+//!   symbolic link holds none, as Git from 2.32 has it (IDX-41), and is named
+//!   ([`Listing::linked_ignores`]). `$GIT_DIR/info/exclude` is followed, as every Git follows it.
 //! - Hidden directories are walked: Git tracks them.
 //! - `jfl_application::source_tree::exclusion`'s rules, and `.git` itself.
 //! - Symbolic links are never followed; one to a directory or to a `.java` file is reported as
@@ -40,6 +43,7 @@ use jfl_domain::RelPath;
 
 use crate::FsConfig;
 use crate::file::file_stat;
+use crate::rules::{IgnoreFile, Rules};
 
 /// Lists the `.java` files under `root`, a directory, and counts the other JVM languages' sources
 /// and build scripts beside them.
@@ -69,6 +73,21 @@ pub fn list_on(
     config: &FsConfig,
     device: fn(&Path) -> Option<u64>,
 ) -> Listing {
+    let mut listing = walk(root, mode, config, device);
+    #[cfg(target_os = "linux")]
+    mounted_files(root, device(root), &mut listing);
+    listing.sort();
+    listing
+}
+
+/// The walk itself: what `ignore`'s walker comes by.
+fn walk(
+    root: &Path,
+    mode: ListMode,
+    config: &FsConfig,
+    device: fn(&Path) -> Option<u64>,
+) -> Listing {
+    let rules = Arc::new(Rules::new(root));
     let skipped: Arc<Mutex<Vec<Skipped>>> = Arc::default();
     let crossed: Arc<Mutex<Vec<Option<RelPath>>>> = Arc::default();
     let root_device = device(root);
@@ -78,26 +97,32 @@ pub fn list_on(
     let mut builder = WalkBuilder::new(root);
     builder
         .standard_filters(false)
-        .git_ignore(true)
-        .git_exclude(true)
-        .require_git(false)
         .follow_links(false)
         .threads(config.walk_threads);
     let filter_root = root.to_path_buf();
     let filter_skipped = Arc::clone(&skipped);
     let filter_crossed = Arc::clone(&crossed);
+    let filter_rules = Arc::clone(&rules);
     builder.filter_entry(move |entry| {
+        let is_dir = entry.file_type().is_some_and(|t| t.is_dir());
         if entry.depth() > 0
-            && entry.file_type().is_some_and(|t| t.is_dir())
-            && device(entry.path()) != root_device
+            && (is_dir || is_reported(entry))
+            && filter_rules.ignore(entry.path(), is_dir)
         {
+            return false;
+        }
+        if entry.depth() > 0 && is_dir && device(entry.path()) != root_device {
             filter_crossed
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .push(relative(&filter_root, entry.path()).ok());
             return false;
         }
-        keep(entry, &filter_root, &filter_skipped)
+        let keep = keep(entry, &filter_root, &filter_skipped);
+        if keep && is_dir {
+            filter_rules.queue(entry.path());
+        }
+        keep
     });
 
     let mut visitors = Visitors {
@@ -105,6 +130,7 @@ pub fn list_on(
         mode,
         max_files: config.max_files,
         files: &files,
+        rules: &rules,
         shared: &shared,
     };
     builder.build_parallel().visit(&mut visitors);
@@ -112,15 +138,13 @@ pub fn list_on(
     let mut listing = shared.into_inner().unwrap_or_else(PoisonError::into_inner);
     let skipped = mem::take(&mut *skipped.lock().unwrap_or_else(PoisonError::into_inner));
     listing.skipped = skipped;
+    listing.unknown_ignores = rules.unknown();
     for path in mem::take(&mut *crossed.lock().unwrap_or_else(PoisonError::into_inner)) {
         listing.record_unlisted(Unlisted {
             path,
             why: UnlistedReason::OtherFilesystem,
         });
     }
-    #[cfg(target_os = "linux")]
-    mounted_files(root, root_device, &mut listing);
-    listing.sort();
     listing
 }
 
@@ -213,6 +237,15 @@ fn has_build_file(dir: &Path) -> bool {
 /// UTF-8 is still listed, as a gap.
 fn is_indexed_name(name: &OsStr) -> bool {
     indexed_language_of_bytes(name.as_bytes()).is_some()
+}
+
+/// Whether a listing names `entry`, no directory, when no rule ignores it. The rules are asked
+/// about no other: most files of a tree are none of these.
+fn is_reported(entry: &DirEntry) -> bool {
+    let name = entry.file_name();
+    is_indexed_name(name)
+        || !entry.file_type().is_some_and(|t| t.is_file())
+        || is_other_source_name(&name.to_string_lossy())
 }
 
 /// The exclusion rule for the directory `dir` strictly below `root`; `None` to walk into it.
@@ -346,6 +379,7 @@ struct Visitors<'s> {
     mode: ListMode,
     max_files: usize,
     files: &'s AtomicUsize,
+    rules: &'s Rules,
     shared: &'s Mutex<Listing>,
 }
 
@@ -356,6 +390,7 @@ impl<'s> ParallelVisitorBuilder<'s> for Visitors<'s> {
             mode: self.mode,
             max_files: self.max_files,
             files: self.files,
+            rules: self.rules,
             shared: self.shared,
             local: Listing::default(),
         })
@@ -368,25 +403,26 @@ struct Visitor<'s> {
     mode: ListMode,
     max_files: usize,
     files: &'s AtomicUsize,
+    rules: &'s Rules,
     shared: &'s Mutex<Listing>,
     local: Listing,
 }
 
 impl Visitor<'_> {
-    /// A directory the rules admitted: recorded, and its `.gitignore` looked at, which the walker
-    /// reads but does not name when a rule ignores it.
+    /// A directory the rules admitted: recorded, and its own rules read, before the walker asks about
+    /// its entries.
     fn dir(&mut self, entry: &DirEntry) {
         if entry.depth() > 0
             && let Ok(path) = relative(self.root, entry.path())
         {
             self.local.dirs.push(path);
         }
-        let ignore = entry.path().join(".gitignore");
-        let indirect = fs::symlink_metadata(&ignore)
-            .is_ok_and(|meta| meta.is_symlink() || (meta.is_file() && meta.nlink() > 1));
-        if indirect && let Ok(path) = relative(self.root, &ignore) {
-            self.local.indirect_ignores.push(path);
-        }
+        let named = match self.rules.enter(entry.path()) {
+            IgnoreFile::Plain => return,
+            IgnoreFile::Link => &mut self.local.linked_ignores,
+            IgnoreFile::SecondName => &mut self.local.indirect_ignores,
+        };
+        named.extend(relative(self.root, &entry.path().join(".gitignore")));
     }
 
     fn gap(&mut self, path: Option<RelPath>, why: UnlistedReason) {
@@ -454,9 +490,6 @@ impl ParallelVisitor for Visitor<'_> {
                 }
                 WalkState::Continue
             }
-            // A malformed `.gitignore` line is skipped by the walker as Git skips it; only an I/O
-            // failure leaves part of the tree unseen.
-            Err(error) if error.io_error().is_none() => WalkState::Continue,
             Err(error) => {
                 let path: Option<PathBuf> = error_path(&error).map(Path::to_path_buf);
                 let path = path.and_then(|p| relative(self.root, &p).ok());
@@ -474,6 +507,7 @@ impl Drop for Visitor<'_> {
         shared.files.extend(local.files);
         shared.dirs.extend(local.dirs);
         shared.indirect_ignores.extend(local.indirect_ignores);
+        shared.linked_ignores.extend(local.linked_ignores);
         shared.unlisted_count = shared.unlisted_count.saturating_add(local.unlisted_count);
         shared.other_count = shared.other_count.saturating_add(local.other_count);
         let room =

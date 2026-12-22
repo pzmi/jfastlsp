@@ -1,0 +1,361 @@
+//! A worktree's ignore rules as Git reads them, for the walk (IDX-41).
+//!
+//! The patterns are parsed and matched by `ignore` ([`Gitignore`]); what is here is which files they
+//! come from and which file's count, in Git's order: the `.gitignore` nearest the path first, then
+//! those above it up to the root, then `$GIT_DIR/info/exclude`, and the first that has a match
+//! decides. A path below an ignored directory is never asked about, since the walk does not enter
+//! one. `ignore`'s own walk is not used for this. It follows a `.gitignore` that is a link, where Git
+//! from 2.32 reads no rules from it; it reads whatever the name leads to, without a bound; and it
+//! drops `info/exclude` where Git applies it, when the `.git` file's path is relative or its
+//! directory has no `commondir` (a submodule).
+//!
+//! A rule file is untrusted input (plan §11): at most [`MAX_BYTES`] of a regular file, opened
+//! without blocking, a `.gitignore` never through a link, and no more than [`MAX_HELD`] of all of them
+//! at a time. One Git would read and this does not (too long, one too many, a read that failed, a
+//! pattern of a `!` line that does not parse) could show what the files above it hide, so below it
+//! nothing those say counts: the listing holds more, never less, and says how many there were
+//! ([`Listing::unknown_ignores`](jfl_application::Listing::unknown_ignores)).
+//!
+//! Each rule file is read once per walk; one that changes meanwhile raises an event the watch hears.
+//!
+//! Pinned by: `tests/ignores.rs`, against the installed Git.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::ffi::OsString;
+use std::fs::{self, File};
+use std::io::Read as _;
+use std::os::unix::ffi::OsStrExt as _;
+use std::os::unix::fs::MetadataExt as _;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+
+use ignore::Match;
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
+use rustix::fs::{Mode, OFlags};
+use rustix::io::Errno;
+
+/// The longest file read here, `.git` and `commondir` included.
+const MAX_BYTES: u64 = 256 * 1024;
+
+/// The most bytes of ignore files whose rules one walk holds at a time. A matcher takes some 500
+/// times its file's length, so many files, each short enough, could take the daemon's memory.
+const MAX_HELD: u64 = 2 * MAX_BYTES;
+
+/// The rules of one worktree, for one walk by `ignore`'s parallel walker.
+///
+/// The walker visits a directory, asks its filter about each entry on the same thread, and queues
+/// those let through. So [`Rules::enter`] leaves the directory's rules to the thread, which takes no
+/// lock for a name, and a queued directory is in the shared map with what decides around it: rules are
+/// dropped once nothing below their directory is left to walk. The root's own are kept, and a
+/// directory with only those around it, as nearly all are, is not in the map: its lock, taken twice for
+/// every directory, made four threads 7 % slower. Were the walker to ask in another order, a name would
+/// find no rules and be listed.
+#[derive(Debug)]
+pub(crate) struct Rules {
+    /// `info/exclude`'s, which decide last.
+    outermost: Arc<Layer>,
+    /// What decides in the root, the first directory entered.
+    root: OnceLock<Arc<Layer>>,
+    /// What decides around each queued directory, where that is not `root` alone.
+    queued: Mutex<HashMap<OsString, Arc<Layer>>>,
+    /// How many `queued` holds. A directory's is counted before the walker can enter it.
+    queued_count: AtomicUsize,
+    /// The bytes of the files whose rules are held.
+    held: Arc<AtomicU64>,
+    /// How many files have rules that are not known.
+    unknown: AtomicU64,
+}
+
+/// The patterns that decide for a directory's entries, and those that decide when these do not match.
+#[derive(Debug)]
+struct Layer {
+    patterns: Gitignore,
+    outer: Option<Arc<Layer>>,
+    _held: Option<Held>,
+}
+
+/// A rule file's part of [`Rules::held`], given back when its rules are dropped.
+#[derive(Debug)]
+struct Held {
+    all: Arc<AtomicU64>,
+    bytes: u64,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.all.fetch_sub(self.bytes, Ordering::Relaxed);
+    }
+}
+
+/// The directory a walker's thread is in.
+struct Current {
+    /// Whose walk it is.
+    outermost: Arc<Layer>,
+    /// The directory's path, without a slash at its end.
+    dir: Vec<u8>,
+    layer: Arc<Layer>,
+}
+
+thread_local! {
+    static CURRENT: RefCell<Option<Current>> = const { RefCell::new(None) };
+}
+
+/// What a directory's `.gitignore` is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IgnoreFile {
+    /// Absent, or nothing with a second name.
+    Plain,
+    /// A symbolic link, which has no rules.
+    Link,
+    /// A file with a second name (a hard link).
+    SecondName,
+}
+
+/// What a rule file gave.
+enum Found {
+    /// Git reads no rules there.
+    Nothing,
+    Text(Vec<u8>),
+    /// Git may read rules there, and they are not known.
+    Unknown,
+}
+
+impl Rules {
+    pub(crate) fn new(root: &Path) -> Self {
+        let held = Arc::default();
+        let unknown = AtomicU64::new(0);
+        let exclude = common_dir(root).map(|dir| read(&dir.join("info/exclude"), OFlags::empty()));
+        let found = match exclude {
+            Some(read) => found(read),
+            None => Found::Nothing,
+        };
+        // Nothing decides after these, so unknown ones hide nothing.
+        let outermost = Layer::of(root, found, None, &held, &unknown);
+        Self {
+            outermost,
+            root: OnceLock::new(),
+            queued: Mutex::default(),
+            queued_count: AtomicUsize::new(0),
+            held,
+            unknown,
+        }
+    }
+
+    /// Reads the rules of `dir`, the root or a directory [`Rules::queue`] was told of, and makes it the
+    /// one this thread is in.
+    pub(crate) fn enter(&self, dir: &Path) -> IgnoreFile {
+        let file = dir.join(".gitignore");
+        // Most directories have none, and an open that finds nothing costs several times this stat. The
+        // open refuses a link all the same: one can take the file's place in between.
+        let (found, kind) = match fs::symlink_metadata(&file) {
+            Ok(meta) if meta.is_symlink() => (Found::Nothing, IgnoreFile::Link),
+            Ok(meta) if meta.is_file() => match read(&file, OFlags::NOFOLLOW) {
+                Err(Errno::LOOP) => (Found::Nothing, IgnoreFile::Link),
+                read if meta.nlink() > 1 => (found(read), IgnoreFile::SecondName),
+                read => (found(read), IgnoreFile::Plain),
+            },
+            Ok(_) => (Found::Nothing, IgnoreFile::Plain),
+            Err(error) => {
+                let error = Errno::from_io_error(&error).unwrap_or(Errno::IO);
+                (found(Err(error)), IgnoreFile::Plain)
+            }
+        };
+        let outer = self.outer(dir);
+        let layer = Layer::of(dir, found, Some(outer), &self.held, &self.unknown);
+        // Set once, by the root.
+        self.root.get_or_init(|| Arc::clone(&layer));
+        let dir = dir.as_os_str().as_bytes();
+        let current = Current {
+            outermost: Arc::clone(&self.outermost),
+            dir: dir.strip_suffix(b"/").unwrap_or(dir).to_vec(),
+            layer,
+        };
+        CURRENT.with(|at| at.replace(Some(current)));
+        kind
+    }
+
+    /// Whether `path`, in the directory this thread is in, is ignored.
+    pub(crate) fn ignore(&self, path: &Path, is_dir: bool) -> bool {
+        self.around(path, |innermost| {
+            let mut layer = Some(innermost);
+            while let Some(at) = layer {
+                match at.patterns.matched(path, is_dir) {
+                    Match::Ignore(_) => return true,
+                    Match::Whitelist(_) => return false,
+                    Match::None => layer = at.outer.as_ref(),
+                }
+            }
+            false
+        })
+        .unwrap_or(false)
+    }
+
+    /// Notes that the walk will enter `dir`, which is in the directory this thread is in.
+    pub(crate) fn queue(&self, dir: &Path) {
+        let around = self.around(dir, Arc::clone);
+        let around = around.unwrap_or_else(Layer::unknown);
+        if !self
+            .root
+            .get()
+            .is_some_and(|root| Arc::ptr_eq(&around, root))
+        {
+            let mut queued = self.queued();
+            queued.insert(dir.as_os_str().to_owned(), around);
+            self.queued_count.store(queued.len(), Ordering::Release);
+        }
+    }
+
+    /// What decides around `dir`.
+    fn outer(&self, dir: &Path) -> Arc<Layer> {
+        let queued = (self.queued_count.load(Ordering::Acquire) > 0).then(|| {
+            let mut queued = self.queued();
+            let around = queued.remove(dir.as_os_str());
+            self.queued_count.store(queued.len(), Ordering::Release);
+            around
+        });
+        let around = queued.flatten().or_else(|| self.root.get().cloned());
+        around.unwrap_or_else(|| Arc::clone(&self.outermost))
+    }
+
+    /// How many rule files Git may read have rules that are not known.
+    pub(crate) fn unknown(&self) -> u64 {
+        self.unknown.load(Ordering::Relaxed)
+    }
+
+    /// `ask` about what decides for `path`; `None` when this thread is not in its directory.
+    fn around<T>(&self, path: &Path, ask: impl FnOnce(&Arc<Layer>) -> T) -> Option<T> {
+        CURRENT.with_borrow(|at| {
+            let at = at.as_ref()?;
+            let name = path.as_os_str().as_bytes().strip_prefix(&*at.dir)?;
+            let within = name
+                .strip_prefix(b"/")
+                .is_some_and(|name| !name.contains(&b'/'));
+            (within && Arc::ptr_eq(&at.outermost, &self.outermost)).then(|| ask(&at.layer))
+        })
+    }
+
+    fn queued(&self) -> MutexGuard<'_, HashMap<OsString, Arc<Layer>>> {
+        self.queued.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Layer {
+    /// What decides in `dir`, whose rule file gave `found`, inside what `outer` decides.
+    fn of(
+        dir: &Path,
+        found: Found,
+        outer: Option<Arc<Self>>,
+        held: &Arc<AtomicU64>,
+        unknown: &AtomicU64,
+    ) -> Arc<Self> {
+        let known = match found {
+            Found::Nothing => Some((Gitignore::empty(), None)),
+            Found::Text(bytes) => {
+                hold(held, bytes.len()).and_then(|held| Some((patterns(dir, &bytes)?, Some(held))))
+            }
+            Found::Unknown => None,
+        };
+        let Some((patterns, held)) = known else {
+            unknown.fetch_add(1, Ordering::Relaxed);
+            return Self::unknown();
+        };
+        match outer {
+            Some(outer) if patterns.is_empty() => outer,
+            outer => Arc::new(Self {
+                patterns,
+                outer,
+                _held: held,
+            }),
+        }
+    }
+
+    /// Hides nothing, whatever the files above say.
+    fn unknown() -> Arc<Self> {
+        Arc::new(Self {
+            patterns: Gitignore::empty(),
+            outer: None,
+            _held: None,
+        })
+    }
+}
+
+/// `bytes` more of `all`, unless that is past [`MAX_HELD`].
+fn hold(all: &Arc<AtomicU64>, bytes: usize) -> Option<Held> {
+    let bytes = u64::try_from(bytes).ok()?;
+    let before = all.fetch_add(bytes, Ordering::Relaxed);
+    let held = Held {
+        all: Arc::clone(all),
+        bytes,
+    };
+    (before.saturating_add(bytes) <= MAX_HELD).then_some(held)
+}
+
+/// The patterns of a rule file's `bytes`, relative to `dir`; `None` when one that could show a file
+/// is not known.
+fn patterns(dir: &Path, bytes: &[u8]) -> Option<Gitignore> {
+    let mut builder = GitignoreBuilder::new(dir);
+    let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+    for line in bytes.split(|byte| *byte == b'\n') {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        let added =
+            std::str::from_utf8(line).is_ok_and(|line| builder.add_line(None, line).is_ok());
+        if !added && line.starts_with(b"!") {
+            return None;
+        }
+    }
+    builder.build().ok()
+}
+
+/// The file at `path`, opened with `flags` besides.
+fn read(path: &Path, flags: OFlags) -> rustix::io::Result<Found> {
+    let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC | flags;
+    let file = File::from(rustix::fs::open(path, flags, Mode::empty())?);
+    if !file.metadata().is_ok_and(|meta| meta.is_file()) {
+        return Ok(Found::Nothing);
+    }
+    let mut bytes = Vec::new();
+    let read = file.take(MAX_BYTES + 1).read_to_end(&mut bytes);
+    let whole = read.is_ok_and(|read| u64::try_from(read).is_ok_and(|read| read <= MAX_BYTES));
+    Ok(if whole {
+        Found::Text(bytes)
+    } else {
+        Found::Unknown
+    })
+}
+
+/// What `read` gave, a failure included: as in Git, a file that is not there or may not be read has no
+/// rules.
+fn found(read: rustix::io::Result<Found>) -> Found {
+    match read {
+        Ok(found) => found,
+        Err(Errno::NOENT | Errno::ACCESS | Errno::LOOP | Errno::NOTDIR) => Found::Nothing,
+        Err(_) => Found::Unknown,
+    }
+}
+
+/// The repository's common directory, where `info/exclude` is: `.git`, or for a linked worktree the
+/// one its `.git` file leads to.
+fn common_dir(root: &Path) -> Option<PathBuf> {
+    let git = root.join(".git");
+    let meta = fs::metadata(&git).ok()?;
+    if meta.is_dir() {
+        return Some(git);
+    }
+    let pointer = pointer(&git)?;
+    let git = root.join(pointer.strip_prefix("gitdir: ")?);
+    Some(match self::pointer(&git.join("commondir")) {
+        Some(common) => git.join(common),
+        None => git,
+    })
+}
+
+/// The first line of `file`.
+fn pointer(file: &Path) -> Option<String> {
+    let Ok(Found::Text(bytes)) = read(file, OFlags::empty()) else {
+        return None;
+    };
+    let text = std::str::from_utf8(&bytes).ok()?;
+    text.lines().next().map(str::to_owned)
+}

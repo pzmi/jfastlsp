@@ -1654,6 +1654,45 @@ fn should_carry_the_protocol_s_status_line_when_hover_is_asked_over_lsp() {
 }
 
 #[test]
+fn should_warn_once_and_answer_when_a_gitignore_is_too_long() {
+    // given: rules past what a listing reads, in one directory
+    use jfl_protocol::messages::{Symbols, SymbolsParams};
+    let daemons = Daemons::new();
+    let root = daemons.root().join("wt");
+    let long = vec![b'#'; 256 * 1024 + 1];
+    let files: [(&str, &[u8]); 2] = [("A.java", b"class A {}"), ("d/.gitignore", &long)];
+    let repo = jfl_testkit::fixtures::git::Repo::init(&root, &files).unwrap();
+    let mut proxy = daemons.proxy("symbols", None);
+    let mut ask = || {
+        let params = SymbolsParams {
+            worktree: DocumentUri::from(
+                jfl_domain::FileUri::from_path(&root.to_string_lossy()).unwrap(),
+            ),
+            query: "Added".to_owned(),
+            kind: None,
+            limit: None,
+            position_encoding: jfl_domain::PositionEncoding::Utf16,
+        };
+        match proxy.call::<Symbols>(params, BUDGET).unwrap().outcome {
+            Outcome::Result(symbols) => symbols.symbols.len(),
+            Outcome::Error(error) => panic!("not answered: {error:?}"),
+        }
+    };
+
+    // when: each file added has the view listed again
+    let mut found = vec![ask()];
+    for file in ["B.java", "C.java"] {
+        repo.write(file, b"class Added {}").unwrap();
+        found.push(ask());
+    }
+
+    // then
+    assert_eq!(found, [0, 1, 2]);
+    let log = fs::read_to_string(daemons.state.log_path()).unwrap();
+    assert_eq!(log, "jfl daemon: WARN ignore_rules_unknown files=1\n");
+}
+
+#[test]
 fn should_bind_the_worktree_s_view_through_the_probe_name_when_its_symbols_are_asked() {
     // given: the LSP fixture worktree with its shapes
     use jfl_composition::daemon::views::WORKSPACE_PROBE;

@@ -271,6 +271,8 @@ pub enum GitStep {
     Status,
     /// The tracked files (`ls-files`).
     LsFiles,
+    /// Which Git it is (`version`).
+    Version,
 }
 
 /// Why a `RepoProbe` call failed. The values carry no part of a path and no Git output (fnd §5
@@ -382,6 +384,18 @@ pub trait RepoProbe: Send + Sync {
     /// is remembered is checked before each use anyway. Nothing to drop by default.
     fn forget(&self, root: &FileUri) {
         let _ = root;
+    }
+
+    /// Whether this Git reads the rules of a `.gitignore` that is a symbolic link: it did before
+    /// 2.32. Asked only when a listing found one, which holds no such rules
+    /// ([`Listing::linked_ignores`](crate::source_tree::Listing::linked_ignores)). The default
+    /// cannot tell, and says it does: the view is then never complete.
+    fn follows_linked_ignores(
+        &self,
+        worktree: &Worktree,
+    ) -> impl Future<Output = Result<bool, RepoProbeError>> + Send {
+        let _ = worktree;
+        core::future::ready(Ok(true))
     }
 }
 
