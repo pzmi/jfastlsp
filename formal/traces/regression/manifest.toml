@@ -119,6 +119,16 @@ invariant = "allInvariants"
 max_steps = 12
 seed = "0x3"
 
+# LSP-10: requests that name no file, on an unchanged view, after a write, and without a watch.
+[traces.views-request-on-a-view]
+model = "views"
+main = "views"
+init = "init"
+step = "requestOnAView"
+invariant = "allInvariants"
+max_steps = 26
+seed = "0x3"
+
 # The daemon model's scenarios (FORMAL-04, doc/formal-models.md): scripted steps like the views
 # scenarios, each from an initial state with its pick fixed (`initClean`: no socket file;
 # `initStale`: one left by a crash). Replayed through the daemon driver (IDX-12,

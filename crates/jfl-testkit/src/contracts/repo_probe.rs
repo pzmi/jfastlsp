@@ -91,7 +91,7 @@ type Case<F> = fn(&F) -> Result<(), String>;
 
 /// Runs every case; an empty list is a pass.
 pub fn check<F: Factory>(factory: &F) -> Vec<Violation> {
-    let cases: [(&'static str, Case<F::Fixture>); 21] = [
+    let cases: [(&'static str, Case<F::Fixture>); 22] = [
         ("resolves_the_main_worktree", resolves_the_main_worktree),
         (
             "resolves_a_nested_linked_worktree_to_itself",
@@ -112,6 +112,10 @@ pub fn check<F: Factory>(factory: &F) -> Vec<Violation> {
         ("snapshot_sees_a_soft_reset", snapshot_sees_a_soft_reset),
         ("snapshot_sees_a_hard_reset", snapshot_sees_a_hard_reset),
         ("snapshot_sees_a_stash", snapshot_sees_a_stash),
+        (
+            "snapshot_sees_an_exclude_edit",
+            snapshot_sees_an_exclude_edit,
+        ),
         (
             "snapshot_of_each_worktree_is_its_own",
             snapshot_of_each_worktree_is_its_own,
@@ -217,6 +221,20 @@ fn parts(changed: &ChangedFiles) -> (Vec<&str>, Vec<&str>, Vec<&str>, u64) {
         names(&changed.untracked),
         changed.unrepresentable,
     )
+}
+
+/// `info/exclude` decides which files a listing holds and no watch covers it (LSP-10), in the
+/// main worktree and in a linked one, which shares it.
+fn snapshot_sees_an_exclude_edit<X: Fixture>(fx: &X) -> Result<(), String> {
+    let main = main_repo(fx)?;
+    fx.add_worktree("main", "main/.claude/worktrees/agent", "agent")?;
+    let agent = worktree(fx, "main/.claude/worktrees/agent")?;
+    moves(fx, &main, || {
+        fx.write("main/.git/info/exclude", b"generated/\n")
+    })?;
+    moves(fx, &agent, || {
+        fx.write("main/.git/info/exclude", b"generated/\nscratch/\n")
+    })
 }
 
 fn resolves_the_main_worktree<X: Fixture>(fx: &X) -> Result<(), String> {
@@ -542,6 +560,8 @@ mod tests {
         OuterRoot,
         /// Leaves the branch `HEAD` names (and `packed-refs`) out of the stat set.
         NoBranchRef,
+        /// Leaves `info/exclude` out of the stat set.
+        NoExclude,
         /// Rewrites the index on every query, as a `status` taking optional locks does.
         WritesIndex,
         /// Forgets the untracked files.
@@ -594,6 +614,9 @@ mod tests {
                 snapshot
                     .files
                     .retain(|f| !matches!(f.file, GitFile::Ref | GitFile::PackedRefs));
+            }
+            if K::DEFECT == Defect::NoExclude {
+                snapshot.files.retain(|f| f.file != GitFile::Exclude);
             }
             Ok(snapshot)
         }
@@ -736,6 +759,7 @@ mod tests {
     kind!(Sound, Defect::None);
     kind!(OuterRoot, Defect::OuterRoot);
     kind!(NoBranchRef, Defect::NoBranchRef);
+    kind!(NoExclude, Defect::NoExclude);
     kind!(WritesIndex, Defect::WritesIndex);
     kind!(NoUntracked, Defect::NoUntracked);
     kind!(EmptyForUnknownBase, Defect::EmptyForUnknownBase);
@@ -784,6 +808,18 @@ mod tests {
                 "snapshot_of_each_worktree_is_its_own",
             ]
         );
+    }
+
+    #[test]
+    fn should_fail_the_exclude_edit_when_the_stat_set_leaves_it_out() {
+        // given
+        let broken = PhantomData::<NoExclude>;
+
+        // when
+        let failed = failed(broken);
+
+        // then
+        assert_eq!(failed, ["snapshot_sees_an_exclude_edit"]);
     }
 
     #[test]

@@ -19,7 +19,7 @@
 //! Every type of the observation, nested ones included, has `deny_unknown_fields` and a derived
 //! `PartialEq` (IDX-09's obligation 9), so the comparison covers the whole model state.
 //!
-//! Five negative controls, each diverging where its fault first shows (the first two: plan
+//! Six negative controls, each diverging where its fault first shows (the first two: plan
 //! §7.1, publishing before the last summary is stored):
 //!
 //! - [`control`], the registered one: the registry is shown a store that lags the observed one
@@ -40,12 +40,15 @@
 //!   `reconcileStart`: step 8 of `views-rescan-during-a-settle`, whose rescan leaves another path.
 //!   Pinned by
 //!   tests/replay.rs::should_diverge_at_the_rescan_when_the_views_control_leaves_a_needed_path.
-//!
 //! - [`control_missing_the_remount`] (IDX-22): only the watch a view opened with reads its mount
 //!   table, so the watch re-established after an unmount misses the remount; the registry's view
 //!   stays watched where the model's watch is lost: step 9 (`mountNoticed`) of
 //!   `views-remount-inside-a-view`. Pinned by
 //!   tests/replay.rs::should_diverge_at_the_mount_notice_when_the_views_control_misses_the_remount.
+//! - [`control_view_request_without_cookie`] (LSP-10): a request on a view writes no cookie and
+//!   takes the watched view for unchanged; the registry's cookie is back where the model's is
+//!   queued: step 1 (`requestStart`) of `views-request-on-a-view`. Pinned by
+//!   tests/replay.rs::should_diverge_at_the_start_when_the_views_control_writes_no_cookie.
 //!
 //! A mount change (IDX-22) is the scripted watcher's: the path changes silently, the watch's
 //! mount table is marked changed, and no event of that view is delivered until `mountNoticed`,
@@ -247,7 +250,7 @@ pub struct ReadObs {
 pub struct RequestObs {
     /// `idle`, `waiting`, `pinned` or `done`.
     pub phase: String,
-    /// Its file.
+    /// Its file, or its view's name when it names none (LSP-10).
     pub path: String,
     /// The view it was bound to.
     pub view: String,
@@ -377,6 +380,8 @@ enum Fault {
     /// Only the watch a view opened with reads its mount table: a watch re-established after a
     /// loss misses every later mount change (IDX-22).
     MountsOnlyAtOpen,
+    /// A request on a view writes no cookie: its cookie is taken as back at once (LSP-10).
+    ViewRequestWithoutCookie,
 }
 
 type Registry = ViewRegistry<Disk, GitVer, Summary>;
@@ -861,27 +866,51 @@ impl ViewsDriver {
             .registry
             .request_start(id, &file, &disk, &git, stamp(self.watcher.next_seq))
             .map_err(refused)?;
-        let view = view_name(&started.view);
-        if started.write_cookie {
-            self.queue_cookie(&view, req);
+        self.started(req, &view_name(&started.view), started.write_cookie);
+        Ok(())
+    }
+
+    /// A request that names no file, on `view` (LSP-10).
+    fn request_start_on_view(
+        &mut self,
+        req: &str,
+        id: RequestId,
+        view: &str,
+    ) -> Result<(), StepError> {
+        let root = root_of(view).map_err(StepError::Harness)?;
+        let git = self.git(view);
+        let at = stamp(self.watcher.next_seq);
+        let started = self
+            .registry
+            .request_start_on_view(id, &root, &git, at)
+            .map_err(refused)?;
+        if self.fault == Fault::ViewRequestWithoutCookie && started.write_cookie {
+            self.registry
+                .deliver(Event::Cookie { id, at })
+                .map_err(refused)?;
+            self.started(req, view, false);
+            return Ok(());
         }
-        let files = self.restrict(&view);
+        self.started(req, view, started.write_cookie);
+        Ok(())
+    }
+
+    /// The driver's part of a request's start: its cookie queued, the disk at its sync point.
+    fn started(&mut self, req: &str, view: &str, write_cookie: bool) {
+        if write_cookie {
+            self.queue_cookie(view, req);
+        }
+        let files = self.restrict(view);
         self.records.insert(
             req.to_owned(),
             Records {
                 history: BTreeSet::from([files.clone()]),
                 sync_disk: files,
-                sync_head: self.tree.heads.get(&view).copied().unwrap_or_default(),
-                sync_git_index: self
-                    .tree
-                    .git_indexes
-                    .get(&view)
-                    .copied()
-                    .unwrap_or_default(),
+                sync_head: self.tree.heads.get(view).copied().unwrap_or_default(),
+                sync_git_index: self.tree.git_indexes.get(view).copied().unwrap_or_default(),
                 ..Records::default()
             },
         );
-        Ok(())
     }
 
     fn request_view(&self, id: RequestId) -> Result<String, StepError> {
@@ -1024,7 +1053,8 @@ impl ViewsDriver {
                         | Fault::PublishAtStart
                         | Fault::PartWithoutNeeded
                         | Fault::RescanLeavingNeeded
-                        | Fault::MountsOnlyAtOpen => None,
+                        | Fault::MountsOnlyAtOpen
+                        | Fault::ViewRequestWithoutCookie => None,
                     },
                 };
                 self.registry
@@ -1034,7 +1064,12 @@ impl ViewsDriver {
             }
             "requestStart" => {
                 let (name, id) = req()?;
-                self.request_start(&name, id, &path()?)
+                let path = path()?;
+                if VIEWS.iter().any(|(view, _)| *view == path) {
+                    self.request_start_on_view(&name, id, &path)
+                } else {
+                    self.request_start(&name, id, &path)
+                }
             }
             "requestRecookie" => {
                 let (name, id) = req()?;
@@ -1189,7 +1224,10 @@ impl ViewsDriver {
             };
         RequestObs {
             phase: phase.to_owned(),
-            path: model_path(&r.view, &r.path),
+            path: r
+                .path
+                .as_ref()
+                .map_or_else(|| view_name(&r.view), |p| model_path(&r.view, p)),
             view: view_name(&r.view),
             need_gen: int(r.need.0),
             cookie: cookie.to_owned(),
@@ -1302,4 +1340,11 @@ pub fn control_rescan_leaving_needed() -> Replayer {
 /// the model's lost its watch, so it diverges at the remount's `mountNoticed`.
 pub fn control_missing_the_remount() -> Replayer {
     Replayer::new(ViewsDriver::new(Fault::MountsOnlyAtOpen))
+}
+
+/// The sixth control (LSP-10): a request on a view writes no cookie, as a shell taking a watched
+/// view for an unchanged one would; its cookie is back where the model's is queued, so it diverges
+/// at that `requestStart`.
+pub fn control_view_request_without_cookie() -> Replayer {
+    Replayer::new(ViewsDriver::new(Fault::ViewRequestWithoutCookie))
 }

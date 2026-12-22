@@ -29,6 +29,11 @@
 //! soft limit at start (`jfl-composition`'s `daemon/limits.rs`, about 853 roots, unproven until
 //! `macos.yml` runs its platform test; plan §5.9).
 //!
+//! **A `.git` entry made or removed in a watched directory** is hinted as that directory
+//! ([`hinted_path`]): it changes whose files are below it. A nested root has no watch here (Linux),
+//! so its `.git` going away is hinted by nothing; the view service stats it (`ViewService::untold`).
+//! What does hold a watch is recorded and asked for after each scan ([`Hints::uncovered`]).
+//!
 //! Everything flows through a bounded, coalescing `jfl_application::hints` queue (no debounce
 //! timer, no unbounded channel). Access events are dropped (inotify reports every open, and the
 //! indexer's own reads would flood the queue), except a close after writing. The backend is asked
@@ -96,6 +101,7 @@ use jfl_application::BlockingPool;
 use jfl_application::hints::{HintQueue, HintSink, hint_queue};
 use jfl_application::source_tree::{
     Hint, HintSubject, Hints, RescanReason, SourceTreeError, WatchErrorKind, hint_excluded,
+    hinted_path,
 };
 use jfl_domain::RelPath;
 use notify::event::{AccessKind, AccessMode, CreateKind, ModifyKind, RemoveKind};
@@ -146,6 +152,30 @@ const MAX_PENDING_DIRS: usize = 4096;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The directories below the root that hold a watch, by path. A path stays while its directory
+/// is there; one that goes keeps its path, which no listing admits, until the next directory at
+/// that path is settled ([`settle`] forgets what the path stood for first). Every directory
+/// that comes to a watched one is hinted and so settled before its hint is handed out, so a path
+/// here and admitted by a listing is watched.
+type Covered = BTreeSet<Box<str>>;
+
+/// Forgets `dir` and every path below it.
+fn forget(covered: &mut Covered, dir: &str) {
+    // '0' follows '/': the range is exactly the paths that start with `dir/`.
+    let (from, to) = (format!("{dir}/"), format!("{dir}0"));
+    let gone: Vec<Box<str>> = covered
+        .range::<str, _>((
+            std::ops::Bound::Included(from.as_str()),
+            std::ops::Bound::Excluded(to.as_str()),
+        ))
+        .cloned()
+        .collect();
+    covered.remove(dir);
+    for path in gone {
+        covered.remove(&path);
+    }
 }
 
 /// New directories to watch before the next hint is handed out.
@@ -199,28 +229,44 @@ fn vanished(error: &notify::Error) -> bool {
 
 /// Watches what `pending` names: the directories the rules accept at and below each pending
 /// directory, or below the root, the whole tree on `walk_threads` threads
-/// ([`walk::watched_dirs`]). Returns every failure; the caller reports them.
+/// ([`walk::watched_dirs`]). `covered` follows: a pending directory is new at its path, so what was
+/// covered at or below it is another directory's. Returns every failure; the caller reports them.
 fn settle(
     watcher: &Mutex<RecommendedWatcher>,
+    covered: &Mutex<Covered>,
     root: &Path,
     pending: Pending,
     walk_threads: usize,
 ) -> Vec<WatchErrorKind> {
+    let pending_all = pending.everything;
     let starts: Vec<PathBuf> = if pending.everything {
         vec![root.to_path_buf()]
     } else {
         pending.dirs.into_iter().collect()
     };
     let mut failures = Vec::new();
+    let below = |dir: &Path| Some(Box::<str>::from(dir.strip_prefix(root).ok()?.to_str()?));
+    if pending_all {
+        lock(covered).clear();
+    }
     for start in starts {
+        if let Some(path) = below(&start) {
+            forget(&mut lock(covered), &path);
+        }
         let (dirs, unreadable) = walk::watched_dirs(root, &start, walk_threads);
         failures.extend(read_failures(&unreadable));
         let mut watcher = lock(watcher);
         for dir in dirs {
-            if let Err(error) = watcher.watch(&dir, RecursiveMode::NonRecursive)
-                && !vanished(&error)
-            {
-                failures.push(kind(&error));
+            match watcher.watch(&dir, RecursiveMode::NonRecursive) {
+                Ok(()) => {
+                    if let Some(path) = below(&dir) {
+                        lock(covered).insert(path);
+                    }
+                }
+                // Gone between the walk and the watch: not covered, though nothing would follow
+                // from saying so, since the next directory at the path is settled as new.
+                Err(error) if vanished(&error) => {}
+                Err(error) => failures.push(kind(&error)),
             }
         }
     }
@@ -313,6 +359,8 @@ impl notify::EventHandler for Handler {
                 self.sink.rescan(RescanReason::Unnamed);
                 continue;
             };
+            // A nested root made or unmade is its directory's change (LSP-10).
+            let relative = hinted_path(relative);
             if hint_excluded(&relative, subject) {
                 continue;
             }
@@ -342,6 +390,7 @@ pub struct FsWatch<P> {
     sink: HintSink,
     pending: Arc<Mutex<Pending>>,
     watcher: Arc<Mutex<RecommendedWatcher>>,
+    covered: Arc<Mutex<Covered>>,
     root: Arc<PathBuf>,
     walk_threads: usize,
     /// The mount table, polled after each hint is taken and before it is handed out (Linux;
@@ -495,10 +544,11 @@ impl<P: BlockingPool + Clone> FsWatch<P> {
             }
             if let Some(pending) = self.settle_first().cloned() {
                 let (watcher, root) = (Arc::clone(&self.watcher), Arc::clone(&self.root));
+                let covered = Arc::clone(&self.covered);
                 let walk_threads = self.walk_threads;
                 let failures = self
                     .pool
-                    .run(move || settle(&watcher, &root, pending, walk_threads))
+                    .run(move || settle(&watcher, &covered, &root, pending, walk_threads))
                     .await
                     .unwrap_or_else(|_| vec![WatchErrorKind::Other]);
                 self.settling = None;
@@ -535,7 +585,13 @@ impl<P: BlockingPool + Clone> Hints for FsWatch<P> {
             }
             if self.settle_first().is_some() {
                 let pending = self.settling.take().unwrap_or_default();
-                let failures = settle(&self.watcher, &self.root, pending, self.walk_threads);
+                let failures = settle(
+                    &self.watcher,
+                    &self.covered,
+                    &self.root,
+                    pending,
+                    self.walk_threads,
+                );
                 self.report(&failures);
                 continue;
             }
@@ -555,6 +611,18 @@ impl<P: BlockingPool + Clone> Hints for FsWatch<P> {
 
     fn next(&mut self) -> impl Future<Output = Option<Hint>> + Send {
         self.take(true)
+    }
+
+    /// What holds no watch of its own; none under FSEvents, whose one stream covers the tree.
+    fn uncovered(&self, dirs: &[RelPath]) -> Vec<RelPath> {
+        if !PER_DIRECTORY {
+            return Vec::new();
+        }
+        let covered = lock(&self.covered);
+        dirs.iter()
+            .filter(|dir| !covered.contains(dir.as_str()))
+            .cloned()
+            .collect()
     }
 }
 
@@ -598,10 +666,12 @@ pub fn watch<P>(
     };
     let mut watcher = RecommendedWatcher::new(handler, config())
         .map_err(|e| SourceTreeError::WatchFailed(kind(&e)))?;
+    let covered: Arc<Mutex<Covered>> = Arc::default();
     let failures = if PER_DIRECTORY {
         let watcher = Mutex::new(watcher);
         let failures = settle(
             &watcher,
+            &covered,
             root,
             Pending {
                 everything: true,
@@ -629,6 +699,7 @@ pub fn watch<P>(
         sink,
         pending,
         watcher: Arc::new(Mutex::new(watcher)),
+        covered,
         root: Arc::new(root.to_path_buf()),
         walk_threads,
         #[cfg(target_os = "linux")]
@@ -666,6 +737,28 @@ mod tests {
             reasons: RescanReasons::of(reason),
             dropped,
         }))
+    }
+
+    #[test]
+    fn should_forget_what_was_covered_when_the_whole_tree_is_watched_again() {
+        // given: a directory covered once and gone since, its removal lost in an overflow
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let (handler, _queue) = handler(8);
+        let watcher = Mutex::new(RecommendedWatcher::new(handler, config()).unwrap());
+        let covered = Mutex::new(Covered::from(["gone".into(), "gone/below".into()]));
+        let everything = Pending {
+            everything: true,
+            ..Pending::default()
+        };
+
+        // when
+        let failures = settle(&watcher, &covered, root, everything, 1);
+
+        // then
+        assert_eq!(failures, []);
+        let covered = covered.into_inner().unwrap();
+        assert!(covered.contains("src"));
+        assert!(!covered.contains("gone") && !covered.contains("gone/below"));
     }
 
     #[test]

@@ -17,8 +17,8 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use jfl_application::source_tree::{
-    Exclusion, FsKind, Hint, Hints, ListMode, Listing, RescanReason, Skipped, SourceTree,
-    SourceTreeError, UnlistedReason, cookie_name,
+    Exclusion, FileStat, FsKind, Hint, Hints, Links, ListMode, Listing, RescanReason, Skipped,
+    SourceTree, SourceTreeError, UnlistedReason, cookie_name,
 };
 use jfl_domain::{FileUri, RelPath};
 
@@ -110,7 +110,7 @@ pub fn check<F: Factory>(factory: &F) -> Vec<Violation> {
 
 /// Runs every case, waiting at most `hint_deadline` for each awaited hint.
 pub fn check_with<F: Factory>(factory: &F, hint_deadline: Duration) -> Vec<Violation> {
-    let cases: [(&'static str, Run<F>); 25] = [
+    let cases: [(&'static str, Run<F>); 30] = [
         ("lists_java_files_once", Run::Plain(lists_java_files_once)),
         (
             "counts_other_jvm_sources",
@@ -157,6 +157,23 @@ pub fn check_with<F: Factory>(factory: &F, hint_deadline: Duration) -> Vec<Viola
         (
             "watch_hints_a_dotted_directory_move",
             Run::Hints(watch_hints_a_dotted_directory_move),
+        ),
+        (
+            "watch_hints_a_directory_made_a_repository",
+            Run::Hints(watch_hints_a_directory_made_a_repository),
+        ),
+        (
+            "watch_hears_what_it_covers",
+            Run::Hints(watch_hears_what_it_covers),
+        ),
+        ("stats_a_batch", Run::Plain(stats_a_batch)),
+        (
+            "lists_the_directories_it_reads",
+            Run::Plain(lists_the_directories_it_reads),
+        ),
+        (
+            "names_an_indirect_gitignore",
+            Run::Plain(names_an_indirect_gitignore),
         ),
         (
             "watch_hints_a_new_dotted_directory",
@@ -741,6 +758,178 @@ fn watch_leaves_out_agent_worktrees<F: Factory>(
     Ok(())
 }
 
+/// `git init` in a directory changes only its `.git`, and makes its files another view's: the
+/// directory is hinted (LSP-10).
+fn watch_hints_a_directory_made_a_repository<F: Factory>(
+    factory: &F,
+    deadline: Duration,
+    take: Take,
+) -> Result<(), String> {
+    let fx = factory.fixture(ROOMY)?;
+    fx.write("sub/X.java", b"class X {}")?;
+    let mut watch = block_on(fx.tree().watch(fx.root())).map_err(|e| format!("watch: {e}"))?;
+    fx.mkdir("sub/.git")?;
+    let (seen, ok) = hints_until(
+        &mut watch,
+        take,
+        deadline,
+        "a hint for sub or a rescan",
+        |h| names_or_rescans(h, "sub"),
+    );
+    if !ok {
+        return Err(format!("no hint for sub and no rescan; saw {seen:?}"));
+    }
+    Ok(())
+}
+
+/// A directory the watch says it covers hints a write in it: an ordinary one, one made since, and a
+/// build's output or a nested root if it is covered at all. The first two have to be covered, or
+/// no answer would ever be complete (LSP-10).
+fn watch_hears_what_it_covers<F: Factory>(
+    factory: &F,
+    deadline: Duration,
+    take: Take,
+) -> Result<(), String> {
+    let fx = factory.fixture(ROOMY)?;
+    fx.write("pom.xml", b"<project/>")?;
+    fx.write(".gitignore", b"ignored/\n")?;
+    for dir in ["w", "ignored", "build/gen", "nested/.git", "gone/below"] {
+        fx.mkdir(dir)?;
+    }
+    let mut watch = block_on(fx.tree().watch(fx.root())).map_err(|e| format!("watch: {e}"))?;
+    // A directory made anew where one was: what the old one's coverage said is nothing of it.
+    fx.remove("gone")?;
+    fx.write("gone/.git", b"gitdir: /elsewhere")?;
+    fx.mkdir("gone/below")?;
+    fx.mkdir("new/deep")?;
+    fx.write("w/Seen.java", b"class Seen {}")?;
+    let (seen, ok) = hints_until(&mut watch, take, deadline, "a hint for w/Seen.java", |h| {
+        names_or_rescans(h, "w/Seen.java")
+    });
+    if !ok {
+        return Err(format!("no hint for w/Seen.java; saw {seen:?}"));
+    }
+    let dirs = [
+        "w",
+        "ignored",
+        "new/deep",
+        "build/gen",
+        "nested",
+        "gone/below",
+    ];
+    let asked = dirs.iter().map(|d| rel(d)).collect::<Result<Vec<_>, _>>()?;
+    let uncovered = watch.uncovered(&asked);
+    for (n, dir) in asked.iter().enumerate() {
+        if uncovered.contains(dir) {
+            if n < 3 {
+                return Err(format!("{dir} is not covered: {uncovered:?}"));
+            }
+            continue;
+        }
+        let file = format!("{dir}/New.java");
+        fx.write(&file, b"class New {}")?;
+        let (seen, ok) = hints_until(&mut watch, take, deadline, "a hint in it", |h| {
+            names_or_rescans(h, &file)
+        });
+        if !ok {
+            return Err(format!(
+                "{dir} is covered and {file} was not hinted; saw {seen:?}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Whatever is there is stat'ed, in the order asked: a file, a directory, a link itself or what it
+/// leads to, and nothing for what is missing or a link leads nowhere to.
+fn stats_a_batch<F: Factory>(factory: &F, _: Duration) -> Result<(), String> {
+    let fx = factory.fixture(ROOMY)?;
+    fx.write("d/A.java", b"class A {}")?;
+    fx.link_inside("L.java", "d/A.java")?;
+    fx.link_inside("Dangling.java", "d/Missing.java")?;
+    fx.link_inside("Loop.java", "Loop.java")?;
+    let names = [
+        "d/A.java",
+        "d",
+        "L.java",
+        "Dangling.java",
+        "Loop.java",
+        "d/None.java",
+    ];
+    let paths = names
+        .iter()
+        .map(|p| rel(p))
+        .collect::<Result<Vec<_>, _>>()?;
+    let file = block_on(fx.tree().stat(fx.root(), &rel("d/A.java")?)).map_err(|e| e.to_string())?;
+    let mut found = Vec::new();
+    for links in [Links::Keep, Links::Follow] {
+        let stats = block_on(fx.tree().stat_batch(fx.root(), paths.clone(), links));
+        let stats: Vec<Option<FileStat>> = stats
+            .into_iter()
+            .collect::<Result<_, _>>()
+            .map_err(|e| format!("{links:?}: {e}"))?;
+        found.push(stats);
+    }
+    let there = |stats: &[Option<FileStat>]| stats.iter().map(Option::is_some).collect::<Vec<_>>();
+    let is_file = |stats: &[Option<FileStat>], n: usize| stats.get(n) == Some(&Some(file));
+    let [keep, follow] = found.as_slice() else {
+        return Err("two batches".to_owned());
+    };
+    if there(keep) != [true, true, true, true, true, false]
+        || there(follow) != [true, true, true, false, false, false]
+    {
+        return Err(format!("kept {keep:?}, followed {follow:?}"));
+    }
+    if !is_file(keep, 0) || !is_file(follow, 0) || !is_file(follow, 2) || is_file(keep, 2) {
+        return Err(format!(
+            "not the file's stat {file:?}: {keep:?}, {follow:?}"
+        ));
+    }
+    Ok(())
+}
+
+/// Every directory read, an empty one too, and none the rules or an ignore file leave out.
+fn lists_the_directories_it_reads<F: Factory>(factory: &F, _: Duration) -> Result<(), String> {
+    let fx = factory.fixture(ROOMY)?;
+    fx.write("pom.xml", b"<project/>")?;
+    fx.write(".gitignore", b"ignored/\n")?;
+    fx.write("a/b/A.java", b"class A {}")?;
+    for dir in [
+        "empty",
+        "ignored/x",
+        "build/gen",
+        "nested/.git",
+        ".claude/worktrees/w",
+    ] {
+        fx.mkdir(dir)?;
+    }
+    let listing = list(&fx, ListMode::Paths)?;
+    let dirs: Vec<&str> = listing.dirs.iter().map(RelPath::as_str).collect();
+    if dirs != [".claude", "a", "a/b", "empty"] {
+        return Err(format!("directories {dirs:?}"));
+    }
+    Ok(())
+}
+
+/// A `.gitignore` that is a link is named, one that is a plain file is not.
+fn names_an_indirect_gitignore<F: Factory>(factory: &F, _: Duration) -> Result<(), String> {
+    let fx = factory.fixture(ROOMY)?;
+    fx.write("rules.txt", b"Skip.java\n")?;
+    fx.write("plain/.gitignore", b"Other.java\n")?;
+    fx.write("linked/Skip.java", b"class Skip {}")?;
+    fx.link_inside("linked/.gitignore", "rules.txt")?;
+    let listing = list(&fx, ListMode::Paths)?;
+    let named: Vec<&str> = listing
+        .indirect_ignores
+        .iter()
+        .map(RelPath::as_str)
+        .collect();
+    if named != ["linked/.gitignore"] {
+        return Err(format!("indirect ignore files {named:?}"));
+    }
+    expect_files(&listing, &[])
+}
+
 /// Whether `hint` names `path` or asks for a rescan.
 fn names_or_rescans(hint: &Hint, path: &str) -> bool {
     match hint {
@@ -969,7 +1158,7 @@ mod tests {
     use std::collections::HashMap;
     use std::sync::Mutex;
 
-    use jfl_application::source_tree::{FileStat, ReadBytes, Rescan, RescanReasons, is_cookie};
+    use jfl_application::source_tree::{ReadBytes, Rescan, RescanReasons, is_cookie};
 
     use super::*;
     use crate::fakes::source_tree::{FakeSourceTree, FakeWatch};
@@ -1011,8 +1200,7 @@ mod tests {
             self.fake.link(path, true)
         }
         fn link_inside(&self, path: &str, target: &str) -> Result<(), String> {
-            let to_dir = !target.ends_with(".java") && !target.ends_with(".txt");
-            self.fake.link(path, to_dir)
+            self.fake.link_to(path, target)
         }
         fn non_utf8_java(&self, dir: &str) -> Result<NonUtf8Name, String> {
             self.fake.non_utf8_java(dir).map(|()| NonUtf8Name::Written)
@@ -1093,6 +1281,14 @@ mod tests {
                 path: &RelPath,
             ) -> Result<FileStat, SourceTreeError> {
                 self.0.stat(root, path).await
+            }
+            async fn stat_batch(
+                &self,
+                root: &FileUri,
+                paths: Vec<RelPath>,
+                links: Links,
+            ) -> Vec<Result<Option<FileStat>, SourceTreeError>> {
+                self.0.stat_batch(root, paths, links).await
             }
         };
         (watch) => {
@@ -1222,6 +1418,10 @@ mod tests {
     }
 
     impl Hints for Deaf {
+        /// Says it hears everything.
+        fn uncovered(&self, _: &[RelPath]) -> Vec<RelPath> {
+            Vec::new()
+        }
         fn try_next(&mut self) -> Option<Hint> {
             self.queue.try_next()
         }
@@ -1252,6 +1452,9 @@ mod tests {
     struct ReadyDeaf(FakeWatch);
 
     impl Hints for ReadyDeaf {
+        fn uncovered(&self, dirs: &[RelPath]) -> Vec<RelPath> {
+            self.0.uncovered(dirs)
+        }
         fn try_next(&mut self) -> Option<Hint> {
             self.0.try_next()
         }
@@ -1277,6 +1480,9 @@ mod tests {
     struct NoRescan(FakeWatch);
 
     impl Hints for NoRescan {
+        fn uncovered(&self, dirs: &[RelPath]) -> Vec<RelPath> {
+            self.0.uncovered(dirs)
+        }
         fn try_next(&mut self) -> Option<Hint> {
             loop {
                 match self.0.try_next()? {
@@ -1316,6 +1522,9 @@ mod tests {
     struct Leaks(FakeWatch, bool);
 
     impl Hints for Leaks {
+        fn uncovered(&self, dirs: &[RelPath]) -> Vec<RelPath> {
+            self.0.uncovered(dirs)
+        }
         fn try_next(&mut self) -> Option<Hint> {
             if !self.1 {
                 self.1 = true;
@@ -1335,6 +1544,14 @@ mod tests {
 
     impl SourceTree for LeakyWatch {
         type Watch = Leaks;
+        async fn stat_batch(
+            &self,
+            root: &FileUri,
+            paths: Vec<RelPath>,
+            links: Links,
+        ) -> Vec<Result<Option<FileStat>, SourceTreeError>> {
+            self.0.stat_batch(root, paths, links).await
+        }
         async fn list(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
             self.0.list(root, mode).await
         }
@@ -1379,6 +1596,9 @@ mod tests {
     }
 
     impl<R: Filter> Hints for Filtered<R> {
+        fn uncovered(&self, dirs: &[RelPath]) -> Vec<RelPath> {
+            self.0.uncovered(dirs)
+        }
         fn try_next(&mut self) -> Option<Hint> {
             loop {
                 let hint = self.0.try_next()?;
@@ -1472,6 +1692,9 @@ mod tests {
     struct AllRescans(FakeWatch);
 
     impl Hints for AllRescans {
+        fn uncovered(&self, dirs: &[RelPath]) -> Vec<RelPath> {
+            self.0.uncovered(dirs)
+        }
         fn try_next(&mut self) -> Option<Hint> {
             self.0.try_next().map(|hint| match hint {
                 Hint::Changed(_) => Hint::Rescan(Rescan {
@@ -1550,6 +1773,9 @@ mod tests {
     }
 
     impl Hints for InterleavedWatch {
+        fn uncovered(&self, dirs: &[RelPath]) -> Vec<RelPath> {
+            self.backend.uncovered(dirs)
+        }
         fn try_next(&mut self) -> Option<Hint> {
             for _ in 0..(self.pace)(self.takes) {
                 match self.backend.try_next() {
@@ -1571,6 +1797,14 @@ mod tests {
 
     impl SourceTree for Interleaved {
         type Watch = InterleavedWatch;
+        async fn stat_batch(
+            &self,
+            root: &FileUri,
+            paths: Vec<RelPath>,
+            links: Links,
+        ) -> Vec<Result<Option<FileStat>, SourceTreeError>> {
+            self.fake.stat_batch(root, paths, links).await
+        }
         async fn list(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
             self.fake.list(root, mode).await
         }
@@ -1687,6 +1921,9 @@ mod tests {
     struct Misnames(FakeWatch);
 
     impl Hints for Misnames {
+        fn uncovered(&self, dirs: &[RelPath]) -> Vec<RelPath> {
+            self.0.uncovered(dirs)
+        }
         fn try_next(&mut self) -> Option<Hint> {
             self.0.try_next().map(|hint| match hint {
                 Hint::Rescan(rescan) => Hint::Rescan(Rescan {
@@ -1783,7 +2020,13 @@ mod tests {
         let failed = suite_on_broken();
 
         // then
-        assert_eq!(failed, ["watch_watches_a_new_directory_before_its_hint"]);
+        assert_eq!(
+            failed,
+            [
+                "watch_hears_what_it_covers",
+                "watch_watches_a_new_directory_before_its_hint"
+            ]
+        );
     }
 
     #[test]
@@ -1957,6 +2200,8 @@ mod tests {
                 "watch_reports_queue_full",
                 "watch_leaves_out_agent_worktrees",
                 "watch_hints_a_dotted_directory_move",
+                "watch_hints_a_directory_made_a_repository",
+                "watch_hears_what_it_covers",
                 "watch_hints_a_new_dotted_directory",
                 "watch_watches_a_new_directory_before_its_hint",
                 "cookie_follows_earlier_changes",
@@ -1981,6 +2226,8 @@ mod tests {
                 "watch_reports_queue_full",
                 "watch_leaves_out_agent_worktrees",
                 "watch_hints_a_dotted_directory_move",
+                "watch_hints_a_directory_made_a_repository",
+                "watch_hears_what_it_covers",
                 "watch_hints_a_new_dotted_directory",
                 "watch_watches_a_new_directory_before_its_hint",
                 "cookie_follows_earlier_changes",

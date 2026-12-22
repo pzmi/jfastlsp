@@ -22,8 +22,8 @@
 use std::path::{Path, PathBuf};
 
 use jfl_application::source_tree::{
-    FileStat, FsKind, ListMode, Listing, MTime, ReadBytes, SourceTree, SourceTreeError, is_cookie,
-    is_cookie_name,
+    FileStat, FsKind, Links, ListMode, Listing, MTime, ReadBytes, SourceTree, SourceTreeError,
+    is_cookie, is_cookie_name,
 };
 use jfl_application::{BlockingPool, DEFAULT_HINT_CAPACITY};
 use jfl_domain::{FileUri, RelPath};
@@ -149,6 +149,26 @@ impl<P: BlockingPool + Clone> SourceTree for FsSourceTree<P> {
         self.pool
             .run(move || file::stat(&root_dir(&root)?, &path))
             .await?
+    }
+
+    async fn stat_batch(
+        &self,
+        root: &FileUri,
+        paths: Vec<RelPath>,
+        links: Links,
+    ) -> Vec<Result<Option<FileStat>, SourceTreeError>> {
+        let root = root.clone();
+        let asked = paths.len();
+        self.pool
+            .run(move || {
+                let root = Path::new(root.path());
+                paths
+                    .iter()
+                    .map(|path| file::stat_any(root, path, links))
+                    .collect()
+            })
+            .await
+            .unwrap_or_else(|_| vec![Err(SourceTreeError::Interrupted); asked])
     }
 
     async fn prefetch(&self, root: &FileUri, paths: &[RelPath], limit: usize) {

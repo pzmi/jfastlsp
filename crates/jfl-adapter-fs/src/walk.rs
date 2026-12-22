@@ -25,6 +25,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::mem;
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -52,7 +53,6 @@ pub fn list(root: &Path, mode: ListMode, config: &FsConfig) -> Listing {
 
 /// The device `path` lives on, links not followed.
 fn device_of(path: &Path) -> Option<u64> {
-    use std::os::unix::fs::MetadataExt as _;
     fs::symlink_metadata(path).ok().map(|meta| meta.dev())
 }
 
@@ -118,15 +118,74 @@ pub fn list_on(
             why: UnlistedReason::OtherFilesystem,
         });
     }
+    #[cfg(target_os = "linux")]
+    mounted_files(root, root_device, &mut listing);
     listing.sort();
     listing
 }
 
+/// Records every mount point below `root` that is no directory: in [`Listing::mounted`] on the root's
+/// own device, else as a gap, as a directory on another device is. A `.gitignore` among them is an
+/// indirect ignore file. A mount table that cannot be read is a gap too. The table is read after
+/// the walk: a mount made during it changes the table the watch polls, which is a lost watch.
+///
+/// Pinned by: `crates/jfl-composition/tests/mounts.rs`'s `should_hear_*_mounted_*` (they mount).
+#[cfg(target_os = "linux")]
+fn mounted_files(root: &Path, root_device: Option<u64>, listing: &mut Listing) {
+    let real = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let Ok(mounts) = crate::mounts::read_bearing(&real) else {
+        listing.record_unlisted(Unlisted {
+            path: None,
+            why: UnlistedReason::Unreadable,
+        });
+        return;
+    };
+    let mut points: Vec<PathBuf> = mounts.into_iter().map(|m| m.point).collect();
+    points.sort_unstable();
+    points.dedup();
+    for point in points {
+        if point == real || !point.starts_with(&real) {
+            continue;
+        }
+        let Ok(meta) = fs::symlink_metadata(&point) else {
+            continue;
+        };
+        if meta.is_dir() {
+            continue;
+        }
+        match relative(&real, &point) {
+            Ok(path) if Some(meta.dev()) == root_device => {
+                if path.file_name() == ".gitignore" {
+                    listing.indirect_ignores.push(path);
+                } else {
+                    listing.mounted.push(path);
+                }
+            }
+            path => listing.record_unlisted(Unlisted {
+                path: path.ok(),
+                why: UnlistedReason::OtherFilesystem,
+            }),
+        }
+    }
+    listing.indirect_ignores.sort_unstable();
+    listing.indirect_ignores.dedup();
+}
+
 /// The path of `path` under `root`, when it is a valid [`RelPath`].
 fn relative(root: &Path, path: &Path) -> Result<RelPath, UnlistedReason> {
-    let below = path
-        .strip_prefix(root)
-        .map_err(|_| UnlistedReason::Unreadable)?;
+    // The walker joins names onto the root, so the root's bytes and a slash come first: comparing
+    // them costs a fraction of `strip_prefix`, which parses both paths' components.
+    let bytes = path.as_os_str().as_bytes();
+    let joined = bytes
+        .strip_prefix(root.as_os_str().as_bytes())
+        .and_then(|rest| rest.strip_prefix(b"/"));
+    let below = match joined {
+        Some(rest) => OsStr::from_bytes(rest),
+        None => path
+            .strip_prefix(root)
+            .map_err(|_| UnlistedReason::Unreadable)?
+            .as_os_str(),
+    };
     let text = below.to_str().ok_or(UnlistedReason::NonUtf8Name)?;
     RelPath::new(text).map_err(|error| match error {
         jfl_domain::PathError::TooLong { .. } => UnlistedReason::PathTooLong,
@@ -314,6 +373,22 @@ struct Visitor<'s> {
 }
 
 impl Visitor<'_> {
+    /// A directory the rules admitted: recorded, and its `.gitignore` looked at, which the walker
+    /// reads but does not name when a rule ignores it.
+    fn dir(&mut self, entry: &DirEntry) {
+        if entry.depth() > 0
+            && let Ok(path) = relative(self.root, entry.path())
+        {
+            self.local.dirs.push(path);
+        }
+        let ignore = entry.path().join(".gitignore");
+        let indirect = fs::symlink_metadata(&ignore)
+            .is_ok_and(|meta| meta.is_symlink() || (meta.is_file() && meta.nlink() > 1));
+        if indirect && let Ok(path) = relative(self.root, &ignore) {
+            self.local.indirect_ignores.push(path);
+        }
+    }
+
     fn gap(&mut self, path: Option<RelPath>, why: UnlistedReason) {
         self.local.record_unlisted(Unlisted { path, why });
     }
@@ -365,6 +440,10 @@ impl ParallelVisitor for Visitor<'_> {
     fn visit(&mut self, entry: Result<DirEntry, ignore::Error>) -> WalkState {
         match entry {
             Ok(entry) => {
+                if entry.file_type().is_some_and(|t| t.is_dir()) {
+                    self.dir(&entry);
+                    return WalkState::Continue;
+                }
                 let is_file = entry.file_type().is_some_and(|t| t.is_file());
                 if is_file && is_indexed_name(entry.file_name()) {
                     return self.file(&entry);
@@ -393,6 +472,8 @@ impl Drop for Visitor<'_> {
         let local = mem::take(&mut self.local);
         let mut shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
         shared.files.extend(local.files);
+        shared.dirs.extend(local.dirs);
+        shared.indirect_ignores.extend(local.indirect_ignores);
         shared.unlisted_count = shared.unlisted_count.saturating_add(local.unlisted_count);
         shared.other_count = shared.other_count.saturating_add(local.other_count);
         let room =

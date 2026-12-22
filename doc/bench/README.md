@@ -830,9 +830,9 @@ worktree rows four), large two (its worktree rows one). `doc/eval/m1.md` holds t
 | freshness, edited file, p50 / p95 | 1.8 / 3.0 ms | 2.4 / 2.9 ms | 3.5 / 4.7 ms |
 | freshness, another file, p50 / p95 | 2.0 / 3.2 ms | 2.4 / 4.8 ms | 3.3 / 4.1 ms |
 
-- **`workspace/symbol` is a rescan.** A query that matches nothing takes 72 ms on medium, as long as a
-  listing of the tree: the request binds a name that is never in the index, so it always asks for a
-  new generation (LSP-10).
+- **`workspace/symbol` was a rescan** (until LSP-10, below). A query that matches nothing takes 72 ms on
+  medium, as long as a listing of the tree: the request binds a name that is never in the index, so it
+  always asks for a new generation (LSP-10).
 - **A worktree cost its own copy of the index in memory** here, at the same commit too: the store
   shares summaries on disk, not decoded. Since IDX-29 the views share them in memory (the next section).
 - Three earlier medium runs, before the suite waited for the settle, timed definitions during it:
@@ -943,6 +943,56 @@ is probably noise; that is not shown. Every figure is within the 100 ms budget.
 The whole-index times are the loaded machine's (4.6 to 7.0 s before, 4.6 to 6.2 s after; on large 28 to
 54 s in either arm, which says nothing). So the cold index was compared by instructions too: callgrind
 over a whole small run counted 1.0 million in `SharedSummaries::share` out of 9.0 billion (0.01 %).
+
+### `workspace/symbol` without a rescan (LSP-10, `just bench jfl-lsp`)
+
+Measured 2026-12-22 on the same VM, release builds of LSP-06's commit and of this change, three runs
+each, before and after in turn from the second pair on. **Another lane was working beside them** (load
+average 1.8 to 9.4), so "before" is slower than LSP-06's quiet figures above; each run's p50 / p95:
+
+| | before | after |
+|:--|:--|:--|
+| medium | 79 / 94, 138 / 214, 117 / 153 ms | 4.2 / 5.5, 4.2 / 6.1, 4.2 / 8.0 ms |
+| large | 474 / 1127, 446 / 676, 508 / 700 ms | 16.8 / 25.4, 15.3 / 23.9, 16.5 / 25.3 ms |
+
+An unchanged view publishes no generation, so its name tables (`QueryCache`) are kept as well as its
+listing. Definition, hover and references moved within the runs' noise in both directions. On IDX-29's
+commit (load 2.1 to 2.6, one run): medium 4.5 / 6.0 ms, large 17.3 / 23.3 ms.
+
+**Against main before it** (7b1d0c5), 12 interleaved pairs on medium and 2 on large, 2026-12-22, load
+1.6 to 5.9 with another lane benchmarking; medians, then the pairs' median difference and its range:
+
+| | before | after | difference |
+|:--|--:|--:|:--|
+| medium, `workspace/symbol` p50 / p95 | 114 / 131 ms | 5.0 / 7.2 ms | |
+| large, `workspace/symbol` p50 / p95 | 403 / 457 ms | 20 / 29 ms | |
+| medium, definition p50 | 0.78 ms | 0.68 ms | -0.04 ms, -0.34 to 0.17 |
+| medium, hover p50 | 1.98 ms | 1.80 ms | -0.23 ms, -1.01 to -0.04 |
+| medium, references p50 | 22.5 ms | 21.4 ms | -0.86 ms, -3.07 to -0.37 |
+| large, first definition from an empty state (8 pairs, a script outside the repository, load 1 to 3) | 965 ms | 971 ms | |
+
+**What a pin's stats cost.** The corpus has no nested root, no tracked file its listing leaves out and
+no file with two names, so it shows none of this. A synthetic repository of 3,000 small files (a script
+outside the repository, 100 requests each through `jfl lsp`, load 3.5 to 4), p50 in ms:
+
+| | references: before | after | symbols: before | after |
+|:--|--:|--:|--:|--:|
+| plain | 0.9 | 0.9 | 25 | 0.9 |
+| 100 nested roots | 0.9 | 0.7 | 23 | 0.6 |
+| 2,000 nested roots | 0.7 | 2.5 | 57 | 2.3 |
+| 4,000 nested roots | 0.8 | 4.6 | 98 | 4.4 |
+| 1,000 tracked files in a build's output | 0.7 | 2.3 | 31 | 2.3 |
+| 4,000 | 0.9 | 5.8 | 60 | 5.8 |
+| 10,000, past the cap: never complete, 4,096 stat'ed in turn, and symbols rescan (a later series, load 1 to 2) | 1.6 | 7.2 | 90 | 101 |
+| 3,000 files with a second name | 0.9 | 4.1 | 26 | 3.7 |
+
+About 1 µs a path, 256 to a job and four jobs at once: one job for each path took 28 µs in the review.
+
+**On the first definition and the walk.** The first definition on medium was slower in 9 of 12 and 6 of 8
+pairs, by 16 and 25 ms at the median, inside runs that spread over 100. The walk now also looks at each
+directory's `.gitignore` and reads the mount table: 47.0 M instructions on small against main's 42.6 M
+(`just bench jfl-instructions small`), until its paths were cut from the root by bytes instead of
+components: 40.0 M. The other counts are within 0.05 %.
 
 ## The history and the gate (BENCH-04)
 

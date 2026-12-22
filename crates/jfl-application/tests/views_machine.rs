@@ -54,6 +54,7 @@ mod machine {
         WatchRestored,
         Reconcile,
         Start(u64, usize),
+        StartOnView(u64),
         Recookie(u64),
         CookieLost(u64),
         Pin(u64),
@@ -104,6 +105,7 @@ mod machine {
             1 => Just(Op::WatchRestored),
             4 => Just(Op::Reconcile),
             4 => (id.clone(), path).prop_map(|(i, p)| Op::Start(i, p)),
+            2 => id.clone().prop_map(Op::StartOnView),
             2 => id.clone().prop_map(Op::Recookie),
             1 => id.clone().prop_map(Op::CookieLost),
             4 => id.clone().prop_map(Op::Pin),
@@ -190,6 +192,11 @@ mod machine {
                     nanos: 0,
                 },
                 inode: 1,
+                ctime: MTime {
+                    secs: i64::try_from(v).unwrap(),
+                    nanos: 0,
+                },
+                links: 1,
             }),
             racy: false,
         }
@@ -338,7 +345,8 @@ mod machine {
                     )?;
                 }
                 Op::Reconcile => return self.reconcile(),
-                Op::Start(id, p) => return self.start(id, p),
+                Op::Start(id, p) => return self.start(id, Some(p)),
+                Op::StartOnView(id) => return self.start(id, None),
                 Op::Recookie(id) => {
                     let now = self.tick();
                     let r = &mut self.reference;
@@ -491,28 +499,48 @@ mod machine {
             agree("generation", true, generation.0 == r.generation)
         }
 
-        fn start(&mut self, id: u64, p: usize) -> Result<(), String> {
+        /// A request on the file `p`, or on the view, which names none (LSP-10).
+        fn start(&mut self, id: u64, p: Option<usize>) -> Result<(), String> {
             let now = self.tick();
-            let file = uri(&format!("{ROOT}/{}", PATHS[p]));
-            let disk_v = self.disk.0.get(&p).copied().flatten();
             let git = self.git_seen();
-            let got =
-                self.registry
-                    .request_start(RequestId(id), &file, &seen(disk_v), &git, Stamp(now));
+            let disk_v = p.and_then(|p| self.disk.0.get(&p).copied().flatten());
+            let got = match p {
+                Some(p) => {
+                    let file = uri(&format!("{ROOT}/{}", PATHS[p]));
+                    self.registry.request_start(
+                        RequestId(id),
+                        &file,
+                        &seen(disk_v),
+                        &git,
+                        Stamp(now),
+                    )
+                }
+                None => {
+                    self.registry
+                        .request_start_on_view(RequestId(id), &uri(ROOT), &git, Stamp(now))
+                }
+            };
             let r = &mut self.reference;
             let busy = r.requests.contains_key(&id);
             if busy {
                 return agree("request_start", false, got.is_ok());
             }
-            let file_fresh = r.index.get(&p) == Some(&disk_v);
+            let file_fresh = match p {
+                Some(p) => r.index.get(&p) == Some(&disk_v),
+                None => r.watched && r.certain,
+            };
             let git_fresh = r.git == self.disk.1;
             let need = if file_fresh && git_fresh {
                 r.generation
             } else {
                 r.generation.saturating_add(1)
             };
-            if !file_fresh {
-                r.dirty.insert(p);
+            match p {
+                Some(p) if !file_fresh => {
+                    r.dirty.insert(p);
+                }
+                None if !file_fresh => r.rescan = true,
+                _ => {}
             }
             if !git_fresh {
                 r.rescan = true;

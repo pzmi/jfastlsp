@@ -30,11 +30,11 @@
 //! - what the environment decides (git missing, an I/O error) is not cached at all.
 //!
 //! The walk itself is not cached. A `git init` or `git worktree add` inside a directory already
-//! resolved makes that directory a new innermost root, and nothing announces it: the watcher
-//! leaves `.git` paths out of its hints. A cached directory-to-root answer would keep binding
-//! requests there to the parent, which skips the new worktree when it scans (plan §4.2). The walk
-//! costs one `lstat` per directory level (the corpus numbers are in `doc/bench/README.md`), so it
-//! is redone on every call. Pinned by
+//! resolved makes that directory a new innermost root, and nothing announces it here: a watcher
+//! hints the directory to its view (`hinted_path`), not to this adapter. A cached directory-to-root
+//! answer would keep binding requests there to the parent, which skips the new worktree when it
+//! scans (plan §4.2). The walk costs one `lstat` per directory level (the corpus numbers are in
+//! `doc/bench/README.md`), so it is redone on every call. Pinned by
 //! `tests/worktrees.rs::should_resolve_to_a_new_nested_repository_when_it_appears_after_a_resolve`.
 
 use std::collections::HashMap;

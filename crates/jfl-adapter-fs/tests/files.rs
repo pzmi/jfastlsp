@@ -173,3 +173,30 @@ fn should_report_a_gap_and_not_walk_it_when_a_directory_is_another_filesystem() 
         Some((Some("mnt"), UnlistedReason::OtherFilesystem))
     );
 }
+
+#[test]
+fn should_name_the_ignore_files_whose_change_may_go_unheard_when_a_tree_is_listed() {
+    // given: a plain `.gitignore`, one with a second name, one that is a link, and one that ignores
+    // itself, which the walk never yields
+    let scratch = Scratch::new("ignores");
+    let root = scratch.path().join("root");
+    for dir in ["plain", "hard", "itself"] {
+        write(&root, &format!("{dir}/A.java"), b"class A {}").unwrap();
+    }
+    write(&root, "plain/.gitignore", b"B.java\n").unwrap();
+    write(&root, "hard/.gitignore", b"B.java\n").unwrap();
+    std::fs::hard_link(root.join("hard/.gitignore"), scratch.path().join("other")).unwrap();
+    std::fs::write(scratch.path().join("all"), b"*\n").unwrap();
+    std::os::unix::fs::symlink(scratch.path().join("all"), root.join("itself/.gitignore")).unwrap();
+
+    // when
+    let listing = jfl_adapter_fs::walk::list(&root, ListMode::Paths, &FsConfig::default());
+
+    // then
+    let named: Vec<&str> = listing
+        .indirect_ignores
+        .iter()
+        .map(RelPath::as_str)
+        .collect();
+    assert_eq!(named, ["hard/.gitignore", "itself/.gitignore"]);
+}

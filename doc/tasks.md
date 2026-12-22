@@ -115,6 +115,8 @@ CLI carrier), **SEM-07** (M4),
 | IDX-28 | A watch's `try_next` off the daemon's runtime thread: `settle` and the mount-table read (IDX-22's review) | IDX-22 | standard | S |  | IDX-23, IDX-24, IDX-25, IDX-27 |
 | IDX-29 | Summaries shared in memory between worktrees (over plan §1.7, LSP-06) | IDX-18 | deep | M |  | any |
 | IDX-30 | A deleted worktree's view is closed and freed (blocks LSP-06; IDX-29's review) | IDX-29 | deep | M |  | any |
+| IDX-31 | A stat audit for changes no event told of, started by a request (after M1) | LSP-10, LSP-06 | deep | S |  | any |
+| IDX-32 | The change fuzzer as a seeded test of the daemon against the disk (blocks LSP-06) | LSP-10 | standard | M |  | any |
 | LSP-01 | LSP adapter on `lsp-server` and the LSP conformance harness | IDX-03; started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton | deep | L |  | IDX-09, IDX-10 |
 | LSP-02 | `jfl lsp`: lifecycle, encodings, document sync, deadlines | LSP-01, IDX-12 | deep | L |  | IDX-11 |
 | LSP-03 | Navigation methods (`referencesMode` default `superset`, DEC-06) | LSP-02, IDX-11 | standard | L |  | LSP-04 |
@@ -124,7 +126,7 @@ CLI carrier), **SEM-07** (M4),
 | LSP-08 | `textDocument/implementation`: a limit for long lists | LSP-07, DEC-06's first half | standard | S |  | any |
 | LSP-09 | Say it over LSP when a `references` or `implementation` list missed sites | LSP-07 | standard | S |  | any |
 | LSP-10 | `workspace/symbol` without a rescan of the worktree on every request (over plan §1.7, LSP-06) | LSP-03 | deep | S |  | any |
-| LSP-06 | M1 gate suite and the blocking bench gate | BENCH-04, LSP-03, LSP-04, LSP-05, LSP-07, IDX-19, IDX-21, IDX-22, IDX-30 | deep | M | ⛳ | — |
+| LSP-06 | M1 gate suite and the blocking bench gate | BENCH-04, LSP-03, LSP-04, LSP-05, LSP-07, IDX-19, IDX-21, IDX-22, IDX-30, IDX-32 | deep | M | ⛳ | — |
 | IDX-13 | `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls` | LSP-06 | standard | M |  | — |
 | IDX-14 | CLI plugin, skill, `AGENTS.md` and cloud setup | IDX-13 | standard | M |  | — |
 | IDX-15 | M2 gate: the CLI carrier | IDX-14 | standard | M | ⛳ | — |
@@ -4265,6 +4267,9 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
     files, its entry in `ViewService::views` and in the registry, the daemon's `Views::opened`, and its
     `QueryCache` snapshot (which holds summaries); the parent's list of nested roots stays right;
   - a worktree made again at the same path opens afresh, from generation 1, with nothing of the old one.
+  - **a root moved away and another directory put at its path** (LSP-10's review): the view stays
+    incomplete, at about 200 ms a request, for as long as it is asked. The trigger is "the root is no
+    longer the directory that was watched" (its device and inode), not only "the root is gone";
 - **Reuse considered:** the registry's own transitions and the watch's `RescanReason`s for a root gone, rather
   than a timer of the service's own; `SharedSummaries` frees by itself once the holders are gone.
 - **Accept:**
@@ -4274,6 +4279,49 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [ ] a worktree recreated at the same path answers from its new content, never from the old view (test)
   - [ ] the daemon's RSS after N create, open and delete cycles is flat: measured on medium, before and after
 - **Impact:** memory of a long-lived daemon; `formal/views.qnt` gains a transition.
+
+#### IDX-31: A stat audit for changes no event told of
+- **Depends on:** LSP-10, LSP-06 (after M1). **Model:** deep. **Size:** S. **Parallel with:** any.
+- **Cites:** plan §4.3, §1.7; ADR 0014, ADR 0037, ADR 0041; `doc/formal-models.md` ("Not modelled yet").
+- **Why:** a change ADR 0041 does not cover (a hard link made after the last stat) stands behind
+  `complete=true` until something causes a rescan, which on a quiet view may be never.
+- When a request finds the view's last full pass older than an age, start a stat of every held file
+  and ignore file against the generation. A file that changed with no event makes the view uncertain:
+  a rescan, and a WARNING once per view, since it means an assumption failed. The request that starts
+  it does not wait. **Started by a request, never by an idle timer:** a daemon nobody asks does nothing.
+- It shortens how long a missed change stands. It proves nothing about one request, so it changes no
+  rule of `complete`; say so where it is documented. The view turning uncertain is the model's `watchLost`
+  or overflow; check at intake whether the model needs more.
+- **Reuse considered:** `ViewService::stat_all`, which a rescan already runs over every file, and the
+  settle's slices, so the loop is never held for the whole view.
+- **Accept:**
+  - [ ] a file changed through a link made after the open is found within one audit (test), and the view is uncertain until its rescan publishes
+  - [ ] a view that is not asked is not audited (test), and an unchanged view publishes nothing
+  - [ ] the age and the cost on medium and large, measured; definition p50 unchanged
+- **Impact:** ADR 0041's second limit is bounded in time.
+
+#### IDX-32: The change fuzzer as a seeded test of the daemon
+- **Depends on:** LSP-10. **Blocks:** LSP-06. **Model:** standard. **Size:** M. **Parallel with:** any.
+- **Cites:** ver §3, §7, §8; plan §4; ADR 0014, ADR 0041.
+- **Why:** LSP-10's review wrote it: random bursts of changes on a small tree, each asked about at once
+  through symbols or references, the answer compared with the admission rules read off the disk. It
+  found wrong or stuck answers in all 24 seeds of the first round's code and none in 213 of the second's,
+  where scripted scenarios had each needed someone to think of the case.
+- Its operations: writes, removes, moves in, out and within, `.git` made and removed, build files, ignore
+  files plain, linked and hard-linked, symbolic links, files linked before the view reads them,
+  index changes, same-size edits with the mtime put back; with, as a second mode, another thread
+  creating and moving directories during the requests.
+- Into the repository as a test over a real daemon beside `m1_gate.rs`: fixed seeds and a bounded number
+  of steps in `check`, a longer run with a printed seed as a recipe; a failure prints its seed and its last
+  steps. The oracle (`truth_of`) reads the disk and shares no code with the product. **No operation ADR
+  0041 leaves uncovered.**
+- **Reuse considered:** `proptest` for the generation and the shrinking (in the workspace; a real daemon
+  per case may make shrinking too slow); `m1_gate.rs`'s client.
+- **Accept:**
+  - [ ] the fixed seeds pass in `check` within a budget stated here, and the recipe runs at least 50 seeds of 150 bursts
+  - [ ] three planted defects of LSP-10 (an uncovered directory not asked, links kept in the hint filter, the unheard stats skipped) each fail it
+  - [ ] a wrong answer and one that never becomes complete are told apart, and both fail
+- **Impact:** none on the product.
 
 ### Lane LSP: M1, the LSP carrier
 
@@ -4878,13 +4926,47 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   request is a change of its rule.
 - **Reuse considered:** the registry's own pin and cookie.
 - **Accept:**
-  - [ ] the views model, its scenario and the driver first; a workspace-symbol request on an unchanged view publishes no generation (test)
-  - [ ] a file created, edited or removed before the request is in the answer, or the answer is incomplete
-  - [ ] `just bench jfl-lsp large`: `symbol/p95` within 50 ms
-- **Impact:** speed.
+  - [x] the views model, its scenario and the driver first; a workspace-symbol request on an unchanged
+    view publishes no generation (test): `requestStart` on a view's name, `views-request-on-a-view`,
+    `crates/jfl-application/tests/view_service.rs::should_publish_nothing_when_an_unchanged_view_is_asked_without_a_file`
+  - [x] a file created, edited or removed before the request is in the answer, or the answer is
+    incomplete: `should_hold_each_change_when_a_view_is_asked_without_a_file_right_after_it` (watched,
+    hints lost, unwatched),
+    `should_hold_a_change_made_while_the_watch_was_lost_when_a_view_is_asked_without_a_file`, and
+    through a real daemon
+    `crates/jfl-composition/tests/m1_gate.rs::should_answer_with_each_change_or_say_incomplete_when_asked_right_after_it`
+  - [x] `just bench jfl-lsp large`: `symbol/p95` within 50 ms: 25 ms (`doc/bench/README.md`)
+- **As built (2026-12-22):** the card's diagnosis held. `ViewService::request_on_view` starts a
+  request with no file (`ViewRegistry::request_start_on_view`): `HEAD` and the index stat'ed, the
+  cookie waited for, no path marked dirty. It rescans, as before, when `HEAD` or the index moved, the
+  view is unwatched or uncertain, or the last listing left gaps. The pin's rule for `complete` is
+  unchanged.
+  - **What the rescan hid.** It also saw changes no event tells of, which requests on a file already
+    missed under `complete=true` (reproduced on main with references). Two rules cover them for every
+    request, since the review found that a rule per case left cases out:
+    - every directory a scan admits is covered by the watch, or the watch is lost (watched again, then
+      scanned): a nested root or a build's output that joins the view, hidden by an ignore file before
+      or not;
+    - what else decides the view is stat'ed before each pin (`ViewService::untold`): tracked files
+      the listing leaves out, files with more than one name, files mounted alone, ignore files read
+      through a link, a second name or a mount, nested roots' `.git`. At most 4,096 a pin
+      (`UNHEARD_CAP`); past it never complete, with a reason of its own, and each pin takes the next.
+  - Beside them: `info/exclude` in the Git stat set, `ctime` and the link count in `FileStat`, a
+    directory made a repository hinted as that directory, a link replaced by a real file or directory
+    heard, and a tracked file left out when its ignored directory becomes a repository.
+  - **Weighed:** watching the directories of tracked output files instead of stat'ing them. Every
+    directory above them would need a watch too, so that a replaced one is heard, and a build then
+    raises a rescan for each directory it makes; a stat costs about 1 µs.
+  - `jfl/symbols` is the only method that names no file.
+- **Open:**
+  - (owner) ADR 0041, Proposed: what `complete` covers, and a write in place through a hard link made
+    after the last stat, which is still a wrong `complete=true`. IDX-31 and IDX-32 come from it.
+  - A request on a file the view does not hold (ignored, or not Java) still rescans each time.
+- **Impact:** speed; `complete=true` is right or withheld where changes with no event made it wrong,
+  ADR 0041's limits apart. Protocol: one reason added to `incomplete_because` (text, plan §6.6).
 
 #### LSP-06: ⛳ M1 gate suite and the blocking bench gate
-- **Depends on:** BENCH-04 (the workflow, its runner class and its history; found missing 2026-12-22), LSP-03, LSP-04, LSP-05, LSP-07, IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), IDX-22 (a mount inside a watched view, a known `complete=true` hole, orchestrator 2026-12-21), IDX-30 (a deleted worktree's view is never freed, orchestrator 2026-12-22). DEC-06's first half, the `referencesMode` default, is decided (2026-12-21) and no longer waits on this card's E0 rerun, nor this card on it. **Model:** deep. **Size:** M. **Parallel with:** none.
+- **Depends on:** BENCH-04 (the workflow, its runner class and its history; found missing 2026-12-22), LSP-03, LSP-04, LSP-05, LSP-07, IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), IDX-22 (a mount inside a watched view, a known `complete=true` hole, orchestrator 2026-12-21), IDX-30 (a deleted worktree's view is never freed, orchestrator 2026-12-22), IDX-32 (the change fuzzer, orchestrator 2026-12-22), the owner's word on ADR 0041 (LSP-10). DEC-06's first half, the `referencesMode` default, is decided (2026-12-21) and no longer waits on this card's E0 rerun, nor this card on it. **Model:** deep. **Size:** M. **Parallel with:** none.
 - **Cites:** plan §1.7, §10.1; ver §7.2, §10, §11; ADR 0014, ADR 0017, ADR 0031, ADR 0034.
 - The M1 gate as tests, through `jfl lsp` (ADR 0034): the envelope on 50 golden cases (protocol
   goldens, and their LSP mapping); the completeness mutation test adding a caller in each module
@@ -4907,7 +4989,7 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
     `tools/jfl-bench`'s multi-module fixture, the only one until PROJ's.
   - `jfl-bench` gains the `jfl-worktrees` suite, the other operations and the settle in `jfl-lsp`,
     and `gate`, the comparison `bench-gate` will run.
-  - **Three rows of plan §1.7 are over budget here** (`doc/eval/m1.md`): `workspace/symbol` (LSP-10), and
+  - **Three rows of plan §1.7 are over budget here** (`doc/eval/m1.md`): `workspace/symbol` (closed by LSP-10), and
     the memory of an extra worktree (within since IDX-29) and of the large tier (IDX-29, still over).
   - **`bench-gate` is not switched on:** BENCH-04 had not built `bench.yml`, and with the metrics of then
     the 10 % rule fails unchanged code in 82 % of comparisons on this VM.
@@ -4926,7 +5008,7 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   3. **fail on the present warning**, the moving window. No file, but a regression the owner accepted
      would keep failing until the better runs have left the window, so it needs an exception list.
 - **Remains:** the first push that runs in `block`, this slice's own; the cold large row from a cold cache;
-  IDX-30, LSP-10, IDX-29 and IDX-33, or the owner's word on their budgets; the (owner) items, their steps in
+  IDX-30, IDX-32, IDX-29 and IDX-33, or the owner's word on their budgets; the (owner) items, their steps in
   `doc/eval/m1.md`.
 - **Reuse considered:** the goldens of IDX-10, the oracle of IDX-11 and the transcript client of LSP-01,
   extended; `jfl-bench compare`'s band has no direction, history or rerun, so `gate` is its own.

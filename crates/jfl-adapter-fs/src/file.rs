@@ -13,7 +13,7 @@ use std::io::{self, Read};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
 
-use jfl_application::source_tree::{FileStat, MTime, ReadBytes, SourceTreeError};
+use jfl_application::source_tree::{FileStat, Links, MTime, ReadBytes, SourceTreeError};
 use jfl_domain::RelPath;
 
 /// Maps an I/O error to the port's error. A missing component or a component that is a file is
@@ -37,6 +37,36 @@ pub fn file_stat(meta: &Metadata) -> FileStat {
             nanos: u32::try_from(meta.mtime_nsec()).unwrap_or(0),
         },
         inode: meta.ino(),
+        ctime: MTime {
+            secs: meta.ctime(),
+            nanos: u32::try_from(meta.ctime_nsec()).unwrap_or(0),
+        },
+        links: meta.nlink(),
+    }
+}
+
+/// Stats whatever is at `root/path`, through a symbolic link or not: `None` when nothing is.
+///
+/// Pinned by the `source_tree` contract suite (`stats_a_batch`).
+pub fn stat_any(
+    root: &Path,
+    path: &RelPath,
+    links: Links,
+) -> Result<Option<FileStat>, SourceTreeError> {
+    let path = root.join(path.as_str());
+    let found = match links {
+        Links::Follow => fs::metadata(path),
+        Links::Keep => fs::symlink_metadata(path),
+    };
+    if let Err(error) = &found
+        && error.raw_os_error() == Some(libc::ELOOP)
+    {
+        return Ok(None);
+    }
+    match found.map_err(|e| map_io(&e)) {
+        Ok(meta) => Ok(Some(file_stat(&meta))),
+        Err(SourceTreeError::NotFound) => Ok(None),
+        Err(error) => Err(error),
     }
 }
 

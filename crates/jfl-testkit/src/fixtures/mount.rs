@@ -1,5 +1,5 @@
 //! A filesystem mounted over a directory for a test (IDX-22: a filesystem mounted inside a watched
-//! view): a tmpfs, or a directory bound over itself. `mount(8)` and `umount(8)` run as children of
+//! view): a tmpfs, a directory bound over itself, or a file bound over another. `mount(8)` and `umount(8)` run as children of
 //! the test, so the mount lands in the test process's own mount namespace, the one its watches
 //! read. Mounting needs root or a user namespace (`CAP_SYS_ADMIN` in it); without either a mount
 //! fails with a message saying so, never a skip (ver §2): the tests that use it run through
@@ -66,6 +66,20 @@ impl Mounted {
     pub fn bind_over_itself(point: &Path) -> Result<Self, String> {
         let source = point.to_string_lossy();
         run("mount", &["--bind", &source], point)?;
+        Ok(Self {
+            point: point.to_path_buf(),
+            mounted: true,
+        })
+    }
+
+    /// Binds the file `source` over `point`, an existing file: `point` then is `source`, whose
+    /// directory inotify reports its writes under.
+    ///
+    /// # Errors
+    ///
+    /// `mount(8)` failed: without root or a user namespace, always.
+    pub fn bind_file(source: &Path, point: &Path) -> Result<Self, String> {
+        run("mount", &["--bind", &source.to_string_lossy()], point)?;
         Ok(Self {
             point: point.to_path_buf(),
             mounted: true,

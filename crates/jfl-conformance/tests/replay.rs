@@ -887,6 +887,40 @@ fn should_diverge_at_the_mount_notice_when_the_views_control_misses_the_remount(
     Ok(())
 }
 
+const VIEWS_ON_A_VIEW: &str = "formal/traces/regression/views-request-on-a-view.itf.json";
+
+#[test]
+fn should_diverge_at_the_start_when_the_views_control_writes_no_cookie() -> TestResult {
+    // given
+    let text = fs::read_to_string(root().join(VIEWS_ON_A_VIEW))?;
+    let context = Context {
+        model: "views",
+        seed: "0x3",
+        trace: VIEWS_ON_A_VIEW,
+    };
+
+    // when
+    let conformed = replay::replay(
+        views::driver(),
+        &context,
+        trace::parse(VIEWS_ON_A_VIEW, &text)?,
+    );
+    let control = replay::replay(
+        views::control_view_request_without_cookie(),
+        &context,
+        trace::parse(VIEWS_ON_A_VIEW, &text)?,
+    );
+
+    // then: the model's request waits for its cookie; the control's takes it as back
+    assert_eq!(conformed, Ok(27));
+    let Err(Failure::Diverged(divergence)) = control else {
+        return Err(format!("the views control did not diverge: {control:?}").into());
+    };
+    assert_eq!(divergence.step, 1);
+    assert_eq!(divergence.action, "requestStart");
+    Ok(())
+}
+
 /// The daemon regression traces with a shutdown, and the step of the first shutdown step in each.
 const DAEMON_SHUTDOWNS: [(&str, usize, &str); 3] = [
     (

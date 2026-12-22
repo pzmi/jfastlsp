@@ -19,6 +19,10 @@
 //   nothing delivered and unpublished, and HEAD and the git index re-statted at the pin. The
 //   promise is a snapshot: the answer's index is one state the view's files had between the
 //   request's sync point and its pin.
+// - A request that names no file (workspace symbols, LSP-10) is on a view: its path is the view's
+//   root. There is no file to stat, so the same evidence is all it has, and it asks for a full scan
+//   only when that evidence cannot come: HEAD or the index moved, or the view is unwatched or
+//   uncertain.
 module views {
   // ---- The world: two worktrees, one nested inside the other, three files ----
 
@@ -28,7 +32,9 @@ module views {
   pure val PATHS: Set[str] = Set("m/A", "m/B", "n/A")
   pure val VIEWS: Set[str] = Set("m", "n")
   pure val REQS: Set[str] = Set("r1", "r2")
-  pure val ENCLOSING: str -> Set[str] = Map("m/A" -> Set("m"), "m/B" -> Set("m"), "n/A" -> Set("m", "n"))
+  // A view's name is its root's path too: a request on it names no file (LSP-10).
+  pure val ENCLOSING: str -> Set[str] = Map("m/A" -> Set("m"), "m/B" -> Set("m"), "n/A" -> Set("m", "n"),
+    "m" -> Set("m"), "n" -> Set("m", "n"))
   pure val DEPTH: str -> int = Map("m" -> 1, "n" -> 2)
   // The event a HEAD or index change raises in the view's watcher, or "" when none does.
   pure val GIT_EVENT: str -> str = Map("m" -> "m/.git", "n" -> "")
@@ -94,7 +100,7 @@ module views {
   // when it pinned: both are the driver's records of the scripted tree, not the registry's.
   type Request = {
     phase: str,          // idle, waiting, pinned, done
-    path: str, view: str,
+    path: str, view: str, // path: a file, or `view` when the request names none (LSP-10)
     needGen: int,        // the first generation it may pin: one a build started after its stat
     cookie: str,         // its latest cookie: none (no watch), queued, delivered, lost
     cookieSeq: int,      // that cookie's place on the clock
@@ -410,7 +416,7 @@ module views {
   def needed(view: str): Set[str] =
     REQS.filter(id => {
       val r = requests.get(id)
-      r.phase == "waiting" and r.view == view and r.needGen > gen(view)
+      r.phase == "waiting" and r.view == view and PATHS.contains(r.path) and r.needGen > gen(view)
     }).map(id => requests.get(id).path)
 
   // Takes part of the delivered events as a build of its own (IDX-09d): the daemon settles a view
@@ -486,11 +492,18 @@ module views {
   // Binds the path to its innermost worktree, stats the file, HEAD and the index (the racy rule
   // applied), and writes a cookie when the watch is up. A change the stat sees marks the path
   // dirty (or a rescan, for HEAD or the index), and the request waits for a build started after.
+  //
+  // A request on a view (`path` is the view's name, LSP-10) has no file to stat, so it marks nothing
+  // dirty. The published generation may answer it while the view is watched and certain: every
+  // change is then an event before the cookie, which `completeAt` waits for. When the watch is
+  // down or lost events, no event need come, so a rescan is due and it waits for that build.
   action requestStart(req: str, path: str): bool = {
     val view = innermost(path)
     val v = views.get(view)
     val g = v.published
-    val fileFresh = not(statChanged(g.index.get(path), file(path)))
+    val onView = VIEWS.contains(path)
+    val fileFresh = if (onView) v.watched and v.certain
+      else not(statChanged(g.index.get(path), file(path)))
     val gitFresh = g.head == headOf(view) and g.gitIndex == gitIndex(view)
     val queue = v.watched
     all {
@@ -506,8 +519,8 @@ module views {
           nextSeq: watcher.nextSeq + 1,
         } else watcher,
       views' = if (fileFresh and gitFresh) views else views.set(view, { ...v,
-        dirty: if (fileFresh) v.dirty else v.dirty.union(Set(path)),
-        rescan: v.rescan or not(gitFresh) }),
+        dirty: if (fileFresh or onView) v.dirty else v.dirty.union(Set(path)),
+        rescan: v.rescan or not(gitFresh) or (onView and not(fileFresh)) }),
       tree' = tree, store' = store, syncs' = syncs,
     }
   }
@@ -688,8 +701,13 @@ module views {
     syncStep,
   }
 
+  // One start in four is on a view (LSP-10): it holds one of the two requests and needs no path, so
+  // more of them would keep the simulation from a part while a request waits for its file (the
+  // control `reconcilePartIgnoringRequests`).
   action requestStep = any {
-    nondet req = REQS.oneOf() nondet path = PATHS.oneOf() requestStart(req, path),
+    nondet req = REQS.oneOf() nondet quarter = 1.to(4).oneOf()
+    nondet path = (if (quarter == 1) VIEWS else PATHS).oneOf()
+    requestStart(req, path),
     nondet req = REQS.oneOf() requestRecookie(req),
     nondet req = REQS.oneOf() requestPin(req),
     nondet req = REQS.oneOf() nondet path = PATHS.oneOf() read(req, path),
@@ -725,13 +743,14 @@ module views {
     g.index.keys().forall(p => store.contains({ path: p, ver: g.index.get(p).ver }))
   })
 
-  // What the request's stat observed (its file, its worktree's HEAD and index) is in the
-  // generation it answers from, or something newer.
+  // What the request's stat observed (its file, unless it names none, its worktree's HEAD and
+  // index) is in the generation it answers from, or something newer.
   val FreshAfterStat = REQS.forall(id => {
     val r = requests.get(id)
     answered(r) implies and {
-      r.snap.keys().contains(r.path),
-      if (r.snap.keys().contains(r.path)) r.snap.get(r.path).ver >= r.syncDisk.get(r.path).ver else false,
+      if (VIEWS.contains(r.path)) true
+      else if (r.snap.keys().contains(r.path)) r.snap.get(r.path).ver >= r.syncDisk.get(r.path).ver
+      else false,
       r.snapHead >= r.syncHead,
       r.snapGitIndex >= r.syncGitIndex,
     }
@@ -1158,6 +1177,63 @@ module views {
           nondet req = Set("r1").oneOf() requestPin(req) },
     all { phase("r1") == "pinned",
           nondet req = Set("r1").oneOf() finish(req) },
+  }
+
+  // Requests on `m` that name no file (LSP-10). Nothing changed: answered complete from generation
+  // 1, no build. A write before the request: its event comes before the cookie, so the write is
+  // built and in the complete answer. A write while the watch is down: no event tells, so the
+  // request asks for a rescan, whose generation holds the write, and the answer is incomplete.
+  action requestOnAView = any {
+    all { phase("r1") == "idle",
+          nondet req = Set("r1").oneOf() nondet path = Set("m").oneOf() requestStart(req, path) },
+    all { phase("r1") == "waiting", ver("m/A") == 1, requests.get("r1").cookie == "queued",
+          nondet keep = Set(false).oneOf() deliver(keep) },
+    all { phase("r1") == "waiting", ver("m/A") == 1, requests.get("r1").cookie == "delivered",
+          nondet req = Set("r1").oneOf() requestPin(req) },
+    all { phase("r1") == "pinned", ver("m/A") == 1, requests.get("r1").reads == Set(),
+          nondet req = Set("r1").oneOf() nondet path = Set("m/A").oneOf() read(req, path) },
+    all { phase("r1") == "pinned", ver("m/A") == 1, requests.get("r1").reads != Set(),
+          nondet req = Set("r1").oneOf() finish(req) },
+    all { phase("r1") == "done", ver("m/A") == 1,
+          nondet path = Set("m/A").oneOf() nondet racy = Set(false).oneOf() write(path, racy) },
+    all { file("m/A").recent, tick },
+    all { phase("r1") == "done", ver("m/A") == 2, not(file("m/A").recent), gen("m") == 1,
+          nondet req = Set("r1").oneOf() nondet path = Set("m").oneOf() requestStart(req, path) },
+    all { phase("r1") == "waiting", ver("m/A") == 2, requests.get("r1").cookie == "queued",
+          nondet keep = Set(false).oneOf() deliver(keep) },
+    all { phase("r1") == "waiting", gen("m") == 1, requests.get("r1").cookie == "delivered",
+          views.get("m").dirty == Set("m/A"), not(views.get("m").build.active),
+          nondet view = Set("m").oneOf() nondet leave = Set(NO_PATHS).oneOf() reconcileStart(view, leave) },
+    all { views.get("m").build.pending == Set("m/A"),
+          nondet view = Set("m").oneOf() nondet path = Set("m/A").oneOf() summarise(view, path) },
+    all { gen("m") == 1, views.get("m").build.active, views.get("m").build.pending == Set(),
+          nondet view = Set("m").oneOf() publish(view) },
+    all { gen("m") == 2, phase("r1") == "waiting", requests.get("r1").cookie == "delivered",
+          requests.get("r1").cookies == 1,
+          nondet req = Set("r1").oneOf() requestRecookie(req) },
+    all { gen("m") == 2, phase("r1") == "waiting", requests.get("r1").cookie == "delivered",
+          requests.get("r1").cookies == 2,
+          nondet req = Set("r1").oneOf() requestPin(req) },
+    all { gen("m") == 2, phase("r1") == "pinned", requests.get("r1").reads == Set(),
+          nondet req = Set("r1").oneOf() nondet path = Set("m/A").oneOf() read(req, path) },
+    all { gen("m") == 2, phase("r1") == "pinned", requests.get("r1").reads != Set(),
+          nondet req = Set("r1").oneOf() finish(req) },
+    all { gen("m") == 2, phase("r1") == "done", views.get("m").watched,
+          nondet view = Set("m").oneOf() watchLost(view) },
+    all { not(views.get("m").watched), ver("m/B") == 1,
+          nondet path = Set("m/B").oneOf() nondet racy = Set(false).oneOf() write(path, racy) },
+    all { ver("m/B") == 2, phase("r2") == "idle",
+          nondet req = Set("r2").oneOf() nondet path = Set("m").oneOf() requestStart(req, path) },
+    all { phase("r2") == "waiting", gen("m") == 2, not(views.get("m").build.active),
+          nondet view = Set("m").oneOf() nondet leave = Set(NO_PATHS).oneOf() reconcileStart(view, leave) },
+    all { views.get("m").build.pending == Set("m/B"),
+          nondet view = Set("m").oneOf() nondet path = Set("m/B").oneOf() summarise(view, path) },
+    all { gen("m") == 2, views.get("m").build.active, views.get("m").build.pending == Set(),
+          nondet view = Set("m").oneOf() publish(view) },
+    all { gen("m") == 3, phase("r2") == "waiting",
+          nondet req = Set("r2").oneOf() requestPin(req) },
+    all { gen("m") == 3, phase("r2") == "pinned",
+          nondet req = Set("r2").oneOf() finish(req) },
   }
 
   // The scenario tests replay each script as named actions, step for step (a test that draws a
@@ -1606,6 +1682,70 @@ module views {
       .then(watchRestored("m"))
       .expect(and { watcher.mountChanged == Set(), views.get("m").rescan, allInvariants })
 
+  // An unchanged view answers a request on it from the generation it has: no build, no rescan.
+  run unchangedViewAnswersWithoutABuildTest =
+    init
+      .then(requestStart("r1", "m"))
+      .then(deliver(false))
+      .then(requestPin("r1"))
+      .expect(and {
+        requests.get("r1").complete, requests.get("r1").gen == 1, gen("m") == 1,
+        not(views.get("m").rescan), views.get("m").dirty == Set(), allInvariants,
+      })
+
+  run requestOnAViewTest =
+    init
+      .then(requestStart("r1", "m"))
+      .then(deliver(false))
+      .then(requestPin("r1"))
+      .then(read("r1", "m/A"))
+      .then(finish("r1"))
+      .then(write("m/A", false))
+      .then(tick)
+      .then(requestStart("r1", "m"))
+      .then(2.reps(_ => deliver(false)))
+      .then(reconcileStart("m", NO_PATHS))
+      .then(summarise("m", "m/A"))
+      .then(publish("m"))
+      .then(requestRecookie("r1"))
+      .then(deliver(false))
+      .then(requestPin("r1"))
+      .then(read("r1", "m/A"))
+      .then(finish("r1"))
+      .then(watchLost("m"))
+      .then(write("m/B", false))
+      .then(requestStart("r2", "m"))
+      .then(reconcileStart("m", NO_PATHS))
+      .then(summarise("m", "m/B"))
+      .then(publish("m"))
+      .then(requestPin("r2"))
+      .then(finish("r2"))
+      .expect({
+        val r1 = requests.get("r1")
+        val r2 = requests.get("r2")
+        and {
+          r1.phase == "done", r1.gen == 2, r1.snap.get("m/A").ver == 2, r1.complete,
+          r2.phase == "done", r2.gen == 3, r2.snap.get("m/B").ver == 2, not(r2.complete),
+          allInvariants,
+        }
+      })
+
+  // A commit in the linked worktree raises no event: the request's stat asks for the rescan.
+  run requestOnAViewSeesACommitTest =
+    init
+      .then(moveHead("n"))
+      .then(requestStart("r1", "n"))
+      .expect(and { views.get("n").rescan, not(pinnable("r1")), allInvariants })
+
+  // Watched again and not yet scanned, the view is uncertain: the request waits for the rescan.
+  run requestOnAnUncertainViewWaitsForTheRescanTest =
+    init
+      .then(watchLost("m"))
+      .then(watchRestored("m"))
+      .then(requestStart("r1", "m"))
+      .then(deliver(false))
+      .expect(and { not(pinnable("r1")), allInvariants })
+
   // ---- Broken-model controls (ver §6.1): each must violate its named invariant ----
 
   // Publishes before every summary the build names is stored.
@@ -1677,6 +1817,31 @@ module views {
         syncGitIndex: gitIndex(view), history: Set(restrict(tree.files, view)) }),
       tree' = tree, watcher' = watcher, views' = views, store' = store, syncs' = syncs,
     }
+  }
+
+  // A request on a view takes "watched and certain" for "unchanged" and writes no cookie
+  // (LSP-10's fault): an event still queued is a change it does not know of.
+  action requestStartOnViewWithoutCookie(req: str, view: str): bool = {
+    val v = views.get(view)
+    val g = v.published
+    all {
+      phase(req) == "idle" or phase(req) == "done",
+      v.watched, v.certain, g.head == headOf(view), g.gitIndex == gitIndex(view),
+      requests' = requests.set(req, { ...IDLE_REQUEST, phase: "waiting", path: view, view: view,
+        needGen: g.gen, cookie: "delivered", cookieSeq: watcher.nextSeq,
+        history: Set(restrict(tree.files, view)), syncDisk: restrict(tree.files, view),
+        syncHead: headOf(view), syncGitIndex: gitIndex(view) }),
+      tree' = tree, watcher' = watcher, views' = views, store' = store, syncs' = syncs,
+    }
+  }
+
+  // A request on a view that names no file and so stats nothing, HEAD and the index included.
+  action requestStartOnViewUnstatted(req: str, view: str): bool = all {
+    phase(req) == "idle" or phase(req) == "done",
+    requests' = requests.set(req, { ...IDLE_REQUEST, phase: "waiting", path: view, view: view,
+      needGen: gen(view), history: Set(restrict(tree.files, view)),
+      syncDisk: restrict(tree.files, view), syncHead: headOf(view), syncGitIndex: gitIndex(view) }),
+    tree' = tree, watcher' = watcher, views' = views, store' = store, syncs' = syncs,
   }
 
   // Binds a request to the outermost worktree, as if the parent owned its nested worktrees.
@@ -1923,6 +2088,22 @@ module views {
     init
       .then(write("m/A", false))
       .then(requestStartUnstatted("r1", "m/A"))
+      .then(requestPin("r1"))
+      .expect(not(FreshAfterStat))
+
+  // A write's event is queued when the request on the view starts: without the cookie the old
+  // generation is taken as complete (requestOnAViewTest passes the same write).
+  run viewWithoutCookieViolatesCompleteIsHonestTest =
+    init
+      .then(write("m/A", false))
+      .then(requestStartOnViewWithoutCookie("r1", "m"))
+      .then(requestPin("r1"))
+      .expect(and { requests.get("r1").complete, not(CompleteIsHonest) })
+
+  run viewUnstattedViolatesFreshAfterStatTest =
+    init
+      .then(moveHead("n"))
+      .then(requestStartOnViewUnstatted("r1", "n"))
       .then(requestPin("r1"))
       .expect(not(FreshAfterStat))
 

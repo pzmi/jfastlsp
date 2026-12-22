@@ -109,3 +109,4 @@ for the owner's decisions.
 | [0038](0038-record-decisions-change-them-by-a-new-record.md) | Record important decisions; change one by a new record that supersedes it | Accepted (owner, 2026-11-18) |
 | [0039](0039-timed-waits-only-deadlines-and-ticks-in-the-daemon-timer-module.md) | Timed waits: only deadlines and ticks, in the daemon's timer module | Accepted (owner, 2026-11-24) |
 | [0040](0040-lsp-is-best-effort-the-cli-is-the-complete-interface.md) | LSP is best effort, the CLI is the complete interface | Accepted (owner, 2026-12-21) |
+| [0041](0041-completeness-covers-changes-made-through-the-views-own-paths.md) | Completeness covers changes made through the view's own paths | Proposed |

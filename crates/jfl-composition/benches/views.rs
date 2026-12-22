@@ -70,6 +70,11 @@ fn lstat(path: &Path) -> Option<FileStat> {
             nanos: u32::try_from(meta.mtime_nsec()).unwrap_or(0),
         },
         inode: meta.ino(),
+        ctime: MTime {
+            secs: meta.ctime(),
+            nanos: u32::try_from(meta.ctime_nsec()).unwrap_or(0),
+        },
+        links: meta.nlink(),
     })
 }
 

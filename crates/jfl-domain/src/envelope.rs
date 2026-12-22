@@ -303,6 +303,35 @@ impl IndexState {
     }
 }
 
+/// What can change a view with no event, by why no event comes (LSP-10): the classes
+/// [`IncompleteReason::UnheardPathsOverLimit`] names the largest of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum UnheardKind {
+    /// Tracked files the listing leaves out: ignored, or in a build's output.
+    TrackedUnlisted,
+    /// Files with more than one name (hard links).
+    SeveralNames,
+    /// Places where a `.git` made or removed moves files into the view or out of it: one per
+    /// nested root, and one per directory above a tracked file the listing leaves out.
+    GitEntries,
+    /// Ignore files read through a link, a second name or a mount.
+    IgnoreFiles,
+    /// Files mounted alone over a path of the view.
+    MountedFiles,
+}
+
+impl fmt::Display for UnheardKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::TrackedUnlisted => "tracked files that are ignored or build output",
+            Self::SeveralNames => "files with several hard links",
+            Self::GitEntries => "nested repository markers",
+            Self::IgnoreFiles => "linked or mounted ignore files",
+            Self::MountedFiles => "files mounted alone",
+        })
+    }
+}
+
 /// Why an answer is not complete: one entry of `incomplete_because`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum IncompleteReason {
@@ -363,6 +392,18 @@ pub enum IncompleteReason {
     /// The view's files are not watched (the watch is down, or its filesystem cannot be watched:
     /// network, FUSE or overlay), so no change is known to have been seen (ADR 0037).
     NotWatched,
+    /// More paths of the view can change with no event than an answer checks (LSP-10), so changes
+    /// in some may not have been seen.
+    UnheardPathsOverLimit {
+        /// How many there are.
+        paths: u32,
+        /// The class most of them are of.
+        largest: UnheardKind,
+        /// How many are of it.
+        of_largest: u32,
+        /// How many an answer checks.
+        limit: u32,
+    },
     /// The watcher lost events (an overflow, a lost watch) and no full scan started with the watch
     /// up has published since (ADR 0037).
     WatcherLostEvents,
@@ -464,6 +505,16 @@ impl fmt::Display for IncompleteReason {
             Self::IndexLoading => f.write_str("index loading"),
             Self::Deadline => f.write_str("deadline"),
             Self::NotWatched => f.write_str("filesystem not watched"),
+            Self::UnheardPathsOverLimit {
+                paths,
+                largest,
+                of_largest,
+                limit,
+            } => write!(
+                f,
+                "{paths} paths can change with no event, over the limit of {limit} \
+                 (most: {of_largest} {largest})"
+            ),
             Self::WatcherLostEvents => f.write_str("watcher lost events"),
             Self::TargetUnresolved => f.write_str("target not resolved from syntax"),
             Self::TargetNotIndexed => f.write_str("target declared outside the indexed sources"),

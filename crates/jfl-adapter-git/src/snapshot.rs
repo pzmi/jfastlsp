@@ -10,7 +10,9 @@
 //!    on a branch moves only that ref, never `HEAD` or the index;
 //! 3. the common directory's `packed-refs`: a branch that is packed has no loose file, and
 //!    `git pack-refs` moves it there;
-//! 4. `$GIT_DIR/index`: staging, checkout, stash and a hard reset rewrite it.
+//! 4. the common directory's `info/exclude`: a listing applies its patterns, so an edit changes
+//!    which files a view holds, and no watch covers it (LSP-10);
+//! 5. `$GIT_DIR/index`: staging, checkout, stash and a hard reset rewrite it.
 //!
 //! A repository whose refs are in the reftable format (`HEAD` names [`parse::REFTABLE_MARKER`]) is
 //! refused ([`RepoProbeError::ReftableUnsupported`]): its stacks' `tables.list` would replace 2 and
@@ -100,7 +102,7 @@ fn packed(worktree: &Worktree, name: &str) -> Result<Option<ObjectId>, RepoProbe
 
 /// The stat set of `worktree`.
 pub fn snapshot(worktree: &Worktree) -> Result<GitSnapshot, RepoProbeError> {
-    let mut files = Vec::with_capacity(5);
+    let mut files = Vec::with_capacity(6);
     let head_path = join(&worktree.git_dir, "HEAD")?;
     let (head_stat, regular) = stat(&head_path)?;
     let head = if regular {
@@ -119,6 +121,12 @@ pub fn snapshot(worktree: &Worktree) -> Result<GitSnapshot, RepoProbeError> {
         }
         refs(worktree, name, &mut files)?;
     }
+    let exclude = join(&worktree.common_dir, "info/exclude")?;
+    files.push(GitStat {
+        file: GitFile::Exclude,
+        stat: stat(&exclude)?.0,
+        path: exclude,
+    });
     let index = join(&worktree.git_dir, "index")?;
     files.push(GitStat {
         file: GitFile::Index,

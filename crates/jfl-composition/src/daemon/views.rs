@@ -122,6 +122,8 @@ pub struct Views {
     clock: SystemClock,
     /// The views a request has opened: a new one is settled after its first answer.
     opened: BTreeSet<FileUri>,
+    /// The views [`Views::warn_once_over_limit`] has warned of.
+    over_limit: BTreeSet<FileUri>,
     settle: bool,
     write_back: bool,
 }
@@ -215,7 +217,8 @@ impl Asked {
 
 /// The name under a worktree that `jfl/symbols` binds to the worktree's view: a request binds a
 /// file, and the worktree's root is none (its relative path is empty). Never a Java source, so
-/// it is no file of the view; it is stat'ed like any request's file and found absent.
+/// it is no file of the view, and it is not stat'ed: the request names no file
+/// ([`ViewService::request_on_view`], LSP-10).
 ///
 /// Pinned by: `tests/daemon.rs::should_bind_the_worktree_s_view_through_the_probe_name_when_its_symbols_are_asked`
 /// and `fixtures/lsp/workspace-symbol.jsonl`.
@@ -325,6 +328,7 @@ impl Views {
             queries: QueryConfig::default(),
             clock: SystemClock,
             opened: BTreeSet::new(),
+            over_limit: BTreeSet::new(),
             settle: false,
             write_back: false,
         })
@@ -408,13 +412,18 @@ impl Views {
     ) -> Result<Found, (ErrorCode, String)> {
         // Bound by its canonical path, answered in the request's spelling of the root (FND-17).
         let file = super::spelling::canonical(asked_file).unwrap_or_else(|| asked_file.clone());
-        let answer = self.engine.request(&file).await.map_err(|e| match e {
+        let answer = match asked {
+            Asked::Symbols(_) => self.engine.request_on_view(&file).await,
+            _ => self.engine.request(&file).await,
+        };
+        let answer = answer.map_err(|e| match e {
             ServiceError::NotInWorktree => (ErrorCode::NotInWorktree, e.to_string()),
             other => (ErrorCode::InternalError, other.to_string()),
         })?;
         if self.opened.insert(answer.view.clone()) {
             self.settle = true;
         }
+        self.warn_once_over_limit(&answer);
         let head = self
             .engine
             .ports()
@@ -536,6 +545,27 @@ impl Views {
 }
 
 impl Views {
+    /// Writes to the daemon's log (its stderr, fnd §5; no tracing subscriber is installed yet) that
+    /// more of a view can change unheard than a pin checks: once per view for the daemon's
+    /// life, never once per request.
+    fn warn_once_over_limit(&mut self, answer: &jfl_application::Answer) {
+        for reason in answer.completeness.reasons() {
+            if let IncompleteReason::UnheardPathsOverLimit {
+                paths,
+                largest,
+                of_largest,
+                limit,
+            } = reason
+                && self.over_limit.insert(answer.view.clone())
+            {
+                eprintln!(
+                    "jfl daemon: WARN unheard_paths_over_limit paths={paths} limit={limit} \
+                     largest={largest:?} of_largest={of_largest}"
+                );
+            }
+        }
+    }
+
     /// `position` with a column past its line's end moved to the end (`PositionParams::clamp`,
     /// LSP 3.17), on the text of the request's file the pinned generation holds; `None` when that
     /// text cannot be read (the query then refuses or finds the file changed).

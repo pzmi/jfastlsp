@@ -189,6 +189,12 @@ pub struct MTime {
 
 /// What a stat tells freshness (plan §4.3): enough to see a write, a replacement or a truncation
 /// without reading the file.
+///
+/// `ctime` is the part a user cannot set: a write, a `touch` that puts the mtime back and a new
+/// link all move it, as Git relies on by default (`core.trustctime`). It is as good as the
+/// system clock: set back, an old `ctime` can come again, and an equal stat then says no more than
+/// size, mtime and inode do (ADR 0041). A filesystem that keeps none (FAT, exFAT) is not watched
+/// ([`FsKind`]). It is no proof against a writable `mmap` (ADR 0037).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FileStat {
     /// Length in bytes.
@@ -197,6 +203,20 @@ pub struct FileStat {
     pub mtime: MTime,
     /// The inode number: an editor that saves by rename changes it.
     pub inode: u64,
+    /// Last status change, set by the kernel.
+    pub ctime: MTime,
+    /// How many names the file has. Above one it can be written through a name no watch of the
+    /// view covers, and no event says so (LSP-10).
+    pub links: u64,
+}
+
+/// Whether [`SourceTree::stat_batch`] looks through a symbolic link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Links {
+    /// The stat of what the link leads to (`stat`).
+    Follow,
+    /// The stat of the link itself (`lstat`).
+    Keep,
 }
 
 /// One listed file.
@@ -279,6 +299,16 @@ pub struct Listing {
     pub other: Vec<RelPath>,
     /// How many there were in all, a name that is not a [`RelPath`] included.
     pub other_count: u64,
+    /// Every directory below the root the rules admitted and the walk read, sorted: what a watch
+    /// has to hold for the view's changes to be heard ([`Hints::uncovered`], LSP-10).
+    pub dirs: Vec<RelPath>,
+    /// The `.gitignore` files that decided this listing and can change with no event in the tree:
+    /// a symbolic link, or a file with other names. Sorted.
+    pub indirect_ignores: Vec<RelPath>,
+    /// The mount points below the root that are no directory and are on the root's own filesystem,
+    /// sorted: a write to one raises no event, not even through the view's own path (the watch
+    /// hears the directory the file is really in). One from another filesystem is a gap.
+    pub mounted: Vec<RelPath>,
 }
 
 impl Listing {
@@ -313,6 +343,9 @@ impl Listing {
         self.skipped.sort_unstable();
         self.unlisted.sort_unstable();
         self.other.sort_unstable();
+        self.dirs.sort_unstable();
+        self.indirect_ignores.sort_unstable();
+        self.mounted.sort_unstable();
     }
 }
 
@@ -523,8 +556,10 @@ pub enum FsKind {
     Other,
 }
 
-/// Linux `statfs` magic numbers (`linux/magic.h`) of the local filesystems a watch can trust.
-const LINUX_LOCAL: [u64; 20] = [
+/// Linux `statfs` magic numbers (`linux/magic.h`) of the local filesystems a watch can trust. FAT and
+/// exFAT are left out: they keep no `ctime`, which is what proves a file unchanged where no event
+/// comes (LSP-10), so a view on them is never complete.
+const LINUX_LOCAL: [u64; 18] = [
     0xEF53,      // ext2, ext3, ext4
     0x5846_5342, // xfs
     0x9123_683E, // btrfs
@@ -537,8 +572,6 @@ const LINUX_LOCAL: [u64; 20] = [
     0x3153_464A, // jfs
     0x3434,      // nilfs2
     0x482B,      // hfsplus
-    0x2011_BAB0, // exfat
-    0x4D44,      // vfat
     0x7366_746E, // ntfs3
     0x5346_544E, // ntfs
     0x1501_3346, // udf
@@ -585,7 +618,7 @@ impl FsKind {
     #[must_use]
     pub fn from_bsd_name(name: &str) -> Self {
         match name {
-            "apfs" | "hfs" | "ufs" | "zfs" | "tmpfs" | "msdos" | "exfat" | "cd9660" => Self::Local,
+            "apfs" | "hfs" | "ufs" | "zfs" | "tmpfs" | "cd9660" => Self::Local,
             "nfs" | "smbfs" | "afpfs" | "webdav" | "ftp" => Self::Network,
             n if n.contains("fuse") => Self::Fuse,
             _ => Self::Other,
@@ -681,6 +714,16 @@ pub trait Hints: Send {
     /// [`RescanReason::WatchEnded`] rescan) was taken. Cancel-safe: a hint is taken only when the
     /// future resolves.
     fn next(&mut self) -> impl Future<Output = Option<Hint>> + Send;
+
+    /// Those of `dirs`, directories below the root, whose changes this watch does not hear now. A
+    /// directory it leaves out of the answer raises a hint for every change in it, from the moment
+    /// it was first left out until it is gone from that path. The default is every one: a watch
+    /// that does not say what it covers is never relied on (LSP-10).
+    ///
+    /// Pinned by the `source_tree` contract suite (`watch_hears_what_it_covers`).
+    fn uncovered(&self, dirs: &[RelPath]) -> Vec<RelPath> {
+        dirs.to_vec()
+    }
 }
 
 /// A worktree's source files (plan §6.4). Every call takes the worktree root; paths below it are
@@ -717,6 +760,24 @@ pub trait SourceTree: Send + Sync {
         path: &RelPath,
     ) -> impl Future<Output = Result<FileStat, SourceTreeError>> + Send;
 
+    /// Stats every one of `root/paths`, whatever is there, in one job on the blocking pool: a hand-off
+    /// to the pool costs more than ten stats (`doc/bench/README.md`), so the caller cuts a long
+    /// list into a few batches rather than one call per path. In `paths`' order: `Ok(None)` when
+    /// nothing is there (with [`Links::Follow`], a link that leads nowhere too: dangling, or a loop), `Err` when it could not be
+    /// told. The default cannot tell, so a caller proves nothing with it. Cancel-safe.
+    ///
+    /// Pinned by the `source_tree` contract suite (`stats_a_batch`).
+    fn stat_batch(
+        &self,
+        root: &FileUri,
+        paths: Vec<RelPath>,
+        links: Links,
+    ) -> impl Future<Output = Vec<Result<Option<FileStat>, SourceTreeError>>> + Send {
+        let _ = (root, links);
+        let unknown = || Err(SourceTreeError::Io(std::io::ErrorKind::Unsupported));
+        core::future::ready(paths.iter().map(|_| unknown()).collect())
+    }
+
     /// Asks the operating system to start reading at most the first `limit` bytes of each regular
     /// file `root/paths` (the limit of the [`SourceTree::read`]s to come) ahead of those reads,
     /// without waiting for the disk: a hint, never a fact. It returns nothing, and no stat, read or answer depends on it; a path that
@@ -736,7 +797,9 @@ pub trait SourceTree: Send + Sync {
 
     /// Starts watching `root`: what the watch covers is established when the future resolves, so
     /// a caller watches first and lists second. Later changes are hinted, except those
-    /// [`hint_excluded`] leaves out; a new directory's hint is handed out only once it is watched;
+    /// [`hint_excluded`] leaves out and those in a directory it does not cover
+    /// ([`Hints::uncovered`]: a build's output, a nested root); a change is hinted as [`hinted_path`]
+    /// names it; a new directory's hint is handed out only once it is watched;
     /// whatever the watch cannot cover is a [`Rescan`]. Cancel-safe: a dropped future's watch is
     /// dropped with it.
     fn watch(
@@ -880,6 +943,20 @@ pub fn is_git_metadata(name: &str) -> bool {
     name == ".git"
 }
 
+/// What a change at `path` is hinted as: a `.git` entry below the root as the directory it makes a
+/// nested root, or one no longer ([`nested_root`]), since [`hint_excluded`] leaves out the entry
+/// itself and what changed is who owns the directory's files; any other path as itself. The
+/// root's own `.git` stays itself, and so left out.
+///
+/// Pinned by: `source_tree::tests::should_hint_the_directory_when_its_git_entry_changes`.
+#[must_use]
+pub fn hinted_path(path: RelPath) -> RelPath {
+    path.as_str()
+        .strip_suffix("/.git")
+        .and_then(|dir| RelPath::new(dir).ok())
+        .unwrap_or(path)
+}
+
 /// Whether a change at `path` is left out of the hints: under a `.git` directory, under
 /// `.claude/worktrees/`, or, for a [`HintSubject::File`] only, a file whose name has an extension
 /// no listing or exclusion rule reads (a `.class` file a build writes, an editor's swap file).
@@ -991,6 +1068,12 @@ mod tests {
         );
         assert_eq!(FsKind::from_linux_magic(0x794C_7630), FsKind::Overlay);
         assert_eq!(FsKind::from_linux_magic(0x1234_5678), FsKind::Other);
+        let no_ctime = [0x4D44, 0x2011_BAB0].map(FsKind::from_linux_magic);
+        assert_eq!(no_ctime, [FsKind::Other; 2]);
+        assert_eq!(
+            ["msdos", "exfat"].map(FsKind::from_bsd_name),
+            [FsKind::Other; 2]
+        );
         assert_eq!(
             bsd,
             [
@@ -1176,6 +1259,24 @@ mod tests {
         // then
         assert!(out.iter().all(|x| *x), "{out:?}");
         assert!(kept.iter().all(|x| !*x), "{kept:?}");
+    }
+
+    #[test]
+    fn should_hint_the_directory_when_its_git_entry_changes() {
+        // given
+        let cases = [
+            ("sub/.git", "sub"),
+            ("a/b/.git", "a/b"),
+            (".git", ".git"),
+            ("sub/.git/index", "sub/.git/index"),
+            ("sub/a.git", "sub/a.git"),
+        ];
+
+        // when
+        let hinted = cases.map(|(path, _)| hinted_path(rel(path)));
+
+        // then
+        assert_eq!(hinted, cases.map(|(_, want)| rel(want)));
     }
 
     #[test]

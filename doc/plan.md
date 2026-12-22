@@ -433,6 +433,23 @@ watch reads the process's mount table (`POLLPRI` on `/proc/self/mountinfo`) befo
 each hint, and a change bearing on the view's root is a lost watch: re-watch, rescan, and the
 mounted filesystem is a gap of the listing (IDX-22).
 
+A request that names no file (`workspace/symbol`) has no file to stat. It lists nothing either: it
+rests on the rest of the evidence a complete answer needs (the cookie back, the watch up and the
+view certain, `HEAD` and the index unchanged), and asks for a full rescan only when the watch cannot
+be relied on or the last listing left gaps (LSP-10). The Git stat includes the common directory's
+`info/exclude`, whose patterns a listing applies.
+
+What `complete=true` covers is every change made through the view's own paths (ADR 0041, Proposed).
+That the watch hears them is checked, not assumed: each directory a listing admits has to be covered
+by the watch, or the watch counts as lost. What decides the view and can change with no event is
+stat'ed before every pin: tracked files the listing leaves out, files and ignore files with more than
+one name or mounted alone, ignore files that are a link, and the `.git` that makes a directory a
+nested root or would (one per nested root, and one per directory above a tracked file left out). A
+pin stats at most 4,096 of these, at about 1 µs each. Past that no answer is complete, the reason
+says of what there is too much, and each pin takes the next 4,096 in turn, so the view is whole again
+once they are gone; a request that names no file rescans. FAT and exFAT keep no `ctime`, so a view on
+them is never complete. The limits are listed once, in `doc/formal-models.md` ("Not modelled yet").
+
 ### 4.4 Shell edits and overlays
 
 Agents edit through tools that write to disk, so disk wins over any stale buffer. An open-buffer

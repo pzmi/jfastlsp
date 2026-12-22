@@ -42,6 +42,8 @@ fn seen(size: u64, inode: u64, secs: i64) -> FileSeen {
         size,
         mtime: MTime { secs, nanos: 0 },
         inode,
+        ctime: MTime { secs, nanos: 0 },
+        links: 1,
     };
     FileSeen::new(
         Some(stat),
@@ -240,6 +242,11 @@ fn should_wait_for_a_new_generation_when_the_indexed_entry_is_racy() -> TestResu
             nanos: 0,
         },
         inode: 1,
+        ctime: MTime {
+            secs: 100,
+            nanos: 0,
+        },
+        links: 1,
     };
     let racy = FileSeen::new(
         Some(written),
@@ -766,5 +773,69 @@ fn should_return_from_sync_only_when_the_paths_its_rescan_left_are_published() -
     assert_eq!(after_rescan, Err(ViewError::SyncState));
     assert_eq!(during_part, Err(ViewError::SyncState));
     assert_eq!(after_part, Ok(()));
+    Ok(())
+}
+
+#[test]
+fn should_answer_from_the_published_generation_when_a_request_names_no_file() -> TestResult {
+    // given
+    let (mut registry, _) = opened()?;
+    let r1 = RequestId(1);
+
+    // when
+    let started = registry
+        .request_start_on_view(r1, &root()?, &git(1), Stamp(0))
+        .map_err(err)?;
+    let early = registry.request_pin(r1, &git(1)).err();
+    registry
+        .deliver(Event::Cookie {
+            id: r1,
+            at: Stamp(0),
+        })
+        .map_err(err)?;
+    let pin = registry.request_pin(r1, &git(1)).map_err(err)?;
+
+    // then: the cookie is waited for, and nothing else: no build, no rescan, no dirty path
+    assert!(started.write_cookie);
+    assert_eq!(early, Some(ViewError::CookieQueued));
+    assert!(pin.completeness.is_complete());
+    assert_eq!(pin.generation.generation.0, 1);
+    let view = registry.view(&root()?).ok_or("no view")?;
+    assert!(!view.rescan && view.dirty.is_empty());
+    assert!(registry.needed(&root()?).is_empty());
+    Ok(())
+}
+
+#[test]
+fn should_ask_for_a_rescan_when_a_request_on_an_untrusted_view_names_no_file() -> TestResult {
+    // given: a watch lost, a watch back whose rescan has not run, and a commit no event told of
+    let lost = |restored: bool| -> Result<Registry, String> {
+        let (mut registry, _) = opened()?;
+        registry.watch_lost(&root()?).map_err(err)?;
+        if restored {
+            registry.watch_restored(&root()?).map_err(err)?;
+        }
+        Ok(registry)
+    };
+    let cases = [
+        (lost(false)?, git(1)),
+        (lost(true)?, git(1)),
+        (opened()?.0, git(2)),
+    ];
+    for (mut registry, now) in cases {
+        // when
+        let r1 = RequestId(1);
+        registry
+            .request_start_on_view(r1, &root()?, &now, Stamp(0))
+            .map_err(err)?;
+        registry.cookie_lost(r1).map_err(err)?;
+
+        // then: it waits for a generation built after it
+        assert!(registry.view(&root()?).is_some_and(|v| v.rescan));
+        assert_eq!(
+            registry.request_pin(r1, &now).err(),
+            Some(ViewError::NotPinnable)
+        );
+    }
     Ok(())
 }

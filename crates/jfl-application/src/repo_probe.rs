@@ -89,6 +89,9 @@ pub enum GitFile {
     Ref,
     /// The common directory's `packed-refs`: where a branch lives once packed.
     PackedRefs,
+    /// The common directory's `info/exclude`: ignore patterns a listing applies and no watch of a
+    /// worktree hears change (LSP-10).
+    Exclude,
     /// `$GIT_DIR/index`: moves on staging, checkout, stash and a hard reset.
     Index,
 }

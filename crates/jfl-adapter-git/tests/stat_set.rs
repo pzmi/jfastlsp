@@ -53,7 +53,7 @@ fn setup(scratch: &Scratch) -> (Repo, Worktree, Worktree) {
 }
 
 #[test]
-fn should_stat_head_branch_packed_refs_and_index_when_a_worktree_is_on_a_branch() {
+fn should_stat_head_branch_packed_refs_exclude_and_index_when_a_worktree_is_on_a_branch() {
     // given
     let scratch = Scratch::new("set");
     let (_main, main, agent) = setup(&scratch);
@@ -76,6 +76,7 @@ fn should_stat_head_branch_packed_refs_and_index_when_a_worktree_is_on_a_branch(
             (GitFile::Head, format!("{base}/HEAD")),
             (GitFile::Ref, format!("{base}/refs/heads/main")),
             (GitFile::PackedRefs, format!("{base}/packed-refs")),
+            (GitFile::Exclude, format!("{base}/info/exclude")),
             (GitFile::Index, format!("{base}/index")),
         ]
     );
@@ -87,6 +88,7 @@ fn should_stat_head_branch_packed_refs_and_index_when_a_worktree_is_on_a_branch(
             (GitFile::Head, format!("{base}/worktrees/agent/HEAD")),
             (GitFile::Ref, format!("{base}/refs/heads/agent")),
             (GitFile::PackedRefs, format!("{base}/packed-refs")),
+            (GitFile::Exclude, format!("{base}/info/exclude")),
             (GitFile::Index, format!("{base}/worktrees/agent/index")),
         ]
     );
@@ -145,7 +147,7 @@ fn should_see_the_branch_move_into_packed_refs_when_refs_are_packed() {
 }
 
 #[test]
-fn should_stat_head_and_index_only_when_head_is_detached() {
+fn should_stat_no_ref_when_head_is_detached() {
     // given
     let scratch = Scratch::new("detached");
     let (main_repo, main, _) = setup(&scratch);
@@ -157,7 +159,7 @@ fn should_stat_head_and_index_only_when_head_is_detached() {
     // then
     assert!(matches!(snapshot.head, HeadState::Detached(_)));
     let kinds: Vec<GitFile> = snapshot.files.iter().map(|f| f.file).collect();
-    assert_eq!(kinds, [GitFile::Head, GitFile::Index]);
+    assert_eq!(kinds, [GitFile::Head, GitFile::Exclude, GitFile::Index]);
 }
 
 #[test]
@@ -186,7 +188,7 @@ fn should_record_absent_files_when_the_branch_is_unborn() {
         empty
             .files
             .iter()
-            .filter(|f| f.file != GitFile::Head)
+            .filter(|f| !matches!(f.file, GitFile::Head | GitFile::Exclude))
             .all(|f| f.stat.is_none())
     );
     let moved = moved(&empty, &born);
@@ -210,7 +212,8 @@ fn should_answer_without_blocking_when_head_is_a_fifo() {
 
     // then
     assert_eq!(snapshot.head, HeadState::Unreadable);
-    assert_eq!(snapshot.files.len(), 2);
+    // `HEAD`, `info/exclude` and the index: an unreadable `HEAD` names no ref.
+    assert_eq!(snapshot.files.len(), 3);
 }
 
 #[test]

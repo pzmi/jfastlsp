@@ -144,6 +144,17 @@ disabled.
     part), and the left paths stay dirty (control `reconcileStartDroppingLeft`,
     `CompleteIsHonest`). The rescan still certifies: it started with the watch up, and a left
     path is known changed.
+12. **A request that names no file** (workspace symbols, LSP-10) is on a view: `requestStart` with
+    the view's name as its `path`. It stats HEAD and the index and writes a cookie as any other, and
+    has no file to stat, so it marks nothing dirty and no part or rescan needs a path for it.
+    - The published generation may answer it when HEAD and the index are unchanged and the view is
+      watched and certain. Every change is then an event queued before the cookie, or a stat's.
+      What it may claim is item 6's `completeAt`, unchanged.
+    - While the view is unwatched or uncertain no event need come, so it asks for a rescan and
+      waits for a generation built after it. `complete` does not need this (`completeAt` refuses
+      such a view); the answer's content does.
+    - Pinned by `CompleteIsHonest` and `FreshAfterStat`, the scenario `requestOnAView` and the
+      controls `requestStartOnViewWithoutCookie` and `requestStartOnViewUnstatted`.
 
 What `complete=true` promises is a **snapshot**: the answer's index equals one state the view's
 files actually had between the request's sync point and its pin, and HEAD and the index equal the
@@ -300,6 +311,38 @@ the testkit's fakes, and `tests/views_machine.rs` runs the registry against a re
     file fresh fails two of them.
 - **6, the cookie:** written into the view's root through its own watch, waited for with a
   deadline, at most two (`should_answer_from_the_new_content_when_a_write_lands_before_the_request`).
+- **What the model assumes and does not check: that the watch hears the view** (LSP-10). The model's
+  watch raises an event for every change of its view's files (mounts apart). The real one hears
+  changes made through the names in the directories it holds a watch on. Neither Apalache nor the
+  simulation says anything about any other change; LSP-10's review found wrong answers that the model
+  held through. The premise is ADR 0041's (Proposed): **a change made through the view's own paths is
+  seen**, and one made through another path where the daemon can know of it. The code checks it here:
+  - **Every directory a scan admits is covered, or the answer is not complete**, however the
+    directory came to be admitted. The listing names the directories it read, the watch says
+    which it does not cover (`Hints::uncovered`, from the watches it really set), and one still
+    uncovered once the cookie is back is `watchLost`, then `watchRestored` and a rescan. The
+    `source_tree` contract holds a watch to what it says (`watch_hears_what_it_covers`).
+  - **What else decides the view is stat'ed just before each pin** (`ViewService::untold`, `ctime`
+    included): tracked files the listing left out (in a build's output, or ignored); files with more
+    than one name; files mounted alone over one of the view's, where even a write through the view's
+    own path raises nothing; `.gitignore` files that are a link, have more than one name or are such a
+    mount; each nested root's `.git`; and the places where a `.git` would take a tracked file out of
+    the view. A change is delivered as a file event or a rescan, made by the shell as the settle's
+    are: an over-approximation of `deliver`. An equal stat at the pin proves the file has not changed
+    since it was read, so it was the generation's when the cookie was written, as every watched
+    file was: the snapshot stands.
+  - **At most 4,096 paths a pin** (`UNHEARD_CAP`), `.git` places counted. Past it no answer is
+    complete, each pin stats the next 4,096 in turn, and a view back under the cap is whole again
+    within a turn.
+  - **The common directory's `info/exclude`** is one of the Git files (`observe_git`), on the `head`
+    side.
+
+  Pinned on a real disk by `crates/jfl-composition/tests/m1_gate.rs`'s two
+  `..._when_asked_right_after` tests and `tests/mounts.rs`, and case by case in
+  `tests/view_service.rs`. The limits are one list, under "Not modelled yet".
+- **A request that names no file** (LSP-10): `ViewService::request_on_view`. A listing's gap asks
+  for a rescan too, the shell's own `deliver` of a git event: nothing else would list again
+  (`should_rescan_when_a_view_with_a_gap_is_asked_without_a_file`).
 - **7, the re-stat at the pin:** `HEAD`, the ref it names and `packed-refs`, and the index, from
   `RepoProbe::snapshot` (`should_rebuild_when_a_commit_moves_the_branch_and_head_stays`).
 
@@ -322,6 +365,13 @@ the testkit's fakes, and `tests/views_machine.rs` runs the registry against a re
   written at (the model's `cookieSeq`, the driver's event `seq`), and the registry ignores one
   that is not the request's latest queued cookie:
   `tests/views.rs::should_wait_for_the_second_cookie_when_a_stale_first_cookie_event_arrives`.
+- **Changes `complete=true` does not cover** (ADR 0041, Proposed; the first is ADR 0037's):
+  - a write through a writable `mmap`;
+  - a write in place through a hard link made after the view last stat'ed the file, an ignore file
+    included. `sync` sees it. `cp -al` of a whole main worktree is seen by the next request, since it
+    links `.git/HEAD` too, whose `ctime` moves; of `src` alone, or of a linked worktree, it is not;
+  - for the files known only by their stat, a write that keeps size, `mtime` and inode while the
+    system clock, set back, gives the old `ctime` again.
 - **Deadlines** (plan §2.7), including the bound on a request's wait for its cookie: the model's
   `requestPin` waits for a queued cookie; IDX-09's view service calls `cookie_lost` when the
   deadline passes first, the step the model's `dropEvent` of a cookie takes, so the answer is
@@ -340,7 +390,8 @@ cookie was not reached in 40000 samples. Within `daemonStep`, `syncStart` and `s
 group of their own (`syncStep`), as rare as one build stimulus (IDX-09e): a started `sync` makes a
 rescan due, which refuses every part, and as two of six daemon stimuli they kept the simulation
 away from parts (IDX-09d's control was found after about 16,000 of 20,000 samples; with the
-group, about 1,950). `--mbt` records the innermost action taken, so the groups never appear in a
+group, about 1,950). One `requestStart` in four is on a view (LSP-10): it holds one of the two
+requests and needs no path, so it must not crowd out the requests on a file. `--mbt` records the innermost action taken, so the groups never appear in a
 trace.
 
 Each action's parameters are nondeterministic picks named as the parameter. `quint run --mbt`
@@ -366,7 +417,7 @@ is `None`. The action itself is `mbt::actionTaken`.
 | `reconcilePart` | `view`, `take` | The registry starts a build of `take`, a part of the delivered events (IDX-09d: a settle's slice, or a request's own files during one); the rest stay delivered. Never while a rescan is due, and only with every path a waiting request needs (`needed`). `step` picks `take` as one delivered path, alone or with every needed path (not any subset: with every subset the simulation never took a part while a request waited). |
 | `summarise` | `view`, `path` | The build re-reads the path, summarises it and stores the summary. |
 | `publish` | `view` | The registry publishes the build atomically. |
-| `requestStart` | `req`, `path` | Starts the request: bind, stat, and write a cookie. |
+| `requestStart` | `req`, `path` | Starts the request: bind, stat, and write a cookie. A `path` that is a view's name is a request on that view, which names no file (LSP-10): no file is stat'ed, and a rescan is due when HEAD or the index moved or the view is unwatched or uncertain. |
 | `requestRecookie` | `req` | The second cookie, at the pin: written when the published generation holds a summary read after the request's first cookie. |
 | `requestPin` | `req` | Pins the request, after its queued cookie is back: re-stat, then compute completeness. |
 | `read` | `req`, `path` | The request reads the path from its pinned generation. |
@@ -419,7 +470,8 @@ Each View has these fields:
 Each Request has these fields:
 
 - **`phase`:** `idle`, `waiting`, `pinned` or `done`.
-- **`path`** and **`view`:** the request's file, and the view it was bound to.
+- **`path`** and **`view`:** the request's file (its view's name when it names none), and the
+  view it was bound to.
 - **`needGen`:** the first generation the request may pin.
 - **`cookie`:** the latest cookie's state: `none`, `queued`, `delivered` or `lost`.
 - **`cookieSeq`** and **`cookies`:** the latest cookie's place on the clock, and how many the
@@ -481,9 +533,9 @@ The model's completeness is IDX-02's `completeness(visible, index)` (`jfl-domain
 | `NoMixedGeneration` | Every value a request read belongs to its pinned generation, at that generation's version. |
 | `GenerationsIncrease` | A view's published generation is greater than the one it replaced, and a pinned generation is never past the published one. |
 | `AtomicPublish` | Every summary a published generation names is in the store. |
-| `FreshAfterStat` | The pinned generation holds what the request's stat observed (the file's version, HEAD and the index), or newer. |
+| `FreshAfterStat` | The pinned generation holds what the request's stat observed (the file's version, if it names one, HEAD and the index), or newer. |
 | `CompleteIsHonest` | `complete=true` only for the request's own view at its pinned generation, when the pinned index equals one state of the request's `history` (a real disk state between its sync point and its pin, file for file), and HEAD and the index equal the disk's at the pin. |
-| `NoCrossView` | Each view's index holds exactly its own paths. A started request is bound to the innermost worktree of its path. An answered request's pin, reads and completeness are all from that view. |
+| `NoCrossView` | Each view's index holds exactly its own paths. A started request is bound to the innermost worktree of its path, if it names one. An answered request's pin, reads and completeness are all from that view. |
 | `SyncIsBarrier` | A finished `sync`'s view has published everything the disk held when the `sync` started. |
 
 `SyncIsBarrier` adds the barrier of plan §4.3 to the six invariants of plan §7.1.
@@ -509,6 +561,7 @@ asserts the outcome.
 | `headMovedOutsideTheRoot` | 15 | The review's round 1 counterexample, with the fix. `n` checks out while a request waits. Its file events are reconciled, but nothing sees its HEAD. The pin's re-stat does see it, so the answer is incomplete and a rescan starts. |
 | `rescanDuringASettle` | 24 | IDX-09e. Two files are delivered, as a settle delivers its deferred files. A commit moves HEAD, and a request on `m/A` sees it before the watcher's event (a linked worktree's commit raises none), so its stat sets the rescan. The rescan reads `m/A`, which the request needs, and leaves `m/B`; the request is answered from it, incomplete. The commit's `.git` event sets a second rescan (as a `.git` hint, an overflow or an escalated new file does), which leaves `m/B` again; a part takes it, and the next request is complete. A rescan may not leave a needed path (`rescanLeavingANeededPathIsRefusedTest`, `rescanLeavingAnotherPathIsTakenTest`) or leave anything without a rescan (`leavingWithoutARescanIsRefusedTest`); `sync` waits for the part (`syncWaitsForTheLeftPathsTest`). |
 | `remountInsideAView` | 12 | IDX-22. A filesystem unmounted inside `m` changes `m/A` and raises no event; the watch notices the mount table first (a lost watch), is re-established, and its full scan certifies `m` at generation 2. A filesystem mounted there again changes `m/A` once more. A request on `m/B` writes its cookie, which is not delivered until the mount is noticed (`deliveryWaitsForTheMountNoticeTest`); the notice loses the watch, so the answer is incomplete. `anotherViewDeliversDuringAMountChangeTest`: `n`'s cookie is delivered meanwhile; `mountWhileUnwatchedTest`: a mount while the watch is down is the restored watch's rescan. |
+| `requestOnAView` | 26 | LSP-10. Requests on `m` that name no file. Nothing changed: answered complete from generation 1, with no build. A write before the next one: its event comes before the cookie, so the write is built, and after a second cookie the answer is complete at generation 2. A write while the watch is down raises no event: the request asks for a rescan, and generation 3 holds the write, incomplete. `requestOnAViewSeesACommitTest`: a commit in `n` raises none either, and the stat sees it; `requestOnAnUncertainViewWaitsForTheRescanTest`: watched again but not scanned, the request waits. |
 | `settleInSlices` | 26 | IDX-09d. Two files are delivered; a part takes `m/A` and publishes generation 2. A request on `m/A` is answered from it between the slices, incomplete while `m/B` waits. `m/A` changes again; a request on `m/B` waits for the next part, which must take `m/B` (here beside `m/A`) (`partLeavingOutANeededPathIsRefusedTest`, `partTakingTheNeededPathIsTakenTest`); after its second cookie the answer is complete at generation 3. A part is refused while a rescan is due (`partDuringARescanIsRefusedTest`, `rescanTakesWhatAPartWouldTest`). |
 
 Three tests have no trace:
@@ -531,6 +584,8 @@ Each control is an action variant with a Quint test that expects its invariant t
 | `requestStartUnstatted` | Skips the stat. | `FreshAfterStat` |
 | `requestStartWithoutRacyRule` | Trusts a racy entry. | `FreshAfterStat` |
 | `requestPinWithOtherCompleteness` | Takes the other view's completeness at the same number. | `CompleteIsHonest`, `NoCrossView` |
+| `requestStartOnViewWithoutCookie` | A request on a view takes "watched and certain" for "unchanged" and writes no cookie (LSP-10): `viewWithoutCookieViolatesCompleteIsHonestTest`, a write whose event is still queued. The simulation finds it in `requestStart`'s place for a view within about 200 samples at four seeds far apart. | `CompleteIsHonest` |
+| `requestStartOnViewUnstatted` | A request on a view stats nothing, HEAD and the index included (LSP-10): `viewUnstattedViolatesFreshAfterStatTest`. | `FreshAfterStat` |
 | `requestStartInParent` | Binds a nested file to the parent worktree. | `NoCrossView` |
 | `reconcileStartScanningNested` | The parent's scan includes the nested worktree. | `NoCrossView` |
 | `requestPinIgnoringLateReads` | Takes a generation holding a summary read after the cookie as complete, without a second cookie. The review's round 2 counterexample: `nonSnapshotCompleteViolatesCompleteIsHonestTest` (a snapshot `(A3, B1)` the disk never held), which `nonSnapshotIsIncompleteTest` passes. | `CompleteIsHonest` |
@@ -554,8 +609,14 @@ reported traces per second. Each run is a scratch copy of the model with the con
 action's place in `daemonStep`, then `quint run --backend typescript --main views --step step --invariant
 <its invariant> --max-steps 30 --max-samples 20000 --seed <s>`.
 
+**The small seeds are one draw** (LSP-10, 2026-12-22): at seeds far apart
+`reconcilePartIgnoringRequests` was found after about 9,400, 7,900, 8,400 and 16,600 samples on the
+model before LSP-10, and with it after about 14,400 and 1,500 and not at all in two runs of 20,000
+(the other controls within 4,600). So one weekly run may miss it; its Quint test and the driver's
+control pin it every time. Raising the samples is a change of the weekly budget, not made here.
+
 Plan §7.1 names IDX-09's own negative control: publishing before the last summary is stored. The
-driver has five (`crates/jfl-conformance/src/views.rs`), each diverging where its fault first
+driver has six (`crates/jfl-conformance/src/views.rs`), each diverging where its fault first
 shows:
 
 - **The registered control** shows the registry a store that lags the observed one by its last
@@ -579,6 +640,9 @@ shows:
   before it), and every notice after the watch is re-established changes nothing. The model's
   next `mountNoticed` loses the watch; the driver's view stays watched, so it diverges there:
   step 9 of `views-remount-inside-a-view` (`tests/replay.rs::should_diverge_at_the_mount_notice_when_the_views_control_misses_the_remount`).
+- **The no-cookie control** (LSP-10) takes the cookie of a request on a view as back when it is
+  written. It diverges at the first `requestStart`, step 1 of `views-request-on-a-view`
+  (`tests/replay.rs::should_diverge_at_the_start_when_the_views_control_writes_no_cookie`).
 
 `conformance-replay` requires the registered control to diverge on the generated batch or the
 committed regression traces, so the requirement holds at every seed: in a batch of ten 30-step
@@ -593,11 +657,11 @@ Temurin JDK 21. The registry holds two numbers per model: `steps`, Apalache's bo
 
 | Check | Budget | Time |
 |:--|:--|:--|
-| `formal-typecheck` and `formal-test` (51 views tests with IDX-22's, 1 smoke) | every `check` | about 6 s |
-| `formal-freshness`: ten traces regenerated | every `check` | about 2 s per trace |
-| `conformance-replay` | 10 traces of `sim_steps` (30), generated twice, every `check` | a few seconds; the views driver replays them and the ten regression traces, and its control diverges (IDX-09). |
-| `formal-verify views apalache` | `steps = 5`; weekly in `formal.yml`, a 60-minute job of its own | 858 s; 1169 s with IDX-09d's `reconcilePart` and its biased pick (2026-11-24, the other lane's work and this lane's benches running; 1093 s with the first, unbiased pick); 1540 s with IDX-09e's `leave`, and 1565 s with `syncStep` as well (2026-11-24, the other lane's gate running, load 4.5 to 8; the run as xtask times it, the JSON IR's compile included); **2279 s with IDX-22's `mountStep`** (2026-12-21, load 1.2 to 2.7, Apalache's own total 2260 s) |
-| `formal-verify views simulation` | 20000 samples of `sim_steps` (30); weekly, a 60-minute job of its own | 172 s; 185 s with `reconcilePart`; 205 s with `leave`; 212 s with `syncStep` (the run as xtask times it); 183 s with `mountStep` (2026-12-21, lighter load; Quint's 178 s at 112 traces/s) |
+| `formal-typecheck` and `formal-test` (57 views tests with LSP-10's, 1 smoke) | every `check` | about 6 s |
+| `formal-freshness`: eleven views traces regenerated | every `check` | about 2 s per trace |
+| `conformance-replay` | 10 traces of `sim_steps` (30), generated twice, every `check` | a few seconds; the views driver replays them and the eleven regression traces, and its control diverges (IDX-09). |
+| `formal-verify views apalache` | `steps = 5`; weekly in `formal.yml`, a 60-minute job of its own | 858 s; 1169 s with IDX-09d's `reconcilePart` and its biased pick (2026-11-24, the other lane's work and this lane's benches running; 1093 s with the first, unbiased pick); 1540 s with IDX-09e's `leave`, and 1565 s with `syncStep` as well (2026-11-24, the other lane's gate running, load 4.5 to 8; the run as xtask times it, the JSON IR's compile included); **2279 s with IDX-22's `mountStep`** (2026-12-21, load 1.2 to 2.7, Apalache's own total 2260 s); **1541 s with LSP-10's request on a view** (2026-12-22, load 1.7 to 2.6, after the sandbox restarted, so not comparable with the figure before: at length 4 on that machine LSP-10's model took 273 s against 254 s. As an action of its own beside `requestStart` it took 393 s, and 4530 s at length 5 on the loaded machine) |
+| `formal-verify views simulation` | 20000 samples of `sim_steps` (30); weekly, a 60-minute job of its own | 172 s; 185 s with `reconcilePart`; 205 s with `leave`; 212 s with `syncStep` (the run as xtask times it); 183 s with `mountStep` (2026-12-21, lighter load; Quint's 178 s at 112 traces/s); 201 s with LSP-10 (2026-12-22) |
 | `formal-verify views` in all | `just formal-verify views` locally (both halves, one after the other) | 1048 s; 1369 s with `reconcilePart` (23 min); 1762 s with `leave` (29 min); 1777 s with `syncStep`; 2462 s with `mountStep` (41 min) |
 
 **Each half has a job of its own** (IDX-09e): `formal.yml` runs one job per model and part

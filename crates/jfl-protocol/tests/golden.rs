@@ -8,7 +8,7 @@ use jfl_domain::{
     Completeness, DeclKind, Envelope, EnvelopeParts, FileUri, Freshness, Generation,
     IncompleteReason, IndexState, Location, ModuleIndex, ModuleName, ObjectId, Position,
     PositionEncoding, PossibleHit, Proximity, Range, Reason, SymbolId, Target, TargetStatus,
-    UnixMillis, View, Why, completeness,
+    UnheardKind, UnixMillis, View, Why, completeness,
 };
 use jfl_protocol::codec::{
     self, decode_notification, decode_request, decode_response, notification, request,
@@ -67,6 +67,7 @@ mod support {
         golden!("jfl.references.request"),
         golden!("jfl.references.response"),
         golden!("jfl.references.response.other-languages"),
+        golden!("jfl.references.response.unheard"),
         golden!("jfl.references.request.proximity"),
         golden!("jfl.references.response.proximity"),
         golden!("jfl.hover.request"),
@@ -207,6 +208,32 @@ mod support {
         });
         let query = Query {
             op: Operation::Def,
+            uri: uri(SHOP),
+            line: 12,
+            col: 18,
+        };
+        WireEnvelope::from_domain(&envelope, Some(query))
+    }
+
+    /// References answered from a view where more can change with no event than an answer checks
+    /// (LSP-10): the reason has the count, the largest class and the limit.
+    pub(super) fn unheard_references_envelope() -> WireEnvelope {
+        let envelope = Envelope::new(EnvelopeParts {
+            view: view(118, Some(HEAD)),
+            target: Some(exact_target()),
+            exact: vec![location(BILL, range(40, 16, 40, 22))],
+            possible: vec![],
+            completeness: complete_at(118).and(IncompleteReason::UnheardPathsOverLimit {
+                paths: 5210,
+                largest: UnheardKind::SeveralNames,
+                of_largest: 5200,
+                limit: 4096,
+            }),
+            freshness: fresh(),
+            position_encoding: PositionEncoding::Utf16,
+        });
+        let query = Query {
+            op: Operation::Refs,
             uri: uri(SHOP),
             line: 12,
             col: 18,
@@ -547,6 +574,10 @@ fn should_match_the_golden_when_every_envelope_query_is_encoded() {
         response_case::<References>(
             "jfl.references.response.other-languages",
             ok(11, other_languages_references_envelope()),
+        ),
+        response_case::<References>(
+            "jfl.references.response.unheard",
+            ok(40, unheard_references_envelope()),
         ),
         request_case::<References>(
             "jfl.references.request.proximity",

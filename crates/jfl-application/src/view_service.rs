@@ -63,8 +63,17 @@
 //!   [`ViewRegistry::cookie_lost`]. A file already of the cookie's name is never removed: the next
 //!   attempt's name is taken. The file exists for the microseconds between its create and remove;
 //!   another watcher of the worktree sees it come and go.
-//! - **The Git stat set.** `HEAD`, the ref it names and `packed-refs` stand for the registry's
-//!   `HEAD`, the index for its index ([`GitObserved`]), so a commit on the checked-out branch,
+//! - **What the watch cannot hear** (LSP-10). Every directory a scan admits has to be covered by the
+//!   watch ([`Hints::uncovered`]), however it came to be admitted: one that is not is a lost watch,
+//!   watched again and then scanned, and until then no answer is complete. What decides the view
+//!   from outside those directories is stat'ed before every pin (`ViewService::untold`), at most
+//!   [`UNHEARD_CAP`] paths: tracked files the listing left out, files with more than one name,
+//!   ignore files read through a link, nested roots' `.git`.
+//! - **A request that names no file** ([`ViewService::request_on_view`]) has no stat of its own and
+//!   rests on the rest: the cookie, the Git stat set, the watch up and the view certain, and the
+//!   item above. It lists the worktree only when one of them fails.
+//! - **The Git stat set.** `HEAD`, the ref it names, `packed-refs` and `info/exclude` stand for the
+//!   registry's `HEAD`, the index for its index ([`GitObserved`]), so a commit on the checked-out branch,
 //!   which leaves `HEAD` itself untouched, is seen at the pin.
 //! - **Summaries live in the generation.** Each entry carries its summary ([`Summary`]); the
 //!   summary store is the cache a view is reopened from. So the store's cap evicting an entry
@@ -99,7 +108,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use jfl_domain::{
     ByteRange, Completeness, FileSummary, FileUri, Generation, IncompleteReason, KeyHasher,
-    ModuleName, RelPath, SyntaxInputs, SyntaxKey,
+    ModuleName, RelPath, SyntaxInputs, SyntaxKey, UnheardKind,
 };
 
 use crate::clock::{WallClock, elapsed};
@@ -111,9 +120,9 @@ use crate::repo_probe::{
 use crate::scope_facts::SiteSyntax;
 use crate::shared_summaries::SharedSummaries;
 use crate::source_tree::{
-    BUILD_FILES, Exclusion, FileStat, FsKind, Hint, Hints, ListMode, MTime, OtherSources, Rescan,
-    RescanReason, RescanReasons, SourceTree, SourceTreeError, cookie_name, cookie_stamp, is_cookie,
-    is_indexed_file_name,
+    BUILD_FILES, Exclusion, FileStat, FsKind, Hint, Hints, Links, ListMode, MTime, OtherSources,
+    Rescan, RescanReason, RescanReasons, Skipped, SourceTree, SourceTreeError, WatchErrorKind,
+    cookie_name, cookie_stamp, is_cookie, is_indexed_file_name,
 };
 use crate::summary_store::SummaryStore;
 use crate::syntax_indexer::{MAX_SOURCE_BYTES, SyntaxIndexers, strip_bom};
@@ -321,7 +330,8 @@ pub struct Answer {
     pub id: RequestId,
     /// The view it was bound to.
     pub view: FileUri,
-    /// Its file under the view's root.
+    /// Its file under the view's root ([`ViewService::request_on_view`]'s: the name it was bound
+    /// through, no file of the view).
     pub path: RelPath,
     /// The pinned generation: the request reads only from it.
     pub generation: Arc<Published<FileSeen, GitObserved, Summary>>,
@@ -358,6 +368,125 @@ struct Opened<W> {
     deferred: BTreeSet<RelPath>,
     /// Whether the settle has delivered them.
     delivered: bool,
+    /// What the watch cannot tell, as the last scan found it.
+    unheard: Unheard,
+}
+
+/// What decides the view and can change with no event, as the last scan and the published
+/// generation have it: [`ViewService::untold`] stats it before each pin.
+#[derive(Debug, Default)]
+struct Unheard {
+    /// The files the view holds that its listing left out: tracked, in a build's output or
+    /// ignored, where a watch may not be.
+    files: Vec<RelPath>,
+    /// The files of the published generation with more than one name ([`FileStat::links`]).
+    linked: BTreeSet<RelPath>,
+    /// The files the view holds that are mount points ([`Listing::mounted`](crate::source_tree::Listing)).
+    mounted: Vec<RelPath>,
+    /// Each nested root's `.git`: once it is gone, the files below are this view's.
+    markers: Vec<RelPath>,
+    /// Where a `.git` would make a file of `files` another view's.
+    unmarked: Vec<RelPath>,
+    /// The listing's [`Listing::indirect_ignores`](crate::source_tree::Listing), as they were
+    /// when it was taken.
+    ignores: Vec<(RelPath, IgnoreSeen)>,
+    /// The directories the last scan admitted and the watch did not cover then: covered at the
+    /// pin, or a lost watch.
+    uncovered: Vec<RelPath>,
+    /// Past the cap, where the next pin's stats begin.
+    next: usize,
+}
+
+impl Unheard {
+    /// Everything a pin stats, by class.
+    fn checks(&self) -> impl Iterator<Item = Check<'_>> {
+        let git = |there| move |path| Check::Git { path, there };
+        self.files
+            .iter()
+            .map(Check::File)
+            .chain(self.linked.iter().map(Check::File))
+            .chain(self.mounted.iter().map(Check::File))
+            .chain(self.markers.iter().map(git(true)))
+            .chain(self.unmarked.iter().map(git(false)))
+            .chain(
+                self.ignores
+                    .iter()
+                    .map(|(path, was)| Check::Ignore { path, was }),
+            )
+    }
+
+    /// How many of each class.
+    fn counts(&self) -> [(UnheardKind, usize); 5] {
+        [
+            (UnheardKind::TrackedUnlisted, self.files.len()),
+            (UnheardKind::SeveralNames, self.linked.len()),
+            (UnheardKind::MountedFiles, self.mounted.len()),
+            (
+                UnheardKind::GitEntries,
+                self.markers.len().saturating_add(self.unmarked.len()),
+            ),
+            (UnheardKind::IgnoreFiles, self.ignores.len()),
+        ]
+    }
+
+    /// How many stats a whole check takes.
+    fn len(&self) -> usize {
+        self.counts()
+            .iter()
+            .fold(0, |sum, (_, n)| sum.saturating_add(*n))
+    }
+
+    /// Why no answer is complete, when there are more than [`UNHEARD_CAP`].
+    fn over_limit(&self) -> Option<IncompleteReason> {
+        let paths = self.len();
+        let counts = self.counts();
+        let (largest, of_largest) = counts.iter().max_by_key(|(_, n)| *n)?;
+        let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+        (paths > UNHEARD_CAP).then(|| IncompleteReason::UnheardPathsOverLimit {
+            paths: count(paths),
+            largest: *largest,
+            of_largest: count(*of_largest),
+            limit: count(UNHEARD_CAP),
+        })
+    }
+}
+
+/// One path a pin stats.
+#[derive(Debug, Clone, Copy)]
+enum Check<'a> {
+    /// A file the view holds, against its entry.
+    File(&'a RelPath),
+    /// A `.git` that was there or not.
+    Git { path: &'a RelPath, there: bool },
+    /// An ignore file, against what the last scan saw through it.
+    Ignore {
+        path: &'a RelPath,
+        was: &'a IgnoreSeen,
+    },
+}
+
+/// What a stat through an ignore file saw, or why it could not see.
+type IgnoreSeen = Result<FileSeen, SourceTreeError>;
+
+/// Whether `now` shows the ignore file as `was`. The same refusal twice is no change: what cannot be
+/// reached is not read by the walk either. Not so a stat that was never made.
+fn same_rules(was: &IgnoreSeen, now: &IgnoreSeen) -> bool {
+    match (was, now) {
+        (Ok(was), Ok(now)) => was.proves_unchanged(now),
+        (Err(SourceTreeError::Interrupted), _) => false,
+        (Err(SourceTreeError::Io(std::io::ErrorKind::Unsupported)), _) => false,
+        (Err(was), Err(now)) => was == now,
+        _ => false,
+    }
+}
+
+/// What [`ViewService::untold`] found just before a pin.
+#[derive(Debug)]
+struct Untold {
+    /// Something changed, or may have: it is delivered, so no answer is complete before a build.
+    changed: bool,
+    /// There was more to stat than [`UNHEARD_CAP`]: the answer may not be complete.
+    over_limit: Option<IncompleteReason>,
 }
 
 /// What a scan found: the paths the view admits, the stats the listing took, its gaps, and the
@@ -368,6 +497,9 @@ struct Scan {
     gaps: u64,
     nested: Vec<RelPath>,
     other: OtherSources,
+    unheard: Unheard,
+    /// Every directory it admitted.
+    dirs: Vec<RelPath>,
 }
 
 /// One summarised file: its path, what the stat saw before the read, the summary, and whether
@@ -502,6 +634,27 @@ impl Drop for Permit<'_> {
 /// waits for a hand-off to a pool thread and back (66 µs on the bench VM), more than a write in
 /// key order costs; four threads also write faster than one (`just bench-views`' stages).
 const WRITERS: usize = 4;
+
+/// Nothing untold, and no limit passed.
+const NOTHING_UNTOLD: Untold = Untold {
+    changed: false,
+    over_limit: None,
+};
+
+/// The most paths [`ViewService::untold`] stats before a pin, `.git` entries counted: one for each
+/// nested root and one for each directory above a tracked file the listing leaves out. Past it no
+/// answer is complete ([`IncompleteReason::UnheardPathsOverLimit`]) and each pin stats the next
+/// this many in turn: so changes are still found, and a view whose paths went back under the cap
+/// is whole again within a turn, with no rescan. A request that names no file rescans too, so
+/// it is answered from the disk. `doc/bench/README.md` (LSP-10) has what a pin costs.
+///
+/// Pinned by: `tests/view_service.rs::should_never_claim_complete_when_more_than_the_cap_goes_unheard`
+/// and `tests/view_service.rs::should_recover_when_the_paths_past_the_cap_are_gone_and_only_files_are_asked`.
+pub const UNHEARD_CAP: usize = 4096;
+
+/// How many stats one job of [`ViewService::stat_batches`] takes, and how many jobs run at once.
+const STAT_BATCH: usize = 256;
+const STATTERS: usize = 4;
 
 /// How many names a cookie tries before it is lost ([`cookie_name`]'s attempts).
 const COOKIE_ATTEMPTS: u32 = 3;
@@ -668,6 +821,31 @@ async fn both<A: Future, B: Future>(a: A, b: B) -> (A::Output, B::Output) {
     .await
 }
 
+/// `dir`'s `.git`.
+fn marker(dir: &str) -> Option<RelPath> {
+    RelPath::new(&format!("{dir}/.git")).ok()
+}
+
+/// The `.git` of every directory above one of `files`, the root's left out.
+fn markers_above(files: &[RelPath]) -> Vec<RelPath> {
+    let mut dirs = BTreeSet::new();
+    for file in files {
+        let mut path = file.as_str();
+        while let Some((dir, _)) = path.rsplit_once('/') {
+            if !dirs.insert(dir) {
+                break;
+            }
+            path = dir;
+        }
+    }
+    dirs.into_iter().filter_map(marker).collect()
+}
+
+/// Whether the published `entry` has more than one name.
+fn linked(entry: &Entry<FileSeen, Summary>) -> bool {
+    entry.seen.stat.is_some_and(|stat| stat.links > 1)
+}
+
 /// Whether `path` is `dir` or below it.
 fn under(path: &RelPath, dir: &RelPath) -> bool {
     path.as_str()
@@ -729,6 +907,8 @@ const UNLISTED: FileStat = FileStat {
     size: 0,
     mtime: MTime { secs: 0, nanos: 0 },
     inode: 0,
+    ctime: MTime { secs: 0, nanos: 0 },
+    links: 1,
 };
 
 /// The ports a file's read needs, borrowed: what the concurrent reads of
@@ -963,14 +1143,16 @@ where
     /// The listing of `worktree` unioned with its tracked files, leaving out what is a view of
     /// its own (a nested worktree or repository, agent worktrees) or a link: the paths the view
     /// admits. `None` when the root could not be listed.
-    async fn scan(&self, worktree: &Worktree) -> Option<Scan> {
+    ///
+    /// `at` is the clock, read before the call: what the ignore files' stats are held against.
+    async fn scan(&self, worktree: &Worktree, at: MTime) -> Option<Scan> {
         let listing = self
             .tree
             .list(&worktree.root, ListMode::PathsAndStat)
             .await
             .ok()?;
         let mut gaps = listing.unlisted_count;
-        let nested: Vec<RelPath> = listing
+        let mut nested: Vec<RelPath> = listing
             .skipped
             .iter()
             .filter(|s| s.why != Exclusion::BuildOutput)
@@ -979,6 +1161,26 @@ where
         let mut other = listing.other.clone();
         let kept = u64::try_from(listing.other.len()).unwrap_or(u64::MAX);
         let mut unkept = listing.other_count.saturating_sub(kept);
+        let mut unheard = Unheard::default();
+        for skipped in &listing.skipped {
+            // Build output is left out by a build file, an agent's by its name, a link by its own
+            // kind: a watched directory hears each of those change.
+            if matches!(
+                skipped.why,
+                Exclusion::NestedWorktree | Exclusion::NestedRepository
+            ) {
+                unheard.markers.extend(marker(skipped.path.as_str()));
+            }
+        }
+        let ignores = listing.indirect_ignores;
+        let stats_of = self
+            .stat_batches(&worktree.root, &ignores, Links::Follow)
+            .await;
+        for (path, stat) in ignores.into_iter().zip(stats_of) {
+            unheard
+                .ignores
+                .push((path, stat.map(|stat| self.seen(stat, at))));
+        }
         let mut stats = BTreeMap::new();
         let mut paths = BTreeSet::new();
         for file in &listing.files {
@@ -990,11 +1192,31 @@ where
         match self.probe.tracked_indexed(worktree).await {
             Ok(tracked) => {
                 gaps = gaps.saturating_add(tracked.unrepresentable);
-                for path in tracked.files {
-                    if !nested.iter().any(|o| under(&path, o)) {
-                        paths.insert(path);
+                let mut left_out: Vec<RelPath> = tracked
+                    .files
+                    .into_iter()
+                    .filter(|p| !paths.contains(p) && !nested.iter().any(|o| under(p, o)))
+                    .collect();
+                // The walk never entered an ignored directory, so it could not say that one below
+                // is a nested root.
+                let above = markers_above(&left_out);
+                let found = self.stat_batches(&worktree.root, &above, Links::Keep).await;
+                for (marker, stat) in above.into_iter().zip(found) {
+                    match (
+                        stat,
+                        marker.as_str().strip_suffix("/.git").map(RelPath::new),
+                    ) {
+                        (Ok(None), _) => unheard.unmarked.push(marker),
+                        (_, Some(Ok(dir))) => {
+                            unheard.markers.push(marker);
+                            nested.push(dir);
+                        }
+                        (_, _) => gaps = gaps.saturating_add(1),
                     }
                 }
+                left_out.retain(|p| !nested.iter().any(|o| under(p, o)));
+                paths.extend(left_out.iter().cloned());
+                unheard.files = left_out;
                 unkept = unkept.saturating_add(tracked.other_unrepresentable);
                 other.extend(
                     tracked
@@ -1005,12 +1227,32 @@ where
             }
             Err(_) => gaps = gaps.saturating_add(1),
         }
+        unheard.mounted = listing
+            .mounted
+            .into_iter()
+            .filter(|path| paths.contains(path))
+            .collect();
         Some(Scan {
             paths,
             stats,
             gaps,
-            nested,
+            // A link is left out of the tracked files above and stays out of here: one replaced by
+            // a real file or directory is the view's, and its hint has to be heard.
+            nested: nested
+                .into_iter()
+                .filter(|path| {
+                    listing
+                        .skipped
+                        .binary_search(&Skipped {
+                            path: path.clone(),
+                            why: Exclusion::Symlink,
+                        })
+                        .is_err()
+                })
+                .collect(),
             other: OtherSources::new(&other, unkept),
+            unheard,
+            dirs: listing.dirs,
         })
     }
 
@@ -1083,6 +1325,23 @@ where
         .collect()
     }
 
+    /// The stat of each of `paths`, in order: [`STAT_BATCH`] a job, [`STATTERS`] jobs at once.
+    async fn stat_batches(
+        &self,
+        root: &FileUri,
+        paths: &[RelPath],
+        links: Links,
+    ) -> Vec<Result<Option<FileStat>, SourceTreeError>> {
+        let tree = &self.tree;
+        let batches = paths.chunks(STAT_BATCH).enumerate();
+        let mut done = bounded(STATTERS, batches, |(n, batch)| async move {
+            (n, tree.stat_batch(root, batch.to_vec(), links).await)
+        })
+        .await;
+        done.sort_unstable_by_key(|(n, _)| *n);
+        done.into_iter().flat_map(|(_, stats)| stats).collect()
+    }
+
     /// Recounts the published generation of `root` ([`count`]) and its deferred files, walking
     /// the view: after an open or a whole build.
     fn recount(&mut self, root: &FileUri) {
@@ -1098,6 +1357,12 @@ where
             let (files, indexed) = counted(opened.tally, opened.scan_gaps);
             opened.counts = (published.generation, files, indexed);
             opened.deferred = deferred_in(published);
+            opened.unheard.linked = published
+                .index
+                .iter()
+                .filter(|(_, e)| linked(e))
+                .map(|(path, _)| path.clone())
+                .collect();
         }
     }
 
@@ -1123,6 +1388,11 @@ where
                 }
                 if let Some(new) = published.index.get(path) {
                     (entries, indexed) = add((entries, indexed), tally(new));
+                }
+                if published.index.get(path).is_some_and(linked) {
+                    opened.unheard.linked.insert(path.clone());
+                } else {
+                    opened.unheard.linked.remove(path);
                 }
                 if !published
                     .index
@@ -1181,7 +1451,7 @@ where
         let git = self.git(&worktree).await;
         let at = self.clock.now();
         let scan = self
-            .scan(&worktree)
+            .scan(&worktree, at)
             .await
             .ok_or(ServiceError::Tree(SourceTreeError::RootNotFound))?;
         let whole = scan.paths.len() <= self.config.open_whole;
@@ -1217,6 +1487,10 @@ where
             .chain(later)
             .collect();
         let watched = watch.is_some();
+        let mut unheard = scan.unheard;
+        if let Some(watch) = &watch {
+            unheard.uncovered = watch.uncovered(&scan.dirs);
+        }
         self.registry.open(root.clone(), watched, git, files)?;
         let parents: Vec<(FileUri, RelPath)> = self
             .views
@@ -1244,6 +1518,7 @@ where
                 tally: (0, 0),
                 deferred: BTreeSet::new(),
                 delivered: false,
+                unheard,
             },
         );
         self.recount(&root);
@@ -1548,7 +1823,7 @@ where
         // publish, so it needs none here.
         if rescan {
             let mut wanted = dirty;
-            if let Some(scan) = self.scan(&worktree).await {
+            if let Some(scan) = self.scan(&worktree, at).await {
                 for (path, stat) in scan.stats {
                     stats.insert(path, self.seen(Some(stat), at));
                 }
@@ -1558,6 +1833,10 @@ where
                     opened.scan_gaps = scan.gaps;
                     opened.other = Arc::new(scan.other);
                     opened.nested = scan.nested;
+                    opened.unheard = scan.unheard;
+                    if let Some(watch) = &opened.watch {
+                        opened.unheard.uncovered = watch.uncovered(&scan.dirs);
+                    }
                 }
             }
             // The deferred files this rescan leaves: delivered, listed (a file the listing does
@@ -1614,6 +1893,132 @@ where
         Ok(true)
     }
 
+    /// Asks, just before a pin, for what no event told of request `id` ([`Unheard`]): a held file, an
+    /// ignore file or a nested root's `.git` whose stat does not prove it unchanged is delivered as
+    /// a file event or a rescan, and an admitted directory the watch still does not cover is a lost
+    /// watch (watched again, then scanned). The events are this shell's, not a watcher's, as the
+    /// settle's are: an extra path read again, never a change missed.
+    ///
+    /// Why an equal stat is enough: it holds at the pin, `ctime` included, so the file has not
+    /// changed since it was read and was what the generation holds when the cookie was written, as
+    /// every watched file was.
+    ///
+    /// Why coverage is asked here and not when the scan ends: a directory made since the watch
+    /// looked is covered once its hint is taken, and the cookie's return means every hint of a
+    /// change before it was taken. Without the cookie the answer is incomplete anyway and the
+    /// question waits for the next request.
+    ///
+    /// Pinned by: `tests/view_service.rs::should_hear_later_changes_when_an_ignored_directory_joins_the_view`,
+    /// `tests/view_service.rs::should_answer_from_a_tracked_file_of_the_same_size_and_mtime_when_it_is_edited`,
+    /// `tests/view_service.rs::should_list_again_when_an_ignore_file_changes_under_another_name`,
+    /// `tests/view_service.rs::should_notice_the_last_of_several_nested_roots_when_its_git_entry_is_removed`
+    /// and `tests/view_service.rs::should_never_answer_complete_from_half_a_change_when_one_file_is_heard_and_one_is_not`.
+    async fn untold(&mut self, id: RequestId, root: &FileUri) -> Result<Untold, ServiceError> {
+        let told = self
+            .registry
+            .request(id)
+            .is_some_and(|r| r.cookie == Cookie::Delivered);
+        let lost = match self.views.get_mut(root) {
+            Some(opened) if told => match &opened.watch {
+                Some(watch) => {
+                    let asked = core::mem::take(&mut opened.unheard.uncovered);
+                    !asked.is_empty() && !watch.uncovered(&asked).is_empty()
+                }
+                None => return Ok(NOTHING_UNTOLD),
+            },
+            Some(opened) if opened.watch.is_some() => false,
+            _ => return Ok(NOTHING_UNTOLD),
+        };
+        if lost {
+            let reasons = RescanReasons::of(RescanReason::WatcherError(WatchErrorKind::Other));
+            self.rescan_hint(
+                root,
+                Rescan {
+                    reasons,
+                    dropped: 0,
+                },
+            )
+            .await?;
+            return Ok(Untold {
+                changed: true,
+                over_limit: None,
+            });
+        }
+        let (Some(opened), Some(view)) = (self.views.get(root), self.registry.view(root)) else {
+            return Ok(NOTHING_UNTOLD);
+        };
+        let unheard = &opened.unheard;
+        let over_limit = unheard.over_limit();
+        let (paths, from) = (unheard.len(), unheard.next);
+        // Past the cap, as many as the cap from where the last pin stopped.
+        let checks: Vec<Check<'_>> = if over_limit.is_some() {
+            let (all, from) = (unheard.checks().chain(unheard.checks()), from);
+            all.skip(from).take(UNHEARD_CAP).collect()
+        } else {
+            unheard.checks().collect()
+        };
+        let mut rescan = false;
+        let mut files = BTreeSet::new();
+        let (through, plain): (Vec<_>, Vec<_>) = checks
+            .into_iter()
+            .partition(|check| matches!(check, Check::Ignore { .. }));
+        for (checks, links) in [(through, Links::Follow), (plain, Links::Keep)] {
+            let asked: Vec<RelPath> = checks
+                .iter()
+                .map(|check| match check {
+                    Check::File(path) | Check::Git { path, .. } | Check::Ignore { path, .. } => {
+                        (*path).clone()
+                    }
+                })
+                .collect();
+            let at = self.clock.now();
+            let found = self.stat_batches(root, &asked, links).await;
+            for (check, now) in checks.into_iter().zip(found) {
+                let now = now.map(|now| self.seen(now, at));
+                match check {
+                    Check::Ignore { was, .. } => rescan |= !same_rules(was, &now),
+                    Check::Git { there, .. } => {
+                        rescan |= !now.is_ok_and(|now| now.stat.is_some() == there);
+                    }
+                    Check::File(path) => {
+                        let unchanged = match (view.published.index.get(path), &now) {
+                            (Some(entry), Ok(now)) => entry.seen.proves_unchanged(now),
+                            // Absent when the view opened, which holds no entry for it.
+                            (None, Ok(now)) => now.stat.is_none(),
+                            (_, Err(_)) => false,
+                        };
+                        if !unchanged
+                            && !view.dirty.contains(path)
+                            && !opened.deferred.contains(path)
+                        {
+                            files.insert(path.clone());
+                        }
+                    }
+                }
+            }
+        }
+        if over_limit.is_some()
+            && let Some(opened) = self.views.get_mut(root)
+        {
+            let next = from.saturating_add(UNHEARD_CAP);
+            opened.unheard.next = next.checked_rem(paths).unwrap_or(0);
+        }
+        let changed = rescan || !files.is_empty();
+        if rescan {
+            self.registry.deliver(Event::Git { view: root.clone() })?;
+        }
+        for path in files {
+            self.registry.deliver(Event::File {
+                view: root.clone(),
+                path,
+            })?;
+        }
+        Ok(Untold {
+            changed,
+            over_limit,
+        })
+    }
+
     /// The paths of `root`'s build the view does not admit, and whether a rescan must decide
     /// some of them. With a listing: every path outside it (a nested root's, a `.gitignore`d
     /// one's, one that leaked in before). Without: each path to read that lies under a nested
@@ -1660,6 +2065,28 @@ where
     /// a `select!` arm's body (`jfl-composition`'s `daemon/run.rs`), and a caller that would
     /// must first show the rest of the call safe to drop (fnd §4.4 rule 2).
     pub async fn request(&mut self, file: &FileUri) -> Result<Answer, ServiceError> {
+        self.answer(file, true).await
+    }
+
+    /// Answers a request that names no file (workspace symbols, LSP-10) on the view of the
+    /// worktree holding `within`: any name below its root, which is not stat'ed and need not
+    /// exist. As [`ViewService::request`], but for the file's stat: a change is known by its
+    /// event before the cookie, by `HEAD`'s and the index's stat, or by `ViewService::untold`, so
+    /// an unchanged view is answered from the generation it has, with no listing and no build.
+    /// A view that is unwatched or uncertain (the registry's rule), or whose last scan left gaps,
+    /// rescans first, as `sync` does.
+    ///
+    /// Pinned by: `tests/view_service.rs::should_publish_nothing_when_an_unchanged_view_is_asked_without_a_file`
+    /// and `tests/view_service.rs::should_hold_each_change_when_a_view_is_asked_without_a_file_right_after_it`.
+    ///
+    /// Cancellation: as [`ViewService::request`]'s.
+    pub async fn request_on_view(&mut self, within: &FileUri) -> Result<Answer, ServiceError> {
+        self.answer(within, false).await
+    }
+
+    /// [`ViewService::request`] on `file`, or with `names_file` false
+    /// [`ViewService::request_on_view`].
+    async fn answer(&mut self, file: &FileUri, names_file: bool) -> Result<Answer, ServiceError> {
         let worktree = self
             .probe
             .resolve(file)
@@ -1675,14 +2102,37 @@ where
         self.drain().await?;
         let id = RequestId(self.next_request);
         self.next_request = self.next_request.saturating_add(1);
-        let at = self.clock.now();
-        let seen = match self.stat(&root, &path).await {
-            Ok(stat) => self.seen(stat, at),
-            Err(()) => UNKNOWN,
+        let started = if names_file {
+            let at = self.clock.now();
+            let seen = match self.stat(&root, &path).await {
+                Ok(stat) => self.seen(stat, at),
+                Err(()) => UNKNOWN,
+            };
+            let git = self.git(&worktree).await;
+            let stamp = self.tick();
+            (
+                stamp,
+                self.registry.request_start(id, file, &seen, &git, stamp)?,
+            )
+        } else {
+            // A listing that failed in part may succeed now, and nothing else asks for one; and
+            // past the cap only a rescan sees what no event tells of.
+            if self
+                .views
+                .get(&root)
+                .is_some_and(|o| o.scan_gaps > 0 || o.unheard.len() > UNHEARD_CAP)
+            {
+                self.registry.deliver(Event::Git { view: root.clone() })?;
+            }
+            let git = self.git(&worktree).await;
+            let stamp = self.tick();
+            (
+                stamp,
+                self.registry
+                    .request_start_on_view(id, &root, &git, stamp)?,
+            )
         };
-        let git = self.git(&worktree).await;
-        let stamp = self.tick();
-        let started = self.registry.request_start(id, file, &seen, &git, stamp)?;
+        let (stamp, started) = started;
         let mut round_trips = Vec::new();
         if started.write_cookie {
             round_trips.extend(self.cookie(id, &root, stamp).await?);
@@ -1707,6 +2157,12 @@ where
                     Err(error) => return Err(error.into()),
                 }
             }
+            // Whatever it found is delivered, so even with no round left for it the pin below sees
+            // it due and is not complete.
+            let untold = self.untold(id, &root).await?;
+            if untold.changed && !voluntary {
+                continue;
+            }
             let git = self.git(&worktree).await;
             let opened = self.views.get(&root).map(|o| (o.counts, o.scan_gaps));
             let other_sources = self
@@ -1724,6 +2180,9 @@ where
                 Some((_, gaps)) => count(&pin.generation, gaps),
                 None => count(&pin.generation, 1),
             };
+            if let Some(reason) = untold.over_limit {
+                completeness = completeness.and(reason);
+            }
             if indexed < files {
                 completeness = completeness.and(IncompleteReason::ModulePartlyIndexed {
                     module: ModuleName::worktree(),

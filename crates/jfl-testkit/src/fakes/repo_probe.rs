@@ -38,6 +38,8 @@ struct Repo {
     branches: BTreeMap<String, usize>,
     /// Branch name to the logical time its loose ref was last written.
     ref_written: BTreeMap<String, u64>,
+    /// The logical time its `info/exclude` was last written, if it was.
+    exclude_written: Option<u64>,
 }
 
 #[derive(Debug)]
@@ -309,6 +311,16 @@ impl FakeRepoProbe {
     /// Writes a file in the innermost worktree holding `path`; outside every worktree, nothing.
     pub fn write(&self, path: &FileUri, bytes: &[u8]) -> Result<(), String> {
         let mut model = self.model();
+        if let Some(root) = path.path().strip_suffix("/.git/info/exclude") {
+            let root = FileUri::from_path(root).map_err(|e| e.to_string())?;
+            let now = model.tick();
+            let at = model.tree_at(&root)?;
+            let repo = model.trees.get(at).map(|t| t.repo);
+            if let Some(repo) = repo.and_then(|at| model.repos.get_mut(at)) {
+                repo.exclude_written = Some(now);
+            }
+            return Ok(());
+        }
         if let Some((at, Some(rel))) = model.locate(path)
             && let Some(tree) = model.trees.get_mut(at)
         {
@@ -508,6 +520,11 @@ impl FakeRepoProbe {
                         file: GitFile::PackedRefs,
                         path: path(&tree.worktree.common_dir, "packed-refs")?,
                         stat: None,
+                    },
+                    GitStat {
+                        file: GitFile::Exclude,
+                        path: path(&tree.worktree.common_dir, "info/exclude")?,
+                        stat: repo.exclude_written.map(stat_at),
                     },
                     GitStat {
                         file: GitFile::Index,

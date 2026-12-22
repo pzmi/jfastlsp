@@ -7,16 +7,19 @@ use std::task::Poll;
 use std::time::Duration;
 
 use jfl_application::source_tree::{
-    FileStat, FsKind, Hint, Hints, ListMode, Listing, MTime, ReadBytes, SourceTree,
+    FileStat, FsKind, Hint, Hints, Links, ListMode, Listing, MTime, ReadBytes, SourceTree,
     SourceTreeError, WatchErrorKind,
 };
 use jfl_application::syntax_indexer::{GrammarId, Indexed, SyntaxIndexError, SyntaxIndexer};
+use jfl_application::view_service::UNHEARD_CAP;
 use jfl_application::{
     Answer, CountingClock, RepoProbeError, ServiceConfig, ServiceError, Summary, SummaryStore,
     ViewService, WallClock,
 };
 use jfl_domain::Language;
-use jfl_domain::{FileSummary, FileUri, IncompleteReason, ModuleName, RelPath, SummaryBuilder};
+use jfl_domain::{
+    FileSummary, FileUri, IncompleteReason, ModuleName, RelPath, SummaryBuilder, UnheardKind,
+};
 use jfl_testkit::exec::block_on;
 use jfl_testkit::fakes::clock::FakeWallClock;
 use jfl_testkit::fakes::hasher::FnvHasher;
@@ -193,6 +196,13 @@ mod given {
         block_on(service.request(&uri(file))).unwrap()
     }
 
+    /// A request on the view of `/w/m` that names no file, finished; its paths come with it.
+    pub(crate) fn ask_view(service: &mut Service) -> Answer {
+        let answer = block_on(service.request_on_view(&uri("/w/m/.no-file"))).unwrap();
+        service.finish(answer.id).unwrap();
+        answer
+    }
+
     /// The summary the answer's generation holds for `path`.
     pub(crate) fn summary_of(answer: &Answer, path: &str) -> Option<Summary> {
         answer
@@ -239,6 +249,9 @@ mod given {
     pub(crate) struct NoBlockingTake(FakeWatch);
 
     impl Hints for NoBlockingTake {
+        fn uncovered(&self, dirs: &[RelPath]) -> Vec<RelPath> {
+            self.0.uncovered(dirs)
+        }
         fn try_next(&mut self) -> Option<Hint> {
             panic!("a blocking take of a hint on the runtime thread")
         }
@@ -252,6 +265,15 @@ mod given {
 
     impl SourceTree for AsyncTakesOnly {
         type Watch = NoBlockingTake;
+
+        async fn stat_batch(
+            &self,
+            root: &FileUri,
+            paths: Vec<RelPath>,
+            links: Links,
+        ) -> Vec<Result<Option<FileStat>, SourceTreeError>> {
+            self.0.stat_batch(root, paths, links).await
+        }
 
         async fn list(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
             self.0.list(root, mode).await
@@ -303,6 +325,9 @@ mod given {
     pub(crate) struct StallingWatch(FakeWatch, Arc<Gates>);
 
     impl Hints for StallingWatch {
+        fn uncovered(&self, dirs: &[RelPath]) -> Vec<RelPath> {
+            self.0.uncovered(dirs)
+        }
         fn try_next(&mut self) -> Option<Hint> {
             self.0.try_next()
         }
@@ -329,6 +354,15 @@ mod given {
 
     impl SourceTree for Stalls {
         type Watch = StallingWatch;
+
+        async fn stat_batch(
+            &self,
+            root: &FileUri,
+            paths: Vec<RelPath>,
+            links: Links,
+        ) -> Vec<Result<Option<FileStat>, SourceTreeError>> {
+            self.0.stat_batch(root, paths, links).await
+        }
 
         async fn list(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
             self.0.list(root, mode).await
@@ -395,12 +429,66 @@ mod given {
         *gates.stat.lock().unwrap() = None;
     }
 
+    /// The fake tree, whose listing moves the clock an hour on before it answers.
+    pub(crate) struct SlowListing(pub(crate) FakeSourceTree, pub(crate) FakeWallClock);
+
+    impl SourceTree for SlowListing {
+        type Watch = FakeWatch;
+
+        async fn stat_batch(
+            &self,
+            root: &FileUri,
+            paths: Vec<RelPath>,
+            links: Links,
+        ) -> Vec<Result<Option<FileStat>, SourceTreeError>> {
+            self.0.stat_batch(root, paths, links).await
+        }
+        async fn list(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
+            let listing = self.0.list(root, mode).await;
+            self.1.advance(3600);
+            listing
+        }
+        async fn read(
+            &self,
+            root: &FileUri,
+            path: &RelPath,
+            limit: usize,
+        ) -> Result<ReadBytes, SourceTreeError> {
+            self.0.read(root, path, limit).await
+        }
+        async fn stat(&self, root: &FileUri, path: &RelPath) -> Result<FileStat, SourceTreeError> {
+            self.0.stat(root, path).await
+        }
+        async fn watch(&self, root: &FileUri) -> Result<FakeWatch, SourceTreeError> {
+            self.0.watch(root).await
+        }
+        async fn filesystem(&self, root: &FileUri) -> Result<FsKind, SourceTreeError> {
+            self.0.filesystem(root).await
+        }
+        async fn write_cookie(
+            &self,
+            root: &FileUri,
+            name: &RelPath,
+        ) -> Result<(), SourceTreeError> {
+            self.0.write_cookie(root, name).await
+        }
+    }
+
     /// The fake tree, whose first listing writes `m/Late.java` once it has answered: a scan that
     /// started before the watch would never hear of that file.
     pub(crate) struct LateWriter(pub(crate) FakeSourceTree, pub(crate) AtomicBool);
 
     impl SourceTree for LateWriter {
         type Watch = FakeWatch;
+
+        async fn stat_batch(
+            &self,
+            root: &FileUri,
+            paths: Vec<RelPath>,
+            links: Links,
+        ) -> Vec<Result<Option<FileStat>, SourceTreeError>> {
+            self.0.stat_batch(root, paths, links).await
+        }
 
         async fn list(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
             let listing = self.0.list(root, mode).await;
@@ -443,6 +531,15 @@ mod given {
 
     impl SourceTree for Prefetches {
         type Watch = FakeWatch;
+
+        async fn stat_batch(
+            &self,
+            root: &FileUri,
+            paths: Vec<RelPath>,
+            links: Links,
+        ) -> Vec<Result<Option<FileStat>, SourceTreeError>> {
+            self.0.stat_batch(root, paths, links).await
+        }
 
         async fn list(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
             self.0.list(root, mode).await
@@ -507,6 +604,15 @@ mod given {
     impl SourceTree for RescanAtCookie {
         type Watch = FakeWatch;
 
+        async fn stat_batch(
+            &self,
+            root: &FileUri,
+            paths: Vec<RelPath>,
+            links: Links,
+        ) -> Vec<Result<Option<FileStat>, SourceTreeError>> {
+            self.0.stat_batch(root, paths, links).await
+        }
+
         async fn list(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
             self.0.list(root, mode).await
         }
@@ -546,6 +652,15 @@ mod given {
 
     impl SourceTree for RefusesTheRewatch {
         type Watch = FakeWatch;
+
+        async fn stat_batch(
+            &self,
+            root: &FileUri,
+            paths: Vec<RelPath>,
+            links: Links,
+        ) -> Vec<Result<Option<FileStat>, SourceTreeError>> {
+            self.0.stat_batch(root, paths, links).await
+        }
 
         async fn list(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
             self.0.list(root, mode).await
@@ -587,6 +702,15 @@ mod given {
     impl SourceTree for RefusingWatch {
         type Watch = FakeWatch;
 
+        async fn stat_batch(
+            &self,
+            root: &FileUri,
+            paths: Vec<RelPath>,
+            links: Links,
+        ) -> Vec<Result<Option<FileStat>, SourceTreeError>> {
+            self.0.stat_batch(root, paths, links).await
+        }
+
         async fn list(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
             self.0.list(root, mode).await
         }
@@ -619,8 +743,8 @@ mod given {
 }
 use given::{
     AsyncTakesOnly, DeadlinesCounted, Gates, LateWriter, MAIN, NESTED, Prefetches,
-    RefusesTheRewatch, RefusingWatch, RescanAtCookie, Stalls, World, ask, drop_at_a_gate, held,
-    indexed, paths, reasons, rel, summary_of, uri,
+    RefusesTheRewatch, RefusingWatch, RescanAtCookie, SlowListing, Stalls, World, ask, ask_view,
+    drop_at_a_gate, held, indexed, paths, reasons, rel, summary_of, uri,
 };
 
 #[test]
@@ -1838,4 +1962,755 @@ fn should_answer_partly_indexed_when_a_directory_is_another_filesystem() {
             files: 2,
         })
     );
+}
+
+#[test]
+fn should_publish_nothing_when_an_unchanged_view_is_asked_without_a_file() {
+    // given
+    let world = World::new(&[("A.java", b"class A {}")]);
+    world.nested(&[("A.java", b"class A {}")]);
+    let mut service = world.service();
+    let first = ask_view(&mut service);
+
+    // when
+    let again = ask_view(&mut service);
+
+    // then: the generation the view opened with, its one cookie waited for
+    for answer in [&first, &again] {
+        assert!(answer.completeness.is_complete(), "{:?}", reasons(answer));
+        assert_eq!(answer.generation.generation.0, 1);
+        assert_eq!(answer.cookie_round_trips.len(), 1);
+        assert_eq!(paths(answer), ["A.java"]);
+    }
+    let view = service.registry().view(&uri(MAIN)).unwrap();
+    assert!(!view.rescan && view.dirty.is_empty());
+}
+
+#[test]
+fn should_hold_each_change_when_a_view_is_asked_without_a_file_right_after_it() {
+    // given: watched, watched with its hints lost to a full queue, and never watched
+    for (capacity, kind) in [
+        (1024, FsKind::Local),
+        (1, FsKind::Local),
+        (1024, FsKind::Network),
+    ] {
+        let world = World::with_capacity(
+            &[("A.java", b"class A {}"), ("p/B.java", b"class B {}")],
+            capacity,
+        );
+        world.tree.set_filesystem(kind);
+        let mut service = world.service();
+        let before = ask_view(&mut service);
+        let key = |answer: &Answer, path: &str| summary_of(answer, path);
+
+        // when: an edit, a new file in a new directory, a removal, each asked right after
+        world.tree.write("m/A.java", b"class A { int x; }").unwrap();
+        let edited = ask_view(&mut service);
+        world.tree.write("m/q/r/C.java", b"class C {}").unwrap();
+        let created = ask_view(&mut service);
+        world.tree.remove("m/p").unwrap();
+        let removed = ask_view(&mut service);
+
+        // then: every answer holds the change; only a watched view's may be complete
+        let case = format!("capacity {capacity}, {kind:?}");
+        assert_ne!(key(&edited, "A.java"), key(&before, "A.java"), "{case}");
+        assert_eq!(
+            paths(&created),
+            ["A.java", "p/B.java", "q/r/C.java"],
+            "{case}"
+        );
+        assert_eq!(paths(&removed), ["A.java", "q/r/C.java"], "{case}");
+        for answer in [&before, &edited, &created, &removed] {
+            let complete = answer.completeness.is_complete();
+            assert!(
+                !complete || kind == FsKind::Local,
+                "{case}: complete with no watch"
+            );
+            assert!(
+                complete || kind != FsKind::Local || capacity == 1,
+                "{case}: {:?}",
+                reasons(answer)
+            );
+        }
+    }
+}
+
+#[test]
+fn should_hold_a_change_made_while_the_watch_was_lost_when_a_view_is_asked_without_a_file() {
+    // given
+    let world = World::new(&[("A.java", b"class A {}")]);
+    let mut service = world.service();
+    let before = ask_view(&mut service);
+    world.tree.lose_watches(WatchErrorKind::Other);
+    world.tree.deafen("m", true);
+    world.tree.write("m/N.java", b"class N {}").unwrap();
+    world.tree.deafen("m", false);
+
+    // when
+    let after = ask_view(&mut service);
+
+    // then: the watch is up again and its rescan listed the file no event told of
+    assert_eq!(paths(&before), ["A.java"]);
+    assert_eq!(paths(&after), ["A.java", "N.java"]);
+    let view = service.registry().view(&uri(MAIN)).unwrap();
+    assert!(view.watched && view.certain);
+}
+
+#[test]
+fn should_say_incomplete_when_a_view_is_asked_without_a_file_and_its_cookie_is_lost() {
+    // given
+    let world = World::new(&[("A.java", b"class A {}")]);
+    let mut service = world.service();
+    ask_view(&mut service);
+    world.tree.lose_cookies(true);
+    world.tree.deafen("m/A.java", true);
+    world.tree.write("m/A.java", b"class A { int x; }").unwrap();
+
+    // when: the edit's event has not come, and the cookie after it does not either
+    let answer = ask_view(&mut service);
+
+    // then
+    assert!(!answer.completeness.is_complete());
+}
+
+#[test]
+fn should_read_the_rest_in_slices_when_a_settling_view_is_asked_without_a_file() {
+    // given: a view opened in two steps, its first slice read
+    let world = World::new(&[
+        ("a/A.java", b"class A {}"),
+        ("b/B.java", b"class B {}"),
+        ("c/C.java", b"class C {}"),
+    ]);
+    let mut service = world.deferring(1);
+    let opened = ask_view(&mut service);
+    block_on(service.settle(1)).unwrap();
+    let read = indexed(&world);
+
+    // when
+    let during = ask_view(&mut service);
+
+    // then: partly indexed, and none of the settle's files read for it
+    assert!(!opened.completeness.is_complete());
+    assert!(!during.completeness.is_complete());
+    assert_eq!(indexed(&world), read);
+    while block_on(service.settle(1)).unwrap() {}
+    let settled = ask_view(&mut service);
+    assert!(
+        settled.completeness.is_complete(),
+        "{:?}",
+        reasons(&settled)
+    );
+}
+
+#[test]
+fn should_rescan_when_a_view_with_a_gap_is_asked_without_a_file() {
+    // given: a directory that could not be read at the open
+    let world = World::new(&[("A.java", b"class A {}")]);
+    world.tree.mount("m/data").unwrap();
+    let mut service = world.service();
+    let first = ask_view(&mut service);
+
+    // when
+    let again = ask_view(&mut service);
+
+    // then
+    assert!(again.generation.generation > first.generation.generation);
+    assert!(!again.completeness.is_complete());
+}
+
+#[test]
+fn should_answer_from_a_tracked_file_the_watch_cannot_hear_when_it_is_edited() {
+    // given: a tracked file in a build's output, where the fs watch holds no watch
+    let world = World::new(&[
+        ("build.gradle", b"plugins {}"),
+        ("A.java", b"class A {}"),
+        ("build/Gen.java", b"class Gen {}"),
+    ]);
+    let mut service = world.service();
+    let before = ask_view(&mut service);
+    let unchanged = ask_view(&mut service);
+    world
+        .tree
+        .write("m/build/Gen.java", b"class Gen { int x; }")
+        .unwrap();
+
+    // when: by a request that names no file, then, edited again, by one that names another
+    let on_view = ask_view(&mut service);
+    world
+        .tree
+        .write("m/build/Gen.java", b"class Gen {}")
+        .unwrap();
+    let on_file = ask(&mut service, "/w/m/A.java");
+
+    // then
+    let gen_of = |answer: &Answer| summary_of(answer, "build/Gen.java");
+    assert_eq!(
+        unchanged.generation.generation,
+        before.generation.generation
+    );
+    assert!(before.completeness.is_complete(), "{:?}", reasons(&before));
+    assert_ne!(gen_of(&on_view), gen_of(&before));
+    assert_eq!(gen_of(&on_file), gen_of(&before));
+    for answer in [&on_view, &on_file] {
+        assert!(answer.completeness.is_complete(), "{:?}", reasons(answer));
+    }
+}
+
+#[test]
+fn should_watch_a_nested_root_s_files_when_its_git_entry_is_removed() {
+    // given: a nested repository, where the parent's watch hears nothing
+    let world = World::new(&[("A.java", b"class A {}")]);
+    world.tree.mkdir("m/sub/.git").unwrap();
+    world.tree.write("m/sub/X.java", b"class X {}").unwrap();
+    let mut service = world.service();
+    let before = ask_view(&mut service);
+    let watches = world.tree.watches();
+
+    // when: it is a plain directory of the parent from now on
+    world.tree.remove("m/sub/.git").unwrap();
+    let first = ask_view(&mut service);
+    let second = ask_view(&mut service);
+
+    // then: its files are the parent's, incomplete until they are watched
+    assert_eq!(paths(&before), ["A.java"]);
+    assert_eq!(paths(&first), ["A.java", "sub/X.java"]);
+    assert!(!first.completeness.is_complete());
+    assert_eq!(world.tree.watches(), watches + 1, "watched again");
+    assert_eq!(paths(&second), ["A.java", "sub/X.java"]);
+    assert!(second.completeness.is_complete(), "{:?}", reasons(&second));
+}
+
+#[test]
+fn should_leave_a_directory_s_files_out_when_it_becomes_a_repository() {
+    // given
+    let world = World::new(&[("A.java", b"class A {}"), ("sub/X.java", b"class X {}")]);
+    let mut service = world.service();
+    let before = ask_view(&mut service);
+
+    // when: `git init` in it, which changes nothing else
+    world.tree.mkdir("m/sub/.git").unwrap();
+    let after = ask_view(&mut service);
+
+    // then
+    assert_eq!(paths(&before), ["A.java", "sub/X.java"]);
+    assert_eq!(paths(&after), ["A.java"]);
+}
+
+#[test]
+fn should_list_again_when_the_exclude_file_changes() {
+    // given
+    let world = World::new(&[("A.java", b"class A {}")]);
+    let mut service = world.service();
+    let before = ask_view(&mut service);
+
+    // when
+    world
+        .probe
+        .write(&uri("/w/m/.git/info/exclude"), b"gen/")
+        .unwrap();
+    let after = ask_view(&mut service);
+
+    // then
+    assert!(after.generation.generation > before.generation.generation);
+    assert!(after.completeness.is_complete(), "{:?}", reasons(&after));
+}
+
+/// Asks `/w/m` twice with no file: the first answer, and whether the second is complete.
+fn twice(service: &mut given::Service) -> (Answer, Answer) {
+    (ask_view(service), ask_view(service))
+}
+
+/// Fails when `answer` is complete and its files are not `want`.
+fn never_wrong(answer: &Answer, want: &[&str]) {
+    assert!(
+        !answer.completeness.is_complete() || paths(answer) == want,
+        "complete with {:?}, the disk has {want:?}",
+        paths(answer)
+    );
+}
+
+#[test]
+fn should_hear_later_changes_when_an_ignored_directory_joins_the_view() {
+    // given: a module's build output and a nested repository, both ignored, so no listing named them
+    for (dir, before) in [
+        ("mod/build", ["m/mod/.gitignore", "m/mod/pom.xml"]),
+        ("work/one", ["m/work/.gitignore", "m/work/one/.git"]),
+    ] {
+        let world = World::new(&[("A.java", b"class A {}")]);
+        world.tree.write(before[0], b"build/\none/").unwrap();
+        world.tree.write(before[1], b"x").unwrap();
+        world
+            .tree
+            .write(&format!("m/{dir}/gen/Old.java"), b"class Old {}")
+            .unwrap();
+        let mut service = world.service();
+        let first = ask_view(&mut service);
+
+        // when: a branch switch takes away what hid it, then a file is made and edited there
+        world.tree.remove(before[1]).unwrap();
+        world.tree.remove(before[0]).unwrap();
+        let (joined, settled) = twice(&mut service);
+        world
+            .tree
+            .write(&format!("m/{dir}/gen/New.java"), b"class New {}")
+            .unwrap();
+        let (made, _) = twice(&mut service);
+
+        // then
+        let old = format!("{dir}/gen/Old.java");
+        let new = format!("{dir}/gen/New.java");
+        assert_eq!(paths(&first), ["A.java"], "{dir}");
+        never_wrong(&joined, &["A.java", &old]);
+        assert_eq!(paths(&settled), ["A.java", old.as_str()], "{dir}");
+        assert!(
+            settled.completeness.is_complete(),
+            "{:?}",
+            reasons(&settled)
+        );
+        assert_eq!(
+            paths(&made),
+            ["A.java", new.as_str(), old.as_str()],
+            "{dir}"
+        );
+    }
+}
+
+#[test]
+fn should_hear_the_real_file_or_directory_when_a_link_is_replaced_by_it() {
+    // given
+    let world = World::new(&[("A.java", b"class A {}")]);
+    world.tree.link("m/L.java", false).unwrap();
+    world.tree.link("m/linked", true).unwrap();
+    let mut service = world.service();
+    let before = ask_view(&mut service);
+
+    // when
+    world.tree.remove("m/L.java").unwrap();
+    world.tree.write("m/L.java", b"class L {}").unwrap();
+    let file = ask_view(&mut service);
+    world.tree.remove("m/linked").unwrap();
+    world.tree.write("m/linked/D.java", b"class D {}").unwrap();
+    let dir = ask_view(&mut service);
+    world.tree.write("m/linked/E.java", b"class E {}").unwrap();
+    let later = ask_view(&mut service);
+
+    // then
+    assert_eq!(paths(&before), ["A.java"]);
+    assert_eq!(paths(&file), ["A.java", "L.java"]);
+    assert_eq!(paths(&dir), ["A.java", "L.java", "linked/D.java"]);
+    assert_eq!(
+        paths(&later),
+        ["A.java", "L.java", "linked/D.java", "linked/E.java"]
+    );
+}
+
+#[test]
+fn should_answer_from_a_tracked_file_of_the_same_size_and_mtime_when_it_is_edited() {
+    // given: the last of two tracked files in a build's output, where no watch is
+    let world = World::new(&[
+        ("pom.xml", b"<project/>"),
+        ("build/A.java", b"class A {}"),
+        ("build/B.java", b"class B {}"),
+    ]);
+    let mut service = world.service();
+    let before = ask_view(&mut service);
+    let entry = before.generation.index.get(&rel("build/B.java")).unwrap();
+    let mtime = entry.seen.stat.unwrap().mtime;
+
+    // when
+    world.tree.write("m/build/B.java", b"class C {}").unwrap();
+    world.tree.set_mtime("m/build/B.java", mtime.secs).unwrap();
+    let after = ask_view(&mut service);
+
+    // then
+    assert_ne!(
+        summary_of(&after, "build/B.java"),
+        summary_of(&before, "build/B.java")
+    );
+    assert!(after.completeness.is_complete(), "{:?}", reasons(&after));
+}
+
+#[test]
+fn should_answer_from_a_tracked_file_the_watch_cannot_hear_when_it_goes_and_comes_back() {
+    // given
+    let world = World::new(&[("pom.xml", b"<project/>"), ("build/A.java", b"class A {}")]);
+    world.tree.remove("m/build/A.java").unwrap();
+    let mut service = world.service();
+    let gone = ask_view(&mut service);
+
+    // when
+    world.tree.write("m/build/A.java", b"class A {}").unwrap();
+    let made = ask_view(&mut service);
+    world.tree.remove("m/build/A.java").unwrap();
+    let removed = ask_view(&mut service);
+
+    // then
+    assert_eq!(paths(&gone), Vec::<String>::new());
+    assert!(gone.completeness.is_complete(), "{:?}", reasons(&gone));
+    never_wrong(&made, &["build/A.java"]);
+    assert_eq!(paths(&ask_view(&mut service)), paths(&removed));
+    never_wrong(&removed, &[]);
+    assert_eq!(paths(&removed), Vec::<String>::new());
+}
+
+#[test]
+fn should_never_answer_complete_from_half_a_change_when_one_file_is_heard_and_one_is_not() {
+    // given
+    let world = World::new(&[
+        ("pom.xml", b"<project/>"),
+        ("A.java", b"class A {}"),
+        ("build/B.java", b"class B {}"),
+    ]);
+    let mut service = world.service();
+    let before = ask_view(&mut service);
+
+    // when: both change before one request, whose one build of what it heard comes first
+    world.tree.write("m/A.java", b"class A { int x; }").unwrap();
+    world
+        .tree
+        .write("m/build/B.java", b"class B { int x; }")
+        .unwrap();
+    let (first, second) = twice(&mut service);
+
+    // then
+    for (answer, whole) in [(&first, false), (&second, true)] {
+        let fresh = ["A.java", "build/B.java"]
+            .iter()
+            .all(|path| summary_of(answer, path) != summary_of(&before, path));
+        assert!(fresh || !answer.completeness.is_complete());
+        assert!(fresh || !whole);
+    }
+    assert!(second.completeness.is_complete(), "{:?}", reasons(&second));
+}
+
+#[test]
+fn should_notice_the_last_of_several_nested_roots_when_its_git_entry_is_removed() {
+    // given
+    let world = World::new(&[("A.java", b"class A {}")]);
+    for root in ["n1", "n2", "n3"] {
+        world.tree.mkdir(&format!("m/{root}/.git")).unwrap();
+        world
+            .tree
+            .write(&format!("m/{root}/X.java"), b"class X {}")
+            .unwrap();
+    }
+    let mut service = world.service();
+    ask_view(&mut service);
+
+    // when
+    world.tree.remove("m/n3/.git").unwrap();
+    let after = ask_view(&mut service);
+
+    // then
+    assert_eq!(paths(&after), ["A.java", "n3/X.java"]);
+}
+
+#[test]
+fn should_stay_complete_when_a_nested_root_s_git_entry_is_a_dangling_link() {
+    // given
+    let world = World::new(&[("A.java", b"class A {}")]);
+    world.tree.write("m/sub/X.java", b"class X {}").unwrap();
+    world.tree.link_to("m/sub/.git", "nowhere").unwrap();
+    let mut service = world.service();
+
+    // when
+    let (first, second) = twice(&mut service);
+
+    // then
+    assert_eq!(paths(&first), ["A.java"]);
+    assert_eq!(first.generation.generation, second.generation.generation);
+    assert!(second.completeness.is_complete(), "{:?}", reasons(&second));
+}
+
+#[test]
+fn should_list_again_when_an_ignore_file_changes_under_another_name() {
+    // given: an ignore file that is a link out of the worktree, and one with a second name
+    for hard in [false, true] {
+        let world = World::new(&[("A.java", b"class A {}")]);
+        world.tree.write("rules.txt", b"Skip.java").unwrap();
+        world.tree.write("m/d/Skip.java", b"class Skip {}").unwrap();
+        if hard {
+            world.tree.write("m/d/.gitignore", b"Skip.java").unwrap();
+            world.tree.set_links("m/d/.gitignore", 2).unwrap();
+        } else {
+            world.tree.link_to("m/d/.gitignore", "rules.txt").unwrap();
+        }
+        let mut service = world.service();
+        let (before, again) = twice(&mut service);
+
+        // when
+        let target = if hard { "m/d/.gitignore" } else { "rules.txt" };
+        world.tree.write_unheard(target, b"Other.java").unwrap();
+        let after = ask_view(&mut service);
+
+        // then
+        assert_eq!(paths(&before), ["A.java"]);
+        assert_eq!(before.generation.generation, again.generation.generation);
+        assert_eq!(paths(&after), ["A.java", "d/Skip.java"], "hard {hard}");
+        assert!(after.completeness.is_complete(), "{:?}", reasons(&after));
+    }
+}
+
+#[test]
+fn should_answer_from_a_file_with_two_names_when_it_is_written_through_the_other() {
+    // given: one linked when the view opened, one made since
+    let world = World::new(&[("A.java", b"class A {}"), ("B.java", b"class B {}")]);
+    world.tree.set_links("m/A.java", 2).unwrap();
+    let mut service = world.service();
+    let opened = ask_view(&mut service);
+    world.tree.set_links("m/B.java", 2).unwrap();
+    world.tree.write("m/B.java", b"class B { }").unwrap();
+    let before = ask_view(&mut service);
+
+    // when
+    world
+        .tree
+        .write_unheard("m/A.java", b"class A { int x; }")
+        .unwrap();
+    let first = ask_view(&mut service);
+    world
+        .tree
+        .write_unheard("m/B.java", b"class B { int x; }")
+        .unwrap();
+    let second = ask_view(&mut service);
+
+    // then
+    assert_ne!(summary_of(&first, "A.java"), summary_of(&opened, "A.java"));
+    assert_ne!(summary_of(&second, "B.java"), summary_of(&before, "B.java"));
+    for answer in [&first, &second] {
+        assert!(answer.completeness.is_complete(), "{:?}", reasons(answer));
+    }
+}
+
+#[test]
+fn should_leave_a_tracked_file_out_when_its_ignored_directory_becomes_a_repository() {
+    // given: tracked files the listing leaves out, one where the watch hears and one where not
+    let world = World::new(&[
+        ("A.java", b"class A {}"),
+        ("pom.xml", b"<project/>"),
+        ("gen/one/B.java", b"class B {}"),
+        ("build/two/C.java", b"class C {}"),
+    ]);
+    world.tree.write("m/.gitignore", b"gen/").unwrap();
+    let mut service = world.service();
+    let before = ask_view(&mut service);
+
+    // when
+    world.tree.mkdir("m/gen/one/.git").unwrap();
+    let heard = ask_view(&mut service);
+    world.tree.mkdir("m/build/two/.git").unwrap();
+    let unheard = ask_view(&mut service);
+    world.tree.remove("m/build/two/.git").unwrap();
+    let back = ask_view(&mut service);
+
+    // then
+    assert_eq!(
+        paths(&before),
+        ["A.java", "build/two/C.java", "gen/one/B.java"]
+    );
+    assert_eq!(paths(&heard), ["A.java", "build/two/C.java"]);
+    assert_eq!(paths(&unheard), ["A.java"]);
+    assert_eq!(paths(&back), ["A.java", "build/two/C.java"]);
+}
+
+#[test]
+fn should_never_claim_complete_when_more_than_the_cap_goes_unheard() {
+    // given: one file more with two names than a pin stats
+    let world = World::new(&[("A.java", b"class A {}")]);
+    for n in 0..=UNHEARD_CAP {
+        let path = format!("m/d/F{n}.java");
+        world.tree.write(&path, b"class F {}").unwrap();
+        world.tree.set_links(&path, 2).unwrap();
+    }
+    let mut service = world.deferring(usize::MAX);
+    let before = ask_view(&mut service);
+
+    // when
+    world
+        .tree
+        .write_unheard("m/d/F7.java", b"class F { int x; }")
+        .unwrap();
+    let on_file = ask(&mut service, "/w/m/A.java");
+    service.finish(on_file.id).unwrap();
+    let on_view = ask_view(&mut service);
+
+    // then: the reason says what there is too much of, and the disk is still read
+    let over = IncompleteReason::UnheardPathsOverLimit {
+        paths: 4097,
+        largest: UnheardKind::SeveralNames,
+        of_largest: 4097,
+        limit: 4096,
+    };
+    for answer in [&before, &on_file, &on_view] {
+        assert!(reasons(answer).contains(&over), "{:?}", reasons(answer));
+        assert!(!reasons(answer).contains(&IncompleteReason::NotWatched));
+    }
+    assert_ne!(
+        summary_of(&on_view, "d/F7.java"),
+        summary_of(&before, "d/F7.java")
+    );
+}
+
+#[test]
+fn should_recover_when_the_paths_past_the_cap_are_gone_and_only_files_are_asked() {
+    // given: more files with a second name than a pin stats
+    let world = World::new(&[("A.java", b"class A {}")]);
+    let linked: Vec<String> = (0..UNHEARD_CAP + 100)
+        .map(|n| format!("m/d/F{n}.java"))
+        .collect();
+    for path in &linked {
+        world.tree.write(path, b"class F {}").unwrap();
+        world.tree.set_links(path, 2).unwrap();
+    }
+    let mut service = world.deferring(usize::MAX);
+    let over = ask(&mut service, "/w/m/A.java");
+    service.finish(over.id).unwrap();
+    let again = ask(&mut service, "/w/m/A.java");
+    service.finish(again.id).unwrap();
+
+    // when: the copy that held the other names is deleted, with no event here
+    for path in &linked {
+        world.tree.set_links(path, 1).unwrap();
+    }
+    let lists = world.tree.listings();
+    let answers: Vec<Answer> = (0..2)
+        .map(|_| {
+            let answer = ask(&mut service, "/w/m/A.java");
+            service.finish(answer.id).unwrap();
+            answer
+        })
+        .collect();
+
+    // then: complete within two asks, and nothing listed the worktree again
+    assert!(!over.completeness.is_complete() && !again.completeness.is_complete());
+    assert_eq!(over.generation.generation, again.generation.generation);
+    let last = answers.last().unwrap();
+    assert!(last.completeness.is_complete(), "{:?}", reasons(last));
+    assert_eq!(world.tree.listings(), lists);
+}
+
+#[test]
+fn should_read_a_change_within_a_turn_when_it_is_the_last_of_the_paths_past_the_cap() {
+    // given: more files with a second name than a pin stats; `F999` is the last in their order
+    let world = World::new(&[("A.java", b"class A {}")]);
+    for n in 0..UNHEARD_CAP + 100 {
+        let path = format!("m/d/F{n}.java");
+        world.tree.write(&path, b"class F {}").unwrap();
+        world.tree.set_links(&path, 2).unwrap();
+    }
+    let mut service = world.deferring(usize::MAX);
+    let before = ask(&mut service, "/w/m/A.java");
+    service.finish(before.id).unwrap();
+
+    // when
+    let changed = b"class F { int x; }";
+    world.tree.write_unheard("m/d/F999.java", changed).unwrap();
+    for _ in 0..2 {
+        let answer = ask(&mut service, "/w/m/A.java");
+        service.finish(answer.id).unwrap();
+    }
+    let after = ask(&mut service, "/w/m/A.java");
+
+    // then
+    assert_ne!(
+        summary_of(&after, "d/F999.java"),
+        summary_of(&before, "d/F999.java")
+    );
+}
+
+#[test]
+fn should_stay_complete_when_an_ignore_file_is_a_loop_or_cannot_be_reached() {
+    // given
+    for denied in [false, true] {
+        let world = World::new(&[("A.java", b"class A {}")]);
+        world.tree.write("m/d/B.java", b"class B {}").unwrap();
+        world
+            .tree
+            .link_to("m/d/.gitignore", "m/d/.gitignore")
+            .unwrap();
+        world.tree.deny("m/d/.gitignore", denied);
+        let mut service = world.service();
+
+        // when
+        let (first, second) = twice(&mut service);
+
+        // then
+        assert_eq!(paths(&first), ["A.java", "d/B.java"], "denied {denied}");
+        assert_eq!(first.generation.generation, second.generation.generation);
+        assert!(second.completeness.is_complete(), "{:?}", reasons(&second));
+    }
+}
+
+#[test]
+fn should_list_again_when_an_ignore_file_was_written_as_the_listing_began() {
+    // given: the clock read just before the listing is the instant the rules were written, so an
+    // equal stat proves nothing of them, though it is taken an hour later
+    let world = World::new(&[("A.java", b"class A {}")]);
+    world.tree.link_to("m/d/.gitignore", "rules.txt").unwrap();
+    world.tree.write("rules.txt", b"Skip.java").unwrap();
+    let written = world.tree.now();
+    let clock = FakeWallClock::at(written);
+    let tree = SlowListing(world.tree.clone(), clock.clone());
+    let mut service = world.service_clocked(tree, clock);
+    let mut ask = || {
+        let answer = block_on(service.request_on_view(&uri("/w/m/.no-file"))).unwrap();
+        service.finish(answer.id).unwrap();
+        world.tree.listings()
+    };
+
+    // when
+    let (first, second) = (ask(), ask());
+
+    // then: listed again before the first answer, and settled from then on
+    assert_eq!((first, second), (2, 2));
+}
+
+#[test]
+fn should_watch_a_directory_that_joined_when_the_cookie_of_that_request_was_lost() {
+    // given: an ignored build output joins the view in a request whose cookie never comes back
+    let world = World::new(&[("A.java", b"class A {}")]);
+    world.tree.write("m/mod/.gitignore", b"build/").unwrap();
+    world.tree.write("m/mod/pom.xml", b"x").unwrap();
+    world.tree.mkdir("m/mod/build/gen").unwrap();
+    let mut service = world.service();
+    ask_view(&mut service);
+    world.tree.remove("m/mod/pom.xml").unwrap();
+    world.tree.remove("m/mod/.gitignore").unwrap();
+    world.tree.lose_cookies(true);
+    let lost = ask_view(&mut service);
+    world.tree.lose_cookies(false);
+
+    // when
+    let next = ask_view(&mut service);
+    world
+        .tree
+        .write("m/mod/build/gen/New.java", b"class New {}")
+        .unwrap();
+    let made = ask_view(&mut service);
+
+    // then
+    assert!(!lost.completeness.is_complete());
+    never_wrong(&next, &["A.java"]);
+    assert_eq!(paths(&made), ["A.java", "mod/build/gen/New.java"]);
+}
+
+#[test]
+fn should_publish_nothing_when_more_than_one_batch_of_unheard_files_is_unchanged() {
+    // given: three batches of files, no two with one stat
+    let world = World::new(&[("A.java", b"class A {}")]);
+    for n in 0..600 {
+        let path = format!("m/d/F{n}.java");
+        world.tree.write(&path, b"class F {}").unwrap();
+        world.tree.set_links(&path, 2).unwrap();
+    }
+    let mut service = world.deferring(usize::MAX);
+
+    // when
+    let (first, second) = twice(&mut service);
+
+    // then
+    assert_eq!(first.generation.generation, second.generation.generation);
+    for answer in [&first, &second] {
+        assert!(answer.completeness.is_complete(), "{:?}", reasons(answer));
+    }
 }

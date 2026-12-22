@@ -631,15 +631,95 @@ mod checks {
             own(root, lsp.symbols("Bolt"))
         });
     }
+
+    /// `lib.Bell`, whose `ring` [`ringer`]'s files call.
+    pub(crate) const BELL: &str = "lib/lib/Bell.java";
+    pub(crate) const BELL_TEXT: &str =
+        "package lib;\n\npublic class Bell {\n    public void ring() {}\n}\n";
+
+    /// A class that declares `knob` and calls `Bell.ring` in it, or, with `mute`, does neither: an
+    /// answer never names such a file, so a stale one is not caught by its text being read again.
+    pub(crate) fn ringer(class: &str, mute: bool) -> String {
+        if mute {
+            return format!("class {class} {{}}\n");
+        }
+        format!("class {class} {{\n    void knob(lib.Bell bell) {{ bell.ring(); }}\n}}\n")
+    }
+
+    /// Asks the workspace's symbols and a reference right after each change of one worktree.
+    pub(crate) struct RightAfter<'a> {
+        pub(crate) name: &'a str,
+        pub(crate) root: &'a Path,
+        pub(crate) protocol: &'a mut Protocol,
+        /// Which of the two met the last change.
+        pub(crate) symbols_first: bool,
+    }
+
+    impl RightAfter<'_> {
+        /// `knob`'s declarations and `ring`'s calls at once after `what`, never complete and wrong,
+        /// until each is complete and exactly those of `files`; the generation that was.
+        pub(crate) fn check(&mut self, what: &str, files: &[&str]) -> u64 {
+            let truth = |word: &str| -> BTreeSet<Place> {
+                files
+                    .iter()
+                    .flat_map(|file| {
+                        let path = self.root.join(file);
+                        let own = uri(&path).as_str().to_owned();
+                        words(path.parent().unwrap(), word)
+                            .into_iter()
+                            .filter(move |p| p.0 == own)
+                    })
+                    .collect()
+            };
+            let (knobs, rings) = (truth("knob"), truth("ring"));
+            let ring = at(&self.root.join(BELL), "ring", 0);
+            let mut generation = 0;
+            let (root, protocol) = (self.root, &mut *self.protocol);
+            // References first at the one change, symbols first at the next: whichever comes
+            // first meets the change.
+            self.symbols_first = !self.symbols_first;
+            for symbols in [self.symbols_first, !self.symbols_first] {
+                let what = format!("{}, {what}, symbols {symbols}", self.name);
+                let truth = if symbols { &knobs } else { &rings };
+                let mut last = String::new();
+                let waited = wait_until(BOUND, &what, || {
+                    let (found, complete) = if symbols {
+                        let answer = protocol.symbols(root, "knob", None);
+                        generation = answer.view.generation;
+                        last = format!("{answer:?}");
+                        let found = answer.symbols.iter();
+                        let found = found.map(|s| place(&s.location.uri, s.location.range));
+                        (found.collect(), answer.completeness.complete())
+                    } else {
+                        let answer = protocol.references(ring.clone());
+                        last = format!("{answer:?}");
+                        (set(&places(&answer)), answer.completeness.complete())
+                    };
+                    let verdict = verdict(&found, complete, truth);
+                    assert_ne!(
+                        verdict,
+                        Verdict::Wrong,
+                        "{what}: complete=true with {found:#?}, the disk has {truth:#?}"
+                    );
+                    verdict == Verdict::Right
+                });
+                assert!(
+                    waited.is_ok(),
+                    "{what}: never right: {last}\nwant {truth:#?}"
+                );
+            }
+            generation
+        }
+    }
 }
 
 use std::collections::BTreeSet;
 use std::sync::Barrier;
 
 use checks::{
-    BAR, BAR_TEXT, DOOR, LATCH, LATCH_TEXT, MODULES, SCRIPTED, TARGETS, VISITOR, Verdict,
-    check_view, copy, door, knocks, mapped, owed, promised, repository, settle, settle_lsp,
-    verdict, visitor,
+    BAR, BAR_TEXT, BELL, BELL_TEXT, DOOR, LATCH, LATCH_TEXT, MODULES, RightAfter, SCRIPTED,
+    TARGETS, VISITOR, Verdict, check_view, copy, door, knocks, mapped, owed, promised, repository,
+    ringer, settle, settle_lsp, verdict, visitor,
 };
 use given::{BOUND, Place, World, at, place, places, set, uri, words};
 use jfl_domain::PositionEncoding;
@@ -948,4 +1028,222 @@ fn should_answer_from_the_disk_without_sync_when_shell_commands_edit_the_worktre
         );
         check_view(&name, repo.root(), &mut protocol, &mut lsp, "");
     }
+}
+
+#[test]
+fn should_answer_with_each_change_or_say_incomplete_when_asked_right_after_it() {
+    // given: a main worktree and one linked to it, each with an excluded file, a tracked file in a
+    // build's output and a nested repository, which the parent's watch cannot hear
+    let world = World::new();
+    let main = Repo::init(
+        &world.path("repo"),
+        &[
+            ("pom.xml", b"<project/>\n"),
+            (BELL, BELL_TEXT.as_bytes()),
+            ("src/A.java", ringer("A", false).as_bytes()),
+            ("src/B.java", ringer("B", false).as_bytes()),
+            ("src/Quiet.java", ringer("Quiet", true).as_bytes()),
+            ("build/Made.java", ringer("Made", true).as_bytes()),
+            ("build/More.java", ringer("More", true).as_bytes()),
+        ],
+    )
+    .unwrap();
+    let linked = main
+        .add_worktree(&main.root().join(".claude/worktrees/w"), "w")
+        .unwrap();
+    let mut protocol = world.protocol("changes");
+    let exclude = main.root().join(".git/info/exclude");
+    std::fs::create_dir_all(exclude.parent().unwrap()).unwrap();
+    for (name, repo) in [("main", &main), ("linked", &linked)] {
+        let root = repo.root();
+        let write = |path: &str, mute: bool| {
+            let class = path.rsplit('/').next().unwrap().trim_end_matches(".java");
+            repo.write(path, ringer(class, mute).as_bytes()).unwrap();
+        };
+        let remove = |path: &str| std::fs::remove_file(root.join(path)).unwrap();
+        let init = |path: &str| {
+            Repo::open(&root.join(path))
+                .git(&["init", "--quiet"])
+                .unwrap();
+        };
+        std::fs::write(&exclude, "hidden/\n").unwrap();
+        for path in ["hidden/H.java", "sub/X.java", "dir/D.java"] {
+            write(path, false);
+        }
+        init("sub");
+        let mut after = RightAfter {
+            name,
+            root,
+            protocol: &mut protocol,
+            symbols_first: false,
+        };
+        let mut now = vec!["src/A.java", "src/B.java", "dir/D.java"];
+
+        // when: nothing changed
+        let opened = after.check("the open", &now);
+        let again = after.check("no change", &now);
+
+        // then: nothing is published; and each change below, asked at once, is in the answer
+        assert_eq!(again, opened, "{name}");
+        write("src/Quiet.java", false);
+        now.push("src/Quiet.java");
+        after.check("an edit", &now);
+        write("new/deep/N.java", false);
+        now.push("new/deep/N.java");
+        after.check("a new file in new directories", &now);
+        remove("src/B.java");
+        now.retain(|f| *f != "src/B.java");
+        after.check("a removal", &now);
+        write("build/Made.java", false);
+        now.push("build/Made.java");
+        after.check("an edit of a tracked file in the build's output", &now);
+        std::fs::write(&exclude, "").unwrap();
+        now.push("hidden/H.java");
+        after.check("a file excluded no more", &now);
+        repo.git(&["add", "-A", "src", "new"]).unwrap();
+        repo.git(&["commit", "--quiet", "-m", "more"]).unwrap();
+        after.check("a commit", &now);
+        std::fs::remove_dir_all(root.join("sub/.git")).unwrap();
+        now.push("sub/X.java");
+        after.check("a nested repository made a plain directory", &now);
+        write("sub/Y.java", false);
+        now.push("sub/Y.java");
+        after.check("a new file in it", &now);
+        init("dir");
+        now.retain(|f| *f != "dir/D.java");
+        after.check("a directory made a repository", &now);
+        write("build/gen/Late.java", true);
+        remove("pom.xml");
+        after.check("a build's output with no build file", &now);
+        write("build/gen/Late.java", false);
+        now.push("build/gen/Late.java");
+        after.check("an edit in that directory", &now);
+    }
+}
+
+#[test]
+fn should_answer_with_a_change_no_directory_watch_hears_or_say_incomplete_when_asked_right_after() {
+    // given: each way a file or its rules can change with no event in the directories the open
+    // watched; every file edited names nothing before, so no answer holds a stale text to catch
+    let world = World::new();
+    let repo = Repo::init(
+        &world.path("repo"),
+        &[
+            ("pom.xml", b"<project/>\n"),
+            (BELL, BELL_TEXT.as_bytes()),
+            ("src/A.java", ringer("A", false).as_bytes()),
+            ("src/Two.java", ringer("Two", true).as_bytes()),
+            ("build/Same.java", ringer("Same", true).as_bytes()),
+            ("build/Last.java", ringer("Last", true).as_bytes()),
+        ],
+    )
+    .unwrap();
+    let root = repo.root();
+    let write = |path: &str, mute: bool| {
+        let class = path.rsplit('/').next().unwrap().trim_end_matches(".java");
+        repo.write(path, ringer(class, mute).as_bytes()).unwrap();
+    };
+    let remove = |path: &str| std::fs::remove_file(root.join(path)).unwrap();
+    // A branch with a module, whose own rules hide what its build leaves behind.
+    repo.git(&["checkout", "--quiet", "-b", "module"]).unwrap();
+    repo.write("mod/.gitignore", b"/build\n").unwrap();
+    repo.write("mod/pom.xml", b"<project/>\n").unwrap();
+    write("mod/M.java", true);
+    repo.commit_all("module").unwrap();
+    write("mod/build/gen/Old.java", true);
+    // A nested repository in an ignored directory.
+    repo.write("trees/.gitignore", b"*\n").unwrap();
+    write("trees/one/X.java", true);
+    Repo::open(&root.join("trees/one"))
+        .git(&["init", "--quiet"])
+        .unwrap();
+    // Names that lead out of the worktree.
+    let outside = world.path("outside");
+    std::fs::create_dir_all(outside.join("dir")).unwrap();
+    std::fs::write(outside.join("rules"), "Skip.java\n").unwrap();
+    std::fs::write(outside.join("L.java"), ringer("L", true)).unwrap();
+    std::fs::hard_link(root.join("src/Two.java"), outside.join("Two.java")).unwrap();
+    let link = |to: &str, at: &str| std::os::unix::fs::symlink(outside.join(to), root.join(at));
+    write("ruled/Skip.java", false);
+    link("rules", "ruled/.gitignore").unwrap();
+    write("named/Skip.java", false);
+    std::fs::write(outside.join("named"), "Skip.java\n").unwrap();
+    std::fs::hard_link(outside.join("named"), root.join("named/.gitignore")).unwrap();
+    link("L.java", "src/L.java").unwrap();
+    link("dir", "linked").unwrap();
+    write("dangling/Z.java", true);
+    link("nowhere", "dangling/.git").unwrap();
+    let mut protocol = world.protocol("unheard");
+    let mut after = RightAfter {
+        name: "unheard",
+        root,
+        protocol: &mut protocol,
+        symbols_first: false,
+    };
+    let mut now = vec!["src/A.java"];
+
+    // when: nothing changed
+    let opened = after.check("the open", &now);
+    let again = after.check("no change", &now);
+
+    // then: nothing is published; and each change below, asked at once, is in the answer
+    assert_eq!(again, opened);
+    std::fs::write(outside.join("Two.java"), ringer("Two", false)).unwrap();
+    now.push("src/Two.java");
+    after.check("a write through a hard link outside", &now);
+    std::fs::write(outside.join("rules"), "Other.java\n").unwrap();
+    now.push("ruled/Skip.java");
+    after.check("a change of the rules a linked .gitignore leads to", &now);
+    std::fs::write(outside.join("named"), "Other.java\n").unwrap();
+    now.push("named/Skip.java");
+    after.check("a change of a .gitignore through its other name", &now);
+    remove("src/L.java");
+    write("src/L.java", false);
+    now.push("src/L.java");
+    after.check("a linked file made real", &now);
+    remove("linked");
+    write("linked/D.java", false);
+    now.push("linked/D.java");
+    after.check("a linked directory made real", &now);
+    write("linked/E.java", false);
+    now.push("linked/E.java");
+    after.check("a new file in it", &now);
+
+    let same = root.join("build/Same.java");
+    let times = std::fs::metadata(&same).unwrap().modified().unwrap();
+    std::fs::write(&same, ringer("Same", false)).unwrap();
+    now.push("build/Same.java");
+    after.check("a tracked output file edited", &now);
+    let text = ringer("Same", false)
+        .replace("ring", "rung")
+        .replace("knob", "knot");
+    std::fs::write(&same, text).unwrap();
+    let file = std::fs::File::options().write(true).open(&same).unwrap();
+    file.set_modified(times).unwrap();
+    drop(file);
+    now.pop();
+    after.check("the same size again", &now);
+    let kept = std::fs::metadata(&same).unwrap().modified().unwrap();
+    let text = ringer("Same", false);
+    std::fs::write(&same, text).unwrap();
+    let file = std::fs::File::options().write(true).open(&same).unwrap();
+    file.set_modified(kept).unwrap();
+    drop(file);
+    now.push("build/Same.java");
+    after.check("a tracked output file of the same size and mtime", &now);
+
+    repo.git(&["checkout", "--quiet", "main"]).unwrap();
+    after.check("a branch without the module", &now);
+    write("mod/build/gen/New.java", false);
+    now.push("mod/build/gen/New.java");
+    after.check("a new file in what its build left", &now);
+    write("mod/build/gen/Old.java", false);
+    now.push("mod/build/gen/Old.java");
+    after.check("an edit there", &now);
+    std::fs::remove_dir_all(root.join("trees/one/.git")).unwrap();
+    remove("trees/.gitignore");
+    after.check("a hidden repository made a plain directory", &now);
+    write("trees/one/X.java", false);
+    now.push("trees/one/X.java");
+    after.check("an edit in the once hidden repository", &now);
 }

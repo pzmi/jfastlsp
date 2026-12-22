@@ -32,6 +32,7 @@ use jfl_testkit::poll::wait_until;
 /// The world the tests run in: kept apart so clippy reads it as test code.
 #[cfg(test)]
 mod given {
+    use std::collections::BTreeMap;
     use std::path::Path;
     use std::sync::Arc;
     use std::time::Duration;
@@ -41,7 +42,7 @@ mod given {
     use jfl_adapter_git::{GitConfig, GitRepoProbe};
     use jfl_adapter_store::Blake3;
     use jfl_application::source_tree::{Hint, Hints as _};
-    use jfl_application::{Answer, CountingClock, ServiceConfig, ViewService};
+    use jfl_application::{Answer, CountingClock, ServiceConfig, Summary, ViewService};
     use jfl_composition::daemon::ports::{SystemClock, TokioPool, runtime};
     use jfl_composition::languages::{self, Indexers};
     use jfl_domain::{FileUri, IncompleteReason, ModuleName};
@@ -115,6 +116,40 @@ mod given {
                 answer.completeness.is_complete(),
                 answer.completeness.reasons().to_vec(),
             )
+        }
+
+        /// One request on `src/A.java`: whether it was complete, and the names each file of the
+        /// worktree declares.
+        pub(super) fn declared(&mut self) -> (bool, BTreeMap<String, Vec<String>>) {
+            let answer = self
+                .runtime
+                .block_on(self.service.request(&self.file))
+                .unwrap();
+            self.service.finish(answer.id).unwrap();
+            let files = answer.generation.index.iter().filter_map(|(path, entry)| {
+                let Some(Summary::Indexed { summary, .. }) = &entry.summary else {
+                    return None;
+                };
+                let names = summary.declarations();
+                let names = names.map(|(_, d)| summary.str(d.name).to_owned());
+                Some((path.as_str().to_owned(), names.collect()))
+            });
+            (answer.completeness.is_complete(), files.collect())
+        }
+
+        /// Asks at once after a change and until an answer is complete: every complete answer has
+        /// to declare `want` in `path` (`None`: not to hold it).
+        pub(super) fn complete_only_with(&mut self, path: &str, want: Option<&str>) {
+            let waited = wait_until(SETTLE, "a complete answer", || {
+                let (complete, files) = self.declared();
+                let found = files.get(path).map(|names| names.join(" "));
+                assert!(
+                    !complete || found.as_deref() == want,
+                    "complete with {found:?} in {path}, the disk has {want:?}"
+                );
+                complete
+            });
+            waited.unwrap();
         }
 
         /// Asks until an answer is complete, or for at most [`SETTLE`]; every answer, in order.
@@ -246,6 +281,97 @@ fn should_answer_incomplete_after_the_remount_when_a_mount_is_unmounted_rewatche
             .last()
             .is_some_and(|(_, why)| why.contains(&partly_indexed()))
     );
+    tmpfs.unmount().unwrap();
+}
+
+#[test]
+fn should_hold_each_write_when_a_file_is_mounted_alone_over_one_of_the_view_s() {
+    // given: a file outside the view mounted over one in it, on the same filesystem
+    let dir = scratch("mounted-file");
+    let root = dir.path().join("wt");
+    let mut world = World::new(&root);
+    let (source, point) = (dir.path().join("M.java"), root.join("src/M.java"));
+    std::fs::write(&source, b"class M {}\n").unwrap();
+    std::fs::write(&point, b"class Hidden {}\n").unwrap();
+    world.complete_only_with("src/M.java", Some("Hidden"));
+    let mount = Mounted::bind_file(&source, &point).unwrap();
+    world.complete_only_with("src/M.java", Some("M"));
+
+    // when: written at its source
+    std::fs::write(&source, b"class Source {}\n").unwrap();
+
+    // then: held, and so is a write through the view's own path, which raises no event either,
+    // and what the unmount shows again
+    world.complete_only_with("src/M.java", Some("Source"));
+    std::fs::write(&point, b"class Point {}\n").unwrap();
+    world.complete_only_with("src/M.java", Some("Point"));
+    mount.unmount().unwrap();
+    world.complete_only_with("src/M.java", Some("Hidden"));
+}
+
+#[test]
+fn should_hint_nothing_when_a_mounted_file_is_written_through_the_view_s_own_path() {
+    // given: what the test above rests on: only the later, ordinary write is hinted
+    let dir = scratch("mounted-file-hints");
+    let root = dir.path().join("wt");
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    let (source, point) = (dir.path().join("M.java"), root.join("src/M.java"));
+    std::fs::write(&source, b"class M {}\n").unwrap();
+    std::fs::write(&point, b"class Hidden {}\n").unwrap();
+    let mount = Mounted::bind_file(&source, &point).unwrap();
+
+    // when
+    let hint = first_hint_after(&root, || {
+        std::fs::write(&point, b"class Point {}\n").unwrap();
+    });
+
+    // then
+    assert_eq!(hint, Hint::Changed(RelPath::new("src/B.java").unwrap()));
+    mount.unmount().unwrap();
+}
+
+#[test]
+fn should_hold_what_the_rules_admit_when_a_mounted_ignore_file_is_written_at_its_source() {
+    // given
+    let dir = scratch("mounted-rules");
+    let root = dir.path().join("wt");
+    let mut world = World::new(&root);
+    let source = dir.path().join("rules");
+    std::fs::write(&source, b"S.java\n").unwrap();
+    std::fs::write(root.join("src/.gitignore"), b"").unwrap();
+    std::fs::write(root.join("src/S.java"), b"class S {}\n").unwrap();
+    world.complete_only_with("src/S.java", Some("S"));
+    let mount = Mounted::bind_file(&source, &root.join("src/.gitignore")).unwrap();
+    world.complete_only_with("src/S.java", None);
+
+    // when
+    std::fs::write(&source, b"T.java\n").unwrap();
+
+    // then
+    world.complete_only_with("src/S.java", Some("S"));
+    mount.unmount().unwrap();
+}
+
+#[test]
+fn should_never_be_complete_when_a_mounted_file_is_of_another_filesystem() {
+    // given
+    let dir = scratch("mounted-far");
+    let root = dir.path().join("wt");
+    let mut world = World::new(&root);
+    let far = dir.path().join("far");
+    std::fs::create_dir_all(&far).unwrap();
+    let tmpfs = Mounted::tmpfs(&far).unwrap();
+    std::fs::write(far.join("M.java"), b"class M {}\n").unwrap();
+    std::fs::write(root.join("src/M.java"), b"class Hidden {}\n").unwrap();
+    world.ask_until_complete();
+
+    // when
+    let mount = Mounted::bind_file(&far.join("M.java"), &root.join("src/M.java")).unwrap();
+    let answers: Vec<_> = (0..5).map(|_| world.ask()).collect();
+
+    // then
+    assert!(answers.iter().all(|(complete, _)| !complete), "{answers:?}");
+    mount.unmount().unwrap();
     tmpfs.unmount().unwrap();
 }
 

@@ -8,29 +8,46 @@
 //! matches a pattern without a slash). Its clock is logical: each write moves a file's mtime one
 //! second on and gives a new file a new inode.
 //!
-//! Every write, removal and directory creation through the fake hints each live watch, unless
-//! `hint_excluded` leaves the path out.
+//! A watch is the adapter's on Linux: it covers the directories the exclusion rules accept when it
+//! starts and each accepted one made in a covered directory later, and a write, removal or creation
+//! hints it only from a covered directory, unless `hint_excluded` leaves the path out.
 //!
 //! Pinned by the `source_tree` contract suite (`contracts::source_tree::tests`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use jfl_application::hints::{HintQueue, HintSink, hint_queue};
 use jfl_application::source_tree::{
-    BUILD_FILES, Exclusion, FileStat, FsKind, GitEntry, HintSubject, ListMode, ListedFile, Listing,
-    MTime, ReadBytes, RescanReason, Skipped, SourceTree, SourceTreeError, Unlisted, UnlistedReason,
-    WatchErrorKind, exclusion, hint_excluded, is_cookie_name, is_git_metadata,
-    is_indexed_file_name, is_other_source_name,
+    BUILD_FILES, Exclusion, FileStat, FsKind, GitEntry, HintSubject, Links, ListMode, ListedFile,
+    Listing, MTime, ReadBytes, RescanReason, Skipped, SourceTree, SourceTreeError, Unlisted,
+    UnlistedReason, WatchErrorKind, exclusion, hint_excluded, hinted_path, is_cookie_name,
+    is_git_metadata, is_indexed_file_name, is_other_source_name,
 };
 use jfl_domain::{FileUri, RelPath};
 
 #[derive(Debug, Clone)]
 enum Entry {
-    File { bytes: Vec<u8>, stat: FileStat },
-    Dir { unreadable: bool },
-    Link { to_dir: bool },
+    File {
+        bytes: Vec<u8>,
+        stat: FileStat,
+    },
+    Dir {
+        unreadable: bool,
+    },
+    Link {
+        to_dir: bool,
+        target: Option<String>,
+    },
     NonUtf8Java,
+}
+
+/// One live watch: its root, its queue and the directories it covers (its root included).
+#[derive(Debug)]
+struct Watching {
+    base: String,
+    sink: HintSink,
+    covered: BTreeSet<String>,
 }
 
 #[derive(Debug)]
@@ -40,13 +57,19 @@ struct State {
     next_inode: u64,
     clock: i64,
     /// Each live watch's sink, with the tree path of the root it watches.
-    sinks: Vec<(String, HintSink)>,
+    sinks: Vec<Watching>,
     /// What [`SourceTree::filesystem`] answers.
     kind: FsKind,
     /// Whether a cookie's events are lost ([`FakeSourceTree::lose_cookies`]).
     lose_cookies: bool,
     /// Directories on another filesystem than the tree's ([`FakeSourceTree::mount`]).
     mounts: Vec<String>,
+    /// Directories no hint is raised in ([`FakeSourceTree::deafen`]).
+    deaf: Vec<String>,
+    /// Paths a stat through is refused ([`FakeSourceTree::deny`]).
+    denied: Vec<String>,
+    /// The listings taken ([`FakeSourceTree::listings`]).
+    listings: usize,
 }
 
 /// The fake tree; clones share it.
@@ -106,6 +129,9 @@ impl FakeSourceTree {
                 kind: FsKind::Local,
                 lose_cookies: false,
                 mounts: Vec::new(),
+                deaf: Vec::new(),
+                denied: Vec::new(),
+                listings: 0,
             })),
         }
     }
@@ -120,22 +146,43 @@ impl FakeSourceTree {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn hint(state: &State, key: &str) {
+    fn hint(state: &mut State, key: &str) {
         let unnamed = matches!(state.entries.get(key), Some(Entry::NonUtf8Java));
         let subject = match state.entries.get(key) {
             Some(Entry::File { .. }) => HintSubject::File,
             Some(Entry::Dir { .. }) => HintSubject::Directory,
             _ => HintSubject::Unknown,
         };
-        for (base, sink) in &state.sinks {
+        if state
+            .deaf
+            .iter()
+            .any(|dir| key == dir || under(dir, key).is_some())
+        {
+            return;
+        }
+        let mut sinks = core::mem::take(&mut state.sinks);
+        for watching in &mut sinks {
+            if !watching.covered.contains(parent_of(key).unwrap_or("")) {
+                continue;
+            }
+            // What was at or below the path is gone from it; a directory there now is new.
+            watching
+                .covered
+                .retain(|dir| dir != key && under(key, dir).is_none());
+            if subject == HintSubject::Directory {
+                watching
+                    .covered
+                    .extend(accepted_dirs(state, &watching.base, key));
+            }
             if unnamed {
-                sink.rescan(RescanReason::Unnamed);
-            } else if let Some(path) = under(base, key)
+                watching.sink.rescan(RescanReason::Unnamed);
+            } else if let Some(path) = under(&watching.base, key).map(hinted_path)
                 && !hint_excluded(&path, subject)
             {
-                sink.changed(path);
+                watching.sink.changed(path);
             }
         }
+        state.sinks = sinks;
     }
 
     fn make_parents(state: &mut State, path: &str) -> Result<(), String> {
@@ -164,7 +211,7 @@ impl FakeSourceTree {
         let mut state = self.lock();
         Self::make_parents(&mut state, path)?;
         state.entries.insert(path.to_owned(), entry);
-        Self::hint(&state, path);
+        Self::hint(&mut state, path);
         Ok(())
     }
 
@@ -188,6 +235,14 @@ impl FakeSourceTree {
                     nanos: 0,
                 },
                 inode,
+                ctime: MTime {
+                    secs: state.clock,
+                    nanos: 0,
+                },
+                links: match state.entries.get(path) {
+                    Some(Entry::File { stat, .. }) => stat.links,
+                    _ => 1,
+                },
             }
         };
         self.put(
@@ -218,7 +273,7 @@ impl FakeSourceTree {
         if state.entries.len() == before {
             return Err(format!("{path} does not exist"));
         }
-        Self::hint(&state, path);
+        Self::hint(&mut state, path);
         Ok(())
     }
 
@@ -242,14 +297,62 @@ impl FakeSourceTree {
             let suffix = key.get(from.len()..).unwrap_or_default();
             state.entries.insert(format!("{to}{suffix}"), entry);
         }
-        Self::hint(&state, from);
-        Self::hint(&state, to);
+        Self::hint(&mut state, from);
+        Self::hint(&mut state, to);
         Ok(())
     }
 
     /// A symbolic link at `path`, to a directory (`to_dir`) or a file, inside or outside the root.
     pub fn link(&self, path: &str, to_dir: bool) -> Result<(), String> {
-        self.put(path, Entry::Link { to_dir })
+        let target = None;
+        self.put(path, Entry::Link { to_dir, target })
+    }
+
+    /// A symbolic link at `path` to `target`, a path under the root: a stat, a read or an ignore
+    /// rule read through it is the target's.
+    pub fn link_to(&self, path: &str, target: &str) -> Result<(), String> {
+        let to_dir = matches!(self.lock().entries.get(target), Some(Entry::Dir { .. }));
+        let target = Some(target.to_owned());
+        self.put(path, Entry::Link { to_dir, target })
+    }
+
+    /// Changes the file `path` and raises no hint, as a write through another of its names does,
+    /// or one where a watch is not.
+    pub fn write_unheard(&self, path: &str, bytes: &[u8]) -> Result<(), String> {
+        let mut state = self.lock();
+        state.clock = state.clock.saturating_add(1);
+        let now = MTime {
+            secs: state.clock,
+            nanos: 0,
+        };
+        match state.entries.get_mut(path) {
+            Some(Entry::File { bytes: held, stat }) => {
+                *held = bytes.to_vec();
+                stat.size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+                stat.mtime = now;
+                stat.ctime = now;
+                Ok(())
+            }
+            _ => Err(format!("{path} is not a file")),
+        }
+    }
+
+    /// Gives the file `path` `links` names in all, as `ln` elsewhere does: no hint.
+    pub fn set_links(&self, path: &str, links: u64) -> Result<(), String> {
+        let mut state = self.lock();
+        state.clock = state.clock.saturating_add(1);
+        let now = MTime {
+            secs: state.clock,
+            nanos: 0,
+        };
+        match state.entries.get_mut(path) {
+            Some(Entry::File { stat, .. }) => {
+                stat.links = links;
+                stat.ctime = now;
+                Ok(())
+            }
+            _ => Err(format!("{path} is not a file")),
+        }
     }
 
     /// A `.java` file in `dir` whose name is not UTF-8.
@@ -277,17 +380,61 @@ impl FakeSourceTree {
         Ok(())
     }
 
+    /// The tree's clock, in seconds: when it was last changed.
+    #[must_use]
+    pub fn now(&self) -> i64 {
+        self.lock().clock
+    }
+
+    /// How many listings were taken.
+    #[must_use]
+    pub fn listings(&self) -> usize {
+        self.lock().listings
+    }
+
+    /// Makes a stat through `path` fail for want of permission, or not.
+    pub fn deny(&self, path: &str, denied: bool) {
+        let mut state = self.lock();
+        state.denied.retain(|p| p != path);
+        if denied {
+            state.denied.push(path.to_owned());
+        }
+    }
+
+    /// How many watches were ever set up on the tree.
+    #[must_use]
+    pub fn watches(&self) -> usize {
+        self.lock().sinks.len()
+    }
+
+    /// Raises no hint for a change at or below `dir` from now on, or raises them again: what the fs
+    /// adapter's watch does where it holds no watch (a build's output, a nested root).
+    pub fn deafen(&self, dir: &str, deaf: bool) {
+        let mut state = self.lock();
+        state.deaf.retain(|d| d != dir);
+        if deaf {
+            state.deaf.push(dir.to_owned());
+        }
+    }
+
     /// Whether `path` names an entry of the tree.
     #[must_use]
     pub fn exists(&self, path: &str) -> bool {
         self.lock().entries.contains_key(path)
     }
 
-    /// Sets the mtime of the file `path`, as `touch -d` does.
+    /// Sets the mtime of the file `path`, as `touch -d` does: its ctime is the moment it does.
     pub fn set_mtime(&self, path: &str, secs: i64) -> Result<(), String> {
-        match self.lock().entries.get_mut(path) {
+        let mut state = self.lock();
+        state.clock = state.clock.saturating_add(1);
+        let now = state.clock;
+        match state.entries.get_mut(path) {
             Some(Entry::File { stat, .. }) => {
                 stat.mtime = MTime { secs, nanos: 0 };
+                stat.ctime = MTime {
+                    secs: now,
+                    nanos: 0,
+                };
                 Ok(())
             }
             _ => Err(format!("{path} is not a file")),
@@ -304,7 +451,7 @@ impl FakeSourceTree {
     /// for a watched filesystem unmounted or the FSEvents root moved or deleted
     /// (`WatcherError(Other)`): a rescan whose reason degrades the watch.
     pub fn lose_watches(&self, kind: WatchErrorKind) {
-        for (_, sink) in &self.lock().sinks {
+        for Watching { sink, .. } in &self.lock().sinks {
             sink.rescan(RescanReason::WatcherError(kind));
         }
     }
@@ -314,7 +461,7 @@ impl FakeSourceTree {
     /// `RelPath`, so an [`RescanReason::Unnamed`] rescan, into which every later path folds until
     /// it is taken.
     pub fn event_on_root(&self) {
-        for (_, sink) in &self.lock().sinks {
+        for Watching { sink, .. } in &self.lock().sinks {
             sink.rescan(RescanReason::Unnamed);
         }
     }
@@ -351,7 +498,8 @@ impl FakeSourceTree {
     fn file(&self, root: &FileUri, path: &RelPath) -> Result<(Vec<u8>, FileStat), SourceTreeError> {
         let base = self.base(root)?;
         let key = join(&base, path.as_str());
-        match self.lock().entries.get(&key) {
+        let state = self.lock();
+        match resolved(&state, &key) {
             Some(Entry::File { bytes, stat }) => Ok((bytes.clone(), *stat)),
             Some(_) => Err(SourceTreeError::NotAFile),
             None => Err(SourceTreeError::NotFound),
@@ -361,7 +509,8 @@ impl FakeSourceTree {
     /// The listing, as the adapter's walk would produce it.
     pub fn list_now(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
         let base = self.base(root)?;
-        let state = self.lock();
+        let mut state = self.lock();
+        state.listings = state.listings.saturating_add(1);
         let mut listing = Listing::default();
         let mut ignores = Ignores::new();
         walk(&state, &base, &base, &mut ignores, mode, &mut listing);
@@ -387,8 +536,60 @@ fn children<'s>(state: &'s State, dir: &str) -> Vec<(&'s str, &'s Entry)> {
         .collect()
 }
 
+/// The entry at `key`, through links whose targets are known: none at the end of a loop.
+fn resolved<'s>(state: &'s State, key: &str) -> Option<&'s Entry> {
+    let mut entry = state.entries.get(key);
+    for _ in 0..8 {
+        match entry {
+            Some(Entry::Link {
+                target: Some(target),
+                ..
+            }) => entry = state.entries.get(target),
+            entry => return entry,
+        }
+    }
+    None
+}
+
+/// The exclusion rule for the directory `key` below `base`.
+fn excluded(state: &State, base: &str, key: &str) -> Option<Exclusion> {
+    let dir = parent_of(key).unwrap_or("");
+    exclusion(
+        (dir != base).then(|| name_of(dir)),
+        name_of(key),
+        || match state.entries.get(&join(key, ".git")) {
+            Some(Entry::Dir { .. }) => Some(GitEntry::Dir),
+            Some(_) => Some(GitEntry::File),
+            None => None,
+        },
+        || {
+            BUILD_FILES
+                .iter()
+                .any(|file| state.entries.contains_key(&join(dir, file)))
+        },
+    )
+}
+
+/// The directories at and below `start` a watch of `base` takes, ignored ones included.
+fn accepted_dirs(state: &State, base: &str, start: &str) -> Vec<String> {
+    let left_out = start != base
+        && (is_git_metadata(name_of(start))
+            || under(base, start).is_some_and(|p| hint_excluded(&p, HintSubject::Directory))
+            || excluded(state, base, start).is_some());
+    if left_out {
+        return Vec::new();
+    }
+    let mut dirs = vec![start.to_owned()];
+    for (key, entry) in children(state, start) {
+        if matches!(entry, Entry::Dir { .. }) {
+            dirs.extend(accepted_dirs(state, base, key));
+        }
+    }
+    dirs
+}
+
 fn gitignore_lines(state: &State, dir: &str) -> Option<Vec<String>> {
-    match state.entries.get(&join(dir, ".gitignore")) {
+    match resolved(state, &join(dir, ".gitignore")) {
         Some(Entry::File { bytes, .. }) => Some(
             String::from_utf8_lossy(bytes)
                 .lines()
@@ -416,6 +617,18 @@ fn walk(
     mode: ListMode,
     listing: &mut Listing,
 ) {
+    let ignore = join(dir, ".gitignore");
+    let indirect = match state.entries.get(&ignore) {
+        Some(Entry::Link { .. }) => true,
+        Some(Entry::File { stat, .. }) => stat.links > 1,
+        _ => false,
+    };
+    if indirect {
+        listing.indirect_ignores.extend(under(base, &ignore));
+    }
+    if dir != base {
+        listing.dirs.extend(under(base, dir));
+    }
     let pushed = gitignore_lines(state, dir).map(|lines| ignores.push((dir.to_owned(), lines)));
     for (key, entry) in children(state, dir) {
         let name = name_of(key);
@@ -435,7 +648,7 @@ fn walk(
                 path: under(base, dir),
                 why: UnlistedReason::NonUtf8Name,
             }),
-            Entry::Link { to_dir } => {
+            Entry::Link { to_dir, .. } => {
                 if let Some(path) =
                     under(base, key).filter(|_| *to_dir || is_indexed_file_name(name))
                 {
@@ -446,21 +659,7 @@ fn walk(
                 }
             }
             Entry::Dir { unreadable } => {
-                let parent = (dir != base).then(|| name_of(dir));
-                let why = exclusion(
-                    parent,
-                    name,
-                    || match state.entries.get(&join(key, ".git")) {
-                        Some(Entry::Dir { .. }) => Some(GitEntry::Dir),
-                        Some(_) => Some(GitEntry::File),
-                        None => None,
-                    },
-                    || {
-                        BUILD_FILES
-                            .iter()
-                            .any(|file| state.entries.contains_key(&join(dir, file)))
-                    },
-                );
+                let why = excluded(state, base, key);
                 if state.mounts.iter().any(|m| m == key) {
                     listing.record_unlisted(Unlisted {
                         path: under(base, key),
@@ -487,19 +686,34 @@ fn walk(
 
 /// A watch on the fake.
 #[derive(Debug)]
-pub struct FakeWatch(HintQueue);
+pub struct FakeWatch {
+    queue: HintQueue,
+    state: Arc<Mutex<State>>,
+    base: String,
+    /// Its place in [`State::sinks`].
+    at: usize,
+}
 
 impl jfl_application::source_tree::Hints for FakeWatch {
     fn try_next(&mut self) -> Option<jfl_application::Hint> {
-        self.0.try_next()
+        self.queue.try_next()
     }
 
     fn next_ready(&mut self) -> impl Future<Output = Option<jfl_application::Hint>> + Send {
-        self.0.next_ready()
+        self.queue.next_ready()
     }
 
     fn next(&mut self) -> impl Future<Output = Option<jfl_application::Hint>> + Send {
-        self.0.next()
+        self.queue.next()
+    }
+
+    fn uncovered(&self, dirs: &[RelPath]) -> Vec<RelPath> {
+        let state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let covered = state.sinks.get(self.at).map(|w| &w.covered);
+        dirs.iter()
+            .filter(|dir| !covered.is_some_and(|c| c.contains(&join(&self.base, dir.as_str()))))
+            .cloned()
+            .collect()
     }
 }
 
@@ -526,11 +740,57 @@ impl SourceTree for FakeSourceTree {
         self.file(root, path).map(|(_, stat)| stat)
     }
 
+    async fn stat_batch(
+        &self,
+        root: &FileUri,
+        paths: Vec<RelPath>,
+        links: Links,
+    ) -> Vec<Result<Option<FileStat>, SourceTreeError>> {
+        let base = self.key(root).unwrap_or_default();
+        let state = self.lock();
+        let other = FileStat {
+            size: 0,
+            mtime: MTime { secs: 0, nanos: 0 },
+            inode: 0,
+            ctime: MTime { secs: 0, nanos: 0 },
+            links: 1,
+        };
+        paths
+            .iter()
+            .map(|path| {
+                let key = join(&base, path.as_str());
+                if links == Links::Follow && state.denied.contains(&key) {
+                    return Err(SourceTreeError::PermissionDenied);
+                }
+                let entry = match links {
+                    Links::Follow => resolved(&state, &key),
+                    Links::Keep => state.entries.get(&key),
+                };
+                Ok(entry.map(|entry| match entry {
+                    Entry::File { stat, .. } => *stat,
+                    _ => other,
+                }))
+            })
+            .collect()
+    }
+
     async fn watch(&self, root: &FileUri) -> Result<FakeWatch, SourceTreeError> {
         let base = self.base(root)?;
         let (sink, queue) = hint_queue(self.hint_capacity);
-        self.lock().sinks.push((base, sink));
-        Ok(FakeWatch(queue))
+        let mut state = self.lock();
+        let covered = accepted_dirs(&state, &base, &base).into_iter().collect();
+        let at = state.sinks.len();
+        state.sinks.push(Watching {
+            base: base.clone(),
+            sink,
+            covered,
+        });
+        Ok(FakeWatch {
+            queue,
+            state: Arc::clone(&self.state),
+            base,
+            at,
+        })
     }
 
     async fn sweep_cookies(&self, root: &FileUri, before: MTime) -> Result<u64, SourceTreeError> {
@@ -546,7 +806,7 @@ impl SourceTree for FakeSourceTree {
             .collect();
         for key in &stale {
             state.entries.remove(key);
-            Self::hint(&state, key);
+            Self::hint(&mut state, key);
         }
         Ok(u64::try_from(stale.len()).unwrap_or(u64::MAX))
     }

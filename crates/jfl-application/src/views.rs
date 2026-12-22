@@ -76,7 +76,10 @@ impl FileSeen {
     /// read it stands for), on a filesystem whose timestamps step by at most `granularity`.
     #[must_use]
     pub fn new(stat: Option<FileStat>, observed_at: MTime, granularity: Duration) -> Self {
-        let racy = stat.is_some_and(|s| !older_by(s.mtime, observed_at, granularity));
+        let racy = stat.is_some_and(|s| {
+            !older_by(s.mtime, observed_at, granularity)
+                || !older_by(s.ctime, observed_at, granularity)
+        });
         Self { stat, racy }
     }
 }
@@ -318,8 +321,9 @@ pub struct Request<D, G, K> {
     pub phase: RequestPhase,
     /// The view it was bound to: the innermost open worktree of its file.
     pub view: FileUri,
-    /// Its file, under that view's root.
-    pub path: RelPath,
+    /// Its file, under that view's root; `None` for a request on the view, which names no file
+    /// ([`ViewRegistry::request_start_on_view`]).
+    pub path: Option<RelPath>,
     /// The first generation it may pin: one built after its stat.
     pub need: Generation,
     /// Its latest cookie.
@@ -359,13 +363,12 @@ pub enum Event {
     },
 }
 
-/// What [`ViewRegistry::request_start`] tells its caller.
+/// What [`ViewRegistry::request_start`] and [`ViewRegistry::request_start_on_view`] tell their
+/// caller.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Started {
     /// The view the request was bound to.
     pub view: FileUri,
-    /// The file under its root.
-    pub path: RelPath,
     /// Whether to write a cookie into the view now.
     pub write_cookie: bool,
 }
@@ -741,7 +744,7 @@ impl<D: FileObserved, G: Observed, K: Clone + Eq + fmt::Debug> ViewRegistry<D, G
 
     /// The files the waiting requests of the view at `root` need: each one's file while the
     /// generation it waits for is not published. A part ([`ViewRegistry::reconcile_part`]) must
-    /// take them all (the model's `needed`).
+    /// take them all (the model's `needed`). A request on the view needs none.
     #[must_use]
     pub fn needed(&self, root: &FileUri) -> BTreeSet<RelPath> {
         let Some(view) = self.views.get(root) else {
@@ -754,7 +757,7 @@ impl<D: FileObserved, G: Observed, K: Clone + Eq + fmt::Debug> ViewRegistry<D, G
                     && r.view == *root
                     && r.need > view.published.generation
             })
-            .map(|r| r.path.clone())
+            .filter_map(|r| r.path.clone())
             .collect()
     }
 
@@ -922,24 +925,75 @@ impl<D: FileObserved, G: Observed, K: Clone + Eq + fmt::Debug> ViewRegistry<D, G
         git: &GitSeen<G>,
         now: Stamp,
     ) -> Result<Started, ViewError> {
-        if let Some(r) = self.requests.get(&id) {
-            if r.phase == RequestPhase::Waiting || r.phase == RequestPhase::Pinned {
-                return Err(ViewError::WrongPhase);
-            }
-            if r.cookie == Cookie::Queued {
-                return Err(ViewError::CookieQueued);
-            }
-        }
+        self.may_start(id)?;
         let (root, path) = self.bind(file).ok_or(ViewError::Unbound)?;
         let root = root.clone();
         let view = self.view_mut(&root)?;
-        let published = &view.published;
-        let file_fresh = published
+        let fresh = view
+            .published
             .index
             .get(&path)
             .is_some_and(|e| e.seen.proves_unchanged(seen));
+        if !fresh {
+            view.dirty.insert(path.clone());
+        }
+        self.start(id, root, Some(path), fresh, git, now)
+    }
+
+    /// Starts request `id` on the view of `root` itself, naming no file (workspace symbols; the
+    /// model's `requestStart` on a view's name, LSP-10). It has no file to stat, so it marks none dirty, and
+    /// what may answer it from the published generation without a build is the evidence every
+    /// complete answer needs, no less: `HEAD` and the index unchanged now and at the pin
+    /// ([`ViewRegistry::request_pin`]), and a cookie that comes back through the watch after
+    /// every earlier change's event. While the view is unwatched or uncertain no event need come,
+    /// so the request asks for a rescan and waits for its generation: it is answered from the
+    /// disk, and incomplete unless that rescan makes the view certain.
+    ///
+    /// Pinned by: `tests/views.rs::should_answer_from_the_published_generation_when_a_request_names_no_file`,
+    /// `tests/views.rs::should_ask_for_a_rescan_when_a_request_on_an_untrusted_view_names_no_file`
+    /// and the `views` driver's `views-request-on-a-view`.
+    pub fn request_start_on_view(
+        &mut self,
+        id: RequestId,
+        root: &FileUri,
+        git: &GitSeen<G>,
+        now: Stamp,
+    ) -> Result<Started, ViewError> {
+        self.may_start(id)?;
+        let view = self.view_mut(root)?;
+        let told = view.watched && view.certain;
+        if !told {
+            view.rescan = true;
+        }
+        self.start(id, root.clone(), None, told, git, now)
+    }
+
+    /// Whether `id` names no request in progress.
+    fn may_start(&self, id: RequestId) -> Result<(), ViewError> {
+        match self.requests.get(&id) {
+            Some(r) if r.phase == RequestPhase::Waiting || r.phase == RequestPhase::Pinned => {
+                Err(ViewError::WrongPhase)
+            }
+            Some(r) if r.cookie == Cookie::Queued => Err(ViewError::CookieQueued),
+            _ => Ok(()),
+        }
+    }
+
+    /// The part of a start both kinds share: `fresh` says whether the published generation may
+    /// answer the request as far as its file, or the view's watch, goes.
+    fn start(
+        &mut self,
+        id: RequestId,
+        root: FileUri,
+        path: Option<RelPath>,
+        fresh: bool,
+        git: &GitSeen<G>,
+        now: Stamp,
+    ) -> Result<Started, ViewError> {
+        let view = self.view_mut(&root)?;
+        let published = &view.published;
         let git_fresh = published.git.proves_unchanged(git);
-        let need = if file_fresh && git_fresh {
+        let need = if fresh && git_fresh {
             published.generation
         } else {
             next(
@@ -947,9 +1001,6 @@ impl<D: FileObserved, G: Observed, K: Clone + Eq + fmt::Debug> ViewRegistry<D, G
                 if view.build.is_some() { 2 } else { 1 },
             )?
         };
-        if !file_fresh {
-            view.dirty.insert(path.clone());
-        }
         if !git_fresh {
             view.rescan = true;
         }
@@ -959,7 +1010,7 @@ impl<D: FileObserved, G: Observed, K: Clone + Eq + fmt::Debug> ViewRegistry<D, G
             Request {
                 phase: RequestPhase::Waiting,
                 view: root.clone(),
-                path: path.clone(),
+                path,
                 need,
                 cookie: if write_cookie {
                     Cookie::Queued
@@ -973,7 +1024,6 @@ impl<D: FileObserved, G: Observed, K: Clone + Eq + fmt::Debug> ViewRegistry<D, G
         );
         Ok(Started {
             view: root,
-            path,
             write_cookie,
         })
     }
@@ -1197,11 +1247,38 @@ mod tests {
             size,
             mtime: MTime { secs, nanos: 0 },
             inode: 7,
+            ctime: MTime { secs, nanos: 0 },
+            links: 1,
         }
     }
 
     fn uri(path: &str) -> Result<FileUri, String> {
         FileUri::from_path(path).map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn should_call_an_entry_racy_when_only_its_status_changed_within_the_granularity() {
+        // given: a file written long ago whose mtime was put back a moment before the stat
+        let granularity = Duration::from_millis(10);
+        let at = MTime {
+            secs: 200,
+            nanos: 5_000_000,
+        };
+        let put_back = FileStat {
+            ctime: MTime {
+                secs: 200,
+                nanos: 0,
+            },
+            ..stat(10, 100)
+        };
+
+        // when
+        let racy = FileSeen::new(Some(put_back), at, granularity);
+        let settled = FileSeen::new(Some(stat(10, 100)), at, granularity);
+
+        // then
+        assert!(!racy.proves_unchanged(&racy));
+        assert!(settled.proves_unchanged(&settled));
     }
 
     #[test]
