@@ -132,7 +132,7 @@ Not in `required`:
 | `codeql.yml` | push to `main`, pull request, weekly, dispatch | CodeQL for Rust and Actions (`build-mode: none`), results in code scanning |
 | `scorecard.yml` | push to `main`, weekly, dispatch | OpenSSF Scorecard, SARIF to code scanning, results published |
 | `.github/dependabot.yml` | weekly | cargo and github-actions, minor and patch grouped, a 7-day cooldown |
-| `macos.yml` | nightly, dispatch | `just platform-tests` on `macos-15` (see "Reported checks") |
+| `macos.yml` | nightly, dispatch; disabled since 2026-12-21 (the owner) | `just platform-tests` on `macos-15` (see "Reported checks") |
 | `formal.yml` | weekly, dispatch | `just formal-verify <model> <part>`, one job per model of `formal/models.toml` and part: `apalache` (Apalache's bounded verification; a JVM per model, so outside `check`) and `simulation` (the Quint simulations), each with the job's 60 minutes to itself (IDX-09e); `crates/jfl-conformance/tests/models.rs` keeps the matrix equal to the registry and the parts to xtask's (FORMAL-01) |
 | `bench.yml` | push to `main`, dispatch | `just bench-gate` on `ubuntu-24.04`, blocking since LSP-06: red there is fixed like red CI ([`sdlc.md`](sdlc.md) §5), though it is not in `Required`; when it passed, a job with `contents: write` and no code of this repository stores the results in `gh-pages`. By dispatch also `just bench-views <size> cold` and `just bench-jdtls medium`. Kept out of `ci.yml` because its history is comparable only on one runner class (fnd §9); `tools/jfl-architecture/tests/bench_workflow.rs` holds its triggers, permissions and runner (BENCH-04) |
 

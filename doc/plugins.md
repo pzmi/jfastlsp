@@ -64,8 +64,8 @@ definition from a fresh state directory 79 ms, definition p50 0.80 ms and p95 1.
 `didChange` to `publishDiagnostics` p50 0.89 ms, p95 3.6 ms, largest file 18 ms. The slowest
 request measured so far is a request queued behind a cold open's settle, which takes 2.45 s on
 medium (`doc/bench/README.md`, IDX-19); references to a common name are p95 105 ms warm on medium.
-The large tier is not measured (its corpus is not cached here), so whether a request behind a
-cold settle there stays under `requestTimeout`'s 10 s is open for LSP-06's bench gate.
+On large a hover asked behind a cold open's settle took at most 0.54 s (LSP-06, in the sandbox), far under
+`requestTimeout`'s 10 s; only hover was timed there (`doc/eval/m1.md`).
 
 **What holds the file to these keys.** `crates/jfl-composition/tests/plugin.rs`:
 `should_use_only_documented_keys_when_the_lsp_plugin_s_lsp_json_is_read` checks every server of

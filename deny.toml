@@ -1,7 +1,7 @@
 # cargo-deny policy (fnd §2.5, §7.4; ADR 0030): the `deny` stage, `cargo deny --locked check`.
 # Advisories, licences, sources and bans: the transitive half of the dependency law, where the
 # architecture test (FND-07) holds the direct half. A widened entry needs the task to say so and
-# an ADR (fnd §3.5).
+# the commit's reason (fnd §3.5).
 [graph]
 # The three targets of ADR 0006.
 targets = [

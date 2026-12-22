@@ -255,6 +255,8 @@ pub const WATCH_BATCH: usize = 256;
 /// - The thread that registers also reads the events. Those that came meanwhile it reads before it
 ///   answers and hands to the handler after, in the kernel's order and before it reads any later
 ///   one, so a cookie's event never overtakes an earlier change's.
+///   Until they are handed on, `covered` ([`settle`]) may still name a directory whose watch the
+///   kernel has already dropped, so it proves nothing until a cookie written after it is back.
 ///
 /// Not used under FSEvents, where one stream covers the root ([`watch`]).
 ///

@@ -2,7 +2,13 @@
 
 For the lead agent. A person pointed you at this file from a Java repository. Run the steps below
 there, with one subagent per scenario where it says so, and end with the report. It takes about 20 to
-40 minutes. `<jfastlsp>` below is the jfastlsp checkout this file is in.
+40 minutes, without the optional parts. `<jfastlsp>` below is the jfastlsp checkout this file is in.
+
+**Expect `incomplete` almost everywhere. That is known, not a new failure.** jfl says `complete` only when
+nothing it has not read could use the target. Either of two things forbids that today: files in
+another JVM language (Kotlin, Groovy, JSP and others), or imports of a package whose annotation processor
+generates code (Lombok, Dagger, `javax.inject` and others). On the public repositories measured, as they are, no
+answer was `complete`. What to look for is the opposite: an answer marked `complete` that missed something.
 
 ## Rules
 
@@ -17,19 +23,36 @@ there, with one subagent per scenario where it says so, and end with the report.
 - Report what you saw, not what should happen. If you could not run a step, say so. An empty answer
   from the LSP tool is never proof that something is unused.
 
+## 0. On a Mac: jfl's own tests first (optional)
+
+Nothing of jfl since 2026-12-21 has run on a Mac, and its macOS checks on GitHub are off. Run its tests here first, so
+that a broken build is not taken for a fault that your repository shows. **In the jfastlsp checkout, not the project:**
+
+```bash
+bash scripts/bootstrap-tools.sh && PATH="$HOME/.local/bin:$PATH" just platform-tests
+```
+
+- It needs an Apple silicon Mac, `rustup`, the Xcode command line tools, Git 2.32 or later, and the network.
+- The first command downloads the pinned `mise` and `just` into `~/.local/bin` and the other pinned tools into
+  mise's own directory, and keeps them. If the person does not want that, skip this step and say so.
+- The second builds jfl and runs its unit, integration, documentation and LSP transcript tests: what the GitHub job ran.
+  There it took three and a half minutes with the dependencies built; a first build takes longer.
+- Record passed, failed and minutes (the last run on GitHub passed 620, 676 and 5). If any test fails, put its name first in
+  the report (it is jfl's test, not the project's), go on, and read every later failure with it in mind.
+
 ## 1. Check the setup
 
 1. `jfl` prints a version with a commit (put both in the report), `claude --version` is 2.1.288 or later.
 2. The `LSP` tool is available and answers for a `.java` file (`hover` on a class name). If it is not,
    stop and say so: start again with `claude --plugin-dir <jfastlsp>/plugin/lsp`, and turn off any
    other Java language server plugin, such as `jdtls-lsp`.
-3. Note the number of worktrees (`git worktree list | wc -l`), of Java files, and of Kotlin files
-   (`git ls-files '*.kt' | wc -l`).
+3. Note the number of worktrees (`git worktree list | wc -l`) and of Java files.
 
-Known today, so record them but do not call them new: with Kotlin files in the repository jfl marks
-reference counts `incomplete: N files in other languages not indexed`, which lasts (only a reason after
-`for now` passes when you ask again); `goToDefinition` often has no answer; `findReferences` returns every proven
-use but only the 50 nearest unproven ones, and `hover` on the declaration gives the full count.
+Also known today, so record them but do not call them new: `N files in other languages not indexed` and
+`generated sources not checked` last (only a reason after `for now` passes when you ask again); `goToDefinition`
+often has no answer; `findReferences` returns every proven use but only the 50 nearest
+unproven ones, and `hover` on the declaration gives the full count. Java that Git ignores, such as what a build
+generated, is in no answer, and jfl does not always say so.
 
 ## 2. The measured part
 
@@ -39,7 +62,9 @@ python3 <jfastlsp>/tools/field-test/jfl_probe.py . --worktrees 10 --fresh
 
 It needs Python 3.9 or later. It talks to `jfl` directly, reads up to ten existing worktrees without
 writing to them, edits only a throwaway worktree that it removes, and with `--fresh` uses a daemon of
-its own. Put its `summary-*.json` in the report. Look at each entry of `details-*-private.json` and
+its own. Its `repository` part counts what can keep answers incomplete: files in other languages by extension, Java
+files that import each package with a known annotation processor (public library names only), and build files that name
+`annotationProcessor`, `kapt` or `ksp`. Put its `summary-*.json` in the report. Look at each entry of `details-*-private.json` and
 decide whether jfl was wrong. A "missed" use can be a false alarm: a class of the same name from a
 library, or a method or variable with that name.
 
@@ -52,7 +77,7 @@ one: use the `LSP` tool with absolute paths inside your own worktree, and check 
 **A. Change a signature.** Pick a method with 5 to 40 uses. With the LSP tool only, list every place that
 must change (`hover` on the declaration, then `findReferences`). Then do it again with `rg`. Record: uses
 found by each, uses the LSP list missed, wrong ones it held, what `hover` said about completeness, tool calls
-and rough tokens for each way.
+and rough tokens for each way. Record too whether you wanted `rg` after reading `incomplete`, before this told you to run it.
 
 **B. Follow the code.** Take 20 calls and type names from code you did not choose by hand (every tenth in
 a large class). `goToDefinition` on each. Record: right, wrong, no answer. A wrong one matters much more
@@ -62,8 +87,9 @@ than no answer.
 check with `rg "implements|extends"`. Record: found, missed, wrong.
 
 **D. Edit from the shell.** Take one class with a few uses. One after another, with the LSP tool asked
-straight after each: add a use with a shell command, rename the file that holds it, delete it, bring
-it back with `git checkout`. Record for each: right at once, right after asking again, or wrong.
+straight after each: add a use with a shell command, add a line above the declaration
+(`perl -pi -e 'print "// moved\n" if $. == 1' <file>`; `sed -i` differs between Macs and Linux), rename the file
+that holds a use, delete it, bring it back with `git checkout`. Record for each: right at once, right after asking again, or wrong.
 
 **E. Two worktrees at once** (two subagents). Both take the same method. One adds a use, the other
 removes one, at the same time. Both ask for references, five times. Record whether either ever saw the
@@ -78,17 +104,30 @@ locations came back, whether the tool cut the text itself, whether anything said
 roughly how many tokens it cost. Then `hover` on the declaration: does it give the real count?
 
 **H. Worktrees come and go.** Note the daemon's memory (`ps -axo rss,args | grep "jfl daemon"`). Five
-times: add a worktree, ask one question in it, remove it. Note the memory again. It is known to grow
-today (jfastlsp's task IDX-30); the number is what we want.
+times: add a worktree, ask one question in it, remove it. Note the memory again. It should
+stay about flat once a removed worktree has been noticed; if it grows with each one, record by how much.
 
-**I. A real task** (optional, the most useful). Take one small real change, for example a merged pull request
-redone from its parent commit. Two subagents do it: one told to use the LSP tool, one told not to use it.
-Record for each: finished and correct, minutes, tool calls, tokens, and files it missed.
+**I. Real tasks** (optional, the most useful). Take three to five small real changes, for example merged pull requests
+redone from their parent commits. Two subagents do each: one told to use the LSP tool, one told not to use it.
+Record for each: finished and correct, minutes, tool calls, tokens, files it missed, and whether the one with the LSP
+tool went to `rg`, and after what. So few tasks show a direction, not a statistic; report them as that.
+
+**J. Beside jdtls** (optional, and only if `jdtls` is already installed: do not install it for this). **Ask the person first:
+jdtls imports the project's build, so this runs its Gradle or Maven,** which may use the network and a lot of memory, and
+leaves the build tool's caches and daemon behind.
+
+```bash
+python3 <jfastlsp>/tools/field-test/jdtls_compare.py .
+```
+
+It starts each server from nothing in one new worktree, then in three at once, and prints the seconds to the first
+right definition and the memory held then. It removes its worktrees. Put the output in the report. The memory does not
+count a Gradle daemon. `null` means no right answer within 15 minutes.
 
 ## 4. On a Mac (optional)
 
 A Mac's disk takes `Foo.java` and `foo.java` for one file, and keeps an accented letter in either of two
-spellings. jfl has never been checked on one (tasks IDX-43 and IDX-46). One subagent, about ten minutes, in one
+spellings. jfl has never been checked for either on one (tasks IDX-43 and IDX-46). One subagent, about ten minutes, in one
 new worktree made as the rules above say; all the files below go in it, in a new directory `jflmac/`, and
 leave with it. **Do not run `git config` to set anything**: every worktree shares that file.
 
@@ -138,12 +177,13 @@ Remove the worktree with `git worktree remove --force`, as the rules say. Nothin
 
 Write `~/jfl-field-test/report.md`, following the rules above:
 
-1. System, CPU count, `jfl` and Claude Code versions, worktrees, Java and Kotlin files.
+1. System, CPU count, `jfl` and Claude Code versions, worktrees, Java files; on a Mac, the counts of step 0.
 2. The probe's summary.
 3. One table row for each scenario: what was expected, what happened, the numbers.
 4. **Wrong answers first**: anything jfl got wrong, most of all an answer marked `complete` that missed
    something, or a path from another worktree. Describe the kind of code, not the code.
-5. What helped, what got in the way, and when you went back to `rg`.
+5. What helped, what got in the way, when you went back to `rg`, and how often that was because an answer said
+   `incomplete` (a count).
 6. The Mac section's numbers and yes/no answers, if it was run.
 7. Anything not run, and why.
 

@@ -820,7 +820,7 @@ measurements of real use.
 `floor(soft RLIMIT_NOFILE / 12)` FSEvents stream roots, one per view, shared by every view of
 every repository the one daemon serves: 21 at macOS's usual soft limit of 256. The daemon raises
 its soft limit at start to `min(hard, OPEN_MAX = 10240)` (halved on `EINVAL`, a
-`kern.maxfilesperproc` below it), about 853 roots (unproven until `macos.yml` runs IDX-21's test); a refusal is logged
+`kern.maxfilesperproc` below it), about 853 roots (computed; IDX-21's test opened 24 on `macos-15`); a refusal is logged
 (`nofile_limit_not_raised`) and the daemon goes on at the old limit. A view past the budget still
 opens unwatched and answers `complete=false` (`NotWatched`), never wrongly complete. Children
 inherit the raised limit (`daemon/limits.rs` says why).
@@ -1183,7 +1183,10 @@ envelope) and the exit codes of §2.4; the CLI plugin with `bin/`, the skill and
 `AGENTS.md`; the cloud-session setup. Tasks IDX-13..IDX-15 (the ids are kept from plan v3.1); the
 subcommands' order is §2.4's.
 **Gate (IDX-15):** works in a cloud session through the setup script; `--json` envelopes on the
-50 golden cases agree with the LSP carrier's answers; the CLI rows of §1.7 within budget.
+50 golden cases agree with the LSP carrier's answers; the CLI rows of §1.7 within budget; the share of
+answers that are `complete` on small and medium reported.
+**First, before the CLI: `complete` in a repository with other JVM languages** (IDX-34; the orchestrator,
+2026-12-22), so that the CLI's last line and its goldens are written once.
 **Beside it, from the day M1 passes: the memory lane** (the owner, 2026-12-22), for the row waived in §1.7:
 IDX-23 with IDX-36, then IDX-37, then IDX-38.
 **Right after the gate: incoming calls** (IDX-35), over LSP and as `jfl calls --incoming` (ADR 0042).

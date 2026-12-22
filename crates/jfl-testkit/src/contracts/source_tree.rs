@@ -31,6 +31,12 @@ use crate::poll::wait_until;
 /// inotify delivery; a passing case returns as soon as the hint arrives.
 pub const HINT_DEADLINE: Duration = Duration::from_secs(20);
 
+/// How long the rest wait once a case that reads a watch has failed: a deaf watch fails nearly
+/// every one of them, and 20 s each is more than the test runner gives a test, which then kills it
+/// and names no case. The run is red already, so what a loaded machine adds to the list costs
+/// nothing.
+const AFTER_A_FAILURE: Duration = Duration::from_millis(500);
+
 /// A fresh tree under test, with the means to change it.
 pub trait Fixture {
     /// The implementation under test.
@@ -104,13 +110,27 @@ enum Run<F> {
     Hints(fn(&F, Duration, Take) -> Result<(), String>),
 }
 
-/// Runs every case with [`HINT_DEADLINE`]; an empty list is a pass.
+/// Runs every case with [`HINT_DEADLINE`]; an empty list is a pass. After the first failure of a
+/// case that reads a watch, the later ones wait only [`AFTER_A_FAILURE`], and their details say so.
 pub fn check<F: Factory>(factory: &F) -> Vec<Violation> {
-    check_with(factory, HINT_DEADLINE)
+    check_waiting(factory, HINT_DEADLINE, AFTER_A_FAILURE)
 }
 
 /// Runs every case, waiting at most `hint_deadline` for each awaited hint.
 pub fn check_with<F: Factory>(factory: &F, hint_deadline: Duration) -> Vec<Violation> {
+    check_waiting(factory, hint_deadline, hint_deadline)
+}
+
+/// Runs every case, waiting at most `hint_deadline` for each awaited hint until a case that reads
+/// a watch fails, and `after_a_failure` from then on.
+///
+/// Pinned by: `tests::should_wait_the_whole_deadline_once_when_every_watch_is_deaf`.
+fn check_waiting<F: Factory>(
+    factory: &F,
+    mut hint_deadline: Duration,
+    after_a_failure: Duration,
+) -> Vec<Violation> {
+    let whole_deadline = hint_deadline;
     let cases: [(&'static str, Run<F>); 34] = [
         ("lists_java_files_once", Run::Plain(lists_java_files_once)),
         (
@@ -222,9 +242,14 @@ pub fn check_with<F: Factory>(factory: &F, hint_deadline: Duration) -> Vec<Viola
                     let failures: Vec<String> = [Take::Blocking, Take::Ready]
                         .into_iter()
                         .filter_map(|take| {
-                            run(factory, hint_deadline, take)
-                                .err()
-                                .map(|detail| format!("{take:?}: {detail}"))
+                            let detail = run(factory, hint_deadline, take).err()?;
+                            let short = if hint_deadline < whole_deadline {
+                                " (a short wait after an earlier failure: possibly false)"
+                            } else {
+                                ""
+                            };
+                            hint_deadline = after_a_failure;
+                            Some(format!("{take:?}: {detail}{short}"))
                         })
                         .collect();
                     (!failures.is_empty()).then(|| failures.join("; "))
@@ -1326,8 +1351,10 @@ fn cookie_follows_earlier_changes_when_settled<F: Factory>(
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
     use std::collections::HashMap;
-    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
 
     use super::*;
     use crate::fakes::source_tree::{FakeSourceTree, FakeWatch};
@@ -2581,6 +2608,81 @@ mod tests {
                 "cookie_follows_earlier_changes_when_settled"
             ]
         );
+    }
+
+    /// Deaf watches, each counting how often it was asked for a hint.
+    #[derive(Default)]
+    struct CountedDeaf(RefCell<Vec<Arc<AtomicUsize>>>);
+
+    struct CountedTree(FakeSourceTree, Arc<AtomicUsize>);
+
+    impl SourceTree for CountedTree {
+        delegate!(list);
+        delegate!(read);
+        delegate!(stat);
+        delegate!(cookie);
+        type Watch = CountedWatch;
+        async fn watch(&self, root: &FileUri) -> Result<CountedWatch, SourceTreeError> {
+            let _ = self.0.watch(root).await?;
+            Ok(CountedWatch(Arc::clone(&self.1)))
+        }
+    }
+
+    impl Factory for CountedDeaf {
+        type Fixture = FakeFixture<CountedTree>;
+        fn fixture(&self, hint_capacity: usize) -> Result<Self::Fixture, String> {
+            let root = FileUri::from_path("/fake/root").map_err(|e| e.to_string())?;
+            let fake = FakeSourceTree::new(root, hint_capacity);
+            let takes = Arc::<AtomicUsize>::default();
+            self.0.borrow_mut().push(Arc::clone(&takes));
+            Ok(FakeFixture {
+                tree: CountedTree(fake.clone(), takes),
+                fake,
+            })
+        }
+    }
+
+    struct CountedWatch(Arc<AtomicUsize>);
+
+    impl Hints for CountedWatch {
+        fn uncovered(&self, _: &[RelPath]) -> Vec<RelPath> {
+            Vec::new()
+        }
+        fn try_next(&mut self) -> Option<Hint> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            None
+        }
+        fn next_ready(&mut self) -> impl Future<Output = Option<Hint>> + Send {
+            core::future::ready(self.try_next())
+        }
+        fn next(&mut self) -> impl Future<Output = Option<Hint>> + Send {
+            core::future::ready(None)
+        }
+    }
+
+    #[test]
+    fn should_wait_the_whole_deadline_once_when_every_watch_is_deaf() {
+        // given
+        let factory = CountedDeaf::default();
+
+        // when: a wait of no time asks its watch once
+        let violations = check_waiting(&factory, FAST, Duration::ZERO);
+
+        // then
+        let watches = factory.0.into_inner();
+        let takes: Vec<usize> = watches
+            .iter()
+            .map(|takes| takes.load(Ordering::SeqCst))
+            .filter(|takes| *takes > 0)
+            .collect();
+        let (first, rest) = takes.split_first().unwrap();
+        assert!(*first > 1, "the first case waited: {takes:?}");
+        assert_eq!(rest, vec![1; rest.len()]);
+        assert!(violations.len() > 5, "{violations:?}");
+        for (at, violation) in violations.iter().enumerate() {
+            let blocking = violation.detail.split("; Ready").next().unwrap();
+            assert_eq!(blocking.contains("possibly false"), at > 0, "{violation:?}");
+        }
     }
 
     #[test]

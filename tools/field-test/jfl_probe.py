@@ -83,6 +83,52 @@ def read(path):
         return None
 
 
+# What decides whether an answer can be `complete`, counted by the public names below and nothing of the
+# project's. The first two are jfl's own lists: `OTHER_JVM_EXTENSIONS`
+# (crates/jfl-application/src/languages.rs) and `PROCESSOR_PACKAGES` (crates/jfl-lang-java/src/resolve.rs);
+# the self-test compares them. JMH writes callers too and is not on jfl's list.
+OTHER_EXTENSIONS = (
+    *(".kt", ".kts", ".groovy", ".gvy", ".gy", ".gsh", ".scala", ".sc", ".clj", ".cljc", ".xtend"),
+    *(".jsp", ".jspf", ".jspx", ".tag", ".tagx", ".aj", ".bsh", ".gsp", ".jte", ".kte"),
+)
+PROCESSORS = (
+    *("lombok", "org.mapstruct", "org.immutables", "com.google.auto", "dagger", "javax.inject"),
+    *("jakarta.inject", "io.micronaut", "javax.persistence", "jakarta.persistence"),
+    *("org.hibernate.annotations", "com.querydsl", "io.soabase.recordbuilder"),
+    "org.inferred.freebuilder",
+)
+UNLISTED = ("org.openjdk.jmh",)
+IMPORT = re.compile(r"^\s*import\s+(?:static\s+)?([\w.]+)", re.M)
+BUILD_WORDS = {
+    "annotationProcessor": re.compile(r"annotationProcessor", re.I),
+    "kapt": re.compile(r"\bkapt"),
+    "ksp": re.compile(r"\bksp"),
+}
+
+
+def census(root):
+    """How many files there are of each kind that can keep an answer from being complete."""
+    out = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    names = sorted({name for name in out.split("\0") if name})
+    build = [n for n in names if n.lower().endswith((".gradle", ".gradle.kts"))]
+    other = [Path(n).suffix.lower() for n in names if n not in set(build)]
+    using = dict.fromkeys((*PROCESSORS, *UNLISTED), 0)
+    for name in names:
+        if name.endswith(".java"):
+            imports = IMPORT.findall(read(root / name) or "")
+            for package in using:
+                using[package] += any(f"{i}.".startswith(f"{package}.") for i in imports)
+    scripts = [read(root / name) or "" for name in build]
+    return {
+        "other_language_files": {e: other.count(e) for e in OTHER_EXTENSIONS if e in other},
+        "java_files_importing_a_processor": {p: n for p, n in using.items() if n},
+        "build_files": len(build),
+        "build_files_naming": {
+            word: sum(bool(shape.search(s)) for s in scripts) for word, shape in BUILD_WORDS.items()
+        },
+    }
+
+
 def position(text, offset):
     """0-based line and UTF-16 column."""
     start = text.rfind("\n", 0, offset) + 1
@@ -155,10 +201,15 @@ class Lsp:
 
     started = []
 
-    def __init__(self, jfl, root, state, limit=0):
-        args = [jfl, "lsp"] + (["--state-dir", str(state)] if state else [])
+    def __init__(self, jfl, root, state, limit=0, command=None, options=None):
+        args = command or [jfl, "lsp"] + (["--state-dir", str(state)] if state else [])
         self.process = subprocess.Popen(
-            args, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+            args,
+            cwd=root,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            start_new_session=bool(command),
         )
         Lsp.started.append(self)
         self.why = []
@@ -172,8 +223,9 @@ class Lsp:
                 "processId": os.getpid(),
                 "rootUri": uri_of(root),
                 "capabilities": {},
-                "initializationOptions": {"referencesLimit": limit},
+                "initializationOptions": options or {"referencesLimit": limit},
             },
+            300 if command else 60,
         )
         self.initialize_ms = (time.perf_counter() - started) * 1000
         self._send({"method": "initialized", "params": {}})
@@ -572,6 +624,7 @@ def main():
         "cold": args.fresh,
         "seed": args.seed,
         "finished": False,
+        "repository": census(trees[0]),
         "worktrees": [],
     }
     scratch = None

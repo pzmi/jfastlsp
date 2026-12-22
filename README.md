@@ -56,7 +56,6 @@ What is known not to work yet:
 - Java files reachable only through a symbolic link inside the worktree are not in jfl's answers, even
   when the answer says `complete`.
 - `goToDefinition` often has no answer until type resolution exists.
-- The memory of a deleted worktree is not freed until the daemon stops (IDX-30).
 
 ## Design
 

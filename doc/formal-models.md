@@ -763,13 +763,15 @@ measure the runner instead, and it is not slower than this VM but as fast or fas
 | 2026-12-08 | `b61bda2` | 1594 s | 1565 s | 1.02 |
 | 2026-12-16 | `b61bda2` | 1326 s | 1565 s | 0.85 |
 | 2026-12-21 (IDX-22's `mountStep`; run 50899273801, `workflow_dispatch`) | `47470b3` | 1437 s, the whole job (21:07:49 to 21:31:46 UTC), passed | 2279 s | 0.63 |
+| 2026-12-22 (LSP-10's request on a view; run 51052247606, `schedule`) | `e49c4e3` | 1992 s, the whole job, passed | 1541 s, on a restarted sandbox | 1.29 |
+| 2026-12-22 (IDX-30's `turnRoot` and `turnView`; run 51127427118, `workflow_dispatch`) | `6921e98` | 2624 s, the whole job (17:47:43 to 18:31:27 UTC), passed | 5164 s, at load 5 to 8 | 0.51 |
 
 | `formal.yml` job | local | on a runner (0.60 to 1.02 of local) | room in 60 min |
 |:--|--:|--:|--:|
-| `apalache (views)` | 2279 s (38 min) with IDX-22's `mountStep`; 1565 s before | about 23 to 39 min | about 20 min at the slowest ratio |
+| `apalache (views)` | 5164 s with IDX-30, on a loaded machine; 2279 s (38 min) with IDX-22's `mountStep`; 1565 s before | measured with IDX-30: 43 min 44 s | about 16 min |
 | `simulation (views)` | 183 s (3 min) | about 2 to 3 min | about 57 min (its job installs no JDK or Apalache) |
 
-**Apalache is the long pole,** with about 20 minutes of room after IDX-22 (whose mount change and
+**Apalache is the long pole,** with about 16 minutes of room after IDX-30, below, and about 20 expected after IDX-22 (whose mount change and
 notice, two transitions in `lossStep` and `mountChanged` in every watcher record, took the half
 from 1565 s to 2279 s locally). The plan: when a weekly run of a half passes about 45 minutes,
 split that job by invariant (one Apalache job per conjunct of `allInvariants`, each exploring the
@@ -779,9 +781,11 @@ with `mountStep` (2026-12-21, run 50899273801 on `47470b3`): `apalache (views)` 
 for the whole job, `simulation (views)` about 3.5 minutes, both passed: inside the 60-minute job
 with room, as predicted.
 
-With IDX-30's two actions the half is expected at 22 to 48 minutes on a runner (2200 to 2900 s at the
-ratios above), which no run has measured yet: inside the job's 60, perhaps past the 45 at which the
-split is due. The first `workflow_dispatch` or weekly run after it lands decides. A worktree's going and coming, and a view's closing and
+**With IDX-30's two actions `apalache (views)` took 43 min 44 s of the job's 60** (2026-12-22, run 51127427118,
+`workflow_dispatch` on `6921e98`, all eight jobs green; `simulation (views)` 2 min 44 s): 16 minutes of room, and about one minute
+under the 45 at which the split is due. No later commit up to `3681912` changes a model. **So the split by invariant is due before
+the next transition is added to `views.qnt`,** not after it: IDX-22's and IDX-30's each took the job
+up by more than that minute. A worktree's going and coming, and a view's closing and
 opening, are one action each rather than two, as LSP-10's lesson asks.
 
 **Apalache's time grows steeply with the bound.** On round 3's model it took 188 s at length 4

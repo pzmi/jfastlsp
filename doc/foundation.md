@@ -365,8 +365,9 @@ and proves necessary becomes a `dylint` lint through an ADR.
 - Tests named `should_<outcome>_when_<condition>` with `// given`, `// when`, `// then`.
 - No mocking frameworks; real objects over testkit fakes; tempdirs; sockets in tempdirs.
 - A rule is never loosened to get green. A change to `architecture.toml`, `deny.toml` or a
-  `clippy.toml` that widens an edge, allowlist, role, grant or exception needs the task to say so
-  and an ADR.
+  `clippy.toml` that widens an edge, allowlist, role or grant needs the task to say so and the
+  commit message to say why; an ADR only when it is a decision by ADR 0038's test. An exception for
+  `#[allow]` or `#[expect]` keeps its ADR (above).
 
 ### 3.6 Threat model of the gate
 
@@ -466,8 +467,8 @@ and `.config/nextest.toml` keeps its allowlisted keys (no `default-filter`, no `
 reads as a change of the gate (the first FND-05 review found `check: (check-only quick_stages)`
 would have kept every check green). Not pinned, each for its reason: `architecture.toml` and the
 `clippy.toml` files change with every new crate and are held to their schema by the
-architecture test itself (`ARCH-policy-schema`, `ARCH-clippy-lists`; widening one needs an ADR,
-§3.5); the checker's own sources are code under its meta-test (`tests/rules.rs`, a negative case
+architecture test itself (`ARCH-policy-schema`, `ARCH-clippy-lists`; what widening one
+needs is in §3.5); the checker's own sources are code under its meta-test (`tests/rules.rs`, a negative case
 per rule; `tests/gate_config.rs` fails on a crude edit of `gate.rs`), so a neuter must edit both
 in plain sight; `.gitleaks.toml` is compared byte for byte with the pinned generator's output. Independently, every cargo of the gate runs with `RUSTFLAGS="-D
 warnings"`, empty `RUSTDOCFLAGS`, `RUSTC_WRAPPER` and `RUSTC_WORKSPACE_WRAPPER` (which beat any
@@ -604,7 +605,7 @@ There is no event store (ADR 0008). What persists:
 | Workflow | Trigger | Content | Task |
 |:--|:--|:--|:--|
 | `ci.yml` | push to `main`, pull request, dispatch | the gate, split into jobs (7.2), and the DCO check | FND-05 |
-| `macos.yml` | nightly, dispatch | `just platform-tests` on `macos-15`; reported, outside `required` (the owner, 2026-11-18) | BOOT-04 |
+| `macos.yml` | nightly, dispatch | `just platform-tests` on `macos-15`; reported, outside `required` (the owner, 2026-11-18); disabled since 2026-12-21 (the owner), so nothing runs on macOS | BOOT-04 |
 | `security.yml` | weekly, dispatch | advisories, licences, secret scan over full history, zizmor online audits | FND-04, FND-05 |
 | `codeql.yml` | push to `main`, pull request, weekly | CodeQL for Rust and Actions | FND-05 |
 | `scorecard.yml` | push to `main`, weekly | OpenSSF Scorecard, SARIF upload | FND-05 |

@@ -73,7 +73,7 @@ are the real procedure; this section summarises it.
 6. **Watch CI.** The orchestrator waits for the run of the pushed commit and reads the
    `Required` result. Without `gh` it uses the GitHub MCP tools. The `linux-arm` job runs only
    after the push (ADR 0002), so a Linux arm64 failure is found there. macOS runs nightly and by
-   hand in `macos.yml`, outside `Required` (the owner, 2026-11-18): a red nightly run is reported
+   hand in `macos.yml` (disabled since 2026-12-21 by the owner), outside `Required` (the owner, 2026-11-18): a red nightly run is reported
    to the owner and fixed as a task, and blocks nothing.
 
 Agents never suppress a failing test, widen a lint exemption, remove a modelled invariant,
@@ -148,7 +148,9 @@ judges is eleven instruction counts and memory metrics; latencies and index time
   aimed at the checkpoint's named risks, has HIGH and MEDIUM findings fixed as a follow-up commit,
   tags `checkpoint-<ID>` locally, reports to the owner and waits for a go. At every checkpoint
   the orchestrator also checks pinned git dependencies for a release (today: `cafebabe`, DEP-01)
-  and dispatches the switch card when one has the fix.
+  and dispatches the switch card when one has the fix. And it records the values that creep is held to:
+  for each metric that gates, the median of the last five stored runs, in the file BENCH-07 adds,
+  first at the M1 checkpoint. Between checkpoints they move only with a regression the owner accepts.
 - Owner decisions are batched into each checkpoint report: Proposed ADRs to accept or override,
   `(owner)` acceptance items pending, `DEC-` tasks ready for a decision. The owner decided every
   record at the FND checkpoint on 2026-11-17 (DEC-07): all are Accepted (owner) except the

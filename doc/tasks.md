@@ -63,6 +63,7 @@ CLI carrier), **SEM-07** (M4),
 | BENCH-04 | Results history and the regression gate on one runner class | BENCH-03, FND-05 | standard | S |  | FORMAL-01 |
 | BENCH-05 | Real-corpus golden cases | BENCH-04, EVAL-08 | deep | M |  | EVAL-10 |
 | BENCH-06 | Lombok repository in the corpus and as a second evaluation target | BENCH-01 | standard | S |  | BENCH-05 |
+| BENCH-07 | Creep fails against values recorded at each ⛳, first at M1's | BENCH-04, LSP-06 | standard | S |  | any |
 | FORMAL-01 | Formal toolchain: Quint, Apalache, JDK pins, `MODELS`, formal stages | FND-05 | standard | M |  | EVAL-12, BENCH-04 |
 | FORMAL-02 | Conformance harness: ITF drivers, committed-trace replay, negative controls | FORMAL-01 | deep | M |  | EVAL-07, EVAL-05 |
 | FORMAL-03 | `views.qnt`: generations, freshness, completeness | FORMAL-02, DEC-02; started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton | deep | M |  | IDX-01, IDX-04 |
@@ -106,7 +107,7 @@ CLI carrier), **SEM-07** (M4),
 | IDX-17 | The language seam: a registry, an indexer per language, language-tagged summaries | IDX-16 | deep | L |  | — |
 | IDX-18 | Name tables per edit and parsed trees for the queries; the cold index profiled (before M1's bench gate) | IDX-09e, IDX-10, IDX-17 | deep | L |  | LSP-03 |
 | IDX-19 | Cold index to plan §1.7 (blocks M1's bench gate) | IDX-18 | deep | M |  | LSP-03 |
-| IDX-33 | The cold index of the large tier within plan §1.7, with headroom (over on the bench runner, LSP-06) | IDX-19 | deep | M |  | any |
+| IDX-33 | The cold index of the large tier within plan §1.7, with headroom (on the bench runner over or within by processor; the reference machine decides) | IDX-19 | deep | M |  | any |
 | IDX-40 | Index while the first answer is still being made (measured, not taken) | IDX-33, LSP-10 | deep | M |  | any |
 | IDX-45 | Register a view's inotify watches in batches | IDX-40, IDX-42 | deep | S |  | any |
 | IDX-20 | A watched filesystem unmounted, or the FSEvents root changed, is a lost watch | DEP-07, IDX-09 | standard | S |  | IDX-21 |
@@ -127,7 +128,8 @@ CLI carrier), **SEM-07** (M4),
 | IDX-42 | A line of a `.gitignore` means what it means to Git: braces, `***`, odd classes (blocks LSP-06; IDX-41's review) | IDX-41 | deep | S |  | any |
 | IDX-43 | Ignore rules compare names as `core.ignoreCase` says, macOS's default (blocks LSP-06; IDX-42's review) | IDX-42 | deep | S |  | any |
 | IDX-46 | Names whose Unicode form differs between disk, index and ignore rules, on macOS (after M1; IDX-43's review) | IDX-43, LSP-06 | deep | S |  | any |
-| IDX-34 | `complete` in a repository that also has Kotlin (after M1) | IDX-16, LSP-06 | deep | M |  | any |
+| IDX-47 | One take of a hint ends while directories keep appearing (after M1; IDX-45's review) | IDX-28, IDX-45, LSP-06 | deep | S |  | any |
+| IDX-34 | `complete` in a repository that also has other JVM languages (straight after M1, before the CLI) | IDX-16, LSP-06 | deep | M |  | IDX-23, IDX-36 |
 | IDX-36 | Compact summaries in memory, one block each (the memory lane, with IDX-23) | IDX-23 | deep | M |  | IDX-13 |
 | IDX-37 | Flat name tables (the memory lane) | IDX-36 | deep | M |  | IDX-13, IDX-14 |
 | IDX-38 | The large tier's memory measured again; reference sites on disk only if still over (the memory lane) | IDX-37 | deep | L |  | IDX-13, IDX-14 |
@@ -142,8 +144,10 @@ CLI carrier), **SEM-07** (M4),
 | LSP-10 | `workspace/symbol` without a rescan of the worktree on every request (over plan §1.7, LSP-06) | LSP-03 | deep | S |  | any |
 | LSP-11 | Say in hover why the reference counts are incomplete (blocks LSP-06; EVAL-13) | LSP-03 | standard | S |  | any |
 | LSP-12 | Answer for a declaration inside a body, now a null hover and null references (after M1) | LSP-11, LSP-06 | standard | M |  | any |
+| LSP-13 | Hover never says `complete` while the client holds unsaved text (after M1; LSP-06's review) | LSP-06 | deep | S |  | any |
+| LSP-14 | An import is counted once in hover (after M1; LSP-06's review) | LSP-06 | standard | S |  | any |
 | LSP-06 | M1 gate suite and the blocking bench gate | BENCH-04, LSP-03, LSP-04, LSP-05, LSP-07, LSP-11, IDX-19, IDX-21, IDX-22, IDX-30, IDX-32, IDX-41, IDX-42, IDX-43 | deep | M | ⛳ | — |
-| IDX-13 | `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls`, in two steps | LSP-06 | standard | L |  | IDX-23, IDX-36, IDX-37, IDX-38 |
+| IDX-13 | `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls`, in two steps | LSP-06, IDX-34 | standard | L |  | IDX-23, IDX-36, IDX-37, IDX-38 |
 | IDX-14 | CLI plugin, skill, `AGENTS.md` and cloud setup | IDX-13 | standard | M |  | — |
 | IDX-15 | M2 gate: the CLI carrier | IDX-14 | standard | M | ⛳ | — |
 | IDX-35 | Incoming calls: `prepareCallHierarchy`, `incomingCalls` and `jfl calls --incoming` | IDX-15 | standard | M |  | PROJ-01, PROJ-03 |
@@ -1253,6 +1257,23 @@ dispatch jobs or `(owner)` items.
   - [x] EVAL-02, EVAL-07, EVAL-10, SEM-05 and DEC-01's note name fineract where it applies
 - **Impact:** none (tooling and docs). `tools/jfl-bench` takes the size name as it takes the others.
 
+#### BENCH-07: Creep fails against values recorded at each ⛳
+- **Depends on:** BENCH-04, LSP-06. The values are recorded first at the M1 checkpoint. **Model:** standard. **Size:** S. **Parallel with:** any.
+- **Cites:** plan §1.7; fnd §7; `doc/sdlc.md` §6; `doc/bench/README.md`, "What gates"; ADR 0031; LSP-06's card.
+- **Why:** `bench-gate` compares with the last five stored runs, so steps within 10 % each can add up. Decided on LSP-06's
+  card (orchestrator, 2026-12-22): a fixed point, moved at each checkpoint, bounds the sum to 10 % between two.
+- A committed file of values, one for each metric that gates: the median of its last five stored runs, with the commit and the
+  date. `jfl-bench` writes it from the history, never by hand. `bench-gate` fails when a metric is more than 10 % worse than its
+  value, twice, as it does against the moving median. The present creep warning goes.
+- It moves only at a ⛳ (the step is in `doc/sdlc.md` §6) or with a regression the owner accepts, in that commit.
+- **Reuse considered:** `gate`'s comparison, its rerun and `--plant`; no new dependency.
+- **Accept:**
+  - [ ] the file recorded at the M1 checkpoint, from the runs then stored
+  - [ ] steps of 4 % that add up to more than 10 % fail (a test), and pass once the values are recorded again
+  - [ ] a metric with no value, and a value with no metric, fail with the command that records them
+  - [ ] the moving window's warning and its text in `doc/bench/README.md` removed or reworded
+- **Impact:** CI (`bench-gate`).
+
 ### Lane FORMAL: formal models and conformance
 
 The toolchain and the conformance harness (FORMAL-01, FORMAL-02) come right after CI, beside
@@ -1844,7 +1865,7 @@ target repository is private, only aggregated reports under `doc/eval/` are comm
   - The CLI's compact output shrinks an oversized answer to counts per file and then to a total,
     always labelled; `--json` is never cut (plan §2.4; IDX-13 builds it).
   - The LSP plugin ships short guidance for agents (`plugin/lsp/skills/navigate/SKILL.md`).
-  - LSP-06's (owner) E0 rerun confirms the decision instead of preceding it.
+  - LSP-06's (owner) E0 item confirms the decision instead of preceding it.
 - **What reopens the first half:**
   - the client delivers long lists whole, and an uncapped E0 arm clearly beats the capped one;
   - E0 failures traced to sites beyond the cut;
@@ -2936,7 +2957,8 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
     §5.5), with the name list checked or not used;
   - the known-processor list is a heuristic towards `complete=false`; PROJ's processor path and
     generated roots replace it (on medium every answer is incomplete for `jakarta.persistence` and
-    `javax.inject` imports: a decision for the owner whether those stay on the list);
+    `javax.inject` imports: a decision for the owner whether those stay on the list; put to the owner at the M1
+    checkpoint with the processors it does not know, `doc/eval/m1.md`);
   - a bytecode oracle for implicit uses: compile the fixtures, read each class file's
     `invokespecial`, `invokevirtual` and `invokeinterface` targets, and require each call in
     `exact ∪ possible` of its target or the answer incomplete with a reason covering it (implicit
@@ -3807,12 +3829,19 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   its full SHA, with a committed differential test against the released grammar and a trigger for its removal: the
   first release that has the fix.
 - **Moved to IDX-40, then IDX-45:** large's first answer takes 0.85 to 1.11 s, on a little over one CPU, before the settle begins.
-- **Remains:** a `cold-index` run on the runner; (owner) the reference machine's run, and sending the fix upstream.
+- **On the runner** (2026-12-22, three cold opens a run, whole view in ms; first answers and the runs before in `doc/bench/README.md`). By processor, never mixed:
+  - **Xeon 6975P-C:** large 12,923, 12,940, 12,997 (69c0ab9), 13,071, 12,933, 12,994 (7662c13), 12,906, 12,926, 12,921 and 12,658, 12,775, 12,759
+    (3681912); medium 2,039 to 2,197. Before this card 13,896 at the median, so −7 %, as projected.
+  - **Xeon 6973P-C:** large 13,155, 13,364, 13,723, over; medium 2,157, 2,157, 2,235 (7662c13).
+  - **EPYC 9V45:** large 12,575, 13,004, 12,952; medium 1,827, 1,994, 2,009 (69c0ab9).
+  - **EPYC 9V74:** large 16,435, 16,674, 16,017 and medium 3,584, 2,642, 2,869, both over (7662c13).
+  - **EPYC 7763:** five runs (three on 69c0ab9, two on 3681912): large 20,073 to 21,059 and medium 3,181 to 3,459, both over.
+- **Remains:** (owner) the reference machine's run, which alone decides the rows, and sending the fix upstream.
 - **Accept:**
   - [x] the profile of a cold large open by part, in `doc/bench/README.md`, before any change
-  - [ ] `just bench-views large cold` and `medium cold` on the bench runner (`job` `cold-index`), the cache cold (the settle's "MiB read"): medium's three opens within its budget and large's recorded beside its own
+  - [ ] `just bench-views large cold` and `medium cold` on the bench runner (`job` `cold-index`), the cache cold (the settle's "MiB read"): medium's three opens within its budget and large's recorded beside its own: run and recorded; medium is over on the EPYC 7763 and 9V74, so not met
   - [ ] (owner) both rows within budget on the reference machine
-  - [ ] every change measured alone, before and after; none that does not pay is kept (done); `bench-gate` green (at the push)
+  - [x] every change measured alone, before and after; none that does not pay is kept (done); `bench-gate` green (at the push: run 51060224772)
   - [x] behaviour unchanged: every test, golden and transcript
 - **Impact:** speed.
 
@@ -3873,13 +3902,18 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Not tried:** `git ls-files` (70 to 95 ms on large) while the watch is being set up. It reads Git's index before the watch is up, so
   `views.qnt` must first show that a change of the index between that read and the watch is still noticed (the model
   opens a view watched and scanned in one step).
+- **After its review:** the contract suite, with a deaf watch, no longer waits 20 s for each case, so the test runner reports the cases instead of
+  killing the test; what one take costs under nonstop churn is IDX-47.
 - **Reuse considered:** `notify`'s own batch call; no new dependency.
 - **Accept:**
   - [x] exactly what the backend watches counts as covered when a batch fails part-way, also when the error names nothing
     (`crates/jfl-adapter-fs/tests/watch.rs`, `batches::`), and eight planted defects are each caught
   - [x] the watch contract suite, the mount tests and both long runs of the change fuzzer: nothing wrong
   - [x] the first answer on large and medium, one worktree and several, alternated with main (`doc/bench/README.md`)
-  - [ ] large's and medium's cold rows on the bench runner (`job` `cold-index`), before and after
+  - [x] large's and medium's cold rows on the bench runner (`job` `cold-index`), before and after (`doc/bench/README.md`). First answer, medians: large
+    on the Xeon 6975P-C 995 → 739 and 727 ms (parent 51170255992; 51180839447, 51182956591), on the EPYC 7763 about 1,790 → 1,427 and 1,506 (before on
+    69c0ab9, eleven commits earlier; 51181418175, 51182192552). **Medium's gain is not clear from a cold cache:** 201 and 197 ms against 271 on the
+    parent but 199 on 69c0ab9. The review shows it on a warm one: 189 → 122 ms, faster in 40 of 40 rounds. The whole view does not move
 - **Impact:** speed: large's first answer.
 
 #### IDX-20: A watched filesystem unmounted, or the FSEvents root changed, is a lost watch
@@ -4074,11 +4108,11 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
     (a test of the `#[cfg]` item's decision over given limits, pure): `daemon::limits::tests`
     (raised to `OPEN_MAX` under an unlimited hard limit and to the hard one below it, nothing
     asked at the target, halved on `EINVAL`, a refusal kept with its log line)
-  - [ ] `macos.yml` opens more than 21 views in one daemon and each is watched (`complete=true`):
+  - [x] `macos.yml` opens more than 21 views in one daemon and each is watched (`complete=true`):
     `tests/daemon.rs::should_watch_every_view_when_one_daemon_started_at_macos_s_default_limit_opens_24`
     (`#[cfg(target_os = "macos")]`, its soft limit at most 256 before the spawn) is in the
-    platform tests; it compiles for `aarch64-apple-darwin` here, and only the next macOS run
-    proves it (and with it the "about 853 roots" of plan §5.9)
+    platform tests; it passed on `macos-15` (run 50873095514, on 473f9a9, 2026-12-21). It shows 24
+    roots; the "about 853" of plan §5.9 stays computed
   - [ ] the first `macos.yml` run also shows that test failing with the raise disabled (by hand:
     `limits::raise_at_start` removed from the test daemon), so the 24 views prove the raise and
     not a limit raised elsewhere (std or the runtime); recorded here with the run. No test-daemon
@@ -4793,30 +4827,80 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [ ] the matching's test runs on Linux too, over names given in both forms; one on APFS in `macos.yml`
 - **Impact:** `complete=true` holds on macOS for accented file and directory names.
 
-#### IDX-34: `complete` in a repository that also has Kotlin
-- **Depends on:** IDX-16, LSP-06 (after M1, unless intake finds it small). **Model:** deep. **Size:** M.
-  **Parallel with:** any.
-- **Cites:** plan §1.4, §2.1; ADR 0014, ADR 0031.
-- **Why:** one Kotlin file anywhere in a view makes the reference counts of every declaration incomplete for
-  good. EVAL-13's probe saw `complete` on none of 60 declarations on junit-framework, nor on 60 on
-  spring-framework, so in a mixed repository the word tells an agent nothing.
-- Weigh, soundly (`complete=true` is never wrong):
-  - **by what the file could name:** read the other-language files as text and count only those that hold the
-    target's simple name. What reaches a target without its name must still count: Kotlin's
-    property syntax for `getX`, `setX` and `isX`, operators and conventions (`invoke`, `get`, `plus`,
-    `iterator`, `componentN`), SAM and constructor calls, import aliases, inherited members and
-    overrides, escapes and backquotes, and for each other language its own list, or the file counts always;
-  - **by module:** a file counts only for targets its module can see; needs the project model
-    (PROJ-02), and until then only what the layout proves.
-- A file read this way is an input of the answer: its content enters the generation, so an edit of it is
-  seen (plan §4), which IDX-16 avoided by recording names alone. Its cost is measured.
-- **Reuse considered:** the summaries' name sets and their prefilter; tree-sitter-kotlin, which indexing
-  Kotlin (a DEC-02 question) would need anyway.
+#### IDX-47: One take of a hint ends while directories keep appearing
+- **Depends on:** IDX-28, IDX-45, LSP-06 (after M1). **Model:** deep. **Size:** S. **Parallel with:** any that leaves the fs adapter's
+  watch alone.
+- **Cites:** plan §4.3, §5; ADR 0037; IDX-45's review, L4.
+- **Why:** a take (`try_next`, `take` in `crates/jfl-adapter-fs/src/watch.rs`) first watches every new directory, then looks again,
+  until none is pending. Directories made as fast as they are watched keep one take going for as long as the churn lasts. Older than
+  IDX-45. Nothing wrong comes of it, only a wait: in the real daemon with two processes churning one tree, the longest ask was 261 ms (375 before
+  IDX-45). IDX-28 moved the work off the runtime's thread and does not bound it.
+- **What:** a take that has done a bounded amount hands out what it has and says that directories are still unwatched, which `uncovered`
+  already makes incomplete. If that changes when a hint is handed out, the model first (ADR 0007).
+- **Reuse considered:** at intake.
 - **Accept:**
-  - [ ] the rule written with the case that breaks each wider one, before the code
-  - [ ] a differential test over mixed fixtures: no `complete=true` while a Kotlin file uses the target, each way of naming above included
-  - [ ] the share of complete answers on small and medium, before and after, and the cold index's cost
-- **Impact:** completeness of references and hover's counts; the scan reads more files.
+  - [ ] a test in which each settle finds a new directory, and one take still ends, with that directory named as uncovered
+  - [ ] a quiet tree becomes complete again with no further change
+  - [ ] the longest ask under churn, before and after; the first answer no slower
+- **Impact:** speed, under a build or a checkout that makes many directories.
+
+#### IDX-34: `complete` in a repository that also has other JVM languages
+- **Depends on:** IDX-16, LSP-06. **Straight after M1, before IDX-13** (orchestrator, 2026-12-22), so that the CLI's last
+  line and goldens are written once. **Model:** deep. **Size:** M. **Parallel with:** the memory lane; it meets IDX-23 and
+  IDX-36 in the summaries, and the orchestrator orders them.
+- **Cites:** plan §1.4, §2.1, §4, §10.2; ver §7.4; ADR 0007, ADR 0014, ADR 0031; `doc/eval/m1.md`.
+- **Why:** one file of another JVM language anywhere in a view makes the reference counts of every declaration
+  incomplete for good (IDX-16). None of the probe's 160 answers on junit-framework or on spring-framework was `complete`,
+  so the word tells an agent nothing.
+- **It opens one of two locks.** The other is the annotation-processor rule (IDX-11), which alone keeps
+  spring-framework and elasticsearch at zero. **That half waits for the owner's word** ("For the checkpoint", the generated-code
+  premise) and is not this card's; without it this card gives `complete` back on junit-framework only.
+- **The rule: read these files as text, and count for a target only those that could name it.** One union over every
+  language of IDX-16's allowlist, by the kind of the target, not a list per language. A file counts when:
+  - it holds the target's name as a token anywhere, strings and comments included. That covers import aliases, `typealias`,
+    backquotes, callable references, Groovy's quoted member names and map constructors;
+  - the target is `getX`, `setX` or `isX`, and it holds `x` in any case (property syntax in Kotlin, Groovy, JSP and BeanShell);
+  - the target is named as an operator or a convention of the file's language: Kotlin's `plus`, `get`, `set`, `invoke`, `contains`,
+    `compareTo`, `iterator`, `next`, `hasNext`, `componentN`, `getValue`, `setValue`; Groovy's `call`, `getAt`, `putAt`,
+    `leftShift`, `asType`, `asBoolean`, `isCase`, `getProperty`, `invokeMethod`; Scala's `apply`, `update`, `unapply`, `foreach`,
+    `map`, `flatMap`. The lists are completed from each language's specification at intake;
+  - it holds `\u` and is not Kotlin, which has no escapes outside literals; it is AspectJ, whose pointcuts match by
+    pattern; or the target's name is not ASCII.
+  - A type used without being named, by inference, needs no rule: in Java that is not a reference either.
+- **A file that names the target becomes `possible` results,** "named in a file of a language not indexed", each token a
+  location, so the answer can still be `complete`. Only targets named as an operator, AspectJ files and the like keep
+  the reason, with their count.
+- **Premises that stay, to be written in plan §2.1 when this is built:** names computed at run time (Groovy's `obj."$name"()`,
+  Clojure's `bean`, reflection); Kotlin's delegation (`by`), whose forwarders name no method; a lambda that implements an
+  interface, unnamed in Java too; languages outside the allowlist.
+- **Freshness:** what these files hold becomes an input of the generation, which IDX-16 avoided by recording names alone.
+  An edit, a new file, a deletion and a checkout must be seen as for Java. The cheapest way looks like a names-only indexer
+  behind IDX-17's seam, so that stat, hash, pin, store, the change fuzzer and the oracle apply unchanged. **Model first**
+  (ADR 0007) if a transition or an input of the generation changes.
+- **What it could free** (an advisor's count over every declaration, by regular expression, 2026-12-22; upper bounds, since other
+  reasons still apply):
+
+  | | junit-framework | spring-framework | elasticsearch |
+  |:--|--:|--:|--:|
+  | files of other languages, size | 164, 0.4 MB | 436, 1.3 MB | 123, 0.9 MB |
+  | types that none of them could name | 85 % of 3,954 | 89 % of 18,970 | 97 % of 51,238 |
+  | methods that none of them could name | 69 % of 13,577 | 72 % of 76,835 | 83 % of 501,832 |
+
+- **Weighed, not first:** by module (a file counts only for targets its module sees) needs the project model (PROJ-02) and
+  narrows this later. Indexing Kotlin is a DEC-02 question.
+- A tracked file of these languages behind a link, or deleted, counts today (IDX-39's Open): decide it here.
+- **Reuse considered:** the summaries' name sets and their prefilter; the cap and the proximity order for noisy property names;
+  tree-sitter-kotlin, which indexing Kotlin would need.
+- **Accept:**
+  - [ ] the rule written with the case that breaks each narrower one, before the code
+  - [ ] a differential test over mixed fixtures, for every allowlisted language: no `complete=true` that leaves out a file which uses the target, each way of naming above included
+  - [ ] a differential against `rg` on small and medium: each file of another language that holds the target's name is in the answer, or the answer is incomplete
+  - [ ] the change fuzzer edits, adds, renames and deletes such files; the oracle finds no wrong `complete=true`
+  - [ ] **the share of `complete` answers on small and medium is a metric of the bench report** (reported, not gating), before and after; IDX-15's gate reports it
+  - [ ] the cold index's cost and a hit's cost measured; plan §1.7's rows still within budget
+  - [ ] plan §2.1 names the premises; the plugin's skill says what the new `possible` results are
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** completeness of references and hover's counts; new `possible` results; the scan reads more files; perhaps the store's format.
 
 **The memory lane** (BOOT-08; right after M1, beside the CLI): IDX-23 with IDX-36, then IDX-37, then IDX-38.
 IDX-29's card has the measurements and what each step should save. Not part of it: a change of allocator, and
@@ -5571,8 +5655,43 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   - [ ] hover's cost on a position with no symbol is measured on small
 - **Impact:** hover and references over LSP; perhaps a protocol minor.
 
+#### LSP-13: Hover never says `complete` while the client holds unsaved text
+- **Depends on:** LSP-06 (after M1). **Model:** deep. **Size:** S. **Parallel with:** any.
+- **Cites:** plan §2.1, §2.5, §4; ADR 0014; `doc/eval/m1.md`, "What LSP cannot carry".
+- **Why:** LSP-06's review. `U.java` is open and `t.mm(1)` is typed, not saved. Hover on `mm` says `0 exact, 0 possible,
+  complete`, and references send `[]` with no error. `ContentModified` is raised only when a hit already lies in the changed
+  document (`crates/jfl-composition/src/daemon/views.rs`, `overlay_differs`), and a new use is no hit. Claude Code writes to
+  the disk first, so it meets this rarely; an editor meets it at once.
+- Withhold `complete` for a connection while one of its open documents differs from the disk, with a reason that passes
+  ("unsaved changes in N files"). Another connection's answers do not change. **Weigh** indexing the open text instead, so that the
+  answer is right rather than withheld: more work, and an input of the generation (model first, ADR 0007).
+- References cannot say it (LSP-09 has the same question): decide between an answer with nothing said and `ContentModified`.
+- **Reuse considered:** `OpenDocuments` and `overlay_differs`, which already find the differing documents.
+- **Accept:**
+  - [ ] a transcript: a caller typed and not saved, hover not `complete` and says why; `complete` again once it is saved or closed
+  - [ ] the same with a use already in the disk's text
+  - [ ] another connection to the same worktree still gets `complete`
+  - [ ] the plugin's skill still says what `complete` covers
+- **Impact:** hover over LSP.
+
+#### LSP-14: An import is counted once in hover
+- **Depends on:** LSP-06 (after M1). **Model:** standard. **Size:** S. **Parallel with:** any.
+- **Cites:** plan §2.1, §2.5; ver §7.2.
+- **Why:** LSP-06's review. Hover's count for a type can exceed the list with `referencesLimit` 0: 6 possible for 5 on
+  junit-framework's `WebClient`, and too many on 849 of its types. `imports_naming`
+  (`crates/jfl-lang-java/src/references.rs`) matches every segment of an import, the last one too, which is a site
+  already; the module comment of `crates/jfl-application/src/queries/references.rs` says only those before the last.
+  Too many, never too few. But the skill tells an agent to grep when the list is shorter than the counts, so it costs a needless grep.
+- Two types were opened and one import explains each; the test decides whether that is all of it.
+- **Reuse considered:** the references query, which already drops the duplicate from its list.
+- **Accept:**
+  - [ ] for every type of the fixture projects, hover's counts equal the length of the whole list
+  - [ ] an import that names the type twice (`import a.T.T;`) keeps both; the javac differential still passes
+  - [ ] the same comparison over small, by count, in this card
+- **Impact:** hover's counts; perhaps protocol goldens.
+
 #### LSP-06: ⛳ M1 gate suite and the blocking bench gate
-- **Depends on:** BENCH-04 (the workflow, its runner class and its history; found missing 2026-12-22), LSP-03, LSP-04, LSP-05, LSP-07, IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), IDX-22 (a mount inside a watched view, a known `complete=true` hole, orchestrator 2026-12-21), IDX-30 (a deleted worktree's view is never freed, orchestrator 2026-12-22), IDX-32 (the change fuzzer, orchestrator 2026-12-22), IDX-41 (a `.gitignore` that is a link, a known `complete=true` hole, IDX-39's review, 2026-12-22), IDX-42 (braces in a `.gitignore`, the same, IDX-41's review, 2026-12-22), IDX-43 (`core.ignoreCase`, the same, on macOS by default, 2026-12-22), LSP-11 (hover's unexplained `incomplete`, EVAL-13, 2026-12-22), the owner's word on ADR 0041 (LSP-10). DEC-06's first half, the `referencesMode` default, is decided (2026-12-21) and no longer waits on this card's E0 rerun, nor this card on it. **Model:** deep. **Size:** M. **Parallel with:** none.
+- **Depends on:** BENCH-04 (the workflow, its runner class and its history; found missing 2026-12-22), LSP-03, LSP-04, LSP-05, LSP-07, IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), IDX-22 (a mount inside a watched view, a known `complete=true` hole, orchestrator 2026-12-21), IDX-30 (a deleted worktree's view is never freed, orchestrator 2026-12-22), IDX-32 (the change fuzzer, orchestrator 2026-12-22), IDX-41 (a `.gitignore` that is a link, a known `complete=true` hole, IDX-39's review, 2026-12-22), IDX-42 (braces in a `.gitignore`, the same, IDX-41's review, 2026-12-22), IDX-43 (`core.ignoreCase`, the same, on macOS by default, 2026-12-22), LSP-11 (hover's unexplained `incomplete`, EVAL-13, 2026-12-22), the owner's word on ADR 0041 (LSP-10). DEC-06's first half, the `referencesMode` default, is decided (2026-12-21) and no longer waits for E0, nor this card on it. **Model:** deep. **Size:** M. **Parallel with:** none.
 - **Cites:** plan §1.7, §10.1; ver §7.2, §10, §11; ADR 0014, ADR 0017, ADR 0031, ADR 0034.
 - The M1 gate as tests, through `jfl lsp` (ADR 0034): the envelope on 50 golden cases (protocol
   goldens, and their LSP mapping); the completeness mutation test adding a caller in each module
@@ -5605,28 +5724,34 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   a regression keeps `main` red until it is fixed, reverted or accepted by the owner (`doc/bench/README.md`,
   "When `bench-gate` is red"). The cold rows on the runner: medium within, **large over** (IDX-33). Its large
   opens were not cold, since the bench dropped the page cache without a `sync`; it now calls it.
-- **Creep: a warning, until the owner chooses.** The gate needs no fixed point to block; failing on creep does, and
-  a fixed point is a second budget for each metric beside plan §1.7. The options:
+- **Creep: option 2, decided 2026-12-22** by the orchestrator, under the owner's standing words, on an advisor's recommendation;
+  BENCH-07 builds it, and until then creep warns. The gate needs no fixed point to block; failing on creep does, and
+  a fixed point is a second budget for each metric beside plan §1.7. The options were:
   1. **leave it a warning** against the best five-run median of the last fifty stored runs. Costs nothing;
      creep slower than 10 % in fifty runs shows only in the chart;
-  2. **fail against values recorded at the last ⛳** (advised): the medians of the last five stored runs,
+  2. **fail against values recorded at the last ⛳** (chosen): the medians of the last five stored runs,
      committed to the repository at each checkpoint, moved only there or with a regression the owner accepts.
      Bounds what may add up between two checkpoints to 10 %; costs a file and a step of the checkpoint;
   3. **fail on the present warning**, the moving window. No file, but a regression the owner accepted
      would keep failing until the better runs have left the window, so it needs an exception list.
-- **Remains:** the first push that runs in `block`, this slice's own;
-  IDX-30 and IDX-32; IDX-33, or the owner's word on its budget; the (owner) items, their steps in
-  `doc/eval/m1.md`.
+- **Slice 3 (2026-12-22): the evidence for the checkpoint.** Every push since slice 2 ran in `block`, fifteen of them with its own, all green. IDX-22, 30, 32,
+  39, 41, 42, 43 and LSP-11 are in, and `doc/eval/m1.md` names their tests. The cold rows are recorded by processor, and there medium is not
+  within its budget everywhere, as slice 2 had it. The field-test probe ran on the three corpora: nothing wrong, and almost nothing `complete`.
+- **Its review (2026-12-22)** found no wrong number, and two ways to a wrong `complete` that `doc/eval/m1.md` did not name: Java that Git ignores,
+  generated code first of all (a premise for the owner), and hover beside unsaved text (LSP-13). It checked 106,942 uses that javac binds on
+  junit-framework's code under `complete`, and none was missing.
+- **Remains, in `doc/eval/m1.md`, "For the checkpoint":** the owner's decisions and runs. For the orchestrator: the ⛳ review, and
+  recording creep's first values (BENCH-07).
 - **Reuse considered:** the goldens of IDX-10, the oracle of IDX-11 and the transcript client of LSP-01,
   extended; `jfl-bench compare`'s band has no direction, history or rerun, so `gate` is its own.
 - **Accept:**
   - [x] every automatable gate item has a passing test named in `doc/eval/m1.md`
-  - [ ] (owner) whether creep (`doc/bench/README.md`) fails too, and against what fixed point: the options above;
-    it warns until then
+  - [x] whether creep (`doc/bench/README.md`) fails too, and against what: against values recorded at each ⛳, first at this one
+    (orchestrator, 2026-12-22; built by BENCH-07, a warning until then)
   - [x] `bench-gate` blocks on `main` (`tools/jfl-architecture/tests/bench_workflow.rs::should_block_when_a_push_or_a_plain_dispatch_starts_it`) and fails a planted 20 % regression that reproduces (run 51004009201)
   - [ ] the M1 rows of plan §1.7 measured (done in the sandbox, `doc/eval/m1.md`), with the reference-machine run (owner) where the sandbox differs: the cold large row does, on the bench runner
-  - [x] the full syntax index of medium after a page-cache drop on the bench runner within 2.5 s, confirming IDX-19's sandbox median (2,289 ms, 8 % headroom): 2,227, 2,289 and 2,346 ms (run 51006859317); in the sandbox, 2026-12-22, a median of 2,171 ms
-  - [ ] the same of large, measured against its 13 s (IDX-19 projects 8.4 to 14 s): **over**, 13,377, 13,446 and 13,742 ms in the same run, though its cache was mostly warm; from a cold one (run 51015828328) 13,625, 13,896 and 13,937 ms. In the sandbox a median of 11,847 ms (one of three 13,122)
+  - [ ] the full syntax index of medium after a page-cache drop on the bench runner within 2.5 s, confirming IDX-19's sandbox median (2,289 ms, 8 % headroom): ticked on run 51006859317 (2,227, 2,289 and 2,346 ms, a Xeon 6975P-C) and **open again**: within on both Xeons and the EPYC 9V45, **over on the EPYC 7763 (3.3 to 3.4 s) and 9V74 (2.9 s)**; in the sandbox, 2026-12-22, a median of 2,171 ms
+  - [ ] the same of large, measured against its 13 s (IDX-19 projects 8.4 to 14 s): **open**. After IDX-33 and IDX-45, by processor (`doc/eval/m1.md`): 12.8 and 12.9 s on the Xeon 6975P-C, 13.0 s on the EPYC 9V45, **over** on the Xeon 6973P-C (13.4 s), the EPYC 9V74 (16.4 s) and the EPYC 7763 (20.3 and 21.0 s). In the sandbox a median of 11,847 ms (one of three 13,122), before both
   - [ ] (owner) a real Claude Code smoke test with shell edits across 3 worktrees using the LSP plugin,
     recording whether Claude Code declares `textDocument.publishDiagnostics` in its `initialize`
     (LSP-04's open question; else `jfl lsp` pushes it no diagnostics; `doc/plugins.md`, LSP-05's
@@ -5636,8 +5761,8 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
     is 2.45 s, IDX-19); over it, the plan's timeout or the settle changes, by the owner's call (at most 0.54 s of the 10 s
     on large, in the sandbox, for a hover, the only request timed: a request waits behind one slice of the settle, not all of it;
     `just bench jfl-lsp large`'s `settle_request_max_ms`)
-  - [ ] (owner) the E0 task subset rerun once with the LSP plugin, three ways: `exact`, `superset` whole (`referencesLimit` 0), and `superset` with `referencesLimit` 50, the default; optionally a fourth at 100 (each set through `initializationOptions`); aggregates in `doc/eval/m1.md` and the numbers in `doc/eval/e0-results.md`. It confirms DEC-06's first half, or reopens it by that card's criteria: failures are traced to whether the missed site was beyond the cut
-  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+  - [ ] (owner) **E0 has not run, so there is nothing to rerun: whether this moves after M1 is the owner's at the checkpoint** (advised). The E0 task subset with the LSP plugin, three ways: `exact`, `superset` whole (`referencesLimit` 0), and `superset` with `referencesLimit` 50, the default; optionally a fourth at 100 (each set through `initializationOptions`); aggregates in `doc/eval/m1.md` and the numbers in `doc/eval/e0-results.md`. It confirms DEC-06's first half, or reopens it by that card's criteria: failures are traced to whether the missed site was beyond the cut
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05). The first half is done; **the cases do not exist** and need EVAL-08, so this is the owner's at the checkpoint. What there is on real repositories, and what it cannot see: `doc/eval/m1.md`, "Real repositories"
 - **Impact:** none.
 
 ### Lane CLI: M2, the JSON CLI carrier
@@ -5647,7 +5772,7 @@ The second carrier (ADR 0034): the `jfl` subcommands with the full envelope, the
 so citations stay valid; IDX-15 is M2's gate.
 
 #### IDX-13: `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls`
-- **Depends on:** LSP-06. **Model:** standard. **Size:** L, in two steps. **Parallel with:** the memory lane (IDX-23, IDX-36, IDX-37, IDX-38).
+- **Depends on:** LSP-06, IDX-34 (its completeness rule first, so that the last line and the goldens are written once; orchestrator, 2026-12-22). **Model:** standard. **Size:** L, in two steps. **Parallel with:** the memory lane (IDX-23, IDX-36, IDX-37, IDX-38).
 - **Cites:** plan §2.3, §2.4; ver §2, §4; ADR 0034, ADR 0040, ADR 0042.
 - **Two steps, a commit each** (DEC-06, the owner, 2026-12-22): **1.** `refs`, `sym`, `status`, with the output, exit
   codes, schema and `daemon` they need; **2.** `def`, `hover`, `impls`, and `sync` last. `sync` is not taught to agents
@@ -5716,6 +5841,7 @@ so citations stay valid; IDX-15 is M2's gate.
 - **Accept:**
   - [ ] every automatable gate item has a passing test named in `doc/eval/m2.md`
   - [ ] the CLI rows of plan §1.7 measured, with the reference-machine run (owner) where the sandbox differs
+  - [ ] the share of `complete` answers on small and medium (IDX-34's metric) in `doc/eval/m2.md`
   - [ ] (owner) the E0 task subset rerun with the CLI plugin; aggregates in `doc/eval/m2.md`
   - [ ] (owner) the cloud-session check of IDX-14 done
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
@@ -6285,7 +6411,7 @@ orchestrator checks pinned git dependencies for a release at every ⛳ checkpoin
   - [x] notify's build script and xxhash-rust's licence are allowed narrowly in `deny.toml`, each with its reason; `just check-only deny` passes
   - [x] `just check` is green with the commit in place (the watch tests, the `source_tree` contract suite on the real adapter, the conformance replay)
   - [x] `just bench-views small cold`, `just bench-views small` (the cookie round trip) and `just bench-fs small` (the watch's start) before and after: no regression
-  - [ ] `macos.yml` (FSEvents) passes in CI
+  - [x] `macos.yml` (FSEvents) passes in CI (run 50873095514, on 473f9a9, 2026-12-21, the last before the workflow was disabled)
 - **Impact:** dependency graph (the production fs adapter's watcher backend); `deny.toml` policy.
 
 #### DEP-08: Bump codeql-action to 4.39.7

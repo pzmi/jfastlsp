@@ -726,8 +726,34 @@ pairs, −37 to +12 %; twelve earlier pairs −9.3 %); medium, twelve pairs of e
 +9 %). Machine: 4 vCPU Xeon @ 2.10 GHz VM, 2026-12-22, another lane building beside it, load 5 to 8, so these confirm the direction
 and not the size. `just bench jfl-instructions small`: `index` −7.3 %, `open` −7.1 %, no other operation worse.
 
-**Projected on the runner, not measured:** 7 % off the settle puts large at about 13.0 s, at its budget with no
-headroom, and medium at about 2.15 s.
+**On the bench runner** (`bench.yml`, `job` `cold-index`, 2026-12-22; each opened three times from a cold cache, in ms.
+Every settle read 387.1 MiB of large and 70.7 MiB of medium from the disk, with no CPU steal). The runner class is
+`ubuntu-24.04` with 4 CPUs, and GitHub picks the processor: **compare rows of one processor only.** The budgets are
+13,000 and 2,500 ms on the reference machine, which none of these is.
+
+| processor | commit | run | large, whole view | large, first answer | medium, whole view | medium, first answer |
+|:--|:--|:--|--:|--:|--:|--:|
+| Xeon 6975P-C | 69c0ab9 (IDX-33) | 51064155843 | 12,923 / 12,940 / 12,997 | 935 / 876 / 964 | 2,039 / 2,090 / 2,088 | 171 / 201 / 199 |
+| | 7662c13 (before IDX-45) | 51170255992 | 13,071 / 12,933 / 12,994 | 1,001 / 871 / 995 | 2,041 / 2,143 / 2,197 | 157 / 271 / 282 |
+| | 3681912 (IDX-45) | 51180839447 | 12,906 / 12,926 / 12,921 | 670 / 739 / 771 | 2,054 / 2,086 / 2,088 | 190 / 201 / 202 |
+| | 3681912 | 51182956591 | 12,658 / 12,775 / 12,759 | 629 / 727 / 732 | 2,131 / 2,067 / 2,075 | 193 / 197 / 198 |
+| Xeon 6973P-C | 7662c13 | 51168951179 | **13,155 / 13,364 / 13,723** | 1,511 / 1,497 / 1,546 | 2,157 / 2,157 / 2,235 | 234 / 340 / 350 |
+| EPYC 9V45 | 69c0ab9 | 51062939576 | 12,575 / 13,004 / 12,952 | 1,127 / 1,327 / 1,360 | 1,827 / 1,994 / 2,009 | 172 / 308 / 284 |
+| EPYC 9V74 | 7662c13 | 51169549356 | **16,435 / 16,674 / 16,017** | 2,523 / 2,699 / 1,986 | **3,584 / 2,642 / 2,869** | 1,009 / 338 / 495 |
+| EPYC 7763 | 69c0ab9 | 51061505513 | **20,598 / 20,861 / 20,730** | 1,580 / 1,777 / 1,777 | **3,197 / 3,433 / 3,383** | 238 / 402 / 397 |
+| | 69c0ab9 | 51062188477 | **20,369 / 20,720 / 20,642** | 1,559 / 1,793 / 1,802 | **3,249 / 3,396 / 3,371** | 250 / 387 / 386 |
+| | 69c0ab9 | 51063478596 | **20,671 / 20,984 / 21,059** | 1,591 / 1,822 / 1,819 | **3,181 / 3,459 / 3,393** | 252 / 399 / 401 |
+| | 3681912 | 51181418175 | **20,073 / 20,287 / 20,266** | 1,248 / 1,472 / 1,427 | **3,276 / 3,316 / 3,298** | 203 / 318 / 320 |
+| | 3681912 | 51182192552 | **20,305 / 21,050 / 20,960** | 1,279 / 1,612 / 1,506 | **3,252 / 3,354 / 3,307** | 185 / 334 / 322 |
+
+Bold: all three opens over the budget. 69c0ab9 to 7662c13 is ten more commits (among them IDX-30 and IDX-39 to IDX-43).
+
+- **IDX-33, on the 6975P-C:** large's median went from 13,896 to 12,940 ms, −6.9 %, as projected.
+- **Large:** on the 6975P-C now under 13 s in six of six, by 0.6 to 2.6 %. On the 6973P-C and both older EPYCs it was over, on the
+  EPYC 7763 by more than half. Which side of the budget it falls on is the processor's doing.
+- **Medium is not within its budget on every runner:** it was on the Xeons and the EPYC 9V45, and was not on the EPYC 7763
+  or 9V74. The earlier "within on the runner" came from one processor, the 6975P-C.
+- **IDX-45** moves the first answer, not the whole view: its section below.
 
 **The C code, three quarters of what is left** (instructions on large's sample; time as the median of 8 to 40
 alternated pairs on one thread, load 3 to 8, spread tens of percent):
@@ -804,7 +830,30 @@ another in one daemon, each while the ones before it are still being indexed:
 | medium, one worktree | 24, 8 to 9 | 286 ms | 280 ms | 16 of 24 |
 | medium, ten in a row, added up | 10, 7 to 9 | 5,729 ms | 5,142 ms | 6 of 10 |
 
-**Medium's gain is not shown:** one worktree's median pair differs by 3 ms, and the ten vary more than they differ. Large stops at five because
+**The same by its review, on a quieter machine** (load 1 to 4; its parent 4afa1a6 against this change, one worktree, a new daemon, an
+empty store, a warm page cache, the order swapped each round):
+
+| | watches | rounds | parent | batches | faster in |
+|:--|--:|--:|--:|--:|--:|
+| large | 15,222 | 24 | 851 ms | **536 ms** | 24 of 24 |
+| medium | 2,804 | 40 | 189 ms | **122 ms** | 40 of 40 |
+| small | 803 | 40 | 70 ms | **51 ms** | 40 of 40 |
+
+**Medium's gain is real:** about a third, hidden in the first table by the load (its median pair differs by 3 ms). The review also timed what
+an open holds up, with large opening: another client's longest wait 1,076 to 1,413 ms before and 916 to 1,167 after; SIGTERM 558 to
+583 ms before and 453 to 494 after.
+
+**From a cold cache, on the bench runner** (the first answers in the table of IDX-33's section):
+
+- **Large gains:** on the Xeon 6975P-C the median went from 995 ms (7662c13, the parent) to 739 and 727 ms, about −26 %. On the
+  EPYC 7763 from 1,777, 1,793 and 1,819 ms to 1,427 and 1,506 ms, about −18 %, but its before is 69c0ab9, eleven commits
+  earlier.
+- **Medium's gain is not clear there.** On the 6975P-C the opens after are 190 to 202 ms; those before are 157, 271 and 282 ms on the parent, but
+  171, 201 and 199 on 69c0ab9. On the EPYC 7763 the medians went from 397, 386 and 399 ms to 318 and 322, across those eleven commits. So the
+  proof for medium is the review's, on a warm cache.
+- **The whole view** does not move beyond its spread: at most 2 % on the 6975P-C, nothing on the 7763.
+
+In the first table, large stops at five because
 ten need about 152,000 watches and this VM allows a user 125,000 (`max_user_watches`), shared with the other lanes. Past
 that limit a view opens unwatched and claims nothing complete, as before.
 
@@ -978,7 +1027,8 @@ worktree rows four), large two (its worktree rows one). `doc/eval/m1.md` holds t
   p95 7.8 to 8.9 ms instead of 1.4 ms. They are not in the table.
 - The large peak is from a second run (2026-12-22, other work on the machine, load 3.7 to 5.4); its RSS rows
   agree with the first's (587 MiB alone, 473, 477 and 477 MiB a worktree), its times are not used.
-- References are asked at uses of seed-picked types, not of widely used methods.
+- References are asked at uses of seed-picked types, not of widely used methods: those are in `doc/eval/m1.md`,
+  "References to widely used methods".
 - The cold rows (`just bench-views SIZE cold`, three opens each, the same day): medium 2,171, 2,381
   and 2,165 ms; large 13,122, 11,847 and 11,668 ms, against 13 s. This VM's disk sits on its host's
   cache, so a dropped guest cache may not be a cold disk.
@@ -989,6 +1039,7 @@ worktree rows four), large two (its worktree rows one). `doc/eval/m1.md` holds t
 - The same from a cold cache (run 51015828328 on 6ed187c, the same CPU; large's settles read 387 MiB each, medium's 70.7): medium 2,305,
   2,244 and 2,277 ms; **large 13,625, 13,896 and 13,937 ms, over 13 s**. The disk adds about 0.45 s; the rest is the
   CPU's, about 48 s of it in 12.8 s of wall time, 95 % of four CPUs ("The cold index of the large tier", IDX-33).
+- Both runs were on one processor. The runs since, on five, are in that section, and medium is not within its budget on all of them.
 
 ### Memory, part by part (IDX-29)
 
@@ -1258,7 +1309,7 @@ its `bench-gate` artifact holds the full reports for 90 days.
   held to the best five-run median of the last fifty stored runs, and a metric more than 10 % worse than
   that is a `bench-gate (creep)` warning, in either mode; it fails nothing. An accepted regression warns
   too, until the better runs are fifty runs old. Creep slower than 10 % in fifty runs shows only in the
-  chart. Whether creep should fail, and against what fixed point, is the owner's to choose (LSP-06's card has the options).
+  chart. It is to fail against values recorded at each ⛳ (decided 2026-12-22, LSP-06's card; BENCH-07 builds it).
 
 ### When `bench-gate` is red
 

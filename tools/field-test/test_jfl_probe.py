@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -12,7 +13,7 @@ from pathlib import Path
 
 # Importing the probe leaves no `__pycache__` in the checkout.
 sys.dont_write_bytecode = True
-from jfl_probe import why_incomplete  # noqa: E402
+from jfl_probe import OTHER_EXTENSIONS, PROCESSORS, why_incomplete  # noqa: E402
 
 PROBE = Path(__file__).with_name("jfl_probe.py")
 JFL = sys.argv.pop(1) if len(sys.argv) > 1 else "jfl"
@@ -104,7 +105,14 @@ class Probe(unittest.TestCase):
 
     def test_should_say_why_counts_are_incomplete_when_a_kotlin_file_is_there(self):
         # given
-        (self.repo / "secretmodule/SecretUse.kt").write_text("package secretpkg\n")
+        module = self.repo / "secretmodule"
+        (module / "SecretUse.kt").write_text("package secretpkg\n")
+        (module / "build.gradle").write_text("dependencies { testAnnotationProcessor 'secret' }\n")
+        (module / "src/main/java/secretpkg/SecretMapper.java").write_text(
+            "package secretpkg;\nimport javax.inject.Inject;\nimport javax.injected.No;\n"
+            "class SecretMapper {}\n"
+        )
+        self.before = self.state()
         there = self.left()
 
         # when
@@ -118,7 +126,17 @@ class Probe(unittest.TestCase):
         self.assertNotIn("secret", text.lower())
         self.assertEqual(summary["shares"]["answers marked complete"]["yes"], 0)
         self.assertEqual(
-            summary["worktrees"][0]["still_incomplete_because"], ["files in other languages"]
+            summary["worktrees"][0]["still_incomplete_because"],
+            ["files in other languages", "generated sources"],
+        )
+        self.assertEqual(
+            summary["repository"],
+            {
+                "other_language_files": {".kt": 1},
+                "java_files_importing_a_processor": {"javax.inject": 1},
+                "build_files": 1,
+                "build_files_naming": {"annotationProcessor": 1, "kapt": 0, "ksp": 0},
+            },
         )
         self.assertIn("files in other languages (lasting)", summary["counts_incomplete_because"])
         self.check_clean(there)
@@ -140,6 +158,96 @@ class Probe(unittest.TestCase):
         # then
         self.assertNotEqual(probe.returncode, 0)
         self.check_clean(there)
+
+
+class Compare(unittest.TestCase):
+    """The comparison against a stand-in for jdtls, which answers from its third request on."""
+
+    setUp, git, state = Probe.setUp, Probe.git, Probe.state
+    left, check_clean = Probe.left, Probe.check_clean
+
+    def test_should_time_both_servers_and_leave_nothing_when_a_jdtls_is_given(self):
+        # given
+        user = self.repo / "secretmodule/src/main/java/secretuser/SecretUser.java"
+        user.parent.mkdir()
+        user.write_text(
+            "package secretuser;\nimport secretpkg.SecretType3;\nclass SecretUser { SecretType3 t; }\n"
+        )
+        self.git("add", ".")
+        self.git("commit", "--quiet", "--no-verify", "-m", "two")
+        self.mark.unlink(missing_ok=True)
+        self.before = self.state()
+        jdtls = self.scratch / "jdtls"
+        jdtls.write_text(
+            f"#!{sys.executable}\n"
+            """
+import json, pathlib, sys
+asked = 0
+while True:
+    size = None
+    while (line := sys.stdin.buffer.readline()) != b"\\r\\n":
+        if not line:
+            sys.exit()
+        size = int(line.split(b":")[1])
+    message = json.loads(sys.stdin.buffer.read(size))
+    if message["method"] == "exit":
+        sys.exit()
+    if "id" not in message:
+        continue
+    result = {}
+    if message["method"] == "textDocument/definition":
+        asked += 1
+        at = {"line": 1, "character": 6}
+        files = pathlib.Path.cwd().rglob("*.java")
+        result = [{"uri": f"file://{f}", "range": {"start": at, "end": at}} for f in files]
+        result = result if asked > 2 else []
+    body = json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}).encode()
+    sys.stdout.buffer.write(b"Content-Length: %d\\r\\n\\r\\n" % len(body) + body)
+    sys.stdout.flush()
+"""
+        )
+        jdtls.chmod(0o755)
+        there = self.left()
+
+        # when
+        done = subprocess.run(
+            [sys.executable, str(PROBE.with_name("jdtls_compare.py")), str(self.repo)]
+            + ["--jfl", JFL, "--jdtls", str(jdtls), "--wait", "30"],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+
+        # then
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn("secret", done.stdout.lower())
+        rows = json.loads(done.stdout)["runs"]
+        self.assertEqual(
+            [(r["server"], r["worktrees"]) for r in rows],
+            [("jfl", 1), ("jfl", 3), ("jdtls", 1), ("jdtls", 3)],
+        )
+        for row in rows:
+            self.assertEqual(len(row["first_definition_s"]), row["worktrees"])
+            self.assertNotIn(None, row["first_definition_s"])
+            self.assertGreater(row["resident_mb"], 0)
+            self.assertEqual(row["servers_failed"], [])
+        self.check_clean(there)
+
+
+class Lists(unittest.TestCase):
+    def test_should_hold_jfl_s_own_lists_when_they_change(self):
+        # given
+        crates = PROBE.parents[2] / "crates"
+        languages = (crates / "jfl-application/src/languages.rs").read_text()
+        resolve = (crates / "jfl-lang-java/src/resolve.rs").read_text()
+
+        # when
+        extensions = re.search(r"OTHER_JVM_EXTENSIONS: [^=]*= \[(.*?)\n\];", languages, re.S)
+        packages = re.search(r"PROCESSOR_PACKAGES: [^=]*= \[(.*?)\n\];", resolve, re.S)
+
+        # then
+        self.assertEqual(set(re.findall(r'"([^"]+)"', extensions[1])), set(OTHER_EXTENSIONS))
+        self.assertEqual(set(re.findall(r'"([^"]+)"', packages[1])), set(PROCESSORS))
 
 
 class Reasons(unittest.TestCase):
