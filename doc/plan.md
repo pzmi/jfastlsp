@@ -443,7 +443,8 @@ always in the pinned generation (§4.3). Modelled in `formal/views.qnt` (§7.1).
 
 A repository is identified by its Git common directory (`git rev-parse --git-common-dir`,
 canonicalised); its worktrees share it. Caches are keyed by content (§5.4), not by path, so
-worktrees at different commits share every unchanged file's summary.
+worktrees at different commits share every unchanged file's summary: on disk through the store, and
+in memory, where a summary is held once per key while any view holds it (IDX-29).
 
 ---
 
@@ -613,7 +614,9 @@ measured once declarations kept `permits` and annotations apart), past §1.7's 2
 memory holds a name → file postings index (about 60 distinct names per file); a `refs` query
 loads only the files its name's postings list. Uses bound to locals and parameters are dropped at
 extraction (IDX-07's `locals.scm`): no cross-file target is ever a local, so this is sound and
-cuts the sites further. IDX-08 and IDX-11 implement it; EVAL-05 measures the RSS.
+cuts the sites further. EVAL-05 measures the RSS. **Not built yet** (found by IDX-29): IDX-08 has the
+store's side of it, but the view service holds whole summaries for every view, whatever its size, and
+the large tier's RSS is over the budget (IDX-29's card says what each step towards it saves).
 
 **The postings are a sorted table, not `fst` (IDX-08, 2026-11-18).** The reference-name postings
 are rebuilt at every view open, so their build counts against the warm reopen. They are one sorted

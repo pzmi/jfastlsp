@@ -530,23 +530,35 @@ impl SummaryBuilder {
         Ok(())
     }
 
-    /// The summary.
+    /// The summary, in blocks of its exact size.
+    ///
+    /// Pinned by: `summary::tests::should_copy_every_part_when_a_summary_is_built_or_read_back`.
     #[must_use]
     pub fn finish(self) -> FileSummary {
         FileSummary {
             parts: SummaryParts {
                 language: self.language,
-                text: self.text.into_boxed_str(),
-                strings: self.strings.into_boxed_slice(),
+                text: Box::from(self.text.as_str()),
+                strings: exact(&self.strings),
                 package: self.package,
-                imports: self.imports.into_boxed_slice(),
-                declarations: self.declarations.into_boxed_slice(),
-                type_names: self.type_names.into_boxed_slice(),
-                references: self.references.into_boxed_slice(),
+                imports: exact(&self.imports),
+                declarations: exact(&self.declarations),
+                type_names: exact(&self.type_names),
+                references: exact(&self.references),
                 syntax_errors: false,
             },
         }
     }
+}
+
+/// A copy of `items` in a block of its own size.
+///
+/// Never `into_boxed_slice` for a part of a summary: that asks the allocator to shrink the block,
+/// and mimalloc (the daemon's) keeps the same block while at least half of it is used. A grown
+/// `Vec` would then hold up to half its block unused for as long as the summary lives, about
+/// 100 MiB over a large view (`doc/bench/README.md`, "Memory, part by part").
+fn exact<T: Copy>(items: &[T]) -> Box<[T]> {
+    Box::from(items)
 }
 
 /// A checked summary: every id and list in range, every span on character boundaries, every
@@ -560,7 +572,10 @@ pub struct FileSummary {
 }
 
 impl FileSummary {
-    /// Checks `parts` (from the store, so untrusted) and wraps them.
+    /// Checks `parts` (from the store, so untrusted) and wraps them, each copied into a block of
+    /// its exact size (`exact`: a decoder grows and shrinks its vectors too).
+    ///
+    /// Pinned by: `summary::tests::should_copy_every_part_when_a_summary_is_built_or_read_back`.
     pub fn from_parts(parts: SummaryParts) -> Result<Self, SummaryError> {
         index(parts.text.len())?;
         index(parts.declarations.len())?;
@@ -611,7 +626,17 @@ impl FileSummary {
             check_list(declaration.permits)?;
             check_list(declaration.annotations)?;
         }
-        Ok(Self { parts })
+        Ok(Self {
+            parts: SummaryParts {
+                text: Box::from(&*parts.text),
+                strings: exact(&parts.strings),
+                imports: exact(&parts.imports),
+                declarations: exact(&parts.declarations),
+                type_names: exact(&parts.type_names),
+                references: exact(&parts.references),
+                ..parts
+            },
+        })
     }
 
     /// The language the file was summarised as ([`SummaryParts::language`]).
@@ -1371,5 +1396,54 @@ mod tests {
         assert!(back.syntax_errors());
         assert!(without.syntax_errors());
         assert!(!SummaryBuilder::new(Language::Java).finish().syntax_errors());
+    }
+
+    /// Where each part's block starts.
+    fn blocks(parts: &SummaryParts) -> [usize; 6] {
+        [
+            parts.text.as_ptr().addr(),
+            parts.strings.as_ptr().addr(),
+            parts.imports.as_ptr().addr(),
+            parts.declarations.as_ptr().addr(),
+            parts.type_names.as_ptr().addr(),
+            parts.references.as_ptr().addr(),
+        ]
+    }
+
+    #[test]
+    fn should_copy_every_part_when_a_summary_is_built_or_read_back() {
+        // given: a builder with something in every part, its vectors with room to spare
+        let mut builder = SummaryBuilder::new(Language::Java);
+        builder.import("a.B", false, false, range(0, 5)).unwrap();
+        builder
+            .declaration(&DeclarationInput {
+                supertypes: &["Base"],
+                ..input(DeclKind::Class, None, "A")
+            })
+            .unwrap();
+        builder
+            .reference("Base", range(6, 9), RefShape::Name, Arity::of(0))
+            .unwrap();
+        let grown = [
+            builder.text.as_ptr().addr(),
+            builder.strings.as_ptr().addr(),
+            builder.imports.as_ptr().addr(),
+            builder.declarations.as_ptr().addr(),
+            builder.type_names.as_ptr().addr(),
+            builder.references.as_ptr().addr(),
+        ];
+
+        // when
+        let built = builder.finish();
+        let parts = built.parts().clone();
+        let decoded = blocks(&parts);
+        let read = FileSummary::from_parts(parts).unwrap();
+
+        // then: each part is a new block, made while the old one lived; a block shrunk in place
+        // would still be the old one, slack included
+        let kept = |old: [usize; 6], new: [usize; 6]| old.iter().zip(new).any(|(a, b)| *a == b);
+        assert!(!kept(grown, blocks(built.parts())));
+        assert!(!kept(decoded, blocks(read.parts())));
+        assert_eq!(built, read);
     }
 }

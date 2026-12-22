@@ -16,7 +16,7 @@ use jfl_application::{
     ViewService, WallClock,
 };
 use jfl_domain::Language;
-use jfl_domain::{FileUri, IncompleteReason, ModuleName, RelPath, SummaryBuilder};
+use jfl_domain::{FileSummary, FileUri, IncompleteReason, ModuleName, RelPath, SummaryBuilder};
 use jfl_testkit::exec::block_on;
 use jfl_testkit::fakes::clock::FakeWallClock;
 use jfl_testkit::fakes::hasher::FnvHasher;
@@ -200,6 +200,14 @@ mod given {
             .index
             .get(&rel(path))
             .and_then(|e| e.summary.clone())
+    }
+
+    /// The summary the answer's generation holds for `path`, itself.
+    pub(crate) fn held(answer: &Answer, path: &str) -> Arc<FileSummary> {
+        match summary_of(answer, path) {
+            Some(Summary::Indexed { summary, .. }) => summary,
+            other => panic!("{path}: {other:?}"),
+        }
     }
 
     pub(crate) fn indexed(world: &World) -> usize {
@@ -611,8 +619,8 @@ mod given {
 }
 use given::{
     AsyncTakesOnly, DeadlinesCounted, Gates, LateWriter, MAIN, NESTED, Prefetches,
-    RefusesTheRewatch, RefusingWatch, RescanAtCookie, Stalls, World, ask, drop_at_a_gate, indexed,
-    paths, reasons, rel, summary_of, uri,
+    RefusesTheRewatch, RefusingWatch, RescanAtCookie, Stalls, World, ask, drop_at_a_gate, held,
+    indexed, paths, reasons, rel, summary_of, uri,
 };
 
 #[test]
@@ -1055,7 +1063,7 @@ fn should_publish_when_the_store_lost_a_summary_the_generation_names() {
 
 #[test]
 fn should_read_from_the_store_when_a_second_view_holds_the_same_content() {
-    // given
+    // given: the first view's service gone (a restart), so nothing holds the summary in memory
     let world = World::new(&[("A.java", b"class A {}")]);
     world.nested(&[("A.java", b"class A {}")]);
     let mut service = world.service();
@@ -1064,6 +1072,8 @@ fn should_read_from_the_store_when_a_second_view_holds_the_same_content() {
     let indexed = world.indexer.0.load(Ordering::Relaxed);
 
     assert_eq!(block_on(service.write_back(usize::MAX)), 0);
+    drop((service, first));
+    let mut service = world.service();
 
     // when
     let nested = ask(&mut service, "/w/m/.claude/worktrees/n/A.java");
@@ -1089,6 +1099,70 @@ fn should_index_the_same_content_once_when_a_second_view_opens_before_the_write_
     assert_eq!(indexed(&world), 1);
     assert_eq!(service.ports().2.stats().entries, 0);
     assert!(nested.completeness.is_complete(), "{:?}", reasons(&nested));
+}
+
+#[test]
+fn should_hold_one_summary_per_key_when_two_views_hold_the_same_content() {
+    // given: a copy inside the first view, and a second view differing in one file
+    let world = World::new(&[
+        ("A.java", b"class A {}"),
+        ("p/Copy.java", b"class A {}"),
+        ("B.java", b"class B {}"),
+    ]);
+    world.nested(&[("A.java", b"class A {}"), ("B.java", b"class B { int y; }")]);
+    let mut service = world.service();
+    let main = ask(&mut service, "/w/m/A.java");
+    // Written back, so the sharing is the views', not the write queue's.
+    assert_eq!(block_on(service.write_back(usize::MAX)), 0);
+
+    // when
+    let nested = ask(&mut service, "/w/m/.claude/worktrees/n/A.java");
+
+    // then: one summary for the one content, in both views and at both paths; another for the
+    // other content at the same path
+    let one = held(&main, "A.java");
+    assert!(Arc::ptr_eq(&one, &held(&main, "p/Copy.java")));
+    assert!(Arc::ptr_eq(&one, &held(&nested, "A.java")));
+    assert!(!Arc::ptr_eq(
+        &held(&main, "B.java"),
+        &held(&nested, "B.java")
+    ));
+    assert_ne!(summary_of(&main, "B.java"), summary_of(&nested, "B.java"));
+    assert!(nested.completeness.is_complete(), "{:?}", reasons(&nested));
+}
+
+#[test]
+fn should_free_a_summary_when_the_last_view_holding_it_lets_go() {
+    // given: two views holding one summary, written back to a store that keeps it no longer (the
+    // fake store holds the summary itself)
+    let world = World::new(&[("A.java", b"class A {}"), ("B.java", b"class B {}")]);
+    world.nested(&[("A.java", b"class A {}"), ("B.java", b"class B {}")]);
+    let nested_b = "/w/m/.claude/worktrees/n/B.java";
+    let mut service = world.service();
+    let main = ask(&mut service, "/w/m/B.java");
+    let nested = ask(&mut service, nested_b);
+    assert_eq!(block_on(service.write_back(usize::MAX)), 0);
+    world.backing.wipe();
+    let summary = Arc::downgrade(&held(&main, "A.java"));
+    for answer in [main, nested] {
+        service.finish(answer.id).unwrap();
+    }
+
+    // when: the file leaves one view, then the other
+    let mut alive = Vec::new();
+    for (file, ask_at) in [
+        ("m/A.java", "/w/m/B.java"),
+        ("m/.claude/worktrees/n/A.java", nested_b),
+    ] {
+        world.tree.remove(file).unwrap();
+        let answer = ask(&mut service, ask_at);
+        service.finish(answer.id).unwrap();
+        drop(answer);
+        alive.push(summary.strong_count() > 0);
+    }
+
+    // then
+    assert_eq!(alive, [true, false]);
 }
 
 #[test]

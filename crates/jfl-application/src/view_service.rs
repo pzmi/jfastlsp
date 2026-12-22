@@ -71,11 +71,15 @@
 //!   between a summary and its publish never leaves the build waiting for it (IDX-08's review),
 //!   and the registry's atomic-publish guard (plan §7.1) holds by construction here (`Held`).
 //!   The store is written after the publish, by [`ViewService::write_back`], never on the way to
-//!   one: a cold open's writes cost as much as its parse (`doc/bench/README.md`). Until then a
-//!   summary the indexer made is looked up in memory before the store, so a second view of the
-//!   same content does not index it again
-//!   (`should_index_the_same_content_once_when_a_second_view_opens_before_the_write_back`), and
-//!   an empty store is not asked at all.
+//!   one: a cold open's writes cost as much as its parse (`doc/bench/README.md`). An empty store
+//!   is not asked at all.
+//! - **One summary per content** (IDX-29). Every summary a view holds is found by its key while
+//!   anything holds it ([`SharedSummaries`]), before the store is asked: a second view of the same
+//!   content shares it
+//!   (`should_hold_one_summary_per_key_when_two_views_hold_the_same_content`), written back yet or
+//!   not (`should_index_the_same_content_once_when_a_second_view_opens_before_the_write_back`), and
+//!   it is freed with the last entry that names it
+//!   (`should_free_a_summary_when_the_last_view_holding_it_lets_go`).
 //!
 //! A rescan re-stats every indexed path and lists the view; it does not narrow the work with
 //! [`RepoProbe::changed_since`], which costs more than the stats it would save (39 ms on medium
@@ -105,6 +109,7 @@ use crate::repo_probe::{
     GitFile, GitSnapshot, GitStat, HeadState, RepoProbe, RepoProbeError, Worktree,
 };
 use crate::scope_facts::SiteSyntax;
+use crate::shared_summaries::SharedSummaries;
 use crate::source_tree::{
     BUILD_FILES, Exclusion, FileStat, FsKind, Hint, Hints, ListMode, MTime, OtherSources, Rescan,
     RescanReason, RescanReasons, SourceTree, SourceTreeError, cookie_name, cookie_stamp, is_cookie,
@@ -260,8 +265,9 @@ pub struct ServiceConfig {
     /// at once.
     pub read_budget: usize,
     /// The most summaries [`ViewService::write_back`] keeps waiting; past it, a new one is not
-    /// kept for the store (the store is a cache: the next open re-indexes that content), so a
-    /// daemon that never writes back holds no more than this beyond its generations.
+    /// kept for the store (the store is a cache: the next open that finds nothing holding that
+    /// content re-indexes it), so a daemon that never writes back holds no more than this beyond
+    /// its generations.
     pub unwritten_cap: usize,
 }
 
@@ -606,6 +612,8 @@ pub struct ViewService<T: SourceTree, P, X, S, C, H> {
     /// the publish, by [`ViewService::write_back`], since a generation holds its own summaries
     /// and the store is only the cache a view reopens from.
     unwritten: Unwritten,
+    /// The summaries the views hold, by key: one per content, whichever view read it first.
+    shared: SharedSummaries,
     next_request: u64,
     stamp: u64,
 }
@@ -733,9 +741,9 @@ struct Reader<'a, T, X, S, C, H> {
     clock: &'a C,
     hasher: &'a H,
     granularity: Duration,
-    /// Summaries made since the last write-back: read before the store, so a view opened before
-    /// they are written does not index the same content again.
-    unwritten: &'a Unwritten,
+    /// The summaries held in memory, those not written to the store yet among them: read before
+    /// the store, so no content is decoded or indexed a second time while anything holds it.
+    shared: &'a SharedSummaries,
     /// The bytes of source the files in flight may hold.
     budget: &'a ReadBudget,
     /// The store held nothing when the reads began, so a lookup can only miss: a cold open skips
@@ -825,15 +833,8 @@ where
             },
             self.hasher.clone(),
         );
-        if let Some(summary) = self.unwritten.get(&key) {
-            return (
-                seen,
-                Summary::Indexed {
-                    key,
-                    summary: Arc::clone(summary),
-                },
-                false,
-            );
+        if let Some(summary) = self.shared.get(&key) {
+            return (seen, Summary::Indexed { key, summary }, false);
         }
         if !self.store_empty
             && let Ok(Some(summary)) = self.store.get(key).await
@@ -890,6 +891,7 @@ where
             cookies: BTreeMap::new(),
             taken: VecDeque::new(),
             unwritten: BTreeMap::new(),
+            shared: SharedSummaries::default(),
             next_request: 1,
             stamp: 0,
         }
@@ -953,7 +955,7 @@ where
             clock: &self.clock,
             hasher: &self.hasher,
             granularity: self.config.granularity,
-            unwritten: &self.unwritten,
+            shared: &self.shared,
             store_empty: self.store.stats().entries == 0,
         }
     }
@@ -1026,7 +1028,7 @@ where
         ahead: &[RelPath],
     ) -> Vec<Summarised> {
         let budget = ReadBudget::new(self.config.read_budget);
-        let done = {
+        let mut done = {
             let reader = &self.reader(&budget);
             let summarised = bounded(self.config.parallelism, files, |(path, known)| async move {
                 let (seen, summary, fresh) = reader.summarise(root, &path, known).await;
@@ -1046,10 +1048,13 @@ where
                     .1
             }
         };
-        for file in &done {
-            if let (true, Summary::Indexed { key, summary }) = (file.fresh, &file.summary)
-                && self.unwritten.len() < self.config.unwritten_cap
-            {
+        for file in &mut done {
+            let Summary::Indexed { key, summary } = &mut file.summary else {
+                continue;
+            };
+            // Two files of one content in this batch were each read on their own: keep one.
+            *summary = self.shared.share(*key, Arc::clone(summary));
+            if file.fresh && self.unwritten.len() < self.config.unwritten_cap {
                 self.unwritten.insert(*key, Arc::clone(summary));
             }
         }
@@ -1915,8 +1920,9 @@ where
 
     /// Writes at most `budget` of the summaries the indexer made to the store, [`WRITERS`] at a
     /// time; how many wait still (at most [`ServiceConfig::unwritten_cap`] wait: past it a new
-    /// summary is not kept for the store, and the next open re-indexes its content). A generation holds its own summaries, so nothing waits
-    /// for these writes but the next open of the same content: they run after the publish (a
+    /// summary is not kept for the store, and the next open that finds nothing holding its content
+    /// re-indexes it). A generation holds its own summaries, so nothing waits for these writes
+    /// but the next open of the same content: they run after the publish (a
     /// cold open's writes cost as much as its parse on four threads, and do not scale across
     /// threads: `doc/bench/README.md`). A failed write leaves the store without the summary,
     /// which the next open re-indexes.

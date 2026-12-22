@@ -113,6 +113,7 @@ CLI carrier), **SEM-07** (M4),
 | IDX-27 | The protocol's Java-shaped vocabulary made language-neutral: `SymbolKind`, `SymbolFilter`, `DiagnosticSource::Javac`, `Reason` wording (IDX-17's audit) | IDX-17 | standard | M |  | IDX-23, IDX-24, IDX-25 |
 | IDX-28 | A watch's `try_next` off the daemon's runtime thread: `settle` and the mount-table read (IDX-22's review) | IDX-22 | standard | S |  | IDX-23, IDX-24, IDX-25, IDX-27 |
 | IDX-29 | Summaries shared in memory between worktrees (over plan §1.7, LSP-06) | IDX-18 | deep | M |  | any |
+| IDX-30 | A deleted worktree's view is closed and freed (blocks LSP-06; IDX-29's review) | IDX-29 | deep | M |  | any |
 | LSP-01 | LSP adapter on `lsp-server` and the LSP conformance harness | IDX-03; started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton | deep | L |  | IDX-09, IDX-10 |
 | LSP-02 | `jfl lsp`: lifecycle, encodings, document sync, deadlines | LSP-01, IDX-12 | deep | L |  | IDX-11 |
 | LSP-03 | Navigation methods (`referencesMode` default `superset`, DEC-06) | LSP-02, IDX-11 | standard | L |  | LSP-04 |
@@ -122,7 +123,7 @@ CLI carrier), **SEM-07** (M4),
 | LSP-08 | `textDocument/implementation`: a limit for long lists | LSP-07, DEC-06's first half | standard | S |  | any |
 | LSP-09 | Say it over LSP when a `references` or `implementation` list missed sites | LSP-07 | standard | S |  | any |
 | LSP-10 | `workspace/symbol` without a rescan of the worktree on every request (over plan §1.7, LSP-06) | LSP-03 | deep | S |  | any |
-| LSP-06 | M1 gate suite and the blocking bench gate | BENCH-04, LSP-03, LSP-04, LSP-05, LSP-07, IDX-19, IDX-21, IDX-22 | deep | M | ⛳ | — |
+| LSP-06 | M1 gate suite and the blocking bench gate | BENCH-04, LSP-03, LSP-04, LSP-05, LSP-07, IDX-19, IDX-21, IDX-22, IDX-30 | deep | M | ⛳ | — |
 | IDX-13 | `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls` | LSP-06 | standard | M |  | — |
 | IDX-14 | CLI plugin, skill, `AGENTS.md` and cloud setup | IDX-13 | standard | M |  | — |
 | IDX-15 | M2 gate: the CLI carrier | IDX-14 | standard | M | ⛳ | — |
@@ -3904,6 +3905,12 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   and the package in the same extension; `SymbolId`'s text form per language; the API digest
   reading the extension. The store's format is bumped (a cache, fnd §6), and goldens change only
   by renames.
+- **From IDX-29's review and the advice after it:**
+  - the `SyntaxKey` tells languages apart only by the grammar crate's name, a convention nothing
+    enforces: two languages read by one grammar crate would share a key, on disk and in memory. Add the
+    `Language` to the key, or a test over the wired indexers that each names its own grammar;
+  - advised, not decided: do the compact in-memory layout with this card's format bump (`ReferenceSite` 16 →
+    about 8 to 10 bytes, `Declaration` 80 → about 48 to 56, one block per summary; IDX-29's card has the savings).
 - **Reuse considered:** to be weighed at intake (a tagged union per language versus a side table;
   the store's existing codec).
 - **Accept:**
@@ -4156,11 +4163,72 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   another's, if the summaries alone do not reach the row.
 - **Reuse considered:** `std::sync::Weak` in a map by `SyntaxKey` rather than a cache crate: the views
   are the owners, so there is nothing to evict.
+- **Done** (2026-12-22; `doc/bench/README.md`, "Memory, part by part", has the profile and every
+  measurement):
+  - `jfl_application::SharedSummaries`: a map from `SyntaxKey` to `Weak<FileSummary>`, asked before the
+    store. An extra medium worktree costs 21 MiB (90 before), a large one about 98 (476 before).
+  - **Exact blocks** (the review's finding): a summary's parts are copied into blocks of their own size
+    when it is built or read back. Shrunk with `into_boxed_slice` they kept up to half of each block
+    unused, since mimalloc shrinks nothing by less than half: 100 MiB on large, 18 on medium. The name tables' two
+    grown lists are sized too (7 MiB on large). Pinned by
+    `jfl-domain`'s `summary::tests::should_copy_every_part_when_a_summary_is_built_or_read_back`, by the
+    blocks' addresses, not by a resident set. No measurable cost to the cold index.
+  - **No model change** (ADR 0007): what a generation holds, when it is published and what a request
+    pins are the same; an entry's summary is another `Arc` of an equal value under an equal key, and
+    `formal/views.qnt` knows a summary only by its key.
+  - **The service has no operation that closes a view**: a view lives until the daemon stops. The test
+    frees a summary by removing its file from each view in turn. IDX-30 is the card.
+  - Noted by the review, older than this card: blanking the grammar's name, its version or the
+    summariser's version in the view service's key fails no `jfl-application` test. Inside one daemon they
+    are constant per language, so the risk is the store's across an upgrade.
+- **For the owner: the large tier's 250 MB (238 MiB).** One large view stands at 499 MiB, so **the row is
+  still over**; plan §1.7 is unchanged, and whether M1 passes with it open is the owner's, not answered yet.
+  **An advised order, not a decision** (savings computed from the corpus, not built):
+
+  | Step | Saves on large | Costs |
+  |:--|--:|:--|
+  | 1. Compact layouts in memory (`ReferenceSite` 16 → about 8 to 10 bytes, `Declaration` 80 → about 48 to 56) and one block per summary, done with IDX-23's format bump | about 60 to 80 MiB, and up to about 25 of size-class rounding | the summary's layout and the store's format, which IDX-23 changes anyway |
+  | 2. Flat name tables: one sorted arena and offset arrays in place of a boxed key, a slot and two lists per name | about 60 MiB | an edit's in-place update (IDX-18) needs an overlay beside the flat table; size M |
+  | 3. Only if still over: reference sites on disk (plan §5.5's large tier, never built in the view service), declarations and postings in memory | about 80 MiB after step 1 (107 without it) | references, implementations and a hover's or definition's site read summaries from the store per query; `complete=true` must survive an evicted or unreadable entry (index it again, or say so); size L |
+
+  By this arithmetic steps 1 and 2 leave about 335 to 355 MiB and step 3 about 255 to 275, so all three
+  may still miss 238; the budget or its measure may need the owner as well (the E1 figure of 153 MB
+  held declarations and imports only). **Advised against:** another allocator (glibc's `malloc` would save
+  54 MiB and cost the cold index 90 to 240 ms on medium), and one string table for all summaries (up to 45 MiB,
+  but a summary would no longer be one self-contained value per key).
 - **Accept:**
-  - [ ] two views at one commit hold one summary per key (test), and a view closed frees what only it held
-  - [ ] `just bench jfl-worktrees medium`: `rss_per_worktree/10` under 50 MB (47.7 MiB, the unit it reports)
-  - [ ] the large tier's RSS explained part by part, and within 250 MB or put to the owner
+  - [x] two views at one commit hold one summary per key (`tests/view_service.rs::should_hold_one_summary_per_key_when_two_views_hold_the_same_content`), and what only one view held is freed when it lets go (`should_free_a_summary_when_the_last_view_holding_it_lets_go`; views do not close, above)
+  - [x] `just bench jfl-worktrees medium`: `rss_per_worktree/10` under 50 MB (47.7 MiB, the unit it reports): 21.4, 20.9 and 21.3 MiB
+  - [x] the large tier's RSS explained part by part, and within 250 MB or put to the owner: explained, **not within** (499 MiB), put to the owner above
 - **Impact:** speed (memory).
+
+#### IDX-30: A deleted worktree's view is closed and freed
+- **Depends on:** IDX-29. **Blocks:** LSP-06. **Model:** deep. **Size:** M. **Parallel with:** any that leaves
+  `views.rs` and `view_service.rs` alone.
+- **Cites:** plan §1.7, §4.1, §4.2, §5.9, §7.1; ADR 0007, ADR 0014, ADR 0037; IDX-29's review.
+- **Why:** nothing ever removes a view. IDX-29's review opened a nested worktree, deleted it with its `.git`,
+  and asked the parent and settled: the deleted view kept its entries, its own summary stayed alive, and
+  every `drain` still visits its watch. Agents create and delete worktrees all day, so a long-lived
+  daemon grows by about 21 MiB on medium and 98 MiB on large for each. Older than IDX-29.
+- **Scope:**
+  - **model first** (ADR 0007): a close transition in `formal/views.qnt`, its scenarios, invariants and
+    control, and the `views` driver, before the Rust code;
+  - the trigger: the view's root is gone, seen at a lost watch or on a tick; perhaps an idle view or a cap
+    on open views too (weighed at intake; a number is a budget, measured); **never while a request
+    pins a generation of the view**, and never on a root that only could not be read;
+  - everything the view owns goes: its watch, the cookies waited for, the hints taken and not applied, its deferred
+    files, its entry in `ViewService::views` and in the registry, the daemon's `Views::opened`, and its
+    `QueryCache` snapshot (which holds summaries); the parent's list of nested roots stays right;
+  - a worktree made again at the same path opens afresh, from generation 1, with nothing of the old one.
+- **Reuse considered:** the registry's own transitions and the watch's `RescanReason`s for a root gone, rather
+  than a timer of the service's own; `SharedSummaries` frees by itself once the holders are gone.
+- **Accept:**
+  - [ ] the model's close transition, its scenarios and the conformance driver, landed before or with the code
+  - [ ] a view whose root is deleted is closed: its own summaries are freed and those another view holds are kept (test)
+  - [ ] a view pinned by a request is not closed until the request finishes (test)
+  - [ ] a worktree recreated at the same path answers from its new content, never from the old view (test)
+  - [ ] the daemon's RSS after N create, open and delete cycles is flat: measured on medium, before and after
+- **Impact:** memory of a long-lived daemon; `formal/views.qnt` gains a transition.
 
 ### Lane LSP: M1, the LSP carrier
 
@@ -4771,7 +4839,7 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
 - **Impact:** speed.
 
 #### LSP-06: ⛳ M1 gate suite and the blocking bench gate
-- **Depends on:** BENCH-04 (the workflow, its runner class and its history; found missing 2026-12-22), LSP-03, LSP-04, LSP-05, LSP-07, IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), IDX-22 (a mount inside a watched view, a known `complete=true` hole, orchestrator 2026-12-21). DEC-06's first half, the `referencesMode` default, is decided (2026-12-21) and no longer waits on this card's E0 rerun, nor this card on it. **Model:** deep. **Size:** M. **Parallel with:** none.
+- **Depends on:** BENCH-04 (the workflow, its runner class and its history; found missing 2026-12-22), LSP-03, LSP-04, LSP-05, LSP-07, IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), IDX-22 (a mount inside a watched view, a known `complete=true` hole, orchestrator 2026-12-21), IDX-30 (a deleted worktree's view is never freed, orchestrator 2026-12-22). DEC-06's first half, the `referencesMode` default, is decided (2026-12-21) and no longer waits on this card's E0 rerun, nor this card on it. **Model:** deep. **Size:** M. **Parallel with:** none.
 - **Cites:** plan §1.7, §10.1; ver §7.2, §10, §11; ADR 0014, ADR 0017, ADR 0031, ADR 0034.
 - The M1 gate as tests, through `jfl lsp` (ADR 0034): the envelope on 50 golden cases (protocol
   goldens, and their LSP mapping); the completeness mutation test adding a caller in each module
@@ -4792,11 +4860,11 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   - `jfl-bench` gains the `jfl-worktrees` suite, the other operations and the settle in `jfl-lsp`,
     and `gate`, the comparison `bench-gate` will run.
   - **Three rows of plan §1.7 are over budget here** (`doc/eval/m1.md`): `workspace/symbol` (LSP-10), and
-    the memory of an extra worktree and of the large tier (IDX-29).
+    the memory of an extra worktree (within since IDX-29) and of the large tier (IDX-29, still over).
   - **`bench-gate` is not switched on:** BENCH-04 has not built `bench.yml`, and with today's metrics
     the 10 % rule fails unchanged code in 82 % of comparisons on this VM.
 - **Remains:** BENCH-04 (which this card needs and did not name), then the planted regression and the
-  cold rows on its runner; LSP-10 and IDX-29, or the owner's word on their budgets; the (owner)
+  cold rows on its runner; LSP-10, IDX-30 and IDX-29, or the owner's word on their budgets; the (owner)
   items, their steps in `doc/eval/m1.md`.
 - **Reuse considered:** the goldens of IDX-10, the oracle of IDX-11 and the transcript client of LSP-01,
   extended; `jfl-bench compare`'s band has no direction, history or rerun, so `gate` is its own.

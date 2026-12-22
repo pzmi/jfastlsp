@@ -832,8 +832,8 @@ worktree rows four), large two (its worktree rows one). `doc/eval/m1.md` holds t
 - **`workspace/symbol` is a rescan.** A query that matches nothing takes 72 ms on medium, as long as a
   listing of the tree: the request binds a name that is never in the index, so it always asks for a
   new generation (LSP-10).
-- **A worktree costs its own copy of the index in memory** (IDX-29), at the same commit too: the
-  store shares summaries on disk, not decoded.
+- **A worktree cost its own copy of the index in memory** here, at the same commit too: the store
+  shares summaries on disk, not decoded. Since IDX-29 the views share them in memory (the next section).
 - Three earlier medium runs, before the suite waited for the settle, timed definitions during it:
   p95 7.8 to 8.9 ms instead of 1.4 ms. They are not in the table.
 - The large peak is from a second run (2026-12-22, other work on the machine, load 3.7 to 5.4); its RSS rows
@@ -842,6 +842,100 @@ worktree rows four), large two (its worktree rows one). `doc/eval/m1.md` holds t
 - The cold rows (`just bench-views SIZE cold`, three opens each, the same day): medium 2,171, 2,381
   and 2,165 ms; large 13,122, 11,847 and 11,668 ms, against 13 s. This VM's disk sits on its host's
   cache, so a dropped guest cache may not be a cold disk.
+
+### Memory, part by part (IDX-29)
+
+Measured 2026-12-22 on the 4 vCPU Xeon VM (Intel Xeon @ 2.30 GHz, 16 GB), **another lane building and
+benchmarking beside it (load 4.6 to 7)**: the memory figures repeat, the times do not. Before is ef32a57.
+
+**What one view holds.** From a one-off program over the view service and the query cache, **not in this
+repository**, so the split below cannot be reproduced from it (the RSS can: `rss_base` of
+`just bench jfl-worktrees`). One process per run and an empty store: the index settled and written back, then the
+name tables made. *Data* is the bytes asked for; the other columns are the blocks mimalloc really holds for
+them (`mi_usable_size`, and its count of blocks in use), before and after this card:
+
+| MiB | medium: data | before | after | large: data | before | after |
+|:--|--:|--:|--:|--:|--:|--:|
+| summaries: reference sites (16 bytes each) | 19.2 | 27.7 | 21.1 | 126.1 | 181.6 | 138.2 |
+| summaries: string text and its spans | 21.1 | 30.3 | 23.0 | 112.9 | 162.9 | 123.7 |
+| summaries: declarations (80 bytes each) | 10.5 | 14.9 | 11.6 | 45.5 | 64.1 | 50.0 |
+| summaries: imports, type lists, the structs | 3.1 | 3.8 | 3.3 | 14.9 | 19.3 | 15.8 |
+| **summaries, total** | **53.9** | **76.8** | **58.9** | **299.5** | **427.9** | **327.8** |
+| name tables (`Snapshot`) | 17.1 | 17.7 | 16.1 | 83 | 85.4 | 78.8 |
+| the index (2.1, 7.8), the watch (2.0, 12.6), the store's index (1.7, 6.6), the shared map (after) | 5.8 | 7.5 | 7.7 | 27 | 32.3 | 32.4 |
+| **blocks in use** | | **102.0** | **82.7** | | **545.6** | **439.0** |
+| free blocks in pages that hold others | | 6.7 | 8.3 | | 15.4 | 22.3 |
+| free pages not given back, and the allocator's records | | 10.3 | 9.7 | | 3.2 | 27.7 |
+| the binary's mapped pages | | 6.4 | 6.3 | | 6.3 | 6.4 |
+| **RSS, steady** | | **125** | **107** | | **571** | **495** |
+
+- **Most of what looked like the allocator's cost was ours.** A summary's vectors grew by doubling and were
+  then shrunk with `into_boxed_slice`; mimalloc's `realloc` returns the same block while the new size is at
+  least half of the old, so a summary kept up to half of each block for as long as it lived: 128 MiB on
+  large. `SummaryBuilder::finish` and `FileSummary::from_parts` now copy each part into a block of its
+  size, which leaves 28 MiB of size-class rounding. A summary decoded from the store had the same slack (60 MiB
+  on large, 388 before and 328 after). The name tables had a smaller one of the same kind: a list of one
+  declaration with room for four, and grown parent lists (7 MiB).
+- **The peak is the steady state.** `VmHWM` stays within 4 MiB of the RSS once the name tables are made; the
+  settle's own peak is below it. Parse trees and source texts are reused, not added.
+- **The allocator is not the next step.** glibc's `malloc`, which does shrink, held the same data in 441 MiB
+  of RSS on large, 54 less than mimalloc now, and costs the cold index 90 to 240 ms on medium (IDX-19).
+- **The large tier of plan §5.5 is not built in the view service**: every view holds whole summaries,
+  reference sites included, whatever its size.
+
+**What the exact copies cost a cold index:** nothing measurable. Medium's settle (empty store, warm page
+cache, 44 shuffled rounds, load 3.6 to 5.4, the old build run twice as the control): wall 2,464 and
+2,560 ms before, 2,447 after; CPU 6,920 and 7,130 ms before, 6,835 after (the paired difference is
+27 ± 115 ms against one control and −164 ± 106 against the other). Callgrind over a small run: 8,636 million
+instructions before, 8,633 after.
+
+**What else changed:** a summary is held once per `SyntaxKey` while anything holds it (`SharedSummaries`, a
+map of `Weak`). Two medium views at one commit held 18,588 summaries for 9,293 keys before and 9,293
+after. The map itself costs 0.5 MiB on medium and 2 MiB on large.
+
+| `just bench jfl-worktrees`, MiB | before | shared | shared, exact blocks |
+|:--|--:|--:|--:|
+| medium, `rss_per_worktree/10` (three runs each) | 90.1, 89.6, 89.7 | 23.1, 23.0, 22.5 | **21.4, 20.9, 21.3** |
+| medium, `rss_per_worktree/1` | 89.0, 88.7, 89.2 | 26.0, 21.8, 34.5 | 30.5, 24.3, 25.8 |
+| medium, `rss_base` | 132.6, 131.6, 130.2 | 129.6, 132.7, 127.1 | **112.8, 121.3, 118.6** |
+| large, `rss_per_worktree/3` (one run; the suite's `counts` cut to 1 and 3) | 476 | 105 | **98** |
+| large, `rss_base_peak` (one run) | 582 | 589 | **499** |
+
+The last column is from a later series (load 3.4 to 4.3), alternated with the middle one's build, which gave
+22.2, 22.8 and 23.0 MiB a worktree on medium, 134 to 136 for `rss_base`, and 115 and 584 on large.
+
+A worktree 240 commits away (the corpus's `switch` pair, 270 files differ; the one-off program) cost
+99 MiB before and 31 shared; 3 % of its summaries are its own. What an extra worktree still costs is its name
+tables, its index and its watch.
+
+**Speed**, alternated, medians, before and after the sharing:
+
+| | before | after |
+|:--|--:|--:|
+| medium, a worktree's first answer / whole index (three runs of ten) | 276 / 1,210 ms | 247 / 1,046 ms |
+| medium, freshness p50 / p95, edited file (six runs of 100 edits) | 3.0 / 5.2 ms | 2.6 / 5.2 ms |
+| medium, freshness p50 / p95, another file | 2.7 / 4.3 ms | 2.6 / 3.9 ms |
+| medium, `jfl-lsp`, references p50 / p95 (three runs) | 23 / 50 ms | 22 / 47 ms |
+| medium, `jfl-lsp`, hover p50 / p95 | 2.7 / 33 ms | 2.5 / 32 ms |
+| medium, `jfl-lsp`, first definition / whole index | 254 ms / 6.5 s | 219 ms / 4.9 s |
+
+**Freshness on large**, p50 / p95, in the edited file and from another file:
+
+| | edited file | another file |
+|:--|--:|--:|
+| before (one run, 30 edits, load 5.5) | 6.4 / 11.5 ms | 6.8 / 12.0 ms |
+| shared (its pair, load 5.4) | 7.0 / 14.4 ms | 10.0 / 17.6 ms |
+| shared (the review's run, 300 edits, load 3) | 5.6 / 8.0 ms | 5.1 / 8.2 ms |
+| shared (later pair, 30 edits, load 3.4) | 2.9 / 3.7 ms | 3.5 / 4.3 ms |
+| shared, exact blocks (its pair) | 3.1 / 3.8 ms | 3.6 / 4.0 ms |
+
+The one pair that compares before with shared went the wrong way. It is one run each under load, the later
+runs are faster than either, and nothing in the change does work per edit that grows with the view, so it
+is probably noise; that is not shown. Every figure is within the 100 ms budget.
+
+The whole-index times are the loaded machine's (4.6 to 7.0 s before, 4.6 to 6.2 s after; on large 28 to
+54 s in either arm, which says nothing). So the cold index was compared by instructions too: callgrind
+over a whole small run counted 1.0 million in `SharedSummaries::share` out of 9.0 billion (0.01 %).
 
 ## Comparing a run with its history (`jfl-bench gate`)
 

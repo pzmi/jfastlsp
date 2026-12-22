@@ -76,11 +76,13 @@ pub struct Snapshot {
 
 /// `(parent, child)` for every declaration of `f` with a parent, by parent.
 fn parent_pairs(f: &FileEntry) -> Vec<(DeclId, DeclId)> {
-    let mut pairs: Vec<(DeclId, DeclId)> = f
-        .summary
-        .declarations()
-        .filter_map(|(id, d)| Some((d.parent?, id)))
-        .collect();
+    // Sized once: nearly every declaration has a parent, and a grown list keeps its room.
+    let mut pairs = Vec::with_capacity(f.summary.parts().declarations.len());
+    pairs.extend(
+        f.summary
+            .declarations()
+            .filter_map(|(id, d)| Some((d.parent?, id))),
+    );
     pairs.sort_unstable();
     pairs
 }
@@ -574,9 +576,14 @@ impl Snapshot {
                 }
                 if s.hits.is_empty() {
                     t.empty = t.empty.saturating_sub(1);
+                    // Most names have one declaration; a first push would make room for four.
+                    s.hits.reserve_exact(1);
                 }
                 s.hits.push(hit);
                 if is_type {
+                    if s.types.is_empty() {
+                        s.types.reserve_exact(1);
+                    }
                     s.types.push(hit);
                 }
             }

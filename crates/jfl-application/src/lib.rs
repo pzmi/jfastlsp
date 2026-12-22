@@ -16,6 +16,7 @@
 //! - [`views`] (IDX-09): the view registry: views per worktree root, generations, freshness,
 //!   completeness and `sync`, the transitions of `formal/views.qnt`.
 //! - [`view_service`] (IDX-09): the async shell that drives the registry over the ports.
+//! - [`shared_summaries`] (IDX-29): the summaries the views hold, one per content.
 //! - [`clock`] (IDX-09): the `WallClock` port, the time before each stat and the cookie deadline.
 //! - [`diagnostics`] (LSP-04): the diagnostics coordinator: which compile results are published,
 //!   keyed by document, open session and input epoch, the transitions of `formal/diagnostics.qnt`.
@@ -37,6 +38,7 @@ pub mod repo_probe;
 pub mod resolver;
 pub mod scope_facts;
 pub mod shared_index;
+pub mod shared_summaries;
 pub mod source_tree;
 pub mod summary_store;
 pub mod syntax_indexer;
@@ -59,6 +61,7 @@ pub use repo_probe::{
 pub use resolver::{FileFacts, NameResolver, NameResolvers, Reach};
 pub use scope_facts::SiteSyntax;
 pub use shared_index::SharedIndex;
+pub use shared_summaries::SharedSummaries;
 pub use source_tree::{
     Exclusion, FileStat, FsKind, GitEntry, GitMarker, Hint, HintSubject, Hints, ListMode,
     ListedFile, Listing, MTime, OtherLanguage, OtherSources, ReadBytes, Rescan, RescanReason,
