@@ -1,7 +1,8 @@
 //! A worktree's ignore rules as Git reads them, for the walk (IDX-41).
 //!
-//! A line is read as Git reads it by [`crate::pattern`] and matched by `ignore` ([`Gitignore`]); what is
-//! here is which files the lines come from and which file's count, in Git's order: the `.gitignore` nearest the path first, then
+//! A line is read as Git reads it by [`crate::pattern`] (one that Gits read in two ways, so that it
+//! hides only what all of them hide) and matched by `ignore` ([`Gitignore`]); what is here is which
+//! files the lines come from and which file's count, in Git's order: the `.gitignore` nearest the path first, then
 //! those above it up to the root, then `$GIT_DIR/info/exclude`, and the first that has a match
 //! decides. A path below an ignored directory is never asked about, since the walk does not enter
 //! one. `ignore`'s own walk is not used for this. It follows a `.gitignore` that is a link, where Git

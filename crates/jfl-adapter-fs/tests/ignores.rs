@@ -205,7 +205,7 @@ fn should_hide_nothing_below_when_a_gitignore_is_too_long_or_a_line_of_it_is_unk
 }
 
 /// Lines whose meaning differs between Git and other readers of globs, or once did here.
-const LINES: [&[u8]; 49] = [
+const LINES: [&[u8]; 50] = [
     b"{A,B}.java",
     b"*.{java,class}",
     b"/{A,B}.java",
@@ -221,6 +221,7 @@ const LINES: [&[u8]; 49] = [
     b"d/***",
     b"d**/A.java",
     b"d**/**/A.java",
+    b"d**\\/A.java",
     b"d**",
     b"/d**",
     b"d/A**",
@@ -255,6 +256,41 @@ const LINES: [&[u8]; 49] = [
     b"d//A.java",
     b"d/",
     b"A.java\r",
+];
+
+/// The lines of [`LINES`] that Git reads in two ways, and the files on which the ways differ, where the
+/// line hides and where it shows again: a run of stars right after a plain name crosses directories
+/// before Git 2.52 and is one star since. The walk lists such a file whichever Git is installed.
+const READ_IN_TWO_WAYS: [(&[u8], &[&str], &[&str]); 5] = [
+    // Once `d`, then `**/A.java`; now `d*/A.java`.
+    (
+        b"d**/A.java",
+        &["d/e/A.java", "d/e/f/A.java", "dA.java"],
+        &["d/e/A.java", "d/e/f/A.java", "dA.java"],
+    ),
+    // The second run still crosses directories, but there has to be a slash before it now.
+    (b"d**/**/A.java", &["dA.java"], &["dA.java"]),
+    // As the first, but a slash that is escaped had to be there before too.
+    (
+        b"d**\\/A.java",
+        &["d/e/A.java", "d/e/f/A.java"],
+        &["d/e/A.java", "d/e/f/A.java"],
+    ),
+    // Once all that starts with `d`, at any depth; now the names `d*` alone. Where it hides that is the
+    // same: a hidden directory hides what is in it.
+    (
+        b"/d**",
+        &[],
+        &[
+            "d/A.java",
+            "d/B.java",
+            "d/e/A.java",
+            "d/e/f/A.java",
+            "de/A.java",
+        ],
+    ),
+    // Once `d/e`, then `**/A.java`; now `d/e*/A.java`.
+    (b"d/e**/A.java", &["d/e/f/A.java"], &["d/e/f/A.java"]),
 ];
 
 /// What is below the directory each line is tried in.
@@ -316,7 +352,52 @@ fn should_list_what_git_lists_when_a_line_is_read_otherwise_by_other_globs() {
         [""; 0],
         "hidden, and Git shows them"
     );
-    assert_eq!(differs(&walked, &git), [""; 0], "shown, and Git hides them");
+    let mut more = differs(&walked, &git);
+    more.retain(|path| !read_in_two_ways(path));
+    assert_eq!(more, [""; 0], "shown, and Git hides them");
+}
+
+/// Whether `path`, a file of [`try_lines`] over [`LINES`], is one of [`READ_IN_TWO_WAYS`].
+fn read_in_two_ways(path: &str) -> bool {
+    let mut parts = path.splitn(3, '/');
+    let (Some(n), Some(dir), Some(file)) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    let line = n.parse::<usize>().ok().and_then(|n| LINES.get(n));
+    READ_IN_TWO_WAYS.iter().any(|(of, hides, shows)| {
+        let files = if dir == "hides" { hides } else { shows };
+        line == Some(of) && files.contains(&file)
+    })
+}
+
+#[test]
+fn should_hide_only_what_every_git_hides_when_stars_follow_a_name() {
+    // given: whatever Git is installed, none is asked
+    let scratch = Scratch::new("two-ways");
+    let root = scratch.path();
+    try_lines(root, READ_IN_TWO_WAYS.into_iter().map(|(line, ..)| line)).unwrap();
+
+    // when
+    let files = walked(root).unwrap();
+
+    // then: a file on which the ways differ is there, and what both of them match is decided
+    let there = |n: usize, dir: &str, name: &str| files.contains(&format!("{n}/{dir}/{name}"));
+    let both = [
+        "d/A.java",
+        "d/e/f/A.java",
+        "de/A.java",
+        "dA.java",
+        "d/e/A.java",
+    ];
+    for ((n, (_, hides, shows)), both) in READ_IN_TWO_WAYS.iter().enumerate().zip(both) {
+        for (dir, names) in [("hides", hides), ("shows", shows)] {
+            for name in *names {
+                assert!(there(n, dir, name), "{n}/{dir}: {name}");
+            }
+        }
+        assert!(!there(n, "hides", both), "{n} does not hide {both}");
+        assert!(there(n, "shows", both), "{n} hides {both}");
+    }
 }
 
 #[test]

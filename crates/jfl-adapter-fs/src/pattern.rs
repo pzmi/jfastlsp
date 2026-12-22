@@ -7,7 +7,13 @@
 //! written again with every literal escaped and every class spelled as the bytes it matches. The
 //! matching stays `ignore`'s, linear in the path whatever the pattern.
 //!
-//! Pinned by: `tests/ignores.rs`, against the installed Git.
+//! Git's own reading changed once between 2.43 and 2.56, and the installed one may be of either side: a
+//! run of stars right after a plain name (`lib**/x`) crossed directories until 2.52 and is one star since
+//! ([`Part::NameThenDirs`]). The old reading matches all that the new one does, so a line that hides is
+//! read the new way and a `!` line the old way: no Git shows a file that is hidden here.
+//!
+//! Pinned by: `tests/ignores.rs`, against the installed Git, and for both readings whatever Git that is
+//! (`should_hide_only_what_every_git_hides_when_stars_follow_a_name`).
 
 /// What a line of an ignore file says.
 #[derive(Debug)]
@@ -31,8 +37,9 @@ enum Part {
     Star,
     /// A run of two stars or more that is all there is between two slashes: any directories.
     Dirs,
-    /// Such a run at the end of a name with no wildcard before it. Git compares that name first and
-    /// then reads the rest as a pattern of its own: `lib**/x` is `lib`, then `**/x`.
+    /// Such a run at the end of a name with no wildcard before it. Git before 2.52 compares that name
+    /// first and then reads the rest as a pattern of its own: `lib**/x` is `lib`, then `**/x`. Later ones
+    /// keep the name's last character with the rest (`match_pathname`), so the run is a [`Part::Star`].
     NameThenDirs,
     /// The bytes it matches.
     Class(Box<[bool; 256]>),
@@ -57,9 +64,10 @@ pub(crate) fn read(line: &[u8]) -> Line {
     // A pattern without a slash is matched with the name alone, at any depth.
     let names = !pattern.contains(&b'/');
     let pattern = pattern.strip_prefix(b"/").unwrap_or(pattern);
-    let readings = parts(pattern, names).map_or_else(Vec::new, readings);
+    let widest = !sign.is_empty();
+    let readings = parts(pattern, names, widest).map_or_else(Vec::new, readings);
     if !readings.iter().all(|parts| matches_a_path(parts)) {
-        // Behind the name of a `NameThenDirs` Git can match an empty name with the slash it stopped at.
+        // Behind the name of a `NameThenDirs` the old Git can match an empty name with the slash it stopped at.
         return if readings.len() > 1 {
             Line::Unknown
         } else {
@@ -97,8 +105,9 @@ fn trimmed(line: &[u8]) -> &[u8] {
     line.get(..kept).unwrap_or(line)
 }
 
-/// The parts of `pattern`; `None` when it can match nothing: a class or an escape that does not end.
-fn parts(pattern: &[u8], names: bool) -> Option<Vec<Part>> {
+/// The parts of `pattern`, matching what it does in some Git (`widest`) or in every one; `None` when it
+/// can match nothing: a class or an escape that does not end.
+fn parts(pattern: &[u8], names: bool, widest: bool) -> Option<Vec<Part>> {
     let mut parts = Vec::new();
     let mut rest = pattern;
     let mut plain = true;
@@ -128,7 +137,7 @@ fn parts(pattern: &[u8], names: bool) -> Option<Vec<Part>> {
                 let whole = matches!(parts.last(), None | Some(Part::Slash));
                 let escaped = rest.starts_with(b"\\/");
                 let ends = rest.is_empty() || rest.starts_with(b"/") || escaped;
-                if names || !long || !ends || !(whole || plain) {
+                if names || !long || !ends || !(whole || plain && widest) {
                     parts.push(Part::Star);
                 } else if escaped {
                     // Only a bare slash after the run may stand for no directory at all.

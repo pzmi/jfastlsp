@@ -4597,6 +4597,13 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   Git left out. The matching stays `ignore`'s, on every tree: there is no second path for odd lines.
   - A line no glob is known for (part of a character outside ASCII in a class, `lib**//x`) hides nothing, and
     when it starts with `!` nothing is hidden below its directory: the listing holds more, never less.
+  - **One pattern changed its meaning in Git 2.52** (the only such change from 2.43 to 2.56.1, by a diff of `dir.c`,
+    `wildmatch.c` and `ctype.c`; found by CI, whose Git is 2.56.1): stars right after a plain name, `lib**/x`, were
+    `lib` and then `**/x`, and are `lib*/x` since (the slash escaped or not). The old way matches all that the new one does. So a line that
+    hides is read the new way and a `!` line the old way, whichever Git is installed: a file on which they
+    differ is listed, more than one of them shows. No version is asked for.
+  - **Differential against Git 2.43.0 and 2.56.1**, the same trees with such runs of stars often among the
+    pieces: 5,700 trees, 3,900 of them of odd pieces, hide no file that either Git shows.
   - **Differential against Git 2.43.0**, random trees of 25 directories, each with its own
     rules, half of them a `!` line over a broad rule: 6,400 trees, 3,400 of them of odd pieces. None hides a
     file Git shows; on small, medium and large the listing is what it was.
@@ -4607,8 +4614,10 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Reuse considered:** escaping only the braces for `ignore`: leaves `***`, classes and escapes wrong.
   `gix-glob`, a port of `wildmatch`: new dependencies, and each pattern tried in turn for each path. `git ls-files --others`: IDX-41.
 - **Accept:**
-  - [x] 49 odd lines, each as what hides and as what shows again, list what the installed Git lists
-    (`crates/jfl-adapter-fs/tests/ignores.rs::should_list_what_git_lists_when_a_line_is_read_otherwise_by_other_globs`)
+  - [x] 50 odd lines, each as what hides and as what shows again, list what the installed Git lists, 2.43.0 or
+    2.56.1, but for named files of five lines, on which the two differ and which are listed
+    (`crates/jfl-adapter-fs/tests/ignores.rs::should_list_what_git_lists_when_a_line_is_read_otherwise_by_other_globs`,
+    `..._hide_only_what_every_git_hides_when_stars_follow_a_name`)
   - [x] no file Git shows is hidden by lines made of any three pieces of a pattern (the same file)
   - [x] the differential shows nothing hidden, the odd patterns included
   - [x] both long runs of the change fuzzer, linked ignore files in them: nothing wrong, nothing stuck
