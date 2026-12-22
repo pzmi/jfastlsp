@@ -250,6 +250,16 @@ pub enum Exclusion {
     Symlink,
 }
 
+/// How a listing compares names with the patterns of ignore files: what Git's `core.ignoreCase` says
+/// (`RepoProbe::name_case`), which `git init` turns on where the filesystem finds `a` under `A`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NameCase {
+    /// Byte for byte.
+    Exact,
+    /// ASCII letters without regard to case, as Git folds no other.
+    Ignored,
+}
+
 /// A path left out on purpose.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Skipped {
@@ -767,6 +777,29 @@ pub trait SourceTree: Send + Sync {
         mode: ListMode,
     ) -> impl Future<Output = Result<Listing, SourceTreeError>> + Send;
 
+    /// [`SourceTree::list`] with ignore patterns compared as `case` says. The default knows only
+    /// [`NameCase::Exact`]: for the other its listing has a gap, since `!keep.java` would show
+    /// `Keep.java` again. Cancel-safe.
+    ///
+    /// Pinned by the `source_tree` contract suite (`honours_gitignore_without_case`).
+    fn list_matching(
+        &self,
+        root: &FileUri,
+        mode: ListMode,
+        case: NameCase,
+    ) -> impl Future<Output = Result<Listing, SourceTreeError>> + Send {
+        async move {
+            let mut listing = self.list(root, mode).await?;
+            if case == NameCase::Ignored {
+                listing.record_unlisted(Unlisted {
+                    path: None,
+                    why: UnlistedReason::Unreadable,
+                });
+            }
+            Ok(listing)
+        }
+    }
+
     /// Reads at most `limit` bytes of the regular file `root/path`; `NotFound` when a link is on the
     /// way or at the path. Cancel-safe.
     ///
@@ -1017,7 +1050,8 @@ pub fn hinted_path(path: RelPath) -> RelPath {
 /// `.java` files, other JVM languages' sources and build scripts ([`source_kind`]: their count
 /// is the view's, IDX-16), `.gitignore` and [`BUILD_FILES`] are always hinted, and so is every directory
 /// and every change of unknown kind, whatever its name: `java.base` and `org.eclipse.core` are
-/// directories.
+/// directories. A build file is one in any case: where the filesystem ignores case, `Pom.xml` makes the
+/// `build` beside it a build's output, so its going has to be heard.
 ///
 /// Pinned by: `source_tree::tests::should_leave_out_a_hint_when_its_path_is_never_listed` and the
 /// `source_tree` contract suite's dotted-directory cases.
@@ -1034,7 +1068,8 @@ pub fn hint_excluded(path: &RelPath, subject: HintSubject) -> bool {
         return false;
     }
     let name = path.file_name();
-    if source_kind(name).is_some() || name == ".gitignore" || BUILD_FILES.contains(&name) {
+    let is_build_file = BUILD_FILES.iter().any(|f| f.eq_ignore_ascii_case(name));
+    if source_kind(name).is_some() || name == ".gitignore" || is_build_file {
         return false;
     }
     name.get(1..).is_some_and(|rest| rest.contains('.'))
@@ -1292,6 +1327,7 @@ mod tests {
             (".gitignore", HintSubject::File),
             ("lib/build.gradle.kts", HintSubject::File),
             ("lib/conventions.gradle", HintSubject::File),
+            ("lib/Pom.xml", HintSubject::File),
             ("src/main/kotlin/Ledger.kt", HintSubject::File),
             ("src/test/groovy/Spec.groovy", HintSubject::File),
             ("Makefile", HintSubject::File),

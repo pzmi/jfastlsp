@@ -276,7 +276,9 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::time::Duration;
 
 use given::{Daemons, pid_of};
+use jfl_adapter_git::cli::{INHERITED, USERS_CONFIG};
 use jfl_adapter_ipc::notify::{Notice, NotifyListener, Waited};
+use jfl_composition::daemon::DAEMON_ENV;
 use jfl_protocol::DocumentUri;
 use jfl_protocol::messages::{Status, StatusParams, Stop, StopParams};
 use jfl_protocol::rpc::Outcome;
@@ -2017,4 +2019,19 @@ fn should_answer_each_worktree_from_its_own_content_when_they_come_and_go_at_one
     assert_eq!(daemons.spawned().len(), 1, "one daemon served them all");
     #[cfg(target_os = "linux")]
     agents::wait_for_watches(daemons.spawned()[0], 1);
+}
+
+#[test]
+fn should_inherit_every_variable_that_git_is_given_when_the_daemon_is_spawned() {
+    // given
+    let given = [&INHERITED[..], &[USERS_CONFIG]].concat();
+
+    // when
+    let missing: Vec<&str> = given
+        .into_iter()
+        .filter(|name| !DAEMON_ENV.contains(name))
+        .collect();
+
+    // then: without one of them Git reads another configuration than the user's own does
+    assert_eq!(missing, [""; 0]);
 }

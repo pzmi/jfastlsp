@@ -481,7 +481,9 @@ A request that names no file (`workspace/symbol`) has no file to stat. It lists 
 rests on the rest of the evidence a complete answer needs (the cookie back, the watch up and the
 view certain, `HEAD` and the index unchanged), and asks for a full rescan only when the watch cannot
 be relied on or the last listing left gaps (LSP-10). The Git stat includes the common directory's
-`info/exclude`, whose patterns a listing applies.
+`info/exclude`, whose patterns a listing applies, and the repository's configuration: when that moved, Git is
+asked again whether those patterns ignore case (`core.ignoreCase`, on by default on macOS), and another
+answer is a change of the view (IDX-43).
 
 What `complete=true` covers is every change made through the view's own paths (ADR 0041, Proposed).
 That the watch hears them is checked, not assumed: each directory a listing admits has to be covered

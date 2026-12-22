@@ -16,7 +16,7 @@ use core::time::Duration;
 
 use jfl_domain::{FileUri, RelPath};
 
-use crate::source_tree::MTime;
+use crate::source_tree::{MTime, NameCase};
 
 /// A Git object id: 40 (SHA-1) or 64 (SHA-256) lower-case hexadecimal digits, as Git prints it.
 ///
@@ -92,6 +92,10 @@ pub enum GitFile {
     /// The common directory's `info/exclude`: ignore patterns a listing applies and no watch of a
     /// worktree hears change (LSP-10).
     Exclude,
+    /// The common directory's `config` or this worktree's own `config.worktree`: where
+    /// [`RepoProbe::name_case`] may change. One changes for many other reasons (a branch gets an
+    /// upstream), so what a view compares is that answer, asked for again.
+    Config,
     /// `$GIT_DIR/index`: moves on staging, checkout, stash and a hard reset.
     Index,
 }
@@ -187,7 +191,7 @@ pub struct GitSnapshot {
     /// What `HEAD` named when it was read.
     pub head: HeadState,
     /// The files stat'ed, in a fixed order: `HEAD`, then the refs `HEAD` leads to and
-    /// `packed-refs`, then the index.
+    /// `packed-refs`, `info/exclude`, the configuration, then the index.
     pub files: Vec<GitStat>,
 }
 
@@ -396,6 +400,20 @@ pub trait RepoProbe: Send + Sync {
     ) -> impl Future<Output = Result<bool, RepoProbeError>> + Send {
         let _ = worktree;
         core::future::ready(Ok(true))
+    }
+
+    /// How this repository's Git compares names with ignore patterns: `core.ignoreCase`, wherever Git
+    /// takes it from (the system, the user, the repository or the worktree), and [`NameCase::Exact`]
+    /// where it is set nowhere, as Git has it. The default cannot tell: a view is then never complete,
+    /// since each way of comparing can hide a file the other shows.
+    ///
+    /// Pinned by the `repo_probe` contract suite (`says_how_names_are_compared`).
+    fn name_case(
+        &self,
+        worktree: &Worktree,
+    ) -> impl Future<Output = Result<NameCase, RepoProbeError>> + Send {
+        let _ = worktree;
+        core::future::ready(Err(RepoProbeError::Io(std::io::ErrorKind::Unsupported)))
     }
 }
 

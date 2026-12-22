@@ -1395,3 +1395,48 @@ fn should_answer_complete_without_it_when_a_tracked_file_is_a_link() {
     links.real(&open, "src/S.java", "src/S.java");
     after.check("the listed file real again", &LINKABLE);
 }
+
+#[test]
+fn should_answer_with_what_git_shows_when_core_ignore_case_is_turned_on_and_off() {
+    // given: a file that only ignoring case hides, and one that only ignoring case shows again
+    let world = World::new();
+    let repo = Repo::init(
+        &world.path("repo"),
+        &[
+            (BELL, BELL_TEXT.as_bytes()),
+            ("src/A.java", ringer("A", false).as_bytes()),
+            (".gitignore", b"skip.java\n"),
+            ("own/.gitignore", b"*.java\n!keep.java\n"),
+        ],
+    )
+    .unwrap();
+    repo.git(&["config", "core.ignoreCase", "true"]).unwrap();
+    for class in ["Skip", "Keep"] {
+        let dir = if class == "Skip" { "src" } else { "own" };
+        let path = format!("{dir}/{class}.java");
+        repo.write(&path, ringer(class, false).as_bytes()).unwrap();
+    }
+    let mut protocol = world.protocol("case");
+    let mut after = RightAfter::new("case", repo.root(), &mut protocol);
+
+    // when
+    let on = ["src/A.java", "own/Keep.java"];
+    let opened = after.check("the open", &on);
+
+    // then: the setting holds from the open, and each change of it from the next answer
+    assert_eq!(after.check("no change", &on), opened);
+    repo.git(&["config", "core.ignoreCase", "false"]).unwrap();
+    after.check("turned off", &["src/A.java", "src/Skip.java"]);
+    repo.git(&["config", "core.ignoreCase", "true"]).unwrap();
+    after.check("turned on", &on);
+
+    // and: a checkout changes it where the configuration includes a file on that branch alone
+    repo.git(&["config", "core.ignoreCase", "false"]).unwrap();
+    let include = "[core]\n\tignoreCase = true\n";
+    repo.write(".git/on-other", include.as_bytes()).unwrap();
+    repo.git(&["config", "includeIf.onbranch:other.path", "on-other"])
+        .unwrap();
+    after.check("not on the branch", &["src/A.java", "src/Skip.java"]);
+    repo.git(&["checkout", "--quiet", "-b", "other"]).unwrap();
+    after.check("on the branch", &on);
+}

@@ -196,7 +196,7 @@ pub fn default_state_dir() -> Option<PathBuf> {
 }
 
 /// The variables a spawned daemon inherits (every other is cleared, `jfl-process`).
-pub const DAEMON_ENV: [&str; 8] = [
+pub const DAEMON_ENV: [&str; 9] = [
     "PATH",
     "HOME",
     "TMPDIR",
@@ -204,6 +204,7 @@ pub const DAEMON_ENV: [&str; 8] = [
     "LC_ALL",
     "XDG_STATE_HOME",
     "XDG_CACHE_HOME",
+    "XDG_CONFIG_HOME",
     "JAVA_HOME",
 ];
 

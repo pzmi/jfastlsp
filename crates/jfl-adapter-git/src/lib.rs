@@ -25,8 +25,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use jfl_application::{
-    BlockingPool, ChangedFiles, GitSnapshot, GitStep, ObjectId, RepoProbe, RepoProbeError,
-    TrackedFiles, Worktree,
+    BlockingPool, ChangedFiles, GitSnapshot, GitStep, NameCase, ObjectId, RepoProbe,
+    RepoProbeError, TrackedFiles, Worktree,
 };
 use jfl_domain::FileUri;
 use jfl_process::{EnvSource, ProcessEnv, Runner};
@@ -210,6 +210,13 @@ impl<P: BlockingPool, E: EnvSource> GitRepoProbe<P, E> {
     ) -> Result<bool, RepoProbeError> {
         Ok(self.inner.version(worktree)? < IGNORES_NOT_FOLLOWED)
     }
+
+    /// [`RepoProbe::name_case`], on the calling thread.
+    ///
+    /// Pinned by: `tests/hardening.rs::should_say_how_names_are_compared_when_any_configuration_git_reads_sets_it`.
+    pub fn name_case_blocking(&self, worktree: &Worktree) -> Result<NameCase, RepoProbeError> {
+        self.inner.name_case(worktree)
+    }
 }
 
 impl<E: EnvSource> Inner<E> {
@@ -244,8 +251,38 @@ impl<E: EnvSource> Inner<E> {
                 deadline: self.config.deadline,
                 accepted,
                 overrides,
+                users_too: false,
             },
         )
+    }
+
+    /// `config --type=bool --get core.ignoreCase`: exit 1 with nothing printed is "set nowhere", which
+    /// Git takes for `false`.
+    fn name_case(&self, worktree: &Worktree) -> Result<NameCase, RepoProbeError> {
+        let printed = self.git.call(
+            Path::new(worktree.root.path()),
+            &cli::Call {
+                step: GitStep::Config,
+                args: &[
+                    "config",
+                    "--includes",
+                    "--type=bool",
+                    "--get",
+                    "core.ignoreCase",
+                ],
+                stdout_limit: self.config.max_output,
+                deadline: self.config.deadline,
+                accepted: &[1],
+                overrides: &[],
+                users_too: true,
+            },
+        )?;
+        let set = printed.exit == jfl_process::Exit::Code(0);
+        match (set, printed.stdout.as_slice()) {
+            (true, b"true\n") => Ok(NameCase::Ignored),
+            (true, b"false\n") | (false, b"") => Ok(NameCase::Exact),
+            _ => Err(RepoProbeError::Malformed(GitStep::Config)),
+        }
     }
 
     /// Every filter driver the repository's configuration defines, turned off: empty `clean`,
@@ -452,6 +489,11 @@ where
         let (inner, worktree) = (Arc::clone(&self.inner), worktree.clone());
         let version = self.pool.run(move || inner.version(&worktree)).await??;
         Ok(version < IGNORES_NOT_FOLLOWED)
+    }
+
+    async fn name_case(&self, worktree: &Worktree) -> Result<NameCase, RepoProbeError> {
+        let (inner, worktree) = (Arc::clone(&self.inner), worktree.clone());
+        self.pool.run(move || inner.name_case(&worktree)).await?
     }
 }
 

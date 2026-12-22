@@ -7,14 +7,14 @@ use std::task::Poll;
 use std::time::Duration;
 
 use jfl_application::source_tree::{
-    FileStat, FsKind, Hint, Hints, Links, ListMode, Listing, MTime, ReadBytes, RootsSeen,
+    FileStat, FsKind, Hint, Hints, Links, ListMode, Listing, MTime, NameCase, ReadBytes, RootsSeen,
     SourceTree, SourceTreeError, WatchErrorKind,
 };
 use jfl_application::syntax_indexer::{GrammarId, Indexed, SyntaxIndexError, SyntaxIndexer};
 use jfl_application::view_service::UNHEARD_CAP;
 use jfl_application::{
-    Answer, CountingClock, RepoProbeError, RootSeen, ServiceConfig, ServiceError, Summary,
-    SummaryStore, ViewError, ViewService, WallClock,
+    Answer, CountingClock, GitFile, RepoProbe, RepoProbeError, RootSeen, ServiceConfig,
+    ServiceError, Summary, SummaryStore, ViewError, ViewService, WallClock,
 };
 use jfl_domain::Language;
 use jfl_domain::{
@@ -68,14 +68,8 @@ mod given {
         }
     }
 
-    pub(crate) type Service = ViewService<
-        FakeSourceTree,
-        FakeRepoProbe,
-        Indexer,
-        MemorySummaryStore,
-        FakeWallClock,
-        FnvHasher,
-    >;
+    pub(crate) type Service<T = FakeSourceTree> =
+        ViewService<T, FakeRepoProbe, Indexer, MemorySummaryStore, FakeWallClock, FnvHasher>;
 
     /// One repository at `/w/m`, its files written to the tree and committed; the tree's root is `/w`.
     #[derive(Clone)]
@@ -211,7 +205,7 @@ mod given {
     }
 
     /// A request on the view of `/w/m` that names no file, finished; its paths come with it.
-    pub(crate) fn ask_view(service: &mut Service) -> Answer {
+    pub(crate) fn ask_view<T: SourceTree>(service: &mut Service<T>) -> Answer {
         let answer = block_on(service.request_on_view(&uri("/w/m/.no-file"))).unwrap();
         service.finish(answer.id).unwrap();
         answer
@@ -1086,9 +1080,71 @@ mod given {
             self.0.write_cookie(root, name).await
         }
     }
+
+    /// The fake tree on a filesystem that ignores case, as far as one file goes: what is listed as
+    /// `foo.java` is found under `Foo.java` too.
+    pub(crate) struct IgnoresCase(pub(crate) FakeSourceTree);
+
+    fn spelled(path: &RelPath) -> RelPath {
+        if path.as_str() == "Foo.java" {
+            rel("foo.java")
+        } else {
+            path.clone()
+        }
+    }
+
+    impl SourceTree for IgnoresCase {
+        type Watch = FakeWatch;
+
+        async fn stat_batch(
+            &self,
+            root: &FileUri,
+            paths: Vec<RelPath>,
+            links: Links,
+        ) -> Vec<Result<Option<FileStat>, SourceTreeError>> {
+            let paths = paths.iter().map(spelled).collect();
+            self.0.stat_batch(root, paths, links).await
+        }
+
+        async fn list(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
+            self.0.list(root, mode).await
+        }
+        async fn list_matching(
+            &self,
+            root: &FileUri,
+            mode: ListMode,
+            case: NameCase,
+        ) -> Result<Listing, SourceTreeError> {
+            self.0.list_matching(root, mode, case).await
+        }
+        async fn read(
+            &self,
+            root: &FileUri,
+            path: &RelPath,
+            limit: usize,
+        ) -> Result<ReadBytes, SourceTreeError> {
+            self.0.read(root, &spelled(path), limit).await
+        }
+        async fn stat(&self, root: &FileUri, path: &RelPath) -> Result<FileStat, SourceTreeError> {
+            self.0.stat(root, &spelled(path)).await
+        }
+        async fn watch(&self, root: &FileUri) -> Result<FakeWatch, SourceTreeError> {
+            self.0.watch(root).await
+        }
+        async fn filesystem(&self, root: &FileUri) -> Result<FsKind, SourceTreeError> {
+            self.0.filesystem(root).await
+        }
+        async fn write_cookie(
+            &self,
+            root: &FileUri,
+            name: &RelPath,
+        ) -> Result<(), SourceTreeError> {
+            self.0.write_cookie(root, name).await
+        }
+    }
 }
 use given::{
-    AsyncTakesOnly, DeadlinesCounted, Gates, LateWriter, MAIN, NESTED, Prefetches,
+    AsyncTakesOnly, DeadlinesCounted, Gates, IgnoresCase, LateWriter, MAIN, NESTED, Prefetches,
     RefusesTheRewatch, RefusingWatch, RescanAtCookie, SlowListing, Stalls, World, ask, ask_view,
     drop_at_a_gate, held, indexed, nested_repository, paths, reasons, rel, sizes, summary_of, uri,
     version,
@@ -2929,6 +2985,198 @@ fn should_never_claim_complete_when_git_follows_a_linked_ignore_file() {
         without.completeness.is_complete(),
         "{:?}",
         reasons(&without)
+    );
+}
+
+#[test]
+fn should_compare_names_as_git_does_when_its_setting_changes_under_an_open_view() {
+    // given
+    let world = World::new(&[("A.java", b"class A {}")]);
+    world.tree.write("m/.gitignore", b"skip.java").unwrap();
+    world.tree.write("m/Skip.java", b"class Skip {}").unwrap();
+    let mut service = world.service();
+    let set = |key: &str, value: &str| world.probe.set_config(&uri(MAIN), key, value).unwrap();
+
+    // when: the configuration changes in what does not matter, then the setting does, both ways
+    let (before, again) = twice(&mut service);
+    let asked_at_first = world.probe.name_case_asked();
+    set("branch.main.remote", "origin");
+    let (other, _) = twice(&mut service);
+    let asked_then = world.probe.name_case_asked();
+    set("core.ignoreCase", "true");
+    let ignored = ask_view(&mut service);
+    set("core.ignoreCase", "false");
+    let exact = ask_view(&mut service);
+
+    // then: asked for once and once for each change, and only the setting makes a new generation
+    assert_eq!((asked_at_first, asked_then), (1, 2));
+    assert_eq!(world.probe.name_case_asked(), 4);
+    assert_eq!(before.generation.generation, again.generation.generation);
+    assert_eq!(before.generation.generation, other.generation.generation);
+    for (answer, want) in [
+        (&before, &["A.java", "Skip.java"][..]),
+        (&other, &["A.java", "Skip.java"]),
+        (&ignored, &["A.java"]),
+        (&exact, &["A.java", "Skip.java"]),
+    ] {
+        assert_eq!(paths(answer), want);
+        assert!(answer.completeness.is_complete(), "{:?}", reasons(answer));
+    }
+}
+
+#[test]
+fn should_never_claim_complete_when_git_does_not_say_how_it_compares_names() {
+    // given
+    let world = World::new(&[("A.java", b"class A {}")]);
+    world.probe.refuse_name_case(true);
+    let mut service = world.service();
+
+    // when
+    let (first, second) = twice(&mut service);
+    world.probe.refuse_name_case(false);
+    let said = ask_view(&mut service);
+
+    // then
+    assert!(!first.completeness.is_complete() && !second.completeness.is_complete());
+    assert!(said.completeness.is_complete(), "{:?}", reasons(&said));
+}
+
+#[test]
+fn should_compare_names_as_git_does_when_a_checkout_changes_what_the_configuration_includes() {
+    // given
+    let world = World::new(&[("A.java", b"class A {}")]);
+    world.tree.write("m/.gitignore", b"skip.java").unwrap();
+    world.tree.write("m/Skip.java", b"class Skip {}").unwrap();
+    let main = uri(MAIN);
+    world.probe.branch(&main, "other").unwrap();
+    world.probe.ignore_case_on(&main, "other").unwrap();
+    let mut service = world.service();
+
+    // when: no configuration file moves from here on
+    let before = ask_view(&mut service);
+    world.probe.checkout(&main, "other").unwrap();
+    let there = ask_view(&mut service);
+    world.probe.checkout(&main, "main").unwrap();
+    let back = ask_view(&mut service);
+
+    // then
+    for (answer, want) in [
+        (&before, &["A.java", "Skip.java"][..]),
+        (&there, &["A.java"]),
+        (&back, &["A.java", "Skip.java"]),
+    ] {
+        assert_eq!(paths(answer), want);
+        assert!(answer.completeness.is_complete(), "{:?}", reasons(answer));
+    }
+}
+
+#[test]
+fn should_compare_names_as_git_does_when_the_configuration_changes_within_a_clock_tick() {
+    // given: Git is asked at the instant the configuration was written, so its stat proves nothing
+    let world = World::new(&[("A.java", b"class A {}")]);
+    world.tree.write("m/.gitignore", b"skip.java").unwrap();
+    world.tree.write("m/Skip.java", b"class Skip {}").unwrap();
+    let main = uri(MAIN);
+    world.probe.set_config(&main, "core.bare", "false").unwrap();
+    let worktree = block_on(world.probe.resolve(&main)).unwrap().unwrap();
+    let files = block_on(world.probe.snapshot(&worktree)).unwrap().files;
+    let config = files.iter().find(|f| f.file == GitFile::Config);
+    let clock = FakeWallClock::at(config.unwrap().stat.unwrap().mtime.secs);
+    let mut service = world.service_clocked(world.tree.clone(), clock);
+
+    // when
+    let before = ask_view(&mut service);
+    world.probe.ignore_case_unseen(&main).unwrap();
+    let after = ask_view(&mut service);
+
+    // then
+    assert_eq!(paths(&before), ["A.java", "Skip.java"]);
+    assert_eq!(paths(&after), ["A.java"]);
+}
+
+#[test]
+fn should_ask_once_in_each_request_when_git_does_not_say_how_it_compares_names() {
+    // given: each request looks at Git more than once, and a `git config` may hang to its deadline
+    let world = World::new(&[("A.java", b"class A {}")]);
+    world.probe.refuse_name_case(true);
+    let mut service = world.service();
+
+    // when
+    let asked = [(); 3].map(|()| {
+        ask_view(&mut service);
+        world.probe.name_case_asked()
+    });
+
+    // then
+    assert_eq!(asked, [1, 2, 3]);
+}
+
+#[test]
+fn should_hold_both_files_when_two_that_differ_in_case_alone_are_tracked() {
+    // given: `gen/`'s are ignored and `Gen/`'s are listed: two files, and two names of one
+    let world = World::new(&[
+        ("gen/Twin.java", b"class Twin {}"),
+        ("Gen/Twin.java", b"class Twin { }"),
+        ("gen/Pair.java", b"class Pair {}"),
+        ("Gen/Pair.java", b"class Pair {}"),
+    ]);
+    let rules = b"Twin.java\nPair.java";
+    world.tree.write("m/gen/.gitignore", rules).unwrap();
+    world
+        .tree
+        .hard_link("m/Gen/Pair.java", "m/gen/Pair.java")
+        .unwrap();
+    let on = world
+        .probe
+        .set_config(&uri(MAIN), "core.ignoreCase", "true");
+    on.unwrap();
+    let mut service = world.service();
+
+    // when
+    let answer = ask_view(&mut service);
+
+    // then
+    assert_eq!(
+        paths(&answer),
+        [
+            "Gen/Pair.java",
+            "Gen/Twin.java",
+            "gen/Pair.java",
+            "gen/Twin.java"
+        ]
+    );
+    assert!(answer.completeness.is_complete(), "{:?}", reasons(&answer));
+}
+
+#[test]
+fn should_hold_a_file_once_when_the_index_spells_it_in_another_case() {
+    // given: renamed in its case alone, which Git does not see where the filesystem ignores case
+    let world = World::new(&[("A.java", b"class A {}"), ("Foo.java", b"class Foo {}")]);
+    world.tree.remove("m/Foo.java").unwrap();
+    world.tree.write("m/foo.java", b"class Foo {}").unwrap();
+    let mut service = world.service_over(IgnoresCase(world.tree.clone()));
+
+    // when
+    let exact = ask_view(&mut service);
+    let on = world
+        .probe
+        .set_config(&uri(MAIN), "core.ignoreCase", "true");
+    on.unwrap();
+    let ignored = ask_view(&mut service);
+    world.tree.write("m/foo.java", b"BAD").unwrap();
+    let written = ask_view(&mut service);
+
+    // then
+    assert_eq!(paths(&exact), ["A.java", "Foo.java", "foo.java"]);
+    assert_eq!(paths(&ignored), ["A.java", "foo.java"]);
+    assert!(
+        ignored.completeness.is_complete(),
+        "{:?}",
+        reasons(&ignored)
+    );
+    assert_ne!(
+        summary_of(&written, "foo.java"),
+        summary_of(&ignored, "foo.java")
     );
 }
 

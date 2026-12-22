@@ -34,6 +34,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use ignore::Match;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
+use jfl_application::source_tree::NameCase;
 use rustix::fs::{Mode, OFlags};
 use rustix::io::Errno;
 
@@ -57,6 +58,8 @@ const MAX_HELD: u64 = 2 * MAX_BYTES;
 /// find no rules and be listed.
 #[derive(Debug)]
 pub(crate) struct Rules {
+    /// How every pattern is compared.
+    case: NameCase,
     /// `info/exclude`'s, which decide last.
     outermost: Arc<Layer>,
     /// What decides in the root, the first directory entered.
@@ -126,7 +129,7 @@ enum Found {
 }
 
 impl Rules {
-    pub(crate) fn new(root: &Path) -> Self {
+    pub(crate) fn new(root: &Path, case: NameCase) -> Self {
         let held = Arc::default();
         let unknown = AtomicU64::new(0);
         let exclude = common_dir(root).map(|dir| read(&dir.join("info/exclude"), OFlags::empty()));
@@ -135,8 +138,9 @@ impl Rules {
             None => Found::Nothing,
         };
         // Nothing decides after these, so unknown ones hide nothing.
-        let outermost = Layer::of(root, found, None, &held, &unknown);
+        let outermost = Layer::of((root, case), found, None, &held, &unknown);
         Self {
+            case,
             outermost,
             root: OnceLock::new(),
             queued: Mutex::default(),
@@ -166,7 +170,13 @@ impl Rules {
             }
         };
         let outer = self.outer(dir);
-        let layer = Layer::of(dir, found, Some(outer), &self.held, &self.unknown);
+        let layer = Layer::of(
+            (dir, self.case),
+            found,
+            Some(outer),
+            &self.held,
+            &self.unknown,
+        );
         // Set once, by the root.
         self.root.get_or_init(|| Arc::clone(&layer));
         let dir = dir.as_os_str().as_bytes();
@@ -245,9 +255,9 @@ impl Rules {
 }
 
 impl Layer {
-    /// What decides in `dir`, whose rule file gave `found`, inside what `outer` decides.
+    /// What decides in a directory, whose rule file gave `found`, inside what `outer` decides.
     fn of(
-        dir: &Path,
+        (dir, case): (&Path, NameCase),
         found: Found,
         outer: Option<Arc<Self>>,
         held: &Arc<AtomicU64>,
@@ -255,9 +265,8 @@ impl Layer {
     ) -> Arc<Self> {
         let known = match found {
             Found::Nothing => Some((Gitignore::empty(), None)),
-            Found::Text(bytes) => {
-                hold(held, bytes.len()).and_then(|held| Some((patterns(dir, &bytes)?, Some(held))))
-            }
+            Found::Text(bytes) => hold(held, bytes.len())
+                .and_then(|held| Some((patterns(dir, &bytes, case)?, Some(held)))),
             Found::Unknown => None,
         };
         let Some((patterns, held)) = known else {
@@ -297,12 +306,13 @@ fn hold(all: &Arc<AtomicU64>, bytes: usize) -> Option<Held> {
 
 /// The patterns of a rule file's `bytes`, relative to `dir`; `None` when one that could show a file
 /// is not known.
-fn patterns(dir: &Path, bytes: &[u8]) -> Option<Gitignore> {
+fn patterns(dir: &Path, bytes: &[u8], case: NameCase) -> Option<Gitignore> {
     let mut builder = GitignoreBuilder::new(dir);
+    builder.case_insensitive(case == NameCase::Ignored).ok()?;
     let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
     for line in bytes.split(|byte| *byte == b'\n') {
         let line = line.strip_suffix(b"\r").unwrap_or(line);
-        let known = match pattern::read(line) {
+        let known = match pattern::read(line, case) {
             Line::Nothing => true,
             Line::Globs(globs) => globs
                 .iter()

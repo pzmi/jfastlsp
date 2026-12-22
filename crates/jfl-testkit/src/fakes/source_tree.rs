@@ -22,9 +22,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use jfl_application::hints::{HintQueue, HintSink, hint_queue};
 use jfl_application::source_tree::{
     BUILD_FILES, Exclusion, FileStat, FsKind, GitEntry, HintSubject, Links, ListMode, ListedFile,
-    Listing, MTime, ReadBytes, RescanReason, RootsSeen, Skipped, SourceTree, SourceTreeError,
-    Unlisted, UnlistedReason, WatchErrorKind, exclusion, hint_excluded, hinted_path,
-    is_cookie_name, is_git_metadata, is_indexed_file_name, is_other_source_name,
+    Listing, MTime, NameCase, ReadBytes, RescanReason, RootsSeen, Skipped, SourceTree,
+    SourceTreeError, Unlisted, UnlistedReason, WatchErrorKind, exclusion, hint_excluded,
+    hinted_path, is_cookie_name, is_git_metadata, is_indexed_file_name, is_other_source_name,
 };
 use jfl_application::{DirId, RootSeen};
 use jfl_domain::{FileUri, RelPath};
@@ -114,14 +114,21 @@ fn rel(path: &str) -> Option<RelPath> {
     RelPath::new(path).ok()
 }
 
-/// The `.gitignore` patterns in force: (the directory holding the file, its lines).
-type Ignores = Vec<(String, Vec<String>)>;
+/// The `.gitignore` patterns in force: each file's lines, and how names are compared with them.
+struct Ignores {
+    lines: Vec<Vec<String>>,
+    case: NameCase,
+}
 
 fn ignored(ignores: &Ignores, name: &str, is_dir: bool) -> bool {
-    ignores.iter().any(|(_, lines)| {
+    let is_name = |pattern: &str| match ignores.case {
+        NameCase::Exact => pattern == name,
+        NameCase::Ignored => pattern.eq_ignore_ascii_case(name),
+    };
+    ignores.lines.iter().any(|lines| {
         lines.iter().any(|line| match line.strip_suffix('/') {
-            Some(dir_name) => is_dir && dir_name == name,
-            None => line == name,
+            Some(dir_name) => is_dir && is_name(dir_name),
+            None => is_name(line),
         })
     })
 }
@@ -251,6 +258,17 @@ impl FakeSourceTree {
         Self::make_parents(&mut state, path)?;
         state.entries.insert(path.to_owned(), entry);
         Self::hint(&mut state, path);
+        Ok(())
+    }
+
+    /// Gives the file at `path` a second name, `other`: one inode, two links.
+    pub fn hard_link(&self, path: &str, other: &str) -> Result<(), String> {
+        self.write(other, b"")?;
+        self.set_links(path, 2)?;
+        let mut state = self.lock();
+        let file = state.entries.get(path).cloned();
+        let file = file.ok_or_else(|| format!("{path} is not a file"))?;
+        state.entries.insert(String::from(other), file);
         Ok(())
     }
 
@@ -622,12 +640,20 @@ impl FakeSourceTree {
     }
 
     /// The listing, as the adapter's walk would produce it.
-    pub fn list_now(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
+    pub fn list_now(
+        &self,
+        root: &FileUri,
+        mode: ListMode,
+        case: NameCase,
+    ) -> Result<Listing, SourceTreeError> {
         let base = self.base(root)?;
         let mut state = self.lock();
         state.listings = state.listings.saturating_add(1);
         let mut listing = Listing::default();
-        let mut ignores = Ignores::new();
+        let mut ignores = Ignores {
+            lines: Vec::new(),
+            case,
+        };
         walk(&state, &base, &base, &mut ignores, mode, &mut listing);
         listing.sort();
         Ok(listing)
@@ -736,7 +762,7 @@ fn walk(
     if dir != base {
         listing.dirs.extend(under(base, dir));
     }
-    let pushed = gitignore_lines(state, dir).map(|lines| ignores.push((dir.to_owned(), lines)));
+    let pushed = gitignore_lines(state, dir).map(|lines| ignores.lines.push(lines));
     for (key, entry) in children(state, dir) {
         let name = name_of(key);
         if is_git_metadata(name) || ignored(ignores, name, matches!(entry, Entry::Dir { .. })) {
@@ -787,7 +813,7 @@ fn walk(
         }
     }
     if pushed.is_some() {
-        ignores.pop();
+        ignores.lines.pop();
     }
 }
 
@@ -830,7 +856,16 @@ impl SourceTree for FakeSourceTree {
     type Watch = FakeWatch;
 
     async fn list(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
-        self.list_now(root, mode)
+        self.list_now(root, mode, NameCase::Exact)
+    }
+
+    async fn list_matching(
+        &self,
+        root: &FileUri,
+        mode: ListMode,
+        case: NameCase,
+    ) -> Result<Listing, SourceTreeError> {
+        self.list_now(root, mode, case)
     }
 
     async fn read(

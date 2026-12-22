@@ -16,7 +16,8 @@
 //! the cases it should (`repo_probe::tests`).
 
 use jfl_application::{
-    ChangedFiles, GitSnapshot, ObjectId, RepoProbe, RepoProbeError, Worktree, WorktreeKind,
+    ChangedFiles, GitSnapshot, NameCase, ObjectId, RepoProbe, RepoProbeError, Worktree,
+    WorktreeKind,
 };
 use jfl_domain::{FileUri, RelPath};
 
@@ -65,6 +66,9 @@ pub trait Fixture {
     /// `git stash` in `worktree`.
     fn stash(&self, worktree: &str) -> Result<(), String>;
 
+    /// `git config key value` in `worktree`.
+    fn config(&self, worktree: &str, key: &str, value: &str) -> Result<(), String>;
+
     /// `git reset --soft HEAD~1` in `worktree`, or `--hard` with `hard`.
     fn reset(&self, worktree: &str, hard: bool) -> Result<(), String>;
 }
@@ -91,7 +95,7 @@ type Case<F> = fn(&F) -> Result<(), String>;
 
 /// Runs every case; an empty list is a pass.
 pub fn check<F: Factory>(factory: &F) -> Vec<Violation> {
-    let cases: [(&'static str, Case<F::Fixture>); 22] = [
+    let cases: [(&'static str, Case<F::Fixture>); 23] = [
         ("resolves_the_main_worktree", resolves_the_main_worktree),
         (
             "resolves_a_nested_linked_worktree_to_itself",
@@ -116,6 +120,7 @@ pub fn check<F: Factory>(factory: &F) -> Vec<Violation> {
             "snapshot_sees_an_exclude_edit",
             snapshot_sees_an_exclude_edit,
         ),
+        ("says_how_names_are_compared", says_how_names_are_compared),
         (
             "snapshot_of_each_worktree_is_its_own",
             snapshot_of_each_worktree_is_its_own,
@@ -235,6 +240,27 @@ fn snapshot_sees_an_exclude_edit<X: Fixture>(fx: &X) -> Result<(), String> {
     moves(fx, &agent, || {
         fx.write("main/.git/info/exclude", b"generated/\nscratch/\n")
     })
+}
+
+/// `core.ignoreCase` decides how names are compared with ignore patterns (IDX-43): off where nothing
+/// sets it, the repository's for a linked worktree too, and never changed with the stat set still.
+fn says_how_names_are_compared<X: Fixture>(fx: &X) -> Result<(), String> {
+    let main = main_repo(fx)?;
+    fx.add_worktree("main", "main/.claude/worktrees/agent", "agent")?;
+    let agent = worktree(fx, "main/.claude/worktrees/agent")?;
+    fx.config("main", "core.ignoreCase", "false")?;
+    let said = |want: NameCase| {
+        for tree in [&main, &agent] {
+            let said = block_on(fx.probe().name_case(tree));
+            ensure(said == Ok(want), || format!("{want:?}: {said:?}"))?;
+        }
+        Ok(())
+    };
+    said(NameCase::Exact)?;
+    moves(fx, &agent, || fx.config("main", "core.ignoreCase", "true"))?;
+    said(NameCase::Ignored)?;
+    moves(fx, &main, || fx.config("main", "core.ignoreCase", "false"))?;
+    said(NameCase::Exact)
 }
 
 fn resolves_the_main_worktree<X: Fixture>(fx: &X) -> Result<(), String> {
@@ -562,6 +588,8 @@ mod tests {
         NoBranchRef,
         /// Leaves `info/exclude` out of the stat set.
         NoExclude,
+        /// Leaves the configuration out of the stat set.
+        NoConfig,
         /// Rewrites the index on every query, as a `status` taking optional locks does.
         WritesIndex,
         /// Forgets the untracked files.
@@ -618,11 +646,18 @@ mod tests {
             if K::DEFECT == Defect::NoExclude {
                 snapshot.files.retain(|f| f.file != GitFile::Exclude);
             }
+            if K::DEFECT == Defect::NoConfig {
+                snapshot.files.retain(|f| f.file != GitFile::Config);
+            }
             Ok(snapshot)
         }
 
         async fn head_tree(&self, worktree: &Worktree) -> Result<Option<ObjectId>, RepoProbeError> {
             self.fake.head_tree(worktree).await
+        }
+
+        async fn name_case(&self, worktree: &Worktree) -> Result<NameCase, RepoProbeError> {
+            self.fake.name_case(worktree).await
         }
 
         async fn changed_since(
@@ -718,6 +753,10 @@ mod tests {
         fn stash(&self, worktree: &str) -> Result<(), String> {
             self.fake.stash(&self.at(worktree))
         }
+        fn config(&self, worktree: &str, key: &str, value: &str) -> Result<(), String> {
+            self.probe.fake.set_config(&self.uri(worktree), key, value)
+        }
+
         fn reset(&self, worktree: &str, hard: bool) -> Result<(), String> {
             self.fake.reset(&self.at(worktree), hard)
         }
@@ -760,6 +799,7 @@ mod tests {
     kind!(OuterRoot, Defect::OuterRoot);
     kind!(NoBranchRef, Defect::NoBranchRef);
     kind!(NoExclude, Defect::NoExclude);
+    kind!(NoConfig, Defect::NoConfig);
     kind!(WritesIndex, Defect::WritesIndex);
     kind!(NoUntracked, Defect::NoUntracked);
     kind!(EmptyForUnknownBase, Defect::EmptyForUnknownBase);
@@ -820,6 +860,18 @@ mod tests {
 
         // then
         assert_eq!(failed, ["snapshot_sees_an_exclude_edit"]);
+    }
+
+    #[test]
+    fn should_fail_how_names_are_compared_when_the_stat_set_leaves_out_the_configuration() {
+        // given
+        let broken = PhantomData::<NoConfig>;
+
+        // when
+        let failed = failed(broken);
+
+        // then
+        assert_eq!(failed, ["says_how_names_are_compared"]);
     }
 
     #[test]

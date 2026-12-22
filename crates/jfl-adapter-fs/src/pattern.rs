@@ -7,13 +7,21 @@
 //! written again with every literal escaped and every class spelled as the bytes it matches. The
 //! matching stays `ignore`'s, linear in the path whatever the pattern.
 //!
-//! Git's own reading changed once between 2.43 and 2.56, and the installed one may be of either side: a
-//! run of stars right after a plain name (`lib**/x`) crossed directories until 2.52 and is one star since
-//! ([`Part::NameThenDirs`]). The old reading matches all that the new one does, so a line that hides is
-//! read the new way and a `!` line the old way: no Git shows a file that is hidden here.
+//! Git's own reading changed once for good between 2.32, the oldest that jfl takes at its word, and
+//! 2.56, and the installed one may be of either side: a run of stars right after a plain name
+//! (`lib**/x`) crossed directories until 2.52 and is one star since ([`Part::NameThenDirs`]). The old
+//! reading matches all that the new one does, so a line that hides is read the new way and a `!` line
+//! the old way: no Git shows a file that is hidden here.
+//! Git 2.34.0 alone is not followed: there `!a/**/` also shows the files right in the directories it
+//! matches, which 2.34.1 took back as a regression; to list them would undo what every other Git hides.
+//!
+//! With `core.ignoreCase` (IDX-43) `wildmatch` lowers each letter of the path and each plain one of the
+//! pattern, but none behind a `\` or in a class: `\A` and `[A]` then match nothing, and `[!A]` anything.
 //!
 //! Pinned by: `tests/ignores.rs`, against the installed Git, and for both readings whatever Git that is
 //! (`should_hide_only_what_every_git_hides_when_stars_follow_a_name`).
+
+use jfl_application::source_tree::NameCase;
 
 /// What a line of an ignore file says.
 #[derive(Debug)]
@@ -45,8 +53,9 @@ enum Part {
     Class(Box<[bool; 256]>),
 }
 
-/// Reads `line`, given without its line end.
-pub(crate) fn read(line: &[u8]) -> Line {
+/// Reads `line`, given without its line end. With [`NameCase::Ignored`] the globs are for a matcher that
+/// ignores the case of ASCII letters.
+pub(crate) fn read(line: &[u8], case: NameCase) -> Line {
     // Git reads a line as a C string.
     let line = line.split(|byte| *byte == 0).next().unwrap_or_default();
     if line.starts_with(b"#") {
@@ -65,7 +74,7 @@ pub(crate) fn read(line: &[u8]) -> Line {
     let names = !pattern.contains(&b'/');
     let pattern = pattern.strip_prefix(b"/").unwrap_or(pattern);
     let widest = !sign.is_empty();
-    let readings = parts(pattern, names, widest).map_or_else(Vec::new, readings);
+    let readings = parts(pattern, names, widest, case).map_or_else(Vec::new, readings);
     if !readings.iter().all(|parts| matches_a_path(parts)) {
         // Behind the name of a `NameThenDirs` the old Git can match an empty name with the slash it stopped at.
         return if readings.len() > 1 {
@@ -106,8 +115,9 @@ fn trimmed(line: &[u8]) -> &[u8] {
 }
 
 /// The parts of `pattern`, matching what it does in some Git (`widest`) or in every one; `None` when it
-/// can match nothing: a class or an escape that does not end.
-fn parts(pattern: &[u8], names: bool, widest: bool) -> Option<Vec<Part>> {
+/// can match nothing: a class or an escape that does not end, or an escaped capital where case is
+/// ignored.
+fn parts(pattern: &[u8], names: bool, widest: bool, case: NameCase) -> Option<Vec<Part>> {
     let mut parts = Vec::new();
     let mut rest = pattern;
     let mut plain = true;
@@ -121,11 +131,12 @@ fn parts(pattern: &[u8], names: bool, widest: bool) -> Option<Vec<Part>> {
                 rest = after;
                 parts.push(match byte {
                     b'/' => Part::Slash,
+                    b'A'..=b'Z' if case == NameCase::Ignored => return None,
                     byte => Part::Literal(*byte),
                 });
             }
             b'[' => {
-                let (set, after) = class(after)?;
+                let (set, after) = class(after, case)?;
                 rest = after;
                 parts.push(Part::Class(Box::new(set)));
             }
@@ -183,7 +194,8 @@ fn matches_a_path(parts: &[Part]) -> bool {
 /// The bytes the class matches that `after` holds the rest of, behind its `[`, and what follows it.
 /// `None` when it does not end or names no known class of characters: Git then matches nothing. The
 /// same steps as `dowild`'s.
-fn class(after: &[u8]) -> Option<([bool; 256], &[u8])> {
+fn class(after: &[u8], case: NameCase) -> Option<([bool; 256], &[u8])> {
+    let ignored = case == NameCase::Ignored;
     let mut set = [false; 256];
     let mut add = |from: u8, to: u8| {
         for byte in from..=to {
@@ -213,6 +225,13 @@ fn class(after: &[u8]) -> Option<([bool; 256], &[u8])> {
                 }
                 rest = tail;
                 add(from, *to);
+                if ignored {
+                    // A small letter is in the range when its capital is.
+                    (from..=*to)
+                        .filter(u8::is_ascii_uppercase)
+                        .map(|byte| byte.to_ascii_lowercase())
+                        .for_each(|byte| add(byte, byte));
+                }
                 None
             }
             (b'[', _) if rest.starts_with(b":") => {
@@ -220,6 +239,10 @@ fn class(after: &[u8]) -> Option<([bool; 256], &[u8])> {
                 let end = name.iter().position(|byte| *byte == b']')?;
                 match name.get(..end)?.strip_suffix(b":") {
                     Some(class) => {
+                        let class = match class {
+                            b"upper" if ignored => b"alpha",
+                            class => class,
+                        };
                         let holds = named(class)?;
                         (0..=0x7f).filter(holds).for_each(|byte| add(byte, byte));
                         rest = name.get(end.checked_add(1)?..)?;
@@ -239,6 +262,15 @@ fn class(after: &[u8]) -> Option<([bool; 256], &[u8])> {
         if let Some(tail) = rest.strip_prefix(b"]") {
             rest = tail;
             break;
+        }
+    }
+    if ignored {
+        // Git asks with the small letter only.
+        for capital in b'A'..=b'Z' {
+            let small = set.get(usize::from(capital.to_ascii_lowercase())).copied();
+            if let (Some(member), Some(small)) = (set.get_mut(usize::from(capital)), small) {
+                *member = small;
+            }
         }
     }
     for (byte, member) in set.iter_mut().enumerate() {

@@ -12,7 +12,10 @@
 //!    `git pack-refs` moves it there;
 //! 4. the common directory's `info/exclude`: a listing applies its patterns, so an edit changes
 //!    which files a view holds, and no watch covers it (LSP-10);
-//! 5. `$GIT_DIR/index`: staging, checkout, stash and a hard reset rewrite it.
+//! 5. the common directory's `config` and `$GIT_DIR/config.worktree`: where `core.ignoreCase`, which
+//!    decides how those patterns are compared, may change (IDX-43). Not the files they include, nor the
+//!    user's and the system's: jfl does not know where Git finds them;
+//! 6. `$GIT_DIR/index`: staging, checkout, stash and a hard reset rewrite it.
 //!
 //! A repository whose refs are in the reftable format (`HEAD` names [`parse::REFTABLE_MARKER`]) is
 //! refused ([`RepoProbeError::ReftableUnsupported`]): its stacks' `tables.list` would replace 2 and
@@ -102,7 +105,7 @@ fn packed(worktree: &Worktree, name: &str) -> Result<Option<ObjectId>, RepoProbe
 
 /// The stat set of `worktree`.
 pub fn snapshot(worktree: &Worktree) -> Result<GitSnapshot, RepoProbeError> {
-    let mut files = Vec::with_capacity(6);
+    let mut files = Vec::with_capacity(8);
     let head_path = join(&worktree.git_dir, "HEAD")?;
     let (head_stat, regular) = stat(&head_path)?;
     let head = if regular {
@@ -127,6 +130,17 @@ pub fn snapshot(worktree: &Worktree) -> Result<GitSnapshot, RepoProbeError> {
         stat: stat(&exclude)?.0,
         path: exclude,
     });
+    for (dir, name) in [
+        (&worktree.common_dir, "config"),
+        (&worktree.git_dir, "config.worktree"),
+    ] {
+        let config = join(dir, name)?;
+        files.push(GitStat {
+            file: GitFile::Config,
+            stat: stat(&config)?.0,
+            path: config,
+        });
+    }
     let index = join(&worktree.git_dir, "index")?;
     files.push(GitStat {
         file: GitFile::Index,

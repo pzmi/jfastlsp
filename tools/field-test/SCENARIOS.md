@@ -85,7 +85,56 @@ today (jfastlsp's task IDX-30); the number is what we want.
 redone from its parent commit. Two subagents do it: one told to use the LSP tool, one told not to use it.
 Record for each: finished and correct, minutes, tool calls, tokens, and files it missed.
 
-## 4. The report
+## 4. On a Mac (optional)
+
+A Mac's disk takes `Foo.java` and `foo.java` for one file, and keeps an accented letter in either of two
+spellings. jfl has never been checked on one (tasks IDX-43 and IDX-46). One subagent, about ten minutes, in one
+new worktree made as the rules above say; all the files below go in it, in a new directory `jflmac/`, and
+leave with it. **Do not run `git config` to set anything**: every worktree shares that file.
+
+1. **Which Git.** `git config core.ignoreCase` and `git config core.precomposeUnicode`: record both values
+   (`true` is usual). `which -a git`, and for each its `--version`. Then the one the daemon finds: the first `git` on
+   the path that `ps eww -p <pid> | tr ' ' '\n' | grep '^PATH='` prints, with the pid from
+   `pgrep -f "jfl daemon"`. Record its version, whether it is Apple's (`/usr/bin/git`), Homebrew's or another, and whether
+   it is the one your shell runs. Look at nothing else that `ps` prints there: it is the environment.
+2. **The files.** Write `jflmac/Target.java` holding `package jflmac; class JflMacTarget {}`. Then write each file below as
+   `package jflmac; class <a new name> { JflMacTarget t; }`, with a new class name each time:
+   - `jflmac/Plain.java`
+   - `jflmac/own/Keep.java` and `jflmac/own/Other.java`, with `jflmac/own/.gitignore` holding the two lines `*.java` and
+     `!keep.java`
+   - `jflmac/Gone/G.java`, with `jflmac/.gitignore` holding `gone/`
+3. **Compare.** "Git's list" is `git ls-files -co --exclude-standard 'jflmac/*.java'` without `Target.java`; "jfl's list" is
+   the files that `findReferences` on `JflMacTarget` in `Target.java` gives. They must be the same: with
+   `core.ignoreCase` true, `Plain.java` and `own/Keep.java`. Record what only one of them has. Then the project itself:
+   take 30 files spread over `git ls-files -co --exclude-standard '*.java'`, ask `workspaceSymbol` for the class
+   each is named after, and record how many jfl has at that path. One more: ask `hover` in `Plain.java` with the path
+   written `plain.java`, and record what comes back (no answer is expected today).
+4. **A rename in case only.** `mv jflmac/Plain.java jflmac/plain.java`, then ask for the references again at once and
+   once more after five seconds. The file must be there once each time, not twice and not missing. Do the same for a
+   tracked class of the project with a few uses, renamed with plain `mv` (not `git mv`): `workspaceSymbol` must
+   give it once.
+5. **Accented names.** Python writes the exact spelling, so make them with it:
+
+   ```bash
+   python3 - <<'PY'
+   import os, unicodedata
+   for form in ("NFC", "NFD"):
+       d = f"jflmac/accents{form}"
+       os.makedirs(d)
+       name = unicodedata.normalize(form, "\u00c9t\u00e9")
+       open(f"{d}/{name}.java", "w").write(f"package jflmac; class JflMac{form} {{ JflMacTarget t; }}\n")
+       rule = unicodedata.normalize("NFC", "!\u00c9t\u00e9.java")
+       open(f"{d}/.gitignore", "w").write(f"*.java\n{rule}\n")
+   PY
+   ```
+
+   Compare the two lists again, by directory. Then `git add -f jflmac/accentsNFC jflmac/accentsNFD` and compare once
+   more. Record for each of the two directories and each time: in both lists, only in Git's, only in jfl's, or twice
+   in jfl's. Only in Git's while `hover` on `JflMacTarget` says `complete` is the finding that matters most.
+
+Remove the worktree with `git worktree remove --force`, as the rules say. Nothing was committed.
+
+## 5. The report
 
 Write `~/jfl-field-test/report.md`, following the rules above:
 
@@ -95,7 +144,8 @@ Write `~/jfl-field-test/report.md`, following the rules above:
 4. **Wrong answers first**: anything jfl got wrong, most of all an answer marked `complete` that missed
    something, or a path from another worktree. Describe the kind of code, not the code.
 5. What helped, what got in the way, and when you went back to `rg`.
-6. Anything not run, and why.
+6. The Mac section's numbers and yes/no answers, if it was run.
+7. Anything not run, and why.
 
 Then remove your worktrees, check that `git worktree list` shows what it did before you started, and show
 the person the report. Sending it anywhere is their decision.

@@ -18,8 +18,8 @@ use std::time::Duration;
 
 use jfl_application::RootFate;
 use jfl_application::source_tree::{
-    Exclusion, FileStat, FsKind, Hint, Hints, Links, ListMode, Listing, RescanReason, Skipped,
-    SourceTree, SourceTreeError, UnlistedReason, cookie_name,
+    Exclusion, FileStat, FsKind, Hint, Hints, Links, ListMode, Listing, NameCase, RescanReason,
+    Skipped, SourceTree, SourceTreeError, UnlistedReason, cookie_name,
 };
 use jfl_domain::{FileUri, RelPath};
 
@@ -111,7 +111,7 @@ pub fn check<F: Factory>(factory: &F) -> Vec<Violation> {
 
 /// Runs every case, waiting at most `hint_deadline` for each awaited hint.
 pub fn check_with<F: Factory>(factory: &F, hint_deadline: Duration) -> Vec<Violation> {
-    let cases: [(&'static str, Run<F>); 33] = [
+    let cases: [(&'static str, Run<F>); 34] = [
         ("lists_java_files_once", Run::Plain(lists_java_files_once)),
         (
             "counts_other_jvm_sources",
@@ -126,6 +126,10 @@ pub fn check_with<F: Factory>(factory: &F, hint_deadline: Duration) -> Vec<Viola
         ("skips_agent_worktrees", Run::Plain(skips_agent_worktrees)),
         ("skips_build_output", Run::Plain(skips_build_output)),
         ("honours_gitignore", Run::Plain(honours_gitignore)),
+        (
+            "honours_gitignore_without_case",
+            Run::Plain(honours_gitignore_without_case),
+        ),
         ("never_follows_a_link", Run::Plain(never_follows_a_link)),
         (
             "reports_a_non_utf8_name",
@@ -410,6 +414,29 @@ fn honours_gitignore<F: Factory>(factory: &F, _: Duration) -> Result<(), String>
     fx.write("c/Local.java", b"class Local {}")?;
     let listing = list(&fx, ListMode::Paths)?;
     expect_files(&listing, &["a/Keep.java", "c/Local.java"])
+}
+
+fn honours_gitignore_without_case<F: Factory>(factory: &F, _: Duration) -> Result<(), String> {
+    let fx = factory.fixture(ROOMY)?;
+    fx.write(".gitignore", b"build/\nskip.java\n")?;
+    fx.write("Build/B.java", b"class B {}")?;
+    fx.write("a/Skip.java", b"class Skip {}")?;
+    fx.write("a/Keep.java", b"class Keep {}")?;
+    for (case, want) in [
+        (
+            NameCase::Exact,
+            &["Build/B.java", "a/Keep.java", "a/Skip.java"][..],
+        ),
+        (NameCase::Ignored, &["a/Keep.java"]),
+    ] {
+        let listing = block_on(fx.tree().list_matching(fx.root(), ListMode::Paths, case));
+        let listing = listing.map_err(|e| format!("list failed: {e}"))?;
+        expect_files(&listing, want).map_err(|e| format!("{case:?}: {e}"))?;
+        if listing.unlisted_count != 0 {
+            return Err(format!("{case:?}: a gap: {:?}", listing.unlisted));
+        }
+    }
+    Ok(())
 }
 
 fn never_follows_a_link<F: Factory>(factory: &F, _: Duration) -> Result<(), String> {
@@ -1407,6 +1434,24 @@ mod tests {
             ) -> Result<Listing, SourceTreeError> {
                 self.0.list(root, mode).await
             }
+            async fn list_matching(
+                &self,
+                root: &FileUri,
+                mode: ListMode,
+                case: NameCase,
+            ) -> Result<Listing, SourceTreeError> {
+                self.0.list_matching(root, mode, case).await
+            }
+        };
+        // `list`, for one whose `list_matching` is its own.
+        (exact) => {
+            async fn list(
+                &self,
+                root: &FileUri,
+                mode: ListMode,
+            ) -> Result<Listing, SourceTreeError> {
+                self.list_matching(root, mode, NameCase::Exact).await
+            }
         };
         (read) => {
             async fn read(
@@ -1466,11 +1511,13 @@ mod tests {
         delegate!(read);
         delegate!(stat);
         delegate!(watch);
-        async fn list(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
-            let mut listing = self.0.list(root, mode).await?;
+        delegate!(exact);
+        async fn list_matching(&self, root: &FileUri, mode: ListMode, case: NameCase)
+            -> Result<Listing, SourceTreeError> {
+            let mut listing = self.0.list_matching(root, mode, case).await?;
             for skip in core::mem::take(&mut listing.skipped) {
                 let Ok(sub) = root.join(&skip.path) else { continue };
-                if let Ok(inner) = self.0.list(&sub, mode).await {
+                if let Ok(inner) = self.0.list_matching(&sub, mode, case).await {
                     for mut file in inner.files {
                         if let Ok(path) = skip.path.join(&file.path) {
                             file.path = path;
@@ -1489,8 +1536,10 @@ mod tests {
         delegate!(read);
         delegate!(stat);
         delegate!(watch);
-        async fn list(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
-            let mut listing = self.0.list(root, mode).await?;
+        delegate!(exact);
+        async fn list_matching(&self, root: &FileUri, mode: ListMode, case: NameCase)
+            -> Result<Listing, SourceTreeError> {
+            let mut listing = self.0.list_matching(root, mode, case).await?;
             listing.unlisted.clear();
             listing.unlisted_count = 0;
             Ok(listing)
@@ -1502,10 +1551,24 @@ mod tests {
         delegate!(read);
         delegate!(stat);
         delegate!(watch);
-        async fn list(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
-            let mut listing = self.0.list(root, mode).await?;
+        delegate!(exact);
+        async fn list_matching(&self, root: &FileUri, mode: ListMode, case: NameCase)
+            -> Result<Listing, SourceTreeError> {
+            let mut listing = self.0.list_matching(root, mode, case).await?;
             listing.linked_ignores.clear();
             Ok(listing)
+        }
+    });
+
+    // Lists as if case always counted, without saying so.
+    broken!(NeverIgnoresCase {
+        delegate!(read);
+        delegate!(stat);
+        delegate!(watch);
+        delegate!(exact);
+        async fn list_matching(&self, root: &FileUri, mode: ListMode, _: NameCase)
+            -> Result<Listing, SourceTreeError> {
+            self.0.list_matching(root, mode, NameCase::Exact).await
         }
     });
 
@@ -1514,8 +1577,10 @@ mod tests {
         delegate!(read);
         delegate!(stat);
         delegate!(watch);
-        async fn list(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
-            let mut listing = self.0.list(root, mode).await?;
+        delegate!(exact);
+        async fn list_matching(&self, root: &FileUri, mode: ListMode, case: NameCase)
+            -> Result<Listing, SourceTreeError> {
+            let mut listing = self.0.list_matching(root, mode, case).await?;
             listing.other.clear();
             listing.other_count = 0;
             Ok(listing)
@@ -1790,8 +1855,14 @@ mod tests {
         ) -> Vec<Result<Option<FileStat>, SourceTreeError>> {
             self.0.stat_batch(root, paths, links).await
         }
-        async fn list(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
-            self.0.list(root, mode).await
+        delegate!(exact);
+        async fn list_matching(
+            &self,
+            root: &FileUri,
+            mode: ListMode,
+            case: NameCase,
+        ) -> Result<Listing, SourceTreeError> {
+            self.0.list_matching(root, mode, case).await
         }
         async fn read(
             &self,
@@ -2043,8 +2114,14 @@ mod tests {
         ) -> Vec<Result<Option<FileStat>, SourceTreeError>> {
             self.fake.stat_batch(root, paths, links).await
         }
-        async fn list(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
-            self.fake.list(root, mode).await
+        delegate!(exact);
+        async fn list_matching(
+            &self,
+            root: &FileUri,
+            mode: ListMode,
+            case: NameCase,
+        ) -> Result<Listing, SourceTreeError> {
+            self.fake.list_matching(root, mode, case).await
         }
         async fn read(
             &self,
@@ -2404,6 +2481,18 @@ mod tests {
 
         // then
         assert_eq!(failed, ["takes_no_rule_from_a_linked_gitignore"]);
+    }
+
+    #[test]
+    fn should_fail_the_gitignore_without_case_when_case_always_counts() {
+        // given
+        let suite_on_broken = || run::<NeverIgnoresCase>();
+
+        // when
+        let failed = suite_on_broken();
+
+        // then
+        assert_eq!(failed, ["honours_gitignore_without_case"]);
     }
 
     #[test]

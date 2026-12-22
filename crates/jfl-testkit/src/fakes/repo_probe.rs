@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use jfl_application::source_tree::{MTime, is_other_source_name};
 use jfl_application::{
-    ChangedFiles, GitFile, GitSnapshot, GitStat, GitStep, HeadState, ObjectId, RepoProbe,
+    ChangedFiles, GitFile, GitSnapshot, GitStat, GitStep, HeadState, NameCase, ObjectId, RepoProbe,
     RepoProbeError, StatRecord, TrackedFiles, Worktree, WorktreeKind,
 };
 use jfl_domain::{FileUri, RelPath};
@@ -40,6 +40,12 @@ struct Repo {
     ref_written: BTreeMap<String, u64>,
     /// The logical time its `info/exclude` was last written, if it was.
     exclude_written: Option<u64>,
+    /// The logical time its `config` was last written, if it was.
+    config_written: Option<u64>,
+    /// What that says of `core.ignoreCase`.
+    names_ignore_case: bool,
+    /// The branch on which it says so whatever that is ([`FakeRepoProbe::ignore_case_on`]).
+    names_ignore_case_on: Option<String>,
 }
 
 #[derive(Debug)]
@@ -60,6 +66,10 @@ struct Model {
     failure: Option<RepoProbeError>,
     /// Whether it is a Git older than 2.32 ([`FakeRepoProbe::follow_linked_ignores`]).
     follows_linked_ignores: bool,
+    /// Whether `git config` fails ([`FakeRepoProbe::refuse_name_case`]).
+    refuses_name_case: bool,
+    /// How often it was asked ([`FakeRepoProbe::name_case_asked`]).
+    name_case_asked: u64,
     repos: Vec<Repo>,
     trees: Vec<Tree>,
     /// Every distinct tree content, by id.
@@ -254,6 +264,58 @@ impl FakeRepoProbe {
     /// model does not).
     pub fn follow_linked_ignores(&self, follow: bool) {
         self.model().follows_linked_ignores = follow;
+    }
+
+    /// `git config <key> <value>` in the repository of `worktree`: only `core.ignoreCase` says anything,
+    /// and any other moves the configuration's stat.
+    pub fn set_config(&self, worktree: &FileUri, key: &str, value: &str) -> Result<(), String> {
+        let mut model = self.model();
+        let now = model.tick();
+        let at = model.tree_at(worktree)?;
+        let repo = model.trees.get(at).map(|t| t.repo);
+        let repo = repo.and_then(|at| model.repos.get_mut(at));
+        let repo = repo.ok_or("no such repository")?;
+        repo.config_written = Some(now);
+        if key == "core.ignoreCase" {
+            repo.names_ignore_case = value == "true";
+        }
+        Ok(())
+    }
+
+    /// Turns `core.ignoreCase` on in the configuration within the clock tick of its last write: its stat
+    /// stays what it was.
+    pub fn ignore_case_unseen(&self, worktree: &FileUri) -> Result<(), String> {
+        let mut model = self.model();
+        let at = model.tree_at(worktree)?;
+        let repo = model.trees.get(at).map(|t| t.repo);
+        let repo = repo.and_then(|at| model.repos.get_mut(at));
+        repo.ok_or("no such repository")?.names_ignore_case = true;
+        Ok(())
+    }
+
+    /// Has the configuration include one that sets `core.ignoreCase` while `branch` is checked out
+    /// (`includeIf "onbranch:…"`).
+    pub fn ignore_case_on(&self, worktree: &FileUri, branch: &str) -> Result<(), String> {
+        let mut model = self.model();
+        let now = model.tick();
+        let at = model.tree_at(worktree)?;
+        let repo = model.trees.get(at).map(|t| t.repo);
+        let repo = repo.and_then(|at| model.repos.get_mut(at));
+        let repo = repo.ok_or("no such repository")?;
+        repo.config_written = Some(now);
+        repo.names_ignore_case_on = Some(String::from(branch));
+        Ok(())
+    }
+
+    /// Makes [`RepoProbe::name_case`] fail, or not (a new model does not).
+    pub fn refuse_name_case(&self, refuse: bool) {
+        self.model().refuses_name_case = refuse;
+    }
+
+    /// How many times [`RepoProbe::name_case`] was asked.
+    #[must_use]
+    pub fn name_case_asked(&self) -> u64 {
+        self.model().name_case_asked
     }
 
     fn failure(&self) -> Result<(), RepoProbeError> {
@@ -552,6 +614,11 @@ impl FakeRepoProbe {
                         stat: repo.exclude_written.map(stat_at),
                     },
                     GitStat {
+                        file: GitFile::Config,
+                        path: path(&tree.worktree.common_dir, "config")?,
+                        stat: repo.config_written.map(stat_at),
+                    },
+                    GitStat {
                         file: GitFile::Index,
                         path: path(&tree.worktree.git_dir, "index")?,
                         stat: Some(stat_at(tree.index_written)),
@@ -679,6 +746,26 @@ impl RepoProbe for FakeRepoProbe {
     async fn follows_linked_ignores(&self, _: &Worktree) -> Result<bool, RepoProbeError> {
         self.failure()?;
         Ok(self.model().follows_linked_ignores)
+    }
+
+    async fn name_case(&self, worktree: &Worktree) -> Result<NameCase, RepoProbeError> {
+        self.failure()?;
+        let mut model = self.model();
+        model.name_case_asked = model.name_case_asked.saturating_add(1);
+        if model.refuses_name_case {
+            return Err(RepoProbeError::Deadline(GitStep::Config));
+        }
+        let at = model.tree_at(&worktree.root);
+        let at = at.map_err(|_| RepoProbeError::NotAWorktree)?;
+        let tree = model.trees.get(at).ok_or(RepoProbeError::NotAWorktree)?;
+        let repo = model.repos.get(tree.repo);
+        let repo = repo.ok_or(RepoProbeError::NotAWorktree)?;
+        let on = repo.names_ignore_case_on.as_ref() == Some(&tree.branch);
+        Ok(if repo.names_ignore_case || on {
+            NameCase::Ignored
+        } else {
+            NameCase::Exact
+        })
     }
 }
 

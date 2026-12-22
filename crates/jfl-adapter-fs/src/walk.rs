@@ -36,8 +36,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use ignore::{DirEntry, ParallelVisitor, ParallelVisitorBuilder, WalkBuilder, WalkState};
 use jfl_application::languages::indexed_language_of_bytes;
 use jfl_application::source_tree::{
-    BUILD_FILES, Exclusion, GitEntry, GitMarker, ListMode, ListedFile, Listing, Skipped, Unlisted,
-    UnlistedReason, exclusion, is_git_metadata, is_other_source_name, nested_root,
+    BUILD_FILES, Exclusion, GitEntry, GitMarker, ListMode, ListedFile, Listing, NameCase, Skipped,
+    Unlisted, UnlistedReason, exclusion, is_git_metadata, is_other_source_name, nested_root,
 };
 use jfl_domain::RelPath;
 
@@ -46,13 +46,13 @@ use crate::file::file_stat;
 use crate::rules::{IgnoreFile, Rules};
 
 /// Lists the `.java` files under `root`, a directory, and counts the other JVM languages' sources
-/// and build scripts beside them.
+/// and build scripts beside them; `case` is how names are compared with ignore patterns.
 ///
 /// Pinned by the `source_tree` contract suite (`tests/contract.rs`), `tests/worktrees.rs` and
 /// `tests/symlinks.rs`.
 #[must_use]
-pub fn list(root: &Path, mode: ListMode, config: &FsConfig) -> Listing {
-    list_on(root, mode, config, device_of)
+pub fn list(root: &Path, mode: ListMode, case: NameCase, config: &FsConfig) -> Listing {
+    list_on(root, mode, case, config, device_of)
 }
 
 /// The device `path` lives on, links not followed.
@@ -70,10 +70,11 @@ fn device_of(path: &Path) -> Option<u64> {
 pub fn list_on(
     root: &Path,
     mode: ListMode,
+    case: NameCase,
     config: &FsConfig,
     device: fn(&Path) -> Option<u64>,
 ) -> Listing {
-    let mut listing = walk(root, mode, config, device);
+    let mut listing = walk(root, mode, case, config, device);
     #[cfg(target_os = "linux")]
     mounted_files(root, device(root), &mut listing);
     listing.sort();
@@ -84,10 +85,11 @@ pub fn list_on(
 fn walk(
     root: &Path,
     mode: ListMode,
+    case: NameCase,
     config: &FsConfig,
     device: fn(&Path) -> Option<u64>,
 ) -> Listing {
-    let rules = Arc::new(Rules::new(root));
+    let rules = Arc::new(Rules::new(root, case));
     let skipped: Arc<Mutex<Vec<Skipped>>> = Arc::default();
     let crossed: Arc<Mutex<Vec<Option<RelPath>>>> = Arc::default();
     let root_device = device(root);
@@ -118,7 +120,7 @@ fn walk(
                 .push(relative(&filter_root, entry.path()).ok());
             return false;
         }
-        let keep = keep(entry, &filter_root, &filter_skipped);
+        let keep = keep(entry, &filter_root, case, &filter_skipped);
         if keep && is_dir {
             filter_rules.queue(entry.path());
         }
@@ -339,12 +341,16 @@ fn inside_excluded(root: &Path, dir: &Path) -> bool {
 }
 
 /// `filter_entry`: whether the walker yields `entry` and, for a directory, reads it.
-fn keep(entry: &DirEntry, root: &Path, skipped: &Mutex<Vec<Skipped>>) -> bool {
+fn keep(entry: &DirEntry, root: &Path, case: NameCase, skipped: &Mutex<Vec<Skipped>>) -> bool {
     if entry.depth() == 0 {
         return true;
     }
     let name = entry.file_name();
-    if name.to_str().is_some_and(is_git_metadata) {
+    let is_git = |name: &str| match case {
+        NameCase::Exact => is_git_metadata(name),
+        NameCase::Ignored => is_git_metadata(&name.to_ascii_lowercase()),
+    };
+    if name.to_str().is_some_and(is_git) {
         return false;
     }
     let Some(file_type) = entry.file_type() else {

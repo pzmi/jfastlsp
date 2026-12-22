@@ -93,6 +93,10 @@ impl Fixture for Real {
             .map(drop)
     }
 
+    fn config(&self, worktree: &str, key: &str, value: &str) -> Result<(), String> {
+        self.repo(worktree).git(&["config", key, value]).map(drop)
+    }
+
     fn reset(&self, worktree: &str, hard: bool) -> Result<(), String> {
         let mode = if hard { "--hard" } else { "--soft" };
         self.repo(worktree)

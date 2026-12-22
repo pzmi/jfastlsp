@@ -124,6 +124,8 @@ CLI carrier), **SEM-07** (M4),
 | IDX-39 | Nothing behind a symbolic link is in a view, however its path was found (blocks IDX-32, which found it) | LSP-10 | deep | S |  | any |
 | IDX-41 | A `.gitignore` that is a symbolic link hides nothing Git shows (blocks LSP-06; IDX-39's review) | IDX-39 | deep | S |  | any |
 | IDX-42 | A line of a `.gitignore` means what it means to Git: braces, `***`, odd classes (blocks LSP-06; IDX-41's review) | IDX-41 | deep | S |  | any |
+| IDX-43 | Ignore rules compare names as `core.ignoreCase` says, macOS's default (blocks LSP-06; IDX-42's review) | IDX-42 | deep | S |  | any |
+| IDX-46 | Names whose Unicode form differs between disk, index and ignore rules, on macOS (after M1; IDX-43's review) | IDX-43, LSP-06 | deep | S |  | any |
 | IDX-34 | `complete` in a repository that also has Kotlin (after M1) | IDX-16, LSP-06 | deep | M |  | any |
 | IDX-36 | Compact summaries in memory, one block each (the memory lane, with IDX-23) | IDX-23 | deep | M |  | IDX-13 |
 | IDX-37 | Flat name tables (the memory lane) | IDX-36 | deep | M |  | IDX-13, IDX-14 |
@@ -139,7 +141,7 @@ CLI carrier), **SEM-07** (M4),
 | LSP-10 | `workspace/symbol` without a rescan of the worktree on every request (over plan §1.7, LSP-06) | LSP-03 | deep | S |  | any |
 | LSP-11 | Say in hover why the reference counts are incomplete (blocks LSP-06; EVAL-13) | LSP-03 | standard | S |  | any |
 | LSP-12 | Answer for a declaration inside a body, now a null hover and null references (after M1) | LSP-11, LSP-06 | standard | M |  | any |
-| LSP-06 | M1 gate suite and the blocking bench gate | BENCH-04, LSP-03, LSP-04, LSP-05, LSP-07, LSP-11, IDX-19, IDX-21, IDX-22, IDX-30, IDX-32, IDX-41, IDX-42 | deep | M | ⛳ | — |
+| LSP-06 | M1 gate suite and the blocking bench gate | BENCH-04, LSP-03, LSP-04, LSP-05, LSP-07, LSP-11, IDX-19, IDX-21, IDX-22, IDX-30, IDX-32, IDX-41, IDX-42, IDX-43 | deep | M | ⛳ | — |
 | IDX-13 | `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls`, in two steps | LSP-06 | standard | L |  | IDX-23, IDX-36, IDX-37, IDX-38 |
 | IDX-14 | CLI plugin, skill, `AGENTS.md` and cloud setup | IDX-13 | standard | M |  | — |
 | IDX-15 | M2 gate: the CLI carrier | IDX-14 | standard | M | ⛳ | — |
@@ -4638,11 +4640,14 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   Git left out. The matching stays `ignore`'s, on every tree: there is no second path for odd lines.
   - A line no glob is known for (part of a character outside ASCII in a class, `lib**//x`) hides nothing, and
     when it starts with `!` nothing is hidden below its directory: the listing holds more, never less.
-  - **One pattern changed its meaning in Git 2.52** (the only such change from 2.43 to 2.56.1, by a diff of `dir.c`,
-    `wildmatch.c` and `ctype.c`; found by CI, whose Git is 2.56.1): stars right after a plain name, `lib**/x`, were
+  - **One pattern changed its meaning in Git 2.52** (the only such change that lasted from 2.32 to 2.56.1, by a diff of
+    `dir.c`, `wildmatch.c` and `ctype.c`; found by CI, whose Git is 2.56.1): stars right after a plain name, `lib**/x`, were
     `lib` and then `**/x`, and are `lib*/x` since (the slash escaped or not). The old way matches all that the new one does. So a line that
     hides is read the new way and a `!` line the old way, whichever Git is installed: a file on which they
     differ is listed, more than one of them shows. No version is asked for.
+  - **Git 2.34.0 alone is not followed** (IDX-43): there a pattern with a `/` at its end is tried on files too when
+    the directory they are in matches, so `!a/**/` shows files that every other Git hides. 2.34.1 took it back
+    as a regression. With that one release such a file is missing from a complete answer.
   - **Differential against Git 2.43.0 and 2.56.1**, the same trees with such runs of stars often among the
     pieces: 5,700 trees, 3,900 of them of odd pieces, hide no file that either Git shows.
   - **Differential against Git 2.43.0**, random trees of 25 directories, each with its own
@@ -4651,7 +4656,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - **Cost:** none measured: `walk` on `jfl-instructions small` 40.05 M for 39.96 M, `open` 7.762 G as before; a
     listing of medium 30.7 ms for 30.8 (median of 420, 4 threads).
 - **Left:** `core.ignoreCase`, Git's default on macOS, is not read. A line that hides more there only shows more
-  here, but `!keep.java` shows `Keep.java` again in Git and not here. Needs a card.
+  here, but `!keep.java` shows `Keep.java` again in Git and not here: IDX-43.
 - **Reuse considered:** escaping only the braces for `ignore`: leaves `***`, classes and escapes wrong.
   `gix-glob`, a port of `wildmatch`: new dependencies, and each pattern tried in turn for each path. `git ls-files --others`: IDX-41.
 - **Accept:**
@@ -4663,6 +4668,87 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [x] the differential shows nothing hidden, the odd patterns included
   - [x] both long runs of the change fuzzer, linked ignore files in them: nothing wrong, nothing stuck
 - **Impact:** `complete=true` no longer leaves out a file Git shows because of how a pattern is written.
+
+#### IDX-43: Ignore rules compare names as `core.ignoreCase` says
+- **Depends on:** IDX-42. **Blocks:** LSP-06. **Model:** deep. **Size:** S. **Parallel with:** any.
+- **Cites:** plan §2.1, §4.2, §4.3, §11; ADR 0014; IDX-42's "Left".
+- **Why:** `git init` sets `core.ignoreCase` where the filesystem ignores case, so on nearly every Mac. Git then
+  shows `Keep.java` again for `!keep.java`; jfl compared case and left it out under `complete=true`.
+- **Scope:** as Git does with the setting on, and exactly as before without it. Tests on Linux with the setting
+  forced; no case-insensitive filesystem in the tests.
+- **As built (2026-12-22):**
+  - **Matching** (`crates/jfl-adapter-fs/src/pattern.rs`): `ignore`'s matcher without case, and the lines read by
+    `wildmatch`'s rules for it, odd ones included: `\A` and `[A]` match nothing, `[!A]` anything. Only ASCII
+    letters are folded, as in Git. `.GIT` is then Git's own directory too.
+  - **The setting** is `git config --type=bool --get core.ignoreCase` in the worktree, and unlike every other Git command
+    of the daemon it reads the user's and the system's configuration: Git obeys them, and `git config` runs
+    nothing they name. Set nowhere is off, as Git has it. The daemon inherits `XDG_CONFIG_HOME` for it.
+  - **When Git does not say** (a failure, a value that is no boolean) neither way is safe: each hides a file the
+    other shows (`*.java` and `!keep.java`; `keep.java` alone). The view has a gap, no answer is complete, and Git is
+    asked again at the next request.
+    A `git config` that hangs is waited for once in each request.
+  - **Under an open view:** the repository's `config` and `config.worktree` are stat'ed with `HEAD` before each pin. When
+    one of the three moved, Git is asked again, and only another answer makes a rescan: a branch that gets an
+    upstream costs one `git config`, not a listing. `HEAD` counts because `includeIf "onbranch:…"` makes a checkout
+    change the setting while no configuration file moves (the review reproduced a wrong complete).
+  - **Case elsewhere, by reading.** Fixed: a file renamed in its case alone, whose old name the index keeps, was in
+    the view under both names, every declaration in it twice (the same inode and one name proves it is one
+    file); the end of a `Pom.xml`, which macOS finds as `pom.xml`, was not hinted, so the `build/` beside it stayed out.
+  - **Every Git from 2.32 treats the setting alike:** off when unset, read as a boolean, and used in the same places
+    (`fspathcmp`, `fnmatch_icase_mem`, the lookups in the index), by the sources of 2.32 to 2.56.1.
+  - **Differential against Git 2.32.0, 2.39.0, 2.43.0 and 2.56.1**: 1,500 random trees with the setting on and 1,500
+    without, 900 of each of odd pieces, hide no file any of the four shows.
+  - **Cost:** without the setting none in the walk (`walk` on `jfl-instructions small` 40.08 M for 40.05 M, `open`
+    7.762 G as before) and one `git config`, 2 ms, when a view opens. With it a listing of medium took 49.5 ms for
+    47.2 (small 13.9 for 12.9, large 199 for 193; median, 4 threads, a busy machine) and holds the same files.
+    Twelve 256 KiB ignore files take 311 MB at the peak for 277.
+- **Left:**
+  - Nothing of this ran on macOS or on a filesystem that ignores case.
+  - A change of the setting in the user's or the system's file, or in a file the repository's includes, is seen
+    when the repository's own `config` or `HEAD` next moves or the view opens again.
+  - `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `GIT_CONFIG_COUNT` and their like, exported in the user's shell,
+    steer the Git they run and not the daemon's.
+  - A request that spells its file in another case than the disk names a file the view does not hold.
+  - `Build/` beside a `pom.xml` and `.Claude/Worktrees` are not left out by name: more is listed, never less.
+  - Names outside ASCII on macOS. APFS ignores their case too, which Git's rules do not. And it finds a name in either
+    Unicode form, while Git there reads each name composed (`core.precomposeUnicode`) before its rules see it and jfl
+    compares the bytes of the disk: a file can be in the view twice, or be missing from a complete answer. Older than
+    this card: IDX-46.
+- **Reuse considered:** `GitignoreBuilder::case_insensitive` is what matches. Reading `.git/config` here: includes,
+  conditions and precedence are Git's own; one spawn per view is cheaper than being wrong.
+- **Accept:**
+  - [x] 34 lines that depend on case and IDX-42's odd ones list what the installed Git lists, the setting on and
+    off (`crates/jfl-adapter-fs/tests/ignores.rs::should_list_what_git_lists_when_the_repository_ignores_case`)
+  - [x] through the daemon, each answer after the setting is turned on or off is what Git shows, and complete
+    (`crates/jfl-composition/tests/m1_gate.rs::should_answer_with_what_git_shows_when_core_ignore_case_is_turned_on_and_off`)
+  - [x] the system's, the user's, the repository's and the worktree's setting, in Git's order (`jfl-adapter-git`'s `tests/hardening.rs`)
+  - [x] Git asked once per view and once per change of its configuration; no answer complete when it does not say
+    (`jfl-application`'s `tests/view_service.rs`)
+- **Impact:** `complete=true` no longer leaves out a file Git shows where Git ignores case, macOS's default.
+
+#### IDX-46: Names whose Unicode form differs between disk, index and ignore rules
+- **Depends on:** IDX-43, LSP-06 (after M1). **Model:** deep. **Size:** S. **Parallel with:** any.
+- **Cites:** plan §2.1, §4.2, §4.3; ADR 0014; IDX-43's review, finding 3.
+- **Why:** `É` is one character (composed, NFC) or `E` and an accent (decomposed, NFD). APFS keeps the form a file was
+  made with and finds it by either. Git on macOS is built with `PRECOMPOSE_UNICODE`, sets
+  `core.precomposeUnicode` at `git init` where the disk does that, and its `readdir` then gives composed names, which are what
+  its ignore rules and its index see (`compat/precompose_utf8.c`). jfl compares the bytes the disk gives. So with
+  `*.java` and a composed `!É.java`, and the file on disk decomposed, Git shows the file and jfl leaves it out under
+  `complete=true`. And a file decomposed on disk and composed in the index is in the view under both names.
+  Found by reading, on no Mac: whether it happens, and how, is the first thing to check.
+- **Step 1, on a Mac:** section 4 of `tools/field-test/SCENARIOS.md`, its part 5, which makes a file in each form under
+  such rules and compares jfl with `git ls-files`, before and after `git add`. Then the same with
+  `git -c core.precomposeUnicode=false ls-files -co --exclude-standard`, which says what an unset one means.
+- **Step 2, by what it shows:** where the setting is on, compose a name before it is matched and before it is compared
+  with the index; or, smaller, count a gap for each listed name that is not composed. The path in an answer stays
+  the disk's. The setting is asked as `core.ignoreCase` is (`RepoProbe::name_case`), and its default is Git's.
+- **Not on Linux:** Git there compares bytes whatever the setting, as jfl does.
+- **Reuse considered:** `unicode-normalization` or `icu_normalizer` for composing: a new dependency, weighed against the gap.
+- **Accept:**
+  - [ ] step 1's lists, by count, in this card, with the macOS and Git versions
+  - [ ] on that Mac no file that Git shows is missing from a complete answer, and none is there twice
+  - [ ] the matching's test runs on Linux too, over names given in both forms; one on APFS in `macos.yml`
+- **Impact:** `complete=true` holds on macOS for accented file and directory names.
 
 #### IDX-34: `complete` in a repository that also has Kotlin
 - **Depends on:** IDX-16, LSP-06 (after M1, unless intake finds it small). **Model:** deep. **Size:** M.
@@ -5443,7 +5529,7 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
 - **Impact:** hover and references over LSP; perhaps a protocol minor.
 
 #### LSP-06: ⛳ M1 gate suite and the blocking bench gate
-- **Depends on:** BENCH-04 (the workflow, its runner class and its history; found missing 2026-12-22), LSP-03, LSP-04, LSP-05, LSP-07, IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), IDX-22 (a mount inside a watched view, a known `complete=true` hole, orchestrator 2026-12-21), IDX-30 (a deleted worktree's view is never freed, orchestrator 2026-12-22), IDX-32 (the change fuzzer, orchestrator 2026-12-22), IDX-41 (a `.gitignore` that is a link, a known `complete=true` hole, IDX-39's review, 2026-12-22), IDX-42 (braces in a `.gitignore`, the same, IDX-41's review, 2026-12-22), LSP-11 (hover's unexplained `incomplete`, EVAL-13, 2026-12-22), the owner's word on ADR 0041 (LSP-10). DEC-06's first half, the `referencesMode` default, is decided (2026-12-21) and no longer waits on this card's E0 rerun, nor this card on it. **Model:** deep. **Size:** M. **Parallel with:** none.
+- **Depends on:** BENCH-04 (the workflow, its runner class and its history; found missing 2026-12-22), LSP-03, LSP-04, LSP-05, LSP-07, IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), IDX-22 (a mount inside a watched view, a known `complete=true` hole, orchestrator 2026-12-21), IDX-30 (a deleted worktree's view is never freed, orchestrator 2026-12-22), IDX-32 (the change fuzzer, orchestrator 2026-12-22), IDX-41 (a `.gitignore` that is a link, a known `complete=true` hole, IDX-39's review, 2026-12-22), IDX-42 (braces in a `.gitignore`, the same, IDX-41's review, 2026-12-22), IDX-43 (`core.ignoreCase`, the same, on macOS by default, 2026-12-22), LSP-11 (hover's unexplained `incomplete`, EVAL-13, 2026-12-22), the owner's word on ADR 0041 (LSP-10). DEC-06's first half, the `referencesMode` default, is decided (2026-12-21) and no longer waits on this card's E0 rerun, nor this card on it. **Model:** deep. **Size:** M. **Parallel with:** none.
 - **Cites:** plan §1.7, §10.1; ver §7.2, §10, §11; ADR 0014, ADR 0017, ADR 0031, ADR 0034.
 - The M1 gate as tests, through `jfl lsp` (ADR 0034): the envelope on 50 golden cases (protocol
   goldens, and their LSP mapping); the completeness mutation test adding a caller in each module

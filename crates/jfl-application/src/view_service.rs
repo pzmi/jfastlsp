@@ -87,7 +87,9 @@
 //!   `sync` uses the view, and never for a root that could not be looked at.
 //! - **The Git stat set.** `HEAD`, the ref it names, `packed-refs` and `info/exclude` stand for the
 //!   registry's `HEAD`, the index for its index ([`GitObserved`]), so a commit on the checked-out branch,
-//!   which leaves `HEAD` itself untouched, is seen at the pin.
+//!   which leaves `HEAD` itself untouched, is seen at the pin. So is how names are compared with ignore
+//!   patterns ([`RepoProbe::name_case`]): asked for once and then only when the repository's
+//!   configuration or `HEAD` moves, and a change of it alone is a change of the view's `HEAD` side.
 //! - **Summaries live in the generation.** Each entry carries its summary ([`Summary`]); the
 //!   summary store is the cache a view is reopened from. So the store's cap evicting an entry
 //!   between a summary and its publish never leaves the build waiting for it (IDX-08's review),
@@ -134,9 +136,9 @@ use crate::root::{RootFate, RootSeen};
 use crate::scope_facts::SiteSyntax;
 use crate::shared_summaries::SharedSummaries;
 use crate::source_tree::{
-    BUILD_FILES, Exclusion, FileStat, FsKind, Hint, Hints, Links, ListMode, MTime, OtherSources,
-    Rescan, RescanReason, RescanReasons, RootsSeen, Skipped, SourceTree, SourceTreeError,
-    WatchErrorKind, cookie_name, cookie_stamp, is_cookie, is_indexed_file_name,
+    BUILD_FILES, Exclusion, FileStat, FsKind, Hint, Hints, Links, ListMode, MTime, NameCase,
+    OtherSources, Rescan, RescanReason, RescanReasons, RootsSeen, Skipped, SourceTree,
+    SourceTreeError, WatchErrorKind, cookie_name, cookie_stamp, is_cookie, is_indexed_file_name,
 };
 use crate::summary_store::SummaryStore;
 use crate::syntax_indexer::{MAX_SOURCE_BYTES, SyntaxIndexers, strip_bom};
@@ -204,16 +206,31 @@ pub struct GitObserved {
     seen: Option<(Option<HeadState>, Vec<GitStat>)>,
     /// Whether every file was settled when it was stat'ed (the racy rule) and `HEAD` readable.
     settled: bool,
+    /// How names are compared with ignore patterns (the `head` side only); `None` when Git did not
+    /// say.
+    names: Option<NameCase>,
 }
 
 impl Observed for GitObserved {
     fn proves_unchanged(&self, now: &Self) -> bool {
-        self.settled && self.seen.is_some() && self.seen == now.seen
+        self.settled && self.seen.is_some() && self.seen == now.seen && self.names == now.names
     }
 }
 
+/// What Git said of how names are compared, and the stats, from before it was asked, of the files that
+/// decide it: the configuration, and `HEAD`, which picks what `includeIf "onbranch:…"` includes.
+#[derive(Debug)]
+struct NamesSeen {
+    files: Vec<GitStat>,
+    settled: bool,
+    /// `None` when Git did not say: that stands until the next request, so that a `git config` which
+    /// hangs is waited for once in each.
+    names: Option<NameCase>,
+}
+
 /// The registry's view of the stat set: `HEAD`, the ref `HEAD` names and `packed-refs` as its
-/// `head`, the index as its `index`; nothing proven when the snapshot failed.
+/// `head`, the index as its `index`; nothing proven when the snapshot failed. The configuration is left
+/// out: `names` is what of it decides a view.
 ///
 /// Pinned by: `view_service::tests::should_cover_the_branch_ref_when_head_is_observed`.
 #[must_use]
@@ -221,11 +238,13 @@ pub fn observe_git(
     snapshot: Result<GitSnapshot, RepoProbeError>,
     observed_at: MTime,
     granularity: Duration,
+    names: Option<NameCase>,
 ) -> GitSeen<GitObserved> {
     let Ok(snapshot) = snapshot else {
         let unknown = GitObserved {
             seen: None,
             settled: false,
+            names: None,
         };
         return GitSeen {
             head: unknown.clone(),
@@ -236,7 +255,7 @@ pub fn observe_git(
         let files: Vec<GitStat> = snapshot
             .files
             .iter()
-            .filter(|f| (f.file == GitFile::Index) == index)
+            .filter(|f| f.file != GitFile::Config && (f.file == GitFile::Index) == index)
             .cloned()
             .collect();
         let settled = files.iter().all(|f| {
@@ -252,10 +271,12 @@ pub fn observe_git(
         head: GitObserved {
             seen: Some((Some(snapshot.head), head_files)),
             settled: head_settled && readable,
+            names,
         },
         index: GitObserved {
             seen: Some((None, index_files)),
             settled: index_settled,
+            names: None,
         },
     }
 }
@@ -787,6 +808,8 @@ pub struct ViewService<T: SourceTree, P, X, S, C, H> {
     config: ServiceConfig,
     registry: Registry,
     views: BTreeMap<FileUri, Opened<T::Watch>>,
+    /// What Git last said of how names are compared, by the worktree's root.
+    names: BTreeMap<FileUri, NamesSeen>,
     /// Each cookie waited for: (root, stamp) to its request.
     cookies: BTreeMap<(FileUri, u64), RequestId>,
     /// Hints taken from a watch and not yet applied, in the order taken: a hint leaves only once
@@ -1108,6 +1131,7 @@ where
             config,
             registry: Registry::new(),
             views: BTreeMap::new(),
+            names: BTreeMap::new(),
             cookies: BTreeMap::new(),
             taken: VecDeque::new(),
             unwritten: BTreeMap::new(),
@@ -1164,10 +1188,56 @@ where
     }
 
     /// The Git stat set of `worktree`, the clock read first.
-    async fn git(&self, worktree: &Worktree) -> GitSeen<GitObserved> {
+    async fn git(&mut self, worktree: &Worktree) -> GitSeen<GitObserved> {
         let at = self.clock.now();
         let snapshot = self.probe.snapshot(worktree).await;
-        observe_git(snapshot, at, self.config.granularity)
+        let names = match &snapshot {
+            Ok(snapshot) => self.name_case(worktree, snapshot, at).await,
+            Err(_) => None,
+        };
+        observe_git(snapshot, at, self.config.granularity, names)
+    }
+
+    /// How names are compared in `worktree`, asked of Git only when the configuration and the `HEAD`
+    /// that `snapshot` saw are not provably what they were when Git last said, or in a new request when
+    /// it did not say.
+    ///
+    /// Pinned by: `tests/view_service.rs::should_compare_names_as_git_does_when_its_setting_changes_under_an_open_view`,
+    /// `..._when_a_checkout_changes_what_the_configuration_includes`,
+    /// `..._when_the_configuration_changes_within_a_clock_tick`, and
+    /// `should_ask_once_in_each_request_when_git_does_not_say_how_it_compares_names`.
+    async fn name_case(
+        &mut self,
+        worktree: &Worktree,
+        snapshot: &GitSnapshot,
+        at: MTime,
+    ) -> Option<NameCase> {
+        let files = snapshot.files.iter();
+        let files: Vec<GitStat> = files
+            .filter(|f| matches!(f.file, GitFile::Config | GitFile::Head))
+            .cloned()
+            .collect();
+        if let Some(seen) = self.names.get(&worktree.root)
+            && (seen.settled || seen.names.is_none())
+            && seen.files == files
+        {
+            return seen.names;
+        }
+        let names = self.probe.name_case(worktree).await.ok();
+        let settled = files.iter().all(|f| {
+            f.stat
+                .is_none_or(|s| s.settled_before(at, self.config.granularity))
+        });
+        self.names.retain(|root, _| self.views.contains_key(root));
+        self.names.insert(
+            worktree.root.clone(),
+            NamesSeen {
+                files,
+                settled,
+                names,
+            },
+        );
+        names
     }
 
     async fn stat(&self, root: &FileUri, path: &RelPath) -> Result<Option<FileStat>, ()> {
@@ -1192,14 +1262,19 @@ where
     /// its own (a nested worktree or repository, agent worktrees) or a link: the paths the view
     /// admits. `None` when the root could not be listed.
     ///
-    /// `at` is the clock, read before the call: what the ignore files' stats are held against.
-    async fn scan(&self, worktree: &Worktree, at: MTime) -> Option<Scan> {
+    /// `at` is the clock, read before the call: what the ignore files' stats are held against. `names`
+    /// is how names are compared with ignore patterns. Where Git did not say, no one way hides only
+    /// what it hides, so the view has a gap and Git is asked again.
+    async fn scan(&self, worktree: &Worktree, at: MTime, names: Option<NameCase>) -> Option<Scan> {
+        let case = names.unwrap_or(NameCase::Exact);
         let listing = self
             .tree
-            .list(&worktree.root, ListMode::PathsAndStat)
+            .list_matching(&worktree.root, ListMode::PathsAndStat, case)
             .await
             .ok()?;
-        let mut gaps = listing.unlisted_count;
+        let mut gaps = listing
+            .unlisted_count
+            .saturating_add(u64::from(names.is_none()));
         // The listing took no rule from these, as Git from 2.32 does not. An older Git does, and a
         // file one re-includes is then missing here (one it hides is merely listed too).
         let linked = u64::try_from(listing.linked_ignores.len()).unwrap_or(u64::MAX);
@@ -1251,6 +1326,10 @@ where
                     .into_iter()
                     .filter(|p| !paths.contains(p) && !nested.iter().any(|o| under(p, o)))
                     .collect();
+                if case == NameCase::Ignored {
+                    self.drop_other_spellings(&worktree.root, &stats, &mut left_out)
+                        .await;
+                }
                 // The walk never entered an ignored directory, so it could not say that one below
                 // is a nested root (nor that one is a link, which every read refuses by itself).
                 let above = markers_above(&left_out);
@@ -1309,6 +1388,42 @@ where
             unheard,
             dirs: listing.dirs,
         })
+    }
+
+    /// Drops from `left_out`, tracked paths the listing has not, each that is a listed file under
+    /// another spelling: where the filesystem ignores case, `Foo.java` renamed to `foo.java` keeps its
+    /// old name in the index, and every declaration in it would be found twice. The same file is one
+    /// with the same inode and no second name.
+    ///
+    /// Pinned by: `tests/view_service.rs::should_hold_a_file_once_when_the_index_spells_it_in_another_case`
+    /// and `..._hold_both_files_when_two_that_differ_in_case_alone_are_tracked`.
+    async fn drop_other_spellings(
+        &self,
+        root: &FileUri,
+        listed: &BTreeMap<RelPath, FileStat>,
+        left_out: &mut Vec<RelPath>,
+    ) {
+        if left_out.is_empty() {
+            return;
+        }
+        let folded = |path: &RelPath| path.as_str().to_ascii_lowercase();
+        let listed: BTreeMap<String, &FileStat> =
+            listed.iter().map(|(p, stat)| (folded(p), stat)).collect();
+        let (alike, mut kept): (Vec<_>, Vec<_>) = core::mem::take(left_out)
+            .into_iter()
+            .partition(|path| listed.contains_key(&folded(path)));
+        let found = self.stat_batches(root, &alike, Links::Refuse).await;
+        for (path, stat) in alike.into_iter().zip(found) {
+            let same = match (stat, listed.get(&folded(&path))) {
+                (Ok(Some(stat)), Some(of)) => stat.links == 1 && stat.inode == of.inode,
+                _ => false,
+            };
+            if !same {
+                kept.push(path);
+            }
+        }
+        kept.sort_unstable();
+        *left_out = kept;
     }
 
     /// Summarises `files` (each with a stat taken before, when there is one),
@@ -1503,7 +1618,7 @@ where
         let git = self.git(&worktree).await;
         let at = self.clock.now();
         let scan = self
-            .scan(&worktree, at)
+            .scan(&worktree, at, git.head.names)
             .await
             .ok_or(ServiceError::Tree(SourceTreeError::RootNotFound))?;
         let whole = scan.paths.len() <= self.config.open_whole;
@@ -1668,6 +1783,7 @@ where
             Err(error) => return Err(error.into()),
         }
         self.views.remove(root);
+        self.names.remove(root);
         self.taken.retain(|(view, _)| view != root);
         self.closed.push(root.clone());
         Ok(true)
@@ -2115,7 +2231,7 @@ where
         // publish, so it needs none here.
         if rescan {
             let mut wanted = dirty;
-            if let Some(scan) = self.scan(&worktree, at).await {
+            if let Some(scan) = self.scan(&worktree, at, git.head.names).await {
                 for (path, stat) in scan.stats {
                     stats.insert(path, self.seen(Some(stat), at));
                 }
@@ -2386,6 +2502,7 @@ where
     /// [`ViewService::request`] on `file`, or with `names_file` false
     /// [`ViewService::request_on_view`].
     async fn answer(&mut self, file: &FileUri, names_file: bool) -> Result<Answer, ServiceError> {
+        self.names.retain(|_, seen| seen.names.is_some());
         let (worktree, path) = self.enter(file).await?;
         let root = worktree.root.clone();
         if self.registry.bind(file).map(|(r, _)| r) != Some(&root) {
@@ -2532,6 +2649,7 @@ where
     ///
     /// Cancellation: as [`ViewService::request`]'s.
     pub async fn sync(&mut self, file: &FileUri) -> Result<Generation, ServiceError> {
+        self.names.retain(|_, seen| seen.names.is_some());
         let root = self.enter(file).await?.0.root;
         self.drain().await?;
         self.registry.sync_start(&root)?;
@@ -2839,23 +2957,27 @@ mod tests {
             nanos: 0,
         };
         let granularity = Duration::from_millis(10);
-        let before = observe_git(snapshot(2), at, granularity);
+        let names = Some(NameCase::Exact);
+        let before = observe_git(snapshot(2), at, granularity, names);
 
         // when
-        let committed = observe_git(snapshot(3), at, granularity);
-        let same = observe_git(snapshot(2), at, granularity);
+        let committed = observe_git(snapshot(3), at, granularity, names);
+        let same = observe_git(snapshot(2), at, granularity, names);
         let failed = observe_git(
             Err(RepoProbeError::Io(std::io::ErrorKind::Other)),
             at,
             granularity,
+            names,
         );
+        let renamed = observe_git(snapshot(2), at, granularity, Some(NameCase::Ignored));
 
         // then
+        assert!(!before.head.proves_unchanged(&renamed.head));
         assert!(!before.head.proves_unchanged(&committed.head));
         assert!(before.index.proves_unchanged(&committed.index));
         assert!(before.head.proves_unchanged(&same.head));
         assert!(!failed.head.proves_unchanged(&failed.head));
-        let racy = observe_git(snapshot(2), MTime { secs: 2, nanos: 0 }, granularity);
+        let racy = observe_git(snapshot(2), MTime { secs: 2, nanos: 0 }, granularity, names);
         assert!(!racy.head.proves_unchanged(&same.head));
     }
 }

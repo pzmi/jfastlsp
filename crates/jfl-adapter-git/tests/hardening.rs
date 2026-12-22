@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use jfl_adapter_git::{GitConfig, GitRepoProbe};
-use jfl_application::{GitStep, RepoProbeError, Worktree};
+use jfl_application::{GitStep, NameCase, RepoProbeError, Worktree};
 use jfl_process::{Command, Runner};
 use jfl_testkit::exec::InlinePool;
 use jfl_testkit::fixtures::git::Repo;
@@ -155,6 +155,63 @@ fn should_not_read_the_users_global_configuration_when_running_git() {
 
     // then
     assert!(!marker.exists());
+}
+
+#[test]
+fn should_say_how_names_are_compared_when_any_configuration_git_reads_sets_it() {
+    // given
+    let scratch = Scratch::new("name-case");
+    let (repo, worktree) = setup(&scratch);
+    let _ = repo.git(&["config", "--unset-all", "core.ignoreCase"]);
+    let home = scratch.path().join("home");
+    let config_home = scratch.path().join("config");
+    fs::create_dir_all(config_home.join("git")).unwrap();
+    fs::create_dir_all(&home).unwrap();
+    let env: BTreeMap<OsString, OsString> = [
+        ("PATH".into(), SEARCH_PATH.into()),
+        ("HOME".into(), home.clone().into_os_string()),
+        (
+            "XDG_CONFIG_HOME".into(),
+            config_home.clone().into_os_string(),
+        ),
+    ]
+    .into_iter()
+    .collect();
+    let config = GitConfig {
+        ceiling: Some(scratch.path().to_path_buf()),
+        ..GitConfig::default()
+    };
+    let probe = GitRepoProbe::with_runner(InlinePool, Runner::with_env(env), config);
+    let ask = || probe.name_case_blocking(&worktree);
+    let set = |file: PathBuf, value: &str| {
+        fs::write(file, format!("[core]\n\tignoreCase{value}\n")).unwrap();
+    };
+
+    // when: each wins over the ones before it
+    let nowhere = ask();
+    set(config_home.join("git/config"), " = yes");
+    let in_the_config_home = ask();
+    set(home.join(".gitconfig"), " = off");
+    let in_the_home = ask();
+    repo.git(&["config", "core.ignoreCase", "true"]).unwrap();
+    let in_the_repository = ask();
+    repo.git(&["config", "extensions.worktreeConfig", "true"])
+        .unwrap();
+    set(repo.root().join(".git/config.worktree"), " = 0");
+    let in_the_worktree = ask();
+    set(repo.root().join(".git/config.worktree"), "");
+    let without_a_value = ask();
+    set(repo.root().join(".git/config.worktree"), " = perhaps");
+    let nonsense = ask();
+
+    // then
+    assert_eq!(nowhere, Ok(NameCase::Exact));
+    assert_eq!(in_the_config_home, Ok(NameCase::Ignored));
+    assert_eq!(in_the_home, Ok(NameCase::Exact));
+    assert_eq!(in_the_repository, Ok(NameCase::Ignored));
+    assert_eq!(in_the_worktree, Ok(NameCase::Exact));
+    assert_eq!(without_a_value, Ok(NameCase::Ignored));
+    assert!(nonsense.is_err(), "{nonsense:?}");
 }
 
 #[test]

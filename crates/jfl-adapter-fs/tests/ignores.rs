@@ -6,7 +6,7 @@ use std::os::unix::fs::symlink;
 use std::path::Path;
 
 use jfl_adapter_fs::{FsConfig, FsSourceTree};
-use jfl_application::source_tree::ListMode;
+use jfl_application::source_tree::{ListMode, NameCase};
 use jfl_testkit::exec::InlinePool;
 use jfl_testkit::fixtures::{fifo, git::Repo};
 
@@ -44,7 +44,18 @@ const TREE: [(&str, &[u8]); 21] = [
 
 /// Git's list of `root`'s `.java` files, tracked and not, and the walk's, each sorted.
 fn lists(root: &Path) -> Result<(Vec<String>, Vec<String>), String> {
+    lists_matching(root, NameCase::Exact)
+}
+
+/// [`lists`], both comparing names as `case` says.
+fn lists_matching(root: &Path, case: NameCase) -> Result<(Vec<String>, Vec<String>), String> {
+    let ignored = match case {
+        NameCase::Exact => "core.ignoreCase=false",
+        NameCase::Ignored => "core.ignoreCase=true",
+    };
     let args = [
+        "-c",
+        ignored,
         "ls-files",
         "-z",
         "--cached",
@@ -60,7 +71,7 @@ fn lists(root: &Path) -> Result<(Vec<String>, Vec<String>), String> {
         .map(str::to_owned)
         .collect();
     git.sort_unstable();
-    Ok((git, walked(root)?))
+    Ok((git, walked_matching(root, case)?))
 }
 
 #[test]
@@ -99,9 +110,14 @@ fn should_list_what_git_lists_when_a_gitignore_is_a_link() {
 
 /// The `.java` files the walk lists below `root`.
 fn walked(root: &Path) -> Result<Vec<String>, String> {
+    walked_matching(root, NameCase::Exact)
+}
+
+/// [`walked`], names compared as `case` says.
+fn walked_matching(root: &Path, case: NameCase) -> Result<Vec<String>, String> {
     let tree = FsSourceTree::new(InlinePool, FsConfig::default());
     let listing = tree
-        .list_blocking(&uri(root), ListMode::Paths)
+        .list_matching_blocking(&uri(root), ListMode::Paths, case)
         .map_err(|e| e.to_string())?;
     let files = listing.files.iter();
     Ok(files.map(|file| file.path.as_str().to_owned()).collect())
@@ -258,10 +274,17 @@ const LINES: [&[u8]; 50] = [
     b"A.java\r",
 ];
 
+/// A line, and the files on which two Gits differ where it hides and where it shows again.
+type TwoWays = (
+    &'static [u8],
+    &'static [&'static str],
+    &'static [&'static str],
+);
+
 /// The lines of [`LINES`] that Git reads in two ways, and the files on which the ways differ, where the
 /// line hides and where it shows again: a run of stars right after a plain name crosses directories
 /// before Git 2.52 and is one star since. The walk lists such a file whichever Git is installed.
-const READ_IN_TWO_WAYS: [(&[u8], &[&str], &[&str]); 5] = [
+const READ_IN_TWO_WAYS: [TwoWays; 5] = [
     // Once `d`, then `**/A.java`; now `d*/A.java`.
     (
         b"d**/A.java",
@@ -316,15 +339,85 @@ const NAMES: [&str; 19] = [
     "dA.java",
 ];
 
+/// Lines whose meaning differs with `core.ignoreCase`.
+const CASED_LINES: [&[u8]; 34] = [
+    b"a.java",
+    b"A.JAVA",
+    b"*.Java",
+    b"/a.java",
+    b"D/",
+    b"D/a.java",
+    b"/D/E/**",
+    b"**/F/a.java",
+    b"D**/A.java",
+    b"D/**/a.java",
+    b"\\A.java",
+    b"\\a.java",
+    b"[A].java",
+    b"[a].java",
+    b"[!A].java",
+    b"[!a].java",
+    b"[AB].java",
+    b"[A-C].java",
+    b"[a-c].java",
+    b"[!A-C].java",
+    b"[Y-b].java",
+    b"[\\A-B].java",
+    b"[\\A].java",
+    b"[[:upper:]].java",
+    b"[[:lower:]].java",
+    b"[![:upper:]].java",
+    b"[[:alpha:]]*",
+    b"[[:UPPER:]].java",
+    b"[Ab].java",
+    b"*[V]a",
+    b"?.JAVA",
+    b"\xc3\x89.java",
+    b"\xc3\xa9.JAVA",
+    b"DE/*",
+];
+
+/// The line of [`CASED_LINES`] that is read in two ways, as the first of [`READ_IN_TWO_WAYS`] is.
+const CASED_IN_TWO_WAYS: [TwoWays; 1] = [(
+    b"D**/A.java",
+    &["d/e/A.java", "d/E/f/A.java"],
+    &["d/e/A.java", "d/E/f/A.java"],
+)];
+
+/// What is below the directory each of [`CASED_LINES`] is tried in.
+const CASED_NAMES: [&str; 12] = [
+    "A.java",
+    "a.java",
+    "B.java",
+    "b.java",
+    "z.java",
+    "_.java",
+    "\u{e9}.java",
+    "d/A.java",
+    "D/a.java",
+    "d/e/A.java",
+    "d/E/f/A.java",
+    "de/A.java",
+];
+
 /// Writes each of `lines` as a directory's only rule, and as the one that shows again what the line
 /// before it hides, over `NAMES`; the directories are `<n>/hides` and `<n>/shows`.
 fn try_lines<'l>(root: &Path, lines: impl Iterator<Item = &'l [u8]>) -> Result<(), String> {
+    try_lines_over(root, lines, &NAMES)
+}
+
+/// [`try_lines`] over `names`.
+fn try_lines_over<'l>(
+    root: &Path,
+    lines: impl Iterator<Item = &'l [u8]>,
+    names: &[&str],
+) -> Result<(), String> {
     for (n, line) in lines.enumerate() {
         for (dir, before) in [("hides", b"".as_slice()), ("shows", b"*.java\n!")] {
             let dir = format!("{n}/{dir}");
             write(root, &format!("{dir}/.gitignore"), &[before, line].concat())
                 .map_err(|e| e.to_string())?;
-            for name in NAMES {
+            for name in names {
                 write(root, &format!("{dir}/{name}"), b"").map_err(|e| e.to_string())?;
             }
         }
@@ -343,28 +436,34 @@ fn should_list_what_git_lists_when_a_line_is_read_otherwise_by_other_globs() {
     let (git, walked) = lists(repo.root()).unwrap();
 
     // then
+    assert_same(&git, &walked);
+}
+
+/// Asserts that `walked` is Git's list, naming what is only in one; the walk may have the files on
+/// which two Gits differ too. [`CASED_LINES`] are tried in `cased`, [`LINES`] at the root.
+fn assert_same(git: &[String], walked: &[String]) {
     let differs = |of: &[String], from: &[String]| -> Vec<String> {
         let missing = of.iter().filter(|path| !from.contains(path));
         missing.cloned().collect()
     };
-    assert_eq!(
-        differs(&git, &walked),
-        [""; 0],
-        "hidden, and Git shows them"
-    );
-    let mut more = differs(&walked, &git);
-    more.retain(|path| !read_in_two_ways(path));
+    assert_eq!(differs(git, walked), [""; 0], "hidden, and Git shows them");
+    let mut more = differs(walked, git);
+    more.retain(|path| match path.strip_prefix("cased/") {
+        Some(path) => !read_in_two_ways(path, &CASED_LINES, &CASED_IN_TWO_WAYS),
+        None => !read_in_two_ways(path, &LINES, &READ_IN_TWO_WAYS),
+    });
     assert_eq!(more, [""; 0], "shown, and Git hides them");
 }
 
-/// Whether `path`, a file of [`try_lines`] over [`LINES`], is one of [`READ_IN_TWO_WAYS`].
-fn read_in_two_ways(path: &str) -> bool {
+/// Whether `path`, a file of [`try_lines_over`] over `lines`, is one of those named for its line in
+/// `two_ways`.
+fn read_in_two_ways(path: &str, lines: &[&[u8]], two_ways: &[TwoWays]) -> bool {
     let mut parts = path.splitn(3, '/');
     let (Some(n), Some(dir), Some(file)) = (parts.next(), parts.next(), parts.next()) else {
         return false;
     };
-    let line = n.parse::<usize>().ok().and_then(|n| LINES.get(n));
-    READ_IN_TWO_WAYS.iter().any(|(of, hides, shows)| {
+    let line = n.parse::<usize>().ok().and_then(|n| lines.get(n));
+    two_ways.iter().any(|(of, hides, shows)| {
         let files = if dir == "hides" { hides } else { shows };
         line == Some(of) && files.contains(&file)
     })
@@ -398,6 +497,39 @@ fn should_hide_only_what_every_git_hides_when_stars_follow_a_name() {
         assert!(!there(n, "hides", both), "{n} does not hide {both}");
         assert!(there(n, "shows", both), "{n} hides {both}");
     }
+}
+
+#[test]
+fn should_list_what_git_lists_when_the_repository_ignores_case() {
+    // given: names that differ in case alone are different files on this disk, which Git allows
+    let scratch = Scratch::new("cased-lines");
+    let repo = Repo::init(&scratch.path().join("main"), &[("README", b"")]).unwrap();
+    let root = repo.root();
+    try_lines(root, LINES.into_iter()).unwrap();
+    try_lines_over(&root.join("cased"), CASED_LINES.into_iter(), &CASED_NAMES).unwrap();
+    write(root, ".gitignore", b"build/\nkeep.java\n").unwrap();
+    write(root, "own/.gitignore", b"*.java\n!keep.java\n").unwrap();
+    for file in [
+        "Build/B.java",
+        "own/Keep.java",
+        "own/Other.java",
+        "x/.GIT/G.java",
+    ] {
+        write(root, file, b"").unwrap();
+    }
+
+    // when
+    let (git, walked) = lists_matching(root, NameCase::Ignored).unwrap();
+    let (git_exact, walked_exact) = lists_matching(root, NameCase::Exact).unwrap();
+
+    // then
+    assert_same(&git, &walked);
+    assert_same(&git_exact, &walked_exact);
+    let differs =
+        |file: &str| [&walked, &walked_exact].map(|files| files.iter().any(|f| f == file));
+    assert_eq!(differs("Build/B.java"), [false, true]);
+    assert_eq!(differs("own/Keep.java"), [true, false]);
+    assert_eq!(differs("own/Other.java"), [false, false]);
 }
 
 #[test]

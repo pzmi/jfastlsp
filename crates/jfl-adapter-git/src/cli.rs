@@ -16,7 +16,9 @@
 //!   `~/.config/git/` whatever `GIT_CONFIG_GLOBAL` says. A user's global `safe.directory` entries
 //!   no longer apply either: a repository owned by another user, which the user had allowed
 //!   globally, is refused (`NotAWorktree`). The repository's own configuration (and what it
-//!   includes) is still read.
+//!   includes) is still read. One command reads both all the same ([`Call::users_too`]): `git config
+//!   --get core.ignoreCase`, since a user may set it for every repository and Git then hides and shows
+//!   other files (IDX-43). `git config` runs nothing that a configuration names.
 //! - **Nothing the configuration names is run:**
 //!   - `core.fsmonitor=false`: a `status` would run the configured monitor;
 //!   - `core.hooksPath=/dev/null`: no hook;
@@ -47,7 +49,8 @@
 //!   whose output names paths, `--no-renames` and `--no-relative`; `GIT_TERMINAL_PROMPT=0`.
 //!
 //! Only `PATH` (to find `git`) and `HOME` (to expand a `~` in the repository's own configuration)
-//! are inherited. Pinned by `tests/hardening.rs`.
+//! are inherited, and by the one command that reads the user's configuration `XDG_CONFIG_HOME`, where
+//! that may be. Pinned by `tests/hardening.rs`.
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -93,6 +96,12 @@ pub const ENVIRONMENT: [(&str, &str); 10] = [
 /// The variables every invocation inherits from the daemon's environment.
 pub const INHERITED: [&str; 2] = ["PATH", "HOME"];
 
+/// Those of [`ENVIRONMENT`] that leave out the system's and the user's configuration.
+const NOT_THE_USERS: [&str; 2] = ["GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL"];
+
+/// Where the user's configuration is, besides `HOME`.
+pub const USERS_CONFIG: &str = "XDG_CONFIG_HOME";
+
 /// How much stderr is kept: only its length is ever used.
 const STDERR_LIMIT: usize = 4096;
 
@@ -118,6 +127,9 @@ pub struct Call<'a> {
     pub accepted: &'a [i32],
     /// Command-line configuration, passed through the environment.
     pub overrides: &'a [(OsString, OsString)],
+    /// Whether the system's and the user's configuration are read too: only for a command that runs
+    /// nothing they name.
+    pub users_too: bool,
 }
 
 /// What a successful run printed.
@@ -140,18 +152,19 @@ impl<E: EnvSource> Git<E> {
 
     /// `git --no-pager -C dir <protections> args...` with the fixed environment.
     pub fn command(&self, dir: &Path, args: &[&str], stdout_limit: usize) -> Command {
-        self.command_overriding(dir, args, stdout_limit, &[])
+        self.command_overriding(dir, args, stdout_limit, &[], false)
     }
 
     /// [`Git::command`], with `overrides` as command-line configuration through
     /// `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>` and `GIT_CONFIG_VALUE_<n>` (git ≥ 2.31): a key
-    /// passes whole, whatever its subsection holds.
+    /// passes whole, whatever its subsection holds. `users_too` as [`Call::users_too`] has it.
     pub fn command_overriding(
         &self,
         dir: &Path,
         args: &[&str],
         stdout_limit: usize,
         overrides: &[(OsString, OsString)],
+        users_too: bool,
     ) -> Command {
         let mut command = Command::new(self.program.clone())
             .arg("--no-pager")
@@ -164,7 +177,12 @@ impl<E: EnvSource> Git<E> {
                 stderr: STDERR_LIMIT,
             });
         for (name, value) in ENVIRONMENT {
-            command = command.env(name, value);
+            if !(users_too && NOT_THE_USERS.contains(&name)) {
+                command = command.env(name, value);
+            }
+        }
+        if users_too {
+            command = command.inherit_env(USERS_CONFIG);
         }
         for name in INHERITED {
             command = command.inherit_env(name);
@@ -200,6 +218,7 @@ impl<E: EnvSource> Git<E> {
                 deadline,
                 accepted,
                 overrides: &[],
+                users_too: false,
             },
         )
     }
@@ -214,8 +233,9 @@ impl<E: EnvSource> Git<E> {
             deadline,
             accepted,
             overrides,
+            users_too,
         } = *call;
-        let command = self.command_overriding(dir, args, stdout_limit, overrides);
+        let command = self.command_overriding(dir, args, stdout_limit, overrides, users_too);
         let outcome = self
             .runner
             .run(&command, deadline)

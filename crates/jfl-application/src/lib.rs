@@ -66,9 +66,9 @@ pub use shared_index::SharedIndex;
 pub use shared_summaries::SharedSummaries;
 pub use source_tree::{
     Exclusion, FileStat, FsKind, GitEntry, GitMarker, Hint, HintSubject, Hints, ListMode,
-    ListedFile, Listing, MTime, OtherLanguage, OtherSources, ReadBytes, Rescan, RescanReason,
-    RescanReasons, Skipped, SourceKind, SourceTree, SourceTreeError, Unlisted, UnlistedReason,
-    WatchErrorKind,
+    ListedFile, Listing, MTime, NameCase, OtherLanguage, OtherSources, ReadBytes, Rescan,
+    RescanReason, RescanReasons, Skipped, SourceKind, SourceTree, SourceTreeError, Unlisted,
+    UnlistedReason, WatchErrorKind,
 };
 pub use summary_store::{
     CountingClock, Declarations, DeclarationsError, LruClock, NamePostings, StorageTier,
