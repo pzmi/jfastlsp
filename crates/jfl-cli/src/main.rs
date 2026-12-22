@@ -1,6 +1,7 @@
 //! The `jfl` binary: `jfl lsp` is the stdio language server (plan §2.5, a proxy over the daemon);
 //! `jfl daemon` runs the daemon (normally spawned on demand by a proxy, plan §5.2); without
-//! arguments, `jfl` prints its version. The other subcommands arrive with IDX-13.
+//! arguments, `jfl` prints its version, and its commit when xtask's `install` built it (fnd §9).
+//! The other subcommands arrive with IDX-13.
 
 use std::ffi::OsString;
 use std::process::ExitCode;
@@ -15,7 +16,11 @@ fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     match args.split_first() {
         None => {
-            println!("jfl {}", env!("CARGO_PKG_VERSION"));
+            // The commit is known only to a build xtask's `install` made.
+            match option_env!("JFL_COMMIT") {
+                Some(commit) => println!("jfl {} ({commit})", env!("CARGO_PKG_VERSION")),
+                None => println!("jfl {}", env!("CARGO_PKG_VERSION")),
+            }
             ExitCode::SUCCESS
         }
         Some((command, rest)) if command == "daemon" => match DaemonConfig::from_args(rest) {

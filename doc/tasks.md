@@ -73,6 +73,7 @@ CLI carrier), **SEM-07** (M4),
 | EVAL-02 | E0 task set from the target repository's history | DEC-01, EVAL-01 | standard | M |  | FND-05 |
 | EVAL-03 | E0 arms, Harbor images and runbook | EVAL-01, EVAL-11 | standard | M |  | FND-06 |
 | EVAL-12 | E0 control set from Multi-SWE-bench Java | EVAL-01 | standard | S |  | FORMAL-01 |
+| EVAL-13 | A one-command install and a field-test kit | LSP-05, XT-01 | standard | S |  | any |
 | EVAL-04 | (owner) Run E0 and report | EVAL-02, EVAL-03, EVAL-12 | standard | M |  | — |
 | EVAL-05 | E1 in the harness: parse and summarise the corpus on the bench runner and the target | BENCH-04 | standard | S |  | FORMAL-02 |
 | EVAL-06 | E4: stock jdtls at 1, 3 and 10 worktrees | FND-12, BENCH-02 | standard | M |  | FND-05, EVAL-08 |
@@ -126,7 +127,8 @@ CLI carrier), **SEM-07** (M4),
 | LSP-08 | `textDocument/implementation`: a limit for long lists | LSP-07, DEC-06's first half | standard | S |  | any |
 | LSP-09 | Say it over LSP when a `references` or `implementation` list missed sites | LSP-07 | standard | S |  | any |
 | LSP-10 | `workspace/symbol` without a rescan of the worktree on every request (over plan §1.7, LSP-06) | LSP-03 | deep | S |  | any |
-| LSP-06 | M1 gate suite and the blocking bench gate | BENCH-04, LSP-03, LSP-04, LSP-05, LSP-07, IDX-19, IDX-21, IDX-22, IDX-30, IDX-32 | deep | M | ⛳ | — |
+| LSP-11 | Say in hover why the reference counts are incomplete (blocks LSP-06; EVAL-13) | LSP-03 | standard | S |  | any |
+| LSP-06 | M1 gate suite and the blocking bench gate | BENCH-04, LSP-03, LSP-04, LSP-05, LSP-07, LSP-11, IDX-19, IDX-21, IDX-22, IDX-30, IDX-32 | deep | M | ⛳ | — |
 | IDX-13 | `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls` | LSP-06 | standard | M |  | — |
 | IDX-14 | CLI plugin, skill, `AGENTS.md` and cloud setup | IDX-13 | standard | M |  | — |
 | IDX-15 | M2 gate: the CLI carrier | IDX-14 | standard | M | ⛳ | — |
@@ -1583,6 +1585,28 @@ target repository is private, only aggregated reports under `doc/eval/` are comm
   - [ ] the control set committed with the dataset version; `jfl-eval` validates it (a test)
   - [ ] (owner) each instance's oracle fails at the base commit and passes with the reference patch, where Docker runs
 - **Impact:** none.
+
+#### EVAL-13: A one-command install and a field-test kit
+- **Depends on:** LSP-05, XT-01. **Model:** standard. **Size:** S. **Parallel with:** any.
+- **Cites:** plan §2.5, §5.2, §6.6; fnd §3.6, §9; ADR 0006, ADR 0035.
+- **Why:** the owner wants to try jfl on macOS on a large repository with many worktrees, and there are no
+  release binaries before REL-06.
+- `xtask install [--to DIR]` (fnd §9), as `cargo run --locked -p xtask -- install`: the `cargo xtask` alias
+  needs a cargo configuration file, which the gate refuses (XT-08's note). It names a running daemon and the
+  `kill` that stops it cleanly, and stops none: a daemon of the same protocol major is accepted by
+  the handshake whatever build it is.
+- `tools/field-test/`: `SCENARIOS.md` for an agent, and `jfl_probe.py`, which checks answers, isolation,
+  freshness and latency over the existing worktrees, writes only in one of its own, and reports no name.
+- **Reuse considered:** `cargo install --path` (warns about its staging directory and cannot take a plain
+  target directory); `jfl-bench` and `m1_gate.rs` (they need the workspace and the pinned corpus, the
+  probe runs on any repository). Python because the kit runs without a build; no rule forbids it, and no
+  stage of `check` runs it (python3 is not a pinned tool): `just field-test-check` does.
+- **Accept:**
+  - [x] `install --to` from a fresh clone installs a `jfl` that names its commit; the PATH and daemon warnings (`tools/xtask/src/install.rs`'s tests)
+  - [x] the probe leaves no worktree, daemon or state directory after a run and after SIGTERM, runs no hook, and its summary holds no name (`tools/field-test/test_jfl_probe.py`)
+  - [x] the Rust type-checks for `aarch64-apple-darwin` (clippy `--all-targets`, the C stubbed)
+  - [ ] (owner) installed and run on macOS
+- **Impact:** `jfl`'s version line names the commit of an installed build.
 
 #### EVAL-04: (owner) Run E0 and report
 - **Depends on:** EVAL-02, EVAL-03, EVAL-12. **Model:** standard. **Size:** M. **Parallel with:** none.
@@ -4323,6 +4347,31 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [ ] a wrong answer and one that never becomes complete are told apart, and both fail
 - **Impact:** none on the product.
 
+#### IDX-34: `complete` in a repository that also has Kotlin
+- **Depends on:** IDX-16, LSP-06 (after M1, unless intake finds it small). **Model:** deep. **Size:** M.
+  **Parallel with:** any.
+- **Cites:** plan §1.4, §2.1; ADR 0014, ADR 0031.
+- **Why:** one Kotlin file anywhere in a view makes the reference counts of every declaration incomplete for
+  good. EVAL-13's probe saw `complete` on none of 60 declarations on junit-framework, nor on 60 on
+  spring-framework, so in a mixed repository the word tells an agent nothing.
+- Weigh, soundly (`complete=true` is never wrong):
+  - **by what the file could name:** read the other-language files as text and count only those that hold the
+    target's simple name. What reaches a target without its name must still count: Kotlin's
+    property syntax for `getX`, `setX` and `isX`, operators and conventions (`invoke`, `get`, `plus`,
+    `iterator`, `componentN`), SAM and constructor calls, import aliases, inherited members and
+    overrides, escapes and backquotes, and for each other language its own list, or the file counts always;
+  - **by module:** a file counts only for targets its module can see; needs the project model
+    (PROJ-02), and until then only what the layout proves.
+- A file read this way is an input of the answer: its content enters the generation, so an edit of it is
+  seen (plan §4), which IDX-16 avoided by recording names alone. Its cost is measured.
+- **Reuse considered:** the summaries' name sets and their prefilter; tree-sitter-kotlin, which indexing
+  Kotlin (a DEC-02 question) would need anyway.
+- **Accept:**
+  - [ ] the rule written with the case that breaks each wider one, before the code
+  - [ ] a differential test over mixed fixtures: no `complete=true` while a Kotlin file uses the target, each way of naming above included
+  - [ ] the share of complete answers on small and medium, before and after, and the cold index's cost
+- **Impact:** completeness of references and hover's counts; the scan reads more files.
+
 ### Lane LSP: M1, the LSP carrier
 
 The first carrier (ADR 0034): the engine of lane IDX reaches agents through `jfl lsp` and the LSP
@@ -4965,8 +5014,26 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
 - **Impact:** speed; `complete=true` is right or withheld where changes with no event made it wrong,
   ADR 0041's limits apart. Protocol: one reason added to `incomplete_because` (text, plan §6.6).
 
+#### LSP-11: Say in hover why the reference counts are incomplete
+- **Depends on:** LSP-03. **Blocks:** LSP-06. **Model:** standard. **Size:** S. **Parallel with:** any.
+- **Cites:** plan §2.1, §2.2, §2.5; ADR 0014.
+- **Why:** found by EVAL-13's probe on junit-framework (154 `.kt` files): hover on a declaration says
+  `` `exact` `` and then `references: 12 exact, 3 possible, incomplete`, with no reason anywhere. The status
+  line's reasons are the definition's, which is proved and so complete; the counts have their own, and
+  `ReferenceSummary` carries only the bit. An agent cannot tell "Kotlin files are not read", which lasts,
+  from "still indexing", which a second question settles.
+- The counts carry their reasons (an optional field, a protocol minor) and hover says them beside the
+  counts: `incomplete: 154 files in other languages not indexed`. Golden first. A reason the status line
+  already gives need not be said twice.
+- **Reuse considered:** `incomplete_because` and its wording (`IncompleteReason`'s `Display`).
+- **Accept:**
+  - [ ] a hover whose counts are incomplete says why, with a Kotlin file in the view and while indexing (goldens)
+  - [ ] a daemon of the older minor, which sends no reason, is still read (compat test)
+  - [ ] the plugin's skill says how to read it, and the probe reads the counts' reasons
+- **Impact:** protocol (an additive field); hover's text.
+
 #### LSP-06: ⛳ M1 gate suite and the blocking bench gate
-- **Depends on:** BENCH-04 (the workflow, its runner class and its history; found missing 2026-12-22), LSP-03, LSP-04, LSP-05, LSP-07, IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), IDX-22 (a mount inside a watched view, a known `complete=true` hole, orchestrator 2026-12-21), IDX-30 (a deleted worktree's view is never freed, orchestrator 2026-12-22), IDX-32 (the change fuzzer, orchestrator 2026-12-22), the owner's word on ADR 0041 (LSP-10). DEC-06's first half, the `referencesMode` default, is decided (2026-12-21) and no longer waits on this card's E0 rerun, nor this card on it. **Model:** deep. **Size:** M. **Parallel with:** none.
+- **Depends on:** BENCH-04 (the workflow, its runner class and its history; found missing 2026-12-22), LSP-03, LSP-04, LSP-05, LSP-07, IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), IDX-22 (a mount inside a watched view, a known `complete=true` hole, orchestrator 2026-12-21), IDX-30 (a deleted worktree's view is never freed, orchestrator 2026-12-22), IDX-32 (the change fuzzer, orchestrator 2026-12-22), LSP-11 (hover's unexplained `incomplete`, EVAL-13, 2026-12-22), the owner's word on ADR 0041 (LSP-10). DEC-06's first half, the `referencesMode` default, is decided (2026-12-21) and no longer waits on this card's E0 rerun, nor this card on it. **Model:** deep. **Size:** M. **Parallel with:** none.
 - **Cites:** plan §1.7, §10.1; ver §7.2, §10, §11; ADR 0014, ADR 0017, ADR 0031, ADR 0034.
 - The M1 gate as tests, through `jfl lsp` (ADR 0034): the envelope on 50 golden cases (protocol
   goldens, and their LSP mapping); the completeness mutation test adding a caller in each module

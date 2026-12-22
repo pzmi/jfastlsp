@@ -472,6 +472,18 @@ doctor:
 install-tools *tools:
     bash {{xtask}} install-tools "$@"
 
+# The release `jfl` built with --locked and installed, by default into ~/.cargo/bin (EVAL-13);
+# `just install --to DIR`. Without just: `cargo run --locked -p xtask -- install`.
+[positional-arguments]
+install *args:
+    bash {{xtask}} install "$@"
+
+# The self-test of the field-test kit's probe (tools/field-test, EVAL-13) over a generated repository,
+# with the `jfl` on PATH or the one named. Not a stage of `check`: it needs python3, which is not a
+# pinned tool. Run it when the probe changes.
+field-test-check jfl="jfl":
+    python3 tools/field-test/test_jfl_probe.py {{quote(jfl)}}
+
 # Fail closed with mise's install hint when a pinned tool is not on PATH (fnd §8 rule 4).
 _require tool:
     @command -v {{tool}} >/dev/null 2>&1 || { echo "{{tool}} is missing: run 'mise install --locked' (or bash scripts/bootstrap-tools.sh); just doctor says what else is" >&2; exit 1; }

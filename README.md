@@ -20,9 +20,41 @@ Every change is benchmarked against a pinned corpus of real open-source Gradle r
 ([doc/bench-corpus.md](doc/bench-corpus.md)) and against jdtls behind a shared proxy; from the
 first milestone, a regression of more than 10 % blocks the change.
 
-> **Status: pre-alpha, planning.** There is no code yet. Phase 0 measures real agent tasks,
-> parse times, resolvers and `javac` latency before building (see the plan, §9); a go/no-go
-> decision follows. There is no release.
+> **Status: pre-alpha, no release.** `jfl lsp` and its daemon work from a source build: definition,
+> references, hover, implementations, document and workspace symbols and syntax diagnostics over many
+> worktrees at once, from the source text alone. The JSON CLI above, type resolution, library and
+> Gradle knowledge and compiler diagnostics are not built yet (the milestones are in the plan, §10).
+
+## Try it
+
+On macOS (arm64) or Linux, with [rustup](https://rustup.rs) and a C compiler (macOS:
+`xcode-select --install`), and Claude Code 2.1.288 or later:
+
+```bash
+git clone https://github.com/pzmi/jfastlsp && cd jfastlsp
+cargo run --locked -p xtask -- install     # or `just install`; `--to DIR` for another directory
+```
+
+It builds the release `jfl`, puts it in `~/.cargo/bin` (rustup has it on your `PATH` already), and
+prints the line that starts Claude Code with the plugin. It also says when another `jfl` comes first on
+the `PATH`, or when an older daemon still runs and how to stop it. Run the printed line in your
+Java repository:
+
+```bash
+claude --plugin-dir /path/to/jfastlsp/plugin/lsp
+```
+
+To test it on a repository with many worktrees, tell the agent: "Follow
+/path/to/jfastlsp/tools/field-test/SCENARIOS.md". It works only in worktrees it creates, and its report
+holds counts and times, no names from your code.
+
+What is known not to work yet:
+
+- There are no release binaries.
+- In a repository with Kotlin (or another JVM language), jfl marks its reference counts
+  `incomplete`, because it does not read those files.
+- `goToDefinition` often has no answer until type resolution exists.
+- The memory of a deleted worktree is not freed until the daemon stops (IDX-30).
 
 ## Design
 

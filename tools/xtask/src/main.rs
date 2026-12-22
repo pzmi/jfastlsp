@@ -21,15 +21,19 @@
 //! - `conformance [MODEL] [SEED] [TRACES] [STEPS]`: the `conformance-replay` stage for one model
 //!   (or `all`), at a given seed and budget, so a printed seed repeats a run (FORMAL-02,
 //!   [`conformance`]).
+//! - `install [--to DIR]`: the release `jfl` built and installed, by default into cargo's `bin`,
+//!   and the command that starts Claude Code with it (EVAL-13, [`install`]). Not the gate's: a person
+//!   runs it as `cargo run --locked -p xtask -- install`, which needs no tool but rustup's cargo.
 //!
 //! `--root DIR` before the command names the checkout whose gate runs (default: the one this
 //! binary was built from). Exit: 0 green, 1 a refusal or a red stage (or the stage's own code), 2
 //! usage. Ported from mayfly's `tools/xtask` (`main`, `cli`): its clap surface is replaced by a
-//! hand parser for these ten commands, so the launcher's first build stays one crate (regex) deep.
+//! hand parser for these eleven commands, so the launcher's first build stays one crate (regex) deep.
 
 mod catalog;
 mod conformance;
 mod formal;
+mod install;
 mod preflight;
 mod process;
 mod stages;
@@ -57,7 +61,8 @@ commands:
   formal-verify [MODEL [apalache|simulation]]
                            Apalache and a simulation over the registered Quint models
   conformance [MODEL|all] [SEED] [TRACES] [STEPS]
-                           repeat a conformance-replay run (a printed seed, a budget)";
+                           repeat a conformance-replay run (a printed seed, a budget)
+  install [--to DIR]       build the release jfl and install it (default: ~/.cargo/bin)";
 
 /// A parsed command line.
 #[derive(Debug, PartialEq, Eq)]
@@ -77,6 +82,7 @@ enum Command {
     },
     FormalVerify(Option<String>, formal::Part),
     Conformance(conformance::Run),
+    Install(Option<PathBuf>),
 }
 
 /// Parses the arguments after the program name: `[--root DIR] <command> [args]`.
@@ -121,6 +127,10 @@ fn parse(args: &[String]) -> Result<(Option<PathBuf>, Command), String> {
             Command::Conformance(
                 conformance::parse_run(words).map_err(|e| format!("{e}\n{USAGE}"))?,
             )
+        }
+        [c] if c == "install" => Command::Install(None),
+        [c, flag, dir] if c == "install" && flag == "--to" && !dir.starts_with('-') => {
+            Command::Install(Some(PathBuf::from(dir)))
         }
         _ => return Err(USAGE.to_owned()),
     };
@@ -233,6 +243,7 @@ fn run(root: &Path, command: Command) -> i32 {
             );
             return 1;
         }
+        Command::Install(to) => return install::install(root, to.as_deref()),
         Command::Check => catalog::check(),
         Command::Quick => catalog::quick(),
         Command::CheckOnly(names) => match catalog::select(names) {
@@ -386,6 +397,11 @@ mod tests {
                     steps: Some(4),
                 }),
             ),
+            (vec!["install"], Command::Install(None)),
+            (
+                vec!["install", "--to", "/b"],
+                Command::Install(Some(PathBuf::from("/b"))),
+            ),
         ];
 
         // when
@@ -420,6 +436,8 @@ mod tests {
             vec!["formal-verify", "--all", "apalache"],
             vec!["conformance", "--seed", "1"],
             vec!["conformance", "smoke", "nope"],
+            vec!["install", "/b"],
+            vec!["install", "--to"],
         ];
 
         // when

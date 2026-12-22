@@ -9,7 +9,9 @@ through Claude Code's `LSP` tool: definition, references (`exact` first, then `p
 A small skill (`skills/navigate`, `/jfl-lsp:navigate`) tells Claude how to read those answers.
 
 The plugin is configuration and that text only: it does not install `jfl`. Put the `jfl` binary on the `PATH`
-of the shell you start `claude` from (`which jfl`).
+of the shell you start `claude` from (`which jfl`). From a jfastlsp checkout,
+`cargo run --locked -p xtask -- install` builds it, installs it to `~/.cargo/bin` and prints the
+`claude` command below with its path.
 
 ## Requirements
 
