@@ -139,6 +139,7 @@ CLI carrier), **SEM-07** (M4),
 | DEP-05 | Take the rest of Dependabot's cargo group #7: tree-sitter, tokio, similar (re-made as a task commit) | DEP-03 | light | S |  | any |
 | DEP-06 | Bump mise-action and codeql-action (Dependabot pzmi/jfastlsp#9, re-made as a task commit) | DEP-04 | light | S |  | any |
 | DEP-07 | Take notify 9.0.0, a major version, for the fs adapter's watcher (Dependabot pzmi/jfastlsp#4, re-made as a task commit) | DEP-03, IDX-09 | standard | M |  | any |
+| DEP-08 | Bump codeql-action to 4.39.7, a security release (Dependabot pzmi/jfastlsp#10, re-made as a task commit) | DEP-06 | light | S |  | any |
 | SEM-01 | Resolver core per DEC-04 | PROJ-05, DEC-04 | deep | L |  | SEM-04 |
 | SEM-02 | Resolver: inferred receivers and generated members | SEM-01 | deep | L |  | SEM-05 |
 | SEM-03 | Exact answers in the envelope; envelope-honesty mutants | SEM-02 | deep | M |  | SEM-05 |
@@ -5505,3 +5506,26 @@ orchestrator checks pinned git dependencies for a release at every ⛳ checkpoin
   - [x] `just bench-views small cold`, `just bench-views small` (the cookie round trip) and `just bench-fs small` (the watch's start) before and after: no regression
   - [ ] `macos.yml` (FSEvents) passes in CI
 - **Impact:** dependency graph (the production fs adapter's watcher backend); `deny.toml` policy.
+
+#### DEP-08: Bump codeql-action to 4.39.7
+- **Depends on:** DEP-06, which took 4.39.6 and left this release to Dependabot. **Trigger:**
+  Dependabot's pull request pzmi/jfastlsp#10. **Model:** light. **Size:** S.
+  **Parallel with:** any.
+- **Cites:** fnd §7.1, §7.4; sdlc §5; ADR 0002.
+- The bot's bump, made as one signed task commit: `github/codeql-action` `init`, `analyze`
+  (`codeql.yml`) and `upload-sarif` (`scorecard.yml`) 4.39.6 → 4.39.7, pinned by the commit its
+  annotated tag peels to. The changelog and the TypeScript source diff, read against our use
+  (`languages`, `build-mode: none`, `category`, `sarif_file`; GitHub-hosted Linux):
+  - it fixes GHSA-r4rr-x8p7-qv2x: registry and external-repository tokens given to `init` could
+    leak through later steps, debug artifacts or the Actions cache. We pass neither token and
+    do not turn on debug mode, so the leak did not reach us; the bump is still the advised one;
+  - debug artifacts and overlay analysis now need CodeQL CLI 2.27.7, and the default bundle moves
+    from 2.27.6 to 2.27.7; we set no `tools` input, so we follow the action's default;
+  - no input we use changes.
+- **Reuse considered:** none needed: a version bump of an action already chosen (FND-05).
+- **Accept:**
+  - [x] every `uses:` of the action names the SHA of the v4.39.7 tag (`git ls-remote` of the upstream repository, the annotated tag peeled); `just check-only workflows` passes
+  - [x] no gate-pinned file changes (`.config/gate.sha256` pins no workflow)
+  - [x] `just check` is green with the commit in place
+  - [ ] `just workflows-verify` (pinact's version-comment check, which needs the GitHub API) passes in CI's security job
+- **Impact:** CI only (workflow action pins).
