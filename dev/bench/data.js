@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797932250040,
+  "lastUpdate": 1797937471728,
   "repoUrl": "https://github.com/pzmi/jfastlsp",
   "entries": {
     "github-hosted ubuntu-24.04 x64": [
@@ -2402,6 +2402,274 @@ window.BENCHMARK_DATA = {
             "range": "± 1.5%",
             "unit": "ms",
             "extra": "median of 5 sessions (1 run); INTEL(R) XEON(R) PLATINUM 8573C; junit-framework@e5198f9b098c; commit fbb4d1191dec"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "pzmi@users.noreply.github.com",
+            "name": "Patryk Żmigrodzki",
+            "username": "pzmi"
+          },
+          "committer": {
+            "email": "noreply@anthropic.com",
+            "name": "Claude",
+            "username": "claude"
+          },
+          "distinct": true,
+          "id": "4de48dfc9195b489850d8deb44d2d60c22ef3ccf",
+          "message": "EVAL-13: Add a one-command install and a field-test kit\n\nThe owner wants to try jfl on macOS, on a large repository with many\nworktrees, and there are no release binaries before REL-06.\n\n`cargo run --locked -p xtask -- install [--to DIR]` (or `just install`)\nbuilds the release jfl with --locked and renames it into cargo's bin,\nwhich rustup's installer puts on the PATH. It prints the version, which\nnow names the commit (JFL_COMMIT at build time, set only here), warns\nwhen another jfl comes first on the PATH, and prints the claude\n--plugin-dir line. It names a daemon that is already running and the kill\nthat stops it cleanly, and stops none: the handshake accepts any build of\nthe same protocol major, so the new jfl would go on using the old\ndaemon's code. There is no `cargo xtask` alias: it needs a cargo\nconfiguration file, which the gate refuses and land.sh would not land\n(ADR 0035's amendment, XT-08). install skips the gate's preflight: it\njudges nothing, and a person's own linker or compiler wrapper is fine.\n\ntools/field-test holds scenarios for an agent and a probe that checks\nanswers, isolation, freshness and latency over the existing worktrees. It\nwrites only in a worktree of its own with the project's hooks off, stops\nonly the daemon of its own state directory and waits for it before\nremoving that, also after a signal, and reports kinds of reason, never a\nmodule's name. Its self-test is a recipe outside `check`, since python3\nis not a pinned tool.\n\nThe README said there is no code yet; it now says what works, how to try\nit and what is known not to work. Two cards from the probe's first runs:\nLSP-11 (hover's unexplained `incomplete`, blocks LSP-06) and IDX-34 (one\nKotlin file makes every count incomplete).\n\nThe gate's pins move for tools/xtask/src/main.rs and the new install.rs;\nno stage, order or preflight rule changed. No bench: no index or query\npath changed. Type-checked for aarch64-apple-darwin with the C stubbed;\nnot run on macOS.\n\nImpact: jfl's version line names the commit of an installed build; new\ncommand xtask install; no protocol, index or gate-stage change.\n\nSigned-off-by: Patryk Żmigrodzki <pzmi@users.noreply.github.com>\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_011NYv2pmFLnAdJADNhmWWKP",
+          "timestamp": "2026-12-22T10:35:17Z",
+          "tree_id": "887b30d0868999d685ae24df61bb55d14cc59a54",
+          "url": "https://github.com/pzmi/jfastlsp/commit/4de48dfc9195b489850d8deb44d2d60c22ef3ccf"
+        },
+        "date": 1797937471020,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "jfl-instructions/small/index",
+            "value": 8188099656,
+            "unit": "instructions",
+            "extra": "1 run; Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; junit-framework@e5198f9b098c; commit 4de48dfc9195; gates"
+          },
+          {
+            "name": "jfl-instructions/small/walk",
+            "value": 40048741,
+            "unit": "instructions",
+            "extra": "1 run; Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; junit-framework@e5198f9b098c; commit 4de48dfc9195; gates"
+          },
+          {
+            "name": "jfl-instructions/small/open",
+            "value": 8360815523,
+            "unit": "instructions",
+            "extra": "1 run; Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; junit-framework@e5198f9b098c; commit 4de48dfc9195; gates"
+          },
+          {
+            "name": "jfl-instructions/small/name_tables",
+            "value": 33680801,
+            "unit": "instructions",
+            "extra": "1 run; Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; junit-framework@e5198f9b098c; commit 4de48dfc9195; gates"
+          },
+          {
+            "name": "jfl-instructions/small/definition",
+            "value": 3647609136,
+            "unit": "instructions",
+            "extra": "1 run; Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; junit-framework@e5198f9b098c; commit 4de48dfc9195; gates"
+          },
+          {
+            "name": "jfl-instructions/small/hover",
+            "value": 3561723812,
+            "unit": "instructions",
+            "extra": "1 run; Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; junit-framework@e5198f9b098c; commit 4de48dfc9195; gates"
+          },
+          {
+            "name": "jfl-instructions/small/references",
+            "value": 4072871266,
+            "unit": "instructions",
+            "extra": "1 run; Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; junit-framework@e5198f9b098c; commit 4de48dfc9195; gates"
+          },
+          {
+            "name": "jfl-instructions/small/symbols",
+            "value": 1238879775,
+            "unit": "instructions",
+            "extra": "1 run; Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; junit-framework@e5198f9b098c; commit 4de48dfc9195; gates"
+          },
+          {
+            "name": "jfl-worktrees/medium/rss_base_peak",
+            "value": 115.1328125,
+            "range": "± 0.6%",
+            "unit": "MiB",
+            "extra": "median of 3 sessions (1 run); Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; spring-framework@4cb62d893e09; commit 4de48dfc9195; gates"
+          },
+          {
+            "name": "jfl-worktrees/medium/rss_base",
+            "value": 115.1328125,
+            "range": "± 0.6%",
+            "unit": "MiB",
+            "extra": "median of 3 sessions (1 run); Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; spring-framework@4cb62d893e09; commit 4de48dfc9195; gates"
+          },
+          {
+            "name": "jfl-worktrees/medium/rss_per_worktree/1",
+            "value": 31.046875,
+            "range": "± 2.6%",
+            "unit": "MiB",
+            "extra": "median of 3 sessions (1 run); Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; spring-framework@4cb62d893e09; commit 4de48dfc9195"
+          },
+          {
+            "name": "jfl-worktrees/medium/rss_per_worktree/3",
+            "value": 26.240885416666668,
+            "range": "± 3.0%",
+            "unit": "MiB",
+            "extra": "median of 3 sessions (1 run); Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; spring-framework@4cb62d893e09; commit 4de48dfc9195"
+          },
+          {
+            "name": "jfl-worktrees/medium/rss_per_worktree/10",
+            "value": 22.79296875,
+            "range": "± 1.9%",
+            "unit": "MiB",
+            "extra": "median of 3 sessions (1 run); Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; spring-framework@4cb62d893e09; commit 4de48dfc9195; gates"
+          },
+          {
+            "name": "jfl-worktrees/medium/first_answer",
+            "value": 181.0447065,
+            "range": "± 2.4%",
+            "unit": "ms",
+            "extra": "median of 3 sessions (median over 10 worktrees); Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; spring-framework@4cb62d893e09; commit 4de48dfc9195"
+          },
+          {
+            "name": "jfl-worktrees/medium/whole",
+            "value": 582.0031125,
+            "range": "± 2.1%",
+            "unit": "ms",
+            "extra": "median of 3 sessions (median over 10 worktrees); Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; spring-framework@4cb62d893e09; commit 4de48dfc9195"
+          },
+          {
+            "name": "jfl-worktrees/medium/freshness/edited_file/p50",
+            "value": 2.026826,
+            "range": "± 4.9%",
+            "unit": "ms",
+            "extra": "median of 3 sessions (p50 over 10 edits); Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; spring-framework@4cb62d893e09; commit 4de48dfc9195"
+          },
+          {
+            "name": "jfl-worktrees/medium/freshness/edited_file/p95",
+            "value": 2.3096710000000003,
+            "range": "± 1.2%",
+            "unit": "ms",
+            "extra": "median of 3 sessions (p95 over 10 edits); Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; spring-framework@4cb62d893e09; commit 4de48dfc9195"
+          },
+          {
+            "name": "jfl-worktrees/medium/freshness/other_file/p50",
+            "value": 1.984477,
+            "range": "± 5.2%",
+            "unit": "ms",
+            "extra": "median of 3 sessions (p50 over 10 edits); Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; spring-framework@4cb62d893e09; commit 4de48dfc9195"
+          },
+          {
+            "name": "jfl-worktrees/medium/freshness/other_file/p95",
+            "value": 2.322344,
+            "range": "± 8.9%",
+            "unit": "ms",
+            "extra": "median of 3 sessions (p95 over 10 edits); Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; spring-framework@4cb62d893e09; commit 4de48dfc9195"
+          },
+          {
+            "name": "jfl-lsp/small/whole_ms",
+            "value": 581.7240310000001,
+            "range": "± 1.5%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (1 run); Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; junit-framework@e5198f9b098c; commit 4de48dfc9195"
+          },
+          {
+            "name": "jfl-lsp/small/settle_request_max_ms",
+            "value": 203.995179,
+            "range": "± 1.0%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (1 run); Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; junit-framework@e5198f9b098c; commit 4de48dfc9195"
+          },
+          {
+            "name": "jfl-lsp/small/initialize_ms",
+            "value": 4.472835,
+            "range": "± 22.9%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (1 run); Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; junit-framework@e5198f9b098c; commit 4de48dfc9195"
+          },
+          {
+            "name": "jfl-lsp/small/first_definition_ms",
+            "value": 71.822125,
+            "range": "± 10.8%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (1 run); Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; junit-framework@e5198f9b098c; commit 4de48dfc9195"
+          },
+          {
+            "name": "jfl-lsp/small/initialize_warm_ms",
+            "value": 3.067522,
+            "range": "± 5.1%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (1 run); Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; junit-framework@e5198f9b098c; commit 4de48dfc9195"
+          },
+          {
+            "name": "jfl-lsp/small/first_definition_warm_ms",
+            "value": 6.003997,
+            "range": "± 18.1%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (1 run); Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; junit-framework@e5198f9b098c; commit 4de48dfc9195"
+          },
+          {
+            "name": "jfl-lsp/small/definition/p50",
+            "value": 0.625454,
+            "range": "± 4.0%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p50 over 200 requests (20 sites x 10 rounds)); Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; junit-framework@e5198f9b098c; commit 4de48dfc9195"
+          },
+          {
+            "name": "jfl-lsp/small/definition/p95",
+            "value": 1.167251,
+            "range": "± 21.4%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p95 over 200 requests (20 sites x 10 rounds)); Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; junit-framework@e5198f9b098c; commit 4de48dfc9195"
+          },
+          {
+            "name": "jfl-lsp/small/references/p50",
+            "value": 3.895432,
+            "range": "± 2.8%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p50 over 200 requests (20 sites x 10 rounds)); Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; junit-framework@e5198f9b098c; commit 4de48dfc9195"
+          },
+          {
+            "name": "jfl-lsp/small/references/p95",
+            "value": 9.66997,
+            "range": "± 10.1%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p95 over 200 requests (20 sites x 10 rounds)); Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; junit-framework@e5198f9b098c; commit 4de48dfc9195"
+          },
+          {
+            "name": "jfl-lsp/small/hover/p50",
+            "value": 0.766111,
+            "range": "± 2.2%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p50 over 200 requests (20 sites x 10 rounds)); Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; junit-framework@e5198f9b098c; commit 4de48dfc9195"
+          },
+          {
+            "name": "jfl-lsp/small/hover/p95",
+            "value": 3.25833,
+            "range": "± 3.4%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p95 over 200 requests (20 sites x 10 rounds)); Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; junit-framework@e5198f9b098c; commit 4de48dfc9195"
+          },
+          {
+            "name": "jfl-lsp/small/symbol/p50",
+            "value": 1.247627,
+            "range": "± 1.1%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p50 over 200 requests (20 sites x 10 rounds)); Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; junit-framework@e5198f9b098c; commit 4de48dfc9195"
+          },
+          {
+            "name": "jfl-lsp/small/symbol/p95",
+            "value": 1.722315,
+            "range": "± 12.7%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p95 over 200 requests (20 sites x 10 rounds)); Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; junit-framework@e5198f9b098c; commit 4de48dfc9195"
+          },
+          {
+            "name": "jfl-lsp/small/diagnostics/p50",
+            "value": 0.531589,
+            "range": "± 2.5%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p50 over 182 breaking didChange to publishDiagnostics (182 files)); Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; junit-framework@e5198f9b098c; commit 4de48dfc9195"
+          },
+          {
+            "name": "jfl-lsp/small/diagnostics/p95",
+            "value": 2.309052,
+            "range": "± 1.5%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p95 over 182 breaking didChange to publishDiagnostics (182 files)); Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; junit-framework@e5198f9b098c; commit 4de48dfc9195"
+          },
+          {
+            "name": "jfl-lsp/small/diagnostics/largest_ms",
+            "value": 13.665429,
+            "range": "± 1.1%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (1 run); Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; junit-framework@e5198f9b098c; commit 4de48dfc9195"
           }
         ]
       }
