@@ -127,7 +127,8 @@ pub struct HintQueue(Arc<Shared>);
 
 /// A queue holding at most `capacity` paths (at least one).
 ///
-/// Pinned by: `hints::tests::should_report_one_rescan_when_the_queue_overflows`,
+/// Pinned by: `hints::tests::should_hold_exactly_its_capacity_of_paths_when_nothing_is_taken`,
+/// `hints::tests::should_report_one_rescan_when_the_queue_overflows`,
 /// `hints::tests::should_queue_a_path_once_when_it_changes_twice` and
 /// `hints::tests::should_add_queue_full_when_more_paths_than_the_queue_holds_fold_into_a_pending_rescan`.
 #[must_use]
@@ -279,6 +280,33 @@ mod tests {
             }))
         );
         assert_eq!(queue.try_next(), None);
+    }
+
+    #[test]
+    fn should_hold_exactly_its_capacity_of_paths_when_nothing_is_taken() {
+        // given
+        let (full_sink, mut full) = hint_queue(2);
+        let (over_sink, mut over) = hint_queue(2);
+
+        // when: as many paths as the queue holds, and one more
+        for name in ["A.java", "B.java"] {
+            full_sink.changed(rel(name));
+            over_sink.changed(rel(name));
+        }
+        over_sink.changed(rel("C.java"));
+
+        // then: every path by name, or one rescan and no path
+        assert_eq!(full.try_next(), Some(Hint::Changed(rel("A.java"))));
+        assert_eq!(full.try_next(), Some(Hint::Changed(rel("B.java"))));
+        assert_eq!(full.try_next(), None);
+        assert_eq!(
+            over.try_next(),
+            Some(Hint::Rescan(Rescan {
+                reasons: RescanReasons::of(RescanReason::QueueFull),
+                dropped: 3,
+            }))
+        );
+        assert_eq!(over.try_next(), None);
     }
 
     #[test]

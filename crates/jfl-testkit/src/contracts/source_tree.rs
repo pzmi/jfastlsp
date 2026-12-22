@@ -13,6 +13,7 @@
 //! The suite's own tests run it against deliberately broken implementations and assert each fails
 //! the case it should (`source_tree::tests`).
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use jfl_application::source_tree::{
@@ -651,8 +652,19 @@ fn watch_hints_a_write<F: Factory>(
     Ok(())
 }
 
-/// The hint queue's own overflow: past its capacity, one `QueueFull` rescan replaces the paths. The
-/// backend's overflow (inotify `IN_Q_OVERFLOW`) cannot be forced without root `sysctl`s; the
+/// More paths change than the hint queue holds, and none is lost silently: each is hinted by name,
+/// or a `QueueFull` rescan stands in for those that are not. A rescan for another reason (FSEvents'
+/// event on the root) covers at most a queue's worth of them, since one more folded into it adds
+/// `QueueFull`.
+///
+/// How many paths are named before the overflow is not bounded here: a backend's thread pushes
+/// while the case takes, each take frees a slot, and a reader that keeps up may be handed every
+/// path (`tests::Interleaved`). The bound on what waits at once is the queue's own
+/// (`jfl_application::hints::tests::should_hold_exactly_its_capacity_of_paths_when_nothing_is_taken`,
+/// and on the fake, which delivers inside the write,
+/// `tests::should_replace_every_path_by_one_rescan_when_the_fake_overflows_before_a_take`).
+///
+/// The backend's overflow (inotify `IN_Q_OVERFLOW`) cannot be forced without root `sysctl`s; the
 /// adapter's event mapping pins it (`jfl_adapter_fs::watch::tests`).
 fn watch_reports_queue_full<F: Factory>(
     factory: &F,
@@ -663,28 +675,35 @@ fn watch_reports_queue_full<F: Factory>(
     let fx = factory.fixture(capacity)?;
     fx.mkdir("d")?;
     let mut watch = block_on(fx.tree().watch(fx.root())).map_err(|e| format!("watch: {e}"))?;
+    let mut unnamed = BTreeSet::new();
     for n in 0..capacity.saturating_mul(4) {
-        fx.write(&format!("d/F{n}.java"), b"class F {}")?;
+        let path = format!("d/F{n}.java");
+        fx.write(&path, b"class F {}")?;
+        unnamed.insert(path);
     }
+    let mut folded_at_most = 0_usize;
     let (seen, ok) = hints_until(
         &mut watch,
         take,
         deadline,
-        "a rescan",
-        |h| matches!(h, Hint::Rescan(r) if r.reasons.contains(RescanReason::QueueFull)),
+        "every path's hint or a QueueFull rescan",
+        |h| match h {
+            Hint::Rescan(r) if r.reasons.contains(RescanReason::QueueFull) => true,
+            Hint::Rescan(_) => {
+                folded_at_most = folded_at_most.saturating_add(capacity);
+                unnamed.len() <= folded_at_most
+            }
+            Hint::Changed(path) => {
+                unnamed.remove(path.as_str());
+                unnamed.len() <= folded_at_most
+            }
+        },
     );
     if !ok {
         return Err(format!(
-            "{} paths changed past a queue of {capacity} with no QueueFull rescan; saw {seen:?}",
-            capacity.saturating_mul(4)
+            "{unnamed:?} changed past a queue of {capacity} with no hint and no QueueFull rescan; \
+             saw {seen:?}"
         ));
-    }
-    let changed = seen
-        .iter()
-        .filter(|h| matches!(h, Hint::Changed(_)))
-        .count();
-    if changed > capacity {
-        return Err(format!("{changed} path hints from a queue of {capacity}"));
     }
     Ok(())
 }
@@ -967,7 +986,7 @@ mod tests {
         tree: T,
     }
 
-    impl<T: Wrap> Fixture for FakeFixture<T> {
+    impl<T: SourceTree> Fixture for FakeFixture<T> {
         type Tree = T;
 
         fn tree(&self) -> &T {
@@ -1508,6 +1527,235 @@ mod tests {
         }
     }
 
+    /// How many of the backend's waiting events reach the queue just before the `n`th take.
+    type Pace = fn(usize) -> usize;
+
+    /// Not broken: the fake as a real backend delivers, its own thread pushing between the
+    /// reader's takes, scripted by a [`Pace`]. Each take frees a slot, so more paths than the
+    /// queue holds may be handed out by name before it overflows, if it ever does. The fake's own
+    /// queue is roomy and stands for the backend's; the queue under test is the watch's.
+    struct Interleaved {
+        fake: FakeSourceTree,
+        capacity: usize,
+        pace: Pace,
+        event_on_root: bool,
+    }
+
+    struct InterleavedWatch {
+        backend: FakeWatch,
+        sink: jfl_application::HintSink,
+        queue: jfl_application::HintQueue,
+        pace: Pace,
+        takes: usize,
+    }
+
+    impl Hints for InterleavedWatch {
+        fn try_next(&mut self) -> Option<Hint> {
+            for _ in 0..(self.pace)(self.takes) {
+                match self.backend.try_next() {
+                    Some(Hint::Changed(path)) => self.sink.changed(path),
+                    Some(rescan @ Hint::Rescan(_)) => panic!("the roomy backend sent {rescan:?}"),
+                    None => break,
+                }
+            }
+            self.takes = self.takes.saturating_add(1);
+            self.queue.try_next()
+        }
+        fn next_ready(&mut self) -> impl Future<Output = Option<Hint>> + Send {
+            core::future::ready(self.try_next())
+        }
+        fn next(&mut self) -> impl Future<Output = Option<Hint>> + Send {
+            self.queue.next()
+        }
+    }
+
+    impl SourceTree for Interleaved {
+        type Watch = InterleavedWatch;
+        async fn list(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
+            self.fake.list(root, mode).await
+        }
+        async fn read(
+            &self,
+            root: &FileUri,
+            path: &RelPath,
+            limit: usize,
+        ) -> Result<ReadBytes, SourceTreeError> {
+            self.fake.read(root, path, limit).await
+        }
+        async fn stat(&self, root: &FileUri, path: &RelPath) -> Result<FileStat, SourceTreeError> {
+            self.fake.stat(root, path).await
+        }
+        async fn watch(&self, root: &FileUri) -> Result<InterleavedWatch, SourceTreeError> {
+            let backend = self.fake.watch(root).await?;
+            let (sink, queue) = jfl_application::hint_queue(self.capacity);
+            if self.event_on_root {
+                sink.rescan(RescanReason::Unnamed);
+            }
+            Ok(InterleavedWatch {
+                backend,
+                sink,
+                queue,
+                pace: self.pace,
+                takes: 0,
+            })
+        }
+        async fn filesystem(&self, root: &FileUri) -> Result<FsKind, SourceTreeError> {
+            self.fake.filesystem(root).await
+        }
+        async fn write_cookie(
+            &self,
+            root: &FileUri,
+            name: &RelPath,
+        ) -> Result<(), SourceTreeError> {
+            self.fake.write_cookie(root, name).await
+        }
+    }
+
+    struct Interleaves {
+        pace: Pace,
+        event_on_root: bool,
+    }
+
+    impl Factory for Interleaves {
+        type Fixture = FakeFixture<Interleaved>;
+        fn fixture(&self, hint_capacity: usize) -> Result<Self::Fixture, String> {
+            let root = FileUri::from_path("/fake/root").map_err(|e| e.to_string())?;
+            let fake = FakeSourceTree::new(root, ROOMY);
+            Ok(FakeFixture {
+                tree: Interleaved {
+                    fake: fake.clone(),
+                    capacity: hint_capacity,
+                    pace: self.pace,
+                    event_on_root: self.event_on_root,
+                },
+                fake,
+            })
+        }
+    }
+
+    #[test]
+    fn should_pass_the_source_tree_contract_when_the_queue_overflows_after_takes_freed_slots() {
+        // given: five paths handed out by a queue of four, then the rest at once
+        let factory = Interleaves {
+            pace: |take| match take {
+                0 => 4,
+                1..=4 => 1,
+                _ => usize::MAX,
+            },
+            event_on_root: false,
+        };
+
+        // when
+        let violations = check_with(&factory, FAST);
+
+        // then
+        assert_eq!(violations, []);
+    }
+
+    #[test]
+    fn should_pass_the_source_tree_contract_when_the_reader_keeps_up_with_the_backend() {
+        // given: a slot freed for every path, so the queue never overflows
+        let factory = Interleaves {
+            pace: |_| 1,
+            event_on_root: false,
+        };
+
+        // when
+        let violations = check_with(&factory, FAST);
+
+        // then
+        assert_eq!(violations, []);
+    }
+
+    #[test]
+    fn should_pass_the_source_tree_contract_when_a_first_rescan_folds_paths_and_the_rest_are_named()
+    {
+        // given: FSEvents' event on the root holds the first four paths, too few to overflow
+        let factory = Interleaves {
+            pace: |take| if take == 0 { 4 } else { 1 },
+            event_on_root: true,
+        };
+
+        // when
+        let violations = check_with(&factory, FAST);
+
+        // then
+        assert_eq!(violations, []);
+    }
+
+    /// A watch that reports an overflow as an event it could not name, whatever it lost.
+    struct Misnames(FakeWatch);
+
+    impl Hints for Misnames {
+        fn try_next(&mut self) -> Option<Hint> {
+            self.0.try_next().map(|hint| match hint {
+                Hint::Rescan(rescan) => Hint::Rescan(Rescan {
+                    reasons: RescanReasons::of(RescanReason::Unnamed),
+                    dropped: rescan.dropped,
+                }),
+                changed @ Hint::Changed(_) => changed,
+            })
+        }
+        fn next_ready(&mut self) -> impl Future<Output = Option<Hint>> + Send {
+            core::future::ready(self.try_next())
+        }
+        fn next(&mut self) -> impl Future<Output = Option<Hint>> + Send {
+            self.0.next()
+        }
+    }
+
+    broken!(MisnamedOverflow {
+        delegate!(list);
+        delegate!(read);
+        delegate!(stat);
+        type Watch = Misnames;
+        async fn watch(&self, root: &FileUri) -> Result<Misnames, SourceTreeError> {
+            Ok(Misnames(self.0.watch(root).await?))
+        }
+    });
+
+    #[test]
+    fn should_fail_watch_reports_queue_full_when_the_overflow_has_another_reason() {
+        // given
+        let suite_on_broken = || run::<MisnamedOverflow>();
+
+        // when
+        let failed = suite_on_broken();
+
+        // then
+        assert_eq!(failed, ["watch_reports_queue_full"]);
+    }
+
+    #[test]
+    fn should_replace_every_path_by_one_rescan_when_the_fake_overflows_before_a_take() {
+        for (written, named) in [(4, 4), (5, 0)] {
+            // given: the fake delivers inside the write, so no take frees a slot
+            let root = FileUri::from_path("/fake/root").unwrap();
+            let fake = FakeSourceTree::new(root.clone(), 4);
+            fake.mkdir("d").unwrap();
+            let mut watch = block_on(fake.watch(&root)).unwrap();
+
+            // when
+            for n in 0..written {
+                fake.write(&format!("d/F{n}.java"), b"class F {}").unwrap();
+            }
+            let hints: Vec<Hint> = std::iter::from_fn(|| watch.try_next()).collect();
+
+            // then
+            let changed = hints.iter().filter(|h| matches!(h, Hint::Changed(_)));
+            assert_eq!(changed.count(), named, "{hints:?}");
+            let rescans: Vec<&Hint> = hints
+                .iter()
+                .filter(|h| matches!(h, Hint::Rescan(_)))
+                .collect();
+            let want = Hint::Rescan(Rescan {
+                reasons: RescanReasons::of(RescanReason::QueueFull),
+                dropped: 5,
+            });
+            assert_eq!(rescans, if named == 0 { vec![&want] } else { vec![] });
+        }
+    }
+
     #[test]
     fn should_fail_the_dotted_directory_cases_when_dotted_names_are_dropped() {
         // given
@@ -1744,13 +1992,20 @@ mod tests {
     #[test]
     fn should_fail_watch_reports_queue_full_when_a_rescan_is_swallowed() {
         // given
-        let suite_on_broken = || run::<SilentOverflow>();
+        let factory = Fakes::<SilentOverflow>(core::marker::PhantomData);
 
         // when
-        let failed = suite_on_broken();
+        let violations = check_with(&factory, FAST);
 
         // then
-        assert_eq!(failed, ["watch_reports_queue_full"]);
+        let [violation] = violations.as_slice() else {
+            panic!("not one violation: {violations:?}");
+        };
+        assert_eq!(violation.case, "watch_reports_queue_full");
+        assert!(
+            violation.detail.contains("Blocking: ") && violation.detail.contains("Ready: "),
+            "one take passed: {violation:?}"
+        );
     }
 
     #[test]

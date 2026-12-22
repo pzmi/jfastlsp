@@ -4128,6 +4128,15 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
     on `jfl_testkit::exec::GatedPool` (moved there from the mount tests).
   - [x] the IDX-22 mount tests and the `source_tree` contract suite stay green: `just
     mount-tests` 8/8 (IDX-22's seven and the new one).
+- *2026-12-22, a race in the contract suite:* `watch_reports_queue_full` failed in CI with "5 path
+  hints from a queue of 4". It bounded the path hints seen before the overflow by the queue's
+  capacity, but a backend's thread pushes while the case takes and each take frees a slot; a reader
+  that keeps up is handed every path and no overflow comes. The race is older than this task;
+  running each hint case twice made it likelier. The case now asserts what the port promises, that
+  every path is hinted or a `QueueFull` rescan comes, and scripted deliveries force the race
+  (`contracts::source_tree::tests::Interleaved`, through the whole suite: no other case shared the
+  assumption). The strict bound is pinned where nothing is taken meanwhile:
+  `hints::tests::should_hold_exactly_its_capacity_of_paths_when_nothing_is_taken`, and the fake.
 - **Impact:** performance: the runtime thread (readers, writers, timers) no longer blocks on a
   settle or a mount-table read; the request being answered, and those queued behind it, still
   wait for it, since the daemon answers one at a time. The gain is not measured: the benches
