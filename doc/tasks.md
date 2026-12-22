@@ -107,6 +107,7 @@ CLI carrier), **SEM-07** (M4),
 | IDX-18 | Name tables per edit and parsed trees for the queries; the cold index profiled (before M1's bench gate) | IDX-09e, IDX-10, IDX-17 | deep | L |  | LSP-03 |
 | IDX-19 | Cold index to plan §1.7 (blocks M1's bench gate) | IDX-18 | deep | M |  | LSP-03 |
 | IDX-33 | The cold index of the large tier within plan §1.7, with headroom (over on the bench runner, LSP-06) | IDX-19 | deep | M |  | any |
+| IDX-40 | Index while the first answer is still being made (blocks LSP-06 only if large is over on the reference machine) | IDX-33, LSP-10 | deep | M |  | any |
 | IDX-20 | A watched filesystem unmounted, or the FSEvents root changed, is a lost watch | DEP-07, IDX-09 | standard | S |  | IDX-21 |
 | IDX-21 | Raise the daemon's soft `RLIMIT_NOFILE` on macOS (before M1) | DEP-07, IDX-12 | standard | S |  | IDX-20 |
 | IDX-22 | A filesystem mounted inside a watched view is seen on Linux (before M1) | IDX-20 | deep | M |  | IDX-21 |
@@ -3744,7 +3745,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   The parse scales with bytes, so the large row is open and likely over: EVAL-05 and LSP-06 measure
   it.
 - **Measured since on the bench runner** (LSP-06, run 51006859317): medium 2,289 ms, within; large
-  13,446 ms, over, its page cache mostly warm. IDX-33 has it.
+  13,446 ms, over, its page cache mostly warm; from a cold one 13,896 ms (run 51015828328). IDX-33 has it.
 - **Left:** the large row (above); the extraction's share (the cursor walk, declarations and reference sites, a third of
   the instructions); the watch's inotify registrations, one round trip to `notify`'s thread each
   (about 100 ms on medium); the `jfl lsp` end-to-end rows, LSP-06's.
@@ -3776,11 +3777,59 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **The budget is not this card's to change.** If the profile shows no way under it, say so with the numbers: the
   owner decides. Whether this row holds up M1 is the owner's too, as IDX-29's is.
 - **Reuse considered:** at intake: tree-sitter's own releases since the pin, before any change of ours to a parse.
+  None (2026-12-22): 0.27.3 and the grammar's 0.5.25 are the newest.
+- **Before** (run 51015828328, a cold cache at last): large 13,625, 13,896 and 13,937 ms; medium 2,305, 2,244
+  and 2,277 ms. The disk costs large about 0.45 s. 10 % under the budget is 11.7 s, about 16 % less than today.
+- **Done** (2026-12-22; `doc/bench/README.md`, "The cold index of the large tier (IDX-33)", has the profile and each
+  measurement): large has medium's shape; tree-sitter's parse is 70 % of the instructions and its lexer 30 %. Five
+  changes of the extraction take **7.2 % off large's instructions and 6.6 % off medium's**, with every summary
+  and diagnostic of the three corpora unchanged. That projects to about 13.0 s on the runner: at the
+  budget. The 10 % under was this card's own proposal, not plan §1.7's, and **no safe change of our code reaches it**: what
+  is left to us is spread thin (nothing but the walk's steps over 3 %), and no compiler flag helped.
+- **Measured and not taken** (projections for large on the runner from instructions, over what is done):
+  1. profile-guided optimisation of the two C libraries in the release build: about 12 s. The release and the bench
+     would build the C twice with a training run between, tied to one compiler, and `cargo install` would not have it;
+  2. an ASCII exit in the grammar's generated lexer (`set_contains`, 6 lines of a header): about 12.3 s;
+  3. both: about 11.4 s.
+- **Decided** (the orchestrator, 2026-12-22, on an advisor's recommendation, as the owner asked): **nothing changes in how tree-sitter or the grammar
+  is built before M1.** The row is judged on the reference machine, which has no run yet. The lexer's fix goes upstream:
+  tree-sitter's issue 6139 is open on the same cost, the patch and the numbers are prepared, and sending them is the owner's, in
+  their own words (the project takes no text or pull request from an agent). Profile-guided optimisation is timed at
+  REL-06. If the row is still over on the reference machine, the fallback is a fork of the grammar with that fix alone, pinned by
+  its full SHA, with a committed differential test against the released grammar and a trigger for its removal: the
+  first release that has the fix.
+- **Moved to IDX-40:** large's first answer takes 0.85 to 1.11 s, on a little over one CPU, before the settle begins.
+- **Remains:** a `cold-index` run on the runner; (owner) the reference machine's run, and sending the fix upstream.
 - **Accept:**
-  - [ ] the profile of a cold large open by part, in `doc/bench/README.md`, before any change
-  - [ ] `just bench-views large cold` and `medium cold` on the bench runner (`job` `cold-index`), the cache cold (the settle's "MiB read"): each of three opens within its budget, and the medians at least 10 % under (the headroom is proposed here, not plan §1.7's)
-  - [ ] every change measured alone, before and after; none that does not pay is kept; `bench-gate` green
-  - [ ] behaviour unchanged: every test, golden and transcript
+  - [x] the profile of a cold large open by part, in `doc/bench/README.md`, before any change
+  - [ ] `just bench-views large cold` and `medium cold` on the bench runner (`job` `cold-index`), the cache cold (the settle's "MiB read"): medium's three opens within its budget and large's recorded beside its own
+  - [ ] (owner) both rows within budget on the reference machine
+  - [ ] every change measured alone, before and after; none that does not pay is kept (done); `bench-gate` green (at the push)
+  - [x] behaviour unchanged: every test, golden and transcript
+- **Impact:** speed.
+
+#### IDX-40: Index while the first answer is still being made
+- **Depends on:** IDX-33, LSP-10. **Model:** deep. **Size:** M. **Parallel with:** any that leaves `ViewService`'s open and
+  settle and the fs adapter's walks alone.
+- **Cites:** plan §1.7, §4, §7.1; ADR 0007, ADR 0031; IDX-33's rows and profile.
+- **Why:** on the bench runner large's first answer takes 0.85 to 1.11 s on a little over one CPU (the watch's walk, the
+  listing, `git`), and only then does the settle start and fill all four (run 51015828328). Those
+  seconds are in the cold row, which is at its 13 s budget after IDX-33. An advisor's estimate, not measured: 0.5 to
+  0.7 s off large.
+- **What:** start the settle's work (reads, parses and summaries of files already listed) while the listing and the first answer
+  still run. The first question is where the first answer's time goes on large, part by part. What a file was read
+  against must stay what proves it fresh: the watch before the listing, the stat before the read.
+- **Model first** (ADR 0007) if it changes when a generation is published or which stat proves a read fresh: `views.qnt`, its
+  scenarios and the driver before the Rust code. A summary made early and published by the settle as today may need none; say which.
+- **Blocks LSP-06 only if** the reference machine's run is over budget on large (the orchestrator, 2026-12-22; the row is the owner's); next in the queue
+  either way.
+- **Reuse considered:** at intake: the pool, `SourceTree::prefetch` and the settle's own slices, before any new queue.
+- **Accept:**
+  - [ ] where large's first answer spends its time, by part, in `doc/bench/README.md`, before any change
+  - [ ] the summaries, diagnostics and final generation are the same as without it (test, and over the corpora)
+  - [ ] the first answer is not slower, on medium and large, alternated before and after
+  - [ ] large's and medium's cold rows on the bench runner (`job` `cold-index`), before and after
+  - [ ] behaviour unchanged: every test, golden and transcript; `complete=true` still never wrong while files are read early
 - **Impact:** speed.
 
 #### IDX-20: A watched filesystem unmounted, or the FSEvents root changed, is a lost watch
@@ -5164,7 +5213,7 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
      Bounds what may add up between two checkpoints to 10 %; costs a file and a step of the checkpoint;
   3. **fail on the present warning**, the moving window. No file, but a regression the owner accepted
      would keep failing until the better runs have left the window, so it needs an exception list.
-- **Remains:** the first push that runs in `block`, this slice's own; the cold large row from a cold cache;
+- **Remains:** the first push that runs in `block`, this slice's own;
   IDX-30 and IDX-32; IDX-33, or the owner's word on its budget; the (owner) items, their steps in
   `doc/eval/m1.md`.
 - **Reuse considered:** the goldens of IDX-10, the oracle of IDX-11 and the transcript client of LSP-01,
@@ -5176,7 +5225,7 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   - [x] `bench-gate` blocks on `main` (`tools/jfl-architecture/tests/bench_workflow.rs::should_block_when_a_push_or_a_plain_dispatch_starts_it`) and fails a planted 20 % regression that reproduces (run 51004009201)
   - [ ] the M1 rows of plan §1.7 measured (done in the sandbox, `doc/eval/m1.md`), with the reference-machine run (owner) where the sandbox differs: the cold large row does, on the bench runner
   - [x] the full syntax index of medium after a page-cache drop on the bench runner within 2.5 s, confirming IDX-19's sandbox median (2,289 ms, 8 % headroom): 2,227, 2,289 and 2,346 ms (run 51006859317); in the sandbox, 2026-12-22, a median of 2,171 ms
-  - [ ] the same of large, measured against its 13 s (IDX-19 projects 8.4 to 14 s): **over**, 13,377, 13,446 and 13,742 ms in the same run, though its cache was mostly warm; to be run again with the bench's `sync`. In the sandbox a median of 11,847 ms (one of three 13,122)
+  - [ ] the same of large, measured against its 13 s (IDX-19 projects 8.4 to 14 s): **over**, 13,377, 13,446 and 13,742 ms in the same run, though its cache was mostly warm; from a cold one (run 51015828328) 13,625, 13,896 and 13,937 ms. In the sandbox a median of 11,847 ms (one of three 13,122)
   - [ ] (owner) a real Claude Code smoke test with shell edits across 3 worktrees using the LSP plugin,
     recording whether Claude Code declares `textDocument.publishDiagnostics` in its `initialize`
     (LSP-04's open question; else `jfl lsp` pushes it no diagnostics; `doc/plugins.md`, LSP-05's
@@ -5627,6 +5676,7 @@ so citations stay valid; IDX-15 is M2's gate.
   the preview.
 - **Reuse considered:** dist and release-plz (with git-cliff and cargo-semver-checks inside);
   `cargo-release` the manual alternative.
+- **Profile-guided optimisation of tree-sitter and the grammar** (IDX-33): measure its wall time on the release runners, and adopt it only if it is clearly worth the pipeline.
 - **Accept:**
   - [ ] a dry-run release on dispatch produces every artefact and passes `release-check` on each target
   - [ ] (owner) the final E0 run at 10 concurrent worktrees against both baselines; aggregates in `doc/eval/m5.md`

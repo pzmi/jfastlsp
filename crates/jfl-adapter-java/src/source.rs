@@ -82,7 +82,7 @@ impl<'a> Translated<'a> {
     /// `text` with its eligible Unicode escapes translated.
     pub(crate) fn new(text: &'a str) -> Self {
         let bytes = text.as_bytes();
-        if !bytes.windows(2).any(|w| w == b"\\u") {
+        if !holds_escape(bytes, b'u') {
             return Self {
                 text: Cow::Borrowed(text),
                 map: OffsetMap::default(),
@@ -155,6 +155,26 @@ impl<'a> Translated<'a> {
             map: OffsetMap { escapes },
         }
     }
+}
+
+/// Whether a backslash followed by `next` stands anywhere in `bytes`. Most of any file has no
+/// backslash, which `contains` finds out words at a time, so only the blocks with one are read
+/// byte by byte.
+pub(crate) fn holds_escape(bytes: &[u8], next: u8) -> bool {
+    const BLOCK: usize = 512;
+    let mut start = 0_usize;
+    while let Some(rest) = bytes.get(start..).filter(|rest| !rest.is_empty()) {
+        let block = rest.get(..BLOCK).unwrap_or(rest);
+        if block.contains(&b'\\') {
+            // One byte more: the pair may straddle the block's end.
+            let block = rest.get(..BLOCK.saturating_add(1)).unwrap_or(rest);
+            if block.windows(2).any(|pair| pair == [b'\\', next]) {
+                return true;
+            }
+        }
+        start = start.saturating_add(BLOCK);
+    }
+    false
 }
 
 /// The UTF-16 unit and length of the escape `\u...uXXXX` at `at`, if one starts there.
@@ -249,6 +269,24 @@ mod tests {
             translated.text,
             r#"class Ab { String s = "\\u0041"; char c = 'B'; }"#
         );
+    }
+
+    #[test]
+    fn should_find_an_escape_when_it_stands_anywhere_in_a_long_text() {
+        // given: the pair at every offset around the search's blocks, and other escapes before it
+        for at in [0_usize, 1, 510, 511, 512, 513, 1023, 1024] {
+            let mut text = "x".repeat(at);
+            text.push_str("\\u0041");
+            let other = text.replace("\\u", "\\n");
+            // when
+            let found = (
+                holds_escape(text.as_bytes(), b'u'),
+                holds_escape(other.as_bytes(), b'u'),
+            );
+            // then
+            assert_eq!(found, (true, false), "at {at}");
+        }
+        assert!(!holds_escape(b"", b'u') && !holds_escape(b"\\", b'u'));
     }
 
     #[test]

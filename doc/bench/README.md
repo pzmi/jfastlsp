@@ -672,6 +672,86 @@ thirds of it tree-sitter's own parse. Large is not measured here (the corpus is 
 walk, a third of the instructions with declarations and reference sites), and batching the
 inotify registrations (`notify` 8 adds each watch through its event loop).
 
+#### The cold index of the large tier (IDX-33)
+
+**Before, on the bench runner, from a cold cache** (`bench.yml` run 51015828328 on 6ed187c, Intel Xeon
+6975P-C, 4 CPUs, three opens each):
+
+| | whole view published | first answer | settle: user + system CPU | read by the settle |
+|:--|:--|:--|:--|--:|
+| large (≤ 13 s) | **13,625, 13,896 and 13,937 ms: over** | 0.85 to 1.11 s | 47.0–47.3 + 1.4 s, 95 % of four CPUs | 387 MiB |
+| medium (≤ 2.5 s) | 2,305, 2,244 and 2,277 ms | 0.25 to 0.26 s | 6.9–7.0 + 0.3 s | 70.7 MiB |
+
+A cold disk costs large about 0.45 s against the warm run before it (below, "M1's rows"): the CPU is the limit.
+
+**The profile.** Alone on one thread, large's 33,850 files (334 MB) cost 59.7 s of parse and summary, 0.46 s of
+reads, 0.15 s of hashing and 0.12 s of stats (`just bench-views large`, on the loaded VM below: read the shares). The store is
+written after the publish, outside the row. So the settle is the parse and the summary, and the four
+threads wait for a CPU, not for a disk or each other. By instructions (callgrind over every 40th file of large
+and every 10th of medium, parse and summary only, from a one-off program not in this repository):
+
+| part | large | medium | large, after |
+|:--|--:|--:|--:|
+| tree-sitter's parse | 69.5 % | 68.4 % | 74.9 % |
+| of which its lexer (`ts_lex` alone 14.7 %) | 29.8 % | 28.8 % | 32.1 % |
+| the walk's steps (`goto_next_sibling` and the like) | 11.5 % | 11.7 % | 10.3 % |
+| what a captured node is read for: fields, arity | 5.3 % | 4.8 % | 2.8 % |
+| the walk's and the locals' own code | 2.7 % | 2.8 % | 2.8 % |
+| declarations | 2.7 % | 3.8 % | 2.9 % |
+| sorting and filtering the candidate sites | 2.2 % | 2.1 % | 0.7 % |
+| the summary's builder, its name table | 2.2 % | 2.3 % | 2.3 % |
+| scans of the text: nesting, `\u` escapes | 1.6 % | 1.7 % | 0.2 % |
+| dropping the tree | 1.2 % | 1.2 % | 1.3 % |
+| the rest | 1.3 % | 1.3 % | 1.8 % |
+
+**Large has medium's shape.** It costs 1.8 times as much a file because its files are 1.7 times as long.
+
+**What changed, each measured against the one before it** (instructions of the same samples; the summaries and
+diagnostics of all 33,850, 9,294 and 1,813 files of large, medium and small are equal before and after, and so
+are those of 14,024 of small's and large's files with random edits, 11,214 of them with syntax errors):
+
+| change | large | medium | kept |
+|:--|--:|--:|:--|
+| step over imports, plain strings and character literals, which hold nothing the walk needs; look for the open class only at a `this(...)` or `super(...)` | −1.8 % | −1.8 % | yes |
+| an argument list's arity from its child counts, walked only when it holds a comment or an error | −1.7 % | −1.1 % | yes |
+| the scans of the text: brackets counted without branches, a backslash looked for words at a time | −2.2 % | −2.4 % | yes |
+| candidate sites without a string in each, and one pass over the places excluded | −1.0 % | −0.9 % | yes |
+| bare and type names kept in the walk's order, so only the other sites are sorted | −0.7 % | −0.6 % | yes |
+| **all of them** | **−7.2 %** | **−6.6 %** | |
+| no search for a call's object when its name comes first | 0.0 % | 0.0 % | no |
+| step over modifiers without an annotation, and primitive types | −0.2 % | −0.1 % | no |
+
+Wall time agrees: over ten alternated pairs of every 8th file of large on four threads, −6.8 % (median of the
+pairs, −37 to +12 %; twelve earlier pairs −9.3 %); medium, twelve pairs of every 4th file, −3.7 % (−15 to
++9 %). Machine: 4 vCPU Xeon @ 2.10 GHz VM, 2026-12-22, another lane building beside it, load 5 to 8, so these confirm the direction
+and not the size. `just bench jfl-instructions small`: `index` −7.3 %, `open` −7.1 %, no other operation worse.
+
+**Projected on the runner, not measured:** 7 % off the settle puts large at about 13.0 s, at its budget with no
+headroom, and medium at about 2.15 s.
+
+**The C code, three quarters of what is left** (instructions on large's sample; time as the median of 8 to 40
+alternated pairs on one thread, load 3 to 8, spread tens of percent):
+
+| build of tree-sitter and the grammar | instructions | time | |
+|:--|--:|--:|:--|
+| gcc 13 `-O3` (today's) | 0 | 0 | |
+| gcc `-O2` | +4.9 % | +6 % | worse |
+| clang 18 `-O3` | −3.8 % | +8 % | worse: fewer instructions, slower |
+| `-march=x86-64-v3` | −0.1 % | −2 %, noise | nothing, and older CPUs lost |
+| no stack protector, no control-flow protection | +1.4 % | +5 %, noise | nothing |
+| profile-guided (gcc, trained on every 20th file of medium), over the changes above | −8.7 % | about −3 % on large, −13 % on medium | not before M1; REL-06 times it |
+| one early exit for ASCII in the grammar's generated `set_contains`, over the changes above | −5.2 % | about −3 % on large, −6 % on medium | proposed upstream, not carried here |
+| both | −13.0 % | about −12 % and −13 % | |
+
+- **Profile-guided** optimisation changes the release build: the two C libraries are compiled twice, with a
+  run of a few seconds between, by one compiler and at one object path (gcc finds a static function's profile by
+  that path). It took about 2.5 minutes here, most of it building the crates again.
+- **`set_contains`** decides whether a character continues an identifier by a binary search of 821 ranges, for every
+  character of every identifier. The grammar's crate carries tree-sitter's own template header, so
+  the fix belongs upstream; carrying it before a release has it would need a fork or a vendored copy.
+  No release of either crate is newer than the pin (2026-12-22);
+  tree-sitter's issue 6139 is open on it.
+
 #### Other JVM languages (IDX-16)
 
 The listing now records other JVM languages' sources and Gradle build scripts by name (no stat, no read), the tracked ones are unioned in from the same `ls-files` call (more pathspecs), and references, definition, hover and workspace symbols withdraw `complete` for them. Measured 2026-11-24 on the same VM with another lane building beside it, `just bench-views medium` and `just bench-queries medium` on main (73f88eb, load about 6 on 4 vCPUs) and then with the change (load 2 to 3 for the last run): the listing with stats 29 → 23 and 30 ms, the rescan with listing (median, which runs the `ls-files`) 125.8 → 98.7 and 118.7 ms, a warm-store open to the whole view 754–760 → 619–735 ms, the whole request p50 0.251 → 0.250 ms; references alone, common names, p50 25.1 → 31.6, 31.4 and 22.9 ms over three runs (p95 91 → 115, 134 and 99 ms), rare names 10.5 → 8.1, 7.6 and 6.3 ms: noise in both directions, since the queries add one path lookup per answer. Re-measure the common names on a quiet machine, interleaved with main's, before M1's bench gate takes them as a baseline. What changed is what they answer: spring-framework holds 436 such files (396 `.kt`, 17 `.groovy`, 13 `.aj`, 6 `.bsh`, 4 `.jsp`; its 34 `.gradle` scripts count for build logic only), and each of its 100 references answers adds `436 files in other JVM languages not indexed`, as do its workspace symbols (exact names: 7 incomplete before, 50 of 50 after); its definitions, proved ones included, all withdraw `complete` too, since its 13 aspects (in `spring-aspects`, not build logic) can see every file. junit-framework holds 164 (154 `.kt`, 6 `.jte`, 4 `.groovy`; 79 `.gradle.kts` scripts scoped), so its 40 complete common-name and 39 complete rare-name references answers are now incomplete, which they should have been.
@@ -846,9 +926,10 @@ worktree rows four), large two (its worktree rows one). `doc/eval/m1.md` holds t
 - The same on the bench runner (run 51006859317 on 7d6d363, Intel Xeon 6975P-C, 4 CPUs): medium 2,227,
   2,289 and 2,346 ms; **large 13,377, 13,446 and 13,742 ms, over 13 s, and that with most of the sources still in
   memory**: its settles read 0, 0 and 6.6 MiB from the disk (medium's 71 each). The job opened large 25 seconds
-  after it began to fetch it, and the kernel drops only pages already written back. The bench now calls `sync` first; a
-  cold large row on the runner is still to be measured. The settle is the CPU's: about 48 s of it on
-  large in 12.8 s of wall time, 94 % of four CPUs; 7.3 s in 2.0 s on medium, 92 % (IDX-33).
+  after it began to fetch it, and the kernel drops only pages already written back. The bench now calls `sync` first.
+- The same from a cold cache (run 51015828328 on 6ed187c, the same CPU; large's settles read 387 MiB each, medium's 70.7): medium 2,305,
+  2,244 and 2,277 ms; **large 13,625, 13,896 and 13,937 ms, over 13 s**. The disk adds about 0.45 s; the rest is the
+  CPU's, about 48 s of it in 12.8 s of wall time, 95 % of four CPUs ("The cold index of the large tier", IDX-33).
 
 ### Memory, part by part (IDX-29)
 

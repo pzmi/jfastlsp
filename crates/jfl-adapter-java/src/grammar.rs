@@ -153,6 +153,9 @@ names!(
         record_declaration = "record_declaration", true;
         variable_declarator = "variable_declarator", true;
         class_body = "class_body", true;
+        import_declaration = "import_declaration", true;
+        string_literal = "string_literal", true;
+        character_literal = "character_literal", true;
     }
 );
 
@@ -396,7 +399,7 @@ mod tests {
             kinds.err(),
             fields.err()
         );
-        assert_eq!(KIND_NAMES.len(), 28);
+        assert_eq!(KIND_NAMES.len(), 31);
         assert!(!FIELD_NAMES.is_empty() && !CAPTURE_NAMES.is_empty());
     }
 

@@ -17,7 +17,7 @@ use jfl_domain::{
 use tree_sitter::{Node, ParseOptions, ParseState, Parser, Tree, TreeCursor};
 
 use crate::grammar::Grammar;
-use crate::source::{Translated, clamp_crlf, java_name};
+use crate::source::{Translated, clamp_crlf, holds_escape, java_name};
 
 /// The work one file may cost, parse and extraction together (plan §11): `work_budget(len)`
 /// progress callbacks of 100 parser operations each, as units of one operation, and every step
@@ -129,14 +129,13 @@ struct DeclCapture<'t> {
     declarator: Option<Node<'t>>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 struct RefCandidate {
     start: usize,
     end: usize,
     rank: u8,
     shape: RefShape,
     arity: Arity,
-    name: Option<String>,
     /// A place no local can be bound at, whatever locals are in scope: an annotation element's
     /// key, a bare `case` label.
     never_local: bool,
@@ -150,10 +149,51 @@ struct Captured<'t> {
     imports: Vec<Node<'t>>,
     comments: Vec<(usize, usize)>,
     refs: Vec<RefCandidate>,
+    /// The bare names and type names, the commonest candidates by far: each is the captured leaf
+    /// itself, so they come in order and need no sort.
+    leaves: Vec<RefCandidate>,
+    /// The names of the candidates written otherwise (`this(...)`, `super(...)`), by the
+    /// candidate's start: apart, so that the many others stay small to sort.
+    renamed: Vec<(usize, String)>,
     skips: Vec<usize>,
     templates: Vec<(usize, usize)>,
     scopes: Vec<Scope>,
     locals: Vec<LocalDef>,
+}
+
+impl Captured<'_> {
+    /// Adds a leaf's candidate, the walk being in order. At one place (a missing name has no
+    /// length) the more specific stays, as between any two candidates.
+    ///
+    /// Pinned by: `extract::tests::should_keep_the_most_specific_candidate_when_several_stand_at_one_place`.
+    fn leaf(&mut self, site: RefCandidate) {
+        match self.leaves.last_mut().filter(|l| l.start == site.start) {
+            Some(last) if last.rank < site.rank => *last = site,
+            Some(_) => {}
+            None => self.leaves.push(site),
+        }
+    }
+
+    /// Every candidate in order, one per place, the most specific.
+    fn sites(&mut self) -> Vec<RefCandidate> {
+        let mut refs = core::mem::take(&mut self.refs);
+        refs.sort_by(|a, b| a.start.cmp(&b.start).then(b.rank.cmp(&a.rank)));
+        refs.dedup_by_key(|r| r.start);
+        let leaves = core::mem::take(&mut self.leaves);
+        let mut out = Vec::with_capacity(refs.len().saturating_add(leaves.len()));
+        let mut refs = refs.into_iter().peekable();
+        for leaf in leaves {
+            while let Some(site) = refs.next_if(|r| r.start < leaf.start) {
+                out.push(site);
+            }
+            // Every shape of `refs` is more specific than a leaf's.
+            if refs.peek().is_none_or(|r| r.start != leaf.start) {
+                out.push(leaf);
+            }
+        }
+        out.extend(refs);
+        out
+    }
 }
 
 /// What indexing one file spent of its work budget, in units of one parser operation or one
@@ -220,7 +260,7 @@ fn index_within(
     let mut builder = SummaryBuilder::new(Language::Java);
     file.package_and_imports(&captured, &comments, &mut builder)?;
     file.declarations(&captured, &comments, &mut builder)?;
-    let refs = core::mem::take(&mut captured.refs);
+    let refs = captured.sites();
     file.references(refs, &captured, &mut builder)?;
     let (diagnostics, diagnostics_dropped) = file.diagnostics(root, &captured.templates)?;
     budget.check()?;
@@ -277,39 +317,43 @@ fn run_query<'t>(
     let mut out = Captured::default();
     let mut walker = root.walk();
     let mut cursor = root.walk();
-    // The open class, enum and record declarations, innermost last: `this(...)` and `super(...)`
-    // are named by the innermost (a `parent()` walk would cost a scan of siblings per level).
-    let mut owners: Vec<Node<'t>> = Vec::new();
+    let mut owners = Owners::default();
+    let templates = holds_escape(src, b'{');
     loop {
         let node = cursor.node();
         budget.charge(1);
-        while owners
-            .last()
-            .is_some_and(|o| o.end_byte() <= node.start_byte())
-        {
-            owners.pop();
-        }
-        if node.is_named() {
-            if is_constructor_owner(grammar, node) {
-                owners.push(node);
+        let kind = node.kind_id();
+        // Only named kinds have captures (`grammar::capture_table`).
+        for &capture in grammar.by_kind.get(usize::from(kind)).into_iter().flatten() {
+            if capture == grammar.captures.ref_name {
+                // The commonest capture by far, of a leaf.
+                budget.charge(1);
+                out.leaf(candidate(node, RANK_NAME, RefShape::Name, Arity(0)));
+                continue;
             }
-            if let Some(captures) = grammar.by_kind.get(usize::from(node.kind_id())) {
-                for &capture in captures {
-                    let site = Site {
-                        node,
-                        owner: owners.last().copied(),
-                    };
-                    budget.scan(node);
-                    capture_node(grammar, capture, site, src, &mut walker, &mut out, budget);
-                }
+            if is_constructor_owner(grammar, kind) {
+                owners.open(node);
             }
+            let site = Site {
+                node,
+                owner: if capture == grammar.captures.ref_constructor {
+                    owners.innermost(node.start_byte())
+                } else {
+                    None
+                },
+            };
+            budget.scan(node);
+            capture_node(grammar, capture, site, src, &mut walker, &mut out, budget);
         }
-        if cursor.goto_first_child() {
+        if !holds_no_capture(grammar, node, kind, src, templates) && cursor.goto_first_child() {
             continue;
         }
         while !cursor.goto_next_sibling() {
             if !cursor.goto_parent() {
-                budget.charge(out.refs.len().saturating_add(out.decls.len()));
+                budget.charge(out.refs.len().saturating_add(out.leaves.len()));
+                budget.charge(out.decls.len());
+                // `outer.super(...)` is met before the calls its qualifier holds, and stands after.
+                out.renamed.sort_unstable_by_key(|&(start, _)| start);
                 budget.check()?;
                 return Ok(out);
             }
@@ -318,7 +362,63 @@ fn run_query<'t>(
     }
 }
 
-/// A captured node and the innermost class, enum or record declaration around it.
+/// Whether nothing under `node` can matter to the walk, so it steps over its subtree:
+///
+/// - a character literal: no part of one is captured;
+/// - a string literal, in a file without a template (`templates`: the file has a `\{`). This is
+///   so of orchard, the production grammar, where the literal's text is one token. Upstream
+///   tree-sitter-java, the switch-back grammar, can put a comment node in a text block that has
+///   `//` or `/*`: stepped over, that text stays in a signature, where the walk took it out;
+/// - an import without a comment: its names are read from the import itself
+///   ([`File::import_sites`]), a site the walk found in one was dropped later, and only a comment
+///   can put a slash in one.
+///
+/// A subtree with a syntax error is walked as a precaution: the parser may have put anything in
+/// it, though no input is known where it matters.
+///
+/// Pinned by: `extract::tests::should_find_what_a_literal_or_an_import_holds_when_the_walk_steps_over_others`.
+fn holds_no_capture(
+    grammar: &Grammar,
+    node: Node<'_>,
+    kind: u16,
+    src: &[u8],
+    templates: bool,
+) -> bool {
+    let k = &grammar.kinds;
+    let nothing_inside = if kind == k.string_literal {
+        !templates
+    } else if kind == k.import_declaration {
+        !src.get(node.byte_range()).unwrap_or(&[]).contains(&b'/')
+    } else {
+        kind == k.character_literal
+    };
+    nothing_inside && !node.has_error()
+}
+
+/// The class, enum and record declarations met so far that may still be open, innermost last:
+/// `this(...)` and `super(...)` are named by the innermost (a `parent()` walk would cost a scan of
+/// siblings per level). An ended one is let go when the next is opened or asked for, so the other
+/// nodes of the walk pay nothing.
+#[derive(Default)]
+struct Owners<'t>(Vec<Node<'t>>);
+
+impl<'t> Owners<'t> {
+    /// The innermost declaration open at `at`, a place at or after every one opened.
+    fn innermost(&mut self, at: usize) -> Option<Node<'t>> {
+        while self.0.last().is_some_and(|o| o.end_byte() <= at) {
+            self.0.pop();
+        }
+        self.0.last().copied()
+    }
+
+    fn open(&mut self, node: Node<'t>) {
+        self.innermost(node.start_byte());
+        self.0.push(node);
+    }
+}
+
+/// A captured node and, for a constructor call, the innermost class, enum or record declaration
+/// around it.
 #[derive(Clone, Copy)]
 struct Site<'t> {
     node: Node<'t>,
@@ -442,7 +542,21 @@ fn capture_node<'t>(
                 site.never_local = true;
                 out.refs.push(site);
             }
-        } else if let Some(candidate) = reference(grammar, at, site, src, walker, budget) {
+        } else if at == c.ref_constructor {
+            let named = site.owner.and_then(|owner| {
+                budget.scan(owner);
+                constructor_call(grammar, node, owner, src, walker, budget)
+            });
+            if let Some((candidate, name)) = named {
+                out.renamed.push((candidate.start, name));
+                out.refs.push(candidate);
+            }
+        } else if at == c.ref_type {
+            // `var` is not a type since Java 10: it names no declaration.
+            if src.get(node.byte_range()) != Some(&b"var"[..]) {
+                out.leaf(candidate(node, RANK_TYPE, RefShape::TypeUse, Arity(0)));
+            }
+        } else if let Some(candidate) = reference(grammar, at, site, walker, budget) {
             out.refs.push(candidate);
         }
     }
@@ -577,7 +691,6 @@ fn candidate(node: Node<'_>, rank: u8, shape: RefShape, arity: Arity) -> RefCand
         rank,
         shape,
         arity,
-        name: None,
         never_local: false,
     }
 }
@@ -587,7 +700,6 @@ fn reference<'t>(
     grammar: &Grammar,
     at: u32,
     site: Site<'t>,
-    src: &[u8],
     walker: &mut TreeCursor<'t>,
     budget: &Budget,
 ) -> Option<RefCandidate> {
@@ -608,9 +720,6 @@ fn reference<'t>(
         let name = rightmost_type_name(grammar, node.child_by_field_id(f.type_)?)?;
         let arity = arity(grammar, node.child_by_field_id(f.arguments), walker, budget);
         Some(candidate(name, RANK_SPECIFIC, RefShape::New, arity))
-    } else if at == c.ref_constructor {
-        budget.scan(site.owner?);
-        constructor_call(grammar, node, site.owner?, src, walker, budget)
     } else if at == c.ref_method_ref {
         let last = node.child(node.child_count().checked_sub(1)?)?;
         let name = if last.kind_id() == k.identifier {
@@ -644,12 +753,6 @@ fn reference<'t>(
             RefShape::Annotation,
             Arity(0),
         ))
-    } else if at == c.ref_type {
-        // `var` is not a type since Java 10: it names no declaration.
-        (src.get(node.byte_range()) != Some(&b"var"[..]))
-            .then(|| candidate(node, RANK_TYPE, RefShape::TypeUse, Arity(0)))
-    } else if at == c.ref_name {
-        Some(candidate(node, RANK_NAME, RefShape::Name, Arity(0)))
     } else if at == c.ref_element_key {
         let key = node
             .child_by_field_id(f.key)
@@ -671,7 +774,7 @@ fn constructor_call<'t>(
     src: &[u8],
     walker: &mut TreeCursor<'t>,
     budget: &Budget,
-) -> Option<RefCandidate> {
+) -> Option<(RefCandidate, String)> {
     let f = &grammar.fields;
     let keyword = node.child_by_field_id(f.constructor)?;
     let is_super = keyword.kind_id() == grammar.kinds.super_;
@@ -684,15 +787,13 @@ fn constructor_call<'t>(
     };
     let name = std::str::from_utf8(src.get(named.byte_range())?).ok()?;
     let arity = arity(grammar, node.child_by_field_id(f.arguments), walker, budget);
-    let mut site = candidate(keyword, RANK_SPECIFIC, RefShape::New, arity);
-    site.name = Some(java_name(name).into_owned());
-    Some(site)
+    let site = candidate(keyword, RANK_SPECIFIC, RefShape::New, arity);
+    Some((site, java_name(name).into_owned()))
 }
 
 /// A type declaration that may declare a constructor: a class, an enum or a record.
-fn is_constructor_owner(grammar: &Grammar, node: Node<'_>) -> bool {
+fn is_constructor_owner(grammar: &Grammar, kind: u16) -> bool {
     let k = &grammar.kinds;
-    let kind = node.kind_id();
     kind == k.class_declaration || kind == k.enum_declaration || kind == k.record_declaration
 }
 
@@ -751,6 +852,32 @@ fn first_named<'t>(
         .find(|n| !is_comment(grammar, *n))
 }
 
+/// The arity of a well-formed list from its child counts alone, without a walk of it: `n` arguments
+/// have `n - 1` commas and two parentheses, and every other child is a comment. `None` when the
+/// counts leave it open (a comment in the list), and for a list with a syntax error as a precaution:
+/// no input is known where the count would then be wrong.
+///
+/// Pinned by: `extract::tests::should_count_the_arguments_when_comments_stand_among_them`.
+fn counted_arity(grammar: &Grammar, list: Node<'_>) -> Option<Arity> {
+    let named = list.named_child_count();
+    let tokens = usize::try_from(list.child_count())
+        .ok()?
+        .checked_sub(named)?;
+    if list.has_error() || tokens < 2 {
+        return None;
+    }
+    match named {
+        0 => Some(Arity(0)),
+        // Two parentheses: one argument, or none and a comment.
+        1 => list
+            .named_child(0)
+            .map(|only| Arity::of(usize::from(!is_comment(grammar, only)))),
+        // As many arguments as the tokens separate: no comment.
+        _ if named == tokens.checked_sub(1)? => Some(Arity::of(named)),
+        _ => None,
+    }
+}
+
 /// The number of arguments of an argument list, comments left out.
 fn arity<'t>(
     grammar: &Grammar,
@@ -760,6 +887,9 @@ fn arity<'t>(
 ) -> Arity {
     list.map_or(Arity(0), |list| {
         budget.scan(list);
+        if let Some(arity) = counted_arity(grammar, list) {
+            return arity;
+        }
         Arity::of(
             list.named_children(walker)
                 .filter(|n| !is_comment(grammar, *n))
@@ -1349,9 +1479,6 @@ impl File<'_> {
         captured: &Captured<'_>,
         builder: &mut SummaryBuilder,
     ) -> Result<(), SyntaxIndexError> {
-        // Most specific shape first at each place, then one per place.
-        refs.sort_by(|a, b| a.start.cmp(&b.start).then(b.rank.cmp(&a.rank)));
-        refs.dedup_by_key(|r| r.start);
         let mut excluded: Vec<usize> = captured
             .decls
             .iter()
@@ -1367,7 +1494,12 @@ impl File<'_> {
             .map(|n| (n.start_byte(), n.end_byte()))
             .collect();
         spans.sort_unstable();
-        refs.retain(|r| excluded.binary_search(&r.start).is_err() && !in_spans(&spans, r.start));
+        // Both are in order, so one pass over the excluded places serves every site.
+        let mut excluded = excluded.into_iter().peekable();
+        refs.retain(|r| {
+            while excluded.next_if(|&at| at < r.start).is_some() {}
+            excluded.peek() != Some(&r.start) && !in_spans(&spans, r.start)
+        });
         let refs = self.drop_locals(refs, captured);
         self.budget.check()?;
         let mut sites = refs;
@@ -1375,8 +1507,13 @@ impl File<'_> {
         sites.sort_by_key(|r| r.start);
         for site in sites {
             self.budget.charge(1);
-            let name: Cow<'_, str> = match &site.name {
-                Some(name) => Cow::Borrowed(name.as_str()),
+            let renamed = captured
+                .renamed
+                .binary_search_by_key(&site.start, |&(start, _)| start)
+                .ok()
+                .and_then(|at| captured.renamed.get(at));
+            let name: Cow<'_, str> = match renamed {
+                Some((_, name)) => Cow::Borrowed(name.as_str()),
                 None => java_name(self.text(site.start, site.end)),
             };
             if name.is_empty() {
@@ -1844,6 +1981,133 @@ mod tests {
             "{creations:?}"
         );
         assert!(creations.contains(&("B", at("B(2)"), 1)), "{creations:?}");
+    }
+
+    /// The reference sites of `text`: name, start, shape and arity.
+    fn sites(text: &str) -> Vec<(String, usize, RefShape, u8)> {
+        let indexed = steps_per_byte(text).0.unwrap();
+        let summary = &indexed.summary;
+        summary
+            .references()
+            .iter()
+            .map(|r| {
+                let start = usize::try_from(r.range.start().get()).unwrap();
+                (summary.str(r.name).to_owned(), start, r.shape, r.arity.0)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn should_find_what_a_literal_or_an_import_holds_when_the_walk_steps_over_others() {
+        // given: a template beside plain literals, and a comment in one import of two
+        let text = "import a.B; import c. /* why */ D;\n\
+                    class A { String s = \"x(\" + '(' + STR.\"v \\{ inner(1) } w\" + after(); }";
+        // when
+        let (result, _) = steps_per_byte(text);
+        let sites = sites(text);
+        // then
+        let indexed = result.unwrap();
+        let imports: Vec<&str> = indexed
+            .summary
+            .imports()
+            .iter()
+            .map(|i| indexed.summary.str(i.name))
+            .collect();
+        assert_eq!(imports, ["a.B", "c.D"]);
+        let found: Vec<(&str, usize)> = sites.iter().map(|s| (s.0.as_str(), s.1)).collect();
+        for name in ["B", "D", "inner", "after"] {
+            assert!(
+                found.contains(&(name, text.find(name).unwrap())),
+                "{name}: {found:?}"
+            );
+        }
+        assert!(
+            indexed
+                .diagnostics
+                .iter()
+                .any(|d| d.problem == SyntaxProblem::StringTemplate)
+        );
+    }
+
+    #[test]
+    fn should_count_the_arguments_when_comments_stand_among_them() {
+        // given: each call and its arity
+        let calls = [
+            ("f()", 0),
+            ("f(/* c */)", 0),
+            ("f(/* c */ /* d */)", 0),
+            ("f(a)", 1),
+            ("f(a /* c */)", 1),
+            ("f(a, b)", 2),
+            ("f(a, /* c */ b)", 2),
+            ("f(/* c */ a, b, /* d */ c)", 3),
+            ("f(g(1, 2), 3)", 2),
+        ];
+        for (call, arity) in calls {
+            let text = format!("class A {{ void m() {{ {call}; }} }}");
+            // when
+            let sites = sites(&text);
+            // then
+            let at = text.find("f(").unwrap();
+            assert!(
+                sites.contains(&("f".to_owned(), at, RefShape::Call, arity)),
+                "{call}: {sites:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn should_name_each_superclass_when_a_qualified_super_call_holds_another() {
+        // given: the outer `super` stands after the inner one but is met before it
+        let text = "class S extends B { S(O o) { o.with(() -> { class L extends M { L() { \
+                    super(1); } } }).super(2, 3); } }";
+        // when
+        let sites = sites(text);
+        // then
+        for (name, call, arity) in [("M", "super(1)", 1), ("B", "super(2, 3)", 2)] {
+            let at = text.find(call).unwrap();
+            assert!(
+                sites.contains(&(name.to_owned(), at, RefShape::New, arity)),
+                "{name}: {sites:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn should_keep_the_most_specific_candidate_when_several_stand_at_one_place() {
+        // given: a missing name has no length, so the next one starts at its place
+        let site = |start, rank, shape| RefCandidate {
+            start,
+            end: start,
+            rank,
+            shape,
+            arity: Arity(0),
+            never_local: false,
+        };
+        let mut captured = Captured::default();
+        captured.leaf(site(1, RANK_NAME, RefShape::Name));
+        captured.leaf(site(3, RANK_NAME, RefShape::Name));
+        captured.leaf(site(3, RANK_TYPE, RefShape::TypeUse));
+        captured.leaf(site(3, RANK_NAME, RefShape::Name));
+        captured.leaf(site(5, RANK_NAME, RefShape::Name));
+        captured.refs = vec![
+            site(7, RANK_FIELD, RefShape::QualifiedName),
+            site(5, RANK_FIELD, RefShape::QualifiedName),
+            site(5, RANK_SPECIFIC, RefShape::Call),
+        ];
+        // when
+        let sites = captured.sites();
+        // then
+        let kept: Vec<(usize, RefShape)> = sites.iter().map(|s| (s.start, s.shape)).collect();
+        assert_eq!(
+            kept,
+            [
+                (1, RefShape::Name),
+                (3, RefShape::TypeUse),
+                (5, RefShape::Call),
+                (7, RefShape::QualifiedName)
+            ]
+        );
     }
 
     #[test]

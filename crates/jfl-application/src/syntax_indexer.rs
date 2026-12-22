@@ -269,6 +269,21 @@ pub fn strip_bom(bytes: &[u8]) -> &[u8] {
     bytes.strip_prefix(BOM).unwrap_or(bytes)
 }
 
+/// Whether `bytes` has more opening brackets than [`MAX_NESTING`], so might nest past it: a count
+/// without branches, which nearly every file passes, instead of a depth followed byte by byte.
+fn may_nest_past_bound(bytes: &[u8]) -> bool {
+    let opening: u32 = bytes
+        .chunks(usize::from(u8::MAX))
+        .map(|chunk| {
+            // At most one a byte, so a chunk of 255 fits.
+            u32::from(chunk.iter().fold(0_u8, |n, &b| {
+                n.wrapping_add(u8::from(b == b'(') | u8::from(b == b'[') | u8::from(b == b'{'))
+            }))
+        })
+        .sum();
+    opening > MAX_NESTING
+}
+
 /// The text an indexer reads from `bytes`: a byte-order mark dropped, then the size, UTF-8 and
 /// nesting checks of the module documentation, in that order.
 ///
@@ -282,6 +297,9 @@ pub fn source_text(bytes: &[u8]) -> Result<&str, SyntaxIndexError> {
     let text = core::str::from_utf8(bytes).map_err(|e| SyntaxIndexError::NotUtf8 {
         valid_up_to: e.valid_up_to(),
     })?;
+    if !may_nest_past_bound(bytes) {
+        return Ok(text);
+    }
     let mut depth = 0_u32;
     for &byte in bytes {
         match byte {
@@ -336,6 +354,21 @@ mod tests {
             ]
         );
         assert_eq!(source_text(at_limit.as_bytes()), Ok(at_limit.as_str()));
+    }
+
+    #[test]
+    fn should_take_a_file_when_its_brackets_are_many_but_not_nested() {
+        // given: more pairs than the bound, then as many nested ones as it allows
+        let bound = usize::try_from(MAX_NESTING).unwrap();
+        let flat = "{}".repeat(bound + 1);
+        let nested = "[".repeat(bound);
+        let over = format!("{flat}{nested}(");
+        let within = format!("{flat}{nested}");
+        // when
+        let (over, taken) = (source_text(over.as_bytes()), source_text(within.as_bytes()));
+        // then
+        assert_eq!(over, Err(SyntaxIndexError::TooDeep));
+        assert_eq!(taken, Ok(within.as_str()));
     }
 
     struct Tagging;
