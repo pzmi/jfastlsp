@@ -38,6 +38,7 @@ CLI carrier), **SEM-07** (M4),
 | DEC-07 | (owner) Confirm the Proposed defaults | FND-05 | light | S |  | DEC-08 |
 | DEC-08 | (owner) Shared skills plugin or repo-local skills | FND-05 | light | S |  | DEC-07 |
 | BOOT-05 | Record the owner's decisions of 2026-11-24: retire seven ADRs, IDX-10's speed sign-off | IDX-10 | light | S |  | IDX-12 |
+| BOOT-08 | Record the owner's waiver of 2026-12-22: M1 with the large tier's memory row over | IDX-29 | light | S |  | DEC-06 |
 | FND-10 | Toolchain 1.99.1 | FND-08 | standard | S |  | XT-01 |
 | FND-11 | Remove the private-names hashes and check | FND-04, XT-02 | standard | S |  | EVAL lane |
 | FND-12 | Delete the jdtls proxy; keep stock jdtls as a bench arm | FND-11, BENCH-03 | standard | M |  | EVAL lane |
@@ -84,7 +85,7 @@ CLI carrier), **SEM-07** (M4),
 | DEC-03 | Storage tier (from E1) | EVAL-05 | deep | S |  | DEC-04, DEC-05, DEC-06, EVAL-09 |
 | DEC-04 | Resolver and the SCIP baseline (from E2) | EVAL-09 | deep | S |  | DEC-03, DEC-05, DEC-06 |
 | DEC-05 | Semantic diagnostics in v1 (from E3) | EVAL-10 | deep | S |  | DEC-03, DEC-04, DEC-06 |
-| DEC-06 | `referencesMode` default (decided 2026-12-21) and operation priority (from E0) | EVAL-04 | deep | S |  | DEC-03, DEC-04, DEC-05 |
+| DEC-06 | `referencesMode` default (decided 2026-12-21) and the build order after M1 (decided 2026-12-22); E0 confirms both | — | deep | S |  | DEC-03, DEC-04, DEC-05 |
 | DEC-02 | Go/no-go memo, the kill criterion and the speed targets | DEC-03, DEC-04, DEC-05, DEC-06, DEC-07, EVAL-06, BENCH-03 | deep | M | ⛳ | — |
 | IDX-01 | Domain: paths, positions and encodings | DEC-02; started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton | standard | M |  | IDX-04, FORMAL-03 |
 | IDX-02 | Domain: summaries, symbols, cache keys, the envelope | IDX-01; started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton | deep | M |  | IDX-04, FORMAL-04 |
@@ -109,7 +110,7 @@ CLI carrier), **SEM-07** (M4),
 | IDX-20 | A watched filesystem unmounted, or the FSEvents root changed, is a lost watch | DEP-07, IDX-09 | standard | S |  | IDX-21 |
 | IDX-21 | Raise the daemon's soft `RLIMIT_NOFILE` on macOS (before M1) | DEP-07, IDX-12 | standard | S |  | IDX-20 |
 | IDX-22 | A filesystem mounted inside a watched view is seen on Linux (before M1) | IDX-20 | deep | M |  | IDX-21 |
-| IDX-23 | The summary vocabulary split: a neutral declaration and a per-language extension table (IDX-17's remains) | IDX-17, IDX-24 | deep | L |  | IDX-25 |
+| IDX-23 | The summary vocabulary split: a neutral declaration and a per-language extension table (IDX-17's remains); opens the memory lane, right after M1 | IDX-17, IDX-24, LSP-06 | deep | L |  | IDX-13, IDX-25 |
 | IDX-24 | The scope facts' home and the references query's reading of imports, out of Java's shape (IDX-17's remains) | IDX-17 | deep | M |  | IDX-25 |
 | IDX-25 | Language-neutral tests of `admit`, `other_languages` and `definition_others` over a fake in `jfl-application` (IDX-17's remains) | IDX-17 | standard | M |  | IDX-23, IDX-24 |
 | IDX-27 | The protocol's Java-shaped vocabulary made language-neutral: `SymbolKind`, `SymbolFilter`, `DiagnosticSource::Javac`, `Reason` wording (IDX-17's audit) | IDX-17 | standard | M |  | IDX-23, IDX-24, IDX-25 |
@@ -118,6 +119,10 @@ CLI carrier), **SEM-07** (M4),
 | IDX-30 | A deleted worktree's view is closed and freed (blocks LSP-06; IDX-29's review) | IDX-29 | deep | M |  | any |
 | IDX-31 | A stat audit for changes no event told of, started by a request (after M1) | LSP-10, LSP-06 | deep | S |  | any |
 | IDX-32 | The change fuzzer as a seeded test of the daemon against the disk (blocks LSP-06) | LSP-10 | standard | M |  | any |
+| IDX-34 | `complete` in a repository that also has Kotlin (after M1) | IDX-16, LSP-06 | deep | M |  | any |
+| IDX-36 | Compact summaries in memory, one block each (the memory lane, with IDX-23) | IDX-23 | deep | M |  | IDX-13 |
+| IDX-37 | Flat name tables (the memory lane) | IDX-36 | deep | M |  | IDX-13, IDX-14 |
+| IDX-38 | The large tier's memory measured again; reference sites on disk only if still over (the memory lane) | IDX-37 | deep | L |  | IDX-13, IDX-14 |
 | LSP-01 | LSP adapter on `lsp-server` and the LSP conformance harness | IDX-03; started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton | deep | L |  | IDX-09, IDX-10 |
 | LSP-02 | `jfl lsp`: lifecycle, encodings, document sync, deadlines | LSP-01, IDX-12 | deep | L |  | IDX-11 |
 | LSP-03 | Navigation methods (`referencesMode` default `superset`, DEC-06) | LSP-02, IDX-11 | standard | L |  | LSP-04 |
@@ -129,9 +134,10 @@ CLI carrier), **SEM-07** (M4),
 | LSP-10 | `workspace/symbol` without a rescan of the worktree on every request (over plan §1.7, LSP-06) | LSP-03 | deep | S |  | any |
 | LSP-11 | Say in hover why the reference counts are incomplete (blocks LSP-06; EVAL-13) | LSP-03 | standard | S |  | any |
 | LSP-06 | M1 gate suite and the blocking bench gate | BENCH-04, LSP-03, LSP-04, LSP-05, LSP-07, LSP-11, IDX-19, IDX-21, IDX-22, IDX-30, IDX-32 | deep | M | ⛳ | — |
-| IDX-13 | `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls` | LSP-06 | standard | M |  | — |
+| IDX-13 | `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls`, in two steps | LSP-06 | standard | L |  | IDX-23, IDX-36, IDX-37, IDX-38 |
 | IDX-14 | CLI plugin, skill, `AGENTS.md` and cloud setup | IDX-13 | standard | M |  | — |
 | IDX-15 | M2 gate: the CLI carrier | IDX-14 | standard | M | ⛳ | — |
+| IDX-35 | Incoming calls: `prepareCallHierarchy`, `incomingCalls` and `jfl calls --incoming` | IDX-15 | standard | M |  | PROJ-01, PROJ-03 |
 | PROJ-01 | Gradle model: wrap build-server-for-gradle, opt-in, fingerprint cache | IDX-15 | deep | L |  | PROJ-03 |
 | PROJ-02 | Modules, visibility and `EnvironmentKey` in the envelope | PROJ-01 | deep | M |  | PROJ-04 |
 | PROJ-03 | Class-file, JAR and `lib/modules` reader on cafebabe and ristretto_jimage | IDX-15, FND-10 | deep | L |  | PROJ-01 |
@@ -145,6 +151,7 @@ CLI carrier), **SEM-07** (M4),
 | DEP-06 | Bump mise-action and codeql-action (Dependabot pzmi/jfastlsp#9, re-made as a task commit) | DEP-04 | light | S |  | any |
 | DEP-07 | Take notify 9.0.0, a major version, for the fs adapter's watcher (Dependabot pzmi/jfastlsp#4, re-made as a task commit) | DEP-03, IDX-09 | standard | M |  | any |
 | DEP-08 | Bump codeql-action to 4.39.7, a security release (Dependabot pzmi/jfastlsp#10, re-made as a task commit) | DEP-06 | light | S |  | any |
+| SEM-09 | Spike: more `exact` in references from the source-only resolver | IDX-15 | deep | S |  | PROJ-01..PROJ-05 |
 | SEM-01 | Resolver core per DEC-04 | PROJ-05, DEC-04 | deep | L |  | SEM-04 |
 | SEM-02 | Resolver: inferred receivers and generated members | SEM-01 | deep | L |  | SEM-05 |
 | SEM-03 | Exact answers in the envelope; envelope-honesty mutants | SEM-02 | deep | M |  | SEM-05 |
@@ -153,7 +160,7 @@ CLI carrier), **SEM-07** (M4),
 | SEM-06 | SCIP differential gates | SEM-03, EVAL-08 | deep | M |  | — |
 | SEM-08 | SCIP baseline import (M6 folded in) | SEM-06 | deep | M |  | SEM-05 |
 | SEM-07 | M4 gate | SEM-05, SEM-06, SEM-08 | standard | M | ⛳ | — |
-| REL-01 | Call hierarchy and `jfl calls` | SEM-07 | standard | L |  | REL-03 |
+| REL-01 | Outgoing calls: `outgoingCalls` and `jfl calls --outgoing` | IDX-35, SEM-03 | standard | M |  | SEM-05, REL-03 |
 | REL-02 | Resource limits and watcher recovery | SEM-07 | deep | L |  | REL-03 |
 | REL-03 | Fuzz lane | SEM-07 | standard | M |  | REL-01, REL-02 |
 | REL-04 | Crash and restart soak | REL-02 | deep | M |  | REL-05 |
@@ -506,6 +513,20 @@ foundation piece by piece (ADR 0035).
   - [x] IDX-10's speed sign-off recorded on its card and in `doc/bench/README.md`; the tree cache stays a named item
 - **Decided:** 2026-11-24 (owner).
 - **Impact:** none (docs, the ADR index check).
+
+#### BOOT-08: Record the owner's waiver of 2026-12-22: M1 with the large tier's memory row over
+- **Depends on:** IDX-29. **Model:** light. **Size:** S. **Parallel with:** DEC-06, in whose commit it lands.
+- **Cites:** plan §1.7, §10.1, §10.2; ADR 0031; IDX-29's measurements.
+- Asked "Approve the memory exception for M1, and the build order after M1?", the owner said: "I approve but
+  optimising memory is fast follow up". M1 may pass with plan §1.7's "Peak RSS of the syntax tier (large)"
+  open: 250 MB, about 499 MiB measured. **The budget is unchanged and the row stays "over".**
+- **Fast follow-up:** the memory lane starts right after M1, in parallel with the CLI: IDX-23 with IDX-36, then
+  IDX-37, then IDX-38. No other row is waived: the cold large index (IDX-33) is still the owner's.
+- **Accept:**
+  - [x] plan §1.7 and §10.1, `doc/eval/m1.md` and the LSP-06 and IDX-29 cards say the row is over and waived for M1, with the date; the budget's number is as it was
+  - [x] the lane's cards exist, in order, and wait for nothing after LSP-06
+- **Decided:** 2026-12-22 (owner).
+- **Impact:** none (docs).
 
 #### FND-10: Toolchain 1.99.1
 - **Depends on:** FND-08. **Model:** standard. **Size:** S. **Parallel with:** XT-01.
@@ -1798,13 +1819,11 @@ target repository is private, only aggregated reports under `doc/eval/` are comm
   - [ ] (owner) decided; the Decisions table updated
 - **Impact:** none (decision).
 
-#### DEC-06: `referencesMode` default and operation priority (from E0)
-- **Depends on:** EVAL-04 (the open half; the first half is decided and waits on nothing). **Model:** deep. **Size:** S. **Parallel with:** DEC-03, DEC-04, DEC-05.
-- **Cites:** plan §2.4, §2.5, §9.2; ADR 0034, ADR 0040.
-- Two halves. **First, the `referencesMode` default: decided** (below). **Second, the operation
-  priority** (the order in which LSP operations and CLI subcommands are built), and with it the
-  CLI's skill text: **open**, the owner's, from `doc/eval/e0-results.md`. The LSP plugin's skill
-  text is settled with the first half.
+#### DEC-06: `referencesMode` default and the build order after M1
+- **Depends on:** nothing: both halves are decided. E0 (EVAL-04, LSP-06's rerun) confirms them. **Model:** deep. **Size:** S. **Parallel with:** DEC-03, DEC-04, DEC-05.
+- **Cites:** plan §1.4, §2.4, §2.5, §9.2, §10; ADR 0034, ADR 0040, ADR 0042.
+- Two halves, both decided (below): the `referencesMode` default, and the operation priority (the order in
+  which LSP operations and CLI subcommands are built), with what the CLI's skill teaches.
 - **Decided (first half):** 2026-12-21 (owner, on an advisor's recommendation; ADR 0040).
   - `superset` is the default, no longer provisional. `exact` is never cut; `possible` is cut to
     the 50 nearest by default.
@@ -1823,6 +1842,21 @@ target repository is private, only aggregated reports under `doc/eval/` are comm
   - the client renders about 10 to 15 tokens per location rather than about 56 (a longer list
     would then cost what 50 was chosen to cost);
   - SEM-03 shows `exact` lists in the tens of thousands of tokens (`exact` is never cut).
+- **Decided (second half):** 2026-12-22 (owner, on an advisor's recommendation; ADR 0042). After M1:
+  1. **The CLI** (IDX-13): `refs`, `sym`, `status`; then `def`, `hover`, `impls`; `sync` last and not taught to
+     agents. `refs` and `def` also take a name. The compact output is what the skill teaches and ends with one line
+     of counts, `complete` and why; `--json` is never cut (plan §2.4).
+  2. **Who calls this:** incoming calls right after IDX-15 (IDX-35, moved up from M5); outgoing calls after SEM-03
+     (REL-01), and until then an error that says why, never an empty list.
+  3. **M3, then M4.** SEM-03 is not pulled ahead. A spike beside PROJ (SEM-09) looks for more `exact` from the
+     resolver there is.
+  4. **Not built:** the LSP operations the client's tool cannot call (plan §1.4).
+
+  The memory lane runs beside the CLI (BOOT-08).
+- **What reopens the second half**, once E0 or a rerun reports:
+  - call hierarchy is 10 % or more of the LSP calls: incoming calls go ahead of M2; under about 2 %: back to M5;
+  - `workspaceSymbol` dominates: `sym` and names come first in IDX-13;
+  - agents ignore the CLI even with the skill: no more CLI breadth, and completeness goes into hover.
 - The token cost that was weighed: common names cost about 9k, 33k and 90k tokens at p50, p95 and max
   under `superset`, and `exact` mode answers `[]` at p95, before SEM-03 (`doc/bench/README.md`,
   the list sizes; LSP-03's Done). LSP-07 added the limit and the proximity
@@ -1835,8 +1869,8 @@ target repository is private, only aggregated reports under `doc/eval/` are comm
   - [x] (owner) the first half decided: ADR 0040; plan §2.5 and the Decisions table (plan §14) updated
   - [x] the default built and pinned: `fixtures/lsp/references-default-limit.jsonl` (no `initializationOptions`, 53 possible, the 50 nearest sent, the cut said twice), `references-no-limit.jsonl` (`referencesLimit` 0, all 53), `translate::tests::should_read_the_references_limit_when_the_client_names_a_whole_number`, `::should_say_the_list_may_be_cut_when_hover_s_counts_are_complete`
   - [x] the LSP plugin's guidance ships by a documented mechanism, its number held to the constant (`crates/jfl-composition/tests/plugin.rs::should_state_the_server_s_default_limit_when_the_lsp_plugin_s_skill_guides_an_agent`; `doc/plugins.md`)
-  - [ ] the second half's draft ADR committed, if it needs one (ADR 0038)
-  - [ ] (owner) the operation priority decided; the Decisions table updated
+  - [x] (owner) the second half decided: ADR 0042; plan §1.4, §2.4, §2.5, §10 and the Decisions table (plan §14) updated
+  - [ ] (owner) E0 confirms both halves, or reopens one by the criteria above (LSP-06's rerun)
 - **Impact:** LSP capabilities (references cut by default); distribution (the plugin's skill); fixtures; bench (`queries`).
 
 #### DEC-02: ⛳ Go/no-go memo, the kill criterion and the speed targets
@@ -3959,9 +3993,9 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Impact:** process-wide configuration on macOS; authority (a new process-limit grant).
 
 #### IDX-23: The summary vocabulary split: a neutral declaration and a per-language extension table
-- **Depends on:** IDX-17, IDX-24. IDX-24 first: once the references query stops reading
+- **Depends on:** IDX-17, LSP-06 (it opens the memory lane, right after M1: BOOT-08), IDX-24. IDX-24 first: once the references query stops reading
   `Import`'s Java flags, those flags can move into Java's extension without two lanes editing the
-  same fields. **Model:** deep. **Size:** L. **Parallel with:** IDX-25.
+  same fields. **Model:** deep. **Size:** L. **Parallel with:** IDX-25, and the CLI (IDX-13).
 - **Cites:** plan §5.5, §6.1, §6.3; fnd §6 (persistent state, format versions); ver §4
   (goldens); ADR 0014, ADR 0031.
 - **Why:** IDX-17's audit of `jfl-domain`'s summary found it Java-shaped: `DeclKind`'s eleven
@@ -3980,8 +4014,8 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - the `SyntaxKey` tells languages apart only by the grammar crate's name, a convention nothing
     enforces: two languages read by one grammar crate would share a key, on disk and in memory. Add the
     `Language` to the key, or a test over the wired indexers that each names its own grammar;
-  - advised, not decided: do the compact in-memory layout with this card's format bump (`ReferenceSite` 16 →
-    about 8 to 10 bytes, `Declaration` 80 → about 48 to 56, one block per summary; IDX-29's card has the savings).
+  - decided (the owner, 2026-12-22): the compact in-memory layout, IDX-36, is done together with this card, so
+    that the store's format is bumped once. Design the two layouts as one; keep them two commits.
 - **Reuse considered:** to be weighed at intake (a tagged union per language versus a side table;
   the store's existing codec).
 - **Accept:**
@@ -4252,9 +4286,10 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - Noted by the review, older than this card: blanking the grammar's name, its version or the
     summariser's version in the view service's key fails no `jfl-application` test. Inside one daemon they
     are constant per language, so the risk is the store's across an upgrade.
-- **For the owner: the large tier's 250 MB (238 MiB).** One large view stands at 499 MiB, so **the row is
-  still over**; plan §1.7 is unchanged, and whether M1 passes with it open is the owner's, not answered yet.
-  **An advised order, not a decision** (savings computed from the corpus, not built):
+- **The large tier's 250 MB (238 MiB): over, waived for M1.** One large view stands at 499 MiB, so **the row is
+  still over**; plan §1.7 is unchanged. The owner approved M1 with it open on 2026-12-22 (BOOT-08), as a fast
+  follow-up right after M1 in this order (savings computed from the corpus, not built): step 1 is IDX-23 with
+  IDX-36, step 2 IDX-37, step 3 IDX-38.
 
   | Step | Saves on large | Costs |
   |:--|--:|:--|
@@ -4263,14 +4298,14 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   | 3. Only if still over: reference sites on disk (plan §5.5's large tier, never built in the view service), declarations and postings in memory | about 80 MiB after step 1 (107 without it) | references, implementations and a hover's or definition's site read summaries from the store per query; `complete=true` must survive an evicted or unreadable entry (index it again, or say so); size L |
 
   By this arithmetic steps 1 and 2 leave about 335 to 355 MiB and step 3 about 255 to 275, so all three
-  may still miss 238; the budget or its measure may need the owner as well (the E1 figure of 153 MB
-  held declarations and imports only). **Advised against:** another allocator (glibc's `malloc` would save
+  may still miss 238 (the E1 figure of 153 MB held declarations and imports only). **If the row is still missed
+  after all three, the owner decides then.** **Not done** (the same approval): another allocator (glibc's `malloc` would save
   54 MiB and cost the cold index 90 to 240 ms on medium), and one string table for all summaries (up to 45 MiB,
   but a summary would no longer be one self-contained value per key).
 - **Accept:**
   - [x] two views at one commit hold one summary per key (`tests/view_service.rs::should_hold_one_summary_per_key_when_two_views_hold_the_same_content`), and what only one view held is freed when it lets go (`should_free_a_summary_when_the_last_view_holding_it_lets_go`; views do not close, above)
   - [x] `just bench jfl-worktrees medium`: `rss_per_worktree/10` under 50 MB (47.7 MiB, the unit it reports): 21.4, 20.9 and 21.3 MiB
-  - [x] the large tier's RSS explained part by part, and within 250 MB or put to the owner: explained, **not within** (499 MiB), put to the owner above
+  - [x] the large tier's RSS explained part by part, and within 250 MB or put to the owner: explained, **not within** (499 MiB), put to the owner, who waived it for M1 (2026-12-22)
 - **Impact:** speed (memory).
 
 #### IDX-30: A deleted worktree's view is closed and freed
@@ -4371,6 +4406,60 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [ ] a differential test over mixed fixtures: no `complete=true` while a Kotlin file uses the target, each way of naming above included
   - [ ] the share of complete answers on small and medium, before and after, and the cold index's cost
 - **Impact:** completeness of references and hover's counts; the scan reads more files.
+
+**The memory lane** (BOOT-08; right after M1, beside the CLI): IDX-23 with IDX-36, then IDX-37, then IDX-38.
+IDX-29's card has the measurements and what each step should save. Not part of it: a change of allocator, and
+one string table for all summaries.
+
+#### IDX-36: Compact summaries in memory, one block each
+- **Depends on:** IDX-23, with which it is designed and done, for one bump of the store's format. **Model:** deep.
+  **Size:** M. **Parallel with:** IDX-13.
+- **Cites:** plan §1.7, §5.5; fnd §6; ADR 0031; IDX-29's card.
+- **Why:** on large, reference sites take 138 MiB, strings and spans 124 and declarations 50 of the 439 MiB in
+  use, and size-class rounding about 28 (`doc/bench/README.md`, "Memory, part by part").
+- **Scope:** `ReferenceSite` from 16 to about 8 to 10 bytes and `Declaration` from 80 to about 48 to 56, with what
+  does not fit in the short form kept beside it, never cut; one block per summary, with the reference sites as a
+  separate tail, so that IDX-38 can leave them on disk. A summary stays one self-contained value per key.
+- **Reuse considered:** at intake: the store's codec and a zero-copy layout, before one of our own.
+- **Accept:**
+  - [ ] every summary golden and the round trip through the store unchanged in meaning; a value too large for the short form is kept whole (a test for each narrowed field)
+  - [ ] the types' sizes pinned by a test; an old store refused and rebuilt
+  - [ ] one large view measured part by part, before and after, in `doc/bench/README.md`; the cold index and the query rows no slower than `bench-gate` allows
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** speed (memory); the store's format (a cache), in IDX-23's bump.
+
+#### IDX-37: Flat name tables
+- **Depends on:** IDX-36. **Model:** deep. **Size:** M. **Parallel with:** IDX-13, IDX-14.
+- **Cites:** plan §1.7, §5.5; ADR 0031; IDX-18's and IDX-29's cards.
+- **Why:** a large view's name tables take 79 MiB: a boxed key, a slot and two lists per name. One sorted arena
+  with offset arrays should save about 60, and every extra worktree pays for tables of its own.
+- **Scope:** the flat tables, and an overlay beside them for an edit's update in place (IDX-18), folded in when
+  it has grown.
+- **Reuse considered:** the postings' sorted arena (IDX-08), the same shape; `fst` was weighed there.
+- **Accept:**
+  - [ ] the flat tables with an overlay answer as tables built afresh do, over random edits (a property test)
+  - [ ] the freshness and symbol rows of plan §1.7 still within budget; the cost of an edit measured against IDX-18's
+  - [ ] one large view and an extra worktree measured, before and after, in `doc/bench/README.md`
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** speed (memory).
+
+#### IDX-38: The large tier's memory measured again; reference sites on disk only if still over
+- **Depends on:** IDX-37. **Model:** deep. **Size:** L (S if the measurement is within budget). **Parallel with:** IDX-13, IDX-14.
+- **Cites:** plan §1.7, §4, §5.5; ADR 0007, ADR 0014, ADR 0031; IDX-29's card.
+- **Measure first:** `just bench jfl-worktrees large`, part by part as IDX-29 did. Within 250 MB: record it, close
+  the waiver in plan §1.7 and stop.
+- **Only if still over:** plan §5.5's large tier in the view service: reference sites stay in the store,
+  declarations and postings in memory, and a query reads the summaries its name's postings list.
+  `complete=true` must survive an entry that is evicted or unreadable: index it again, or say so.
+- By IDX-29's arithmetic this may still leave about 255 to 275 MiB against 238. If so, the owner decides, with the
+  numbers; the budget is not this card's to change.
+- **Reuse considered:** the store's side of the tier, which IDX-08 built.
+- **Accept:**
+  - [ ] the measurement after IDX-37 in `doc/bench/README.md`, before any change
+  - [ ] if built: no wrong `complete=true` when an entry is evicted, truncated or unreadable (tests), and references, hover and definition on large within plan §1.7
+  - [ ] the row within 250 MB and the waiver closed in plan §1.7 and `doc/eval/m1.md`, or (owner) decided
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** speed (memory).
 
 ### Lane LSP: M1, the LSP carrier
 
@@ -5057,7 +5146,8 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   - `jfl-bench` gains the `jfl-worktrees` suite, the other operations and the settle in `jfl-lsp`,
     and `gate`, the comparison `bench-gate` will run.
   - **Three rows of plan §1.7 are over budget here** (`doc/eval/m1.md`): `workspace/symbol` (closed by LSP-10), and
-    the memory of an extra worktree (within since IDX-29) and of the large tier (IDX-29, still over).
+    the memory of an extra worktree (within since IDX-29) and of the large tier (still over; the owner
+    waived it for M1 on 2026-12-22, BOOT-08, so this card does not wait for it).
   - **`bench-gate` is not switched on:** BENCH-04 had not built `bench.yml`, and with the metrics of then
     the 10 % rule fails unchanged code in 82 % of comparisons on this VM.
 - **Slice 2 (2026-12-22): `bench-gate` blocks.** `block` is the default of `mode`, after seven stored runs of
@@ -5075,7 +5165,7 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   3. **fail on the present warning**, the moving window. No file, but a regression the owner accepted
      would keep failing until the better runs have left the window, so it needs an exception list.
 - **Remains:** the first push that runs in `block`, this slice's own; the cold large row from a cold cache;
-  IDX-30, IDX-32, IDX-29 and IDX-33, or the owner's word on their budgets; the (owner) items, their steps in
+  IDX-30 and IDX-32; IDX-33, or the owner's word on its budget; the (owner) items, their steps in
   `doc/eval/m1.md`.
 - **Reuse considered:** the goldens of IDX-10, the oracle of IDX-11 and the transcript client of LSP-01,
   extended; `jfl-bench compare`'s band has no direction, history or rerun, so `gate` is its own.
@@ -5107,8 +5197,15 @@ The second carrier (ADR 0034): the `jfl` subcommands with the full envelope, the
 so citations stay valid; IDX-15 is M2's gate.
 
 #### IDX-13: `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls`
-- **Depends on:** LSP-06. **Model:** standard. **Size:** M. **Parallel with:** none.
-- **Cites:** plan §2.3, §2.4; ver §2, §4; ADR 0034.
+- **Depends on:** LSP-06. **Model:** standard. **Size:** L, in two steps. **Parallel with:** the memory lane (IDX-23, IDX-36, IDX-37, IDX-38).
+- **Cites:** plan §2.3, §2.4; ver §2, §4; ADR 0034, ADR 0040, ADR 0042.
+- **Two steps, a commit each** (DEC-06, the owner, 2026-12-22): **1.** `refs`, `sym`, `status`, with the output, exit
+  codes, schema and `daemon` they need; **2.** `def`, `hover`, `impls`, and `sync` last. `sync` is not taught to agents
+  (IDX-14). IDX-27, which the schema needed, is done.
+- **A name in place of a position** (DEC-06), for `refs` and `def`: `Type#member`, or a `sym` query that matches one
+  symbol. An ambiguous name lists the candidates and exits `1`; it never picks one.
+- **The last line** of every compact answer holds the counts, `complete` and, when it is not, why, at every
+  step of the shrink ladder. The compact output is what the skill teaches; `--json` stays and is never cut.
 - `jfl-cli`: `def`, `refs`, `hover`, `sym`, `impls` (over LSP-03's implementation query), `status`, `sync`, `daemon` with `--json`,
   `--exact-only`, `--state-dir`; `file:line:col` parsing (1-based, byte columns); compact output
   grouped by file, `exact` first, shrinking when oversized (below); exit codes of plan §2.4. `--json` goldens
@@ -5132,6 +5229,8 @@ so citations stay valid; IDX-15 is M2's gate.
   - [ ] e2e tests with `assert_cmd` over copies of the fixture projects for each subcommand and exit code
   - [ ] `--json` goldens for every subcommand; compact output goldens for `refs` at each step of the shrink ladder, each labelled; `--json` of the same answers whole
   - [ ] the first command against a stopped daemon spawns it and answers (e2e)
+  - [ ] `refs` and `def` by name: `Type#member`, a unique query, an ambiguous one (the candidates, exit `1`) and an unknown one (exit `1`), each e2e; a name and its position give the same answer
+  - [ ] every compact golden ends with the line of counts, `complete` and why
   - [ ] `jfl impls` e2e and golden; for the same position the `--json` envelope and the LSP carrier's answer agree (a test comparing carriers)
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** CLI (v1); `--json` schema (v1).
@@ -5140,8 +5239,10 @@ so citations stay valid; IDX-15 is M2's gate.
 - **Depends on:** IDX-13. **Model:** standard. **Size:** M. **Parallel with:** none.
 - **Cites:** plan §2.4, §2.6; ADR 0034.
 - `plugin/cli/` (the CLI plugin: manifest, `bin/jfl` launcher, LSP-05's `.lsp.json` entry, `skills/jfl/SKILL.md` telling an
-  agent when to prefer `jfl refs --json` over grep and how to read `complete`), `AGENTS.md` at the
-  root (for agents that use `jfl`: commands, the envelope, completeness, freshness and `sync`),
+  agent when to prefer `jfl refs` over grep and how to read the compact output and its last line, `complete`
+  included), `AGENTS.md` at the
+  root (for agents that use `jfl`: commands, names in place of positions, completeness, freshness; not `sync`,
+  DEC-06, since a request checks freshness itself),
   and `doc/cloud-setup.md` with a setup-script snippet that installs a release binary for cloud
   sessions. Every behavioural claim in the skill and `AGENTS.md` names the test that pins it.
   The LSP plugin's skill (`plugin/lsp/skills/navigate/`, DEC-06) says "grep for the name" where
@@ -5169,6 +5270,26 @@ so citations stay valid; IDX-15 is M2's gate.
   - [ ] (owner) the cloud-session check of IDX-14 done
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** none.
+
+#### IDX-35: Incoming calls: `prepareCallHierarchy`, `incomingCalls` and `jfl calls --incoming`
+- **Depends on:** IDX-15; next after it (DEC-06, ADR 0042; moved up from M5, split from REL-01, which keeps
+  outgoing calls). E0's share of call hierarchy may move it (DEC-06's card). **Model:** standard. **Size:** M.
+  **Parallel with:** PROJ-01, PROJ-03.
+- **Cites:** plan §2.2, §2.4, §2.5; ADR 0014, ADR 0040, ADR 0042.
+- Who calls this: the references query kept to call sites, each with the declaration that encloses it, `exact` and
+  `possible` as references have them, and calls that may arrive by virtual dispatch marked. `jfl/calls` is in
+  the protocol already; the query, the two LSP methods and the subcommand are new.
+- **Outgoing calls are refused, with the reason**, until REL-01: `jfl/calls` with `outgoing`, `callHierarchy/outgoingCalls`
+  (LSP's one capability covers both directions, so a client will ask) and `jfl calls --outgoing`. Never an empty list.
+- **At intake:** how LSP's list says what is only `possible` and whether it is cut, as references are (ADR 0040).
+- **Reuse considered:** the references query, its proximity order and limit.
+- **Accept:**
+  - [ ] transcripts for `prepareCallHierarchy` and `incomingCalls`, and for `outgoingCalls` answered with an error that says why
+  - [ ] `jfl calls --incoming` e2e and golden; `--outgoing` an error with its reason and a non-zero exit code
+  - [ ] a call through an interface with two implementations marked
+  - [ ] the completeness oracle passes for incoming calls
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** LSP capabilities; CLI.
 
 ### Lane PROJ: M3, project model and library APIs
 
@@ -5269,6 +5390,20 @@ so citations stay valid; IDX-15 is M2's gate.
 
 ### Lane SEM: M4, resolver and semantic diagnostics
 
+#### SEM-09: Spike: more `exact` in references from the source-only resolver
+- **Depends on:** IDX-15 (after M2, beside PROJ). **Model:** deep. **Size:** S. **Parallel with:** PROJ-01..PROJ-05.
+- **Cites:** plan §1.7, §2.1, §5.6; ver §7; ADR 0014, ADR 0042.
+- The question (DEC-06, the owner, 2026-12-22): how many more references can the resolver there is (`jfl-lang-java`,
+  source only) prove when the receiver's type is written in the source, as a field's, parameter's or local's is? It
+  does not pull SEM-03 ahead: M3 and M4 keep their order.
+- **Reuse considered:** the existing resolver and the javac differential of its tests; nothing new.
+- **Accept:**
+  - [ ] on the corpus (small and medium), the share of `exact` references before and after, by form of receiver
+  - [ ] every new `exact` checked against javac, with no wrong one; what cannot be proved stays `possible` with its reason
+  - [ ] references still within plan §1.7's p95, measured
+  - [ ] a recommendation in `doc/eval/`: land it as a task of its own, or leave it to SEM-01, and what SEM-01 should take from it
+- **Impact:** none (a spike).
+
 #### SEM-01: Resolver core per DEC-04
 - **Depends on:** PROJ-05, DEC-04. **Model:** deep. **Size:** L. **Parallel with:** SEM-04.
 - **Cites:** plan §5.4, §5.6, §6.1, §10.4; ADR 0014; DEC-04's ADR.
@@ -5303,6 +5438,7 @@ so citations stay valid; IDX-15 is M2's gate.
 #### SEM-03: Exact answers in the envelope; envelope-honesty mutants
 - **Depends on:** SEM-02. **Model:** deep. **Size:** M. **Parallel with:** SEM-05.
 - **Cites:** plan §2.1, §2.2; ver §7.3; ADR 0014.
+- Its place is after M3, not pulled ahead (DEC-06, 2026-12-22, ADR 0042). REL-01's outgoing calls wait for it.
 - Queries use resolver evidence for `exact` (definition, references, implementation edges, hover
   status); the curated envelope-honesty mutants of ver §7.3 (flip a scoping rule, drop an import,
   treat an unindexed module as indexed, ignore a deadline), each with the named test that must
@@ -5403,16 +5539,17 @@ so citations stay valid; IDX-15 is M2's gate.
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** none.
 
-### Lane REL: M5, call hierarchy, hardening and release
+### Lane REL: M5, outgoing calls, hardening and release
 
-#### REL-01: Call hierarchy and `jfl calls`
-- **Depends on:** SEM-07. **Model:** standard. **Size:** L. **Parallel with:** REL-03.
-- **Cites:** plan §2.2, §2.4, §2.5.
-- Incoming and outgoing calls from call sites with virtual-dispatch targets listed and marked;
-  `prepareCallHierarchy`, `incomingCalls`, `outgoingCalls`; `jfl calls`. Transcripts and goldens.
+#### REL-01: Outgoing calls: `outgoingCalls` and `jfl calls --outgoing`
+- **Depends on:** IDX-35 (incoming calls, split from this card on 2026-12-22, DEC-06), SEM-03 (what a call binds to
+  needs the resolver). **Model:** standard. **Size:** M. **Parallel with:** SEM-05, REL-03.
+- **Cites:** plan §2.2, §2.4, §2.5; ADR 0042.
+- Outgoing calls from the call sites in a declaration's body, with virtual-dispatch targets listed and
+  marked, in place of IDX-35's refusal. Transcripts and goldens.
 - **Accept:**
-  - [ ] transcripts for the three methods; dispatch marking on an interface with two implementations
-  - [ ] `jfl calls` e2e and golden; the completeness oracle passes for incoming calls
+  - [ ] a transcript for `outgoingCalls`; dispatch marking on an interface with two implementations
+  - [ ] `jfl calls --outgoing` e2e and golden; no call site of the body left out without a reason
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** LSP capabilities; CLI.
 

@@ -66,6 +66,14 @@ A Java compiler or build tool; refactoring, rename or code actions; completion; 
 Kotlin, Groovy or Scala sources; Maven or Bazel project models (Gradle only, §5.7); a GUI;
 remote or multi-user daemons; Windows (ADR 0006); telemetry of any kind (§12).
 
+**LSP operations the client's tool cannot call are not built** (DEC-06, ADR 0042): rename, type hierarchy,
+`typeDefinition`, code actions, completion, signature help, pull diagnostics, semantic tokens. Claude Code's
+LSP tool has nine operations (2026-12-21): `goToDefinition`, `findReferences`, `hover`,
+`documentSymbol`, `workspaceSymbol`, `goToImplementation`, `prepareCallHierarchy`, `incomingCalls`,
+`outgoingCalls`. Checked again on 2026-12-22: the tools reference (`code.claude.com/docs/en/tools-reference`,
+"LSP tool behavior") describes these by what they do, without the names, and none of the operations above.
+Re-checked at each milestone (§13).
+
 Not indexing another JVM language is not a licence to claim completeness despite it (IDX-16):
 its files can use a Java declaration, or declare what a Java name binds to, so a view that holds
 them answers incomplete for what they can see (§2.1). Whether Kotlin becomes an indexed language
@@ -151,6 +159,10 @@ comparisons, even as medians (`doc/bench/README.md`, "What gates"). A regression
 owner (there, "When `bench-gate` is red"). The rows are held at each milestone gate, on the
 reference machine: a sandbox's or the runner's number for a row is evidence, not the verdict.
 
+**One row is waived for M1 (the owner, 2026-12-22):** the peak RSS of the syntax tier on large, measured
+at about 499 MiB for one view (IDX-29). M1 may pass with it over. The budget stays 250 MB and the row stays "over"; it
+is due as a fast follow-up, by the memory lane that starts right after M1, in parallel with the CLI (§10.2).
+
 ---
 
 ## 2. The agent contract
@@ -235,27 +247,35 @@ The second carrier (M2, ADR 0034): `jfl` in the plugin's `bin/`, so the Bash too
 with the full envelope:
 
 ```
-jfl def   <file>:<line>:<col> [--json]
-jfl refs  <file>:<line>:<col> [--json] [--exact-only]
+jfl def   <file>:<line>:<col>|<name> [--json]
+jfl refs  <file>:<line>:<col>|<name> [--json] [--exact-only]
 jfl hover <file>:<line>:<col> [--json]
 jfl sym   <query> [--kind class|method|field] [--json]
 jfl impls <file>:<line>:<col> [--json]
 jfl calls <file>:<line>:<col> [--incoming|--outgoing] [--json]
 jfl diag  <file> [--json]        # waits for the javac worker, with a deadline
 jfl status [--json]              # coverage, environment, pending events, why incomplete
-jfl sync  [<path>]               # freshness barrier
+jfl sync  [<path>]               # freshness barrier; not taught to agents
 jfl daemon [--state-dir <dir>]   # the daemon itself (normally spawned on demand)
 jfl lsp                          # the stdio language server (§2.5)
 ```
 
-- Output is compact by default: grouped by file, one line per hit, `exact` first. An oversized
+- **Built in this order** (DEC-06, ADR 0042): `refs`, `sym`, `status`; then `def`, `hover`, `impls`; `sync`
+  last (all IDX-13). `calls --incoming` comes right after M2 (IDX-35), `calls --outgoing` after SEM-03 (REL-01);
+  until then it is an error that says why, never an empty list.
+- **`refs` and `def` also take a name**: `Type#member`, or a `sym` query that matches one symbol. An
+  ambiguous name lists the candidates and exits `1`.
+- Output is compact by default, and the compact form is what the skill teaches: grouped by
+  file, one line per hit, `exact` first. An oversized
   answer shrinks in steps, to counts per file and then to a total, and always says which step it
-  is and what it left out; `--json` prints the full envelope and is never cut (DEC-06, IDX-13).
+  is and what it left out. It ends with one line that holds the counts, `complete` and, when it is not,
+  why. `--json` prints the full envelope and is never cut (DEC-06, IDX-13).
   The JSON shape is versioned (`schema_version`) and
   golden-tested; fields are only ever added (§6.6).
-- Exit codes: `0` answered (whatever `complete` says), `1` no such symbol at the position, `2`
-  usage error, `3` the daemon could not be reached or started, `4` deadline passed with no answer.
-- A plugin skill tells the agent when to prefer `jfl refs --json` over grep: before changing a
+- Exit codes: `0` answered (whatever `complete` says), `1` no such symbol, or a name that
+  is ambiguous, `2` usage error, `3` the daemon could not be reached or started, `4` deadline
+  passed with no answer.
+- A plugin skill tells the agent when to prefer `jfl refs` over grep: before changing a
   public signature, before deleting a member, and whenever completeness matters (IDX-14).
 
 ### 2.5 The LSP carrier
@@ -285,8 +305,11 @@ labelled interface); it maps the envelope onto plain LSP 3.17:
   the same declaration. A list shorter than hover's counts is therefore not whole (the plugin's
   skill says so); LSP-09 is to say it in the carrier.
 - `textDocument/definition` returns one location, or the bounded overload set.
-- `textDocument/documentSymbol`, `workspace/symbol`, `textDocument/implementation`, and the call
-  hierarchy (`prepareCallHierarchy`, `incomingCalls`, `outgoingCalls`, M5).
+- `textDocument/documentSymbol`, `workspace/symbol`, `textDocument/implementation`.
+- The call hierarchy in two parts (DEC-06, ADR 0042): `prepareCallHierarchy` and `incomingCalls` right after M2
+  (IDX-35), `outgoingCalls` after SEM-03 (REL-01). LSP has one capability for all three, so between the
+  two `outgoingCalls` answers an error that says why, never an empty list.
+- Nothing the client's LSP tool cannot call (§1.4).
 - `textDocument/publishDiagnostics` carries `version` (§3.2).
 - Base protocol: `Content-Length` framing with a maximum frame size (default 16 MiB, refused
   before allocation), UTF-8 JSON, `$/cancelRequest` honoured (`RequestCancelled`), `$/progress`
@@ -643,7 +666,8 @@ loads only the files its name's postings list. Uses bound to locals and paramete
 extraction (IDX-07's `locals.scm`): no cross-file target is ever a local, so this is sound and
 cuts the sites further. EVAL-05 measures the RSS. **Not built yet** (found by IDX-29): IDX-08 has the
 store's side of it, but the view service holds whole summaries for every view, whatever its size, and
-the large tier's RSS is over the budget (IDX-29's card says what each step towards it saves).
+the large tier's RSS is over the budget (IDX-29's card says what each step towards it saves; IDX-38
+builds this one if the steps before it are not enough).
 
 **The postings are a sorted table, not `fst` (IDX-08, 2026-11-18).** The reference-name postings
 are rebuilt at every view open, so their build counts against the warm reopen. They are one sorted
@@ -1115,21 +1139,27 @@ green; `claude plugin validate --strict` passes; a real Claude Code smoke test w
 across 3 worktrees; outranks `jdtls-lsp` for `.java` when both are installed, or documents that
 they cannot coexist; the §1.7 rows M1 touches (index time, RSS, definition, hover, references and
 symbol latency through `jfl lsp`, `initialize`, marginal worktree, freshness lag) within budget on
-the corpus, and the >10 % regression gate blocking from here on.
+the corpus, except the large tier's memory, which the owner waived for M1 (§1.7), and the >10 %
+regression gate blocking from here on.
 
 ### 10.2 M2: JSON CLI carrier
 
 `jfl` subcommands `sym`, `def`, `refs`, `hover`, `impls`, `status`, `sync` with `--json` (the full
 envelope) and the exit codes of §2.4; the CLI plugin with `bin/`, the skill and the LSP entry;
-`AGENTS.md`; the cloud-session setup. Tasks IDX-13..IDX-15 (the ids are kept from plan v3.1).
+`AGENTS.md`; the cloud-session setup. Tasks IDX-13..IDX-15 (the ids are kept from plan v3.1); the
+subcommands' order is §2.4's.
 **Gate (IDX-15):** works in a cloud session through the setup script; `--json` envelopes on the
 50 golden cases agree with the LSP carrier's answers; the CLI rows of §1.7 within budget.
+**Beside it, from the day M1 passes: the memory lane** (the owner, 2026-12-22), for the row waived in §1.7:
+IDX-23 with IDX-36, then IDX-37, then IDX-38.
+**Right after the gate: incoming calls** (IDX-35), over LSP and as `jfl calls --incoming` (ADR 0042).
 
 ### 10.3 M3: project model and library APIs
 
 The opt-in Gradle model (§5.7), by wrapping microsoft/build-server-for-gradle (ADR 0026), cached
 per build fingerprint and shared; `EnvironmentKey`; the JAR and JDK class-file index shared by
-checksum, multi-release aware. Tasks PROJ-01..PROJ-05.
+checksum, multi-release aware. Tasks PROJ-01..PROJ-05. In parallel, the spike SEM-09: more `exact` in
+references from the source-only resolver we have, before M4's (ADR 0042).
 **Gate:** classpath divergence isolates environments; no test-to-main leaks (a main source set
 never sees test-only types); malformed-JAR fuzzing clean; hover and definition resolve into
 library types.
@@ -1148,9 +1178,10 @@ with processor handling; the SCIP baseline import formerly planned as M6, if DEC
 - **Diagnostics:** zero false errors on a clean checkout of the target repository (Lombok and
   MapStruct included); p95 under E3's budget.
 
-### 10.5 M5: call hierarchy and release preview
+### 10.5 M5: outgoing calls and release preview
 
-Incoming and outgoing calls with dispatch marking; resource limits, watcher recovery, crash and
+Outgoing calls with dispatch marking (REL-01, which may start once SEM-03 has landed; incoming calls
+come after M2, §10.2); resource limits, watcher recovery, crash and
 restart soak; fuzz and mutation lanes (the benchmark lane runs from FND-01 on); release workflow;
 the final agent eval against all baselines. Tasks REL-01..REL-06.
 **Gate:** E0 metrics beat both baselines on the full task set at 10 concurrent worktrees.
@@ -1219,7 +1250,8 @@ Each open choice is a task that records an ADR; nothing here is decided by an im
 | Resolver | DEC-04 | E2 |
 | Semantic diagnostics in v1 | DEC-05 | E3 |
 | `referencesMode` default | DEC-06 (owner): **decided 2026-12-21**, `superset` with `possible` cut by default (ADR 0040) | the list sizes of LSP-03 and LSP-07; LSP-06's E0 rerun confirms it |
-| Operation priority | DEC-06 | E0 |
+| Operation priority | DEC-06 (owner): **decided 2026-12-22**, the build order after M1 (ADR 0042, §10.2) | what the index can answer today and what the client's tool can call; LSP-06's E0 rerun confirms it |
+| M1 with the large tier's memory row over | BOOT-08 (owner): **waived 2026-12-22**, a fast follow-up right after M1 (§1.7) | IDX-29's measurements |
 | Confirm the Proposed defaults (ADRs 0005–0010, 0013–0031) | DEC-07 (owner): **decided 2026-11-17** (ADRs 0033–0036 and the amendments) | this plan and the survey evidence |
 | The §1.7 speed targets | DEC-02 ⛳ (owner) | the BENCH-03 baseline |
 | Shared skills plugin or repo-local skills | DEC-08 (owner): **decided 2026-11-17**, repo-local for now | the plugin-marketplace option of §16 |
