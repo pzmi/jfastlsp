@@ -60,6 +60,11 @@
 //! after a full scan that started with the new watch up (the views model's item 4 in
 //! `doc/formal-models.md`). Pinned by: `crates/jfl-application/tests/view_service.rs`
 //! `::should_answer_incomplete_until_the_rewatch_and_its_rescan_publish_when_the_watch_is_lost`.
+//! The root itself deleted or moved away (inotify's `IN_DELETE_SELF` and `IN_MOVE_SELF` at the root)
+//! is one too (IDX-30): the watch went with the directory. Neither is certain to come, or in time (a
+//! directory above it may be the one moved, and a deletion is raised only once no process stands in
+//! the directory), so the view service asks for the root itself ([`crate::root`]). Pinned by:
+//! `watch::tests::should_lose_the_watch_when_inotify_says_the_root_went`.
 //!
 //! **A filesystem mounted or unmounted under the root, or over it** (Linux): inotify has no mount
 //! event, and a watch on a mount point stays on the directory beneath, so the watch checks the
@@ -104,7 +109,7 @@ use jfl_application::source_tree::{
     hinted_path,
 };
 use jfl_domain::RelPath;
-use notify::event::{AccessKind, AccessMode, CreateKind, ModifyKind, RemoveKind};
+use notify::event::{AccessKind, AccessMode, CreateKind, ModifyKind, RemoveKind, RenameMode};
 use notify::{Event, EventKind, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher};
 
 #[cfg(target_os = "linux")]
@@ -320,6 +325,20 @@ impl Handler {
             .or_else(|| path.strip_prefix(self.canonical.as_ref()?).ok())?;
         RelPath::new(below.to_str()?).ok()
     }
+
+    /// Whether `event` says the root itself was deleted or moved away (inotify's `IN_DELETE_SELF`
+    /// and `IN_MOVE_SELF` on its own watch): that watch is gone, or gone with the directory. FSEvents
+    /// has an event of its own for it ([`ROOT_CHANGED_INFO`]), and may report an older removal at the
+    /// path as its stream starts.
+    fn root_went(&self, event: &Event) -> bool {
+        let of_root = |path: &PathBuf| *path == self.root || Some(path) == self.canonical.as_ref();
+        PER_DIRECTORY
+            && matches!(
+                event.kind,
+                EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(RenameMode::From))
+            )
+            && event.paths.iter().any(of_root)
+    }
 }
 
 impl notify::EventHandler for Handler {
@@ -350,6 +369,11 @@ impl notify::EventHandler for Handler {
         if let EventKind::Access(access) = event.kind
             && access != AccessKind::Close(AccessMode::Write)
         {
+            return;
+        }
+        if self.root_went(&event) {
+            self.sink
+                .rescan(RescanReason::WatcherError(WatchErrorKind::Other));
             return;
         }
         let subject = subject(&event.kind);
@@ -875,6 +899,28 @@ mod tests {
         assert!(matches!(hint, Some(Hint::Rescan(r)) if r.reasons.degrade_the_watch()));
         assert_eq!(queue.try_next(), None);
         assert!(lock(&pending).is_empty(), "a moved root adds no directory");
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn should_lose_the_watch_when_inotify_says_the_root_went() {
+        // given: IN_DELETE_SELF and IN_MOVE_SELF at the root, as `notify` 9 reports them, and the
+        // same kinds at a directory below
+        let from = EventKind::Modify(ModifyKind::Name(RenameMode::From));
+        let went = [EventKind::Remove(RemoveKind::Folder), from];
+
+        for kind in went {
+            let (mut handler, mut queue) = handler(8);
+            // when
+            handler.handle_event(Ok(Event::new(kind).add_path(PathBuf::from("/w/root/a"))));
+            let below = queue.try_next();
+            handler.handle_event(Ok(Event::new(kind).add_path(PathBuf::from("/w/root"))));
+            // then
+            let hinted = Hint::Changed(RelPath::new("a").unwrap());
+            assert_eq!(below, Some(hinted), "{kind:?}");
+            assert_eq!(queue.try_next(), lost(), "{kind:?}");
+            assert_eq!(queue.try_next(), None, "{kind:?}");
+        }
     }
 
     #[test]

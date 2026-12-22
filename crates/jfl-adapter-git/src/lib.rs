@@ -385,6 +385,10 @@ where
     P: BlockingPool,
     E: EnvSource + Send + Sync + 'static,
 {
+    fn forget(&self, root: &FileUri) {
+        self.inner.roots.forget(Path::new(root.path()));
+    }
+
     async fn resolve(&self, path: &FileUri) -> Result<Option<Worktree>, RepoProbeError> {
         let (inner, path) = (Arc::clone(&self.inner), path.clone());
         self.pool.run(move || inner.resolve(&path)).await?

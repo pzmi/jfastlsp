@@ -245,8 +245,8 @@ async fn serve(
     let mut idle_since = Some(Instant::now());
     let mut accepting = true;
     let mut compiled = host.take_compiled();
-    // Whether the service may have background work: set by every frame handled, cleared when it
-    // says it has none.
+    // Whether the service may have background work: set by every frame handled and every tick,
+    // cleared when it says it has none.
     let mut working = true;
     let ended = loop {
         tokio::select! {
@@ -287,6 +287,8 @@ async fn serve(
                 if idle_since.is_some_and(|since| since.elapsed() >= idle) {
                     break Ended::Idle;
                 }
+                service.tick();
+                working = true;
             }
             () = std::future::ready(()), if working => {
                 match service.background() {

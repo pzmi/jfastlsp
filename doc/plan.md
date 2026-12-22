@@ -437,13 +437,28 @@ root: a path through a link at or above the worktree (macOS's `$TMPDIR` under `/
 document is matched to a request or a hit by its canonical path as well as by its spelling, so
 the refusal of a hit in a modified document (§4.4) never depends on spellings (FND-17).
 
+A view is of the directory it was opened on, not of its path (IDX-30): agents delete worktrees and make
+others at the same paths all day. The view is closed, and everything it owns freed, once that
+directory is no longer a worktree's root at the path: deleted, moved away, replaced, or its `.git`
+gone or naming another repository. A request looks at the root before it starts, so a worktree made
+again is never answered from the old view; the daemon's tick has every open view's looked at, so one
+nobody asks about again is freed within seconds. Nothing waits for that look: a filesystem that hangs
+keeps one thread, and while it does only requests close views. A view in use is closed after the
+request, and a root that could not be looked at (permissions, an unmounted or hanging filesystem) keeps
+its view. Another filesystem mounted over the root is a lost watch: the view goes on over what is there
+now, read again. The view
+opened next at the path starts at generation 1, so a generation number compares only within one
+opening. Views whose worktrees exist are never closed (§5.9).
+
 ### 4.2 Nested worktrees
 
 Agent worktrees land inside the main checkout (`.claude/worktrees/<name>/`). When scanning a
 worktree, any directory holding a `.git` file (a linked worktree) or a `.git` directory (a nested
 repository) is skipped, and so is `.claude/worktrees/` explicitly; otherwise `workspace/symbol`
 returns one copy per agent. A request inside a nested worktree binds to that worktree, never to
-the parent.
+the parent. When a nested worktree goes, nothing of it joins the parent; when only its `.git` goes, what
+is left is the parent's (IDX-30), except below `.claude/worktrees/`, which the parent never lists,
+tracked files there included: a request for a file left there is refused, as in no generation.
 
 ### 4.3 Freshness per request
 
@@ -792,6 +807,12 @@ idle eviction), Gradle runs (one at a time per fingerprint). A limit reached is 
 or backpressure with a reason in `status`, never an unbounded buffer. Exact numbers are set from
 measurements (REL-02).
 
+**Open views have no cap and no idle close** (IDX-30). Their number is that of the worktrees that
+exist and were asked about, each about 21 MiB on medium and 98 on large (IDX-29), and the daemon ends
+after its own idle period. Closing one that still exists would free that much at the price of the next
+request's reopening, which answers partly indexed until it is settled. REL-02 may add a cap from
+measurements of real use.
+
 **Open files, macOS (DEP-07, IDX-21):** `notify` 9 gives a process at most
 `floor(soft RLIMIT_NOFILE / 12)` FSEvents stream roots, one per view, shared by every view of
 every repository the one daemon serves: 21 at macOS's usual soft limit of 256. The daemon raises
@@ -992,7 +1013,8 @@ models state the design, the state-machine tests the implementation, and both ar
   (changes `HEAD`, the index and many files), a HEAD-only move (`commit`, `reset --soft`),
   staging (`git add`), watcher event delivered in order or duplicated, an overflow, a watch lost
   and re-established, reconcile step, publish, request start (stat, cookie), a second cookie,
-  pin (re-stat of `HEAD` and the index), read, finish, `sync`.
+  pin (re-stat of `HEAD` and the index), read, finish, `sync`; a linked worktree deleted or moved
+  away and made again at its path, its view closed and opened (IDX-30).
 - **Invariants:** `NoMixedGeneration` (every value a request reads belongs to its pinned
   generation); `GenerationsIncrease`; `AtomicPublish` (a published generation's summaries are all
   stored); `FreshAfterStat` (a change the request's stat observed is in the generation it
@@ -1002,7 +1024,9 @@ models state the design, the state-machine tests the implementation, and both ar
   its pin; `HEAD` and the index equal to the disk's at the pin);
   `NoCrossView` (a request is answered only from its own worktree's view, and no view indexes a
   nested worktree's files); `SyncIsBarrier` (a finished `sync` has published what the disk held
-  when it started). How `complete=true` is earned (a watched, certain view, the request's cookie
+  when it started); `NoStaleView` (a request is answered from the view opened on the directory that
+  was at the worktree's root when it started, which stays open until it is done). How `complete=true`
+  is earned (a watched, certain view, the request's cookie
   back through the in-order event stream, a second cookie when a summary was read after the
   first, nothing unpublished, the pin's re-stat, the racy-mtime rule) is ADR 0037 (Accepted, owner, 2026-11-18); [`formal-models.md`](formal-models.md) holds the model's
   decisions, IDX-09's obligations, the driver's observation and the budget.

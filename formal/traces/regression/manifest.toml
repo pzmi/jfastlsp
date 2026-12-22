@@ -129,6 +129,26 @@ invariant = "allInvariants"
 max_steps = 26
 seed = "0x3"
 
+# IDX-30: a linked worktree deleted under a pinned request and made again at its path, and one moved
+# away and replaced while a request waits.
+[traces.views-worktree-made-again]
+model = "views"
+main = "views"
+init = "init"
+step = "worktreeMadeAgain"
+invariant = "allInvariants"
+max_steps = 15
+seed = "0x3"
+
+[traces.views-worktree-replaced]
+model = "views"
+main = "views"
+init = "init"
+step = "worktreeReplaced"
+invariant = "allInvariants"
+max_steps = 14
+seed = "0x3"
+
 # The daemon model's scenarios (FORMAL-04, doc/formal-models.md): scripted steps like the views
 # scenarios, each from an initial state with its pick fixed (`initClean`: no socket file;
 # `initStale`: one left by a crash). Replayed through the daemon driver (IDX-12,

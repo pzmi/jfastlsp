@@ -377,6 +377,12 @@ pub trait RepoProbe: Send + Sync {
         &self,
         worktree: &Worktree,
     ) -> impl Future<Output = Result<TrackedFiles, RepoProbeError>> + Send;
+
+    /// Drops what is remembered of the worktree at `root`, which is gone: memory only, since what
+    /// is remembered is checked before each use anyway. Nothing to drop by default.
+    fn forget(&self, root: &FileUri) {
+        let _ = root;
+    }
 }
 
 #[cfg(test)]

@@ -92,6 +92,7 @@ mod given {
                 .iter()
                 .map(|(p, b)| (p.as_str(), b.as_slice()))
                 .collect();
+            tree.write("m/.git/HEAD", b"ref: refs/heads/main").unwrap();
             probe.init(&uri(MAIN), &committed).unwrap();
             let grammar = GrammarId {
                 name: "tree-sitter-java-orchard",
@@ -2566,4 +2567,43 @@ fn should_match_its_golden_when_each_of_the_gate_s_references_and_implementation
         service.finish(answer.id).unwrap();
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn should_free_a_view_s_summaries_when_it_is_forgotten() {
+    // given: a view queried through a cache, then gone with its service
+    let world = World::new();
+    let mut service = world.service();
+    let answer = ask(&mut service, "billing/Billing.java");
+    let clock = still();
+    let config = QueryConfig::default();
+    let deadline = ClockDeadline::new(&clock, config.definition_budget);
+    let cache = QueryCache::new(resolvers());
+    block_on(definition(
+        &pinned(&answer),
+        &service.sources(),
+        world.at("billing/Billing.java", "standard()", 0, 2),
+        UTF16,
+        &config,
+        &deadline,
+        &cache,
+    ))
+    .unwrap();
+    let entry = answer.generation.index.get(&answer.path).unwrap();
+    let Some(jfl_application::Summary::Indexed { summary, .. }) = &entry.summary else {
+        panic!("{entry:?}")
+    };
+    let summary = Arc::downgrade(summary);
+    let view = answer.view.clone();
+    drop(answer);
+    drop(service);
+
+    // when
+    let held = summary.strong_count();
+    cache.forget(&uri("/w/other"));
+    let another = summary.strong_count();
+    cache.forget(&view);
+
+    // then
+    assert_eq!((held, another, summary.strong_count()), (1, 1, 0));
 }

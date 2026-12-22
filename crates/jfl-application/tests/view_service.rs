@@ -7,14 +7,14 @@ use std::task::Poll;
 use std::time::Duration;
 
 use jfl_application::source_tree::{
-    FileStat, FsKind, Hint, Hints, Links, ListMode, Listing, MTime, ReadBytes, SourceTree,
-    SourceTreeError, WatchErrorKind,
+    FileStat, FsKind, Hint, Hints, Links, ListMode, Listing, MTime, ReadBytes, RootsSeen,
+    SourceTree, SourceTreeError, WatchErrorKind,
 };
 use jfl_application::syntax_indexer::{GrammarId, Indexed, SyntaxIndexError, SyntaxIndexer};
 use jfl_application::view_service::UNHEARD_CAP;
 use jfl_application::{
-    Answer, CountingClock, RepoProbeError, ServiceConfig, ServiceError, Summary, SummaryStore,
-    ViewService, WallClock,
+    Answer, CountingClock, RepoProbeError, RootSeen, ServiceConfig, ServiceError, Summary,
+    SummaryStore, ViewError, ViewService, WallClock,
 };
 use jfl_domain::Language;
 use jfl_domain::{
@@ -78,6 +78,7 @@ mod given {
     >;
 
     /// One repository at `/w/m`, its files written to the tree and committed; the tree's root is `/w`.
+    #[derive(Clone)]
     pub(crate) struct World {
         pub(crate) tree: FakeSourceTree,
         pub(crate) probe: FakeRepoProbe,
@@ -107,6 +108,7 @@ mod given {
             for (path, bytes) in files {
                 tree.write(&format!("m/{path}"), bytes).unwrap();
             }
+            tree.write("m/.git/HEAD", b"ref: refs/heads/main").unwrap();
             probe.init(&uri(MAIN), files).unwrap();
             Self {
                 tree,
@@ -131,6 +133,18 @@ mod given {
                     .write(&uri(&format!("{NESTED}/{path}")), bytes)
                     .unwrap();
             }
+        }
+
+        /// The nested worktree is deleted.
+        pub(crate) fn delete_nested(&self) {
+            self.tree.remove("m/.claude/worktrees/n").unwrap();
+            self.probe.remove_worktree(&uri(NESTED)).unwrap();
+        }
+
+        /// The nested worktree is deleted and one holding `files` made at its path.
+        pub(crate) fn make_again(&self, files: &[(&str, &[u8])]) {
+            self.delete_nested();
+            self.nested(files);
         }
 
         pub(crate) fn service(&self) -> Service {
@@ -226,6 +240,58 @@ mod given {
 
     pub(crate) fn reasons(answer: &Answer) -> Vec<IncompleteReason> {
         answer.completeness.reasons().to_vec()
+    }
+
+    /// The size of each file of the answer's generation that exists: the tests below give every
+    /// version of a file its own.
+    pub(crate) fn sizes(answer: &Answer) -> Vec<(String, u64)> {
+        let files = answer.generation.index.iter();
+        files
+            .filter_map(|(path, e)| Some((path.as_str().to_owned(), e.seen.stat?.size)))
+            .collect()
+    }
+
+    /// `m` with a nested repository at `sub`, both open and asked.
+    pub(crate) fn nested_repository() -> (World, Service) {
+        let world = World::new(&[("A.java", b"class A {}")]);
+        world.tree.write("m/sub/.git", b"gitdir: x").unwrap();
+        world.tree.write("m/sub/X.java", b"class X {}").unwrap();
+        world
+            .probe
+            .add_worktree(&uri(MAIN), &uri("/w/m/sub"), "sub")
+            .unwrap();
+        let mut service = world.service();
+        for file in ["/w/m/A.java", "/w/m/sub/X.java", "/w/m/A.java"] {
+            let answer = ask(&mut service, file);
+            service.finish(answer.id).unwrap();
+        }
+        (world, service)
+    }
+
+    /// `m` and its nested worktree, and `views` more worktrees below `m/hung`.
+    pub(crate) fn with_views_on_a_mount(views: usize) -> (World, Vec<String>) {
+        let world = super::main_and_nested();
+        let mut files = Vec::new();
+        for n in 0..views {
+            let root = format!("m/hung/r{n}");
+            for (path, bytes) in [(".git", "gitdir: x"), ("A.java", "class A {}")] {
+                let path = format!("{root}/{path}");
+                world.tree.write(&path, bytes.as_bytes()).unwrap();
+            }
+            let (at, name) = (uri(&format!("/w/{root}")), format!("r{n}"));
+            world.probe.add_worktree(&uri(MAIN), &at, &name).unwrap();
+            files.push(format!("/w/{root}/A.java"));
+        }
+        (world, files)
+    }
+
+    /// What an answer of a whole version of the nested worktree holds.
+    pub(crate) fn version(files: &[(&str, &[u8])]) -> Vec<(String, u64)> {
+        let size = |bytes: &[u8]| u64::try_from(bytes.len()).unwrap();
+        files
+            .iter()
+            .map(|(p, b)| ((*p).to_owned(), size(b)))
+            .collect()
     }
 
     /// The paths of the answer's generation.
@@ -355,6 +421,13 @@ mod given {
     impl SourceTree for Stalls {
         type Watch = StallingWatch;
 
+        async fn root_seen(&self, root: &FileUri) -> Result<RootSeen, SourceTreeError> {
+            self.0.root_seen(root).await
+        }
+        fn roots_seen(&self, roots: Vec<FileUri>) -> RootsSeen {
+            self.0.roots_seen(roots)
+        }
+
         async fn stat_batch(
             &self,
             root: &FileUri,
@@ -427,6 +500,279 @@ mod given {
         );
         gates.take.store(false, Ordering::SeqCst);
         *gates.stat.lock().unwrap() = None;
+    }
+
+    /// A call of the tree a test can act before or after ([`Interrupted`]).
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(crate) enum Call {
+        RootSeen,
+        Filesystem,
+        Watch,
+        List,
+        Read,
+        Stat,
+        WriteCookie,
+    }
+
+    impl Call {
+        pub(crate) const ALL: [Self; 7] = [
+            Self::RootSeen,
+            Self::Filesystem,
+            Self::Watch,
+            Self::List,
+            Self::Read,
+            Self::Stat,
+            Self::WriteCookie,
+        ];
+    }
+
+    /// What happens at a call, once, and whether after it rather than before.
+    pub(crate) type Moment = Arc<Mutex<Option<(Call, bool, Box<dyn FnOnce() + Send>)>>>;
+
+    /// The fake tree, with something happening on the disk at one of its calls: what another
+    /// process does while a request or an open runs, at a place a test names.
+    pub(crate) struct Interrupted(pub(crate) FakeSourceTree, pub(crate) Moment);
+
+    impl Interrupted {
+        fn at(&self, call: Call, after: bool) {
+            let due = self
+                .1
+                .lock()
+                .unwrap()
+                .take_if(|(at, then, _)| (*at, *then) == (call, after));
+            if let Some((_, _, act)) = due {
+                act();
+            }
+        }
+
+        async fn around<T>(&self, call: Call, answer: impl Future<Output = T>) -> T {
+            self.at(call, false);
+            let answer = answer.await;
+            self.at(call, true);
+            answer
+        }
+    }
+
+    impl SourceTree for Interrupted {
+        type Watch = FakeWatch;
+
+        async fn root_seen(&self, root: &FileUri) -> Result<RootSeen, SourceTreeError> {
+            self.around(Call::RootSeen, self.0.root_seen(root)).await
+        }
+        fn roots_seen(&self, roots: Vec<FileUri>) -> RootsSeen {
+            self.0.roots_seen(roots)
+        }
+        async fn stat_batch(
+            &self,
+            root: &FileUri,
+            paths: Vec<RelPath>,
+            links: Links,
+        ) -> Vec<Result<Option<FileStat>, SourceTreeError>> {
+            self.0.stat_batch(root, paths, links).await
+        }
+        async fn list(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
+            self.around(Call::List, self.0.list(root, mode)).await
+        }
+        async fn read(
+            &self,
+            root: &FileUri,
+            path: &RelPath,
+            limit: usize,
+        ) -> Result<ReadBytes, SourceTreeError> {
+            self.around(Call::Read, self.0.read(root, path, limit))
+                .await
+        }
+        async fn stat(&self, root: &FileUri, path: &RelPath) -> Result<FileStat, SourceTreeError> {
+            self.around(Call::Stat, self.0.stat(root, path)).await
+        }
+        async fn watch(&self, root: &FileUri) -> Result<FakeWatch, SourceTreeError> {
+            self.around(Call::Watch, self.0.watch(root)).await
+        }
+        async fn filesystem(&self, root: &FileUri) -> Result<FsKind, SourceTreeError> {
+            self.around(Call::Filesystem, self.0.filesystem(root)).await
+        }
+        async fn write_cookie(
+            &self,
+            root: &FileUri,
+            name: &RelPath,
+        ) -> Result<(), SourceTreeError> {
+            self.around(Call::WriteCookie, self.0.write_cookie(root, name))
+                .await
+        }
+    }
+
+    /// The daemon's blocking pool as far as a tree sees it ([`SmallPool`]).
+    #[derive(Debug)]
+    pub(crate) struct Threads {
+        /// The threads no job holds. A job on a root that hangs holds its own for good, whoever
+        /// dropped its future.
+        pub(crate) free: AtomicUsize,
+        /// The directory whose filesystem hangs.
+        pub(crate) hangs: Mutex<Option<String>>,
+    }
+
+    impl Threads {
+        pub(crate) fn four() -> Arc<Self> {
+            Arc::new(Self {
+                free: AtomicUsize::new(4),
+                hangs: Mutex::new(None),
+            })
+        }
+
+        /// A job on `roots`: waits for ever for a thread when none is free, or on one when one of the
+        /// roots hangs.
+        async fn job(self: Arc<Self>, roots: Vec<FileUri>) {
+            let hung = self.hangs.lock().unwrap().clone();
+            let hangs = hung.is_some_and(|dir| roots.iter().any(|r| r.path().starts_with(&dir)));
+            if self.free.load(Ordering::SeqCst) == 0 {
+                core::future::pending::<()>().await;
+            }
+            if hangs {
+                self.free.fetch_sub(1, Ordering::SeqCst);
+                core::future::pending::<()>().await;
+            }
+        }
+    }
+
+    /// The fake tree, each call a job of a pool of four threads, as the fs adapter's are.
+    pub(crate) struct SmallPool(pub(crate) FakeSourceTree, pub(crate) Arc<Threads>);
+
+    impl SmallPool {
+        async fn on<T>(&self, root: &FileUri, answer: impl Future<Output = T>) -> T {
+            Arc::clone(&self.1).job(vec![root.clone()]).await;
+            answer.await
+        }
+    }
+
+    impl SourceTree for SmallPool {
+        type Watch = FakeWatch;
+
+        async fn root_seen(&self, root: &FileUri) -> Result<RootSeen, SourceTreeError> {
+            self.on(root, self.0.root_seen(root)).await
+        }
+        fn roots_seen(&self, roots: Vec<FileUri>) -> RootsSeen {
+            let job = Arc::clone(&self.1).job(roots.clone());
+            let seen = self.0.roots_seen(roots);
+            Box::pin(async move {
+                job.await;
+                seen.await
+            })
+        }
+        async fn stat_batch(
+            &self,
+            root: &FileUri,
+            paths: Vec<RelPath>,
+            links: Links,
+        ) -> Vec<Result<Option<FileStat>, SourceTreeError>> {
+            self.on(root, self.0.stat_batch(root, paths, links)).await
+        }
+        async fn list(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
+            self.on(root, self.0.list(root, mode)).await
+        }
+        async fn read(
+            &self,
+            root: &FileUri,
+            path: &RelPath,
+            limit: usize,
+        ) -> Result<ReadBytes, SourceTreeError> {
+            self.on(root, self.0.read(root, path, limit)).await
+        }
+        async fn stat(&self, root: &FileUri, path: &RelPath) -> Result<FileStat, SourceTreeError> {
+            self.on(root, self.0.stat(root, path)).await
+        }
+        async fn watch(&self, root: &FileUri) -> Result<FakeWatch, SourceTreeError> {
+            self.on(root, self.0.watch(root)).await
+        }
+        async fn filesystem(&self, root: &FileUri) -> Result<FsKind, SourceTreeError> {
+            self.on(root, self.0.filesystem(root)).await
+        }
+        async fn write_cookie(
+            &self,
+            root: &FileUri,
+            name: &RelPath,
+        ) -> Result<(), SourceTreeError> {
+            self.on(root, self.0.write_cookie(root, name)).await
+        }
+    }
+
+    /// Whether the looks of [`LateLooks`] answer yet.
+    #[derive(Debug, Clone, Default)]
+    pub(crate) struct Late(Arc<AtomicBool>);
+
+    impl Late {
+        pub(crate) fn hold(&self, held: bool) {
+            self.0.store(held, Ordering::SeqCst);
+        }
+    }
+
+    /// The fake tree, whose looks at every root see it when they start and answer once let.
+    pub(crate) struct LateLooks(pub(crate) FakeSourceTree, pub(crate) Late);
+
+    impl SourceTree for LateLooks {
+        type Watch = FakeWatch;
+
+        async fn root_seen(&self, root: &FileUri) -> Result<RootSeen, SourceTreeError> {
+            self.0.root_seen(root).await
+        }
+        fn roots_seen(&self, roots: Vec<FileUri>) -> RootsSeen {
+            let (seen, late) = (self.0.roots_seen(roots), self.1.clone());
+            Box::pin(async move {
+                let seen = seen.await;
+                core::future::poll_fn(|_| {
+                    if late.0.load(Ordering::SeqCst) {
+                        Poll::Pending
+                    } else {
+                        Poll::Ready(())
+                    }
+                })
+                .await;
+                seen
+            })
+        }
+        async fn stat_batch(
+            &self,
+            root: &FileUri,
+            paths: Vec<RelPath>,
+            links: Links,
+        ) -> Vec<Result<Option<FileStat>, SourceTreeError>> {
+            self.0.stat_batch(root, paths, links).await
+        }
+        async fn list(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
+            self.0.list(root, mode).await
+        }
+        async fn read(
+            &self,
+            root: &FileUri,
+            path: &RelPath,
+            limit: usize,
+        ) -> Result<ReadBytes, SourceTreeError> {
+            self.0.read(root, path, limit).await
+        }
+        async fn stat(&self, root: &FileUri, path: &RelPath) -> Result<FileStat, SourceTreeError> {
+            self.0.stat(root, path).await
+        }
+        async fn watch(&self, root: &FileUri) -> Result<FakeWatch, SourceTreeError> {
+            self.0.watch(root).await
+        }
+        async fn filesystem(&self, root: &FileUri) -> Result<FsKind, SourceTreeError> {
+            self.0.filesystem(root).await
+        }
+        async fn write_cookie(
+            &self,
+            root: &FileUri,
+            name: &RelPath,
+        ) -> Result<(), SourceTreeError> {
+            self.0.write_cookie(root, name).await
+        }
+    }
+
+    /// `future`'s answer when it has one without waiting.
+    pub(crate) fn at_once<T>(future: impl Future<Output = T>) -> Option<T> {
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        match core::pin::pin!(future).poll(&mut cx) {
+            Poll::Ready(answer) => Some(answer),
+            Poll::Pending => None,
+        }
     }
 
     /// The fake tree, whose listing moves the clock an hour on before it answers.
@@ -744,7 +1090,8 @@ mod given {
 use given::{
     AsyncTakesOnly, DeadlinesCounted, Gates, LateWriter, MAIN, NESTED, Prefetches,
     RefusesTheRewatch, RefusingWatch, RescanAtCookie, SlowListing, Stalls, World, ask, ask_view,
-    drop_at_a_gate, held, indexed, paths, reasons, rel, summary_of, uri,
+    drop_at_a_gate, held, indexed, nested_repository, paths, reasons, rel, sizes, summary_of, uri,
+    version,
 };
 
 #[test]
@@ -2801,4 +3148,611 @@ fn should_publish_nothing_when_more_than_one_batch_of_unheard_files_is_unchanged
     for answer in [&first, &second] {
         assert!(answer.completeness.is_complete(), "{:?}", reasons(answer));
     }
+}
+
+/// The nested worktree's file of the tests below.
+const NESTED_A: &str = "/w/m/.claude/worktrees/n/A.java";
+
+/// `m`, and a nested worktree sharing its `A.java` with a file of its own beside it.
+fn main_and_nested() -> World {
+    let world = World::new(&[("A.java", b"class A {}")]);
+    world.nested(&[("A.java", b"class A {}"), ("Own.java", b"class Own {}")]);
+    world
+}
+
+#[test]
+fn should_free_a_deleted_view_when_nothing_asks_for_it() {
+    // given: two views, asked and written back to a store that keeps nothing
+    let world = main_and_nested();
+    let mut service = world.service();
+    let main = ask(&mut service, "/w/m/A.java");
+    let nested = ask(&mut service, NESTED_A);
+    assert_eq!(block_on(service.write_back(usize::MAX)), 0);
+    world.backing.wipe();
+    let own = Arc::downgrade(&held(&nested, "Own.java"));
+    let shared = Arc::downgrade(&held(&nested, "A.java"));
+    for answer in [main, nested] {
+        service.finish(answer.id).unwrap();
+    }
+
+    // when
+    world.delete_nested();
+    let closed = service.close_gone().unwrap();
+
+    // then: its watch and what it alone held are freed, what the other view holds is kept
+    assert_eq!(closed, 1);
+    assert_eq!(service.take_closed(), [uri(NESTED)]);
+    assert!(service.registry().view(&uri(NESTED)).is_none());
+    assert_eq!(world.tree.live_watches(), 1);
+    assert_eq!((own.strong_count(), shared.strong_count() > 0), (0, true));
+    let main = ask(&mut service, "/w/m/A.java");
+    assert!(main.completeness.is_complete(), "{:?}", reasons(&main));
+    assert_eq!(service.close_gone(), Ok(0));
+}
+
+#[test]
+fn should_keep_a_deleted_view_open_when_a_request_has_it_pinned() {
+    // given
+    let world = main_and_nested();
+    let mut service = world.service();
+    let pinned = ask(&mut service, NESTED_A);
+    world.delete_nested();
+
+    // when
+    let while_pinned = service.close_gone().unwrap();
+    let read = service.registry().read(pinned.id, &rel("Own.java")).is_ok();
+    service.finish(pinned.id).unwrap();
+    let finished = service.close_gone().unwrap();
+
+    // then
+    assert_eq!((while_pinned, read, finished), (0, true, 1));
+}
+
+#[test]
+fn should_open_afresh_when_a_worktree_is_made_again_at_its_path() {
+    // given: a view past its first generation, with hints its watch still holds
+    let world = main_and_nested();
+    let mut service = world.service();
+    for size in 1..4 {
+        let own = "m/.claude/worktrees/n/Own.java";
+        world.tree.write(own, &vec![b' '; size]).unwrap();
+        let answer = ask(&mut service, NESTED_A);
+        service.finish(answer.id).unwrap();
+    }
+    world
+        .tree
+        .write("m/.claude/worktrees/n/New.java", b"class New {}")
+        .unwrap();
+
+    // when
+    world.make_again(&[("A.java", b"class A { int again; }")]);
+    let first = ask(&mut service, NESTED_A);
+    service.finish(first.id).unwrap();
+    let second = ask(&mut service, NESTED_A);
+
+    // then: at once complete, from generation 1, with the new files alone, and heard
+    for answer in [&first, &second] {
+        assert_eq!(sizes(answer), [("A.java".to_owned(), 22)]);
+        assert_eq!(answer.generation.generation.0, 1);
+        assert!(answer.completeness.is_complete(), "{:?}", reasons(answer));
+        assert_eq!(answer.cookie_round_trips.len(), 1);
+    }
+    assert_eq!(service.take_closed(), [uri(NESTED)]);
+    assert_eq!(world.tree.live_watches(), 1);
+}
+
+#[test]
+fn should_drop_the_hints_a_view_had_taken_when_it_is_closed() {
+    // given: a request on the nested worktree dropped with a hint taken and not applied
+    let world = main_and_nested();
+    let gates = Arc::new(Gates::default());
+    let mut service = world.service_over(Stalls(world.tree.clone(), Arc::clone(&gates)));
+    let opened = block_on(service.request(&uri(NESTED_A))).unwrap();
+    service.finish(opened.id).unwrap();
+    world
+        .tree
+        .write("m/.claude/worktrees/n/New.java", b"class New {}")
+        .unwrap();
+    gates.take.store(true, Ordering::SeqCst);
+    drop_at_a_gate(&mut service, &gates, NESTED_A);
+
+    // when
+    world.make_again(&[("A.java", b"class A { int again; }")]);
+    let after = block_on(service.request(&uri(NESTED_A))).unwrap();
+
+    // then: the old view's hint asks nothing of the new one
+    assert_eq!(after.generation.generation.0, 1);
+    assert!(after.completeness.is_complete(), "{:?}", reasons(&after));
+}
+
+#[test]
+fn should_open_afresh_when_a_root_is_moved_away_and_replaced() {
+    // given
+    let world = main_and_nested();
+    let mut service = world.service();
+    let before = ask(&mut service, NESTED_A);
+    service.finish(before.id).unwrap();
+    let root = "m/.claude/worktrees/n";
+    world.tree.write("other/.git", b"gitdir: x").unwrap();
+    world
+        .tree
+        .write("other/A.java", b"class A { int o; }")
+        .unwrap();
+
+    // when
+    world.tree.rename(root, "away").unwrap();
+    world.tree.rename("other", root).unwrap();
+    let after = ask(&mut service, NESTED_A);
+
+    // then
+    assert_eq!(sizes(&after), [("A.java".to_owned(), 18)]);
+    assert_eq!(after.generation.generation.0, 1);
+    assert!(after.completeness.is_complete(), "{:?}", reasons(&after));
+}
+
+#[test]
+fn should_open_afresh_when_a_root_s_git_entry_names_another_repository() {
+    // given
+    let world = main_and_nested();
+    let mut service = world.service();
+    let before = ask(&mut service, NESTED_A);
+    service.finish(before.id).unwrap();
+
+    // when: `git init` in place of the linked worktree's `.git`, the directory and its files kept
+    world.probe.remove_worktree(&uri(NESTED)).unwrap();
+    let files: [(&str, &[u8]); 1] = [("A.java", b"class A {}")];
+    world.probe.init(&uri(NESTED), &files).unwrap();
+    let after = ask(&mut service, NESTED_A);
+
+    // then: its commits are asked of the new repository
+    assert_eq!(service.take_closed(), [uri(NESTED)]);
+    assert!(after.completeness.is_complete(), "{:?}", reasons(&after));
+}
+
+#[test]
+fn should_refuse_a_request_when_the_old_view_at_its_path_is_still_in_use() {
+    // given
+    let world = main_and_nested();
+    let mut service = world.service();
+    let pinned = ask(&mut service, NESTED_A);
+    world.make_again(&[("A.java", b"class A { int again; }")]);
+
+    // when
+    let refused = block_on(service.request(&uri(NESTED_A))).map(|a| a.id);
+    service.finish(pinned.id).unwrap();
+    let answered = ask(&mut service, NESTED_A);
+
+    // then
+    assert_eq!(refused, Err(ServiceError::View(ViewError::InUse)));
+    assert_eq!(sizes(&answered), [("A.java".to_owned(), 22)]);
+}
+
+#[test]
+fn should_keep_a_view_when_its_root_cannot_be_looked_at() {
+    // given
+    let world = main_and_nested();
+    let mut service = world.service();
+    let before = ask(&mut service, NESTED_A);
+    service.finish(before.id).unwrap();
+    let unmounted = RootSeen {
+        mount: 2,
+        dir: None,
+        marked: false,
+    };
+    let unseen = [
+        Err(SourceTreeError::PermissionDenied),
+        Err(SourceTreeError::Io(std::io::ErrorKind::TimedOut)),
+        Err(SourceTreeError::Interrupted),
+        Ok(unmounted),
+    ];
+
+    for seen in unseen {
+        // when
+        world.tree.hide_roots(Some(seen));
+        let closed = service.close_gone();
+        let during = ask(&mut service, NESTED_A);
+        service.finish(during.id).unwrap();
+
+        // then: the view goes on as it was
+        assert_eq!(closed, Ok(0), "{seen:?}");
+        let (was, is) = (&before.generation, &during.generation);
+        assert!(Arc::ptr_eq(was, is), "{seen:?}: {:?}", is.generation);
+    }
+    assert_eq!(service.take_closed(), []);
+}
+
+#[test]
+fn should_have_one_look_out_and_answer_others_when_a_root_hangs() {
+    for views in [1, 4] {
+        // given: idle views on a filesystem that stops answering, over a pool of four threads
+        let (world, files) = given::with_views_on_a_mount(views);
+        let threads = given::Threads::four();
+        let tree = given::SmallPool(world.tree.clone(), Arc::clone(&threads));
+        let mut service = world.service_over(tree);
+        for file in files.iter().map(String::as_str).chain([NESTED_A]) {
+            let answer = block_on(service.request(&uri(file))).unwrap();
+            service.finish(answer.id).unwrap();
+        }
+        *threads.hangs.lock().unwrap() = Some("/w/m/hung".to_owned());
+
+        for tick in 0..40 {
+            // when
+            let closed = service.close_gone();
+            let asked = given::at_once(service.request(&uri(NESTED_A)));
+
+            // then: it does not wait, and another worktree is answered as ever
+            assert_eq!(closed, Ok(0));
+            let Some(Ok(answer)) = asked else {
+                panic!("tick {tick}, {views} views: {asked:?}");
+            };
+            assert!(answer.completeness.is_complete(), "{:?}", reasons(&answer));
+            service.finish(answer.id).unwrap();
+        }
+        assert_eq!(threads.free.load(Ordering::SeqCst), 3, "{views} views");
+
+        // when: a request on the hanging root itself, which nothing can answer
+        let hung = given::at_once(service.request(&uri(&files[0])));
+
+        // then: its look takes one thread more, and the others are still answered
+        assert!(hung.is_none());
+        assert_eq!(threads.free.load(Ordering::SeqCst), 2, "{views} views");
+        assert!(given::at_once(service.request(&uri(NESTED_A))).is_some());
+    }
+}
+
+#[test]
+fn should_keep_a_view_opened_since_when_a_late_look_saw_nothing_at_its_root() {
+    // given: a look that starts, sees the worktree deleted and answers only later
+    let world = main_and_nested();
+    let gate = given::Late::default();
+    let mut service = world.service_over(given::LateLooks(world.tree.clone(), gate.clone()));
+    let before = block_on(service.request(&uri(NESTED_A))).unwrap();
+    service.finish(before.id).unwrap();
+    gate.hold(true);
+    world.delete_nested();
+    assert_eq!(service.close_gone(), Ok(0));
+
+    // when: it is made again and asked about before the look is back
+    world.nested(&NEW);
+    let again = block_on(service.request(&uri(NESTED_A))).unwrap();
+    service.finish(again.id).unwrap();
+    service.take_closed();
+    gate.hold(false);
+    let late = service.close_gone();
+
+    // then: what the look saw was the old view's; and the next one starts at once
+    assert_eq!((late, service.take_closed()), (Ok(0), vec![]));
+    world.delete_nested();
+    assert_eq!(service.close_gone(), Ok(1));
+}
+
+#[test]
+fn should_take_the_directory_there_now_when_another_filesystem_is_mounted_over_the_root() {
+    for ticked in [false, true] {
+        // given
+        let world = main_and_nested();
+        let mut service = world.service();
+        let before = ask(&mut service, NESTED_A);
+        service.finish(before.id).unwrap();
+        let mut seen = block_on(world.tree.root_seen(&uri(NESTED))).unwrap();
+        seen.mount = 2;
+
+        // when: another mount shows a worktree there, a file of it with the old one's very stat
+        let own = "m/.claude/worktrees/n/Own.java";
+        world.tree.swap_unseen(own, b"class Now {}").unwrap();
+        world.tree.hide_roots(Some(Ok(seen)));
+        if ticked {
+            assert_eq!(service.close_gone(), Ok(0));
+            assert_eq!(world.tree.live_watches(), 0, "the old watch is let go");
+        }
+        let first = ask(&mut service, NESTED_A);
+        service.finish(first.id).unwrap();
+        let watches = world.tree.watches();
+        let second = ask(&mut service, NESTED_A);
+        service.finish(second.id).unwrap();
+
+        // then: read, watched and complete at once, and taken for the view's own since
+        for answer in [&first, &second] {
+            let (was, is) = (held(&before, "Own.java"), held(answer, "Own.java"));
+            assert!(!Arc::ptr_eq(&was, &is), "ticked: {ticked}");
+            assert!(answer.completeness.is_complete(), "{:?}", reasons(answer));
+        }
+        assert_eq!(service.close_gone(), Ok(0));
+        assert_eq!(world.tree.watches(), watches, "watched once");
+        assert_eq!(service.take_closed(), []);
+    }
+}
+
+#[test]
+fn should_read_every_file_again_when_a_root_made_again_cannot_be_told_from_the_old_one() {
+    for lost in [true, false] {
+        // given: a filesystem with no birth times, whose root is always the same to look at
+        let world = main_and_nested();
+        let mut seen = block_on(world.tree.root_seen(&uri(NESTED))).unwrap();
+        seen.dir.as_mut().unwrap().born = None;
+        world.tree.hide_roots(Some(Ok(seen)));
+        let mut service = world.service();
+        let before = ask(&mut service, NESTED_A);
+        service.finish(before.id).unwrap();
+
+        // when: a file holds another text of the same size and stat, and its directory's going was
+        // heard, or lost with other events
+        let own = "m/.claude/worktrees/n/Own.java";
+        world.tree.swap_unseen(own, b"class Now {}").unwrap();
+        if lost {
+            world.tree.lose_watches(WatchErrorKind::Other);
+        } else {
+            world.tree.overflow_watches();
+        }
+        let mut after = ask(&mut service, NESTED_A);
+        if !after.completeness.is_complete() {
+            service.finish(after.id).unwrap();
+            after = ask(&mut service, NESTED_A);
+        }
+
+        // then
+        assert!(after.completeness.is_complete(), "{:?}", reasons(&after));
+        let (was, is) = (held(&before, "Own.java"), held(&after, "Own.java"));
+        assert!(!Arc::ptr_eq(&was, &is), "lost: {lost}");
+    }
+}
+
+#[test]
+fn should_close_the_outer_view_too_when_a_checkout_and_its_nested_repository_are_both_replaced() {
+    // given
+    let (world, mut service) = nested_repository();
+
+    // when: both deleted, and the checkout alone made again, with a plain directory at the path
+    world.tree.remove("m").unwrap();
+    world.probe.remove_worktree(&uri("/w/m/sub")).unwrap();
+    for (path, bytes) in [
+        ("m/.git/HEAD", "ref: refs/heads/main"),
+        ("m/A.java", "class A { int again; }"),
+        ("m/sub/X.java", "class X { again }"),
+    ] {
+        world.tree.write(path, bytes.as_bytes()).unwrap();
+    }
+    let after = ask(&mut service, "/w/m/sub/X.java");
+
+    // then: neither old view answers
+    assert_eq!(service.take_closed(), [uri("/w/m/sub"), uri(MAIN)]);
+    assert_eq!(
+        (after.view.clone(), after.generation.generation.0),
+        (uri(MAIN), 1)
+    );
+    assert_eq!(
+        sizes(&after),
+        [("A.java".to_owned(), 22), ("sub/X.java".to_owned(), 17)]
+    );
+}
+
+#[test]
+fn should_close_the_view_when_its_worktree_is_made_again_just_after_its_watch_is_set() {
+    // given: a view opening, its directory replaced once the watch is on the old one
+    let world = main_and_nested();
+    let moment = given::Moment::default();
+    let tree = given::Interrupted(world.tree.clone(), Arc::clone(&moment));
+    let mut service = world.service_over(tree);
+    let disk = world.clone();
+    let act = Box::new(move || disk.make_again(&NEW));
+    *moment.lock().unwrap() = Some((given::Call::Watch, true, act));
+
+    // when
+    let opened = block_on(service.request(&uri(NESTED_A)));
+    if let Ok(answer) = opened {
+        service.finish(answer.id).unwrap();
+    }
+    let closed = service.close_gone();
+
+    // then: the view is known to be of the old directory, which its watch is on
+    assert_eq!(closed, Ok(1));
+}
+
+#[test]
+fn should_set_no_watch_when_it_was_lost_and_the_root_cannot_be_looked_at() {
+    // given
+    let world = main_and_nested();
+    let mut service = world.service();
+    let before = ask(&mut service, NESTED_A);
+    service.finish(before.id).unwrap();
+    let watches = world.tree.watches();
+
+    // when: whose directory is there now cannot be told
+    let refused = Err(SourceTreeError::PermissionDenied);
+    world.tree.hide_roots(Some(refused));
+    world.tree.lose_watches(WatchErrorKind::Other);
+    let during = ask(&mut service, NESTED_A);
+    service.finish(during.id).unwrap();
+
+    // then: none is set until it can be
+    assert_eq!(world.tree.watches(), watches);
+    assert!(!during.completeness.is_complete());
+    world.tree.hide_roots(None);
+    let after = ask(&mut service, NESTED_A);
+    assert!(after.completeness.is_complete(), "{:?}", reasons(&after));
+}
+
+#[test]
+fn should_give_the_files_to_the_parent_when_an_open_nested_root_loses_its_git_entry() {
+    for looked in [false, true] {
+        // given
+        let (world, mut service) = nested_repository();
+
+        // when: only its `.git` goes; its view is closed on a tick, or by the request
+        world.tree.remove("m/sub/.git").unwrap();
+        world.probe.remove_worktree(&uri("/w/m/sub")).unwrap();
+        if looked {
+            assert_eq!(service.close_gone(), Ok(1));
+        }
+        let first = ask(&mut service, "/w/m/sub/X.java");
+        service.finish(first.id).unwrap();
+        let second = ask(&mut service, "/w/m/sub/X.java");
+
+        // then
+        assert_eq!(first.view, uri(MAIN));
+        assert_eq!(paths(&second), ["A.java", "sub/X.java"], "{looked}");
+        assert!(second.completeness.is_complete(), "{:?}", reasons(&second));
+        world
+            .tree
+            .write("m/sub/X.java", b"class X { int y; }")
+            .unwrap();
+        let third = ask(&mut service, "/w/m/A.java");
+        assert!(sizes(&third).contains(&("sub/X.java".to_owned(), 18)));
+    }
+}
+
+#[test]
+fn should_keep_a_deleted_nested_view_s_files_out_of_the_parent_when_it_is_closed() {
+    // given
+    let (world, mut service) = nested_repository();
+
+    // when: deleted and closed; then a plain directory made at its path
+    world.tree.remove("m/sub").unwrap();
+    world.probe.remove_worktree(&uri("/w/m/sub")).unwrap();
+    assert_eq!(service.close_gone(), Ok(1));
+    let deleted = ask_view(&mut service);
+    world.tree.write("m/sub/Y.java", b"class Y {}").unwrap();
+    let mut plain = ask_view(&mut service);
+    if !plain.completeness.is_complete() {
+        plain = ask_view(&mut service);
+    }
+
+    // then: nothing of it joins, and what is made there since does
+    assert_eq!(paths(&deleted), ["A.java"]);
+    assert!(
+        deleted.completeness.is_complete(),
+        "{:?}",
+        reasons(&deleted)
+    );
+    assert_eq!(paths(&plain), ["A.java", "sub/Y.java"]);
+    assert!(plain.completeness.is_complete(), "{:?}", reasons(&plain));
+}
+
+/// The two versions of the nested worktree in the race tests, each file of its own size.
+const OLD: [(&str, &[u8]); 2] = [("A.java", b"class A {}"), ("B.java", b"class B {}")];
+const NEW: [(&str, &[u8]); 2] = [("A.java", b"class A { a }"), ("B.java", b"class B { bb }")];
+
+#[test]
+fn should_answer_honestly_and_then_afresh_when_a_worktree_is_made_again_at_any_step_of_a_request() {
+    let mut met = Vec::new();
+    for call in given::Call::ALL {
+        for after in [false, true] {
+            for (open, edited) in [(false, false), (true, false), (true, true)] {
+                // given: a request that opens the view (a cold index), or one on an open view, with
+                // or without an edit it has to read
+                let case = format!("{call:?}, after: {after}, open: {open}, edited: {edited}");
+                let world = World::new(&[("A.java", b"class A {}")]);
+                world.nested(&OLD);
+                let moment = given::Moment::default();
+                let tree = given::Interrupted(world.tree.clone(), Arc::clone(&moment));
+                let mut service = world.service_over(tree);
+                if open {
+                    let answer = block_on(service.request(&uri(NESTED_A))).unwrap();
+                    service.finish(answer.id).unwrap();
+                }
+                let mut old = OLD;
+                if edited {
+                    old[0].1 = b"class A { edited }";
+                    let file = "m/.claude/worktrees/n/A.java";
+                    world.tree.write(file, old[0].1).unwrap();
+                }
+
+                // when: the worktree is deleted and made again at that call
+                let disk = world.clone();
+                let act = Box::new(move || disk.make_again(&NEW));
+                *moment.lock().unwrap() = Some((call, after, act));
+                let during = block_on(service.request(&uri(NESTED_A)));
+                if moment.lock().unwrap().take().is_some() {
+                    continue;
+                }
+                met.push((call, after));
+                if let Ok(answer) = &during {
+                    // then: complete only over a state the disk held
+                    let held = sizes(answer);
+                    let whole = held == version(&old) || held == version(&NEW);
+                    assert!(
+                        whole || !answer.completeness.is_complete(),
+                        "{case}: complete over {held:?}"
+                    );
+                    service.finish(answer.id).unwrap();
+                }
+                // and the next request is of the new worktree alone, or says it is not yet
+                let next = block_on(service.request(&uri(NESTED_A))).unwrap();
+                assert_eq!(sizes(&next), version(&NEW), "{case}");
+                assert!(
+                    next.completeness.is_complete(),
+                    "{case}: {:?}",
+                    reasons(&next)
+                );
+                service.finish(next.id).unwrap();
+                // and with it deleted for good, nothing of it is left
+                world.delete_nested();
+                assert_eq!(service.close_gone(), Ok(1), "{case}");
+                assert_eq!(world.tree.live_watches(), 0, "{case}");
+            }
+        }
+    }
+    met.dedup();
+    assert_eq!(
+        met.len(),
+        14,
+        "every call was met, before and after: {met:?}"
+    );
+}
+
+#[test]
+fn should_leave_nothing_open_when_a_worktree_is_deleted_at_any_step_of_its_cold_index() {
+    for call in given::Call::ALL {
+        for after in [false, true] {
+            // given
+            let world = World::new(&[("A.java", b"class A {}")]);
+            world.nested(&OLD);
+            let moment = given::Moment::default();
+            let tree = given::Interrupted(world.tree.clone(), Arc::clone(&moment));
+            let mut service = world.service_over(tree);
+
+            // when
+            let disk = world.clone();
+            *moment.lock().unwrap() = Some((call, after, Box::new(move || disk.delete_nested())));
+            let during = block_on(service.request(&uri(NESTED_A)));
+
+            // then: an error, or an answer complete only over the worktree as it was or none
+            let case = format!("{call:?}, after: {after}");
+            if let Ok(answer) = during {
+                let held = sizes(&answer);
+                let whole = held == version(&OLD) || held.is_empty();
+                assert!(
+                    whole || !answer.completeness.is_complete(),
+                    "{case}: {held:?}"
+                );
+                service.finish(answer.id).unwrap();
+            }
+            service.close_gone().unwrap();
+            assert_eq!(world.tree.live_watches(), 0, "{case}");
+            assert!(service.registry().view(&uri(NESTED)).is_none(), "{case}");
+        }
+    }
+}
+
+#[test]
+fn should_not_watch_another_directory_for_the_old_view_when_its_root_is_replaced_during_a_request()
+{
+    // given
+    let world = main_and_nested();
+    let moment = given::Moment::default();
+    let tree = given::Interrupted(world.tree.clone(), Arc::clone(&moment));
+    let mut service = world.service_over(tree);
+    let opened = block_on(service.request(&uri(NESTED_A))).unwrap();
+    service.finish(opened.id).unwrap();
+    let watches = world.tree.watches();
+
+    // when
+    let disk = world.clone();
+    let act = Box::new(move || disk.make_again(&NEW));
+    *moment.lock().unwrap() = Some((given::Call::WriteCookie, false, act));
+    let during = block_on(service.request(&uri(NESTED_A))).unwrap();
+
+    // then
+    assert!(!during.completeness.is_complete());
+    assert_eq!(world.tree.watches(), watches);
 }

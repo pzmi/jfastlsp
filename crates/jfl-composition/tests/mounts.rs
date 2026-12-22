@@ -42,7 +42,9 @@ mod given {
     use jfl_adapter_git::{GitConfig, GitRepoProbe};
     use jfl_adapter_store::Blake3;
     use jfl_application::source_tree::{Hint, Hints as _};
-    use jfl_application::{Answer, CountingClock, ServiceConfig, Summary, ViewService};
+    use jfl_application::{
+        Answer, BlockingPool, CountingClock, ServiceConfig, Summary, ViewService,
+    };
     use jfl_composition::daemon::ports::{SystemClock, TokioPool, runtime};
     use jfl_composition::languages::{self, Indexers};
     use jfl_domain::{FileUri, IncompleteReason, ModuleName};
@@ -52,10 +54,10 @@ mod given {
     use jfl_testkit::fixtures::git::Repo;
     use jfl_testkit::poll::wait_until;
 
-    type Service = ViewService<
-        FsSourceTree<TokioPool>,
-        GitRepoProbe<TokioPool>,
-        Indexers<TokioPool>,
+    type Service<P> = ViewService<
+        FsSourceTree<P>,
+        GitRepoProbe<P>,
+        Indexers<P>,
         MemorySummaryStore,
         SystemClock,
         Blake3,
@@ -64,23 +66,37 @@ mod given {
     /// How long a test waits for the view to settle into the answer it expects.
     pub(super) const SETTLE: Duration = Duration::from_secs(30);
 
-    /// The daemon's runtime, and a view service over the real adapters on its blocking pool.
-    pub(super) struct World {
+    /// The daemon's runtime, and a view service over the real adapters on its blocking pool, or on
+    /// `P`.
+    pub(super) struct World<P: BlockingPool + Clone = TokioPool> {
         runtime: tokio::runtime::Runtime,
-        service: Service,
+        service: Service<P>,
         file: FileUri,
     }
 
     impl World {
         /// A worktree at `root` holding `src/A.java` and an empty directory `mnt`.
         pub(super) fn new(root: &Path) -> Self {
-            Repo::init(root, &[("src/A.java", b"package src;\nclass A {}\n")]).unwrap();
-            std::fs::create_dir_all(root.join("mnt")).unwrap();
             let runtime = runtime().unwrap();
             let pool = {
                 let _entered = runtime.enter();
                 TokioPool::current().unwrap()
             };
+            Self::on(root, runtime, pool)
+        }
+    }
+
+    impl World<InlinePool> {
+        /// [`World::new`]'s, each job run where it is asked for: a look at the roots is back at once.
+        pub(super) fn inline(root: &Path) -> Self {
+            Self::on(root, runtime().unwrap(), InlinePool)
+        }
+    }
+
+    impl<P: BlockingPool + Clone> World<P> {
+        fn on(root: &Path, runtime: tokio::runtime::Runtime, pool: P) -> Self {
+            Repo::init(root, &[("src/A.java", b"package src;\nclass A {}\n")]).unwrap();
+            std::fs::create_dir_all(root.join("mnt")).unwrap();
             let store = MemorySummaryStore::open(
                 Backing::new(),
                 1 << 30,
@@ -103,6 +119,11 @@ mod given {
                 service,
                 file,
             }
+        }
+
+        /// Closes the views whose roots went, as the daemon's tick does; how many.
+        pub(super) fn close_gone(&mut self) -> usize {
+            self.service.close_gone().unwrap()
         }
 
         /// One request on `src/A.java`, its pin let go: whether it was complete, and its reasons.
@@ -538,4 +559,65 @@ fn should_read_the_mount_table_on_the_pool_when_next_ready_takes_a_hint_after_a_
         "{held:?}"
     );
     tmpfs.unmount().unwrap();
+}
+
+#[test]
+fn should_keep_the_view_when_its_filesystem_is_unmounted_and_close_it_when_it_is_deleted_there() {
+    // given: a worktree seen through a bind mount, whose device is that of the directory above it,
+    // so only the mount tells an unmounting from a deletion
+    let dir = scratch("root-unmounted");
+    let (source, point) = (dir.path().join("source"), dir.path().join("point"));
+    std::fs::create_dir_all(&point).unwrap();
+    std::fs::create_dir_all(&source).unwrap();
+    let mount = Mounted::bind_file(&source, &point).unwrap();
+    let mut world = World::inline(&point.join("wt"));
+    world.ask_until_complete();
+
+    // when: unmounted, mounted again and asked, then deleted
+    mount.unmount().unwrap();
+    let unmounted = world.close_gone();
+    let mount = Mounted::bind_file(&source, &point).unwrap();
+    let mounted = world.close_gone();
+    let answers = world.ask_until_complete();
+    let asked = world.close_gone();
+    std::fs::remove_dir_all(point.join("wt")).unwrap();
+    let deleted = world.close_gone();
+
+    // then
+    assert_eq!(
+        (unmounted, mounted, asked, deleted),
+        (0, 0, 0, 1),
+        "{answers:?}"
+    );
+    mount.unmount().unwrap();
+}
+
+#[test]
+fn should_answer_from_the_worktree_mounted_over_the_root_and_from_the_old_one_when_it_is_unmounted()
+{
+    // given: an open view, and another worktree elsewhere
+    let dir = scratch("root-bound-over");
+    let (root, other) = (dir.path().join("wt"), dir.path().join("other"));
+    let mut world = World::inline(&root);
+    world.ask_until_complete();
+    drop(World::inline(&other));
+    std::fs::write(other.join("src/A.java"), b"package src;\nclass Other {}\n").unwrap();
+
+    for looked in [false, true] {
+        // when: mounted over the root, which no event says; then unmounted
+        let mount = Mounted::bind_file(&other, &root).unwrap();
+        if looked {
+            assert_eq!(world.close_gone(), 0);
+        }
+        let over = world.declared();
+        mount.unmount().unwrap();
+        let back = world.declared();
+
+        // then: each is answered from what is there, complete on the first request
+        let declares = |name: &str| {
+            let names = vec![name.to_owned()];
+            (true, [("src/A.java".to_owned(), names)].into())
+        };
+        assert_eq!((over, back), (declares("Other"), declares("A")), "{looked}");
+    }
 }

@@ -127,6 +127,7 @@ mod given {
                 .iter()
                 .map(|(p, b)| (p.as_str(), b.as_slice()))
                 .collect();
+            tree.write("m/.git/HEAD", b"ref: refs/heads/main").unwrap();
             probe.init(&uri(ROOT), &committed).unwrap();
             let store = MemorySummaryStore::open(
                 Backing::new(),

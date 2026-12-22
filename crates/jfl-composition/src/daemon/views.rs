@@ -26,6 +26,18 @@
 //!   `tests/daemon.rs::should_answer_a_request_between_the_slices_of_a_settle_when_the_view_is_large`
 //!   and, for the rescans, `jfl-application`'s
 //!   `tests/view_service.rs::should_leave_the_deferred_files_to_the_settle_when_a_request_finds_a_commit`.
+//! - **A deleted worktree** (IDX-30) is let go of on the run loop's tick, asked about or not:
+//!   [`ViewService::close_gone`] sends one job to look at every open view's root (an `lstat` or two
+//!   each) and a later tick closes the views whose directory went, within about 4 s. The loop never
+//!   waits for that job and no second one starts while it is out, so a filesystem that hangs keeps
+//!   one of [`super::ports::BLOCKING_THREADS`] and no request, tick or SIGTERM waits for it. A request looks at its own view's root too, so a worktree made again at the
+//!   path is never answered from the old one's view. A closed view's name tables, its place among
+//!   the settled and its warning go with it, and one opened at the path again is settled again.
+//!   Views that still exist are never closed, idle or many as they may be: each costs about 21 MiB
+//!   on medium (IDX-29), and closing one in use again would cost its next request the reopening.
+//!   Pinned by `views::tests::should_keep_nothing_of_a_view_when_its_worktree_is_deleted_and_the_tick_comes`,
+//!   `tests/daemon.rs::should_free_a_deleted_worktree_when_no_request_follows` and
+//!   `tests/daemon.rs::should_answer_each_worktree_from_its_own_content_when_they_come_and_go_at_one_path`.
 //! - **An open document that differs from the disk** is answered `ContentModified` rather than
 //!   from the disk, whether it is the document asked about or one any hit (`exact` or `possible`)
 //!   lands in: the index holds the disk's text, so a position in the client's buffer, or a hit's
@@ -416,6 +428,7 @@ impl Views {
             Asked::Symbols(_) => self.engine.request_on_view(&file).await,
             _ => self.engine.request(&file).await,
         };
+        self.let_go();
         let answer = answer.map_err(|e| match e {
             ServiceError::NotInWorktree => (ErrorCode::NotInWorktree, e.to_string()),
             other => (ErrorCode::InternalError, other.to_string()),
@@ -545,9 +558,19 @@ impl Views {
 }
 
 impl Views {
+    /// Drops what is kept here for the views closed since the last call: before a view opened again
+    /// at the same path is taken for one already settled.
+    fn let_go(&mut self) {
+        for root in self.engine.take_closed() {
+            self.opened.remove(&root);
+            self.over_limit.remove(&root);
+            self.cache.forget(&root);
+        }
+    }
+
     /// Writes to the daemon's log (its stderr, fnd §5; no tracing subscriber is installed yet) that
-    /// more of a view can change unheard than a pin checks: once per view for the daemon's
-    /// life, never once per request.
+    /// more of a view can change unheard than a pin checks: once per view for as long as it is
+    /// open, never once per request.
     fn warn_once_over_limit(&mut self, answer: &jfl_application::Answer) {
         for reason in answer.completeness.reasons() {
             if let IncompleteReason::UnheardPathsOverLimit {
@@ -591,6 +614,13 @@ impl Views {
 impl Service for Views {
     fn answer<'a>(&'a mut self, call: &'a Call, context: &'a Context<'a>) -> Working<'a, Vec<u8>> {
         Box::pin(self.answer_call(call, context))
+    }
+
+    fn tick(&mut self) {
+        // It fails only if the registry refuses what it allowed: a defect, and the views are looked at
+        // again on the next tick.
+        let _closed = self.engine.close_gone();
+        self.let_go();
     }
 
     fn background(&mut self) -> Option<Working<'_, ()>> {
@@ -761,11 +791,74 @@ fn disk_written_after(meta: &std::fs::Metadata, overlay: &Overlay) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
+    use jfl_protocol::messages::ServerInfo;
+    use jfl_protocol::rpc::RequestId;
+
     use super::*;
     use jfl_application::WorkspaceSymbol;
     use jfl_domain::{
         Completeness, DeclKind, FileUri, Generation, Location, Position, Range, View,
     };
+
+    /// How long the look a tick sends may take to come back.
+    const LET_GO: std::time::Duration = std::time::Duration::from_secs(30);
+
+    #[test]
+    fn should_keep_nothing_of_a_view_when_its_worktree_is_deleted_and_the_tick_comes() {
+        // given: a checkout and a nested worktree, each asked about
+        let scratch = jfl_testkit::fixtures::ScratchDir::new(&std::env::temp_dir(), "jfl-views");
+        let scratch = scratch.unwrap();
+        let root = std::fs::canonicalize(scratch.path()).unwrap().join("wt");
+        let main = b"package a;\nclass Main {}\n".as_slice();
+        let files = [("a/Main.java", main)];
+        let repo = jfl_testkit::fixtures::git::Repo::init(&root, &files).unwrap();
+        let agent = repo.add_agent_worktree("one").unwrap();
+        let runtime = super::super::ports::runtime().unwrap();
+        let entered = runtime.enter();
+        let pool = TokioPool::current().unwrap();
+        let mut views = Views::open(scratch.path(), &pool, "t30").unwrap();
+        drop(entered);
+        let server = ServerInfo {
+            version: "0.1.0".to_owned(),
+            pid: 1,
+        };
+        let overlays = BTreeMap::new();
+        let context = Context {
+            server: &server,
+            overlays: &overlays,
+        };
+        for root in [root.as_path(), agent.root()] {
+            let uri = format!("file://{}/a/Main.java", root.display());
+            let call = Call {
+                id: RequestId::Number(1),
+                method: messages::Definition::NAME.to_owned(),
+                params: serde_json::json!({"uri": uri, "line": 1, "col": 6,
+                    "position_encoding": "utf-16"}),
+            };
+            let answer = runtime.block_on(views.answer(&call, &context));
+            let answer = String::from_utf8(answer).unwrap();
+            assert!(answer.contains("a.Main"), "{answer}");
+        }
+        views.over_limit.extend(views.opened.clone());
+        let kept = |views: &Views| {
+            let (opened, warned) = (views.opened.len(), views.over_limit.len());
+            (opened, warned, views.cache.views())
+        };
+        let before = kept(&views);
+
+        // when: ticks, none of which waits for the look it sends
+        std::fs::remove_dir_all(agent.root()).unwrap();
+        let let_go = jfl_testkit::poll::wait_until(LET_GO, "the view let go", || {
+            views.tick();
+            kept(&views) != before
+        });
+
+        // then
+        let_go.unwrap();
+        assert_eq!((before, kept(&views)), ((2, 2, 2), (1, 1, 1)));
+    }
 
     #[test]
     fn should_say_unaddressed_not_capped_when_a_symbol_has_no_id() {

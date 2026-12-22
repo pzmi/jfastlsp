@@ -10,20 +10,23 @@
 //!
 //! A watch is the adapter's on Linux: it covers the directories the exclusion rules accept when it
 //! starts and each accepted one made in a covered directory later, and a write, removal or creation
-//! hints it only from a covered directory, unless `hint_excluded` leaves the path out.
+//! hints it only from a covered directory, unless `hint_excluded` leaves the path out. It stays on the
+//! directory it was set on: once that is removed or moved away it says so and then nothing, also
+//! of another directory made at the path.
 //!
 //! Pinned by the `source_tree` contract suite (`contracts::source_tree::tests`).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use jfl_application::hints::{HintQueue, HintSink, hint_queue};
 use jfl_application::source_tree::{
     BUILD_FILES, Exclusion, FileStat, FsKind, GitEntry, HintSubject, Links, ListMode, ListedFile,
-    Listing, MTime, ReadBytes, RescanReason, Skipped, SourceTree, SourceTreeError, Unlisted,
-    UnlistedReason, WatchErrorKind, exclusion, hint_excluded, hinted_path, is_cookie_name,
-    is_git_metadata, is_indexed_file_name, is_other_source_name,
+    Listing, MTime, ReadBytes, RescanReason, RootsSeen, Skipped, SourceTree, SourceTreeError,
+    Unlisted, UnlistedReason, WatchErrorKind, exclusion, hint_excluded, hinted_path,
+    is_cookie_name, is_git_metadata, is_indexed_file_name, is_other_source_name,
 };
+use jfl_application::{DirId, RootSeen};
 use jfl_domain::{FileUri, RelPath};
 
 #[derive(Debug, Clone)]
@@ -34,6 +37,8 @@ enum Entry {
     },
     Dir {
         unreadable: bool,
+        /// Told apart from every other directory, whatever its path.
+        inode: u64,
     },
     Link {
         to_dir: bool,
@@ -48,6 +53,10 @@ struct Watching {
     base: String,
     sink: HintSink,
     covered: BTreeSet<String>,
+    /// The directory it was set on: it stays on that one, wherever it goes.
+    on: Option<u64>,
+    /// Gone once the watch is dropped.
+    live: Weak<()>,
 }
 
 #[derive(Debug)]
@@ -72,6 +81,8 @@ struct State {
     denied: Vec<String>,
     /// The listings taken ([`FakeSourceTree::listings`]).
     listings: usize,
+    /// What [`SourceTree::root_seen`] answers in place of the tree ([`FakeSourceTree::hide_roots`]).
+    roots: Option<Result<RootSeen, SourceTreeError>>,
 }
 
 /// The fake tree; clones share it.
@@ -119,7 +130,13 @@ impl FakeSourceTree {
     #[must_use]
     pub fn new(root: FileUri, hint_capacity: usize) -> Self {
         let mut entries = BTreeMap::new();
-        entries.insert(String::new(), Entry::Dir { unreadable: false });
+        entries.insert(
+            String::new(),
+            Entry::Dir {
+                unreadable: false,
+                inode: 1,
+            },
+        );
         Self {
             root,
             hint_capacity,
@@ -135,6 +152,7 @@ impl FakeSourceTree {
                 deaf: Vec::new(),
                 denied: Vec::new(),
                 listings: 0,
+                roots: None,
             })),
         }
     }
@@ -165,6 +183,15 @@ impl FakeSourceTree {
         }
         let mut sinks = core::mem::take(&mut state.sinks);
         for watching in &mut sinks {
+            if inode_at(state, &watching.base) != watching.on {
+                // Its directory went: `IN_DELETE_SELF` or `IN_MOVE_SELF`, once, then nothing.
+                if !watching.covered.is_empty() {
+                    watching.covered.clear();
+                    let went = RescanReason::WatcherError(WatchErrorKind::Other);
+                    watching.sink.rescan(went);
+                }
+                continue;
+            }
             if !watching.covered.contains(parent_of(key).unwrap_or("")) {
                 continue;
             }
@@ -199,14 +226,21 @@ impl FakeSourceTree {
                 Some(Entry::Dir { .. }) => {}
                 Some(_) => return Err(format!("{dir} is not a directory")),
                 None => {
-                    state
-                        .entries
-                        .insert(dir.clone(), Entry::Dir { unreadable: false });
+                    let made = Self::new_dir(state);
+                    state.entries.insert(dir.clone(), made);
                     Self::hint(state, &dir);
                 }
             }
         }
         Ok(())
+    }
+
+    fn new_dir(state: &mut State) -> Entry {
+        state.next_inode = state.next_inode.saturating_add(1);
+        Entry::Dir {
+            unreadable: false,
+            inode: state.next_inode,
+        }
     }
 
     fn put(&self, path: &str, entry: Entry) -> Result<(), String> {
@@ -262,7 +296,8 @@ impl FakeSourceTree {
         if matches!(self.lock().entries.get(path), Some(Entry::Dir { .. })) {
             return Ok(());
         }
-        self.put(path, Entry::Dir { unreadable: false })
+        let made = Self::new_dir(&mut self.lock());
+        self.put(path, made)
     }
 
     /// Removes a path and everything below it.
@@ -299,6 +334,12 @@ impl FakeSourceTree {
             state.entries.remove(&key);
             let suffix = key.get(from.len()..).unwrap_or_default();
             state.entries.insert(format!("{to}{suffix}"), entry);
+        }
+        // A root carried along by a directory above it says nothing.
+        for watching in &mut state.sinks {
+            if watching.base.starts_with(&below) {
+                watching.covered.clear();
+            }
         }
         Self::hint(&mut state, from);
         Self::hint(&mut state, to);
@@ -410,6 +451,57 @@ impl FakeSourceTree {
         }
     }
 
+    /// Answers `seen` to every [`SourceTree::root_seen`] from now on, or with `None` what is there:
+    /// a root that cannot be reached, or whose filesystem is not mounted.
+    pub fn hide_roots(&self, seen: Option<Result<RootSeen, SourceTreeError>>) {
+        self.lock().roots = seen;
+    }
+
+    /// Gives the file `path` another text of the same length, its stat untouched and no hint raised:
+    /// what a directory made again shows where inodes are given out again and stamps are whole seconds.
+    pub fn swap_unseen(&self, path: &str, text: &[u8]) -> Result<(), String> {
+        match self.lock().entries.get_mut(path) {
+            Some(Entry::File { bytes, .. }) if bytes.len() == text.len() => {
+                *bytes = text.to_vec();
+                Ok(())
+            }
+            _ => Err(format!("no file of {} bytes at {path}", text.len())),
+        }
+    }
+
+    /// What is at `root` now.
+    fn root_now(&self, root: &FileUri) -> Result<RootSeen, SourceTreeError> {
+        let key = self.key(root).ok_or(SourceTreeError::RootNotFound)?;
+        let state = self.lock();
+        if let Some(seen) = state.roots {
+            return seen;
+        }
+        let dir = inode_at(&state, &key).map(|inode| DirId {
+            dev: 1,
+            inode,
+            // The fake never gives an inode twice, so it stands for the birth time.
+            born: i64::try_from(inode)
+                .ok()
+                .map(|secs| MTime { secs, nanos: 0 }),
+        });
+        Ok(RootSeen {
+            mount: 1,
+            dir,
+            marked: dir.is_some() && state.entries.contains_key(&join(&key, ".git")),
+        })
+    }
+
+    /// How many watches are live.
+    #[must_use]
+    pub fn live_watches(&self) -> usize {
+        let state = self.lock();
+        state
+            .sinks
+            .iter()
+            .filter(|w| w.live.strong_count() > 0)
+            .count()
+    }
+
     /// How many watches were ever set up on the tree.
     #[must_use]
     pub fn watches(&self) -> usize {
@@ -465,6 +557,14 @@ impl FakeSourceTree {
         }
     }
 
+    /// Reports to every live watch that the operating system's event queue overflowed: a rescan, the
+    /// watch kept.
+    pub fn overflow_watches(&self) {
+        for Watching { sink, .. } in &self.lock().sinks {
+            sink.rescan(RescanReason::WatcherOverflow);
+        }
+    }
+
     /// Reports a change at the root itself to every live watch, as FSEvents may for the root's
     /// own creation when its event is still in flight as the stream starts: a path with no
     /// `RelPath`, so an [`RescanReason::Unnamed`] rescan, into which every later path folds until
@@ -479,7 +579,7 @@ impl FakeSourceTree {
     pub fn unreadable(&self, dir: &str) -> Result<(), String> {
         let mut state = self.lock();
         match state.entries.get_mut(dir) {
-            Some(Entry::Dir { unreadable }) => {
+            Some(Entry::Dir { unreadable, .. }) => {
                 *unreadable = true;
                 Ok(())
             }
@@ -526,6 +626,14 @@ impl FakeSourceTree {
         walk(&state, &base, &base, &mut ignores, mode, &mut listing);
         listing.sort();
         Ok(listing)
+    }
+}
+
+/// The directory at `key`, if one is there.
+fn inode_at(state: &State, key: &str) -> Option<u64> {
+    match state.entries.get(key) {
+        Some(Entry::Dir { inode, .. }) => Some(*inode),
+        _ => None,
     }
 }
 
@@ -668,7 +776,7 @@ fn walk(
                     });
                 }
             }
-            Entry::Dir { unreadable } => {
+            Entry::Dir { unreadable, .. } => {
                 let why = excluded(state, base, key);
                 if state.mounts.iter().any(|m| m == key) {
                     listing.record_unlisted(Unlisted {
@@ -702,6 +810,8 @@ pub struct FakeWatch {
     base: String,
     /// Its place in [`State::sinks`].
     at: usize,
+    /// What [`Watching::live`] watches.
+    _live: Arc<()>,
 }
 
 impl jfl_application::source_tree::Hints for FakeWatch {
@@ -744,6 +854,15 @@ impl SourceTree for FakeSourceTree {
         let truncated = bytes.len() > limit;
         bytes.truncate(limit);
         Ok(ReadBytes { bytes, truncated })
+    }
+
+    async fn root_seen(&self, root: &FileUri) -> Result<RootSeen, SourceTreeError> {
+        self.root_now(root)
+    }
+
+    fn roots_seen(&self, roots: Vec<FileUri>) -> RootsSeen {
+        let tree = self.clone();
+        Box::pin(async move { roots.iter().map(|root| tree.root_now(root)).collect() })
     }
 
     async fn stat(&self, root: &FileUri, path: &RelPath) -> Result<FileStat, SourceTreeError> {
@@ -793,17 +912,22 @@ impl SourceTree for FakeSourceTree {
         let (sink, queue) = hint_queue(self.hint_capacity);
         let mut state = self.lock();
         let covered = accepted_dirs(&state, &base, &base).into_iter().collect();
+        let on = inode_at(&state, &base);
         let at = state.sinks.len();
+        let live = Arc::new(());
         state.sinks.push(Watching {
             base: base.clone(),
             sink,
             covered,
+            on,
+            live: Arc::downgrade(&live),
         });
         Ok(FakeWatch {
             queue,
             state: Arc::clone(&self.state),
             base,
             at,
+            _live: live,
         })
     }
 
@@ -834,6 +958,10 @@ impl SourceTree for FakeSourceTree {
         let key = join(&self.base(root)?, name.as_str());
         if self.lock().entries.contains_key(&key) {
             return Err(SourceTreeError::Io(std::io::ErrorKind::AlreadyExists));
+        }
+        let marker = join(&self.base(root)?, ".git");
+        if !self.lock().entries.contains_key(&marker) {
+            return Err(SourceTreeError::NotFound);
         }
         if self.lock().refuse_cookies {
             return Err(SourceTreeError::Io(std::io::ErrorKind::PermissionDenied));

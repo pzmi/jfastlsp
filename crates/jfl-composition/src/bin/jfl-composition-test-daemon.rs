@@ -34,6 +34,10 @@ impl Service for Held {
         self.views.answer(call, context)
     }
 
+    fn tick(&mut self) {
+        self.views.tick();
+    }
+
     fn background(&mut self) -> Option<Working<'_, ()>> {
         if self.marker.exists() {
             return None;

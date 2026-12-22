@@ -308,6 +308,15 @@ impl FakeRepoProbe {
         Ok(())
     }
 
+    /// The worktree at `root` is one no more: deleted, moved away, or its `.git` removed. A path
+    /// below it resolves to the worktree around it, if there is one.
+    pub fn remove_worktree(&self, root: &FileUri) -> Result<(), String> {
+        let mut model = self.model();
+        let at = model.tree_at(root)?;
+        model.trees.remove(at);
+        Ok(())
+    }
+
     /// Writes a file in the innermost worktree holding `path`; outside every worktree, nothing.
     pub fn write(&self, path: &FileUri, bytes: &[u8]) -> Result<(), String> {
         let mut model = self.model();

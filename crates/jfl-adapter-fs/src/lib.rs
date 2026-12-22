@@ -23,16 +23,17 @@
 use std::path::{Path, PathBuf};
 
 use jfl_application::source_tree::{
-    FileStat, FsKind, Links, ListMode, Listing, MTime, ReadBytes, SourceTree, SourceTreeError,
-    is_cookie, is_cookie_name,
+    FileStat, FsKind, Links, ListMode, Listing, MTime, ReadBytes, RootsSeen, SourceTree,
+    SourceTreeError, is_cookie, is_cookie_name,
 };
-use jfl_application::{BlockingPool, DEFAULT_HINT_CAPACITY};
+use jfl_application::{BlockingPool, DEFAULT_HINT_CAPACITY, RootSeen};
 use jfl_domain::{FileUri, RelPath};
 
 pub mod beneath;
 pub mod file;
 #[cfg(target_os = "linux")]
 pub mod mounts;
+pub mod root;
 pub mod walk;
 pub mod watch;
 
@@ -152,6 +153,24 @@ impl<P: BlockingPool + Clone> SourceTree for FsSourceTree<P> {
         self.pool
             .run(move || file::read(&open_root(&root, &config)?, &path, limit))
             .await?
+    }
+
+    async fn root_seen(&self, root: &FileUri) -> Result<RootSeen, SourceTreeError> {
+        let root = root.clone();
+        self.pool
+            .run(move || root::root_seen(Path::new(root.path())))
+            .await?
+    }
+
+    fn roots_seen(&self, roots: Vec<FileUri>) -> RootsSeen {
+        let pool = self.pool.clone();
+        Box::pin(async move {
+            let look = move || {
+                let seen = |root: &FileUri| root::root_seen(Path::new(root.path()));
+                roots.iter().map(seen).collect()
+            };
+            pool.run(look).await.unwrap_or_default()
+        })
     }
 
     async fn stat(&self, root: &FileUri, path: &RelPath) -> Result<FileStat, SourceTreeError> {
@@ -284,7 +303,13 @@ fn sweep_cookies(root: &Path, before: MTime) -> Result<u64, SourceTreeError> {
 /// into a rescan already waiting (FSEvents' event on the root, for one). Only a cookie name,
 /// directly in the root, is written.
 ///
-/// Pinned by: the `source_tree` contract's `cookie_follows_earlier_changes` (`tests/contract.rs`).
+/// None is written once the root's `.git` is gone (`NotFound`): the worktree is being deleted, and a
+/// file made between a deleting tool's last listing and its `rmdir` fails the deletion with "Directory
+/// not empty" (IDX-30). What is left of that is a `.git` deleted between this `lstat` and the
+/// cookie's removal.
+///
+/// Pinned by: the `source_tree` contract's `cookie_follows_earlier_changes` and
+/// `writes_no_cookie_without_a_git_entry` (`tests/contract.rs`).
 fn write_cookie(root: &Path, name: &RelPath) -> Result<(), SourceTreeError> {
     use std::os::unix::fs::OpenOptionsExt as _;
 
@@ -292,6 +317,7 @@ fn write_cookie(root: &Path, name: &RelPath) -> Result<(), SourceTreeError> {
         return Err(SourceTreeError::Io(std::io::ErrorKind::InvalidInput));
     }
     let path = root.join(name.as_str());
+    std::fs::symlink_metadata(root.join(".git")).map_err(|e| file::map_io(&e))?;
     let create = || {
         std::fs::OpenOptions::new()
             .write(true)

@@ -14,6 +14,7 @@
 //! service's requests are serialised (it takes `&mut self`). [`Service::background`] is the work
 //! the daemon does between requests (the view service's `settle` and `write_back`), one bounded
 //! step at a time, each run to its end: a step is never dropped half done (IDX-09's wiring notes).
+//! [`Service::tick`] tells it that time has passed: the views look for deleted worktrees then (IDX-30).
 //!
 //! Pinned by `service::tests`.
 
@@ -64,6 +65,11 @@ pub trait Service {
     fn background(&mut self) -> Option<Working<'_, ()>> {
         None
     }
+
+    /// The run loop's tick ([`super::run::TICK`]): what a service does now and then with nobody
+    /// asking. It runs on the loop, so it waits for nothing. No default: a service around another that did
+    /// not pass it on would keep every deleted worktree.
+    fn tick(&mut self);
 }
 
 /// The service until the views are wired: status without views, an error for every query.
@@ -74,6 +80,8 @@ pub struct Unwired;
 pub const UNWIRED: &str = "no view is wired into the daemon yet";
 
 impl Service for Unwired {
+    fn tick(&mut self) {}
+
     fn answer<'a>(&'a mut self, call: &'a Call, context: &'a Context<'a>) -> Working<'a, Vec<u8>> {
         Box::pin(std::future::ready(unwired(call, context)))
     }

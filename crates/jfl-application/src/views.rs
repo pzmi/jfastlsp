@@ -439,6 +439,9 @@ pub enum ViewError {
     /// A `sync` is waiting already, or none has scanned yet.
     #[error("the sync is not in a state this transition starts from")]
     SyncState,
+    /// A request waits or is pinned on the view, or a `sync` waits.
+    #[error("the view is in use")]
+    InUse,
     /// A count would overflow.
     #[error("a count would overflow")]
     Overflow,
@@ -513,6 +516,28 @@ impl<D: FileObserved, G: Observed, K: Clone + Eq + fmt::Debug> ViewRegistry<D, G
             sync: SyncState::default(),
         };
         self.views.insert(root, view);
+        Ok(())
+    }
+
+    /// Closes the view of `root`: its generations, its build and its `sync` go (a pinned generation
+    /// lives as long as its pin). The caller has seen that the directory the view was opened on is
+    /// no longer at its path (the model's `turnView`, IDX-30), and drops the watch and what it
+    /// queued. Refused while a request waits or is pinned on the view or a `sync` waits
+    /// ([`ViewError::InUse`]): the caller asks again later. A view opened at `root` afterwards
+    /// starts from generation 1.
+    ///
+    /// Pinned by: `tests/views.rs::should_refuse_to_close_a_view_when_a_request_or_a_sync_uses_it`,
+    /// `tests/views.rs::should_start_from_generation_one_when_a_closed_view_is_opened_again` and the
+    /// `views` driver's `views-worktree-made-again`.
+    pub fn close(&mut self, root: &FileUri) -> Result<(), ViewError> {
+        let view = self.views.get(root).ok_or(ViewError::UnknownView)?;
+        let asked = self.requests.values().any(|r| {
+            r.view == *root && matches!(r.phase, RequestPhase::Waiting | RequestPhase::Pinned)
+        });
+        if asked || view.sync.phase == SyncPhase::Waiting {
+            return Err(ViewError::InUse);
+        }
+        self.views.remove(root);
         Ok(())
     }
 

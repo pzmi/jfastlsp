@@ -921,6 +921,50 @@ fn should_diverge_at_the_start_when_the_views_control_writes_no_cookie() -> Test
     Ok(())
 }
 
+/// The views regression trace of a worktree deleted under a request and made again (IDX-30).
+const VIEWS_MADE_AGAIN: &str = "formal/traces/regression/views-worktree-made-again.itf.json";
+
+/// The step and the action at which `control` diverges on [`VIEWS_MADE_AGAIN`], to which the driver
+/// conforms.
+fn divergence_when_made_again(
+    control: replay::Replayer,
+) -> Result<(usize, String), Box<dyn std::error::Error>> {
+    let text = fs::read_to_string(root().join(VIEWS_MADE_AGAIN))?;
+    let context = Context {
+        model: "views",
+        seed: "0x3",
+        trace: VIEWS_MADE_AGAIN,
+    };
+    let parsed = || trace::parse(VIEWS_MADE_AGAIN, &text);
+    assert_eq!(replay::replay(views::driver(), &context, parsed()?), Ok(16));
+    match replay::replay(control, &context, parsed()?) {
+        Err(Failure::Diverged(divergence)) => Ok((divergence.step, divergence.action)),
+        other => Err(format!("the views control did not diverge: {other:?}").into()),
+    }
+}
+
+#[test]
+fn should_diverge_at_the_close_when_the_views_control_keeps_the_old_view() -> TestResult {
+    // given
+    let control = views::control_keeping_the_old_view();
+    // when
+    let at = divergence_when_made_again(control)?;
+    // then
+    assert_eq!(at, (7, "turnView".to_owned()));
+    Ok(())
+}
+
+#[test]
+fn should_diverge_at_the_removal_when_the_views_control_closes_at_once() -> TestResult {
+    // given
+    let control = views::control_closing_at_once();
+    // when
+    let at = divergence_when_made_again(control)?;
+    // then: the registry refuses to close a view a request waits on
+    assert_eq!(at, (2, "turnRoot".to_owned()));
+    Ok(())
+}
+
 /// The daemon regression traces with a shutdown, and the step of the first shutdown step in each.
 const DAEMON_SHUTDOWNS: [(&str, usize, &str); 3] = [
     (

@@ -79,6 +79,12 @@
 //! - **A request that names no file** ([`ViewService::request_on_view`]) has no stat of its own and
 //!   rests on the rest: the cookie, the Git stat set, the watch up and the view certain, and the
 //!   item above. It lists the worktree only when one of them fails.
+//! - **A view is closed once its directory went** (IDX-30; [`crate::root`]): deleted, moved away,
+//!   replaced, or its `.git` removed. Each request looks at the root of the open view its file is
+//!   under before it binds, and [`ViewService::close_gone`] at every open view's, which the daemon
+//!   calls on its tick and never waits for, so a worktree nobody asks about again is freed too. Everything the view owns
+//!   goes with it; a worktree made at the path again is opened afresh. Never while a request or a
+//!   `sync` uses the view, and never for a root that could not be looked at.
 //! - **The Git stat set.** `HEAD`, the ref it names, `packed-refs` and `info/exclude` stand for the
 //!   registry's `HEAD`, the index for its index ([`GitObserved`]), so a commit on the checked-out branch,
 //!   which leaves `HEAD` itself untouched, is seen at the pin.
@@ -124,12 +130,13 @@ use crate::queries::{FileText, Sources};
 use crate::repo_probe::{
     GitFile, GitSnapshot, GitStat, HeadState, RepoProbe, RepoProbeError, Worktree,
 };
+use crate::root::{RootFate, RootSeen};
 use crate::scope_facts::SiteSyntax;
 use crate::shared_summaries::SharedSummaries;
 use crate::source_tree::{
     BUILD_FILES, Exclusion, FileStat, FsKind, Hint, Hints, Links, ListMode, MTime, OtherSources,
-    Rescan, RescanReason, RescanReasons, Skipped, SourceTree, SourceTreeError, WatchErrorKind,
-    cookie_name, cookie_stamp, is_cookie, is_indexed_file_name,
+    Rescan, RescanReason, RescanReasons, RootsSeen, Skipped, SourceTree, SourceTreeError,
+    WatchErrorKind, cookie_name, cookie_stamp, is_cookie, is_indexed_file_name,
 };
 use crate::summary_store::SummaryStore;
 use crate::syntax_indexer::{MAX_SOURCE_BYTES, SyntaxIndexers, strip_bom};
@@ -358,6 +365,8 @@ pub struct Answer {
 /// An open view's I/O side.
 struct Opened<W> {
     worktree: Worktree,
+    /// The directory it was opened on, seen before its watch was set; `None` while it could not be.
+    root: Option<RootSeen>,
     kind: FsKind,
     watch: Option<W>,
     /// What the last scan could not see.
@@ -381,6 +390,17 @@ struct Opened<W> {
     unheard: Unheard,
     /// Whether the last cookie could not be written.
     cookie_refused: bool,
+    /// Whether the next rescan reads every file again, trusting no stat: the directory may be another
+    /// than the one the entries were read from, with equal stats ([`ViewService::doubt_the_stats`]).
+    reread: bool,
+}
+
+/// The look at the open views' roots that is out ([`ViewService::close_gone`]).
+struct Looking {
+    /// The roots asked about, each with what its view was opened on.
+    of: Vec<(FileUri, RootSeen)>,
+    /// What is seen there, in that order.
+    answer: RootsSeen,
 }
 
 /// What decides the view and can change with no event, as the last scan and the published
@@ -778,6 +798,10 @@ pub struct ViewService<T: SourceTree, P, X, S, C, H> {
     unwritten: Unwritten,
     /// The summaries the views hold, by key: one per content, whichever view read it first.
     shared: SharedSummaries,
+    /// The views closed since [`ViewService::take_closed`].
+    closed: Vec<FileUri>,
+    /// The look at the open views' roots that has not answered yet: at most one, for all of them.
+    looking: Option<Looking>,
     next_request: u64,
     stamp: u64,
 }
@@ -1083,6 +1107,8 @@ where
             taken: VecDeque::new(),
             unwritten: BTreeMap::new(),
             shared: SharedSummaries::default(),
+            closed: Vec::new(),
+            looking: None,
             next_request: 1,
             stamp: 0,
         }
@@ -1433,17 +1459,14 @@ where
     async fn open(&mut self, worktree: Worktree, first: &RelPath) -> Result<(), ServiceError> {
         let root = worktree.root.clone();
         if let Some(opened) = self.views.get(&root) {
-            if opened.watch.is_none()
-                && opened.kind.watchable()
-                && let Ok(watch) = self.tree.watch(&root).await
-            {
-                self.registry.watch_restored(&root)?;
-                if let Some(opened) = self.views.get_mut(&root) {
-                    opened.watch = Some(watch);
-                }
+            if opened.watch.is_none() {
+                self.watch_again(&root).await?;
             }
             return Ok(());
         }
+        // Before the watch: a directory put here since is then not the one recorded, and the next
+        // look closes the view, rather than one recorded that the watch is not on.
+        let seen = self.tree.root_seen(&root).await.ok();
         let kind = self.tree.filesystem(&root).await.unwrap_or(FsKind::Other);
         let watch = if kind.watchable() {
             self.tree.watch(&root).await.ok()
@@ -1520,6 +1543,8 @@ where
             root.clone(),
             Opened {
                 worktree,
+                root: seen,
+                reread: false,
                 kind,
                 watch,
                 scan_gaps: scan.gaps,
@@ -1535,6 +1560,236 @@ where
         );
         self.recount(&root);
         Ok(())
+    }
+
+    /// Sets the watch of the open view of `root` up again, when it is still of the directory there
+    /// (the model's `watchRestored`): a watch on another directory would make the old view look
+    /// current. A filesystem mounted there since is asked its kind first.
+    ///
+    /// Pinned by: `tests/view_service.rs::should_not_watch_another_directory_for_the_old_view_when_its_root_is_replaced_during_a_request`.
+    async fn watch_again(&mut self, root: &FileUri) -> Result<(), ServiceError> {
+        let now = self.tree.root_seen(root).await.ok();
+        let Some(opened) = self.views.get_mut(root) else {
+            return Ok(());
+        };
+        match (opened.root, now) {
+            (Some(was), Some(now)) => match was.fate(&now) {
+                RootFate::Same => {}
+                RootFate::Remounted => {
+                    opened.root = Some(now);
+                    opened.reread = true;
+                    let kind = self.tree.filesystem(root).await.unwrap_or(FsKind::Other);
+                    if let Some(opened) = self.views.get_mut(root) {
+                        opened.kind = kind;
+                    }
+                }
+                RootFate::Gone | RootFate::OutOfSight => return Ok(()),
+            },
+            (Some(_), None) => return Ok(()),
+            (None, now) => opened.root = now,
+        }
+        if self.views.get(root).is_some_and(|o| o.kind.watchable())
+            && let Ok(watch) = self.tree.watch(root).await
+        {
+            self.registry.watch_restored(root)?;
+            if let Some(opened) = self.views.get_mut(root) {
+                opened.watch = Some(watch);
+            }
+            self.doubt_the_stats(root);
+        }
+        Ok(())
+    }
+
+    /// Another filesystem shows a worktree at the root of the open view of `root`: its watch, if it has
+    /// one, is on the directory beneath and lost (IDX-22's lost watch; the model's `watchLost`). The
+    /// next request takes the directory there now for the view's, watches it and reads it whole
+    /// ([`ViewService::watch_again`]).
+    ///
+    /// Pinned by: `tests/view_service.rs::should_take_the_directory_there_now_when_another_filesystem_is_mounted_over_the_root`.
+    fn remounted(&mut self, root: &FileUri) -> Result<(), ServiceError> {
+        if self.registry.view(root).is_some_and(|v| v.watched) {
+            self.registry.watch_lost(root)?;
+        }
+        if let Some(opened) = self.views.get_mut(root) {
+            opened.watch = None;
+        }
+        Ok(())
+    }
+
+    /// Has the next rescan of `root` read every file again when nothing can tell its directory from
+    /// one made at the path since: the filesystem keeps no birth time and may give the new
+    /// directory the old one's inode, and its files the old ones' inodes and, where stamps are whole
+    /// seconds, their times too (ext4 and ext2 with 128-byte inodes). Called where the root may have
+    /// been made again unheard: its watch set up again, or its events lost. While the watch is live it
+    /// hears the root's deletion, which is a lost watch.
+    ///
+    /// Pinned by: `tests/view_service.rs::should_read_every_file_again_when_a_root_made_again_cannot_be_told_from_the_old_one`.
+    fn doubt_the_stats(&mut self, root: &FileUri) {
+        if let Some(opened) = self.views.get_mut(root) {
+            let born = opened.root.and_then(|seen| seen.dir).and_then(|d| d.born);
+            opened.reread |= born.is_none();
+        }
+    }
+
+    /// Closes the view of `root` with everything it owns: its watch and what it queued, the hints
+    /// taken from it, its deferred files, its stat set and its generations. No cookie is waited for in
+    /// it: the request that wrote one would be using the view.
+    /// Its summaries are freed unless another view, or a store write still waiting, holds them.
+    /// Whether it did: not while a request or a `sync` uses it ([`ViewRegistry::close`]).
+    ///
+    /// The view above it, if one is open, needs no word of it: that view stats each nested root's
+    /// `.git` before each pin (`ViewService::untold`), so once it is gone it lists again and the
+    /// files left there, if any, are its own (pinned by
+    /// `tests/view_service.rs::should_give_the_files_to_the_parent_when_an_open_nested_root_loses_its_git_entry`
+    /// and `tests/view_service.rs::should_keep_a_deleted_nested_view_s_files_out_of_the_parent_when_it_is_closed`).
+    fn close(&mut self, root: &FileUri) -> Result<bool, ServiceError> {
+        match self.registry.close(root) {
+            Ok(()) => {}
+            Err(ViewError::InUse) => return Ok(false),
+            Err(error) => return Err(error.into()),
+        }
+        self.views.remove(root);
+        self.taken.retain(|(view, _)| view != root);
+        self.closed.push(root.clone());
+        Ok(true)
+    }
+
+    /// What became of the root of the open view of `root`, `now` being what is seen there.
+    fn fate(&self, root: &FileUri, now: Result<RootSeen, SourceTreeError>) -> RootFate {
+        match (self.views.get(root).and_then(|o| o.root), now) {
+            (Some(was), Ok(now)) => was.fate(&now),
+            _ => RootFate::OutOfSight,
+        }
+    }
+
+    /// Closes every open view whose directory went, as far as nothing uses it; how many. The
+    /// daemon's tick calls it, so a worktree deleted and never asked about again is freed, which
+    /// no event of its own watch promises: a directory moved away takes its watch along, and one a
+    /// process still stands in raises its deletion only when that process leaves.
+    ///
+    /// It never waits: one job looks at every root ([`SourceTree::roots_seen`]), a later call takes what
+    /// it saw, and no other look starts while it is out. So a filesystem that hangs keeps one thread
+    /// of the blocking pool whatever the number of views on it, and a slow one holds up nothing.
+    /// Until such a look is back no view is closed here; a request still looks at its own.
+    ///
+    /// What was seen counts only for the view it was asked for: one opened on another directory
+    /// meanwhile is looked at next time.
+    ///
+    /// Pinned by: `tests/view_service.rs::should_free_a_deleted_view_when_nothing_asks_for_it`,
+    /// `tests/view_service.rs::should_have_one_look_out_and_answer_others_when_a_root_hangs` and
+    /// `tests/view_service.rs::should_keep_a_view_opened_since_when_a_late_look_saw_nothing_at_its_root`.
+    pub fn close_gone(&mut self) -> Result<usize, ServiceError> {
+        let late = self.looking.is_some();
+        let mut closed = self.take_look()?;
+        // What a look sent earlier saw is taken: send the next one now, not a tick later.
+        if late && self.looking.is_none() {
+            closed = closed.saturating_add(self.take_look()?);
+        }
+        Ok(closed)
+    }
+
+    /// Takes what the look that is out saw, or sends one; how many views it closed.
+    fn take_look(&mut self) -> Result<usize, ServiceError> {
+        let mut looking = self.looking.take().unwrap_or_else(|| {
+            let of: Vec<(FileUri, RootSeen)> = self
+                .views
+                .iter()
+                .filter_map(|(root, opened)| Some((root.clone(), opened.root?)))
+                .collect();
+            let answer = self
+                .tree
+                .roots_seen(of.iter().map(|(root, _)| root.clone()).collect());
+            Looking { of, answer }
+        });
+        // Nobody is to be woken: the next call asks again.
+        let mut cx = core::task::Context::from_waker(core::task::Waker::noop());
+        let Poll::Ready(seen) = looking.answer.as_mut().poll(&mut cx) else {
+            self.looking = Some(looking);
+            return Ok(0);
+        };
+        let mut closed = 0_usize;
+        for ((root, was), now) in looking.of.into_iter().zip(seen) {
+            if self.views.get(&root).and_then(|o| o.root) != Some(was) {
+                continue;
+            }
+            match self.fate(&root, now) {
+                RootFate::Gone => {
+                    if self.close(&root)? {
+                        self.probe.forget(&root);
+                        closed = closed.saturating_add(1);
+                    }
+                }
+                RootFate::Remounted => self.remounted(&root)?,
+                RootFate::Same | RootFate::OutOfSight => {}
+            }
+        }
+        Ok(closed)
+    }
+
+    /// The roots of the views closed since the last call, a root closed and opened again included:
+    /// what the caller keeps per view is of the old one.
+    pub fn take_closed(&mut self) -> Vec<FileUri> {
+        core::mem::take(&mut self.closed)
+    }
+
+    /// The worktree of `file` and the file under its root, its view open: the innermost worktree's
+    /// ([`RepoProbe::resolve`]). First the open view `file` is under now is looked at, at the same
+    /// time: one whose directory went, or whose `.git` now names another repository, is closed
+    /// and never answers for what is at its path since; nor for its parent, whose file this is
+    /// when only the `.git` went.
+    ///
+    /// A view that went and that another request still uses cannot be closed yet: the request is
+    /// refused ([`ViewError::InUse`]; the model starts none on it). The daemon answers one at a time.
+    ///
+    /// Pinned by: `tests/view_service.rs::should_open_afresh_when_a_worktree_is_made_again_at_its_path`,
+    /// `tests/view_service.rs::should_open_afresh_when_a_root_is_moved_away_and_replaced` and
+    /// `tests/view_service.rs::should_refuse_a_request_when_the_old_view_at_its_path_is_still_in_use`.
+    async fn enter(&mut self, file: &FileUri) -> Result<(Worktree, RelPath), ServiceError> {
+        let mut gone = Vec::new();
+        let resolved = match self.registry.bind(file).map(|(view, _)| view.clone()) {
+            None => self.probe.resolve(file).await,
+            Some(mut view) => {
+                let look = self.tree.root_seen(&view);
+                let (resolved, mut now) = both(self.probe.resolve(file), look).await;
+                loop {
+                    match self.fate(&view, now) {
+                        RootFate::Gone => {}
+                        RootFate::Remounted => {
+                            self.remounted(&view)?;
+                            break;
+                        }
+                        RootFate::Same | RootFate::OutOfSight => break,
+                    }
+                    if !self.close(&view)? {
+                        return Err(ViewError::InUse.into());
+                    }
+                    gone.push(view);
+                    let Some((outer, _)) = self.registry.bind(file) else {
+                        break;
+                    };
+                    view = outer.clone();
+                    now = self.tree.root_seen(&view).await;
+                }
+                resolved
+            }
+        };
+        // One made again at its path has just been resolved: what is remembered is the new one's.
+        let named = |root: &FileUri| matches!(&resolved, Ok(Some(w)) if w.root == *root);
+        for root in gone.iter().filter(|root| !named(root)) {
+            self.probe.forget(root);
+        }
+        let worktree = resolved?.ok_or(ServiceError::NotInWorktree)?;
+        let root = worktree.root.clone();
+        let path = file.relative_to(&root).ok_or(ServiceError::NotInWorktree)?;
+        let other_repository = self
+            .views
+            .get(&root)
+            .is_some_and(|opened| opened.worktree != worktree);
+        if other_repository && !self.close(&root)? {
+            return Err(ViewError::InUse.into());
+        }
+        self.open(worktree.clone(), &path).await?;
+        Ok((worktree, path))
     }
 
     /// Takes every waiting hint of every open view and applies it, after any a dropped request
@@ -1634,16 +1889,12 @@ where
             if let Some(opened) = self.views.get_mut(root) {
                 opened.watch = None;
             }
-            if self.views.get(root).is_some_and(|o| o.kind.watchable())
-                && let Ok(watch) = self.tree.watch(root).await
-            {
-                self.registry.watch_restored(root)?;
-                if let Some(opened) = self.views.get_mut(root) {
-                    opened.watch = Some(watch);
-                }
-            }
+            self.watch_again(root).await?;
         } else {
             self.registry.overflow();
+            if rescan.reasons.contains(RescanReason::WatcherOverflow) {
+                self.doubt_the_stats(root);
+            }
         }
         let queued: Vec<RequestId> = self
             .cookies
@@ -1877,11 +2128,13 @@ where
             let more = self.stat_all(root, wanted, at).await;
             stats.extend(more);
         }
+        let reread = rescan && self.views.get(root).is_some_and(|o| o.reread);
+        let proven = |path: &RelPath| stats.get(path).copied().filter(|_| !reread);
         let mut todo = self.registry.reconcile_start_leaving(
             root,
             listed.as_ref(),
             &leave,
-            |p| stats.get(p).copied().unwrap_or(UNKNOWN),
+            |p| proven(p).unwrap_or(UNKNOWN),
             || git,
         )?;
         let (excluded, escalate) = self.inadmissible(root, listed.as_ref(), &todo);
@@ -1902,6 +2155,9 @@ where
                 .summarised(root, &file.path, file.seen, file.summary, stamp)?;
         }
         self.registry.publish(root, &Held)?;
+        if reread && let Some(opened) = self.views.get_mut(root) {
+            opened.reread = false;
+        }
         self.recount(root);
         if escalate {
             self.registry.deliver(Event::Git { view: root.clone() })?;
@@ -2111,16 +2367,11 @@ where
     /// [`ViewService::request`] on `file`, or with `names_file` false
     /// [`ViewService::request_on_view`].
     async fn answer(&mut self, file: &FileUri, names_file: bool) -> Result<Answer, ServiceError> {
-        let worktree = self
-            .probe
-            .resolve(file)
-            .await?
-            .ok_or(ServiceError::NotInWorktree)?;
+        let (worktree, path) = self.enter(file).await?;
         let root = worktree.root.clone();
-        let path = file.relative_to(&root).ok_or(ServiceError::NotInWorktree)?;
-        self.open(worktree.clone(), &path).await?;
         if self.registry.bind(file).map(|(r, _)| r) != Some(&root) {
-            // A deeper view is open for a worktree `resolve` no longer names (removed since).
+            // A deeper view is open for a worktree `resolve` does not name, and its root could not
+            // be looked at.
             return Err(ServiceError::NotInWorktree);
         }
         self.drain().await?;
@@ -2262,14 +2513,7 @@ where
     ///
     /// Cancellation: as [`ViewService::request`]'s.
     pub async fn sync(&mut self, file: &FileUri) -> Result<Generation, ServiceError> {
-        let worktree = self
-            .probe
-            .resolve(file)
-            .await?
-            .ok_or(ServiceError::NotInWorktree)?;
-        let root = worktree.root.clone();
-        let path = file.relative_to(&root).ok_or(ServiceError::NotInWorktree)?;
-        self.open(worktree, &path).await?;
+        let root = self.enter(file).await?.0.root;
         self.drain().await?;
         self.registry.sync_start(&root)?;
         for _ in 0..MAX_ROUNDS {

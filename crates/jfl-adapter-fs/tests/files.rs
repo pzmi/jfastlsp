@@ -133,6 +133,7 @@ fn should_leave_an_existing_file_alone_when_a_cookie_takes_its_name() {
     let scratch = Scratch::new("cookie-exists");
     let root = scratch.path().join("root");
     write(&root, ".jfl-cookie-d1-7", b"someone's").unwrap();
+    write(&root, ".git", b"gitdir: x").unwrap();
     let adapter = FsSourceTree::new(InlinePool, FsConfig::default());
     let name = RelPath::new(".jfl-cookie-d1-7").unwrap();
 
@@ -199,4 +200,26 @@ fn should_name_the_ignore_files_whose_change_may_go_unheard_when_a_tree_is_liste
         .map(RelPath::as_str)
         .collect();
     assert_eq!(named, ["hard/.gitignore", "itself/.gitignore"]);
+}
+
+#[test]
+fn should_give_no_answer_when_a_root_cannot_be_reached() {
+    // given: a root below a link that leads to itself, which is no proof that nothing is there,
+    // and one below a file, which is
+    let scratch = Scratch::new("root-out-of-reach");
+    let looped = scratch.path().join("loop");
+    std::os::unix::fs::symlink(&looped, &looped).unwrap();
+    write(scratch.path(), "file", b"").unwrap();
+    let adapter = FsSourceTree::new(InlinePool, FsConfig::default());
+
+    // when
+    let unreachable = block_on(adapter.root_seen(&uri(&looped.join("wt"))));
+    let absent = block_on(adapter.root_seen(&uri(&scratch.path().join("file/wt"))));
+
+    // then
+    assert!(
+        matches!(unreachable, Err(SourceTreeError::Io(_))),
+        "{unreachable:?}"
+    );
+    assert!(absent.is_ok_and(|seen| seen.dir.is_none() && !seen.marked));
 }

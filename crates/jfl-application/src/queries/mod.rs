@@ -296,6 +296,28 @@ impl QueryCache {
         self.updates.load(Ordering::Relaxed)
     }
 
+    /// How many views it holds a snapshot of.
+    #[must_use]
+    pub fn views(&self) -> usize {
+        self.views
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
+    }
+
+    /// Lets go of what it holds for the view of `root`, which is closed: its snapshot, and the
+    /// summaries that holds.
+    ///
+    /// Pinned by: `jfl-lang-java`'s `tests/queries.rs::should_free_a_view_s_summaries_when_it_is_forgotten`.
+    pub fn forget(&self, root: &FileUri) {
+        let gone = self
+            .views
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(root);
+        drop(gone);
+    }
+
     /// The snapshot of `answer`'s pinned generation; `None` when `deadline` passed while the
     /// files of a fresh build were gathered (a previous snapshot is kept then). An update from
     /// the previous snapshot reads no deadline, nor does its fresh fallback past half the files

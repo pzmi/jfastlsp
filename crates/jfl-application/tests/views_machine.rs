@@ -3,7 +3,7 @@
 //!
 //! A generated sequence of operations (disk writes and deletes, `HEAD` moves, deliveries,
 //! overflows, lost and restored watches, reconciles, requests with their cookies, pins, finishes
-//! and `sync`) drives the registry and a small reference machine side by side, with a simulated
+//! `sync`, and the view closed and opened again) drives the registry and a small reference machine side by side, with a simulated
 //! disk and an in-order event queue. After each step they must agree on whether the step was
 //! taken, on the generation published, and at each pin on whether the answer is complete. And a
 //! complete answer must be a snapshot (ADR 0037): the pinned files equal one state the disk held
@@ -61,6 +61,8 @@ mod machine {
         Finish(u64),
         SyncStart,
         SyncDone,
+        /// The worktree's directory is replaced: the view closes, if nothing uses it, and opens.
+        Reopen,
     }
 
     /// A request on `p`, writes to `a` and `b` behind its cookie (`a` twice, so its delivered
@@ -112,6 +114,7 @@ mod machine {
             2 => id.prop_map(Op::Finish),
             1 => Just(Op::SyncStart),
             1 => Just(Op::SyncDone),
+            1 => Just(Op::Reopen),
         ]
     }
 
@@ -345,6 +348,7 @@ mod machine {
                     )?;
                 }
                 Op::Reconcile => return self.reconcile(),
+                Op::Reopen => return self.reopen(),
                 Op::Start(id, p) => return self.start(id, Some(p)),
                 Op::StartOnView(id) => return self.start(id, None),
                 Op::Recookie(id) => {
@@ -429,6 +433,44 @@ mod machine {
                 }
             }
             Ok(())
+        }
+
+        fn reopen(&mut self) -> Result<(), String> {
+            let r = &mut self.reference;
+            let expect = r.requests.is_empty() && !r.sync_waiting;
+            let closed = self.registry.close(&uri(ROOT)).is_ok();
+            if !expect {
+                return agree("close", false, closed);
+            }
+            let there: BTreeMap<usize, Option<u64>> = self
+                .disk
+                .0
+                .iter()
+                .filter(|(_, v)| v.is_some())
+                .map(|(p, v)| (*p, *v))
+                .collect();
+            let files = there
+                .iter()
+                .map(|(p, v)| (rel(*p), seen(*v), v.unwrap_or(0)));
+            let git = self.git_seen();
+            let opened = self.registry.open(uri(ROOT), true, git, files);
+            // The old view's watch went with what it had queued.
+            self.events.clear();
+            self.reference = Reference {
+                generation: 1,
+                watched: true,
+                certain: true,
+                dirty: BTreeSet::new(),
+                rescan: false,
+                index: there,
+                git: self.disk.1,
+                latest_read: None,
+                requests: BTreeMap::new(),
+                sync_waiting: false,
+                sync_scanned: false,
+            };
+            agree("close", true, closed)?;
+            agree("open", true, opened.is_ok())
         }
 
         fn reconcile(&mut self) -> Result<(), String> {

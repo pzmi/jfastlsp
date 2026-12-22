@@ -1075,6 +1075,44 @@ directory's `.gitignore` and reads the mount table: 47.0 M instructions on small
 (`just bench jfl-instructions small`), until its paths were cut from the root by bytes instead of
 components: 40.0 M. The other counts are within 0.05 %.
 
+### Worktrees that come and go (IDX-30)
+
+Measured 2026-12-22 on the same VM, release builds of fbb4d11 and of this change, **other work beside
+them (load 4 to 8)**. A script outside the repository drove `jfl lsp` on medium: the checkout asked and
+settled, then in each cycle a linked worktree made under `.claude/worktrees/` at a new name, asked,
+settled, asked again and deleted with `rm -r`, and nothing asked until the next cycle. The daemon's
+`VmRSS` in MiB, read at least 2.5 s after each deletion (its tick is 2 s) once it was quiet:
+
+| after cycle | base | 1 | 2 | 3 | 5 | 10 | 20 | 30 | open watches at the end |
+|:--|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| before | 112 | 135 | 151 | 176 | 218 | 318 | | | 11 after 10 |
+| after | 112 | 133 | 135 | 139 | 140 | 140 | 131 | 135 | 1 |
+
+Before, each worktree ever asked about cost 20.7 MiB for good. After, the RSS stays between 131 and
+142 over 30 cycles with no trend (the first ten average 137, the last ten 135). The first cycle's
+23 MiB are not given back: every view, name table and summary of the worktree is freed (pinned by
+tests), and the next one takes their blocks again, so it is mimalloc's to keep.
+
+**What the look at the root costs.** The counts of `just bench jfl-instructions small` are within 0.03 % of
+before on all eight. Three alternated runs each of two suites, before / after:
+
+| | before | after |
+|:--|:--|:--|
+| `jfl-worktrees` medium, `rss_base_peak`, MiB | 113, 117, 114 | 114, 112, 112 |
+| `rss_base` | 113, 117, 111 | 114, 112, 112 |
+| `rss_per_worktree/10` | 23.5, 22.3, 22.6 | 22.6, 21.5, 22.1 |
+| `jfl-lsp` medium, definition p50, ms | 0.77, 0.44, 0.78 | 0.45, 0.65, 0.71 |
+| hover p50 | 1.8, 2.9, 1.9 | 1.1, 1.4, 1.6 |
+| references p50 | 21, 30, 26 | 19, 21, 24 |
+| `workspace/symbol` p50 | 4.7, 8.3, 5.8 | 4.3, 5.1, 6.1 |
+
+The look runs beside the request's own resolve, on another thread, so no latency shows it.
+
+The table and the runs above are of the tick as first built, which waited for its look. As landed it
+sends the look and takes its answer on a later tick; measured again on that build (2026-12-22): 109 to
+140 MiB after each of 20 cycles on medium, one watch held throughout, and the eight instruction counts
+within 0.03 % of main's.
+
 ## The history and the gate (BENCH-04)
 
 `.github/workflows/bench.yml` runs on every push to `main` and by hand, on one runner class,

@@ -1780,3 +1780,202 @@ fn should_watch_every_view_when_one_daemon_started_at_macos_s_default_limit_open
     // then: every view is watched and complete, the 22nd and later included
     assert!(incomplete.is_empty(), "never complete: {incomplete:?}");
 }
+
+/// A checkout and the linked worktrees agents make under it (IDX-30).
+#[cfg(test)]
+mod agents {
+    use std::path::{Path, PathBuf};
+    use std::time::Duration;
+
+    use jfl_composition::daemon::proxy::{Launcher, Proxy};
+    use jfl_protocol::DocumentUri;
+    use jfl_protocol::messages::{Definition, PositionParams};
+    use jfl_protocol::rpc::{ErrorCode, Outcome};
+    use jfl_testkit::fixtures::git::Repo;
+    use jfl_testkit::poll::wait_until;
+
+    /// A definition's answer: its target's symbol, its generation and whether it is
+    /// complete, or the refusal.
+    pub(crate) type Asked = Result<(String, u64, bool), ErrorCode>;
+
+    pub(crate) struct Checkout {
+        repo: Repo,
+        root: PathBuf,
+    }
+
+    impl Checkout {
+        pub(crate) fn new(root: &Path) -> Self {
+            // More than an open reads whole: complete only once the view is settled, each time
+            // one is opened at the path.
+            let classes: Vec<(String, String)> = (0..300)
+                .map(|n| {
+                    (
+                        format!("b/C{n}.java"),
+                        format!("package b;\nclass C{n} {{}}\n"),
+                    )
+                })
+                .collect();
+            let mut files: Vec<(&str, &[u8])> = classes
+                .iter()
+                .map(|(path, text)| (path.as_str(), text.as_bytes()))
+                .collect();
+            files.push(("a/Main.java", b"package a;\nclass Main {}\n"));
+            let repo = Repo::init(root, &files).unwrap();
+            let root = std::fs::canonicalize(root).unwrap();
+            Self { repo, root }
+        }
+
+        /// Where an agent's worktree `name` is.
+        pub(crate) fn agent(&self, name: &str) -> PathBuf {
+            self.root.join(".claude/worktrees").join(name)
+        }
+
+        /// `git worktree add`, with a class of its own in `a/Main.java`.
+        pub(crate) fn add(&self, name: &str, class: &str) {
+            let at = self.agent(name);
+            let path = at.to_string_lossy().into_owned();
+            self.repo.git(&["worktree", "prune"]).unwrap();
+            let add = ["worktree", "add", "--quiet", "--force", "--detach", &path];
+            self.repo.git(&add).unwrap();
+            let text = format!("package a;\nclass {class} {{}}\n");
+            std::fs::write(at.join("a/Main.java"), text).unwrap();
+        }
+    }
+
+    /// The definition at the name the class of `root`'s `a/Main.java` has.
+    pub(crate) fn ask<L: Launcher>(proxy: &mut Proxy<L>, root: &Path) -> Asked {
+        let file = root.join("a/Main.java");
+        let at = PositionParams {
+            uri: DocumentUri::from(
+                jfl_domain::FileUri::from_path(&file.to_string_lossy()).unwrap(),
+            ),
+            line: 1,
+            col: 6,
+            position_encoding: jfl_domain::PositionEncoding::Utf16,
+            clamp: false,
+        };
+        match proxy.call::<Definition>(at, super::BUDGET).unwrap().outcome {
+            Outcome::Result(found) => Ok((
+                found.target.map_or_else(String::new, |t| t.symbol),
+                found.view.generation,
+                found.completeness.complete(),
+            )),
+            Outcome::Error(e) => Err(e.code),
+        }
+    }
+
+    /// `rm -r`, again when a cookie the daemon wrote for a request came in between.
+    pub(crate) fn delete(root: &Path) {
+        wait_until(Duration::from_secs(30), "the worktree deleted", || {
+            std::fs::remove_dir_all(root).is_ok()
+        })
+        .unwrap();
+    }
+
+    /// Says stop when dropped.
+    pub(crate) struct Stopped<'a>(pub(crate) &'a std::sync::atomic::AtomicBool);
+
+    impl Drop for Stopped<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    /// How many watches process `pid` holds: one per open view.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn watches(pid: u32) -> usize {
+        let fds = std::fs::read_dir(format!("/proc/{pid}/fd")).unwrap();
+        fds.filter_map(|fd| std::fs::read_link(fd.ok()?.path()).ok())
+            .filter(|to| to.to_string_lossy().contains("inotify"))
+            .count()
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn wait_for_watches(pid: u32, count: usize) {
+        let what = "the closed views' watches gone";
+        wait_until(Duration::from_secs(30), what, || watches(pid) == count).unwrap();
+    }
+}
+
+/// Linux only: what the daemon holds is read off `/proc`; its protocol names no views yet.
+#[cfg(target_os = "linux")]
+#[test]
+fn should_free_a_deleted_worktree_when_no_request_follows() {
+    // given: a checkout and two agents' worktrees, each asked about
+    let daemons = Daemons::new();
+    let checkout = agents::Checkout::new(&daemons.root().join("wt"));
+    let mut proxy = daemons.proxy("agents", None);
+    agents::ask(&mut proxy, &daemons.root().join("wt")).unwrap();
+    for name in ["one", "two"] {
+        checkout.add(name, "Agent");
+        agents::ask(&mut proxy, &checkout.agent(name)).unwrap();
+    }
+    let pid = daemons.spawned()[0];
+    assert_eq!(agents::watches(pid), 3);
+
+    // when: one deleted, the other moved away, and nothing asked
+    agents::delete(&checkout.agent("one"));
+    std::fs::rename(checkout.agent("two"), daemons.root().join("moved")).unwrap();
+
+    // then: their views go, the checkout's stays
+    agents::wait_for_watches(pid, 1);
+    let main = agents::ask(&mut proxy, &daemons.root().join("wt")).unwrap();
+    assert_eq!(main.0, "a.Main");
+}
+
+#[test]
+fn should_answer_each_worktree_from_its_own_content_when_they_come_and_go_at_one_path() {
+    // given: a daemon that another client keeps asking about the same path meanwhile
+    let daemons = Daemons::new();
+    let checkout = agents::Checkout::new(&daemons.root().join("wt"));
+    let agent = checkout.agent("a");
+    let mut proxy = daemons.proxy("agents", None);
+    agents::ask(&mut proxy, &daemons.root().join("wt")).unwrap();
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    let cycles = 12;
+
+    let seen = std::thread::scope(|scope| {
+        let asking = scope.spawn(|| {
+            let mut other = daemons.proxy("other", None);
+            let mut seen = Vec::new();
+            while !stop.load(std::sync::atomic::Ordering::SeqCst) {
+                seen.push(agents::ask(&mut other, &agent));
+            }
+            seen
+        });
+        // Also when an assertion below fails: the scope waits for the thread.
+        let stopped = agents::Stopped(&stop);
+        // when: a worktree made, asked about and gone again, deleted or moved away in turn
+        for n in 0..cycles {
+            let class = format!("Agent{n}");
+            checkout.add("a", &class);
+            let mut answers = Vec::new();
+            let waited = wait_until(Duration::from_secs(30), "a complete answer", || {
+                let answer = agents::ask(&mut proxy, &agent);
+                let complete = answer.as_ref().is_ok_and(|(_, _, complete)| *complete);
+                answers.push(answer);
+                complete
+            });
+            waited.map_err(|e| format!("{e:?}: {answers:?}")).unwrap();
+            // then: once it is written, no complete answer is of another one
+            let last = answers.pop().unwrap().unwrap();
+            assert_eq!(last.0, format!("a.{class}"), "{answers:?}");
+            if n % 2 == 0 {
+                agents::delete(&agent);
+            } else {
+                std::fs::rename(&agent, daemons.root().join(format!("gone{n}"))).unwrap();
+            }
+        }
+        drop(stopped);
+        asking.join().unwrap()
+    });
+    let known = |name: &str| name.is_empty() || name == "a.Main" || name.starts_with("a.Agent");
+    let odd: Vec<_> = seen
+        .iter()
+        .filter(|a| matches!(a, Ok((name, _, _)) if !known(name)))
+        .collect();
+    assert!(odd.is_empty(), "{odd:?}");
+    assert_eq!(daemons.spawned().len(), 1, "one daemon served them all");
+    #[cfg(target_os = "linux")]
+    agents::wait_for_watches(daemons.spawned()[0], 1);
+}

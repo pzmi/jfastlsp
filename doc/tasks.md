@@ -4384,12 +4384,50 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Reuse considered:** the registry's own transitions and the watch's `RescanReason`s for a root gone, rather
   than a timer of the service's own; `SharedSummaries` frees by itself once the holders are gone.
 - **Accept:**
-  - [ ] the model's close transition, its scenarios and the conformance driver, landed before or with the code
-  - [ ] a view whose root is deleted is closed: its own summaries are freed and those another view holds are kept (test)
-  - [ ] a view pinned by a request is not closed until the request finishes (test)
-  - [ ] a worktree recreated at the same path answers from its new content, never from the old view (test)
-  - [ ] the daemon's RSS after N create, open and delete cycles is flat: measured on medium, before and after
-- **Impact:** memory of a long-lived daemon; `formal/views.qnt` gains a transition.
+  - [x] the model's close transition, its scenarios and the conformance driver, landed before or with the
+    code: `turnRoot` and `turnView` of `formal/views.qnt`, `NoStaleView`, `views-worktree-made-again`,
+    `views-worktree-replaced`, three broken controls in the model and two in the driver
+  - [x] a view whose root is deleted is closed: its own summaries are freed and those another view holds
+    are kept: `crates/jfl-application/tests/view_service.rs::should_free_a_deleted_view_when_nothing_asks_for_it`,
+    and with no request after it in a real daemon
+    `crates/jfl-composition/tests/daemon.rs::should_free_a_deleted_worktree_when_no_request_follows`
+  - [x] a view pinned by a request is not closed until the request finishes:
+    `should_keep_a_deleted_view_open_when_a_request_has_it_pinned`
+  - [x] a worktree recreated at the same path answers from its new content, never from the old view:
+    `should_open_afresh_when_a_worktree_is_made_again_at_its_path`, at any step of a running request or
+    cold index `should_answer_honestly_and_then_afresh_when_a_worktree_is_made_again_at_any_step_of_a_request`,
+    and in a real daemon
+    `should_answer_each_worktree_from_its_own_content_when_they_come_and_go_at_one_path`
+  - [x] the daemon's RSS after N create, open and delete cycles is flat: measured on medium, before and
+    after: 20.7 MiB kept per cycle before; after, between 131 and 142 MiB over 30 cycles (`doc/bench/README.md`)
+- **As built (2026-12-22):**
+  - **The trigger is a look at the root** (`SourceTree::root_seen`, `crates/jfl-application/src/root.rs`):
+    one or two `lstat`s, on the run loop's existing tick (2 s) for every open view and before each
+    request for its own. The tick sends one job for all of them and a later tick takes what it saw (a
+    deleted view is freed within about 4 s); the loop never waits for it and no second one starts, so a
+    hanging mount keeps one of the pool's four threads, and only requests close views meanwhile. Not the watch's events alone: a deletion is raised only once no process stands in
+    the directory, a parent moved away raises nothing, and nobody takes a view's hints while nobody asks.
+    The watch does say when its root went (it is a lost watch now, no longer an unnamed change).
+  - **Gone is proven.** The root is gone when the mount it was on is still there and shows no directory,
+    another one (device, inode and birth time: ext4 reuses the inode at once) or one without a
+    `.git`. Unmounted, refused, failed or silent, the view stays. Another filesystem showing a worktree there
+    is a lost watch: the view takes the directory there now and reads it again.
+  - **Where no birth time is kept** (ext4 and ext2 with 128-byte inodes) a directory made again may look the
+    same, stats of its files included. Its deletion was heard, so the watch is lost, and the rescan
+    after one there trusts no stat.
+  - A root moved away and replaced is closed and opened by the next request, complete at once; so is one
+    whose `.git` names another repository.
+  - **No cap and no idle close** (plan §5.9): what remains open is what exists and was asked about.
+  - A view in use is refused, not queued: the daemon answers one request at a time, so nothing is in
+    use on a tick.
+  - The parent learns of a nested root's going from its own stat of that `.git` (LSP-10); a close tells it
+    nothing.
+  - **No cookie into a worktree being deleted:** a file made between a deleting tool's last listing and its
+    `rmdir` fails the deletion with "Directory not empty". `write_cookie` looks for the root's `.git`
+    first, which is gone by then. `git worktree remove --force` of a three-file worktree under constant
+    requests failed 27 times in 500 without the look and 0 in 500 with it (2026-12-22).
+- **Impact:** memory of a long-lived daemon; `formal/views.qnt` gains two transitions; one `lstat` or two
+  beside each request's resolve.
 
 #### IDX-31: A stat audit for changes no event told of
 - **Depends on:** LSP-10, LSP-06 (after M1). **Model:** deep. **Size:** S. **Parallel with:** any.
@@ -4437,9 +4475,9 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
     4 CPUs beside other builds; 102 runs, six at a time (load average 22 to 37, 20 to 44 s each), none failed.
   - **Long runs:** 50 seeds of 150 bursts, quiet (224 s, 7,500 complete answers) and with the second thread
     (778 s, 34,252): none wrong, none stuck.
-  - **Switched off, one constant each in `changes.rs`:** a `.gitignore` that is a link
-    (`LINKED_IGNORE_FILES`, IDX-41), and asking a worktree made again at a path another had
-    (`ASK_PATHS_USED_AGAIN`, IDX-30). Whoever lands those turns them on; the plans stay the same.
+  - **Switched off, a constant in `changes.rs`:** a `.gitignore` that is a link (`LINKED_IGNORE_FILES`,
+    IDX-41). Whoever lands that turns it on; the plans stay the same. Asking a worktree made again at a
+    path another had (`ASK_PATHS_USED_AGAIN`) is on since IDX-30.
 - **Accept:**
   - [x] the fixed seeds pass in `check` within a budget stated here (20 s on 4 CPUs), and the recipe runs at least 50 seeds of 150 bursts
   - [x] three planted defects of LSP-10 (an uncovered directory not asked, links kept in the hint filter, the unheard stats skipped) each fail it: seeds 45, 2 and 1 of the fixed ones, five runs of five

@@ -170,6 +170,14 @@ pub struct Roots {
 }
 
 impl Roots {
+    /// Drops the entry of `root`, a worktree that is gone.
+    ///
+    /// Pinned by: `resolve::tests::should_hold_nothing_of_a_root_when_it_is_forgotten`.
+    pub fn forget(&self, root: &Path) {
+        let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
+        cache.remove(root);
+    }
+
     /// The innermost worktree holding `path`, or `None`.
     pub fn resolve<E: EnvSource>(
         &self,
@@ -408,6 +416,29 @@ pub fn uri(path: &Path) -> Result<FileUri, RepoProbeError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn should_hold_nothing_of_a_root_when_it_is_forgotten() {
+        // given
+        let roots = Roots::default();
+        let key = GitKey {
+            marker: GitMarker::Dir,
+            own: (1, 2, None),
+            target: None,
+        };
+        let entry = || Entry::Decided(Err(RepoProbeError::NotAWorktree));
+        for root in ["/w/kept", "/w/gone"] {
+            let mut cache = roots.cache.lock().unwrap();
+            cache.insert(PathBuf::from(root), (key, entry()));
+        }
+
+        // when
+        roots.forget(Path::new("/w/gone"));
+
+        // then
+        let cache = roots.cache.lock().unwrap();
+        assert_eq!(cache.keys().collect::<Vec<_>>(), [Path::new("/w/kept")]);
+    }
 
     #[test]
     fn should_ask_again_on_a_doubling_schedule_when_failures_repeat() {

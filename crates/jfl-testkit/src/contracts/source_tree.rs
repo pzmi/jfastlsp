@@ -16,6 +16,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
+use jfl_application::RootFate;
 use jfl_application::source_tree::{
     Exclusion, FileStat, FsKind, Hint, Hints, Links, ListMode, Listing, RescanReason, Skipped,
     SourceTree, SourceTreeError, UnlistedReason, cookie_name,
@@ -110,7 +111,7 @@ pub fn check<F: Factory>(factory: &F) -> Vec<Violation> {
 
 /// Runs every case, waiting at most `hint_deadline` for each awaited hint.
 pub fn check_with<F: Factory>(factory: &F, hint_deadline: Duration) -> Vec<Violation> {
-    let cases: [(&'static str, Run<F>); 31] = [
+    let cases: [(&'static str, Run<F>); 33] = [
         ("lists_java_files_once", Run::Plain(lists_java_files_once)),
         (
             "counts_other_jvm_sources",
@@ -172,6 +173,10 @@ pub fn check_with<F: Factory>(factory: &F, hint_deadline: Duration) -> Vec<Viola
             Run::Plain(reaches_nothing_through_a_link),
         ),
         (
+            "tells_a_root_from_the_next_at_its_path",
+            Run::Plain(tells_a_root_from_the_next_at_its_path),
+        ),
+        (
             "lists_the_directories_it_reads",
             Run::Plain(lists_the_directories_it_reads),
         ),
@@ -194,6 +199,10 @@ pub fn check_with<F: Factory>(factory: &F, hint_deadline: Duration) -> Vec<Viola
         (
             "cookie_follows_earlier_changes",
             Run::Hints(cookie_follows_earlier_changes),
+        ),
+        (
+            "writes_no_cookie_without_a_git_entry",
+            Run::Plain(writes_no_cookie_without_a_git_entry),
         ),
         (
             "cookie_follows_earlier_changes_when_settled",
@@ -939,6 +948,53 @@ fn reaches_nothing_through_a_link<F: Factory>(factory: &F, _: Duration) -> Resul
     }
 }
 
+/// A root is the same while it stands, whatever changes in it, and moved away and back; it is gone
+/// once deleted, moved, made again at once (when its inode may be the old one), replaced by a link,
+/// or left without its `.git`.
+fn tells_a_root_from_the_next_at_its_path<F: Factory>(
+    factory: &F,
+    _: Duration,
+) -> Result<(), String> {
+    let fx = factory.fixture(ROOMY)?;
+    let make = || {
+        fx.write("w/.git", b"gitdir: x")
+            .and_then(|()| fx.write("w/A.java", b"class A {}"))
+    };
+    let root = fx.root().join(&rel("w")?).map_err(|e| format!("{e:?}"))?;
+    let look = |when: &str| {
+        let seen = block_on(fx.tree().root_seen(&root))
+            .map_err(|e| format!("{when}: {e}, want an answer"))?;
+        let both = block_on(fx.tree().roots_seen(vec![root.clone(), root.clone()]));
+        if both == [Ok(seen), Ok(seen)] {
+            Ok(seen)
+        } else {
+            Err(format!("{when}: together {both:?}, alone {seen:?}"))
+        }
+    };
+    make()?;
+    let was = look("made")?;
+    let expect = |when: &str, want: RootFate| match was.fate(&look(when)?) {
+        fate if fate == want => Ok(()),
+        fate => Err(format!("{when}: {fate:?}, want {want:?}")),
+    };
+    fx.write("w/B.java", b"class B {}")?;
+    fx.remove("w/A.java")?;
+    expect("files changed", RootFate::Same)?;
+    fx.rename("w", "elsewhere")?;
+    expect("moved away", RootFate::Gone)?;
+    fx.rename("elsewhere", "w")?;
+    expect("moved back", RootFate::Same)?;
+    fx.remove("w/.git")?;
+    expect("its .git removed", RootFate::Gone)?;
+    fx.remove("w")?;
+    expect("deleted", RootFate::Gone)?;
+    make()?;
+    expect("made again", RootFate::Gone)?;
+    fx.rename("w", "elsewhere")?;
+    fx.link_inside("w", "elsewhere")?;
+    expect("replaced by a link", RootFate::Gone)
+}
+
 /// Every directory read, an empty one too, and none the rules or an ignore file leave out.
 fn lists_the_directories_it_reads<F: Factory>(factory: &F, _: Duration) -> Result<(), String> {
     let fx = factory.fixture(ROOMY)?;
@@ -1109,6 +1165,7 @@ fn cookie_follows_earlier_changes<F: Factory>(
     take: Take,
 ) -> Result<(), String> {
     let fx = factory.fixture(ROOMY)?;
+    fx.write(".git", b"gitdir: x")?;
     let mut watch = block_on(fx.tree().watch(fx.root())).map_err(|e| format!("watch: {e}"))?;
     fx.write("w/A.java", b"class A {}")?;
     let name = cookie_name("contract", 7, 0).ok_or("no cookie name")?;
@@ -1142,6 +1199,23 @@ fn cookie_follows_earlier_changes<F: Factory>(
     }
 }
 
+/// No cookie is written into a root whose `.git` is gone: a worktree being deleted, whose last
+/// `rmdir` a file made then would fail.
+fn writes_no_cookie_without_a_git_entry<F: Factory>(
+    factory: &F,
+    _: Duration,
+) -> Result<(), String> {
+    let fx = factory.fixture(ROOMY)?;
+    fx.write("w/A.java", b"class A {}")?;
+    let name = cookie_name("contract", 9, 0).ok_or("no cookie name")?;
+    match block_on(fx.tree().write_cookie(fx.root(), &name)) {
+        Err(SourceTreeError::NotFound) => {}
+        written => return Err(format!("no .git: {written:?}")),
+    }
+    fx.write(".git", b"gitdir: x")?;
+    block_on(fx.tree().write_cookie(fx.root(), &name)).map_err(|e| format!("a .git: {e}"))
+}
+
 /// The strict form of [`cookie_follows_earlier_changes`], the one case an always-rescan watch
 /// fails: once the watch has settled, a change and then a cookie are each hinted by name, the
 /// cookie after the change, and no rescan comes.
@@ -1159,6 +1233,7 @@ fn cookie_follows_earlier_changes_when_settled<F: Factory>(
     take: Take,
 ) -> Result<(), String> {
     let fx = factory.fixture(ROOMY)?;
+    fx.write(".git", b"gitdir: x")?;
     let mut watch = block_on(fx.tree().watch(fx.root())).map_err(|e| format!("watch: {e}"))?;
     fx.write("Settle.java", b"class Settle {}")?;
     let (seen, ok) = hints_until(
@@ -1209,10 +1284,10 @@ mod tests {
     use std::collections::HashMap;
     use std::sync::Mutex;
 
-    use jfl_application::source_tree::{ReadBytes, Rescan, RescanReasons, is_cookie};
-
     use super::*;
     use crate::fakes::source_tree::{FakeSourceTree, FakeWatch};
+    use jfl_application::RootSeen;
+    use jfl_application::source_tree::{ReadBytes, Rescan, RescanReasons, RootsSeen, is_cookie};
 
     const FAST: Duration = Duration::from_millis(50);
 
@@ -1349,6 +1424,12 @@ mod tests {
             }
         };
         (cookie) => {
+            async fn root_seen(&self, root: &FileUri) -> Result<RootSeen, SourceTreeError> {
+                self.0.root_seen(root).await
+            }
+            fn roots_seen(&self, roots: Vec<FileUri>) -> RootsSeen {
+                self.0.roots_seen(roots)
+            }
             async fn filesystem(&self, root: &FileUri) -> Result<FsKind, SourceTreeError> {
                 self.0.filesystem(root).await
             }
@@ -1467,6 +1548,49 @@ mod tests {
             }
         }
     });
+
+    /// Tells no directory from the next one at its path.
+    struct RootByPath(FakeSourceTree);
+
+    impl Wrap for RootByPath {
+        fn wrap(fake: FakeSourceTree) -> Self {
+            Self(fake)
+        }
+    }
+
+    impl SourceTree for RootByPath {
+        delegate!(list);
+        delegate!(read);
+        delegate!(stat);
+        delegate!(watch);
+        async fn root_seen(&self, root: &FileUri) -> Result<RootSeen, SourceTreeError> {
+            let mut seen = self.0.root_seen(root).await?;
+            if let Some(dir) = seen.dir.as_mut() {
+                (dir.inode, dir.born) = (0, None);
+            }
+            Ok(seen)
+        }
+        fn roots_seen(&self, roots: Vec<FileUri>) -> RootsSeen {
+            let tree = Self(self.0.clone());
+            Box::pin(async move {
+                let mut seen = Vec::new();
+                for root in &roots {
+                    seen.push(tree.root_seen(root).await);
+                }
+                seen
+            })
+        }
+        async fn filesystem(&self, root: &FileUri) -> Result<FsKind, SourceTreeError> {
+            self.0.filesystem(root).await
+        }
+        async fn write_cookie(
+            &self,
+            root: &FileUri,
+            name: &RelPath,
+        ) -> Result<(), SourceTreeError> {
+            self.0.write_cookie(root, name).await
+        }
+    }
 
     /// Caches the first stat of each path.
     struct StaleStat(FakeSourceTree, Mutex<HashMap<String, FileStat>>);
@@ -1917,6 +2041,12 @@ mod tests {
                 takes: 0,
             })
         }
+        async fn root_seen(&self, root: &FileUri) -> Result<RootSeen, SourceTreeError> {
+            self.fake.root_seen(root).await
+        }
+        fn roots_seen(&self, roots: Vec<FileUri>) -> RootsSeen {
+            self.fake.roots_seen(roots)
+        }
         async fn filesystem(&self, root: &FileUri) -> Result<FsKind, SourceTreeError> {
             self.fake.filesystem(root).await
         }
@@ -2125,8 +2255,10 @@ mod tests {
         assert_eq!(
             failed,
             [
+                "tells_a_root_from_the_next_at_its_path",
                 "reports_a_local_filesystem",
                 "cookie_follows_earlier_changes",
+                "writes_no_cookie_without_a_git_entry",
                 "cookie_follows_earlier_changes_when_settled"
             ]
         );
@@ -2268,6 +2400,18 @@ mod tests {
 
         // then
         assert_eq!(failed, ["prefetch_is_only_a_hint"]);
+    }
+
+    #[test]
+    fn should_fail_the_root_case_when_a_directory_is_known_by_its_path_alone() {
+        // given
+        let suite_on_broken = || run::<RootByPath>();
+
+        // when
+        let failed = suite_on_broken();
+
+        // then
+        assert_eq!(failed, ["tells_a_root_from_the_next_at_its_path"]);
     }
 
     #[test]

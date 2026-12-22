@@ -19,7 +19,7 @@
 //! Every type of the observation, nested ones included, has `deny_unknown_fields` and a derived
 //! `PartialEq` (IDX-09's obligation 9), so the comparison covers the whole model state.
 //!
-//! Six negative controls, each diverging where its fault first shows (the first two: plan
+//! Eight negative controls, each diverging where its fault first shows (the first two: plan
 //! §7.1, publishing before the last summary is stored):
 //!
 //! - [`control`], the registered one: the registry is shown a store that lags the observed one
@@ -49,6 +49,19 @@
 //!   takes the watched view for unchanged; the registry's cookie is back where the model's is
 //!   queued: step 1 (`requestStart`) of `views-request-on-a-view`. Pinned by
 //!   tests/replay.rs::should_diverge_at_the_start_when_the_views_control_writes_no_cookie.
+//! - [`control_keeping_the_old_view`] (IDX-30): a worktree's view is not closed when its directory
+//!   went; the registry still holds it where the model's is closed: step 7 (`turnView`) of
+//!   `views-worktree-made-again`. Pinned by
+//!   tests/replay.rs::should_diverge_at_the_close_when_the_views_control_keeps_the_old_view.
+//! - [`control_closing_at_once`] (IDX-30): the view is closed as soon as its directory goes, though a
+//!   request waits on it; the registry's guard refuses it (`InUse`): step 2 (`turnRoot`) of the
+//!   same trace. Pinned by
+//!   tests/replay.rs::should_diverge_at_the_removal_when_the_views_control_closes_at_once.
+//!
+//! **Which directory a view was opened on** (IDX-30) is the driver's record, as it is the view
+//! service's and not the registry's: the driver refuses to start a request on a view of another
+//! directory, or to watch for it again, as the service does, and a cookie written into another
+//! directory is lost.
 //!
 //! A mount change (IDX-22) is the scripted watcher's: the path changes silently, the watch's
 //! mount table is marked changed, and no event of that view is delivered until `mountNoticed`,
@@ -73,6 +86,8 @@ use crate::replay::Replayer;
 
 /// The model's worktrees: `n` is a linked worktree nested in `m` at `m/.claude/worktrees/n`.
 const VIEWS: [(&str, &str); 2] = [("m", "/w/m"), ("n", "/w/m/.claude/worktrees/n")];
+/// The worktree that is deleted and made again (IDX-30).
+const LINKED: &str = "n";
 /// The model's files, each with its innermost worktree.
 const PATHS: [(&str, &str); 3] = [("m/A", "m"), ("m/B", "m"), ("n/A", "n")];
 /// The model's requests.
@@ -140,6 +155,9 @@ pub struct Tree {
     pub heads: BTreeMap<String, i64>,
     /// Each worktree's index.
     pub git_indexes: BTreeMap<String, i64>,
+    /// The directory at the linked worktree's root (IDX-30): which of those made there it is, from 1,
+    /// negative once it is gone.
+    pub linked_root: i64,
 }
 
 /// One queued watcher event: a file's or `m/.git`'s (`path`), or a request's cookie (`req`).
@@ -213,6 +231,8 @@ pub struct BuildObs {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct ViewObs {
+    /// The driver's record: the directory it was opened on; 0 for a closed view.
+    pub root: i64,
     /// Delivered file events no build has taken.
     pub dirty: BTreeSet<String>,
     /// A full reconcile is due.
@@ -254,6 +274,8 @@ pub struct RequestObs {
     pub path: String,
     /// The view it was bound to.
     pub view: String,
+    /// The driver's record: that view was of another directory than the one at its root (IDX-30).
+    pub stale: bool,
     /// The first generation it may pin.
     pub need_gen: i64,
     /// `none`, `queued`, `delivered` or `lost`.
@@ -332,6 +354,7 @@ pub struct ViewsState {
 /// The driver's records of one request.
 #[derive(Debug, Clone, Default)]
 struct Records {
+    stale: bool,
     history: BTreeSet<Index>,
     sync_disk: Index,
     sync_head: i64,
@@ -382,6 +405,10 @@ enum Fault {
     MountsOnlyAtOpen,
     /// A request on a view writes no cookie: its cookie is taken as back at once (LSP-10).
     ViewRequestWithoutCookie,
+    /// A view whose directory went is not closed (IDX-30).
+    KeepOldView,
+    /// A view is closed as soon as its directory goes, whatever uses it (IDX-30).
+    CloseAtOnce,
 }
 
 type Registry = ViewRegistry<Disk, GitVer, Summary>;
@@ -393,6 +420,10 @@ pub struct ViewsDriver {
     tree: Tree,
     watcher: Watcher,
     watching: BTreeSet<String>,
+    /// The directory each open view was opened on.
+    opened_on: BTreeMap<String, i64>,
+    /// What a closed view last published, which the model keeps in its record.
+    closed: BTreeMap<String, ViewObs>,
     store: Store,
     records: BTreeMap<String, Records>,
     needs: BTreeMap<String, (Index, i64)>,
@@ -474,6 +505,7 @@ impl ViewsDriver {
                 files: Index::new(),
                 heads: BTreeMap::new(),
                 git_indexes: BTreeMap::new(),
+                linked_root: 1,
             },
             watcher: Watcher {
                 events: BTreeSet::new(),
@@ -481,6 +513,8 @@ impl ViewsDriver {
                 mount_changed: BTreeSet::new(),
             },
             watching: BTreeSet::new(),
+            opened_on: BTreeMap::new(),
+            closed: BTreeMap::new(),
             store: Store::default(),
             records: BTreeMap::new(),
             needs: BTreeMap::new(),
@@ -514,10 +548,15 @@ impl ViewsDriver {
             .collect()
     }
 
+    /// Whether the view is open and of the directory at its root now.
+    fn current(&self, view: &str) -> bool {
+        view != LINKED || self.opened_on.get(view) == Some(&self.tree.linked_root)
+    }
+
     /// Queues the events of one stimulus in `view`'s watcher, after every queued one, while its
-    /// watch is up: each at `nextSeq` plus its rank, and `nextSeq` moves on by 4.
+    /// watch is up and on the directory at its root: each at `nextSeq` plus its rank, and `nextSeq` moves on by 4.
     fn raise(&mut self, view: &str, paths: &[&str]) {
-        if !self.watching.contains(view) {
+        if !self.watching.contains(view) || !self.current(view) {
             return;
         }
         let rank = |p: &str| match p {
@@ -589,26 +628,109 @@ impl ViewsDriver {
         for (view, _) in VIEWS {
             self.tree.heads.insert(view.to_owned(), 1);
             self.tree.git_indexes.insert(view.to_owned(), 1);
-            self.watching.insert(view.to_owned());
-            self.needs.insert(view.to_owned(), (Index::new(), 0));
-            let mut files = Vec::new();
-            for (path, owner) in PATHS {
-                if owner == view {
-                    let key = Summary {
-                        path: path.to_owned(),
-                        ver: 1,
-                    };
-                    files.push((rel_of(path)?, one.clone(), key));
-                }
-            }
-            self.registry
-                .open(root_of(view)?, true, self.git(view), files)
-                .map_err(|e| e.to_string())?;
+            self.open(view)?;
         }
         for (name, _) in REQS {
             self.records.insert(name.to_owned(), Records::default());
         }
         Ok(())
+    }
+
+    /// The view of the directory at `view`'s root opens: watched, every file summarised and stored,
+    /// generation 1 published.
+    fn open(&mut self, view: &str) -> Result<(), String> {
+        let mut files = Vec::new();
+        for (path, disk) in self.restrict(view) {
+            let key = Summary {
+                path: path.clone(),
+                ver: disk.ver,
+            };
+            self.store.0.insert(key.clone());
+            files.push((rel_of(&path)?, disk, key));
+        }
+        self.registry
+            .open(root_of(view)?, true, self.git(view), files)
+            .map_err(|e| e.to_string())?;
+        self.watching.insert(view.to_owned());
+        self.needs.insert(view.to_owned(), (Index::new(), 0));
+        let dir = if view == LINKED {
+            self.tree.linked_root
+        } else {
+            1
+        };
+        self.opened_on.insert(view.to_owned(), dir);
+        self.closed.remove(view);
+        Ok(())
+    }
+
+    fn close(&mut self, view: &str) -> Result<(), StepError> {
+        if self.fault == Fault::KeepOldView {
+            return Ok(());
+        }
+        let root = root_of(view).map_err(StepError::Harness)?;
+        let last = self
+            .registry
+            .view(&root)
+            .map(|v| Self::closed_obs(&root, v));
+        self.registry.close(&root).map_err(refused)?;
+        self.closed.extend(last.map(|last| (view.to_owned(), last)));
+        self.watching.remove(view);
+        self.rewatched.remove(view);
+        self.opened_on.remove(view);
+        self.watcher.events.retain(|e| e.view != view);
+        self.watcher.mount_changed.remove(view);
+        self.needs.insert(view.to_owned(), (Index::new(), 0));
+        Ok(())
+    }
+
+    /// The linked worktree is deleted, or `moved` away; or, gone, made again in another directory.
+    /// Each of its files is a new version, absent or there.
+    fn turn_root(&mut self, moved: bool) -> Result<(), StepError> {
+        let goes = self.tree.linked_root > 0;
+        let mut files = Vec::new();
+        for (path, owner) in PATHS {
+            if owner == LINKED
+                && let Some(file) = self.tree.files.get_mut(path)
+            {
+                file.ver = file.ver.saturating_add(1);
+                file.present = !goes;
+                file.stat = file.ver;
+                file.recent = true;
+                files.push(path);
+            }
+        }
+        if goes && !moved {
+            self.raise(LINKED, &files);
+        }
+        self.tree.linked_root = if goes {
+            self.tree.linked_root.saturating_neg()
+        } else {
+            1_i64.saturating_sub(self.tree.linked_root)
+        };
+        self.record_history();
+        if goes && self.fault == Fault::CloseAtOnce {
+            return self.close(LINKED);
+        }
+        Ok(())
+    }
+
+    /// The view closes, or, closed, opens on the directory at its root.
+    fn turn_view(&mut self) -> Result<(), StepError> {
+        if self.opened_on.contains_key(LINKED) {
+            self.close(LINKED)
+        } else {
+            self.open(LINKED).map_err(StepError::Harness)
+        }
+    }
+
+    /// Refused on a view that is not of the directory at its root, as the view service closes it
+    /// first.
+    fn only_current(&self, view: &str) -> Result<(), StepError> {
+        if self.current(view) {
+            Ok(())
+        } else {
+            Err(refused("the view is of another directory"))
+        }
     }
 
     fn write(&mut self, path: &str, racy: bool, present: bool) -> Result<(), String> {
@@ -860,6 +982,7 @@ impl ViewsDriver {
             .bind(&file)
             .map(|(root, _)| view_name(root))
             .ok_or_else(|| refused("the path is under no view"))?;
+        self.only_current(&view)?;
         let disk = self.file(path).map_err(StepError::Harness)?;
         let git = self.git(&view);
         let started = self
@@ -877,6 +1000,7 @@ impl ViewsDriver {
         id: RequestId,
         view: &str,
     ) -> Result<(), StepError> {
+        self.only_current(view)?;
         let root = root_of(view).map_err(StepError::Harness)?;
         let git = self.git(view);
         let at = stamp(self.watcher.next_seq);
@@ -904,6 +1028,7 @@ impl ViewsDriver {
         self.records.insert(
             req.to_owned(),
             Records {
+                stale: !self.current(view),
                 history: BTreeSet::from([files.clone()]),
                 sync_disk: files,
                 sync_head: self.tree.heads.get(view).copied().unwrap_or_default(),
@@ -1007,6 +1132,8 @@ impl ViewsDriver {
                 self.git_moved(&view()?, false);
                 Ok(())
             }
+            "turnRoot" => self.turn_root(flag("moved")?),
+            "turnView" => self.turn_view(),
             "deliver" => self.deliver(flag("keep")?),
             "dropEvent" => {
                 let seq = step
@@ -1023,6 +1150,7 @@ impl ViewsDriver {
             }
             "watchRestored" => {
                 let view = view()?;
+                self.only_current(&view)?;
                 self.watching.insert(view.clone());
                 self.rewatched.insert(view.clone());
                 let root = root_of(&view).map_err(StepError::Harness)?;
@@ -1054,7 +1182,9 @@ impl ViewsDriver {
                         | Fault::PartWithoutNeeded
                         | Fault::RescanLeavingNeeded
                         | Fault::MountsOnlyAtOpen
-                        | Fault::ViewRequestWithoutCookie => None,
+                        | Fault::ViewRequestWithoutCookie
+                        | Fault::KeepOldView
+                        | Fault::CloseAtOnce => None,
                     },
                 };
                 self.registry
@@ -1077,8 +1207,12 @@ impl ViewsDriver {
                     .registry
                     .request_recookie(id, stamp(self.watcher.next_seq))
                     .map_err(refused)?;
-                self.queue_cookie(&view_name(&root), &name);
-                Ok(())
+                let view = view_name(&root);
+                if self.current(&view) {
+                    self.queue_cookie(&view, &name);
+                    return Ok(());
+                }
+                self.registry.cookie_lost(id).map_err(refused)
             }
             "requestPin" => {
                 let (name, id) = req()?;
@@ -1126,7 +1260,36 @@ impl ViewsDriver {
         (files, read)
     }
 
-    fn view_obs(root: &FileUri, view: &ViewState<Disk, GitVer, Summary>) -> ViewObs {
+    /// The model's `closed` of `view`: nothing but what it last published.
+    fn closed_obs(root: &FileUri, view: &ViewState<Disk, GitVer, Summary>) -> ViewObs {
+        ViewObs {
+            dirty: BTreeSet::new(),
+            rescan: false,
+            watched: false,
+            certain: false,
+            build: Self::idle_build(),
+            ..Self::view_obs(root, 0, view)
+        }
+    }
+
+    fn idle_build() -> BuildObs {
+        BuildObs {
+            active: false,
+            head: 0,
+            git_index: 0,
+            index: Index::new(),
+            read_at: BTreeMap::new(),
+            pending: BTreeSet::new(),
+            certifies: false,
+            sync_epoch: -1,
+        }
+    }
+
+    fn view_obs(
+        root: &FileUri,
+        opened_on: i64,
+        view: &ViewState<Disk, GitVer, Summary>,
+    ) -> ViewObs {
         let (index, read) = Self::index_obs(root, &view.published.index);
         let build = match &view.build {
             Some(b) => {
@@ -1142,18 +1305,10 @@ impl ViewsDriver {
                     sync_epoch: b.serves_sync.map_or(-1, int),
                 }
             }
-            None => BuildObs {
-                active: false,
-                head: 0,
-                git_index: 0,
-                index: Index::new(),
-                read_at: BTreeMap::new(),
-                pending: BTreeSet::new(),
-                certifies: false,
-                sync_epoch: -1,
-            },
+            None => Self::idle_build(),
         };
         ViewObs {
+            root: opened_on,
             dirty: view.dirty.iter().map(|p| model_path(root, p)).collect(),
             rescan: view.rescan,
             watched: view.watched,
@@ -1177,6 +1332,7 @@ impl ViewsDriver {
                 phase: "idle".to_owned(),
                 path: String::new(),
                 view: String::new(),
+                stale: records.stale,
                 need_gen: 0,
                 cookie: "none".to_owned(),
                 cookie_seq: -1,
@@ -1229,6 +1385,7 @@ impl ViewsDriver {
                 .as_ref()
                 .map_or_else(|| view_name(&r.view), |p| model_path(&r.view, p)),
             view: view_name(&r.view),
+            stale: records.stale,
             need_gen: int(r.need.0),
             cookie: cookie.to_owned(),
             cookie_seq: int(r.cookie_at.0),
@@ -1264,12 +1421,17 @@ impl Driver for ViewsDriver {
         let mut syncs = BTreeMap::new();
         for (name, _) in VIEWS {
             let Ok(root) = root_of(name) else { continue };
-            let Some(view) = self.registry.view(&root) else {
+            // Before `init` the driver holds nothing; after it, a view it lacks is closed.
+            let Some((need, need_head)) = self.needs.get(name).cloned() else {
                 continue;
             };
-            views.insert(name.to_owned(), Self::view_obs(&root, view));
-            let (need, need_head) = self.needs.get(name).cloned().unwrap_or_default();
-            let phase = match view.sync.phase {
+            let view = self.registry.view(&root);
+            let opened_on = self.opened_on.get(name).copied().unwrap_or_default();
+            let open = view.map(|v| Self::view_obs(&root, opened_on, v));
+            let obs = open.or_else(|| self.closed.get(name).cloned());
+            views.extend(obs.map(|obs| (name.to_owned(), obs)));
+            let sync = view.map(|v| v.sync).unwrap_or_default();
+            let phase = match sync.phase {
                 SyncPhase::Idle => "idle",
                 SyncPhase::Waiting => "waiting",
                 SyncPhase::Done => "done",
@@ -1278,8 +1440,8 @@ impl Driver for ViewsDriver {
                 name.to_owned(),
                 SyncObs {
                     phase: phase.to_owned(),
-                    epoch: int(view.sync.epoch),
-                    scanned: view.sync.scanned,
+                    epoch: int(sync.epoch),
+                    scanned: sync.scanned,
                     need,
                     need_head,
                 },
@@ -1347,4 +1509,16 @@ pub fn control_missing_the_remount() -> Replayer {
 /// at that `requestStart`.
 pub fn control_view_request_without_cookie() -> Replayer {
     Replayer::new(ViewsDriver::new(Fault::ViewRequestWithoutCookie))
+}
+
+/// The seventh control (IDX-30): a view whose directory went stays open, as the daemon left it before;
+/// it diverges at the model's `turnView`.
+pub fn control_keeping_the_old_view() -> Replayer {
+    Replayer::new(ViewsDriver::new(Fault::KeepOldView))
+}
+
+/// The eighth control (IDX-30): a view is closed as soon as its directory goes, though a request
+/// waits on it; the registry's guard refuses it (`InUse`), so it diverges at that `turnRoot`.
+pub fn control_closing_at_once() -> Replayer {
+    Replayer::new(ViewsDriver::new(Fault::CloseAtOnce))
 }

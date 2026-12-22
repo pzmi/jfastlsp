@@ -36,6 +36,7 @@ pub mod languages;
 pub mod queries;
 pub mod repo_probe;
 pub mod resolver;
+pub mod root;
 pub mod scope_facts;
 pub mod shared_index;
 pub mod shared_summaries;
@@ -59,6 +60,7 @@ pub use repo_probe::{
     RepoProbeError, StatRecord, TrackedFiles, Worktree, WorktreeKind,
 };
 pub use resolver::{FileFacts, NameResolver, NameResolvers, Reach};
+pub use root::{DirId, RootFate, RootSeen};
 pub use scope_facts::SiteSyntax;
 pub use shared_index::SharedIndex;
 pub use shared_summaries::SharedSummaries;

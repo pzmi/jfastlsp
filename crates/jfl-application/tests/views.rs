@@ -839,3 +839,71 @@ fn should_ask_for_a_rescan_when_a_request_on_an_untrusted_view_names_no_file() -
     }
     Ok(())
 }
+
+#[test]
+fn should_refuse_to_close_a_view_when_a_request_or_a_sync_uses_it() -> TestResult {
+    // given: a view with a request on it, and one with a sync
+    let (mut asked, _) = opened()?;
+    let r1 = RequestId(1);
+    asked
+        .request_start(r1, &file("A.java")?, &seen(10, 1, 100), &git(1), Stamp(0))
+        .map_err(err)?;
+    let (mut synced, store) = opened()?;
+    synced.sync_start(&root()?).map_err(err)?;
+
+    // when: closed at each step of both
+    let waiting = asked.close(&root()?);
+    asked.cookie_lost(r1).map_err(err)?;
+    asked.request_pin(r1, &git(1)).map_err(err)?;
+    let pinned = asked.close(&root()?);
+    asked.finish(r1).map_err(err)?;
+    let finished = asked.close(&root()?);
+    let syncing = synced.close(&root()?);
+    let unchanged = |p: &RelPath| match p.as_str() {
+        "A.java" => seen(10, 1, 100),
+        _ => seen(20, 2, 100),
+    };
+    synced
+        .reconcile_start(&root()?, None, unchanged, || git(1))
+        .map_err(err)?;
+    synced.publish(&root()?, &store).map_err(err)?;
+    synced.sync_done(&root()?).map_err(err)?;
+    let done = synced.close(&root()?);
+
+    // then
+    let in_use = || Err(ViewError::InUse);
+    assert_eq!([waiting, pinned, syncing], [in_use(), in_use(), in_use()]);
+    assert_eq!([finished, done], [Ok(()), Ok(())]);
+    assert_eq!(asked.close(&root()?), Err(ViewError::UnknownView));
+    Ok(())
+}
+
+#[test]
+fn should_start_from_generation_one_when_a_closed_view_is_opened_again() -> TestResult {
+    // given: a view past generation 1, with an event no build took
+    let (mut registry, store) = opened()?;
+    let event = Event::Git { view: root()? };
+    registry.deliver(event.clone()).map_err(err)?;
+    registry
+        .reconcile_start(&root()?, None, |_| seen(10, 1, 100), || git(1))
+        .map_err(err)?;
+    registry
+        .summarised(&root()?, &rel("B.java")?, seen(10, 1, 100), 2, Stamp(1))
+        .map_err(err)?;
+    registry.publish(&root()?, &store).map_err(err)?;
+    registry.deliver(event).map_err(err)?;
+
+    // when
+    registry.close(&root()?).map_err(err)?;
+    let unbound = registry.bind(&file("A.java")?).is_none();
+    let files = [(rel("C.java")?, seen(5, 9, 300), 7)];
+    registry.open(root()?, true, git(2), files).map_err(err)?;
+
+    // then
+    assert!(unbound);
+    let view = registry.view(&root()?).ok_or("no view")?;
+    assert_eq!(view.published.generation.0, 1);
+    assert_eq!(view.published.index.len(), 1);
+    assert!(view.certain && !view.rescan && view.dirty.is_empty());
+    Ok(())
+}

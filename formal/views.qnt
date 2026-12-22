@@ -3,8 +3,10 @@
 // arrive in order and can be duplicated or dropped (an overflow), and whose watches can be lost
 // and re-established; a filesystem mounted or unmounted inside a view, which raises no event and
 // which the watch notices only by its mount table (IDX-22); reconcile steps, atomic publish;
-// requests that stat, write a cookie, pin, read and finish; and `sync`. It is the contract the view registry of IDX-09 conforms to;
-// doc/formal-models.md states its stimuli, the observation the driver produces and the invariants.
+// requests that stat, write a cookie, pin, read and finish; `sync`; and a linked worktree deleted
+// or moved away and made again at its path, whose view is closed and opened afresh (IDX-30). It is
+// the contract the view registry of IDX-09 conforms to; doc/formal-models.md states its stimuli, the
+// observation the driver produces and the invariants.
 //
 // The design it fixes (ADR 0037, doc/formal-models.md):
 // - A view is one worktree root; a path belongs to its innermost enclosing worktree (plan §4.1,
@@ -23,6 +25,10 @@
 //   root. There is no file to stat, so the same evidence is all it has, and it asks for a full scan
 //   only when that evidence cannot come: HEAD or the index moved, or the view is unwatched or
 //   uncertain.
+// - A view is of the directory it was opened on, not of its path (IDX-30). Once that directory is no
+//   longer at the path the view is closed, but never while a request waits or is pinned on it or a
+//   sync waits; no request starts on it meanwhile; and a directory made there again is opened
+//   afresh, from generation 1.
 module views {
   // ---- The world: two worktrees, one nested inside the other, three files ----
 
@@ -31,6 +37,10 @@ module views {
   // of `n` sees them change; `m`'s live in `m/.git`, which `m`'s watcher covers.
   pure val PATHS: Set[str] = Set("m/A", "m/B", "n/A")
   pure val VIEWS: Set[str] = Set("m", "n")
+  // The worktree that is deleted and made again while the daemon runs (IDX-30): the linked one.
+  // The main one's removal takes `n` with it and shows nothing more.
+  pure val LINKED = "n"
+  pure val LINKED_PATHS: Set[str] = Set("n/A")
   pure val REQS: Set[str] = Set("r1", "r2")
   // A view's name is its root's path too: a request on it names no file (LSP-10).
   pure val ENCLOSING: str -> Set[str] = Map("m/A" -> Set("m"), "m/B" -> Set("m"), "n/A" -> Set("m", "n"),
@@ -45,6 +55,7 @@ module views {
   pure val MAX_VER = 6
   pure val MAX_HEAD = 3
   pure val MAX_GEN = 8
+  pure val MAX_ROOT = 3
 
   pure def innermost(p: str): str =
     ENCLOSING.get(p).fold("", (best, w) =>
@@ -65,8 +76,10 @@ module views {
   // within the tick of the file's last write), so no stat may prove the entry fresh.
   type Entry = { ver: int, present: bool, stat: int, recent: bool }
   type Index = str -> Entry
-  // The disk: files, and each worktree's HEAD and git index.
-  type Tree = { files: Index, heads: str -> int, gitIndexes: str -> int }
+  // The disk: files, each worktree's HEAD and git index, and the directory at the root of `LINKED`:
+  // those made there are numbered from 1 (a device, inode and birth time), and the number is negative
+  // once the last one is gone or is no worktree's root. `m`'s is always the first.
+  type Tree = { files: Index, heads: str -> int, gitIndexes: str -> int, linkedRoot: int }
   // One watcher event: a file's or git metadata's (`path`), or a request's cookie (`req`, with
   // path ""). Events are delivered in `seq` order: one inotify instance (or FSEvents stream)
   // delivers in order, which is what makes the cookie a barrier.
@@ -87,6 +100,7 @@ module views {
     syncEpoch: int,      // the sync whose rescan this is, or -1
   }
   type View = {
+    root: int,           // the directory it was opened on; 0: no view is open (`closed`)
     dirty: Set[str],     // delivered file events no build has taken yet
     rescan: bool,        // a full reconcile is due
     watched: bool,       // the watch is established
@@ -101,6 +115,7 @@ module views {
   type Request = {
     phase: str,          // idle, waiting, pinned, done
     path: str, view: str, // path: a file, or `view` when the request names none (LSP-10)
+    stale: bool,         // ghost: that view was of another directory than the one at its root
     needGen: int,        // the first generation it may pin: one a build started after its stat
     cookie: str,         // its latest cookie: none (no watch), queued, delivered, lost
     cookieSeq: int,      // that cookie's place on the clock
@@ -124,7 +139,7 @@ module views {
     syncEpoch: -1,
   }
   pure val IDLE_REQUEST: Request = {
-    phase: "idle", path: "", view: "", needGen: 0, cookie: "none", cookieSeq: -1, cookies: 0,
+    phase: "idle", path: "", view: "", stale: false, needGen: 0, cookie: "none", cookieSeq: -1, cookies: 0,
     history: Set(),
     syncDisk: NO_INDEX, syncHead: 0, syncGitIndex: 0,
     gen: 0, snap: NO_INDEX, snapHead: 0, snapGitIndex: 0,
@@ -153,6 +168,10 @@ module views {
     need.keys().forall(p => g.index.get(p).ver >= need.get(p).ver),
     g.head >= needHead,
   }
+  // The view closed: no view is open at its root. What it last published stays in the record, which
+  // nothing reads.
+  pure def closed(v: View): View = { ...v, root: 0, dirty: Set(), rescan: false, watched: false,
+    certain: false, build: IDLE_BUILD }
   // The events one stimulus raises in `view`'s watcher, after every queued one.
   pure def raise(w: Watcher, view: str, paths: Set[str]): Watcher = { ...w,
     events: w.events.union(paths.map(p => { seq: w.nextSeq + RANK.get(p), view: view, path: p, req: "" })),
@@ -170,9 +189,13 @@ module views {
   def phase(r: str): str = requests.get(r).phase
   def queued(w: str): Set[str] = watcher.events.filter(e => e.view == w and e.req == "").map(e => e.path)
   def cookieQueued(r: str): bool = watcher.events.exists(e => e.req == r)
-  // The events a disk change raises: only while the view's watch is up.
+  def linkedThere: bool = tree.linkedRoot > 0
+  // Whether the view is open and of the directory at its root now.
+  def current(w: str): bool = w != LINKED or views.get(LINKED).root == tree.linkedRoot
+  // The events a disk change raises: only while the view's watch is up, on the directory at the root
+  // now (a watch stays on the directory it was set on, wherever that goes).
   def raised(view: str, paths: Set[str]): Watcher =
-    if (views.get(view).watched) raise(watcher, view, paths) else watcher
+    if (views.get(view).watched and current(view)) raise(watcher, view, paths) else watcher
   // The ghost history: each waiting request records its view's files after a disk change.
   def recorded(files: Index): str -> Request = requests.keys().mapBy(id => {
     val r = requests.get(id)
@@ -182,19 +205,23 @@ module views {
   def gitRaised(view: str): Watcher =
     if (GIT_EVENT.get(view) == "") watcher else raised(view, Set(GIT_EVENT.get(view)))
 
+  // A view just opened on the directory `dir`: watched, then scanned, and generation 1 published.
+  pure def openedOn(w: str, dir: int, files: Index, h: int, i: int): View = {
+    root: dir, dirty: Set(), rescan: false, watched: true, certain: true, build: IDLE_BUILD,
+    published: { gen: 1, head: h, gitIndex: i, index: restrict(files, w),
+                 readAt: viewPaths(w).mapBy(_ => -1) },
+    prevGen: 0,
+  }
+
   // ---- Initial state: watch, then scan, then publish generation 1 of each view ----
 
   action init = {
     val files = PATHS.mapBy(_ => { ver: 1, present: true, stat: 1, recent: false })
     all {
-      tree' = { files: files, heads: VIEWS.mapBy(_ => 1), gitIndexes: VIEWS.mapBy(_ => 1) },
+      tree' = { files: files, heads: VIEWS.mapBy(_ => 1), gitIndexes: VIEWS.mapBy(_ => 1),
+                linkedRoot: 1 },
       watcher' = { events: Set(), nextSeq: 0, mountChanged: Set() },
-      views' = VIEWS.mapBy(w => {
-        dirty: Set(), rescan: false, watched: true, certain: true, build: IDLE_BUILD,
-        published: { gen: 1, head: 1, gitIndex: 1, index: restrict(files, w),
-                     readAt: viewPaths(w).mapBy(_ => -1) },
-        prevGen: 0,
-      }),
+      views' = VIEWS.mapBy(w => openedOn(w, 1, files, 1, 1)),
       store' = PATHS.map(p => { path: p, ver: 1 }),
       requests' = REQS.mapBy(_ => IDLE_REQUEST),
       syncs' = VIEWS.mapBy(_ => IDLE_SYNC),
@@ -248,7 +275,7 @@ module views {
       headOf(view) < MAX_HEAD,
       gitIndex(view) < MAX_HEAD + 2,
       viewPaths(view).forall(p => ver(p) < MAX_VER),
-      tree' = {
+      tree' = { ...tree,
         files: files,
         heads: tree.heads.set(view, headOf(view) + 1),
         gitIndexes: tree.gitIndexes.set(view, gitIndex(view) + 1),
@@ -274,6 +301,30 @@ module views {
     tree' = { ...tree, gitIndexes: tree.gitIndexes.set(view, gitIndex(view) + 1) },
     watcher' = gitRaised(view),
     views' = views, store' = store, requests' = requests, syncs' = syncs,
+  }
+
+  // A linked worktree goes or, once gone, is made again at its path (IDX-30). One action, since
+  // Apalache's time grows with each transition of the step.
+  // - It goes: deleted, its watch hearing each file go before it dies with the directory, or `moved`
+  //   away, which raises nothing for its files. Its HEAD and index stay in `m/.git/worktrees/n/`
+  //   until git prunes them, so a stat of them says nothing: the harder case. Its files may still be
+  //   written meanwhile, as where only the `.git` went, and no event tells of it.
+  // - It is made again, in a new directory: a view still open there is of the old one, and its
+  //   watch, if up, hears nothing of this.
+  action turnRoot(moved: bool): bool = {
+    val goes = linkedThere
+    val files = tree.files.keys().mapBy(p => if (LINKED_PATHS.contains(p))
+        { ver: ver(p) + 1, present: not(goes), stat: ver(p) + 1, recent: true }
+      else file(p))
+    all {
+      goes or tree.linkedRoot > 0 - MAX_ROOT,
+      LINKED_PATHS.forall(p => ver(p) < MAX_VER),
+      tree' = { ...tree, files: files,
+        linkedRoot: if (goes) 0 - tree.linkedRoot else 1 - tree.linkedRoot },
+      watcher' = if (goes and not(moved)) raised(LINKED, LINKED_PATHS) else watcher,
+      requests' = recorded(files),
+      views' = views, store' = store, syncs' = syncs,
+    }
   }
 
   // ---- The watcher ----
@@ -311,8 +362,8 @@ module views {
     all {
       lost != Set(),
       watcher' = { ...watcher, events: watcher.events.exclude(lost) },
-      views' = views.keys().mapBy(w => { ...views.get(w),
-        rescan: true, certain: false, build: { ...views.get(w).build, certifies: false } }),
+      views' = views.keys().mapBy(w => { ...views.get(w), rescan: views.get(w).root != 0,
+        certain: false, build: { ...views.get(w).build, certifies: false } }),
       requests' = requests.keys().mapBy(id =>
         if (lost.exists(e => e.req == id)) { ...requests.get(id), cookie: "lost" } else requests.get(id)),
       tree' = tree, store' = store, syncs' = syncs,
@@ -365,11 +416,42 @@ module views {
     tree' = tree, store' = store, requests' = requests, syncs' = syncs,
   }
 
-  // The watch is set up again: watch, then scan.
+  // The watch is set up again: watch, then scan. Only on the directory the view was opened on.
   action watchRestored(view: str): bool = all {
+    current(view),
     not(views.get(view).watched),
     views' = views.setBy(view, v => { ...v, watched: true, rescan: true }),
     tree' = tree, watcher' = watcher, store' = store, requests' = requests, syncs' = syncs,
+  }
+
+  // ---- Closing and opening a view (IDX-30) ----
+
+  // Whether anything still uses the view: a request that waits or is pinned on it, or a sync.
+  def inUse(view: str): bool = or {
+    REQS.exists(id => requests.get(id).view == view and Set("waiting", "pinned").contains(phase(id))),
+    syncs.get(view).phase == "waiting",
+  }
+
+  // The view's directory is no longer at its path (gone, or another is there): it closes, and
+  // everything it owns goes, the watch with its undelivered events and its sync among them. Never
+  // while in use. Closed, it opens on the directory at the path now, if one is there: watch, scan
+  // and publish generation 1, as `init` does; one step, as the registry sees it: what changes
+  // during the shell's open is an event of the watch that was up before the scan. One action, as
+  // `turnRoot` is.
+  action turnView: bool = {
+    val open = views.get(LINKED).root != 0
+    all {
+      not(current(LINKED)),
+      if (open) not(inUse(LINKED)) else linkedThere,
+      views' = views.set(LINKED, if (open) closed(views.get(LINKED))
+        else openedOn(LINKED, tree.linkedRoot, tree.files, headOf(LINKED), gitIndex(LINKED))),
+      store' = if (open) store
+        else store.union(LINKED_PATHS.map(p => { path: p, ver: ver(p) })),
+      watcher' = { ...watcher, events: watcher.events.filter(e => e.view != LINKED),
+        mountChanged: watcher.mountChanged.exclude(Set(LINKED)) },
+      syncs' = syncs.set(LINKED, IDLE_SYNC),
+      tree' = tree, requests' = requests,
+    }
   }
 
   // ---- Reconcile ----
@@ -497,6 +579,9 @@ module views {
   // dirty. The published generation may answer it while the view is watched and certain: every
   // change is then an event before the cookie, which `completeAt` waits for. When the watch is
   // down or lost events, no event need come, so a rescan is due and it waits for that build.
+  //
+  // Only on a view of the directory at the root now (IDX-30): the request looks first, and another
+  // directory's view is closed and this one's opened before it starts.
   action requestStart(req: str, path: str): bool = {
     val view = innermost(path)
     val v = views.get(view)
@@ -509,7 +594,9 @@ module views {
     all {
       phase(req) == "idle" or phase(req) == "done",
       not(cookieQueued(req)),
+      current(view),
       requests' = requests.set(req, { ...IDLE_REQUEST, phase: "waiting", path: path, view: view,
+        stale: not(current(view)),
         needGen: if (fileFresh and gitFresh) g.gen else g.gen + (if (v.build.active) 2 else 1),
         cookie: if (queue) "queued" else "none", cookieSeq: watcher.nextSeq,
         cookies: if (queue) 1 else 0, history: Set(restrict(tree.files, view)),
@@ -539,7 +626,9 @@ module views {
 
   // A second cookie, at the pin, when the published generation holds a summary read after the
   // first: its round trip makes the generation a snapshot of the disk at its write, or the
-  // answer is incomplete. At most two cookies per request.
+  // answer is incomplete. At most two cookies per request. When the view's directory is no longer
+  // at its path the cookie cannot be written there, or its event reaches no watch of this view: it
+  // is lost (the shell's deadline).
   action requestRecookie(req: str): bool = {
     val r = requests.get(req)
     val v = views.get(r.view)
@@ -549,9 +638,9 @@ module views {
       r.cookies < 2,
       v.watched,
       lateReads(r, v) != Set(),
-      requests' = requests.set(req, { ...r, cookie: "queued", cookieSeq: watcher.nextSeq,
-        cookies: r.cookies + 1 }),
-      watcher' = { ...watcher,
+      requests' = requests.set(req, { ...r, cookie: if (current(r.view)) "queued" else "lost",
+        cookieSeq: watcher.nextSeq, cookies: r.cookies + 1 }),
+      watcher' = if (not(current(r.view))) watcher else { ...watcher,
         events: watcher.events.union(Set({ seq: watcher.nextSeq, view: r.view, path: "", req: req })),
         nextSeq: watcher.nextSeq + 1,
       },
@@ -609,6 +698,7 @@ module views {
     val s = syncs.get(view)
     all {
       s.phase != "waiting",
+      views.get(view).root != 0,
       syncs' = syncs.set(view, { phase: "waiting", epoch: s.epoch + 1, scanned: false,
         need: restrict(tree.files, view), needHead: headOf(view) }),
       views' = views.setBy(view, v => { ...v, rescan: true }),
@@ -646,6 +736,7 @@ module views {
     nondet view = VIEWS.oneOf() checkout(view),
     nondet view = VIEWS.oneOf() moveHead(view),
     nondet view = VIEWS.oneOf() stage(view),
+    nondet moved = Set(true, false).oneOf() turnRoot(moved),
   }
 
   // Losses are rarer than deliveries: one loss in a run already leaves the views uncertain until
@@ -699,6 +790,7 @@ module views {
     nondet view = VIEWS.oneOf() nondet path = PATHS.oneOf() summarise(view, path),
     nondet view = VIEWS.oneOf() publish(view),
     syncStep,
+    turnView,
   }
 
   // One start in four is on a view (LSP-10): it holds one of the two requests and needs no path, so
@@ -728,12 +820,14 @@ module views {
     })
   })
 
-  // A view's generations increase strictly, and none is pinned before it is published.
+  // A view's generations increase strictly, and none is pinned before it is published. A view opened
+  // again counts from 1, so an answered request's generation is compared while its view is the one
+  // it was bound to: until it is done (NoStaleView).
   val GenerationsIncrease = and {
     VIEWS.forall(w => views.get(w).published.gen > views.get(w).prevGen),
     REQS.forall(id => {
       val r = requests.get(id)
-      answered(r) implies (VIEWS.contains(r.view) and r.gen <= gen(r.view))
+      r.phase == "pinned" implies (VIEWS.contains(r.view) and r.gen <= gen(r.view))
     }),
   }
 
@@ -796,6 +890,15 @@ module views {
     s.phase == "done" implies covers(views.get(w).published, s.need, s.needHead)
   })
 
+  // A request is bound to the view of the directory that was at its worktree's root when it started,
+  // never to one opened on a directory that went (so a worktree made again at the same path is
+  // never answered from the old one's view); and that view stays open until the request is done.
+  val NoStaleView = and {
+    REQS.forall(id => not(requests.get(id).stale)),
+    views.get(LINKED).root != 0 or REQS.forall(id =>
+      requests.get(id).view != LINKED or requests.get(id).phase == "idle" or phase(id) == "done"),
+  }
+
   val allInvariants = and {
     NoMixedGeneration,
     GenerationsIncrease,
@@ -804,6 +907,7 @@ module views {
     CompleteIsHonest,
     NoCrossView,
     SyncIsBarrier,
+    NoStaleView,
   }
 
   // ---- Named scenarios (ver §6.1) ----
@@ -1234,6 +1338,76 @@ module views {
           nondet req = Set("r2").oneOf() requestPin(req) },
     all { gen("m") == 3, phase("r2") == "pinned",
           nondet req = Set("r2").oneOf() finish(req) },
+  }
+
+  // The linked worktree is deleted while a request on it waits, and made again (IDX-30). The view
+  // is not closed until the request finishes; then it goes with its undelivered event, the new
+  // directory is opened from generation 1, and a request there is answered from its content. `m`
+  // publishes nothing.
+  action worktreeMadeAgain = any {
+    all { phase("r1") == "idle",
+          nondet req = Set("r1").oneOf() nondet path = Set("n/A").oneOf() requestStart(req, path) },
+    all { phase("r1") == "waiting", requests.get("r1").cookie == "queued", linkedThere,
+          nondet moved = Set(false).oneOf() turnRoot(moved) },
+    all { phase("r1") == "waiting", requests.get("r1").cookie == "queued", not(linkedThere),
+          nondet keep = Set(false).oneOf() deliver(keep) },
+    all { phase("r1") == "waiting", requests.get("r1").cookie == "delivered",
+          nondet req = Set("r1").oneOf() requestPin(req) },
+    all { phase("r1") == "pinned", requests.get("r1").reads == Set(),
+          nondet req = Set("r1").oneOf() nondet path = Set("n/A").oneOf() read(req, path) },
+    all { phase("r1") == "pinned", requests.get("r1").reads != Set(),
+          nondet req = Set("r1").oneOf() finish(req) },
+    all { phase("r1") == "done", views.get("n").root == 1,
+          turnView },
+    all { views.get("n").root == 0, not(linkedThere),
+          nondet moved = Set(false).oneOf() turnRoot(moved) },
+    all { views.get("n").root == 0, linkedThere,
+          turnView },
+    all { views.get("n").root == 2, file("n/A").recent, tick },
+    all { views.get("n").root == 2, not(file("n/A").recent), phase("r2") == "idle",
+          nondet req = Set("r2").oneOf() nondet path = Set("n").oneOf() requestStart(req, path) },
+    all { phase("r2") == "waiting", requests.get("r2").cookie == "queued",
+          nondet keep = Set(false).oneOf() deliver(keep) },
+    all { phase("r2") == "waiting", requests.get("r2").cookie == "delivered",
+          nondet req = Set("r2").oneOf() requestPin(req) },
+    all { phase("r2") == "pinned", requests.get("r2").reads == Set(),
+          nondet req = Set("r2").oneOf() nondet path = Set("n/A").oneOf() read(req, path) },
+    all { phase("r2") == "pinned", requests.get("r2").reads != Set(),
+          nondet req = Set("r2").oneOf() finish(req) },
+  }
+
+  // The worktree is moved away and another put at its path while a request on it waits (IDX-30).
+  // Nothing tells the view: its watch went with the old directory. The request's file is read
+  // from the new one, after its cookie, and the second cookie, written there, never comes back: the
+  // answer is incomplete. The view is then closed and the new directory opened.
+  action worktreeReplaced = any {
+    all { phase("r1") == "idle", ver("n/A") == 1,
+          nondet path = Set("n/A").oneOf() nondet racy = Set(false).oneOf() write(path, racy) },
+    all { phase("r1") == "idle", ver("n/A") == 2,
+          nondet req = Set("r1").oneOf() nondet path = Set("n/A").oneOf() requestStart(req, path) },
+    all { phase("r1") == "waiting", ver("n/A") == 2,
+          nondet moved = Set(true).oneOf() turnRoot(moved) },
+    all { ver("n/A") == 3, not(linkedThere),
+          nondet moved = Set(false).oneOf() turnRoot(moved) },
+    all { ver("n/A") == 4, phase("r1") == "waiting", first(watcher).seq >= 0,
+          nondet keep = Set(false).oneOf() deliver(keep) },
+    all { ver("n/A") == 4, phase("r1") == "waiting", watcher.events == Set(), gen("n") == 1,
+          not(views.get("n").build.active),
+          nondet view = Set("n").oneOf() nondet leave = Set(NO_PATHS).oneOf() reconcileStart(view, leave) },
+    all { views.get("n").build.pending == Set("n/A"),
+          nondet view = Set("n").oneOf() nondet path = Set("n/A").oneOf() summarise(view, path) },
+    all { gen("n") == 1, views.get("n").build.active, views.get("n").build.pending == Set(),
+          nondet view = Set("n").oneOf() publish(view) },
+    all { gen("n") == 2, phase("r1") == "waiting", requests.get("r1").cookies == 1,
+          nondet req = Set("r1").oneOf() requestRecookie(req) },
+    all { phase("r1") == "waiting", requests.get("r1").cookies == 2,
+          nondet req = Set("r1").oneOf() requestPin(req) },
+    all { phase("r1") == "pinned",
+          nondet req = Set("r1").oneOf() finish(req) },
+    all { phase("r1") == "done", views.get("n").root == 1,
+          turnView },
+    all { phase("r1") == "done", views.get("n").root == 0,
+          turnView },
   }
 
   // The scenario tests replay each script as named actions, step for step (a test that draws a
@@ -1745,6 +1919,89 @@ module views {
       .then(requestStart("r1", "m"))
       .then(deliver(false))
       .expect(and { not(pinnable("r1")), allInvariants })
+
+  run worktreeMadeAgainTest =
+    init
+      .then(requestStart("r1", "n/A"))
+      .then(turnRoot(false))
+      .then(deliver(false))
+      .then(requestPin("r1"))
+      .then(read("r1", "n/A"))
+      .then(finish("r1"))
+      .expect(queued("n") == Set("n/A"))
+      .then(turnView)
+      .then(turnRoot(false))
+      .then(turnView)
+      .then(tick)
+      .then(requestStart("r2", "n"))
+      .then(deliver(false))
+      .then(requestPin("r2"))
+      .then(read("r2", "n/A"))
+      .then(finish("r2"))
+      .expect({
+        val r1 = requests.get("r1")
+        val r2 = requests.get("r2")
+        and {
+          // r1 answers from a state the disk held after its cookie was written
+          r1.gen == 1, r1.complete,
+          r2.gen == 1, r2.complete, views.get("n").root == 2, r2.snap.get("n/A").ver == 3,
+          gen("m") == 1, watcher.events == Set(), allInvariants,
+        }
+      })
+
+  run worktreeReplacedTest =
+    init
+      .then(write("n/A", false))
+      .then(requestStart("r1", "n/A"))
+      .then(turnRoot(true))
+      .then(turnRoot(false))
+      .then(2.reps(_ => deliver(false)))
+      .then(reconcileStart("n", NO_PATHS))
+      .then(summarise("n", "n/A"))
+      .then(publish("n"))
+      .then(requestRecookie("r1"))
+      .then(requestPin("r1"))
+      .then(finish("r1"))
+      .expect(and { not(requests.get("r1").complete), requests.get("r1").cookie == "lost", allInvariants })
+      .then(turnView)
+      .then(turnView)
+      .expect(and { views.get("n").root == 2, gen("n") == 1, allInvariants })
+
+  run removedUnderAPinnedRequest =
+    init
+      .then(requestStart("r1", "n/A"))
+      .then(deliver(false))
+      .then(requestPin("r1"))
+      .then(turnRoot(false))
+
+  run closeWhilePinnedIsRefusedTest = removedUnderAPinnedRequest.then(turnView).fail()
+
+  run closeWhileWaitingIsRefusedTest =
+    init
+      .then(requestStart("r1", "n/A"))
+      .then(turnRoot(false))
+      .then(turnView).fail()
+
+  run closeOnceFinishedIsTakenTest =
+    removedUnderAPinnedRequest
+      .then(finish("r1"))
+      .then(turnView)
+      .expect(and { views.get("n").root == 0, watcher.events == Set(), allInvariants })
+
+  run closeDuringASyncIsRefusedTest =
+    init.then(syncStart("n")).then(turnRoot(false)).then(turnView).fail()
+
+  // A view whose directory is still there is never closed, watched or not.
+  run closeOfACurrentViewIsRefusedTest = init.then(watchLost("n")).then(turnView).fail()
+
+  // No request starts on the old view, and its watch is not set up again on the new directory.
+  run removedAndMadeAgain =
+    init.then(turnRoot(true)).then(turnRoot(false))
+
+  run requestOnAReplacedRootIsRefusedTest = removedAndMadeAgain.then(requestStart("r1", "n/A")).fail()
+
+  run rewatchOfAReplacedRootIsRefusedTest =
+    removedAndMadeAgain.then(watchLost("n")).then(watchRestored("n")).fail()
 
   // ---- Broken-model controls (ver §6.1): each must violate its named invariant ----
 
@@ -2358,6 +2615,57 @@ module views {
       tree' = tree, store' = store, syncs' = syncs,
     }
   }
+
+  // Closes a view a request still uses (IDX-30's fault).
+  action closeViewInUse: bool = all {
+    views.get(LINKED).root != 0,
+    not(current(LINKED)),
+    views' = views.set(LINKED, closed(views.get(LINKED))),
+    watcher' = { ...watcher, events: watcher.events.filter(e => e.view != LINKED),
+      mountChanged: watcher.mountChanged.exclude(Set(LINKED)) },
+    syncs' = syncs.set(LINKED, IDLE_SYNC),
+    tree' = tree, store' = store, requests' = requests,
+  }
+
+  run closeInUseViolatesNoStaleViewTest =
+    removedUnderAPinnedRequest.then(closeViewInUse).expect(not(NoStaleView))
+
+  // Starts on the open view without looking at the directory at its root (the daemon before IDX-30).
+  action requestStartUnlooked(req: str, path: str): bool = {
+    val view = innermost(path)
+    val v = views.get(view)
+    all {
+      phase(req) == "idle" or phase(req) == "done",
+      v.root != 0,
+      requests' = requests.set(req, { ...IDLE_REQUEST, phase: "waiting", path: path, view: view,
+        stale: not(current(view)), needGen: v.published.gen + 1,
+        cookie: "lost", cookies: 1, history: Set(restrict(tree.files, view)),
+        syncDisk: restrict(tree.files, view), syncHead: headOf(view), syncGitIndex: gitIndex(view) }),
+      views' = views.set(view, { ...v, rescan: true }),
+      tree' = tree, watcher' = watcher, store' = store, syncs' = syncs,
+    }
+  }
+
+  run unlookedStartViolatesNoStaleViewTest =
+    removedAndMadeAgain.then(requestStartUnlooked("r1", "n/A")).expect(not(NoStaleView))
+
+  // The open view takes the new directory for its own, watched, and does not scan it: what a path
+  // alone would tell it apart by.
+  action adoptRoot: bool = all {
+    views.get(LINKED).root != 0,
+    linkedThere,
+    not(current(LINKED)),
+    views' = views.setBy(LINKED, v => { ...v, root: tree.linkedRoot }),
+    tree' = tree, watcher' = watcher, store' = store, requests' = requests, syncs' = syncs,
+  }
+
+  run adoptedRootViolatesCompleteIsHonestTest =
+    removedAndMadeAgain
+      .then(adoptRoot)
+      .then(requestStart("r1", "n"))
+      .then(deliver(false))
+      .then(requestPin("r1"))
+      .expect(and { requests.get("r1").complete, not(CompleteIsHonest) })
 
   // The remount missed: the cookie comes back before the changed mount table is read, and the
   // view, certain since the re-watch's scan, answers complete over `m/A`'s old version, a state

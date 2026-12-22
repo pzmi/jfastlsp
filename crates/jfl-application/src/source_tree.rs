@@ -14,6 +14,8 @@ use core::future::Future;
 
 use jfl_domain::{FileUri, RelPath};
 
+use crate::root::RootSeen;
+
 pub use crate::languages::{
     BUILD_SCRIPT_SUFFIXES, OTHER_JVM_EXTENSIONS, OtherLanguage, SourceKind, is_indexed_file_name,
     is_other_source_name, source_kind,
@@ -731,6 +733,10 @@ pub trait Hints: Send {
     }
 }
 
+/// What [`SourceTree::roots_seen`] answers.
+pub type RootsSeen =
+    core::pin::Pin<Box<dyn Future<Output = Vec<Result<RootSeen, SourceTreeError>>> + Send>>;
+
 /// A worktree's source files (plan §6.4). Every call takes the worktree root; paths below it are
 /// [`RelPath`]s, which cannot leave it by name.
 ///
@@ -766,6 +772,33 @@ pub trait SourceTree: Send + Sync {
         path: &RelPath,
         limit: usize,
     ) -> impl Future<Output = Result<ReadBytes, SourceTreeError>> + Send;
+
+    /// What is at `root` now: what tells a view its directory is gone or another is there
+    /// ([`RootSeen::fate`]). Nothing at the path is an answer; a root or a directory above it that
+    /// cannot be asked (permissions, an I/O error) is an error. Cancel-safe.
+    ///
+    /// The default knows nothing: a view of such a tree is never closed.
+    ///
+    /// Pinned by the `source_tree` contract suite (`tells_a_root_from_the_next_at_its_path`).
+    fn root_seen(
+        &self,
+        root: &FileUri,
+    ) -> impl Future<Output = Result<RootSeen, SourceTreeError>> + Send {
+        let _ = root;
+        core::future::ready(Err(SourceTreeError::Io(std::io::ErrorKind::Unsupported)))
+    }
+
+    /// [`SourceTree::root_seen`] of each of `roots`, in order, in one job however many they are: the
+    /// daemon's look at every open view. The future borrows nothing, so it can be kept and asked
+    /// again later rather than awaited; it is empty when the job was lost.
+    ///
+    /// The default knows nothing, as [`SourceTree::root_seen`]'s.
+    ///
+    /// Pinned by the `source_tree` contract suite (`tells_a_root_from_the_next_at_its_path`).
+    fn roots_seen(&self, roots: Vec<FileUri>) -> RootsSeen {
+        let _ = roots;
+        Box::pin(core::future::ready(Vec::new()))
+    }
 
     /// Stats the regular file `root/path`; `NotFound` as [`SourceTree::read`] has it. Cancel-safe.
     ///

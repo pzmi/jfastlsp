@@ -19,9 +19,9 @@ use crate::oracle::{join, names, other_roots};
 /// from 2.32 does not, and the oracle holds what Git does. A plan is the same either way.
 const LINKED_IGNORE_FILES: bool = false;
 
-/// Whether a linked worktree made at the path of one that is gone is asked too. Off until IDX-30
-/// lands, which closes the old one's view; until then it is only made. A plan is the same either way.
-pub(crate) const ASK_PATHS_USED_AGAIN: bool = false;
+/// Whether a linked worktree made at the path of one that is gone is asked too, or only made: the old
+/// one's view is closed and never answers for it (IDX-30). A plan is the same either way.
+pub(crate) const ASK_PATHS_USED_AGAIN: bool = true;
 
 /// A directory of the main worktree, or of the live linked one `tree` picks.
 #[derive(Debug, Clone)]

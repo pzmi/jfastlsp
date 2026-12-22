@@ -73,7 +73,7 @@ impl Mounted {
     }
 
     /// Binds the file `source` over `point`, an existing file: `point` then is `source`, whose
-    /// directory inotify reports its writes under.
+    /// directory inotify reports its writes under. Or a directory over a directory.
     ///
     /// # Errors
     ///
