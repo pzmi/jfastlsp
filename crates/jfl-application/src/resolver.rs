@@ -209,10 +209,11 @@ pub trait NameResolver: Send + Sync + fmt::Debug {
     /// language's.
     fn in_type_header(&self, syntax: &SiteSyntax, header: ByteRange) -> bool;
 
-    /// The ranges of `summary`'s file where its imports may name a type called `name` (Java: a
-    /// segment of a single-type, on-demand or static import, javac binding each qualifier), each
-    /// searched by its text ([`NameResolver::identifiers`]) for the name. A references scan for a
-    /// type reads these besides the reference sites (IDX-24).
+    /// The ranges of `summary`'s file where its imports may name a type called `name` where no
+    /// reference site does, one for each time (Java: a segment before the last of a single-type,
+    /// on-demand or static import, javac binding each qualifier), each searched by its text
+    /// ([`NameResolver::identifiers`]) for the name. A references scan for a type reads these besides
+    /// the reference sites (IDX-24).
     fn imports_naming(&self, summary: &FileSummary, name: &str) -> Vec<ByteRange>;
 
     /// Whether `summary`'s file imports the type whose qualified name is `declaring`'s first, a

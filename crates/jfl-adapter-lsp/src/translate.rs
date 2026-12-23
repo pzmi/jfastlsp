@@ -390,15 +390,16 @@ pub fn hover(result: &HoverResult, mode: ReferencesMode, limit: Option<NonZeroUs
             }
         );
         // The session's limit may cut the list `textDocument/references` sends (LSP-07): say so
-        // where the counts are, LSP's one completeness channel. Only a bound: hover's count
-        // includes unread candidates the references query may drop.
+        // where the counts are, LSP's one completeness channel. Only a bound: hover reads no
+        // other file, so it counts as possible what the references query may prove exact, and
+        // that list holds every exact one (ADR 0040).
         if mode == ReferencesMode::Superset
             && let Some(limit) = limit
             && usize::try_from(counts.possible).is_ok_and(|possible| possible > limit.get())
         {
             line.push_str(&format!(
-                " (textDocument/references may cut them: it sends at most {limit} possible, \
-                 nearest first: referencesLimit)"
+                " (textDocument/references may cut them: it sends all it proves exact, and at \
+                 most {limit} possible, nearest first: referencesLimit)"
             ));
         }
         parts.push(line);
@@ -1228,7 +1229,7 @@ mod tests {
         assert_eq!(exact_mode, got);
         assert!(
             over_limit.pointer("/contents/value").and_then(Value::as_str).is_some_and(|v| v
-                .contains("references: 12 exact, 3 possible, incomplete (textDocument/references may cut them: it sends at most 2 possible, nearest first: referencesLimit)"))
+                .contains("references: 12 exact, 3 possible, incomplete (textDocument/references may cut them: it sends all it proves exact, and at most 2 possible, nearest first: referencesLimit)"))
         );
         assert_eq!(hover(&nothing, ReferencesMode::Superset, None), Value::Null);
     }
@@ -1346,7 +1347,7 @@ mod tests {
         assert_eq!(
             by_default.as_deref(),
             Some(
-                "`exact`\n\nreferences: 12 exact, 51 possible, complete (textDocument/references may cut them: it sends at most 50 possible, nearest first: referencesLimit)"
+                "`exact`\n\nreferences: 12 exact, 51 possible, complete (textDocument/references may cut them: it sends all it proves exact, and at most 50 possible, nearest first: referencesLimit)"
             )
         );
         assert_eq!(

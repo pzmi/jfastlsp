@@ -40,11 +40,11 @@
 //! - no site whose syntax shows no type header around it is placed in one (`in_type_header`,
 //!   over the canned syntax, which places every site in a body or the unit): else the
 //!   implementations query would take a body site's proof for a chain edge;
-//! - a file importing a type, or something inside it, by its qualified name (`a.Outer`,
-//!   `a.Outer.Inner`, a static member `a.Outer.m`) has that import among the ones that may name
-//!   the type (`imports_naming`), and every range it gives is one of the file's imports: else a
-//!   references scan for the type would miss a qualifier no reference site holds, or read past
-//!   the imports;
+//! - a file importing something inside a type by its qualified name (`a.Outer.Inner`, a static
+//!   member `a.Outer.m`) has that import once per qualifier of the type's name among the ones that
+//!   may name the type (`imports_naming`), an import of the type itself is not one of them (a reference site
+//!   holds its last segment), and every range it gives is one of the file's imports: else a references
+//!   scan for the type would miss a qualifier, count an import twice, or read past the imports;
 //! - a file importing a type by its qualified name is ranked as importing it (`imports_type`).
 //!
 //! What the suite cannot check is whether a language's rules are its language's: that `facts`
@@ -865,8 +865,9 @@ fn names_a_type_where_an_import_names_it(
                     ));
                 }
             }
-            // An import of the type, or of something inside it (a nested type, a static member):
-            // the type's name is then a qualifier, which no reference site holds.
+            // An import of the type (its last segment is a site), or of something inside it (a
+            // nested type, a static member): the type's name is then a qualifier, which no
+            // reference site holds.
             let of_the_type = |n: &str| {
                 n.strip_prefix(qualified.as_str())
                     .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
@@ -876,9 +877,13 @@ fn names_a_type_where_an_import_names_it(
                 .filter(|i| of_the_type(f.summary.str(i.name)))
             {
                 read = read.saturating_add(1);
-                if !named.contains(&import.range) {
+                let qualifiers = f.summary.str(import.name).rsplit('.').skip(1);
+                let want = qualifiers.filter(|s| *s == name).count();
+                let got = named.iter().filter(|r| **r == import.range).count();
+                if got != want {
                     problems.push(format!(
-                        "{}: the import `{}` at {:?} does not name `{name}`",
+                        "{}: the import `{}` at {:?} names `{name}` before its last segment {want} \
+                         times, not {got}",
                         f.path.as_str(),
                         f.summary.str(import.name),
                         import.range
@@ -978,6 +983,8 @@ mod tests {
         NamesBeyondImports,
         /// Reads only an import's last segment, which a reference site already holds.
         ReadsOnlyLastSegments,
+        /// Reads an import's last segment besides its qualifiers.
+        CountsLastSegments,
         /// Ranks no file as importing anything.
         RanksNoImporter,
     }
@@ -1225,6 +1232,11 @@ mod tests {
                     .filter(|i| summary.str(i.name).rsplit('.').next() == Some(name))
                     .map(|i| i.range)
                     .collect(),
+                Self::CountsLastSegments => {
+                    let mut named = FAKE.imports_naming(summary, name);
+                    named.extend(Self::ReadsOnlyLastSegments.imports_naming(summary, name));
+                    named
+                }
                 _ => FAKE.imports_naming(summary, name),
             }
         }
@@ -1306,6 +1318,10 @@ mod tests {
             ),
             (
                 Broken::ReadsOnlyLastSegments,
+                "names_a_type_where_an_import_names_it",
+            ),
+            (
+                Broken::CountsLastSegments,
                 "names_a_type_where_an_import_names_it",
             ),
             (Broken::RanksNoImporter, "ranks_the_importers_of_a_type"),

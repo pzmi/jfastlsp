@@ -227,8 +227,8 @@ owner's machine, with the LSP plugin (LSP-05) on the small corpus (junit-framewo
    ("jfl: textDocument/references sent … nearest of … possible locations …") appears anywhere:
    the transcript, the agent's context, the `--debug` log.
 3. Ask for hover on the same declaration and confirm the counts line carries
-   "(textDocument/references may cut them: it sends at most 25 possible, nearest first:
-   referencesLimit)".
+   "(textDocument/references may cut them: it sends all it proves exact, and at most 25
+   possible, nearest first: referencesLimit)".
 4. Write the three answers into the table above, with the Claude Code version, and tick LSP-07's
    (owner) item. Note the tokens or characters per location the agent reads: DEC-06's
    card says which answers reopen the default. LSP-06's (owner) E0 rerun measures the arms on the

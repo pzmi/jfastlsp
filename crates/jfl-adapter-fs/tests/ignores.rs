@@ -377,11 +377,12 @@ const CASED_LINES: [&[u8]; 34] = [
     b"DE/*",
 ];
 
-/// The line of [`CASED_LINES`] that is read in two ways, as the first of [`READ_IN_TWO_WAYS`] is.
+/// The line of [`CASED_LINES`] that is read in two ways, as the first of [`READ_IN_TWO_WAYS`] is. On a
+/// disk that takes `e` and `E` for one name (macOS's), `d/E/f/A.java` is in the `d/e/` made before it.
 const CASED_IN_TWO_WAYS: [TwoWays; 1] = [(
     b"D**/A.java",
-    &["d/e/A.java", "d/E/f/A.java"],
-    &["d/e/A.java", "d/E/f/A.java"],
+    &["d/e/A.java", "d/E/f/A.java", "d/e/f/A.java"],
+    &["d/e/A.java", "d/E/f/A.java", "d/e/f/A.java"],
 )];
 
 /// What is below the directory each of [`CASED_LINES`] is tried in.
@@ -501,7 +502,8 @@ fn should_hide_only_what_every_git_hides_when_stars_follow_a_name() {
 
 #[test]
 fn should_list_what_git_lists_when_the_repository_ignores_case() {
-    // given: names that differ in case alone are different files on this disk, which Git allows
+    // given: names that differ in case alone are different files on Linux, and one on a disk that
+    // ignores case (macOS's), under the name written first
     let scratch = Scratch::new("cased-lines");
     let repo = Repo::init(&scratch.path().join("main"), &[("README", b"")]).unwrap();
     let root = repo.root();
@@ -520,7 +522,12 @@ fn should_list_what_git_lists_when_the_repository_ignores_case() {
 
     // when
     let (git, walked) = lists_matching(root, NameCase::Ignored).unwrap();
-    let (git_exact, walked_exact) = lists_matching(root, NameCase::Exact).unwrap();
+    let (mut git_exact, walked_exact) = lists_matching(root, NameCase::Exact).unwrap();
+    // Where the disk ignores case and Git was told it does not, `x/.GIT` is found as `x/.git`: the walk
+    // takes `x` for a nested worktree, and Git, which finds no repository in it, lists its file.
+    if fs::symlink_metadata(root.join("x/.git")).is_ok() {
+        git_exact.retain(|path| path != "x/.GIT/G.java");
+    }
 
     // then
     assert_same(&git, &walked);

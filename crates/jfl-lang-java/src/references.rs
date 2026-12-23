@@ -133,25 +133,25 @@ pub(crate) fn implicit(resolver: &Resolver<'_, '_>, hit: Hit, d: &Declaration) -
     }
 }
 
-/// The ranges of `summary`'s imports with a segment `name`: a single-type, on-demand or static
-/// import, whose every qualifier javac binds (`import a.Outer.Inner;` uses `Outer`), so a
-/// references scan for a type reads them. Never a module import (JEP 511): its name is a
-/// module's, which names no type.
+/// The range of each of `summary`'s imports, once per qualifier (a segment before its last) that is
+/// `name`: a single-type, on-demand or static import, whose every qualifier javac binds
+/// (`import a.Outer.Inner;` uses `Outer`), so a references scan for a type reads them. The last
+/// segment is a reference site already (the extractor's), and would be counted twice here. Never a
+/// module import (JEP 511): its name is a module's, which names no type.
 ///
-/// Pinned by: `references::tests::should_name_a_type_in_every_import_but_a_module_s_when_a_segment_is_its_name`,
+/// Pinned by: `references::tests::should_name_a_type_in_an_import_once_per_qualifier_when_it_is_no_module_s`,
 /// and `jfl-composition`'s `tests/definitions/references.rs` (against javac).
 pub(crate) fn imports_naming(summary: &FileSummary, name: &str) -> Vec<ByteRange> {
     summary
         .imports()
         .iter()
-        .filter(|import| {
-            !import.module
-                && summary
-                    .str(import.name)
-                    .split('.')
-                    .any(|segment| segment == name)
+        .filter(|import| !import.module)
+        .flat_map(|import| {
+            let qualifiers = summary.str(import.name).rsplit('.').skip(1);
+            qualifiers
+                .filter(|segment| *segment == name)
+                .map(|_| import.range)
         })
-        .map(|import| import.range)
         .collect()
 }
 
@@ -201,21 +201,22 @@ mod tests {
     }
 
     #[test]
-    fn should_name_a_type_in_every_import_but_a_module_s_when_a_segment_is_its_name() {
+    fn should_name_a_type_in_an_import_once_per_qualifier_when_it_is_no_module_s() {
         // given
         let summary = importing(&[
             ("a.Outer.Inner", false, false, false),
             ("a.Outer", true, true, false),
-            ("a.Outer", false, false, true),
-            ("a.Outerwise", false, false, false),
+            ("a.Outer.b", false, false, true),
+            ("a.Outerwise.b", false, false, false),
+            ("Outer.Outer.Outer", false, false, false),
         ]);
         // when
         let outer = imports_naming(&summary, "Outer");
         let inner = imports_naming(&summary, "Inner");
         let none = imports_naming(&summary, "Out");
         // then
-        assert_eq!(outer, vec![range(0), range(1)]);
-        assert_eq!(inner, vec![range(0)]);
+        assert_eq!(outer, vec![range(0), range(4), range(4)]);
+        assert_eq!(inner, Vec::new());
         assert_eq!(none, Vec::new());
     }
 

@@ -250,6 +250,73 @@ fn should_hold_every_javac_site_and_only_javac_s_as_exact_when_any_declaration_o
     assert!(tally.exact >= GENERATED_REFS_EXACT, "{tally:?}");
 }
 
+/// What hover counts and what the references list holds, for each type of `world` where they differ, and
+/// how many types were asked.
+fn miscounted(world: &mut World) -> (usize, Vec<String>) {
+    let cache = QueryCache::new(jfl_composition::languages::resolvers());
+    let config = jfl_application::QueryConfig::default();
+    let paths: Vec<String> = world.files().iter().map(|(p, _)| p.clone()).collect();
+    let mut types = 0_usize;
+    let mut differ = Vec::new();
+    for path in &paths {
+        let summary = world.summary(path);
+        for (_, d) in summary.declarations().filter(|(_, d)| d.kind.is_type()) {
+            types = types.saturating_add(1);
+            let at = inside(d.name_range.start().get(), d.name_range.end().get());
+            let counts = world.hover_config(path, at, &config).references.unwrap();
+            let list = world.refs(path, at, &cache);
+            let counted = counts.exact.saturating_add(counts.possible);
+            let listed = list.exact().len().saturating_add(list.possible().len());
+            if usize::try_from(counted) != Ok(listed) {
+                let name = summary.str(d.name);
+                differ.push(format!(
+                    "{path} `{name}`: {counted} counted, {listed} listed"
+                ));
+            }
+        }
+    }
+    (types, differ)
+}
+
+#[test]
+fn should_count_in_hover_what_the_list_holds_when_any_type_of_the_fixtures_is_asked() {
+    // given: the fixture projects, and imports that name a type before their last segment, in it, and in both
+    let twice = [
+        (
+            "a/T.java",
+            "package a;\npublic class T {\n  public static class T2 {}\n  public static int s;\n}\n",
+        ),
+        (
+            "T/T.java",
+            "package T;\npublic class T {\n  public static int s;\n}\n",
+        ),
+        (
+            "b/U.java",
+            "package b;\nimport a.T;\nimport a.T.T2;\nimport static a.T.*;\nimport static a.T.s;\nclass U { T t; }\n",
+        ),
+        (
+            "b/V.java",
+            "package b;\nimport T.T;\nimport static T.T.s;\nclass V {}\n",
+        ),
+    ];
+    let twice = twice.map(|(path, text)| (path.to_owned(), text.as_bytes().to_vec()));
+    let mut worlds = [
+        World::shop(),
+        World::generated(),
+        World::new(ledger_files()),
+        World::new(twice.to_vec()),
+    ];
+
+    // when
+    let counted = worlds.each_mut().map(miscounted);
+
+    // then
+    for (types, differ) in counted {
+        assert!(types > 2, "{types} types");
+        assert_eq!(differ, Vec::<String>::new());
+    }
+}
+
 #[test]
 fn should_hold_every_javac_site_of_the_bound_declaration_when_refs_are_asked_at_a_use() {
     // given

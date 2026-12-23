@@ -145,8 +145,10 @@ impl NameResolver for ByNameResolver {
         summary
             .imports()
             .iter()
-            .filter(|import| summary.str(import.name).split('.').any(|s| s == name))
-            .map(|import| import.range)
+            .flat_map(|import| {
+                let qualifiers = summary.str(import.name).rsplit('.').skip(1);
+                qualifiers.filter(|s| *s == name).map(|_| import.range)
+            })
             .collect()
     }
 

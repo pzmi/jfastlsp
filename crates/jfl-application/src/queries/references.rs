@@ -449,10 +449,15 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
     let mut possible: Vec<PossibleHit> = Vec::new();
     let mut seen: BTreeMap<u32, usize> = BTreeMap::new();
     let mut unlocated = false;
+    let mut imported: Option<(u32, ByteRange)> = None;
     for c in &candidates {
         let Found::Import(import) = c.found else {
             continue;
         };
+        // One import may be here more than once; its text gives all of its segments at once.
+        if imported.replace((c.file, import)) == Some((c.file, import)) {
+            continue;
+        }
         let Some(text) = texts.get(&c.file) else {
             continue;
         };

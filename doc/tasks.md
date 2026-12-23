@@ -5885,9 +5885,16 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
 - Two types were opened and one import explains each; the test decides whether that is all of it.
 - **Reuse considered:** the references query, which already drops the duplicate from its list.
 - **Accept:**
-  - [ ] for every type of the fixture projects, hover's counts equal the length of the whole list
-  - [ ] an import that names the type twice (`import a.T.T;`) keeps both; the javac differential still passes
-  - [ ] the same comparison over small, by count, in this card
+  - [x] for every type of the fixture projects, hover's counts equal the length of the whole list:
+    `crates/jfl-composition/tests/definitions/references.rs::should_count_in_hover_what_the_list_holds_when_any_type_of_the_fixtures_is_asked`
+  - [x] an import that names the type twice (`import a.T.T;`) keeps both; the javac differential still passes
+  - [x] the same comparison over small, by count, in this card: of junit-framework's 1,755 types with a header a line
+    search finds, asked through `jfl lsp` with `referencesLimit` 0, hover's counts differed from the list on 680 before and on none after
+- **As built (2026-12-23):** the last segment was all of it. `imports_naming` gives an import once per qualifier of the name.
+  The first field test met the same double count. Hover's line about the list also said only how many `possible` are sent; it now
+  says that every hit proved exact is sent as well (ADR 0040), since hover reads no other file and counts as possible what the list
+  may prove. The same commit repairs `crates/jfl-adapter-fs/tests/ignores.rs` for a disk that ignores case (macOS's), where two of its
+  file names are one and `x/.GIT` is a `.git`; no such disk is in CI, so it was tried with the file names such a disk keeps.
 - **Impact:** hover's counts; perhaps protocol goldens.
 
 #### LSP-15: A position is asked of the text that answers it
