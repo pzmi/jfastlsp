@@ -196,4 +196,13 @@ impl<P: BlockingPool> SyntaxIndexer for JavaIndexer<P> {
             .run(move || sites_kept(&grammar, &trees, &text, &names));
         async move { job.await.unwrap_or_else(|_| vec![None; count]) }
     }
+
+    fn read_off_runtime<T, F>(&self, job: F) -> impl Future<Output = Option<T>> + Send
+    where
+        T: Send + 'static,
+        F: FnOnce() -> T + Send + 'static,
+    {
+        let job = self.pool.run(job);
+        async move { job.await.ok() }
+    }
 }

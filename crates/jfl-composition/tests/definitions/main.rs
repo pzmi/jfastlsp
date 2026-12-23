@@ -20,6 +20,8 @@ mod generator;
 #[cfg(test)]
 mod implementations;
 #[cfg(test)]
+mod other_languages;
+#[cfg(test)]
 mod references;
 
 #[cfg(test)]

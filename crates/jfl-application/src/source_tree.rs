@@ -11,9 +11,12 @@
 //! ([`Listing::other`]), so an answer they may contradict says so (IDX-16).
 
 use core::future::Future;
+use std::sync::Arc;
 
 use jfl_domain::{FileUri, RelPath};
 
+use crate::languages::{Reading, reading};
+use crate::other_names::{Mention, NamedTarget, OtherNames};
 use crate::root::RootSeen;
 
 pub use crate::languages::{
@@ -45,6 +48,31 @@ pub const MAX_REPORTED_UNLISTED: usize = 1024;
 /// that build's scripts' classpath and on no source set's.
 pub const BUILD_SRC_DIR: &str = "buildSrc";
 
+/// The directory that holds a project's source sets, by the convention of Gradle and Maven.
+const SOURCE_DIR: &str = "src";
+
+/// The directories `path` is in, from the root down.
+fn dirs(path: &RelPath) -> impl Iterator<Item = &str> {
+    let dirs = path.as_str().rsplit_once('/').map_or("", |(dirs, _)| dirs);
+    dirs.split('/')
+}
+
+/// Whether `path` is under the [`BUILD_SRC_DIR`] of the view's root or of one of `roots`, the only ones
+/// Gradle knows; any other directory of the name may be a package, whose files are sources.
+fn in_build_src(path: &RelPath, roots: &[RelPath]) -> bool {
+    let holds = |path: &str| {
+        path.strip_prefix(BUILD_SRC_DIR)
+            .is_some_and(|rest| rest.starts_with('/'))
+    };
+    let path = path.as_str();
+    holds(path)
+        || roots.iter().any(|root| {
+            path.strip_prefix(root.as_str())
+                .and_then(|rest| rest.strip_prefix('/'))
+                .is_some_and(holds)
+        })
+}
+
 /// The files that make a directory a Gradle build's root; one below the view's root is an
 /// included or nested build, whose classes may be on another build's scripts' classpath.
 pub const SETTINGS_FILES: [&str; 2] = ["settings.gradle", "settings.gradle.kts"];
@@ -52,105 +80,104 @@ pub const SETTINGS_FILES: [&str; 2] = ["settings.gradle", "settings.gradle.kts"]
 /// The most paths [`Listing::other`] keeps; [`Listing::other_count`] counts them all.
 pub const MAX_LISTED_OTHER: usize = 1 << 16;
 
-/// The other JVM languages' sources and the build scripts of a view (IDX-16), from its last
-/// listing: what may use a Java declaration, or declare what a Java name binds to, and is not
-/// indexed. Counted per view, which before M3 is the module (plan §2.1).
+/// The other JVM languages' sources and the build scripts of a view (IDX-16, IDX-34): what may use a
+/// Java declaration, or declare what a Java name binds to, and is not indexed. Made from a
+/// generation's entries, so what it says is as current as they are. Counted per view, which before
+/// M3 is the module (plan §2.1).
 ///
 /// Pinned by: `source_tree::tests::should_count_build_logic_only_for_a_path_in_it_when_other_sources_are_summed`.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default)]
 pub struct OtherSources {
-    /// The listed paths, sorted: a hint naming one of them that still exists changes no count.
-    paths: Vec<RelPath>,
-    /// Sources outside `buildSrc`, and every file the listing counted without keeping its path:
-    /// any of them may see any declaration of the view.
-    sources: u32,
-    /// Build scripts, and sources under a `buildSrc` directory: they see only build logic.
-    build_logic: u32,
-    /// AspectJ files outside `buildSrc` (counted in `sources` too).
-    aspects: u32,
-    /// AspectJ files under `buildSrc` (counted in `build_logic` too).
-    build_logic_aspects: u32,
+    files: Vec<OtherFile>,
+    /// Files the last listing counted and has no entry for (past its cap, or a name no path can
+    /// hold): each may be of any of these languages, see any path and name anything.
+    unlisted: u32,
     /// The directories strictly below the root that hold a [`SETTINGS_FILES`] file, sorted.
     build_roots: Vec<RelPath>,
 }
 
+/// One of [`OtherSources`].
+#[derive(Debug, Clone)]
+struct OtherFile {
+    /// A build script that is no source ([`BUILD_SCRIPT_SUFFIXES`]), or under a build's `buildSrc`
+    /// (`in_build_src`): it sees only build logic.
+    build_logic: bool,
+    /// What it holds, hidden until it is read.
+    names: Arc<OtherNames>,
+}
+
 impl OtherSources {
-    /// From the paths a listing kept (and, in the view service, the tracked ones unioned in),
-    /// any of them repeated, and `unkept` more files counted without a path, which count as
-    /// sources.
+    /// From the view's files of these languages in path order, each with the names it holds
+    /// (`None`: not read yet, so it may name anything), and how many more the listing counted
+    /// without an entry. A path no listing counts is left out.
     #[must_use]
-    pub fn new(listed: &[RelPath], unkept: u64) -> Self {
-        let to_u32 = |n: u64| u32::try_from(n).unwrap_or(u32::MAX);
-        let mut paths = listed.to_vec();
-        paths.sort_unstable();
-        paths.dedup();
-        let mut sources = 0_u32;
-        let mut build_logic = 0_u32;
-        let mut aspects = 0_u32;
-        let mut build_logic_aspects = 0_u32;
-        let mut build_roots = Vec::new();
-        for path in &paths {
-            let name = path.file_name();
-            let kind = source_kind(name);
-            let aspect = u32::from(kind == Some(SourceKind::Other(OtherLanguage::AspectJ)));
-            if kind == Some(SourceKind::BuildScript)
-                || path.components().any(|c| c == BUILD_SRC_DIR)
-            {
-                build_logic = build_logic.saturating_add(1);
-                build_logic_aspects = build_logic_aspects.saturating_add(aspect);
-            } else {
-                sources = sources.saturating_add(1);
-                aspects = aspects.saturating_add(aspect);
-            }
-            if SETTINGS_FILES.contains(&name)
-                && let Some(dir) = path.parent()
-            {
-                build_roots.push(dir);
-            }
-        }
-        sources = sources.saturating_add(to_u32(unkept));
+    pub fn new<'a>(
+        listed: impl IntoIterator<Item = (&'a RelPath, Option<&'a Arc<OtherNames>>)>,
+        unlisted: u32,
+    ) -> Self {
+        let listed: Vec<_> = listed.into_iter().collect();
+        let mut build_roots: Vec<RelPath> = listed
+            .iter()
+            .filter(|(path, _)| SETTINGS_FILES.contains(&path.file_name()))
+            .filter_map(|(path, _)| path.parent())
+            .collect();
         build_roots.sort_unstable();
         build_roots.dedup();
+        let mut files = Vec::new();
+        for (path, names) in listed {
+            let name = path.file_name();
+            let Some(reading) = reading(name) else {
+                continue;
+            };
+            files.push(OtherFile {
+                build_logic: in_build_src(path, &build_roots)
+                    || (source_kind(name) == Some(SourceKind::BuildScript)
+                        && !dirs(path).any(|dir| dir == SOURCE_DIR)),
+                names: names.map_or_else(|| Arc::new(OtherNames::hidden(reading)), Arc::clone),
+            });
+        }
         Self {
-            paths,
-            sources,
-            build_logic,
-            aspects,
-            build_logic_aspects,
+            files,
+            unlisted,
             build_roots,
         }
     }
 
-    /// Every file counted, whatever it can see: what may declare a symbol a workspace symbol
-    /// search does not list.
+    /// How many of the files that can see `path` `counts`, those without an entry among them.
+    fn count(&self, path: &RelPath, counts: impl Fn(&OtherNames) -> bool) -> u32 {
+        let build_logic = self.in_build_logic(path);
+        let files = self
+            .files
+            .iter()
+            .filter(|f| (build_logic || !f.build_logic) && counts(&f.names))
+            .count();
+        u32::try_from(files)
+            .unwrap_or(u32::MAX)
+            .saturating_add(self.unlisted)
+    }
+
+    /// Every file, whatever it can see: what may declare a symbol a workspace symbol search does
+    /// not list.
     #[must_use]
-    pub const fn total(&self) -> u32 {
-        self.sources.saturating_add(self.build_logic)
+    pub fn total(&self) -> u32 {
+        u32::try_from(self.files.len())
+            .unwrap_or(u32::MAX)
+            .saturating_add(self.unlisted)
     }
 
     /// How many AspectJ files can weave `path`'s declarations (as [`Self::seen_from`]): an
     /// inter-type declaration or `declare parents` can change even a proved binding there.
     #[must_use]
     pub fn aspects_seen_from(&self, path: &RelPath) -> u32 {
-        if self.in_build_logic(path) {
-            self.aspects.saturating_add(self.build_logic_aspects)
-        } else {
-            self.aspects
-        }
-    }
-
-    /// Whether the last listing held `path` (so a change to it, while it exists, changes no
-    /// count).
-    #[must_use]
-    pub fn holds(&self, path: &RelPath) -> bool {
-        self.paths.binary_search(path).is_ok()
+        self.count(path, |names| names.reading() == Reading::AspectJ)
     }
 
     /// Whether `path` lies in build logic: under a `buildSrc` directory, or in an included or
     /// nested build (below a directory with a [`SETTINGS_FILES`] file other than the root).
     #[must_use]
     pub fn in_build_logic(&self, path: &RelPath) -> bool {
-        path.components().any(|c| c == BUILD_SRC_DIR)
+        // Any `buildSrc`, even below a `src`: the doubt falls on counting a script.
+        dirs(path).any(|dir| dir == BUILD_SRC_DIR)
             || self.build_roots.iter().any(|root| {
                 path.as_str()
                     .strip_prefix(root.as_str())
@@ -163,11 +190,20 @@ impl OtherSources {
     /// `buildSrc`'s sources too.
     #[must_use]
     pub fn seen_from(&self, path: &RelPath) -> u32 {
-        if self.in_build_logic(path) {
-            self.sources.saturating_add(self.build_logic)
-        } else {
-            self.sources
-        }
+        self.count(path, |_| true)
+    }
+
+    /// How many of the files that can see `path` could name one of `targets`, declared there
+    /// ([`OtherNames::mention`]): one that names it and one that cannot be told apart count alike.
+    ///
+    /// Pinned by: `source_tree::tests::should_count_only_the_files_that_could_name_the_target_when_it_is_asked_for`.
+    #[must_use]
+    pub fn mentioning(&self, path: &RelPath, targets: &[NamedTarget<'_>]) -> u32 {
+        self.count(path, |names| {
+            targets
+                .iter()
+                .any(|target| names.mention(target) != Mention::No)
+        })
     }
 }
 
@@ -308,9 +344,9 @@ pub struct Listing {
     /// How many gaps there were in all.
     pub unlisted_count: u64,
     /// Other JVM languages' sources and Gradle build scripts ([`is_other_source_name`]), under
-    /// the same exclusion rules as `.java` files: never listed as files, sorted, at most
-    /// [`MAX_LISTED_OTHER`] (IDX-16).
-    pub other: Vec<RelPath>,
+    /// the same exclusion rules as `.java` files and stat'ed as they are: never among `files`,
+    /// sorted by path, at most [`MAX_LISTED_OTHER`] (IDX-16, IDX-34).
+    pub other: Vec<ListedFile>,
     /// How many there were in all, a name that is not a [`RelPath`] included.
     pub other_count: u64,
     /// Every directory below the root the rules admitted and the walk read, sorted: what a watch
@@ -348,13 +384,14 @@ impl Listing {
     }
 
     /// Counts a file [`is_other_source_name`] names, keeping its path while fewer than
-    /// [`MAX_LISTED_OTHER`] are kept (`None`: a name that is not a [`RelPath`], counted only).
-    pub fn record_other(&mut self, path: Option<RelPath>) {
+    /// [`MAX_LISTED_OTHER`] are kept (`None`, counted only: a name that is not a [`RelPath`], or a
+    /// file whose stat failed).
+    pub fn record_other(&mut self, file: Option<ListedFile>) {
         self.other_count = self.other_count.saturating_add(1);
-        if let Some(path) = path
+        if let Some(file) = file
             && self.other.len() < MAX_LISTED_OTHER
         {
-            self.other.push(path);
+            self.other.push(file);
         }
     }
 
@@ -363,7 +400,7 @@ impl Listing {
         self.files.sort_unstable_by(|a, b| a.path.cmp(&b.path));
         self.skipped.sort_unstable();
         self.unlisted.sort_unstable();
-        self.other.sort_unstable();
+        self.other.sort_unstable_by(|a, b| a.path.cmp(&b.path));
         self.dirs.sort_unstable();
         self.indirect_ignores.sort_unstable();
         self.linked_ignores.sort_unstable();
@@ -1089,14 +1126,13 @@ mod tests {
         // included build's settings file; one more file counted without a path
         let listed = [
             rel("app/src/main/kotlin/a/Ledger.kt"),
-            rel("app/src/main/kotlin/a/Ledger.kt"),
             rel("buildSrc/src/main/groovy/Lock.groovy"),
             rel("build.gradle"),
             rel("settings.gradle"),
             rel("build-logic/settings.gradle.kts"),
             rel("build-logic/build.gradle.kts"),
         ];
-        let others = OtherSources::new(&listed, 1);
+        let others = OtherSources::new(listed.iter().map(|path| (path, None)), 1);
         let main = rel("app/src/main/java/a/Tally.java");
         let build_src = rel("buildSrc/src/main/java/b/Plugin.java");
         let included = rel("build-logic/src/main/java/c/Conventions.java");
@@ -1110,20 +1146,60 @@ mod tests {
         ];
         // then: the main path sees the Kotlin file and the one without a path; build logic sees all
         assert_eq!(counts, [2, 7, 7, 2]);
-        assert!(others.holds(&rel("build.gradle")));
-        assert!(!others.holds(&rel("app/src/main/kotlin/a/Other.kt")));
         assert_eq!(others.total(), 7);
-        assert_eq!(OtherSources::new(&[], 0).seen_from(&build_src), 0);
-        let aspects = OtherSources::new(
-            &[
-                rel("app/src/main/aspect/Audit.aj"),
-                rel("buildSrc/src/main/aspect/Weave.aj"),
-            ],
-            0,
-        );
+        assert_eq!(OtherSources::default().seen_from(&build_src), 0);
+        let aspects = [
+            rel("app/src/main/aspect/Audit.aj"),
+            rel("buildSrc/src/main/aspect/Weave.aj"),
+        ];
+        let aspects = OtherSources::new(aspects.iter().map(|path| (path, None)), 0);
         assert_eq!(aspects.aspects_seen_from(&main), 1);
         assert_eq!(aspects.aspects_seen_from(&build_src), 2);
-        assert_eq!(others.aspects_seen_from(&build_src), 0);
+        // the one without an entry may be an aspect
+        assert_eq!(others.aspects_seen_from(&build_src), 1);
+    }
+
+    #[test]
+    fn should_count_only_the_files_that_could_name_the_target_when_it_is_asked_for() {
+        // given: a file that names `size`, one that does not, one not read yet, a build script
+        // that names it, and an aspect
+        let read = |path: &str, text: &str| {
+            let path = rel(path);
+            let names = reading(path.file_name())
+                .map(|reading| Arc::new(crate::other_names::read_names(reading, text.as_bytes())));
+            (path, names)
+        };
+        let files = [
+            read("build.gradle", "size()"),
+            read("k/A.kt", "fun f(b: B) = b.size()"),
+            read("k/B.kt", "fun f(b: B) = b.weight()"),
+        ];
+        let target = |name| NamedTarget {
+            name,
+            kind: jfl_domain::DeclKind::Method,
+            private: false,
+        };
+        let pending = rel("k/C.kt");
+        let aspect = read("w/W.aj", "");
+        let listed = || files.iter().map(|(path, names)| (path, names.as_ref()));
+        let main = rel("a/B.java");
+        // when
+        let read_all = OtherSources::new(listed(), 0);
+        let some_unread = OtherSources::new(listed().chain([(&pending, None)]), 0);
+        let woven = OtherSources::new(listed().chain([(&aspect.0, aspect.1.as_ref())]), 0);
+        let unlisted = OtherSources::new(listed(), 2);
+        // then
+        assert_eq!(read_all.mentioning(&main, &[target("size")]), 1);
+        assert_eq!(read_all.mentioning(&main, &[target("depth")]), 0);
+        assert_eq!(
+            read_all.mentioning(&main, &[target("depth"), target("weight")]),
+            1
+        );
+        assert_eq!(some_unread.mentioning(&main, &[target("depth")]), 1);
+        assert_eq!(woven.mentioning(&main, &[target("depth")]), 1);
+        assert_eq!(unlisted.mentioning(&main, &[target("depth")]), 2);
+        let build_src = rel("buildSrc/src/main/java/b/B.java");
+        assert_eq!(read_all.mentioning(&build_src, &[target("size")]), 2);
     }
 
     #[test]

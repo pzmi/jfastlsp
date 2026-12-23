@@ -32,18 +32,28 @@ use jfl_domain::{FileSummary, SyntaxKey};
 /// Below this many entries the map is never swept.
 const SWEEP_FROM: usize = 1024;
 
-/// The live summaries by key; see the module.
-#[derive(Debug, Default)]
-pub struct SharedSummaries {
-    by_key: BTreeMap<SyntaxKey, Weak<FileSummary>>,
+/// The live summaries by key; see the module. The names of files of other languages
+/// ([`OtherNames`](crate::other_names::OtherNames)) are shared in one of their own, the same way.
+#[derive(Debug)]
+pub struct SharedSummaries<T = FileSummary> {
+    by_key: BTreeMap<SyntaxKey, Weak<T>>,
     /// The entries the last sweep left.
     swept: usize,
 }
 
-impl SharedSummaries {
+impl<T> Default for SharedSummaries<T> {
+    fn default() -> Self {
+        Self {
+            by_key: BTreeMap::new(),
+            swept: 0,
+        }
+    }
+}
+
+impl<T> SharedSummaries<T> {
     /// The summary under `key`, if anything still holds it.
     #[must_use]
-    pub fn get(&self, key: &SyntaxKey) -> Option<Arc<FileSummary>> {
+    pub fn get(&self, key: &SyntaxKey) -> Option<Arc<T>> {
         self.by_key.get(key)?.upgrade()
     }
 
@@ -52,7 +62,7 @@ impl SharedSummaries {
     ///
     /// Pinned by: `shared_summaries::tests::should_give_the_held_summary_when_its_key_is_shared_again`
     /// and `shared_summaries::tests::should_sweep_the_freed_entries_when_the_map_doubles`.
-    pub fn share(&mut self, key: SyntaxKey, summary: Arc<FileSummary>) -> Arc<FileSummary> {
+    pub fn share(&mut self, key: SyntaxKey, summary: Arc<T>) -> Arc<T> {
         if let Some(held) = self.get(&key) {
             return held;
         }
@@ -86,7 +96,7 @@ mod tests {
     #[test]
     fn should_give_the_held_summary_when_its_key_is_shared_again() {
         // given
-        let mut shared = SharedSummaries::default();
+        let mut shared: SharedSummaries = SharedSummaries::default();
         let first = shared.share(key(1), summary());
 
         // when

@@ -50,6 +50,44 @@ pub(crate) enum IgnoreHow {
     Removed,
 }
 
+/// What is done to a Kotlin file. `nth` picks among those on the disk.
+#[derive(Debug, Clone)]
+pub(crate) enum OtherHow {
+    /// Replaced by a directory of its name with a Kotlin file in it.
+    ToDir {
+        nth: usize,
+        file: String,
+        text: &'static [u8],
+    },
+    Write {
+        at: Spot,
+        file: String,
+        text: &'static [u8],
+    },
+    Rewrite {
+        nth: usize,
+        text: &'static [u8],
+        by_rename: bool,
+    },
+    /// `tick` for `tock` or back, at the same size, and the old modification time put back.
+    SameStat {
+        nth: usize,
+    },
+    Rename {
+        nth: usize,
+        to: Spot,
+        file: String,
+    },
+    Remove {
+        nth: usize,
+    },
+    /// A link to one that names the method asked about, which lies outside.
+    Link {
+        dir: String,
+        file: String,
+    },
+}
+
 /// How a linked worktree goes.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum TreeEnd {
@@ -155,6 +193,9 @@ pub(crate) enum Change {
     WriteOutside {
         text: String,
     },
+    /// A Kotlin file changed ([`OtherHow`]); the changes above pick Java files alone, so a seed means
+    /// the same of them whatever is done here.
+    Other(OtherHow),
     Index {
         tree: Option<usize>,
         args: &'static [&'static str],
@@ -176,7 +217,7 @@ impl Change {
     /// The variant's name.
     pub(crate) fn name(&self) -> String {
         let text = format!("{self:?}");
-        text.split([' ', '{']).next().unwrap().to_owned()
+        text.split([' ', '{', '(']).next().unwrap().to_owned()
     }
 
     /// Whether it deletes a tree file by file, so that a `.git` may go before what it owned.
@@ -213,6 +254,7 @@ impl Disk {
             let text = "class L { void knob() {} void u(Hub h) { h.tick(); } }\n";
             fs::write(outside.join("dir").join(file), text).unwrap();
         }
+        fs::write(outside.join("dir/G0.kt"), "fun f(h: Hub) = h.tick()\n").unwrap();
         let repo = Repo::init(root, files).unwrap();
         fs::create_dir_all(root.join(".git/info")).unwrap();
         Self {
@@ -273,8 +315,18 @@ impl Disk {
         self.java(|meta| meta.is_file())
     }
 
+    /// The Kotlin file `nth` picks.
+    fn other(&self, nth: usize) -> Option<PathBuf> {
+        let files = self.files(".kt", |meta| meta.is_file());
+        pick(&files, nth).map(|path| self.root().join(path))
+    }
+
     /// The entries named as [`Disk::sources`] are, of the kind `kind` accepts.
     fn java(&self, kind: impl Fn(&fs::Metadata) -> bool) -> Vec<String> {
+        self.files(".java", kind)
+    }
+
+    fn files(&self, ends: &str, kind: impl Fn(&fs::Metadata) -> bool) -> Vec<String> {
         let mut found = Vec::new();
         let mut todo = vec![String::new()];
         while let Some(dir) = todo.pop() {
@@ -286,7 +338,7 @@ impl Disk {
                 if meta.is_dir() && name != ".git" {
                     todo.push(below);
                 } else if kind(&meta)
-                    && name.ends_with(".java")
+                    && name.ends_with(ends)
                     && ![HUB, CHURNED].contains(&name.as_str())
                 {
                     found.push(below);
@@ -495,6 +547,67 @@ impl Disk {
                 self.add_tree(path, false)
             }
             Change::EndTree { nth, how } => self.end_tree(*nth, *how),
+            Change::Other(how) => self.change_other(how),
+        }
+    }
+
+    fn change_other(&self, how: &OtherHow) -> Option<()> {
+        match how {
+            OtherHow::Write { at, file, text } => {
+                let path = self.at(at)?.join(file);
+                make_parent(&path)?;
+                if path.is_symlink() {
+                    fs::remove_file(&path).ok()?;
+                }
+                fs::write(path, text).ok()
+            }
+            OtherHow::Rewrite {
+                nth,
+                text,
+                by_rename,
+            } => {
+                let path = self.other(*nth)?;
+                if *by_rename {
+                    let new = path.with_extension("kt~");
+                    fs::write(&new, text).ok()?;
+                    fs::rename(new, path).ok()
+                } else {
+                    fs::write(path, text).ok()
+                }
+            }
+            OtherHow::SameStat { nth } => {
+                let path = self.other(*nth)?;
+                let modified = fs::metadata(&path).ok()?.modified().ok()?;
+                let old = fs::read_to_string(&path).ok()?;
+                let new = if old.contains("tick") {
+                    old.replace("tick", "tock")
+                } else {
+                    old.replace("tock", "tick")
+                };
+                if new == old {
+                    return None;
+                }
+                fs::write(&path, new).ok()?;
+                let file = fs::File::options().write(true).open(&path).ok()?;
+                file.set_modified(modified).ok()
+            }
+            OtherHow::Rename { nth, to, file } => {
+                let (from, to) = (self.other(*nth)?, self.at(to)?.join(file));
+                make_parent(&to)?;
+                fs::rename(from, to).ok()
+            }
+            OtherHow::Remove { nth } => fs::remove_file(self.other(*nth)?).ok(),
+            OtherHow::ToDir { nth, file, text } => {
+                let path = self.other(*nth)?;
+                fs::remove_file(&path).ok()?;
+                fs::create_dir(&path).ok()?;
+                fs::write(path.join(file), text).ok()
+            }
+            OtherHow::Link { dir, file } => {
+                let path = self.main(dir)?.join(file);
+                make_parent(&path)?;
+                symlink(self.outside.join("dir/G0.kt"), path).ok()
+            }
         }
     }
 

@@ -869,17 +869,17 @@ The listing now records other JVM languages' sources and Gradle build scripts by
 
 `crates/jfl-composition/benches/completeness.rs`, a mode of the queries' bench: at 400 declarations of each group, drawn with replacement by a fixed seed over the whole view, references, hover's counts and implementations; at 400 use sites, the definition. A share is good to about 5 points. "Only other languages" counts the answers whose one reason is other languages' files, so what a rule about those files can free at most. Reported, never gating.
 
-Before IDX-34's rule, 2026-12-23, the commit that adds the bench. The numbers are counts by a fixed seed over a pinned corpus, so they do not depend on the machine. Hover's counts equal references in every row.
+Before IDX-34's rule, 2026-12-23, the commit that adds the bench. The numbers are counts by a fixed seed over a pinned corpus, so they do not depend on the machine. Hover's counts equal references in every row. "With the rule" is IDX-34's second commit, the same day; medium stays as it was in every row.
 
-| asked, of 400 | small: complete | small: only other languages | medium: complete | medium: only other languages |
-|:--|--:|--:|--:|--:|
-| references of types | 0 | 397 | 0 | 0 |
-| references of methods | 0 | 338 | 0 | 0 |
-| references of constructors | 0 | 244 | 0 | 0 |
-| references of fields and other members | 0 | 358 | 0 | 0 |
-| implementations of types | 0 | 397 | 0 | 0 |
-| implementations of methods | 0 | 400 | 0 | 0 |
-| definitions at uses | 66 | 0 | 0 | 63 |
+| asked, of 400 | small: complete | small: only other languages | small, with the rule: complete | small, with the rule: only other languages | medium: complete | medium: only other languages |
+|:--|--:|--:|--:|--:|--:|--:|
+| references of types | 0 | 397 | **350** | 47 | 0 | 0 |
+| references of methods | 0 | 338 | **250** | 88 | 0 | 0 |
+| references of constructors | 0 | 244 | **0** | 244 | 0 | 0 |
+| references of fields and other members | 0 | 358 | **313** | 45 | 0 | 0 |
+| implementations of types | 0 | 397 | **345** | 52 | 0 | 0 |
+| implementations of methods | 0 | 400 | **346** | 54 | 0 | 0 |
+| definitions at uses | 66 | 0 | 66 | 0 | 0 | 63 |
 
 On small the rest is `ImplicitUses` (62 methods, 156 constructors, 42 fields and other members) and `TargetDeclaredTwice` (3 types). On medium `GeneratedSourcesUnknown` is on every references and implementations answer, so no rule about other languages alone can show there; and its 13 AspectJ files count for every target (IDX-48).
 
@@ -887,10 +887,28 @@ On small the rest is `ImplicitUses` (62 methods, 156 constructors, 42 fields and
 
 | corpus | such files, scripts | answers | whose target's name one holds | listed | covered by an incomplete answer | missed |
 |:--|--:|--:|--:|--:|--:|--:|
-| small | 164, 79 | 1,600 | 360 | 0 | 4,204 | 0 |
-| medium | 436, 33 (one more is empty) | 1,600 | 353 | 0 | 5,690 | 0 |
+| small, before | 164, 79 | 1,600 | 360 | 0 | 4,204 | 0 |
+| small, with the rule | 191, 52 | 1,600 | 360 | 0 | 3,677 | 0 |
+| medium, before and with the rule | 436, 33 (one more is empty) | 1,600 | 353 | 0 | 5,690 | 0 |
 
-No answer was `complete`, so today this finds nothing by construction; it is there for the rule. That it can find a miss: `just bench-complete small plant`, which takes every answer for complete, reports 2,993 missed and 1,211 left out in build scripts. The scripts are counted apart, since outside build logic they do not count on purpose (plan §2.1). It looks for the name itself and not for its other forms (`x` for `getX`).
+Before the rule no answer was `complete`, so it found nothing by construction. With it, 527 of small's pairs of an answer and a file that holds its target's name lie outside a complete answer on purpose, each told by a rule the bench writes for itself: 125 in build scripts, which cannot see the target (plan §2.1), and 402 for a private target in a language that refuses private members. 27 of small's scripts are precompiled script plugins below a `src` directory, so with the rule they are sources. That it can find a miss: `just bench-complete small plant`, which takes every answer for complete, reports 2,935 missed. It looks for the name itself and not for its other forms (`x` for `getX`); `tests/definitions/other_languages.rs` holds those.
+
+**What hides a file.** The rule knows which characters, escapes and markup leave names as they are written, and a file with anything else counts for every target. That is no file of small's 243, the 13 AspectJ files of medium's 470, and 7 of large's 713, all of them build logic. Against a first form that listed the spellings that hide a name, the rule's review (a wider allowlist, Groovy 6's operators, script plugins as sources) cost small 3 of 400 methods' references and 4 of 400 methods' implementations, and nothing in the other groups. Its last review widened the Groovy annotations that count from 27 to 51, which cost small nothing in any group. A warm open takes as long with either (nine each, in turn, on small and on medium).
+
+**What the reading costs.** 2026-12-23, 4 vCPU Xeon at 2.30 GHz, nothing else running; the commit before the rule and the rule in turn, three runs each, medians (`just bench-views`, `just bench-queries`). The rule reads 243 more files on small, 470 on medium.
+
+| | small: before | small: with | medium: before | medium: with |
+|:--|--:|--:|--:|--:|
+| cold index (empty store, warm page cache) | 308 ms | 313 ms | 1,807 ms | 1,792 ms |
+| open over a warm store | 85 ms | 97 ms | 353 ms | 382 ms |
+| rescan with listing | 19.6 ms | 21.7 ms | 76.6 ms | 76.1 ms |
+| peak memory after the open | 36.0 MB | 36.9 MB | 107.6 MB | 108.5 MB |
+| references, common names, p50 / p95 | 3.4 / 24.7 ms | 3.7 / 26.0 ms | 14.3 / 64.4 ms | 14.9 / 65.3 ms |
+| references, rare names, p50 / p95 | 1.0 / 3.5 ms | 1.1 / 3.6 ms | 5.1 / 8.7 ms | 5.6 / 9.8 ms |
+| implementations of types, p50 | 3.1 ms | 3.3 ms | 20.2 ms | 22.4 ms |
+| hover on a declaration, common names, p95 | 2.1 ms | 2.1 ms | 11.0 ms | 11.5 ms |
+
+A warm open pays most, 12 ms on small and 29 ms on medium, since these names are not in the store; the cold index does not show it, so nothing was put on disk. A query pays about 1 µs a file. Large, one run each: 12.1 s before and 10.1 s with, the first on a colder page cache, so no more than "no slower"; memory 465 and 464 MB.
 
 ### The daemon's IPC (IDX-12, `just bench-daemon`)
 

@@ -30,7 +30,7 @@ mod hand_made {
 
     use jfl_testkit::fixtures::ScratchDir;
 
-    use crate::oracle::{lies_in, other_roots, owned, sites};
+    use crate::oracle::{lies_in, naming, other_roots, owned, sites};
 
     /// `files` (path and text) in a scratch directory; a path that ends in `/` is a directory, a text
     /// that starts with `->` a symbolic link.
@@ -54,7 +54,9 @@ mod hand_made {
 
     fn owns(root: &Path, tracked: &[&str], exclude: &str) -> Vec<String> {
         let tracked: Vec<String> = tracked.iter().map(|&p| p.to_owned()).collect();
-        owned(root, &tracked, exclude).into_iter().collect()
+        owned(root, ".java", &tracked, exclude)
+            .into_iter()
+            .collect()
     }
 
     #[test]
@@ -156,6 +158,23 @@ mod hand_made {
         let site = |start, end| ("p/A.java".to_owned(), 1, start, end);
         assert_eq!(found, BTreeSet::from([site(2, 6), site(12, 16)]));
     }
+
+    #[test]
+    fn should_count_the_kotlin_files_that_hold_the_whole_word_when_they_are_read() {
+        // given
+        let (_scratch, root) = tree(&[
+            ("A.kt", "h.tick()"),
+            ("B.kt", "val ticks = un_tick()"),
+            ("p/C.kt", "// `tick`"),
+            ("p/D.java", "h.tick();"),
+        ]);
+        std::fs::write(root.join("E.kt"), b"\xE9").unwrap();
+        // when
+        let kotlin = owned(&root, ".kt", &[], "");
+        let found = naming(&root, &kotlin, "tick");
+        // then
+        assert_eq!((kotlin.len(), found), (4, 3));
+    }
 }
 
 #[cfg(test)]
@@ -236,10 +255,11 @@ mod daemon_or_jvm {
         // then: every kind of change was made, and the answers had something to hold
         assert_eq!(tally.made.len(), CHANGES, "{tally:?}");
         assert!(tally.sites > 0 && tally.complete > 0, "{tally:?}");
+        assert!(tally.counted > 0, "{tally:?}");
     }
 
     /// How many kinds of change there are.
-    const CHANGES: usize = 25;
+    const CHANGES: usize = 26;
 
     #[test]
     fn should_answer_as_the_disk_has_it_or_say_incomplete_when_directories_move_meanwhile() {
@@ -249,6 +269,7 @@ mod daemon_or_jvm {
         let tally = fixed(&seeds, Mode::Churn);
         // then
         assert!(tally.sites > 0 && tally.complete > 0, "{tally:?}");
+        assert!(tally.counted > 0, "{tally:?}");
     }
 
     /// `just fuzz-changes`: the seeds, bursts and mode it names, each failing seed shrunk.

@@ -284,12 +284,6 @@ pub async fn workspace_symbols<S: Sources, D: Deadline>(
     let answer = pinned.answer;
     let limit = query.limit.unwrap_or(config.symbols_limit).max(1);
     let mut completeness = answer.completeness.clone();
-    // Any file of another JVM language may declare a symbol the search does not list (IDX-16).
-    if answer.other_sources.total() > 0 {
-        completeness = completeness.and(IncompleteReason::OtherLanguageSources {
-            files: answer.other_sources.total(),
-        });
-    }
     let empty = || Symbols {
         view: pinned.view(),
         symbols: Vec::new(),
@@ -299,6 +293,9 @@ pub async fn workspace_symbols<S: Sources, D: Deadline>(
     let Some(snapshot) = cache.snapshot(answer, deadline) else {
         return empty();
     };
+    // Any file of another JVM language may declare a symbol the search does not list, whatever names
+    // it holds: a Kotlin file's own class (`LedgerKt`) is named by the file alone (IDX-16).
+    completeness = super::with_others(completeness, snapshot.others().total());
     let matcher = Matcher::new(query.text);
     if matcher.is_none() {
         // A query over the limit matches nothing here, yet a declaration may have that name.
@@ -424,7 +421,7 @@ pub async fn document_symbols<S: Sources>(
         .ok_or(QueryError::NotInGeneration)?;
     let (key, summary) = match &entry.summary {
         Some(Summary::Indexed { key, summary }) => (key, summary),
-        Some(Summary::Absent) => return Err(QueryError::NotInGeneration),
+        Some(Summary::Absent | Summary::Other { .. }) => return Err(QueryError::NotInGeneration),
         Some(Summary::Gap | Summary::Pending) | None => {
             return Ok(DocumentSymbols {
                 symbols: Vec::new(),

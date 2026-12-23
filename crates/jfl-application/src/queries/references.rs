@@ -40,8 +40,9 @@
 //!   callers outside the view), a record component or its accessor (record patterns), a
 //!   constructor a zero-argument call reaches (a subclass's implicit `super()`) or of an enum
 //!   (its constants), an annotation's `value` element;
-//! - files of other JVM languages can see the target (`OtherLanguageSources`, IDX-16): the syntax
-//!   index reads only `.java` (plan §1.4), so a Kotlin, Groovy or Scala use is in neither list;
+//! - files of other JVM languages can see the target and could name it (`OtherLanguageSources`,
+//!   IDX-34): the syntax index reads only `.java` (plan §1.4), so a Kotlin, Groovy or Scala use is
+//!   in neither list; [`crate::other_names`] says which files' text rules the target out, and
 //!   build scripts and `buildSrc`'s sources count only for a target in build logic;
 //! - a known annotation processor is used in the view (`GeneratedSourcesUnknown`): what it
 //!   generates is not indexed before the project model names the roots (the card's Decided rule);
@@ -540,7 +541,21 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
     let subject = target
         .and_then(|hit| snapshot.file(hit.file))
         .map_or(&pinned.answer.path, |f| &f.path);
-    completeness = super::other_languages(completeness, &pinned.answer.other_sources, subject);
+    let others = snapshot.others();
+    let mention = target
+        .and_then(|hit| snapshot.file(hit.file))
+        .zip(declaration)
+        .map(|(f, d)| super::named_target(&f.summary, d));
+    completeness = match mention {
+        Some(mention) => super::mentioning_languages(
+            completeness,
+            others,
+            subject,
+            core::slice::from_ref(&mention),
+        ),
+        // What the name is bound to is not known, so neither is what a file would have to write.
+        None => super::other_languages(completeness, others, subject),
+    };
     if snapshot.processor_files() > 0 {
         completeness = completeness.and(IncompleteReason::GeneratedSourcesUnknown {
             files: snapshot.processor_files(),

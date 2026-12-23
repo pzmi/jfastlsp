@@ -131,6 +131,7 @@ CLI carrier), **SEM-07** (M4),
 | IDX-47 | One take of a hint ends while directories keep appearing (after M1; IDX-45's review) | IDX-28, IDX-45, LSP-06 | deep | S |  | any |
 | IDX-34 | `complete` in a repository that also has other JVM languages (straight after M1, before the CLI) | IDX-16, LSP-06 | deep | L |  | IDX-23, IDX-36 |
 | IDX-49 | A directory in the place of a file of its name is read (IDX-34's review) | IDX-39, LSP-06 | deep | S |  | any |
+| IDX-50 | A view with thousands of tracked files missing, or directories in their place (after M1; IDX-34's review) | IDX-34, IDX-49 | deep | S |  | any |
 | IDX-48 | Narrower rules for AspectJ files and for constructors beside Groovy (after M1; IDX-34's plan) | IDX-34 | deep | M |  | any |
 | IDX-36 | Compact summaries in memory, one block each (the memory lane, with IDX-23) | IDX-23 | deep | M |  | IDX-13 |
 | IDX-37 | Flat name tables (the memory lane) | IDX-36 | deep | M |  | IDX-13, IDX-14 |
@@ -4869,7 +4870,9 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - **`setX`: also `isX`.** Kotlin's `b.isActive = false` calls `setActive` *(run)*.
   - **`setX`: may, for a JSP file with `property="*"`:** `<jsp:setProperty property="*">` calls the setters by request parameter *(run)*.
   - **A constructor: its type's name; and may, once a Kotlin or Scala file holds that name with `typealias` or `type`.** `typealias D = Dim` in one file lets
-    another call the constructor as `D(3, 4)`, with no `Dim` in it; Scala the same *(run)*.
+    another call the constructor as `D(3, 4)`, with no `Dim` in it; Scala the same *(run)*. **For S2:** the hit in the alias's own file is no call, so
+    listing it does not lift the reason; and an import that renames (Kotlin's `as`, Scala's `=>` and `as`) puts the calls of its own file under
+    another name.
   - **A constructor: may, for every Groovy source file** (and GSP). `b.dim = [1, 2]` calls `Dim(int, int)`, with no `Dim` in the file *(run)*. IDX-48 narrows it.
   - **A name with `_`: also its parts joined by `-` in Clojure,** whose `(.foo-bar b)` calls `foo_bar` *(run)*; may when a file holds
     every part, and for a name with a munged word (`_QMARK_`).
@@ -4877,15 +4880,31 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - **A name that is an operator or a convention of the file's language: may.** Kotlin's `plus`, `get`, `set`, `invoke`, `contains`, `compareTo`,
     `iterator`, `next`, `componentN` and the rest of its table; Groovy's `call`, `getAt`, `putAt`, `leftShift`, `asType`, `asBoolean`, `isCase` and its table,
     **and `get` and `set`**, since `b.nothing` calls `get(String)` *(run)*; Scala's `apply`, `update`, `unapply`, `foreach`, `map`, `flatMap`, `withFilter`; Xtend's
-    `operator_…`. The whole lists are in the code, from each language's specification.
-  - **A file whose tokens may be hidden: may, for every target.** Not UTF-8, control characters, unreadable, too large, changed while read; a `\u` escape
-    that decodes to an identifier character (Groovy, JSP, BeanShell; not Kotlin, which has none outside literals); in Groovy also an octal escape
-    (`"\146oo"()`) and a line continuation inside a name; in a JSP document also `f&#111;o()` and `fo<![CDATA[o]]>()` *(each run)*. A target whose own name is not ASCII or
-    holds `$`: may.
+    `operator_…`. The whole lists are in the code, each from the compiler of every version still shipped, which it names: Groovy 6 has twelve methods more
+    than 5, `x += y` calling `plusAssign` *(run)*.
+  - **`_foo`: also `foo`, in Xtend.** `def dispatch foo(…)` in a subclass calls the Java `_foo` *(run)*.
+  - **A member: may, for a file with a word that has code generated over another class's members.** Groovy: of the 70 annotations its own sources mark as
+    transforms (2.5.23, 4.0.28, 6.0.2), 19 generate no call of a member the file does not name, whatever their attributes, read in their source and run where they can be; the code names them, and each of the other 51 counts,
+    whatever it is known to call: `@ListenerList` calls `happened()` of the listener, `@Bindable` the superclass's `firePropertyChange`, `@Vetoable`, `@AutoClone` and `@Delegate` the like,
+    `@Immutable` a Java superclass's getters, and on 2.5 `@ToString`, `@Canonical`, `@Sortable` and `@Builder` its accessors *(run, but `@Delegate`)*. Two lists of harmless ones made by judging what a transform does were wrong, and
+    a third over attributes (`@Log4j2(staticLocation=true)`, a method named by a constant in `@OperatorRename`, `extensions` of `@CompileStatic`, whose word counts), so one that generates or wraps a method's body counts. Grails' own count in a GSP. Scala 3's `export` *(run)*, Xtend's
+    `@Delegate`, Kotlin's `@Parcelize` *(documentation)*, Clojure's `proxy` and `:extends`.
+  - **`close`: may, for Clojure:** `with-open` calls it *(run)*, the one macro of clojure.core that calls a fixed method of the caller's own object.
+  - **A file whose tokens may be hidden: may, for every target. An allowlist:** what is known to leave names as they are written, and anything else hides
+    them. The first form of this rule listed the spellings that hide one, and its review ran five it had not. Known are:
+    - text that is UTF-8, read whole, with no control character but the white space and none that Java drops from an identifier (`fo\u00ADo`), and with no letter
+      whose other case is ASCII: `b.ſize` calls `getSize` in BeanShell and Xtend *(run)*;
+    - a backslash in Kotlin, which has no escape outside literals; in the others, before one of `b f n r s t`, `d w B D S W`, a punctuation mark or a blank; `\uXXXX` of
+      a character that is no name's; and at a line's end after a blank or a punctuation mark. Not: `b.f\u006fo()`, `"\146oo"`, a continuation inside a
+      name, two of them in a row, BeanShell's `b{"\143ode"}` *(each run)*;
+    - in JSP, a reference to a character that is no name's, an XML declaration at the start, a CDATA section or a comment with no text beside it, the DTDs of
+      HTML and the entities of theirs that are punctuation. Not: `f&#111;o()`, `fo&#xAD;o()`, `fo<![CDATA[o]]>()`, `fo<?x y?>o()` *(each run; the second is for a container that compiles with javac)*.
+    A target whose own name is not ASCII or holds `$`: may.
   - **An AspectJ file: may, for every target.** Not only since pointcuts match by pattern: `declare parents` and inter-type members change what
     **Java** names bind to, so a use in Java could be ruled out by a proof the aspect has made wrong (IDX-16 decided the same for proved definitions).
   - **A private member:** Groovy reads one and calls one, and so does BeanShell *(run)*; Kotlin and Clojure refuse *(run)*. Each other
-    language is run before it is trusted to refuse, or is read as Groovy.
+    language is run before it is trusted to refuse, or is read as Groovy. **Run for S1:** Scala 2.13 and 3.3, Xtend 2.38, JSP (Jasper 11, scriptlet and EL) and jte 3.1
+    refuse; GSP (Grails 6.2) and a `privileged` aspect (AspectJ 1.9) reach one.
   - **Implementations:** complete when no such file names the target or a subtype found, and none may. With a hit, the hits are listed **and the
     reason stays**: a Kotlin subtype's own subtypes need not name the target.
   - A type used without being named, by inference, needs no rule: in Java that is not a reference either.
@@ -4893,9 +4912,11 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   would hold for nearly every Gradle repository. IDX-16's treatment stays: they count only for a target in build logic (`buildSrc`, an included build). **The premise:** a script compiles
   against the build's classpath, not against the project it builds, so it cannot name a project's class. Its known hole is IDX-16's
   (plan §2.1): build logic that compiles sources from elsewhere. Pinned by `jfl-composition`'s
-  `tests/definitions/references.rs::should_count_build_scripts_and_build_src_only_for_build_logic_when_a_view_has_them`.
+  `tests/definitions/references.rs::should_count_build_scripts_and_build_src_only_for_build_logic_when_a_view_has_them`. **A script below a `src` directory is a source**
+  and counts as Groovy or Kotlin for every target: Gradle compiles a precompiled script plugin with its project's classes, whatever its name *(run for Groovy;
+  the source of 8.14.3 read for both)*.
 - **Premises, to be written in plan §2.1 when this is built:** names computed at run time (Groovy's `obj."$name"()`,
-  Clojure's `bean`, reflection); Kotlin's delegation (`by`) and Groovy's `@Delegate`, whose forwarders name no method; a lambda that
+  Clojure's `bean`, reflection); Kotlin's delegation (`by`), whose forwarders name no method; a file behind a link; a lambda that
   implements an interface, unnamed in Java too; names in tag library descriptors, XML and files a page includes under another extension; languages outside the allowlist.
 - **Where the files live** (accepted 2026-12-23): entries of the view registry beside the Java ones, so stat, pin, late reads, settling and rescans
   apply unchanged; a summary variant that holds the tokens in memory only, shared by content between worktrees. Nothing on disk unless the
@@ -4919,6 +4940,10 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   files read, kept fresh, and the whole rule, with the files that name a target still only counted. **S2** those places as `possible`, implementations, their
   order, the goldens, plan §2.1 and the plugin's skill. S1 and S2 land after the M1 checkpoint.
 - **S0 done** (2026-12-23): `just bench-complete`, `doc/bench/README.md`, "The share of `complete`". Before: no references answer complete on small or medium; no miss.
+- **S1 done** (2026-12-23): the files are read and kept fresh, and the whole rule holds. On small 350 of 400 types, 250 methods, 0 constructors and 313 fields
+  have a complete references answer, from none; medium stays at none (AspectJ, processors). The names are kept whole, as text and in memory: **no hash that could
+  collide and no cut-off**, so neither can hide a name; a file that cannot be read as names counts for every target, which can only cost a `complete`. No change of `views.qnt`: no new
+  transition or input. Its independent review ran programs the first form missed; each is a case of the fixtures now. Numbers and costs: `doc/bench/README.md`.
 - **Weighed, not first:** by module (a file counts only for targets its module sees) needs the project model (PROJ-02) and
   narrows this later. Indexing Kotlin is a DEC-02 question.
 - **Reuse considered:** the summaries' name sets and their prefilter; the cap and the proximity order for noisy property names;
@@ -4926,13 +4951,14 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   tree-sitter-kotlin, which indexing Kotlin would need.
 - **Accept:**
   - [x] the rule written with the case that breaks each narrower one, before the code
-  - [ ] a differential test over mixed fixtures, for every allowlisted language: no `complete=true` that leaves out a file which uses the target, each way of naming above included
-  - [ ] a differential against `rg` on small and medium: each file of another language that holds the target's name is in the answer, or the answer is incomplete (S0 built it: `just bench-complete`, 0 missed, and misses when planted; to be run again with S1 and S2)
-  - [ ] the change fuzzer edits, adds, renames and deletes such files, in both modes and across linked worktrees; the oracle finds no wrong `complete=true`
-  - [ ] a restarted daemon answers `complete` only after it has read them again
+  - [x] a differential test over mixed fixtures, for every allowlisted language: no `complete=true` that leaves out a file which uses the target, each way of naming above included (`tests/definitions/other_languages.rs`, and `other_names.rs`'s unit tests for the whole tables; the expected answers come from the runs above, no such compiler is in the gate)
+  - [ ] a differential against `rg` on small and medium: each file of another language that holds the target's name is in the answer, or the answer is incomplete (S0 built it: `just bench-complete`, 0 missed, and misses when planted; S1: 0 missed on both, 2,935 when planted; to be run again with S2)
+  - [x] the change fuzzer edits, adds, renames and deletes such files, in both modes and across linked worktrees; the oracle finds no wrong `complete=true` (Kotlin files; 420 seeds beside the gate's fixed ones; three planted defects found)
+  - [x] a restarted daemon answers `complete` only after it has read them again (the view service started again over its store: `tests/view_service.rs::should_count_an_unread_file_of_another_language_when_the_open_defers_it`)
   - [ ] **the share of `complete` answers on small and medium is a metric of the bench report** (reported, not gating), before and after; IDX-15's gate reports it (S0: `just bench-complete`, the numbers before)
-  - [ ] the cold index's cost and a hit's cost measured; plan §1.7's rows still within budget
-  - [ ] plan §2.1 names the premises; the plugin's skill says what the new `possible` results are
+  - [ ] the cold index's cost (S1: within the noise) and a hit's cost (S2) measured; plan §1.7's rows still within budget
+  - [x] plan §2.1 names the premises (S1)
+  - [ ] the plugin's skill says what the new `possible` results are
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** completeness of references and hover's counts; new `possible` results; the scan reads more files.
 
@@ -4951,6 +4977,23 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [x] with a real daemon: `tests/daemon.rs::should_never_miss_a_use_under_complete_when_a_directory_takes_a_file_s_name`
   - [x] the change among the fuzzer's (`FileToDir`), and both tests and the fuzzer's fixed seeds fail without the fix
 - **Impact:** `complete`.
+
+#### IDX-50: A view with thousands of tracked files missing, or directories in their place
+- **Depends on:** IDX-34, IDX-49 (after M1). **Model:** deep. **Size:** S. **Parallel with:** any that leaves the view service's hints alone.
+- **Cites:** plan §1.7, §4.3; ADR 0014, ADR 0031; IDX-34's second review.
+- **Why:** two costs of files no event tells of, both older than IDX-34 and both safe.
+  - **More than 4,096 tracked Java files missing: no answer is ever `complete`** (`UNHEARD_CAP`, `view_service.rs`). A sparse checkout of a large repository
+    stays so for good: with 12,000 files left out hover says `incomplete` at rest and after a restart; with 4,000 it is `complete`.
+  - **A directory in the place of a tracked file costs one stat of its own at every request,** since the batch does not say what it found
+    (`ViewService::untold`). With 4,000 of them hover's p50 goes from 1.9 to 178 ms; 4,000 missing files cost nothing to see (6 ms).
+- **Candidates:** Git's skip-worktree bit, which says a sparse checkout left the file out on purpose; a batch stat that tells a directory from a file; asking per
+  directory, since a missing directory answers for all its files.
+- **Reuse considered:** `stat_batches`, the index reader's entries, the watch on parent directories.
+- **Accept:**
+  - [ ] a sparse checkout with more than the cap left out answers `complete` at rest, and a file that comes back is read before any `complete`
+  - [ ] 4,000 directories in the place of tracked files cost hover no more than 4,000 missing files do, measured
+  - [ ] the change fuzzer still finds no wrong `complete`
+- **Impact:** completeness and hover latency in sparse checkouts.
 
 #### IDX-48: Narrower rules for AspectJ files and for constructors beside Groovy
 - **Depends on:** IDX-34 (after M1). **Model:** deep. **Size:** M. **Parallel with:** any that leaves the references query's completeness alone.
@@ -5744,11 +5787,14 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
 - Withhold `complete` for a connection while one of its open documents differs from the disk, with a reason that passes
   ("unsaved changes in N files"). Another connection's answers do not change. **Weigh** indexing the open text instead, so that the
   answer is right rather than withheld: more work, and an input of the generation (model first, ADR 0007).
+- **The same for a file of another JVM language** (IDX-34's review): a Kotlin file open in the editor with a use typed and not saved leaves hover
+  `complete`, right after and at rest. Its text differs from the disk's, so it withholds the word as an open Java document does.
 - References cannot say it (LSP-09 has the same question): decide between an answer with nothing said and `ContentModified`.
 - **Reuse considered:** `OpenDocuments` and `overlay_differs`, which already find the differing documents.
 - **Accept:**
   - [ ] a transcript: a caller typed and not saved, hover not `complete` and says why; `complete` again once it is saved or closed
   - [ ] the same with a use already in the disk's text
+  - [ ] the same with the caller typed in a Kotlin file
   - [ ] another connection to the same worktree still gets `complete`
   - [ ] the plugin's skill still says what `complete` covers
 - **Impact:** hover over LSP.

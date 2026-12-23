@@ -23,6 +23,8 @@
 //! - [`queries`] (IDX-10): definition, hover, document and workspace symbols over a pinned
 //!   generation, each answer with its completeness (plan §2.1, §2.2, §2.7); its `snapshot`
 //!   module holds the name tables and the neutral vocabulary of resolution (IDX-17).
+//! - [`other_names`] (IDX-34): the names a file of another JVM language holds, and whether it could
+//!   name a Java declaration.
 //! - [`resolver`] (IDX-17): the `NameResolver` port, a language's rules for what a name binds
 //!   to, and the per-language set the queries reach them through.
 //! - [`scope_facts`] (IDX-24): the syntax tree's facts about a reference site, in its language's
@@ -33,6 +35,7 @@ pub mod clock;
 pub mod diagnostics;
 pub mod hints;
 pub mod languages;
+pub mod other_names;
 pub mod queries;
 pub mod repo_probe;
 pub mod resolver;
@@ -49,7 +52,8 @@ pub mod views;
 pub use blocking::{BlockingPool, Interrupted};
 pub use clock::WallClock;
 pub use hints::{DEFAULT_HINT_CAPACITY, HintQueue, HintSink, hint_queue};
-pub use languages::{INDEXED_LANGUAGES, IndexedLanguage, indexed_language};
+pub use languages::{INDEXED_LANGUAGES, IndexedLanguage, Reading, indexed_language};
+pub use other_names::{Mention, NamedTarget, OtherNames};
 pub use queries::{
     ClockDeadline, CountsReason, Deadline, DocumentSymbol, DocumentSymbols, FileText, Hover,
     HoverDeclaration, Pinned, QueryCache, QueryConfig, QueryError, ReferenceCounts,

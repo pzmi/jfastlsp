@@ -685,15 +685,15 @@ fn should_say_syntax_errors_when_a_file_of_the_view_does_not_parse() {
 #[test]
 fn should_count_build_scripts_and_build_src_only_for_build_logic_when_a_view_has_them() {
     // given: Groovy build scripts, a Groovy source in `buildSrc` and a Java plugin beside it,
-    // which only the build's scripts and `buildSrc` can see
+    // which only the build's scripts and `buildSrc` can see; each names both targets or the plugin's
     let plugin = "buildSrc/src/main/java/conventions/Conventions.java";
     let mut files = shop_files();
     for (path, text) in [
-        ("build.gradle", "plugins { id 'java' }\n"),
-        ("settings.gradle", "rootProject.name = 'shop'\n"),
+        ("build.gradle", "conventions.pin(1)\nledger.post(2)\n"),
+        ("settings.gradle", "// pin, post\n"),
         (
             "buildSrc/src/main/groovy/conventions/Lock.groovy",
-            "package conventions\nclass Lock {}\n",
+            "package conventions\nclass Lock { def pin(c) { c.pin(3) } }\n",
         ),
         (
             plugin,

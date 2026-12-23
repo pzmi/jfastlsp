@@ -447,6 +447,7 @@ pub enum IncompleteReason {
     },
     /// Files of languages that are not indexed (plan §1.4) can see the target: any of them may use
     /// it, or declare what a name binds to (IDX-16). Only files that can matter are counted (for
+    /// references and implementations, those whose text could name the target, IDX-34; for
     /// Java, the other JVM languages' sources and, for build logic, build scripts), and the words
     /// name no family of languages, which would be wrong for a target that is not Java (IDX-27).
     OtherLanguageSources {

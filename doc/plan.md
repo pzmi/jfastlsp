@@ -76,7 +76,7 @@ Re-checked at each milestone (§13).
 
 Not indexing another JVM language is not a licence to claim completeness despite it (IDX-16):
 its files can use a Java declaration, or declare what a Java name binds to, so a view that holds
-them answers incomplete for what they can see (§2.1). Whether Kotlin becomes an indexed language
+them answers incomplete for what they can see and could name (§2.1). Whether Kotlin becomes an indexed language
 is a DEC-02 question.
 
 ### 1.5 Guardrails
@@ -196,19 +196,39 @@ Every navigation query returns one envelope (ADR 0014):
   **Other JVM languages are sources too** (IDX-16): the listing classifies files by name through
   one allowlist (`jfl_application::source_tree::OTHER_JVM_EXTENSIONS`: Kotlin, Groovy, Scala,
   Clojure, Xtend, JSP and tag files, AspectJ, BeanShell, GSP, jte; each with its reason) and
-  counts them, never reading them, unioned with the tracked ones (`git ls-files`) as `.java`
-  files are. References withdraw `complete` with `N files in other languages not indexed`
-  when any can see the target's file; workspace symbols when the view holds any; definitions and
+  unions them with the tracked ones (`git ls-files`) as `.java` files are. They are entries of
+  the generation, stat'ed, pinned, settled and rescanned like Java's, and read as text, never
+  parsed: their names are held in memory only, so a restarted daemon reads them again before any
+  `complete` (IDX-34). References withdraw `complete` with `N files in other languages not
+  indexed` when a file that can see the target **could name it**: it holds the name, or another
+  form its language reaches it by (`url` for `getURL`), or may use it unnamed (an operator, a
+  constructor beside Groovy, any target beside AspectJ, any member where the file holds a word that
+  has the language's own compiler generate code over another class's members, as Groovy's
+  `@ListenerList` or Scala's `export`), or cannot be read as names (not UTF-8, too large, unreadable, or with a character,
+  an escape or markup not on the list of those that leave a name as it is written: an
+  allowlist per language). Implementations do so for the target's type and each found below it. The rule, each line with the case that breaks a narrower one, is IDX-34's
+  card (`doc/tasks.md`). Workspace symbols withdraw it when the view holds any; definitions and
   hover when any can see the request's file and the binding is not proved exact, and even a
   proved one when an AspectJ file can see it (inter-type declarations and `declare parents` add
   members and supertypes to Java classes). Gradle build scripts (`*.gradle`, `*.gradle.kts`)
-  and the sources under `buildSrc` count only for a file in build logic: under `buildSrc`, or
-  below a directory other than the root that holds a settings file. **A known limitation until
+  and the sources under a build's `buildSrc` (at the root, or beside a settings file) count only
+  for a file in build logic: under a `buildSrc`, or below a directory other than the root that holds a settings file. A script below a `src`
+  directory is a source instead, and counts for every target: Gradle compiles a precompiled
+  script plugin with its project's classes. **A known limitation until
   the project model (M3):** that rule is by directory, and build logic can compile sources from
   elsewhere (`buildSrc` with `srcDir("../src/main/java")`, an included build whose source
   directories lie outside it, `buildscript { classpath files(...) }` naming a project's output),
-  and an included build without its own settings file (Gradle 8 refuses one) is not recognised;
-  a build script's use of such a declaration is then not counted.
+  an included build without its own settings file (Gradle 8 refuses one) is not recognised, a
+  script can load a project's class by its name at run time, and a precompiled script plugin
+  can lie in a source directory that is below no `src`; a build script's use of such a
+  declaration is then not counted.
+  **What `complete` does not promise about these languages** (IDX-34's premises): a name computed
+  at run time (Groovy's `obj."$name"()`, Clojure's `bean`, reflection); a forwarder that names no
+  method (Kotlin's `by`); code that an annotation, macro or compiler plugin of another library
+  generates (Grails' in a Groovy file, a Scala macro annotation, an Xtend active annotation of one's
+  own), or that such a library runs by reflection; a file behind a symbolic link, which is not
+  read (as Java's); a lambda that implements an interface, unnamed in Java too; names in tag library descriptors, XML, and files a page includes under another
+  extension; a language outside the allowlist.
 - **`incomplete_because`**: a non-empty list whenever `complete` is `false`. An answer with no
   hits and no completeness statement is never returned.
 - **`view`** names the worktree, its `HEAD` and the generation the answer was computed at.

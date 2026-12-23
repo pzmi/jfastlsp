@@ -7,9 +7,11 @@ use std::time::Duration;
 
 use jfl_testkit::poll::wait_until;
 
-use crate::changes::{ASK_PATHS_USED_AGAIN, Change, Disk, GitEntry, IgnoreHow, Spot, TreeEnd};
+use crate::changes::{
+    ASK_PATHS_USED_AGAIN, Change, Disk, GitEntry, IgnoreHow, OtherHow, Spot, TreeEnd,
+};
 use crate::client::{Answer, HUB, HUB_TEXT, Question, World};
-use crate::oracle::{Site, lies_in, other_roots, owned, sites};
+use crate::oracle::{Site, lies_in, naming, other_roots, owned, sites};
 
 /// Whether the disk is still while the daemon is asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,6 +62,8 @@ pub(crate) struct Tally {
     pub(crate) answers: u64,
     pub(crate) complete: u64,
     pub(crate) sites: usize,
+    /// The answers that were right and incomplete for Kotlin files alone, and counted them.
+    pub(crate) counted: u64,
     /// The changes that changed something, by name.
     pub(crate) made: BTreeMap<String, u64>,
 }
@@ -69,6 +73,7 @@ impl Tally {
         self.answers = self.answers.saturating_add(other.answers);
         self.complete = self.complete.saturating_add(other.complete);
         self.sites = self.sites.saturating_add(other.sites);
+        self.counted = self.counted.saturating_add(other.counted);
         for (name, n) in other.made {
             self.count(name, n);
         }
@@ -125,6 +130,48 @@ impl Rng {
             _ => "void knob() {} void u(Hub h) { h.tick(); }",
         };
         format!("{shift}class X{} {{ {body} }}\n", self.below(1000))
+    }
+
+    /// A change of a Kotlin file. Its texts name the method asked about, only seem to, or are no text.
+    fn other(&mut self) -> OtherHow {
+        const TEXTS: [&[u8]; 6] = [
+            b"",
+            b"fun u(h: Hub) = h.tick()\n",
+            b"// `tick`\nfun k() {}\n",
+            b"fun u(h: Hub) = h.tock()\n",
+            b"val ticks = un_tick(\"tickle\")\n",
+            b"// caf\xE9\n",
+        ];
+        let nth = self.below(1 << 16);
+        let file = format!("G{}.kt", self.below(3));
+        match self.below(10) {
+            0..=2 => OtherHow::Write {
+                at: self.spot(),
+                file,
+                text: self.one(&TEXTS),
+            },
+            3 => OtherHow::Rewrite {
+                nth,
+                text: self.one(&TEXTS),
+                by_rename: self.below(3) == 0,
+            },
+            4 => OtherHow::SameStat { nth },
+            5 => OtherHow::Rename {
+                nth,
+                to: self.spot(),
+                file,
+            },
+            6 | 7 => OtherHow::Remove { nth },
+            8 => OtherHow::ToDir {
+                nth,
+                file,
+                text: self.one(&TEXTS),
+            },
+            _ => OtherHow::Link {
+                dir: self.dir(0),
+                file,
+            },
+        }
     }
 
     fn change(&mut self) -> Change {
@@ -243,6 +290,9 @@ pub(crate) fn plan(seed: u64, bursts: usize, mode: Mode) -> Vec<Step> {
                 text: apart.text(),
             }));
         }
+        if apart.below(3) != 0 {
+            steps.push(Step::Change(Change::Other(apart.other())));
+        }
         let rounds = rng.below(40).saturating_add(20);
         steps.push(Step::Ask {
             tree: (rng.below(5) == 0).then(|| rng.below(8)),
@@ -299,11 +349,16 @@ pub(crate) fn run(steps: &[Step], bound: Duration) -> Result<Tally, Failure> {
             None => ("the main worktree".to_owned(), root.clone()),
         };
         log.push(format!("{burst}: ask {name} for {question:?}"));
-        let files = owned(&asked, &disk.tracked(&asked), &disk.exclude());
-        let mut sought = files;
+        let (tracked, exclude) = (disk.tracked(&asked), disk.exclude());
+        let mut sought = owned(&asked, ".java", &tracked, &exclude);
+        let kotlin = owned(&asked, ".kt", &tracked, &exclude);
         sought.remove(HUB);
         let mut judge = Judge {
             truth: sites(&asked, &sought, question.word()),
+            kotlin: match question {
+                Question::Symbols => kotlin.len(),
+                Question::References => naming(&asked, &kotlin, question.word()),
+            },
             others: if tree.is_some() { &[] } else { &others },
             tally: &mut tally,
             last: String::new(),
@@ -339,6 +394,8 @@ const LOGGED: usize = 24;
 /// One question's truth, and what its answers were.
 struct Judge<'a> {
     truth: BTreeSet<Site>,
+    /// How many Kotlin files the answer has to count, and so not to be complete.
+    kotlin: usize,
     others: &'a [BTreeSet<String>],
     tally: &'a mut Tally,
     /// The last answer that was not right.
@@ -391,7 +448,8 @@ impl Judge<'_> {
         }
     }
 
-    /// Whether `answer` is complete and right; an error when it is wrong or none.
+    /// Whether `answer` is right and as complete as it can be: complete, or incomplete for the
+    /// Kotlin files alone and saying how many; an error when it is wrong or none.
     fn once(&mut self, answer: Result<Answer, String>) -> Result<bool, (Kind, String)> {
         let answer = answer.map_err(|refusal| (Kind::NeverRight, refusal))?;
         self.tally.answers = self.tally.answers.saturating_add(1);
@@ -409,15 +467,29 @@ impl Judge<'_> {
         let extra: Vec<&Site> = found.difference(&self.truth).collect();
         let repeated = answer.sites.len().saturating_sub(found.len());
         let differs = format!("missing {missing:?}, extra {extra:?}, {repeated} named twice");
+        let right = missing.is_empty() && extra.is_empty() && repeated == 0;
         if !answer.complete {
-            self.last = format!("incomplete because {:?}; {differs}", answer.because);
+            let files = if self.kotlin == 1 { "file" } else { "files" };
+            let counted = format!("{} {files} in other languages not indexed", self.kotlin);
+            if self.kotlin > 0 && right && answer.because == [counted] {
+                self.tally.counted = self.tally.counted.saturating_add(1);
+                return Ok(true);
+            }
+            self.last = format!(
+                "incomplete because {:?}, with {} Kotlin files to count; {differs}",
+                answer.because, self.kotlin
+            );
             return Ok(false);
         }
         self.tally.complete = self.tally.complete.saturating_add(1);
-        if missing.is_empty() && extra.is_empty() && repeated == 0 {
+        if right && self.kotlin == 0 {
             return Ok(true);
         }
-        Err((Kind::Wrong, format!("complete=true, but {differs}")))
+        let what = format!(
+            "complete=true, but {differs}, and {} Kotlin files may use it",
+            self.kotlin
+        );
+        Err((Kind::Wrong, what))
     }
 }
 
@@ -479,19 +551,34 @@ mod verdicts {
     /// The verdict on an answer that names `named`, where `a/A.java` holds the one true site and `b` is
     /// another worktree.
     fn judged(named: &[&str], complete: bool) -> Result<bool, Kind> {
+        judged_beside(0, named, complete, "")
+    }
+
+    /// The same where `kotlin` Kotlin files may use it too and the answer says `because`.
+    fn judged_beside(
+        kotlin: usize,
+        named: &[&str],
+        complete: bool,
+        because: &str,
+    ) -> Result<bool, Kind> {
         let site = |path: &str| (path.to_owned(), 1, 2, 6);
         let answer = Answer {
             sites: named.iter().map(|path| site(path)).collect(),
             outside: Vec::new(),
             complete,
-            because: Vec::new(),
+            because: if because.is_empty() {
+                Vec::new()
+            } else {
+                vec![because.to_owned()]
+            },
         };
-        once(Ok(answer))
+        once(kotlin, Ok(answer))
     }
 
-    fn once(answer: Result<Answer, String>) -> Result<bool, Kind> {
+    fn once(kotlin: usize, answer: Result<Answer, String>) -> Result<bool, Kind> {
         let mut judge = Judge {
             truth: BTreeSet::from([("a/A.java".to_owned(), 1, 2, 6)]),
+            kotlin,
             others: &[BTreeSet::from(["b".to_owned()])],
             tally: &mut Tally::default(),
             last: String::new(),
@@ -523,8 +610,28 @@ mod verdicts {
         // given
         let refusal = Err("refused".to_owned());
         // when
-        let verdict = once(refusal);
+        let verdict = once(0, refusal);
         // then
         assert_eq!(verdict, Err(Kind::NeverRight));
+    }
+
+    #[test]
+    fn should_call_an_answer_right_beside_kotlin_only_when_it_counts_the_files() {
+        // given
+        let (right, short) = (["a/A.java"], []);
+        let two = "2 files in other languages not indexed";
+        // when
+        let verdicts = [
+            judged_beside(2, &right, false, two),
+            judged_beside(1, &right, false, two),
+            judged_beside(0, &right, false, two),
+            judged_beside(2, &short, false, two),
+            judged_beside(2, &right, true, ""),
+        ];
+        // then
+        assert_eq!(
+            verdicts,
+            [Ok(true), Ok(false), Ok(false), Ok(false), Err(Kind::Wrong)]
+        );
     }
 }

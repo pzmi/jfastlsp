@@ -177,6 +177,17 @@ pub trait SyntaxIndexer: Send + Sync + 'static {
     ) -> impl Future<Output = Vec<Option<SiteSyntax>>> + Send {
         core::future::ready(vec![None; names.len()])
     }
+
+    /// Runs `job`, some other reading of a file's text (IDX-34's names), where this indexer runs its
+    /// parses: off the async runtime. `None` when it did not run to its end. The provided
+    /// implementation (a fake's) runs it in place.
+    fn read_off_runtime<T, F>(&self, job: F) -> impl Future<Output = Option<T>> + Send
+    where
+        T: Send + 'static,
+        F: FnOnce() -> T + Send + 'static,
+    {
+        core::future::ready(Some(job()))
+    }
 }
 
 /// What a [`SyntaxKey`](jfl_domain::SyntaxKey) reads of a language's indexer: its grammar and its
@@ -227,6 +238,12 @@ pub trait SyntaxIndexers: Send + Sync + 'static {
         text: Arc<FileText>,
         names: Vec<ByteRange>,
     ) -> impl Future<Output = Vec<Option<SiteSyntax>>> + Send;
+
+    /// [`SyntaxIndexer::read_off_runtime`], of no language: the indexers share one pool.
+    fn read_off_runtime<T, F>(&self, job: F) -> impl Future<Output = Option<T>> + Send
+    where
+        T: Send + 'static,
+        F: FnOnce() -> T + Send + 'static;
 }
 
 impl<X: SyntaxIndexer> SyntaxIndexers for X {
@@ -260,6 +277,14 @@ impl<X: SyntaxIndexer> SyntaxIndexers for X {
             return vec![None; names.len()];
         }
         SyntaxIndexer::sites_syntax(self, text, names).await
+    }
+
+    fn read_off_runtime<T, F>(&self, job: F) -> impl Future<Output = Option<T>> + Send
+    where
+        T: Send + 'static,
+        F: FnOnce() -> T + Send + 'static,
+    {
+        SyntaxIndexer::read_off_runtime(self, job)
     }
 }
 

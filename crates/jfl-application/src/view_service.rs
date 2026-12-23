@@ -50,13 +50,16 @@
 //!   the disk, back in the view once it is a real file
 //!   (`should_leave_a_tracked_file_out_and_stay_complete_when_a_link_takes_its_place`,
 //!   `should_read_nothing_through_a_link_when_it_takes_a_listed_file_s_place`).
-//! - **Other JVM languages** (IDX-16). Each scan's listing, unioned with the tracked ones as
-//!   `.java` files are (`.gitignore`d or in build output), counts the view's Kotlin, Groovy,
-//!   Scala, … sources and Gradle build scripts ([`OtherSources`]); a request's [`Answer`] carries
-//!   the last scan's, and each query withdraws `complete` for those that can see its subject. An
-//!   edit of a counted file that still exists is no rescan (one stat); a file created or removed
-//!   is.
-//! - **Hints.** A `.java` file the view holds is a file event; any other path a hint names (a new
+//! - **Other JVM languages** (IDX-16, IDX-34). The view's Kotlin, Groovy, Scala, … sources and
+//!   Gradle build scripts are entries beside the `.java` files, listed, unioned with the tracked ones,
+//!   stat'ed, deferred, settled and rescanned by the same transitions, so what is said of them is as
+//!   fresh as what is said of Java. Such an entry holds the names in its file ([`Summary::Other`])
+//!   and each query withdraws `complete` for those that could name its subject
+//!   ([`Answer::other_sources`]). The names are held in memory only: a restarted service reads the
+//!   files again, and until it has, they are deferred files like any other
+//!   (`should_count_an_unread_file_of_another_language_when_the_open_defers_it`). An edit is a file
+//!   event; one created is a rescan, as for Java.
+//! - **Hints.** A file the view holds is a file event; any other path a hint names (a new
 //!   file, a directory, a `.gitignore`, a build file) asks for a rescan, since what changed below
 //!   it is not named (`should_rescan_when_a_hint_names_no_java_file`); a cookie of this daemon is
 //!   its request's barrier, another daemon's is ignored
@@ -127,7 +130,8 @@ use jfl_domain::{
 };
 
 use crate::clock::{WallClock, elapsed};
-use crate::languages::indexed_language;
+use crate::languages::{Reading, indexed_language, reading};
+use crate::other_names::{OtherNames, names_key, read_names};
 use crate::queries::{FileText, Sources};
 use crate::repo_probe::{
     GitFile, GitSnapshot, GitStat, HeadState, RepoProbe, RepoProbeError, Worktree,
@@ -138,7 +142,7 @@ use crate::shared_summaries::SharedSummaries;
 use crate::source_tree::{
     BUILD_FILES, Exclusion, FileStat, FsKind, Hint, Hints, Links, ListMode, MTime, NameCase,
     OtherSources, Rescan, RescanReason, RescanReasons, RootsSeen, Skipped, SourceTree,
-    SourceTreeError, WatchErrorKind, cookie_name, cookie_stamp, is_cookie, is_indexed_file_name,
+    SourceTreeError, WatchErrorKind, cookie_name, cookie_stamp, is_cookie,
 };
 use crate::summary_store::SummaryStore;
 use crate::syntax_indexer::{MAX_SOURCE_BYTES, SyntaxIndexers, strip_bom};
@@ -158,6 +162,16 @@ pub enum Summary {
         key: SyntaxKey,
         /// The summary.
         summary: Arc<FileSummary>,
+    },
+    /// A file of another JVM language or a build script, read as text for the names it holds
+    /// (IDX-34): it is seen, so no gap, and no resolver reads it. One that could not be read whole,
+    /// or as text, is here too with its names hidden, never a [`Gap`](Summary::Gap): that would take
+    /// `complete` from answers it cannot touch, while hidden names count against every target.
+    Other {
+        /// The key of the bytes; `None` when they could not be read whole.
+        key: Option<SyntaxKey>,
+        /// The names.
+        names: Arc<OtherNames>,
     },
     /// The file exists and has no summary: it could not be read whole, or the indexer refused
     /// it. A gap, never an empty summary (ADR 0014).
@@ -180,6 +194,9 @@ impl PartialEq for Summary {
             | (Self::Gap, Self::Gap)
             | (Self::Pending, Self::Pending) => true,
             (Self::Indexed { key: a, .. }, Self::Indexed { key: b, .. }) => a == b,
+            (Self::Other { key: a, names: x }, Self::Other { key: b, names: y }) => {
+                a == b && (a.is_some() || x == y)
+            }
             _ => false,
         }
     }
@@ -376,11 +393,30 @@ pub struct Answer {
     pub progress: Progress,
     /// The view the completeness was computed from.
     pub complete_view: FileUri,
-    /// The view's other JVM languages' sources and build scripts, as its last scan listed them:
-    /// each query withdraws `complete` for those that can see what it answers about (IDX-16).
-    pub other_sources: Arc<OtherSources>,
+    /// How many files of other JVM languages the view's last scan counted and has no entry for
+    /// ([`Answer::other_sources`]).
+    pub unlisted_others: u32,
     /// Each cookie's round trip, written to delivered (at most two).
     pub cookie_round_trips: Vec<Duration>,
+}
+
+impl Answer {
+    /// The other JVM languages' sources and the build scripts of the pinned generation: each query
+    /// withdraws `complete` for those that could name what it answers about (IDX-16, IDX-34). Walks
+    /// the generation: the query cache keeps it with the generation's name tables.
+    #[must_use]
+    pub fn other_sources(&self) -> OtherSources {
+        let files = self
+            .generation
+            .index
+            .iter()
+            .filter_map(|(path, entry)| match &entry.summary {
+                Some(Summary::Other { names, .. }) => Some((path, Some(names))),
+                Some(Summary::Pending) | None => Some((path, None)),
+                Some(Summary::Absent | Summary::Indexed { .. } | Summary::Gap) => None,
+            });
+        OtherSources::new(files, self.unlisted_others)
+    }
 }
 
 /// An open view's I/O side.
@@ -394,8 +430,8 @@ struct Opened<W> {
     scan_gaps: u64,
     /// The last scan's [`Listing::unknown_ignores`](crate::source_tree::Listing::unknown_ignores).
     unknown_ignores: u64,
-    /// What the last scan counted of other JVM languages and build scripts (IDX-16).
-    other: Arc<OtherSources>,
+    /// How many files of other JVM languages the last scan counted and has no entry for.
+    unlisted_others: u32,
     /// The roots of other views below this one, as the last scan skipped them (nested worktrees
     /// and repositories, agent worktrees, links) or as they were opened since: their files are
     /// never this view's.
@@ -553,7 +589,7 @@ struct Scan {
     gaps: u64,
     unknown_ignores: u64,
     nested: Vec<RelPath>,
-    other: OtherSources,
+    unlisted_others: u32,
     unheard: Unheard,
     /// Every directory it admitted.
     dirs: Vec<RelPath>,
@@ -826,6 +862,8 @@ pub struct ViewService<T: SourceTree, P, X, S, C, H> {
     unwritten: Unwritten,
     /// The summaries the views hold, by key: one per content, whichever view read it first.
     shared: SharedSummaries,
+    /// The names of other languages' files the views hold, likewise (IDX-34); never in the store.
+    shared_names: SharedSummaries<OtherNames>,
     /// The views closed since [`ViewService::take_closed`].
     closed: Vec<FileUri>,
     /// The look at the open views' roots that has not answered yet: at most one, for all of them.
@@ -930,9 +968,11 @@ fn count(published: &Published<FileSeen, GitObserved, Summary>, scan_gaps: u64) 
 /// whether it is indexed.
 fn tally(entry: &Entry<FileSeen, Summary>) -> (usize, usize) {
     let gap = matches!(entry.summary, Some(Summary::Gap | Summary::Pending) | None);
-    let indexed = matches!(entry.summary, Some(Summary::Indexed { .. }));
+    // One whose names are hidden counts here too: it is answered for by its hidden names.
+    let other = matches!(entry.summary, Some(Summary::Other { .. }));
+    let indexed = other || matches!(entry.summary, Some(Summary::Indexed { .. }));
     (
-        usize::from(entry.seen.stat.is_some() || gap),
+        usize::from(entry.seen.stat.is_some() || gap || other),
         usize::from(indexed),
     )
 }
@@ -987,6 +1027,8 @@ struct Reader<'a, T, X, S, C, H> {
     /// The summaries held in memory, those not written to the store yet among them: read before
     /// the store, so no content is decoded or indexed a second time while anything holds it.
     shared: &'a SharedSummaries,
+    /// The names of other languages' files held in memory: they are nowhere else.
+    shared_names: &'a SharedSummaries<OtherNames>,
     /// The bytes of source the files in flight may hold.
     budget: &'a ReadBudget,
     /// The store held nothing when the reads began, so a lookup can only miss: a cold open skips
@@ -1039,7 +1081,10 @@ where
         let Some(stat) = seen.stat else {
             return (seen, Summary::Absent, false);
         };
-        // Every listed path has an indexed language (the listing keeps no other); a path with none,
+        if let Some(reading) = reading(path.file_name()) {
+            return self.names(root, path, seen, stat, reading).await;
+        }
+        // Every other listed path has an indexed language (the listing keeps none else); a path with none,
         // or whose language no indexer is wired for, is a gap, never read as another language.
         let Some((language, inputs)) = indexed_language(path.file_name())
             .and_then(|language| Some((language, self.indexer.key_inputs(language)?)))
@@ -1107,6 +1152,50 @@ where
             Err(_) => (seen, Summary::Gap, false),
         }
     }
+
+    /// [`Reader::summarise`] of a file of another language (IDX-34), whose stat was `stat`: its
+    /// names, from memory when anything holds the same content, else read off the runtime.
+    async fn names(
+        &self,
+        root: &FileUri,
+        path: &RelPath,
+        seen: FileSeen,
+        stat: FileStat,
+        reading: Reading,
+    ) -> (FileSeen, Summary, bool) {
+        let hidden = |key| Summary::Other {
+            key,
+            names: Arc::new(OtherNames::hidden(reading)),
+        };
+        let limit = MAX_SOURCE_BYTES.saturating_add(4);
+        let want = usize::try_from(stat.size).unwrap_or(usize::MAX).min(limit);
+        let _permit = self.budget.acquire(want).await;
+        let read = match self.tree.read(root, path, limit).await {
+            Ok(read) if !read.truncated => read,
+            Err(SourceTreeError::NotFound | SourceTreeError::NotAFile) => {
+                return (UNKNOWN, Summary::Absent, false);
+            }
+            Ok(_) | Err(_) => return (seen, hidden(None), false),
+        };
+        let mut digest = self.hasher.clone();
+        digest.update(strip_bom(&read.bytes));
+        let key = names_key(reading, digest.finish(), self.hasher.clone());
+        if let Some(names) = self.shared_names.get(&key) {
+            let key = Some(key);
+            return (seen, Summary::Other { key, names }, false);
+        }
+        let bytes = read.bytes;
+        let job = move || read_names(reading, &bytes);
+        // A job that did not end is no content's names: nothing is shared under the key.
+        let summary = match self.indexer.read_off_runtime(job).await {
+            Some(names) => Summary::Other {
+                key: Some(key),
+                names: Arc::new(names),
+            },
+            None => hidden(None),
+        };
+        (seen, summary, false)
+    }
 }
 
 impl<T, P, X, S, C, H> ViewService<T, P, X, S, C, H>
@@ -1136,6 +1225,7 @@ where
             taken: VecDeque::new(),
             unwritten: BTreeMap::new(),
             shared: SharedSummaries::default(),
+            shared_names: SharedSummaries::default(),
             closed: Vec::new(),
             looking: None,
             next_request: 1,
@@ -1254,6 +1344,7 @@ where
             hasher: &self.hasher,
             granularity: self.config.granularity,
             shared: &self.shared,
+            shared_names: &self.shared_names,
             store_empty: self.store.stats().entries == 0,
         }
     }
@@ -1287,7 +1378,6 @@ where
             .filter(|s| s.why != Exclusion::BuildOutput)
             .map(|s| s.path.clone())
             .collect();
-        let mut other = listing.other.clone();
         let kept = u64::try_from(listing.other.len()).unwrap_or(u64::MAX);
         let mut unkept = listing.other_count.saturating_sub(kept);
         let mut unheard = Unheard::default();
@@ -1312,7 +1402,7 @@ where
         }
         let mut stats = BTreeMap::new();
         let mut paths = BTreeSet::new();
-        for file in &listing.files {
+        for file in listing.files.iter().chain(&listing.other) {
             if let Some(stat) = file.stat {
                 stats.insert(file.path.clone(), stat);
             }
@@ -1324,6 +1414,7 @@ where
                 let mut left_out: Vec<RelPath> = tracked
                     .files
                     .into_iter()
+                    .chain(tracked.other)
                     .filter(|p| !paths.contains(p) && !nested.iter().any(|o| under(p, o)))
                     .collect();
                 if case == NameCase::Ignored {
@@ -1351,12 +1442,6 @@ where
                 paths.extend(left_out.iter().cloned());
                 unheard.files = left_out;
                 unkept = unkept.saturating_add(tracked.other_unrepresentable);
-                other.extend(
-                    tracked
-                        .other
-                        .into_iter()
-                        .filter(|path| !nested.iter().any(|o| under(path, o))),
-                );
             }
             Err(_) => gaps = gaps.saturating_add(1),
         }
@@ -1384,7 +1469,7 @@ where
                         .is_err()
                 })
                 .collect(),
-            other: OtherSources::new(&other, unkept),
+            unlisted_others: u32::try_from(unkept).unwrap_or(u32::MAX),
             unheard,
             dirs: listing.dirs,
         })
@@ -1461,8 +1546,16 @@ where
             }
         };
         for file in &mut done {
-            let Summary::Indexed { key, summary } = &mut file.summary else {
-                continue;
+            let (key, summary) = match &mut file.summary {
+                Summary::Indexed { key, summary } => (key, summary),
+                Summary::Other {
+                    key: Some(key),
+                    names,
+                } => {
+                    *names = self.shared_names.share(*key, Arc::clone(names));
+                    continue;
+                }
+                _ => continue,
             };
             // Two files of one content in this batch were each read on their own: keep one.
             *summary = self.shared.share(*key, Arc::clone(summary));
@@ -1475,8 +1568,8 @@ where
 
     /// Whether something else is where one of `read`, now absent, was a file: a directory of its
     /// name, whose sources no file event names, so a rescan has to list them (IDX-49). Asked after
-    /// the read, so what comes later has a hint of its own. Only of a build with no listing: a
-    /// listing finds the directory, and Git may go on tracking the file it replaced.
+    /// the read, so what comes later has a hint of its own. Only of a part: any other build is a
+    /// rescan, whose listing finds the directory, and Git may go on tracking the file it replaced.
     ///
     /// Pinned by: `tests/view_service.rs::should_read_the_files_below_when_a_directory_takes_a_file_s_name`.
     async fn replaced(&self, root: &FileUri, read: &[Summarised]) -> bool {
@@ -1701,7 +1794,7 @@ where
                 watch,
                 scan_gaps: scan.gaps,
                 unknown_ignores: scan.unknown_ignores,
-                other: Arc::new(scan.other),
+                unlisted_others: scan.unlisted_others,
                 nested: scan.nested,
                 counts: (Generation(0), 0, 0),
                 tally: (0, 0),
@@ -1979,18 +2072,6 @@ where
         Ok(())
     }
 
-    /// Whether `path` is another JVM language's file (not a [`BUILD_FILES`] file, whose hint
-    /// stays a rescan) that the view's last listing counted and that still exists: an edit,
-    /// which moves no count, so it costs one stat rather than a rescan (IDX-16). A file created
-    /// or removed is a rescan, whose listing counts again.
-    ///
-    /// Pinned by: `tests/view_service.rs::should_count_other_language_files_again_when_one_is_created_or_removed`.
-    async fn other_unchanged(&self, root: &FileUri, path: &RelPath) -> bool {
-        let held = self.views.get(root).is_some_and(|o| o.other.holds(path))
-            && !BUILD_FILES.contains(&path.file_name());
-        held && matches!(self.stat(root, path).await, Ok(Some(_)))
-    }
-
     /// Whether `path` lies under a nested root of the view of `root`: never the view's file.
     fn nested(&self, root: &FileUri, path: &RelPath) -> bool {
         self.views
@@ -1998,7 +2079,8 @@ where
             .is_some_and(|o| o.nested.iter().any(|n| under(path, n)))
     }
 
-    /// One hint of `root`'s watch. A `.java` file the view holds is a file event; one under a
+    /// One hint of `root`'s watch. A file the view holds, in Java or another language, is a file
+    /// event (but for a [`BUILD_FILES`] file, which decides what else the view holds); one under a
     /// nested root is not the view's and is dropped; any other path (a new file, which may be
     /// under a directory no scan has seen, `.gitignore`d or a worktree just created; a directory;
     /// a `.gitignore` or build file) asks for a rescan, whose listing decides what the view holds.
@@ -2014,9 +2096,7 @@ where
                     }
                 } else if is_cookie(&path) || self.nested(root, &path) {
                     // Another daemon's cookie, or another view's file: no change of this view.
-                } else if self.other_unchanged(root, &path).await {
-                    // An edit of another language's file the last listing counted: no count moved.
-                } else if is_indexed_file_name(path.file_name())
+                } else if !BUILD_FILES.contains(&path.file_name())
                     && self
                         .registry
                         .view(root)
@@ -2175,17 +2255,18 @@ where
         self.reconcile_with(root, false).await
     }
 
-    /// [`ViewService::reconcile`], or with `whole` one build of everything delivered and, on a
-    /// rescan, everything changed, deferred files included (`sync`, whose barrier waits for them
-    /// all).
+    /// [`ViewService::reconcile`], or with `whole` a rescan that builds everything delivered and changed,
+    /// deferred files included (`sync`, whose barrier waits for them all). It is only asked on a rescan:
+    /// `sync` begins with one, which leaves no file deferred, so what it then builds without one is all
+    /// that is delivered.
     async fn reconcile_with(&mut self, root: &FileUri, whole: bool) -> Result<bool, ServiceError> {
         let Some(view) = self.registry.view(root) else {
             return Err(ServiceError::View(ViewError::UnknownView));
         };
-        let rescan = view.rescan;
-        if !rescan && view.dirty.is_empty() {
+        if !view.rescan && view.dirty.is_empty() {
             return Ok(false);
         }
+        let rescan = view.rescan;
         if rescan && !whole {
             // The rescan leaves the deferred files delivered: deliver those the settle has not.
             let missing: Vec<RelPath> = self.views.get(root).map_or_else(Vec::new, |o| {
@@ -2209,11 +2290,11 @@ where
             return Err(ServiceError::View(ViewError::UnknownView));
         };
         let needed = self.registry.needed(root);
-        if !rescan && !whole && needed.is_subset(&view.dirty) {
-            // Without a rescan, the deferred files a settle delivered stay for its slices: a
+        if !rescan {
+            // Always a part, so that only a rescan builds without looking for a directory in the place
+            // of a file it read ([`Self::replaced`]). Without a rescan, the deferred files a settle delivered stay for its slices: a
             // request reads the delivered files that are not deferred, and the ones a waiting
-            // request needs (its own), never the rest of the view (IDX-09d). A needed file not
-            // delivered (no part may then be taken) falls back to the whole build below.
+            // request needs (its own), never the rest of the view (IDX-09d).
             let deferred = self.views.get(root).map(|o| &o.deferred);
             // While a settle runs, every deferred file is delivered: when the delivered files
             // are no more than them, none is a request's to take (a walk of the view spared).
@@ -2232,11 +2313,7 @@ where
             return self.reconcile_part(root, take, &[]).await;
         }
         let dirty: Vec<RelPath> = view.dirty.iter().cloned().collect();
-        let indexed: Vec<RelPath> = if rescan {
-            view.published.index.keys().cloned().collect()
-        } else {
-            Vec::new()
-        };
+        let indexed: Vec<RelPath> = view.published.index.keys().cloned().collect();
         let Some(worktree) = self.views.get(root).map(|o| o.worktree.clone()) else {
             return Err(ServiceError::View(ViewError::UnknownView));
         };
@@ -2245,51 +2322,46 @@ where
         let mut stats: BTreeMap<RelPath, FileSeen> = BTreeMap::new();
         let mut listed = None;
         let mut leave = BTreeSet::new();
-        // Without a rescan only the dirty paths are read, and each read stats its file first; the
-        // build's entry for a path waiting to be read is replaced by that stat before any
-        // publish, so it needs none here.
-        if rescan {
-            let mut wanted = dirty;
-            if let Some(scan) = self.scan(&worktree, at, git.head.names).await {
-                for (path, stat) in scan.stats {
-                    stats.insert(path, self.seen(Some(stat), at));
-                }
-                wanted.extend(scan.paths.iter().cloned());
-                listed = Some(scan.paths);
-                if let Some(opened) = self.views.get_mut(root) {
-                    opened.scan_gaps = scan.gaps;
-                    opened.unknown_ignores = scan.unknown_ignores;
-                    opened.other = Arc::new(scan.other);
-                    opened.nested = scan.nested;
-                    opened.unheard = scan.unheard;
-                    if let Some(watch) = &opened.watch {
-                        opened.unheard.uncovered = watch.uncovered(&scan.dirs);
-                    }
+        let mut wanted = dirty;
+        if let Some(scan) = self.scan(&worktree, at, git.head.names).await {
+            for (path, stat) in scan.stats {
+                stats.insert(path, self.seen(Some(stat), at));
+            }
+            wanted.extend(scan.paths.iter().cloned());
+            listed = Some(scan.paths);
+            if let Some(opened) = self.views.get_mut(root) {
+                opened.scan_gaps = scan.gaps;
+                opened.unknown_ignores = scan.unknown_ignores;
+                opened.unlisted_others = scan.unlisted_others;
+                opened.nested = scan.nested;
+                opened.unheard = scan.unheard;
+                if let Some(watch) = &opened.watch {
+                    opened.unheard.uncovered = watch.uncovered(&scan.dirs);
                 }
             }
-            // The deferred files this rescan leaves: delivered, listed (a file the listing does
-            // not admit leaves the view now), and needed by no waiting request.
-            if !whole && let Some(opened) = self.views.get(root) {
-                leave = opened
-                    .deferred
-                    .iter()
-                    .filter(|p| !needed.contains(*p))
-                    .filter(|p| {
-                        listed
-                            .as_ref()
-                            .is_none_or(|l: &BTreeSet<RelPath>| l.contains(*p))
-                    })
-                    .cloned()
-                    .collect();
-            }
-            wanted.extend(indexed);
-            wanted.retain(|path| !stats.contains_key(path) && !leave.contains(path));
-            wanted.sort_unstable();
-            wanted.dedup();
-            let more = self.stat_all(root, wanted, at).await;
-            stats.extend(more);
         }
-        let reread = rescan && self.views.get(root).is_some_and(|o| o.reread);
+        // The deferred files this rescan leaves: delivered, listed (a file the listing does
+        // not admit leaves the view now), and needed by no waiting request.
+        if !whole && let Some(opened) = self.views.get(root) {
+            leave = opened
+                .deferred
+                .iter()
+                .filter(|p| !needed.contains(*p))
+                .filter(|p| {
+                    listed
+                        .as_ref()
+                        .is_none_or(|l: &BTreeSet<RelPath>| l.contains(*p))
+                })
+                .cloned()
+                .collect();
+        }
+        wanted.extend(indexed);
+        wanted.retain(|path| !stats.contains_key(path) && !leave.contains(path));
+        wanted.sort_unstable();
+        wanted.dedup();
+        let more = self.stat_all(root, wanted, at).await;
+        stats.extend(more);
+        let reread = self.views.get(root).is_some_and(|o| o.reread);
         let proven = |path: &RelPath| stats.get(path).copied().filter(|_| !reread);
         let mut todo = self.registry.reconcile_start_leaving(
             root,
@@ -2311,7 +2383,6 @@ where
             })
             .collect();
         let read = self.summarise_all(root, files, &[]).await;
-        let escalate = escalate || (!rescan && self.replaced(root, &read).await);
         for file in read {
             let stamp = self.tick();
             self.registry
@@ -2620,10 +2691,7 @@ where
                     cookies: !o.cookie_refused,
                 },
             );
-            let other_sources = self
-                .views
-                .get(&root)
-                .map_or_else(Arc::default, |o| Arc::clone(&o.other));
+            let unlisted_others = self.views.get(&root).map_or(0, |o| o.unlisted_others);
             let pin = self.registry.request_pin(id, &git)?;
             let mut completeness = pin.completeness.clone();
             let (files, indexed) = match opened {
@@ -2653,7 +2721,7 @@ where
                 completeness,
                 progress,
                 complete_view: pin.complete_view.clone(),
-                other_sources,
+                unlisted_others,
                 cookie_round_trips: round_trips,
             });
         }

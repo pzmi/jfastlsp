@@ -332,7 +332,7 @@ fn counts_other_jvm_sources<F: Factory>(factory: &F, _: Duration) -> Result<(), 
     fx.write("linked/W.kt", b"fun w() {}")?;
     let listing = list(&fx, ListMode::Paths)?;
     expect_files(&listing, &["src/main/java/a/A.java"])?;
-    let other: Vec<&str> = listing.other.iter().map(RelPath::as_str).collect();
+    let other: Vec<&str> = listing.other.iter().map(|f| f.path.as_str()).collect();
     let want = [
         "build.gradle",
         "src/main/kotlin/a/Ledger.kt",
@@ -344,6 +344,20 @@ fn counts_other_jvm_sources<F: Factory>(factory: &F, _: Duration) -> Result<(), 
             "counted {other:?} ({} in all), want {want:?}",
             listing.other_count
         ));
+    }
+    // Stat'ed as a `.java` file is, by the same read of the disk a later stat is held against (IDX-34).
+    let stated = list(&fx, ListMode::PathsAndStat)?;
+    for file in &stated.other {
+        let now = block_on(fx.tree().stat(fx.root(), &file.path)).map_err(|e| e.to_string())?;
+        if file.stat != Some(now) {
+            return Err(format!(
+                "listed {:?} with {:?}, not {now:?}",
+                file.path, file.stat
+            ));
+        }
+    }
+    if listing.other.iter().any(|f| f.stat.is_some()) || stated.other.len() != 4 {
+        return Err("the stats of other languages' files do not follow the mode".to_owned());
     }
     Ok(())
 }
@@ -1614,6 +1628,22 @@ mod tests {
         }
     });
 
+    // Lists a file of another language with no stat: an edit of one goes unseen by a rescan.
+    broken!(ListsOtherSourcesUnstated {
+        delegate!(read);
+        delegate!(stat);
+        delegate!(watch);
+        delegate!(exact);
+        async fn list_matching(&self, root: &FileUri, mode: ListMode, case: NameCase)
+            -> Result<Listing, SourceTreeError> {
+            let mut listing = self.0.list_matching(root, mode, case).await?;
+            for file in &mut listing.other {
+                file.stat = None;
+            }
+            Ok(listing)
+        }
+    });
+
     // Reads the whole file whatever the limit.
     broken!(UnboundedRead {
         delegate!(list);
@@ -2490,6 +2520,18 @@ mod tests {
     fn should_fail_the_other_sources_case_when_other_languages_are_not_counted() {
         // given
         let suite_on_broken = || run::<HidesOtherSources>();
+
+        // when
+        let failed = suite_on_broken();
+
+        // then
+        assert_eq!(failed, ["counts_other_jvm_sources"]);
+    }
+
+    #[test]
+    fn should_fail_the_other_sources_case_when_they_are_listed_without_their_stats() {
+        // given
+        let suite_on_broken = || run::<ListsOtherSourcesUnstated>();
 
         // when
         let failed = suite_on_broken();

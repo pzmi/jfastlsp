@@ -20,6 +20,7 @@ use jfl_domain::{ByteRange, DeclId, Declaration, FileSummary, ReferenceSite, Rel
 
 use super::Deadline;
 use crate::resolver::FileFacts;
+use crate::source_tree::OtherSources;
 
 /// The most links followed up a declaration's parents: a chain longer than any a summary holds
 /// (or a cycle) ends the walk.
@@ -72,6 +73,8 @@ pub struct Snapshot {
     processors: u32,
     /// How many files had a syntax error when summarised ([`FileSummary::syntax_errors`]).
     broken: u32,
+    /// The generation's files of other languages, which no table here holds (IDX-34).
+    others: OtherSources,
 }
 
 /// `(parent, child)` for every declaration of `f` with a parent, by parent.
@@ -372,6 +375,7 @@ impl Snapshot {
             processor,
             processors: 0,
             broken: 0,
+            others: OtherSources::default(),
         };
         let every: Vec<u32> = (0_u32..).take(snapshot.files.len()).collect();
         snapshot.insert(&every);
@@ -654,6 +658,17 @@ impl Snapshot {
     /// that needs every site of the view is complete while one is (the queries' completeness).
     pub const fn syntax_error_files(&self) -> u32 {
         self.broken
+    }
+
+    /// This snapshot with its generation's files of other languages.
+    #[must_use]
+    pub fn with_others(self, others: OtherSources) -> Self {
+        Self { others, ..self }
+    }
+
+    /// The files of other languages of the view.
+    pub const fn others(&self) -> &OtherSources {
+        &self.others
     }
 
     /// The files, in path order.

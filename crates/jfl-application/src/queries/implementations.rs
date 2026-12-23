@@ -40,8 +40,8 @@
 //!
 //! **`complete`** starts from the pin and is withdrawn, each with its reason, when the target is
 //! not one proved declaration (`TargetUnresolved`), a file had a syntax error (`SyntaxErrors`),
-//! files of other JVM languages can see the target (`OtherLanguageSources`: a Kotlin class may
-//! extend it), an annotation processor is used in the view (`GeneratedSourcesUnknown`), the target
+//! files of other JVM languages can see the target and could name its type or one found below it
+//! (`OtherLanguageSources`: a Kotlin class may extend it), an annotation processor is used in the view (`GeneratedSourcesUnknown`), the target
 //! type is declared twice (`TargetDeclaredTwice`, its subtypes left `possible`), a scan, a read or
 //! the local-class pass passed the deadline (`deadline`), a file moved on since the pin
 //! (`ModuleStale`), a file with a use not plain has a Unicode escape that may spell a local
@@ -69,6 +69,7 @@ use super::{
     Bind, Bound, Deadline, FileText, Pinned, QueryCache, QueryConfig, QueryError, READS_IN_FLIGHT,
     Sources, bind, convert,
 };
+use crate::other_names::NamedTarget;
 use crate::resolver::{Clause, NameResolver, NameResolvers, TypeUses};
 use crate::scope_facts::SiteSyntax;
 use crate::view_service;
@@ -678,7 +679,22 @@ async fn collect<S: Sources, D: Deadline>(
         .first()
         .and_then(|hit| snapshot.file(hit.file))
         .map_or(&pinned.answer.path, |f| &f.path);
-    completeness = super::other_languages(completeness, &pinned.answer.other_sources, subject);
+    // A type of another language below the target leads to it through a file that names the target's
+    // type or a type found below it; its own subtypes need not, so one such file is enough to
+    // withdraw `complete` (IDX-34).
+    let types: Vec<NamedTarget<'_>> = names
+        .iter()
+        .map(|name| NamedTarget {
+            name,
+            kind: DeclKind::Class,
+            private: false,
+        })
+        .collect();
+    completeness = if resolved && !roots.is_empty() {
+        super::mentioning_languages(completeness, snapshot.others(), subject, &types)
+    } else {
+        super::other_languages(completeness, snapshot.others(), subject)
+    };
     if snapshot.processor_files() > 0 {
         completeness = completeness.and(IncompleteReason::GeneratedSourcesUnknown {
             files: snapshot.processor_files(),

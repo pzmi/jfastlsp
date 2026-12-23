@@ -12,9 +12,10 @@
 //! another JVM language and of every Gradle build script, found by ripgrep: neither our listing
 //! nor our reading of such a file has a part in it. For each references answer, each of those
 //! files that holds the target's name must be among the answer's files, or the answer must say it
-//! is incomplete. What breaks that is a **miss**. Build scripts are counted apart: outside build
-//! logic they are left out on purpose (plan §2.1). A name written in another form (`x` for
-//! `getX`) is not looked for; the fixtures' tests hold those.
+//! is incomplete. What breaks that is a **miss**. Two kinds are left out on purpose (plan §2.1)
+//! and counted apart, each told by a rule written here again: a build script, unless it is below a
+//! `src` directory; a private target in a language that refuses private members. A name written in
+//! another form (`x` for `getX`) is not looked for; the fixtures' tests hold those.
 //!
 //! `--plant` takes every answer for `complete`, so the differential has to report misses: the
 //! check that it can. Reports, never gates.
@@ -27,7 +28,8 @@ use jfl_application::{
     Answer, ClockDeadline, Pinned, QueryCache, QueryConfig, ReferencesQuery, Summary,
 };
 use jfl_domain::{
-    ByteOffset, DeclKind, Envelope, FileUri, IncompleteReason, LineIndex, PositionEncoding, RelPath,
+    ByteOffset, DeclKind, Envelope, FileUri, IncompleteReason, LineIndex, Modifiers,
+    PositionEncoding, RelPath,
 };
 
 use super::{Picker, Service, SystemClock, block_on, freshness};
@@ -36,6 +38,12 @@ use super::{Picker, Service, SystemClock, block_on, freshness};
 const SAMPLE: usize = 400;
 /// Misses named in the report; the rest are counted.
 const NAMED_MISSES: usize = 10;
+
+/// The languages whose compilers refuse another class's private member (run, 2026-12-23).
+const REFUSE_PRIVATE: [&str; 14] = [
+    ".kt", ".kts", ".kte", ".scala", ".sc", ".clj", ".cljc", ".xtend", ".jsp", ".jspf", ".jspx",
+    ".tag", ".tagx", ".jte",
+];
 
 /// The files, by whether they are build scripts, that hold each token, as ripgrep found them.
 struct Tokens {
@@ -54,7 +62,8 @@ impl Tokens {
             let (path, token) = line
                 .split_once('\0')
                 .ok_or("a line of the token list has no NUL")?;
-            let script = path.ends_with(".gradle") || path.ends_with(".gradle.kts");
+            let script = (path.ends_with(".gradle") || path.ends_with(".gradle.kts"))
+                && !format!("/{path}").contains("/src/");
             let path = RelPath::new(path).map_err(|e| e.to_string())?;
             files.insert((script, path.clone()));
             holders
@@ -144,19 +153,21 @@ struct Differential {
     withheld: usize,
     missed: Vec<String>,
     scripts_missed: usize,
+    private: usize,
 }
 
 impl Differential {
-    /// Checks one answer for a target called `name`.
+    /// Checks one answer for `target`.
     fn check(
         &mut self,
         root: &FileUri,
         tokens: &Tokens,
-        name: &str,
+        target: &Place,
         envelope: &Envelope,
         plant: bool,
     ) -> Result<(), String> {
         self.answers = self.answers.saturating_add(1);
+        let name = &target.name;
         let Some(holders) = tokens.holders.get(name) else {
             return Ok(());
         };
@@ -175,6 +186,8 @@ impl Differential {
                 &mut self.withheld
             } else if *script {
                 &mut self.scripts_missed
+            } else if target.private && REFUSE_PRIVATE.iter().any(|e| path.as_str().ends_with(e)) {
+                &mut self.private
             } else {
                 self.missed.push(format!("{name} in {path}"));
                 continue;
@@ -186,7 +199,7 @@ impl Differential {
 
     fn print(&self, tokens: &Tokens) {
         println!(
-            "  against rg: {} files of other languages, {} build scripts; {} references answers, {} whose target's name one of them holds; of those files {} listed, {} covered by an incomplete answer, {} MISSED; {} build scripts left out",
+            "  against rg: {} files of other languages, {} build scripts; {} references answers, {} whose target's name one of them holds; of those files {} listed, {} covered by an incomplete answer, {} MISSED; left out on purpose: {} build scripts, {} for a private target",
             tokens.sources,
             tokens.scripts,
             self.answers,
@@ -194,7 +207,8 @@ impl Differential {
             self.listed,
             self.withheld,
             self.missed.len(),
-            self.scripts_missed
+            self.scripts_missed,
+            self.private
         );
         for miss in self.missed.iter().take(NAMED_MISSES) {
             println!("    missed: {miss}");
@@ -202,8 +216,13 @@ impl Differential {
     }
 }
 
-/// A place to ask at, and the name declared there.
-type Place = (RelPath, u32, String);
+/// A place to ask at, and what is named there.
+struct Place {
+    path: RelPath,
+    offset: u32,
+    name: String,
+    private: bool,
+}
 
 /// The declarations by group, and the use sites, of the pinned generation.
 fn places(answer: &Answer) -> ([(&'static str, Vec<Place>); 4], Vec<Place>) {
@@ -217,11 +236,12 @@ fn places(answer: &Answer) -> ([(&'static str, Vec<Place>); 4], Vec<Place>) {
             continue;
         };
         for (_, d) in summary.declarations() {
-            let place = (
-                path.clone(),
-                d.name_range.start().get(),
-                summary.str(d.name).to_owned(),
-            );
+            let place = Place {
+                path: path.clone(),
+                offset: d.name_range.start().get(),
+                name: summary.str(d.name).to_owned(),
+                private: d.modifiers.contains(Modifiers::PRIVATE),
+            };
             match d.kind {
                 kind if kind.is_type() => types.push(place),
                 DeclKind::Method => methods.push(place),
@@ -229,12 +249,11 @@ fn places(answer: &Answer) -> ([(&'static str, Vec<Place>); 4], Vec<Place>) {
                 _ => fields.push(place),
             }
         }
-        uses.extend(summary.references().iter().map(|r| {
-            (
-                path.clone(),
-                r.range.start().get(),
-                summary.str(r.name).to_owned(),
-            )
+        uses.extend(summary.references().iter().map(|r| Place {
+            path: path.clone(),
+            offset: r.range.start().get(),
+            name: summary.str(r.name).to_owned(),
+            private: false,
         }));
     }
     (
@@ -262,6 +281,21 @@ pub(super) fn report(
     let cache = QueryCache::new(jfl_composition::languages::resolvers());
     let answer = block_on(service.request(first)).map_err(|e| e.to_string())?;
     let (declared, uses) = places(&answer);
+    let others = answer.generation.index.values().filter_map(|entry| {
+        let Some(Summary::Other { names, .. }) = &entry.summary else {
+            return None;
+        };
+        Some(names.is_hidden())
+    });
+    let (hidden, others) = others.fold((0_usize, 0_usize), |(hidden, all), is| {
+        (
+            hidden.saturating_add(usize::from(is)),
+            all.saturating_add(1),
+        )
+    });
+    println!(
+        "  {hidden} of {others} files of other languages count for every target, unread or not safe to read by name"
+    );
     service.finish(answer.id).map_err(|e| e.to_string())?;
     let mut picker = Picker(0x9E37_79B9_7F4A_7C15);
     let mut differential = Differential::default();
@@ -270,16 +304,16 @@ pub(super) fn report(
         let (mut refs, mut hovers, mut impls) =
             (Share::default(), Share::default(), Share::default());
         for _ in 0..SAMPLE {
-            let Some((path, offset, name)) = pool.get(picker.below(pool.len())) else {
+            let Some(place) = pool.get(picker.below(pool.len())) else {
                 break;
             };
-            let ask = Ask::new(service, root, checkout, path, *offset)?;
+            let ask = Ask::new(service, root, checkout, &place.path, place.offset)?;
             let Some(ask) = ask else { continue };
             let envelope = ask.references(service, &config, &cache);
             match &envelope {
                 Some(envelope) => {
                     refs.envelope(envelope);
-                    differential.check(root, &tokens, name, envelope, plant)?;
+                    differential.check(root, &tokens, place, envelope, plant)?;
                 }
                 None => refs.refused = refs.refused.saturating_add(1),
             }
@@ -305,10 +339,10 @@ pub(super) fn report(
     }
     let mut definitions = Share::default();
     for _ in 0..SAMPLE {
-        let Some((path, offset, _)) = uses.get(picker.below(uses.len())) else {
+        let Some(place) = uses.get(picker.below(uses.len())) else {
             break;
         };
-        let Some(ask) = Ask::new(service, root, checkout, path, *offset)? else {
+        let Some(ask) = Ask::new(service, root, checkout, &place.path, place.offset)? else {
             continue;
         };
         match ask.definition(service, &config, &cache) {

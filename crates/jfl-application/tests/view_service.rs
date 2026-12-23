@@ -13,12 +13,13 @@ use jfl_application::source_tree::{
 use jfl_application::syntax_indexer::{GrammarId, Indexed, SyntaxIndexError, SyntaxIndexer};
 use jfl_application::view_service::UNHEARD_CAP;
 use jfl_application::{
-    Answer, CountingClock, GitFile, RepoProbe, RepoProbeError, RootSeen, ServiceConfig,
-    ServiceError, Summary, SummaryStore, ViewError, ViewService, WallClock,
+    Answer, CountingClock, GitFile, NamedTarget, RepoProbe, RepoProbeError, RootSeen,
+    ServiceConfig, ServiceError, Summary, SummaryStore, ViewError, ViewService, WallClock,
 };
 use jfl_domain::Language;
 use jfl_domain::{
-    FileSummary, FileUri, IncompleteReason, ModuleName, RelPath, SummaryBuilder, UnheardKind,
+    DeclKind, FileSummary, FileUri, IncompleteReason, ModuleName, RelPath, SummaryBuilder,
+    UnheardKind,
 };
 use jfl_testkit::exec::block_on;
 use jfl_testkit::fakes::clock::FakeWallClock;
@@ -2253,14 +2254,130 @@ fn should_count_other_language_files_again_when_one_is_created_or_removed() {
     world.tree.remove("m/src/L.kt").unwrap();
     let removed = ask(&mut service, "/w/m/A.java");
 
-    // then: a create or remove rescans and counts again; an edit costs no rescan
-    assert_eq!(first.other_sources.seen_from(&a), 0);
+    // then: each change is published, and what the file holds with it
+    assert_eq!(first.other_sources().seen_from(&a), 0);
     assert!(created.generation.generation > first.generation.generation);
-    assert_eq!(created.other_sources.seen_from(&a), 1);
-    assert_eq!(edited.generation.generation, created.generation.generation);
-    assert_eq!(edited.other_sources.seen_from(&a), 1);
+    assert_eq!(created.other_sources().seen_from(&a), 1);
+    assert!(edited.generation.generation > created.generation.generation);
+    assert_eq!([naming(&created, "f"), naming(&created, "g")], [1, 0]);
+    assert_eq!([naming(&edited, "f"), naming(&edited, "g")], [0, 1]);
+    assert_eq!(edited.other_sources().seen_from(&a), 1);
     assert!(removed.generation.generation > edited.generation.generation);
-    assert_eq!(removed.other_sources.seen_from(&a), 0);
+    assert_eq!(removed.other_sources().seen_from(&a), 0);
+}
+
+/// How many files of other languages of the answer's generation could name the method `name` of
+/// `A.java`.
+#[cfg(test)]
+fn naming(answer: &Answer, name: &str) -> u32 {
+    let target = NamedTarget {
+        name,
+        kind: DeclKind::Method,
+        private: false,
+    };
+    answer.other_sources().mentioning(&rel("A.java"), &[target])
+}
+
+#[test]
+fn should_count_an_unread_file_of_another_language_when_the_open_defers_it() {
+    // given: a Kotlin file that names `g` alone, in a view whose open reads one directory; then the
+    // same view in a service started again over the same store
+    let files: [(&str, &[u8]); 3] = [
+        ("A.java", b"class A {}"),
+        ("k/K.kt", b"fun g() {}"),
+        ("k/B.java", b"class B {}"),
+    ];
+    let world = World::new(&files);
+    let mut seen = Vec::new();
+    for _ in 0..2 {
+        let mut service = world.deferring(1);
+        // when
+        let first = ask(&mut service, "/w/m/A.java");
+        service.finish(first.id).unwrap();
+        assert!(!block_on(service.settle(usize::MAX)).unwrap());
+        let settled = ask(&mut service, "/w/m/A.java");
+        service.finish(settled.id).unwrap();
+        block_on(service.write_back(usize::MAX));
+        for answer in [&first, &settled] {
+            let counts = [naming(answer, "f"), naming(answer, "g")];
+            seen.push((answer.completeness.is_complete(), counts));
+        }
+    }
+    // then: until it is read it may name anything, and nothing is complete; the restarted service
+    // knows no more of it than the first did
+    let (unread, read) = ((false, [1, 1]), (true, [0, 1]));
+    assert_eq!(seen, [unread, read, unread, read]);
+}
+
+#[test]
+fn should_hold_the_names_of_one_content_once_when_two_views_and_two_languages_hold_it() {
+    // given: one text as Kotlin in two views, and as Groovy
+    let text = b"foo";
+    let world = World::new(&[
+        ("A.java", b"class A {}"),
+        ("K.kt", text),
+        ("G.groovy", text),
+    ]);
+    world.nested(&[("A.java", b"class A {}"), ("K.kt", text)]);
+    let mut service = world.service();
+    // when
+    let main = ask(&mut service, "/w/m/A.java");
+    let nested = ask(&mut service, "/w/m/.claude/worktrees/n/A.java");
+    // then
+    let names = |answer: &Answer, path| match summary_of(answer, path) {
+        Some(Summary::Other {
+            key: Some(_),
+            names,
+        }) => names,
+        other => panic!("{path}: {other:?}"),
+    };
+    let kotlin = names(&main, "K.kt");
+    assert!(Arc::ptr_eq(&kotlin, &names(&nested, "K.kt")));
+    assert!(!Arc::ptr_eq(&kotlin, &names(&main, "G.groovy")));
+    assert_ne!(summary_of(&main, "K.kt"), summary_of(&main, "G.groovy"));
+}
+
+#[test]
+fn should_count_a_file_of_another_language_for_every_target_when_it_cannot_be_read_as_text() {
+    // given: Kotlin that is no UTF-8, and Kotlin larger than what is read: by a byte, which the reader
+    // still reads whole (it leaves room for a byte-order mark), and by more, which it cuts
+    let limit = jfl_application::syntax_indexer::MAX_SOURCE_BYTES;
+    let (large, cut) = (vec![b' '; limit + 1], vec![b' '; limit + 5]);
+    let world = World::new(&[
+        ("A.java", b"class A {}"),
+        ("K.kt", b"caf\xE9"),
+        ("L.kt", &large),
+        ("C.kt", &cut),
+        ("M.kt", b"fun g() {}"),
+    ]);
+    let mut service = world.service();
+    // when
+    let answer = ask(&mut service, "/w/m/A.java");
+    // then: all three count for a name none shows, and what is said of Java alone stays complete
+    assert_eq!([naming(&answer, "f"), naming(&answer, "g")], [3, 4]);
+    assert!(answer.completeness.is_complete(), "{:?}", reasons(&answer));
+}
+
+#[test]
+fn should_see_an_edit_of_a_tracked_file_of_another_language_when_no_event_tells_of_it() {
+    // given: a tracked Kotlin file in an ignored directory, where no watch is
+    let world = World::new(&[
+        ("A.java", b"class A {}"),
+        (".gitignore", b"gen/\n"),
+        ("gen/K.kt", b"fun f() {}"),
+    ]);
+    let mut service = world.service();
+    let first = ask(&mut service, "/w/m/A.java");
+    service.finish(first.id).unwrap();
+    // when
+    world
+        .tree
+        .write_unheard("m/gen/K.kt", b"fun g() {}")
+        .unwrap();
+    let after = ask(&mut service, "/w/m/A.java");
+    // then
+    assert_eq!([naming(&first, "f"), naming(&first, "g")], [1, 0]);
+    assert_eq!([naming(&after, "f"), naming(&after, "g")], [0, 1]);
 }
 
 #[test]
@@ -2281,8 +2398,8 @@ fn should_count_a_tracked_other_language_file_when_the_listing_cannot_see_it() {
     let answer = ask(&mut service, "/w/m/A.java");
 
     // then: both tracked files count; the build script counts for build logic only
-    assert_eq!(answer.other_sources.seen_from(&a), 2);
-    assert_eq!(answer.other_sources.total(), 3);
+    assert_eq!(answer.other_sources().seen_from(&a), 2);
+    assert_eq!(answer.other_sources().total(), 3);
 }
 
 #[test]

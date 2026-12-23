@@ -21,8 +21,8 @@
 //!
 //! Gaps (an unreadable directory, a `.java` name that is not UTF-8 or too long, a stat that fails,
 //! the file cap) are recorded in [`Listing::unlisted`], never dropped. Other JVM languages' sources
-//! and build scripts are recorded by name in [`Listing::other`] (IDX-16): no stat, no read, and
-//! never against the file cap.
+//! and build scripts are recorded in [`Listing::other`], stat'ed as `.java` files are (IDX-16,
+//! IDX-34), under a cap of their own and never against the file cap.
 
 use std::ffi::OsStr;
 use std::fs;
@@ -435,6 +435,17 @@ impl Visitor<'_> {
         self.local.record_unlisted(Unlisted { path, why });
     }
 
+    /// A file of another language, stat'ed as a `.java` file is; `None` when it has no path or its
+    /// stat failed, so that it is counted and not known.
+    fn other(&self, entry: &DirEntry) -> Option<ListedFile> {
+        let path = relative(self.root, entry.path()).ok()?;
+        let stat = match self.mode {
+            ListMode::Paths => None,
+            ListMode::PathsAndStat => Some(file_stat(&entry.metadata().ok()?)),
+        };
+        Some(ListedFile { path, stat })
+    }
+
     fn file(&mut self, entry: &DirEntry) -> WalkState {
         let path = match relative(self.root, entry.path()) {
             Ok(path) => path,
@@ -491,8 +502,8 @@ impl ParallelVisitor for Visitor<'_> {
                     return self.file(&entry);
                 }
                 if is_file && is_other_source_name(&entry.file_name().to_string_lossy()) {
-                    self.local
-                        .record_other(relative(self.root, entry.path()).ok());
+                    let file = self.other(&entry);
+                    self.local.record_other(file);
                 }
                 WalkState::Continue
             }

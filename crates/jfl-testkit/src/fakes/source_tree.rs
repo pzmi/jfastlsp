@@ -774,7 +774,8 @@ fn walk(
                     let stat = (mode == ListMode::PathsAndStat).then_some(*stat);
                     listing.files.push(ListedFile { path, stat });
                 } else if is_other_source_name(name) {
-                    listing.record_other(under(base, key));
+                    let stat = (mode == ListMode::PathsAndStat).then_some(*stat);
+                    listing.record_other(under(base, key).map(|path| ListedFile { path, stat }));
                 }
             }
             Entry::NonUtf8Java => listing.record_unlisted(Unlisted {

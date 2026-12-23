@@ -9,12 +9,14 @@
 //!   and the repository's `info/exclude`. Two kinds of line: `name/`, a directory of that name, and `name`, anything of
 //!   that name, each at any depth below;
 //! - a tracked file is in however it is ignored or built over, unless it lies in another worktree,
-//!   below `.claude/worktrees/` or behind a link.
+//!   below `.claude/worktrees/` or behind a link;
+//! - a `.kt` file by the same rules: an answer about symbols counts every one, and one about a method
+//!   those that hold its name as a whole word, or are not UTF-8 (IDX-34).
 //!
 //! **What it leaves out**, so the fuzzer never makes it: every other ignore pattern (`!`, `/`, `*`,
 //! comments), the other build files and output directories, `.gradle`, names that are not plain
-//! ASCII, unreadable files, other languages (their files make the counts incomplete for good), mounts
-//! (`just mount-tests`), and Java's scoping: every spelling of a word asked about is one site.
+//! ASCII, unreadable files, every other language and Kotlin's other ways to name a method (`jfl-composition`'s
+//! `tests/definitions/other_languages.rs`), mounts (`just mount-tests`), and Java's scoping: every spelling of a word asked about is one site.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -56,9 +58,14 @@ fn another_root(dir: &Path) -> bool {
     dir.join(".git").symlink_metadata().is_ok()
 }
 
-/// The `.java` files the worktree at `root` owns, with `tracked` the paths of its index and `exclude`
+/// The files with extension `ends` the worktree at `root` owns, with `tracked` the paths of its index and `exclude`
 /// the text of its repository's `info/exclude`.
-pub(crate) fn owned(root: &Path, tracked: &[String], exclude: &str) -> BTreeSet<String> {
+pub(crate) fn owned(
+    root: &Path,
+    ends: &str,
+    tracked: &[String],
+    exclude: &str,
+) -> BTreeSet<String> {
     let rules = |text: &str| -> Vec<String> { text.lines().map(str::to_owned).collect() };
     let mut files = BTreeSet::new();
     let mut todo = vec![(String::new(), rules(exclude))];
@@ -81,7 +88,7 @@ pub(crate) fn owned(root: &Path, tracked: &[String], exclude: &str) -> BTreeSet<
                 if !out {
                     todo.push((below, ignored.clone()));
                 }
-            } else if is_file(&path) && name.ends_with(".java") && !named(&name) {
+            } else if is_file(&path) && name.ends_with(ends) && !named(&name) {
                 files.insert(below);
             }
         }
@@ -89,7 +96,7 @@ pub(crate) fn owned(root: &Path, tracked: &[String], exclude: &str) -> BTreeSet<
     files.extend(
         tracked
             .iter()
-            .filter(|path| path.ends_with(".java") && is_file(&root.join(path)))
+            .filter(|path| path.ends_with(ends) && is_file(&root.join(path)))
             .filter(|path| {
                 parents(path).all(|dir| {
                     !agents(dir) && is_dir(&root.join(dir)) && !another_root(&root.join(dir))
@@ -135,6 +142,17 @@ pub(crate) fn other_roots(root: &Path) -> BTreeSet<String> {
 /// Whether `path` lies in one of `roots`.
 pub(crate) fn lies_in(path: &str, roots: &BTreeSet<String>) -> bool {
     parents(path).any(|dir| roots.contains(dir))
+}
+
+/// How many of `files` of `root`, in another language, may use the method `word`: its name is one of the
+/// words of the file, or the file is no UTF-8 text.
+pub(crate) fn naming(root: &Path, files: &BTreeSet<String>, word: &str) -> usize {
+    let names = |file: &&String| {
+        let bytes = std::fs::read(root.join(file)).unwrap();
+        let whole = |c: char| c == '_' || c.is_ascii_alphanumeric();
+        String::from_utf8(bytes).map_or(true, |text| text.split(|c| !whole(c)).any(|w| w == word))
+    };
+    files.iter().filter(names).count()
 }
 
 /// Every `word` in `files` of `root`.

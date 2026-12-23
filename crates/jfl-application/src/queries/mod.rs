@@ -10,8 +10,9 @@
 //! **Completeness starts from the pin** (the request's own view: `Pending` files, gaps, an
 //! unwatched view, pending changes) and each query only adds to it:
 //! - `OtherLanguageSources` when files of other JVM languages, which are not indexed (plan §1.4),
-//!   can see the target's file (references: they may use it), or the request's file when its
-//!   definition is not proved exact or an AspectJ file can see it (definition and hover:
+//!   can see the target's file and could name it (references and implementations:
+//!   [`mentioning_languages`], IDX-34), or see the request's file when its definition is not
+//!   proved exact or an AspectJ file can see it (definition and hover:
 //!   [`definition_others`]), and for any of them in the view (workspace symbols: they may
 //!   declare the symbol) (IDX-16);
 //! - `TargetUnresolved` when syntax could not prove the binding (resolution rules: the file's
@@ -48,13 +49,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use jfl_domain::{
-    ByteRange, Completeness, DeclKind, Envelope, EnvelopeParts, FileSummary, FileUri, Freshness,
-    IncompleteReason, Language, LineIndex, Location, ModuleName, ObjectId, Position,
-    PositionEncoding, PositionError, PossibleHit, Range, Reason, ReferenceSite, RelPath, SymbolId,
-    SyntaxKey, Target, TargetStatus, View, Why,
+    ByteRange, Completeness, DeclKind, Declaration, Envelope, EnvelopeParts, FileSummary, FileUri,
+    Freshness, IncompleteReason, Language, LineIndex, Location, Modifiers, ModuleName, ObjectId,
+    Position, PositionEncoding, PositionError, PossibleHit, Range, Reason, ReferenceSite, RelPath,
+    SymbolId, SyntaxKey, Target, TargetStatus, View, Why,
 };
 
 use crate::clock::{WallClock, elapsed};
+use crate::other_names::NamedTarget;
 use crate::resolver::NameResolvers;
 use crate::scope_facts::SiteSyntax;
 use crate::source_tree::{MTime, OtherSources};
@@ -221,7 +223,7 @@ pub enum QueryError {
     /// The position is not in the file (plan §2.3: refused, never clamped).
     #[error("position refused: {0}")]
     Position(#[from] PositionError),
-    /// The request's file is not in the pinned generation (deleted).
+    /// The request's file is not in the pinned generation: deleted, or of a language not indexed.
     #[error("the file is not in the pinned generation")]
     NotInGeneration,
     /// The request's file changed between the pin and the read: ask again with a new request.
@@ -362,7 +364,7 @@ impl QueryCache {
                 false,
             ),
         };
-        let snapshot = Arc::new(snapshot);
+        let snapshot = Arc::new(snapshot.with_others(answer.other_sources()));
         self.builds.fetch_add(1, Ordering::Relaxed);
         if updated {
             self.updates.fetch_add(1, Ordering::Relaxed);
@@ -428,9 +430,35 @@ fn other_languages(
     others: &OtherSources,
     path: &RelPath,
 ) -> Completeness {
-    match others.seen_from(path) {
+    with_others(completeness, others.seen_from(path))
+}
+
+/// [`other_languages`], but only for the files that could name one of `targets`, which are declared in
+/// `path` (references and implementations, IDX-34): a file whose text rules them out is no reason.
+///
+/// Pinned by: `jfl-composition`'s `tests/definitions/other_languages.rs`.
+fn mentioning_languages(
+    completeness: Completeness,
+    others: &OtherSources,
+    path: &RelPath,
+    targets: &[NamedTarget<'_>],
+) -> Completeness {
+    with_others(completeness, others.mentioning(path, targets))
+}
+
+fn with_others(completeness: Completeness, files: u32) -> Completeness {
+    match files {
         0 => completeness,
         files => completeness.and(IncompleteReason::OtherLanguageSources { files }),
+    }
+}
+
+/// The declaration `d` of `summary`, as a file of another language could name it.
+fn named_target<'a>(summary: &'a FileSummary, d: &Declaration) -> NamedTarget<'a> {
+    NamedTarget {
+        name: summary.str(d.name),
+        kind: d.kind,
+        private: d.modifiers.contains(Modifiers::PRIVATE),
     }
 }
 
@@ -596,7 +624,7 @@ async fn bind<S: Sources, D: Deadline>(
         .ok_or(QueryError::NotInGeneration)?;
     let (key, summary) = match &entry.summary {
         Some(Summary::Indexed { key, summary }) => (key, summary),
-        Some(Summary::Absent) => return Err(QueryError::NotInGeneration),
+        Some(Summary::Absent | Summary::Other { .. }) => return Err(QueryError::NotInGeneration),
         // Not read yet, or not indexable: nothing proves what is at the position.
         Some(Summary::Gap | Summary::Pending) | None => {
             return Ok(Bind::Early(
@@ -727,7 +755,7 @@ async fn found<S: Sources, D: Deadline>(
     // (`definition_others`).
     completeness = definition_others(
         completeness,
-        &answer.other_sources,
+        snapshot.others(),
         &answer.path,
         matches!(outcome, Outcome::Exact(_)),
     );

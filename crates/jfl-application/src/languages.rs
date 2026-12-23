@@ -168,13 +168,23 @@ pub const OTHER_JVM_EXTENSIONS: [(&str, OtherLanguage); 21] = [
 /// A build script is compiled against the build's own classpath: Gradle's API, its plugins, its
 /// `buildscript` dependencies, and the classes of `buildSrc` and of included builds; as a rule not
 /// against the source sets of the build it configures, which that build compiles after its
-/// scripts ran. So a script counts only for a target in build logic
-/// ([`OtherSources::in_build_logic`](crate::source_tree::OtherSources::in_build_logic)), by directory. **A known limitation until the project
-/// model (M3):** build logic can compile sources from elsewhere (`buildSrc` with
-/// `srcDir("../src/main/java")`, an included build whose source directories lie outside it,
-/// `buildscript { classpath files(...) }` naming a project's output), and an included build
-/// without a settings file of its own (which Gradle 8 refuses) is not recognised as one; a
-/// script's use of such a declaration is then not counted.
+/// scripts ran. So it counts only for a target in build logic
+/// ([`OtherSources::in_build_logic`](crate::source_tree::OtherSources::in_build_logic)), by
+/// directory.
+///
+/// **One below a `src` directory is no such script but a source**, a precompiled script plugin, and
+/// counts for every target. Gradle compiles every `**/*.gradle` of a plugin project's source set and
+/// every `**/*.gradle.kts` of its Kotlin sources, whatever their names, against that project's
+/// classes (`PrecompiledGroovyPluginsPlugin` and `PrecompiledScriptPlugins` of 8.14.3 read, the
+/// first run).
+///
+/// **A known limitation until the project model (M3):** build logic can compile sources from
+/// elsewhere (`buildSrc` with `srcDir("../src/main/java")`, an included build whose source
+/// directories lie outside it, `buildscript { classpath files(...) }` naming a project's output); an
+/// included build without a settings file of its own (which Gradle 8 refuses) is not recognised as
+/// one; a script can load a class by its name at run time; and a precompiled script plugin may lie in
+/// a source directory that is below no `src`. A script's use of such a declaration is then not
+/// counted.
 pub const BUILD_SCRIPT_SUFFIXES: [&str; 2] = [".gradle", ".gradle.kts"];
 
 /// What a file is to a listing, by its name alone (IDX-16): no read, no parse.
@@ -224,6 +234,289 @@ pub fn is_other_source_name(name: &str) -> bool {
         Some(SourceKind::Other(_) | SourceKind::BuildScript)
     )
 }
+
+/// How the text of a counted file ([`is_other_source_name`]) is read for the names it holds
+/// (IDX-34, [`crate::other_names`]): by the language of its code, so `.kte` and `.gradle.kts` are
+/// Kotlin and `.gradle` is Groovy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Reading {
+    /// Kotlin, Gradle's Kotlin scripts and `.kte` templates.
+    Kotlin,
+    /// Groovy and Gradle's Groovy scripts.
+    Groovy,
+    /// Groovy Server Pages.
+    Gsp,
+    /// Scala.
+    Scala,
+    /// Clojure.
+    Clojure,
+    /// Xtend.
+    Xtend,
+    /// JSP pages, documents and tag files.
+    Jsp,
+    /// AspectJ.
+    AspectJ,
+    /// BeanShell.
+    BeanShell,
+    /// `.jte` templates.
+    Jte,
+}
+
+/// The reading of a file of this name; `None` when no listing counts it.
+///
+/// Pinned by: `languages::tests::should_read_a_file_by_the_language_of_its_code_when_a_listing_counts_it`.
+#[must_use]
+pub fn reading(name: &str) -> Option<Reading> {
+    let kotlin = [".kts", ".kte"].iter().any(|end| {
+        name.len()
+            .checked_sub(end.len())
+            .and_then(|at| name.get(at..))
+            .is_some_and(|tail| tail.eq_ignore_ascii_case(end))
+    });
+    Some(match source_kind(name)? {
+        SourceKind::Indexed(_) => return None,
+        SourceKind::BuildScript | SourceKind::Other(OtherLanguage::Jte) if kotlin => {
+            Reading::Kotlin
+        }
+        SourceKind::BuildScript | SourceKind::Other(OtherLanguage::Groovy) => Reading::Groovy,
+        SourceKind::Other(OtherLanguage::Kotlin) => Reading::Kotlin,
+        SourceKind::Other(OtherLanguage::Scala) => Reading::Scala,
+        SourceKind::Other(OtherLanguage::Clojure) => Reading::Clojure,
+        SourceKind::Other(OtherLanguage::Xtend) => Reading::Xtend,
+        SourceKind::Other(OtherLanguage::Jsp) => Reading::Jsp,
+        SourceKind::Other(OtherLanguage::AspectJ) => Reading::AspectJ,
+        SourceKind::Other(OtherLanguage::BeanShell) => Reading::BeanShell,
+        SourceKind::Other(OtherLanguage::Gsp) => Reading::Gsp,
+        SourceKind::Other(OtherLanguage::Jte) => Reading::Jte,
+    })
+}
+
+impl Reading {
+    /// The name a file's key gives it: two readings of the same bytes are two contents.
+    #[must_use]
+    pub const fn key_name(self) -> &'static str {
+        match self {
+            Self::Kotlin => "names/kotlin",
+            Self::Groovy => "names/groovy",
+            Self::Gsp => "names/gsp",
+            Self::Scala => "names/scala",
+            Self::Clojure => "names/clojure",
+            Self::Xtend => "names/xtend",
+            Self::Jsp => "names/jsp",
+            Self::AspectJ => "names/aspectj",
+            Self::BeanShell => "names/beanshell",
+            Self::Jte => "names/jte",
+        }
+    }
+
+    /// Whether code of the language can use a Java `private` member. Groovy, GSP and BeanShell do
+    /// (the last with its accessibility on), and a `privileged` aspect; Kotlin 2.3, Scala 2.13 and
+    /// 3.3, Clojure 1.12, Xtend 2.38, Jasper 11 (scriptlets and EL) and jte 3.1 refuse. Each was run
+    /// (IDX-34, 2026-12-23).
+    #[must_use]
+    pub const fn reaches_private(self) -> bool {
+        matches!(
+            self,
+            Self::Groovy | Self::Gsp | Self::BeanShell | Self::AspectJ
+        )
+    }
+
+    /// Whether syntax of the language calls a Java method of this name without writing it: an
+    /// operator, a `for`, a pattern, an index, a call of the object itself.
+    ///
+    /// Each list is the union over the versions the language still ships, and says where it is from.
+    /// JSP, jte and BeanShell call no method by such a rule that Java does not.
+    ///
+    /// Pinned by: `other_names::tests::should_mention_the_target_when_the_language_can_reach_it_by_what_is_written`.
+    #[must_use]
+    pub fn calls_unnamed(self, method: &str) -> bool {
+        let numbered = |prefix: &str| {
+            method
+                .strip_prefix(prefix)
+                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        };
+        match self {
+            Self::Kotlin => KOTLIN_CONVENTIONS.contains(&method) || numbered("component"),
+            Self::Groovy | Self::Gsp => {
+                GROOVY_CONVENTIONS.contains(&method)
+                    // `model.actionPerformed = {…}` calls `addActionListener`.
+                    || (method.starts_with("add") && method.ends_with("Listener"))
+            }
+            Self::Scala => SCALA_CONVENTIONS.contains(&method) || numbered("_"),
+            Self::Xtend => method.starts_with("operator_"),
+            // `with-open`: of the macros and inline functions of clojure.core 1.12 and the namespaces
+            // shipped with it, the one that calls a fixed method of the caller's own object. The rest
+            // call Clojure's runtime (`amap`), name the method (`memfn`, `proxy-super`,
+            // `definterface`) or reflect (`bean`, a premise).
+            Self::Clojure => method == "close",
+            Self::Jsp | Self::BeanShell | Self::Jte => false,
+            Self::AspectJ => true,
+        }
+    }
+}
+
+/// `OperatorNameConventions` of the Kotlin 2.3.20 compiler (`of` is for collection literals), with Kotlin 1's `mod` and `modAssign`, what `use` and a data class call, and `assign`, which the compiler
+/// plugin of Gradle's Kotlin DSL calls for `a = b`.
+const KOTLIN_CONVENTIONS: [&str; 36] = [
+    "unaryPlus",
+    "unaryMinus",
+    "not",
+    "inc",
+    "dec",
+    "plus",
+    "minus",
+    "times",
+    "div",
+    "rem",
+    "mod",
+    "rangeTo",
+    "rangeUntil",
+    "contains",
+    "get",
+    "set",
+    "invoke",
+    "plusAssign",
+    "minusAssign",
+    "timesAssign",
+    "divAssign",
+    "remAssign",
+    "modAssign",
+    "compareTo",
+    "equals",
+    "iterator",
+    "next",
+    "hasNext",
+    "getValue",
+    "setValue",
+    "provideDelegate",
+    "of",
+    "assign",
+    "hashCode",
+    "toString",
+    "close",
+];
+
+/// The operators of `BinaryExpressionHelper` and `UnaryExpressionHelper` in Groovy 2.5.23, 4.0.28 and
+/// 6.0.2 (the last calls `plusAssign` and its like first: `groovy.transform.OperatorRename`), and the
+/// hooks of its object protocol: `get` and `set` among them since `b.nothing` calls
+/// `get(String)`, `doCall` since `b(3)` on a closure's subclass does. From `hashCode` on, what the code calls that
+/// Groovy's annotations generate (`other_names::generators` lists them): `@Immutable`'s `clone`,
+/// `@EqualsAndHashCode`'s `canEqual`, and the logger behind `@Slf4j` and its like.
+const GROOVY_CONVENTIONS: [&str; 75] = [
+    "plus",
+    "minus",
+    "multiply",
+    "div",
+    "intdiv",
+    "mod",
+    "remainder",
+    "power",
+    "or",
+    "and",
+    "xor",
+    "implies",
+    "leftShift",
+    "rightShift",
+    "rightShiftUnsigned",
+    "plusAssign",
+    "minusAssign",
+    "multiplyAssign",
+    "divAssign",
+    "intdivAssign",
+    "modAssign",
+    "remainderAssign",
+    "powerAssign",
+    "leftShiftAssign",
+    "rightShiftAssign",
+    "rightShiftUnsignedAssign",
+    "andAssign",
+    "orAssign",
+    "xorAssign",
+    "doCall",
+    "next",
+    "previous",
+    "positive",
+    "negative",
+    "bitwiseNegate",
+    "getAt",
+    "putAt",
+    "call",
+    "isCase",
+    "isNotCase",
+    "asType",
+    "asBoolean",
+    "compareTo",
+    "equals",
+    "iterator",
+    "hasNext",
+    "getProperty",
+    "setProperty",
+    "invokeMethod",
+    "methodMissing",
+    "propertyMissing",
+    "getMetaClass",
+    "setMetaClass",
+    "get",
+    "set",
+    "contains",
+    "containsKey",
+    "toString",
+    "close",
+    "hashCode",
+    "canEqual",
+    "clone",
+    "getLogger",
+    "getLoggerFinder",
+    "getLog",
+    "isLoggable",
+    "isEnabled",
+    "isEnabledFor",
+    "isFatalEnabled",
+    "isErrorEnabled",
+    "isWarnEnabled",
+    "isInfoEnabled",
+    "isDebugEnabled",
+    "isTraceEnabled",
+    "asImmutable",
+];
+
+/// The desugarings of the Scala 2.13 specification (application, assignment, `for`, extractors and
+/// `Dynamic`, chapters 6 and 8), and what the compilers' `StdNames` add (2.12.8, 2.13.18 and 3.3.6
+/// read): `derived` for `derives`, `canEqual`, `fromProduct`, `fromDigits`, `delayedInit`.
+const SCALA_CONVENTIONS: [&str; 32] = [
+    "apply",
+    "update",
+    "unapply",
+    "unapplySeq",
+    "foreach",
+    "map",
+    "flatMap",
+    "filter",
+    "withFilter",
+    "isEmpty",
+    "get",
+    "selectDynamic",
+    "applyDynamic",
+    "applyDynamicNamed",
+    "updateDynamic",
+    "length",
+    "lengthCompare",
+    "drop",
+    "toSeq",
+    "isDefinedAt",
+    "applyOrElse",
+    "isDefined",
+    "delayedInit",
+    "hashCode",
+    "derived",
+    "canEqual",
+    "fromProduct",
+    "fromDigits",
+    "equals",
+    "toString",
+    "hasNext",
+    "next",
+];
 
 #[cfg(test)]
 mod tests {
@@ -280,6 +573,36 @@ mod tests {
         let want: Vec<Option<SourceKind>> = named.iter().map(|(_, k)| *k).collect();
         assert_eq!(kinds, want);
         assert!(OTHER_JVM_EXTENSIONS.iter().all(|(e, _)| e.starts_with('.')));
+    }
+
+    #[test]
+    fn should_read_a_file_by_the_language_of_its_code_when_a_listing_counts_it() {
+        // given
+        let named = [
+            ("A.kt", Reading::Kotlin),
+            ("a.main.KTS", Reading::Kotlin),
+            ("build.gradle.kts", Reading::Kotlin),
+            ("page.kte", Reading::Kotlin),
+            ("build.gradle", Reading::Groovy),
+            ("A.gsh", Reading::Groovy),
+            ("a.gsp", Reading::Gsp),
+            ("A.scala", Reading::Scala),
+            ("a.cljc", Reading::Clojure),
+            ("A.xtend", Reading::Xtend),
+            ("a.tagx", Reading::Jsp),
+            ("W.aj", Reading::AspectJ),
+            ("a.bsh", Reading::BeanShell),
+            ("page.jte", Reading::Jte),
+        ];
+        // when
+        let readings: Vec<Option<Reading>> = named.iter().map(|(n, _)| reading(n)).collect();
+        // then
+        let want: Vec<Option<Reading>> = named.iter().map(|(_, r)| Some(*r)).collect();
+        assert_eq!(readings, want);
+        assert_eq!([reading("A.java"), reading("a.xml")], [None, None]);
+        let every = OTHER_JVM_EXTENSIONS.iter().map(|(extension, _)| *extension);
+        let mut every = every.chain(BUILD_SCRIPT_SUFFIXES);
+        assert!(every.all(|extension| reading(&format!("a{extension}")).is_some()));
     }
 
     #[test]
