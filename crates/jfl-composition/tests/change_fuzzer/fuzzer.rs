@@ -353,12 +353,18 @@ pub(crate) fn run(steps: &[Step], bound: Duration) -> Result<Tally, Failure> {
         let mut sought = owned(&asked, ".java", &tracked, &exclude);
         let kotlin = owned(&asked, ".kt", &tracked, &exclude);
         sought.remove(HUB);
+        let mut truth = sites(&asked, &sought, question.word());
+        let kotlin = match question {
+            Question::Symbols => kotlin.len(),
+            Question::References => {
+                let (named, unread) = naming(&asked, &kotlin, question.word());
+                truth.extend(named);
+                unread
+            }
+        };
         let mut judge = Judge {
-            truth: sites(&asked, &sought, question.word()),
-            kotlin: match question {
-                Question::Symbols => kotlin.len(),
-                Question::References => naming(&asked, &kotlin, question.word()),
-            },
+            truth,
+            kotlin,
             others: if tree.is_some() { &[] } else { &others },
             tally: &mut tally,
             last: String::new(),

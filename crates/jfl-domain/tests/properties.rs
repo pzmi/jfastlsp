@@ -163,6 +163,29 @@ proptest! {
     }
 
     #[test]
+    fn should_agree_with_range_when_ranges_are_swept(
+        text in text(),
+        mut at in proptest::collection::vec((0_usize..80, 0_usize..80), 0..12),
+        sorted in proptest::bool::ANY,
+    ) {
+        // given: ranges in order, as they are swept for, or in any; some at no character's start
+        if sorted {
+            at.sort_unstable();
+        }
+        let index = LineIndex::new(&text).unwrap();
+        for encoding in ENCODINGS {
+            let mut sweep = index.sweep(encoding);
+            for (start, len) in &at {
+                let range = ByteRange::new(offset(*start), offset(start.saturating_add(*len))).unwrap();
+                // when
+                let swept = sweep.range(range);
+                // then
+                prop_assert_eq!(swept, index.range(range, encoding));
+            }
+        }
+    }
+
+    #[test]
     fn should_agree_with_line_index_when_a_lone_cr_reads_as_a_newline(text in text()) {
         // given: line-index splits on `\n` only, so it reads a copy whose lone `\r`s are `\n`s
         let ours = LineIndex::new(&text).unwrap();
@@ -290,6 +313,7 @@ fn possible_hit() -> impl Strategy<Value = PossibleHit> {
         Just(Reason::NameAndArity),
         Just(Reason::MethodReference),
         Just(Reason::ReceiverTypeUnknown),
+        Just(Reason::OtherLanguage),
     ];
     (location(), reason, prop::option::of("[a-z ]{0,6}")).prop_map(|(location, reason, detail)| {
         let why = detail.map_or(Why::new(reason), |detail| Why::with_detail(reason, &detail));

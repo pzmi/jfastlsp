@@ -309,6 +309,23 @@ impl Reading {
         }
     }
 
+    /// The language's name, for a person.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Kotlin => "Kotlin",
+            Self::Groovy => "Groovy",
+            Self::Gsp => "GSP",
+            Self::Scala => "Scala",
+            Self::Clojure => "Clojure",
+            Self::Xtend => "Xtend",
+            Self::Jsp => "JSP",
+            Self::AspectJ => "AspectJ",
+            Self::BeanShell => "BeanShell",
+            Self::Jte => "jte",
+        }
+    }
+
     /// Whether code of the language can use a Java `private` member. Groovy, GSP and BeanShell do
     /// (the last with its accessibility on), and a `privileged` aspect; Kotlin 2.3, Scala 2.13 and
     /// 3.3, Clojure 1.12, Xtend 2.38, Jasper 11 (scriptlets and EL) and jte 3.1 refuse. Each was run

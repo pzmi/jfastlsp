@@ -30,11 +30,11 @@ mod given {
     use std::sync::Arc;
 
     use jfl_adapter_java::{Grammar, GrammarSpec, JavaIndexer};
-    use jfl_application::queries::{definition, implementations, references};
+    use jfl_application::queries::{definition, hover, implementations, references};
     use jfl_application::syntax_indexer::SyntaxIndexer;
     use jfl_application::{
-        Answer, ClockDeadline, CountingClock, Pinned, QueryCache, QueryConfig, ReferencesQuery,
-        ServiceConfig, ViewService,
+        Answer, ClockDeadline, CountingClock, Hover, Pinned, QueryCache, QueryConfig,
+        ReferencesQuery, ServiceConfig, ViewService,
     };
     use jfl_domain::{
         ByteOffset, DeclKind, Envelope, FileSummary, FileUri, Freshness, LineIndex, Position,
@@ -237,6 +237,72 @@ mod given {
                 &config,
                 deadline,
                 cache,
+            ))
+            .unwrap()
+        }
+
+        /// The references at byte `offset` of `path` under `config`, with `after_pin` run on the
+        /// tree once the request is pinned.
+        pub(crate) fn refs_config(
+            &mut self,
+            path: &str,
+            offset: u32,
+            config: &QueryConfig,
+            after_pin: impl FnOnce(&FakeSourceTree),
+        ) -> Envelope {
+            let position = position(self.text(path), offset);
+            let answer = self.ask(path);
+            after_pin(&self.tree);
+            let pinned = Pinned {
+                answer: &answer,
+                head: None,
+                freshness: Freshness {
+                    synced_at: Some(UnixMillis(1_800_000_000_000)),
+                    pending_events: 0,
+                },
+            };
+            let clock = FakeWallClock::at(1_800_000_000);
+            block_on(references(
+                &pinned,
+                &self.service.sources(),
+                ReferencesQuery {
+                    position,
+                    ..ReferencesQuery::default()
+                },
+                UTF16,
+                config,
+                &ClockDeadline::new(&clock, config.references_budget),
+                &QueryCache::new(jfl_composition::languages::resolvers()),
+            ))
+            .unwrap()
+        }
+
+        /// Hover at byte `offset` of `path` under `config`.
+        pub(crate) fn hover_config(
+            &mut self,
+            path: &str,
+            offset: u32,
+            config: &QueryConfig,
+        ) -> Hover {
+            let position = position(self.text(path), offset);
+            let answer = self.ask(path);
+            let pinned = Pinned {
+                answer: &answer,
+                head: None,
+                freshness: Freshness {
+                    synced_at: Some(UnixMillis(1_800_000_000_000)),
+                    pending_events: 0,
+                },
+            };
+            let clock = FakeWallClock::at(1_800_000_000);
+            block_on(hover(
+                &pinned,
+                &self.service.sources(),
+                position,
+                UTF16,
+                config,
+                &ClockDeadline::new(&clock, config.references_budget),
+                &QueryCache::new(jfl_composition::languages::resolvers()),
             ))
             .unwrap()
         }

@@ -125,14 +125,14 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use jfl_domain::{
-    ByteRange, Completeness, FileSummary, FileUri, Generation, IncompleteReason, KeyHasher,
+    ByteRange, Completeness, Digest, FileSummary, FileUri, Generation, IncompleteReason, KeyHasher,
     ModuleName, Progress, RelPath, SyntaxInputs, SyntaxKey, UnheardKind,
 };
 
 use crate::clock::{WallClock, elapsed};
 use crate::languages::{Reading, indexed_language, reading};
 use crate::other_names::{OtherNames, names_key, read_names};
-use crate::queries::{FileText, Sources};
+use crate::queries::{FileText, OtherText, Sources};
 use crate::repo_probe::{
     GitFile, GitSnapshot, GitStat, HeadState, RepoProbe, RepoProbeError, Worktree,
 };
@@ -411,7 +411,7 @@ impl Answer {
             .index
             .iter()
             .filter_map(|(path, entry)| match &entry.summary {
-                Some(Summary::Other { names, .. }) => Some((path, Some(names))),
+                Some(Summary::Other { key, names }) => Some((path, Some((*key, names)))),
                 Some(Summary::Pending) | None => Some((path, None)),
                 Some(Summary::Absent | Summary::Indexed { .. } | Summary::Gap) => None,
             });
@@ -770,6 +770,35 @@ pub struct ServiceSources<'s, T, X, H> {
     hasher: &'s H,
 }
 
+impl<T, X, H> ServiceSources<'_, T, X, H>
+where
+    T: SourceTree,
+    X: SyntaxIndexers,
+    H: KeyHasher + Clone + Send + Sync,
+{
+    /// The text of `root/path` when it is whole and `key_of` its content's digest is `key`.
+    async fn text_of(
+        &self,
+        root: &FileUri,
+        path: &RelPath,
+        key: SyntaxKey,
+        key_of: impl FnOnce(Digest) -> SyntaxKey + Send,
+    ) -> Option<String> {
+        let limit = MAX_SOURCE_BYTES.saturating_add(4);
+        let read = self.tree.read(root, path, limit).await.ok()?;
+        if read.truncated {
+            return None;
+        }
+        let bytes = strip_bom(&read.bytes);
+        let mut digest = self.hasher.clone();
+        digest.update(bytes);
+        if key_of(digest.finish()) != key {
+            return None;
+        }
+        Some(core::str::from_utf8(bytes).ok()?.to_owned())
+    }
+}
+
 impl<T, X, H> Sources for ServiceSources<'_, T, X, H>
 where
     T: SourceTree,
@@ -786,32 +815,32 @@ where
         async move {
             let language = indexed_language(path.file_name())?;
             let inputs = self.indexer.key_inputs(language)?;
-            let read = self
-                .tree
-                .read(root, path, MAX_SOURCE_BYTES.saturating_add(4))
-                .await
-                .ok()?;
-            if read.truncated {
-                return None;
-            }
-            let bytes = strip_bom(&read.bytes);
-            let mut digest = self.hasher.clone();
-            digest.update(bytes);
-            let found = SyntaxKey::derive(
-                &SyntaxInputs {
-                    file: digest.finish(),
-                    grammar: inputs.grammar.name,
-                    grammar_version: inputs.grammar.version,
-                    summariser_version: inputs.summariser_version,
-                },
-                self.hasher.clone(),
-            );
-            if found != key {
-                return None;
-            }
-            let text = core::str::from_utf8(bytes).ok()?.to_owned();
+            let key_of = |file| {
+                SyntaxKey::derive(
+                    &SyntaxInputs {
+                        file,
+                        grammar: inputs.grammar.name,
+                        grammar_version: inputs.grammar.version,
+                        summariser_version: inputs.summariser_version,
+                    },
+                    self.hasher.clone(),
+                )
+            };
+            let text = self.text_of(root, path, key, key_of).await?;
             FileText::new(language, text).map(Arc::new)
         }
+    }
+
+    fn other_text(
+        &self,
+        root: &FileUri,
+        path: &RelPath,
+        reading: Reading,
+        key: &SyntaxKey,
+    ) -> impl Future<Output = Option<OtherText>> + Send {
+        let key = *key;
+        let key_of = move |file| names_key(reading, file, self.hasher.clone());
+        async move { OtherText::new(self.text_of(root, path, key, key_of).await?) }
     }
 
     fn site_syntax(

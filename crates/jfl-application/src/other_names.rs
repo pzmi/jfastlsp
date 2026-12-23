@@ -1,8 +1,9 @@
 //! The names a file of another JVM language holds (IDX-34): such a file is read as text, never
 //! parsed, and asked one question, whether it could name a Java declaration. [`read_names`] makes the
 //! file's [`OtherNames`] from its bytes; [`OtherNames::mention`] answers for one [`NamedTarget`]:
-//! [`Mention::No`], [`Mention::Named`] or [`Mention::May`]. Only `No` lets a file go unmentioned by an
-//! answer that says `complete`, so every doubt here falls on the other two (ADR 0014).
+//! [`Mention::No`], [`Mention::Named`] or [`Mention::May`]. An answer that says `complete` may leave a
+//! `No` out and lists each place of a `Named` ([`places`]), so every doubt here falls on `May`
+//! (ADR 0014).
 //!
 //! **A name** is a maximal run of ASCII letters, digits and `_`, in code, strings and comments
 //! alike: `$foo`, `` `foo` `` and `foo-bar` all hold `foo`. Reading more than the language would only
@@ -23,22 +24,29 @@
 //! Pinned by: this module's tests and `jfl-composition`'s
 //! `tests/definitions/other_languages.rs::should_never_claim_complete_when_a_file_of_another_language_uses_the_target`.
 
-use jfl_domain::{DeclKind, Digest, KeyHasher, SyntaxInputs, SyntaxKey};
+use std::borrow::Cow;
+use std::collections::HashMap;
+
+use jfl_domain::{ByteOffset, ByteRange, DeclKind, Digest, KeyHasher, SyntaxInputs, SyntaxKey};
 
 use crate::languages::Reading;
 use crate::syntax_indexer::{MAX_SOURCE_BYTES, strip_bom};
 
 /// The version of what [`read_names`] makes of the same bytes, an input of [`names_key`].
-const NAMES_VERSION: u32 = 1;
+const NAMES_VERSION: u32 = 2;
+
+/// The bit of a name's count that says one of its places gives it another name ([`Renames`]).
+const RENAMED: u32 = 1 << 31;
 
 /// Whether a file could name a target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Mention {
     /// It does not.
     No,
-    /// It holds a name the language could reach the target by.
+    /// It holds a name the language could reach the target by, and every use it makes of the target
+    /// is at one of them ([`places`]).
     Named,
-    /// It cannot be told from the names: the file may use the target with no such name in it.
+    /// It cannot be told from the names: the file may use the target where no such name is.
     May,
 }
 
@@ -67,6 +75,74 @@ pub struct OtherNames {
     text: Box<str>,
     /// Where each name ends in `text`.
     ends: Box<[u32]>,
+    /// How many places hold each name, and [`RENAMED`].
+    counts: Box<[u32]>,
+}
+
+/// The names a language could write for a target.
+struct Forms<'a> {
+    /// As they are.
+    exact: [Option<&'a str>; 2],
+    /// Without regard to ASCII case.
+    any_case: Vec<String>,
+}
+
+impl<'a> Forms<'a> {
+    fn of(reading: Reading, target: &NamedTarget<'a>) -> Self {
+        let NamedTarget { name, kind, .. } = *target;
+        let mut forms = Self {
+            exact: [Some(name).filter(|name| !name.is_empty()), None],
+            any_case: Vec::new(),
+        };
+        if !is_method(kind) {
+            return forms;
+        }
+        for prefix in ["get", "set", "is"] {
+            let Some(rest) = name.strip_prefix(prefix).filter(|rest| !rest.is_empty()) else {
+                continue;
+            };
+            forms.any_case.push(rest.to_owned());
+            if prefix == "set" {
+                forms.any_case.push(format!("is{rest}"));
+            }
+        }
+        // `def dispatch foo(…)` calls the superclass's `_foo` from the `foo` it generates.
+        if reading == Reading::Xtend {
+            forms.exact[1] = name.strip_prefix('_').filter(|rest| !rest.is_empty());
+        }
+        forms
+    }
+
+    /// Where in `name` one of the forms starts: at its start, or at the end of a run that starts with a
+    /// digit (`0until`).
+    fn start_in(&self, name: &str) -> Option<usize> {
+        let number = name.as_bytes().first().is_some_and(u8::is_ascii_digit);
+        let at = |form: &str| {
+            name.len()
+                .checked_sub(form.len())
+                .filter(|at| *at == 0 || number)
+        };
+        let exact = self
+            .exact
+            .iter()
+            .flatten()
+            .filter_map(|form| at(form).filter(|at| name.get(*at..) == Some(form)));
+        let any_case = self.any_case.iter().filter_map(|form| {
+            at(form).filter(|at| {
+                name.get(*at..)
+                    .is_some_and(|end| end.eq_ignore_ascii_case(form))
+            })
+        });
+        exact.chain(any_case).min()
+    }
+}
+
+/// A component's accessor and an annotation's element are called as methods.
+const fn is_method(kind: DeclKind) -> bool {
+    matches!(
+        kind,
+        DeclKind::Method | DeclKind::RecordComponent | DeclKind::AnnotationElement
+    )
 }
 
 /// The words, by language, that have a compiler generate uses of members the file does not name, so
@@ -255,32 +331,28 @@ pub fn read_names(reading: Reading, bytes: &[u8]) -> OtherNames {
     if hides(reading, text) {
         return OtherNames::hidden(reading);
     }
-    let mut names: Vec<&str> = Vec::new();
-    for run in runs(text) {
-        names.push(run);
-        // `"\nfoo()"` holds `nfoo` as it is written, and `foo` as code made of the string would.
-        let before = run
-            .as_ptr()
-            .addr()
-            .checked_sub(text.as_ptr().addr().saturating_add(1));
-        if before.and_then(|at| text.as_bytes().get(at)) == Some(&b'\\') {
-            names.extend(run.get(1..).filter(|rest| !rest.is_empty()));
-        }
-        if reading == Reading::Clojure && run.contains('_') {
-            // `a_b-c` is `a_b_c` in Java: its parts are looked up one by one.
-            names.extend(run.split('_').filter(|part| !part.is_empty()));
-        }
-    }
-    names.sort_unstable_by(|a, b| order(a, b));
-    names.dedup();
-    let mut kept = String::with_capacity(names.iter().map(|n| n.len()).sum());
-    let mut ends = Vec::with_capacity(names.len());
-    for name in names {
+    let mut names: Vec<(Cow<'_, str>, bool)> = Vec::new();
+    let mut renames = Renames::new(reading, text);
+    each_name(reading, text, |at, name| {
+        let renamed = renames.after(at.saturating_add(name.len()));
+        names.push((name, renamed));
+    });
+    names.sort_unstable_by(|(a, _), (b, _)| order(a, b));
+    let mut kept = String::new();
+    let mut ends = Vec::new();
+    let mut counts = Vec::new();
+    for same in names.chunk_by(|(a, _), (b, _)| a == b) {
+        let Some((name, _)) = same.first() else {
+            continue;
+        };
         kept.push_str(name);
-        let Ok(end) = u32::try_from(kept.len()) else {
+        let (Ok(end), Ok(count)) = (u32::try_from(kept.len()), u32::try_from(same.len())) else {
             return OtherNames::hidden(reading);
         };
         ends.push(end);
+        // No file has that many: `MAX_SOURCE_BYTES`.
+        let renamed = same.iter().any(|(_, renamed)| *renamed);
+        counts.push(count | if renamed { RENAMED } else { 0 });
     }
     let mut names = OtherNames {
         reading,
@@ -289,6 +361,7 @@ pub fn read_names(reading: Reading, bytes: &[u8]) -> OtherNames {
         uses_any: false,
         text: kept.into_boxed_str(),
         ends: ends.into_boxed_slice(),
+        counts: counts.into_boxed_slice(),
     };
     names.sets_any = reading == Reading::Jsp
         && names.has("setProperty")
@@ -296,6 +369,180 @@ pub fn read_names(reading: Reading, bytes: &[u8]) -> OtherNames {
     names.uses_any = generators(reading).iter().any(|word| names.has(word))
         || (reading == Reading::Gsp && GRAILS_GENERATORS.iter().any(|word| names.has(word)));
     names
+}
+
+/// The places of `text`, a file of `reading` after a dropped byte-order mark, that hold a name the
+/// language could reach `target` by, in no order: as many as [`OtherNames::places`] counts, or `most`.
+///
+/// Pinned by: `other_names::tests::should_place_every_name_it_counts_when_a_file_names_the_target`.
+#[must_use]
+pub fn places(
+    reading: Reading,
+    text: &str,
+    target: &NamedTarget<'_>,
+    most: usize,
+) -> Vec<ByteRange> {
+    let forms = Forms::of(reading, target);
+    let mut found = Vec::new();
+    each_name(reading, text, |at, name| {
+        if found.len() >= most {
+            return;
+        }
+        let range = forms.start_in(&name).and_then(|start| {
+            let end = u32::try_from(at.checked_add(name.len())?).ok()?;
+            let start = u32::try_from(at.checked_add(start)?).ok()?;
+            ByteRange::new(ByteOffset::new(start), ByteOffset::new(end)).ok()
+        });
+        found.extend(range);
+    });
+    found
+}
+
+/// Gives `found` every name of `text` and where it starts: each run of name bytes; the rest of one after
+/// a backslash and a letter (`"\nfoo()"` holds `nfoo` as it is written, and `foo` as code made of the
+/// string would); and each Clojure symbol with a `-`, as the Java name it calls (`(.foo-bar b)` calls
+/// `foo_bar`), with and without the `-` of a field's access (`.-foo`). A name is as long as its text.
+fn each_name<'t>(reading: Reading, text: &'t str, mut found: impl FnMut(usize, Cow<'t, str>)) {
+    let bytes = text.as_bytes();
+    let escaped = |at: usize| at.checked_sub(1).and_then(|at| bytes.get(at)) == Some(&b'\\');
+    let rest = |name: &'t str| name.get(1..).filter(|rest| !rest.is_empty());
+    for run in runs(text) {
+        let at = run.as_ptr().addr().saturating_sub(text.as_ptr().addr());
+        found(at, Cow::Borrowed(run));
+        if escaped(at)
+            && let Some(rest) = rest(run)
+        {
+            found(at.saturating_add(1), Cow::Borrowed(rest));
+        }
+    }
+    if reading != Reading::Clojure {
+        return;
+    }
+    let mut at = 0_usize;
+    for symbol in text.split(|c: char| !(c == '-' || c == '_' || c.is_ascii_alphanumeric())) {
+        let start = at;
+        // Each separator is one character of the text: the next symbol starts after it.
+        at = at.saturating_add(symbol.len());
+        at = at.saturating_add(
+            text.get(at..)
+                .and_then(|rest| rest.chars().next())
+                .map_or(0, char::len_utf8),
+        );
+        let field = symbol.trim_start_matches('-');
+        let after_escape = if escaped(start) { rest(symbol) } else { None };
+        let mut seen = None;
+        for name in [Some(symbol), Some(field), after_escape]
+            .into_iter()
+            .flatten()
+        {
+            if name.contains('-') && seen != Some(name) {
+                let skipped = symbol.len().saturating_sub(name.len());
+                found(
+                    start.saturating_add(skipped),
+                    Cow::Owned(name.replace('-', "_")),
+                );
+            }
+            seen = Some(name);
+        }
+    }
+}
+
+/// Finds the names of `text` whose file gives what they name another name, as an import does: Kotlin's,
+/// Groovy's and Scala 3's `import j.Bean.foo as bar`, Scala 2's `{foo => bar}`. The uses are then where the
+/// other name is. A cast to a type and a Scala function of one parameter look the same and count too.
+///
+/// It remembers where comments and lines end, so that asked of every name of a text it reads the text
+/// a fixed number of times, whatever is in it. Pinned by:
+/// `other_names::tests::should_read_a_large_file_in_linear_time_when_every_name_stands_before_a_comment`.
+struct Renames<'t> {
+    text: &'t str,
+    /// Whether the language has such an import.
+    any: bool,
+    /// The end of the last line looked for, from where it was looked for.
+    line: (usize, usize),
+    /// What was found from each comment on.
+    from: HashMap<usize, bool>,
+}
+
+impl<'t> Renames<'t> {
+    fn new(reading: Reading, text: &'t str) -> Self {
+        Self {
+            text,
+            any: matches!(
+                reading,
+                Reading::Kotlin | Reading::Groovy | Reading::Gsp | Reading::Scala
+            ),
+            line: (0, 0),
+            from: HashMap::new(),
+        }
+    }
+
+    /// Whether the name that ends at `at` is given another.
+    fn after(&mut self, at: usize) -> bool {
+        if !self.any {
+            return false;
+        }
+        let mut comments = Vec::new();
+        let found = self.walk(at, &mut comments);
+        self.from.extend(comments.into_iter().map(|at| (at, found)));
+        found
+    }
+
+    /// [`Self::after`], with the start of each comment on the way in `comments`.
+    fn walk(&mut self, mut at: usize, comments: &mut Vec<usize>) -> bool {
+        let text = self.text;
+        loop {
+            let Some(rest) = text.get(at..) else {
+                return true;
+            };
+            let after = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '`');
+            at = at.saturating_add(rest.len().saturating_sub(after.len()));
+            if after.starts_with("//") || after.starts_with("/*") {
+                if let Some(found) = self.from.get(&at) {
+                    return *found;
+                }
+                comments.push(at);
+            }
+            if after.starts_with("//") {
+                at = self.line_end(at);
+            } else if let Some(comment) = after.strip_prefix("/*") {
+                // One comment inside another ends at different places by language.
+                let mut marks = comment.match_indices(['*', '/']).filter(|(mark, _)| {
+                    let mark = comment.get(*mark..).unwrap_or("");
+                    mark.starts_with("*/") || mark.starts_with("/*")
+                });
+                match marks.next() {
+                    Some((mark, "*")) => at = at.saturating_add(mark).saturating_add(4),
+                    _ => return true,
+                }
+            } else if let Some(next) = after.strip_prefix('\\') {
+                if !next.starts_with(['\n', '\r']) {
+                    return unicode_escape(after.as_bytes()).is_some();
+                }
+                at = at.saturating_add(1);
+            } else {
+                return after.starts_with("=>")
+                    || after.starts_with('\u{21D2}')
+                    || after.strip_prefix("as").is_some_and(|next| {
+                        !next
+                            .bytes()
+                            .next()
+                            .is_some_and(|b| is_name_byte(b) || b == b'?')
+                    });
+            }
+        }
+    }
+
+    /// Where the line that holds `at` ends.
+    fn line_end(&mut self, at: usize) -> usize {
+        let (from, end) = self.line;
+        if !(from..end).contains(&at) {
+            let rest = self.text.get(at..).unwrap_or("");
+            let end = at.saturating_add(rest.find(['\n', '\r']).unwrap_or(rest.len()));
+            self.line = (at, end);
+        }
+        self.line.1
+    }
 }
 
 /// The maximal runs of name bytes of `text`, in order. A `\uXXXX` that is no name byte separates as
@@ -549,6 +796,7 @@ impl OtherNames {
             uses_any: false,
             text: Box::default(),
             ends: Box::default(),
+            counts: Box::default(),
         }
     }
 
@@ -561,8 +809,8 @@ impl OtherNames {
     /// How many distinct names it holds, and the bytes they take.
     #[must_use]
     pub fn size(&self) -> (usize, usize) {
-        let ends = self.ends.len().saturating_mul(size_of::<u32>());
-        (self.ends.len(), self.text.len().saturating_add(ends))
+        let numbers = size_of_val(&*self.ends).saturating_add(size_of_val(&*self.counts));
+        (self.ends.len(), self.text.len().saturating_add(numbers))
     }
 
     fn name(&self, at: usize) -> Option<&str> {
@@ -596,22 +844,46 @@ impl OtherNames {
     }
 
     /// Whether the file holds `name`, on its own or at the end of a run that starts with a digit.
-    fn has(&self, name: &str) -> bool {
+    pub(crate) fn has(&self, name: &str) -> bool {
         self.name(self.first_not(|n| order(n, name).is_lt())) == Some(name)
             || self.numbers().any(|n| n.ends_with(name))
     }
 
-    /// [`Self::has`], without regard to ASCII case.
-    fn has_in_any_case(&self, name: &str) -> bool {
-        let ends = |n: &str| {
-            n.len()
-                .checked_sub(name.len())
-                .and_then(|at| n.get(at..))
-                .is_some_and(|end| end.eq_ignore_ascii_case(name))
-        };
-        self.name(self.first_not(|n| folded(n, name).is_lt()))
-            .is_some_and(|n| n.eq_ignore_ascii_case(name))
-            || self.numbers().any(ends)
+    /// Which of the names, sorted, one of `forms` is found in.
+    fn found(&self, forms: &Forms<'_>) -> Vec<usize> {
+        let mut found: Vec<usize> = (0..self.ends.len())
+            .map_while(|at| self.name(at).map(|name| (at, name)))
+            .take_while(|(_, name)| name.as_bytes().first().is_some_and(u8::is_ascii_digit))
+            .filter(|(_, name)| forms.start_in(name).is_some())
+            .map(|(at, _)| at)
+            .collect();
+        let any_case = forms.any_case.iter().map(String::as_str);
+        for form in forms.exact.iter().flatten().copied().chain(any_case) {
+            let first = self.first_not(|name| folded(name, form).is_lt());
+            found.extend(
+                (first..self.ends.len())
+                    .map_while(|at| self.name(at).map(|name| (at, name)))
+                    .take_while(|(_, name)| name.eq_ignore_ascii_case(form))
+                    .filter(|(_, name)| forms.start_in(name).is_some())
+                    .map(|(at, _)| at),
+            );
+        }
+        found.sort_unstable();
+        found.dedup();
+        found
+    }
+
+    /// How many places of the file hold a name the language could reach `target` by ([`places`] finds
+    /// them), whatever [`Self::mention`] says of the rest of it.
+    #[must_use]
+    pub fn places(&self, target: &NamedTarget<'_>) -> u32 {
+        if target.private && !self.reading.reaches_private() {
+            return 0;
+        }
+        self.found(&Forms::of(self.reading, target))
+            .into_iter()
+            .filter_map(|at| self.counts.get(at))
+            .fold(0, |sum, count| sum.saturating_add(count & !RENAMED))
     }
 
     /// Whether the file could name `target`.
@@ -627,60 +899,47 @@ impl OtherNames {
         if private && !self.reading.reaches_private() {
             return Mention::No;
         }
-        // A component's accessor and an annotation's element are called as methods.
-        let method = matches!(
-            kind,
-            DeclKind::Method | DeclKind::RecordComponent | DeclKind::AnnotationElement
-        );
         let may = self.hidden
             || name.is_empty()
             || !name.bytes().all(is_name_byte)
-            || (method && self.calls_unnamed(name))
+            || (is_method(kind) && self.calls_unnamed(name))
             // `b.dim = [1, 2]` calls `Dim(int, int)`.
             || (kind == DeclKind::Constructor
                 && matches!(self.reading, Reading::Groovy | Reading::Gsp))
             || (self.reading == Reading::Clojure && munged(name))
-            || (self.uses_any && !kind.is_type())
-            || (kind == DeclKind::Constructor && self.may_alias(name));
+            || (self.uses_any && !kind.is_type());
         if may {
             return Mention::May;
         }
-        let property = || {
-            ["get", "set", "is"].iter().any(|prefix| {
-                name.strip_prefix(prefix)
-                    .filter(|rest| !rest.is_empty())
-                    .is_some_and(|rest| {
-                        self.has_in_any_case(rest)
-                            || (*prefix == "set" && self.has_in_any_case(&format!("is{rest}")))
-                    })
-            })
+        let found = self.found(&Forms::of(self.reading, target));
+        let renamed = || {
+            found
+                .iter()
+                .filter_map(|at| self.counts.get(*at))
+                .any(|count| count & RENAMED != 0)
         };
-        let hyphened = || {
-            let parts = || name.split('_').filter(|part| !part.is_empty());
-            name.contains('_') && parts().all(|part| self.has(part))
-        };
-        // `def dispatch foo(…)` calls the superclass's `_foo` from the `foo` it generates.
-        let dispatched = || name.strip_prefix('_').is_some_and(|rest| self.has(rest));
-        if self.has(name)
-            || (method && property())
-            || (method && self.reading == Reading::Xtend && dispatched())
-            || (self.reading == Reading::Clojure && hyphened())
-        {
-            Mention::Named
-        } else {
+        let constructor = kind == DeclKind::Constructor;
+        if found.is_empty() {
             Mention::No
+        } else if renamed()
+            || ((constructor || kind.is_type()) && self.may_alias())
+            // A subclass calls it so.
+            || (constructor && self.has("super"))
+        {
+            Mention::May
+        } else {
+            Mention::Named
         }
     }
 
-    /// Whether the file may give the type `name` another name for the view: `typealias D = Dim` lets
-    /// another file call the constructor as `D(3, 4)`, so no place in this one is where it is called.
-    fn may_alias(&self, name: &str) -> bool {
-        let word = match self.reading {
-            Reading::Kotlin => "typealias",
-            Reading::Scala => "type",
-            _ => return false,
-        };
-        self.has(word) && self.has(name)
+    /// Whether a type the file names may have another name for the view: `typealias D = Dim` lets
+    /// another file call the constructor as `D(3, 4)`, and that file has no name of ours.
+    fn may_alias(&self) -> bool {
+        match self.reading {
+            Reading::Kotlin => self.has("typealias"),
+            Reading::Scala => self.has("type") || self.has("export"),
+            _ => false,
+        }
     }
 
     /// Whether its names could not be read, so that it counts for every target its language reaches.
@@ -753,6 +1012,10 @@ mod tests {
             (Xtend, "a", "operator_plus", May),
             (Clojure, "(.foo-bar b)", "foo_bar", Named),
             (Clojure, "(.a_b-c b)", "a_b_c", Named),
+            (Clojure, "(.-foo-bar b)", "foo_bar", Named),
+            (Clojure, "(. b (-foo))", "_foo", Named),
+            (Clojure, "(eval \"\\nfoo-bar\")", "foo_bar", Named),
+            (Clojure, "foo bar", "foo_bar", No),
             (Clojure, "(.foo b)", "foo_bar", No),
             (Clojure, "a", "empty_QMARK_", May),
             (Clojure, "a", "MAX_QMARK_LEN", May),
@@ -798,6 +1061,128 @@ mod tests {
         // then
         for ((reading, text, name, want), found) in cases.iter().zip(found) {
             assert_eq!(found, *want, "{name} in {reading:?} {text:?}");
+        }
+    }
+
+    #[test]
+    fn should_doubt_every_place_when_a_name_is_given_another_or_a_subclass_calls_a_constructor() {
+        // given
+        use Reading::{BeanShell, Groovy, Gsp, Kotlin, Scala, Xtend};
+        let field = |name| NamedTarget {
+            name,
+            kind: DeclKind::Field,
+            private: false,
+        };
+        let renamed = [
+            (Kotlin, "import j.B.foo as bar"),
+            (Kotlin, "import j.B.`foo`as`bar`"),
+            (Kotlin, "foo() + foo; import j.B.foo /* a */ // b\n as bar"),
+            (Kotlin, "import j.B.foo /* /* a */ */ as bar"),
+            (Groovy, "import static j.B.foo \\\n as bar"),
+            (Groovy, "import static j.B.foo\\u0020as bar"),
+            (Gsp, "<%@ page import=\"j.B.foo as bar\" %>"),
+            (Scala, "import j.B.{foo => bar}"),
+            (Scala, "import j.B.{foo \u{21d2} bar}"),
+            (Scala, "import j.B.{`foo` as bar}"),
+        ];
+        let plain = [
+            (Kotlin, "foo as? T"),
+            (Kotlin, "foo assert // as"),
+            (Kotlin, "foo /* a */ + 1"),
+            (Kotlin, "foo // as bar"),
+            (Groovy, "\"foo\\n as\""),
+            (Scala, "foo == bar"),
+            (Xtend, "foo as T"),
+            (BeanShell, "foo as"),
+        ];
+        // when
+        let mention =
+            |(reading, text): (Reading, &str)| names(reading, text).mention(&field("foo"));
+        // then
+        for case in renamed {
+            assert_eq!(mention(case), Mention::May, "{case:?}");
+        }
+        for case in plain {
+            assert_eq!(mention(case), Mention::Named, "{case:?}");
+        }
+        let constructor = NamedTarget {
+            name: "Dim",
+            kind: DeclKind::Constructor,
+            private: false,
+        };
+        let called = names(Kotlin, "Dim(3, 4)").mention(&constructor);
+        let inherited = names(Kotlin, "class D : Dim { constructor() : super(3, 4) }");
+        assert_eq!(called, Mention::Named);
+        assert_eq!(inherited.mention(&constructor), Mention::May);
+    }
+
+    #[test]
+    fn should_read_a_large_file_in_linear_time_when_every_name_stands_before_a_comment() {
+        // given: texts of half a megabyte, where a walk from each name to the end of what follows it
+        // would read tens of thousands of times as much
+        let fill = |unit: &str| unit.repeat((1 << 19) / unit.len());
+        for unit in ["a/*", "//a\n", "a//", "a/**/", "/*a*/\n", "a\\\n", "a `"] {
+            // when: quadratic, this does not end within the test's time
+            let names = names(Reading::Kotlin, &fill(unit));
+            // then
+            assert!(!names.is_hidden() && names.has("a"), "{unit:?}");
+        }
+        // and what is remembered is right: names in the comments between a name and its other one
+        let text = "import j.B.foo // bar\n// baz\n /* qux */ as zap";
+        let found = names(Reading::Kotlin, text);
+        for name in ["foo", "bar", "baz"] {
+            assert_eq!(found.mention(&method(name)), Mention::May, "{name}");
+        }
+        for name in ["qux", "zap"] {
+            assert_eq!(found.mention(&method(name)), Mention::Named, "{name}");
+        }
+    }
+
+    #[test]
+    fn should_place_every_name_it_counts_when_a_file_names_the_target() {
+        // given: a text, a method, and what stands at each of its places
+        use Reading::{Clojure, Groovy, Kotlin, Xtend};
+        let cases: [(Reading, &str, &str, &[&str]); 8] = [
+            (Kotlin, "b.foo() // foo, food\n`foo`", "foo", &["foo"; 3]),
+            (Kotlin, "0until foo; until", "until", &["until"; 2]),
+            (
+                Kotlin,
+                "b.url = B.URL.getURL",
+                "getURL",
+                &["url", "URL", "getURL"],
+            ),
+            (
+                Kotlin,
+                "isActive; active; setActive",
+                "setActive",
+                &["isActive", "active", "setActive"],
+            ),
+            (Groovy, "'\\nfoo \\\\foo'", "foo", &["foo"; 2]),
+            (Xtend, "foo(_foo)", "_foo", &["foo", "_foo"]),
+            (
+                Clojure,
+                "\u{e9}(.foo-bar b) foo_bar .-foo-bar x-foo-bar foo bar",
+                "foo_bar",
+                &["foo-bar", "foo-bar", "foo_bar"],
+            ),
+            (Clojure, "(.-foo b)", "foo", &["foo"]),
+        ];
+        for (reading, text, name, want) in cases {
+            // when
+            let mut found = places(reading, text, &method(name), usize::MAX);
+            let counted = names(reading, text).places(&method(name));
+            // then
+            found.sort_unstable_by_key(|range| range.start());
+            let at = |n: ByteOffset| usize::try_from(n.get()).unwrap();
+            let mut found: Vec<&str> = found
+                .iter()
+                .map(|range| &text[at(range.start())..at(range.end())])
+                .collect();
+            let mut want = want.to_vec();
+            found.sort_unstable();
+            want.sort_unstable();
+            assert_eq!(found, want, "{text}");
+            assert_eq!(usize::try_from(counted).unwrap(), want.len(), "{text}");
         }
     }
 
@@ -894,9 +1279,7 @@ mod tests {
         use Mention::{May, Named, No};
         assert_eq!(
             found,
-            [
-                Named, May, No, Named, No, Named, No, No, May, Named, May, No
-            ]
+            [Named, May, No, Named, No, Named, No, No, May, May, May, No]
         );
     }
 
@@ -1021,11 +1404,9 @@ mod tests {
             assert_eq!(names.size().0, all.len());
             assert!(all.iter().all(|name| names.has(name)), "{text}");
             assert!(!absent.iter().any(|name| names.has(name)), "{text}");
-            assert!(names.has("foo") && names.has_in_any_case("FOO"), "{text}");
-            assert!(
-                names.has_in_any_case("AA") && !names.has_in_any_case("b"),
-                "{text}"
-            );
+            assert!(names.has("foo"), "{text}");
+            let is = |name| names.mention(&method(name)) == Mention::Named;
+            assert!(is("getFOO") && is("getAA") && !is("getB"), "{text}");
         }
     }
 }

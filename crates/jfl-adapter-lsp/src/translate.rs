@@ -272,7 +272,7 @@ pub struct ReferencesCut {
 /// `textDocument/references`' result for an envelope in `mode` with the session's `limit` (plan
 /// §2.5, LSP-07): the `exact` locations, then, in `superset` mode, the `possible` ones nearest
 /// first (by [`WirePossible::proximity`]: the asked file, its package, the files importing the
-/// declaring type, the rest; each group in the envelope's order, by file, and a hit without a
+/// declaring type, the rest, the files of other languages; each group in the envelope's order, by file, and a hit without a
 /// known rank last), at most `limit` of them. `exact` is never cut. LSP's result carries no
 /// completeness: hover's status line is its channel, and a cut is said by
 /// [`references_cut_message`] and in hover's counts ([`hover`]).

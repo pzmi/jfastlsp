@@ -38,6 +38,7 @@
 //! its location.
 
 mod implementations;
+mod others;
 mod references;
 pub mod snapshot;
 mod symbols;
@@ -56,6 +57,7 @@ use jfl_domain::{
 };
 
 use crate::clock::{WallClock, elapsed};
+use crate::languages::Reading;
 use crate::other_names::NamedTarget;
 use crate::resolver::NameResolvers;
 use crate::scope_facts::SiteSyntax;
@@ -159,6 +161,24 @@ impl FileText {
     }
 }
 
+/// The text of a file of another language, read for one key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OtherText {
+    /// The text, after a dropped byte-order mark.
+    pub text: String,
+    /// Its lines.
+    pub lines: LineIndex,
+}
+
+impl OtherText {
+    /// `text` and its line index; `None` for a text over 4 GiB.
+    #[must_use]
+    pub fn new(text: String) -> Option<Self> {
+        let lines = LineIndex::new(&text).ok()?;
+        Some(Self { text, lines })
+    }
+}
+
 /// Where the queries read a file's text from.
 pub trait Sources: Sync {
     /// The text of `root/path`, only if its bytes are the ones `key` names; `None` otherwise (the
@@ -169,6 +189,16 @@ pub trait Sources: Sync {
         path: &RelPath,
         key: &SyntaxKey,
     ) -> impl Future<Output = Option<Arc<FileText>>> + Send;
+
+    /// The text of `root/path`, a file read as `reading` for its names, only if its bytes are the ones
+    /// `key` names, as [`Sources::text`].
+    fn other_text(
+        &self,
+        root: &FileUri,
+        path: &RelPath,
+        reading: Reading,
+        key: &SyntaxKey,
+    ) -> impl Future<Output = Option<OtherText>> + Send;
 
     /// The syntax tree's facts about the reference site named at `name` of `text` (the request's
     /// file, as [`Sources::text`] read it): what [`crate::SyntaxIndexer::site_syntax`] gives.
@@ -434,7 +464,7 @@ fn other_languages(
 }
 
 /// [`other_languages`], but only for the files that could name one of `targets`, which are declared in
-/// `path` (references and implementations, IDX-34): a file whose text rules them out is no reason.
+/// `path` (implementations, IDX-34): a file whose text rules them out is no reason.
 ///
 /// Pinned by: `jfl-composition`'s `tests/definitions/other_languages.rs`.
 fn mentioning_languages(

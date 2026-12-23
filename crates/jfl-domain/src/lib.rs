@@ -47,6 +47,6 @@ pub use symbol::{
 };
 pub use text::{
     ByteOffset, ByteRange, CliPosition, CliPositionError, LineIndex, Position, PositionEncoding,
-    PositionError, Range,
+    PositionError, Range, Sweep,
 };
 pub use uri::{FileUri, UriError};

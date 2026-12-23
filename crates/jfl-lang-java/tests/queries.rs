@@ -2076,14 +2076,20 @@ fn should_say_implicit_uses_when_a_record_pattern_may_call_the_accessor() {
 }
 
 /// A Kotlin file of the view that calls `Tally.post(int)`: the syntax index reads only `.java`
-/// (plan §1.4), so its call is in neither `exact` nor `possible`.
+/// (plan §1.4), so its call is `possible` by the name it holds (IDX-34).
 const KOTLIN_CALLER: (&str, &[u8]) = (
     "m/src/main/kotlin/com/acme/refs/Ledger.kt",
     b"package com.acme.refs\n\nfun record(t: Tally) {\n    t.post(7)\n}\n",
 );
 
+/// The same file saved in another encoding: its names are not read, so it may use any target.
+const KOTLIN_UNREAD: (&str, &[u8]) = (
+    KOTLIN_CALLER.0,
+    b"// caf\xE9\nfun record(t: Tally) {\n    t.post(7)\n}\n",
+);
+
 #[test]
-fn should_answer_incomplete_when_a_kotlin_file_of_the_view_may_use_the_target() {
+fn should_list_the_call_of_a_kotlin_file_when_it_names_the_target() {
     // given: `Tally.post(int)`, whose references are complete without the Kotlin file
     let world = World::new();
     let mut service = world.service();
@@ -2095,11 +2101,22 @@ fn should_answer_incomplete_when_a_kotlin_file_of_the_view_may_use_the_target() 
     let mut service = world.service();
     let tally = ask(&mut service, "refs/Tally.java");
     let after = refs(&service, &tally, at).unwrap();
-    // then: the same sites, and `complete` withdrawn for the Kotlin file
+    world.tree.write(KOTLIN_UNREAD.0, KOTLIN_UNREAD.1).unwrap();
+    let mut service = world.service();
+    let tally = ask(&mut service, "refs/Tally.java");
+    let unread = refs(&service, &tally, at).unwrap();
+    // then: the same sites and the Kotlin call, still complete
+    let mut want = all_places(&before);
+    want.push(place("Ledger.kt", 3));
+    want.sort();
     assert!(before.complete(), "{:?}", before.incomplete_because());
-    assert_eq!(all_places(&after), all_places(&before));
+    assert!(after.complete(), "{:?}", after.incomplete_because());
+    assert_eq!(all_places(&after), want);
+    golden_refs("refs.kotlin-caller", "refs/Tally.java", at, &after);
+    // and `complete` withdrawn for the file whose names are not read
+    assert_eq!(all_places(&unread), all_places(&before));
     assert_eq!(
-        after.incomplete_because(),
+        unread.incomplete_because(),
         [IncompleteReason::OtherLanguageSources { files: 1 }]
     );
 }
@@ -2139,15 +2156,12 @@ fn should_keep_a_proved_definition_complete_when_only_kotlin_can_see_it() {
     // when
     let (proved, hovered, counts) = tally_answers(KOTLIN_CALLER, "post(int amount)");
     let (overloaded, _, _) = tally_answers(KOTLIN_CALLER, "post(first)");
-    // then: a proved binding holds whatever Kotlin declares; the Kotlin call is still a reference
-    // no list holds, and an unproved binding may be a Kotlin declaration
+    // then: a proved binding holds whatever Kotlin declares; the Kotlin call is counted with the
+    // possible references, and an unproved binding may be a Kotlin declaration
     assert_eq!(proved.exact().len(), 1);
     assert!(proved.complete(), "{:?}", proved.incomplete_because());
     assert!(hovered.complete(), "{:?}", hovered.incomplete_because());
-    assert_eq!(
-        counts.unwrap().to_string(),
-        "0 exact, 5 possible, incomplete"
-    );
+    assert_eq!(counts.unwrap().to_string(), "0 exact, 6 possible, complete");
     assert!(overloaded.exact().is_empty());
     assert!(
         overloaded
@@ -2158,10 +2172,10 @@ fn should_keep_a_proved_definition_complete_when_only_kotlin_can_see_it() {
 
 #[test]
 fn should_say_which_reasons_pass_when_the_counts_are_incomplete() {
-    // given: a Kotlin file beside `Tally.post(int)`, in a view that defers files at its open, and
+    // given: a Kotlin file whose names are not read beside `Tally.post(int)`, in a view that defers files at its open, and
     // in one whose only missing file no indexer can read
     let world = World::new();
-    world.tree.write(KOTLIN_CALLER.0, KOTLIN_CALLER.1).unwrap();
+    world.tree.write(KOTLIN_UNREAD.0, KOTLIN_UNREAD.1).unwrap();
     let mut config = ServiceConfig::new("t1");
     config.open_whole = 1;
     let mut deferring = world.service_with(config);

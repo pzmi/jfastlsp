@@ -11,7 +11,7 @@
 //! - a tracked file is in however it is ignored or built over, unless it lies in another worktree,
 //!   below `.claude/worktrees/` or behind a link;
 //! - a `.kt` file by the same rules: an answer about symbols counts every one, and one about a method
-//!   those that hold its name as a whole word, or are not UTF-8 (IDX-34).
+//!   names each whole word that is its name and counts the files that are not UTF-8 (IDX-34).
 //!
 //! **What it leaves out**, so the fuzzer never makes it: every other ignore pattern (`!`, `/`, `*`,
 //! comments), the other build files and output directories, `.gradle`, names that are not plain
@@ -144,15 +144,25 @@ pub(crate) fn lies_in(path: &str, roots: &BTreeSet<String>) -> bool {
     parents(path).any(|dir| roots.contains(dir))
 }
 
-/// How many of `files` of `root`, in another language, may use the method `word`: its name is one of the
-/// words of the file, or the file is no UTF-8 text.
-pub(crate) fn naming(root: &Path, files: &BTreeSet<String>, word: &str) -> usize {
-    let names = |file: &&String| {
-        let bytes = std::fs::read(root.join(file)).unwrap();
-        let whole = |c: char| c == '_' || c.is_ascii_alphanumeric();
-        String::from_utf8(bytes).map_or(true, |text| text.split(|c| !whole(c)).any(|w| w == word))
-    };
-    files.iter().filter(names).count()
+/// What `files` of `root`, in another language, add to an answer about the method `word`: every place
+/// where it is a whole word, and how many of the files are no UTF-8 text, so may use it unseen.
+pub(crate) fn naming(root: &Path, files: &BTreeSet<String>, word: &str) -> (BTreeSet<Site>, usize) {
+    let part = |c: Option<char>| c.is_some_and(|c| c == '_' || c.is_ascii_alphanumeric());
+    let (text, unread): (BTreeSet<String>, BTreeSet<String>) = files
+        .iter()
+        .cloned()
+        .partition(|file| std::fs::read_to_string(root.join(file)).is_ok());
+    let mut found = sites(root, &text, word);
+    found.retain(|(file, line, start, end)| {
+        let text = std::fs::read_to_string(root.join(file)).unwrap();
+        let line = text.lines().nth(usize::try_from(*line).unwrap()).unwrap();
+        let (before, after) = (
+            line.get(..usize::try_from(*start).unwrap()).unwrap(),
+            line.get(usize::try_from(*end).unwrap()..).unwrap(),
+        );
+        !part(before.chars().next_back()) && !part(after.chars().next())
+    });
+    (found, unread.len())
 }
 
 /// Every `word` in `files` of `root`.

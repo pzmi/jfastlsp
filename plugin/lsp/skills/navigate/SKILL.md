@@ -9,6 +9,9 @@ For Java symbols, use the `LSP` tool before grep when it is available; otherwise
 - **Hover on the declaration** gives the reference counts and whether those counts are complete:
   `references: 1 exact, 53 possible, complete`. That `complete` is about the counts, never about
   the references list. A list shorter than exact plus possible is not whole: grep for the name.
+- **A reference in a Kotlin, Groovy, Scala, JSP or other JVM language's file** is a place that holds the
+  name, or a property's (`url` for `getURL`), in code, a comment or a string: read it before counting
+  it as a use. Implementations never list such files: ask the references of the type.
 - **`incomplete` says why:** what follows `for now` passes, so hover again shortly; any other reason lasts.
 - **What `complete` covers:** every change made through the project's own paths, unsaved ones aside.
   A file edited in place through a hard link made elsewhere (a `cp -al` copy) can be missed: grep then.

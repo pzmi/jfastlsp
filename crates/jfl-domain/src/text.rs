@@ -524,15 +524,35 @@ impl LineIndex {
         if at > end {
             return Err(PositionError::InsideLineTerminator { offset: at });
         }
+        Ok(Position {
+            line,
+            column: self.units_to(start, at, encoding)?,
+        })
+    }
+
+    /// Converts ranges one after another ([`Sweep::range`]).
+    #[must_use]
+    pub const fn sweep(&self, encoding: PositionEncoding) -> Sweep<'_> {
+        Sweep {
+            index: self,
+            encoding,
+            last: None,
+        }
+    }
+
+    /// The units in `from..at`, `from` a character's start in the line that holds both.
+    fn units_to(
+        &self,
+        from: u32,
+        at: u32,
+        encoding: PositionEncoding,
+    ) -> Result<u32, PositionError> {
         // Only the last wide character starting before `at` can contain it.
-        let before = self.wide_at(start, at);
+        let before = self.wide_at(from, at);
         if before.last().is_some_and(|w| at < w.end()) {
             return Err(PositionError::InsideCharacter { offset: at });
         }
-        Ok(Position {
-            line,
-            column: units_over(at.saturating_sub(start), before, encoding),
-        })
+        Ok(units_over(at.saturating_sub(from), before, encoding))
     }
 
     /// The byte offset of `position`, whose column counts in `encoding`.
@@ -667,6 +687,45 @@ impl LineIndex {
     /// The units of `encoding` in `start..at`, both on character boundaries of one line.
     fn units_between(&self, start: u32, at: u32, encoding: PositionEncoding) -> u32 {
         units_over(at.saturating_sub(start), self.wide_at(start, at), encoding)
+    }
+}
+
+/// [`LineIndex::range`] for ranges in the order of their starts: each is counted from the one before it
+/// on the same line, not from the line's start, so that many on one long line cost one pass over it.
+#[derive(Debug, Clone)]
+pub struct Sweep<'a> {
+    index: &'a LineIndex,
+    encoding: PositionEncoding,
+    /// The last start converted, and where its line ends.
+    last: Option<(u32, Position, u32)>,
+}
+
+impl Sweep<'_> {
+    /// The range of positions of `range`: what [`LineIndex::range`] says, in any order of calls.
+    ///
+    /// Pinned by: `tests/properties.rs::should_agree_with_range_when_ranges_are_swept`.
+    pub fn range(&mut self, range: ByteRange) -> Result<Range, PositionError> {
+        let start = self.position(range.start)?;
+        let line_end = self
+            .index
+            .line_bounds(start.line)
+            .map_or(range.start.0, |(_, end)| end);
+        self.last = Some((range.start.0, start, line_end));
+        let end = self.position(range.end)?;
+        Ok(Range { start, end })
+    }
+
+    fn position(&self, offset: ByteOffset) -> Result<Position, PositionError> {
+        match self.last {
+            Some((from, position, line_end)) if (from..=line_end).contains(&offset.0) => {
+                let units = self.index.units_to(from, offset.0, self.encoding)?;
+                Ok(Position {
+                    line: position.line,
+                    column: position.column.saturating_add(units),
+                })
+            }
+            _ => self.index.position(offset, self.encoding),
+        }
     }
 }
 

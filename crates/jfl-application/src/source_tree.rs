@@ -13,7 +13,7 @@
 use core::future::Future;
 use std::sync::Arc;
 
-use jfl_domain::{FileUri, RelPath};
+use jfl_domain::{FileUri, RelPath, SyntaxKey};
 
 use crate::languages::{Reading, reading};
 use crate::other_names::{Mention, NamedTarget, OtherNames};
@@ -96,9 +96,18 @@ pub struct OtherSources {
     build_roots: Vec<RelPath>,
 }
 
+/// A file as [`OtherSources::new`] takes it: its path and, once read, the key of its content (`None`:
+/// it could not be read whole) and the names it holds.
+pub type OtherEntry<'a> = (
+    &'a RelPath,
+    Option<(Option<SyntaxKey>, &'a Arc<OtherNames>)>,
+);
+
 /// One of [`OtherSources`].
 #[derive(Debug, Clone)]
-struct OtherFile {
+pub struct OtherFile {
+    path: RelPath,
+    key: Option<SyntaxKey>,
     /// A build script that is no source ([`BUILD_SCRIPT_SUFFIXES`]), or under a build's `buildSrc`
     /// (`in_build_src`): it sees only build logic.
     build_logic: bool,
@@ -106,15 +115,32 @@ struct OtherFile {
     names: Arc<OtherNames>,
 }
 
+impl OtherFile {
+    /// Its path.
+    #[must_use]
+    pub const fn path(&self) -> &RelPath {
+        &self.path
+    }
+
+    /// The key of its content, when it could be read whole.
+    #[must_use]
+    pub const fn key(&self) -> Option<&SyntaxKey> {
+        self.key.as_ref()
+    }
+
+    /// The names it holds.
+    #[must_use]
+    pub fn names(&self) -> &OtherNames {
+        &self.names
+    }
+}
+
 impl OtherSources {
     /// From the view's files of these languages in path order, each with the names it holds
     /// (`None`: not read yet, so it may name anything), and how many more the listing counted
     /// without an entry. A path no listing counts is left out.
     #[must_use]
-    pub fn new<'a>(
-        listed: impl IntoIterator<Item = (&'a RelPath, Option<&'a Arc<OtherNames>>)>,
-        unlisted: u32,
-    ) -> Self {
+    pub fn new<'a>(listed: impl IntoIterator<Item = OtherEntry<'a>>, unlisted: u32) -> Self {
         let listed: Vec<_> = listed.into_iter().collect();
         let mut build_roots: Vec<RelPath> = listed
             .iter()
@@ -124,16 +150,20 @@ impl OtherSources {
         build_roots.sort_unstable();
         build_roots.dedup();
         let mut files = Vec::new();
-        for (path, names) in listed {
+        for (path, read) in listed {
             let name = path.file_name();
             let Some(reading) = reading(name) else {
                 continue;
             };
+            let hidden = || (None, Arc::new(OtherNames::hidden(reading)));
+            let (key, names) = read.map_or_else(hidden, |(key, names)| (key, Arc::clone(names)));
             files.push(OtherFile {
+                path: path.clone(),
+                key,
                 build_logic: in_build_src(path, &build_roots)
                     || (source_kind(name) == Some(SourceKind::BuildScript)
                         && !dirs(path).any(|dir| dir == SOURCE_DIR)),
-                names: names.map_or_else(|| Arc::new(OtherNames::hidden(reading)), Arc::clone),
+                names,
             });
         }
         Self {
@@ -143,14 +173,17 @@ impl OtherSources {
         }
     }
 
+    /// The files that can see `path` and have an entry, in path order.
+    pub fn seeing(&self, path: &RelPath) -> impl Iterator<Item = &OtherFile> {
+        let build_logic = self.in_build_logic(path);
+        self.files
+            .iter()
+            .filter(move |f| build_logic || !f.build_logic)
+    }
+
     /// How many of the files that can see `path` `counts`, those without an entry among them.
     fn count(&self, path: &RelPath, counts: impl Fn(&OtherNames) -> bool) -> u32 {
-        let build_logic = self.in_build_logic(path);
-        let files = self
-            .files
-            .iter()
-            .filter(|f| (build_logic || !f.build_logic) && counts(&f.names))
-            .count();
+        let files = self.seeing(path).filter(|f| counts(&f.names)).count();
         u32::try_from(files)
             .unwrap_or(u32::MAX)
             .saturating_add(self.unlisted)
@@ -204,6 +237,15 @@ impl OtherSources {
                 .iter()
                 .any(|target| names.mention(target) != Mention::No)
         })
+    }
+
+    /// How many of the files that can see `path` may use `target`, declared there, where no name of
+    /// theirs says so ([`Mention::May`]): their places are not the whole answer.
+    ///
+    /// Pinned by: `source_tree::tests::should_count_only_the_files_that_could_name_the_target_when_it_is_asked_for`.
+    #[must_use]
+    pub fn hiding(&self, path: &RelPath, target: &NamedTarget<'_>) -> u32 {
+        self.count(path, |names| names.mention(target) == Mention::May)
     }
 }
 
@@ -1181,12 +1223,19 @@ mod tests {
         };
         let pending = rel("k/C.kt");
         let aspect = read("w/W.aj", "");
-        let listed = || files.iter().map(|(path, names)| (path, names.as_ref()));
+        let listed = || {
+            files
+                .iter()
+                .map(|(path, names)| (path, names.as_ref().map(|n| (None, n))))
+        };
         let main = rel("a/B.java");
         // when
         let read_all = OtherSources::new(listed(), 0);
         let some_unread = OtherSources::new(listed().chain([(&pending, None)]), 0);
-        let woven = OtherSources::new(listed().chain([(&aspect.0, aspect.1.as_ref())]), 0);
+        let woven = OtherSources::new(
+            listed().chain([(&aspect.0, aspect.1.as_ref().map(|n| (None, n)))]),
+            0,
+        );
         let unlisted = OtherSources::new(listed(), 2);
         // then
         assert_eq!(read_all.mentioning(&main, &[target("size")]), 1);
@@ -1198,6 +1247,9 @@ mod tests {
         assert_eq!(some_unread.mentioning(&main, &[target("depth")]), 1);
         assert_eq!(woven.mentioning(&main, &[target("depth")]), 1);
         assert_eq!(unlisted.mentioning(&main, &[target("depth")]), 2);
+        assert_eq!(read_all.hiding(&main, &target("size")), 0);
+        assert_eq!(some_unread.hiding(&main, &target("size")), 1);
+        assert_eq!(unlisted.hiding(&main, &target("size")), 2);
         let build_src = rel("buildSrc/src/main/java/b/B.java");
         assert_eq!(read_all.mentioning(&build_src, &[target("size")]), 2);
     }

@@ -722,12 +722,25 @@ fn should_count_build_scripts_and_build_src_only_for_build_logic_when_a_view_has
         pin,
         &QueryCache::new(jfl_composition::languages::resolvers()),
     );
-    // then: the main source set's target stays complete; the plugin's counts all three scripts'
-    // and sources' files
+    // then: the main source set's target has no place in a script; the plugin's has one in all three
+    // scripts' and sources' files
+    let scripts = |e: &Envelope| -> Vec<String> {
+        let uris = e
+            .possible()
+            .iter()
+            .map(|hit| hit.location.uri.path().to_owned());
+        let mut files: Vec<String> = uris
+            .filter(|path| !path.ends_with(".java"))
+            .filter_map(|path| path.rsplit('/').next().map(ToOwned::to_owned))
+            .collect();
+        files.dedup();
+        files
+    };
     assert!(main.complete(), "{:?}", main.incomplete_because());
+    assert!(scripts(&main).is_empty(), "{:?}", scripts(&main));
     assert_eq!(
-        build_logic.incomplete_because(),
-        [jfl_domain::IncompleteReason::OtherLanguageSources { files: 3 }]
+        scripts(&build_logic),
+        ["build.gradle", "Lock.groovy", "settings.gradle"]
     );
 }
 

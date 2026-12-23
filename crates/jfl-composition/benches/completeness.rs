@@ -17,6 +17,10 @@
 //! `src` directory; a private target in a language that refuses private members. A name written in
 //! another form (`x` for `getX`) is not looked for; the fixtures' tests hold those.
 //!
+//! **The places in other languages** (IDX-34): how many `possible` hits such files give the references
+//! answers, that hover counts as many as references lists, and what they cost: the answers with the
+//! most of them, asked again and timed.
+//!
 //! `--plant` takes every answer for `complete`, so the differential has to report misses: the
 //! check that it can. Reports, never gates.
 
@@ -38,6 +42,11 @@ use super::{Picker, Service, SystemClock, block_on, freshness};
 const SAMPLE: usize = 400;
 /// Misses named in the report; the rest are counted.
 const NAMED_MISSES: usize = 10;
+
+/// Answers timed: those with the most places in other languages.
+const TIMED: usize = 5;
+/// Times each is asked; the fastest counts.
+const ROUNDS: usize = 7;
 
 /// The languages whose compilers refuse another class's private member (run, 2026-12-23).
 const REFUSE_PRIVATE: [&str; 14] = [
@@ -216,7 +225,87 @@ impl Differential {
     }
 }
 
+/// What other languages' files add to the references answers.
+#[derive(Default)]
+struct Named {
+    /// Per answer with any: how many, in how many files, of how many `possible`, and where it was asked.
+    answers: Vec<(usize, usize, usize, Place)>,
+    /// Answers for a member whose hover counts another number of hits.
+    unequal: usize,
+}
+
+impl Named {
+    fn add(&mut self, place: &Place, envelope: &Envelope, hover: Option<usize>) {
+        let hits = envelope.possible();
+        let others: Vec<&FileUri> = hits
+            .iter()
+            .map(|hit| &hit.location.uri)
+            .filter(|uri| !uri.path().ends_with(".java"))
+            .collect();
+        let all = envelope.exact().len().saturating_add(hits.len());
+        self.unequal = self
+            .unequal
+            .saturating_add(usize::from(hover.is_some_and(|n| n != all)));
+        if !others.is_empty() {
+            let files: BTreeSet<&FileUri> = others.iter().copied().collect();
+            self.answers
+                .push((others.len(), files.len(), hits.len(), place.clone()));
+        }
+    }
+
+    fn print(
+        &mut self,
+        service: &mut Service,
+        root: &FileUri,
+        checkout: &Path,
+    ) -> Result<(), String> {
+        self.answers
+            .sort_by(|a, b| (b.0, &b.3.path, b.3.offset).cmp(&(a.0, &a.3.path, a.3.offset)));
+        self.answers
+            .dedup_by(|a, b| (&a.3.path, a.3.offset) == (&b.3.path, b.3.offset));
+        let at = |part: usize| {
+            let last = self.answers.len().saturating_sub(1);
+            let at = last.saturating_mul(part).checked_div(100).unwrap_or(0);
+            self.answers.get(last.saturating_sub(at)).map_or(0, |a| a.0)
+        };
+        println!(
+            "  places in other languages: {} references answers have some, p50 {}, p95 {}, most {}; hover counts a member's hits otherwise in {}",
+            self.answers.len(),
+            at(50),
+            at(95),
+            at(100),
+            self.unequal
+        );
+        let config = QueryConfig::default();
+        let cache = QueryCache::new(jfl_composition::languages::resolvers());
+        for (others, files, possible, place) in self.answers.iter().take(TIMED) {
+            let Some(ask) = Ask::new(service, root, checkout, &place.path, place.offset)? else {
+                continue;
+            };
+            let mut refs = Vec::new();
+            let mut hover = Vec::new();
+            for _ in 0..ROUNDS {
+                let start = std::time::Instant::now();
+                let _ = std::hint::black_box(ask.references(service, &config, &cache));
+                refs.push(start.elapsed());
+                let start = std::time::Instant::now();
+                let _ = std::hint::black_box(ask.hover(service, &config, &cache));
+                hover.push(start.elapsed());
+            }
+            service.finish(ask.answer.id).map_err(|e| e.to_string())?;
+            println!(
+                "    {}: {others} places in {files} files, of {possible} possible; references {:?}, hover {:?}",
+                place.name,
+                refs.iter().min().copied().unwrap_or_default(),
+                hover.iter().min().copied().unwrap_or_default()
+            );
+        }
+        Ok(())
+    }
+}
+
 /// A place to ask at, and what is named there.
+#[derive(Clone)]
 struct Place {
     path: RelPath,
     offset: u32,
@@ -299,6 +388,7 @@ pub(super) fn report(
     service.finish(answer.id).map_err(|e| e.to_string())?;
     let mut picker = Picker(0x9E37_79B9_7F4A_7C15);
     let mut differential = Differential::default();
+    let mut named = Named::default();
     for (label, pool) in &declared {
         let implemented = matches!(*label, "types" | "methods");
         let (mut refs, mut hovers, mut impls) =
@@ -317,8 +407,14 @@ pub(super) fn report(
                 }
                 None => refs.refused = refs.refused.saturating_add(1),
             }
-            match ask.hover(service, &config, &cache) {
-                Some((complete, reasons)) => {
+            let hovered = ask.hover(service, &config, &cache);
+            if let Some(envelope) = &envelope {
+                // Not for a type: hover counts one named twice in an import twice, as it did before.
+                let hits = hovered.as_ref().map(|(hits, ..)| *hits);
+                named.add(place, envelope, hits.filter(|_| *label != "types"));
+            }
+            match hovered {
+                Some((_, complete, reasons)) => {
                     hovers.add(complete, &reasons.iter().collect::<Vec<_>>());
                 }
                 None => hovers.refused = hovers.refused.saturating_add(1),
@@ -353,7 +449,7 @@ pub(super) fn report(
     }
     println!("  {}", definitions.line("definitions at uses"));
     differential.print(&tokens);
-    Ok(())
+    named.print(service, root, checkout)
 }
 
 /// One place, pinned.
@@ -412,13 +508,13 @@ impl Ask {
         .ok()
     }
 
-    /// Whether the counts are complete, and why not.
+    /// How many hits are counted, whether the counts are complete, and why not.
     fn hover(
         &self,
         service: &Service,
         config: &QueryConfig,
         cache: &QueryCache,
-    ) -> Option<(bool, Vec<IncompleteReason>)> {
+    ) -> Option<(usize, bool, Vec<IncompleteReason>)> {
         let counts = block_on(hover(
             &self.pinned(),
             &service.sources(),
@@ -430,7 +526,9 @@ impl Ask {
         ))
         .ok()?
         .references?;
+        let hits = counts.exact.saturating_add(counts.possible);
         Some((
+            usize::try_from(hits).unwrap_or(usize::MAX),
             counts.complete,
             counts.reasons.into_iter().map(|r| r.reason).collect(),
         ))

@@ -328,7 +328,7 @@ struct Limited {
     cut: [bool; 3],
     default_bytes: usize,
     default_cut: bool,
-    groups: [usize; 5],
+    groups: [usize; 6],
 }
 
 impl Limited {
@@ -363,7 +363,8 @@ impl Limited {
                 Some(Proximity::SamePackage) => 1,
                 Some(Proximity::ImportsDeclaringType) => 2,
                 Some(Proximity::Elsewhere) => 3,
-                None => 4,
+                Some(Proximity::OtherLanguage) => 4,
+                None => 5,
             };
             if let Some(n) = out.groups.get_mut(group) {
                 *n = n.saturating_add(1);
@@ -417,12 +418,13 @@ fn limited_lines(label: &str, limited: &[Limited]) -> Vec<String> {
         stat_of(&v)
     };
     lines.push(format!(
-        "{label}, possible by proximity: same file {}; same package {}; importing the declaring type {}; elsewhere {}; unranked {}",
+        "{label}, possible by proximity: same file {}; same package {}; importing the declaring type {}; elsewhere {}; other languages {}; unranked {}",
         group(0),
         group(1),
         group(2),
         group(3),
-        group(4)
+        group(4),
+        group(5)
     ));
     lines
 }

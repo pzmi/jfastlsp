@@ -95,6 +95,7 @@ f40dc88ebf40417f2143943a2396a5493aa9fcc69778741d249403c5c49b040d  crates/jfl-lan
 60df13367b097023fd3e14c03b13cd76c1e380d9714de87ec5ecc488ac4223d5  crates/jfl-lang-java/tests/fixtures/queries/refs.gate.record-component.json
 8dbd588f3d2e8edbff30ecd1d6897295ba84521c2c06aef85277de2aee90e8ae  crates/jfl-lang-java/tests/fixtures/queries/refs.gate.static-method.json
 78ac8fce2ba7c60b3880292eae2eb47219b44e61312d18a05c85855cead72315  crates/jfl-lang-java/tests/fixtures/queries/refs.gate.unproved-use.json
+a1403365c7b7906a6f6eec7e122da438c8445262d9285bd3664ae537a5088419  crates/jfl-lang-java/tests/fixtures/queries/refs.kotlin-caller.json
 0f7b6578d16870c13cef2a3caeed1278170035c9f18b1a0f868270988df038af  crates/jfl-lang-java/tests/fixtures/queries/refs.method.comments-and-strings.json
 e77af1c88abd2cc20667ed24d03072ad615b16f276f07ccb5cba4bd6a30ca799  crates/jfl-lang-java/tests/fixtures/queries/sym.billing-capped.json
 ccabe4082c6aefed835145ba5d61eb45986c295cd75cf886d7a6a4fb3aa0df1b  crates/jfl-lang-java/tests/fixtures/queries/sym.billing.json
@@ -298,7 +299,7 @@ e2483deb27c69037025b27ee7d86f911a86ddb977d4571f96d09b93cadfb79c4  fixtures/lsp/d
 5dbeda0565c9e25fd07b49492b11312b8b9c8b28773726b8518705744d5598ed  fixtures/lsp/document-symbol-flat.jsonl
 9cf058db9b2bcefe43a93bfcbbae0db84f98c4cc48b9a4a689b6e3e119cd9016  fixtures/lsp/document-symbol.jsonl
 fbae4a953d267f83348dec3269fcdf0f520c9ce83bec996c6e43138f85aeb786  fixtures/lsp/document-sync.jsonl
-a5fc29a017409ba325c094c51077b401a0c677d6451dc0597bb75ee026f2aba1  fixtures/lsp/hover-other-languages.jsonl
+f869c3705ebca8602fcffcf34639843babb3e2bb7c149590e8c75edce5b10f8f  fixtures/lsp/hover-other-languages.jsonl
 8fc16ac49bfb6920d6c99783392139fe7ec716855fa6eb8340b6ad0791d50897  fixtures/lsp/hover.jsonl
 5c5180ff630137859595775fb51c33e1a774504a4e8f7af9483861853613d4b9  fixtures/lsp/implementation.jsonl
 2d542ac0d2731bd15def612e1fcc9760b110e8756bf2b4583251d3e406dec97a  fixtures/lsp/lifecycle-exit-without-shutdown.jsonl
@@ -327,7 +328,7 @@ ad06e1ee26888ff11decf7c0276a6d3432b08ea84b7745f81fda9afcc3e6f72d  fixtures/lsp/r
 8907f74ede2ee45f7da34a37d66ef83527c075cf650c1f9b31a6714e38ecd746  fixtures/lsp/workspace-symbol-no-root.jsonl
 c90c21c62b74e9cc26f4fbc9c2f11f1b126f94996d16054fa6f4daf25044d43a  fixtures/lsp/workspace-symbol.jsonl
 70b4db66dab88febc6f25ba9ba8020e024912432b4cc0a7cfdb0d98d17b8f4ca  fixtures/lsp/worktree/buildSrc/src/main/java/build/Stamp.java
-e4cf8eb7a243b792e18bbfc74252768fdb8ef348411fbdb85b14a0a8ddcd11c1  fixtures/lsp/worktree/buildSrc/src/main/kotlin/build/Press.kt
+dd2df757cd7bf079020e5fd5d450cd0019d952359f877cc716bf73daf75b9cb4  fixtures/lsp/worktree/buildSrc/src/main/kotlin/build/Press.kt
 6ff6840fc98f7058194817217127cd2f540b3ba07d2c8fccff122137ae10ccae  fixtures/lsp/worktree/src/demo/Main.java
 31a5da8b4717043ce7172cea4d91b37643020d66674139d05028639aa4e37856  fixtures/lsp/worktree/src/demo/a/Far.java
 aac0452c768f34c194f4940bd443088ac98cab76ac2d060e241e327d61f8be48  fixtures/lsp/worktree/src/demo/a/Stranger.java

@@ -132,6 +132,7 @@ CLI carrier), **SEM-07** (M4),
 | IDX-34 | `complete` in a repository that also has other JVM languages (straight after M1, before the CLI) | IDX-16, LSP-06 | deep | L |  | IDX-23, IDX-36 |
 | IDX-49 | A directory in the place of a file of its name is read (IDX-34's review) | IDX-39, LSP-06 | deep | S |  | any |
 | IDX-50 | A view with thousands of tracked files missing, or directories in their place (after M1; IDX-34's review) | IDX-34, IDX-49 | deep | S |  | any |
+| IDX-51 | Many hits on one long line of non-ASCII text (after M1; IDX-34's review) | IDX-34 | standard | S |  | any |
 | IDX-48 | Narrower rules for AspectJ files and for constructors beside Groovy (after M1; IDX-34's plan) | IDX-34 | deep | M |  | any |
 | IDX-36 | Compact summaries in memory, one block each (the memory lane, with IDX-23) | IDX-23 | deep | M |  | IDX-13 |
 | IDX-37 | Flat name tables (the memory lane) | IDX-36 | deep | M |  | IDX-13, IDX-14 |
@@ -4870,9 +4871,11 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - **`setX`: also `isX`.** Kotlin's `b.isActive = false` calls `setActive` *(run)*.
   - **`setX`: may, for a JSP file with `property="*"`:** `<jsp:setProperty property="*">` calls the setters by request parameter *(run)*.
   - **A constructor: its type's name; and may, once a Kotlin or Scala file holds that name with `typealias` or `type`.** `typealias D = Dim` in one file lets
-    another call the constructor as `D(3, 4)`, with no `Dim` in it; Scala the same *(run)*. **For S2:** the hit in the alias's own file is no call, so
-    listing it does not lift the reason; and an import that renames (Kotlin's `as`, Scala's `=>` and `as`) puts the calls of its own file under
-    another name.
+    another call the constructor as `D(3, 4)`, with no `Dim` in it; Scala the same *(run)*. The place in the alias's own file is no call, so
+    listing it does not lift the reason. The same for a type, and for Scala's `export`.
+  - **Any target: may, once its name is followed by `as` or `=>`** in Kotlin, Groovy, GSP or Scala: an import that renames puts the uses of its own file under
+    another name. A cast and a Scala function of one parameter look the same and count too.
+  - **A constructor: may, for a file that also holds `super`:** `class D : Dim { constructor() : super(3, 4) }`.
   - **A constructor: may, for every Groovy source file** (and GSP). `b.dim = [1, 2]` calls `Dim(int, int)`, with no `Dim` in the file *(run)*. IDX-48 narrows it.
   - **A name with `_`: also its parts joined by `-` in Clojure,** whose `(.foo-bar b)` calls `foo_bar` *(run)*; may when a file holds
     every part, and for a name with a munged word (`_QMARK_`).
@@ -4905,8 +4908,9 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - **A private member:** Groovy reads one and calls one, and so does BeanShell *(run)*; Kotlin and Clojure refuse *(run)*. Each other
     language is run before it is trusted to refuse, or is read as Groovy. **Run for S1:** Scala 2.13 and 3.3, Xtend 2.38, JSP (Jasper 11, scriptlet and EL) and jte 3.1
     refuse; GSP (Grails 6.2) and a `privileged` aspect (AspectJ 1.9) reach one.
-  - **Implementations:** complete when no such file names the target or a subtype found, and none may. With a hit, the hits are listed **and the
-    reason stays**: a Kotlin subtype's own subtypes need not name the target.
+  - **Implementations:** complete when no such file names the target or a subtype found, and none may. With one, **the reason stays and no place is
+    listed** (decided at the last review: 63 to 221 hits for `BeanFactory`, mostly plain mentions, in an answer that is incomplete anyway): a Kotlin subtype's
+    own subtypes need not name the target, and references of the type give the places.
   - A type used without being named, by inference, needs no rule: in Java that is not a reference either.
 - **Gradle's own scripts are not such files** (`*.gradle` and `*.gradle.kts`: `build.gradle`, `settings.gradle`, script plugins), or the constructor rule alone
   would hold for nearly every Gradle repository. IDX-16's treatment stays: they count only for a target in build logic (`buildSrc`, an included build). **The premise:** a script compiles
@@ -4937,13 +4941,17 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   Ceilings: other reasons may still withhold `complete`. A script outside the repository applied the rule to the tracked files, for 4,000 types and 4,000 methods drawn
   from the declarations a regular expression finds; constructors are not in it.
 - **Three commits:** **S0** the share of `complete` as a metric, the differential against `rg`, this card and the owner's page corrected. **S1** the
-  files read, kept fresh, and the whole rule, with the files that name a target still only counted. **S2** those places as `possible`, implementations, their
+  files read, kept fresh, and the whole rule, with the files that name a target still only counted. **S2** those places as `possible` references, their
   order, the goldens, plan §2.1 and the plugin's skill. S1 and S2 land after the M1 checkpoint.
 - **S0 done** (2026-12-23): `just bench-complete`, `doc/bench/README.md`, "The share of `complete`". Before: no references answer complete on small or medium; no miss.
 - **S1 done** (2026-12-23): the files are read and kept fresh, and the whole rule holds. On small 350 of 400 types, 250 methods, 0 constructors and 313 fields
   have a complete references answer, from none; medium stays at none (AspectJ, processors). The names are kept whole, as text and in memory: **no hash that could
   collide and no cut-off**, so neither can hide a name; a file that cannot be read as names counts for every target, which can only cost a `complete`. No change of `views.qnt`: no new
   transition or input. Its independent review ran programs the first form missed; each is a case of the fixtures now. Numbers and costs: `doc/bench/README.md`.
+- **S2 done** (2026-12-23): each place that names a target is a `possible` hit, and only a file that may use it unnamed is still a reason. On small 395 of 400
+  types, 335 methods and 357 fields have a complete references answer (S1: 350, 250, 313); implementations are as after S1. Hover counts the places from
+  memory. **Order and cap:** they rank after every Java candidate, so a list an LSP client gets cut never loses a Java one to a comment in Kotlin. The cap is
+  references' own 20,000; the most seen is 783. A hostile file costs one pass over its text and one over its places (two in Clojure), and the deadline is read at each. Costs: `doc/bench/README.md`.
 - **Weighed, not first:** by module (a file counts only for targets its module sees) needs the project model (PROJ-02) and
   narrows this later. Indexing Kotlin is a DEC-02 question.
 - **Reuse considered:** the summaries' name sets and their prefilter; the cap and the proximity order for noisy property names;
@@ -4952,14 +4960,15 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Accept:**
   - [x] the rule written with the case that breaks each narrower one, before the code
   - [x] a differential test over mixed fixtures, for every allowlisted language: no `complete=true` that leaves out a file which uses the target, each way of naming above included (`tests/definitions/other_languages.rs`, and `other_names.rs`'s unit tests for the whole tables; the expected answers come from the runs above, no such compiler is in the gate)
-  - [ ] a differential against `rg` on small and medium: each file of another language that holds the target's name is in the answer, or the answer is incomplete (S0 built it: `just bench-complete`, 0 missed, and misses when planted; S1: 0 missed on both, 2,935 when planted; to be run again with S2)
+  - [x] a differential against `rg` on small and medium: each file of another language that holds the target's name is in the answer, or the answer is incomplete (S0 built it: `just bench-complete`, 0 missed, and misses when planted; S1: 0 missed on both, 2,935 when planted; S2: 0 missed, 2,935 files listed on small and 3,323 on medium)
   - [x] the change fuzzer edits, adds, renames and deletes such files, in both modes and across linked worktrees; the oracle finds no wrong `complete=true` (Kotlin files; 420 seeds beside the gate's fixed ones; three planted defects found)
   - [x] a restarted daemon answers `complete` only after it has read them again (the view service started again over its store: `tests/view_service.rs::should_count_an_unread_file_of_another_language_when_the_open_defers_it`)
-  - [ ] **the share of `complete` answers on small and medium is a metric of the bench report** (reported, not gating), before and after; IDX-15's gate reports it (S0: `just bench-complete`, the numbers before)
-  - [ ] the cold index's cost (S1: within the noise) and a hit's cost (S2) measured; plan §1.7's rows still within budget
+  - [ ] **the share of `complete` answers on small and medium is a metric of the bench report** (reported, not gating), before and after; IDX-15's gate reports it (S0 to S2: `just bench-complete`, before and after each; **open:** `bench.yml` does not run it)
+  - [x] the cold index's cost (S1: within the noise) and a hit's cost (S2: at most 6 ms for the places of 90 files) measured; plan §1.7's rows still within budget
   - [x] plan §2.1 names the premises (S1)
-  - [ ] the plugin's skill says what the new `possible` results are
-  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+  - [x] the plugin's skill says what the new `possible` results are
+  - [x] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects (S2 against the commit before S1: `references` +4.7 % instructions, every other gating one within 1.4 %; `doc/bench/README.md`)
+  - [ ] its correctness tests also run against the real-corpus cases that apply (BENCH-05, not built)
 - **Impact:** completeness of references and hover's counts; new `possible` results; the scan reads more files.
 
 #### IDX-49: A directory in the place of a file of its name is read
@@ -4994,6 +5003,19 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [ ] 4,000 directories in the place of tracked files cost hover no more than 4,000 missing files do, measured
   - [ ] the change fuzzer still finds no wrong `complete`
 - **Impact:** completeness and hover latency in sparse checkouts.
+
+#### IDX-51: Many hits on one long line of non-ASCII text
+- **Depends on:** IDX-34 (after M1). **Model:** standard. **Size:** S. **Parallel with:** any that leaves the references query alone.
+- **Cites:** plan §1.7, §11; IDX-34's last review.
+- **Why:** `LineIndex::range` counts a column from its line's start, over the characters that are not ASCII, so many sites on one such line cost the product of the two. A Java file
+  with one line of 0.5 MB and 5,400 to 5,900 calls on it takes 0.7 to 2.2 s, and another client's hover waits almost as long; 8 MB gives neither an answer within 8 s. It is older than IDX-34, which sweeps the
+  files of other languages instead (`LineIndex::sweep`).
+- **Candidates:** the same sweep where references, definitions' candidates and diagnostics convert the sites of a Java file, each in offset order there.
+- **Reuse considered:** `Sweep`; a column index every so many characters, which also serves calls in no order, at a cost in memory.
+- **Accept:**
+  - [ ] references in a Java file of the largest size, one line, half of it not ASCII, end within a small multiple of the same file in ASCII
+  - [ ] no position changes: the property of the sweep holds, and every golden
+- **Impact:** hostile and generated files; nothing measurable on the bench corpus.
 
 #### IDX-48: Narrower rules for AspectJ files and for constructors beside Groovy
 - **Depends on:** IDX-34 (after M1). **Model:** deep. **Size:** M. **Parallel with:** any that leaves the references query's completeness alone.

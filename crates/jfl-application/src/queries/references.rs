@@ -40,10 +40,11 @@
 //!   callers outside the view), a record component or its accessor (record patterns), a
 //!   constructor a zero-argument call reaches (a subclass's implicit `super()`) or of an enum
 //!   (its constants), an annotation's `value` element;
-//! - files of other JVM languages can see the target and could name it (`OtherLanguageSources`,
-//!   IDX-34): the syntax index reads only `.java` (plan §1.4), so a Kotlin, Groovy or Scala use is
-//!   in neither list; [`crate::other_names`] says which files' text rules the target out, and
-//!   build scripts and `buildSrc`'s sources count only for a target in build logic;
+//! - files of other JVM languages can see the target and may use it where no name of theirs says so
+//!   (`OtherLanguageSources`, IDX-34): the syntax index reads only `.java` (plan §1.4), so such a use is
+//!   in neither list. A use a Kotlin, Groovy or Scala file does name is `possible`, at each place of the
+//!   name (`others.rs`); [`crate::other_names`] says which files are which, and build scripts and
+//!   `buildSrc`'s sources count only for a target in build logic;
 //! - a known annotation processor is used in the view (`GeneratedSourcesUnknown`): what it
 //!   generates is not indexed before the project model names the roots (the card's Decided rule);
 //! - the target's top-level type is declared twice in the view (`TargetDeclaredTwice`): source
@@ -58,7 +59,7 @@
 //!
 //! **Proximity** (LSP-07): asked with [`ReferencesQuery::proximity`], each `possible` hit says how
 //! near its file is to the asked one ([`Proximity`]), for a carrier that sends only the nearest;
-//! an order, never a filter (`Near`). Pinned by `jfl-composition`'s
+//! an order, never a filter (`Near`); a hit in another language's file comes after every Java one. Pinned by `jfl-composition`'s
 //! `tests/definitions/references.rs::should_rank_possible_references_by_proximity_when_asked`.
 //!
 //! Pinned by: `jfl-composition`'s `tests/definitions/references.rs` (javac's bindings of the
@@ -74,6 +75,7 @@ use jfl_domain::{
     RefShape, ReferenceSite, Target, TargetStatus, Why,
 };
 
+use super::others::Look;
 use super::snapshot::{Cursor, Hit, Lookup, Outcome, Snapshot};
 use super::{
     Bind, Bound, Deadline, FileText, Pinned, QueryCache, QueryConfig, QueryError, READS_IN_FLIGHT,
@@ -379,11 +381,20 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
             }
         }
     }
+    // The files of other languages that name the target: their places are candidates too.
+    let subject = target
+        .and_then(|hit| snapshot.file(hit.file))
+        .map_or(&pinned.answer.path, |f| &f.path);
+    let mention = target
+        .and_then(|hit| snapshot.file(hit.file))
+        .zip(declaration)
+        .map(|(f, d)| super::named_target(&f.summary, d));
+    let room = config.references_limit.saturating_sub(candidates.len());
     // Per file: its text (the request's own already read), and the proofs of its provable sites.
     // Counting for hover reads only the request's own file: the others' candidates are counted
     // as `possible` unread.
     let read_here = |file: u32| !counts_only || file == bound.request_file;
-    let unread = candidates.iter().filter(|c| !read_here(c.file)).count();
+    let mut unread = candidates.iter().filter(|c| !read_here(c.file)).count();
     candidates.retain(|c| read_here(c.file));
     let mut by_file: BTreeMap<u32, Vec<ReferenceSite>> = BTreeMap::new();
     for c in &candidates {
@@ -511,6 +522,29 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
             }
         }
     }
+    if let Some(mention) = &mention {
+        let others = snapshot.others().seeing(subject);
+        if counts_only {
+            let named = others.map(|file| file.names().places(mention));
+            let named = named.fold(0, u32::saturating_add);
+            let named = usize::try_from(named).unwrap_or(usize::MAX);
+            capped |= named > room;
+            unread = unread.saturating_add(named.min(room));
+        } else {
+            let look = Look {
+                root,
+                encoding,
+                sources,
+                deadline,
+                ranked: query.proximity,
+            };
+            let found = look.places(others, mention, room).await;
+            possible.extend(found.hits);
+            stale = stale.saturating_add(found.stale);
+            cut |= found.cut;
+            capped |= found.capped;
+        }
+    }
     let mut named: Option<Target> = None;
     if let (Some(hit), Some(d)) = (target, declaration) {
         let at = locate(snapshot, root, &texts, hit.file, d.name_range, encoding);
@@ -538,21 +572,9 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
     if unlocated {
         completeness = completeness.and(IncompleteReason::TargetUnresolved);
     }
-    let subject = target
-        .and_then(|hit| snapshot.file(hit.file))
-        .map_or(&pinned.answer.path, |f| &f.path);
     let others = snapshot.others();
-    let mention = target
-        .and_then(|hit| snapshot.file(hit.file))
-        .zip(declaration)
-        .map(|(f, d)| super::named_target(&f.summary, d));
     completeness = match mention {
-        Some(mention) => super::mentioning_languages(
-            completeness,
-            others,
-            subject,
-            core::slice::from_ref(&mention),
-        ),
+        Some(mention) => super::with_others(completeness, others.hiding(subject, &mention)),
         // What the name is bound to is not known, so neither is what a file would have to write.
         None => super::other_languages(completeness, others, subject),
     };

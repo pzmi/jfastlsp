@@ -402,7 +402,7 @@ mod checks {
     );
 
     #[rustfmt::skip]
-    const PROVED: [Proof; 11] = [
+    const PROVED: [Proof; 12] = [
         ("def.inherited-method.json", &[("billing/Billing.java", 32, 26)],
             Some("com.acme.billing.Billing#standard()"), true),
         ("def.probe.field-beside-patterns.json", &[("probe/Patterns.java", 6, 8)],
@@ -420,6 +420,9 @@ mod checks {
         ("refs.gate.private-method.json", &[("billing/Billing.java", 13, 8)], None, true),
         ("refs.gate.record-component.json", &[("refs/Entry.java", 5, 27)], None, false),
         ("refs.gate.static-method.json", &[("shop/Discount.java", 7, 15)], None, true),
+        ("refs.kotlin-caller.json",
+            &[("refs/Tally.java", 24, 8), ("refs/Tally.java", 25, 13), ("refs/Tally.java", 40, 12)],
+            None, true),
         ("refs.method.comments-and-strings.json",
             &[("refs/Tally.java", 24, 8), ("refs/Tally.java", 25, 13), ("refs/Tally.java", 40, 12)],
             None, true),
@@ -826,12 +829,20 @@ fn should_answer_each_golden_or_its_pinned_proof_when_its_query_is_asked_through
     copy(&repository().join("fixtures/java/projects/shop"), &root);
     let mut protocol = world.protocol("goldens");
     let mut lsp = world.lsp("goldens", &root);
-    let goldens =
+    let mut goldens =
         files_under(&repository().join("crates/jfl-lang-java/tests/fixtures/queries")).unwrap();
+    // The one made beside a Kotlin caller goes last, since the others were made without it.
+    goldens.sort_by_key(|(name, _)| name == "refs.kotlin-caller.json");
     let mut asked = 0;
     for (name, bytes) in goldens {
         if SCRIPTED.contains(&name.as_str()) {
             continue;
+        }
+        if name == "refs.kotlin-caller.json" {
+            let caller = root.join("src/main/kotlin/com/acme/refs/Ledger.kt");
+            std::fs::create_dir_all(caller.parent().unwrap()).unwrap();
+            let text = "package com.acme.refs\n\nfun record(t: Tally) {\n    t.post(7)\n}\n";
+            std::fs::write(caller, text).unwrap();
         }
         let text = String::from_utf8(bytes)
             .unwrap()

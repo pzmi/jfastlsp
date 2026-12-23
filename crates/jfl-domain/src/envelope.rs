@@ -798,6 +798,9 @@ pub enum Reason {
     SyntaxError,
     /// A supertype outside the index may declare a member of this name that would win.
     SupertypeNotIndexed,
+    /// A file of another language, which is read as text and not indexed, holds the target's name or
+    /// one its language calls it by, in code, a string or a comment (IDX-34). The detail is the language.
+    OtherLanguage,
 }
 
 impl Reason {
@@ -814,6 +817,7 @@ impl Reason {
             Self::NoClasspath => "no classpath known",
             Self::SyntaxError => "syntax error nearby",
             Self::SupertypeNotIndexed => "a supertype outside the index may declare it",
+            Self::OtherLanguage => "named in a file of another language",
         }
     }
 }
@@ -904,6 +908,9 @@ pub enum Proximity {
     ImportsDeclaringType,
     /// Any other file.
     Elsewhere,
+    /// A file of another language, wherever it is: its hits are found by name alone, so none of them
+    /// takes a Java candidate's place in a prefix (IDX-34).
+    OtherLanguage,
 }
 
 /// How well the query's target is known (plan §2.2's hover status line).

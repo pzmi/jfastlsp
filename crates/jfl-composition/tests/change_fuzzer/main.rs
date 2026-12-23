@@ -160,7 +160,7 @@ mod hand_made {
     }
 
     #[test]
-    fn should_count_the_kotlin_files_that_hold_the_whole_word_when_they_are_read() {
+    fn should_find_each_whole_word_and_count_what_is_no_text_when_kotlin_files_are_read() {
         // given
         let (_scratch, root) = tree(&[
             ("A.kt", "h.tick()"),
@@ -173,7 +173,9 @@ mod hand_made {
         let kotlin = owned(&root, ".kt", &[], "");
         let found = naming(&root, &kotlin, "tick");
         // then
-        assert_eq!((kotlin.len(), found), (4, 3));
+        let site = |file: &str, start, end| (file.to_owned(), 0, start, end);
+        let sites = BTreeSet::from([site("A.kt", 2, 6), site("p/C.kt", 4, 8)]);
+        assert_eq!((kotlin.len(), found), (4, (sites, 1)));
     }
 }
 

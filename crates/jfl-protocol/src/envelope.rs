@@ -245,15 +245,16 @@ impl From<&PossibleHit> for WirePossible {
 }
 
 /// Every [`Proximity`], nearest first.
-const PROXIMITIES: [Proximity; 4] = [
+const PROXIMITIES: [Proximity; 5] = [
     Proximity::SameFile,
     Proximity::SamePackage,
     Proximity::ImportsDeclaringType,
     Proximity::Elsewhere,
+    Proximity::OtherLanguage,
 ];
 
 /// The stable code of a [`Proximity`]: `same_file`, `same_package`, `imports_declaring_type`,
-/// `elsewhere`.
+/// `elsewhere`, `other_language`.
 ///
 /// Pinned by: `envelope::tests::should_read_back_every_proximity_code_when_codes_are_listed`.
 #[must_use]
@@ -263,6 +264,7 @@ pub const fn proximity_code(proximity: Proximity) -> &'static str {
         Proximity::SamePackage => "same_package",
         Proximity::ImportsDeclaringType => "imports_declaring_type",
         Proximity::Elsewhere => "elsewhere",
+        Proximity::OtherLanguage => "other_language",
     }
 }
 
@@ -281,6 +283,7 @@ pub const fn reason_code(reason: Reason) -> &'static str {
         Reason::NoClasspath => "no_classpath",
         Reason::SyntaxError => "syntax_error",
         Reason::SupertypeNotIndexed => "supertype_not_indexed",
+        Reason::OtherLanguage => "other_language",
     }
 }
 
@@ -514,6 +517,7 @@ mod tests {
             Reason::NoClasspath,
             Reason::SyntaxError,
             Reason::SupertypeNotIndexed,
+            Reason::OtherLanguage,
         ];
 
         // when

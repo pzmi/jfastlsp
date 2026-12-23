@@ -130,6 +130,7 @@ mod support {
     pub(super) fn reason() -> impl Strategy<Value = Reason> {
         prop_oneof![
             Just(Reason::ReceiverTypeUnknown),
+            Just(Reason::OtherLanguage),
             Just(Reason::OverloadNotProved),
             Just(Reason::NameAndArity),
             Just(Reason::MethodReference),

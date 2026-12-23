@@ -869,17 +869,17 @@ The listing now records other JVM languages' sources and Gradle build scripts by
 
 `crates/jfl-composition/benches/completeness.rs`, a mode of the queries' bench: at 400 declarations of each group, drawn with replacement by a fixed seed over the whole view, references, hover's counts and implementations; at 400 use sites, the definition. A share is good to about 5 points. "Only other languages" counts the answers whose one reason is other languages' files, so what a rule about those files can free at most. Reported, never gating.
 
-Before IDX-34's rule, 2026-12-23, the commit that adds the bench. The numbers are counts by a fixed seed over a pinned corpus, so they do not depend on the machine. Hover's counts equal references in every row. "With the rule" is IDX-34's second commit, the same day; medium stays as it was in every row.
+Before IDX-34's rule, 2026-12-23, the commit that adds the bench. The numbers are counts by a fixed seed over a pinned corpus, so they do not depend on the machine. Hover's counts equal references in every row. "With the rule" is IDX-34's second commit, the same day, and "places listed" its third; medium stays as it was in every row.
 
-| asked, of 400 | small: complete | small: only other languages | small, with the rule: complete | small, with the rule: only other languages | medium: complete | medium: only other languages |
-|:--|--:|--:|--:|--:|--:|--:|
-| references of types | 0 | 397 | **350** | 47 | 0 | 0 |
-| references of methods | 0 | 338 | **250** | 88 | 0 | 0 |
-| references of constructors | 0 | 244 | **0** | 244 | 0 | 0 |
-| references of fields and other members | 0 | 358 | **313** | 45 | 0 | 0 |
-| implementations of types | 0 | 397 | **345** | 52 | 0 | 0 |
-| implementations of methods | 0 | 400 | **346** | 54 | 0 | 0 |
-| definitions at uses | 66 | 0 | 66 | 0 | 0 | 63 |
+| asked, of 400 | small: complete | small: only other languages | small, with the rule: complete | small, with the rule: only other languages | small, places listed: complete | small, places listed: only other languages | medium: complete | medium: only other languages |
+|:--|--:|--:|--:|--:|--:|--:|--:|--:|
+| references of types | 0 | 397 | 350 | 47 | **395** | 2 | 0 | 0 |
+| references of methods | 0 | 338 | 250 | 88 | **335** | 3 | 0 | 0 |
+| references of constructors | 0 | 244 | 0 | 244 | **0** | 244 | 0 | 0 |
+| references of fields and other members | 0 | 358 | 313 | 45 | **357** | 1 | 0 | 0 |
+| implementations of types | 0 | 397 | 345 | 52 | **345** | 52 | 0 | 0 |
+| implementations of methods | 0 | 400 | 346 | 54 | **346** | 54 | 0 | 0 |
+| definitions at uses | 66 | 0 | 66 | 0 | 66 | 0 | 0 | 63 |
 
 On small the rest is `ImplicitUses` (62 methods, 156 constructors, 42 fields and other members) and `TargetDeclaredTwice` (3 types). On medium `GeneratedSourcesUnknown` is on every references and implementations answer, so no rule about other languages alone can show there; and its 13 AspectJ files count for every target (IDX-48).
 
@@ -889,9 +889,11 @@ On small the rest is `ImplicitUses` (62 methods, 156 constructors, 42 fields and
 |:--|--:|--:|--:|--:|--:|--:|
 | small, before | 164, 79 | 1,600 | 360 | 0 | 4,204 | 0 |
 | small, with the rule | 191, 52 | 1,600 | 360 | 0 | 3,677 | 0 |
+| small, places listed | 191, 52 | 1,600 | 360 | 2,935 | 334 | 0 |
 | medium, before and with the rule | 436, 33 (one more is empty) | 1,600 | 353 | 0 | 5,690 | 0 |
+| medium, places listed | 436, 33 | 1,600 | 353 | 3,323 | 2,367 | 0 |
 
-Before the rule no answer was `complete`, so it found nothing by construction. With it, 527 of small's pairs of an answer and a file that holds its target's name lie outside a complete answer on purpose, each told by a rule the bench writes for itself: 125 in build scripts, which cannot see the target (plan §2.1), and 402 for a private target in a language that refuses private members. 27 of small's scripts are precompiled script plugins below a `src` directory, so with the rule they are sources. That it can find a miss: `just bench-complete small plant`, which takes every answer for complete, reports 2,935 missed. It looks for the name itself and not for its other forms (`x` for `getX`); `tests/definitions/other_languages.rs` holds those.
+Before the rule no answer was `complete`, so it found nothing by construction. With it, 527 of small's pairs of an answer and a file that holds its target's name lie outside a complete answer on purpose, each told by a rule the bench writes for itself: 125 in build scripts (533 once more answers are complete, with the places listed), which cannot see the target (plan §2.1), and 402 for a private target in a language that refuses private members. 27 of small's scripts are precompiled script plugins below a `src` directory, so with the rule they are sources. That it can find a miss: `just bench-complete small plant`, which takes every answer for complete, reports 2,935 missed. It looks for the name itself and not for its other forms (`x` for `getX`); `tests/definitions/other_languages.rs` holds those.
 
 **What hides a file.** The rule knows which characters, escapes and markup leave names as they are written, and a file with anything else counts for every target. That is no file of small's 243, the 13 AspectJ files of medium's 470, and 7 of large's 713, all of them build logic. Against a first form that listed the spellings that hide a name, the rule's review (a wider allowlist, Groovy 6's operators, script plugins as sources) cost small 3 of 400 methods' references and 4 of 400 methods' implementations, and nothing in the other groups. Its last review widened the Groovy annotations that count from 27 to 51, which cost small nothing in any group. A warm open takes as long with either (nine each, in turn, on small and on medium).
 
@@ -909,6 +911,16 @@ Before the rule no answer was `complete`, so it found nothing by construction. W
 | hover on a declaration, common names, p95 | 2.1 ms | 2.1 ms | 11.0 ms | 11.5 ms |
 
 A warm open pays most, 12 ms on small and 29 ms on medium, since these names are not in the store; the cold index does not show it, so nothing was put on disk. A query pays about 1 µs a file. Large, one run each: 12.1 s before and 10.1 s with, the first on a colder page cache, so no more than "no slower"; memory 465 and 464 MB.
+
+**What the places cost** (the same machine and day, `just bench-complete`). Of the 1,600 references answers 251 on small and 256 on medium have places in other languages: p50 8 and 10, p95 145 and 555, the most 291 and 783. Each file with one is read again, only while its content is the pinned one. Reading and placing took 1.6 ms for the 291 places of `assertEquals` in 43 files (its references answer, 1,092 `possible`, takes 34 ms), and 4 to 6 ms for the 650 to 780 places of `isNull`, `getName`, `setName` and `name` in 70 to 90 files (answers of 20 to 260 ms); `OR` took 13 ms, the slowest seen. Hover reads none of them: it counts from the names in memory, and for a member equals references in every answer. Memory after the open: 37.7 MB on small as before, 109.6 MB on medium from 108.7.
+
+**Against the commit before the rule** (small, both commits built and run in turn on a 4 vCPU Xeon at 2.10 GHz): `just bench jfl-instructions` counts 4.23 billion instructions for `references` against 4.05 (+4.7 %), +1.4 % for `open`, +1.0 % for `name_tables` and +0.4 % or less for the rest; `just bench jfl-lsp`, 16 pairs of runs in turn on the same machine: a whole open takes 15 ms (4.5 %) longer, 333 to 349 ms, the longest request during it is 12 ms shorter, references about 5 % longer (0.2 ms at p50, 0.5 at p95); first answers and diagnostics show no difference beyond the runs' own.
+
+**Implementations** list no such place, and only ask each file's names for the type and every subtype found: on medium, through `jfl lsp`, the median of three, two rounds each in turn, 376 and 380 ms before and 397 and 403 with for `Aware` (1,311 answers), 211 and 218 against 223 and 227 for `Ordered`, 153 against 158 and 159 for `BeanFactory`.
+
+**A hostile file** of another language, one line of 15 MB with the name all over it: references answer in 0.2 s when nearly all of it is not ASCII and in 0.1 s when all of it is, cut at 20,000, and another client's hover waits 3 ms at most (one run each).
+
+**Their order.** They rank after every Java candidate, so the 50 an LSP client gets lose no Java one to them: a name as common as `getName`, called as `name` in Kotlin and Groovy, has 665 places on medium beside 5,038 in Java. The query's own cap (20,000) is never reached.
 
 ### The daemon's IPC (IDX-12, `just bench-daemon`)
 
