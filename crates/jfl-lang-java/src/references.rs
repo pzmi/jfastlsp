@@ -7,11 +7,12 @@
 //! [`imports_type`]; moved from the query by IDX-24).
 
 use jfl_application::queries::snapshot::{Hit, Snapshot};
+use jfl_application::resolver::Heirs;
 use jfl_domain::{
     ByteRange, DeclKind, Declaration, FileSummary, Modifiers, RefShape, ReferenceSite,
 };
 
-use crate::lent::lent;
+use crate::lent::{heirs as lent_heirs, lent};
 use crate::resolve::{Member, Resolver};
 
 /// Whether `d` (`hit`) is accessible only from its own package (JLS 6.6.1): no access modifier,
@@ -136,6 +137,24 @@ pub(crate) fn implicit(resolver: &Resolver<'_, '_>, hit: Hit, d: &Declaration) -
         DeclKind::AnnotationElement => name == "value",
         _ => false,
     }
+}
+
+/// The types a file of another language has to name for a type of its own to lend the target to another
+/// supertype ([`lent::heirs`]); none for what is never lent: anything but a method, a `private` one and a
+/// `static` one.
+pub(crate) fn heirs(resolver: &Resolver<'_, '_>, hit: Hit, d: &Declaration) -> Option<Heirs> {
+    if d.kind != DeclKind::Method
+        || d.modifiers.contains(Modifiers::PRIVATE)
+        || d.modifiers.contains(Modifiers::STATIC)
+    {
+        return Some(Heirs::default());
+    }
+    let owner = Hit {
+        file: hit.file,
+        decl: d.parent?,
+    };
+    let name = resolver.file(hit.file)?.summary.str(d.name);
+    lent_heirs(resolver, owner, hit, d, name)
 }
 
 /// The range of each of `summary`'s imports, once per qualifier (a segment before its last) that is

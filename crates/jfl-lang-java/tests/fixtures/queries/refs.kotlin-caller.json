@@ -88,8 +88,10 @@
       "why": "named in a file of another language (Kotlin)"
     }
   ],
-  "complete": true,
-  "incomplete_because": [],
+  "complete": false,
+  "incomplete_because": [
+    "1 file in other languages not indexed"
+  ],
   "freshness": {
     "synced_at": 1800000000000,
     "pending_events": 0

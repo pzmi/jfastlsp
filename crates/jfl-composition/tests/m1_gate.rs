@@ -424,7 +424,7 @@ mod checks {
         ("refs.gate.static-method.json", &[("shop/Discount.java", 7, 15)], None, true),
         ("refs.kotlin-caller.json",
             &[("refs/Tally.java", 24, 8), ("refs/Tally.java", 25, 13), ("refs/Tally.java", 40, 12)],
-            None, true),
+            None, false),
         ("refs.method.comments-and-strings.json",
             &[("refs/Tally.java", 24, 8), ("refs/Tally.java", 25, 13), ("refs/Tally.java", 40, 12)],
             None, true),
@@ -842,17 +842,18 @@ fn should_answer_each_golden_or_its_pinned_proof_when_its_query_is_asked_through
     let mut lsp = world.lsp("goldens", &root);
     let mut goldens =
         files_under(&repository().join("crates/jfl-lang-java/tests/fixtures/queries")).unwrap();
-    // The one made beside a Kotlin caller goes last, since the others were made without it.
-    goldens.sort_by_key(|(name, _)| name == "refs.kotlin-caller.json");
+    // Those made beside a Kotlin caller go last, since the others were made without it.
+    let beside_kotlin = |name: &str| name.starts_with("refs.kotlin-caller");
+    goldens.sort_by_key(|(name, _)| beside_kotlin(name));
     let mut asked = 0;
     for (name, bytes) in goldens {
         if SCRIPTED.contains(&name.as_str()) {
             continue;
         }
-        if name == "refs.kotlin-caller.json" {
+        if beside_kotlin(&name) {
             let caller = root.join("src/main/kotlin/com/acme/refs/Ledger.kt");
             std::fs::create_dir_all(caller.parent().unwrap()).unwrap();
-            let text = "package com.acme.refs\n\nfun record(t: Tally) {\n    t.post(7)\n}\n";
+            let text = "package com.acme.refs\n\nfun record(t: Tally) {\n    t.post(7)\n}\n\nfun show(m: com.acme.money.Money) = m.cents()\n";
             std::fs::write(caller, text).unwrap();
         }
         let text = String::from_utf8(bytes)

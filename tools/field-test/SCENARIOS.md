@@ -11,7 +11,8 @@ as text: each place that holds the target's name is in `findReferences` as a pos
 **`incomplete` is not a failure by itself; its reason says why.** While Java files import a package whose annotation processor
 generates code (Lombok, Dagger, `javax.inject` and others), expect `incomplete` everywhere, for `generated sources not checked`.
 A file in another language can still be a reason too: one that may use the target without its name in sight, such as an operator in Kotlin,
-a Groovy file for a constructor, an import that renames the target, or any AspectJ file, for every target.
+a Groovy file for a constructor, an import that renames the target, a file that names a method's class (a class of its own may extend it),
+or any AspectJ file, for every target.
 
 ## Rules
 

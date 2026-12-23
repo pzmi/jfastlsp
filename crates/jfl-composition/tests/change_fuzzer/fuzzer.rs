@@ -64,6 +64,8 @@ pub(crate) struct Tally {
     pub(crate) sites: usize,
     /// The answers that were right and incomplete for Kotlin files alone, and counted them.
     pub(crate) counted: u64,
+    /// Those of them that counted a file for the type it names.
+    pub(crate) lent: u64,
     /// The changes that changed something, by name.
     pub(crate) made: BTreeMap<String, u64>,
 }
@@ -74,6 +76,7 @@ impl Tally {
         self.complete = self.complete.saturating_add(other.complete);
         self.sites = self.sites.saturating_add(other.sites);
         self.counted = self.counted.saturating_add(other.counted);
+        self.lent = self.lent.saturating_add(other.lent);
         for (name, n) in other.made {
             self.count(name, n);
         }
@@ -137,8 +140,8 @@ impl Rng {
         const TEXTS: [&[u8]; 6] = [
             b"",
             b"fun u(h: Hub) = h.tick()\n",
-            b"// `tick`\nfun k() {}\n",
-            b"fun u(h: Hub) = h.tock()\n",
+            b"// `tick` `turn`\nfun k() {}\n",
+            b"class K(h: Hub) : Rim(), Runnable { val t = h.tock() }\n",
             b"val ticks = un_tick(\"tickle\")\n",
             b"// caf\xE9\n",
         ];
@@ -278,6 +281,7 @@ pub(crate) fn plan(seed: u64, bursts: usize, mode: Mode) -> Vec<Step> {
     let mut rng = Rng(seed);
     // Drawn apart, so that a seed's other changes stay what it was chosen for.
     let mut apart = Rng(!seed);
+    let mut lent = Rng(seed.rotate_left(32) ^ 0x6c65_6e74);
     let mut steps = Vec::new();
     for _ in 0..bursts {
         for _ in 0..=rng.below(4) {
@@ -296,7 +300,10 @@ pub(crate) fn plan(seed: u64, bursts: usize, mode: Mode) -> Vec<Step> {
         let rounds = rng.below(40).saturating_add(20);
         steps.push(Step::Ask {
             tree: (rng.below(5) == 0).then(|| rng.below(8)),
-            question: rng.one(&[Question::Symbols, Question::References]),
+            question: match rng.one(&[Question::Symbols, Question::References]) {
+                Question::References if lent.below(2) == 0 => Question::Lent,
+                question => question,
+            },
             churn: match mode {
                 Mode::Quiet => 0,
                 Mode::Churn => u32::try_from(rounds).unwrap(),
@@ -354,17 +361,26 @@ pub(crate) fn run(steps: &[Step], bound: Duration) -> Result<Tally, Failure> {
         let kotlin = owned(&asked, ".kt", &tracked, &exclude);
         sought.remove(HUB);
         let mut truth = sites(&asked, &sought, question.word());
-        let kotlin = match question {
-            Question::Symbols => kotlin.len(),
-            Question::References => {
+        let (kotlin, lent) = match question {
+            Question::Symbols => (kotlin.len(), 0),
+            Question::References | Question::Lent => {
                 let (named, unread) = naming(&asked, &kotlin, question.word());
                 truth.extend(named);
-                unread
+                let lent = question.lender().map_or(0, |lender| {
+                    let (named, _) = naming(&asked, &kotlin, lender);
+                    named
+                        .iter()
+                        .map(|site| &site.0)
+                        .collect::<BTreeSet<_>>()
+                        .len()
+                });
+                (unread.saturating_add(lent), lent)
             }
         };
         let mut judge = Judge {
             truth,
             kotlin,
+            lent,
             others: if tree.is_some() { &[] } else { &others },
             tally: &mut tally,
             last: String::new(),
@@ -402,6 +418,8 @@ struct Judge<'a> {
     truth: BTreeSet<Site>,
     /// How many Kotlin files the answer has to count, and so not to be complete.
     kotlin: usize,
+    /// How many of them only for a type they name.
+    lent: usize,
     others: &'a [BTreeSet<String>],
     tally: &'a mut Tally,
     /// The last answer that was not right.
@@ -479,6 +497,8 @@ impl Judge<'_> {
             let counted = format!("{} {files} in other languages not indexed", self.kotlin);
             if self.kotlin > 0 && right && answer.because == [counted] {
                 self.tally.counted = self.tally.counted.saturating_add(1);
+                let lent = u64::from(self.lent > 0);
+                self.tally.lent = self.tally.lent.saturating_add(lent);
                 return Ok(true);
             }
             self.last = format!(
@@ -585,6 +605,7 @@ mod verdicts {
         let mut judge = Judge {
             truth: BTreeSet::from([("a/A.java".to_owned(), 1, 2, 6)]),
             kotlin,
+            lent: 0,
             others: &[BTreeSet::from(["b".to_owned()])],
             tally: &mut Tally::default(),
             last: String::new(),

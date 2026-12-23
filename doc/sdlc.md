@@ -135,7 +135,8 @@ judges is eleven instruction counts and memory metrics; latencies and index time
 - **A red `bench-gate` is red CI too**, though outside `Required`: read it for each pushed commit, and
   while it is red land only what settles it. Only the owner accepts a slower product; the steps are in
   `doc/bench/README.md`, "When `bench-gate` is red". **So is a red `precision`**, the same workflow's guard on how
-  useful the answers are: only the owner accepts a less useful product (there, "When `precision` is red").
+  useful the answers are: only the owner accepts a less useful product, but for a small fall in `complete` that prevents a
+  wrong one (there, "When `precision` is red").
 - **Outside contributions** arrive as pull requests, which run the same CI; the maintainer
   integrates an accepted one as a signed-off commit on `main`.
 - **Dependabot's pull requests are never merged**: each bump is re-made as a signed `DEP-nn`

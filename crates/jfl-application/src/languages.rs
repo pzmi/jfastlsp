@@ -338,6 +338,21 @@ impl Reading {
         )
     }
 
+    /// Whether no class of the language can give an interface a method that it inherits from a Java class
+    /// and that is not `public`. `class K : Base(), Runnable` with a `protected` or package-private
+    /// `Base.run()`: kotlinc 2.0.21 refuses it; groovyc 5.1.3 does, and what 3.0.24 compiles throws
+    /// `IllegalAccessError` when it is called. In the package of `Base` and in another, each run. A class
+    /// in a `.jte` template is Java, copied into the Java class that the template becomes, so javac refuses it
+    /// (run on such a class; jte itself was not run). The other languages were not looked at, so they are not
+    /// here.
+    ///
+    /// Pinned by: `jfl-composition`'s
+    /// `tests/definitions/lent.rs::should_count_a_file_of_another_language_when_it_may_lend_the_method`.
+    #[must_use]
+    pub const fn lends_only_public(self) -> bool {
+        matches!(self, Self::Kotlin | Self::Groovy | Self::Jte)
+    }
+
     /// Whether syntax of the language calls a Java method of this name without writing it: an
     /// operator, a `for`, a pattern, an index, a call of the object itself.
     ///

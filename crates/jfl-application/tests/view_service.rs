@@ -13,13 +13,12 @@ use jfl_application::source_tree::{
 use jfl_application::syntax_indexer::{GrammarId, Indexed, SyntaxIndexError, SyntaxIndexer};
 use jfl_application::view_service::UNHEARD_CAP;
 use jfl_application::{
-    Answer, CountingClock, GitFile, NamedTarget, RepoProbe, RepoProbeError, RootSeen,
-    ServiceConfig, ServiceError, Summary, SummaryStore, ViewError, ViewService, WallClock,
+    Answer, CountingClock, GitFile, RepoProbe, RepoProbeError, RootSeen, ServiceConfig,
+    ServiceError, Summary, SummaryStore, ViewError, ViewService, WallClock,
 };
 use jfl_domain::Language;
 use jfl_domain::{
-    DeclKind, FileSummary, FileUri, IncompleteReason, ModuleName, RelPath, SummaryBuilder,
-    UnheardKind,
+    FileSummary, FileUri, IncompleteReason, ModuleName, RelPath, SummaryBuilder, UnheardKind,
 };
 use jfl_testkit::exec::block_on;
 use jfl_testkit::fakes::clock::FakeWallClock;
@@ -2446,12 +2445,9 @@ fn should_count_other_language_files_again_when_one_is_created_or_removed() {
 /// `A.java`.
 #[cfg(test)]
 fn naming(answer: &Answer, name: &str) -> u32 {
-    let target = NamedTarget {
-        name,
-        kind: DeclKind::Method,
-        private: false,
-    };
-    answer.other_sources().mentioning(&rel("A.java"), &[target])
+    let types = jfl_application::TypeNames::new([(name, false)]);
+    let files = answer.other_sources();
+    files.mentioning(&rel("A.java"), &types, || false).unwrap()
 }
 
 #[test]

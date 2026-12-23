@@ -21,7 +21,7 @@
 //! `tests/definitions/` (javac's bindings of the fixture projects).
 
 use jfl_application::queries::snapshot::{Hit, Lookup, Outcome};
-use jfl_application::resolver::{Clause, FileFacts, NameResolver, Reach, TypeUses};
+use jfl_application::resolver::{Clause, FileFacts, Heirs, NameResolver, Reach, TypeUses};
 use jfl_application::scope_facts::SiteSyntax;
 use jfl_application::scope_facts::java::Around;
 use jfl_domain::{
@@ -127,6 +127,10 @@ impl NameResolver for JavaResolver {
         lookup
             .decl(target)
             .is_none_or(|d| references::implicit(&Resolver(lookup), target, d))
+    }
+
+    fn heirs(&self, lookup: &Lookup<'_>, target: Hit) -> Option<Heirs> {
+        references::heirs(&Resolver(lookup), target, lookup.decl(target)?)
     }
 
     fn receiver_is_this(&self, text: &str, start: usize) -> bool {

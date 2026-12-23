@@ -76,7 +76,7 @@ use super::{
     Bind, Bound, Deadline, FileText, Pinned, QueryCache, QueryConfig, QueryError, READS_IN_FLIGHT,
     Sources, bind, convert,
 };
-use crate::other_names::NamedTarget;
+use crate::other_names::TypeNames;
 use crate::resolver::{Clause, NameResolver, NameResolvers, TypeUses};
 use crate::scope_facts::SiteSyntax;
 use crate::view_service;
@@ -158,6 +158,9 @@ struct Lent<'s> {
     /// Per file, the names above its local types: a local class of the name may be the lender, and
     /// the summary does not hold its members.
     locals: BTreeMap<u32, BTreeSet<&'s str>>,
+    /// Every name above the types of the hierarchy: a class of the name in another language's file may
+    /// be the lender, and no summary holds it (IDX-55).
+    above: BTreeSet<&'s str>,
     /// More methods matched than were wanted.
     capped: bool,
 }
@@ -230,7 +233,6 @@ fn lent_to<'s>(
         return out;
     }
     let name = f.summary.str(m.name);
-    let mut names: BTreeSet<&str> = BTreeSet::new();
     let mut queue: Vec<&str> = Vec::new();
     for &hit in found.keys() {
         queue.extend(supertypes_of(snapshot, hit).map(last_segment));
@@ -266,7 +268,7 @@ fn lent_to<'s>(
         }
     }
     while let Some(above) = queue.pop() {
-        if !names.insert(above) {
+        if !out.above.insert(above) {
             continue;
         }
         for &class in snapshot.types_named(above) {
@@ -498,6 +500,7 @@ async fn collect<S: Sources, D: Deadline>(
         .collect();
     let mut inherited: BTreeSet<Hit> = BTreeSet::new();
     let mut lenders: BTreeMap<u32, BTreeSet<&str>> = BTreeMap::new();
+    let mut above: BTreeSet<&str> = BTreeSet::new();
     if !methods.is_empty() {
         with_locals_below(snapshot, &mut local_types);
     }
@@ -506,6 +509,7 @@ async fn collect<S: Sources, D: Deadline>(
         let lent = lent_to(snapshot, method, &roots, &found, &local_types, room);
         inherited.extend(lent.methods);
         capped |= lent.capped;
+        above.extend(lent.above);
         for (file, names) in lent.locals {
             lenders.entry(file).or_default().extend(names);
         }
@@ -992,17 +996,19 @@ async fn collect<S: Sources, D: Deadline>(
         .map_or(&pinned.answer.path, |f| &f.path);
     // A type of another language below the target leads to it through a file that names the target's
     // type or a type found below it; its own subtypes need not, so one such file is enough to
-    // withdraw `complete` (IDX-34).
-    let types: Vec<NamedTarget<'_>> = names
-        .iter()
-        .map(|name| NamedTarget {
-            name,
-            kind: DeclKind::Class,
-            private: false,
-        })
-        .collect();
+    // withdraw `complete` (IDX-34). So does one that names a type above one of these: it may declare the class
+    // that lends an interface's method.
+    //
+    // Pinned by: `jfl-composition`'s
+    // `tests/definitions/lent.rs::should_count_a_file_of_another_language_when_its_class_may_lend_to_an_interface`.
+    let types = TypeNames::new(names.union(&above).map(|name| (&**name, false)));
+    let mut files_unknown = false;
     completeness = if resolved && !roots.is_empty() {
-        super::mentioning_languages(completeness, snapshot.others(), subject, &types)
+        let others = snapshot.others();
+        let files = others.mentioning(subject, &types, || deadline.passed());
+        // Cut short, the files have shown nothing: the list is whole.
+        files_unknown = files.is_none();
+        super::with_others(completeness, files.unwrap_or_default())
     } else {
         super::other_languages(completeness, snapshot.others(), subject)
     };
@@ -1011,7 +1017,7 @@ async fn collect<S: Sources, D: Deadline>(
             files: snapshot.processor_files(),
         });
     }
-    if hits_missing {
+    if hits_missing || files_unknown {
         completeness = completeness.deadline();
     }
     if stale > 0 {

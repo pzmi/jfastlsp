@@ -33,7 +33,7 @@ use crate::languages::Reading;
 use crate::syntax_indexer::{MAX_SOURCE_BYTES, strip_bom};
 
 /// The version of what [`read_names`] makes of the same bytes, an input of [`names_key`].
-const NAMES_VERSION: u32 = 2;
+const NAMES_VERSION: u32 = 3;
 
 /// The bit of a name's count that says one of its places gives it another name ([`Renames`]).
 const RENAMED: u32 = 1 << 31;
@@ -71,12 +71,99 @@ pub struct OtherNames {
     sets_any: bool,
     /// Whether the file has code generated that uses members it does not name ([`generators`]).
     uses_any: bool,
+    /// Whether the file may put an interface on an object at run time, whose calls then reach the object's
+    /// methods of the same names ([`FORWARDERS`]).
+    forwards: bool,
     /// The names, end to end.
     text: Box<str>,
     /// Where each name ends in `text`.
     ends: Box<[u32]>,
     /// How many places hold each name, and [`RENAMED`].
     counts: Box<[u32]>,
+}
+
+/// The words by which Groovy makes an object answer to an interface its class does not implement: a proxy
+/// whose methods call the object's own of the same names, `private` and `static` ones too.
+/// `new Thread(Fac.make() as Runnable)` runs `Base.run()` and names neither `Base` nor `run`; a trait,
+/// also one of a library, does the same (`as T`, `asType(T)`, `withTraits(T)`). Each was run on 3.0.24,
+/// 5.0.8 and 5.1.3, where a cast and a typed variable are refused. `ProxyGenerator` is the class of Groovy's
+/// library that makes such a proxy when it is asked to (run on 3.0.24 and 5.0.0). The word `as` of an import or a comment
+/// counts too: every doubt does.
+///
+/// Pinned by: `jfl-composition`'s
+/// `tests/definitions/lent.rs::should_count_a_groovy_file_when_it_may_put_an_interface_on_an_object`.
+const FORWARDERS: [&str; 4] = ["as", "asType", "withTraits", "ProxyGenerator"];
+
+/// The names of some types, to ask many files whether they could name any of them
+/// ([`OtherNames::mention_any`]).
+#[derive(Debug, Default)]
+pub struct TypeNames<'a> {
+    /// Those a name of a file can equal, sorted, each once, with whether a type that is not `private`
+    /// has it.
+    names: Vec<(&'a str, bool)>,
+    /// The lengths of the names, each once: what a run that starts with a digit may end with.
+    lengths: Vec<usize>,
+    all: Reachable,
+    /// Those with a character that no name of a file has: any file may hold one.
+    odd: Reachable,
+    /// Those that Clojure may write otherwise ([`munged`]).
+    munged: Reachable,
+}
+
+/// Whether there are types a language reaches ([`Reading::reaches_private`]).
+#[derive(Debug, Default, Clone, Copy)]
+struct Reachable {
+    any: bool,
+    /// One of them is not `private`.
+    open: bool,
+}
+
+impl Reachable {
+    const fn add(&mut self, private: bool) {
+        self.any = true;
+        self.open |= !private;
+    }
+
+    const fn by(self, reading: Reading) -> bool {
+        self.open || (self.any && reading.reaches_private())
+    }
+}
+
+impl<'a> TypeNames<'a> {
+    /// The names of `types`, each with whether it is `private`.
+    #[must_use]
+    pub fn new(types: impl IntoIterator<Item = (&'a str, bool)>) -> Self {
+        let mut made = Self::default();
+        for (name, private) in types {
+            made.all.add(private);
+            if name.is_empty() || !name.bytes().all(is_name_byte) {
+                made.odd.add(private);
+                continue;
+            }
+            if munged(name) {
+                made.munged.add(private);
+            }
+            made.names.push((name, !private));
+        }
+        // Of two of a name the one that is not `private` comes first, and stays.
+        made.names
+            .sort_unstable_by(|(a, open_a), (b, open_b)| a.cmp(b).then(open_b.cmp(open_a)));
+        made.names.dedup_by_key(|(name, _)| *name);
+        made.lengths = made.names.iter().map(|(name, _)| name.len()).collect();
+        made.lengths.sort_unstable();
+        made.lengths.dedup();
+        made
+    }
+
+    /// Whether a type that `reading` reaches has `name`.
+    #[must_use]
+    pub fn has(&self, name: &str, reading: Reading) -> bool {
+        self.names
+            .binary_search_by(|(n, _)| (*n).cmp(name))
+            .ok()
+            .and_then(|at| self.names.get(at))
+            .is_some_and(|(_, open)| *open || reading.reaches_private())
+    }
 }
 
 /// The names a language could write for a target.
@@ -359,6 +446,7 @@ pub fn read_names(reading: Reading, bytes: &[u8]) -> OtherNames {
         hidden: false,
         sets_any: false,
         uses_any: false,
+        forwards: false,
         text: kept.into_boxed_str(),
         ends: ends.into_boxed_slice(),
         counts: counts.into_boxed_slice(),
@@ -368,6 +456,8 @@ pub fn read_names(reading: Reading, bytes: &[u8]) -> OtherNames {
         && (text.contains('*') || text.contains("&#"));
     names.uses_any = generators(reading).iter().any(|word| names.has(word))
         || (reading == Reading::Gsp && GRAILS_GENERATORS.iter().any(|word| names.has(word)));
+    names.forwards = matches!(reading, Reading::Groovy | Reading::Gsp)
+        && FORWARDERS.iter().any(|word| names.has(word));
     names
 }
 
@@ -794,6 +884,7 @@ impl OtherNames {
             hidden: true,
             sets_any: false,
             uses_any: false,
+            forwards: false,
             text: Box::default(),
             ends: Box::default(),
             counts: Box::default(),
@@ -902,7 +993,7 @@ impl OtherNames {
         let may = self.hidden
             || name.is_empty()
             || !name.bytes().all(is_name_byte)
-            || (is_method(kind) && self.calls_unnamed(name))
+            || (is_method(kind) && (self.forwards || self.calls_unnamed(name)))
             // `b.dim = [1, 2]` calls `Dim(int, int)`.
             || (kind == DeclKind::Constructor
                 && matches!(self.reading, Reading::Groovy | Reading::Gsp))
@@ -930,6 +1021,41 @@ impl OtherNames {
         } else {
             Mention::Named
         }
+    }
+
+    /// Whether the file could name one of `types`, as [`Self::mention`] says of each: the file is read once,
+    /// however many there are.
+    ///
+    /// Pinned by: `other_names::tests::should_say_of_many_types_what_it_says_of_each_when_a_file_is_asked_once`.
+    #[must_use]
+    pub fn mention_any(&self, types: &TypeNames<'_>) -> bool {
+        let reading = self.reading;
+        if (self.hidden && types.all.by(reading))
+            || types.odd.by(reading)
+            || (reading == Reading::Clojure && types.munged.by(reading))
+        {
+            return true;
+        }
+        let ends_with_one = |number: &str| {
+            types.lengths.iter().any(|len| {
+                let end = number.len().checked_sub(*len);
+                end.and_then(|at| number.get(at..))
+                    .is_some_and(|end| types.has(end, reading))
+            })
+        };
+        if self.numbers().any(ends_with_one) {
+            return true;
+        }
+        // The side that has fewer is gone through, the other searched.
+        if self.ends.len() < types.names.len() {
+            return (0..self.ends.len())
+                .filter_map(|at| self.name(at))
+                .any(|name| types.has(name, reading));
+        }
+        types.names.iter().any(|&(name, open)| {
+            (open || reading.reaches_private())
+                && self.name(self.first_not(|n| order(n, name).is_lt())) == Some(name)
+        })
     }
 
     /// Whether a type the file names may have another name for the view: `typealias D = Dim` lets
@@ -979,6 +1105,58 @@ mod tests {
             name,
             kind: DeclKind::Method,
             private: false,
+        }
+    }
+
+    #[test]
+    fn should_say_of_many_types_what_it_says_of_each_when_a_file_is_asked_once() {
+        // given: every shape of a name, alone and with others, `private` or not
+        let shapes = ["Dim", "dim", "Is_LT_One", "Größe", "", "D", "In"];
+        let all = [
+            Reading::Kotlin,
+            Reading::Groovy,
+            Reading::Gsp,
+            Reading::Scala,
+            Reading::Clojure,
+            Reading::Xtend,
+            Reading::Jsp,
+            Reading::AspectJ,
+            Reading::BeanShell,
+            Reading::Jte,
+        ];
+        let texts = [
+            "",
+            "Dim",
+            "0untilDim 1In",
+            "a b c dim e f g h i",
+            "DDim",
+            "\\u0061",
+        ];
+        for reading in all {
+            for text in texts {
+                let file = names(reading, text);
+                for mask in 0..1_u32 << shapes.len() {
+                    for private in [0, u32::MAX, 0b101_0101] {
+                        let types: Vec<(&str, bool)> = (0..)
+                            .zip(shapes)
+                            .filter(|(i, _)| mask >> i & 1 == 1)
+                            .map(|(i, name)| (name, private >> i & 1 == 1))
+                            .collect();
+                        // when
+                        let once = file.mention_any(&TypeNames::new(types.iter().copied()));
+                        // then
+                        let each = types.iter().any(|&(name, private)| {
+                            let kind = DeclKind::Class;
+                            file.mention(&NamedTarget {
+                                name,
+                                kind,
+                                private,
+                            }) != Mention::No
+                        });
+                        assert_eq!(once, each, "{reading:?} {text:?} {types:?}");
+                    }
+                }
+            }
         }
     }
 

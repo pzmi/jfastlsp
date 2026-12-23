@@ -22,6 +22,12 @@
 //! A class's method that is not `public` is never lent: the other supertypes of a type below a class
 //! are interfaces, whose methods only a public one implements (JLS 8.4.8.3, 9.4).
 //!
+//! **A type of another language lends it too** (IDX-55), and no declaration here says so:
+//! `class K : Base(), Runnable`. Its file has to name the type it extends, so [`heirs`] are the types
+//! whose name such a file must hold: the method's own and each that may be below it and inherit it. The
+//! first type of another language in a chain names one of them, whatever languages the chain goes
+//! through after it.
+//!
 //! Pinned by: `jfl-composition`'s `tests/definitions/lent.rs` and `tests/definitions/lent_programs.rs`
 //! (random programs against javac), and `lent::tests` (a spent budget).
 
@@ -29,6 +35,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use jfl_application::queries::snapshot::{Hit, Subtype};
+use jfl_application::resolver::Heirs;
 use jfl_domain::{DeclId, DeclKind, Declaration, Modifiers, last_segment};
 
 use crate::denoted::Denoted;
@@ -46,26 +53,11 @@ pub(crate) fn lent(
     d: &Declaration,
     name: &str,
 ) -> bool {
-    let interface = resolver
-        .decl(owner)
-        .is_some_and(|o| matches!(o.kind, DeclKind::Interface | DeclKind::Annotation));
-    if !interface && !d.modifiers.contains(Modifiers::PUBLIC) {
+    if closed(resolver, owner, d) {
         return false;
     }
-    let mut search = Search {
-        resolver,
-        method,
-        name,
-        own: BTreeSet::new(),
-        queued: BTreeSet::new(),
-        edges: BTreeSet::new(),
-        quiet: BTreeMap::new(),
-        denoted: HashMap::new(),
-        locals: BTreeMap::new(),
-        queue: Vec::new(),
-    };
+    let mut search = Search::new(resolver, owner, method, name, false);
     search.above(owner);
-    search.enqueue(Subtype::Declared(owner));
     while let Some(above) = search.queue.pop() {
         let lends = match above {
             Subtype::Declared(hit) => search.below(hit),
@@ -76,6 +68,58 @@ pub(crate) fn lent(
         }
     }
     false
+}
+
+/// Whether `d`, a method of `owner`, is a class's and not `public`, so that no Java type lends it.
+fn closed(resolver: &Resolver<'_, '_>, owner: Hit, d: &Declaration) -> bool {
+    let interface = resolver
+        .decl(owner)
+        .is_some_and(|o| matches!(o.kind, DeclKind::Interface | DeclKind::Annotation));
+    !interface && !d.modifiers.contains(Modifiers::PUBLIC)
+}
+
+/// The types through which a file of another language may use `method`, `owner`'s, without its name:
+/// `owner` and every type that may be below it and is not proved to override it, but for one that
+/// nothing can extend (`final`, an enum, a record; that Kotlin's `by` may call its methods is a
+/// premise, plan §2.1) and a local type, which no other file can name. `None` when not all of them can
+/// be told.
+///
+/// Whatever the method's access: that only a `public` one is lent is Java's rule, and which other languages
+/// have it is theirs to say ([`Heirs::closed`]).
+///
+/// Pinned by: `jfl-composition`'s
+/// `tests/definitions/lent.rs::should_count_a_file_of_another_language_when_it_may_lend_the_method`.
+pub(crate) fn heirs(
+    resolver: &Resolver<'_, '_>,
+    owner: Hit,
+    method: Hit,
+    d: &Declaration,
+    name: &str,
+) -> Option<Heirs> {
+    let mut search = Search::new(resolver, owner, method, name, true);
+    while let Some(above) = search.queue.pop() {
+        if let Subtype::Declared(hit) = above
+            && search.below(hit)
+        {
+            return None;
+        }
+    }
+    let mut types = Vec::new();
+    for subtype in search.queued {
+        let Subtype::Declared(hit) = subtype else {
+            continue;
+        };
+        let d = resolver.decl(hit)?;
+        if !d.modifiers.contains(Modifiers::FINAL)
+            && !matches!(d.kind, DeclKind::Enum | DeclKind::Record)
+        {
+            types.push(hit);
+        }
+    }
+    Some(Heirs {
+        types,
+        closed: closed(resolver, owner, d),
+    })
 }
 
 /// What is around a supertype clause: a file, and the declaration the clause's type is directly in
@@ -104,9 +148,35 @@ struct Search<'a, 'l, 's> {
     /// Per file, its local types by the last segment of each supertype's name.
     locals: BTreeMap<u32, HashMap<&'s str, Vec<u32>>>,
     queue: Vec<Subtype>,
+    /// Only the types that may inherit the method are asked for: no other supertype of theirs is looked
+    /// at, so that [`Search::below`] says only whether something was not known.
+    heirs_only: bool,
 }
 
-impl<'s> Search<'_, '_, 's> {
+impl<'a, 'l, 's> Search<'a, 'l, 's> {
+    fn new(
+        resolver: &'a Resolver<'l, 's>,
+        owner: Hit,
+        method: Hit,
+        name: &'a str,
+        heirs_only: bool,
+    ) -> Self {
+        let owner = Subtype::Declared(owner);
+        Self {
+            resolver,
+            method,
+            name,
+            own: BTreeSet::new(),
+            queued: BTreeSet::from([owner]),
+            edges: BTreeSet::new(),
+            quiet: BTreeMap::new(),
+            denoted: HashMap::new(),
+            locals: BTreeMap::new(),
+            queue: vec![owner],
+            heirs_only,
+        }
+    }
+
     fn enqueue(&mut self, subtype: Subtype) {
         if self.queued.insert(subtype) {
             self.queue.push(subtype);
@@ -144,6 +214,7 @@ impl<'s> Search<'_, '_, 's> {
         let name = f.summary.str(d.name);
         snapshot.subtypes_named(name).any(|subtype| match subtype {
             Subtype::Declared(hit) => self.lends(hit, above, name),
+            Subtype::Local { .. } if self.heirs_only => false,
             Subtype::Local { file, at } => {
                 let Some(f) = snapshot.file(file) else {
                     return true;
@@ -241,6 +312,9 @@ impl<'s> Search<'_, '_, 's> {
             return false;
         }
         self.enqueue(Subtype::Declared(hit));
+        if self.heirs_only {
+            return false;
+        }
         if clause
             .iter()
             .any(|(_, d)| d.proved && d.hits.is_subset(&self.own))

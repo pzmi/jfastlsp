@@ -257,7 +257,7 @@ mod daemon_or_jvm {
         // then: every kind of change was made, and the answers had something to hold
         assert_eq!(tally.made.len(), CHANGES, "{tally:?}");
         assert!(tally.sites > 0 && tally.complete > 0, "{tally:?}");
-        assert!(tally.counted > 0, "{tally:?}");
+        assert!(tally.counted > tally.lent && tally.lent > 0, "{tally:?}");
     }
 
     /// How many kinds of change there are.
@@ -271,7 +271,7 @@ mod daemon_or_jvm {
         let tally = fixed(&seeds, Mode::Churn);
         // then
         assert!(tally.sites > 0 && tally.complete > 0, "{tally:?}");
-        assert!(tally.counted > 0, "{tally:?}");
+        assert!(tally.counted > tally.lent && tally.lent > 0, "{tally:?}");
     }
 
     /// `just fuzz-changes`: the seeds, bursts and mode it names, each failing seed shrunk.

@@ -16,7 +16,7 @@ use std::sync::Arc;
 use jfl_domain::{FileUri, RelPath, SyntaxKey};
 
 use crate::languages::{Reading, reading};
-use crate::other_names::{Mention, NamedTarget, OtherNames};
+use crate::other_names::{Mention, NamedTarget, OtherNames, TypeNames};
 use crate::root::RootSeen;
 
 pub use crate::languages::{
@@ -133,6 +133,36 @@ impl OtherFile {
     pub fn names(&self) -> &OtherNames {
         &self.names
     }
+
+    /// Whether it may declare a type that `types` has, or name one. A Groovy script's class has the name of
+    /// its file, which its text need not hold (`Big.groovy`: `void area() {}` is `Big.area()`), with
+    /// `_` for a character no name has (Groovy 5; 3 leaves it, which nothing can name).
+    ///
+    /// Any language's file counts so, though only Groovy's is known to need it: what Kotlin names by the file
+    /// (`BigKt`, `@file:JvmName`, a script) is a `final` class or has `static` methods only (2.0.21), so
+    /// no type inherits from it. The names a file holds are shared by content, so its path's cannot be among
+    /// them.
+    fn may_declare(&self, types: &TypeNames<'_>) -> bool {
+        let file = self.path.file_name();
+        let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+        let name: String = stem
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .collect();
+        types.has(&name, self.names.reading()) || self.names.mention_any(types)
+    }
+}
+
+/// What a file of another language may do with a Java method where it does not write its name
+/// ([`OtherSources::hiding`]).
+#[derive(Debug, Default)]
+pub struct Lenders<'a> {
+    /// The types through which a type of another language may inherit it
+    /// ([`crate::resolver::NameResolver::heirs`]).
+    pub types: TypeNames<'a>,
+    /// Whether it is known to be closed to an interface's callers in the languages of
+    /// [`Reading::lends_only_public`].
+    pub closed: bool,
 }
 
 impl OtherSources {
@@ -226,26 +256,66 @@ impl OtherSources {
         self.count(path, |_| true)
     }
 
-    /// How many of the files that can see `path` could name one of `targets`, declared there
-    /// ([`OtherNames::mention`]): one that names it and one that cannot be told apart count alike.
+    /// How many of the files that can see `path` could declare or name one of `types`, declared there
+    /// ([`OtherNames::mention_any`]): one that names it and one that cannot be told apart count alike.
+    /// `None` when `cut`, read before each file, said to stop.
     ///
     /// Pinned by: `source_tree::tests::should_count_only_the_files_that_could_name_the_target_when_it_is_asked_for`.
     #[must_use]
-    pub fn mentioning(&self, path: &RelPath, targets: &[NamedTarget<'_>]) -> u32 {
-        self.count(path, |names| {
-            targets
-                .iter()
-                .any(|target| names.mention(target) != Mention::No)
-        })
+    pub fn mentioning(
+        &self,
+        path: &RelPath,
+        types: &TypeNames<'_>,
+        cut: impl Fn() -> bool,
+    ) -> Option<u32> {
+        self.count_until(path, cut, |file| file.may_declare(types))
     }
 
     /// How many of the files that can see `path` may use `target`, declared there, where no name of
-    /// theirs says so ([`Mention::May`]): their places are not the whole answer.
+    /// theirs says so: their places are not the whole answer. Such a file reads so by itself
+    /// ([`Mention::May`]), or could name one of the types that `lenders` has: a type of its own may
+    /// lend the target to another supertype. The first type outside Java of such a chain writes the name of
+    /// the Java type it extends, so no file counts for its own name here.
+    ///
+    /// A target that is `closed` is lent by none of them when each is in a language that refuses it; beside
+    /// a file of any other language all count, since its type may be below one of theirs.
+    ///
+    /// `None` when `cut`, read before each file, said to stop.
     ///
     /// Pinned by: `source_tree::tests::should_count_only_the_files_that_could_name_the_target_when_it_is_asked_for`.
     #[must_use]
-    pub fn hiding(&self, path: &RelPath, target: &NamedTarget<'_>) -> u32 {
-        self.count(path, |names| names.mention(target) == Mention::May)
+    pub fn hiding(
+        &self,
+        path: &RelPath,
+        target: &NamedTarget<'_>,
+        lenders: &Lenders<'_>,
+        cut: impl Fn() -> bool,
+    ) -> Option<u32> {
+        let refused = lenders.closed
+            && self
+                .seeing(path)
+                .all(|f| f.names.reading().lends_only_public());
+        self.count_until(path, cut, |file| {
+            file.names.mention(target) == Mention::May
+                || (!refused && file.names.mention_any(&lenders.types))
+        })
+    }
+
+    /// As [`Self::count`], by the file; `None` once `cut` says so.
+    fn count_until(
+        &self,
+        path: &RelPath,
+        cut: impl Fn() -> bool,
+        counts: impl Fn(&OtherFile) -> bool,
+    ) -> Option<u32> {
+        let mut files = self.unlisted;
+        for file in self.seeing(path) {
+            if cut() {
+                return None;
+            }
+            files = files.saturating_add(u32::from(counts(file)));
+        }
+        Some(files)
     }
 }
 
@@ -1255,21 +1325,47 @@ mod tests {
             0,
         );
         let unlisted = OtherSources::new(listed(), 2);
+        let types = |names: &[&'static str]| TypeNames::new(names.iter().map(|n| (*n, false)));
+        let lenders = |names: &[&'static str]| Lenders {
+            types: types(names),
+            closed: false,
+        };
+        let go = || false;
+        let naming = |others: &OtherSources, names: &[&'static str]| {
+            others.mentioning(&main, &types(names), go).unwrap()
+        };
+        let hiding = |others: &OtherSources, name, heirs: &[&'static str]| {
+            others
+                .hiding(&main, &target(name), &lenders(heirs), go)
+                .unwrap()
+        };
         // then
-        assert_eq!(read_all.mentioning(&main, &[target("size")]), 1);
-        assert_eq!(read_all.mentioning(&main, &[target("depth")]), 0);
-        assert_eq!(
-            read_all.mentioning(&main, &[target("depth"), target("weight")]),
-            1
-        );
-        assert_eq!(some_unread.mentioning(&main, &[target("depth")]), 1);
-        assert_eq!(woven.mentioning(&main, &[target("depth")]), 1);
-        assert_eq!(unlisted.mentioning(&main, &[target("depth")]), 2);
-        assert_eq!(read_all.hiding(&main, &target("size")), 0);
-        assert_eq!(some_unread.hiding(&main, &target("size")), 1);
-        assert_eq!(unlisted.hiding(&main, &target("size")), 2);
+        assert_eq!(naming(&read_all, &["size"]), 1);
+        assert_eq!(naming(&read_all, &["depth"]), 0);
+        assert_eq!(naming(&read_all, &["depth", "weight"]), 1);
+        assert_eq!(naming(&some_unread, &["depth"]), 1);
+        assert_eq!(naming(&woven, &["depth"]), 1);
+        assert_eq!(naming(&unlisted, &["depth"]), 2);
+        assert_eq!(hiding(&read_all, "size", &[]), 0);
+        assert_eq!(hiding(&some_unread, "size", &[]), 1);
+        assert_eq!(hiding(&unlisted, "size", &[]), 2);
+        // and a file is counted once, for an heir it names or for either reason
+        assert_eq!(hiding(&read_all, "depth", &["depth", "weight"]), 1);
+        assert_eq!(hiding(&read_all, "depth", &["depth"]), 0);
+        assert_eq!(hiding(&some_unread, "depth", &["depth", "weight"]), 2);
         let build_src = rel("buildSrc/src/main/java/b/B.java");
-        assert_eq!(read_all.mentioning(&build_src, &[target("size")]), 2);
+        assert_eq!(
+            read_all.mentioning(&build_src, &types(&["size"]), go),
+            Some(2)
+        );
+        // and a file counts by its own name only where it may declare the type
+        assert_eq!(naming(&read_all, &["A"]), 1);
+        assert_eq!(hiding(&read_all, "depth", &["A"]), 0);
+        // and no file is asked once the deadline has passed
+        let stop = || true;
+        assert_eq!(read_all.mentioning(&main, &types(&["size"]), stop), None);
+        let asked = read_all.hiding(&main, &target("size"), &lenders(&[]), stop);
+        assert_eq!(asked, None);
     }
 
     #[test]

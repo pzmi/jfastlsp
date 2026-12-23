@@ -137,8 +137,9 @@ CLI carrier), **SEM-07** (M4),
 | IDX-51 | Many hits on one long line of non-ASCII text (after M1; IDX-34's review) | IDX-34 | standard | S |  | any |
 | IDX-56 | Views are indexed while questions keep coming, the one asked about first (the first field test, 2026-12-23) | LSP-06 | deep | S |  | any |
 | IDX-53 | A method a type below lends to another supertype (IDX-52's review) | IDX-11, LSP-03 | deep | M |  | any |
+| IDX-55 | The same, lent by a class of another JVM language: every file that names the type counts (IDX-53) | IDX-34, IDX-53 | deep | S |  | any |
+| IDX-54 | A narrower rule for it: only a file that may extend the type counts (IDX-55) | IDX-55 | deep | M |  | any |
 | IDX-57 | Implementations past the deadline in a file of many types (after M1; IDX-53) | IDX-53 | deep | S |  | any |
-| IDX-54 | The same, lent by a class of another JVM language (IDX-53) | IDX-34, IDX-53 | deep | M |  | any |
 | IDX-48 | Narrower rules for AspectJ files and for constructors beside Groovy (after M1; IDX-34's plan) | IDX-34 | deep | M |  | any |
 | IDX-36 | Compact summaries in memory, one block each (the memory lane, with IDX-23) | IDX-23 | deep | M |  | lane PREC, IDX-13 |
 | IDX-37 | Flat name tables (the memory lane) | IDX-36 | deep | M |  | lane PREC, IDX-13, IDX-14 |
@@ -5131,7 +5132,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **As built (2026-12-24):**
   - **Mirrors looked for,** a question that looks up and never down. Implementations had it: with `class Sub extends Base implements T {}`, `T.m()`'s implementation `Base.m()` was left out of a
     `complete` answer, by the query's own definition; now it is `possible`, by name, for a local class too. Constructors look down already (every implicit `super()`), types are always named,
-    fields are never reached through another supertype. Other JVM languages have it still: IDX-54.
+    fields are never reached through another supertype. Other JVM languages: IDX-55.
   - **A view type that has a method of the name** counts too, though calls through it write the name and are listed. It costs nothing on the samples.
   - **The older users of `same_parameters`** (the member walk's overrides, the implementations' `exact`) had the review's hole for `Map.Entry` by another import; the rule is fixed for all.
   - **Random programs** (`lent_generator.rs`): the gate asks the 176 that compile of 609 fixed seeds, 9 of them chosen because a fault planted in the rule was wrong there.
@@ -5171,17 +5172,71 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [ ] no answer on the bench corpus or in the goldens changes
 - **Impact:** hostile and generated files.
 
-#### IDX-54: A method lent by a class of another JVM language
-- **Depends on:** IDX-34, IDX-53. **Model:** deep. **Size:** M. **Parallel with:** any that leaves `other_names` alone.
+#### IDX-55: A method lent by a class of another JVM language
+- **Depends on:** IDX-34, IDX-53. **Model:** deep. **Size:** S. **Parallel with:** any that leaves the references query's completeness alone.
 - **Cites:** plan §1.4, §2.1; ADR 0014; IDX-34, IDX-53.
-- **Why:** a wrong `complete=true`, known and not fixed, older than IDX-53 (seen in jfl for Kotlin and Groovy, 2026-12-23). `class K : Base(), Runnable` in Kotlin, or its like in Groovy and Scala, lends `Base.run()` to `Runnable` and holds no `run`, so the file
-  is taken to use nothing. A Java `class Low extends K implements Runnable` does it too, below a type the index does not hold. Names each language's own syntax calls (`close`, `iterator`,
-  `compareTo` in Kotlin) are withheld already (`Reading::calls_unnamed`).
-- **Candidates:** a file that names the method's type, or a type below it, counts. Counting only files that name the type itself takes small from 331 to 313 complete answers of 400
-  (measured), more than all of IDX-53 did. So read more first: whether the name stands in a class's header, by each language's syntax, with every doubt counted.
+- **Why:** a wrong `complete=true`, older than IDX-53 (seen in jfl for Kotlin and Groovy, 2026-12-23). `class K : Base(), Runnable` in Kotlin, or its like in Groovy and Scala, lends
+  `Base.run()` to `Runnable` and holds no `run`, so the file was taken to use nothing. A Java `class Low extends K implements Runnable` does it too, below a type the index does not hold.
+- **Rule** (the orchestrator, 2026-12-23: a known wrong `complete` is not shipped): for a method that is neither `private` nor `static`, a file of another language that names the method's
+  type, or a type below it that inherits the method, counts (`N files in other languages not indexed`), whatever it does with the name.
+- **Chains.** Whatever languages a chain of types goes through, its first type outside Java extends a Java one by name, and that one is the method's type or a Java type below it. So its
+  file counts, and the types after it need not be known.
+- **What does not count, each shown to be harmless:** a type below that overrides the method, its parameters proved the same (what it lends is its own method); a `final` class, an enum and a
+  record, which nothing extends; a local class, which no other file can name.
+- **Only a proof takes a type out** (IDX-53's review): every type that may be below the method's is asked for, whether or not its supertype's name is proved to mean it, and only
+  parameters proved the same make an override. When the search cannot be finished every file counts, or the answer says `deadline`.
+- **`by` stays a premise** (plan §2.1): Kotlin's delegation calls the delegate's methods, and may do so on a `final` class's.
+- **A class's method that is not `public`** is lent by no Kotlin or Groovy class: kotlinc 2.0.21 and groovyc 5.1.3 refuse it, and what groovyc 3.0.24 compiles throws `IllegalAccessError` when it is called (`protected` and
+  package-private, in the package of the class and in another, each run). Nor by a class in a `.jte` template, which is Java. One file of any other language in the view makes all of them count again: its class may be below a Kotlin one,
+  whose file alone names the Java type. Scala was not run.
+- **A Groovy script's class is named by its file** (the review, 2026-12-24): `Big.groovy` holding `void area() {}` lends `Big.area()` through `class S extends g.Big implements a.Shape {}`, and its text has no `Big`. So for
+  implementations a file has its own name too, as Groovy 5 makes one of it (`Big-1.groovy` is `Big_1`). References need it not: a type of another language below a Java one writes that one's name.
+  Kotlin's facades (`BigKt`, `@file:JvmName`, a multi-file one, also with `-Xmultifile-parts-inherit`) hold `static` methods only (2.0.21), so nothing inherits one to lend.
+- **Groovy puts an interface on an object at run time** (the review found it for a trait): `new Thread(Fac.make() as Runnable)` runs `Base.run()` and names neither. It needs no trait, and reaches `final` classes and `protected`,
+  `private` and `static` methods too, on 3.0.24, 5.0.8 and 5.1.3; `ProxyGenerator`, Groovy's own class for it, does the same (the re-check). So **any Groovy file with the word `as`, `asType`, `withTraits` or `ProxyGenerator` counts for every method.** That also covers a trait of a library. No Groovy file of small
+  has one of the words; 4 of 51 on spring-framework and 124 of 713 on elasticsearch do (build scripts among them), where no method's list was `complete` before.
+- **A script's base class that only the compiler's configuration names** needs no rule: Groovy refuses one that is no `groovy.lang.Script`, which is outside the view, so such a method is withheld already
+  (`tests/definitions/lent.rs::should_not_be_complete_when_the_target_is_in_a_class_configured_as_the_base_of_groovy_scripts`).
+- **Confirmed by the reviewer** (2026-12-24), who built and ran both programs apart from the implementer: Kotlin's `class K : a.Base(), Runnable` with `Thread(K()).start()`, and Groovy's
+  `new Thread(a.Fac.make() as Runnable).start()`, each run `Base.run()`. Before this commit the answer was `complete` without a use for both; now neither is.
+- **Reuse considered:** IDX-53's search downwards, which finds the types; `OtherNames::mention`, as implementations ask it.
+- **Accept:**
+  - [x] each shape in Kotlin, Groovy and Scala, a Java class below one, a type below the method's, chains that alternate, and each shape that lends nothing, for references and hover:
+    `crates/jfl-composition/tests/definitions/lent.rs::should_count_a_file_of_another_language_when_it_may_lend_the_method`
+  - [x] random programs, some of their files read as Groovy's, against what javac says of the same classes: `tests/definitions/lent_programs.rs`, `just lent-programs`; it fails without each rule. Some
+    of the Groovy files are scripts, and some programs have one that puts an interface on any object. 6,332 programs that compile (seeds 3000000 to 3011999 and 3024000 to 3035999), none wrong; without the script's name 2 are
+  - [x] what a class of another language lends to an interface, for implementations: `tests/definitions/lent.rs::should_count_a_file_of_another_language_when_its_class_may_lend_to_an_interface`
+  - [x] an interface put on an object, by each word, on each kind of class and method: `tests/definitions/lent.rs::should_count_a_groovy_file_when_it_may_put_an_interface_on_an_object`
+  - [x] a deadline that passes among the files keeps the list and says so: `tests/definitions/lent.rs::should_keep_the_list_whole_when_the_deadline_passes_among_the_files_of_other_languages`
+  - [x] a complete list beside a Kotlin file that names the target, from a real daemon: the golden `refs.kotlin-caller-of-final`; and Kotlin files that come and go below a class that can be extended: `just fuzz-changes`
+  - [x] the share of `complete` answers and the gating metrics' instructions, before and after (above)
+- **Implementations had the like fault,** found by the random programs beside Groovy: `class S extends g.Big implements a.Shape {}` implements `Shape.area()` by what it inherits from a class in a Groovy
+  file, which names neither `Shape` nor `S`, and the answer was `complete` without it. A file that names a type above one found below the interface now counts, however far up (by name, as the rest).
+- **What it costs** (2026-12-24, `just precision small`): `references_complete` **86.09 to 84.17**, its pin moved with it; no other figure moves. Before, those answers were `complete` by a rule that is wrong. About 225 of
+  11,696 lists lose it, and on small **every one of them was in fact right**, as far as its Kotlin and Groovy headers tell (searched as text): six classes there have two or more supertypes; four implement interfaces of JUnit with
+  methods of their own and two interfaces declared in Kotlin, and none lends a method, a class's or an interface's default. IDX-54 is to give them back. In
+  `just bench-complete small`, 332 of 400 methods become 329; types, fields, constructors and all implementations stay. `just bench jfl-instructions small`: references +0.09 %, the other seven within 0.03 %.
+  - [x] (owner) the lower pin accepted: the owner, 2026-12-24, under the rule of `doc/bench/README.md`, "When `precision` is red", item 2, which this commit writes down
+- **Many heirs beside many files** (the review): each file was asked once for each heir and no deadline was read. A file is now asked once for all, and the deadline is read before each: 8,000 heirs beside 400 small files
+  took 168 ms and take 1.1 ms; 1,000 beside 100 files of 600 numbers each 525 ms and 18 ms (release build, the function alone, in the sandbox). A deadline that passes there says so and keeps the list.
+- **Left:** it is blunt: a file that only uses the type counts as well. IDX-54.
+- **Impact:** the completeness of references and hover for methods, beside other JVM languages.
+
+#### IDX-54: A narrower rule for a method lent by another JVM language
+- **Depends on:** IDX-55. **Model:** deep. **Size:** M. **Parallel with:** any that leaves `other_names` alone.
+- **Cites:** plan §1.4, §2.1; ADR 0014; IDX-34, IDX-55.
+- **Why:** IDX-55 withholds `complete` for every file that names the method's type or one below it, and most only use it. Counting the files that name the type itself, without the types
+  below it, took small from 331 to 313 complete answers of 400, more than all of IDX-53 did.
+- **Candidate:** read more: whether the name stands in a class's header, by each language's syntax, with every doubt counted (a `typealias`, a renaming import, an anonymous
+  `object : Base(), Runnable`).
+- **The review's form of it** (IDX-55, 2026-12-24): one more bit for each name, as `RENAMED` is kept: some place of it could be a supertype. Kotlin: after `:` or `,`, before `as`, or after `=` in a file with `typealias`. Groovy
+  and Scala: after `extends`, `implements`, `with`, `new` or `,`, or before `as` or `=>`; Scala also in a file with `type`. A comment before the name is a doubt, and every doubt counts. Its rough count of (file, Java type
+  name) pairs that stay: 21 % on small (584 of 2,719), 17 % on spring-framework, 29 % on elasticsearch. That is no share of answers yet.
+- **Done in IDX-55:** the other rule the review found, that Kotlin and Groovy lend no method that is not `public`. It gave 0.24 points on small. Open: the same for Scala.
+- **Also:** a type whose constructors are all `private` cannot be extended from another file, and is not told apart today.
 - **Reuse considered:** `OtherNames`, which could keep one more bit for each name, as it does for a rename.
 - **Accept:**
-  - [ ] both shapes above are withheld, in each language that can write them, each run with its compiler
+  - [ ] every case of IDX-55's test stays withheld, each shape run with its language's compiler
   - [ ] a file that only uses the type withholds nothing, and the share on small is within 1 point of IDX-53's
 - **Impact:** the completeness of references and hover beside other JVM languages.
 
@@ -6341,7 +6396,7 @@ Measured at e0a58e7 on 2026-12-23, in the sandbox under load, on uses that javac
   `complete` list without a use that javac knows, listed**.
 - **It gates on small** (the orchestrator, 2026-12-24; the card said "never gates"): `bench.yml`'s job `precision`, on every push,
   holds each figure to its pin in `tools/jfl-bench/precision/small.json`. Worse by more than the allowance fails; better asks for the pin to
-  be moved in the same commit. Only the owner accepts a worse product (`doc/bench/README.md`, "When `precision` is red"). Medium and large are run by hand.
+  be moved in the same commit. Only the owner accepts a worse product, but for a small fall in `complete` that prevents a wrong one (`doc/bench/README.md`, "When `precision` is red"). Medium and large are run by hand.
 - **No figure depends on the machine:** in the run no deadline can pass. So an answer that a real deadline cuts is not seen here.
 - **javac has no library of the corpus** (the card asked for them on small). Twenty JARs, 20 MB, would be fetched on every run to judge
   about 16,000 places more on small, most of them library names; and recorded bindings would commit positions of an EPL-2.0 repository, which

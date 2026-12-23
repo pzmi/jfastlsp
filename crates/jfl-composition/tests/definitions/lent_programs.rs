@@ -6,6 +6,12 @@
 //! lends the method to a library's type, whose callers write no name; a `complete` answer about its
 //! implementations is wrong when it leaves out a method that a class below has for it.
 //!
+//! **Beside another language** (IDX-55) each program is asked again with some of its files as Groovy's,
+//! whose type headers read as Java's do: the classes are the same, so what javac said of them holds, and
+//! what the view knows of those files is only their names. A class of methods alone is a script instead,
+//! whose class only the file's name says; and some programs have a file that puts an interface on any
+//! object (`as`), which lends the `run()` of every class.
+//!
 //! The gate asks the programs of fixed seeds that compile, of a recording (`tests/fixtures/javac/lent.tsv`)
 //! that holds each one's digest, so it needs no JDK; `just lent-programs write` records it again after the
 //! generator changes, and `just lent-programs fuzz <from> <seeds>` asks others.
@@ -15,6 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jfl_application::QueryCache;
 use jfl_domain::{DeclKind, Envelope, Position};
 
+use super::generator::Rng;
 use super::given::{ROOT, World, fixtures, fnv1a64, indexer, position};
 use super::lent_generator::{Program, program};
 
@@ -66,7 +73,8 @@ struct Method {
 fn methods(world: &World) -> Vec<Method> {
     let mut out = Vec::new();
     let indexer = indexer();
-    let sources = world.files().iter().filter(|(p, _)| p.starts_with("main/"));
+    let java = |path: &str| path.starts_with("main/") && path.ends_with(".java");
+    let sources = world.files().iter().filter(|(p, _)| java(p));
     for (path, text) in sources {
         let summary = indexer.index_blocking(text).unwrap().summary;
         for (_, d) in summary.declarations() {
@@ -118,6 +126,10 @@ fn lists(world: &World, methods: &[Method], answer: &Envelope, key: &str) -> boo
         "main/{}.java",
         class.split('$').next().unwrap().replace('.', "/")
     );
+    if !world.files().iter().any(|(p, _)| *p == path) {
+        // A file of another language: no answer lists what it declares.
+        return false;
+    }
     let name = class.rsplit('$').next().unwrap();
     let name = name.trim_start_matches(|c: char| c.is_ascii_digit());
     let text = world.text(&path);
@@ -134,6 +146,9 @@ fn lists(world: &World, methods: &[Method], answer: &Envelope, key: &str) -> boo
 struct Tally {
     programs: usize,
     lent: usize,
+    /// The programs with a script, and the methods lent by [`PROXY`] alone.
+    scripts: usize,
+    proxied: usize,
     /// Methods that are not lent, and how many of their answers are `complete`.
     free: usize,
     free_complete: usize,
@@ -147,8 +162,61 @@ fn count(n: &mut usize, counts: bool) {
     *n = n.saturating_add(usize::from(counts));
 }
 
-/// Asks each program of `truths` and counts.
-fn ask(truths: &BTreeMap<u64, Truth>) -> Tally {
+/// The file of Groovy by which every `run()` is lent, and what it holds.
+const PROXY: (&str, &str) = (
+    "main/g/Use.groovy",
+    "package g\ntrait T implements Runnable {}\nvoid use(Object o) { new Thread(o as T).start() }\n",
+);
+
+/// `text`, a Java file, as a Groovy script of the same class, when the class is nothing but methods with a
+/// body (and has no `run()`, which a script's own is).
+fn script(name: &str, text: &str) -> Option<String> {
+    let (before, body) = text.split_once(&format!("public abstract class {name} {{"))?;
+    let body = body.strip_suffix("\n}\n")?;
+    let other = ["\n", "abstract", " run(", "static"];
+    let plain = !body.trim().is_empty() && !other.iter().any(|word| body.contains(word));
+    plain.then(|| format!("{before}{}\n", body.trim()))
+}
+
+/// The program of `seed` with some of its files, at least one, in Groovy.
+fn beside_groovy(seed: u64, mut program: Program) -> Program {
+    if Rng(seed ^ 0x0074_7261_6974).chance(10) {
+        let (path, text) = PROXY;
+        program.insert(path.to_owned(), text.to_owned());
+    }
+    let mut rng = Rng(seed ^ 0x6772_6f6f_7679);
+    let java = |p: &&String| p.starts_with("main/") && p.ends_with(".java");
+    let main = program.keys().filter(java).cloned();
+    let main: Vec<String> = main.collect();
+    // One that can be a script, where there is one: few are.
+    let name = |path: &str| {
+        let file = path.rsplit('/').next().unwrap();
+        file.strip_suffix(".java").unwrap().to_owned()
+    };
+    let scripts = main
+        .iter()
+        .filter(|p| script(&name(p), &program[*p]).is_some());
+    let scripts: Vec<String> = scripts.cloned().collect();
+    let one = rng.pick(if scripts.is_empty() { &main } else { &scripts });
+    let one = one.clone();
+    program
+        .into_iter()
+        .map(|(path, text)| {
+            let moved = path.starts_with("main/") && (path == one || rng.chance(25));
+            match path.strip_suffix(".java").filter(|_| moved) {
+                Some(stem) => {
+                    let name = stem.rsplit('/').next().unwrap();
+                    let text = script(name, &text).unwrap_or(text);
+                    (format!("{stem}.groovy"), text)
+                }
+                None => (path, text),
+            }
+        })
+        .collect()
+}
+
+/// Asks each program of `truths`, as `view` gives it, and counts.
+fn ask(truths: &BTreeMap<u64, Truth>, view: fn(u64, Program) -> Program) -> Tally {
     let mut tally = Tally::default();
     for (&seed, truth) in truths {
         let program = program(seed);
@@ -159,13 +227,23 @@ fn ask(truths: &BTreeMap<u64, Truth>) -> Tally {
         );
         count(&mut tally.programs, true);
         let unseen = |path: &str| path.starts_with("lib/") || path.starts_with("gen/");
-        let seen = program.into_iter().filter(|(p, _)| !unseen(p));
+        let seen = view(seed, program).into_iter().filter(|(p, _)| !unseen(p));
         let mut world = World::new(seen.map(|(p, text)| (p, text.into_bytes())).collect());
         let cache = QueryCache::new(jfl_composition::languages::resolvers());
         let methods = methods(&world);
+        let script = |(path, text): &(String, Vec<u8>)| {
+            let text = core::str::from_utf8(text).unwrap();
+            let types = ["class ", "interface ", "record ", "enum ", "trait "];
+            path.ends_with(".groovy") && !types.iter().any(|word| text.contains(word))
+        };
+        count(&mut tally.scripts, world.files().iter().any(script));
+        let proxy = world.files().iter().any(|(path, _)| path == PROXY.0);
         for method in &methods {
             let answer = world.refs(&method.path, method.at, &cache);
-            if truth.lent.contains(&method.key) {
+            let lent = truth.lent.contains(&method.key);
+            let proxied = proxy && method.key.ends_with("#run/0");
+            count(&mut tally.proxied, proxied && !lent);
+            if lent || proxied {
                 count(&mut tally.lent, true);
                 if answer.complete() {
                     tally
@@ -203,7 +281,7 @@ fn should_never_say_complete_when_a_random_program_lends_or_implements_a_method_
     // given
     let recording = std::fs::read_to_string(fixtures().join("lent.tsv")).unwrap();
     // when
-    let tally = ask(&truths(&recording));
+    let tally = ask(&truths(&recording), |_, program| program);
     // then: no wrong `complete`, over programs that lend, and with answers that are complete
     assert_eq!(tally.wrong, Vec::<String>::new());
     assert!(
@@ -213,13 +291,30 @@ fn should_never_say_complete_when_a_random_program_lends_or_implements_a_method_
     assert!(tally.free_complete > 100 && tally.listed > 50, "{tally:?}");
 }
 
+#[test]
+fn should_never_say_complete_when_a_random_program_lends_a_method_in_another_language() {
+    // given
+    let recording = std::fs::read_to_string(fixtures().join("lent.tsv")).unwrap();
+    // when
+    let tally = ask(&truths(&recording), beside_groovy);
+    // then
+    assert_eq!(tally.wrong, Vec::<String>::new());
+    let by_a_class = tally.lent.saturating_sub(tally.proxied);
+    assert!(
+        tally.programs > 100 && by_a_class > 30 && tally.implementations > 30,
+        "{tally:?}"
+    );
+    assert!(tally.scripts > 15 && tally.proxied > 5, "{tally:?}");
+    assert!(tally.free_complete > 70 && tally.listed > 0, "{tally:?}");
+}
+
 /// What `just lent-programs` runs: compiled only for it, so nothing in the environment changes what the
 /// gate asks.
 #[cfg(feature = "long-fuzz")]
 mod daemon_or_jvm {
     use std::fmt::Write as _;
 
-    use super::{ask, truths};
+    use super::{ask, beside_groovy, truths};
     use crate::lent_generator::{gate, program};
 
     fn given(name: &str) -> String {
@@ -252,17 +347,22 @@ mod daemon_or_jvm {
         // given
         let recording = std::fs::read_to_string(given("JFL_FUZZ_TRUTH")).unwrap();
         // when
-        let tally = ask(&truths(&recording));
+        let truths = truths(&recording);
+        let java = ask(&truths, |_, program| program);
+        let beside = ask(&truths, beside_groovy);
         // then
-        println!(
-            "{} programs; {} lent; {} not lent, {} complete; {} implementations, {} in a complete answer",
-            tally.programs,
-            tally.lent,
-            tally.free,
-            tally.free_complete,
-            tally.implementations,
-            tally.listed
-        );
-        assert!(tally.wrong.is_empty(), "{:#?}", tally.wrong);
+        for (tally, what) in [(&java, "Java alone"), (&beside, "beside Groovy")] {
+            println!(
+                "{what}: {} programs; {} lent; {} not lent, {} complete; {} implementations, {} in a complete answer",
+                tally.programs,
+                tally.lent,
+                tally.free,
+                tally.free_complete,
+                tally.implementations,
+                tally.listed
+            );
+        }
+        assert!(java.wrong.is_empty(), "{:#?}", java.wrong);
+        assert!(beside.wrong.is_empty(), "{:#?}", beside.wrong);
     }
 }

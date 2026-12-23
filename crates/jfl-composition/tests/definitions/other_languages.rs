@@ -72,6 +72,24 @@ fn beside(files: &[(&str, &[u8])]) -> World {
     World::new(all)
 }
 
+/// What makes a class one that no file of another language can extend.
+const FINAL: &str = "final ";
+
+/// [`beside`], with the bean a `final` class: a file that names it cannot lend its methods to another
+/// type (IDX-55), so what is asked is only whether it uses them.
+fn beside_final(files: &[(&str, &[u8])]) -> World {
+    let bean = BEAN.replacen("public class", &format!("public {FINAL}class"), 1);
+    let mut all = vec![("j/Bean.java".to_owned(), bean.into_bytes())];
+    all.extend(files.iter().map(|(p, b)| ((*p).to_owned(), b.to_vec())));
+    all.sort();
+    World::new(all)
+}
+
+/// [`at`], in [`beside_final`]'s bean: every target is after the word.
+fn at_final(target: &str) -> u32 {
+    at(target).saturating_add(u32::try_from(FINAL.len()).unwrap())
+}
+
 fn cache() -> QueryCache {
     QueryCache::new(jfl_composition::languages::resolvers())
 }
@@ -458,14 +476,18 @@ fn should_stay_complete_when_no_file_of_another_language_could_use_the_target() 
         ("t/a.kte", b"${b.url}"),
         ("build.gradle", b"foo(); new j.Bean().size"),
     ];
-    let mut world = beside(&others);
+    let mut world = beside_final(&others);
     // when
-    let foo = world.refs("j/Bean.java", at(FOO), &cache());
-    let size = world.refs("j/Bean.java", at("size"), &cache());
-    let url = world.refs("j/Bean.java", at(URL), &cache());
+    let foo = world.refs("j/Bean.java", at_final(FOO), &cache());
+    let size = world.refs("j/Bean.java", at_final("size"), &cache());
+    let url = world.refs("j/Bean.java", at_final(URL), &cache());
+    let open = beside(&others).refs("j/Bean.java", at(FOO), &cache());
     // then
     assert!(foo.complete(), "{:?}", foo.incomplete_because());
     assert!(size.complete(), "{:?}", size.incomplete_because());
+    // but where a class of theirs may extend the bean, each file that names it is counted: the Kotlin,
+    // the Groovy, the Scala and the Xtend one
+    assert_eq!(counted(&open), 4);
     // and every file that does use one is listed: all but the Groovy one and the build script
     assert!(url.complete(), "{:?}", url.incomplete_because());
     assert_eq!(
@@ -533,8 +555,9 @@ fn should_keep_the_java_uses_when_java_reaches_the_target_through_a_kotlin_type(
     // when
     let calls = world.refs("a/Base.java", ping, &cache());
     let types = world.refs("a/Base.java", base, &cache());
-    // then: no Kotlin file names `ping`, so the answer is complete, and both calls are in it, unproved
-    assert!(calls.complete(), "{:?}", calls.incomplete_because());
+    // then: both calls are in the answer, unproved, and the Kotlin file is counted, since a class below its
+    // `Mid` may lend `ping`
+    assert_eq!(counted(&calls), 1);
     assert_eq!((calls.exact().len(), calls.possible().len()), (0, 2));
     // and the Java `Base` that Kotlin's shadows is only possible
     assert_eq!((types.exact().len(), types.possible().len()), (0, 3));
@@ -631,7 +654,7 @@ fn should_rank_after_java_and_cap_the_places_when_other_languages_name_a_propert
     // given: a property's name in Kotlin files of the target's package and of others, and a Java
     // use in a file that is neither in that package nor imports the type
     let far = "package z;\nclass Far {\n    String f(java.util.List<? extends j.Bean> l) { return l.get(0).getURL(); }\n}\n";
-    let mut world = beside(&[
+    let mut world = beside_final(&[
         ("src/a/Far.kt", b"val url = 1; val u = url"),
         ("src/a/Near.kt", b"fun f(b: j.Bean) = b.url"),
         ("src/j/Same.kt", b"val url = 1"),
@@ -642,14 +665,14 @@ fn should_rank_after_java_and_cap_the_places_when_other_languages_name_a_propert
         ..ReferencesQuery::default()
     };
     // when
-    let answer = world.refs_asked("j/Bean.java", at(URL), asked, &cache());
+    let answer = world.refs_asked("j/Bean.java", at_final(URL), asked, &cache());
     let capped = [4, 5].map(|limit| {
         let config = QueryConfig {
             references_limit: limit,
             ..QueryConfig::default()
         };
-        let list = world.refs_config("j/Bean.java", at(URL), &config, |_| {});
-        let hover = world.hover_config("j/Bean.java", at(URL), &config);
+        let list = world.refs_config("j/Bean.java", at_final(URL), &config, |_| {});
+        let hover = world.hover_config("j/Bean.java", at_final(URL), &config);
         let counts = hover.references.unwrap();
         assert_eq!(counts.complete, list.complete(), "{limit}");
         let reasons = list.incomplete_because().to_vec();
@@ -674,14 +697,14 @@ fn should_rank_after_java_and_cap_the_places_when_other_languages_name_a_propert
 #[test]
 fn should_say_capped_when_one_file_has_more_places_than_there_is_room_for() {
     // given
-    let mut world = beside(&[("k/A.kt", b"fun f(b: j.Bean) { b.foo(); b.foo(); b.foo() }")]);
+    let mut world = beside_final(&[("k/A.kt", b"fun f(b: j.Bean) { b.foo(); b.foo(); b.foo() }")]);
     // when
     let [cut, whole] = [2, 3].map(|limit| {
         let config = QueryConfig {
             references_limit: limit,
             ..QueryConfig::default()
         };
-        let answer = world.refs_config("j/Bean.java", at(FOO), &config, |_| {});
+        let answer = world.refs_config("j/Bean.java", at_final(FOO), &config, |_| {});
         (
             answer.possible().len(),
             answer.incomplete_because().to_vec(),
@@ -711,12 +734,17 @@ fn should_list_places_in_the_order_of_the_file_when_its_language_has_two_forms_o
 #[test]
 fn should_leave_a_file_out_and_say_so_when_it_changed_after_the_pin() {
     // given
-    let mut world = beside(&[("k/A.kt", b"fun f(b: j.Bean) = b.foo()")]);
+    let mut world = beside_final(&[("k/A.kt", b"fun f(b: j.Bean) = b.foo()")]);
     // when: the file is written again once the request is pinned
-    let answer = world.refs_config("j/Bean.java", at(FOO), &QueryConfig::default(), |tree| {
-        tree.write("m/k/A.kt", b"fun f(b: j.Bean) = 1 + b.foo()")
-            .unwrap();
-    });
+    let answer = world.refs_config(
+        "j/Bean.java",
+        at_final(FOO),
+        &QueryConfig::default(),
+        |tree| {
+            tree.write("m/k/A.kt", b"fun f(b: j.Bean) = 1 + b.foo()")
+                .unwrap();
+        },
+    );
     // then
     assert!(answer.possible().is_empty());
     assert!(
@@ -763,14 +791,16 @@ fn should_stop_inside_a_file_when_the_deadline_passes_among_its_places() {
         let deadline = answer
             .incomplete_because()
             .contains(&IncompleteReason::Deadline);
-        assert_eq!(deadline, hits.len() < 400, "{readings}");
-        hits.len()
+        assert!(deadline || hits.len() == 400, "{readings}");
+        (hits.len(), deadline)
     };
     // when
-    let before = (0..100).find(|n| listed(&mut world, *n) > 0).unwrap();
+    let before = (0..100).find(|n| listed(&mut world, *n).0 > 0).unwrap();
     // then: each reading more lets one place more in
     for more in [1, 50, 398] {
-        assert_eq!(listed(&mut world, before + more), more + 1);
+        assert_eq!(listed(&mut world, before + more), (more + 1, true));
     }
-    assert_eq!(listed(&mut world, before + 400), 400);
+    // and one more is for whether the file may use it in a place without the name
+    assert_eq!(listed(&mut world, before + 400), (400, true));
+    assert_eq!(listed(&mut world, before + 401), (400, false));
 }

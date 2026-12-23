@@ -1,0 +1,64 @@
+{
+  "schema_version": {
+    "major": 1,
+    "minor": 0
+  },
+  "position_encoding": "utf-16",
+  "query": {
+    "op": "refs",
+    "uri": "file:///w/m/src/main/java/com/acme/money/Money.java",
+    "line": 17,
+    "col": 17
+  },
+  "view": {
+    "worktree": "file:///w/m",
+    "head": null,
+    "generation": 1
+  },
+  "target": {
+    "symbol": "com.acme.money.Money#cents()",
+    "status": "exact"
+  },
+  "exact": [],
+  "possible": [
+    {
+      "uri": "file:///w/m/src/main/java/com/acme/money/Money.java",
+      "range": [
+        8,
+        13,
+        8,
+        18
+      ],
+      "reason": "name_and_arity",
+      "why": "matched by name and arity (not proved)"
+    },
+    {
+      "uri": "file:///w/m/src/main/java/com/acme/money/Money.java",
+      "range": [
+        23,
+        39,
+        23,
+        44
+      ],
+      "reason": "receiver_type_unknown",
+      "why": "receiver type unknown"
+    },
+    {
+      "uri": "file:///w/m/src/main/kotlin/com/acme/refs/Ledger.kt",
+      "range": [
+        6,
+        38,
+        6,
+        43
+      ],
+      "reason": "other_language",
+      "why": "named in a file of another language (Kotlin)"
+    }
+  ],
+  "complete": true,
+  "incomplete_because": [],
+  "freshness": {
+    "synced_at": 1800000000000,
+    "pending_events": 0
+  }
+}

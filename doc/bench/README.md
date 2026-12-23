@@ -1047,6 +1047,7 @@ Measured 2026-12-24 with the product of 74a17d7 (large: of 8c9afa8), in the sand
 | not held: javac cannot bind it; in a file javac did not read; no row | 21; 770; 0 | 7; 0; 0 | not counted |
 | the recipe's time, built | 1.8 to 2.4 min | 6.0 to 8.0 min | 28 min, without the variables |
 
+- **Since then** `references_complete` on small is 84.17, for wrong `complete` answers now withheld ("When `precision` is red", the table).
 - **Right** is the declaration javac binds, among at most five; or its class, where the arguments leave more than one constructor.
 - **What "0 wrong proofs" covers.** A proved definition is wrong unless every place it has is right. A proved reference is
   wrong at a use of any other declaration, of the JDK, or of a variable, a type variable or a package: a variable that shadows a field
@@ -1619,6 +1620,25 @@ answers got less useful, or that one is wrong**, and is fixed at once, like red 
    log lists each. It is a defect of the product (ADR 0014) or of the oracle; read the place, then fix or revert. Never raise these pins.
 2. **Any other figure worse than its pin by more than the allowance**: fix or revert. **Only the owner accepts a less useful product**, a
    gain elsewhere included: write on the task's card the figure, its old and new value, the reason and the owner's date, and move the pin in that commit.
+   **One fall needs no new decision** (the owner, 2026-12-24): `references_complete` or `definitions_complete`, where it prevents a wrong `complete` and **all**
+   of this holds:
+   - the commit has a test that fails without the rule and shows a `complete=true` that an independent compiler contradicts;
+   - the whole fall comes from the rule that prevents the wrong answer: a commit that also lowers the figure in another way is not of this kind;
+   - no other figure is worse than its pin by more than its allowance;
+   - the card has the old and the new value and how many of the withdrawn answers were in fact right. If most were, a card that narrows the rule exists and is
+     scheduled;
+   - a reviewer other than the implementer has confirmed the counterexample;
+   - the falls of this kind since the last ⛳ add up to at most **3.0 points** for each of the two figures. Beyond that the owner decides.
+
+   Each is listed below, and the orchestrator shows the table at the checkpoint. **The sum is net only of the same rule:** a gain is set against it when
+   it comes from narrowing a rule whose fall is listed **since the same ⛳**, by at most that fall, and is listed as a gain. Any other improvement moves the pin and
+   not the sum, so it hides no fall. The sum starts again only at a ⛳ where the owner has seen the table.
+
+   | Date | Card | Figure | Old | New | Sum since the last ⛳ |
+   |:--|:--|:--|--:|--:|--:|
+   | 2026-12-24 | IDX-53, before there was a pin | `references_complete` | 86.86 | 86.09 | 0.77 |
+   | 2026-12-24 | IDX-55 | `references_complete` | 86.09 | 84.17 | 2.69 |
+
 3. **`asked` or `uses_judged` changed**: what is measured changed (the corpus pin, the JDK, the oracle, the sample). The orchestrator moves
    all the pins in a commit that says so and brings no product change.
 4. **Nothing was measured** (a fetch, an install or the job itself died): re-run once, as any CI job.

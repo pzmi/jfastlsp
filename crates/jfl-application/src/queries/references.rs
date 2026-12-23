@@ -41,7 +41,8 @@
 //!   constructor a zero-argument call reaches (a subclass's implicit `super()`) or of an enum
 //!   (its constants), an annotation's `value` element;
 //! - files of other JVM languages can see the target and may use it where no name of theirs says so
-//!   (`OtherLanguageSources`, IDX-34): the syntax index reads only `.java` (plan §1.4), so such a use is
+//!   (`OtherLanguageSources`, IDX-34), among them every file that names a type a method is inherited by, since
+//!   a class of its own may lend the method to another supertype ([`NameResolver::heirs`], IDX-55): the syntax index reads only `.java` (plan §1.4), so such a use is
 //!   in neither list. A use a Kotlin, Groovy or Scala file does name is `possible`, at each place of the
 //!   name (`others.rs`); [`crate::other_names`] says which files are which, and build scripts and
 //!   `buildSrc`'s sources count only for a target in build logic;
@@ -82,7 +83,9 @@ use super::{
     Bind, Bound, Deadline, FileText, Pinned, QueryCache, QueryConfig, QueryError, READS_IN_FLIGHT,
     Sources, Unbound, bind, convert,
 };
-use crate::resolver::{NameResolver, NameResolvers, Reach};
+use crate::other_names::TypeNames;
+use crate::resolver::{Heirs, NameResolver, NameResolvers, Reach};
+use crate::source_tree::Lenders;
 use crate::view_service;
 
 /// What a references query asks.
@@ -708,10 +711,41 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
         completeness = completeness.and(IncompleteReason::TargetUnresolved);
     }
     let others = snapshot.others();
-    completeness = match mention {
-        Some(mention) => super::with_others(completeness, others.hiding(subject, &mention)),
-        // What the name is bound to is not known, so neither is what a file would have to write.
-        None => super::other_languages(completeness, others, subject),
+    // The types a file of another language may lend the target through; `None`: not known.
+    let lenders: Option<Lenders<'_>> = if others.seen_from(subject) == 0 {
+        Some(Lenders::default())
+    } else {
+        let lookup = Lookup::new(snapshot, Some(deadline));
+        let mut hits = target
+            .zip(rules)
+            .and_then(|(hit, rules)| rules.heirs(&lookup, hit));
+        if lookup.cut() {
+            unnamed_unknown = true;
+            hits = Some(Heirs::default());
+        }
+        hits.and_then(|hits| {
+            let named = hits.types.into_iter().map(|heir| {
+                let file = snapshot.file(heir.file)?;
+                let named = super::named_target(&file.summary, snapshot.decl(heir)?);
+                Some((named.name, named.private))
+            });
+            let named: Option<Vec<_>> = named.collect();
+            Some(Lenders {
+                types: TypeNames::new(named?),
+                closed: hits.closed,
+            })
+        })
+    };
+    completeness = match (mention, lenders) {
+        (Some(mention), Some(lenders)) => {
+            let files = others.hiding(subject, &mention, &lenders, || deadline.passed());
+            // Cut short, the files have shown nothing: the list is whole.
+            unnamed_unknown |= files.is_none();
+            super::with_others(completeness, files.unwrap_or_default())
+        }
+        // What the name is bound to or who inherits it is not known, so neither is what a file would
+        // have to write.
+        _ => super::other_languages(completeness, others, subject),
     };
     if snapshot.processor_files() > 0 {
         completeness = completeness.and(IncompleteReason::GeneratedSourcesUnknown {

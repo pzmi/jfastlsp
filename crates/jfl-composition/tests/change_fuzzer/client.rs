@@ -32,6 +32,8 @@ pub(crate) enum Question {
     Symbols,
     /// The references of `Hub.tick`, declared in the worktree's own `Hub.java`.
     References,
+    /// Those of `Rim.turn`, declared there too, in a class that a Kotlin one can extend.
+    Lent,
 }
 
 impl Question {
@@ -40,13 +42,21 @@ impl Question {
         match self {
             Self::Symbols => "knob",
             Self::References => "tick",
+            Self::Lent => "turn",
         }
+    }
+
+    /// The type whose name alone is a reason that a Kotlin file may use the method asked about (IDX-55).
+    pub(crate) fn lender(self) -> Option<&'static str> {
+        (self == Self::Lent).then_some("Rim")
     }
 }
 
-/// The file whose method the references are asked of; no change touches it.
+/// The file whose methods the references are asked of; no change touches it.
 pub(crate) const HUB: &str = "Hub.java";
-pub(crate) const HUB_TEXT: &str = "class Hub { void tick() {} }\n";
+/// `Hub` is `final`, so that a Kotlin file that names it is no reason by that alone (IDX-55); `Rim` is not.
+pub(crate) const HUB_TEXT: &str =
+    "final class Hub { void tick() {} }\nclass Rim { public void turn() {} }\n";
 
 /// One answer. A site outside the worktree asked is in `outside`, by its URI.
 #[derive(Debug)]
@@ -104,12 +114,15 @@ impl World {
                 let found: Vec<_> = found.map(|s| (s.location.uri, s.location.range)).collect();
                 (found, answer.completeness)
             }
-            Question::References => {
-                let column = HUB_TEXT.find(question.word()).unwrap();
+            Question::References | Question::Lent => {
+                let (line, column) = (0..)
+                    .zip(HUB_TEXT.lines())
+                    .find_map(|(n, line)| Some((n, line.find(question.word())?)))
+                    .unwrap();
                 let answer = self.call::<References>(ReferencesParams {
                     at: PositionParams {
                         uri: uri(&root.join(HUB)),
-                        line: 0,
+                        line,
                         col: u32::try_from(column).unwrap(),
                         position_encoding: PositionEncoding::Utf16,
                         clamp: false,

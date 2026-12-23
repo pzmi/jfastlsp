@@ -1,5 +1,5 @@
 package build;
 
-public class Stamp {
+public final class Stamp {
     public void press() {}
 }

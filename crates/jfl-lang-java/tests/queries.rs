@@ -2164,7 +2164,7 @@ fn should_say_implicit_uses_when_a_record_pattern_may_call_the_accessor() {
 /// (plan §1.4), so its call is `possible` by the name it holds (IDX-34).
 const KOTLIN_CALLER: (&str, &[u8]) = (
     "m/src/main/kotlin/com/acme/refs/Ledger.kt",
-    b"package com.acme.refs\n\nfun record(t: Tally) {\n    t.post(7)\n}\n",
+    b"package com.acme.refs\n\nfun record(t: Tally) {\n    t.post(7)\n}\n\nfun show(m: com.acme.money.Money) = m.cents()\n",
 );
 
 /// The same file saved in another encoding: its names are not read, so it may use any target.
@@ -2186,18 +2186,37 @@ fn should_list_the_call_of_a_kotlin_file_when_it_names_the_target() {
     let mut service = world.service();
     let tally = ask(&mut service, "refs/Tally.java");
     let after = refs(&service, &tally, at).unwrap();
+    let money = ask(&mut service, "money/Money.java");
+    let cents = world.at("money/Money.java", "cents() {", 0, 1);
+    let of_final = refs(&service, &money, cents).unwrap();
     world.tree.write(KOTLIN_UNREAD.0, KOTLIN_UNREAD.1).unwrap();
     let mut service = world.service();
     let tally = ask(&mut service, "refs/Tally.java");
     let unread = refs(&service, &tally, at).unwrap();
-    // then: the same sites and the Kotlin call, still complete
+    // then: the same sites and the Kotlin call; the file names the method's class, which a class of its
+    // own might extend, so it is counted too (IDX-55)
     let mut want = all_places(&before);
     want.push(place("Ledger.kt", 3));
     want.sort();
     assert!(before.complete(), "{:?}", before.incomplete_because());
-    assert!(after.complete(), "{:?}", after.incomplete_because());
+    assert_eq!(
+        after.incomplete_because(),
+        [IncompleteReason::OtherLanguageSources { files: 1 }]
+    );
     assert_eq!(all_places(&after), want);
     golden_refs("refs.kotlin-caller", "refs/Tally.java", at, &after);
+    // and of a `final` class, which none can extend, the list with the Kotlin call is complete, the uses
+    // of the field of the name beside it
+    let field = [8, 23].map(|line| place("Money.java", line));
+    assert_eq!(all_places(&of_final)[..1], [place("Ledger.kt", 6)]);
+    assert_eq!(all_places(&of_final)[1..], field);
+    assert!(of_final.complete(), "{:?}", of_final.incomplete_because());
+    golden_refs(
+        "refs.kotlin-caller-of-final",
+        "money/Money.java",
+        cents,
+        &of_final,
+    );
     // and `complete` withdrawn for the file whose names are not read
     assert_eq!(all_places(&unread), all_places(&before));
     assert_eq!(
@@ -2246,7 +2265,10 @@ fn should_keep_a_proved_definition_complete_when_only_kotlin_can_see_it() {
     assert_eq!(proved.exact().len(), 1);
     assert!(proved.complete(), "{:?}", proved.incomplete_because());
     assert!(hovered.complete(), "{:?}", hovered.incomplete_because());
-    assert_eq!(counts.unwrap().to_string(), "0 exact, 6 possible, complete");
+    assert_eq!(
+        counts.unwrap().to_string(),
+        "0 exact, 6 possible, incomplete"
+    );
     assert!(overloaded.exact().is_empty());
     assert!(
         overloaded

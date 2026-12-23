@@ -87,6 +87,10 @@ impl NameResolver for ByNameResolver {
         true
     }
 
+    fn heirs(&self, _: &Lookup<'_>, _: Hit) -> Option<jfl_application::resolver::Heirs> {
+        None
+    }
+
     fn receiver_is_this(&self, _: &str, _: usize) -> bool {
         false
     }

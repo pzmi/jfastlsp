@@ -14,7 +14,7 @@
 //!
 //! **What the queries check, and what they trust (ADR 0014).** What
 //! [`NameResolver::resolve_site`] binds is never `exact` by itself: `queries::admit` demotes its
-//! `Exact` and `Overloads` to `possible`. Ten methods are trusted, since the queries cannot
+//! `Exact` and `Overloads` to `possible`. Eleven methods are trusted, since the queries cannot
 //! re-derive a language's rules, so `exact` and `complete=true` are exactly as sound as these:
 //! - [`NameResolver::prove`]: its hit is admitted as `exact` (in a definition, in a references
 //!   scan, and as a chain edge of an implementations answer). The queries check only that it is
@@ -23,6 +23,7 @@
 //! - [`NameResolver::reach`] and [`NameResolver::may_use`]: what a references scan leaves out, so
 //!   a wrong one drops a real use from an answer that may then say `complete`.
 //! - [`NameResolver::implicit_uses`]: whether `complete` is withdrawn for uses without the name.
+//! - [`NameResolver::heirs`]: which files of other languages withdraw it for the same.
 //! - [`NameResolver::facts`]: whether `complete` is withdrawn for members a generator adds.
 //! - [`NameResolver::same_parameters`]: an override the implementations query (LSP-03) admits as
 //!   `exact` when its type is.
@@ -44,7 +45,7 @@
 //!
 //! The `name_resolver` contract suite checks what holds whatever the language. A proof names a
 //! declaration of the site's name, is deterministic, and a references scan for it keeps it. A
-//! spent budget claims nothing a full one does not. An unseen target may be used implicitly.
+//! spent budget claims nothing a full one does not. An unseen target may be used implicitly, and its heirs are not known.
 //! Facts depend on the summary alone. A use the summary records in a type's supertype clause is
 //! read as that type's clause or as unsure (and so is a local class's, in a literal text), the
 //! names a file declares include every type its summary holds and its local classes, a block a
@@ -135,6 +136,16 @@ pub trait TypeUses: Send {
     fn opens_brace(&self, from: usize, to: usize) -> bool;
 }
 
+/// What [`NameResolver::heirs`] finds.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Heirs {
+    /// The types.
+    pub types: Vec<Hit>,
+    /// Whether an interface's caller can only reach the target where a language lets a method of its access
+    /// implement an interface's, which Java does not (Java: a class's method that is not `public`).
+    pub closed: bool,
+}
+
 /// One language's name resolution. Every method is a pure function of its arguments: a lookup
 /// that spends the [`Lookup`]'s budget, or a reading of a file's text.
 pub trait NameResolver: Send + Sync + fmt::Debug {
@@ -180,6 +191,11 @@ pub trait NameResolver: Send + Sync + fmt::Debug {
     /// Whether `target` may be used without its name being written (an implicit call), which no
     /// list of sites can hold.
     fn implicit_uses(&self, lookup: &Lookup<'_>, target: Hit) -> bool;
+
+    /// The types through which a type of another language may inherit `target` and so have it used
+    /// without its name (Java: a method called through another supertype of a Kotlin class): the file
+    /// that declares such a type names one of these. Empty when nothing can; `None` when not all are known.
+    fn heirs(&self, lookup: &Lookup<'_>, target: Hit) -> Option<Heirs>;
 
     /// Whether the qualified name or call starting at byte `start` of `text` has `this` as its
     /// receiver.
@@ -295,6 +311,10 @@ mod tests {
 
         fn implicit_uses(&self, _: &Lookup<'_>, _: Hit) -> bool {
             true
+        }
+
+        fn heirs(&self, _: &Lookup<'_>, _: Hit) -> Option<Heirs> {
+            None
         }
 
         fn receiver_is_this(&self, _: &str, _: usize) -> bool {

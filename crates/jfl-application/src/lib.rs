@@ -53,7 +53,7 @@ pub use blocking::{BlockingPool, Interrupted};
 pub use clock::WallClock;
 pub use hints::{DEFAULT_HINT_CAPACITY, HintQueue, HintSink, hint_queue};
 pub use languages::{INDEXED_LANGUAGES, IndexedLanguage, Reading, indexed_language};
-pub use other_names::{Mention, NamedTarget, OtherNames};
+pub use other_names::{Mention, NamedTarget, OtherNames, TypeNames};
 pub use queries::{
     ClockDeadline, CountsReason, Deadline, DocumentSymbol, DocumentSymbols, FileText, Hover,
     HoverDeclaration, Pinned, QueryCache, QueryConfig, QueryError, ReferenceCounts,

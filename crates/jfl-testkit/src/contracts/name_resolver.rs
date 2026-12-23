@@ -527,12 +527,16 @@ fn assumes_implicit_uses_it_cannot_rule_out(
         file: beyond,
         decl: DeclId(0),
     };
-    if resolver.implicit_uses(&Lookup::new(snapshot, None), unseen) {
-        Ok(())
-    } else {
-        Err(format!(
+    if !resolver.implicit_uses(&Lookup::new(snapshot, None), unseen) {
+        return Err(format!(
             "{unseen:?}, outside the tables, has no implicit use"
-        ))
+        ));
+    }
+    match resolver.heirs(&Lookup::new(snapshot, None), unseen) {
+        None => Ok(()),
+        Some(heirs) => Err(format!(
+            "{unseen:?}, outside the tables, has the heirs {heirs:?}"
+        )),
     }
 }
 
@@ -959,6 +963,8 @@ mod tests {
         GuessesWhenSpent,
         /// Says no target, seen or not, is used without its name.
         DeniesImplicitUses,
+        /// Says no target, seen or not, is inherited by a type.
+        DeniesHeirs,
         /// Gives a summary different facts each time.
         FactsWaver(AtomicU32),
         /// Reads every type use as in no supertype clause.
@@ -1159,6 +1165,17 @@ mod tests {
             !matches!(self, Self::DeniesImplicitUses) && FAKE.implicit_uses(lookup, target)
         }
 
+        fn heirs(
+            &self,
+            lookup: &Lookup<'_>,
+            target: Hit,
+        ) -> Option<jfl_application::resolver::Heirs> {
+            if matches!(self, Self::DeniesHeirs) {
+                return Some(jfl_application::resolver::Heirs::default());
+            }
+            FAKE.heirs(lookup, target)
+        }
+
         fn receiver_is_this(&self, text: &str, start: usize) -> bool {
             FAKE.receiver_is_this(text, start)
         }
@@ -1285,6 +1302,10 @@ mod tests {
             (Broken::GuessesWhenSpent, "claims_no_more_on_a_spent_budget"),
             (
                 Broken::DeniesImplicitUses,
+                "assumes_implicit_uses_it_cannot_rule_out",
+            ),
+            (
+                Broken::DeniesHeirs,
                 "assumes_implicit_uses_it_cannot_rule_out",
             ),
             (

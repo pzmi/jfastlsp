@@ -161,8 +161,8 @@ reference machine: a sandbox's or the runner's number for a row is evidence, not
 
 **Speed is not the only thing held (PREC-02, 2026-12-24):** a fast answer that proves less is a regression too.
 `bench.yml`'s `precision` job holds the share of definitions and references proved and answered, of wrong ones, and
-of `complete` answers, all against javac on small, to pinned figures; only the owner accepts a worse one
-(`doc/bench/README.md`, "When `precision` is red").
+of `complete` answers, all against javac on small, to pinned figures; only the owner accepts a worse one, but
+for a small fall in `complete` that prevents a wrong one (`doc/bench/README.md`, "When `precision` is red").
 
 **One row is waived for M1 (the owner, 2026-12-22):** the peak RSS of the syntax tier on large, measured
 at about 499 MiB for one view (IDX-29). M1 may pass with it over. The budget stays 250 MB and the row stays "over"; it
@@ -211,13 +211,19 @@ Every navigation query returns one envelope (ADR 0014):
   files in other languages not indexed` for the files that can see the target and may use it where
   no such name is: an operator, a constructor beside Groovy, any target beside AspectJ, any member
   where the file holds a word that has the language's own compiler generate code over another
-  class's members (Groovy's `@ListenerList`, Scala's `export`); a file that gives the target
+  class's members (Groovy's `@ListenerList`, Scala's `export`); for a method, any file that names
+  its type or a type below it that inherits it, since a class there may lend the method to another
+  supertype and never write it (`class K : Base(), Runnable`; IDX-55), except that Kotlin and Groovy lend no
+  class's method that is not `public`; for a method, any Groovy file that may put an interface on an object at run
+  time (`x as Runnable`, `asType`, `withTraits`, `ProxyGenerator`), which then calls the object's methods; a file that gives the target
   another name (an import with `as` or `=>`, a `typealias`) or calls a constructor by `super`,
   whose places are listed and are not all; and a file that cannot be read as names (not UTF-8, too
   large, unreadable, or with a character, an escape or markup not on the allowlist, per language,
   of those that leave a name as it is written). Implementations list no such place and **withdraw
   `complete` for every file that names the type or one found below it**: it may declare a subtype,
-  whose own subtypes need not name the target; references of the type give the places. The rule,
+  whose own subtypes need not name the target; for an interface's method, one that names a type above
+  one found, too, whose class may lend the method (IDX-55), its own file name among the names, since a Groovy script's
+  class has no other; references of the type give the places. The rule,
   each line with the case that breaks a narrower one, is IDX-34's card (`doc/tasks.md`). Workspace
   symbols withdraw it when the view holds any; definitions and hover when any can see the
   request's file and the binding is not proved exact, and even a proved one when an AspectJ file
@@ -234,8 +240,9 @@ Every navigation query returns one envelope (ADR 0014):
   project's class by its name at run time, and a precompiled script plugin can lie in a source
   directory that is below no `src`; a build script's use of such a declaration is then not
   counted. **What `complete` does not promise about these languages** (IDX-34's premises): a name
-  computed at run time (Groovy's `obj."$name"()`, Clojure's `bean`, reflection); a forwarder that
-  names no method (Kotlin's `by`); code that an annotation, macro or compiler plugin of another
+  computed at run time (Groovy's `obj."$name"()`, Clojure's `bean`, reflection); an interface put on an object by
+  `java.lang.reflect.Proxy`, by a script engine (`getInterface`), by code made from strings, or inside a compiled library; a forwarder that
+  names no method (Kotlin's `by`); a Groovy script's base class that only the compiler's configuration names, in a view that holds the source of `groovy.lang.Script` itself; code that an annotation, macro or compiler plugin of another
   library generates (Grails' in a Groovy file, a Scala macro annotation, an Xtend active
   annotation of one's own), or that such a library runs by reflection; a file behind a symbolic
   link, which is not read (as Java's); a lambda that implements an interface, unnamed in Java too;

@@ -466,19 +466,6 @@ fn other_languages(
     with_others(completeness, others.seen_from(path))
 }
 
-/// [`other_languages`], but only for the files that could name one of `targets`, which are declared in
-/// `path` (implementations, IDX-34): a file whose text rules them out is no reason.
-///
-/// Pinned by: `jfl-composition`'s `tests/definitions/other_languages.rs`.
-fn mentioning_languages(
-    completeness: Completeness,
-    others: &OtherSources,
-    path: &RelPath,
-    targets: &[NamedTarget<'_>],
-) -> Completeness {
-    with_others(completeness, others.mentioning(path, targets))
-}
-
 fn with_others(completeness: Completeness, files: u32) -> Completeness {
     match files {
         0 => completeness,
@@ -1274,6 +1261,10 @@ mod tests {
 
         fn implicit_uses(&self, _: &Lookup<'_>, _: Hit) -> bool {
             true
+        }
+
+        fn heirs(&self, _: &Lookup<'_>, _: Hit) -> Option<crate::resolver::Heirs> {
+            None
         }
 
         fn receiver_is_this(&self, _: &str, _: usize) -> bool {

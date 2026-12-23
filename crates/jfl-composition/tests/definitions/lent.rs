@@ -2,6 +2,9 @@
 //! implements AutoCloseable {}` has `try` call `Base.close()` without its name. Each case is a view,
 //! a method of it, and whether something outside the view may call it so. javac 21
 //! compiled the first lent case: its `try` calls `Sub.close()`, which only `Base` declares.
+//!
+//! The same through a class of another language (IDX-55), whose file is counted when it names the
+//! method's type or a type below it that inherits the method.
 
 use jfl_application::queries::{Listed, Missed};
 use jfl_application::{ClockDeadline, QueryCache, QueryConfig};
@@ -857,18 +860,11 @@ fn should_say_implicit_uses_when_a_type_below_lends_the_method() {
 }
 
 /// `BASE` and a file of `n` subtypes that lend nothing.
-fn subtypes(n: usize) -> World {
-    subtypes_and(n, "")
-}
-
-/// [`subtypes`], and more `files`.
-fn subtypes_and(n: usize, files: &str) -> World {
+fn subtypes(n: usize) -> String {
     let types: String = (0..n)
         .map(|i| format!("static class S{i} extends Base<String> {{}}\n"))
         .collect();
-    view(&format!(
-        "{BASE}=== b/M.java\npackage b;\nimport a.Base;\nclass M {{\n{types}}}\n{files}"
-    ))
+    format!("{BASE}=== b/M.java\npackage b;\nimport a.Base;\nclass M {{\n{types}}}\n")
 }
 
 #[test]
@@ -876,7 +872,7 @@ fn should_say_deadline_when_it_passes_while_the_types_below_are_searched() {
     let mut readings = Vec::new();
     for n in [0, 640] {
         // given
-        let mut world = subtypes(n);
+        let mut world = view(&subtypes(n));
         let close = at(&world, "a/Base.java", "close");
         assert!(world.refs("a/Base.java", close, &cache()).complete());
         // when: the deadline passes at each reading in turn, until one run never reaches it
@@ -901,42 +897,539 @@ fn should_say_deadline_when_it_passes_while_the_types_below_are_searched() {
     );
 }
 
-/// The last step of a list is this search, so a deadline that passes in it finds every hit already read. LSP
+/// The last steps of a list are these searches, for a Java type that lends the method and for the types a
+/// file of another language may do it by, so a deadline that passes in one finds every hit already read. LSP
 /// sends a list of which nothing is missed (`views.rs`, `refused`), with the reason that it is not complete.
 #[test]
 fn should_miss_nothing_when_only_the_search_for_uses_without_a_name_runs_out_of_time() {
-    // given: a use of `Base.close`, and types below it enough for the search to read the deadline often
-    let user = "=== b/U.java\npackage b;\nclass U { void f(a.Base<String> b) throws Exception { b.close(); } }\n";
-    let mut world = subtypes_and(640, user);
-    let close = at(&world, "a/Base.java", "close");
-    let list = |found: &Listed| {
-        let envelope = &found.envelope;
-        (envelope.exact().len(), envelope.possible().len())
-    };
-    let (_, whole, _) = world.lists("a/Base.java", close, || After::new(usize::MAX));
-    assert!(whole.envelope.complete());
-    assert_eq!(list(&whole), (0, 1));
-    // when: the deadline passes at each reading in turn, until one run never reaches it
-    let mut unknown = 0;
-    for run in 1.. {
-        let (_, found, _) = world.lists("a/Base.java", close, || After::new(run));
-        // then: a list that misses nothing is the whole one; not complete, it says why
-        if found.missed == Missed::Nothing {
-            assert_eq!(list(&found), (0, 1), "{run}");
-            if found.envelope.complete() {
-                break;
+    // `halt`, since Kotlin's `use` calls a `close` unnamed
+    let base = subtypes(640).replace("close", "halt");
+    let user = "=== b/U.java\npackage b;\nclass U { void f(a.Base<String> b) { b.halt(); } }\n";
+    let kotlin = "=== k/K.kt\npackage k\nclass K\n";
+    for (files, readings) in [("", 10), (kotlin, 20)] {
+        // given: a use of `Base.halt`, and types below it enough for a search to read the deadline often
+        let mut world = view(&format!("{base}{user}{files}"));
+        let halt = at(&world, "a/Base.java", "halt");
+        let list = |found: &Listed| {
+            let envelope = &found.envelope;
+            (envelope.exact().len(), envelope.possible().len())
+        };
+        let (_, whole, _) = world.lists("a/Base.java", halt, || After::new(usize::MAX));
+        assert!(whole.envelope.complete(), "{files}");
+        assert_eq!(list(&whole), (0, 1));
+        // when: the deadline passes at each reading in turn, until one run never reaches it
+        let mut unknown = 0;
+        for run in 1.. {
+            let (_, found, _) = world.lists("a/Base.java", halt, || After::new(run));
+            // then: a list that misses nothing is the whole one; not complete, it says why
+            if found.missed == Missed::Nothing {
+                assert_eq!(list(&found), (0, 1), "{run}");
+                if found.envelope.complete() {
+                    break;
+                }
+                assert_eq!(
+                    found.envelope.incomplete_because(),
+                    [IncompleteReason::Deadline],
+                    "{run}"
+                );
+                unknown += 1;
+            } else {
+                assert_eq!(found.missed, Missed::Deadline, "{run}");
             }
-            assert_eq!(
-                found.envelope.incomplete_because(),
-                [IncompleteReason::Deadline],
-                "{run}"
-            );
-            unknown += 1;
-        } else {
-            assert_eq!(found.missed, Missed::Deadline, "{run}");
         }
+        assert!(unknown >= readings, "{unknown}");
     }
-    assert!(unknown >= 10, "{unknown}");
+}
+
+/// Each case: what it shows, the whole view, the method's file and text, and how many files of other
+/// languages may lend it. No such file writes the method's name. In a chain only the first type of
+/// another language names a Java type that the view knows to be below the method's.
+const OTHER_LANGUAGES: &[(&str, &str, &str, &str, u32)] = &[
+    (
+        "a Kotlin class",
+        "=== a/Base.java\npackage a;\npublic class Base { public void run() {} }\n\
+         === k/K.kt\npackage k\nclass K : a.Base(), Runnable\n",
+        "a/Base.java",
+        "run",
+        1,
+    ),
+    (
+        "a Groovy class",
+        "=== a/Base.java\npackage a;\npublic class Base { public void run() {} }\n\
+         === g/K.groovy\npackage g\nclass K extends a.Base implements Runnable {}\n",
+        "a/Base.java",
+        "run",
+        1,
+    ),
+    (
+        "a Scala class",
+        "=== a/Base.java\npackage a;\npublic class Base { public void run() {} }\n\
+         === s/K.scala\npackage s\nclass K extends a.Base with Runnable\n",
+        "a/Base.java",
+        "run",
+        1,
+    ),
+    (
+        "a Java class below a Kotlin one",
+        "=== a/Base.java\npackage a;\npublic class Base { public void run() {} }\n\
+         === k/K.kt\npackage k\nopen class K : a.Base()\n\
+         === b/Low.java\npackage b;\nclass Low extends k.K implements Runnable {}\n",
+        "a/Base.java",
+        "run",
+        1,
+    ),
+    (
+        "a Kotlin class below a Java one, which alone it names",
+        "=== a/Base.java\npackage a;\npublic class Base { public void run() {} }\n\
+         === b/Mid.java\npackage b;\npublic class Mid extends a.Base {}\n\
+         === k/K.kt\npackage k\nclass K : b.Mid(), Runnable\n",
+        "a/Base.java",
+        "run",
+        1,
+    ),
+    (
+        "a chain that begins outside Java: Kotlin, Java, Groovy",
+        "=== a/Base.java\npackage a;\npublic class Base { public void run() {} }\n\
+         === k/K.kt\npackage k\nopen class K : a.Base()\n\
+         === b/Mid.java\npackage b;\npublic class Mid extends k.K {}\n\
+         === g/G.groovy\npackage g\nclass G extends b.Mid implements Runnable {}\n",
+        "a/Base.java",
+        "run",
+        1,
+    ),
+    (
+        "a chain that begins in Java: Java, Scala, Java, Kotlin, Java",
+        "=== a/Base.java\npackage a;\npublic class Base { public void run() {} }\n\
+         === b/One.java\npackage b;\npublic class One extends a.Base {}\n\
+         === s/Two.scala\npackage s\nclass Two extends b.One\n\
+         === b/Three.java\npackage b;\npublic class Three extends s.Two {}\n\
+         === k/Four.kt\npackage k\nopen class Four : b.Three()\n\
+         === b/Five.java\npackage b;\nclass Five extends k.Four implements Runnable {}\n",
+        "a/Base.java",
+        "run",
+        1,
+    ),
+    (
+        "an interface's default",
+        "=== a/Named.java\npackage a;\npublic interface Named { default void run() {} }\n\
+         === g/K.groovy\npackage g\nclass K implements a.Named, Runnable {}\n",
+        "a/Named.java",
+        "run",
+        1,
+    ),
+    (
+        "another name for the type, given in one file and used in another",
+        "=== a/Base.java\npackage a;\npublic class Base { public void run() {} }\n\
+         === k/A.kt\npackage k\ntypealias B = a.Base\n\
+         === k/K.kt\npackage k\nclass K : B(), Runnable\n",
+        "a/Base.java",
+        "run",
+        1,
+    ),
+    (
+        "a method that is not public, which Kotlin does not lend",
+        "=== a/Base.java\npackage a;\npublic class Base { protected void run() {} }\n\
+         === k/K.kt\npackage k\nclass K : a.Base(), Runnable\n",
+        "a/Base.java",
+        "run",
+        0,
+    ),
+    (
+        "one of the package, which Groovy does not lend",
+        "=== a/Base.java\npackage a;\npublic class Base { void run() {} }\n\
+         === a/K.groovy\npackage a\nclass K extends Base implements Runnable {}\n",
+        "a/Base.java",
+        "run",
+        0,
+    ),
+    (
+        "one that is not public, beside a template, whose classes are Java's",
+        "=== a/Base.java\npackage a;\npublic class Base { protected void run() {} }\n\
+         === t/page.jte\n@param a.Base base\n${base}\n",
+        "a/Base.java",
+        "run",
+        0,
+    ),
+    (
+        "one that is not public beside Scala, of which it is not known",
+        "=== a/Base.java\npackage a;\npublic class Base { protected void run() {} }\n\
+         === s/K.scala\npackage s\nclass K extends a.Base with Runnable\n",
+        "a/Base.java",
+        "run",
+        1,
+    ),
+    (
+        "one that is not public, a Scala class below a Kotlin one",
+        "=== a/Base.java\npackage a;\npublic class Base { protected void run() {} }\n\
+         === k/K.kt\npackage k\nopen class K : a.Base()\n\
+         === s/L.scala\npackage s\nclass L extends k.K with Runnable\n",
+        "a/Base.java",
+        "run",
+        1,
+    ),
+    (
+        "each file once, whichever type it names",
+        "=== a/Base.java\npackage a;\npublic class Base { public void run() {} }\n\
+         === b/Mid.java\npackage b;\npublic class Mid extends a.Base {}\n\
+         === k/K.kt\npackage k\nclass K : a.Base(), Runnable\nclass L : b.Mid(), Runnable\n\
+         === s/K.scala\npackage s\nclass K extends b.Mid with Runnable\n",
+        "a/Base.java",
+        "run",
+        2,
+    ),
+    (
+        "a type below by a member type that its qualifier inherits",
+        "=== a/Up.java\npackage a;\npublic class Up { public static class Base { public void run() {} } }\n\
+         === b/Holder.java\npackage b;\npublic class Holder extends a.Up {}\n\
+         === b/Mid.java\npackage b;\nimport static b.Holder.*;\npublic class Mid extends Base {}\n\
+         === k/K.kt\npackage k\nclass K : b.Mid(), Runnable\n",
+        "a/Up.java",
+        "run",
+        1,
+    ),
+    (
+        "a type below by a member type of an API's, in a package named as the JDK's, that inherits it",
+        "=== a/Up.java\npackage a;\npublic class Up { public static class Base { public void run() {} } }\n\
+         === b/Mid.java\npackage b;\npublic class Mid extends javax.mine.Holder.Base {}\n\
+         === k/K.kt\npackage k\nclass K : b.Mid(), Runnable\n",
+        "a/Up.java",
+        "run",
+        1,
+    ),
+    (
+        "a type below that overrides only as it is written, its parameter another type",
+        "=== a/Base2.java\npackage a;\nimport java.util.Map;\npublic class Base2 { public void accept(Map.Entry e) {} }\n\
+         === b/Mid.java\npackage b;\nimport a.Base2;\nimport x.Map;\npublic class Mid extends Base2 { public void accept(Map.Entry e) {} }\n\
+         === g/K.groovy\npackage g\nclass K extends b.Mid implements java.util.function.Consumer<java.util.Map.Entry> {}\n",
+        "a/Base2.java",
+        "accept",
+        1,
+    ),
+    (
+        "a file that names no type of the chain",
+        "=== a/Base.java\npackage a;\npublic class Base { public void run() {} }\n\
+         === k/K.kt\npackage k\nabstract class K : Runnable\n",
+        "a/Base.java",
+        "run",
+        0,
+    ),
+    (
+        "a type below that overrides the method",
+        "=== a/Base.java\npackage a;\npublic class Base { public void run() {} }\n\
+         === b/Mid.java\npackage b;\npublic class Mid extends a.Base { @Override public void run() {} }\n\
+         === k/K.kt\npackage k\nclass K : b.Mid(), Runnable\n",
+        "a/Base.java",
+        "run",
+        0,
+    ),
+    (
+        "a type below that only overloads it",
+        "=== a/Base.java\npackage a;\npublic class Base { public void run() {} }\n\
+         === b/Mid.java\npackage b;\npublic class Mid extends a.Base { public void run(int times) {} }\n\
+         === k/K.kt\npackage k\nclass K : b.Mid(), Runnable\n",
+        "a/Base.java",
+        "run",
+        1,
+    ),
+    (
+        "a type of the name of one below, below another",
+        "=== a/Base.java\npackage a;\npublic class Base { public void run() {} }\n\
+         === c/Base.java\npackage c;\npublic class Base {}\n\
+         === c/Mid.java\npackage c;\npublic class Mid extends Base {}\n\
+         === k/K.kt\npackage k\nabstract class K : c.Mid(), Runnable\n",
+        "a/Base.java",
+        "run",
+        0,
+    ),
+    (
+        "a final class",
+        "=== a/Base.java\npackage a;\npublic final class Base { public void run() {} }\n\
+         === k/K.kt\npackage k\nval base = a.Base()\n",
+        "a/Base.java",
+        "run",
+        0,
+    ),
+    (
+        "types below that nothing extends",
+        "=== a/Named.java\npackage a;\npublic interface Named { default void run() {} }\n\
+         === b/Last.java\npackage b;\npublic final class Last implements a.Named {}\n\
+         === b/One.java\npackage b;\npublic enum One implements a.Named { A }\n\
+         === b/Two.java\npackage b;\npublic record Two(int x) implements a.Named {}\n\
+         === k/K.kt\npackage k\nfun f(l: b.Last, o: b.One, t: b.Two) {}\n",
+        "a/Named.java",
+        "run",
+        0,
+    ),
+    (
+        "a static method",
+        "=== a/Base.java\npackage a;\npublic class Base { public static void run() {} }\n\
+         === k/K.kt\npackage k\nabstract class K : a.Base(), Runnable\n",
+        "a/Base.java",
+        "run",
+        0,
+    ),
+    (
+        "a private method",
+        "=== a/Base.java\npackage a;\npublic class Base { private void run() {} }\n\
+         === k/K.kt\npackage k\nabstract class K : a.Base(), Runnable\n",
+        "a/Base.java",
+        "run",
+        0,
+    ),
+    (
+        "a field",
+        "=== a/Base.java\npackage a;\npublic class Base { public int run; }\n\
+         === k/K.kt\npackage k\nabstract class K : a.Base(), Runnable\n",
+        "a/Base.java",
+        "run",
+        0,
+    ),
+];
+
+#[test]
+fn should_count_a_file_of_another_language_when_it_may_lend_the_method() {
+    for &(what, files, path, method, count) in OTHER_LANGUAGES {
+        // given
+        let mut world = view(files);
+        let offset = at(&world, path, method);
+        // when
+        let answer = world.refs(path, offset, &cache());
+        let hover = world.hover_config(path, offset, &QueryConfig::default());
+        // then: references and hover alike
+        let counted = IncompleteReason::OtherLanguageSources { files: count };
+        let want: &[IncompleteReason] = if count > 0 { &[counted] } else { &[] };
+        assert_eq!(answer.incomplete_because(), want, "{what}");
+        assert_eq!(answer.complete(), count == 0, "{what}");
+        let counts = hover.references.unwrap();
+        assert_eq!(counts.complete, count == 0, "{what}");
+    }
+}
+
+#[test]
+fn should_count_a_file_of_another_language_when_its_class_may_lend_to_an_interface() {
+    // given: a Java class that implements `Shape.area` by what it inherits from a class of another language,
+    // directly, below a Java class, or as a local class; that file writes neither `Shape` nor the Java class
+    const SHAPE: &str = "=== a/Shape.java\npackage a;\npublic interface Shape { double area(); }\n";
+    const LENDER: &str = "=== g/Big.groovy\npackage g\nclass Big { double area() { 1 } }\n";
+    let cases = [
+        (
+            "directly",
+            "=== b/S.java\npackage b;\nclass S extends g.Big implements a.Shape {}\n",
+            false,
+        ),
+        (
+            "through a Java class",
+            "=== b/Mid.java\npackage b;\npublic class Mid extends g.Big {}\n\
+             === b/S.java\npackage b;\nclass S extends Mid implements a.Shape {}\n",
+            false,
+        ),
+        (
+            "to a local class",
+            "=== b/S.java\npackage b;\nclass S { void f() { class L extends g.Big implements a.Shape {} } }\n",
+            false,
+        ),
+        (
+            "nothing below the interface extends it",
+            "=== b/S.java\npackage b;\nclass S extends g.Big {}\n",
+            true,
+        ),
+    ];
+    // and a script's class, which has the name of its file and no other place to read it from
+    let scripts = [
+        ("a script", "g/Big.groovy", "package g\n", "g.Big", false),
+        ("in the default package", "Big.groovy", "", "Big", false),
+        (
+            "with an old extension",
+            "g/Big.gvy",
+            "package g\n",
+            "g.Big",
+            false,
+        ),
+        (
+            "a name Java cannot have (Groovy 5)",
+            "g/Big-1.groovy",
+            "package g\n",
+            "g.Big_1",
+            false,
+        ),
+        (
+            "another script",
+            "g/Other.groovy",
+            "package g\n",
+            "g.Big",
+            true,
+        ),
+    ]
+    .map(|(what, path, package, class, want)| {
+        let java = format!(
+            "=== {path}\n{package}double area() {{ 1 }}\n\
+             === b/S.java\npackage b;\npublic class S extends {class} implements a.Shape {{}}\n"
+        );
+        (what, java, want)
+    });
+    let cases = cases.map(|(what, files, want)| (what, format!("{LENDER}{files}"), want));
+    for (what, files, want) in cases.into_iter().chain(scripts) {
+        // when
+        let files = format!("{SHAPE}{files}");
+        let (_, _, complete) = implementations(&files, "a/Shape.java", "area");
+        // then
+        assert_eq!(complete, want, "{what}");
+    }
+}
+
+/// Each was compiled and run (groovyc 3.0.24, 5.0.8 and 5.1.3): the thread runs the method of `Base`, whose
+/// name and class the Groovy file does not write.
+/// The base class of a script may be named only in the compiler's configuration. Groovy takes only a subclass
+/// of `groovy.lang.Script`, which is outside the view, so each of its methods may be lent unseen already.
+#[test]
+fn should_not_be_complete_when_the_target_is_in_a_class_configured_as_the_base_of_groovy_scripts() {
+    for (above, complete) in [(" extends groovy.lang.Script", false), ("", true)] {
+        // given
+        let mut world = view(&format!(
+            "=== a/Base.java\npackage a;\npublic abstract class Base{above} {{ public void accept(Object o) {{}} }}\n\
+             === g/Big.groovy\npackage g\nprintln 1\n\
+             === j/Low.java\npackage j;\npublic class Low extends g.Big implements java.util.function.Consumer<Object> {{}}\n"
+        ));
+        let accept = at(&world, "a/Base.java", "accept");
+        // when
+        let answer = world.refs("a/Base.java", accept, &cache());
+        // then
+        assert_eq!(answer.complete(), complete, "{above}");
+    }
+}
+
+#[test]
+fn should_count_a_groovy_file_when_it_may_put_an_interface_on_an_object() {
+    const FAC: &str = "=== a/Fac.java\npackage a;\npublic class Fac { public static Object make() { return new Base(); } }\n";
+    const TRAIT: &str = "=== g/T.groovy\npackage g\ntrait T implements Runnable {}\n";
+    let class = |head: &str, method: &str| {
+        format!("=== a/Base.java\npackage a;\n{head} Base {{ {method} void run() {{}} }}\n")
+    };
+    let open = class("public class", "public");
+    let interface = "new Thread(a.Fac.make() as Runnable).start()";
+    let cases = [
+        ("an interface", &open, interface, true),
+        (
+            "a trait, or a library's",
+            &open,
+            "new Thread(a.Fac.make() as T).start()",
+            true,
+        ),
+        (
+            "by the method",
+            &open,
+            "new Thread(a.Fac.make().asType(T)).start()",
+            true,
+        ),
+        (
+            "several traits",
+            &open,
+            "new Thread(a.Fac.make().withTraits(T)).start()",
+            true,
+        ),
+        (
+            "by Groovy's own proxies",
+            &open,
+            "new Thread(groovy.util.ProxyGenerator.INSTANCE.instantiateDelegate([Runnable], a.Fac.make())).start()",
+            true,
+        ),
+        (
+            "a final class",
+            &class("public final class", "public"),
+            interface,
+            true,
+        ),
+        (
+            "a protected method",
+            &class("public class", "protected"),
+            interface,
+            true,
+        ),
+        (
+            "a private method",
+            &class("public class", "private"),
+            interface,
+            true,
+        ),
+        (
+            "a static method",
+            &class("public class", "public static"),
+            interface,
+            true,
+        ),
+        (
+            "a cast, which Groovy refuses",
+            &open,
+            "new Thread((Runnable) a.Fac.make()).start()",
+            false,
+        ),
+    ];
+    for (what, base, code, counts) in cases {
+        // given
+        let mut world = view(&format!(
+            "{base}{FAC}{TRAIT}=== g/Use.groovy\npackage g\n{code}\n"
+        ));
+        let run = at(&world, "a/Base.java", "run");
+        // when
+        let answer = world.refs("a/Base.java", run, &cache());
+        let hover = world.hover_config("a/Base.java", run, &QueryConfig::default());
+        // then
+        assert_eq!(answer.complete(), !counts, "{what}");
+        assert_eq!(hover.references.unwrap().complete, !counts, "{what}");
+    }
+    // and only Groovy's `as` does it
+    let mut world = view(&format!(
+        "{open}{FAC}=== k/K.kt\npackage k\nfun f() = Thread(a.Fac.make() as Runnable).start()\n"
+    ));
+    let run = at(&world, "a/Base.java", "run");
+    assert!(world.refs("a/Base.java", run, &cache()).complete());
+}
+
+/// The files of other languages are read last, so a deadline that passes among them leaves the whole list, and an
+/// answer that is not complete.
+#[test]
+fn should_keep_the_list_whole_when_the_deadline_passes_among_the_files_of_other_languages() {
+    const JAVA: &str = "=== a/Shape.java\npackage a;\npublic interface Shape { void area(); }\n\
+         === a/Base.java\npackage a;\npublic class Base implements Shape { public void area() {} }\n\
+         === b/U.java\npackage b;\nclass U { void f(a.Base b) { b.area(); } }\n";
+    let mut readings = Vec::new();
+    for files in [0, 40] {
+        // given
+        let kotlin: String = (0..files)
+            .map(|i| format!("=== k/K{i}.kt\npackage k\nval k{i} = {i}\n"))
+            .collect();
+        let mut world = view(&format!("{JAVA}{kotlin}"));
+        let method = at(&world, "a/Shape.java", "area");
+        let interface = at(&world, "a/Shape.java", "Shape");
+        // when: the deadline passes at each reading in turn, until one run never reaches it
+        let mut whole = [0_u32; 2];
+        for (kind, at) in [(0, method), (1, interface)] {
+            for run in 1.. {
+                let (_, refs, impls) = world.lists("a/Shape.java", at, || After::new(run));
+                let found = if kind == 0 { refs } else { impls };
+                // then
+                if found.missed == Missed::Nothing {
+                    if found.envelope.complete() {
+                        break;
+                    }
+                    assert_eq!(
+                        found.envelope.incomplete_because(),
+                        [IncompleteReason::Deadline],
+                        "{run}"
+                    );
+                    whole[kind] = whole[kind].saturating_add(1);
+                }
+            }
+        }
+        readings.push(whole);
+    }
+    assert!(
+        readings[1]
+            .iter()
+            .zip(&readings[0])
+            .all(|(some, none)| *some >= none + 40),
+        "{readings:?}"
+    );
 }
 
 /// The file name and text of each `possible` place, and how many are `exact`.
