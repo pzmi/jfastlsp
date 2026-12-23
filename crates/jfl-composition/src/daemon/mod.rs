@@ -17,6 +17,7 @@
 //! summary store (and any other cache) opens under `StateDir::path()` only in the owner.
 
 pub mod diagnostics;
+pub mod disk;
 pub mod host;
 pub mod limits;
 pub mod lsp;

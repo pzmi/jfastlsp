@@ -152,6 +152,7 @@ CLI carrier), **SEM-07** (M4),
 | LSP-13 | Hover never says `complete` while the client holds unsaved text (after M1; LSP-06's review) | LSP-06 | deep | S |  | any |
 | LSP-14 | An import is counted once in hover (after M1; LSP-06's review) | LSP-06 | standard | S |  | any |
 | LSP-15 | A position is asked of the text that answers it (the first field test, 2026-12-23) | LSP-06 | deep | S |  | any |
+| LSP-16 | An open document is dated when the client says it (the first field test, 2026-12-23) | LSP-15 | deep | S |  | any |
 | LSP-06 | M1 gate suite and the blocking bench gate | BENCH-04, LSP-03, LSP-04, LSP-05, LSP-07, LSP-11, IDX-19, IDX-21, IDX-22, IDX-30, IDX-32, IDX-41, IDX-42, IDX-43 | deep | M | ⛳ | — |
 | IDX-13 | `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls`, in two steps | LSP-06, IDX-34 | standard | L |  | IDX-23, IDX-36, IDX-37, IDX-38 |
 | IDX-14 | CLI plugin, skill, `AGENTS.md` and cloud setup | IDX-13 | standard | M |  | — |
@@ -4575,6 +4576,8 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   before IDX-30 (d5a1d30) and after: after one hover there, another client's asks on a healthy
   repository all fail at their 8 s deadline, the main thread is in state D, and SIGTERM does nothing
   until the mount fails. IDX-30 took only the tick's look off the loop.
+- **Not only the daemon:** `jfl lsp`'s main loop stats a document's file when the client opens or changes it
+  (LSP-16), so a document on a hung mount stops its own session.
 - **Step 1, no blocking path call on the loop.** They go to the blocking pool, bounded so that hung ones
   cannot take all its threads: `canonical` before a query, `OpenDocuments::new` (every open document),
   `overlay_differs`, and `resolve_blocking` and `head_commit` after the answer, all reached from
@@ -5248,8 +5251,8 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
 - **Decided (LSP-02):** an open document whose text differs from the disk is answered
   `ContentModified`, not from the disk: the index holds the disk's text, the client's position
   its buffer's, and a wrong `exact` is the worst answer (ADR 0014). Plan §4.4 decides which is
-  current: the daemon stamps each overlay with the file's mtime when it arrives, and a disk
-  written after it wins (answered from the disk). Indexing overlays is later work.
+  current: the daemon stamps each overlay with the file's mtime when it arrives (LSP-16: when the
+  client says it), and a disk written after it wins (answered from the disk). Indexing overlays is later work.
 - **Decided (orchestrator, LSP-02 review): the LSP definition mapping.** `textDocument/definition`
   returns the `exact` locations; or, with none, the bounded overload set of a proved owner (target
   `ambiguous`, plan §2.5); otherwise `[]` (`null` when no name is at the position). The other
@@ -5310,7 +5313,7 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
     §5.9); each is bounded by `MAX_DOCUMENT_BYTES`;
   - `head_commit` may read `packed-refs` inline on the loop, after the pin (`view.head` can name a
     commit `HEAD` moved to after the pin); a re-sent overlay after a reconnect is stamped with the
-    disk's current mtime (the safe direction: `ContentModified`);
+    disk's current mtime (the safe direction: `ContentModified`; diagnostics were wrong by it: LSP-16);
   - a "second request during `settle`" row in the `jfl-lsp` suite (its untimed rounds hide it);
   - an open document that differs from the disk costs a read of the file on each request (to
     compare it), inline on the daemon's loop.
@@ -5888,6 +5891,33 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   document is now the daemon's `PositionOutOfRange` (-32012, plan §2.3's typed error), as it was for a file not open, where the
   session said `InvalidParams`.
 - **Impact:** LSP answers on open documents that a shell changed.
+
+#### LSP-16: An open document is dated when the client says it
+- **Depends on:** LSP-15. **Model:** deep. **Size:** S. **Parallel with:** any.
+- **Cites:** plan §3.2, §4.4, §5.2, §6.6; ADR 0014; ver §7.5; `doc/formal-models.md`, LSP-04's obligations.
+- **Why:** found beside LSP-15. The daemon dated an open document's text by the file's mtime when the text reached it. A text that
+  waited for the daemon's start, or was sent again to another daemon (a restart, or the session's own reconnect after a call
+  passed its deadline), got the time of a disk write that had already replaced it. Every question on it was then refused as
+  `ContentModified` until the client edited it, and **diagnostics said "no problems", at the client's version, for a file broken on disk**.
+  A file of an older time moved into place was refused the same way, since only a later time counted as a write.
+- The session looks at the file when the client's message arrives and sends its mtime with the text; the daemon compares for
+  equality. The diagnostics give a text the disk has overtaken an older stamp than the disk's.
+- **Weighed:** the daemon comparing texts alone (it cannot tell an unsaved buffer from an old one); ctime or the inode beside the mtime
+  (a `chmod` or a link would then beat an unsaved buffer).
+- **Reuse considered:** `DidOpenParams` and `DidChangeParams`, with one optional field.
+- **Accept:**
+  - [x] a shell's write before the daemon gets the text, or before it is restarted, is answered from the disk:
+    `crates/jfl-cli/tests/lsp_daemon.rs::should_answer_from_the_disk_when_the_daemon_was_killed_after_a_shell_wrote_an_open_document`, and
+    both, with files of an older time moved into place, in ver §7.5's sessions
+  - [x] an unsaved buffer is still refused after a restart: `…::should_answer_from_a_restarted_daemon_with_the_open_documents_when_the_daemon_was_killed`
+  - [x] diagnostics tell the disk's error, with no version: `crates/jfl-composition/tests/pushed_diagnostics.rs::should_publish_the_disk_s_error_when_a_shell_broke_the_file_before_a_daemon_got_the_client_s_text`
+  - [x] an older proxy, which sends no time, is served as before (the daemon looks itself), and an older daemon ignores the
+    field: protocol 1.3, `crates/jfl-protocol/tests/compat.rs::should_read_documents_without_the_disk_seen_when_a_proxy_of_1_2_sends_them`
+- **As built:** a client that saves its own text changes the mtime, and the disk wins with the same text. No model change: `daemon.qnt` holds
+  document names only, and `diagnostics.qnt` already orders texts by when they were written, which the daemon now does too.
+- **Left:** a write within the same tick of the file system's clock as the client's message, or between the client's read of the file and
+  its message, leaves two texts under one time. The document is then refused until the client says it again; never answered wrong.
+- **Impact:** protocol (an additive field, minor 1.3); diagnostics and navigation on documents a shell changed.
 
 #### LSP-06: ⛳ M1 gate suite and the blocking bench gate
 - **Depends on:** BENCH-04 (the workflow, its runner class and its history; found missing 2026-12-22), LSP-03, LSP-04, LSP-05, LSP-07, IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), IDX-22 (a mount inside a watched view, a known `complete=true` hole, orchestrator 2026-12-21), IDX-30 (a deleted worktree's view is never freed, orchestrator 2026-12-22), IDX-32 (the change fuzzer, orchestrator 2026-12-22), IDX-41 (a `.gitignore` that is a link, a known `complete=true` hole, IDX-39's review, 2026-12-22), IDX-42 (braces in a `.gitignore`, the same, IDX-41's review, 2026-12-22), IDX-43 (`core.ignoreCase`, the same, on macOS by default, 2026-12-22), LSP-11 (hover's unexplained `incomplete`, EVAL-13, 2026-12-22), the owner's word on ADR 0041 (LSP-10). DEC-06's first half, the `referencesMode` default, is decided (2026-12-21) and no longer waits for E0, nor this card on it. **Model:** deep. **Size:** M. **Parallel with:** none.

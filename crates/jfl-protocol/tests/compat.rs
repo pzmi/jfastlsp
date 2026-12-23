@@ -319,6 +319,25 @@ fn should_read_clamp_as_false_when_it_is_absent_and_write_it_only_when_true() {
 }
 
 #[test]
+fn should_read_documents_without_the_disk_seen_when_a_proxy_of_1_2_sends_them() {
+    use jfl_protocol::messages::{DidChangeParams, DidOpenParams};
+
+    // given
+    let open = r#"{"uri":"file:///w/A.java","version":1,"text":"class A {}"}"#;
+    let change =
+        r#"{"uri":"file:///w/A.java","version":2,"position_encoding":"utf-16","changes":[]}"#;
+
+    // when
+    let opened: DidOpenParams = serde_json::from_str(open).unwrap();
+    let changed: DidChangeParams = serde_json::from_str(change).unwrap();
+
+    // then
+    assert_eq!((opened.disk, changed.disk), (None, None));
+    assert_eq!(serde_json::to_string(&opened).unwrap(), open);
+    assert_eq!(serde_json::to_string(&changed).unwrap(), change);
+}
+
+#[test]
 fn should_read_include_declaration_as_false_when_it_is_absent_and_write_it_only_when_true() {
     // given
     let absent = r#"{"uri":"file:///w/A.java","line":1,"col":2,"position_encoding":"utf-16","exact_only":false}"#;

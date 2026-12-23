@@ -19,6 +19,7 @@ mod given {
     use jfl_domain::PositionEncoding;
     use jfl_protocol::DocumentUri;
     use jfl_protocol::messages::{ClientKind, PublishDiagnosticsParams};
+    use jfl_testkit::poll::wait_until;
 
     const PROGRAM: &str = env!("CARGO_BIN_EXE_jfl-composition-test-daemon");
     pub(crate) const WAIT: Duration = Duration::from_secs(20);
@@ -87,6 +88,18 @@ mod given {
 
         pub(crate) fn uri(&self, name: &str) -> DocumentUri {
             DocumentUri::parse(&format!("file://{}/{name}", self.root.display())).unwrap()
+        }
+
+        /// Writes `name` under a modification time it did not have.
+        pub(crate) fn write(&self, name: &str, text: &str) {
+            let path = self.root.join(name);
+            let time = || path.metadata().ok().and_then(|meta| meta.modified().ok());
+            let before = time();
+            wait_until(WAIT, "a new modification time", || {
+                fs::write(&path, text).unwrap();
+                time() != before
+            })
+            .unwrap();
         }
 
         /// A proxy that watches diagnostics in UTF-16, its spawns recorded.
@@ -281,6 +294,35 @@ fn should_publish_at_the_clients_version_when_a_restarted_daemon_gets_the_docume
     assert_eq!(first[0].version, Some(5));
     assert_eq!(again[0].version, Some(5));
     assert_eq!(again[0].diagnostics.len(), 1);
+    world.stop();
+}
+
+#[test]
+fn should_publish_the_disk_s_error_when_a_shell_broke_the_file_before_a_daemon_got_the_client_s_text()
+ {
+    // given: a document opened with the disk's text while no daemon runs
+    let world = World::new();
+    world.write("A.java", FIXED);
+    let mut proxy = world.proxy();
+    let doc = world.uri("A.java");
+    let _ = proxy.did_open(doc.clone(), 1, FIXED.to_owned());
+
+    // when: a shell breaks the file, then a daemon gets the text, and after it another one; at last
+    // the client says the broken text itself
+    world.write("A.java", BROKEN);
+    proxy.attach(WAIT).unwrap();
+    let first = next_published(&mut proxy);
+    world.stop();
+    readable(&proxy);
+    proxy.poll();
+    proxy.attach(WAIT).unwrap();
+    let again = next_published(&mut proxy);
+    let _ = proxy.did_change(doc.clone(), 2, BROKEN.to_owned());
+    let said = next_published(&mut proxy);
+
+    // then: the error each time, never "no problems" at the client's version
+    let told = [&first, &again, &said].map(|of| (of[0].version, of[0].diagnostics.len()));
+    assert_eq!(told, [(None, 1), (None, 1), (Some(2), 1)]);
     world.stop();
 }
 

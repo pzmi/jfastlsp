@@ -351,7 +351,7 @@ labelled interface); it maps the envelope onto plain LSP 3.17:
   daemon and never blocked on indexing, `shutdown` then `exit` (exit code 0; 1 without
   `shutdown`), unknown requests `MethodNotFound`, unknown notifications ignored.
 - Document sync: `didOpen`/`didChange`/`didClose` maintain overlays (§4.4); disk wins over an
-  overlay older than the disk mtime seen.
+  overlay once the file is no longer the one its text was said over.
 
 ### 2.6 Plugins and distribution
 
@@ -530,8 +530,10 @@ them is never complete. The limits are listed once, in `doc/formal-models.md` ("
 ### 4.4 Shell edits and overlays
 
 Agents edit through tools that write to disk, so disk wins over any stale buffer. An open-buffer
-overlay (from `didOpen`/`didChange`) applies only while its content is newer than the disk mtime
-seen when it arrived; a later disk write replaces it. Overlays belong to the connection that
+overlay (from `didOpen`/`didChange`) applies only while the file's mtime is the one seen when the
+client said that text; any other mtime, an older one too (`mv`, `cp -p`, a clock set back), is a later
+disk write and replaces it. `jfl lsp` looks when the client's message reaches it and sends the mtime with the
+text (LSP-16), also to a daemon that gets it later: at its start, or after a restart. Overlays belong to the connection that
 opened them and die with it (§5.2).
 
 ### 4.5 Generations and the coherence contract

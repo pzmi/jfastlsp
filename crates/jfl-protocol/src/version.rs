@@ -31,9 +31,10 @@ pub struct Version {
 ///   release (LSP-02 to LSP-04, LSP-07), each documented as additive where it is declared.
 /// - 1.1 (IDX-27): `type` read as [`SymbolFilter::Type`](crate::messages::SymbolFilter).
 /// - 1.2 (LSP-11): [`ReferenceSummary::reasons`](crate::messages::ReferenceSummary::reasons).
+/// - 1.3 (LSP-16): [`DidOpenParams::disk`](crate::messages::DidOpenParams::disk) and `DidChangeParams`'.
 ///
 /// Pinned by: `tests/compat.rs::should_decode_the_messages_of_protocol_1_0_when_this_build_speaks_a_newer_minor`.
-pub const PROTOCOL_VERSION: Version = Version { major: 1, minor: 2 };
+pub const PROTOCOL_VERSION: Version = Version { major: 1, minor: 3 };
 
 /// The `schema_version` of every result a carrier prints (`--json`, plan §2.4): the envelope,
 /// hover, symbols, diagnostics, status and sync. A reason's words (`why`, `incomplete_because`)

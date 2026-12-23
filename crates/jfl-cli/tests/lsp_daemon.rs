@@ -187,6 +187,37 @@ fn should_answer_from_the_disk_when_it_was_written_after_the_open_document() {
 }
 
 #[test]
+fn should_answer_from_the_disk_when_the_daemon_was_killed_after_a_shell_wrote_an_open_document() {
+    // given: a document opened with the disk's own text, and answered for
+    let world = World::new();
+    let mut lsp = live(&world);
+    lsp.send(&initialize()).unwrap();
+    assert_eq!(lsp.next(DEADLINE).unwrap()["id"], 1);
+    lsp.send(&open(&world, 1, MAIN_TEXT)).unwrap();
+    lsp.send(&tick(&world, 2, 12)).unwrap();
+    let before = lsp.next(DEADLINE).unwrap();
+
+    // when: a shell adds a line, the daemon is killed, and the client asks where the name is now
+    let text = format!("// another line\n{MAIN_TEXT}");
+    let repo = Repo::open(&world.root);
+    repo.write("src/demo/Main.java", text.as_bytes()).unwrap();
+    let pid = jfl_composition::daemon::running_pid(&world.state(), PROBE).unwrap();
+    assert!(jfl_testkit::signal::send(pid, "KILL"));
+    wait_until(DEADLINE, "the killed daemon to stop answering", || {
+        jfl_composition::daemon::running_pid(&world.state(), PROBE).is_none()
+    })
+    .unwrap();
+    lsp.send(&tick(&world, 3, 13)).unwrap();
+    let after = lsp.next(DEADLINE).unwrap();
+    shutdown_and_exit(&mut lsp, 4);
+
+    // then: the new daemon gets the old text with what the disk was then, so the disk wins
+    assert_eq!(before["result"], tick_declared(&world, 0), "{before}");
+    assert_eq!(after["result"], tick_declared(&world, 1), "{after}");
+    assert_eq!(lsp.finish(DEADLINE).unwrap(), Some(0));
+}
+
+#[test]
 fn should_answer_for_the_name_asked_about_when_a_line_was_added_above_it_on_the_disk_alone() {
     // given: a document opened with the disk's own text, and answered for
     let world = World::new();

@@ -790,6 +790,15 @@ impl<'de> Deserialize<'de> for StopParams {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct StopResult {}
 
+/// What a document's file was like on disk when its client said a text, so that the daemon can tell
+/// whether the disk was written since (plan §4.4). Only ever compared for equality.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct DiskSeen {
+    /// Its modification time in nanoseconds since the Unix epoch; left out when there was no file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mtime_ns: Option<i64>,
+}
+
 /// `jfl/didOpen` params.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DidOpenParams {
@@ -799,6 +808,12 @@ pub struct DidOpenParams {
     pub version: i32,
     /// Its full text.
     pub text: String,
+    /// The file as it was when the client said this text. Additive (protocol 1.3): a daemon that is
+    /// not told looks at the file when the message arrives, which may be after a later write.
+    ///
+    /// Pinned by: `tests/compat.rs::should_read_documents_without_the_disk_seen_when_a_proxy_of_1_2_sends_them`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disk: Option<DiskSeen>,
 }
 
 /// One edit: a range replaced by `text`, or the whole text when `range` is `null`.
@@ -822,6 +837,9 @@ pub struct DidChangeParams {
     pub position_encoding: PositionEncoding,
     /// The edits, applied in order.
     pub changes: Vec<ContentChange>,
+    /// As [`DidOpenParams::disk`], for the text after the edits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disk: Option<DiskSeen>,
 }
 
 /// `jfl/didClose` params.

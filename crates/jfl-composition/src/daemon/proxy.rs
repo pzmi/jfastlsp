@@ -41,11 +41,13 @@ use jfl_domain::{FileUri, PositionEncoding};
 use jfl_protocol::codec;
 use jfl_protocol::messages::{
     ClientInfo, ClientKind, ContentChange, DidChange, DidChangeParams, DidClose, DidCloseParams,
-    DidOpen, DidOpenParams, Handshake, HandshakeParams, Method, PublishDiagnostics,
+    DidOpen, DidOpenParams, DiskSeen, Handshake, HandshakeParams, Method, PublishDiagnostics,
     PublishDiagnosticsParams, Stop, StopParams, WatchDiagnostics, WatchDiagnosticsParams,
 };
 use jfl_protocol::rpc::{ErrorCode, Outcome, RequestId, Response};
 use jfl_protocol::{DocumentUri, PROTOCOL_VERSION, Version};
+
+use super::disk;
 
 /// The proxy's phase: the model's proxy phases.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,10 +150,28 @@ pub enum ProxyError {
     Io(#[from] io::Error),
 }
 
+/// A document's text as the client said it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Doc {
-    version: i32,
-    text: String,
+pub struct Said {
+    /// The client's version.
+    pub version: i32,
+    /// The whole text.
+    pub text: String,
+    /// The file then ([`super::disk`]), sent with the text however late that is.
+    pub disk: DiskSeen,
+}
+
+impl Said {
+    /// `text`, said now of `uri`.
+    #[must_use]
+    pub fn now(uri: &DocumentUri, version: i32, text: String) -> Self {
+        let disk = disk::seen(uri.file());
+        Self {
+            version,
+            text,
+            disk,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -172,7 +192,7 @@ pub struct Proxy<L> {
     conn: Option<ClientConn>,
     hello: Option<RequestId>,
     serial: u64,
-    docs: BTreeMap<DocumentUri, Doc>,
+    docs: BTreeMap<DocumentUri, Said>,
     want: Option<Want>,
     /// Declared before `spawn_lock`, so a proxy dropped rather than quit unlinks its notify
     /// socket before it lets the lock go, as [`Proxy::quit`] does.
@@ -646,6 +666,7 @@ impl<L: Launcher> Proxy<L> {
                     uri: uri.clone(),
                     version: doc.version,
                     text: doc.text.clone(),
+                    disk: Some(doc.disk),
                 }))
                 .map_err(|e| ProxyError::Protocol(e.to_string()))?,
             );
@@ -753,15 +774,22 @@ impl<L: Launcher> Proxy<L> {
         Ok(response)
     }
 
-    /// The client opens a document; a ready proxy forwards it (whether it did is returned).
+    /// The client opens a document now: [`Self::opened`].
     pub fn did_open(&mut self, uri: DocumentUri, version: i32, text: String) -> bool {
+        let said = Said::now(&uri, version, text);
+        self.opened(uri, said)
+    }
+
+    /// The client opened a document; a ready proxy forwards it (whether it did is returned).
+    pub fn opened(&mut self, uri: DocumentUri, said: Said) -> bool {
         let body = codec::encode(&codec::notification::<DidOpen>(DidOpenParams {
             uri: uri.clone(),
-            version,
-            text: text.clone(),
+            version: said.version,
+            text: said.text.clone(),
+            disk: Some(said.disk),
         }))
         .unwrap_or_default();
-        self.docs.insert(uri.clone(), Doc { version, text });
+        self.docs.insert(uri.clone(), said);
         self.forward(&uri, &body)
     }
 
@@ -782,24 +810,31 @@ impl<L: Launcher> Proxy<L> {
         sent
     }
 
-    /// The client changed a document to `text` (the whole text: the LSP proxy applies a client's
-    /// ranged edits itself); a ready proxy forwards it as one full-text change (whether it did is
-    /// returned). A document not open is opened, so a re-send carries it either way.
+    /// The client changes a document to `text` now: [`Self::changed`].
     pub fn did_change(&mut self, uri: DocumentUri, version: i32, text: String) -> bool {
+        let said = Said::now(&uri, version, text);
+        self.changed(uri, said)
+    }
+
+    /// The client changed a document to another text (the whole text: the LSP proxy applies a
+    /// client's ranged edits itself); a ready proxy forwards it as one full-text change (whether it did is
+    /// returned). A document not open is opened, so a re-send carries it either way.
+    pub fn changed(&mut self, uri: DocumentUri, said: Said) -> bool {
         if !self.docs.contains_key(&uri) {
-            return self.did_open(uri, version, text);
+            return self.opened(uri, said);
         }
         let body = codec::encode(&codec::notification::<DidChange>(DidChangeParams {
             uri: uri.clone(),
-            version,
+            version: said.version,
             position_encoding: jfl_domain::PositionEncoding::Utf16,
             changes: vec![ContentChange {
                 range: None,
-                text: text.clone(),
+                text: said.text.clone(),
             }],
+            disk: Some(said.disk),
         }))
         .unwrap_or_default();
-        self.docs.insert(uri.clone(), Doc { version, text });
+        self.docs.insert(uri.clone(), said);
         self.forward(&uri, &body)
     }
 

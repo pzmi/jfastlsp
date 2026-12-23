@@ -24,6 +24,7 @@ use std::pin::Pin;
 
 use jfl_adapter_ipc::Call;
 use jfl_protocol::codec;
+use jfl_protocol::messages::DiskSeen;
 use jfl_protocol::messages::{
     DaemonStatus, Method, REQUEST_METHODS, ServerInfo, Status, StatusParams, StatusResult,
 };
@@ -38,9 +39,9 @@ pub struct Overlay {
     pub version: i32,
     /// The text after the last full-text change.
     pub text: String,
-    /// The file's modification time on disk when this text arrived (`None`: no file, or no
-    /// time): a disk write after it replaces the overlay (plan §4.4, disk wins).
-    pub disk: Option<std::time::SystemTime>,
+    /// The file when the client said this text ([`super::disk`]): once it is another, the disk was
+    /// written since and wins over the overlay (plan §4.4).
+    pub disk: DiskSeen,
 }
 
 /// What a request's handler sees of the daemon and the request's connection.

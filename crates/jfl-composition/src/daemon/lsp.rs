@@ -116,7 +116,7 @@ use jfl_protocol::rpc::{ErrorCode, Outcome};
 use jfl_protocol::{DocumentUri, WireEnvelope};
 
 use super::ProcessLauncher;
-use super::proxy::{Budget, Proxy, ProxyError};
+use super::proxy::{Budget, Proxy, ProxyError, Said};
 
 /// Items waiting for the link: a client that sends faster than the daemon answers is held back
 /// (the main loop waits to queue), never buffered without bound.
@@ -249,10 +249,10 @@ impl Failure {
 
 /// The daemon as the link drives it: the proxy ([`ProxyDaemon`]), or a test's stand-in.
 pub trait Daemon {
-    /// The client opened `uri` (or reopened it) with `text`.
-    fn open(&mut self, uri: DocumentUri, version: i32, text: String);
-    /// The client's document `uri` is now `text`.
-    fn change(&mut self, uri: DocumentUri, version: i32, text: String);
+    /// The client opened `uri` (or reopened it).
+    fn open(&mut self, uri: DocumentUri, said: Said);
+    /// The client's document `uri` has another text.
+    fn change(&mut self, uri: DocumentUri, said: Said);
     /// The client closed `uri`, or it parted from the client's text.
     fn close(&mut self, uri: &DocumentUri);
     /// The daemon's answer to `ask`, within `budget`.
@@ -278,9 +278,9 @@ pub trait Daemon {
 /// What the main loop hands the link, in the order the client sent it.
 pub enum Item {
     /// A document opened.
-    Open(DocumentUri, i32, String),
+    Open(DocumentUri, Said),
     /// A document's whole new text.
-    Change(DocumentUri, i32, String),
+    Change(DocumentUri, Said),
     /// A document closed.
     Close(DocumentUri),
     /// The client takes pushed diagnostics.
@@ -323,8 +323,8 @@ pub fn link<D: Daemon>(items: &Receiver<Item>, daemon: &mut D) {
 
 fn apply<D: Daemon>(item: Item, daemon: &mut D) {
     match item {
-        Item::Open(uri, version, text) => daemon.open(uri, version, text),
-        Item::Change(uri, version, text) => daemon.change(uri, version, text),
+        Item::Open(uri, said) => daemon.open(uri, said),
+        Item::Change(uri, said) => daemon.change(uri, said),
         Item::Close(uri) => daemon.close(&uri),
         Item::Watch(encoding, notifier) => daemon.watch(encoding, notifier),
         Item::Ask {
@@ -657,7 +657,8 @@ impl Session {
             Ok(doc) => {
                 self.docs.insert(file.clone(), doc);
                 self.parted.remove(&file);
-                self.send(Item::Open(uri, version, text));
+                let said = Said::now(&uri, version, text);
+                self.send(Item::Open(uri, said));
             }
             Err(_) => {
                 self.docs.remove(&file);
@@ -677,7 +678,8 @@ impl Session {
         };
         match doc.apply(version, changes, self.encoding) {
             Ok(()) => {
-                let item = Item::Change(doc.uri.clone(), version, doc.text().to_owned());
+                let said = Said::now(&doc.uri, version, doc.text().to_owned());
+                let item = Item::Change(doc.uri.clone(), said);
                 self.send(item);
             }
             Err(_) => {
@@ -802,7 +804,7 @@ pub struct ProxyDaemon {
     program: PathBuf,
     name: String,
     proxy: Option<Proxy<ProcessLauncher>>,
-    docs: BTreeMap<DocumentUri, (i32, String)>,
+    docs: BTreeMap<DocumentUri, Said>,
     /// Pushed diagnostics: their encoding and the session's notifier.
     watch: Option<(PositionEncoding, Notifier)>,
     bell: Option<Bell>,
@@ -894,8 +896,8 @@ impl ProxyDaemon {
             if let Some((encoding, _)) = &self.watch {
                 proxy = proxy.with_diagnostics(*encoding);
             }
-            for (uri, (version, text)) in &self.docs {
-                proxy.did_open(uri.clone(), *version, text.clone());
+            for (uri, said) in &self.docs {
+                proxy.opened(uri.clone(), said.clone());
             }
             self.proxy = Some(proxy);
         }
@@ -906,18 +908,18 @@ impl ProxyDaemon {
 }
 
 impl Daemon for ProxyDaemon {
-    fn open(&mut self, uri: DocumentUri, version: i32, text: String) {
-        self.docs.insert(uri.clone(), (version, text.clone()));
+    fn open(&mut self, uri: DocumentUri, said: Said) {
+        self.docs.insert(uri.clone(), said.clone());
         if let Some(proxy) = &mut self.proxy {
-            proxy.did_open(uri, version, text);
+            proxy.opened(uri, said);
         }
         self.attach();
     }
 
-    fn change(&mut self, uri: DocumentUri, version: i32, text: String) {
-        self.docs.insert(uri.clone(), (version, text.clone()));
+    fn change(&mut self, uri: DocumentUri, said: Said) {
+        self.docs.insert(uri.clone(), said.clone());
         if let Some(proxy) = &mut self.proxy {
-            proxy.did_change(uri, version, text);
+            proxy.changed(uri, said);
         }
     }
 
@@ -1252,8 +1254,8 @@ mod tests {
     struct Counting(u32);
 
     impl Daemon for Counting {
-        fn open(&mut self, _: DocumentUri, _: i32, _: String) {}
-        fn change(&mut self, _: DocumentUri, _: i32, _: String) {}
+        fn open(&mut self, _: DocumentUri, _: Said) {}
+        fn change(&mut self, _: DocumentUri, _: Said) {}
         fn close(&mut self, _: &DocumentUri) {}
         fn ask(&mut self, _: Ask, _: Duration) -> Result<Answer, Failure> {
             self.0 = self.0.saturating_add(1);

@@ -54,7 +54,10 @@ use jfl_protocol::rpc::{ErrorCode, ErrorObject, Outcome, RequestId, Response};
 use jfl_protocol::{DocumentUri, PROTOCOL_VERSION};
 use tokio::sync::mpsc;
 
-use super::diagnostics::{COMPILED_QUEUE, Change, Compiled, Diagnostics, Outgoing, PoolRunner};
+use super::diagnostics::{
+    COMPILED_QUEUE, Change, Compiled, Diagnostics, Outgoing, PoolRunner, Said,
+};
+use super::disk;
 use super::service::{Context, Overlay, Service, error_body, result_body};
 
 /// Where a daemon lives.
@@ -653,22 +656,13 @@ impl Host {
                 conn,
                 encoding,
                 state.applied,
-                state
-                    .overlays
-                    .iter()
-                    .map(|(uri, o)| (uri, o.version, o.text.as_str())),
+                state.overlays.iter().map(|(uri, o)| (uri, said(uri, o))),
             ),
             Noted::Document(uri, kind) => {
                 let overlay = state.overlays.get(&uri);
                 let change = match (kind, overlay) {
-                    (DocNote::Open, Some(o)) => Change::Open {
-                        version: o.version,
-                        text: &o.text,
-                    },
-                    (DocNote::Change, Some(o)) => Change::Edit {
-                        version: o.version,
-                        text: &o.text,
-                    },
+                    (DocNote::Open, Some(o)) => Change::Open(said(&uri, o)),
+                    (DocNote::Change, Some(o)) => Change::Edit(said(&uri, o)),
                     (DocNote::Close, _) => Change::Close,
                     (DocNote::Open | DocNote::Change, None) => return Vec::new(),
                 };
@@ -890,11 +884,13 @@ fn remove(path: &SocketPath) -> Result<(), HostError> {
     }
 }
 
-/// The modification time of `uri`'s file now: one stat, when an overlay's text arrives.
-fn disk_time(uri: &jfl_protocol::DocumentUri) -> Option<std::time::SystemTime> {
-    fs::metadata(uri.file().path())
-        .and_then(|m| m.modified())
-        .ok()
+/// `overlay` as the diagnostics take it.
+fn said<'a>(uri: &DocumentUri, overlay: &'a Overlay) -> Said<'a> {
+    Said {
+        version: overlay.version,
+        text: &overlay.text,
+        overtaken: disk::seen(uri.file()) != overlay.disk,
+    }
 }
 
 /// Which document notification was applied.
@@ -922,7 +918,7 @@ fn note_into(state: &mut Conn, note: Note) -> Noted {
     match note.method.as_str() {
         DidOpen::NAME => {
             if let Ok(params) = codec::payload_from_value::<DidOpenParams>(note.params) {
-                let disk = disk_time(&params.uri);
+                let disk = params.disk.unwrap_or_else(|| disk::seen(params.uri.file()));
                 state.overlays.insert(
                     params.uri.clone(),
                     Overlay {
@@ -944,7 +940,7 @@ fn note_into(state: &mut Conn, note: Note) -> Noted {
                 // copy and sends the whole text (LSP-02).
                 if let Some(full) = params.changes.into_iter().rev().find(|c| c.range.is_none()) {
                     overlay.text = full.text;
-                    overlay.disk = disk_time(&params.uri);
+                    overlay.disk = params.disk.unwrap_or_else(|| disk::seen(params.uri.file()));
                 }
                 return Noted::Document(params.uri, DocNote::Change);
             }

@@ -17,7 +17,7 @@ use jfl_protocol::envelope::{Operation, Query, WireLocation, WireRange, WireTarg
 use jfl_protocol::messages::{
     self, CallDirection, CallsParams, Cancel, CancelParams, ClientInfo, ClientKind, ContentChange,
     DaemonStatus, DiagnosticSource, Diagnostics, DiagnosticsParams, DiagnosticsResult, DidChange,
-    DidChangeParams, DidClose, DidCloseParams, DidOpen, DidOpenParams, DocumentSymbols,
+    DidChangeParams, DidClose, DidCloseParams, DidOpen, DidOpenParams, DiskSeen, DocumentSymbols,
     DocumentSymbolsParams, DocumentSymbolsResult, Handshake, HandshakeParams, HandshakeResult,
     Hover, HoverResult, NOTIFICATION_METHODS, PositionParams, PublishDiagnostics,
     PublishDiagnosticsParams, REQUEST_METHODS, ReferenceSummary, References, ReferencesParams,
@@ -826,6 +826,7 @@ fn should_match_the_golden_when_document_sync_and_cancellation_are_encoded() {
                 text: "package com.acme;\n".into(),
             },
         ],
+        disk: Some(DiskSeen::default()),
     };
 
     // when
@@ -836,6 +837,9 @@ fn should_match_the_golden_when_document_sync_and_cancellation_are_encoded() {
                 uri: uri(BILL),
                 version: 1,
                 text: "package com.acme;\n\nclass Billing {}\n".into(),
+                disk: Some(DiskSeen {
+                    mtime_ns: Some(1_766_500_000_123_456_789),
+                }),
             },
         ),
         notification_case::<DidChange>("jfl.didChange.notification", change),

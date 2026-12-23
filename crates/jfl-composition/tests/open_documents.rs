@@ -126,9 +126,15 @@ mod session {
         Type,
         /// Closed; the next question opens it again.
         Close,
+        /// Another file of an older time moved into its place by a shell.
+        ShellMove,
+        /// Opened again, then written by a shell before any question.
+        OpenThenShell,
+        /// The daemon killed.
+        Kill,
     }
 
-    const STEPS: [Step; 8] = [
+    const STEPS: [Step; 11] = [
         Step::Ask,
         Step::Shell,
         Step::Shell,
@@ -137,6 +143,9 @@ mod session {
         Step::Edit,
         Step::Type,
         Step::Close,
+        Step::ShellMove,
+        Step::OpenThenShell,
+        Step::Kill,
     ];
 
     #[derive(Debug, Default)]
@@ -160,6 +169,7 @@ mod session {
     pub(crate) struct Session {
         lsp: Live,
         root: PathBuf,
+        state: PathBuf,
         files: Vec<File>,
         id: u32,
         done: Vec<String>,
@@ -182,6 +192,7 @@ mod session {
             let mut session = Self {
                 lsp,
                 root: world.root.join("open"),
+                state: world.state(),
                 files: vec![File::default(); CLASSES.len()],
                 id: 0,
                 done: Vec::new(),
@@ -241,6 +252,38 @@ mod session {
             self.files[class].typed = false;
         }
 
+        /// `mv` of a file last written up to a day ago.
+        fn move_into_place(&mut self, rng: &mut Rng, class: usize, text: String) {
+            let from = self.root.join("moved.txt");
+            std::fs::write(&from, &text).unwrap();
+            let age = Duration::from_millis(u64::try_from(rng.below(86_400_000)).unwrap());
+            let file = std::fs::File::options().write(true).open(&from).unwrap();
+            file.set_modified(SystemTime::now().checked_sub(age).unwrap())
+                .unwrap();
+            std::fs::rename(&from, self.path(class)).unwrap();
+            self.files[class].disk = text;
+            self.files[class].typed = false;
+        }
+
+        fn close(&mut self, class: usize) {
+            if self.files[class].open.take().is_some() {
+                let params = json!({"textDocument": {"uri": self.uri(class)}});
+                self.say("textDocument/didClose", &params);
+                self.files[class].typed = false;
+            }
+        }
+
+        fn kill(&mut self) {
+            let running = || jfl_composition::daemon::running_pid(&self.state, DEADLINE);
+            if let Some(pid) = running() {
+                assert!(jfl_testkit::signal::send(pid, "KILL"));
+                wait_until(DEADLINE, "the killed daemon to be gone", || {
+                    running().is_none()
+                })
+                .unwrap();
+            }
+        }
+
         fn tell(&mut self, class: usize, text: String) {
             let version = self.files[class]
                 .open
@@ -294,13 +337,21 @@ mod session {
                         self.tell(class, text);
                     }
                 }
-                Step::Close => {
-                    if self.files[class].open.take().is_some() {
-                        let params = json!({"textDocument": {"uri": self.uri(class)}});
-                        self.say("textDocument/didClose", &params);
-                        self.files[class].typed = false;
-                    }
+                Step::Close => self.close(class),
+                Step::ShellMove => {
+                    let text = text(rng, class);
+                    self.move_into_place(rng, class, text);
                 }
+                Step::OpenThenShell => {
+                    self.close(class);
+                    self.tell(class, self.files[class].disk.clone());
+                    // The session's own refusal: it has read the message before the write.
+                    let refused = self.call("jfl/none", &json!({}));
+                    assert_eq!(refused["error"]["code"], -32601, "{refused}");
+                    let text = text(rng, class);
+                    self.write(class, text);
+                }
+                Step::Kill => self.kill(),
             }
             if self.files[class].open.is_none() {
                 self.tell(class, self.files[class].disk.clone());

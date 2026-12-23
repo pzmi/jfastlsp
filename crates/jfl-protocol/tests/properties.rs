@@ -14,7 +14,7 @@ use jfl_protocol::codec::{self, decode_notification, decode_response, notificati
 use jfl_protocol::envelope::{Operation, Query, WireRange};
 use jfl_protocol::frame::{FrameDecoder, FrameError, Oversized, encode_frame};
 use jfl_protocol::messages::{
-    ContentChange, Definition, DidChange, DidChangeParams, PositionParams, References,
+    ContentChange, Definition, DidChange, DidChangeParams, DiskSeen, PositionParams, References,
     ReferencesParams,
 };
 use jfl_protocol::{DocumentUri, Outcome, RequestId, Response, WireEnvelope};
@@ -429,6 +429,7 @@ proptest! {
                 .into_iter()
                 .map(|(range, text)| ContentChange { range: range.map(WireRange), text })
                 .collect(),
+            disk: exact_only.then_some(DiskSeen { mtime_ns: Some(i64::from(version)) }),
         });
 
         // when

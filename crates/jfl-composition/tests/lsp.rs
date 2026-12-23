@@ -16,6 +16,7 @@ mod given {
     use jfl_adapter_lsp::memory::{PipeReader, PipeWriter, pipe};
     use jfl_adapter_lsp::{Config, Ended, serve};
     use jfl_composition::daemon::lsp::{Answer, Ask, Daemon, Failure, LINK_QUEUE, Session, link};
+    use jfl_composition::daemon::proxy::Said;
     use jfl_protocol::frame::FrameDecoder;
     use jfl_protocol::{DocumentUri, WireEnvelope};
     use serde_json::{Value, json};
@@ -40,16 +41,20 @@ mod given {
     }
 
     impl Daemon for StandIn {
-        fn open(&mut self, uri: DocumentUri, version: i32, text: String) {
-            let _ = self
-                .heard
-                .send(Heard::Open(uri.as_str().to_owned(), version, text));
+        fn open(&mut self, uri: DocumentUri, said: Said) {
+            let _ = self.heard.send(Heard::Open(
+                uri.as_str().to_owned(),
+                said.version,
+                said.text,
+            ));
         }
 
-        fn change(&mut self, uri: DocumentUri, version: i32, text: String) {
-            let _ = self
-                .heard
-                .send(Heard::Change(uri.as_str().to_owned(), version, text));
+        fn change(&mut self, uri: DocumentUri, said: Said) {
+            let _ = self.heard.send(Heard::Change(
+                uri.as_str().to_owned(),
+                said.version,
+                said.text,
+            ));
         }
 
         fn close(&mut self, uri: &DocumentUri) {

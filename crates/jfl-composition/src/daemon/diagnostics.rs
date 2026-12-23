@@ -332,23 +332,25 @@ struct Watch {
     incarnation: u32,
 }
 
+/// A text of the client's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Said<'a> {
+    /// The client's version.
+    pub version: i32,
+    /// The text.
+    pub text: &'a str,
+    /// The file was written after the client said it ([`super::disk`]), so the disk's text is the
+    /// newer one though this one arrives now.
+    pub overtaken: bool,
+}
+
 /// What became of a document notification, for the coordinator.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Change<'a> {
-    /// Opened (or re-sent) at `version` with `text`.
-    Open {
-        /// The client's version.
-        version: i32,
-        /// The text.
-        text: &'a str,
-    },
-    /// The whole new text at `version`.
-    Edit {
-        /// The client's version.
-        version: i32,
-        /// The text.
-        text: &'a str,
-    },
+    /// Opened (or re-sent).
+    Open(Said<'a>),
+    /// Its whole new text.
+    Edit(Said<'a>),
     /// Closed.
     Close,
 }
@@ -410,7 +412,7 @@ impl Diagnostics {
         conn: ConnId,
         encoding: PositionEncoding,
         applied: u64,
-        open: impl IntoIterator<Item = (&'a DocumentUri, i32, &'a str)>,
+        open: impl IntoIterator<Item = (&'a DocumentUri, Said<'a>)>,
     ) -> Vec<Outgoing> {
         if let Some(watch) = self.watches.get_mut(&conn) {
             watch.encoding = encoding;
@@ -429,8 +431,8 @@ impl Diagnostics {
             },
         );
         let mut out = Vec::new();
-        for (uri, version, text) in open {
-            out.extend(self.document(conn, applied, uri, Change::Open { version, text }));
+        for (uri, said) in open {
+            out.extend(self.document(conn, applied, uri, Change::Open(said)));
         }
         out
     }
@@ -463,15 +465,17 @@ impl Diagnostics {
         let file = uri.file().clone();
         let mut out = Vec::new();
         match change {
-            Change::Open { version, text } | Change::Edit { version, text } => {
+            Change::Open(said) | Change::Edit(said) => {
                 if watch.coordinator.document(&file).is_none() {
                     let _new = watch.coordinator.track(file.clone(), []);
                 }
                 // The disk first, so an overlay that repeats it is the newer text.
-                if let Some(disk) = changed_disk(&file, &mut watch.stats) {
+                if !said.overtaken
+                    && let Some(disk) = changed_disk(&file, &mut watch.stats)
+                {
                     self.see(conn, &file, disk);
                 }
-                let text = Text::new(self.next_stamp(), text);
+                let (version, text) = (said.version, Text::new(self.next_stamp(), said.text));
                 let Some(watch) = self.watches.get_mut(&conn) else {
                     return out;
                 };
@@ -483,7 +487,12 @@ impl Diagnostics {
                 } else {
                     watch.coordinator.did_open(file.clone(), version, text)
                 };
-                watch.uris.insert(file, uri.clone());
+                watch.uris.insert(file.clone(), uri.clone());
+                if said.overtaken
+                    && let Some(disk) = read_disk(&file, &mut watch.stats)
+                {
+                    self.stamp_disk(conn, &file, disk);
+                }
             }
             Change::Close => {
                 if let Ok(closed) = watch.coordinator.did_close(file.clone()) {
@@ -514,9 +523,13 @@ impl Diagnostics {
             (Disk::Text(now), Some(seen)) => seen.content().as_ref() == now.as_str(),
             _ => false,
         };
-        if same {
-            return;
+        if !same {
+            self.stamp_disk(conn, file, disk);
         }
+    }
+
+    /// `disk` given to `conn`'s coordinator as the newest text of `file`.
+    fn stamp_disk(&mut self, conn: ConnId, file: &FileUri, disk: Disk) {
         let text = match disk {
             Disk::Text(now) => Some(Text::new(self.next_stamp(), now)),
             Disk::Absent => None,
@@ -732,6 +745,15 @@ mod tests {
         }
     }
 
+    /// A text said after the disk's last write.
+    fn said(version: i32, text: &str) -> Said<'_> {
+        Said {
+            version,
+            text,
+            overtaken: false,
+        }
+    }
+
     fn indexer() -> Indexers<()> {
         languages::indexers(()).unwrap()
     }
@@ -768,35 +790,11 @@ mod tests {
         let (mut d, works) = held();
         let indexer = indexer();
         let _ = d.watch(CONN, PositionEncoding::Utf16, 0, []);
-        let _ = d.document(
-            CONN,
-            1,
-            &doc,
-            Change::Open {
-                version: 1,
-                text: BROKEN,
-            },
-        );
-        let _ = d.document(
-            CONN,
-            2,
-            &doc,
-            Change::Edit {
-                version: 2,
-                text: FIXED,
-            },
-        );
+        let _ = d.document(CONN, 1, &doc, Change::Open(said(1, BROKEN)));
+        let _ = d.document(CONN, 2, &doc, Change::Edit(said(2, FIXED)));
         let first = works.try_recv().unwrap();
         let second = works.try_recv().unwrap();
-        let _ = d.document(
-            CONN,
-            3,
-            &doc,
-            Change::Edit {
-                version: 3,
-                text: BROKEN,
-            },
-        );
+        let _ = d.document(CONN, 3, &doc, Change::Edit(said(3, BROKEN)));
 
         // when: the second edit's compile answers first, then the first's
         let mut out = d.compiled(second.compile(&indexer));
@@ -821,15 +819,7 @@ mod tests {
         let doc = uri(dir.path(), "A.java");
         let (mut d, works) = held();
         let _ = d.watch(CONN, PositionEncoding::Utf16, 0, []);
-        let _ = d.document(
-            CONN,
-            1,
-            &doc,
-            Change::Open {
-                version: 1,
-                text: FIXED,
-            },
-        );
+        let _ = d.document(CONN, 1, &doc, Change::Open(said(1, FIXED)));
         let work = works.try_recv().unwrap();
 
         // when: the disk is broken again, differently, before the compile runs
@@ -859,15 +849,7 @@ mod tests {
         let (mut d, works) = held();
         let indexer = indexer();
         let _ = d.watch(CONN, PositionEncoding::Utf16, 0, []);
-        let _ = d.document(
-            CONN,
-            1,
-            &doc,
-            Change::Open {
-                version: 1,
-                text: FIXED,
-            },
-        );
+        let _ = d.document(CONN, 1, &doc, Change::Open(said(1, FIXED)));
         let first = d.compiled(works.try_recv().unwrap().compile(&indexer));
 
         // when: a shell edit of the same length in the same timestamp tick (its mtime set back),
@@ -897,6 +879,38 @@ mod tests {
     }
 
     #[test]
+    fn should_publish_the_disk_when_the_text_arrives_after_a_write_that_overtook_it() {
+        // given: a broken file whose text this connection has seen already
+        let dir = Scratch::new();
+        std::fs::write(dir.path().join("A.java"), BROKEN).unwrap();
+        let doc = uri(dir.path(), "A.java");
+        let (mut d, works) = held();
+        let indexer = indexer();
+        let _ = d.watch(CONN, PositionEncoding::Utf16, 0, []);
+        let _ = d.document(CONN, 1, &doc, Change::Open(said(1, FIXED)));
+        let _ = works.try_recv().unwrap();
+
+        // when: a text the client said before that write arrives, as a change and as a re-send
+        let mut published_of = Vec::new();
+        let late = |version| Said {
+            overtaken: true,
+            ..said(version, FIXED)
+        };
+        for (applied, change) in [(2, Change::Edit(late(2))), (3, Change::Open(late(2)))] {
+            let _ = d.document(CONN, applied, &doc, change);
+            let out = d.compiled(works.try_recv().unwrap().compile(&indexer));
+            published_of.extend(published(&out));
+        }
+
+        // then: the disk's error, with no version, since it is no text of the client's
+        assert_eq!(published_of.len(), 2);
+        for one in published_of {
+            assert_eq!(one.version, None);
+            assert_eq!(one.diagnostics.len(), 1);
+        }
+    }
+
+    #[test]
     fn should_publish_with_the_client_version_when_a_document_is_re_sent() {
         // given: a new connection (a restarted daemon) the proxy re-sends a document to
         let dir = Scratch::new();
@@ -905,15 +919,7 @@ mod tests {
         let _ = d.watch(CONN, PositionEncoding::Utf16, 0, []);
 
         // when
-        let _ = d.document(
-            CONN,
-            1,
-            &doc,
-            Change::Open {
-                version: 7,
-                text: BROKEN,
-            },
-        );
+        let _ = d.document(CONN, 1, &doc, Change::Open(said(7, BROKEN)));
         let out = d.compiled(works.try_recv().unwrap().compile(&indexer()));
 
         // then: obligation 11, never renumbered
@@ -927,15 +933,7 @@ mod tests {
         let doc = uri(dir.path(), "A.java");
         let (mut d, works) = held();
         let _ = d.watch(CONN, PositionEncoding::Utf8, 0, []);
-        let _ = d.document(
-            CONN,
-            1,
-            &doc,
-            Change::Open {
-                version: 1,
-                text: BROKEN,
-            },
-        );
+        let _ = d.document(CONN, 1, &doc, Change::Open(said(1, BROKEN)));
         let running = works.try_recv().unwrap();
 
         // when
@@ -961,15 +959,7 @@ mod tests {
         let indexer = indexer();
         let _ = d.watch(CONN, PositionEncoding::Utf16, 0, []);
         for (seq, doc) in [(1, &kotlin), (2, &java)] {
-            let _ = d.document(
-                CONN,
-                seq,
-                doc,
-                Change::Open {
-                    version: 1,
-                    text: BROKEN,
-                },
-            );
+            let _ = d.document(CONN, seq, doc, Change::Open(said(1, BROKEN)));
         }
 
         // when

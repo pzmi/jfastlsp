@@ -96,6 +96,7 @@ use jfl_protocol::messages::{
 use jfl_protocol::rpc::ErrorCode;
 use jfl_protocol::{DocumentUri, SCHEMA_VERSION, WireEnvelope};
 
+use super::disk;
 use super::ports::{SystemClock, TokioPool};
 use super::service::{Context, Overlay, Service, Working, error_body, result_body, unwired};
 use super::spelling::OpenDocuments;
@@ -786,7 +787,7 @@ fn hit_files(envelope: &Envelope) -> BTreeSet<&FileUri> {
 }
 
 /// Whether the client's open document `file` holds another text than the file on disk, and the
-/// disk was not written after that text arrived (plan §4.4: then the disk wins).
+/// disk was not written since the client said that text (plan §4.4: then the disk wins).
 fn overlay_differs(open: &OpenDocuments<'_, Overlay>, file: &FileUri) -> bool {
     let Some(overlay) = open.get(file) else {
         return false;
@@ -796,21 +797,13 @@ fn overlay_differs(open: &OpenDocuments<'_, Overlay>, file: &FileUri) -> bool {
         // No file: the buffer is the only text, and the index holds none of it.
         return true;
     };
-    if disk_written_after(&meta, overlay) {
+    if disk::of(&meta) != overlay.disk {
         return false;
     }
     let limit = u64::try_from(MAX_SOURCE_BYTES.saturating_add(4)).unwrap_or(u64::MAX);
     let mut bytes = Vec::new();
     let read = File::open(path).and_then(|file| file.take(limit).read_to_end(&mut bytes));
     read.is_err() || strip_bom(&bytes) != overlay.text.as_bytes()
-}
-
-fn disk_written_after(meta: &std::fs::Metadata, overlay: &Overlay) -> bool {
-    match (meta.modified().ok(), overlay.disk) {
-        (Some(now), Some(then)) => now > then,
-        (Some(_), None) => true,
-        (None, _) => false,
-    }
 }
 
 #[cfg(test)]

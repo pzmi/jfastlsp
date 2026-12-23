@@ -1426,7 +1426,13 @@ the job's recorded input and never reads the disk
 Obligation 11 holds end to end: the proxy re-sends a document at the client's version and the
 daemon passes it on (`crates/jfl-composition/tests/pushed_diagnostics.rs::should_publish_at_the_clients_version_when_a_restarted_daemon_gets_the_document_again`).
 The stamps that order an overlay against the disk are a counter, one per observation, never mtimes
-(two writes in one clock tick cannot tie), and the disk is compared by content. One step the
+(two writes in one clock tick cannot tie), and the disk is compared by content. The counter follows
+the order of arrival, and the model's texts the order of writing: a text the client said before the
+disk's last write can arrive after it (it waited for the daemon, or is sent again to another one).
+The overlay carries the file's mtime from when it was said, and one that is no longer the file's is
+stamped before the disk (LSP-16). That is the model's `didOpen`, `diskWrite` and `noticeDisk` in one step of the
+shell, so the model is unchanged. Pinned by
+`daemon::diagnostics::tests::should_publish_the_disk_when_the_text_arrives_after_a_write_that_overtook_it`. One step the
 model does not have: a publication can race a newer change of the client's on its way, so it
 carries the connection's count of document notifications when its compile took its inputs, and
 the proxy drops it when it has sent a newer notification of that document since
