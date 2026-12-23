@@ -1403,20 +1403,20 @@ fn should_refuse_a_hit_in_a_modified_document_when_a_link_leads_from_another_wor
     assert!(content_modified(&outcome), "{outcome:?}");
 }
 
-#[test]
-fn should_answer_a_request_between_the_slices_of_a_settle_when_the_view_is_large() {
-    // given: a worktree of more files than an open reads whole: the request's own package (two
-    // files) and 1,100 files elsewhere, which the open defers and the settle reads in slices of
-    // `SETTLE_SLICE` (512): three slices, so three generations after the open's
-    use jfl_composition::daemon::views::SETTLE_SLICE;
-    use jfl_protocol::messages::{Definition, PositionParams};
-    let daemons = Daemons::new();
-    let root = daemons.root().join("wt");
-    let main = b"package a;\nclass Main { Other other; }\n".to_vec();
-    let other = b"package a;\nclass Other {}\n".to_vec();
+/// A worktree at `root` of more files than an open reads whole: two in the package of the position
+/// returned, a declaration's own name (exact, so only the view can make its answer incomplete), and
+/// 1,100 elsewhere, which the open defers.
+#[cfg(test)]
+fn wide(root: &std::path::Path) -> jfl_protocol::messages::PositionParams {
     let mut files: Vec<(String, Vec<u8>)> = vec![
-        ("a/Main.java".to_owned(), main),
-        ("a/Other.java".to_owned(), other),
+        (
+            "a/Main.java".to_owned(),
+            b"package a;\nclass Main { Other other; }\n".to_vec(),
+        ),
+        (
+            "a/Other.java".to_owned(),
+            b"package a;\nclass Other {}\n".to_vec(),
+        ),
     ];
     for n in 0..1100 {
         files.push((
@@ -1428,8 +1428,8 @@ fn should_answer_a_request_between_the_slices_of_a_settle_when_the_view_is_large
         .iter()
         .map(|(p, b)| (p.as_str(), b.as_slice()))
         .collect();
-    jfl_testkit::fixtures::git::Repo::init(&root, &borrowed).unwrap();
-    let at = PositionParams {
+    jfl_testkit::fixtures::git::Repo::init(root, &borrowed).unwrap();
+    jfl_protocol::messages::PositionParams {
         uri: DocumentUri::from(
             jfl_domain::FileUri::from_path(&root.join("a/Main.java").to_string_lossy()).unwrap(),
         ),
@@ -1437,7 +1437,63 @@ fn should_answer_a_request_between_the_slices_of_a_settle_when_the_view_is_large
         col: 6,
         position_encoding: jfl_domain::PositionEncoding::Utf16,
         clamp: false,
-    };
+    }
+}
+
+#[test]
+fn should_index_the_view_when_a_question_is_always_waiting() {
+    // given: a worktree whose open leaves three slices to the settle, and a client that has always
+    // sent the next questions before it reads an answer
+    use jfl_protocol::codec;
+    use jfl_protocol::messages::Definition;
+    use jfl_protocol::rpc::RequestId;
+    let daemons = Daemons::new();
+    let at = wide(&daemons.root().join("wt"));
+    let mut proxy = daemons.proxy("starts", None);
+    let _status = proxy
+        .call::<Status>(StatusParams { worktree: None }, BUDGET)
+        .unwrap();
+    let mut busy = jfl_adapter_ipc::ClientConn::connect(daemons.socket.path()).unwrap();
+    let ask = codec::request::<Definition>(RequestId::Number(1), at);
+    let ask = codec::encode(&ask).unwrap();
+    let next =
+        |busy: &mut jfl_adapter_ipc::ClientConn| match busy.recv(&mut frames::plenty()).unwrap() {
+            jfl_adapter_ipc::Received::Frame(body) => body,
+            jfl_adapter_ipc::Received::Eof => panic!("the daemon hung up"),
+        };
+    busy.send(&frames::hello("busy", 1), &mut frames::plenty())
+        .unwrap();
+    let _hello = next(&mut busy);
+    for _ in 0..16 {
+        busy.send(&ask, &mut frames::plenty()).unwrap();
+    }
+
+    // when
+    let first_whole = (0..5_000).position(|_| {
+        busy.send(&ask, &mut frames::plenty()).unwrap();
+        match codec::decode_response::<Definition>(&next(&mut busy))
+            .unwrap()
+            .outcome
+        {
+            Outcome::Result(found) => found.completeness.complete(),
+            Outcome::Error(e) => panic!("not answered: {e:?}"),
+        }
+    });
+
+    // then: the open's own answer was not, a later one is
+    assert!(first_whole.is_some_and(|n| n > 0), "{first_whole:?}");
+}
+
+#[test]
+fn should_answer_a_request_between_the_slices_of_a_settle_when_the_view_is_large() {
+    // given: a worktree of more files than an open reads whole: the request's own package (two
+    // files) and 1,100 files elsewhere, which the open defers and the settle reads in slices of
+    // `SETTLE_SLICE` (512): three slices, so three generations after the open's
+    use jfl_composition::daemon::views::SETTLE_SLICE;
+    use jfl_protocol::messages::Definition;
+    let daemons = Daemons::new();
+    let root = daemons.root().join("wt");
+    let at = wide(&root);
     let mut proxy = daemons.proxy("slices", None);
     let mut ask = || match proxy
         .call::<Definition>(at.clone(), BUDGET)

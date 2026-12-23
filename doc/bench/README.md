@@ -467,6 +467,27 @@ The `jfl lsp` probe, slice 512, three runs at load 4.6: first answer 193–220 m
 - **Large, projected** (elasticsearch, 33,850 files, about 9 s for the whole settle on four threads quiet): 66 slices of about 140 ms (its files are larger: 9.9 KB mean against 5.8), a request or SIGTERM waiting at most about one slice while no rescan is due. A slice's fixed cost no longer grows with the view (a publish copies one pointer per chunk of 64 to 128 entries, a few hundred on large, and walks only the touched entries), so the per-slice overhead stays at medium's, within noise.
 - **Quiet numbers are owed:** the slices here are about twice the quiet machine's (the 2.2 s quiet full index makes a 512-file slice about 120 ms).
 
+#### Several worktrees asked at once (IDX-56)
+
+Before, a slice was read only when no question waited, and always for the first view by path. With three or more agents asking
+without a pause a question always waits, so the views stayed as their opens left them. Now a slice follows a question
+answered, for the view asked about last, held back once questions have to wait for a second (then one every two seconds).
+
+Measured 2026-12-23 on the 4 vCPU Xeon @ 2.80 GHz VM, **not quiet** (another lane's gates and benches throughout, load 6.5 to 9.2), large
+elasticsearch, worktrees of one repository under `.claude/worktrees/`, on tmpfs, one `jfl lsp` client each over one cold daemon, asking definition and hover in turn with no
+pause; one run each:
+
+| worktrees | first right definition, before | after | every view whole, before | after | longest answer, before | after |
+|:--|--:|--:|--:|--:|--:|--:|
+| 1 | 11.5 s | 9.8 s | 58.4 s | 60.0 s | 2.1 s | 2.0 s |
+| 3 | 18.1, 64.6, 72.4 s | 14.9–15.9 s | 74.9 s | 50.7 s | 2.0 s | 3.0 s |
+| 9 | none in 400 s | 21–25 s | none in 400 s | 77.5 s | 5.9 s | 8.0 s |
+
+- **The longest answer is the ninth worktree's first one**, behind eight opens of about 0.7 s each; `jfl lsp` gives up at 8 s, which two of the nine met once in the run above. Four alternated
+  rounds of the first answers alone: the ninth came after 6.4 to 8.0 s before and 6.8 to 7.9 s after. With a slice after
+  every question and no bound it was 7.6 to 8.0 s, and seven of the nine clients had an error in the long run.
+- **A question alone waits as before:** one client leaves the queue empty, so the slices ran between its questions already.
+
 #### Rescans during a settle (IDX-09e)
 
 A rescan due while a settle has files left leaves them to the slices (the model's `reconcileStart` with its `leave`): it lists and stats the view, reads what changed elsewhere and the files waiting requests need, and publishes; the slices read the rest. Before, it read every deferred file in one build, in the settle's step or inline in the request that found it due. `just bench-views` ends with the triggers it can drive, on a scratch repository of the checkout's `.java` files with a linked agent worktree (`.claude/worktrees/bench`, the target layout, whose `HEAD` lives outside its root), each on a fresh service with an empty store after one slice: a commit in the worktree (no watcher event; the request's stat sees it and runs the rescan inline), a build file written (a hint naming no `.java` file, which the shell takes as it takes a `.git` change), and a `.java` file created and asked for (the request's part finds it unknown and escalates to a rescan). A lost watch and an overflow are not driven (the bench cannot make the kernel drop a watch or overflow its queue); they set the same rescan, and the component tests cover the path. A one-off probe (as IDX-09d's) drove the release `jfl lsp` on a copy of the same worktree: a definition opens the view, the trigger, definitions back to back for 1.5 s, then SIGTERM to the daemon, timed to its exit.

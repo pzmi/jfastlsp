@@ -306,6 +306,11 @@ the testkit's fakes, and `tests/views_machine.rs` runs the registry against a re
     incomplete (`completeAt` needs `dirty` empty), beside the coverage rule. A request takes
     the delivered files that are not deferred and the ones a waiting request needs (its own:
     `reconcilePart`'s guard), never the rest of the view.
+  - **When a slice comes, and of which view** (IDX-56), is the shell's: a step follows a question answered, of the
+    view asked about last. The model lets any enabled `reconcilePart` come at any time and orders no two views, so
+    each such order is among its runs, and it claims no liveness of views. The liveness it does claim, that a
+    waiting proxy is served (`daemon.qnt`'s `EventuallyServed`), takes each daemon move as finite and fair: a step is one
+    slice, run to its end, and at most one comes between two frames.
   - **A rescan during the settle** (IDX-09e): it delivers the deferred files the settle has not
     yet delivered and leaves every one of them the listing admits and no waiting request needs
     (`reconcileStart`'s `leave`), so it lists, stats and reads what changed elsewhere, and the

@@ -390,7 +390,9 @@ Internal deadlines sit well below the client's `requestTimeout`: 300 ms for defi
 2 s for references and symbols. At the deadline the daemon returns what it has, with
 `complete=false` and `incomplete_because: ["deadline"]`, never a hang. The server may start
 mid-task on the first `.java` touch, so index loading continues in the background after
-`initialize`, and early answers are partial and say so.
+`initialize`, and early answers are partial and say so. It also continues while questions keep coming: the
+daemon reads one slice of the view asked about last after a question it answered, but skips it once questions wait for a
+second, down to one slice every two seconds (IDX-56).
 
 ---
 

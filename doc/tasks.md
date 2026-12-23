@@ -134,6 +134,7 @@ CLI carrier), **SEM-07** (M4),
 | IDX-49 | A directory in the place of a file of its name is read (IDX-34's review) | IDX-39, LSP-06 | deep | S |  | any |
 | IDX-50 | A view with thousands of tracked files missing, or directories in their place (after M1; IDX-34's review) | IDX-34, IDX-49 | deep | S |  | any |
 | IDX-51 | Many hits on one long line of non-ASCII text (after M1; IDX-34's review) | IDX-34 | standard | S |  | any |
+| IDX-56 | Views are indexed while questions keep coming, the one asked about first (the first field test, 2026-12-23) | LSP-06 | deep | S |  | any |
 | IDX-48 | Narrower rules for AspectJ files and for constructors beside Groovy (after M1; IDX-34's plan) | IDX-34 | deep | M |  | any |
 | IDX-36 | Compact summaries in memory, one block each (the memory lane, with IDX-23) | IDX-23 | deep | M |  | IDX-13 |
 | IDX-37 | Flat name tables (the memory lane) | IDX-36 | deep | M |  | IDX-13, IDX-14 |
@@ -5036,6 +5037,24 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [ ] 4,000 directories in the place of tracked files cost hover no more than 4,000 missing files do, measured
   - [ ] the change fuzzer still finds no wrong `complete`
 - **Impact:** completeness and hover latency in sparse checkouts.
+
+#### IDX-56: Views are indexed while questions keep coming
+- **Depends on:** LSP-06. **Model:** deep. **Size:** S. **Parallel with:** any that leaves `daemon/run.rs` alone.
+- **Cites:** plan §2.7, §4, §5.2; ADR 0007, ADR 0031.
+- **Why:** the first field test, 2026-12-23. The serve loop took a slice of a settle only when nothing else was ready. With several agents
+  asking at once a question is always ready, so views stayed partly indexed for as long as they asked, and every
+  answer with them. When slices did run, they went to the first view by path, not to the one somebody waited for.
+- One step of the background work follows a question answered (never a notification or a new connection). The settle takes
+  the view asked about last. **The bound:** a question that had waited for a second is followed by no step, unless none has run for two.
+- **Weighed:** a step after every question with no bound (nine clients' first questions then pass `jfl lsp`'s 8 s); a loop of its own for the
+  settle (the service takes `&mut self`: IDX-44's step 2).
+- **Reuse considered:** `Service::background`, as it is.
+- **Accept:**
+  - [x] with a question always waiting, a view still becomes whole: `crates/jfl-composition/tests/daemon.rs::should_index_the_view_when_a_question_is_always_waiting`
+  - [x] the view asked about last first: `crates/jfl-application/tests/view_service.rs::should_read_a_slice_of_the_view_asked_about_last_when_two_have_deferred_files`
+  - [x] the wait it adds is bounded: `daemon::run::tests::should_hold_a_step_back_when_questions_wait_long_and_the_work_is_not_starved`
+  - [x] 1, 3 and 9 worktrees of large before and after: `doc/bench/README.md`, "Several worktrees asked at once"
+- **Impact:** how soon answers are whole with several worktrees. No protocol change, no model change (`doc/formal-models.md`, "When a slice comes, and of which view").
 
 #### IDX-51: Many hits on one long line of non-ASCII text
 - **Depends on:** IDX-34 (after M1). **Model:** standard. **Size:** S. **Parallel with:** any that leaves the references query alone.

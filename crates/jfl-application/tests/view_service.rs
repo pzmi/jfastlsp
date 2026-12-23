@@ -1814,6 +1814,41 @@ fn should_publish_a_generation_per_slice_and_answer_between_them_when_settled_in
 }
 
 #[test]
+fn should_read_a_slice_of_the_view_asked_about_last_when_two_have_deferred_files() {
+    // given: two views, each with one file its open deferred, opened in the order of their paths
+    let world = World::new(&[("p/A.java", b"class A {}"), ("q/C.java", b"class C {}")]);
+    world.nested(&[("p/N.java", b"class N {}"), ("q/O.java", b"class O {}")]);
+    let mut service = world.deferring(0);
+    let asked = |service: &mut given::Service, file: &str| {
+        let answer = ask(service, file);
+        service.finish(answer.id).unwrap();
+        answer
+    };
+    let main = "/w/m/p/A.java";
+    let nested = "/w/m/.claude/worktrees/n/p/N.java";
+    asked(&mut service, main);
+    asked(&mut service, nested);
+
+    // when: two steps, the first of which is a rescan the new view has due
+    block_on(service.settle(1)).unwrap();
+    let more = block_on(service.settle(1)).unwrap();
+    let main_after = asked(&mut service, main);
+    let nested_after = asked(&mut service, nested);
+    while block_on(service.settle(1)).unwrap() {}
+
+    // then: the later one's file first, then the other's
+    assert!(more);
+    assert_eq!(summary_of(&main_after, "q/C.java"), Some(Summary::Pending));
+    assert_ne!(
+        summary_of(&nested_after, "q/O.java"),
+        Some(Summary::Pending),
+        "{:?}",
+        reasons(&nested_after)
+    );
+    assert!(asked(&mut service, main).completeness.is_complete());
+}
+
+#[test]
 fn should_prefetch_the_slice_and_the_next_when_settling() {
     // given: a view whose open read `p/` and deferred `q/C.java`, `q/D.java` and `q/E.java`
     let world = World::new(&[

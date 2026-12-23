@@ -27,9 +27,15 @@
 //! another. A failed accept (out of descriptors) pauses accepting until the next tick, without
 //! spinning. Every timer is in [`super::timer`].
 //!
+//! **After each request** answered, one step of the service's background work, whatever waits (IDX-56): with a
+//! question always waiting (several agents at once), the work below would never come, and every
+//! answer would stay partial. A question so waits for one step more per question answered before
+//! it, and only while the queue is short: once a question had to wait for [`PATIENCE`], steps wait too, but for
+//! one every [`STARVED`]. Nothing is owed for a notification or a new connection.
+//!
 //! **Between requests** the loop runs the service's background work ([`Service::background`]:
 //! the views' `settle` in slices after a request that opened one, then their `write_back` in
-//! slices), one step at a time and only when nothing else is ready (the `select!` is biased, the
+//! slices), one step at a time and otherwise only when nothing else is ready (the `select!` is biased, the
 //! work last), so a waiting frame, a signal or a tick is taken before the next step. A step runs
 //! to its end once started: a slice dropped half way would leave its view's build set for good
 //! (IDX-09's wiring notes); each is bounded instead (IDX-09d), so the loop is held for one slice.
@@ -70,9 +76,24 @@ pub const OUTBOX: usize = 64;
 /// the reader tasks back (backpressure on the sockets), never drops a frame.
 const EVENTS: usize = 256;
 
+/// How long a question may have waited and still be followed by a step of the background work: the
+/// steps then add about this much to a wait, however many clients ask (nine at once, each step
+/// taken, passed `jfl lsp`'s 8 s call budget on their first questions).
+pub const PATIENCE: Duration = Duration::from_secs(1);
+
+/// The longest the background work waits for its next step while questions are answered.
+pub const STARVED: Duration = Duration::from_secs(2);
+
+/// Whether a step follows a question that `waited` before it was answered, the last step having
+/// ended `since` then.
+fn step_is_due(waited: Duration, since: Duration) -> bool {
+    waited < PATIENCE || since >= STARVED
+}
+
 enum Event {
     Hello(Call, Box<ConnReader>, ConnWriter),
-    Frame(ConnId, Incoming),
+    /// A frame, and when it was read.
+    Frame(ConnId, Incoming, Instant),
     WriteFailed(ConnId),
 }
 
@@ -248,7 +269,14 @@ async fn serve(
     // Whether the service may have background work: set by every frame handled and every tick,
     // cleared when it says it has none.
     let mut working = true;
+    // Whether a request was answered since the last step.
+    let mut owed = false;
+    let mut stepped = Instant::now();
     let ended = loop {
+        if std::mem::take(&mut owed) && working {
+            working = step(service).await;
+            stepped = Instant::now();
+        }
         tokio::select! {
             biased;
             _ = sigterm.recv() => break Ended::Terminated,
@@ -256,8 +284,13 @@ async fn serve(
                 accepting = accept(accepted, host, &events, &mut tasks);
             }
             Some(event) = inbox.recv() => {
-                let ended = handle(event, host, service, &events, &mut tasks).await;
+                let waited = match &event {
+                    Event::Frame(_, _, read) => read.elapsed(),
+                    Event::Hello(..) | Event::WriteFailed(_) => Duration::ZERO,
+                };
+                let (ended, answered) = handle(event, host, service, &events, &mut tasks).await;
                 working = true;
+                owed = answered && step_is_due(waited, stepped.elapsed());
                 for conn in host.take_severed() {
                     tasks.end(conn);
                 }
@@ -291,10 +324,8 @@ async fn serve(
                 working = true;
             }
             () = std::future::ready(()), if working => {
-                match service.background() {
-                    Some(step) => step.await,
-                    None => working = false,
-                }
+                working = step(service).await;
+                stepped = Instant::now();
             }
         }
     };
@@ -340,6 +371,17 @@ async fn serve(
     (ended, warning, tasks.writers)
 }
 
+/// One step of the service's background work, run to its end: whether there was one.
+async fn step(service: &mut dyn Service) -> bool {
+    match service.background() {
+        Some(step) => {
+            step.await;
+            true
+        }
+        None => false,
+    }
+}
+
 /// The next finished compile of pushed diagnostics ([`super::diagnostics`]); never, without the
 /// channel.
 async fn next_compiled(
@@ -380,13 +422,15 @@ fn accept(
     }
 }
 
+/// What `event` ended the loop with, if it did, and whether a request was answered.
 async fn handle(
     event: Event,
     host: &mut Host,
     service: &mut dyn Service,
     events: &mpsc::Sender<Event>,
     tasks: &mut Tasks,
-) -> Option<Ended> {
+) -> (Option<Ended>, bool) {
+    let mut answered = false;
     match event {
         Event::Hello(call, reader, writer) => {
             let (queue, outbox) = mpsc::channel::<Vec<u8>>(OUTBOX);
@@ -398,7 +442,7 @@ async fn handle(
                         let incoming = reader.next().await;
                         let end = matches!(incoming, Incoming::End(_));
                         if reader_events
-                            .send(Event::Frame(conn, incoming))
+                            .send(Event::Frame(conn, incoming, Instant::now()))
                             .await
                             .is_err()
                             || end
@@ -413,19 +457,17 @@ async fn handle(
                     .spawn(write_all(conn, writer, outbox, write_events));
                 tasks.of.insert(conn, [read, write]);
             }
-            None
         }
         Event::WriteFailed(conn) => {
             host.sever(conn);
-            None
         }
-        Event::Frame(conn, incoming) => {
+        Event::Frame(conn, incoming, _) => {
             match host.apply(conn, incoming).await {
                 Ok(Received::Request) => {
                     while host.has_request(conn) {
                         match host.answer(conn, service).await {
-                            Ok(true) => return Some(Ended::Stopped),
-                            Ok(false) => {}
+                            Ok(true) => return (Some(Ended::Stopped), false),
+                            Ok(false) => answered = true,
                             Err(_) => break,
                         }
                     }
@@ -437,9 +479,9 @@ async fn handle(
                 // Its writer ends with its outbox; its reader has ended at the EOF.
                 tasks.of.remove(&conn);
             }
-            None
         }
     }
+    (None, answered)
 }
 
 /// A connection's writer: each queued reply written whole within [`WRITE_DEADLINE`]. A write
@@ -463,6 +505,20 @@ async fn write_all(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn should_hold_a_step_back_when_questions_wait_long_and_the_work_is_not_starved() {
+        // given
+        let short = PATIENCE.saturating_sub(Duration::from_millis(1));
+        let fed = STARVED.saturating_sub(Duration::from_millis(1));
+
+        // when
+        let due = [(short, fed), (PATIENCE, fed), (PATIENCE, STARVED)]
+            .map(|(waited, since)| step_is_due(waited, since));
+
+        // then
+        assert_eq!(due, [true, false, true]);
+    }
 
     #[test]
     fn should_outlast_a_proxys_spawn_wait_when_a_shutdown_waits_for_the_spawn_lock() {

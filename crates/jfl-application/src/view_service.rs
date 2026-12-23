@@ -445,6 +445,8 @@ struct Opened<W> {
     deferred: BTreeSet<RelPath>,
     /// Whether the settle has delivered them.
     delivered: bool,
+    /// The request that asked about it last ([`RequestId`]'s number), for the settle's order.
+    asked: u64,
     /// What the watch cannot tell, as the last scan found it.
     unheard: Unheard,
     /// Whether the last cookie could not be written for a reason that lasts (a read-only worktree).
@@ -1829,6 +1831,7 @@ where
                 tally: (0, 0),
                 deferred: BTreeSet::new(),
                 delivered: false,
+                asked: 0,
                 unheard,
                 cookie_refused: false,
             },
@@ -2647,6 +2650,9 @@ where
         self.drain().await?;
         let id = RequestId(self.next_request);
         self.next_request = self.next_request.saturating_add(1);
+        if let Some(opened) = self.views.get_mut(&root) {
+            opened.asked = id.0;
+        }
         let started = if names_file {
             let at = self.clock.now();
             let seen = match self.stat(&root, &path).await {
@@ -2852,7 +2858,8 @@ where
     }
 
     /// One slice of the settle (IDX-09d): reads at most `slice` of the files an open left
-    /// [`Summary::Pending`] in the first open view that has one, as one build of file events (the
+    /// [`Summary::Pending`], in the view asked about last of those that have one (IDX-56: who waits
+    /// for a view is served before who left it), as one build of file events (the
     /// model's `deliver` for every deferred file, then `reconcilePart`, `summarise` and
     /// `publish`), and publishes it. Whether a deferred file remains in any view. The daemon
     /// calls it once a request that opened a view has its answer, one slice per step between
@@ -2863,20 +2870,22 @@ where
     /// the next slice's are prefetched ([`SourceTree::prefetch`]), which changes no answer.
     ///
     /// Pinned by: `tests/view_service.rs::should_answer_partly_indexed_and_then_complete_when_the_open_defers_the_rest`,
-    /// `tests/view_service.rs::should_publish_a_generation_per_slice_and_answer_between_them_when_settled_in_slices`
-    /// and `tests/view_service.rs::should_prefetch_the_slice_and_the_next_when_settling`.
+    /// `tests/view_service.rs::should_publish_a_generation_per_slice_and_answer_between_them_when_settled_in_slices`,
+    /// `tests/view_service.rs::should_prefetch_the_slice_and_the_next_when_settling`
+    /// and `tests/view_service.rs::should_read_a_slice_of_the_view_asked_about_last_when_two_have_deferred_files`.
     ///
     /// Cancellation: as [`ViewService::request`]'s.
     pub async fn settle(&mut self, slice: usize) -> Result<bool, ServiceError> {
         self.drain().await?;
-        let roots: Vec<FileUri> = self.views.keys().cloned().collect();
-        for root in roots {
-            let Some(opened) = self.views.get(&root) else {
-                continue;
-            };
-            if opened.deferred.is_empty() {
-                continue;
-            }
+        let next = self
+            .views
+            .iter()
+            .filter(|(_, opened)| !opened.deferred.is_empty())
+            .max_by_key(|(_, opened)| opened.asked)
+            .map(|(root, _)| root.clone());
+        if let Some(root) = next
+            && let Some(opened) = self.views.get(&root)
+        {
             // The first slice delivers every deferred file; later ones deliver what of their
             // part is not delivered (nothing, unless a build took a file it did not read).
             let undelivered: Vec<RelPath> = if opened.delivered {
