@@ -298,6 +298,15 @@ in `oracle.rs`; no change is one ADR 0041 leaves uncovered. Fixed seeds, 60 burs
 `integration-tests`; `just fuzz-changes` runs more, and shrinks what fails by dropping changes. A seed
 fixes the changes, not what they race with in the daemon: a replay may need several runs.
 
+### 7.5 Open documents that a shell changes
+
+The change fuzzer opens no document and speaks the daemon's protocol, so it cannot see what `jfl lsp` does to
+a question. `crates/jfl-composition/tests/open_documents.rs` (LSP-15) runs seeded sessions of `jfl lsp` with a client that
+behaves as Claude Code: it opens a file when it first asks about it, says its own edits, and never a shell's. The oracle
+is the last writer's text. Where that is the disk's, definition, references and hover name what stands at the
+position there; where it is the client's and the disk has another, the request is refused. Every write gets a new
+modification time. Fixed seeds run in `integration-tests`; `just fuzz-documents` runs more.
+
 ---
 
 ## 8. Fuzzing

@@ -19,8 +19,11 @@
 //!   text with the client's version, so the daemon's overlays never apply an edit themselves. A
 //!   change that does not fit the text leaves the document *parted*: the daemon's overlay is
 //!   dropped and every request on it is answered `ContentModified` until the client opens it
-//!   again. A column past its line's end is clamped to the end for an open document (LSP 3.17);
-//!   for any other file the daemon refuses it.
+//!   again. A position is asked of the daemon as the client sent it, and the daemon alone clamps a
+//!   column past its line's end (LSP 3.17): only it knows which text answers. The session's copy
+//!   is older than the disk after a shell edit, and clamped to its lines a position names nothing,
+//!   or another symbol. Pinned by
+//!   `crates/jfl-cli/tests/lsp_daemon.rs::should_answer_for_the_name_asked_about_when_a_line_was_added_above_it_on_the_disk_alone`.
 //! - **The link.** One thread owns the daemon proxy ([`Proxy`]) and takes notifications and
 //!   requests from one bounded queue ([`LINK_QUEUE`]) in the order the main loop read them, so a
 //!   request is asked after every change the client sent before it. A request is queued on the
@@ -469,28 +472,21 @@ impl Session {
         sent
     }
 
-    /// The daemon's params for a position request on `uri` at `position`: the position clamped
-    /// within an open document's text (LSP 3.17), as sent for any other file; an error reply when
-    /// the document parted from the client's text or the position cannot be in it.
+    /// The daemon's params for a position request on `uri` at `position`, as sent (module
+    /// documentation, document sync); an error reply when the document parted from the client's
+    /// text.
     fn at(
         &self,
         uri: &DocumentUri,
         position: jfl_adapter_lsp::Position,
     ) -> Result<PositionParams, Reply> {
-        let file = uri.file();
-        if self.parted.contains(file) {
+        if self.parted.contains(uri.file()) {
             return Err(parted());
         }
-        let at = match self.docs.get(file) {
-            Some(doc) => doc
-                .clamp(position, self.encoding)
-                .map_err(|e| Reply::error(ErrorCode::InvalidParams, e.to_string()))?,
-            None => jfl_domain::Position::new(position.line, position.character),
-        };
         Ok(PositionParams {
             uri: uri.clone(),
-            line: at.line(),
-            col: at.column(),
+            line: position.line,
+            col: position.character,
             position_encoding: self.encoding,
             clamp: true,
         })

@@ -311,14 +311,14 @@ fn should_send_the_whole_text_with_its_version_when_the_client_changes_a_documen
         .unwrap();
     let answer = client.answer(&json!(3));
 
-    // then: the daemon got the whole texts, the column was clamped to the line's end (12 units),
-    // and no symbol is LSP's null
+    // then: the daemon got the whole texts and the column as sent, past the line's end (only the
+    // daemon knows which text answers, so it clamps), and no symbol is LSP's null
     assert_eq!(
         asked,
         [
             Heard::Open(MAIN.to_owned(), 1, "class 😀A {}\n".to_owned()),
             Heard::Change(MAIN.to_owned(), 2, "class 😀B {}\n// end\n".to_owned()),
-            Heard::Definition(0, 12),
+            Heard::Definition(0, 99),
         ]
     );
     assert_eq!(answer, json!({"jsonrpc": "2.0", "id": 3, "result": null}));

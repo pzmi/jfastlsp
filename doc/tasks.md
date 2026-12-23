@@ -151,6 +151,7 @@ CLI carrier), **SEM-07** (M4),
 | LSP-12 | Answer for a declaration inside a body, now a null hover and null references (after M1) | LSP-11, LSP-06 | standard | M |  | any |
 | LSP-13 | Hover never says `complete` while the client holds unsaved text (after M1; LSP-06's review) | LSP-06 | deep | S |  | any |
 | LSP-14 | An import is counted once in hover (after M1; LSP-06's review) | LSP-06 | standard | S |  | any |
+| LSP-15 | A position is asked of the text that answers it (the first field test, 2026-12-23) | LSP-06 | deep | S |  | any |
 | LSP-06 | M1 gate suite and the blocking bench gate | BENCH-04, LSP-03, LSP-04, LSP-05, LSP-07, LSP-11, IDX-19, IDX-21, IDX-22, IDX-30, IDX-32, IDX-41, IDX-42, IDX-43 | deep | M | ⛳ | — |
 | IDX-13 | `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls`, in two steps | LSP-06, IDX-34 | standard | L |  | IDX-23, IDX-36, IDX-37, IDX-38 |
 | IDX-14 | CLI plugin, skill, `AGENTS.md` and cloud setup | IDX-13 | standard | M |  | — |
@@ -5260,7 +5261,8 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   carrier (LSP 3.17, IDX-01's decision): `jfl-domain`'s `LineIndex::clamp`, and an additive
   `PositionParams::clamp` (written only when `true`) that `jfl lsp` sets, so the daemon clamps on
   the indexed text of a file the client did not open; `jfl/*` callers without it keep the strict
-  refusal (`PositionOutOfRange`).
+  refusal (`PositionOutOfRange`). 2026-12-23 (LSP-15): it clamps for an open document too; the session,
+  which did that on its own copy, no longer does.
 - **Decided (orchestrator, LSP-02 review):** a hit in an open document whose text differs from
   the disk is refused like the request's own file (`ContentModified`): its range would be placed
   by the disk's text in a buffer that holds another.
@@ -5865,6 +5867,27 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   - [ ] an import that names the type twice (`import a.T.T;`) keeps both; the javac differential still passes
   - [ ] the same comparison over small, by count, in this card
 - **Impact:** hover's counts; perhaps protocol goldens.
+
+#### LSP-15: A position is asked of the text that answers it
+- **Depends on:** LSP-06 (after M1). **Model:** deep. **Size:** S. **Parallel with:** any.
+- **Cites:** plan §2.3, §4.4; ADR 0014; ver §7.5.
+- **Why:** the first field test, 2026-12-23. Claude Code opens a file with its text when it first asks about it and never
+  says a shell's edits. Once a shell had added a line above a class, hover and references on it answered nothing.
+  `jfl lsp` cut the asked column to the line's end in its own copy of the document, and the daemon looked the cut column up
+  in the disk's text. Where the old line ended inside another name, that name was answered, by hover as `exact` and
+  `complete`: a wrong `complete=true` over LSP.
+- The session sends the position as the client gave it; the daemon clamps on the text it answers from (LSP-02's `clamp`), as
+  it did for files not open.
+- **Reuse considered:** `PositionParams::clamp`. The session's own `Document::clamp` has no caller left and is removed.
+- **Accept:**
+  - [x] after a shell's edit of an open file each request answers for the name at the position on the disk:
+    `crates/jfl-cli/tests/lsp_daemon.rs::should_answer_for_the_name_asked_about_when_a_line_was_added_above_it_on_the_disk_alone`
+  - [x] such faults are searched for: seeded sessions through `jfl lsp`, documents opened as Claude Code opens them (ver §7.5,
+    `just fuzz-documents`); with the old session its first seed fails at the fourth step
+- **As built (2026-12-23):** no model change: `views.qnt` holds neither positions nor overlays. A line past the end of an open
+  document is now the daemon's `PositionOutOfRange` (-32012, plan §2.3's typed error), as it was for a file not open, where the
+  session said `InvalidParams`.
+- **Impact:** LSP answers on open documents that a shell changed.
 
 #### LSP-06: ⛳ M1 gate suite and the blocking bench gate
 - **Depends on:** BENCH-04 (the workflow, its runner class and its history; found missing 2026-12-22), LSP-03, LSP-04, LSP-05, LSP-07, IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), IDX-22 (a mount inside a watched view, a known `complete=true` hole, orchestrator 2026-12-21), IDX-30 (a deleted worktree's view is never freed, orchestrator 2026-12-22), IDX-32 (the change fuzzer, orchestrator 2026-12-22), IDX-41 (a `.gitignore` that is a link, a known `complete=true` hole, IDX-39's review, 2026-12-22), IDX-42 (braces in a `.gitignore`, the same, IDX-41's review, 2026-12-22), IDX-43 (`core.ignoreCase`, the same, on macOS by default, 2026-12-22), LSP-11 (hover's unexplained `incomplete`, EVAL-13, 2026-12-22), the owner's word on ADR 0041 (LSP-10). DEC-06's first half, the `referencesMode` default, is decided (2026-12-21) and no longer waits for E0, nor this card on it. **Model:** deep. **Size:** M. **Parallel with:** none.

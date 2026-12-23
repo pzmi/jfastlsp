@@ -10,7 +10,7 @@
 //! this one have parted; so is a version that does not increase, and a text that would grow past
 //! [`MAX_DOCUMENT_BYTES`].
 
-use gen_lsp_types::{Position, TextDocumentContentChangeEvent};
+use gen_lsp_types::TextDocumentContentChangeEvent;
 use jfl_domain::{ByteRange, LineIndex, PositionEncoding, PositionError};
 use jfl_protocol::DocumentUri;
 
@@ -146,26 +146,13 @@ impl Document {
         self.version = version;
         Ok(())
     }
-
-    /// `position` as the daemon is asked it: a column past its line's end clamped to that end
-    /// (LSP 3.17); a line past the end or a column inside a character is refused.
-    ///
-    /// Pinned by: `document::tests::should_clamp_a_column_past_the_line_end_when_asked`.
-    pub fn clamp(
-        &self,
-        position: Position,
-        encoding: PositionEncoding,
-    ) -> Result<jfl_domain::Position, PositionError> {
-        let at = offset(&self.lines, position, encoding)?;
-        self.lines.position(at, encoding)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use gen_lsp_types::{
-        Range, TextDocumentContentChangePartial, TextDocumentContentChangeWholeDocument,
+        Position, Range, TextDocumentContentChangePartial, TextDocumentContentChangeWholeDocument,
     };
 
     fn doc(text: &str) -> Document {
@@ -256,21 +243,5 @@ mod tests {
         assert!(matches!(opened, Err(ChangeError::TooLarge { .. })));
         assert_eq!(document.text(), "class 😀A {}\n");
         assert_eq!(document.version, 1);
-    }
-
-    #[test]
-    fn should_clamp_a_column_past_the_line_end_when_asked() {
-        // given
-        let document = doc("a😀\nb\n");
-
-        // when
-        let past = document.clamp(Position::new(0, 40), PositionEncoding::Utf16);
-        let inside = document.clamp(Position::new(0, 2), PositionEncoding::Utf16);
-        let line = document.clamp(Position::new(7, 0), PositionEncoding::Utf16);
-
-        // then
-        assert_eq!(past, Ok(jfl_domain::Position::new(0, 3)));
-        assert!(inside.is_err());
-        assert!(line.is_err());
     }
 }

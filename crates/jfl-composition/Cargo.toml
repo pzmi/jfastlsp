@@ -101,7 +101,8 @@ test = false
 # one. No production code reads it.
 [features]
 mount-tests = []
-# The change fuzzer's long run (`tests/change_fuzzer`, IDX-32), whose seeds `just fuzz-changes` names in
-# the environment: compiled only with this feature, so nothing in the environment changes what the
+# The long runs of the change fuzzer (`tests/change_fuzzer`, IDX-32) and of the open documents
+# (`tests/open_documents.rs`, LSP-15), whose seeds `just fuzz-changes` and `just fuzz-documents` name in the
+# environment: compiled only with this feature, so nothing in the environment changes what the
 # gate's fixed seeds run.
 long-fuzz = []

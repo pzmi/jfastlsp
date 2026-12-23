@@ -63,6 +63,35 @@ mod given {
             "range": {"start": {"line": line, "character": 19}, "end": {"line": line, "character": 23}}}])
     }
 
+    /// A second file: its second line is empty, and its third ends where its first has `first`.
+    pub(crate) const TWO_TEXT: &str =
+        "class Two { void first() {} void second() {} }\n\nclass X { int i; }\n";
+
+    /// Where [`TWO_TEXT`] is in the worktree.
+    pub(crate) const TWO: &str = "src/demo/Two.java";
+
+    fn two(world: &World) -> String {
+        world.substitute("file://{{root}}/src/demo/Two.java")
+    }
+
+    pub(crate) fn open_two(world: &World) -> Value {
+        json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {
+            "uri": two(world), "languageId": "java", "version": 1, "text": TWO_TEXT}}})
+    }
+
+    /// `textDocument/definition` of Two.java at `line` and `character`.
+    pub(crate) fn declared(world: &World, id: u32, line: u32, character: u32) -> Value {
+        json!({"jsonrpc": "2.0", "id": id, "method": "textDocument/definition", "params": {
+            "textDocument": {"uri": two(world)},
+            "position": {"line": line, "character": character}}})
+    }
+
+    /// The answer that names Two.java's declaration on `line` between `start` and `end`.
+    pub(crate) fn named(world: &World, line: u32, start: u32, end: u32) -> Value {
+        json!([{"uri": two(world), "range": {"start": {"line": line, "character": start},
+            "end": {"line": line, "character": end}}}])
+    }
+
     pub(crate) fn shutdown_and_exit(lsp: &mut Live, id: u32) {
         lsp.send(&json!({"jsonrpc": "2.0", "id": id, "method": "shutdown"}))
             .unwrap();
@@ -72,7 +101,10 @@ mod given {
     }
 }
 
-use given::{MAIN_TEXT, PROBE, initialize, live, open, shutdown_and_exit, tick, tick_declared};
+use given::{
+    MAIN_TEXT, PROBE, TWO, TWO_TEXT, declared, initialize, live, named, open, open_two,
+    shutdown_and_exit, tick, tick_declared,
+};
 use jfl_testkit::fixtures::git::Repo;
 use jfl_testkit::poll::wait_until;
 use serde_json::json;
@@ -151,5 +183,44 @@ fn should_answer_from_the_disk_when_it_was_written_after_the_open_document() {
     assert_eq!(refused["error"]["code"], -32801, "{refused}");
     assert_eq!(answered["id"], 3);
     assert_eq!(answered["result"], tick_declared(&world, 1), "{answered}");
+    assert_eq!(lsp.finish(DEADLINE).unwrap(), Some(0));
+}
+
+#[test]
+fn should_answer_for_the_name_asked_about_when_a_line_was_added_above_it_on_the_disk_alone() {
+    // given: a document opened with the disk's own text, and answered for
+    let world = World::new();
+    let repo = Repo::open(&world.root);
+    repo.write(TWO, TWO_TEXT.as_bytes()).unwrap();
+    let mut lsp = live(&world);
+    lsp.send(&initialize()).unwrap();
+    assert_eq!(lsp.next(DEADLINE).unwrap()["id"], 1);
+    lsp.send(&open_two(&world)).unwrap();
+    lsp.send(&declared(&world, 2, 0, 33)).unwrap();
+    let before = lsp.next(DEADLINE).unwrap();
+
+    // when: a shell adds lines on top, the client never says so, and it asks where the disk has the
+    // name; the open text's line there is empty, then ends inside what is another name on the disk
+    let mut answers = Vec::new();
+    for (id, above) in [(3, "//\n"), (4, "//\n//\n")] {
+        let text = format!("{above}{TWO_TEXT}");
+        repo.write(TWO, text.as_bytes()).unwrap();
+        lsp.send(&declared(&world, id, id - 2, 33)).unwrap();
+        answers.push(lsp.next(DEADLINE).unwrap());
+    }
+    shutdown_and_exit(&mut lsp, 5);
+
+    // then: the disk's text alone says what is there, never the open one's line ends
+    assert_eq!(before["result"], named(&world, 0, 33, 39), "{before}");
+    assert_eq!(
+        answers[0]["result"],
+        named(&world, 1, 33, 39),
+        "{answers:?}"
+    );
+    assert_eq!(
+        answers[1]["result"],
+        named(&world, 2, 33, 39),
+        "{answers:?}"
+    );
     assert_eq!(lsp.finish(DEADLINE).unwrap(), Some(0));
 }

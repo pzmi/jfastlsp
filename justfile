@@ -138,6 +138,13 @@ fuzz-changes from="1" seeds="50" bursts="150" mode="quiet": _preflight
     {{cargo}} clippy --locked -p jfl-composition --features long-fuzz --test change_fuzzer -- -D warnings
     JFL_FUZZ_FROM={{quote(from)}} JFL_FUZZ_SEEDS={{quote(seeds)}} JFL_FUZZ_BURSTS={{quote(bursts)}} JFL_FUZZ_MODE={{quote(mode)}} {{cargo}} test --locked -p jfl-composition --features long-fuzz --test change_fuzzer -- --nocapture --exact daemon_or_jvm::should_answer_as_the_disk_has_it_or_say_incomplete_when_a_recipe_names_the_seeds
 
+# Seeded sessions of `jfl lsp` whose open documents a shell changes (ver §7.5): `seeds` seeds from
+# `from`, each `steps` steps with a question after each. Not a stage of `check`, which runs fixed
+# seeds. `just fuzz-documents`, or what a failure printed.
+fuzz-documents from="1" seeds="50" steps="200": _preflight
+    {{cargo}} clippy --locked -p jfl-composition --features long-fuzz --test open_documents -- -D warnings
+    JFL_FUZZ_FROM={{quote(from)}} JFL_FUZZ_SEEDS={{quote(seeds)}} JFL_FUZZ_STEPS={{quote(steps)}} {{cargo}} test --locked -p jfl-composition --features long-fuzz --test open_documents -- --nocapture --exact daemon_or_jvm::should_answer_from_the_last_written_text_when_a_recipe_names_the_seeds
+
 docs:
     bash {{xtask}} check-only docs
 

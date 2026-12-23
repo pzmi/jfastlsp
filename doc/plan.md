@@ -266,7 +266,9 @@ The envelope is a `jfl-domain` type; its JSON form is a `jfl-protocol` golden (Â
   columns, matching `rg --column`; `--json` ranges are 0-based (line, UTF-16 column) like LSP, and
   the JSON says so in a `position_encoding` field.
 - A position past the end of a line or file is a refusal with a typed error, never a clamp that
-  silently answers for another symbol.
+  silently answers for another symbol. LSP 3.17 alone asks for one: over LSP a column past its line's
+  end is that end, on the text the answer is from, so in the daemon and never by `jfl lsp` on its copy
+  of the document. A line past the end is refused there too (`PositionOutOfRange`, -32012).
 
 ### 2.4 The CLI carrier
 
