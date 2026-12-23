@@ -218,6 +218,43 @@ fn should_answer_from_the_disk_when_the_daemon_was_killed_after_a_shell_wrote_an
 }
 
 #[test]
+fn should_find_symbols_in_the_worktree_of_the_file_last_asked_about_when_it_is_not_the_root_s() {
+    // given: a session at the main checkout, and a worktree below it whose class has another name
+    let world = World::new();
+    let repo = Repo::open(&world.root);
+    let nested = repo.add_agent_worktree("n").unwrap();
+    nested
+        .write("src/Agent.java", b"class AgentOnly {}\n")
+        .unwrap();
+    let mut lsp = live(&world);
+    let mut rooted = initialize();
+    rooted["params"]["rootUri"] = json!(world.substitute("file://{{root}}"));
+    lsp.send(&rooted).unwrap();
+    assert_eq!(lsp.next(DEADLINE).unwrap()["id"], 1);
+    let symbols = |id: u32| json!({"jsonrpc": "2.0", "id": id, "method": "workspace/symbol", "params": {"query": "AgentOnly"}});
+
+    // when: it is searched for before a file of the worktree is asked about, and after
+    lsp.send(&symbols(2)).unwrap();
+    let before = lsp.next(DEADLINE).unwrap();
+    let agent = "{{root_uri}}/.claude/worktrees/n/src/Agent.java";
+    let uri = world.substitute(&format!("file://{agent}"));
+    lsp.send(
+        &json!({"jsonrpc": "2.0", "id": 3, "method": "textDocument/hover",
+        "params": {"textDocument": {"uri": uri}, "position": {"line": 0, "character": 7}}}),
+    )
+    .unwrap();
+    let _hover = lsp.next(DEADLINE).unwrap();
+    lsp.send(&symbols(4)).unwrap();
+    let after = lsp.next(DEADLINE).unwrap();
+    shutdown_and_exit(&mut lsp, 5);
+
+    // then
+    assert_eq!(before["result"], json!([]), "{before}");
+    assert_eq!(after["result"][0]["location"]["uri"], json!(uri), "{after}");
+    assert_eq!(lsp.finish(DEADLINE).unwrap(), Some(0));
+}
+
+#[test]
 fn should_answer_for_the_name_asked_about_when_a_line_was_added_above_it_on_the_disk_alone() {
     // given: a document opened with the disk's own text, and answered for
     let world = World::new();

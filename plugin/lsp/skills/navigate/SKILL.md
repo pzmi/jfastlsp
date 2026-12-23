@@ -26,4 +26,7 @@ For Java symbols, use the `LSP` tool before grep when it is available; otherwise
   grep for the name.
 - **Implementations** lists proven subtypes or overrides first, then unproven ones. In a new
   worktree it fails until every file is indexed. Nothing says what else it may lack: before relying on it, grep for the type's or method's name.
+- **`workspaceSymbol` searches one worktree:** that of the file this session last opened, edited or asked about, whoever
+  did. Look at the paths of its hits. If they are in another worktree, or a symbol you expect is missing, hover on a
+  file of yours and ask again at once.
 - **An empty or failed answer is not proof of no usages.** Hover, then grep for the name.

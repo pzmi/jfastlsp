@@ -86,8 +86,11 @@
 //!   `references-default-limit.jsonl` and `references-no-limit.jsonl`);
 //!   `textDocument/implementation` `exact` then `possible`; `textDocument/hover` Markdown with the
 //!   daemon's status line, LSP's only completeness channel; `textDocument/documentSymbol` the
-//!   document's declarations, nested; `workspace/symbol` the worktree of `initialize`'s `rootUri`
-//!   (or first workspace folder), searched by `jfl/symbols`. Pinned by the transcripts
+//!   document's declarations, nested; `workspace/symbol` the worktree of the document the client last
+//!   opened, changed or asked about, before any and when that is in no worktree the one of `initialize`'s `rootUri`
+//!   (or first workspace folder), searched by `jfl/symbols` (LSP-17: the request names no document, and
+//!   one session's agents work in several worktrees; pinned by
+//!   `tests/lsp.rs::should_search_the_worktree_of_the_document_last_asked_about_when_symbols_are_asked`). Pinned by the transcripts
 //!   `fixtures/lsp/{references-*,hover,implementation,document-symbol,workspace-symbol}.jsonl`.
 //!   `documentSymbol` nests (`DocumentSymbol[]`) only for a client that declares
 //!   `hierarchicalDocumentSymbolSupport`, and is flat (`SymbolInformation[]`) otherwise
@@ -211,7 +214,7 @@ struct Initialized {
     /// The most `possible` locations it sends ([`translate::references_limit`]); `None`: all,
     /// which only a client that names `0` gets.
     limit: Option<NonZeroUsize>,
-    /// The worktree `workspace/symbol` searches ([`translate::workspace_root`]).
+    /// The worktree `workspace/symbol` searches before a document is named ([`translate::workspace_root`]).
     root: Option<DocumentUri>,
     /// Whether `textDocument/documentSymbol` nests ([`translate::wants_hierarchical_symbols`]).
     hierarchical: bool,
@@ -236,8 +239,9 @@ pub enum Ask {
     Implementations(PositionParams),
     /// `jfl/documentSymbols`, for `textDocument/documentSymbol`.
     DocumentSymbols(DocumentSymbolsParams),
-    /// `jfl/symbols`, for `workspace/symbol`.
-    Symbols(SymbolsParams),
+    /// `jfl/symbols`, for `workspace/symbol`; and the worktree asked instead when the first is none (the
+    /// document last asked about is in no repository).
+    Symbols(SymbolsParams, Option<DocumentUri>),
 }
 
 /// The daemon's answer to an [`Ask`].
@@ -375,7 +379,7 @@ impl Ask {
         match self {
             Self::Definition(p) | Self::Hover(p) | Self::Implementations(p) => p.whole,
             Self::References(p) => p.at.whole,
-            Self::DocumentSymbols(_) | Self::Symbols(_) => false,
+            Self::DocumentSymbols(_) | Self::Symbols(..) => false,
         }
     }
 
@@ -385,9 +389,27 @@ impl Ask {
             Self::Definition(p) | Self::Hover(p) | Self::Implementations(p) => Some(&p.uri),
             Self::References(p) => Some(&p.at.uri),
             Self::DocumentSymbols(p) => Some(&p.uri),
-            Self::Symbols(_) => None,
+            Self::Symbols(..) => None,
         }
     }
+
+    /// The same question of the worktree to ask instead, when there is one.
+    fn instead(&self) -> Option<Self> {
+        let Self::Symbols(params, Some(worktree)) = self else {
+            return None;
+        };
+        let params = SymbolsParams {
+            worktree: worktree.clone(),
+            ..params.clone()
+        };
+        Some(Self::Symbols(params, None))
+    }
+}
+
+/// The directory `document` is in: what names its worktree to `jfl/symbols`, which takes any directory of it.
+fn directory(document: &DocumentUri) -> Option<DocumentUri> {
+    let parent = Path::new(document.file().path()).parent()?.to_str()?;
+    FileUri::from_path(parent).ok().map(DocumentUri::from)
 }
 
 /// The link's loop: every item in order, until the session drops its end of the queue; between
@@ -449,21 +471,30 @@ fn next_list<D: Daemon>(daemon: &mut D, lists: &mut Lists) {
     put(daemon, asking, lists);
 }
 
-/// Asks the daemon, and hands its answer on; a list that is not whole yet waits to be asked for again.
-fn put<D: Daemon>(daemon: &mut D, asking: Asking, lists: &mut Lists) {
-    let left = asking.left();
-    let answer = if asking.cancel.load(Ordering::Acquire) {
-        Err(Failure::new(
-            ErrorCode::RequestCancelled,
-            "the request was cancelled",
-        ))
-    } else if left.is_zero() {
-        Err(Failure::new(
-            SERVER_CANCELLED,
-            "the request's deadline passed while it waited for the daemon: ask again",
-        ))
-    } else {
-        daemon.ask(asking.ask.clone(), left)
+/// Asks the daemon, and hands its answer on; a list that is not whole yet waits to be asked for again. A
+/// worktree that is none is followed by the one to ask instead at once, whatever waits ([`Ask::instead`]).
+fn put<D: Daemon>(daemon: &mut D, mut asking: Asking, lists: &mut Lists) {
+    let answer = loop {
+        let left = asking.left();
+        let answer = if asking.cancel.load(Ordering::Acquire) {
+            Err(Failure::new(
+                ErrorCode::RequestCancelled,
+                "the request was cancelled",
+            ))
+        } else if left.is_zero() {
+            Err(Failure::new(
+                SERVER_CANCELLED,
+                "the request's deadline passed while it waited for the daemon: ask again",
+            ))
+        } else {
+            daemon.ask(asking.ask.clone(), left)
+        };
+        match (&answer, asking.ask.instead()) {
+            (Err(failure), Some(ask)) if failure.code == ErrorCode::NotInWorktree => {
+                asking.ask = ask;
+            }
+            _ => break answer,
+        }
     };
     match answer {
         Err(failure) if failure.code == ErrorCode::Indexing => lists.waiting.push_back(Asking {
@@ -601,6 +632,8 @@ pub struct Session {
     encoding: PositionEncoding,
     /// What `initialize` decided; `None` before it.
     initialized: Option<Initialized>,
+    /// The document last opened, changed or asked about: whose worktree `workspace/symbol` searches.
+    last: Option<DocumentUri>,
     version: String,
     docs: HashMap<FileUri, Document>,
     parted: HashSet<FileUri>,
@@ -634,6 +667,7 @@ impl Session {
             phase,
             encoding: PositionEncoding::Utf16,
             initialized: None,
+            last: None,
             version: version.to_owned(),
             docs: HashMap::new(),
             parted: HashSet::new(),
@@ -745,19 +779,23 @@ impl Session {
                     translate::symbol_query(&params).ok_or_else(|| invalid("not a query"))?;
                 // The capability is not advertised without a root; a client that asks anyway is
                 // told so, never sent an empty list.
-                let worktree = initialized.root.clone().ok_or_else(|| {
+                let root = initialized.root.clone().ok_or_else(|| {
                     Reply::error(
                         REQUEST_FAILED,
                         "initialize named no rootUri or workspace folder to search",
                     )
                 })?;
-                let ask = Ask::Symbols(SymbolsParams {
-                    worktree,
-                    query,
-                    kind: None,
-                    limit: None,
-                    position_encoding: self.encoding,
-                });
+                let near = self.last.as_ref().and_then(directory);
+                let ask = Ask::Symbols(
+                    SymbolsParams {
+                        worktree: near.clone().unwrap_or_else(|| root.clone()),
+                        query,
+                        kind: None,
+                        limit: None,
+                        position_encoding: self.encoding,
+                    },
+                    near.map(|_| root),
+                );
                 Ok((ask, None))
             }
             Navigation::Hover => {
@@ -805,6 +843,9 @@ impl Session {
             Ok(asked) => asked,
             Err(reply) => return Dispatch::Now(reply),
         };
+        if named.is_some() {
+            self.last.clone_from(&named);
+        }
         let cancel = Arc::new(AtomicBool::new(false));
         self.flags.retain(|_, flag| Arc::strong_count(flag) > 1);
         self.flags.insert(id, Arc::clone(&cancel));
@@ -861,6 +902,7 @@ impl Session {
             return;
         };
         let file = uri.file().clone();
+        self.last = Some(uri.clone());
         Arc::make_mut(&mut self.book).open(&uri);
         match Document::open(uri.clone(), version, text.clone()) {
             Ok(doc) => {
@@ -885,6 +927,7 @@ impl Session {
         let Some(doc) = self.docs.get_mut(&file) else {
             return;
         };
+        self.last = Some(doc.uri.clone());
         match doc.apply(version, changes, self.encoding) {
             Ok(()) => {
                 let said = Said::now(&doc.uri, version, doc.text().to_owned());
@@ -1157,7 +1200,7 @@ impl Daemon for ProxyDaemon {
             Ask::DocumentSymbols(p) => {
                 call::<DocumentSymbols>(proxy, p, budget).map(Answer::DocumentSymbols)
             }
-            Ask::Symbols(p) => call::<Symbols>(proxy, p, budget).map(Answer::Symbols),
+            Ask::Symbols(p, _) => call::<Symbols>(proxy, p, budget).map(Answer::Symbols),
         };
         let answer = asked.map_err(|(failure, lost)| {
             if lost {

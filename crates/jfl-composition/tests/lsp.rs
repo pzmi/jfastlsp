@@ -32,6 +32,8 @@ mod given {
         Definition(u32, u32),
         /// Its line, and whether the list must be whole.
         References(u32, bool),
+        /// The directory whose worktree is searched.
+        Symbols(String),
     }
 
     /// A daemon that reports each call on `heard` and answers each definition and references with what the
@@ -65,12 +67,26 @@ mod given {
 
         fn ask(&mut self, ask: Ask, _budget: std::time::Duration) -> Result<Answer, Failure> {
             let heard = match ask {
+                Ask::Symbols(asked, _) => {
+                    let searched = asked.worktree.as_str().to_owned();
+                    let nowhere = searched.starts_with("file:///nowhere");
+                    let _ = self.heard.send(Heard::Symbols(searched));
+                    return if nowhere {
+                        Err(Failure {
+                            code: jfl_protocol::rpc::ErrorCode::NotInWorktree,
+                            message: "no worktree there".to_owned(),
+                        })
+                    } else {
+                        Ok(Answer::Symbols(no_symbols()))
+                    };
+                }
                 Ask::Definition(at) => Heard::Definition(at.line, at.col),
                 Ask::References(asked) => Heard::References(asked.at.line, asked.at.whole),
                 _ => {
                     return Err(Failure {
                         code: jfl_protocol::rpc::ErrorCode::MethodNotFound,
-                        message: "the stand-in answers definitions and references only".to_owned(),
+                        message: "the stand-in answers definitions, references and symbols only"
+                            .to_owned(),
                     });
                 }
             };
@@ -124,7 +140,10 @@ mod given {
                 answers,
                 server,
             };
-            client.send(&json!({"jsonrpc": "2.0", "id": "init", "method": "initialize", "params": {"capabilities": {}}}));
+            client.send(
+                &json!({"jsonrpc": "2.0", "id": "init", "method": "initialize",
+                "params": {"capabilities": {}, "rootUri": "file:///w"}}),
+            );
             client.answer(&json!("init"));
             client
         }
@@ -205,6 +224,19 @@ mod given {
             drop(self.answers);
             self.server.join().unwrap()
         }
+    }
+
+    /// A search that found nothing.
+    fn no_symbols() -> jfl_protocol::messages::SymbolsResult {
+        serde_json::from_value(json!({
+            "schema_version": {"major": 1, "minor": 0},
+            "position_encoding": "utf-16",
+            "view": {"worktree": "file:///w", "head": null, "generation": 1},
+            "symbols": [],
+            "complete": true,
+            "incomplete_because": []
+        }))
+        .unwrap()
     }
 
     pub(crate) fn envelope() -> WireEnvelope {
@@ -458,6 +490,87 @@ fn should_answer_content_modified_when_the_document_changes_while_a_list_is_wait
     // then: the old position is not asked about in the new text
     assert_eq!(answer["error"]["code"], -32801, "{answer}");
     assert!(matches!(client.heard.recv().unwrap(), Heard::Change(..)));
+    client.finish();
+}
+
+#[test]
+fn should_search_the_worktree_of_the_document_last_asked_about_when_symbols_are_asked() {
+    // given: a session rooted at `/w`, with documents of a worktree below it, and one in none
+    let mut client = Client::start();
+    let nested = "file:///w/.claude/worktrees/n/src/N.java";
+    let open = |uri: &str| json!({"textDocument": {"uri": uri, "languageId": "java", "version": 1, "text": "class N {}\n"}});
+    let mut searched = Vec::new();
+    let mut search = |client: &mut Client, id: u32| {
+        client.send(
+            &json!({"jsonrpc": "2.0", "id": id, "method": "workspace/symbol", "params": {"query": "N"}}),
+        );
+        assert_eq!(client.answer(&json!(id))["result"], json!([]));
+        searched.push(client.heard.try_iter().last().unwrap());
+    };
+
+    // when: symbols are asked before any document, after one is opened, after one is asked about, after
+    // one changes, and after one in no worktree is opened
+    search(&mut client, 1);
+    client.notify("textDocument/didOpen", open(nested));
+    search(&mut client, 2);
+    client.references(3, 0);
+    client.answers.send(Ok(envelope())).unwrap();
+    client.answer(&json!(3));
+    search(&mut client, 4);
+    client.notify(
+        "textDocument/didChange",
+        json!({"textDocument": {"uri": nested, "version": 2}, "contentChanges": [{"text": ""}]}),
+    );
+    search(&mut client, 5);
+    client.notify("textDocument/didOpen", open("file:///nowhere/X.java"));
+    search(&mut client, 6);
+
+    // then
+    let below = "file:///w/.claude/worktrees/n/src";
+    let want = ["file:///w", below, "file:///w/src", below, "file:///w"];
+    assert_eq!(searched, want.map(|dir| Heard::Symbols(dir.to_owned())));
+    client.finish();
+}
+
+#[test]
+fn should_search_the_root_at_once_when_the_last_document_is_in_no_worktree_and_a_list_waits() {
+    // given: a list with the daemon, and then symbols asked from a document in no worktree
+    let mut client = Client::start();
+    client.references(1, 7);
+    let first = client.heard.recv().unwrap();
+    client.notify(
+        "textDocument/didOpen",
+        json!({"textDocument": {"uri": "file:///nowhere/X.java", "languageId": "java", "version": 1, "text": ""}}),
+    );
+    client.send(
+        &json!({"jsonrpc": "2.0", "id": 2, "method": "workspace/symbol", "params": {"query": "N"}}),
+    );
+    client.barrier("asked");
+
+    // when: the list is refused, and asked for again
+    client.answers.send(indexing()).unwrap();
+    let symbols = client.answer(&json!(2));
+    client.answers.send(Ok(envelope())).unwrap();
+    client.answer(&json!(1));
+
+    // then: the list had no turn between the two searches
+    assert_eq!(symbols["result"], json!([]));
+    let mut asked = vec![first];
+    asked.extend(
+        client
+            .heard
+            .try_iter()
+            .filter(|h| matches!(h, Heard::Symbols(_) | Heard::References(..))),
+    );
+    let list = || Heard::References(7, true);
+    let searched = |dir: &str| Heard::Symbols(dir.to_owned());
+    let want = [
+        list(),
+        searched("file:///nowhere"),
+        searched("file:///w"),
+        list(),
+    ];
+    assert_eq!(asked, want);
     client.finish();
 }
 

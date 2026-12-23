@@ -357,7 +357,12 @@ labelled interface); it maps the envelope onto plain LSP 3.17:
   generated sources) are hover's alone. A list shorter than hover's counts is not whole (the
   plugin's skill says so).
 - `textDocument/definition` returns one location, or the bounded overload set.
-- `textDocument/documentSymbol`, `workspace/symbol`, `textDocument/implementation`.
+- `textDocument/documentSymbol`, `textDocument/implementation`, and `workspace/symbol`, which searches one worktree: that
+  of the document the client last opened, changed or asked about, else the root's (LSP-17). The request carries
+  a query and no document. Claude Code's tool takes a file for every operation, `workspaceSymbol` too, but the
+  file reaches the server only when it was not open yet (read from the client's strings, 2.1.357, not observed). **A
+  limit of the carrier:** agents of one session that ask in turn from different worktrees can get each other's
+  symbols; each hit's path shows whose they are (the plugin's skill says so).
 - The call hierarchy in two parts (DEC-06, ADR 0042): `prepareCallHierarchy` and `incomingCalls` right after M2
   (IDX-35), `outgoingCalls` after SEM-03 (REL-01). LSP has one capability for all three, so between the
   two `outgoingCalls` answers an error that says why, never an empty list.

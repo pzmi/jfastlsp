@@ -154,6 +154,7 @@ CLI carrier), **SEM-07** (M4),
 | LSP-14 | An import is counted once in hover (after M1; LSP-06's review) | LSP-06 | standard | S |  | any |
 | LSP-15 | A position is asked of the text that answers it (the first field test, 2026-12-23) | LSP-06 | deep | S |  | any |
 | LSP-16 | An open document is dated when the client says it (the first field test, 2026-12-23) | LSP-15 | deep | S |  | any |
+| LSP-17 | `workspace/symbol` searches the worktree last asked about (the first field test, 2026-12-23) | LSP-06 | standard | S |  | any |
 | LSP-18 | Keep the proofs made for a generation, so a very common name's list settles (LSP-09's review) | LSP-09 | deep | M |  | any |
 | LSP-06 | M1 gate suite and the blocking bench gate | BENCH-04, LSP-03, LSP-04, LSP-05, LSP-07, LSP-11, IDX-19, IDX-21, IDX-22, IDX-30, IDX-32, IDX-41, IDX-42, IDX-43 | deep | M | ⛳ | — |
 | IDX-13 | `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls`, in two steps | LSP-06, IDX-34 | standard | L |  | IDX-23, IDX-36, IDX-37, IDX-38 |
@@ -5968,6 +5969,22 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
 - **Left:** a write within the same tick of the file system's clock as the client's message, or between the client's read of the file and
   its message, leaves two texts under one time. The document is then refused until the client says it again; never answered wrong.
 - **Impact:** protocol (an additive field, minor 1.3); diagnostics and navigation on documents a shell changed.
+
+#### LSP-17: `workspace/symbol` searches the worktree last asked about
+- **Depends on:** LSP-06. **Model:** standard. **Size:** S. **Parallel with:** any.
+- **Cites:** plan §2.5, §4.1.
+- **Why:** the first field test, 2026-12-23. A session's root is the main checkout, and its agents work in worktrees below it.
+  `workspaceSymbol` always searched the root, so an agent got the main checkout's symbols and none of its own.
+- The request names no document. Claude Code's strings (2.1.357) show a file parameter on every operation and that a file is
+  opened when it is not open yet, so what the server knows is which document was last opened, changed or asked about.
+- **Reuse considered:** `jfl/symbols` takes any directory of a worktree already; no protocol change.
+- **Accept:**
+  - [x] the last document's worktree is searched, the root's before any document or when that one is in no worktree:
+    `crates/jfl-composition/tests/lsp.rs::should_search_the_worktree_of_the_document_last_asked_about_when_symbols_are_asked`,
+    `crates/jfl-cli/tests/lsp_daemon.rs::should_find_symbols_in_the_worktree_of_the_file_last_asked_about_when_it_is_not_the_root_s`
+  - [x] plan §2.5 and the plugin's skill say that agents of one session who ask in turn can get each other's worktree
+  - [ ] (owner) `workspaceSymbol` asked in Claude Code from two worktrees of one session, on a file not open and on one already open
+- **Impact:** LSP capabilities (`workspace/symbol`).
 
 #### LSP-18: Keep proofs per generation
 - **Depends on:** LSP-09. **Model:** deep. **Size:** M. **Parallel with:** any.
