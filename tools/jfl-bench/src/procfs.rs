@@ -1,10 +1,15 @@
-//! `/proc/<pid>/status` memory lines, where the platform has them.
+//! Another process's memory, children and command line: `/proc`, or `ps` on macOS.
 //!
 //! Peak RSS is the kernel's high-water mark (`VmHWM`), steady RSS the current resident set
-//! (`VmRSS`). macOS has no `/proc`: every function here then answers `None` and the metrics that
-//! need it are left out of the report with a note, rather than approximated.
+//! (`VmRSS`). macOS has no `/proc`; `ps` ([`crate::darwin`]) gives the current resident set only, so
+//! `peak_kib` is `None` there and a metric that needs it is left out with a note, never
+//! approximated. The peak a macOS process leaves at its exit is [`crate::memory`]'s.
 
+#[cfg(not(target_os = "macos"))]
 use std::path::Path;
+
+#[cfg(target_os = "macos")]
+use crate::darwin;
 
 /// The two memory lines of a `status` file, in KiB.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -33,6 +38,18 @@ fn kib(rest: &str) -> Option<u64> {
 }
 
 /// The memory status of process `pid`, or of this process for `None`.
+#[cfg(target_os = "macos")]
+pub fn read_status(pid: Option<u32>) -> Option<MemStatus> {
+    let pid = pid.unwrap_or_else(std::process::id).to_string();
+    let rss_kib = darwin::parse_ps_rss(&darwin::output("/bin/ps", &["-o", "rss=", "-p", &pid])?);
+    Some(MemStatus {
+        peak_kib: None,
+        rss_kib,
+    })
+}
+
+/// The memory status of process `pid`, or of this process for `None`.
+#[cfg(not(target_os = "macos"))]
 pub fn read_status(pid: Option<u32>) -> Option<MemStatus> {
     let path = match pid {
         Some(pid) => format!("/proc/{pid}/status"),
@@ -50,9 +67,37 @@ pub fn parse_children(text: &str) -> Option<Vec<u32>> {
 
 /// The children of process `pid` (its main thread's), where `/proc` has them. The jdtls arm
 /// finds the JVM this way: it is the one child of the `timeout` the harness starts.
+#[cfg(not(target_os = "macos"))]
 pub fn children(pid: u32) -> Option<Vec<u32>> {
     let path = format!("/proc/{pid}/task/{pid}/children");
     parse_children(&std::fs::read_to_string(Path::new(&path)).ok()?)
+}
+
+/// Whether process `pid` is certainly gone: `false` when the system does not say.
+#[cfg(target_os = "macos")]
+pub fn is_gone(pid: u32) -> bool {
+    darwin::output("/bin/ps", &["-axo", "pid="])
+        .is_some_and(|text| darwin::lists(&text, std::process::id()) && !darwin::lists(&text, pid))
+}
+
+/// Whether process `pid` is certainly gone: `false` when the system does not say.
+#[cfg(not(target_os = "macos"))]
+pub fn is_gone(pid: u32) -> bool {
+    let there = |p: u32| Path::new("/proc").join(p.to_string()).exists();
+    there(std::process::id()) && !there(pid)
+}
+
+/// The children of process `pid`.
+#[cfg(target_os = "macos")]
+pub fn children(pid: u32) -> Option<Vec<u32>> {
+    darwin::parse_ps_children(&darwin::output("/bin/ps", &["-xo", "pid=,ppid="])?, pid)
+}
+
+/// The one process of this user whose command line holds every one of `words`, none of which has
+/// a space; `None` when there is none or more than one.
+#[cfg(target_os = "macos")]
+pub fn find(words: &[&str]) -> Option<u32> {
+    darwin::parse_ps_find(&darwin::output("/bin/ps", &["-xwwo", "pid=,args="])?, words)
 }
 
 /// The one process whose command line holds every one of `words` as whole arguments, where
@@ -60,6 +105,7 @@ pub fn children(pid: u32) -> Option<Vec<u32>> {
 /// it runs in its own session, no child of the harness, and its state directory names it.
 ///
 /// Pinned by: `tests::should_find_only_itself_when_its_own_arguments_are_asked`.
+#[cfg(not(target_os = "macos"))]
 pub fn find(words: &[&str]) -> Option<u32> {
     let mut found = None;
     for entry in std::fs::read_dir("/proc").ok()?.flatten() {

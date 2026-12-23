@@ -64,6 +64,7 @@ CLI carrier), **SEM-07** (M4),
 | BENCH-05 | Real-corpus golden cases | BENCH-04, EVAL-08 | deep | M |  | EVAL-10 |
 | BENCH-06 | Lombok repository in the corpus and as a second evaluation target | BENCH-01 | standard | S |  | BENCH-05 |
 | BENCH-07 | Creep fails against values recorded at each ⛳, first at M1's | BENCH-04, LSP-06 | standard | S |  | any |
+| BENCH-08 | The rows of plan §1.7 on one machine, a Mac included | BENCH-04, LSP-06 | standard | M |  | any |
 | FORMAL-01 | Formal toolchain: Quint, Apalache, JDK pins, `MODELS`, formal stages | FND-05 | standard | M |  | EVAL-12, BENCH-04 |
 | FORMAL-02 | Conformance harness: ITF drivers, committed-trace replay, negative controls | FORMAL-01 | deep | M |  | EVAL-07, EVAL-05 |
 | FORMAL-03 | `views.qnt`: generations, freshness, completeness | FORMAL-02, DEC-02; started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton | deep | M |  | IDX-01, IDX-04 |
@@ -1277,6 +1278,31 @@ dispatch jobs or `(owner)` items.
   - [ ] a metric with no value, and a value with no metric, fail with the command that records them
   - [ ] the moving window's warning and its text in `doc/bench/README.md` removed or reworded
 - **Impact:** CI (`bench-gate`).
+
+#### BENCH-08: The rows of plan §1.7 on one machine, a Mac included
+- **Depends on:** BENCH-04, LSP-06. **Model:** standard. **Size:** M. **Parallel with:** any.
+- **Cites:** plan §1.7; fnd §2.3 to §2.4; `doc/eval/m1.md`, "For the checkpoint", decision 5; `doc/bench/README.md`, "The rows on one machine".
+- **Why:** the owner's Mac, idle, is the reference machine for the budgets (owner, 2026-12-23). A cold file cache and the
+  daemon's memory were read only from Linux's `/proc`.
+- `just bench-rows [purge]` runs the suites that have a row and writes one file, `rows.md`: the machine, its idleness and power,
+  each row against its budget or "not measured: why".
+- Memory on macOS from its own tools (`ps`, `/usr/bin/time -l`), RSS and physical footprint under their own names. The cold rows only with
+  `purge`, which the owner asks for, and only with a sign that the cache was empty.
+- **Reuse considered:** the suites, `jfl-bench`'s machine facts and reports; crates over `libproc`
+  would give the same current RSS and the footprint, and no peak RSS, so `time -l` stays needed; no new dependency.
+- **Accept:**
+  - [x] each figure named for what it is, and the footprint never held to the RSS budget (`rows.rs`, `memory.rs`: tests)
+  - [x] no cold figure without the opt-in and the sign (test); no path, host or user in `rows.md` (test)
+  - [x] a step that failed, an empty answer or an incomplete view gives no figure (tests); sudo asked once (`scripts/test-bench-rows.sh`)
+  - [x] what an interrupted run left in the corpus cache is removed by the next, and nothing else (test)
+  - [x] a busy machine, or battery, said at the top (test); every row of plan §1.7 present with its budget (test)
+  - [x] the whole recipe run on Linux, `purge` included, before its steps moved to `scripts/bench-rows.sh`; that script with stand-ins
+        (`scripts/test-bench-rows.sh`), and medium's views, `jfl-lsp`, `jfl-worktrees` and `rows` by hand
+  - [x] the macOS half type-checked on Linux for `aarch64-apple-darwin`, with a stand-in for the C compiler (no Apple SDK here), so nothing was linked
+  - [ ] (owner) run on the Mac. **Never run on one:** the recipe under bash 3.2; `ps`, `time -l`, `top`, `pmset`, `vm_stat` and `sysctl`
+        output as that macOS version prints it; the `perl` alarm in place of `timeout`; `purge` through `sudo -n` from the bench's
+        own process group; whether `vm_stat` shows the emptying
+- **Impact:** benchmarks only.
 
 ### Lane FORMAL: formal models and conformance
 

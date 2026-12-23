@@ -1,0 +1,16 @@
+# The daemon's memory with one checkout indexed and nothing else (BENCH-08, plan §1.7's "Peak RSS of
+# the syntax tier"). The harness starts the daemon, `jfl lsp` opens the checkout and waits for its
+# whole index. On Linux the peak is read then (`VmHWM`); macOS tells a peak only of a process that has
+# ended, so there it is read at the daemon's exit and has a name of its own.
+name = "jfl-memory"
+description = "The daemon's resident memory, and its peak, with one checkout wholly indexed."
+kind = "jfl-memory"
+
+[run]
+warmup = 0
+runs = 1
+seed = 1
+
+[jfl_memory]
+sites = 20
+deadline_secs = 900

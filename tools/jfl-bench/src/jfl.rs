@@ -22,12 +22,13 @@
 //!   its version (the proxy, the daemon's syntax pass and the way back), then it is closed and the
 //!   empty set awaited. Metrics `diagnostics/p50`, `diagnostics/p95`, `diagnostics/largest_ms`.
 //!
-//! Each session runs under coreutils `timeout`, so a server that hangs cannot hang the harness.
+//! Each session runs under coreutils `timeout` (macOS: an alarm), so a server that hangs cannot hang the harness.
 //! The daemon is started with a one-second idle period and exits on its own once the warm
 //! session closes (it holds no connection then); the harness has no grant to wait for it.
 //! Metrics: `jfl-lsp/<size>/initialize_ms`, `first_definition_ms`, `initialize_warm_ms`,
-//! `first_definition_warm_ms`, `definition/p50`, `definition/p95`, `definition/found`,
-//! and `p50` and `p95` of `hover`, `references` and `symbol`.
+//! `first_definition_warm_ms`, `definition/p50`, `definition/p95`,
+//! and `p50` and `p95` of `hover`, `references` and `symbol`; and `found`, how many of the sites got an
+//! answer that holds something, of each of the four and of `first_definition`.
 //!
 //! Pinned by: this module's tests (the command line).
 
@@ -70,17 +71,46 @@ const ENV_ALLOWLIST: [&str; 3] = ["PATH", "HOME", "LANG"];
 /// The `jfl lsp` command line for a session in `state`, under `timeout` (`deadline_secs`).
 #[must_use]
 pub fn argv(jfl: &Path, state: &Path, deadline_secs: u64) -> Vec<String> {
-    vec![
-        "timeout".to_string(),
-        "--kill-after=10s".to_string(),
-        format!("{deadline_secs}s"),
+    let mut argv = under_deadline(deadline_secs);
+    argv.extend([
         jfl.display().to_string(),
         "lsp".to_string(),
         "--state-dir".to_string(),
         state.display().to_string(),
         "--idle-timeout".to_string(),
         "1".to_string(),
+    ]);
+    argv
+}
+
+/// What a command line starts with to be ended after `secs`: coreutils `timeout`.
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn under_deadline(secs: u64) -> Vec<String> {
+    vec![
+        "timeout".to_string(),
+        "--kill-after=10s".to_string(),
+        format!("{secs}s"),
     ]
+}
+
+/// What a command line starts with to be ended after `secs`: macOS has no `timeout`, so the alarm of
+/// its own `perl` ([`crate::darwin::alarm`]).
+#[cfg(target_os = "macos")]
+pub(crate) fn under_deadline(secs: u64) -> Vec<String> {
+    crate::darwin::alarm(secs)
+}
+
+/// `argv` as a command with every variable but [`ENV_ALLOWLIST`]'s cleared.
+pub(crate) fn command(argv: &[String]) -> Result<Command> {
+    let (program, rest) = argv.split_first().context("empty jfl command")?;
+    let mut cmd = Command::new(program);
+    cmd.args(rest).env_clear();
+    for var in ENV_ALLOWLIST {
+        if let Some(value) = std::env::var_os(var) {
+            cmd.env(var, value);
+        }
+    }
+    Ok(cmd)
 }
 
 /// One session: the child, ended by `exit` and waited for when dropped.
@@ -97,23 +127,16 @@ impl Session {
         state: &Path,
         name: &str,
     ) -> Result<Self> {
-        let argv = argv(r.jfl, state, deadline_secs);
-        let (program, rest) = argv.split_first().context("empty jfl command")?;
         let stderr = std::fs::File::create(r.scratch.join(format!("{name}.stderr")))
             .context("create the server's stderr file")?;
-        let mut cmd = Command::new(program);
-        cmd.args(rest).env_clear();
-        for var in ENV_ALLOWLIST {
-            if let Some(value) = std::env::var_os(var) {
-                cmd.env(var, value);
-            }
-        }
-        let mut child = cmd
+        let mut child = command(&argv(r.jfl, state, deadline_secs))?
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(stderr)
             .spawn()
-            .context("start jfl lsp under timeout (coreutils `timeout` must be on PATH)")?;
+            .context(
+                "start jfl lsp under its deadline (coreutils `timeout`, on macOS `/usr/bin/perl`)",
+            )?;
         let stdin = child.stdin.take().context("jfl lsp's stdin")?;
         let stdout = child.stdout.take().context("jfl lsp's stdout")?;
         Ok(Self {
@@ -245,7 +268,8 @@ pub fn jfl_lsp_suite(
         .client
         .request("textDocument/definition", definition(first))?;
     let first_definition_ms = ms(t0);
-    if !lsp::is_found(&answer) {
+    let first_found = u64::from(lsp::is_found(&answer));
+    if first_found == 0 {
         notes.push("jfl-lsp: the first definition found nothing (a partial first answer)".into());
     }
     let settle_request_max = settle(&mut cold, first)?;
@@ -266,16 +290,19 @@ pub fn jfl_lsp_suite(
         }
     }
     // Definition was timed above; the other operations an agent asks at the same sites.
-    let mut others: Vec<(&str, Vec<f64>)> = Vec::new();
+    let mut others: Vec<(&str, Vec<f64>, u64)> = Vec::new();
     for round in 0..r.warmup.saturating_add(r.runs) {
         for site in &sites {
             for (i, (name, method, params)) in operations(site).into_iter().skip(1).enumerate() {
-                let (_, elapsed) = cold.client.request(method, params)?;
+                let (result, elapsed) = cold.client.request(method, params)?;
                 if others.len() <= i {
-                    others.push((name, Vec::new()));
+                    others.push((name, Vec::new(), 0));
                 }
-                if let Some((_, times)) = others.get_mut(i).filter(|_| round >= r.warmup) {
+                if let Some((_, times, found)) = others.get_mut(i).filter(|_| round >= r.warmup) {
                     times.push(elapsed);
+                    if round == r.warmup && lsp::is_found(&result) {
+                        *found = found.saturating_add(1);
+                    }
                 }
             }
         }
@@ -347,7 +374,9 @@ pub fn jfl_lsp_suite(
             &what,
         ));
     }
-    for (name, times) in others {
+    let mut answered = vec![("first_definition", first_found), ("definition", found)];
+    for (name, times, found) in others {
+        answered.push((name, found));
         for (label, p) in [("p50", 0.5), ("p95", 0.95)] {
             metrics.push(Metric::percentile_over(
                 format!("jfl-lsp/{size}/{name}/{label}"),
@@ -360,12 +389,14 @@ pub fn jfl_lsp_suite(
             ));
         }
     }
-    metrics.push(Metric::single(
-        format!("jfl-lsp/{size}/definition/found"),
-        "count",
-        Better::Info,
-        found as f64,
-    ));
+    for (name, found) in answered {
+        metrics.push(Metric::single(
+            format!("jfl-lsp/{size}/{name}/found"),
+            "count",
+            Better::Info,
+            found as f64,
+        ));
+    }
     if let Some(pushed) = pushed {
         let what = format!(
             "breaking didChange to publishDiagnostics ({} files)",

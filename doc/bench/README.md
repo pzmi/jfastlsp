@@ -54,6 +54,8 @@ A suite is a TOML file (`tools/jfl-bench/suites/`, embedded in the binary; or an
 | `jdtls` | the pinned stock jdtls (`scripts/jdtls-fetch.sh`, checksum-verified; started by `src/jdtls.rs` with a fresh `-data` per run, nothing of ours in between) over LSP: `initialize`, time to `ServiceReady`, then `definition`, `references`, `hover`, `workspace/symbol` at usage sites of seed-picked types; only `fixture` in the sandbox | `jfl-bench` (an LSP client) | `initialize_ms`, `ready_ms` (one session); per operation `p50`, `p95` (over all requests), `found`; `backend_rss_peak`, `backend_rss` (the JVM, found as the `timeout`'s child in `/proc`, bounded by the configured heap: `-Xms` is the cap up to 1 GiB), `backend_heap_used`, `backend_heap_committed` (`jcmd GC.heap_info`) |
 | `jfl-lsp` | the built `jfl lsp` (LSP-02; `just bench jfl-lsp SIZE` builds it, release) over LSP from a fresh state directory: a cold session (`initialize`, then the first `textDocument/definition` at a usage site, which starts the daemon and opens the view), definition round trips at the usage sites of seed-picked types, a warm session against the same daemon, and pushed diagnostics in the cold session (LSP-04: a breaking `didChange` to its `publishDiagnostics`, over `diagnostics` files spread over the corpus and its largest) | `jfl-bench` (an LSP client) | `initialize_ms`, `first_definition_ms` (both from the process's start), `initialize_warm_ms`, `first_definition_warm_ms`; `definition/p50`, `definition/p95` (over all timed requests), `definition/found`; `p50` and `p95` of `hover`, `references` and `symbol` (`workspace/symbol`) at the same sites; `whole_ms` (the start to a whole index) and `settle_request_max_ms` (the slowest hover asked meanwhile); `diagnostics/p50`, `diagnostics/p95`, `diagnostics/largest_ms` |
 | `jfl-worktrees` | agents' worktrees through the built `jfl lsp` (LSP-06): ten linked worktrees of the checkout, made at its commit under `.claude/worktrees/` and removed at the end; the time and the daemon's RSS each costs, then the freshness lag of disk edits in one of them (from the write's end to the reply that shows it) | `jfl-bench` (an LSP client), `git` | `rss_base_peak`, `rss_base`, `rss_per_worktree/{1,3,10}` (MiB over the checkout alone, per worktree); `first_answer`, `whole` (medians over the worktrees); `freshness/{edited_file,other_file}/{p50,p95}`, `freshness/.../stale` (replies that did not show the edit yet) |
+| `jfl-memory` | the daemon's memory with one checkout wholly indexed (BENCH-08): the harness starts the daemon, `jfl lsp` opens the checkout and waits for its index | `jfl-bench` (an LSP client) | `rss`; on Linux `rss_peak`; on macOS `rss_peak_at_exit` and `footprint_peak_at_exit` (MiB; "The rows on one machine" says what each is) |
+| `rows-files` | `e1`'s `hash` and `extract` stages, warm, at 4 threads: what plan §1.7 has rows for | `jfl-bench` | `e1`'s own names |
 | `e1` | the E1 pipeline in process, stage by stage (`jfl-bench parse`, one process per measurement) | `jfl-bench` | per thread count `tN` and stage `read`, `hash`, `parse`, `extract` (cumulative): `work_ms`, `total_ms`; for the full index also `list_ms`, `files_per_s`, `mb_per_s`, `file_p50_ms`, `file_p95_ms`, `file_max_ms`, `rss_peak_mib`, `rss_steady_mib`, and the counts `files`, `err_files`, `failed_files`, `decls`; `cold/<stage>/work_ms` and `total_ms` |
 | `jfl-instructions` | instructions of the product's in-process operations, on one thread (BENCH-04; what `bench-gate` judges) | callgrind (valgrind 3.22.0) | `index`, `walk`, `open`, `name_tables`, `definition`, `hover`, `references`, `symbols` (instructions) |
 
@@ -1098,6 +1100,64 @@ worktree rows four), large two (its worktree rows one). `doc/eval/m1.md` holds t
   2,244 and 2,277 ms; **large 13,625, 13,896 and 13,937 ms, over 13 s**. The disk adds about 0.45 s; the rest is the
   CPU's, about 48 s of it in 12.8 s of wall time, 95 % of four CPUs ("The cold index of the large tier", IDX-33).
 - Both runs were on one processor. The runs since, on five, are in that section, and medium is not within its budget on all of them.
+
+### The rows on one machine (BENCH-08, `just bench-rows`)
+
+`just bench-rows` measures the rows of plan §1.7 that a suite exists for, on macOS or Linux, and writes
+`target/bench-rows/<time>/rows.md`: the machine, whether it was idle, its power, and each row against
+its budget or "not measured" with the reason. It is no second harness: it runs the suites above and the
+view service's bench, three sessions each, and `jfl-bench rows` reads their results.
+
+**On the reference Mac**, idle, on mains power, Low Power Mode off, nothing else open:
+
+```bash
+bash scripts/bootstrap-tools.sh && PATH="$HOME/.local/bin:$PATH" just bench-rows purge
+```
+
+- **It needs** an Apple silicon Mac, `rustup`, the Xcode command line tools, Git 2.32 or later, the network, and about
+  3 GB of free disk beside the tools: 1 GB of corpus, kept (about 200 MB to download), 0.7 GB of build output, and 1 GB that is given back.
+  With `purge` it took 35 minutes on a busy 4-CPU Linux VM with the corpus there, about seven of them building; a Mac has not been timed.
+- **`purge` is the opt-in for the two cold rows.** It empties the file cache of the whole machine, six times, with
+  macOS's own `purge(8)`, which only root may run. **`sudo` asks for your password once, after the download and the builds,
+  so stay until then;** refused or not answered, those rows are not measured and it does not ask again. Nothing is lost; every program reads its files from the disk again
+  for a while. `just bench-rows` alone never uses `sudo`, and prints the two rows as not measured.
+- **To publish: `rows.md` only.** It holds no user, host, path, disk or serial number (a test holds
+  it to that). The `.json` and `.log` files beside it do hold paths.
+- **Read the "Idle" line first.** Before each step and at the end the CPUs' idle share is taken over two seconds (`top`), up to five times until under 10 % of them and
+  under half of one CPU are busy. If that never comes, the file says that its figures do not count, and before which step; on battery or
+  in Low Power Mode likewise. What starts and ends during a step is not seen: look at the ranges.
+- **A step that fails** is named at the top, and nothing it left is used. Its log is beside the file.
+- **After Ctrl-C** up to ten worktrees (1 GB) stay in the corpus cache, and a scratch directory in `$TMPDIR`. The next
+  `just bench-rows` or `just bench jfl-worktrees medium` removes both; `bash scripts/bench-corpus.sh clean-worktrees medium` removes the
+  worktrees alone. Both go by this harness's own names, and leave those of a run that is still there.
+
+**Memory, and why macOS has other names.** RSS counts every page of the process in memory, the mapped
+files' too. Never compare two lines of this table with each other:
+
+| Metric | Linux | macOS |
+|:--|:--|:--|
+| `rss`, once the view is whole | `VmRSS` | `ps -o rss`: the same quantity, less what the memory compressor took |
+| peak RSS | `rss_peak`: `VmHWM`, read at that moment | `rss_peak_at_exit`: "maximum resident set size" of `/usr/bin/time -l`, over the daemon's whole life, so the store's write-back is in it: equal to the other or higher. macOS tells no peak of a running process without `unsafe` |
+| peak physical footprint | does not exist | `footprint_peak_at_exit`: "peak memory footprint" of the same tool. What Activity Monitor calls memory: anonymous pages, compressed ones too, and no clean file page. It is shown beside the rows, never held to the RSS budget |
+
+The allocator differs too (mimalloc is Linux's only), so the two systems' figures are two measurements, not one.
+
+**The cold rows, and what is honest.** A fresh copy of the sources would not be cold: writing it puts it in the
+cache, and an APFS clone shares its blocks with files already read. So the cache is emptied or the row is not measured. A
+cold figure is also printed only with a sign that it was cold: on Linux the process read at least the sources' size from the
+disk; on macOS, which tells no process's reads, `vm_stat`'s file-backed memory fell by at least that size when `purge` ran. That is a sign, no proof: it is the whole machine's,
+so other files may have left in place of the sources. The row says so there.
+`purge` leaves names and attributes that the system keeps apart from file contents, which Linux's drop does not: the
+walk may be warmer there.
+
+**What a verdict leaves out.** Requests that never found anything, a view not complete at the end or fewer than three opens measure
+nothing. The median is held to the budget; "but not in every run" means that the range crosses it.
+"In part" means that the suite asks for less than the row says: worktrees at the same commit, references at types picked by seed, whole
+names instead of prefixes, no file of 1.6 MB. The first answer is from the process's start with the sources in memory. The index
+runs on four threads whatever the machine has, so a Mac with more cores is not used whole.
+
+**Not run on a Mac yet**: the parsers are tested on Linux against text written from the formats in Apple's published
+sources, and the macOS code is type-checked only.
 
 ### Memory, part by part (IDX-29)
 

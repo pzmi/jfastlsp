@@ -23,6 +23,8 @@ pub const BUILTIN: &[(&str, &str)] = &[
         "jfl-worktrees",
         include_str!("../suites/jfl-worktrees.toml"),
     ),
+    ("jfl-memory", include_str!("../suites/jfl-memory.toml")),
+    ("rows-files", include_str!("../suites/rows-files.toml")),
     (
         "jfl-instructions",
         include_str!("../suites/jfl-instructions.toml"),
@@ -47,6 +49,8 @@ pub enum Kind {
     JflLsp,
     /// Freshness lag and the marginal cost of linked worktrees through `jfl lsp` (LSP-06).
     JflWorktrees,
+    /// The daemon's memory with one checkout indexed, its peak included (BENCH-08).
+    JflMemory,
     /// Instructions of the in-process operations, counted by callgrind (BENCH-04). No knobs: the
     /// work is `crates/jfl-composition/benches/instructions.rs`'s, one count of it is enough.
     JflInstructions,
@@ -186,6 +190,16 @@ pub struct JflWorktrees {
     pub counts: Vec<usize>,
 }
 
+/// The `jfl-memory` suite's knobs.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JflMemory {
+    /// Types picked by seed until one has a use to ask about.
+    pub sites: usize,
+    /// The daemon's and the session's deadline, seconds.
+    pub deadline_secs: u64,
+}
+
 /// One suite.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -213,6 +227,8 @@ pub struct Suite {
     pub jfl_lsp: Option<JflLsp>,
     /// `jfl-worktrees` only.
     pub jfl_worktrees: Option<JflWorktrees>,
+    /// `jfl-memory` only.
+    pub jfl_memory: Option<JflMemory>,
 }
 
 impl Suite {
@@ -254,6 +270,7 @@ impl Suite {
                 self.jfl_worktrees.is_some(),
                 Kind::JflWorktrees,
             ),
+            ("[jfl_memory]", self.jfl_memory.is_some(), Kind::JflMemory),
         ];
         if let Some((section, _, owner)) = sections
             .iter()
@@ -324,6 +341,15 @@ impl Suite {
                 }
             }
             Kind::JflInstructions => {}
+            Kind::JflMemory => {
+                if let Some(m) = &self.jfl_memory
+                    && (m.sites == 0 || m.deadline_secs == 0)
+                {
+                    return Err(BenchError::new(
+                        "suite: [jfl_memory] needs sites >= 1 and a deadline",
+                    ));
+                }
+            }
             Kind::JflWorktrees => {
                 if let Some(w) = &self.jfl_worktrees
                     && (w.sites == 0

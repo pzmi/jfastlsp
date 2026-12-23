@@ -62,7 +62,17 @@ grep -q "10 linked worktrees" "$err" || fail "wrong worktree count reported"
 [ "$(git -C "$co" worktree list | wc -l | tr -d ' ')" = 11 ] || fail "expected 10 linked worktrees"
 [ -z "$(git -C "$co" status --porcelain)" ] || fail "worktrees dirty the checkout"
 "$test_script" worktrees small 10 --cache "$cache" 2>/dev/null || fail "worktrees not idempotent"
+# and jfl-bench's worktrees go with them when their run is gone, not while it is there
+bash -c : &
+gone=$!
+wait "$gone"
+for d in "jfl-bench-$gone-00" "jfl-bench-$$-00" "jfl-bench-$gone-mine" "agent-01"; do
+  git -C "$co" worktree add -q --detach "$co/.claude/worktrees/$d" "$sha"
+done
 "$test_script" clean-worktrees small --cache "$cache" 2>/dev/null
+left="$(cd "$co/.claude/worktrees" && echo *)"
+[ "$left" = "agent-01 jfl-bench-$$-00 jfl-bench-$gone-mine" ] || fail "wrong worktrees left: $left"
+for d in $left; do git -C "$co" worktree remove --force "$co/.claude/worktrees/$d"; done
 [ "$(git -C "$co" worktree list | wc -l | tr -d ' ')" = 1 ] || fail "worktrees not removed"
 
 # given a dirty tree on a cached checkout, when fetched, then verification fails on it

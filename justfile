@@ -191,9 +191,9 @@ bench-corpus size="small" cache="":
 # machine's facts in `out`. Reports, never gates: `check` and `land.sh` do not run it (fnd §9).
 # `just bench rg-floor small`, `just bench e1 medium`, `just bench incremental lombok`,
 # `just bench kmp-lsp medium`, `just bench jdtls fixture`, `just bench jfl-lsp medium`,
-# `just bench jfl-instructions small`, `just bench path/to/suite.toml small`. Fetches what the suite needs first: the corpus (and its
+# `just bench jfl-memory large`, `just bench jfl-instructions small`, `just bench path/to/suite.toml small`. Fetches what the suite needs first: the corpus (and its
 # commit pairs for `incremental`), the pinned kmp-lsp build or the pinned jdtls, or builds `jfl`
-# (release) for `jfl-lsp` and `jfl-worktrees`, or the program `jfl-instructions` counts (needs the
+# (release) for `jfl-lsp`, `jfl-memory` and `jfl-worktrees`, or the program `jfl-instructions` counts (needs the
 # pinned valgrind: `bench-valgrind`); `fixture` is the synthetic project in tools/jfl-bench.
 bench suite="rg-floor" corpus="small" out="target/bench": _preflight (_require "hyperfine") (_require "rg")
     #!/usr/bin/env bash
@@ -209,7 +209,7 @@ bench suite="rg-floor" corpus="small" out="target/bench": _preflight (_require "
     case "$suite" in
       kmp-lsp) bash scripts/kmp-lsp-fetch.sh ;;
       jdtls) bash scripts/jdtls-fetch.sh ;;
-      jfl-lsp|jfl-worktrees)
+      jfl-lsp|jfl-worktrees|jfl-memory)
         {{cargo}} build --locked --release --bin jfl
         extra=(--jfl "${CARGO_TARGET_DIR:-target}/release/jfl") ;;
       jfl-instructions)
@@ -410,8 +410,8 @@ bench-store corpus="small" cold="warm": _preflight
 # real adapters (each stage of an open alone; the view opened with an empty store and with a filled
 # one, first answer and whole view; the cookie's round trip through inotify; a rescan with the
 # listing). With `cold`, only the view service: three opens with an empty store, each after a
-# page-cache drop (Linux, root or passwordless sudo; it disturbs everything else on the machine), after
-# the CPU's name and count. Reports, never gates.
+# page-cache drop (Linux, root or passwordless sudo; macOS, `sudo -v` first; it disturbs everything
+# else on the machine), after the CPU's name and count. Reports, never gates.
 # `just bench-views medium`, `just bench-views medium cold`.
 bench-views corpus="small" cold="warm": _preflight
     #!/usr/bin/env bash
@@ -423,11 +423,21 @@ bench-views corpus="small" cold="warm": _preflight
       { printf '%s\n' "$root"; git -C "$root" ls-files -z -- '*.java'; } \
         | {{cargo}} bench --locked -p jfl-composition --bench views
     else
-      grep -m 1 'model name' /proc/cpuinfo
-      nproc
+      if [ -r /proc/cpuinfo ]; then grep -m 1 'model name' /proc/cpuinfo; else sysctl -n machdep.cpu.brand_string; fi
+      getconf _NPROCESSORS_ONLN
     fi
     { printf '%s\n' "$root"; git -C "$root" ls-files -z -- '*.java'; } \
       | {{cargo}} bench --locked -p jfl-composition --bench view_service -- {{quote(cold)}}
+
+# Plan §1.7's rows on this machine, macOS or Linux (BENCH-08; doc/bench/README.md, "The rows on one
+# machine"): the suites that have a row, the machine's idleness before each, and `rows.md`, each row
+# against its budget or "not measured: why". That file names nobody and no path; the raw results
+# beside it may. `just bench-rows` changes nothing outside the corpus cache, target/ and its scratch
+# directories in $TMPDIR, removed at the end. `just bench-rows purge` measures the cold rows too: it
+# empties the whole machine's file cache through sudo, six times. sudo asks once, after the builds.
+# Reports, never gates.
+bench-rows cold="no" out="target/bench-rows": _preflight
+    bash scripts/bench-rows.sh {{quote(cold)}} {{quote(out)}} {{cargo}}
 
 # The queries in process (IDX-10): the view service over the real adapters opens and settles the
 # pinned corpus's view, then definition and hover at reference sites picked by a fixed seed (the

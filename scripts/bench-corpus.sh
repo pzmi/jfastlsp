@@ -7,6 +7,8 @@
 #   scripts/bench-corpus.sh [fetch] [SIZE] [--cache DIR]   fetch and verify (default SIZE: small)
 #   scripts/bench-corpus.sh worktrees SIZE N [--cache DIR] add N linked worktrees (default 10)
 #   scripts/bench-corpus.sh clean-worktrees SIZE [--cache DIR]
+#                                                          remove those, and what an interrupted
+#                                                          `just bench jfl-worktrees` left (BENCH-08)
 #   scripts/bench-corpus.sh path SIZE [--cache DIR]        print the checkout path
 #   scripts/bench-corpus.sh pairs SIZE                     print SIZE's commit pairs (role sha)
 #   scripts/bench-corpus.sh fetch-pairs SIZE [--cache DIR] fetch them into the checkout (BENCH-03)
@@ -214,6 +216,15 @@ case "$cmd" in
       for d in "$wt_dir"/wt-*; do
         [ -d "$d" ] || continue
         git -C "$dest" worktree remove --force "$d"
+      done
+      # jfl-bench's own, jfl-bench-<pid>-<nn>, unless that run is still there.
+      for d in "$wt_dir"/jfl-bench-*-[0-9][0-9]; do
+        [ -d "$d" ] || continue
+        pid="${d##*/jfl-bench-}"
+        pid="${pid%-*}"
+        case "$pid" in '' | *[!0-9]*) continue ;; esac
+        if ps -p "$pid" >/dev/null; then say "$d: its run is still there"; continue; fi
+        git -C "$dest" worktree remove --force --force "$d"
       done
       git -C "$dest" worktree prune
       say "$name: worktrees removed"

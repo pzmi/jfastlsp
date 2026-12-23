@@ -12,10 +12,13 @@
 //! BENCH-04 adds the `jfl-instructions` suite (`instructions`): in-process operations counted under
 //! callgrind. A suite reports and never gates; `gate-run` measures one and holds its steady metrics
 //! to the runner class's stored `history` (`gate`), which only `bench.yml`'s `bench-gate` does.
+//! BENCH-08 adds `jfl-memory` (`memory`), what macOS needs beside `/proc` (`darwin`, `load`), and
+//! `rows`, which holds one machine's reports against plan §1.7.
 
 pub mod arms;
 pub mod cli;
 pub mod corpus;
+pub mod darwin;
 pub mod e1;
 pub mod error;
 pub mod gate;
@@ -25,12 +28,15 @@ pub mod incremental;
 pub mod instructions;
 pub mod jdtls;
 pub mod jfl;
+pub mod load;
 pub mod lsp;
 pub mod machine;
+pub mod memory;
 pub mod procfs;
 pub mod queries;
 pub mod report;
 pub mod rng;
+pub mod rows;
 pub mod runner;
 pub mod sampler;
 pub mod stats;

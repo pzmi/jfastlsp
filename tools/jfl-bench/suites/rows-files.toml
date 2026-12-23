@@ -1,0 +1,15 @@
+# The two stages of `e1` that plan §1.7 has rows for, warm and at 4 threads (BENCH-08, `just
+# bench-rows`): the re-hash of unchanged files with the walk, and each file's parse. The series are
+# `e1`'s own; the full suite takes many minutes on large.
+name = "rows-files"
+description = "e1's hash and extract stages at 4 threads: the re-hash of unchanged files, and per-file parse latency."
+kind = "e1"
+
+[run]
+warmup = 1
+runs = 3
+cold_runs = 0
+
+[e1]
+threads = [4]
+stages = ["hash", "extract"]

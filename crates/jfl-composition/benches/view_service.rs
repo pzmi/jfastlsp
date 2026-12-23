@@ -21,7 +21,8 @@
 //!   for (IDX-09d); the request between slices is what a client waits beyond the slice it arrived
 //!   in. One run. With the argument `cold` (`just
 //!   bench-views SIZE cold`) only this, three times, each after a page-cache drop, as plan §1.7's
-//!   cold rows mean it (Linux, root or passwordless sudo).
+//!   cold rows mean it (Linux, root or passwordless sudo; macOS, `purge` through sudo). Each open
+//!   prints a `row:` line that `just bench-rows` reads.
 //! - **View open, warm:** the same with the store filled (a daemon restart). Three runs.
 //! - **Cookie round trip:** a request on an unchanged file writes its cookie into the checkout's
 //!   root and waits for the watcher to deliver it (plan §1.7's 100 ms freshness target); p50 and
@@ -76,16 +77,40 @@ const COLD_RUNS: usize = 3;
 /// cold runs did (plan §1.7): the next open reads every file from the disk. The kernel drops clean
 /// pages only, so without the `sync` a corpus fetched just before stays in memory. On this kind of
 /// VM the host's own cache may still serve the guest's reads. A CI runner is not root and has
-/// passwordless sudo.
-fn drop_caches() -> bool {
-    let succeeds = |command: Command| {
-        Runner::new()
-            .run(&command.inherit_env("PATH"), Duration::from_secs(60))
-            .is_ok_and(|o| o.ending == Ending::Exited(Exit::Code(0)))
-    };
-    succeeds(Command::new("sync"))
+/// passwordless sudo. What shows that it worked is each open's own reads from the disk.
+#[cfg(not(target_os = "macos"))]
+fn drop_caches() -> Option<Emptied> {
+    let dropped = printed(Command::new("sync")).is_some()
         && (std::fs::write("/proc/sys/vm/drop_caches", b"3\n").is_ok()
-            || succeeds(Command::new("sudo").args(["-n", "sysctl", "-w", "vm.drop_caches=3"])))
+            || printed(Command::new("sudo").args(["-n", "sysctl", "-w", "vm.drop_caches=3"]))
+                .is_some());
+    dropped.then_some(None)
+}
+
+/// Writes what is dirty, then has `purge(8)` empty the file cache, which only root may (XNU's
+/// `vfs_purge`): `sudo -n` never asks, so without credentials already given this fails. It drops the
+/// files' contents; names and attributes may stay in memory, which Linux's drop does not leave. No
+/// call without `unsafe` tells a process's disk reads here, so `vm_stat` before and after shows
+/// whether it worked.
+#[cfg(target_os = "macos")]
+fn drop_caches() -> Option<Emptied> {
+    printed(Command::new("/bin/sync"))?;
+    let before = printed(Command::new("/usr/bin/vm_stat"))?;
+    printed(Command::new("/usr/bin/sudo").args(["-n", "/usr/sbin/purge"]))?;
+    Some(Some([before, printed(Command::new("/usr/bin/vm_stat"))?]))
+}
+
+/// What the system said of the file cache before it was emptied and after, where the process's
+/// own disk reads are not known.
+type Emptied = Option<[String; 2]>;
+
+/// What `command` prints, when it succeeds.
+fn printed(command: Command) -> Option<String> {
+    let out = Runner::new()
+        .run(&command.inherit_env("PATH"), Duration::from_secs(60))
+        .ok()?;
+    (out.ending == Ending::Exited(Exit::Code(0)))
+        .then(|| String::from_utf8_lossy(out.stdout.bytes()).into_owned())
 }
 
 /// The blocking pool's threads: E1's four cores (plan §1.7).
@@ -100,8 +125,8 @@ fn arg_after(flag: &str) -> Option<usize> {
     args.get(at.checked_add(1)?)?.parse().ok()
 }
 
-/// This process's CPU and scheduling so far (Linux `/proc`; zero elsewhere): user and system
-/// CPU in clock ticks summed over its threads, voluntary and involuntary context switches summed
+/// This process's CPU and scheduling so far (Linux `/proc`; [`Usage::now`] is `None` elsewhere):
+/// user and system CPU in clock ticks summed over its threads, voluntary and involuntary context switches summed
 /// over its live threads, bytes read from the disk, and the machine's steal time (CPU a
 /// hypervisor gave another guest: a noisy neighbour). Differences of two give a stage's cost.
 #[derive(Debug, Clone, Copy, Default)]
@@ -115,8 +140,9 @@ struct Usage {
 }
 
 impl Usage {
-    fn now() -> Self {
+    fn now() -> Option<Self> {
         let mut usage = Self::default();
+        std::fs::read_to_string("/proc/self/io").ok()?;
         if let Ok(stat) = std::fs::read_to_string("/proc/self/stat")
             && let Some((_, rest)) = stat.rsplit_once(')')
         {
@@ -158,10 +184,18 @@ impl Usage {
                 .and_then(|v| v.trim().parse().ok())
                 .unwrap_or(0);
         }
-        usage
+        Some(usage)
     }
 
-    /// What `self`, read later, adds to `before`, as one line (ticks are 10 ms on Linux).
+    /// What `later` adds to `before`, as one line (ticks are 10 ms on Linux).
+    fn between(before: Option<Self>, later: Option<Self>) -> String {
+        match (before, later) {
+            (Some(before), Some(later)) => later.since(before),
+            _ => "CPU, switches and reads not measured (no /proc)".to_owned(),
+        }
+    }
+
+    /// What `self`, read later, adds to `before`.
     fn since(self, before: Self) -> String {
         format!(
             "user {} ms, system {} ms, {} voluntary and {} involuntary switches, {:.1} MiB read, machine steal {} ms",
@@ -177,7 +211,9 @@ impl Usage {
 
 /// The process's resident memory now and at its peak (`VmRSS`, `VmHWM`; Linux `/proc`).
 fn memory() -> String {
-    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let Ok(status) = std::fs::read_to_string("/proc/self/status") else {
+        return "not measured (no /proc)".to_owned();
+    };
     let field = |name: &str| {
         status
             .lines()
@@ -216,8 +252,10 @@ struct Opened {
     /// How many of those answers were incomplete (the view still settling).
     between_incomplete: usize,
     /// The process's CPU, switches and disk reads up to the first answer, then the settle, then
-    /// the write-back ([`Usage::since`]).
+    /// the write-back ([`Usage::between`]).
     usage: [String; 3],
+    /// Bytes read from the disk until the whole view was published.
+    disk_read: Option<u64>,
 }
 
 impl Opened {
@@ -233,6 +271,21 @@ impl Opened {
             self.complete,
             ms(self.written)
         )
+    }
+
+    /// One line `jfl-bench rows` reads (`Open` in tools/jfl-bench/src/rows.rs): the row's times, and
+    /// what shows whether the cache was empty.
+    fn row(&self, open: &str, java_bytes: u64, emptied: &Emptied) -> String {
+        let line = serde_json::json!({
+            "open": open,
+            "complete": self.complete,
+            "first_ms": ms(self.first_answer),
+            "whole_ms": ms(self.settled),
+            "java_bytes": java_bytes,
+            "disk_read_bytes": self.disk_read,
+            "vm_stat": emptied,
+        });
+        format!("row: {line}")
     }
 
     /// What each part of the open cost the process (IDX-19's profile).
@@ -321,10 +374,13 @@ fn open(
     }
     let written = started.elapsed().saturating_sub(asking);
     let usage = [
-        at_first.since(at_start),
-        at_settled.since(at_first),
-        Usage::now().since(at_settled),
+        Usage::between(at_start, at_first),
+        Usage::between(at_first, at_settled),
+        Usage::between(at_settled, Usage::now()),
     ];
+    let disk_read = at_start
+        .zip(at_settled)
+        .map(|(start, end)| end.disk_read.saturating_sub(start.disk_read));
     let answer = block_on(service.request(first)).map_err(|e| e.to_string())?;
     let files = answer.generation.index.len();
     let complete = answer.completeness.is_complete();
@@ -344,6 +400,7 @@ fn open(
         between,
         between_incomplete,
         usage,
+        disk_read,
     })
 }
 
@@ -859,6 +916,10 @@ fn main() -> Result<(), String> {
         .join(format!("bench-view-service-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&store);
     println!("bench-views (view service): {checkout}");
+    let java_bytes = files
+        .iter()
+        .filter_map(|f| std::fs::metadata(Path::new(checkout).join(f.as_str())).ok())
+        .fold(0_u64, |sum, m| sum.saturating_add(m.len()));
     let cold = std::env::args().any(|a| a == "cold");
     if !cold {
         stages(&root, &files, &store)?;
@@ -882,12 +943,12 @@ fn main() -> Result<(), String> {
     if cold {
         for _ in 0..arg_after("--runs").unwrap_or(COLD_RUNS) {
             let _ = std::fs::remove_dir_all(&store);
-            if !drop_caches() {
+            let Some(emptied) = drop_caches() else {
                 return Err(
-                    "dropping the page cache needs `sync`, and root or passwordless sudo on Linux"
+                    "emptying the file cache needs `sync`, and root or sudo that does not ask"
                         .to_owned(),
                 );
-            }
+            };
             let opened = open(&store, &pool, &config, &first, slice)?;
             println!(
                 "  view open, empty store, page cache dropped: {}",
@@ -895,6 +956,7 @@ fn main() -> Result<(), String> {
             );
             println!("    {}", opened.holds());
             println!("    {}", opened.costs());
+            println!("    {}", opened.row("cold", java_bytes, &emptied));
         }
         let _ = std::fs::remove_dir_all(&store);
         return Ok(());
@@ -906,15 +968,17 @@ fn main() -> Result<(), String> {
     );
     println!("    {}", opened.holds());
     println!("    {}", opened.costs());
+    println!("    {}", opened.row("warm", java_bytes, &None));
     let mut warm_runs = Vec::new();
     let mut warm = None;
     for _ in 0..3 {
         let opened = open(&store, &pool, &config, &first, slice)?;
         warm_runs.push(format!(
-            "{}\n    {}\n    {}",
+            "{}\n    {}\n    {}\n    {}",
             opened.line(),
             opened.holds(),
-            opened.costs()
+            opened.costs(),
+            opened.row("reopen", java_bytes, &None)
         ));
         warm = Some(opened.service);
     }

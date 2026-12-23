@@ -10,9 +10,11 @@ use crate::error::{BenchError, Context, Result};
 use crate::gate;
 use crate::history;
 use crate::incremental;
+use crate::load;
 use crate::machine;
 use crate::queries;
 use crate::report::{self, Report};
+use crate::rows;
 use crate::runner;
 use crate::sampler;
 use crate::suite::Suite;
@@ -34,7 +36,7 @@ usage: jfl-bench <command>
       --jdtls-home DIR     the jdtls arm's verified install (default: scripts/jdtls-fetch.sh's)
       --trusted-build      let the jdtls arm import a corpus checkout's Gradle build (never in the
                            sandbox: a bench.yml dispatch job or the owner)
-      --jfl PATH           the jfl-lsp and jfl-worktrees suites' `jfl` (a release build)
+      --jfl PATH           the jfl-lsp, jfl-worktrees and jfl-memory suites' `jfl` (a release build)
       --instructions PATH  the program jfl-instructions counts (jfl-composition's bench, built)
       --sessions N         run the suite N times; each metric is the median of the sessions
       --runner-class NAME  the runner class the report belongs to (bench.yml's)
@@ -54,13 +56,16 @@ usage: jfl-bench <command>
   parse ROOT             the E1 pipeline once, one JSON line [--threads N] [--upto read|hash|parse|extract]
   queries ROOT           queries picked by seed [--count N] [--seed N]
   fanout ROOT            the most-imported project types and their dependants [--count N]
+  load STEP              how idle the machine is before STEP, and its power, one JSON line
+  rows DIR --date YYYY-MM-DD [--cold purge|refused] [--repo-root DIR]
+                         the runs in DIR against plan §1.7, as DIR/rows.md (`just bench-rows`)
   machine                the machine facts as JSON [--corpus-path DIR] [--repo-root DIR]
   sample -- CMD ARGS...  run a command once and report its peak and steady RSS
 
 SIZE is a corpus size of scripts/bench-corpus.sh, or `fixture` (the synthetic multi-module
 project of tools/jfl-bench/fixtures, the jdtls arm's sandbox input).
 Suites built in: rg-floor, e1, incremental, kmp-lsp, jdtls, jfl-lsp,
-jfl-worktrees, jfl-instructions; or a path to a .toml suite.
+jfl-worktrees, jfl-memory, rows-files, jfl-instructions; or a path to a .toml suite.
 `run` reports, never gates.";
 
 /// Parsed `--flag value` pairs and positionals.
@@ -149,6 +154,8 @@ pub fn run(args: Vec<OsString>) -> Result<()> {
         "parse" => cmd_parse(parse_args(rest, &[])?),
         "queries" => cmd_queries(parse_args(rest, &[])?),
         "fanout" => cmd_fanout(parse_args(rest, &[])?),
+        "load" => cmd_load(parse_args(rest, &[])?),
+        "rows" => cmd_rows(parse_args(rest, &[])?),
         "machine" => cmd_machine(parse_args(rest, &[])?),
         "sample" => cmd_sample(parse_args(rest, &[])?),
         "-h" | "--help" | "help" => {
@@ -555,6 +562,61 @@ fn cmd_fanout(p: Parsed) -> Result<()> {
         "{}",
         serde_json::to_string_pretty(&rows).context("encode the types")?
     );
+    Ok(())
+}
+
+fn cmd_load(p: Parsed) -> Result<()> {
+    p.only(&[])?;
+    let step = p.positional.first().context("load needs a step's name")?;
+    if !rows::is_step(step) {
+        return Err(BenchError::new(format!("step {step:?} is not [a-z0-9-]+")));
+    }
+    let now = load::read(step);
+    if now.is_idle() != Some(true) {
+        let busy = now
+            .busy_cpus()
+            .map_or("not known".to_string(), |n| format!("{n:.1}"));
+        eprintln!("jfl-bench: this machine is not idle before {step} (CPUs busy: {busy})");
+    }
+    println!(
+        "{}",
+        serde_json::to_string(&now).context("encode the load")?
+    );
+    Ok(())
+}
+
+fn cmd_rows(p: Parsed) -> Result<()> {
+    p.only(&["date", "cold", "repo-root"])?;
+    let dir = PathBuf::from(p.positional.first().context("rows needs a directory")?);
+    let date = p.flag("date").context("rows needs --date YYYY-MM-DD")?;
+    if date.len() != 10 || !date.chars().all(|c| c.is_ascii_digit() || c == '-') {
+        return Err(BenchError::new(format!(
+            "--date {date:?} is not YYYY-MM-DD"
+        )));
+    }
+    let cold = match p.flag("cold").unwrap_or("no") {
+        "no" => rows::Cold::NotAsked,
+        "purge" => rows::Cold::Purge,
+        "refused" => rows::Cold::Refused,
+        other => {
+            return Err(BenchError::new(format!(
+                "--cold {other:?}: no, purge or refused"
+            )));
+        }
+    };
+    let repo_root = PathBuf::from(p.flag("repo-root").unwrap_or("."));
+    let facts = machine::collect(&repo_root, &repo_root, &[]);
+    let text = rows::render(
+        &rows::Runs::read(&dir, cold)?,
+        &rows::Host {
+            facts: &facts,
+            date,
+        },
+    );
+    let path = dir.join("rows.md");
+    std::fs::write(&path, &text).context(format!("write {}", path.display()))?;
+    print!("{text}");
+    println!("wrote {}", path.display());
     Ok(())
 }
 

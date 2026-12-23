@@ -3,7 +3,8 @@
 //!
 //! The worktrees are linked, made with `git worktree add --detach` at the checkout's own commit
 //! under `.claude/worktrees/` (as agents make them; the checkout ignores the directory) and removed
-//! when the suite ends, whatever its outcome. Edits go into them only: the pinned checkout stays
+//! when the suite ends, whatever its outcome; what an interrupted run left, the next one removes
+//! ([`remove_leftovers`]). Edits go into them only: the pinned checkout stays
 //! clean.
 //!
 //! - **Marginal cost.** The checkout is opened and wholly indexed (`rss_base_peak`, `rss_base`: the
@@ -75,6 +76,48 @@ impl Drop for Trees<'_> {
     }
 }
 
+/// The process that made `name`, when it is `jfl-bench-<pid><rest>` and `rest` has `digits` digits
+/// after a `-` (none at all for 0): the names of this harness's worktrees and scratch directories.
+fn maker(name: &str, digits: usize) -> Option<u32> {
+    let numbers = name.strip_prefix("jfl-bench-")?;
+    let (pid, rest) = numbers.split_once('-').unwrap_or((numbers, ""));
+    let plain = |s: &str| s.chars().all(|c| c.is_ascii_digit());
+    (plain(pid) && plain(rest) && rest.len() == digits && numbers.contains('-') == (digits > 0))
+        .then(|| pid.parse().ok())?
+}
+
+/// The directories right in `dir` that a run which is gone made.
+fn left_in(dir: &Path, digits: usize) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter(|e| maker(&e.file_name().to_string_lossy(), digits).is_some_and(procfs::is_gone))
+        .map(|e| e.path())
+        .collect()
+}
+
+/// Removes what interrupted runs left (a signal skips every `Drop`): their linked worktrees of
+/// `root`, and their scratch directories in `temp`. By this harness's own names only, and
+/// never those of a run that is still there.
+///
+/// Pinned by: `tests::should_remove_only_a_gone_run_s_directories_when_a_run_starts`.
+fn remove_leftovers(root: &Path, temp: &Path) {
+    for tree in left_in(&root.join(".claude/worktrees"), 2) {
+        // Twice: one interrupted while it was made is locked.
+        if let Err(e) = git(root, &["worktree", "remove", "--force", "--force"], &tree) {
+            eprintln!("jfl-bench: {e}");
+        }
+    }
+    for scratch in left_in(temp, 0) {
+        if let Err(e) = std::fs::remove_dir_all(&scratch) {
+            eprintln!("jfl-bench: remove {}: {e}", scratch.display());
+        }
+    }
+}
+
 fn git(root: &Path, args: &[&str], path: &Path) -> Result<()> {
     let out = Command::new("git")
         .arg("-C")
@@ -125,11 +168,12 @@ fn declared(result: &Value) -> Option<Declared> {
     })
 }
 
-/// The peak and the current resident set of `pid`, MiB.
-fn rss_mib(pid: Option<u32>) -> Option<(f64, f64)> {
+/// The peak (where the platform tells it of a running process) and the current resident set of
+/// `pid`, MiB.
+fn rss_mib(pid: Option<u32>) -> Option<(Option<f64>, f64)> {
     let status = procfs::read_status(Some(pid?))?;
     let mib = |kib: u64| kib as f64 / 1024.0;
-    Some((mib(status.peak_kib?), mib(status.rss_kib?)))
+    Some((status.peak_kib.map(mib), mib(status.rss_kib?)))
 }
 
 /// The suite.
@@ -152,6 +196,7 @@ pub fn worktrees_suite(
             name_blake3: blake3::hash(s.name.as_bytes()).to_hex().to_string(),
         })
         .collect();
+    remove_leftovers(r.root, &std::env::temp_dir());
     let parent = r.scratch.join("jfl-worktrees");
     crate::jdtls::fresh_dir(&parent)?;
     let state = parent.join("state");
@@ -170,8 +215,13 @@ pub fn worktrees_suite(
     settle(&mut session, first)?;
     let daemon = procfs::find(&["daemon", "--state-dir", &state.display().to_string()]);
     let base = rss_mib(daemon);
-    if base.is_none() {
-        notes.push("jfl-worktrees: no /proc to read the daemon's RSS from: left out".into());
+    match base {
+        None => notes.push("jfl-worktrees: the daemon's RSS could not be read: left out".into()),
+        Some((None, _)) => notes.push(
+            "jfl-worktrees: no peak RSS of a running process here (macOS): `jfl-memory` has the peak"
+                .into(),
+        ),
+        Some(_) => {}
     }
     let memory = |name: String, mib: f64, steady: bool| {
         let metric = Metric::single(
@@ -188,7 +238,9 @@ pub fn worktrees_suite(
     };
     let mut metrics = Vec::new();
     if let Some((peak, now)) = base {
-        metrics.push(memory("rss_base_peak".to_string(), peak, true));
+        if let Some(peak) = peak {
+            metrics.push(memory("rss_base_peak".to_string(), peak, true));
+        }
         metrics.push(memory("rss_base".to_string(), now, true));
     }
 
@@ -344,10 +396,9 @@ mod tests {
         assert_eq!(others, [None, None, None]);
     }
 
-    #[test]
-    fn should_remove_its_worktrees_when_dropped() {
-        // given: a repository of one commit
-        let root = std::env::temp_dir().join(format!("jfl-bench-trees-{}", std::process::id()));
+    /// A repository of one commit.
+    fn repository(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("jfl-bench-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         let run = |args: &[&str]| {
@@ -367,6 +418,53 @@ mod tests {
         std::fs::write(root.join("A.java"), "class A {}\n").unwrap();
         run(&["add", "A.java"]);
         run(&["commit", "--quiet", "--message", "a"]);
+        root
+    }
+
+    #[test]
+    fn should_remove_only_a_gone_run_s_directories_when_a_run_starts() {
+        // given: a process that has ended, and this one, each with a worktree and a scratch
+        let root = repository("leftovers");
+        let mut child = Command::new("true").spawn().unwrap();
+        let gone = child.id();
+        child.wait().unwrap();
+        let trees = root.join(".claude/worktrees");
+        let temp = root.join("temp");
+        let tree = |name: String| {
+            let path = trees.join(name);
+            git(&root, &["worktree", "add", "--quiet", "--detach"], &path).unwrap();
+            path
+        };
+        let own = std::process::id();
+        let left = [
+            tree(format!("jfl-bench-{gone}-00")),
+            temp.join(format!("jfl-bench-{gone}")),
+        ];
+        let kept = [
+            tree(format!("jfl-bench-{own}-00")),
+            tree(format!("jfl-bench-{gone}-mine")),
+            tree("wt-01".to_string()),
+            temp.join(format!("jfl-bench-{own}")),
+            temp.join(format!("jfl-bench-trees-{gone}")),
+            temp.join("jfl-bench-"),
+        ];
+        for dir in left.iter().chain(&kept) {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        // when
+        remove_leftovers(&root, &temp);
+        // then
+        assert!(left.iter().all(|d| !d.exists()));
+        for dir in &kept {
+            assert!(dir.exists(), "{}", dir.display());
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn should_remove_its_worktrees_when_dropped() {
+        // given
+        let root = repository("trees");
         // when
         let mut trees = Trees {
             root: &root,

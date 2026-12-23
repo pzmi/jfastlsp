@@ -83,6 +83,7 @@ pub fn run(args: &Args, drop: &dyn CacheDrop) -> Result<Report> {
         | Kind::Jdtls
         | Kind::JflLsp
         | Kind::JflWorktrees
+        | Kind::JflMemory
         | Kind::JflInstructions => &[],
     };
     for tool in driven {
@@ -216,6 +217,28 @@ pub fn run(args: &Args, drop: &dyn CacheDrop) -> Result<Report> {
             )?;
             query_slots = slots;
             m
+        }
+        Kind::JflMemory => {
+            let m = args
+                .suite
+                .jfl_memory
+                .as_ref()
+                .context("jfl-memory suite without [jfl_memory]")?;
+            let jfl = args.jfl.clone().context("no jfl binary: pass --jfl PATH")?;
+            let run = &args.suite.run;
+            crate::memory::memory_suite(
+                &crate::jfl::JflRun {
+                    size: &args.size,
+                    root: &args.corpus_root,
+                    jfl: &jfl,
+                    scratch: &args.scratch,
+                    warmup: run.warmup,
+                    runs: run.runs,
+                    seed: run.seed,
+                },
+                m,
+                &mut notes,
+            )?
         }
         Kind::JflLsp => {
             let j = args
@@ -370,10 +393,21 @@ pub trait CacheDrop {
     fn drop_caches(&self) -> Result<()>;
 }
 
-/// Empty the page cache for real (Linux, root): `sync`, then write 3 to `drop_caches`.
+/// Empty the page cache for real (Linux, root): `sync`, then write 3 to `drop_caches`. Refused on
+/// macOS: this harness never asks for root.
 #[derive(Debug, Clone, Copy)]
 pub struct SystemCacheDrop;
 
+#[cfg(target_os = "macos")]
+impl CacheDrop for SystemCacheDrop {
+    fn drop_caches(&self) -> Result<()> {
+        Err(BenchError::new(
+            "macOS empties its file cache only for root (`purge`): `just bench-rows purge` measures the cold rows",
+        ))
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
 impl CacheDrop for SystemCacheDrop {
     fn drop_caches(&self) -> Result<()> {
         let synced = Command::new("sync").status().context("run sync")?;

@@ -40,6 +40,9 @@ bash scripts/bootstrap-tools.sh && PATH="$HOME/.local/bin:$PATH" just platform-t
 - Record passed, failed and minutes (the last run on GitHub passed 620, 676 and 5). If any test fails, put its name first in
   the report (it is jfl's test, not the project's), go on, and read every later failure with it in mind.
 
+**Not part of this test: jfl's speed.** The person can hold it against its budgets on an idle Mac, with `just bench-rows` in the
+jfastlsp checkout (`doc/bench/README.md`, "The rows on one machine"). Do not start it here: the agents of this test keep the machine busy.
+
 ## 1. Check the setup
 
 1. `jfl` prints a version with a commit (put both in the report), `claude --version` is 2.1.288 or later.
