@@ -51,8 +51,9 @@ holds counts and times, no names from your code.
 What is known not to work yet:
 
 - There are no release binaries.
-- In a repository with Kotlin (or another JVM language), jfl marks its reference counts
-  `incomplete`, because it does not read those files.
+- Kotlin, Groovy and other JVM languages are read as text, not parsed: each place that holds a name is
+  listed as a possible use, comments and strings too. Where such a file may use a target without its
+  name in sight, the counts stay `incomplete`.
 - Java files reachable only through a symbolic link inside the worktree are not in jfl's answers, even
   when the answer says `complete`.
 - `goToDefinition` often has no answer until type resolution exists.

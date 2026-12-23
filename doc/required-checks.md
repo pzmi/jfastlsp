@@ -9,7 +9,8 @@ The CI result that must be green on `main` is the `Required` job (id `required`)
 mise-action's `install_args` names: the gate's tools, plus Node and Quint in the `formal` job,
 which also runs `doctor` since it holds every tool `doctor` requires; the toolchain of
 `rust-toolchain.toml`) and runs `just` recipes, so the same recipes run on a laptop with `just
-check`. The JDK and Apalache are installed only by `formal.yml` (FORMAL-01). The `formal` job's
+check`. The JDK and Apalache are installed only by `formal.yml` (FORMAL-01). `integration-tests` also needs
+`python3`, which the runner images have (fnd §8 rule 0). The `formal` job's
 `conformance-replay` stage draws a fresh seed on every run and prints it with the command that
 repeats the run (`just conformance <model> <seed> <traces> <steps>`), and builds the replay
 (`jfl-conformance`) with the job's Rust toolchain (FORMAL-02).

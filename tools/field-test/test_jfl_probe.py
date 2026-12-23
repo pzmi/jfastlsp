@@ -13,8 +13,15 @@ from pathlib import Path
 
 # Importing the probe leaves no `__pycache__` in the checkout.
 sys.dont_write_bytecode = True
-from jfl_probe import OTHER_EXTENSIONS, PROCESSORS, why_incomplete  # noqa: E402
+from jfl_probe import (  # noqa: E402
+    OTHER_EXTENSIONS,
+    PROCESSORS,
+    named_elsewhere,
+    other_sources,
+    why_incomplete,
+)
 
+OTHER_LASTING = "files in other languages (lasting)"
 PROBE = Path(__file__).with_name("jfl_probe.py")
 JFL = sys.argv.pop(1) if len(sys.argv) > 1 else "jfl"
 GIT = [
@@ -74,21 +81,22 @@ class Probe(unittest.TestCase):
             **more,
         )
 
-    def left(self):
-        """The daemons and state directories of a probe that are there now."""
+    def left(self, pid):
+        """The daemons and directories of the run `pid` that are there now. Another checkout's test
+        may run at the same time."""
         ps = subprocess.run(["ps", "-ww", "-axo", "args="], capture_output=True, text=True).stdout
-        running = {row for row in ps.splitlines() if "jfl daemon" in row and "/jfl-probe-" in row}
-        return running | {str(p) for p in Path("/tmp").glob("jfl-probe-*")}
+        mine = f"/jfl-probe-{pid}-"
+        running = {row for row in ps.splitlines() if "jfl daemon" in row and mine in row}
+        trees = Path(tempfile.gettempdir()).glob(f"jfl-probe-tree-{pid}-*")
+        return running | {str(p) for p in (*Path("/tmp").glob(mine[1:] + "*"), *trees)}
 
-    def check_clean(self, there_before):
-        self.assertEqual(self.left() - there_before, set())
+    def check_clean(self, pid):
+        self.assertEqual(self.left(pid), set())
         self.assertEqual(self.state(), self.before)
         self.assertFalse(self.mark.exists(), "a hook of the project ran")
 
     def test_should_pass_and_name_nothing_when_the_run_finishes(self):
         # given
-        there = self.left()
-
         # when
         probe = self.start()
         output, _ = probe.communicate(timeout=120)
@@ -101,34 +109,83 @@ class Probe(unittest.TestCase):
         self.assertNotIn("secret", text.lower())
         self.assertNotIn(str(self.scratch), text)
         self.assertEqual({k: v for k, v in summary["checks"].items() if v["fail"]}, {})
-        self.check_clean(there)
+        self.check_clean(probe.pid)
 
-    def test_should_say_why_counts_are_incomplete_when_a_kotlin_file_is_there(self):
+    def run_reading_only(self, *extra):
+        """The probe's summary over the repository as it now is, without the edits, and its text."""
+        self.before = self.state()
+        probe = self.start("--no-edits", "--worktrees", "1", *extra)
+        output, _ = probe.communicate(timeout=120)
+        self.assertEqual(probe.returncode, 0, output)
+        self.check_clean(probe.pid)
+        text = next(self.out.glob("summary-*.json")).read_text()
+        self.assertNotIn("secret", text.lower())
+        return json.loads(text)
+
+    def test_should_find_answers_complete_when_kotlin_names_a_type_or_none(self):
+        # given: one file that names nothing, one that names every type
+        module = self.repo / "secretmodule"
+        (module / "SecretNothing.kt").write_text("package secretpkg\n")
+        uses = "".join(f"val a{n}: SecretType{n % 12}? = null // \U0001f600\n" for n in range(24))
+        (module / "SecretUse.kt").write_text(f"package secretpkg\n{uses}")
+
+        # when
+        summary = self.run_reading_only("--types", "12")
+
+        # then
+        self.assertEqual(summary["worktrees"][0]["still_incomplete_because"], [])
+        self.assertEqual(summary["counts_incomplete_because"], {})
+        self.assertEqual(summary["shares"]["answers marked complete"]["no"], 0)
+        # No Java file uses the twelfth type, and no definition is asked from a Kotlin file.
+        self.assertEqual(summary["times"]["definition"]["n"], 11)
+        self.assertEqual({k: v for k, v in summary["checks"].items() if v["fail"]}, {})
+        self.assertEqual(
+            summary["checks"]["an answer marked complete has every use"], {"pass": 12, "fail": 0}
+        )
+
+    def test_should_give_a_lasting_reason_when_a_file_may_use_a_type_unlisted(self):
+        # given: a renaming import names one type, and its other places cannot be listed
+        module = self.repo / "secretmodule"
+        (module / "SecretUse.kt").write_text(
+            "package secretuse\nimport secretpkg.SecretType0 as Hidden\nval a: Hidden? = null\n"
+        )
+
+        # when
+        summary = self.run_reading_only("--types", "12")
+
+        # then: the first file's type is that one
+        self.assertEqual(
+            summary["worktrees"][0]["still_incomplete_because"], ["files in other languages"]
+        )
+        self.assertEqual(set(summary["counts_incomplete_because"]), {OTHER_LASTING})
+        self.assertGreater(summary["shares"]["answers marked complete"]["yes"], 0)
+        self.assertEqual({k: v for k, v in summary["checks"].items() if v["fail"]}, {})
+
+    def test_should_give_the_reason_for_every_type_when_an_aspect_is_there(self):
+        # given
+        (self.repo / "secretmodule/SecretAspect.aj").write_text("aspect SecretAspect {}\n")
+
+        # when
+        summary = self.run_reading_only()
+
+        # then
+        self.assertEqual(set(summary["counts_incomplete_because"]), {OTHER_LASTING})
+        self.assertEqual(summary["shares"]["answers marked complete"]["yes"], 0)
+
+    def test_should_count_what_can_keep_answers_incomplete_when_a_processor_is_used(self):
         # given
         module = self.repo / "secretmodule"
-        (module / "SecretUse.kt").write_text("package secretpkg\n")
+        (module / "SecretNothing.kt").write_text("package secretpkg\n")
         (module / "build.gradle").write_text("dependencies { testAnnotationProcessor 'secret' }\n")
         (module / "src/main/java/secretpkg/SecretMapper.java").write_text(
             "package secretpkg;\nimport javax.inject.Inject;\nimport javax.injected.No;\n"
             "class SecretMapper {}\n"
         )
-        self.before = self.state()
-        there = self.left()
 
         # when
-        probe = self.start("--no-edits", "--worktrees", "1")
-        output, _ = probe.communicate(timeout=120)
+        summary = self.run_reading_only()
 
         # then
-        self.assertEqual(probe.returncode, 0, output)
-        text = next(self.out.glob("summary-*.json")).read_text()
-        summary = json.loads(text)
-        self.assertNotIn("secret", text.lower())
-        self.assertEqual(summary["shares"]["answers marked complete"]["yes"], 0)
-        self.assertEqual(
-            summary["worktrees"][0]["still_incomplete_because"],
-            ["files in other languages", "generated sources"],
-        )
         self.assertEqual(
             summary["repository"],
             {
@@ -138,12 +195,13 @@ class Probe(unittest.TestCase):
                 "build_files_naming": {"annotationProcessor": 1, "kapt": 0, "ksp": 0},
             },
         )
-        self.assertIn("files in other languages (lasting)", summary["counts_incomplete_because"])
-        self.check_clean(there)
+        # The rule for generated code, until IDX-52 changes it.
+        self.assertEqual(
+            summary["worktrees"][0]["still_incomplete_because"], ["generated sources"]
+        )
 
     def test_should_remove_what_it_made_when_it_is_stopped_in_the_edits(self):
         # given
-        there = self.left()
         probe = self.start()
         while "throwaway" not in (line := probe.stdout.readline()):
             self.assertTrue(line, "the probe ended early")
@@ -157,7 +215,7 @@ class Probe(unittest.TestCase):
 
         # then
         self.assertNotEqual(probe.returncode, 0)
-        self.check_clean(there)
+        self.check_clean(probe.pid)
 
 
 class Compare(unittest.TestCase):
@@ -207,21 +265,21 @@ while True:
 """
         )
         jdtls.chmod(0o755)
-        there = self.left()
 
         # when
-        done = subprocess.run(
+        probe = subprocess.Popen(
             [sys.executable, str(PROBE.with_name("jdtls_compare.py")), str(self.repo)]
             + ["--jfl", JFL, "--jdtls", str(jdtls), "--wait", "30"],
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            timeout=120,
         )
+        output, errors = probe.communicate(timeout=120)
 
         # then
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertNotIn("secret", done.stdout.lower())
-        rows = json.loads(done.stdout)["runs"]
+        self.assertEqual(probe.returncode, 0, errors)
+        self.assertNotIn("secret", output.lower())
+        rows = json.loads(output)["runs"]
         self.assertEqual(
             [(r["server"], r["worktrees"]) for r in rows],
             [("jfl", 1), ("jfl", 3), ("jdtls", 1), ("jdtls", 3)],
@@ -231,7 +289,40 @@ while True:
             self.assertNotIn(None, row["first_definition_s"])
             self.assertGreater(row["resident_mb"], 0)
             self.assertEqual(row["servers_failed"], [])
-        self.check_clean(there)
+        self.check_clean(probe.pid)
+
+
+class Elsewhere(unittest.TestCase):
+    setUp, git, state = Probe.setUp, Probe.git, Probe.state
+
+    def test_should_find_each_place_a_complete_answer_must_list_when_other_languages_name_a_type(self):
+        # given
+        script = self.repo / "build/src/main/kotlin/secret.gradle.kts"
+        texts = {
+            "SecretUse.KT": "// SecretType1\nval \U0001f600 = 1; val a: SecretType1 = SecretType10\n",
+            "page.jsp": 'é"SecretType1"é\n',
+            "build.gradle": "// SecretType1\n",
+            "Notes.md": "SecretType1\n",
+        }
+        for name, text in texts.items():
+            (self.repo / name).write_text(text)
+        (self.repo / "Binary.kt").write_bytes(b"\xff SecretType1")
+        script.parent.mkdir(parents=True)
+        script.write_text("SecretType1\n")
+
+        # when
+        places = named_elsewhere("SecretType1", other_sources(self.repo))
+
+        # then: columns count UTF-16 units
+        self.assertEqual(
+            places,
+            {
+                (str(self.repo / "SecretUse.KT"), 0, 3),
+                (str(self.repo / "SecretUse.KT"), 1, 19),
+                (str(self.repo / "page.jsp"), 0, 2),
+                (str(script), 0, 0),
+            },
+        )
 
 
 class Lists(unittest.TestCase):

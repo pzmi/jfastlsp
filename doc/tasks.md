@@ -1680,8 +1680,8 @@ target repository is private, only aggregated reports under `doc/eval/` are comm
   freshness and latency over the existing worktrees, writes only in one of its own, and reports no name.
 - **Reuse considered:** `cargo install --path` (warns about its staging directory and cannot take a plain
   target directory); `jfl-bench` and `m1_gate.rs` (they need the workspace and the pinned corpus, the
-  probe runs on any repository). Python because the kit runs without a build; no rule forbids it, and no
-  stage of `check` runs it (python3 is not a pinned tool): `just field-test-check` does.
+  probe runs on any repository). Python because the kit runs without a build; no rule forbids it. `just field-test-check`
+  runs its tests, and since IDX-34 the `integration-tests` stage does too.
 - **Accept:**
   - [x] `install --to` from a fresh clone installs a `jfl` that names its commit; the PATH and daemon warnings (`tools/xtask/src/install.rs`'s tests)
   - [x] the probe leaves no worktree, daemon or state directory after a run and after SIGTERM, runs no hook, and its summary holds no name (`tools/field-test/test_jfl_probe.py`)
@@ -4978,6 +4978,9 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   types, 335 methods and 357 fields have a complete references answer (S1: 350, 250, 313); implementations are as after S1. Hover counts the places from
   memory. **Order and cap:** they rank after every Java candidate, so a list an LSP client gets cut never loses a Java one to a comment in Kotlin. The cap is
   references' own 20,000; the most seen is 783. A hostile file costs one pass over its text and one over its places (two in Clojure), and the deadline is read at each. Costs: `doc/bench/README.md`.
+- **The field-test kit followed** (2026-12-23): its probe asked a definition from places in Kotlin files, which is refused, and never looked for a
+  name in them under `complete`; `SCENARIOS.md` and the README said that such files are not read. On junit-framework 149 of 149 `complete` answers
+  hold every place in Java and in the other languages (one run, 150 types). No stage ran the kit's tests, so S2 broke one unseen; `integration-tests` does now.
 - **Weighed, not first:** by module (a file counts only for targets its module sees) needs the project model (PROJ-02) and
   narrows this later. Indexing Kotlin is a DEC-02 question.
 - **Reuse considered:** the summaries' name sets and their prefilter; the cap and the proximity order for noisy property names;

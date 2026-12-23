@@ -285,7 +285,7 @@ class Lsp:
 
     def ready(self, path, where):
         """Whether the worktree is indexed and up to date. Answers can still be incomplete then,
-        for a lasting reason (Kotlin files, generated sources), kept in `why`. The counts say which
+        for a lasting reason (a Kotlin file that may use the name unseen, generated sources), kept in `why`. The counts say which
         of their reasons pass; the status line's are judged by their kind."""
         try:
             hover = self.at("textDocument/hover", path, where)
@@ -381,6 +381,31 @@ def sample_types(files, rng, wanted):
     return single[:wanted], sources
 
 
+def other_sources(root):
+    """The text of each file in another JVM language. A Gradle script is one only below `src`: any
+    other compiles against the build, not against the project's classes."""
+    out = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    found = {}
+    for name in sorted({name for name in out.split("\0") if name}):
+        script = name.lower().endswith((".gradle", ".gradle.kts"))
+        if "/src/" in f"/{name}" if script else name.lower().endswith(OTHER_EXTENSIONS):
+            text = read(root / name)
+            if text is not None:
+                found[root / name] = text
+    return found
+
+
+def named_elsewhere(name, others):
+    """Where those files hold the name, comments and strings included: jfl lists each place."""
+    word = re.compile(rf"\b{name}\b", re.A)
+    places = set()
+    for path, text in others.items():
+        for found in word.finditer(text):
+            where = position(text, found.start())
+            places.add((str(path), where["line"], where["character"]))
+    return places
+
+
 def expected_places(name, declaration, sources):
     """Where the name is written in code, apart from its declaration and its constructors."""
     word = re.compile(rf"\b{name}\b")
@@ -415,6 +440,7 @@ def navigation(lsp, root, others, files, report, rng, wanted, deep):
     types, sources = sample_types(
         files if deep else rng.sample(files, min(300, len(files))), rng, wanted
     )
+    elsewhere = other_sources(root) if deep else {}
 
     def look(name, path, offset):
         where = position(sources[path][0], offset)
@@ -431,14 +457,20 @@ def navigation(lsp, root, others, files, report, rng, wanted, deep):
         report.share("answers marked complete", bool(counts and counts[2]))
         report.because(counts and counts[3])
         if deep and lsp.ready(path, where):
-            missed = sorted(expected_places(name, (path, offset), sources) - places)
+            expected = expected_places(name, (path, offset), sources)
             sure = "complete" if counts and counts[2] else "incomplete"
+            if sure == "complete":
+                expected |= named_elsewhere(name, elsewhere)
+            missed = sorted(expected - places)
             report.check(
                 f"an answer marked {sure} has every use",
                 not missed,
                 {"type": name, "file": str(path), "missed": missed[:10], "count": len(missed)},
             )
-        uses = [p for p in places if (p[0], p[1]) != (str(path), where["line"])]
+        # A place in another language is a name found in its text: no definition is asked from it.
+        uses = [
+            p for p in places if p[0].endswith(".java") and p[:2] != (str(path), where["line"])
+        ]
         if uses:
             use, line, column = rng.choice(sorted(uses))
             target = report.timed(
@@ -616,7 +648,7 @@ def main():
         sys.exit("no worktree with Java files")
     args.out.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    state = Path(tempfile.mkdtemp(prefix="jfl-probe-", dir="/tmp")) if args.fresh else None
+    state = Path(tempfile.mkdtemp(prefix=f"jfl-probe-{os.getpid()}-", dir="/tmp")) if args.fresh else None
     report, opened = Report(), []
     result = {
         "jfl": subprocess.run([jfl], capture_output=True, text=True).stdout.strip(),
@@ -711,7 +743,7 @@ def main():
                 report.reasons[name] = report.reasons.get(name, 0) + count
             report.details += mine.details
         if not args.no_edits:
-            scratch = Path(tempfile.mkdtemp(prefix="jfl-probe-tree-")).resolve() / "tree"
+            scratch = Path(tempfile.mkdtemp(prefix=f"jfl-probe-tree-{os.getpid()}-")).resolve() / "tree"
             print("edits in a throwaway worktree", flush=True)
             git(repo, "worktree", "add", "--detach", str(scratch), "HEAD")
             lsp = Lsp(jfl, scratch, state)

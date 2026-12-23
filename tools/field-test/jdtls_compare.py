@@ -90,7 +90,7 @@ def resident_mb(roots, state):
 
 
 def run(server, count, args, trees, asked):
-    state = Path(tempfile.mkdtemp(prefix="jfl-probe-", dir="/tmp"))
+    state = Path(tempfile.mkdtemp(prefix=f"jfl-probe-{os.getpid()}-", dir="/tmp"))
     opened = []
     seconds = [None] * count
     failed = []
@@ -160,7 +160,7 @@ def main():
             for count in (1, 3):
                 mine = []
                 for _ in range(count):
-                    tree = Path(tempfile.mkdtemp(prefix="jfl-probe-tree-")).resolve() / "tree"
+                    tree = Path(tempfile.mkdtemp(prefix=f"jfl-probe-tree-{os.getpid()}-")).resolve() / "tree"
                     trees.append(tree)
                     mine.append(tree)
                     git(repo, "worktree", "add", "--detach", str(tree), "HEAD")

@@ -522,8 +522,8 @@ install *args:
     bash {{xtask}} install "$@"
 
 # The self-test of the field-test kit's probe (tools/field-test, EVAL-13) over a generated repository,
-# with the `jfl` on PATH or the one named. Not a stage of `check`: it needs python3, which is not a
-# pinned tool. Run it when the probe changes.
+# with the `jfl` on PATH or the one named. It needs python3 (3.9 or later). The `integration-tests`
+# stage runs it too, against the `jfl` it built (crates/jfl-cli/tests/field_test.rs).
 field-test-check jfl="jfl":
     python3 tools/field-test/test_jfl_probe.py {{quote(jfl)}}
 

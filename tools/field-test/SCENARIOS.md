@@ -4,11 +4,14 @@ For the lead agent. A person pointed you at this file from a Java repository. Ru
 there, with one subagent per scenario where it says so, and end with the report. It takes about 20 to
 40 minutes, without the optional parts. `<jfastlsp>` below is the jfastlsp checkout this file is in.
 
-**Expect `incomplete` almost everywhere. That is known, not a new failure.** jfl says `complete` only when
-nothing it has not read could use the target. Either of two things forbids that today: files in
-another JVM language (Kotlin, Groovy, JSP and others), or imports of a package whose annotation processor
-generates code (Lombok, Dagger, `javax.inject` and others). On the public repositories measured, as they are, no
-answer was `complete`. What to look for is the opposite: an answer marked `complete` that missed something.
+**What to look for first: an answer marked `complete` that missed something.** jfl says `complete` only when
+nothing it has not read could use the target. It reads the files of other JVM languages (Kotlin, Groovy, JSP and others)
+as text: each place that holds the target's name is in `findReferences` as a possible use, and `complete` covers those places.
+
+**`incomplete` is not a failure by itself; its reason says why.** While Java files import a package whose annotation processor
+generates code (Lombok, Dagger, `javax.inject` and others), expect `incomplete` everywhere, for `generated sources not checked`.
+A file in another language can still be a reason too: one that may use the target without its name in sight, such as an operator in Kotlin,
+a Groovy file for a constructor, an import that renames the target, or any AspectJ file, for every target.
 
 ## Rules
 
@@ -51,10 +54,11 @@ jfastlsp checkout (`doc/bench/README.md`, "The rows on one machine"). Do not sta
    other Java language server plugin, such as `jdtls-lsp`.
 3. Note the number of worktrees (`git worktree list | wc -l`) and of Java files.
 
-Also known today, so record them but do not call them new: `N files in other languages not indexed` and
-`generated sources not checked` last (only a reason after `for now` passes when you ask again); `goToDefinition`
-often has no answer; `findReferences` returns every proven use but only the 50 nearest
-unproven ones, and `hover` on the declaration gives the full count. Java that Git ignores, such as what a build
+Also known today, so record them but do not call them new: a reason such as `N files in other languages not indexed` lasts
+(only one after `for now` passes when you ask again), and N counts the files that may use this target unseen, not all there are; a
+place in another language can be a comment, a string or another thing of that name; `goToImplementation` never lists such
+files; `goToDefinition` often has no answer; `findReferences` returns every proven use but only the 50 nearest
+unproven ones, those in other languages last, and `hover` on the declaration gives the full count. Java that Git ignores, such as what a build
 generated, is in no answer, and jfl does not always say so.
 
 ## 2. The measured part
@@ -69,7 +73,8 @@ its own. Its `repository` part counts what can keep answers incomplete: files in
 files that import each package with a known annotation processor (public library names only), and build files that name
 `annotationProcessor`, `kapt` or `ksp`. Put its `summary-*.json` in the report. Look at each entry of `details-*-private.json` and
 decide whether jfl was wrong. A "missed" use can be a false alarm: a class of the same name from a
-library, or a method or variable with that name.
+library, or a method or variable with that name. For an answer marked `complete` the probe also looks for the name in files of other
+languages; one in a build that cannot see the class (`buildSrc`) is a false alarm too.
 
 ## 3. What agents do
 
@@ -77,10 +82,12 @@ Give each scenario to its own subagent, all at the same time, each in its own ne
 one: use the `LSP` tool with absolute paths inside your own worktree, and check its answers against
 `rg` and by reading the code.
 
-**A. Change a signature.** Pick a method with 5 to 40 uses. With the LSP tool only, list every place that
-must change (`hover` on the declaration, then `findReferences`). Then do it again with `rg`. Record: uses
-found by each, uses the LSP list missed, wrong ones it held, what `hover` said about completeness, tool calls
-and rough tokens for each way. Record too whether you wanted `rg` after reading `incomplete`, before this told you to run it.
+**A. Change a signature.** Pick a method with 5 to 40 uses, one that Kotlin, Groovy or a template uses too if there is one. With the LSP tool only, list every place that
+must change (`hover` on the declaration, then `findReferences`). Then do it again with `rg`, over every language. Record: uses
+found by each, uses the LSP list missed, wrong ones it held, both for Java and for the other languages apart, what `hover` said
+about completeness, tool calls and rough tokens for each way. A use missed while `hover` said `complete`, and the list was as long as
+its counts, is the worst finding there is. Record too whether you wanted `rg` before this told you to run it, and whether `hover` had said
+`complete` or `incomplete`.
 
 **B. Follow the code.** Take 20 calls and type names from code you did not choose by hand (every tenth in
 a large class). `goToDefinition` on each. Record: right, wrong, no answer. A wrong one matters much more

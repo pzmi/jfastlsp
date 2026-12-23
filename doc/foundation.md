@@ -778,6 +778,9 @@ There is no event store (ADR 0008). What persists:
    (each lock entry has a checksum); a tool whose lock entry needs the API is locked where the API is reachable (CI,
    or the owner's machine) and the reason recorded. A version bump of mise or just changes the script's version and every checksum
    in one commit, and `mise.toml` pins just at the same version.
+   Two programs are the system's and unpinned: `git`, and `python3` (3.9 or later) for the field-test kit's own tests
+   (IDX-34). The kit runs with whatever `python3` its user has, so a pinned one would test less; a missing one
+   fails the `integration-tests` stage, never skips. CI's runner images have both.
 1. **mise** pins every tool other than Rust (ADR 0030): `mise.toml` names each tool and version,
    `mise.lock` records its checksums, and `mise install --locked` refuses a mismatch. `mise lock`
    records a checksum only where the backend's registry has one (on 2026-11-16 it did for `just`
@@ -872,7 +875,7 @@ needs one becomes a recipe parameter (`just conformance smoke 0x2a`).
 | `just check-only <stage>…` | named stages through the same stage code (what each CI job runs) | FND-02 |
 | `bash scripts/xtask.sh <check\|quick\|check-only <stage>…\|list [--json]\|preflight\|tool-config [ROOT]>` | the gate's composition, which the recipes above delegate to: built from outside the tree with an allowlisted environment, then run; `list --json` is the stage catalog. `cargo run --locked -q -p xtask -- <args>` runs the same binary but builds it under the working directory's cargo configuration; the `cargo xtask` alias is deferred (it needs FND-09's G2 rule to admit one pinned cargo configuration file) | XT-01 |
 | `cargo run --locked -p xtask -- install [--to DIR]`, `just install` | build the release `jfl` with `--locked`, install it (default: cargo's `bin`, which rustup puts on the PATH), print its version with the commit, warn of another `jfl` first on the PATH and of a running daemon, and print the `claude --plugin-dir` line; under the caller's own cargo configuration, without the preflight, since it judges nothing | EVAL-13 |
-| `just field-test-check [jfl]` | the self-test of `tools/field-test/jfl_probe.py` over a generated repository; needs python3 (not a pinned tool), so outside `check` | EVAL-13 |
+| `just field-test-check [jfl]` | the self-test of `tools/field-test/jfl_probe.py` over a generated repository; needs python3. The `integration-tests` stage runs the same against the `jfl` it built (`crates/jfl-cli/tests/field_test.rs`, IDX-34) | EVAL-13 |
 | `just clippy-lists` | rewrite every crate's `clippy.toml` from the root list and `[grants]` (§2.4); the `clippy` stage fails when one differs | FND-02 |
 | `just doctor` | `mise doctor`, `mise ls --missing`, `just --version` against the pin, and the five security tools of FND-04 on PATH | FND-01, FND-04 |
 | `adrs new "<title>"`, `just adr-index` (the `docs` stage) | create an ADR from `doc/adr/template.md` (`adrs.toml`); check the index against the files (`scripts/adr-index.sh`) | FND-03 |
