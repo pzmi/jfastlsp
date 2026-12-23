@@ -1473,6 +1473,25 @@ where
         done
     }
 
+    /// Whether something else is where one of `read`, now absent, was a file: a directory of its
+    /// name, whose sources no file event names, so a rescan has to list them (IDX-49). Asked after
+    /// the read, so what comes later has a hint of its own. Only of a build with no listing: a
+    /// listing finds the directory, and Git may go on tracking the file it replaced.
+    ///
+    /// Pinned by: `tests/view_service.rs::should_read_the_files_below_when_a_directory_takes_a_file_s_name`.
+    async fn replaced(&self, root: &FileUri, read: &[Summarised]) -> bool {
+        let absent: Vec<RelPath> = read
+            .iter()
+            .filter(|file| file.summary == Summary::Absent)
+            .map(|file| file.path.clone())
+            .collect();
+        if absent.is_empty() {
+            return false;
+        }
+        let found = self.stat_batches(root, &absent, Links::Refuse).await;
+        found.iter().any(|stat| matches!(stat, Ok(Some(_))))
+    }
+
     /// The stat of every one of `paths`, [`ServiceConfig::parallelism`] at a time, the clock
     /// read first (`at`): what a rescan compares with the published entries.
     async fn stat_all(
@@ -2291,7 +2310,9 @@ where
                 (path, known)
             })
             .collect();
-        for file in self.summarise_all(root, files, &[]).await {
+        let read = self.summarise_all(root, files, &[]).await;
+        let escalate = escalate || (!rescan && self.replaced(root, &read).await);
+        for file in read {
             let stamp = self.tick();
             self.registry
                 .summarised(root, &file.path, file.seen, file.summary, stamp)?;
@@ -2373,6 +2394,7 @@ where
         };
         let mut rescan = false;
         let mut files = BTreeSet::new();
+        let mut appeared = Vec::new();
         // A held file behind a link is gone from the view; a `.git` that is one still marks a root.
         let (held, rest): (Vec<_>, Vec<_>) = checks
             .into_iter()
@@ -2406,10 +2428,22 @@ where
                             && !view.dirty.contains(path)
                             && !opened.deferred.contains(path)
                         {
-                            files.insert(path.clone());
+                            let held = view.published.index.get(path);
+                            if held.is_none_or(|entry| entry.seen.stat.is_none()) {
+                                appeared.push(path.clone());
+                            } else {
+                                files.insert(path.clone());
+                            }
                         }
                     }
                 }
+            }
+        }
+        // Something is where the view holds no file. The batch does not say what: a directory in the
+        // place of a tracked file stays there, and is no change of each request (IDX-49).
+        for path in appeared {
+            if !matches!(self.stat(root, &path).await, Ok(None)) {
+                files.insert(path);
             }
         }
         if over_limit.is_some()
@@ -2705,7 +2739,9 @@ where
             todo.remove(path);
         }
         let files = todo.into_iter().map(|path| (path, None)).collect();
-        for file in self.summarise_all(root, files, ahead).await {
+        let read = self.summarise_all(root, files, ahead).await;
+        let escalate = escalate || self.replaced(root, &read).await;
+        for file in read {
             let stamp = self.tick();
             self.registry
                 .summarised(root, &file.path, file.seen, file.summary, stamp)?;

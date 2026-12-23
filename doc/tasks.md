@@ -130,6 +130,7 @@ CLI carrier), **SEM-07** (M4),
 | IDX-46 | Names whose Unicode form differs between disk, index and ignore rules, on macOS (after M1; IDX-43's review) | IDX-43, LSP-06 | deep | S |  | any |
 | IDX-47 | One take of a hint ends while directories keep appearing (after M1; IDX-45's review) | IDX-28, IDX-45, LSP-06 | deep | S |  | any |
 | IDX-34 | `complete` in a repository that also has other JVM languages (straight after M1, before the CLI) | IDX-16, LSP-06 | deep | L |  | IDX-23, IDX-36 |
+| IDX-49 | A directory in the place of a file of its name is read (IDX-34's review) | IDX-39, LSP-06 | deep | S |  | any |
 | IDX-48 | Narrower rules for AspectJ files and for constructors beside Groovy (after M1; IDX-34's plan) | IDX-34 | deep | M |  | any |
 | IDX-36 | Compact summaries in memory, one block each (the memory lane, with IDX-23) | IDX-23 | deep | M |  | IDX-13 |
 | IDX-37 | Flat name tables (the memory lane) | IDX-36 | deep | M |  | IDX-13, IDX-14 |
@@ -4934,6 +4935,22 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [ ] plan §2.1 names the premises; the plugin's skill says what the new `possible` results are
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** completeness of references and hover's counts; new `possible` results; the scan reads more files.
+
+#### IDX-49: A directory in the place of a file of its name is read
+- **Depends on:** IDX-39, LSP-06. **Model:** deep. **Size:** S. **Parallel with:** any that leaves the view service's hints alone.
+- **Cites:** plan §4.3; ADR 0007, ADR 0014; ver §7.4; IDX-34's review, H7.
+- **Why:** `rm k/A.java; mkdir k/A.java`, then `k/A.java/X.java` written: the hint names a path the view holds, so it was a file event, the entry
+  became absent, nothing listed the directory, and an answer said `complete` without the uses in `X.java`, at once and at rest.
+- **As built (2026-12-23):** a build with no listing that finds a held file gone asks what is there now, and asks for a rescan when something is. It costs one batch of
+  stats when files were deleted and nothing otherwise. A file Git still tracks at the directory's name is stat'ed by each request (no event tells of it): that directory is no change any more,
+  or every request would rescan.
+- **Model:** no change of `views.qnt`: the rescan is the Git event it has, delivered after a publish as for a path the view does not admit.
+- **Reuse considered:** none needed.
+- **Accept:**
+  - [x] through the view service, read or deferred, tracked or not: `tests/view_service.rs::should_read_the_files_below_when_a_directory_takes_a_file_s_name`
+  - [x] with a real daemon: `tests/daemon.rs::should_never_miss_a_use_under_complete_when_a_directory_takes_a_file_s_name`
+  - [x] the change among the fuzzer's (`FileToDir`), and both tests and the fuzzer's fixed seeds fail without the fix
+- **Impact:** `complete`.
 
 #### IDX-48: Narrower rules for AspectJ files and for constructors beside Groovy
 - **Depends on:** IDX-34 (after M1). **Model:** deep. **Size:** M. **Parallel with:** any that leaves the references query's completeness alone.

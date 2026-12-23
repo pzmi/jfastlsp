@@ -134,6 +134,12 @@ pub(crate) enum Change {
     SwapFile {
         nth: usize,
     },
+    /// A directory of a source's name in its place, with a source in it (IDX-49).
+    FileToDir {
+        nth: usize,
+        file: String,
+        text: String,
+    },
     /// What the links lead to, written.
     WriteBehind {
         file: String,
@@ -446,6 +452,13 @@ impl Disk {
                 }
                 fs::rename(&path, held).ok()?;
                 symlink(self.outside.join("dir/F0.java"), path).ok()
+            }
+            Change::FileToDir { nth, file, text } => {
+                let files = self.java(|meta| meta.is_file());
+                let path = self.root().join(pick(&files, *nth)?);
+                fs::remove_file(&path).ok()?;
+                fs::create_dir(&path).ok()?;
+                fs::write(path.join(file), text).ok()
             }
             Change::WriteBehind { file, text } => {
                 fs::write(self.outside.join("dir").join(file), text).ok()

@@ -1146,6 +1146,68 @@ fn should_answer_a_definition_from_the_views_with_an_honest_envelope_when_a_clie
 }
 
 #[test]
+fn should_never_miss_a_use_under_complete_when_a_directory_takes_a_file_s_name() {
+    // given: a daemon whose view is complete, and a class that uses nothing
+    use jfl_protocol::messages::{PositionParams, References, ReferencesParams};
+    let daemons = Daemons::new();
+    let root = daemons.root().join("wt");
+    let files: [(&str, &[u8]); 2] = [
+        (
+            "a/J.java",
+            b"package a;\npublic class J { public void foo() {} }\n",
+        ),
+        ("k/A.java", b"package k;\nclass A {}\n"),
+    ];
+    jfl_testkit::fixtures::git::Repo::init(&root, &files).unwrap();
+    let target = root.join("a/J.java");
+    let mut proxy = daemons.proxy("replaced", None);
+    let mut uses = || {
+        let uri = jfl_domain::FileUri::from_path(&target.to_string_lossy()).unwrap();
+        let at = PositionParams {
+            uri: DocumentUri::from(uri),
+            line: 1,
+            col: 29,
+            position_encoding: jfl_domain::PositionEncoding::Utf16,
+            clamp: false,
+        };
+        let asked = ReferencesParams {
+            at,
+            exact_only: false,
+            include_declaration: false,
+            proximity: false,
+        };
+        match proxy.call::<References>(asked, BUDGET).unwrap().outcome {
+            Outcome::Result(found) => {
+                let hits = found.exact.len().saturating_add(found.possible.len());
+                (found.completeness.complete(), hits)
+            }
+            refused => panic!("not answered: {refused:?}"),
+        }
+    };
+    let bound = Duration::from_secs(30);
+    wait_until(bound, "a complete answer", || uses() == (true, 0)).unwrap();
+
+    // when: the class becomes a directory of its name, which holds a use
+    let replaced = root.join("k/A.java");
+    std::fs::remove_file(&replaced).unwrap();
+    std::fs::create_dir(&replaced).unwrap();
+    let text = "package k;\nclass X { void m(a.J j) { j.foo(); } }\n";
+    std::fs::write(replaced.join("X.java"), text).unwrap();
+
+    // then: no answer is complete without it, and one is complete with it
+    let mut wrong = Vec::new();
+    let waited = wait_until(bound, "the use, complete", || {
+        let (complete, hits) = uses();
+        if complete && hits != 1 {
+            wrong.push(hits);
+        }
+        complete && hits == 1
+    });
+    assert!(wrong.is_empty(), "complete with {wrong:?} uses");
+    waited.unwrap();
+}
+
+#[test]
 fn should_answer_in_the_request_s_spelling_when_the_worktree_is_reached_through_a_link() {
     // given: the LSP fixture worktree at `real/wt`, asked about as `via/wt` through a link to
     // `real`: macOS's temporary directory is such a spelling (`/var` is a link to `/private/var`),

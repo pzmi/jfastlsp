@@ -239,7 +239,7 @@ mod daemon_or_jvm {
     }
 
     /// How many kinds of change there are.
-    const CHANGES: usize = 24;
+    const CHANGES: usize = 25;
 
     #[test]
     fn should_answer_as_the_disk_has_it_or_say_incomplete_when_directories_move_meanwhile() {

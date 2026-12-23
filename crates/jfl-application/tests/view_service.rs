@@ -2708,6 +2708,39 @@ fn should_hear_the_real_file_or_directory_when_a_link_is_replaced_by_it() {
 }
 
 #[test]
+fn should_read_the_files_below_when_a_directory_takes_a_file_s_name() {
+    // given: a file of the view, read or still deferred, tracked or not
+    for (budget, tracked) in [(256, false), (1, false), (256, true)] {
+        let files: [(&str, &[u8]); 2] = [("A.java", b"class A {}"), ("p/B.java", b"class B {}")];
+        let world = World::new(files.get(..if tracked { 2 } else { 1 }).unwrap());
+        world.tree.write("m/p/B.java", b"class B {}").unwrap();
+        let mut service = world.deferring(budget);
+        let before = ask(&mut service, "/w/m/A.java");
+        service.finish(before.id).unwrap();
+
+        // when
+        world.tree.remove("m/p/B.java").unwrap();
+        // Moved in whole, so the one hint is of the directory: what is written below a new one before
+        // it is watched has none either.
+        world.tree.write("new/C.java", b"class C {}").unwrap();
+        world.tree.rename("new", "m/p/B.java").unwrap();
+        while block_on(service.settle(1)).unwrap() {}
+        let first = ask(&mut service, "/w/m/A.java");
+        service.finish(first.id).unwrap();
+        let after = ask(&mut service, "/w/m/A.java");
+        service.finish(after.id).unwrap();
+
+        // then: right after, never complete without the file below; then whole
+        never_wrong(&first, &["A.java", "p/B.java/C.java"]);
+        assert_eq!(paths(&after), ["A.java", "p/B.java/C.java"], "{budget}");
+        assert!(after.completeness.is_complete(), "{:?}", reasons(&after));
+        // and no request after it finds more to do
+        let still = ask(&mut service, "/w/m/A.java");
+        assert_eq!(still.generation.generation, after.generation.generation);
+    }
+}
+
+#[test]
 fn should_leave_a_tracked_file_out_and_stay_complete_when_a_link_takes_its_place() {
     // given: tracked files the listing leaves out, where the watch hears and where it does not
     for dir in ["gen", "build"] {

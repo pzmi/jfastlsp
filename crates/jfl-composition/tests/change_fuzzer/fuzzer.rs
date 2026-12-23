@@ -229,10 +229,19 @@ impl Rng {
 /// Pinned by: `main.rs::should_begin_a_longer_plan_with_the_shorter_when_the_seed_is_the_same`.
 pub(crate) fn plan(seed: u64, bursts: usize, mode: Mode) -> Vec<Step> {
     let mut rng = Rng(seed);
+    // Drawn apart, so that a seed's other changes stay what it was chosen for.
+    let mut apart = Rng(!seed);
     let mut steps = Vec::new();
     for _ in 0..bursts {
         for _ in 0..=rng.below(4) {
             steps.push(Step::Change(rng.change()));
+        }
+        if apart.below(6) == 0 {
+            steps.push(Step::Change(Change::FileToDir {
+                nth: apart.below(1 << 16),
+                file: apart.file(),
+                text: apart.text(),
+            }));
         }
         let rounds = rng.below(40).saturating_add(20);
         steps.push(Step::Ask {
