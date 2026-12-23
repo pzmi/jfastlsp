@@ -1,0 +1,440 @@
+//! How many answers are `complete`, and whether ripgrep contradicts one that is (IDX-34):
+//! `just bench-complete SIZE`, a mode of the queries' bench (`queries.rs`).
+//!
+//! **The share.** At [`SAMPLE`] declarations of each kind, drawn with replacement by a fixed seed
+//! over the whole view, it asks references, hover (its reference counts) and implementations; at
+//! as many use sites, the definition. Per kind of question: how many answers were `complete`, how
+//! many had other languages' files as their only reason not to be (what a rule about those files
+//! can free at most), and how many answers gave each reason. A question refused (no symbol there)
+//! is counted apart. With 400 draws a share is good to about 5 points.
+//!
+//! **The differential.** The recipe lists every token `[0-9A-Za-z_]+` of every tracked file of
+//! another JVM language and of every Gradle build script, found by ripgrep: neither our listing
+//! nor our reading of such a file has a part in it. For each references answer, each of those
+//! files that holds the target's name must be among the answer's files, or the answer must say it
+//! is incomplete. What breaks that is a **miss**. Build scripts are counted apart: outside build
+//! logic they are left out on purpose (plan §2.1). A name written in another form (`x` for
+//! `getX`) is not looked for; the fixtures' tests hold those.
+//!
+//! `--plant` takes every answer for `complete`, so the differential has to report misses: the
+//! check that it can. Reports, never gates.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::Path;
+
+use jfl_application::queries::{definition, hover, implementations, references};
+use jfl_application::{
+    Answer, ClockDeadline, Pinned, QueryCache, QueryConfig, ReferencesQuery, Summary,
+};
+use jfl_domain::{
+    ByteOffset, DeclKind, Envelope, FileUri, IncompleteReason, LineIndex, PositionEncoding, RelPath,
+};
+
+use super::{Picker, Service, SystemClock, block_on, freshness};
+
+/// Questions of each kind.
+const SAMPLE: usize = 400;
+/// Misses named in the report; the rest are counted.
+const NAMED_MISSES: usize = 10;
+
+/// The files, by whether they are build scripts, that hold each token, as ripgrep found them.
+struct Tokens {
+    holders: HashMap<String, BTreeSet<(bool, RelPath)>>,
+    sources: usize,
+    scripts: usize,
+}
+
+impl Tokens {
+    /// From ripgrep's output: `path NUL token` a line.
+    fn read(path: &Path) -> Result<Self, String> {
+        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+        let mut holders: HashMap<String, BTreeSet<(bool, RelPath)>> = HashMap::new();
+        let mut files = BTreeSet::new();
+        for line in String::from_utf8_lossy(&bytes).lines() {
+            let (path, token) = line
+                .split_once('\0')
+                .ok_or("a line of the token list has no NUL")?;
+            let script = path.ends_with(".gradle") || path.ends_with(".gradle.kts");
+            let path = RelPath::new(path).map_err(|e| e.to_string())?;
+            files.insert((script, path.clone()));
+            holders
+                .entry(token.to_owned())
+                .or_default()
+                .insert((script, path));
+        }
+        let scripts = files.iter().filter(|(script, _)| *script).count();
+        Ok(Self {
+            holders,
+            sources: files.len().saturating_sub(scripts),
+            scripts,
+        })
+    }
+}
+
+/// What one kind of question got.
+#[derive(Default)]
+struct Share {
+    asked: usize,
+    refused: usize,
+    complete: usize,
+    only_others: usize,
+    reasons: BTreeMap<String, usize>,
+}
+
+impl Share {
+    fn add(&mut self, complete: bool, reasons: &[&IncompleteReason]) {
+        self.asked = self.asked.saturating_add(1);
+        self.complete = self.complete.saturating_add(usize::from(complete));
+        let others =
+            |r: &&IncompleteReason| matches!(r, IncompleteReason::OtherLanguageSources { .. });
+        if !reasons.is_empty() && reasons.iter().all(others) {
+            self.only_others = self.only_others.saturating_add(1);
+        }
+        let kinds: BTreeSet<String> = reasons
+            .iter()
+            .map(|r| {
+                // The variant's name: one key per kind of reason, whatever it counts.
+                let text = format!("{r:?}");
+                text.split([' ', '{', '('])
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned()
+            })
+            .collect();
+        for kind in kinds {
+            let n = self.reasons.entry(kind).or_default();
+            *n = n.saturating_add(1);
+        }
+    }
+
+    fn envelope(&mut self, envelope: &Envelope) {
+        let reasons: Vec<&IncompleteReason> = envelope.incomplete_because().iter().collect();
+        self.add(envelope.complete(), &reasons);
+    }
+
+    fn line(&self, label: &str) -> String {
+        format!(
+            "complete, {label}: {} of {} ({:.1} %); only other languages' files withhold {} ({:.1} %); {} refused; reasons {:?}",
+            self.complete,
+            self.asked,
+            percent(self.complete, self.asked),
+            self.only_others,
+            percent(self.only_others, self.asked),
+            self.refused,
+            self.reasons
+        )
+    }
+}
+
+fn percent(part: usize, whole: usize) -> f64 {
+    let as_f64 = |n: usize| f64::from(u32::try_from(n).unwrap_or(u32::MAX));
+    if whole == 0 {
+        0.0
+    } else {
+        as_f64(part) * 100.0 / as_f64(whole)
+    }
+}
+
+/// What the differential found over the references answers.
+#[derive(Default)]
+struct Differential {
+    answers: usize,
+    held: usize,
+    listed: usize,
+    withheld: usize,
+    missed: Vec<String>,
+    scripts_missed: usize,
+}
+
+impl Differential {
+    /// Checks one answer for a target called `name`.
+    fn check(
+        &mut self,
+        root: &FileUri,
+        tokens: &Tokens,
+        name: &str,
+        envelope: &Envelope,
+        plant: bool,
+    ) -> Result<(), String> {
+        self.answers = self.answers.saturating_add(1);
+        let Some(holders) = tokens.holders.get(name) else {
+            return Ok(());
+        };
+        self.held = self.held.saturating_add(1);
+        let files: BTreeSet<&FileUri> = envelope
+            .exact()
+            .iter()
+            .chain(envelope.possible().iter().map(|hit| &hit.location))
+            .map(|location| &location.uri)
+            .collect();
+        for (script, path) in holders {
+            let uri = root.join(path).map_err(|e| e.to_string())?;
+            let slot = if files.contains(&uri) {
+                &mut self.listed
+            } else if !envelope.complete() && !plant {
+                &mut self.withheld
+            } else if *script {
+                &mut self.scripts_missed
+            } else {
+                self.missed.push(format!("{name} in {path}"));
+                continue;
+            };
+            *slot = slot.saturating_add(1);
+        }
+        Ok(())
+    }
+
+    fn print(&self, tokens: &Tokens) {
+        println!(
+            "  against rg: {} files of other languages, {} build scripts; {} references answers, {} whose target's name one of them holds; of those files {} listed, {} covered by an incomplete answer, {} MISSED; {} build scripts left out",
+            tokens.sources,
+            tokens.scripts,
+            self.answers,
+            self.held,
+            self.listed,
+            self.withheld,
+            self.missed.len(),
+            self.scripts_missed
+        );
+        for miss in self.missed.iter().take(NAMED_MISSES) {
+            println!("    missed: {miss}");
+        }
+    }
+}
+
+/// A place to ask at, and the name declared there.
+type Place = (RelPath, u32, String);
+
+/// The declarations by group, and the use sites, of the pinned generation.
+fn places(answer: &Answer) -> ([(&'static str, Vec<Place>); 4], Vec<Place>) {
+    let mut types = Vec::new();
+    let mut methods = Vec::new();
+    let mut constructors = Vec::new();
+    let mut fields = Vec::new();
+    let mut uses = Vec::new();
+    for (path, entry) in &answer.generation.index {
+        let Some(Summary::Indexed { summary, .. }) = &entry.summary else {
+            continue;
+        };
+        for (_, d) in summary.declarations() {
+            let place = (
+                path.clone(),
+                d.name_range.start().get(),
+                summary.str(d.name).to_owned(),
+            );
+            match d.kind {
+                kind if kind.is_type() => types.push(place),
+                DeclKind::Method => methods.push(place),
+                DeclKind::Constructor => constructors.push(place),
+                _ => fields.push(place),
+            }
+        }
+        uses.extend(summary.references().iter().map(|r| {
+            (
+                path.clone(),
+                r.range.start().get(),
+                summary.str(r.name).to_owned(),
+            )
+        }));
+    }
+    (
+        [
+            ("types", types),
+            ("methods", methods),
+            ("constructors", constructors),
+            ("fields and other members", fields),
+        ],
+        uses,
+    )
+}
+
+/// Asks and reports, over the settled view of `checkout`.
+pub(super) fn report(
+    service: &mut Service,
+    first: &FileUri,
+    root: &FileUri,
+    checkout: &Path,
+    tokens: &Path,
+    plant: bool,
+) -> Result<(), String> {
+    let tokens = Tokens::read(tokens)?;
+    let config = QueryConfig::default();
+    let cache = QueryCache::new(jfl_composition::languages::resolvers());
+    let answer = block_on(service.request(first)).map_err(|e| e.to_string())?;
+    let (declared, uses) = places(&answer);
+    service.finish(answer.id).map_err(|e| e.to_string())?;
+    let mut picker = Picker(0x9E37_79B9_7F4A_7C15);
+    let mut differential = Differential::default();
+    for (label, pool) in &declared {
+        let implemented = matches!(*label, "types" | "methods");
+        let (mut refs, mut hovers, mut impls) =
+            (Share::default(), Share::default(), Share::default());
+        for _ in 0..SAMPLE {
+            let Some((path, offset, name)) = pool.get(picker.below(pool.len())) else {
+                break;
+            };
+            let ask = Ask::new(service, root, checkout, path, *offset)?;
+            let Some(ask) = ask else { continue };
+            let envelope = ask.references(service, &config, &cache);
+            match &envelope {
+                Some(envelope) => {
+                    refs.envelope(envelope);
+                    differential.check(root, &tokens, name, envelope, plant)?;
+                }
+                None => refs.refused = refs.refused.saturating_add(1),
+            }
+            match ask.hover(service, &config, &cache) {
+                Some((complete, reasons)) => {
+                    hovers.add(complete, &reasons.iter().collect::<Vec<_>>());
+                }
+                None => hovers.refused = hovers.refused.saturating_add(1),
+            }
+            if implemented {
+                match ask.implementations(service, &config, &cache) {
+                    Some(envelope) => impls.envelope(&envelope),
+                    None => impls.refused = impls.refused.saturating_add(1),
+                }
+            }
+            service.finish(ask.answer.id).map_err(|e| e.to_string())?;
+        }
+        println!("  {}", refs.line(&format!("references of {label}")));
+        println!("  {}", hovers.line(&format!("hover's counts of {label}")));
+        if implemented {
+            println!("  {}", impls.line(&format!("implementations of {label}")));
+        }
+    }
+    let mut definitions = Share::default();
+    for _ in 0..SAMPLE {
+        let Some((path, offset, _)) = uses.get(picker.below(uses.len())) else {
+            break;
+        };
+        let Some(ask) = Ask::new(service, root, checkout, path, *offset)? else {
+            continue;
+        };
+        match ask.definition(service, &config, &cache) {
+            Some(envelope) => definitions.envelope(&envelope),
+            None => definitions.refused = definitions.refused.saturating_add(1),
+        }
+        service.finish(ask.answer.id).map_err(|e| e.to_string())?;
+    }
+    println!("  {}", definitions.line("definitions at uses"));
+    differential.print(&tokens);
+    Ok(())
+}
+
+/// One place, pinned.
+struct Ask {
+    answer: Answer,
+    position: jfl_domain::Position,
+}
+
+impl Ask {
+    /// Pins a request at byte `offset` of `path`; `None` when the text no longer has it.
+    fn new(
+        service: &mut Service,
+        root: &FileUri,
+        checkout: &Path,
+        path: &RelPath,
+        offset: u32,
+    ) -> Result<Option<Self>, String> {
+        let bytes = std::fs::read(checkout.join(path.as_str())).map_err(|e| e.to_string())?;
+        let text = String::from_utf8_lossy(jfl_application::syntax_indexer::strip_bom(&bytes))
+            .into_owned();
+        let lines = LineIndex::new(&text).map_err(|e| e.to_string())?;
+        let Ok(position) = lines.position(ByteOffset::new(offset), PositionEncoding::Utf16) else {
+            return Ok(None);
+        };
+        let uri = root.join(path).map_err(|e| e.to_string())?;
+        let answer = block_on(service.request(&uri)).map_err(|e| e.to_string())?;
+        Ok(Some(Self { answer, position }))
+    }
+
+    fn pinned(&self) -> Pinned<'_> {
+        Pinned {
+            answer: &self.answer,
+            head: None,
+            freshness: freshness(),
+        }
+    }
+
+    fn references(
+        &self,
+        service: &Service,
+        config: &QueryConfig,
+        cache: &QueryCache,
+    ) -> Option<Envelope> {
+        block_on(references(
+            &self.pinned(),
+            &service.sources(),
+            ReferencesQuery {
+                position: self.position,
+                ..ReferencesQuery::default()
+            },
+            PositionEncoding::Utf16,
+            config,
+            &ClockDeadline::new(&SystemClock, config.references_budget),
+            cache,
+        ))
+        .ok()
+    }
+
+    /// Whether the counts are complete, and why not.
+    fn hover(
+        &self,
+        service: &Service,
+        config: &QueryConfig,
+        cache: &QueryCache,
+    ) -> Option<(bool, Vec<IncompleteReason>)> {
+        let counts = block_on(hover(
+            &self.pinned(),
+            &service.sources(),
+            self.position,
+            PositionEncoding::Utf16,
+            config,
+            &ClockDeadline::new(&SystemClock, config.definition_budget),
+            cache,
+        ))
+        .ok()?
+        .references?;
+        Some((
+            counts.complete,
+            counts.reasons.into_iter().map(|r| r.reason).collect(),
+        ))
+    }
+
+    fn implementations(
+        &self,
+        service: &Service,
+        config: &QueryConfig,
+        cache: &QueryCache,
+    ) -> Option<Envelope> {
+        block_on(implementations(
+            &self.pinned(),
+            &service.sources(),
+            self.position,
+            PositionEncoding::Utf16,
+            config,
+            &ClockDeadline::new(&SystemClock, config.references_budget),
+            cache,
+        ))
+        .ok()
+    }
+
+    fn definition(
+        &self,
+        service: &Service,
+        config: &QueryConfig,
+        cache: &QueryCache,
+    ) -> Option<Envelope> {
+        block_on(definition(
+            &self.pinned(),
+            &service.sources(),
+            self.position,
+            PositionEncoding::Utf16,
+            config,
+            &ClockDeadline::new(&SystemClock, config.definition_budget),
+            cache,
+        ))
+        .ok()
+    }
+}

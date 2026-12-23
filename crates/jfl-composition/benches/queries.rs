@@ -43,6 +43,9 @@
 //!   letter (the widest scan), and the prefixes again with a limit of one (the scan with a single
 //!   file read, to tell the scan from the reads of the listed symbols' files); p50 and p95 per kind.
 //!
+//! `just bench-complete SIZE` runs this bench's other mode, `completeness.rs`: the share of
+//! `complete` answers, and ripgrep against them.
+//!
 //! Plan §1.7 measures `jfl def` and `jfl hover` end to end through the CLI (from M2) and through
 //! `jfl lsp` (from M1); this bench is the in-process share of those rows, the floor a carrier adds
 //! its framing and IPC to. Here, not in `jfl-application`, because timing needs the clock grant
@@ -78,16 +81,23 @@ use jfl_domain::{
 };
 use jfl_protocol::WireEnvelope;
 
+mod completeness;
+
 /// Reference sites picked when `--picks` is not given.
 const PICKS: usize = 200;
 /// Symbol queries of each kind.
 const SYMBOL_QUERIES: usize = 50;
 
 /// The value after `flag` on the command line.
-fn arg_after(flag: &str) -> Option<usize> {
+fn text_after(flag: &str) -> Option<String> {
     let args: Vec<String> = std::env::args().collect();
     let at = args.iter().position(|a| a == flag)?;
-    args.get(at.checked_add(1)?)?.parse().ok()
+    args.get(at.checked_add(1)?).cloned()
+}
+
+/// [`text_after`] as a number.
+fn arg_after(flag: &str) -> Option<usize> {
+    text_after(flag)?.parse().ok()
 }
 
 type Job = Box<dyn FnOnce() + Send>;
@@ -944,6 +954,20 @@ fn main() -> Result<(), String> {
         }
     }
     service.finish(answer.id).map_err(|e| e.to_string())?;
+    if let Some(tokens) = text_after("--complete") {
+        let plant = std::env::args().any(|a| a == "--plant");
+        completeness::report(
+            &mut service,
+            &first,
+            &root,
+            Path::new(checkout),
+            Path::new(&tokens),
+            plant,
+        )?;
+        drop(service);
+        let _ = std::fs::remove_dir_all(&store);
+        return Ok(());
+    }
     if std::env::args().any(|a| a == "--memory") {
         return memory(&mut service, &first, Path::new(checkout), &by_file);
     }

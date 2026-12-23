@@ -129,7 +129,8 @@ CLI carrier), **SEM-07** (M4),
 | IDX-43 | Ignore rules compare names as `core.ignoreCase` says, macOS's default (blocks LSP-06; IDX-42's review) | IDX-42 | deep | S |  | any |
 | IDX-46 | Names whose Unicode form differs between disk, index and ignore rules, on macOS (after M1; IDX-43's review) | IDX-43, LSP-06 | deep | S |  | any |
 | IDX-47 | One take of a hint ends while directories keep appearing (after M1; IDX-45's review) | IDX-28, IDX-45, LSP-06 | deep | S |  | any |
-| IDX-34 | `complete` in a repository that also has other JVM languages (straight after M1, before the CLI) | IDX-16, LSP-06 | deep | M |  | IDX-23, IDX-36 |
+| IDX-34 | `complete` in a repository that also has other JVM languages (straight after M1, before the CLI) | IDX-16, LSP-06 | deep | L |  | IDX-23, IDX-36 |
+| IDX-48 | Narrower rules for AspectJ files and for constructors beside Groovy (after M1; IDX-34's plan) | IDX-34 | deep | M |  | any |
 | IDX-36 | Compact summaries in memory, one block each (the memory lane, with IDX-23) | IDX-23 | deep | M |  | IDX-13 |
 | IDX-37 | Flat name tables (the memory lane) | IDX-36 | deep | M |  | IDX-13, IDX-14 |
 | IDX-38 | The large tier's memory measured again; reference sites on disk only if still over (the memory lane) | IDX-37 | deep | L |  | IDX-13, IDX-14 |
@@ -4846,61 +4847,122 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 
 #### IDX-34: `complete` in a repository that also has other JVM languages
 - **Depends on:** IDX-16, LSP-06. **Straight after M1, before IDX-13** (orchestrator, 2026-12-22), so that the CLI's last
-  line and goldens are written once. **Model:** deep. **Size:** M. **Parallel with:** the memory lane; it meets IDX-23 and
-  IDX-36 in the summaries, and the orchestrator orders them.
+  line and goldens are written once. **Model:** deep. **Size:** L, in three commits (below). **Parallel with:** the memory lane:
+  the plan keeps out of `FileSummary` and the store, which IDX-23 and IDX-36 change.
 - **Cites:** plan §1.4, §2.1, §4, §10.2; ver §7.4; ADR 0007, ADR 0014, ADR 0031; `doc/eval/m1.md`.
 - **Why:** one file of another JVM language anywhere in a view makes the reference counts of every declaration
   incomplete for good (IDX-16). None of the probe's 160 answers on junit-framework or on spring-framework was `complete`,
   so the word tells an agent nothing.
-- **It opens one of two locks.** The other is the annotation-processor rule (IDX-11), which alone keeps
-  spring-framework and elasticsearch at zero. **That half waits for the owner's word** ("For the checkpoint", the generated-code
-  premise) and is not this card's; without it this card gives `complete` back on junit-framework only.
-- **The rule: read these files as text, and count for a target only those that could name it.** One union over every
-  language of IDX-16's allowlist, by the kind of the target, not a list per language. A file counts when:
-  - it holds the target's name as a token anywhere, strings and comments included. That covers import aliases, `typealias`,
-    backquotes, callable references, Groovy's quoted member names and map constructors;
-  - the target is `getX`, `setX` or `isX`, and it holds `x` in any case (property syntax in Kotlin, Groovy, JSP and BeanShell);
-  - the target is named as an operator or a convention of the file's language: Kotlin's `plus`, `get`, `set`, `invoke`, `contains`,
-    `compareTo`, `iterator`, `next`, `hasNext`, `componentN`, `getValue`, `setValue`; Groovy's `call`, `getAt`, `putAt`,
-    `leftShift`, `asType`, `asBoolean`, `isCase`, `getProperty`, `invokeMethod`; Scala's `apply`, `update`, `unapply`, `foreach`,
-    `map`, `flatMap`. The lists are completed from each language's specification at intake;
-  - it holds `\u` and is not Kotlin, which has no escapes outside literals; it is AspectJ, whose pointcuts match by
-    pattern; or the target's name is not ASCII.
+- **It opens one of two locks.** The other is the annotation-processor rule (IDX-11), which holds spring-framework and
+  elasticsearch at zero. **That half waits for the owner's word** ("For the checkpoint", the generated-code
+  premise) and is not this card's; without it this card gives `complete` back on junit-framework only. **With it, spring-framework still
+  gains nothing**: its 13 AspectJ files count for every target (below; IDX-48).
+- **The rule: read these files as text, and count for a target only those that could name it.** For a file and a target: **no**; **named**
+  (each token a `possible`); or **may** (it cannot be excluded or located, so the reason stays, counting such files).
+  Each line gives the case that breaks the narrower rule; *(run)* means it was run with that language's own compiler or container
+  (Kotlin 2.3, Groovy 2.5, 4 and 6, Scala 2.13, Clojure 1.12, Jasper 11, BeanShell 2.0b5), 2026-12-23.
+  - **Any target: its name as a token anywhere,** strings and comments included: Groovy's `b."foo"()` and `b./foo/()` *(run)*. A token is a
+    maximal run of ASCII letters, digits and `_`, so `$foo`, `` `foo` `` and `foo-bar` hold `foo`; it adds hits only.
+  - **`getX`, `setX`, `isX`: also `x`, in any case.** Kotlin's `b.url` calls `getURL`, and Groovy's `b.away` calls `getaway`, with no upper case after the
+    prefix; the same from JSP's `${b['URL']}`, BeanShell's `b{"active"}` and Clojure's `(:URL (bean b))` *(run)*.
+  - **`setX`: also `isX`.** Kotlin's `b.isActive = false` calls `setActive` *(run)*.
+  - **`setX`: may, for a JSP file with `property="*"`:** `<jsp:setProperty property="*">` calls the setters by request parameter *(run)*.
+  - **A constructor: its type's name; and may, once a Kotlin or Scala file holds that name with `typealias` or `type`.** `typealias D = Dim` in one file lets
+    another call the constructor as `D(3, 4)`, with no `Dim` in it; Scala the same *(run)*.
+  - **A constructor: may, for every Groovy source file** (and GSP). `b.dim = [1, 2]` calls `Dim(int, int)`, with no `Dim` in the file *(run)*. IDX-48 narrows it.
+  - **A name with `_`: also its parts joined by `-` in Clojure,** whose `(.foo-bar b)` calls `foo_bar` *(run)*; may when a file holds
+    every part, and for a name with a munged word (`_QMARK_`).
+  - **`addXListener`: may, for Groovy.** `model.actionPerformed = {…}` calls `addActionListener` *(run)*.
+  - **A name that is an operator or a convention of the file's language: may.** Kotlin's `plus`, `get`, `set`, `invoke`, `contains`, `compareTo`,
+    `iterator`, `next`, `componentN` and the rest of its table; Groovy's `call`, `getAt`, `putAt`, `leftShift`, `asType`, `asBoolean`, `isCase` and its table,
+    **and `get` and `set`**, since `b.nothing` calls `get(String)` *(run)*; Scala's `apply`, `update`, `unapply`, `foreach`, `map`, `flatMap`, `withFilter`; Xtend's
+    `operator_…`. The whole lists are in the code, from each language's specification.
+  - **A file whose tokens may be hidden: may, for every target.** Not UTF-8, control characters, unreadable, too large, changed while read; a `\u` escape
+    that decodes to an identifier character (Groovy, JSP, BeanShell; not Kotlin, which has none outside literals); in Groovy also an octal escape
+    (`"\146oo"()`) and a line continuation inside a name; in a JSP document also `f&#111;o()` and `fo<![CDATA[o]]>()` *(each run)*. A target whose own name is not ASCII or
+    holds `$`: may.
+  - **An AspectJ file: may, for every target.** Not only since pointcuts match by pattern: `declare parents` and inter-type members change what
+    **Java** names bind to, so a use in Java could be ruled out by a proof the aspect has made wrong (IDX-16 decided the same for proved definitions).
+  - **A private member:** Groovy reads one and calls one, and so does BeanShell *(run)*; Kotlin and Clojure refuse *(run)*. Each other
+    language is run before it is trusted to refuse, or is read as Groovy.
+  - **Implementations:** complete when no such file names the target or a subtype found, and none may. With a hit, the hits are listed **and the
+    reason stays**: a Kotlin subtype's own subtypes need not name the target.
   - A type used without being named, by inference, needs no rule: in Java that is not a reference either.
-- **A file that names the target becomes `possible` results,** "named in a file of a language not indexed", each token a
-  location, so the answer can still be `complete`. Only targets named as an operator, AspectJ files and the like keep
-  the reason, with their count.
-- **Premises that stay, to be written in plan §2.1 when this is built:** names computed at run time (Groovy's `obj."$name"()`,
-  Clojure's `bean`, reflection); Kotlin's delegation (`by`), whose forwarders name no method; a lambda that implements an
-  interface, unnamed in Java too; languages outside the allowlist.
-- **Freshness:** what these files hold becomes an input of the generation, which IDX-16 avoided by recording names alone.
-  An edit, a new file, a deletion and a checkout must be seen as for Java. The cheapest way looks like a names-only indexer
-  behind IDX-17's seam, so that stat, hash, pin, store, the change fuzzer and the oracle apply unchanged. **Model first**
-  (ADR 0007) if a transition or an input of the generation changes.
-- **What it could free** (an advisor's count over every declaration, by regular expression, 2026-12-22; upper bounds, since other
-  reasons still apply):
+- **Gradle's own scripts are not such files** (`*.gradle` and `*.gradle.kts`: `build.gradle`, `settings.gradle`, script plugins), or the constructor rule alone
+  would hold for nearly every Gradle repository. IDX-16's treatment stays: they count only for a target in build logic (`buildSrc`, an included build). **The premise:** a script compiles
+  against the build's classpath, not against the project it builds, so it cannot name a project's class. Its known hole is IDX-16's
+  (plan §2.1): build logic that compiles sources from elsewhere. Pinned by `jfl-composition`'s
+  `tests/definitions/references.rs::should_count_build_scripts_and_build_src_only_for_build_logic_when_a_view_has_them`.
+- **Premises, to be written in plan §2.1 when this is built:** names computed at run time (Groovy's `obj."$name"()`,
+  Clojure's `bean`, reflection); Kotlin's delegation (`by`) and Groovy's `@Delegate`, whose forwarders name no method; a lambda that
+  implements an interface, unnamed in Java too; names in tag library descriptors, XML and files a page includes under another extension; languages outside the allowlist.
+- **Where the files live** (accepted 2026-12-23): entries of the view registry beside the Java ones, so stat, pin, late reads, settling and rescans
+  apply unchanged; a summary variant that holds the tokens in memory only, shared by content between worktrees. Nothing on disk unless the
+  cold index says otherwise: a restarted daemon reads them again before any `complete`. No change of `views.qnt` by reading: the model's paths are files of no
+  language. A new transition or input stops the work (ADR 0007). A tracked file of these languages behind a link, or deleted, then has no entry and no longer
+  counts (IDX-39's Open).
+- **What it can free, at most** (2026-12-23, corrected; the first table, by a regular expression that knew no AspectJ rule, gave 85 to
+  97 % of types and 69 to 83 % of methods):
 
   | | junit-framework | spring-framework | elasticsearch |
   |:--|--:|--:|--:|
-  | files of other languages, size | 164, 0.4 MB | 436, 1.3 MB | 123, 0.9 MB |
-  | types that none of them could name | 85 % of 3,954 | 89 % of 18,970 | 97 % of 51,238 |
-  | methods that none of them could name | 69 % of 13,577 | 72 % of 76,835 | 83 % of 501,832 |
+  | files of other languages, build scripts apart | 164 | 436 | 123 |
+  | types that no such file names | 86 % | 0 % | 99 % |
+  | methods that no such file names | 67 % | 0 % | 85 % |
+  | methods that some name, listed as `possible` (S2) | 32 % | 0 % | 13 % |
+  | methods that keep the reason | 0.7 % | 100 % | 1.6 % |
 
+  Ceilings: other reasons may still withhold `complete`. A script outside the repository applied the rule to the tracked files, for 4,000 types and 4,000 methods drawn
+  from the declarations a regular expression finds; constructors are not in it.
+- **Three commits:** **S0** the share of `complete` as a metric, the differential against `rg`, this card and the owner's page corrected. **S1** the
+  files read, kept fresh, and the whole rule, with the files that name a target still only counted. **S2** those places as `possible`, implementations, their
+  order, the goldens, plan §2.1 and the plugin's skill. S1 and S2 land after the M1 checkpoint.
+- **S0 done** (2026-12-23): `just bench-complete`, `doc/bench/README.md`, "The share of `complete`". Before: no references answer complete on small or medium; no miss.
 - **Weighed, not first:** by module (a file counts only for targets its module sees) needs the project model (PROJ-02) and
   narrows this later. Indexing Kotlin is a DEC-02 question.
-- A tracked file of these languages behind a link, or deleted, counts today (IDX-39's Open): decide it here.
 - **Reuse considered:** the summaries' name sets and their prefilter; the cap and the proximity order for noisy property names;
+  a names-only indexer behind IDX-17's seam, which would put a token set into `FileSummary`, the store's format and every table that walks summaries;
   tree-sitter-kotlin, which indexing Kotlin would need.
 - **Accept:**
-  - [ ] the rule written with the case that breaks each narrower one, before the code
+  - [x] the rule written with the case that breaks each narrower one, before the code
   - [ ] a differential test over mixed fixtures, for every allowlisted language: no `complete=true` that leaves out a file which uses the target, each way of naming above included
-  - [ ] a differential against `rg` on small and medium: each file of another language that holds the target's name is in the answer, or the answer is incomplete
-  - [ ] the change fuzzer edits, adds, renames and deletes such files; the oracle finds no wrong `complete=true`
-  - [ ] **the share of `complete` answers on small and medium is a metric of the bench report** (reported, not gating), before and after; IDX-15's gate reports it
+  - [ ] a differential against `rg` on small and medium: each file of another language that holds the target's name is in the answer, or the answer is incomplete (S0 built it: `just bench-complete`, 0 missed, and misses when planted; to be run again with S1 and S2)
+  - [ ] the change fuzzer edits, adds, renames and deletes such files, in both modes and across linked worktrees; the oracle finds no wrong `complete=true`
+  - [ ] a restarted daemon answers `complete` only after it has read them again
+  - [ ] **the share of `complete` answers on small and medium is a metric of the bench report** (reported, not gating), before and after; IDX-15's gate reports it (S0: `just bench-complete`, the numbers before)
   - [ ] the cold index's cost and a hit's cost measured; plan §1.7's rows still within budget
   - [ ] plan §2.1 names the premises; the plugin's skill says what the new `possible` results are
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
-- **Impact:** completeness of references and hover's counts; new `possible` results; the scan reads more files; perhaps the store's format.
+- **Impact:** completeness of references and hover's counts; new `possible` results; the scan reads more files.
+
+#### IDX-48: Narrower rules for AspectJ files and for constructors beside Groovy
+- **Depends on:** IDX-34 (after M1). **Model:** deep. **Size:** M. **Parallel with:** any that leaves the references query's completeness alone.
+- **Cites:** plan §2.1; ADR 0014; IDX-16, IDX-34.
+- **Why:** two of IDX-34's rules are safe and blunt. Every `.aj` file counts for every target, so the 13 in one module of spring-framework
+  keep the whole repository incomplete, whatever the owner decides on processors. And every constructor stays incomplete beside one Groovy source file: junit-framework has 4,
+  elasticsearch 123.
+- **AspectJ, what is known** (reasoned from the language, **nothing run yet**):
+  - **`declare parents`** gives a Java class a supertype. A call in Java then binds to a member it did not have, and a default method of an added interface can win an
+    overload. What it can touch is a member of that supertype or of its ancestors. The supertype is written by name; the classes may be a
+    pattern (`declare parents: @Configurable * implements ConfigurableObject;`), so they cannot be listed from the text.
+  - **An inter-type member** (`public Object Foo.bar()`) adds a member whose name is a token of the file.
+  - **A pointcut by pattern** (`execution(@Cacheable * *(..))`, `call(* get*(..))`) names no method it matches. It is no reference as an import
+    `a.*` is none, but it does run code at the member: a premise to be written, not a proof.
+  - **A candidate:** read an `.aj` file by token as the others, and let it count without a hit only when it holds `declare parents` and a type it names has, or inherits, a member of the
+    target's name. 3 of the 13 have `declare parents`. By IDX-34's count this would free at most 91 % of types and 69 % of
+    methods on spring-framework. `declare parents` inside a string or built from an escape, `privileged` aspects, `@AspectJ` annotations in `.java` (`@DeclareParents`) and aspects woven from a library
+    are to be looked at first.
+- **Constructors beside Groovy, what is known:** a list or map is coerced where a property, a field or a typed variable of the type is assigned: `b.dim = [1, 2]`, `new Bean(dim: [1, 2])` *(the first run)*; a list
+  passed to a method is not *(run)*. So a Groovy file can call the constructor unnamed only if it names a field, a setter's property or
+  an element whose type is the target's. **A candidate:** count the file when it holds one of those names. A typed variable names the type.
+- **Weighed:** by module, once the project model says what each module sees (PROJ-02): sound for both, and it may be enough.
+- **Reuse considered:** at intake.
+- **Accept:**
+  - [ ] each narrower rule written with the case that breaks the one below it, run with `ajc` and `groovyc`, before the code
+  - [ ] a mixed fixture for each case; no `complete=true` that an aspect or a coercion makes wrong
+  - [ ] the share of `complete` answers on medium, before and after (`just bench-complete medium`); no miss
+  - [ ] plan §2.1 says what a pattern pointcut is to an answer
+- **Impact:** `complete` in a repository with aspects or with Groovy tests.
 
 **The memory lane** (BOOT-08; right after M1, beside the CLI): IDX-23 with IDX-36, then IDX-37, then IDX-38.
 IDX-29's card has the measurements and what each step should save. Not part of it: a change of allocator, and

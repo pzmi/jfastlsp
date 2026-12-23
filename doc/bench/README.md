@@ -22,6 +22,7 @@ just bench-domain-envelope         # jfl-domain's envelope assembly, completenes
 just bench-protocol                # jfl-protocol's encode, frame decode and envelope decode of a 1k- and 10k-location response (divan, synthetic)
 just bench-fs small [cold]         # jfl-adapter-fs's walk (paths, paths and stat; 1 and 4 threads; warm, and cold only when asked: it drops the page cache) and a watch's start (divan), after checking the listing is git ls-files' set
 just bench-queries medium          # jfl-application's definition, hover, references and workspace symbols over the view service on the corpus (IDX-10, IDX-11)
+just bench-complete small [plant]   # how many answers are `complete`, by kind of question, and ripgrep against them (IDX-34)
 just bench-lsp                     # jfl-adapter-lsp's round trip of one request through a session in memory, and a 1k- and 10k-location answer on the typed path and through a JSON value (divan, synthetic)
 ```
 
@@ -863,6 +864,33 @@ gain is waiting, not work, so an instruction count does not show it.
 #### Other JVM languages (IDX-16)
 
 The listing now records other JVM languages' sources and Gradle build scripts by name (no stat, no read), the tracked ones are unioned in from the same `ls-files` call (more pathspecs), and references, definition, hover and workspace symbols withdraw `complete` for them. Measured 2026-11-24 on the same VM with another lane building beside it, `just bench-views medium` and `just bench-queries medium` on main (73f88eb, load about 6 on 4 vCPUs) and then with the change (load 2 to 3 for the last run): the listing with stats 29 → 23 and 30 ms, the rescan with listing (median, which runs the `ls-files`) 125.8 → 98.7 and 118.7 ms, a warm-store open to the whole view 754–760 → 619–735 ms, the whole request p50 0.251 → 0.250 ms; references alone, common names, p50 25.1 → 31.6, 31.4 and 22.9 ms over three runs (p95 91 → 115, 134 and 99 ms), rare names 10.5 → 8.1, 7.6 and 6.3 ms: noise in both directions, since the queries add one path lookup per answer. Re-measure the common names on a quiet machine, interleaved with main's, before M1's bench gate takes them as a baseline. What changed is what they answer: spring-framework holds 436 such files (396 `.kt`, 17 `.groovy`, 13 `.aj`, 6 `.bsh`, 4 `.jsp`; its 34 `.gradle` scripts count for build logic only), and each of its 100 references answers adds `436 files in other JVM languages not indexed`, as do its workspace symbols (exact names: 7 incomplete before, 50 of 50 after); its definitions, proved ones included, all withdraw `complete` too, since its 13 aspects (in `spring-aspects`, not build logic) can see every file. junit-framework holds 164 (154 `.kt`, 6 `.jte`, 4 `.groovy`; 79 `.gradle.kts` scripts scoped), so its 40 complete common-name and 39 complete rare-name references answers are now incomplete, which they should have been.
+
+#### The share of `complete` (IDX-34, `just bench-complete`)
+
+`crates/jfl-composition/benches/completeness.rs`, a mode of the queries' bench: at 400 declarations of each group, drawn with replacement by a fixed seed over the whole view, references, hover's counts and implementations; at 400 use sites, the definition. A share is good to about 5 points. "Only other languages" counts the answers whose one reason is other languages' files, so what a rule about those files can free at most. Reported, never gating.
+
+Before IDX-34's rule, 2026-12-23, the commit that adds the bench. The numbers are counts by a fixed seed over a pinned corpus, so they do not depend on the machine. Hover's counts equal references in every row.
+
+| asked, of 400 | small: complete | small: only other languages | medium: complete | medium: only other languages |
+|:--|--:|--:|--:|--:|
+| references of types | 0 | 397 | 0 | 0 |
+| references of methods | 0 | 338 | 0 | 0 |
+| references of constructors | 0 | 244 | 0 | 0 |
+| references of fields and other members | 0 | 358 | 0 | 0 |
+| implementations of types | 0 | 397 | 0 | 0 |
+| implementations of methods | 0 | 400 | 0 | 0 |
+| definitions at uses | 66 | 0 | 0 | 63 |
+
+On small the rest is `ImplicitUses` (62 methods, 156 constructors, 42 fields and other members) and `TargetDeclaredTwice` (3 types). On medium `GeneratedSourcesUnknown` is on every references and implementations answer, so no rule about other languages alone can show there; and its 13 AspectJ files count for every target (IDX-48).
+
+**Against `rg`.** The recipe lists every token of every tracked file of another JVM language and of every Gradle script with ripgrep, taking nothing from our listing or our reading. Each such file that holds the target's name must be in a references answer, or the answer must be incomplete; anything else is a miss.
+
+| corpus | such files, scripts | answers | whose target's name one holds | listed | covered by an incomplete answer | missed |
+|:--|--:|--:|--:|--:|--:|--:|
+| small | 164, 79 | 1,600 | 360 | 0 | 4,204 | 0 |
+| medium | 436, 33 (one more is empty) | 1,600 | 353 | 0 | 5,690 | 0 |
+
+No answer was `complete`, so today this finds nothing by construction; it is there for the rule. That it can find a miss: `just bench-complete small plant`, which takes every answer for complete, reports 2,993 missed and 1,211 left out in build scripts. The scripts are counted apart, since outside build logic they do not count on purpose (plan §2.1). It looks for the name itself and not for its other forms (`x` for `getX`).
 
 ### The daemon's IPC (IDX-12, `just bench-daemon`)
 

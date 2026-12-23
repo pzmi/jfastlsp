@@ -442,6 +442,30 @@ bench-queries corpus="small": _preflight
     { printf '%s\n' "$root"; git -C "$root" ls-files -z -- '*.java'; } \
       | {{cargo}} bench --locked -p jfl-composition --bench queries
 
+# How many answers are `complete`, by kind of question and with the reasons of the rest, and whether
+# ripgrep contradicts a complete one (IDX-34, crates/jfl-composition/benches/completeness.rs): every token
+# of every tracked file of another JVM language and of every Gradle build script, as `rg` finds them, against
+# the references answers. The extensions are written here again on purpose: the check takes nothing from
+# the registry it checks. `plant` takes every answer for complete, so the check must report misses. Reports,
+# never gates. `just bench-complete small`, `just bench-complete medium`, `just bench-complete small plant`.
+bench-complete corpus="small" plant="none": _preflight (_require "rg")
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case {{quote(plant)}} in none) extra=() ;; plant) extra=(--plant) ;; *) echo "bench-complete: plant must be none or plant" >&2; exit 2 ;; esac
+    bash scripts/bench-corpus.sh fetch {{quote(corpus)}}
+    root="$(bash scripts/bench-corpus.sh path {{quote(corpus)}})"
+    tokens="$(mktemp)"
+    trap 'rm -f "$tokens"' EXIT
+    others=()
+    for extension in kt kts groovy gvy gy gsh gradle scala sc clj cljc xtend jsp jspf jspx tag tagx aj bsh gsp jte kte; do
+      others+=(":(icase)*.$extension")
+    done
+    (cd "$root" && git ls-files -z -- "${others[@]}" \
+      | xargs -0 -r rg --no-config --text --no-heading --with-filename --no-line-number --null \
+          --only-matching --regexp '[0-9A-Za-z_]+' --) >"$tokens"
+    { printf '%s\n' "$root"; git -C "$root" ls-files -z -- '*.java'; } \
+      | {{cargo}} bench --locked -p jfl-composition --bench queries -- --complete "$tokens" ${extra[@]+"${extra[@]}"}
+
 # javac's binding of every name of the queries' differential projects (IDX-10, ver §7): compiles
 # fixtures/java/projects/shop and the generated corpus of crates/jfl-composition/tests/fixtures/
 # javac/generated with the pinned JDK (tools/javac-bindings/JavacBindings.java, attribution only)
