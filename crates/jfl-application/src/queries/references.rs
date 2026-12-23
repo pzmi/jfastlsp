@@ -70,16 +70,16 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use jfl_domain::{
-    ByteRange, Completeness, Declaration, Envelope, EnvelopeParts, IncompleteReason, Language,
-    Location, ModuleName, Position, PositionEncoding, PossibleHit, Progress, Proximity, Reason,
-    RefShape, ReferenceSite, Target, TargetStatus, Why,
+    ByteRange, Completeness, DEADLINE_CUT_PROOF, Declaration, Envelope, EnvelopeParts,
+    IncompleteReason, Language, Location, ModuleName, Position, PositionEncoding, PossibleHit,
+    Progress, Proximity, Reason, RefShape, ReferenceSite, Target, TargetStatus, Why,
 };
 
 use super::others::Look;
 use super::snapshot::{Cursor, Hit, Lookup, Outcome, Snapshot};
 use super::{
     Bind, Bound, Deadline, FileText, Pinned, QueryCache, QueryConfig, QueryError, READS_IN_FLIGHT,
-    Sources, bind, convert,
+    Sources, Unbound, bind, convert,
 };
 use crate::resolver::{NameResolver, NameResolvers, Reach};
 use crate::view_service;
@@ -179,6 +179,21 @@ pub async fn references<S: Sources, D: Deadline>(
     deadline: &D,
     cache: &QueryCache,
 ) -> Result<Envelope, QueryError> {
+    references_listed(pinned, sources, query, encoding, config, deadline, cache)
+        .await
+        .map(|listed| listed.envelope)
+}
+
+/// [`references`], and what its lists are known to miss.
+pub async fn references_listed<S: Sources, D: Deadline>(
+    pinned: &Pinned<'_>,
+    sources: &S,
+    query: ReferencesQuery,
+    encoding: PositionEncoding,
+    config: &QueryConfig,
+    deadline: &D,
+    cache: &QueryCache,
+) -> Result<Listed, QueryError> {
     let position = query.position;
     match bind(pinned, sources, position, encoding, config, deadline, cache).await? {
         Bind::Bound(bound) => {
@@ -186,13 +201,129 @@ pub async fn references<S: Sources, D: Deadline>(
                 query,
                 counts_only: false,
             };
-            Ok(
-                collect(pinned, sources, encoding, config, asked, deadline, &bound)
-                    .await
-                    .envelope,
-            )
+            let found = collect(pinned, sources, encoding, config, asked, deadline, &bound).await;
+            Ok(Listed {
+                envelope: found.envelope,
+                missed: found.missed,
+            })
         }
-        Bind::Early(completeness, _) => Ok(Envelope::new(parts(pinned, encoding, completeness))),
+        Bind::Early(completeness, _, why) => Ok(Listed {
+            envelope: Envelope::new(parts(pinned, encoding, completeness)),
+            missed: Missed::Unbound(why),
+        }),
+    }
+}
+
+/// What the references of a position can be looked for by ([`references_name`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ListName {
+    /// The simple name every reference is written with: a file that does not write it holds none
+    /// ([`crate::ViewService::unread_naming`]).
+    Name(String),
+    /// No file but the declaration's can hold one (a `private` target).
+    FileOnly,
+    /// Not known, and why: any file may hold one.
+    Unknown(Unbound),
+}
+
+/// What the references of what is at `position` are looked for by.
+///
+/// Pinned by: `jfl-lang-java`'s `tests/queries.rs::should_name_what_other_files_write_when_references_are_asked_at_a_position`.
+pub async fn references_name<S: Sources, D: Deadline>(
+    pinned: &Pinned<'_>,
+    sources: &S,
+    position: Position,
+    encoding: PositionEncoding,
+    config: &QueryConfig,
+    deadline: &D,
+    cache: &QueryCache,
+) -> Result<ListName, QueryError> {
+    let bound = match bind(pinned, sources, position, encoding, config, deadline, cache).await? {
+        Bind::Bound(bound) => bound,
+        Bind::Early(_, _, why) => return Ok(ListName::Unknown(why)),
+    };
+    let (target, name) = target_name(&bound);
+    let snapshot = &*bound.snapshot;
+    let rules = target
+        .and_then(|hit| snapshot.file(hit.file))
+        .and_then(|f| bound.resolvers.resolver(f.summary.language()));
+    let reach = target
+        .zip(rules)
+        .map(|(hit, rules)| rules.reach(&Lookup::new(snapshot, None), hit));
+    Ok(match reach {
+        Some(Reach::File) => ListName::FileOnly,
+        _ => ListName::Name(name),
+    })
+}
+
+/// The target: the declaration under the cursor, or what a use is proved bound to, and the name its
+/// references are written with (the use's own when nothing is proved).
+fn target_name(bound: &Bound) -> (Option<Hit>, String) {
+    let snapshot = &*bound.snapshot;
+    let at = |hit: Hit| {
+        snapshot
+            .file(hit.file)
+            .zip(snapshot.decl(hit))
+            .map(|(f, d)| (hit, f.summary.str(d.name).to_owned()))
+    };
+    // A binding names a declaration of the snapshot it was made over; were it not there, the use's own
+    // name is still what to look for.
+    let target = match (bound.cursor, &bound.outcome) {
+        (Cursor::Declaration(decl), _) => at(Hit {
+            file: bound.request_file,
+            decl,
+        }),
+        (Cursor::Site(_), Outcome::Exact(hit)) => at(*hit),
+        (Cursor::Site(_), _) => None,
+    };
+    match (target, bound.cursor) {
+        (Some((hit, name)), _) => (Some(hit), name),
+        (None, Cursor::Site(site)) => {
+            let file = snapshot.file(bound.request_file);
+            let name = file.map(|f| f.summary.str(site.name).to_owned());
+            (None, name.unwrap_or_default())
+        }
+        (None, Cursor::Declaration(_)) => (None, String::new()),
+    }
+}
+
+/// What a list query found: the answer, and why its lists miss hits, for a carrier that shows the lists
+/// alone (`jfl lsp`, LSP-09).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    /// The answer.
+    pub envelope: Envelope,
+    /// What its lists miss.
+    pub missed: Missed,
+}
+
+/// What a list misses that it knows of. The answer's reasons say more: what is only not certain to be
+/// whole (a partly indexed view, implicit uses, files of other languages) leaves nothing out that is known.
+/// No default: each way out of a list query says which it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Missed {
+    /// Nothing: every file that holds a hit was scanned and read.
+    Nothing,
+    /// The deadline passed before every file that holds a hit was scanned or read.
+    Deadline,
+    /// How many files that hold a hit moved on since the pin.
+    Stale(u32),
+    /// Everything: what the position names was not bound, so nothing was looked for.
+    Unbound(Unbound),
+    /// Everything: what the position names is declared in no indexed source, and nothing was found by its
+    /// name (implementations).
+    NotDeclared,
+}
+
+impl Missed {
+    /// What a query that looked for hits missed: the deadline left hits out (`hits_missing`), `stale` files
+    /// moved on.
+    pub(super) const fn of(hits_missing: bool, stale: u32) -> Self {
+        match (hits_missing, stale) {
+            (true, _) => Self::Deadline,
+            (false, 0) => Self::Nothing,
+            (false, stale) => Self::Stale(stale),
+        }
     }
 }
 
@@ -234,12 +365,10 @@ enum Found {
     Import(ByteRange),
 }
 
-/// What one candidate file gave: its text (`None`: moved on since the pin, or not read before
-/// the deadline, `cut`), and per candidate of it (in order) the declaration the resolver proved.
-struct Read {
+/// What the proofs of one candidate file gave: per candidate of it (in order) the declaration the
+/// resolver proved.
+struct Proved {
     file: u32,
-    text: Option<Arc<FileText>>,
-    cut: bool,
     proofs: Vec<Option<Hit>>,
     /// Per candidate (in order), whether the deadline cut its proof short.
     cut_proofs: Vec<bool>,
@@ -258,35 +387,7 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
     let Asked { query, counts_only } = asked;
     let snapshot = &*bound.snapshot;
     let mut completeness = super::syntax_errors(pinned.answer.completeness.clone(), snapshot);
-    // The target: the declaration under the cursor, or what a use is proved bound to.
-    let target: Option<Hit> = match (bound.cursor, &bound.outcome) {
-        (Cursor::Declaration(decl), _) => Some(Hit {
-            file: bound.request_file,
-            decl,
-        }),
-        (Cursor::Site(_), Outcome::Exact(hit)) => Some(*hit),
-        (Cursor::Site(_), _) => None,
-    };
-    let name: String = match (target, bound.cursor) {
-        (Some(hit), _) => match (snapshot.file(hit.file), snapshot.decl(hit)) {
-            (Some(f), Some(d)) => f.summary.str(d.name).to_owned(),
-            _ => {
-                return Collected {
-                    envelope: Envelope::new(parts(
-                        pinned,
-                        encoding,
-                        completeness.and(IncompleteReason::TargetUnresolved),
-                    )),
-                    unread: 0,
-                };
-            }
-        },
-        (None, Cursor::Site(site)) => snapshot
-            .file(bound.request_file)
-            .map(|f| f.summary.str(site.name).to_owned())
-            .unwrap_or_default(),
-        (None, Cursor::Declaration(_)) => String::new(),
-    };
+    let (target, name) = target_name(bound);
     let declaration: Option<&Declaration> = target.and_then(|hit| snapshot.decl(hit));
     if target.is_none() {
         completeness = completeness.and(IncompleteReason::TargetUnresolved);
@@ -300,7 +401,9 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
     // The scan: every site of the name the target's kind and parameters allow.
     let mut candidates: Vec<Candidate> = Vec::new();
     let mut capped = false;
-    let mut cut = false;
+    // Set only where the deadline leaves hits out of the list, which a carrier then refuses to send
+    // ([`Missed::of`]); a deadline that only leaves an answer less certain has a flag of its own.
+    let mut hits_missing = false;
     // The resolver that reads imports, looked up once per run of files of one language rather
     // than once per file.
     let mut readers: Option<(Language, Option<&dyn NameResolver>)> = None;
@@ -323,7 +426,7 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
     };
     'files: for (at, f) in snapshot.files().iter().enumerate() {
         if at % SCAN_DEADLINE_EVERY == SCAN_DEADLINE_EVERY - 1 && deadline.passed() {
-            cut = true;
+            hits_missing = true;
             break;
         }
         let Ok(file) = u32::try_from(at) else {
@@ -410,29 +513,60 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
     }
     let root = &pinned.answer.view;
     let job = Job {
-        root,
         snapshot,
         sources,
         deadline,
         bound,
         target,
     };
-    let reads = view_service::bounded(READS_IN_FLIGHT, by_file, |(file, sites)| {
-        job.read(file, sites)
+    // Every text first, then the places in other languages' files, and the proofs with the time that is
+    // left: a text not read loses hits, a proof not made only leaves one `possible` (LSP-09).
+    let wanted = by_file.keys().filter(|file| **file != bound.request_file);
+    let wanted = wanted.filter_map(|&file| {
+        let f = snapshot.file(file)?;
+        Some((usize::try_from(file).ok()?, &f.path, &f.key))
+    });
+    let (read, mut stale, unread_texts) =
+        super::read_texts(root, wanted.collect(), sources, deadline).await;
+    hits_missing |= unread_texts;
+    let mut texts: BTreeMap<u32, Arc<FileText>> = read
+        .into_iter()
+        .filter_map(|(file, text)| Some((u32::try_from(file).ok()?, text)))
+        .collect();
+    if by_file.contains_key(&bound.request_file) {
+        texts.insert(bound.request_file, Arc::clone(&bound.own));
+    }
+    let mut elsewhere = Vec::new();
+    if let Some(mention) = &mention {
+        let others = snapshot.others().seeing(subject);
+        if counts_only {
+            let named = others.map(|file| file.names().places(mention));
+            let named = named.fold(0, u32::saturating_add);
+            let named = usize::try_from(named).unwrap_or(usize::MAX);
+            capped |= named > room;
+            unread = unread.saturating_add(named.min(room));
+        } else {
+            let look = Look {
+                root,
+                encoding,
+                sources,
+                deadline,
+                ranked: query.proximity,
+            };
+            let found = look.places(others, mention, room).await;
+            elsewhere = found.hits;
+            stale = stale.saturating_add(found.stale);
+            hits_missing |= found.cut;
+            capped |= found.capped;
+        }
+    }
+    let proved = view_service::bounded(READS_IN_FLIGHT, by_file, |(file, sites)| {
+        job.prove(file, texts.get(&file).cloned(), sites)
     })
     .await;
-    let mut texts: BTreeMap<u32, Arc<FileText>> = BTreeMap::new();
     let mut proofs: BTreeMap<u32, Vec<Option<Hit>>> = BTreeMap::new();
     let mut cut_proofs: BTreeMap<u32, Vec<bool>> = BTreeMap::new();
-    let mut stale = 0_u32;
-    for r in reads {
-        match r.text {
-            Some(text) => {
-                texts.insert(r.file, text);
-            }
-            None if r.cut => cut = true,
-            None => stale = stale.saturating_add(1),
-        }
+    for r in proved {
         proofs.insert(r.file, r.proofs);
         cut_proofs.insert(r.file, r.cut_proofs);
     }
@@ -527,29 +661,7 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
             }
         }
     }
-    if let Some(mention) = &mention {
-        let others = snapshot.others().seeing(subject);
-        if counts_only {
-            let named = others.map(|file| file.names().places(mention));
-            let named = named.fold(0, u32::saturating_add);
-            let named = usize::try_from(named).unwrap_or(usize::MAX);
-            capped |= named > room;
-            unread = unread.saturating_add(named.min(room));
-        } else {
-            let look = Look {
-                root,
-                encoding,
-                sources,
-                deadline,
-                ranked: query.proximity,
-            };
-            let found = look.places(others, mention, room).await;
-            possible.extend(found.hits);
-            stale = stale.saturating_add(found.stale);
-            cut |= found.cut;
-            capped |= found.capped;
-        }
-    }
+    possible.extend(elsewhere);
     let mut named: Option<Target> = None;
     if let (Some(hit), Some(d)) = (target, declaration) {
         let at = locate(snapshot, root, &texts, hit.file, d.name_range, encoding);
@@ -588,7 +700,7 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
             files: snapshot.processor_files(),
         });
     }
-    if cut {
+    if hits_missing {
         completeness = completeness.deadline();
     }
     if stale > 0 {
@@ -615,6 +727,7 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
             possible,
             ..parts(pinned, encoding, completeness)
         }),
+        missed: Missed::of(hits_missing, stale),
         unread: u32::try_from(unread).unwrap_or(u32::MAX),
     }
 }
@@ -727,6 +840,7 @@ pub(super) struct Asked {
 pub(super) struct Collected {
     pub(super) envelope: Envelope,
     pub(super) unread: u32,
+    pub(super) missed: Missed,
 }
 
 impl ReferenceCounts {
@@ -742,7 +856,6 @@ impl ReferenceCounts {
 
 /// What every candidate file's job shares.
 struct Job<'a, S, D> {
-    root: &'a jfl_domain::FileUri,
     snapshot: &'a Snapshot,
     sources: &'a S,
     deadline: &'a D,
@@ -751,11 +864,15 @@ struct Job<'a, S, D> {
 }
 
 impl<S: Sources, D: Deadline> Job<'_, S, D> {
-    /// Reads one candidate file's text and proves its provable sites against the target (one parse
-    /// for all of them); the request's own file is already read.
-    async fn read(&self, file: u32, sites: Vec<ReferenceSite>) -> Read {
+    /// Proves the provable sites of one candidate file against the target (one parse for all of them), on
+    /// its `text`; none when it was not read.
+    async fn prove(
+        &self,
+        file: u32,
+        text: Option<Arc<FileText>>,
+        sites: Vec<ReferenceSite>,
+    ) -> Proved {
         let Self {
-            root,
             snapshot,
             sources,
             deadline,
@@ -764,28 +881,9 @@ impl<S: Sources, D: Deadline> Job<'_, S, D> {
         } = *self;
         let none = vec![None; sites.len()];
         let mut cut_proofs = vec![false; sites.len()];
-        if deadline.passed() {
-            return Read {
-                file,
-                text: None,
-                cut: true,
-                proofs: none,
-                cut_proofs,
-            };
-        }
-        let text = if file == bound.request_file {
-            Some(Arc::clone(&bound.own))
-        } else {
-            match snapshot.file(file) {
-                Some(f) => sources.text(root, &f.path, &f.key).await,
-                None => None,
-            }
-        };
         let Some(text) = text else {
-            return Read {
+            return Proved {
                 file,
-                text: None,
-                cut: false,
                 proofs: none,
                 cut_proofs,
             };
@@ -835,10 +933,8 @@ impl<S: Sources, D: Deadline> Job<'_, S, D> {
                 }
             }
         }
-        Read {
+        Proved {
             file,
-            text: Some(text),
-            cut: false,
             proofs,
             cut_proofs,
         }
@@ -861,10 +957,6 @@ fn locate(
         range: convert(text, range, encoding)?,
     })
 }
-
-/// The detail of a candidate whose proof the deadline cut short: `possible` for want of time, not
-/// of evidence, and the answer's completeness unchanged (module documentation).
-pub(super) const DEADLINE_CUT_PROOF: &str = "the deadline cut its proof short";
 
 /// Why a candidate is only `possible`; `this`: its receiver is `this`.
 fn why(site: &ReferenceSite, resolved: bool, this: bool) -> Why {

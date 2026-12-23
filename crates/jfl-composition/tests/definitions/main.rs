@@ -30,7 +30,10 @@ mod given {
     use std::sync::Arc;
 
     use jfl_adapter_java::{Grammar, GrammarSpec, JavaIndexer};
-    use jfl_application::queries::{definition, hover, implementations, references};
+    use jfl_application::queries::{
+        ListName, Listed, definition, hover, implementations, implementations_listed, references,
+        references_listed, references_name,
+    };
     use jfl_application::syntax_indexer::SyntaxIndexer;
     use jfl_application::{
         Answer, ClockDeadline, CountingClock, Hover, Pinned, QueryCache, QueryConfig,
@@ -305,6 +308,60 @@ mod given {
                 &QueryCache::new(jfl_composition::languages::resolvers()),
             ))
             .unwrap()
+        }
+
+        /// What a carrier that shows the lists alone asks at byte `offset` of `path` (LSP-09): what the
+        /// references are looked for by, the references and the implementations, each under a deadline of
+        /// its own that `deadline` makes.
+        pub(crate) fn lists<D: jfl_application::Deadline>(
+            &mut self,
+            path: &str,
+            offset: u32,
+            deadline: impl Fn() -> D,
+        ) -> (ListName, Listed, Listed) {
+            self.lists_after(path, offset, deadline, |_| {})
+        }
+
+        /// [`World::lists`], with `after_pin` run on the tree once the request is pinned.
+        pub(crate) fn lists_after<D: jfl_application::Deadline>(
+            &mut self,
+            path: &str,
+            offset: u32,
+            deadline: impl Fn() -> D,
+            after_pin: impl FnOnce(&FakeSourceTree),
+        ) -> (ListName, Listed, Listed) {
+            let position = position(self.text(path), offset);
+            let answer = self.ask(path);
+            after_pin(&self.tree);
+            let pinned = Pinned {
+                answer: &answer,
+                head: None,
+                freshness: Freshness {
+                    synced_at: Some(UnixMillis(1_800_000_000_000)),
+                    pending_events: 0,
+                },
+            };
+            let sources = self.service.sources();
+            let config = QueryConfig::default();
+            let query = ReferencesQuery {
+                position,
+                ..ReferencesQuery::default()
+            };
+            let [first, second, third] =
+                [(); 3].map(|()| QueryCache::new(jfl_composition::languages::resolvers()));
+            let within = [(); 3].map(|()| deadline());
+            let name = references_name(
+                &pinned, &sources, position, UTF16, &config, &within[0], &first,
+            );
+            let name = block_on(name).unwrap();
+            let references = references_listed(
+                &pinned, &sources, query, UTF16, &config, &within[1], &second,
+            );
+            let references = block_on(references).unwrap();
+            let implementations = implementations_listed(
+                &pinned, &sources, position, UTF16, &config, &within[2], &third,
+            );
+            (name, references, block_on(implementations).unwrap())
         }
 
         /// The implementations at byte `offset` of `path`.

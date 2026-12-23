@@ -154,6 +154,7 @@ CLI carrier), **SEM-07** (M4),
 | LSP-14 | An import is counted once in hover (after M1; LSP-06's review) | LSP-06 | standard | S |  | any |
 | LSP-15 | A position is asked of the text that answers it (the first field test, 2026-12-23) | LSP-06 | deep | S |  | any |
 | LSP-16 | An open document is dated when the client says it (the first field test, 2026-12-23) | LSP-15 | deep | S |  | any |
+| LSP-18 | Keep the proofs made for a generation, so a very common name's list settles (LSP-09's review) | LSP-09 | deep | M |  | any |
 | LSP-06 | M1 gate suite and the blocking bench gate | BENCH-04, LSP-03, LSP-04, LSP-05, LSP-07, LSP-11, IDX-19, IDX-21, IDX-22, IDX-30, IDX-32, IDX-41, IDX-42, IDX-43 | deep | M | ⛳ | — |
 | IDX-13 | `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls`, in two steps | LSP-06, IDX-34 | standard | L |  | IDX-23, IDX-36, IDX-37, IDX-38 |
 | IDX-14 | CLI plugin, skill, `AGENTS.md` and cloud setup | IDX-13 | standard | M |  | — |
@@ -5734,13 +5735,36 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   whether a reason that is true of nearly every answer (other JVM languages, implicit uses) is
   said or only one that dropped sites. Golden first where a transcript can force it, else in
   process (a scripted daemon's envelope).
-- **Reuse considered:** `translate::references_cut_message` and the envelope's
+- **Reuse considered:** `translate::references_message` and the envelope's
   `incomplete_because`.
 - **Accept:**
-  - [ ] a references answer whose envelope says `deadline` or a stale module is not sent as a list that looks whole, or the card records why it must be; the same for implementations
-  - [ ] a list that missed nothing is announced by nothing new
-  - [ ] plan §2.5's limit and the LSP plugin's skill say what is then true
-- **Impact:** LSP capabilities (references, implementation).
+  - [x] a references answer whose envelope says `deadline` or a stale module is not sent as a list that looks whole, or the card records why it must be; the same for implementations
+  - [x] a list that missed nothing is announced by nothing new
+  - [x] plan §2.5's limit and the LSP plugin's skill say what is then true
+- **Widened** (2026-12-23, after the first field test): the first references of a new worktree were a handful, because nearly every file
+  was still unread. The files that name the target are found and indexed first and the answer waits for them; when time runs
+  out the request ends with an error that says to ask again. A short list that looks whole is worse than an error.
+  - [x] `crates/jfl-composition/tests/daemon.rs::should_refuse_a_list_as_indexing_until_every_file_that_names_the_target_is_read_when_whole_is_asked`,
+    `crates/jfl-composition/tests/lsp.rs::should_ask_again_and_let_others_by_when_the_daemon_is_still_indexing`
+  - [x] no lookup that ran out of time is taken for "nothing left": `Missed` and `ListName` have no default, and
+    `crates/jfl-composition/tests/definitions/references.rs::should_send_no_list_short_without_saying_so_when_the_deadline_passes_at_any_reading`,
+    `views::tests::should_send_no_short_list_when_every_lookup_runs_out_of_time`
+  - [x] a refusal ends, or says that asking again does not help (`ErrorCode::NoList`):
+    `views::tests::should_ask_again_only_while_the_index_catches_up_when_a_list_missed_hits`
+  - [x] implementations of a type declared outside the view are looked for by its name, never `[]`:
+    `crates/jfl-composition/tests/definitions/implementations.rs::should_list_what_writes_its_name_as_possible_when_the_type_is_declared_outside_the_index`
+  - [x] a waiting list holds no thread, and another request waits for one list at most:
+    `crates/jfl-composition/tests/lsp.rs::should_answer_a_definition_after_one_list_when_many_lists_wait` and
+    `::should_answer_a_definition_after_one_list_when_many_lists_wait_on_a_settled_view`
+  - [x] a daemon older than the flag gives no list that may be short:
+    `lsp::tests::should_refuse_a_list_that_may_be_short_when_the_daemon_is_older_than_the_flag`
+- **As built (2026-12-23):** `PositionParams::whole` (protocol 1.4) asks for a list or an error, so the error is `jfl lsp`'s alone and the CLI keeps
+  its labelled envelope. The list is refused only for hits it knows it misses; a cut, a cap and reasons true of nearly every answer are said
+  where they were. Implementations wait for the whole view, since a subtype's subtype writes neither the target's name nor one
+  known in advance; following the names found so far would take a scan for each level. Both lists read every text before the first proof:
+  without it a very common name would have been refused every time. No model change (`doc/formal-models.md`).
+- **Reuse:** `memchr`, in the tree through `ignore`; `rg`'s own crates are not in the tree and were not added.
+- **Impact:** LSP capabilities (references, implementation); protocol 1.4, additive.
 
 #### LSP-10: `workspace/symbol` without a rescan
 - **Depends on:** LSP-03. **Model:** deep. **Size:** S. **Parallel with:** any.
@@ -5944,6 +5968,34 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
 - **Left:** a write within the same tick of the file system's clock as the client's message, or between the client's read of the file and
   its message, leaves two texts under one time. The document is then refused until the client says it again; never answered wrong.
 - **Impact:** protocol (an additive field, minor 1.3); diagnostics and navigation on documents a shell changed.
+
+#### LSP-18: Keep proofs per generation
+- **Depends on:** LSP-09. **Model:** deep. **Size:** M. **Parallel with:** any.
+- **Cites:** plan §2.5, §2.7, §4.3; ADR 0014, ADR 0031.
+- **Why:** found by LSP-09's review. A references list of a very common name spends its 2 s on proofs, and what is not proved by
+  then is sent as `possible`, most of it cut by `referencesLimit`. Asking again starts from nothing, so the list never settles.
+  Since LSP-09 every text is read before the first proof, so under load fewer proofs are made than before, though no place is missed.
+- Measured on a synthetic repository of 20,003 files, a class used in most of them, settled, six runs a row, proved hits before
+  LSP-09 and with it:
+
+  | Burners beside it | Before | With LSP-09 |
+  |:--|:--|:--|
+  | 4 | 1,915 to 2,062 | 1,751 to 1,937 |
+  | 8 | 2,107 to 2,197 | 1,611 to 1,923 |
+  | 16 | 1,748 to 1,977 | 1,539 to 1,829 |
+
+  One list said "1,772 exact and the 50 nearest of 18,228 possible", where before it said "of 11,209": the count is now the whole.
+  References of a common name took 1,570 ms against 1,483 (+6 %, 12 runs).
+- **Scope:** the proofs made for a target in one generation are kept, bounded in number and bytes, and asking again goes on from them;
+  a new generation starts afresh. No proof is carried from one generation to another here.
+- **Reuse considered:** `QueryCache`, which the daemon holds beside the view service and which keeps each view's snapshot for its
+  generation, but no proofs.
+- **Accept:**
+  - [ ] asked again on a settled view, the list of a very common name has more proofs each time, until none is cut short
+  - [ ] a proof is never used in another generation than its own (a test that changes the file it rests on)
+  - [ ] the memory kept is bounded, measured part by part in `doc/bench/README.md`
+  - [ ] the table above measured again; the freshness and query rows of plan §1.7 no slower than `bench-gate` allows
+- **Impact:** speed; memory.
 
 #### LSP-06: ⛳ M1 gate suite and the blocking bench gate
 - **Depends on:** BENCH-04 (the workflow, its runner class and its history; found missing 2026-12-22), LSP-03, LSP-04, LSP-05, LSP-07, IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), IDX-22 (a mount inside a watched view, a known `complete=true` hole, orchestrator 2026-12-21), IDX-30 (a deleted worktree's view is never freed, orchestrator 2026-12-22), IDX-32 (the change fuzzer, orchestrator 2026-12-22), IDX-41 (a `.gitignore` that is a link, a known `complete=true` hole, IDX-39's review, 2026-12-22), IDX-42 (braces in a `.gitignore`, the same, IDX-41's review, 2026-12-22), IDX-43 (`core.ignoreCase`, the same, on macOS by default, 2026-12-22), LSP-11 (hover's unexplained `incomplete`, EVAL-13, 2026-12-22), the owner's word on ADR 0041 (LSP-10). DEC-06's first half, the `referencesMode` default, is decided (2026-12-21) and no longer waits for E0, nor this card on it. **Model:** deep. **Size:** M. **Parallel with:** none.

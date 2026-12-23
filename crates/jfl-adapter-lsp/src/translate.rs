@@ -21,7 +21,8 @@ use gen_lsp_types::{
     TextDocumentContentChangeEvent, TextDocumentPositionParams, Uri,
 };
 use jfl_domain::{
-    ByteOffset, FileUri, LineIndex, PositionEncoding, PositionError, SymbolId, UriError,
+    ByteOffset, DEADLINE_CUT_PROOF, FileUri, LineIndex, NAMED_IN_UNINDEXABLE, PositionEncoding,
+    PositionError, SymbolId, UriError,
 };
 use jfl_protocol::DocumentUri;
 use jfl_protocol::envelope::{
@@ -103,6 +104,7 @@ pub fn position_params(
         col: params.position.character,
         position_encoding: encoding,
         clamp: true,
+        whole: false,
     })
 }
 
@@ -275,7 +277,7 @@ pub struct ReferencesCut {
 /// declaring type, the rest, the files of other languages; each group in the envelope's order, by file, and a hit without a
 /// known rank last), at most `limit` of them. `exact` is never cut. LSP's result carries no
 /// completeness: hover's status line is its channel, and a cut is said by
-/// [`references_cut_message`] and in hover's counts ([`hover`]).
+/// [`references_message`] and in hover's counts ([`hover`]).
 ///
 /// Pinned by: `translate::tests::should_send_possible_hits_only_in_superset_mode_when_references_are_translated`,
 /// `translate::tests::should_send_the_nearest_possible_hits_first_and_cut_only_them_when_a_limit_is_set`,
@@ -319,20 +321,43 @@ pub fn references(
 /// LSP 3.17's `MessageType.Warning`.
 const WARNING: u32 = 2;
 
-/// The `window/showMessage` params that say a `textDocument/references` list was cut (LSP-07):
-/// a warning, since the list the client got is not the whole superset. Sent before the result.
+/// The `window/showMessage` params that say what a `textDocument/references` list lacks: that it was
+/// `cut` (LSP-07), with the proofs the deadline cut short, whose uses are then among the `possible`; and the uses
+/// in files that cannot be indexed (LSP-09). `None` when it lacks nothing it knows of. One warning for the
+/// list, sent before the result. Both of LSP-09's are known by the daemon's words ([`DEADLINE_CUT_PROOF`],
+/// [`NAMED_IN_UNINDEXABLE`]): one of a build that words them otherwise is not told apart, and only not said.
 /// Whether Claude Code shows it to the agent is not documented (`doc/plugins.md`).
 ///
-/// Pinned by: `fixtures/lsp/references-limit.jsonl`.
+/// Pinned by: `fixtures/lsp/references-limit.jsonl`
+/// and `translate::tests::should_say_once_what_a_list_lacks_when_time_ran_out_or_a_file_cannot_be_indexed`.
 #[must_use]
-pub fn references_cut_message(cut: ReferencesCut) -> Value {
-    serde_json::json!({
-        "type": WARNING,
-        "message": format!(
-            "jfl: textDocument/references sent {} exact and the {} nearest of {} possible \
+pub fn references_message(envelope: &WireEnvelope, cut: Option<ReferencesCut>) -> Option<Value> {
+    let mut parts = Vec::new();
+    if let Some(cut) = cut {
+        let mut part = format!(
+            "sent {} exact and the {} nearest of {} possible \
              locations (initializationOptions.referencesLimit)",
             cut.exact, cut.sent, cut.possible
-        ),
+        );
+        let unproved = |hit: &&WirePossible| hit.why.contains(DEADLINE_CUT_PROOF);
+        let unproved = envelope.possible.iter().filter(unproved).count();
+        if unproved > 0 {
+            part.push_str(&format!(
+                "; time ran out before {unproved} of the possible were checked, so uses that can be \
+                 proved may be among those sent as possible or cut"
+            ));
+        }
+        parts.push(part);
+    }
+    let because = envelope.completeness.incomplete_because();
+    if let Some(files) = because.iter().find(|r| r.contains(NAMED_IN_UNINDEXABLE)) {
+        parts.push(format!("may lack uses: {files}"));
+    }
+    (!parts.is_empty()).then(|| {
+        serde_json::json!({
+            "type": WARNING,
+            "message": format!("jfl: textDocument/references {}", parts.join("; it ")),
+        })
     })
 }
 
@@ -1491,12 +1516,52 @@ mod tests {
         assert_eq!(uris(&exact), ["file:///w/x/E.java", "file:///w/y/F.java"]);
         assert_eq!(exact.cut, None);
         assert_eq!(
-            references_cut_message(cut.cut.unwrap_or(ReferencesCut {
-                exact: 0,
-                sent: 0,
-                possible: 0
-            })),
-            serde_json::json!({"type": 2, "message": "jfl: textDocument/references sent 2 exact and the 3 nearest of 7 possible locations (initializationOptions.referencesLimit)"})
+            references_message(&envelope, cut.cut),
+            Some(
+                serde_json::json!({"type": 2, "message": "jfl: textDocument/references sent 2 exact and the 3 nearest of 7 possible locations (initializationOptions.referencesLimit)"})
+            )
+        );
+        assert_eq!(references_message(&envelope, None), None);
+    }
+
+    #[test]
+    fn should_say_once_what_a_list_lacks_when_time_ran_out_or_a_file_cannot_be_indexed() {
+        // given: a list with two proofs cut short, and uses in files that cannot be indexed
+        let hit = |line: u32, detail: &'static str| {
+            let why = jfl_domain::Why::with_detail(jfl_domain::Reason::NameAndArity, detail);
+            format!(
+                r#"{{"uri":"file:///w/P.java","range":[{line},2,{line},4],"reason":"name_and_arity","why":"{why}"}}"#
+            )
+        };
+        let because = jfl_domain::IncompleteReason::NamedInUnindexable { files: 2 }.to_string();
+        let json = format!(
+            r#"{{"schema_version":{{"major":1,"minor":0}},"position_encoding":"utf-16","query":null,{VIEW},"target":null,"exact":[],"possible":[{},{},{}],"complete":false,"incomplete_because":["deadline","{because}"],"freshness":{{"synced_at":null,"pending_events":0}}}}"#,
+            hit(1, DEADLINE_CUT_PROOF),
+            hit(2, DEADLINE_CUT_PROOF),
+            hit(3, "two declarations"),
+        );
+        let envelope: WireEnvelope = serde_json::from_str(&json).unwrap();
+        let cut = ReferencesCut {
+            exact: 0,
+            sent: 1,
+            possible: 3,
+        };
+
+        // when: said of the list cut, and of the whole of it
+        let said = [Some(cut), None].map(|cut| {
+            let message = references_message(&envelope, cut).unwrap();
+            message["message"].as_str().unwrap().to_owned()
+        });
+
+        // then
+        let files = "may lack uses: 2 files that may use the target cannot be indexed (not UTF-8, too large or unreadable)";
+        let cut = "sent 0 exact and the 1 nearest of 3 possible locations (initializationOptions.referencesLimit); time ran out before 2 of the possible were checked, so uses that can be proved may be among those sent as possible or cut";
+        assert_eq!(
+            said,
+            [
+                format!("jfl: textDocument/references {cut}; it {files}"),
+                format!("jfl: textDocument/references {files}"),
+            ]
         );
     }
 

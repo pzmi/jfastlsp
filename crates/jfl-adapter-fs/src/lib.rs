@@ -231,6 +231,26 @@ impl<P: BlockingPool + Clone> SourceTree for FsSourceTree<P> {
             .await;
     }
 
+    async fn may_write(
+        &self,
+        root: &FileUri,
+        paths: Vec<RelPath>,
+        name: &str,
+        limit: usize,
+    ) -> Vec<bool> {
+        let (root, name) = (root.clone(), name.to_owned());
+        let config = self.config;
+        let asked = paths.len();
+        let look = move || {
+            let root = open_root(&root, &config).ok()?;
+            let name = memchr::memmem::Finder::new(&name);
+            let look = |path| file::may_write(&root, path, &name, limit);
+            Some(paths.iter().map(look).collect())
+        };
+        let seen = self.pool.run(look).await.ok().flatten();
+        seen.unwrap_or_else(|| vec![true; asked])
+    }
+
     async fn watch(&self, root: &FileUri) -> Result<FsWatch<P>, SourceTreeError> {
         let root = root.clone();
         let (capacity, threads) = (self.config.hint_capacity, self.config.walk_threads);

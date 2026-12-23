@@ -961,6 +961,24 @@ pub trait SourceTree: Send + Sync {
         core::future::ready(())
     }
 
+    /// Whether each regular file `root/paths` may write `name` as a word of its code, by a look at its
+    /// first `limit` bytes, unparsed: what a references question reads first of a view that is not
+    /// indexed yet (LSP-09). In `paths`' order. `true` whenever it cannot be told: a file that holds
+    /// more, spells something with a Unicode escape, or could not be read. The default cannot tell.
+    /// Cancel-safe.
+    ///
+    /// Pinned by the `source_tree` contract suite (`misses_no_file_that_may_write_a_name`).
+    fn may_write(
+        &self,
+        root: &FileUri,
+        paths: Vec<RelPath>,
+        name: &str,
+        limit: usize,
+    ) -> impl Future<Output = Vec<bool>> + Send {
+        let _ = (root, name, limit);
+        core::future::ready(vec![true; paths.len()])
+    }
+
     /// Starts watching `root`: what the watch covers is established when the future resolves, so
     /// a caller watches first and lists second. Later changes are hinted, except those
     /// [`hint_excluded`] leaves out and those in a directory it does not cover

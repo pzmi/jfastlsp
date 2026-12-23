@@ -1079,6 +1079,7 @@ fn should_answer_a_definition_from_the_views_with_an_honest_envelope_when_a_clie
         col,
         position_encoding: jfl_domain::PositionEncoding::Utf16,
         clamp: false,
+        whole: false,
     };
     let head = jfl_testkit::fixtures::git::git(&root, &["rev-parse", "HEAD"]).unwrap();
     let mut proxy = daemons.proxy("defs", None);
@@ -1169,6 +1170,7 @@ fn should_never_miss_a_use_under_complete_when_a_directory_takes_a_file_s_name()
             col: 29,
             position_encoding: jfl_domain::PositionEncoding::Utf16,
             clamp: false,
+            whole: false,
         };
         let asked = ReferencesParams {
             at,
@@ -1243,6 +1245,7 @@ fn should_answer_in_the_request_s_spelling_when_the_worktree_is_reached_through_
         col,
         position_encoding: jfl_domain::PositionEncoding::Utf16,
         clamp: false,
+        whole: false,
     };
     let mut proxy = daemons.proxy("link", None);
 
@@ -1325,6 +1328,7 @@ mod spelled {
             col: 68,
             position_encoding: jfl_domain::PositionEncoding::Utf16,
             clamp: false,
+            whole: false,
         };
         proxy.call::<Definition>(at, BUDGET).unwrap().outcome
     }
@@ -1437,6 +1441,140 @@ fn wide(root: &std::path::Path) -> jfl_protocol::messages::PositionParams {
         col: 6,
         position_encoding: jfl_domain::PositionEncoding::Utf16,
         clamp: false,
+        whole: false,
+    }
+}
+
+#[test]
+fn should_refuse_a_list_as_indexing_until_every_file_that_names_the_target_is_read_when_whole_is_asked()
+ {
+    // given: a worktree its open reads in part, and a use of `Main` in the file the settle would read last
+    use jfl_protocol::messages::{Implementations, PositionParams, References, ReferencesParams};
+    use jfl_protocol::rpc::ErrorCode;
+    let daemons = Daemons::new();
+    let root = daemons.root().join("wt");
+    let at = PositionParams {
+        whole: true,
+        ..wide(&root)
+    };
+    std::fs::create_dir_all(root.join("z")).unwrap();
+    let far = "package a;\nclass Far extends Main {}\n";
+    std::fs::write(root.join("z/Far.java"), far).unwrap();
+    let mut proxy = daemons.proxy("whole", None);
+    let partial = ReferencesParams {
+        at: PositionParams {
+            whole: false,
+            ..at.clone()
+        },
+        exact_only: false,
+        include_declaration: false,
+        proximity: false,
+    };
+    let asked = ReferencesParams {
+        at: at.clone(),
+        ..partial.clone()
+    };
+    let hits = |outcome: Outcome<jfl_protocol::WireEnvelope>| match outcome {
+        Outcome::Result(found) => Ok(found.exact.len().saturating_add(found.possible.len())),
+        Outcome::Error(e) => Err(e.code),
+    };
+
+    // when: each kind of question, until it is answered with a list
+    let first = hits(
+        proxy
+            .call::<References>(asked.clone(), BUDGET)
+            .unwrap()
+            .outcome,
+    );
+    let mut references = Vec::new();
+    wait_until(Duration::from_secs(60), "the references", || {
+        let found = hits(
+            proxy
+                .call::<References>(asked.clone(), BUDGET)
+                .unwrap()
+                .outcome,
+        );
+        references.push(found);
+        found.is_ok()
+    })
+    .unwrap();
+    let mut implementations = Vec::new();
+    wait_until(Duration::from_secs(60), "the implementations", || {
+        let found = proxy.call::<Implementations>(at.clone(), BUDGET);
+        let found = hits(found.unwrap().outcome);
+        implementations.push(found);
+        found.is_ok()
+    })
+    .unwrap();
+    let settled = hits(proxy.call::<References>(partial, BUDGET).unwrap().outcome);
+
+    // then: the first answer that is no refusal is the whole list
+    assert_eq!(first, Err(ErrorCode::Indexing));
+    for answers in [&references, &implementations] {
+        assert_eq!(answers.last(), Some(&Ok(1)));
+        assert!(
+            answers
+                .iter()
+                .rev()
+                .skip(1)
+                .all(|a| *a == Err(ErrorCode::Indexing)),
+            "{answers:?}"
+        );
+    }
+    assert_eq!(settled, Ok(1));
+}
+
+#[test]
+fn should_say_so_when_a_file_that_uses_the_target_cannot_be_indexed() {
+    // given: `a.A`, used by a file of UTF-8 and by one of Latin-1, in a view wholly read
+    use jfl_protocol::messages::{Implementations, PositionParams, References, ReferencesParams};
+    use jfl_protocol::rpc::ErrorCode;
+    let daemons = Daemons::new();
+    let root = daemons.root().join("wt");
+    let latin = b"package a;\nclass L extends A {} // caf\xe9\n".as_slice();
+    let files = [
+        ("a/A.java", b"package a;\nclass A {}\n".as_slice()),
+        ("a/B.java", b"package a;\nclass B extends A {}\n".as_slice()),
+        ("a/L.java", latin),
+    ];
+    jfl_testkit::fixtures::git::Repo::init(&root, &files).unwrap();
+    let at = |file: &str| PositionParams {
+        uri: DocumentUri::from(
+            jfl_domain::FileUri::from_path(&root.join(file).to_string_lossy()).unwrap(),
+        ),
+        line: 1,
+        col: 6,
+        position_encoding: jfl_domain::PositionEncoding::Utf16,
+        clamp: false,
+        whole: true,
+    };
+    let references = |file: &str| ReferencesParams {
+        at: at(file),
+        exact_only: false,
+        include_declaration: false,
+        proximity: false,
+    };
+    let mut proxy = daemons.proxy("latin", None);
+
+    // when: what uses `A` is asked for, and both lists of the class the Latin-1 file declares
+    let used = proxy.call::<References>(references("a/A.java"), BUDGET);
+    let uses = proxy.call::<References>(references("a/L.java"), BUDGET);
+    let below = proxy.call::<Implementations>(at("a/L.java"), BUDGET);
+
+    // then: a list that says what it lacks, and never an empty one of a file nothing was read from
+    let Outcome::Result(used) = used.unwrap().outcome else {
+        panic!("no list");
+    };
+    assert_eq!(used.exact.len().saturating_add(used.possible.len()), 1);
+    let reasons = used.completeness.incomplete_because();
+    let said =
+        "1 file that may use the target cannot be indexed (not UTF-8, too large or unreadable)";
+    assert!(reasons.iter().any(|r| r == said), "{reasons:?}");
+    for outcome in [uses.unwrap().outcome, below.unwrap().outcome] {
+        assert!(
+            matches!(&outcome, Outcome::Error(e) if e.code == ErrorCode::NoList),
+            "{outcome:?}"
+        );
     }
 }
 
@@ -1576,6 +1714,7 @@ fn should_leave_the_deferred_files_to_the_slices_when_a_commit_in_a_linked_workt
         col: 6,
         position_encoding: jfl_domain::PositionEncoding::Utf16,
         clamp: false,
+        whole: false,
     };
     let mut proxy = daemons.proxy("rescan", None);
     let mut ask = || match proxy
@@ -1736,6 +1875,7 @@ fn should_carry_the_protocol_s_status_line_when_hover_is_asked_over_lsp() {
         col,
         position_encoding: jfl_domain::PositionEncoding::Utf16,
         clamp: false,
+        whole: false,
     };
     let mut proxy = daemons.proxy("hover", None);
 
@@ -1909,6 +2049,7 @@ fn should_watch_every_view_when_one_daemon_started_at_macos_s_default_limit_open
                 col: 6,
                 position_encoding: jfl_domain::PositionEncoding::Utf16,
                 clamp: false,
+                whole: false,
             }
         })
         .collect();
@@ -2012,6 +2153,7 @@ mod agents {
             col: 6,
             position_encoding: jfl_domain::PositionEncoding::Utf16,
             clamp: false,
+            whole: false,
         };
         match proxy.call::<Definition>(at, super::BUDGET).unwrap().outcome {
             Outcome::Result(found) => Ok((

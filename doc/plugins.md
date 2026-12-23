@@ -128,6 +128,8 @@ E0's to show (LSP-06's rerun).
 | references: every proven hit first, then by default at most the 50 nearest candidates | `fixtures/lsp/references-default-limit.jsonl`; the number, `crates/jfl-composition/tests/plugin.rs::should_state_the_server_s_default_limit_when_the_lsp_plugin_s_skill_guides_an_agent` |
 | hover on the declaration gives the counts, whether those counts are complete, and that the list may be cut | the same transcript; `translate::tests::should_say_the_list_may_be_cut_when_hover_s_counts_are_complete`, `::should_carry_the_daemon_s_status_line_when_hover_is_translated` |
 | `incomplete` says why, and which reasons pass (`for now`) | `translate::tests::should_tell_a_lasting_reason_from_a_passing_one_when_hover_s_counts_are_incomplete`; `fixtures/lsp/hover-other-languages.jsonl` |
+| an error in place of a list says whether to ask again or to search the text | `crates/jfl-composition/tests/lsp.rs::should_say_to_search_the_text_at_once_when_asking_again_would_not_help`; `lsp::tests::should_answer_server_cancelled_saying_why_when_no_time_is_left_to_ask_again` |
+| `partly indexed` that lasts: files no list has | plan §2.5, "What a list still leaves unsaid" (LSP-09) |
 | a list shorter than the counts is not whole | plan §2.5, "A limit of the carrier" (LSP-09) |
 | implementations: proven first, and nothing says whether the list is whole | `fixtures/lsp/implementation.jsonl`; `translate::implementation` sends no notice (LSP-08, LSP-09) |
 | without the `LSP` tool, grep | the tools reference: the tool stays inactive in cloud sessions |

@@ -72,7 +72,8 @@ use jfl_adapter_ipc::Call;
 use jfl_adapter_store::{Blake3, DiskSummaryStore};
 use jfl_application::Sources as _;
 use jfl_application::queries::{
-    definition, document_symbols, hover, implementations, references, workspace_symbols,
+    ListName, Listed, Missed, Unbound, definition, document_symbols, hover, implementations_listed,
+    references_listed, references_name, workspace_symbols,
 };
 use jfl_application::syntax_indexer::{MAX_SOURCE_BYTES, strip_bom};
 use jfl_application::{
@@ -112,6 +113,11 @@ pub const STORE_CAP: u64 = 2 << 30;
 /// shares the untouched entries with the generation before, so a slice costs what it reads,
 /// whatever the view's size.
 pub const SETTLE_SLICE: usize = 512;
+
+/// How long one request looks through the files not indexed yet for the name it is about (LSP-09): about as
+/// long as a slice, which the others wait for too (`doc/bench/README.md`, "The first references of a new
+/// worktree").
+pub const SEARCH_SLICE: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// The summaries one background step writes to the store: about 10 to 60 ms of writes on the
 /// bench VM (30 to 250 µs each, IDX-09), so a request waits at most that long behind one.
@@ -435,11 +441,12 @@ impl Views {
             _ => self.engine.request(&file).await,
         };
         self.let_go();
-        let answer = answer.map_err(|e| match e {
+        let mut answer = answer.map_err(|e| match e {
             ServiceError::NotInWorktree => (ErrorCode::NotInWorktree, e.to_string()),
             other => (ErrorCode::InternalError, other.to_string()),
         })?;
-        if self.opened.insert(answer.view.clone()) {
+        // Again when a slice failed and stopped the settle: one try per question, never a loop.
+        if self.opened.insert(answer.view.clone()) || self.engine.unread(&answer.view) > 0 {
             self.settle = true;
         }
         self.warn_once_over_limit(&answer);
@@ -459,14 +466,10 @@ impl Views {
             .registry()
             .view(&answer.view)
             .map_or(0, |v| u32::try_from(v.dirty.len()).unwrap_or(u32::MAX));
-        let pinned = Pinned {
-            answer: &answer,
-            head,
-            // When the generation was reconciled is not recorded yet: `None`, never a guess.
-            freshness: Freshness {
-                synced_at: None,
-                pending_events: pending,
-            },
+        // When the generation was reconciled is not recorded yet: `None`, never a guess.
+        let freshness = Freshness {
+            synced_at: None,
+            pending_events: pending,
         };
         let encoding = asked.encoding();
         let mut position = asked
@@ -477,6 +480,27 @@ impl Views {
         {
             position = clamped;
         }
+        let whole = asked.position().is_some_and(|p| p.whole);
+        let pinned = Pinned {
+            answer: &answer,
+            head,
+            freshness,
+        };
+        let unindexed = if whole {
+            self.unindexed(&pinned, asked, position).await
+        } else {
+            None
+        };
+        if unindexed.is_none()
+            && let Some(reason) = self.unindexable(&pinned, asked, position).await
+        {
+            answer.completeness = answer.completeness.clone().and(reason);
+        }
+        let pinned = Pinned {
+            answer: &answer,
+            head,
+            freshness,
+        };
         let sources = self.engine.sources();
         let (queries, cache, clock) = (&self.queries, &self.cache, &self.clock);
         let budget = match asked {
@@ -485,17 +509,24 @@ impl Views {
             _ => queries.references_budget,
         };
         let deadline = ClockDeadline::new(clock, budget);
+        let mut missed = Missed::Nothing;
+        let mut listed = |listed: Listed| {
+            missed = listed.missed;
+            Found::Envelope(listed.envelope)
+        };
         let found = match asked {
+            // Not asked: `unindexed` is the answer.
+            _ if unindexed.is_some() => Err(QueryError::NotInGeneration),
             Asked::Position(Operation::Hover, _) => hover(
                 &pinned, &sources, position, encoding, queries, &deadline, cache,
             )
             .await
             .map(Found::Hover),
-            Asked::Position(Operation::Impls, _) => implementations(
+            Asked::Position(Operation::Impls, _) => implementations_listed(
                 &pinned, &sources, position, encoding, queries, &deadline, cache,
             )
             .await
-            .map(Found::Envelope),
+            .map(&mut listed),
             Asked::Position(..) => definition(
                 &pinned, &sources, position, encoding, queries, &deadline, cache,
             )
@@ -508,11 +539,11 @@ impl Views {
                     include_declaration: p.include_declaration,
                     proximity: p.proximity,
                 };
-                references(
+                references_listed(
                     &pinned, &sources, query, encoding, queries, &deadline, cache,
                 )
                 .await
-                .map(Found::Envelope)
+                .map(&mut listed)
             }
             Asked::DocumentSymbols(_) => {
                 let view = View {
@@ -543,12 +574,19 @@ impl Views {
             }
         };
         let id = answer.id;
+        let unread = self.engine.unread(&answer.view);
         let respell = super::spelling::client_root(asked_file, &answer.view)
             .map(|to| (answer.view.clone(), to));
         drop(answer);
         // The pin is let go whatever the query found; a registry that refuses is this service's
         // defect, and the answer stands.
         let _released = self.engine.finish(id);
+        if let Some(message) = unindexed {
+            return Err((ErrorCode::Indexing, message));
+        }
+        if whole && let Some(refusal) = refused(missed, unread) {
+            return Err(refusal);
+        }
         let found = match respell {
             Some((from, to)) => found.map(|found| found.respelled(&from, &to)),
             None => found,
@@ -561,6 +599,146 @@ impl Views {
             };
             (code, e.to_string())
         })
+    }
+}
+
+impl Views {
+    /// Why the list `asked` for cannot be whole yet, for [`PositionParams::whole`]; `None` when no file
+    /// that may hold a hit is left to index. References wait for the files that may write the target's name,
+    /// which the settle then reads first ([`ViewService::unread_naming`]). Implementations wait for every
+    /// file: a subtype of a subtype writes neither the target's name nor one known before it is read.
+    ///
+    /// A name that could not be looked up in time is not known, never "nothing left": every file then may
+    /// hold a hit.
+    ///
+    /// Pinned by: `tests/daemon.rs::should_refuse_a_list_as_indexing_until_every_file_that_names_the_target_is_read_when_whole_is_asked`
+    /// and `views::tests::should_send_no_short_list_when_every_lookup_runs_out_of_time`.
+    async fn unindexed(
+        &mut self,
+        pinned: &Pinned<'_>,
+        asked: &Asked,
+        position: Position,
+    ) -> Option<String> {
+        let view = &pinned.answer.view;
+        let waits_for = match asked {
+            _ if self.engine.unread(view) == 0 => return None,
+            Asked::Position(Operation::Impls, _) => self.engine.unread(view),
+            Asked::References(_) => {
+                let deadline = ClockDeadline::new(&self.clock, self.queries.definition_budget);
+                let sources = self.engine.sources();
+                let name = references_name(
+                    pinned,
+                    &sources,
+                    position,
+                    asked.encoding(),
+                    &self.queries,
+                    &deadline,
+                    &self.cache,
+                );
+                match name.await {
+                    Ok(ListName::Name(name)) => {
+                        let deadline = ClockDeadline::new(&self.clock, SEARCH_SLICE);
+                        self.engine.unread_naming(view, &name, &deadline).await
+                    }
+                    Ok(ListName::FileOnly) => return None,
+                    Ok(ListName::Unknown(Unbound::Deadline | Unbound::Unread))
+                    | Err(QueryError::Changed) => self.engine.unread(view),
+                    // The query itself refuses these, however much is indexed.
+                    Ok(ListName::Unknown(Unbound::NotIndexable | Unbound::NoResolver))
+                    | Err(
+                        QueryError::NoSymbol
+                        | QueryError::Position(_)
+                        | QueryError::NotInGeneration,
+                    ) => return None,
+                }
+            }
+            _ => return None,
+        };
+        (waits_for > 0).then(|| {
+            format!(
+                "the worktree is still being indexed: {waits_for} files that may hold a hit are not read yet"
+            )
+        })
+    }
+}
+
+impl Views {
+    /// That files which may write the name `asked` about cannot be indexed, for references; `None` when there
+    /// are none, or while the view is still being indexed (its files may yet turn out to be).
+    ///
+    /// Pinned by: `tests/daemon.rs::should_say_so_when_a_file_that_uses_the_target_cannot_be_indexed`.
+    async fn unindexable(
+        &self,
+        pinned: &Pinned<'_>,
+        asked: &Asked,
+        position: Position,
+    ) -> Option<IncompleteReason> {
+        let answer = pinned.answer;
+        let partly =
+            |r: &IncompleteReason| matches!(r, IncompleteReason::ModulePartlyIndexed { .. });
+        if !matches!(asked, Asked::References(_))
+            || self.engine.unread(&answer.view) > 0
+            || !answer.completeness.reasons().iter().any(partly)
+        {
+            return None;
+        }
+        let deadline = ClockDeadline::new(&self.clock, self.queries.definition_budget);
+        let sources = self.engine.sources();
+        let (queries, cache) = (&self.queries, &self.cache);
+        let encoding = asked.encoding();
+        let name = references_name(
+            pinned, &sources, position, encoding, queries, &deadline, cache,
+        );
+        // With no name, the view's own reason stands: some of its files are not indexed.
+        let Ok(ListName::Name(name)) = name.await else {
+            return None;
+        };
+        let deadline = ClockDeadline::new(&self.clock, SEARCH_SLICE);
+        let files = self.engine.unindexable_naming(answer, &name, &deadline);
+        let files = u32::try_from(files.await).unwrap_or(u32::MAX);
+        (files > 0).then_some(IncompleteReason::NamedInUnindexable { files })
+    }
+}
+
+/// Why a list that `missed` hits is not sent when a whole one was asked for, `unread` files of its view not
+/// indexed yet; `None` when it missed none. [`ErrorCode::Indexing`] only where asking again helps: the index
+/// has something left to catch up with, so such refusals end. The words say what is missing; the carrier adds
+/// what to do instead.
+///
+/// Pinned by: `views::tests::should_ask_again_only_while_the_index_catches_up_when_a_list_missed_hits`.
+fn refused(missed: Missed, unread: usize) -> Option<(ErrorCode, String)> {
+    let lasting = |why: &str| Some((ErrorCode::NoList, why.to_owned()));
+    match missed {
+        Missed::Nothing => None,
+        Missed::Stale(files) => Some((
+            ErrorCode::Indexing,
+            format!("{files} of the files that hold a hit changed while the list was made"),
+        )),
+        Missed::Deadline | Missed::Unbound(Unbound::Deadline) if unread > 0 => Some((
+            ErrorCode::Indexing,
+            format!(
+                "the worktree is still being indexed ({unread} files are not read yet), and the list was not made in time"
+            ),
+        )),
+        Missed::Deadline => lasting(
+            "not every file that may hold a hit was read in time, so the list would be short",
+        ),
+        Missed::Unbound(Unbound::Deadline) => {
+            lasting("what the name at the position is was not found in time")
+        }
+        Missed::Unbound(Unbound::Unread) => Some((
+            ErrorCode::Indexing,
+            "the file asked about is not read yet".to_owned(),
+        )),
+        Missed::Unbound(Unbound::NotIndexable) => lasting(
+            "the file asked about cannot be indexed (not UTF-8, too large or unreadable), so nothing was looked for",
+        ),
+        Missed::Unbound(Unbound::NoResolver) => {
+            lasting("no names are resolved in the language of the file asked about")
+        }
+        Missed::NotDeclared => lasting(
+            "the name at the position is not declared in the indexed sources, and no implementation was found by its name",
+        ),
     }
 }
 
@@ -876,6 +1054,141 @@ mod tests {
         // then
         let_go.unwrap();
         assert_eq!((before, kept(&views)), ((2, (2, 2), 2), (1, (1, 1), 1)));
+    }
+
+    #[test]
+    fn should_ask_again_only_while_the_index_catches_up_when_a_list_missed_hits() {
+        // given: everything a list can miss, and what is right to say of it while files are not read yet and
+        // once all are
+        let again = Some(ErrorCode::Indexing);
+        let never = Some(ErrorCode::NoList);
+        let cases = [
+            (Missed::Nothing, [None, None]),
+            (Missed::Stale(1), [again, again]),
+            (Missed::Deadline, [again, never]),
+            (Missed::Unbound(Unbound::Deadline), [again, never]),
+            (Missed::Unbound(Unbound::Unread), [again, again]),
+            (Missed::Unbound(Unbound::NotIndexable), [never, never]),
+            (Missed::Unbound(Unbound::NoResolver), [never, never]),
+            (Missed::NotDeclared, [never, never]),
+        ];
+
+        // when
+        let said = cases
+            .map(|(missed, _)| [9, 0].map(|unread| refused(missed, unread).map(|(code, _)| code)));
+
+        // then
+        assert_eq!(said, cases.map(|(_, codes)| codes));
+    }
+
+    /// The answer of `views` to a whole list asked for at a use of `Other`, on `a/Main.java` of `root`: the
+    /// files of its hits, or its error's code.
+    fn list(
+        runtime: &tokio::runtime::Runtime,
+        views: &mut Views,
+        root: &Path,
+        method: &str,
+    ) -> Result<BTreeSet<String>, i64> {
+        let call = Call {
+            id: RequestId::Number(1),
+            method: method.to_owned(),
+            params: serde_json::json!({"uri": format!("file://{}/a/Main.java", root.display()),
+                "line": 1, "col": 13, "position_encoding": "utf-16", "whole": true}),
+        };
+        let server = ServerInfo {
+            version: "0.1.0".to_owned(),
+            pid: 1,
+        };
+        let overlays = BTreeMap::new();
+        let context = Context {
+            server: &server,
+            overlays: &overlays,
+        };
+        let answer = runtime.block_on(views.answer(&call, &context));
+        let answer: serde_json::Value = serde_json::from_slice(&answer).unwrap();
+        if let Some(code) = answer["error"]["code"].as_i64() {
+            return Err(code);
+        }
+        let hits = ["exact", "possible"].map(|list| answer["result"][list].as_array().unwrap());
+        let file = |hit: &serde_json::Value| {
+            let uri = hit["uri"].as_str().unwrap();
+            uri.rsplit('/').next().unwrap().to_owned()
+        };
+        Ok(hits.into_iter().flatten().map(file).collect())
+    }
+
+    #[test]
+    fn should_send_no_short_list_when_every_lookup_runs_out_of_time() {
+        // given: a view its open reads in part, a use and a subtype of `Other` in the file read last, and
+        // lookups whose deadline has passed when they begin
+        let scratch = jfl_testkit::fixtures::ScratchDir::new(&std::env::temp_dir(), "jfl-starved");
+        let scratch = scratch.unwrap();
+        let root = std::fs::canonicalize(scratch.path()).unwrap().join("wt");
+        let mut files = vec![
+            (
+                "a/Main.java".to_owned(),
+                "package a;\nclass Main { Other other; }\n",
+            ),
+            ("a/Other.java".to_owned(), "package a;\nclass Other {}\n"),
+            (
+                "z/Far.java".to_owned(),
+                "package a;\nclass Far extends Other {}\n",
+            ),
+        ];
+        files.extend((0..1100).map(|n| (format!("b/C{n}.java"), "package b;\nclass C {}\n")));
+        let files: Vec<(&str, &[u8])> = files
+            .iter()
+            .map(|(path, text)| (path.as_str(), text.as_bytes()))
+            .collect();
+        let _repo = jfl_testkit::fixtures::git::Repo::init(&root, &files).unwrap();
+        let runtime = super::super::ports::runtime().unwrap();
+        let entered = runtime.enter();
+        let pool = TokioPool::current().unwrap();
+        let mut views = Views::open(scratch.path(), &pool, "t9").unwrap();
+        drop(entered);
+        let view = FileUri::from_path(root.to_str().unwrap()).unwrap();
+        let late = std::time::Duration::ZERO;
+        views.queries.definition_budget = late;
+        views.queries.references_budget = late;
+        let methods = [messages::References::NAME, messages::Implementations::NAME];
+
+        // when: both lists are asked for before each slice, with and without time for the lists themselves;
+        // once all are read; and with time for all
+        let mut indexing = Vec::new();
+        loop {
+            for budget in [late, QueryConfig::default().references_budget] {
+                views.queries.references_budget = budget;
+                for method in methods {
+                    indexing.push(list(&runtime, &mut views, &root, method));
+                }
+            }
+            if let Some(step) = views.background() {
+                runtime.block_on(step);
+            }
+            if views.engine.unread(&view) == 0 {
+                break;
+            }
+        }
+        views.queries.references_budget = late;
+        let settled = methods.map(|method| list(&runtime, &mut views, &root, method));
+        let budgets = QueryConfig::default();
+        views.queries.definition_budget = budgets.definition_budget;
+        views.queries.references_budget = budgets.references_budget;
+        let whole = methods.map(|method| list(&runtime, &mut views, &root, method));
+
+        // then: never a list, and "ask again" only while there is something left to read
+        let code = |code: ErrorCode| Err(i64::from(code.code()));
+        assert!(indexing.len() >= 4, "{indexing:?}");
+        assert!(
+            indexing.iter().all(|a| *a == code(ErrorCode::Indexing)),
+            "{indexing:?}"
+        );
+        assert_eq!(settled, [code(ErrorCode::NoList), code(ErrorCode::NoList)]);
+        let files = |names: &[&str]| Ok(names.iter().map(|n| (*n).to_owned()).collect());
+        assert_eq!(
+            whole,
+            [files(&["Far.java", "Main.java"]), files(&["Far.java"])]
+        );
     }
 
     #[test]

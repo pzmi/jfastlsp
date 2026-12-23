@@ -416,7 +416,7 @@ proptest! {
     ) {
         // given
         let references = ReferencesParams {
-            at: PositionParams { uri: DocumentUri::from(&uri), line, col, position_encoding: encoding, clamp: false },
+            at: PositionParams { uri: DocumentUri::from(&uri), line, col, position_encoding: encoding, clamp: false, whole: false },
             exact_only,
             include_declaration: exact_only,
             proximity: !exact_only,

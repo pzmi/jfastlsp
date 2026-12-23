@@ -675,6 +675,7 @@ dependencies = [
  "jfl-domain",
  "jfl-testkit",
  "libc",
+ "memchr",
  "notify",
  "rustix",
 ]

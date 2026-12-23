@@ -302,6 +302,12 @@ pub enum ErrorCode {
     NotInWorktree,
     /// -32014: the deadline passed with nothing to answer (the CLI's exit code 4, plan §2.7).
     DeadlineExceeded,
+    /// -32015: files that may hold a hit are not indexed yet, or changed since, so the whole list that was
+    /// asked for ([`PositionParams::whole`](crate::messages::PositionParams::whole)) cannot be given: ask
+    /// again.
+    Indexing,
+    /// -32016: the whole list that was asked for cannot be given, and asking again does not change that.
+    NoList,
     /// Any other code, kept as sent.
     Other(i32),
 }
@@ -324,6 +330,8 @@ impl ErrorCode {
             Self::PositionOutOfRange => -32012,
             Self::NotInWorktree => -32013,
             Self::DeadlineExceeded => -32014,
+            Self::Indexing => -32015,
+            Self::NoList => -32016,
             Self::Other(code) => code,
         }
     }
@@ -345,6 +353,8 @@ impl ErrorCode {
             -32012 => Self::PositionOutOfRange,
             -32013 => Self::NotInWorktree,
             -32014 => Self::DeadlineExceeded,
+            -32015 => Self::Indexing,
+            -32016 => Self::NoList,
             other => Self::Other(other),
         }
     }
@@ -398,6 +408,8 @@ mod tests {
             ErrorCode::PositionOutOfRange,
             ErrorCode::NotInWorktree,
             ErrorCode::DeadlineExceeded,
+            ErrorCode::Indexing,
+            ErrorCode::NoList,
             ErrorCode::Other(7),
         ];
 

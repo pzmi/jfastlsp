@@ -1,11 +1,16 @@
 ---
-description: How to read the LSP tool's answers for Java from jfl. Use before finding a Java symbol's definition, references or implementations, and before changing or deleting a Java signature. Use LSP navigation before grep when the LSP tool is available; otherwise grep. References lists can be cut or miss sites, so hover on the declaration for the counts; an empty or failed answer is not proof of no usages.
+description: How to read the LSP tool's answers for Java from jfl. Use before finding a Java symbol's definition, references or implementations, and before changing or deleting a Java signature. Use LSP navigation before grep when the LSP tool is available; otherwise grep. References lists can be cut, so hover on the declaration for the counts; an empty or failed answer is not proof of no usages.
 ---
 
 For Java symbols, use the `LSP` tool before grep when it is available; otherwise grep.
 
-- **References** lists the proven hits first, all it has, then by default at most the 50 nearest
-  unproven candidates (matched by name; the list does not mark where they start).
+- **References** lists the proven hits first, every one however many (over a thousand is no mistake), then by
+  default at most the 50 nearest unproven candidates (matched by name; the list does not mark
+  where they start).
+- **An error in place of a list is on purpose:** the list would have been short. Do what it says. "Ask again shortly":
+  the worktree is still being indexed, so try in a few seconds; a very common name can take several tries. "Search the
+  text": asking again gives the same error, so grep for the name. "An older build": end that daemon as it says.
+- **`partly indexed` that is not `for now`:** some files cannot be read (not UTF-8, too large), and no list has their uses: grep too.
 - **Hover on the declaration** gives the reference counts and whether those counts are complete:
   `references: 1 exact, 53 possible, complete`. That `complete` is about the counts, never about
   the references list. A list shorter than exact plus possible is not whole: grep for the name.
@@ -19,6 +24,6 @@ For Java symbols, use the `LSP` tool before grep when it is available; otherwise
 - **Before changing or deleting a signature**, hover on its declaration. If the counts say
   `incomplete`, or that references may cut the list, or the list is shorter than they are, also
   grep for the name.
-- **Implementations** lists proven subtypes or overrides first, then unproven ones, and nothing
-  says whether it is whole: before relying on it, grep for the type's or method's name.
+- **Implementations** lists proven subtypes or overrides first, then unproven ones. In a new
+  worktree it fails until every file is indexed. Nothing says what else it may lack: before relying on it, grep for the type's or method's name.
 - **An empty or failed answer is not proof of no usages.** Hover, then grep for the name.

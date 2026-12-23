@@ -1849,6 +1849,93 @@ fn should_read_a_slice_of_the_view_asked_about_last_when_two_have_deferred_files
 }
 
 #[test]
+fn should_read_the_files_that_write_the_name_first_when_a_view_is_partly_indexed() {
+    // given: a view whose open read `p/` and deferred four files, the last of which names `A`, another
+    // in Kotlin
+    let world = World::new(&[
+        ("p/A.java", b"class A {}"),
+        ("q/C.java", b"class C {}"),
+        ("q/D.java", b"class D {}"),
+        ("q/K.kt", b"class K"),
+        ("z/U.java", b"class U { A a; }"),
+    ]);
+    let mut service = world.deferring(0);
+    let first = ask(&mut service, "/w/m/p/A.java");
+    service.finish(first.id).unwrap();
+    let root = uri("/w/m");
+    let clock = FakeWallClock::at(1_800_000_000);
+    let look = |service: &mut given::Service, name: &str| {
+        let deadline = jfl_application::ClockDeadline::new(&clock, Duration::from_secs(1));
+        block_on(service.unread_naming(&root, name, &deadline))
+    };
+
+    // when: the name is looked for, then as many files are read as it is waited for
+    let before = (service.unread(&root), look(&mut service, "A"));
+    block_on(service.settle(2)).unwrap();
+    let after = (service.unread(&root), look(&mut service, "A"));
+    let answer = ask(&mut service, "/w/m/p/A.java");
+
+    // then: the two that may name it were read before the two that do not
+    assert_eq!((before, after), ((4, 2), (2, 0)));
+    assert_ne!(summary_of(&answer, "z/U.java"), Some(Summary::Pending));
+    assert_eq!(summary_of(&answer, "q/C.java"), Some(Summary::Pending));
+}
+
+#[test]
+fn should_count_the_files_that_cannot_be_indexed_when_they_may_write_the_name() {
+    // given: two files the indexer refuses, one of which names `A`
+    let world = World::new(&[
+        ("p/A.java", b"class A {}"),
+        ("p/C.java", b"BAD class C { A a; }"),
+        ("p/D.java", b"BAD class D {}"),
+        ("p/U.java", b"class U { A a; }"),
+    ]);
+    let mut service = world.service();
+    let answer = ask(&mut service, "/w/m/p/A.java");
+    let clock = FakeWallClock::at(1_800_000_000);
+    let within = |budget| {
+        let deadline = jfl_application::ClockDeadline::new(&clock, budget);
+        block_on(service.unindexable_naming(&answer, "A", &deadline))
+    };
+
+    // when: with time to look, and with none
+    let (looked, late) = (within(Duration::from_secs(1)), within(Duration::ZERO));
+
+    // then: a file not looked at may write it
+    assert_eq!((looked, late), (1, 2));
+}
+
+#[test]
+fn should_look_at_a_file_again_when_it_changes_before_it_is_indexed() {
+    // given: a deferred file that did not name `A` when it was looked at
+    let world = World::new(&[
+        ("p/A.java", b"class A {}"),
+        ("q/C.java", b"class C {}"),
+        ("z/U.java", b"class U {}"),
+    ]);
+    let mut service = world.deferring(0);
+    let first = ask(&mut service, "/w/m/p/A.java");
+    service.finish(first.id).unwrap();
+    let root = uri("/w/m");
+    let clock = FakeWallClock::at(1_800_000_000);
+    let look = |service: &mut given::Service| {
+        let deadline = jfl_application::ClockDeadline::new(&clock, Duration::from_secs(1));
+        block_on(service.unread_naming(&root, "A", &deadline))
+    };
+    let before = look(&mut service);
+
+    // when: it is made to name it, and another request takes the change
+    world.tree.write("m/z/U.java", b"class U { A a; }").unwrap();
+    let again = ask(&mut service, "/w/m/p/A.java");
+    service.finish(again.id).unwrap();
+    let after = look(&mut service);
+
+    // then
+    assert_eq!(summary_of(&again, "z/U.java"), Some(Summary::Pending));
+    assert_eq!((before, after), (0, 1));
+}
+
+#[test]
 fn should_prefetch_the_slice_and_the_next_when_settling() {
     // given: a view whose open read `p/` and deferred `q/C.java`, `q/D.java` and `q/E.java`
     let world = World::new(&[

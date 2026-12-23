@@ -2621,3 +2621,48 @@ fn should_free_a_view_s_summaries_when_it_is_forgotten() {
     // then
     assert_eq!((held, another, summary.strong_count()), (1, 1, 0));
 }
+
+#[test]
+fn should_name_what_other_files_write_when_references_are_asked_at_a_position() {
+    // given: a file with a public type, a private field and a use of a type of another file
+    use jfl_application::queries::{ListName, references_name};
+    let world = World::new();
+    let mut service = world.service();
+    let config = QueryConfig::default();
+    let clock = still();
+    let mut named = |file: &str, needle: &str, skip: usize| {
+        let answer = ask(&mut service, file);
+        let deadline = ClockDeadline::new(&clock, config.definition_budget);
+        let name = block_on(references_name(
+            &pinned(&answer),
+            &service.sources(),
+            world.at(file, needle, 0, skip),
+            UTF16,
+            &config,
+            &deadline,
+            &QueryCache::new(resolvers()),
+        ));
+        service.finish(answer.id).unwrap();
+        name
+    };
+
+    // when
+    let names = [
+        named("billing/Receipt.java", "record Receipt", 7),
+        named("billing/Receipt.java", "(Money", 1),
+        named("money/Money.java", "long cents", 5),
+        named("billing/Receipt.java", "/** What", 0),
+    ];
+
+    // then: no other file can use the private one, so no name is waited for
+    let name = |name: &str| Ok(ListName::Name(name.to_owned()));
+    assert_eq!(
+        names,
+        [
+            name("Receipt"),
+            name("Money"),
+            Ok(ListName::FileOnly),
+            Err(QueryError::NoSymbol)
+        ]
+    );
+}

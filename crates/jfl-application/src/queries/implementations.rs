@@ -34,6 +34,10 @@
 //! `possible`, saying so ("the deadline cut its proof short"): it costs precision, never
 //! completeness, the rule of the references query.
 //!
+//! **A type the view does not declare** (`java.util.Comparator`) is looked for by the name the use writes, the
+//! same way; every hit is then `possible`, and the reason says that the target is not indexed, or not proved. A type that
+//! leads to it only through another undeclared one is not found: nothing in the view says so.
+//!
 //! These are the language's readings, reached through its resolver (the `NameResolver` port,
 //! IDX-17): the query itself reads no language's syntax. A file of a language with no resolver
 //! proves nothing, keeps every creation and use, and leaves its local classes unfollowed.
@@ -58,12 +62,12 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use jfl_domain::{
-    ByteRange, DeclKind, Envelope, EnvelopeParts, IncompleteReason, Location, Modifiers,
-    ModuleName, Position, PositionEncoding, PossibleHit, Reason, RefShape, ReferenceSite, Target,
-    TargetStatus, Why,
+    ByteRange, DEADLINE_CUT_PROOF, DeclKind, Envelope, EnvelopeParts, IncompleteReason, Location,
+    Modifiers, ModuleName, Position, PositionEncoding, PossibleHit, Reason, RefShape,
+    ReferenceSite, Target, TargetStatus, Why,
 };
 
-use super::references::{DEADLINE_CUT_PROOF, parts};
+use super::references::{Listed, Missed, parts};
 use super::snapshot::{Cursor, Hit, Lookup, Outcome, Snapshot};
 use super::{
     Bind, Bound, Deadline, FileText, Pinned, QueryCache, QueryConfig, QueryError, READS_IN_FLIGHT,
@@ -93,11 +97,29 @@ pub async fn implementations<S: Sources, D: Deadline>(
     deadline: &D,
     cache: &QueryCache,
 ) -> Result<Envelope, QueryError> {
+    implementations_listed(pinned, sources, position, encoding, config, deadline, cache)
+        .await
+        .map(|listed| listed.envelope)
+}
+
+/// [`implementations`], and what its lists are known to miss.
+pub async fn implementations_listed<S: Sources, D: Deadline>(
+    pinned: &Pinned<'_>,
+    sources: &S,
+    position: Position,
+    encoding: PositionEncoding,
+    config: &QueryConfig,
+    deadline: &D,
+    cache: &QueryCache,
+) -> Result<Listed, QueryError> {
     match bind(pinned, sources, position, encoding, config, deadline, cache).await? {
         Bind::Bound(bound) => {
             Ok(collect(pinned, sources, encoding, config, deadline, &bound).await)
         }
-        Bind::Early(completeness, _) => Ok(Envelope::new(parts(pinned, encoding, completeness))),
+        Bind::Early(completeness, _, why) => Ok(Listed {
+            envelope: Envelope::new(parts(pinned, encoding, completeness)),
+            missed: Missed::Unbound(why),
+        }),
     }
 }
 
@@ -108,12 +130,9 @@ struct Found {
     written: Vec<String>,
 }
 
-/// What one candidate file's read gave: its text, and per supertype name written in the header of
-/// a found type of the file, the declarations its header's sites were proved bound to.
-struct Read {
-    file: u32,
-    text: Option<Arc<FileText>>,
-    cut: bool,
+/// What the proofs of one candidate file gave: per supertype name written in the header of a found type
+/// of the file, the declarations its header's sites were proved bound to.
+struct Proved {
     /// `(type, simple name) -> proofs`, one per site of that name in the type's header.
     proofs: Vec<(Hit, String, Option<Hit>)>,
     /// The found types of the file a proof of which the deadline cut short.
@@ -127,7 +146,7 @@ async fn collect<S: Sources, D: Deadline>(
     config: &QueryConfig,
     deadline: &D,
     bound: &Bound,
-) -> Envelope {
+) -> Listed {
     let snapshot = &*bound.snapshot;
     let mut completeness = super::syntax_errors(pinned.answer.completeness.clone(), snapshot);
     let (targets, resolved) = match (bound.cursor, &bound.outcome) {
@@ -166,17 +185,33 @@ async fn collect<S: Sources, D: Deadline>(
             methods.push(hit);
         }
     }
-    let types_asked = targets
-        .iter()
-        .any(|&h| snapshot.decl(h).is_some_and(|d| d.kind.is_type()));
-    let mut cut = false;
+    // A type used but not declared in the view (`Comparator`): the types that write its name are possible,
+    // and nothing leads to it by proof.
+    let undeclared = match bound.cursor {
+        Cursor::Site(site)
+            if targets.is_empty() && matches!(site.shape, RefShape::TypeUse | RefShape::New) =>
+        {
+            snapshot
+                .file(bound.request_file)
+                .map(|f| f.summary.str(site.name))
+        }
+        _ => None,
+    };
+    let seeking = !roots.is_empty() || undeclared.is_some();
+    let types_asked = undeclared.is_some()
+        || targets
+            .iter()
+            .any(|&h| snapshot.decl(h).is_some_and(|d| d.kind.is_type()));
+    // Set only where the deadline leaves hits out of the list, which a carrier then refuses to send
+    // ([`Missed::of`]); a deadline that only leaves an answer less certain has a flag of its own.
+    let mut hits_missing = false;
     let mut capped = false;
     // Every type declaration by the last segment of each supertype its clause writes.
     let mut by_super: HashMap<&str, Vec<(Hit, &str)>> = HashMap::new();
-    if !roots.is_empty() {
+    if seeking {
         for (at, f) in snapshot.files().iter().enumerate() {
             if at % SCAN_DEADLINE_EVERY == SCAN_DEADLINE_EVERY - 1 && deadline.passed() {
-                cut = true;
+                hits_missing = true;
                 break;
             }
             let Ok(file) = u32::try_from(at) else {
@@ -196,12 +231,16 @@ async fn collect<S: Sources, D: Deadline>(
             }
         }
     }
-    // The closure by name, from the targets' types.
+    // The closure by name, from the targets' types or the undeclared one.
     let name_of = |hit: Hit| -> Option<&str> {
         let f = snapshot.file(hit.file)?;
         Some(f.summary.str(snapshot.decl(hit)?.name))
     };
-    let mut names: BTreeSet<&str> = roots.iter().filter_map(|&h| name_of(h)).collect();
+    let mut names: BTreeSet<&str> = roots
+        .iter()
+        .filter_map(|&h| name_of(h))
+        .chain(undeclared)
+        .collect();
     let mut queue: Vec<&str> = names.iter().copied().collect();
     let mut found: BTreeMap<Hit, Found> = BTreeMap::new();
     while let Some(name) = queue.pop() {
@@ -229,10 +268,10 @@ async fn collect<S: Sources, D: Deadline>(
     // uses, which may be supertype clauses of local classes (never in a summary, IDX-07).
     let mut creations: Vec<(u32, ReferenceSite)> = Vec::new();
     let mut uses: Vec<(u32, ReferenceSite)> = Vec::new();
-    if !roots.is_empty() && !cut {
+    if seeking && !hits_missing {
         'files: for (at, f) in snapshot.files().iter().enumerate() {
             if at % SCAN_DEADLINE_EVERY == SCAN_DEADLINE_EVERY - 1 && deadline.passed() {
-                cut = true;
+                hits_missing = true;
                 break;
             }
             let Ok(file) = u32::try_from(at) else {
@@ -274,7 +313,9 @@ async fn collect<S: Sources, D: Deadline>(
                 })
         })
         .collect();
-    // The reads: each candidate file once, proving the found types' header sites.
+    // The candidate files, each with its found types. Every text first, then the local classes, and the
+    // proofs of the found types' header sites with the time that is left: a text not read or a use not
+    // followed loses hits, a proof not made only leaves one `possible` (LSP-09, the references rule).
     let mut by_file: BTreeMap<u32, Vec<Hit>> = BTreeMap::new();
     for &hit in found.keys() {
         by_file.entry(hit.file).or_default().push(hit);
@@ -285,8 +326,186 @@ async fn collect<S: Sources, D: Deadline>(
     for hit in roots.iter().chain(&constants).chain(&targets) {
         by_file.entry(hit.file).or_default();
     }
+    let root_path = &pinned.answer.view;
+    let wanted = by_file.keys().filter(|file| **file != bound.request_file);
+    let wanted = wanted.filter_map(|&file| {
+        let f = snapshot.file(file)?;
+        Some((usize::try_from(file).ok()?, &f.path, &f.key))
+    });
+    let (read, stale, unread_texts) =
+        super::read_texts(root_path, wanted.collect(), sources, deadline).await;
+    hits_missing |= unread_texts;
+    let mut texts: BTreeMap<u32, Arc<FileText>> = read
+        .into_iter()
+        .filter_map(|(file, text)| Some((u32::try_from(file).ok()?, text)))
+        .collect();
+    texts.insert(bound.request_file, Arc::clone(&bound.own));
+    let locate_in = |file: u32, range: ByteRange| -> Option<Location> {
+        let f = snapshot.file(file)?;
+        let text = texts.get(&file)?;
+        Some(Location {
+            uri: root_path.join(&f.path).ok()?,
+            range: convert(text, range, encoding)?,
+        })
+    };
+    let anonymous = || {
+        Why::with_detail(
+            Reason::NameAndArity,
+            "an anonymous class may extend the type",
+        )
+    };
+    // Local classes: a type use in a class's supertype clause the summary does not hold, then,
+    // in that file, the local and anonymous classes below them (a local class's name is seen only
+    // in its file). A clause the code does not show plainly stays a candidate, and every class
+    // the file declares outside the summary is then followed too, since that use may be its.
+    let local = |detail| Why::with_detail(Reason::NameAndArity, detail);
+    let unplain = "a use in a supertype clause the code does not show plainly";
+    let mut uses_by_file: BTreeMap<u32, Vec<ReferenceSite>> = BTreeMap::new();
+    for &(file, site) in &uses {
+        uses_by_file.entry(file).or_default().push(site);
+    }
+    let mut locals: Vec<PossibleHit> = Vec::new();
+    let mut listed: BTreeSet<(u32, u32)> = BTreeSet::new();
+    let mut added = 0_usize;
+    let mut unfollowed = 0_u32;
+    let mut readings = 0_usize;
+    'local: for (&file, sites) in &uses_by_file {
+        let (Some(text), Some(f)) = (texts.get(&file), snapshot.file(file)) else {
+            continue;
+        };
+        let (rules, code) = reading(&*bound.resolvers, text);
+        let recorded = |range: ByteRange| {
+            f.summary
+                .declarations()
+                .any(|(_, d)| d.kind.is_type() && d.name_range == range)
+        };
+        // A use in the header of a type the summary holds and the answer already lists: after
+        // its name, before its first recorded member (the summary's bound, which a language's
+        // reading cannot widen), with no block opened between (`opens_brace`, a contract case).
+        let in_found_header = |at: usize| {
+            found.keys().filter(|h| h.file == file).any(|&h| {
+                snapshot.decl(h).is_some_and(|d| {
+                    let first_member = snapshot
+                        .children(h)
+                        .filter_map(|c| snapshot.decl(c))
+                        .map(|c| c.range.start())
+                        .min()
+                        .unwrap_or(d.range.end());
+                    let (Ok(name_end), Ok(end)) = (
+                        usize::try_from(d.name_range.end().get()),
+                        usize::try_from(first_member.get()),
+                    ) else {
+                        return false;
+                    };
+                    (name_end..end).contains(&at) && !code.opens_brace(name_end, at)
+                })
+            })
+        };
+        let mut known: BTreeSet<String> = BTreeSet::new();
+        let mut queue: Vec<String> = Vec::new();
+        let mut followed_all = false;
+        let mut by_name: Option<HashMap<&str, Vec<ReferenceSite>>> = None;
+        let mut pending: Vec<ReferenceSite> = sites.clone();
+        let mut below = false;
+        loop {
+            for site in pending.drain(..) {
+                readings = readings.saturating_add(1);
+                if readings.is_multiple_of(LOCAL_DEADLINE_EVERY) && deadline.passed() {
+                    hits_missing = true;
+                    break 'local;
+                }
+                let (Ok(start), Ok(end)) = (
+                    usize::try_from(site.range.start().get()),
+                    usize::try_from(site.range.end().get()),
+                ) else {
+                    continue;
+                };
+                let (range, why) = match site.shape {
+                    RefShape::New => {
+                        if rules.and_then(|r| r.opens_class_body(&text.text, end)) == Some(false) {
+                            continue;
+                        }
+                        (site.range, anonymous())
+                    }
+                    RefShape::TypeUse => match code.supertype_clause(start) {
+                        Clause::No => continue,
+                        Clause::Of(range) => {
+                            if recorded(range) {
+                                continue;
+                            }
+                            if let Some(name) = slice(&text.text, range)
+                                && known.insert(name.to_owned())
+                            {
+                                queue.push(name.to_owned());
+                            }
+                            let detail = if below {
+                                "a local class below a local class of the type"
+                            } else {
+                                "a local class whose supertype clause names the type"
+                            };
+                            (range, local(detail))
+                        }
+                        Clause::Unsure => {
+                            if in_found_header(start) {
+                                continue;
+                            }
+                            if !followed_all {
+                                followed_all = true;
+                                match code.declared_names() {
+                                    Some(names) => {
+                                        for range in names {
+                                            let Some(name) = slice(&text.text, range) else {
+                                                continue;
+                                            };
+                                            if !recorded(range) && known.insert(name.to_owned()) {
+                                                queue.push(name.to_owned());
+                                            }
+                                        }
+                                    }
+                                    None => unfollowed = unfollowed.saturating_add(1),
+                                }
+                            }
+                            (site.range, local(unplain))
+                        }
+                    },
+                    _ => continue,
+                };
+                if listed.insert((file, range.start().get())) {
+                    if added == config.references_limit {
+                        capped = true;
+                        break 'local;
+                    }
+                    added = added.saturating_add(1);
+                    if let Some(location) = locate_in(file, range) {
+                        locals.push(PossibleHit {
+                            location,
+                            why,
+                            proximity: None,
+                        });
+                    }
+                }
+            }
+            let Some(name) = queue.pop() else {
+                break;
+            };
+            below = true;
+            let by_name = by_name.get_or_insert_with(|| {
+                let mut map: HashMap<&str, Vec<ReferenceSite>> = HashMap::new();
+                for site in f.summary.references() {
+                    if matches!(site.shape, RefShape::New | RefShape::TypeUse) {
+                        map.entry(f.summary.str(site.name)).or_default().push(*site);
+                    }
+                }
+                map
+            });
+            pending = by_name.get(name.as_str()).cloned().unwrap_or_default();
+        }
+    }
+    if unfollowed > 0 {
+        completeness =
+            completeness.and(IncompleteReason::LocalClassesUnfollowed { files: unfollowed });
+    }
     let job = Job {
-        pinned,
         snapshot,
         sources,
         deadline,
@@ -294,24 +513,19 @@ async fn collect<S: Sources, D: Deadline>(
         found: &found,
         names: &names,
     };
-    let reads = view_service::bounded(READS_IN_FLIGHT, by_file, |(file, types)| {
-        job.read(file, types)
+    let to_prove = if roots.is_empty() {
+        BTreeMap::new()
+    } else {
+        by_file
+    };
+    let proofs = view_service::bounded(READS_IN_FLIGHT, to_prove, |(file, types)| {
+        job.prove(file, texts.get(&file).cloned(), types)
     })
     .await;
-    let mut texts: BTreeMap<u32, Arc<FileText>> = BTreeMap::new();
     let mut proved: HashMap<(Hit, String), Option<Hit>> = HashMap::new();
     let mut cut_proofs: BTreeSet<Hit> = BTreeSet::new();
-    let mut stale = 0_u32;
-    for r in reads {
-        cut |= r.cut;
+    for r in proofs {
         cut_proofs.extend(r.cut_proofs);
-        match r.text {
-            Some(text) => {
-                texts.insert(r.file, text);
-            }
-            None if r.cut => {}
-            None => stale = stale.saturating_add(1),
-        }
         for (hit, name, proof) in r.proofs {
             // A name proved bound to one declaration at every site, or to nothing.
             proved
@@ -374,18 +588,9 @@ async fn collect<S: Sources, D: Deadline>(
             break;
         }
     }
-    let root_path = &pinned.answer.view;
-    let locate_in = |file: u32, range: ByteRange| -> Option<Location> {
-        let f = snapshot.file(file)?;
-        let text = texts.get(&file)?;
-        Some(Location {
-            uri: root_path.join(&f.path).ok()?,
-            range: convert(text, range, encoding)?,
-        })
-    };
     let locate = |hit: Hit, range: ByteRange| locate_in(hit.file, range);
     let mut exact: Vec<Location> = Vec::new();
-    let mut possible: Vec<PossibleHit> = Vec::new();
+    let mut possible: Vec<PossibleHit> = locals;
     let mut add = |location: Option<Location>, why: Option<Why>| {
         if let Some(location) = location {
             match why {
@@ -478,12 +683,6 @@ async fn collect<S: Sources, D: Deadline>(
             }
         }
     }
-    let anonymous = || {
-        Why::with_detail(
-            Reason::NameAndArity,
-            "an anonymous class may extend the type",
-        )
-    };
     for &(file, site) in &creations {
         let Some(text) = texts.get(&file) else {
             continue;
@@ -515,150 +714,6 @@ async fn collect<S: Sources, D: Deadline>(
                 )),
             );
         }
-    }
-    // Local classes: a type use in a class's supertype clause the summary does not hold, then,
-    // in that file, the local and anonymous classes below them (a local class's name is seen only
-    // in its file). A clause the code does not show plainly stays a candidate, and every class
-    // the file declares outside the summary is then followed too, since that use may be its.
-    let local = |detail| Why::with_detail(Reason::NameAndArity, detail);
-    let unplain = "a use in a supertype clause the code does not show plainly";
-    let mut uses_by_file: BTreeMap<u32, Vec<ReferenceSite>> = BTreeMap::new();
-    for &(file, site) in &uses {
-        uses_by_file.entry(file).or_default().push(site);
-    }
-    let mut listed: BTreeSet<(u32, u32)> = BTreeSet::new();
-    let mut added = 0_usize;
-    let mut unfollowed = 0_u32;
-    let mut readings = 0_usize;
-    'local: for (&file, sites) in &uses_by_file {
-        let (Some(text), Some(f)) = (texts.get(&file), snapshot.file(file)) else {
-            continue;
-        };
-        let (rules, code) = reading(&*bound.resolvers, text);
-        let recorded = |range: ByteRange| {
-            f.summary
-                .declarations()
-                .any(|(_, d)| d.kind.is_type() && d.name_range == range)
-        };
-        // A use in the header of a type the summary holds and the answer already lists: after
-        // its name, before its first recorded member (the summary's bound, which a language's
-        // reading cannot widen), with no block opened between (`opens_brace`, a contract case).
-        let in_found_header = |at: usize| {
-            found.keys().filter(|h| h.file == file).any(|&h| {
-                snapshot.decl(h).is_some_and(|d| {
-                    let first_member = snapshot
-                        .children(h)
-                        .filter_map(|c| snapshot.decl(c))
-                        .map(|c| c.range.start())
-                        .min()
-                        .unwrap_or(d.range.end());
-                    let (Ok(name_end), Ok(end)) = (
-                        usize::try_from(d.name_range.end().get()),
-                        usize::try_from(first_member.get()),
-                    ) else {
-                        return false;
-                    };
-                    (name_end..end).contains(&at) && !code.opens_brace(name_end, at)
-                })
-            })
-        };
-        let mut known: BTreeSet<String> = BTreeSet::new();
-        let mut queue: Vec<String> = Vec::new();
-        let mut followed_all = false;
-        let mut by_name: Option<HashMap<&str, Vec<ReferenceSite>>> = None;
-        let mut pending: Vec<ReferenceSite> = sites.clone();
-        let mut below = false;
-        loop {
-            for site in pending.drain(..) {
-                readings = readings.saturating_add(1);
-                if readings.is_multiple_of(LOCAL_DEADLINE_EVERY) && deadline.passed() {
-                    cut = true;
-                    break 'local;
-                }
-                let (Ok(start), Ok(end)) = (
-                    usize::try_from(site.range.start().get()),
-                    usize::try_from(site.range.end().get()),
-                ) else {
-                    continue;
-                };
-                let (range, why) = match site.shape {
-                    RefShape::New => {
-                        if rules.and_then(|r| r.opens_class_body(&text.text, end)) == Some(false) {
-                            continue;
-                        }
-                        (site.range, anonymous())
-                    }
-                    RefShape::TypeUse => match code.supertype_clause(start) {
-                        Clause::No => continue,
-                        Clause::Of(range) => {
-                            if recorded(range) {
-                                continue;
-                            }
-                            if let Some(name) = slice(&text.text, range)
-                                && known.insert(name.to_owned())
-                            {
-                                queue.push(name.to_owned());
-                            }
-                            let detail = if below {
-                                "a local class below a local class of the type"
-                            } else {
-                                "a local class whose supertype clause names the type"
-                            };
-                            (range, local(detail))
-                        }
-                        Clause::Unsure => {
-                            if in_found_header(start) {
-                                continue;
-                            }
-                            if !followed_all {
-                                followed_all = true;
-                                match code.declared_names() {
-                                    Some(names) => {
-                                        for range in names {
-                                            let Some(name) = slice(&text.text, range) else {
-                                                continue;
-                                            };
-                                            if !recorded(range) && known.insert(name.to_owned()) {
-                                                queue.push(name.to_owned());
-                                            }
-                                        }
-                                    }
-                                    None => unfollowed = unfollowed.saturating_add(1),
-                                }
-                            }
-                            (site.range, local(unplain))
-                        }
-                    },
-                    _ => continue,
-                };
-                if listed.insert((file, range.start().get())) {
-                    if added == config.references_limit {
-                        capped = true;
-                        break 'local;
-                    }
-                    added = added.saturating_add(1);
-                    add(locate_in(file, range), Some(why));
-                }
-            }
-            let Some(name) = queue.pop() else {
-                break;
-            };
-            below = true;
-            let by_name = by_name.get_or_insert_with(|| {
-                let mut map: HashMap<&str, Vec<ReferenceSite>> = HashMap::new();
-                for site in f.summary.references() {
-                    if matches!(site.shape, RefShape::New | RefShape::TypeUse) {
-                        map.entry(f.summary.str(site.name)).or_default().push(*site);
-                    }
-                }
-                map
-            });
-            pending = by_name.get(name.as_str()).cloned().unwrap_or_default();
-        }
-    }
-    if unfollowed > 0 {
-        completeness =
-            completeness.and(IncompleteReason::LocalClassesUnfollowed { files: unfollowed });
     }
     // The target, named only with its location.
     let named = match targets.as_slice() {
@@ -700,7 +755,7 @@ async fn collect<S: Sources, D: Deadline>(
             files: snapshot.processor_files(),
         });
     }
-    if cut {
+    if hits_missing {
         completeness = completeness.deadline();
     }
     if stale > 0 {
@@ -714,12 +769,21 @@ async fn collect<S: Sources, D: Deadline>(
             limit: u32::try_from(config.references_limit).unwrap_or(u32::MAX),
         });
     }
-    Envelope::new(EnvelopeParts {
-        target: named,
-        exact,
-        possible,
-        ..parts(pinned, encoding, completeness)
-    })
+    // Nothing found of what the view does not declare: "none" would be a guess.
+    let unknown = targets.is_empty() && exact.is_empty() && possible.is_empty();
+    let missed = match Missed::of(hits_missing, stale) {
+        Missed::Nothing if unknown => Missed::NotDeclared,
+        missed => missed,
+    };
+    Listed {
+        envelope: Envelope::new(EnvelopeParts {
+            target: named,
+            exact,
+            possible,
+            ..parts(pinned, encoding, completeness)
+        }),
+        missed,
+    }
 }
 
 /// What a header site of `file` is proved bound to: the resolver's proof, admitted only when it
@@ -789,9 +853,8 @@ impl TypeUses for Unplain {
     }
 }
 
-/// What every candidate file's read shares.
+/// What every candidate file's proofs share.
 struct Job<'a, S, D> {
-    pinned: &'a Pinned<'a>,
     snapshot: &'a Snapshot,
     sources: &'a S,
     deadline: &'a D,
@@ -801,11 +864,11 @@ struct Job<'a, S, D> {
 }
 
 impl<S: Sources, D: Deadline> Job<'_, S, D> {
-    /// Reads one file and proves, for each found type of it (`types`), the sites in its own header
-    /// of each simple supertype name its clause writes (one parse for all of them).
-    async fn read(&self, file: u32, types: Vec<Hit>) -> Read {
+    /// Proves, for each found type of one file (`types`), the sites in its own header of each simple
+    /// supertype name its clause writes (one parse for all of them), on its `text`; nothing when it was not
+    /// read.
+    async fn prove(&self, file: u32, text: Option<Arc<FileText>>, types: Vec<Hit>) -> Proved {
         let Self {
-            pinned,
             snapshot,
             sources,
             deadline,
@@ -813,37 +876,8 @@ impl<S: Sources, D: Deadline> Job<'_, S, D> {
             found,
             names,
         } = *self;
-        if deadline.passed() {
-            return Read {
-                file,
-                text: None,
-                cut: true,
-                proofs: Vec::new(),
-                cut_proofs: Vec::new(),
-            };
-        }
-        let text = if file == bound.request_file {
-            Some(Arc::clone(&bound.own))
-        } else {
-            match snapshot.file(file) {
-                Some(f) => sources.text(&pinned.answer.view, &f.path, &f.key).await,
-                None => None,
-            }
-        };
-        let Some(text) = text else {
-            return Read {
-                file,
-                text: None,
-                cut: false,
-                proofs: Vec::new(),
-                cut_proofs: Vec::new(),
-            };
-        };
-        let Some(f) = snapshot.file(file) else {
-            return Read {
-                file,
-                text: Some(text),
-                cut: false,
+        let (Some(text), Some(f)) = (text, snapshot.file(file)) else {
+            return Proved {
                 proofs: Vec::new(),
                 cut_proofs: Vec::new(),
             };
@@ -908,12 +942,6 @@ impl<S: Sources, D: Deadline> Job<'_, S, D> {
                 }
             }
         }
-        Read {
-            file,
-            text: Some(text),
-            cut: false,
-            proofs,
-            cut_proofs,
-        }
+        Proved { proofs, cut_proofs }
     }
 }

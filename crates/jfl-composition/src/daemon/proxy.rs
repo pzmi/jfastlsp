@@ -207,6 +207,8 @@ pub struct Proxy<L> {
     /// proxy collects no zombies.
     spawned: Vec<Box<dyn Spawned>>,
     protocol: Version,
+    /// The protocol of the daemon that accepted the last connection.
+    daemon: Option<Version>,
     /// The end of the [`Proxy::call`] in progress: every wait inside it is cut there, so a call
     /// takes at most its budget, not a reply budget per wait.
     until: Option<Instant>,
@@ -268,6 +270,7 @@ impl<L: Launcher> Proxy<L> {
             child: None,
             spawned: Vec::new(),
             protocol: PROTOCOL_VERSION,
+            daemon: None,
             until: None,
             diagnostics: None,
             sent: 0,
@@ -440,6 +443,11 @@ impl<L: Launcher> Proxy<L> {
             }
             Err(_) => false,
         }
+    }
+
+    /// The protocol of the daemon that accepted the last connection; `None` before one did.
+    pub const fn daemon_protocol(&self) -> Option<Version> {
+        self.daemon
     }
 
     fn reset(&mut self) {
@@ -635,7 +643,7 @@ impl<L: Launcher> Proxy<L> {
         let body = self.recv()?;
         let response = codec::decode_response::<Handshake>(&body);
         match response.map(|r| r.outcome) {
-            Ok(Outcome::Result(_)) => {}
+            Ok(Outcome::Result(hello)) => self.daemon = Some(hello.protocol),
             Ok(Outcome::Error(e)) if e.code == ErrorCode::VersionMismatch => {
                 self.stop_incompatible();
                 return Err(ProxyError::Incompatible);

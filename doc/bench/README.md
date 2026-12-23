@@ -488,6 +488,29 @@ pause; one run each:
   every question and no bound it was 7.6 to 8.0 s, and seven of the nine clients had an error in the long run.
 - **A question alone waits as before:** one client leaves the queue empty, so the slices ran between its questions already.
 
+#### The first references of a new worktree (LSP-09)
+
+The first question is `textDocument/references` on a class, in a worktree nobody asked about before, with an empty store. Before, it was
+answered from the files read so far. Now the files that write the class's name are looked for and indexed first, and the answer waits.
+
+Measured 2026-12-23 on the machine, load and corpus of the section above; one run each through `jfl lsp`:
+
+| class (places of the name) | first answer, before | first answer, after |
+|:--|:--|:--|
+| `ShardRouting` (4,026, in 576 files) | 1.3 s: 394 known | 6.4 s: all 4,026 known |
+| `Settings` (over the cap of 20,000, in 5,581 files) | 1.2 s: 376 known | 7.3 s: the error (3,352 files left); asked again, all 20,000 at 15 and 22 s in two runs |
+
+- Known is `exact` and `possible` together; what is sent is every `exact` one and the 50 nearest others.
+- **A proof may need files that do not write the name:** `ShardRouting`'s first list had 276 `exact`, the settled view's 359. The rest are
+  among its `possible`.
+- **A very common name, view settled:** proofs used up the 2 s before the other files were read, so five lists of `Settings` in a row knew 7,473 to
+  9,525 of the 20,000. With every text read before the first proof all five knew every one, in 2.2 s as before.
+- **The others wait longer:** a hover in a second session, beside one that asks for lists without a pause while a worktree of 20,003 small
+  files is indexed, had p50 204 and 127 ms before IDX-56 and this and 663 and 678 ms after both (two runs each; the longest 0.8 to 1.3 s in
+  each). It is the slices that now run between questions (IDX-56), about two of them to a hover: with IDX-56 alone the p50 was 1.4 s, with
+  this too 0.8 s (two runs each, 2026-12-24, load 4 to 5). Ending the look for the name after two slices' worth of files changed nothing that
+  could be measured. A smaller slice would shorten the wait and lengthen the indexing; it was not tried.
+
 #### Rescans during a settle (IDX-09e)
 
 A rescan due while a settle has files left leaves them to the slices (the model's `reconcileStart` with its `leave`): it lists and stats the view, reads what changed elsewhere and the files waiting requests need, and publishes; the slices read the rest. Before, it read every deferred file in one build, in the settle's step or inline in the request that found it due. `just bench-views` ends with the triggers it can drive, on a scratch repository of the checkout's `.java` files with a linked agent worktree (`.claude/worktrees/bench`, the target layout, whose `HEAD` lives outside its root), each on a fresh service with an empty store after one slice: a commit in the worktree (no watcher event; the request's stat sees it and runs the rescan inline), a build file written (a hint naming no `.java` file, which the shell takes as it takes a `.git` change), and a `.java` file created and asked for (the request's part finds it unknown and escalates to a rescan). A lost watch and an overflow are not driven (the bench cannot make the kernel drop a watch or overflow its queue); they set the same rescan, and the component tests cover the path. A one-off probe (as IDX-09d's) drove the release `jfl lsp` on a copy of the same worktree: a definition opens the view, the trigger, definitions back to back for 1.5 s, then SIGTERM to the daemon, timed to its exit.

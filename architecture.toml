@@ -149,8 +149,9 @@ jfl-application = { thiserror = ["default"] }
 # its `fs` feature only, in the graph already (jfl-process), its build script reviewed in deny.toml.
 # rustix `event` (IDX-22): a zero-timeout poll(2) of /proc/self/mountinfo for POLLPRI, the kernel's
 # only mount-table change signal, taken on the consumer's thread (no thread, no sleep, no wait);
-# the feature jfl-process and jfl-adapter-ipc already use.
-jfl-adapter-fs = { ignore = ["default"], notify = ["default"], rustix = ["event", "fs", "std"] }
+# the feature jfl-process and jfl-adapter-ipc already use. memchr (LSP-09): a name's bytes found in a file
+# not indexed yet; Unlicense OR MIT, no build script, in the graph already (ignore).
+jfl-adapter-fs = { ignore = ["default"], memchr = ["std"], notify = ["default"], rustix = ["event", "fs", "std"] }
 # jfl-adapter-git (IDX-05, ADR 0024): no Git crate; libc only for the O_NONBLOCK flag when the hot path
 # reads HEAD and loose refs, so a FIFO planted in a Git directory never blocks a request (as
 # jfl-adapter-fs does); no default features, in the graph already, its build script reviewed in

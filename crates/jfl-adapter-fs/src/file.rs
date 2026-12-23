@@ -14,6 +14,7 @@ use std::path::Path;
 
 use jfl_application::source_tree::{FileStat, Links, MTime, ReadBytes, SourceTreeError};
 use jfl_domain::RelPath;
+use memchr::memmem;
 use rustix::fs::{FileType, Stat};
 
 use crate::FsConfig;
@@ -146,6 +147,25 @@ pub fn prefetch(root: &Root, paths: &[RelPath], limit: usize) {
     }
     #[cfg(not(target_os = "linux"))]
     let _ = (root, paths, limit);
+}
+
+/// [`SourceTree::may_write`](jfl_application::SourceTree::may_write) of `path`: `name`, or a Unicode
+/// escape, found in its bytes.
+///
+/// Pinned by: the `source_tree` contract's `misses_no_file_that_may_write_a_name` (`tests/contract.rs`).
+pub fn may_write(root: &Root, path: &RelPath, name: &memmem::Finder<'_>, limit: usize) -> bool {
+    let Ok(ReadBytes { bytes, truncated }) = read(root, path, limit) else {
+        return true;
+    };
+    // Letters beyond ASCII are not told apart here: next to one, the name may be a word of its own.
+    let inside =
+        |at: Option<&u8>| at.is_some_and(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'$'));
+    let word = |at: usize| {
+        let before = at.checked_sub(1).and_then(|i| bytes.get(i));
+        let after = at.checked_add(name.needle().len());
+        !inside(before) && !inside(after.and_then(|i| bytes.get(i)))
+    };
+    truncated || name.find_iter(&bytes).any(word) || memmem::find(&bytes, b"\\u").is_some()
 }
 
 /// Reads at most `limit` bytes of the regular file `root/path`. The buffer grows to the smaller

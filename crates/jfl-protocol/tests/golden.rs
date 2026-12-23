@@ -167,6 +167,7 @@ mod support {
             col,
             position_encoding: PositionEncoding::Utf16,
             clamp: false,
+            whole: false,
         }
     }
 

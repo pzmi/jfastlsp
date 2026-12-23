@@ -884,6 +884,24 @@ impl SourceTree for FakeSourceTree {
         Ok(ReadBytes { bytes, truncated })
     }
 
+    async fn may_write(
+        &self,
+        root: &FileUri,
+        paths: Vec<RelPath>,
+        name: &str,
+        limit: usize,
+    ) -> Vec<bool> {
+        let may = |path: &RelPath| {
+            let Ok((bytes, _)) = self.file(root, path) else {
+                return true;
+            };
+            let text = String::from_utf8_lossy(&bytes);
+            let word = |c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '$';
+            bytes.len() > limit || text.contains("\\u") || text.split(word).any(|w| w == name)
+        };
+        paths.iter().map(may).collect()
+    }
+
     async fn root_seen(&self, root: &FileUri) -> Result<RootSeen, SourceTreeError> {
         self.root_now(root)
     }

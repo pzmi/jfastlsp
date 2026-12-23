@@ -468,6 +468,12 @@ pub enum IncompleteReason {
         /// How many files.
         files: u32,
     },
+    /// Files that may write the target's name cannot be indexed (not UTF-8, too large, unreadable): a use in
+    /// one is in neither list (references, LSP-09). Lasts, like the file.
+    NamedInUnindexable {
+        /// How many files.
+        files: u32,
+    },
 }
 
 /// What a view can still catch up with, which its reasons do not say
@@ -521,7 +527,8 @@ impl IncompleteReason {
             | Self::SyntaxErrors { .. }
             | Self::OtherLanguageSources { .. }
             | Self::SymbolsUnaddressed { .. }
-            | Self::LocalClassesUnfollowed { .. } => false,
+            | Self::LocalClassesUnfollowed { .. }
+            | Self::NamedInUnindexable { .. } => false,
         }
     }
 }
@@ -640,9 +647,21 @@ impl fmt::Display for IncompleteReason {
                 "local classes of {} could not be followed (a Unicode escape)",
                 Counted(*files, "file")
             ),
+            Self::NamedInUnindexable { files } => {
+                write!(f, "{} {NAMED_IN_UNINDEXABLE}", Counted(*files, "file"))
+            }
         }
     }
 }
+
+/// The words of [`IncompleteReason::NamedInUnindexable`] after its count: how a carrier that gets only the
+/// reason's text knows it (LSP-09).
+pub const NAMED_IN_UNINDEXABLE: &str =
+    "that may use the target cannot be indexed (not UTF-8, too large or unreadable)";
+
+/// The detail of a possible hit whose proof the query's deadline cut short: `possible` for want of time,
+/// not of evidence, and the answer's completeness unchanged. Known the same way.
+pub const DEADLINE_CUT_PROOF: &str = "the deadline cut its proof short";
 
 /// Whether `exact ∪ possible` is proved to hold every reference, and if not, why.
 ///
@@ -1249,6 +1268,7 @@ mod tests {
             lost,
             IncompleteReason::TargetUnresolved,
             IncompleteReason::OtherLanguageSources { files: 154 },
+            IncompleteReason::NamedInUnindexable { files: 1 },
         ];
         let unwatched = [&all[..], &[IncompleteReason::NotWatched]].concat();
         let passing = |reasons: &[IncompleteReason], indexing, cookies| -> Vec<bool> {
@@ -1264,10 +1284,13 @@ mod tests {
         let read_only = passing(&all, false, false);
         let unwatched = passing(&unwatched, false, true);
         // then
-        assert_eq!(indexing, [true, true, true, true, false, false]);
-        assert_eq!(settled, [false, true, true, true, false, false]);
-        assert_eq!(read_only, [false, false, true, true, false, false]);
-        assert_eq!(unwatched, [false, false, true, false, false, false, false]);
+        assert_eq!(indexing, [true, true, true, true, false, false, false]);
+        assert_eq!(settled, [false, true, true, true, false, false, false]);
+        assert_eq!(read_only, [false, false, true, true, false, false, false]);
+        assert_eq!(
+            unwatched,
+            [false, false, true, false, false, false, false, false]
+        );
     }
 
     #[test]

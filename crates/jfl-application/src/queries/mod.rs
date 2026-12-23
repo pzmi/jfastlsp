@@ -67,8 +67,11 @@ use crate::views::{FileSeen, Published};
 
 use snapshot::{Cursor, FileEntry, Hit, Lookup, Outcome, Snapshot, Unproved};
 
-pub use implementations::implementations;
-pub use references::{CountsReason, ReferenceCounts, ReferencesQuery, references};
+pub use implementations::{implementations, implementations_listed};
+pub use references::{
+    CountsReason, ListName, Listed, Missed, ReferenceCounts, ReferencesQuery, references,
+    references_listed, references_name,
+};
 pub use symbols::{
     DocumentSymbol, DocumentSymbols, MAX_QUERY_BYTES, SymbolFilter, SymbolQuery, Symbols,
     WorkspaceSymbol, document_symbols, workspace_symbols,
@@ -628,11 +631,25 @@ struct Bound {
     outcome: Outcome,
 }
 
-/// [`bind`]'s answer: the binding, or no binding and how complete that is (nothing indexed at the
-/// position, or the deadline passed first), with the hovered range when one was found.
+/// [`bind`]'s answer: the binding, or no binding, how complete that is and why, with the hovered range
+/// when one was found.
 enum Bind {
     Bound(Bound),
-    Early(Completeness, Option<Range>),
+    Early(Completeness, Option<Range>, Unbound),
+}
+
+/// Why the name at a position was not bound: nothing at all was looked for, so an empty list made of it
+/// says nothing (LSP-09).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unbound {
+    /// The deadline passed first.
+    Deadline,
+    /// The request's file is not read yet.
+    Unread,
+    /// The request's file cannot be indexed: not UTF-8, too large, unreadable.
+    NotIndexable,
+    /// The request's file is in a language no resolver is wired for.
+    NoResolver,
 }
 
 /// Binds the name at `position` of the request's file over the pinned generation.
@@ -656,10 +673,14 @@ async fn bind<S: Sources, D: Deadline>(
         Some(Summary::Indexed { key, summary }) => (key, summary),
         Some(Summary::Absent | Summary::Other { .. }) => return Err(QueryError::NotInGeneration),
         // Not read yet, or not indexable: nothing proves what is at the position.
-        Some(Summary::Gap | Summary::Pending) | None => {
+        gap @ (Some(Summary::Gap | Summary::Pending) | None) => {
             return Ok(Bind::Early(
                 completeness.and(IncompleteReason::TargetUnresolved),
                 None,
+                match gap {
+                    Some(Summary::Gap) => Unbound::NotIndexable,
+                    _ => Unbound::Unread,
+                },
             ));
         }
     };
@@ -680,10 +701,18 @@ async fn bind<S: Sources, D: Deadline>(
         return Ok(Bind::Early(
             completeness.and(IncompleteReason::TargetUnresolved),
             hovered,
+            Unbound::NoResolver,
         ));
     };
+    let late = |completeness: Completeness| {
+        Ok(Bind::Early(
+            completeness.deadline(),
+            hovered,
+            Unbound::Deadline,
+        ))
+    };
     let Some(snapshot) = cache.snapshot(answer, deadline) else {
-        return Ok(Bind::Early(completeness.deadline(), hovered));
+        return late(completeness);
     };
     let request_file = snapshot
         .file_at(&answer.path)
@@ -715,7 +744,7 @@ async fn bind<S: Sources, D: Deadline>(
     };
     if lookup.cut() {
         // Every lookup after the deadline answered "outside": the outcome is no answer.
-        return Ok(Bind::Early(completeness.deadline(), hovered));
+        return late(completeness);
     }
     let outcome = admit(&snapshot, request_file, cursor, outcome, proved);
     Ok(Bind::Bound(Bound {
@@ -772,7 +801,7 @@ async fn found<S: Sources, D: Deadline>(
         outcome,
     } = match bound {
         Bind::Bound(bound) => bound,
-        Bind::Early(completeness, range) => {
+        Bind::Early(completeness, range, _) => {
             return Found {
                 envelope: Envelope::new(parts(completeness)),
                 range,

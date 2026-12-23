@@ -84,10 +84,52 @@ pub const PATIENCE: Duration = Duration::from_secs(1);
 /// The longest the background work waits for its next step while questions are answered.
 pub const STARVED: Duration = Duration::from_secs(2);
 
-/// Whether a step follows a question that `waited` before it was answered, the last step having
-/// ended `since` then.
-fn step_is_due(waited: Duration, since: Duration) -> bool {
-    waited < PATIENCE || since >= STARVED
+/// Takes the background work's steps, and says when one is due between questions, though others wait: the loop
+/// hands it each question answered, and asks it before the next frame. It reads the clock and notes its own
+/// steps, so the loop has neither to remember.
+///
+/// Pinned by: `run::tests::should_hold_a_step_back_when_questions_wait_long_and_the_work_is_not_starved`.
+struct Pace<C> {
+    now: C,
+    /// Whether the question answered last is followed by a step.
+    owed: bool,
+    /// When the last step ended.
+    stepped: Instant,
+}
+
+impl<C: Fn() -> Instant> Pace<C> {
+    fn new(now: C) -> Self {
+        Self {
+            owed: false,
+            stepped: now(),
+            now,
+        }
+    }
+
+    /// A question that was `read` then is answered now.
+    fn answered(&mut self, read: Instant) {
+        let now = (self.now)();
+        self.owed = now.saturating_duration_since(read) < PATIENCE
+            || now.saturating_duration_since(self.stepped) >= STARVED;
+    }
+
+    /// Whether a step is owed, once per question answered.
+    fn due(&mut self) -> bool {
+        std::mem::take(&mut self.owed)
+    }
+
+    /// One step of the service's background work, run to its end: whether there was one.
+    async fn step(&mut self, service: &mut dyn Service) -> bool {
+        let stepped = match service.background() {
+            Some(step) => {
+                step.await;
+                true
+            }
+            None => false,
+        };
+        self.stepped = (self.now)();
+        stepped
+    }
 }
 
 enum Event {
@@ -269,13 +311,10 @@ async fn serve(
     // Whether the service may have background work: set by every frame handled and every tick,
     // cleared when it says it has none.
     let mut working = true;
-    // Whether a request was answered since the last step.
-    let mut owed = false;
-    let mut stepped = Instant::now();
+    let mut pace = Pace::new(Instant::now);
     let ended = loop {
-        if std::mem::take(&mut owed) && working {
-            working = step(service).await;
-            stepped = Instant::now();
+        if pace.due() && working {
+            working = pace.step(service).await;
         }
         tokio::select! {
             biased;
@@ -284,13 +323,15 @@ async fn serve(
                 accepting = accept(accepted, host, &events, &mut tasks);
             }
             Some(event) = inbox.recv() => {
-                let waited = match &event {
-                    Event::Frame(_, _, read) => read.elapsed(),
-                    Event::Hello(..) | Event::WriteFailed(_) => Duration::ZERO,
+                let read = match &event {
+                    Event::Frame(_, _, read) => Some(*read),
+                    Event::Hello(..) | Event::WriteFailed(_) => None,
                 };
                 let (ended, answered) = handle(event, host, service, &events, &mut tasks).await;
                 working = true;
-                owed = answered && step_is_due(waited, stepped.elapsed());
+                if let Some(read) = read.filter(|_| answered) {
+                    pace.answered(read);
+                }
                 for conn in host.take_severed() {
                     tasks.end(conn);
                 }
@@ -324,8 +365,7 @@ async fn serve(
                 working = true;
             }
             () = std::future::ready(()), if working => {
-                working = step(service).await;
-                stepped = Instant::now();
+                working = pace.step(service).await;
             }
         }
     };
@@ -369,17 +409,6 @@ async fn serve(
         };
     }
     (ended, warning, tasks.writers)
-}
-
-/// One step of the service's background work, run to its end: whether there was one.
-async fn step(service: &mut dyn Service) -> bool {
-    match service.background() {
-        Some(step) => {
-            step.await;
-            true
-        }
-        None => false,
-    }
 }
 
 /// The next finished compile of pushed diagnostics ([`super::diagnostics`]); never, without the
@@ -508,16 +537,52 @@ mod tests {
 
     #[test]
     fn should_hold_a_step_back_when_questions_wait_long_and_the_work_is_not_starved() {
-        // given
-        let short = PATIENCE.saturating_sub(Duration::from_millis(1));
-        let fed = STARVED.saturating_sub(Duration::from_millis(1));
+        // given: a service that always has work, and a clock at `t0`
+        struct Busy;
+        impl Service for Busy {
+            fn answer<'a>(
+                &'a mut self,
+                _: &'a Call,
+                _: &'a super::super::service::Context<'a>,
+            ) -> super::super::service::Working<'a, Vec<u8>> {
+                Box::pin(std::future::ready(Vec::new()))
+            }
+            fn background(&mut self) -> Option<super::super::service::Working<'_, ()>> {
+                Some(Box::pin(std::future::ready(())))
+            }
+            fn tick(&mut self) {}
+        }
+        let t0 = Instant::now();
+        let ms = Duration::from_millis;
+        let after = |d: Duration| t0.checked_add(d).unwrap();
+        let clock = std::cell::Cell::new(t0);
+        let runtime = super::super::ports::runtime().unwrap();
+        let mut pace = Pace::new(|| clock.get());
+        let before = pace.due();
+        let mut answered = |read: Duration, waited: Duration| {
+            clock.set(after(read.saturating_add(waited)));
+            pace.answered(after(read));
+            let due = (pace.due(), pace.due());
+            if due.0 {
+                runtime.block_on(pace.step(&mut Busy));
+            }
+            due
+        };
 
-        // when
-        let due = [(short, fed), (PATIENCE, fed), (PATIENCE, STARVED)]
-            .map(|(waited, since)| step_is_due(waited, since));
+        // when: one that waited little; three that waited long, the work starved at the last of them; and
+        // one more right after that step
+        let due = [
+            answered(ms(0), PATIENCE.saturating_sub(ms(1))),
+            answered(ms(0), PATIENCE),
+            answered(PATIENCE, STARVED.saturating_sub(ms(2))),
+            answered(PATIENCE, STARVED.saturating_sub(ms(1))),
+            answered(PATIENCE, STARVED),
+        ];
 
-        // then
-        assert_eq!(due, [true, false, true]);
+        // then: a step at most per question, none for one that waited long but the starved work's
+        assert!(!before);
+        let (step, none) = ((true, false), (false, false));
+        assert_eq!(due, [step, none, none, step, none]);
     }
 
     #[test]

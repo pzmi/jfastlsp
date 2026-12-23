@@ -12,7 +12,7 @@ use std::thread::{self, JoinHandle};
 
 use jfl_adapter_lsp::memory::{PipeReader, PipeWriter, pipe};
 use jfl_adapter_lsp::transport::End;
-use jfl_adapter_lsp::{Config, Dispatch, Ended, Handler, Job, Notifier, Reply, serve};
+use jfl_adapter_lsp::{Config, Dispatch, Ended, Handler, Job, Later, Notifier, Reply, serve};
 use jfl_protocol::frame::{FrameDecoder, FrameError};
 use jfl_protocol::rpc::ErrorCode;
 use lsp_server::{Notification, Request, RequestId};
@@ -30,9 +30,12 @@ mod support {
     /// - `log` (now): the notifications so far; `now` (now): the counter.
     /// - `get` (pool): reports its id on `started`, waits for the gate, answers its snapshot of
     ///   the counter.
+    /// - `later` (pool, once the test hands work to its [`Later`], sent on `laters`); `ready`: the same,
+    ///   its work there before the request is dispatched.
     /// - `quick` (pool): answers its snapshot at once; `panic` (pool): panics.
     /// - `boom` (main loop) and notification `boom`: the handler itself panics; after notification
     ///   `break-snapshot`, taking a snapshot panics; after notification `exit`, the session ends.
+    /// - the input's end, whatever ended it, is told on `closing`.
     pub(crate) struct Probe {
         pub(crate) log: Vec<String>,
         pub(crate) counter: u64,
@@ -41,6 +44,8 @@ mod support {
         pub(crate) broken_snapshot: bool,
         pub(crate) exited: bool,
         pub(crate) attached: SyncSender<Notifier>,
+        pub(crate) laters: SyncSender<Later<u64>>,
+        pub(crate) closing: SyncSender<()>,
     }
 
     impl Handler for Probe {
@@ -73,6 +78,16 @@ mod support {
                     }))
                 }
                 "quick" => Dispatch::Pool(Job::new(|snapshot: &u64, _| Reply::result(snapshot))),
+                "later" => {
+                    let (later, dispatch) = Later::new();
+                    let _ = self.laters.send(later);
+                    dispatch
+                }
+                "ready" => {
+                    let (later, dispatch) = Later::new();
+                    later.run(Job::new(|snapshot: &u64, _| Reply::result(snapshot)));
+                    dispatch
+                }
                 "boom" => panic!("a handler that fails on a request"),
                 "panic" => Dispatch::Pool(Job::new(|_: &u64, _| panic!("a job that fails"))),
                 _ => Dispatch::MethodNotFound,
@@ -96,6 +111,10 @@ mod support {
         fn ended(&self) -> bool {
             self.exited
         }
+
+        fn closing(&mut self) {
+            let _ = self.closing.send(());
+        }
     }
 
     /// The client end of a session running on its own thread.
@@ -108,6 +127,9 @@ mod support {
         pub(crate) started: Receiver<RequestId>,
         pub(crate) server: JoinHandle<Ended>,
         pub(crate) notifier: Receiver<Notifier>,
+        /// What answers each `later` request, in the order they came.
+        pub(crate) laters: Receiver<Later<u64>>,
+        pub(crate) closing: Receiver<()>,
     }
 
     pub(crate) fn config(max_frame_len: usize) -> Config {
@@ -125,6 +147,8 @@ mod support {
             let (gate, gate_rx) = sync_channel(16);
             let (started_tx, started) = sync_channel(16);
             let (attached, notifier) = sync_channel(1);
+            let (laters_tx, laters) = sync_channel(64);
+            let (closing_tx, closing) = sync_channel(1);
             let probe = Probe {
                 attached,
                 log: Vec::new(),
@@ -133,6 +157,8 @@ mod support {
                 started: started_tx,
                 broken_snapshot: false,
                 exited: false,
+                laters: laters_tx,
+                closing: closing_tx,
             };
             let server = thread::spawn(move || serve(server_in, server_out, probe, &config));
             Self {
@@ -144,6 +170,8 @@ mod support {
                 started,
                 server,
                 notifier,
+                laters,
+                closing,
             }
         }
 
@@ -241,6 +269,98 @@ fn should_tell_the_handler_when_a_request_in_flight_is_cancelled() {
     );
     assert_eq!(error_code(&cancelled), Some(-32800));
     session.finish();
+}
+
+#[test]
+fn should_run_a_quick_request_when_more_wait_than_there_are_workers() {
+    // given: 25 requests that wait for their work, beside two workers and a queue of four
+    let mut session = Session::start(config(1024));
+    for id in 0..25 {
+        session.request(id, "later");
+    }
+
+    // when
+    session.request(100, "quick");
+    let quick = session.recv();
+    let laters: Vec<Later<u64>> = (0..25).map(|_| session.laters.recv().unwrap()).collect();
+    for later in &laters {
+        later.run(Job::new(|_: &u64, _| Reply::result("whole")));
+        later.run(Job::new(|_: &u64, _| Reply::result("a second time")));
+    }
+    session.request(101, "ready");
+    let mut answers: Vec<Value> = (0..26).map(|_| session.recv()).collect();
+
+    // then: the quick one was answered while every other waited, and each of those once
+    assert_eq!(quick, json!({"jsonrpc": "2.0", "id": 100, "result": 0}));
+    answers.sort_by_key(|a| a["id"].as_i64());
+    let mut want: Vec<Value> = (0..25)
+        .map(|id| json!({"jsonrpc": "2.0", "id": id, "result": "whole"}))
+        .collect();
+    want.push(json!({"jsonrpc": "2.0", "id": 101, "result": 0}));
+    assert_eq!(answers, want);
+    drop(laters);
+    let (_, tail) = session.finish();
+    assert!(tail.is_empty(), "{tail:?}");
+}
+
+#[test]
+fn should_answer_internal_error_when_every_later_is_dropped_unused() {
+    // given
+    let mut session = Session::start(config(1024));
+    session.request(1, "later");
+    let later = session.laters.recv().unwrap();
+    let other = later.clone();
+
+    // when: one clone goes, then the last
+    drop(later);
+    session.request(2, "now");
+    let between = session.recv();
+    drop(other);
+    let answer = session.recv();
+
+    // then
+    assert_eq!(between["id"], 2, "{between}");
+    assert_eq!(answer["id"], 1, "{answer}");
+    assert_eq!(error_code(&answer), Some(-32603));
+    session.finish();
+}
+
+#[test]
+fn should_answer_a_waiting_request_at_once_when_it_is_cancelled() {
+    // given: a request nothing has handed work to
+    let mut session = Session::start(config(1024));
+    session.request(1, "later");
+    let later = session.laters.recv().unwrap();
+
+    // when
+    session.cancel(json!(1));
+    let answer = session.recv();
+    later.run(Job::new(|_: &u64, _| Reply::result("too late")));
+    drop(later);
+    let (_, tail) = session.finish();
+
+    // then
+    assert_eq!(answer["id"], 1, "{answer}");
+    assert_eq!(error_code(&answer), Some(-32800));
+    assert!(tail.is_empty(), "{tail:?}");
+}
+
+#[test]
+fn should_tell_the_handler_when_the_input_has_ended() {
+    // given: a request that waits, for which `serve` waits too
+    let mut session = Session::start(config(1024));
+    session.request(1, "later");
+    let later = session.laters.recv().unwrap();
+
+    // when: the input ends with no `exit`
+    drop(session.to_server);
+    let told = session.closing.recv();
+    drop(later);
+    let ended = session.server.join().unwrap();
+
+    // then
+    assert_eq!(told, Ok(()));
+    assert_eq!(ended.input, End::Eof);
 }
 
 #[test]

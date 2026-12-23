@@ -812,6 +812,129 @@ fn should_count_build_scripts_and_build_src_only_for_build_logic_when_a_view_has
 }
 
 #[test]
+fn should_list_every_site_before_it_proves_one_when_the_deadline_is_near() {
+    // given: more files that use `a.A` than are read at once
+    use super::implementations::After;
+    let mut files = vec![(
+        "a/A.java".to_owned(),
+        b"package a;\n\npublic class A {}\n".to_vec(),
+    )];
+    for n in 0..40 {
+        files.push((
+            format!("b/B{n}.java"),
+            format!("package b;\n\nimport a.A;\n\nclass B{n} {{\n    A one;\n}}\n").into_bytes(),
+        ));
+    }
+    let mut world = World::new(files);
+    let offset = u32::try_from(world.text("a/A.java").find("A {").unwrap()).unwrap();
+    let mut listed = |deadline: &After| {
+        let cache = QueryCache::new(jfl_composition::languages::resolvers());
+        let found = world.refs_with("a/A.java", offset, deadline, &cache);
+        let missed = found
+            .incomplete_because()
+            .contains(&jfl_domain::IncompleteReason::Deadline);
+        (missed, found.exact().len(), found.possible().len())
+    };
+    let whole = listed(&After::new(usize::MAX));
+
+    // when: the deadline passes at each reading in turn, until nothing is missed
+    let first = (1..10_000)
+        .map(|n| listed(&After::new(n)))
+        .find(|(missed, ..)| !missed);
+
+    // then: every site is listed (each field, which can be proved, and each import), and not one was
+    // proved yet
+    assert_eq!(whole, (false, 40, 40));
+    assert_eq!(first, Some((false, 0, 80)));
+}
+
+#[test]
+fn should_say_a_file_with_a_use_is_stale_when_it_changed_after_the_pin() {
+    // given
+    use super::implementations::After;
+    use jfl_application::queries::Missed;
+    let mut world = World::new(vec![
+        (
+            "a/A.java".to_owned(),
+            b"package a;\n\npublic interface A {}\n".to_vec(),
+        ),
+        (
+            "a/B.java".to_owned(),
+            b"package a;\n\nclass B implements A {}\n".to_vec(),
+        ),
+    ]);
+    let offset = u32::try_from(world.text("a/A.java").find("A {").unwrap()).unwrap();
+    let moved = b"// moved\npackage a;\n\nclass B implements A {}\n";
+
+    // when: the file is rewritten after the request pinned its generation, with all the time there is
+    let (_, uses, _) = world.lists_after(
+        "a/A.java",
+        offset,
+        || After::new(usize::MAX),
+        |tree| tree.write("m/a/B.java", moved).unwrap(),
+    );
+
+    // then
+    assert_eq!(uses.missed, Missed::Stale(1));
+    assert!(uses.envelope.possible().is_empty());
+}
+
+#[test]
+fn should_send_no_list_short_without_saying_so_when_the_deadline_passes_at_any_reading() {
+    // given: more files that name `a.A` than are read at once, asked at a use, whose binding takes time too
+    use super::implementations::After;
+    use jfl_application::queries::{ListName, Listed, Missed, Unbound};
+    let mut files = vec![(
+        "a/A.java".to_owned(),
+        b"package a;\n\npublic interface A {}\n".to_vec(),
+    )];
+    for n in 0..40 {
+        files.push((
+            format!("b/B{n}.java"),
+            format!("package b;\n\nimport a.A;\n\nclass B{n} implements A {{\n    A one;\n}}\n")
+                .into_bytes(),
+        ));
+    }
+    let mut world = World::new(files);
+    let offset = u32::try_from(world.text("b/B0.java").find("A one").unwrap()).unwrap();
+    let all = |listed: &Listed| {
+        let envelope = &listed.envelope;
+        let possible = envelope.possible().iter().map(|p| &p.location);
+        places(envelope.exact().iter().chain(possible))
+    };
+    let (_, uses, below) = world.lists("b/B0.java", offset, || After::new(usize::MAX));
+    let whole = [all(&uses), all(&below)];
+
+    // when: the deadline passes at each reading in turn, until no list is said to miss anything
+    let mut said = Vec::new();
+    for n in 1..10_000 {
+        let (name, uses, below) = world.lists("b/B0.java", offset, || After::new(n));
+        // then: a list not said to miss anything is the whole one, and a name not known is said to be
+        assert!(
+            name == ListName::Name("A".to_owned()) || name == ListName::Unknown(Unbound::Deadline),
+            "at reading {n}: {name:?}"
+        );
+        for (listed, whole) in [&uses, &below].into_iter().zip(&whole) {
+            if listed.missed == Missed::Nothing {
+                assert_eq!(&all(listed), whole, "at reading {n}");
+            }
+        }
+        said.push((name, uses.missed, below.missed));
+        if (uses.missed, below.missed) == (Missed::Nothing, Missed::Nothing) {
+            break;
+        }
+    }
+    assert_eq!(whole.each_ref().map(BTreeSet::len), [120, 40]);
+    let unbound = Missed::Unbound(Unbound::Deadline);
+    let late = ListName::Unknown(Unbound::Deadline);
+    assert!(said.contains(&(late, unbound, unbound)), "{said:?}");
+    for missed in [Missed::Deadline, Missed::Nothing] {
+        assert!(said.iter().any(|(_, uses, _)| *uses == missed), "{said:?}");
+        assert!(said.iter().any(|(.., below)| *below == missed), "{said:?}");
+    }
+}
+
+#[test]
 fn should_keep_a_site_possible_saying_why_when_the_deadline_cuts_its_proof() {
     // given: `a.A` and the uses of it `b.B` imports, which the syntax-tree resolver proves
     use super::implementations::{After, CUT_PROOF};

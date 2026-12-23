@@ -112,6 +112,7 @@ impl World {
                         col: u32::try_from(column).unwrap(),
                         position_encoding: PositionEncoding::Utf16,
                         clamp: false,
+                        whole: false,
                     },
                     exact_only: false,
                     include_declaration: false,

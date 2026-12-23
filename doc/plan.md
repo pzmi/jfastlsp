@@ -331,13 +331,31 @@ labelled interface); it maps the envelope onto plain LSP 3.17:
   spelled out, the rest counted; the status line's, when all of one sort, are `as above`. On a view that
   is not watched, or cannot hold a cookie, unseen changes last: no later answer can settle them. A reason may name
   no module, path or class that hover does not show already: before M3 every view is one module.
-- **A limit of the carrier:** a references list can miss sites with nothing said. A candidate
-  whose file is not read before the 2 s deadline, or has moved on since the pin, cannot be
-  located and is left out; the envelope says so (`complete=false`, `deadline` or a stale module),
-  but the LSP result has no place for it and `jfl lsp` sends no notice. Hover is a query of its
-  own that counts other files' candidates from the index, unread, so it can say `complete` for
-  the same declaration. A list shorter than hover's counts is therefore not whole (the plugin's
-  skill says so); LSP-09 is to say it in the carrier.
+- **A list known to be short is an error, not a list** (LSP-09; a short list that looks whole is worse).
+  The LSP result has no place for what it misses, so `jfl lsp` asks for the whole list and the
+  daemon refuses while a hit may be missing. While the worktree is being indexed, references wait
+  for the files that write the target's name, which are found by a scan and indexed first, and
+  implementations for every file; the session asks again until its 8 s are nearly up, then answers
+  `ServerCancelled` (-32802) with how many files are left and "ask again". A file that changed while the
+  list was made is waited for the same way. Where asking again would not help it says so at once and to
+  search the text (`RequestFailed`, -32803): the file asked about cannot be indexed (not UTF-8), the type
+  whose implementations are asked is not declared in the indexed sources and none is found by its name, or, with every file indexed, the
+  hits' files could not be read within the 2 s deadline. Proofs that ran out of time refuse nothing: their
+  hits are `possible`. A list waits without holding up the session's other requests, each of which waits for
+  one list at most, also on a settled view; when the client leaves, the lists that wait are given up. A daemon
+  of an older build (before protocol 1.4), which every upgrade meets, cannot say whether a list is whole: one it does
+  not call complete is refused with `RequestFailed`, saying to end that daemon. The CLI keeps the partial, labelled envelope.
+- **What a list still leaves unsaid:** `possible` hits cut by `referencesLimit` are told only by
+  `window/showMessage` and hover, the first saying also when time ran out before some of them were checked, so that
+  proved uses may be among those cut; more than 20,000 candidates are capped, which hover says; a
+  binding that is not proved yet, because the view is partly indexed or time ran out, makes a hit
+  `possible` that a later list has as `exact`; a use in a file that cannot be indexed (not UTF-8, too large)
+  is missing, which the CLI's reasons and `window/showMessage` say, and hover shows only as a view that stays partly
+  indexed; an
+  import or a local class spelled with Unicode escapes may be missing; implementations of a type declared outside the
+  indexed sources are found by its name, not through another such type. Reasons true of nearly every answer (other languages, implicit uses,
+  generated sources) are hover's alone. A list shorter than hover's counts is not whole (the
+  plugin's skill says so).
 - `textDocument/definition` returns one location, or the bounded overload set.
 - `textDocument/documentSymbol`, `workspace/symbol`, `textDocument/implementation`.
 - The call hierarchy in two parts (DEC-06, ADR 0042): `prepareCallHierarchy` and `incomingCalls` right after M2
@@ -387,12 +405,14 @@ labelled interface); it maps the envelope onto plain LSP 3.17:
 ### 2.7 Deadlines and partial answers
 
 Internal deadlines sit well below the client's `requestTimeout`: 300 ms for definition and hover,
-2 s for references and symbols. At the deadline the daemon returns what it has, with
+2 s for references and symbols. References read every candidate's text before they prove any, so what the deadline
+cuts first is precision, not hits. At the deadline the daemon returns what it has, with
 `complete=false` and `incomplete_because: ["deadline"]`, never a hang. The server may start
 mid-task on the first `.java` touch, so index loading continues in the background after
 `initialize`, and early answers are partial and say so. It also continues while questions keep coming: the
 daemon reads one slice of the view asked about last after a question it answered, but skips it once questions wait for a
-second, down to one slice every two seconds (IDX-56).
+second, down to one slice every two seconds (IDX-56). Over LSP a references or implementation list does not come early
+and partial: it waits, or fails saying so (§2.5, LSP-09).
 
 ---
 
@@ -877,7 +897,7 @@ migrated, when its version changes.
 | `jfl-protocol` | pure | the daemon wire protocol and the `--json` schema: versioned messages, handshake, frame limits (§6.6) |
 | `jfl-application` | application | use cases and queries (def, refs, hover, sym, impls, calls, status, sync), the view registry and generations (§4), the diagnostics coordinator (§3.2), the port traits (§6.4), the language registry (which language a file is, by name; IDX-17) |
 | `jfl-process` | support | the only child-process runner: argv only, cleared environment plus an allowlist, deadline, own process group, bounded output (§6.5) |
-| `jfl-adapter-fs` | adapter | `SourceTree`: scanning with nested-worktree exclusion (`ignore`), reading, stat, watcher hints (`notify`), the mount table (Linux, IDX-22) |
+| `jfl-adapter-fs` | adapter | `SourceTree`: scanning with nested-worktree exclusion (`ignore`), looking for a name (`memchr`), reading, stat, watcher hints (`notify`), the mount table (Linux, IDX-22) |
 | `jfl-adapter-git` | adapter | `RepoProbe`: worktree roots, common directory, `HEAD` and index stat, changed files (the `git` CLI, ADR 0024) |
 | `jfl-adapter-java` | adapter | `SyntaxIndexer` for Java: tree-sitter Java parsing (ADR 0022) into file summaries and syntax diagnostics |
 | `jfl-adapter-classfile` | adapter | `LibraryIndexer`: class files, JARs, `ct.sym` and `jmods` into API summaries (ADR 0023) |
@@ -1420,6 +1440,7 @@ share a language server (§9.2), which makes the shared daemon the part to build
 | `cafebabe`, `zip` | 0.9.0 (then the fix commit, ADR 0023), 9.6.1 | 0BSD, MIT | `jfl-adapter-classfile` | `zip` without default features, `deflate` on |
 | `ristretto_jimage` | =0.35.0 | Apache-2.0 OR MIT | `jfl-adapter-classfile` | `lib/modules`; needs Rust 1.99.1 (FND-10) |
 | `notify`, `ignore` | 9.0.0 (DEP-07), 0.4.35 | CC0-1.0 (its Linux backend `inotify`: ISC, and its `xxhash-rust`: BSL-1.0, per-crate exceptions), Unlicense OR MIT | `jfl-adapter-fs` | `notify` 9 asked for `notify` 8's event kinds; on macOS it caps a process's FSEvents roots (one per view) at a twelfth of the soft `RLIMIT_NOFILE`; `notify-debouncer-mini` not taken (IDX-06, 2026-11-18): its path-keyed map drops the backend's overflow event, its channel is unbounded and it carries `tempfile`; a bounded, coalescing hint queue in `jfl-application` (`hints.rs`) replaces it |
+| `memchr` | 2.8.3 | Unlicense OR MIT | `jfl-adapter-fs` | already in the lock file through `ignore`; finds the unread files that write a name (LSP-09). `grep-searcher` and `grep-regex` (`rg`'s own) not taken: they are not in the tree, and a word's bytes in a buffer already read need neither lines nor a pattern |
 | `mimalloc` | 0.1.52 (libmimalloc-sys 0.1.49, mimalloc v3) | MIT | `jfl-composition`, Linux only | the global allocator, `override` (tree-sitter's C allocates through it) and `no_thp`, no default features; IDX-19 measured it: a cold full index of medium 0.2–0.3 s faster for about 25 MiB more RSS (`doc/bench/README.md`). Linux only: every measurement was made there, and on macOS `override` would replace the default malloc zone untested; macOS opts in after a `macos.yml` run. It stays the allocator on Linux (the owner, 2026-12-21, on IDX-19's numbers) |
 | `rusqlite` (bundled), `fst`, `postcard`, `blake3` | 0.43.0, 0.4.7, 1.2.0, 1.8.9 | MIT, Unlicense OR MIT, MIT OR Apache-2.0, CC0-1.0 OR Apache-2.0 | `jfl-adapter-store` | tier by DEC-03 |
 | `scip` | 0.10.0 | Apache-2.0 | `jfl-oracle`, SEM-08 | pins `protobuf` =3.7.2 exactly |

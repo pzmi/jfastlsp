@@ -27,11 +27,12 @@
 //! - **The link.** One thread owns the daemon proxy ([`Proxy`]) and takes notifications and
 //!   requests from one bounded queue ([`LINK_QUEUE`]) in the order the main loop read them, so a
 //!   request is asked after every change the client sent before it. A request is queued on the
-//!   main loop and its job on the pool waits for the link's answer; the link asks the daemon one
+//!   main loop and holds no thread while it waits: the link hands its job to the pool with the
+//!   daemon's answer ([`Later`]). The link asks the daemon one
 //!   request at a time (the daemon serves them one at a time anyway). A cancel for a request still
 //!   waiting for the link is answered `RequestCancelled` at once and the request is never asked
-//!   (the main loop sets its flag and wakes its job, [`Handler::cancelled`]); one cancelled while
-//!   the daemon works on it is answered `RequestCancelled` when the daemon is done; a cancel after
+//!   (the main loop sets its flag, [`Handler::cancelled`]); one cancelled while
+//!   the daemon works on it is answered at once too; a cancel after
 //!   the answer changes nothing. Pinned by `tests/lsp.rs` (each order forced) and
 //!   `fixtures/lsp/cancel-after-completion.jsonl`. A daemon that dies is reconnected to, or started again, and
 //!   the open documents are sent again before the request (the proxy's reconnect, plan §5.2;
@@ -46,6 +47,16 @@
 //!   queued behind others is answered by its deadline too (theirs come no later). Pinned by
 //!   `lsp::tests::should_answer_server_cancelled_without_asking_when_the_deadline_passed_in_the_queue`
 //!   and `::should_answer_server_cancelled_when_the_call_ended_on_a_held_spawn_lock`.
+//!
+//! - **Whole lists** (LSP-09). A references or implementation result has no place for what it misses, so the
+//!   session asks for the whole list ([`PositionParams::whole`]) and the daemon refuses one it knows to be short,
+//!   in one of two ways. Files that may hold a hit are not indexed yet, or changed meanwhile
+//!   ([`ErrorCode::Indexing`]): the link asks again, in turn with what else comes, until the request's
+//!   deadline ([`link`]); then the client gets `ServerCancelled` saying why and to ask again. Asking again
+//!   would not help ([`ErrorCode::NoList`]: the file asked about cannot be indexed, too many files to read in
+//!   time): `RequestFailed` at once, saying to search the text. A daemon
+//!   older than protocol 1.4 does not know the flag: a list of its that it does not call complete is not
+//!   sent either, and the error says to end that daemon ([`OLDER_DAEMON_LIST`]).
 //!
 //! - **Pushed diagnostics** (LSP-04, plan §2.5, §3.2). A client whose `initialize` declares
 //!   `textDocument.publishDiagnostics` ([`translate::wants_diagnostics`]) gets its open documents'
@@ -86,7 +97,7 @@
 //!   a method answers `MethodNotFound`, which the session turns into `RequestFailed` saying what
 //!   works today ([`OLDER_DAEMON`]).
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
 use std::io;
 use std::num::NonZeroUsize;
@@ -103,7 +114,7 @@ use jfl_adapter_lsp::translate::ReferencesMode;
 use jfl_adapter_lsp::translate::{self, Echo, UriBook};
 use jfl_adapter_lsp::transport::End;
 use jfl_adapter_lsp::{
-    Cancel, Config, Dispatch, Ended, Handler, Job, Notification, Notifier, Reply, Request,
+    Cancel, Config, Dispatch, Ended, Handler, Job, Later, Notification, Notifier, Reply, Request,
     RequestId, serve,
 };
 use jfl_domain::{FileUri, PositionEncoding};
@@ -113,7 +124,7 @@ use jfl_protocol::messages::{
     SymbolsParams, SymbolsResult,
 };
 use jfl_protocol::rpc::{ErrorCode, Outcome};
-use jfl_protocol::{DocumentUri, WireEnvelope};
+use jfl_protocol::{DocumentUri, Version, WireEnvelope};
 
 use super::ProcessLauncher;
 use super::proxy::{Budget, Proxy, ProxyError, Said};
@@ -132,7 +143,8 @@ pub const CALL_BUDGET: Duration = Duration::from_secs(8);
 pub const SERVER_CANCELLED: ErrorCode = ErrorCode::Other(-32802);
 
 /// LSP 3.17's `RequestFailed`: a well-formed request the server cannot serve here (no root for
-/// `workspace/symbol`, or a daemon of an older build without the method).
+/// `workspace/symbol`, a daemon of an older build without the method, or a list that cannot be given whole
+/// however often it is asked for).
 pub const REQUEST_FAILED: ErrorCode = ErrorCode::Other(-32803);
 
 /// What a request is answered when the daemon, of the same major but an older build, does not
@@ -145,6 +157,18 @@ pub const REQUEST_FAILED: ErrorCode = ErrorCode::Other(-32803);
 /// Pinned by: `tests/lsp.rs::should_answer_request_failed_when_an_older_daemon_lacks_the_method`.
 pub const OLDER_DAEMON: &str = "the running jfl daemon is an older build without this method: \
      end its `jfl daemon` process (or wait for its idle exit) and the next request starts this build's";
+
+/// What a references or implementation request is answered when the running daemon is older than
+/// [`WHOLE_SINCE`] and does not call its list complete: it cannot say whether the list misses known hits.
+/// Every upgrade meets this, since a daemon of the same major is not replaced ([`OLDER_DAEMON`]).
+///
+/// Pinned by: `lsp::tests::should_refuse_a_list_that_may_be_short_when_the_daemon_is_older_than_the_flag`.
+pub const OLDER_DAEMON_LIST: &str = "the running jfl daemon is an older build that cannot say whether \
+     this list is whole, so it is not sent: end its `jfl daemon` process (or wait for its idle exit) and \
+     ask again, which starts this build's";
+
+/// The first protocol whose daemon refuses a list it knows to be short ([`PositionParams::whole`]).
+const WHOLE_SINCE: Version = Version { major: 1, minor: 4 };
 
 /// The navigation methods, each asked of the daemon by one `jfl/` method ([`Ask`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -294,63 +318,239 @@ pub enum Item {
         deadline: Instant,
         /// Set by the session's main loop when `$/cancelRequest` names the request.
         cancel: Arc<AtomicBool>,
-        /// The answer's way back to the job.
-        reply: SyncSender<Result<Answer, Failure>>,
+        /// Takes the answer.
+        reply: Back,
     },
+    /// The client sends nothing more: no list that waits is asked for any longer, and each is answered.
+    ///
+    /// Pinned by: `lsp::tests::should_give_up_every_list_that_waits_when_the_client_leaves`.
+    Leave,
+}
+
+/// Takes a request's answer to where it is made a reply.
+pub type Back = Box<dyn FnOnce(Result<Answer, Failure>) + Send>;
+
+/// A request on its way to the daemon.
+struct Asking {
+    ask: Ask,
+    deadline: Instant,
+    cancel: Arc<AtomicBool>,
+    reply: Back,
+    /// Why the daemon could not give the whole list when it was asked last; `None` before.
+    why: Option<String>,
+}
+
+impl Asking {
+    fn left(&self) -> Duration {
+        self.deadline.saturating_duration_since(Instant::now())
+    }
+
+    /// Answers it with what the daemon said last, `then` what comes of it.
+    fn give_up(self, code: ErrorCode, then: &str) {
+        let unasked = || "other lists were made first".to_owned();
+        let why = self.why.unwrap_or_else(unasked);
+        (self.reply)(Err(Failure::new(code, format!("{why}. {then}"))));
+    }
+}
+
+/// The lists that wait (LSP-09): first those not asked for yet because others waited, then those the daemon
+/// could not give whole yet, each in its turn.
+#[derive(Default)]
+struct Lists {
+    waiting: VecDeque<Asking>,
+}
+
+/// The most lists that wait: each holds only its question, and ends by its deadline.
+///
+/// Pinned by: `lsp::tests::should_refuse_a_list_when_too_many_wait`.
+const LISTS: usize = 64;
+
+/// The least time worth asking for a list with: more than the daemon's own 2 s for a list (plan §2.7) and a slice
+/// before it, since a question that outlives its budget costs the connection.
+const AGAIN_WITH: Duration = Duration::from_secs(3);
+
+impl Ask {
+    /// Whether it asks for a list that must be whole.
+    const fn whole(&self) -> bool {
+        match self {
+            Self::Definition(p) | Self::Hover(p) | Self::Implementations(p) => p.whole,
+            Self::References(p) => p.at.whole,
+            Self::DocumentSymbols(_) | Self::Symbols(_) => false,
+        }
+    }
+
+    /// The document asked about; `None` for a worktree's symbols.
+    const fn document(&self) -> Option<&DocumentUri> {
+        match self {
+            Self::Definition(p) | Self::Hover(p) | Self::Implementations(p) => Some(&p.uri),
+            Self::References(p) => Some(&p.at.uri),
+            Self::DocumentSymbols(p) => Some(&p.uri),
+            Self::Symbols(_) => None,
+        }
+    }
 }
 
 /// The link's loop: every item in order, until the session drops its end of the queue; between
 /// items, the daemon's publications handed on ([`Daemon::publish`]), waiting on the queue and the
-/// daemon at once where the daemon can ([`Daemon::idle`]).
+/// daemon at once where the daemon can ([`Daemon::idle`]). Every list waits its turn, and one the
+/// daemon cannot give whole yet comes back last; the first of them is asked for whenever no item
+/// waits, and after each other question. So a question waits for one list at most, however many there
+/// are, and the lists wait for one question each.
+///
+/// Pinned by: `tests/lsp.rs::should_ask_again_and_let_others_by_when_the_daemon_is_still_indexing`
+/// and `::should_answer_a_definition_after_one_list_when_many_lists_wait` (`…_on_a_settled_view`).
 pub fn link<D: Daemon>(items: &Receiver<Item>, daemon: &mut D) {
+    let mut lists = Lists::default();
     loop {
         loop {
             match items.try_recv() {
-                Ok(item) => apply(item, daemon),
+                Ok(item) => {
+                    if apply(item, daemon, &mut lists) {
+                        next_list(daemon, &mut lists);
+                    }
+                }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => return,
             }
         }
         daemon.publish();
-        if !daemon.idle() {
+        if !lists.waiting.is_empty() {
+            next_list(daemon, &mut lists);
+        } else if !daemon.idle() {
             match items.recv() {
-                Ok(item) => apply(item, daemon),
+                Ok(item) => {
+                    apply(item, daemon, &mut lists);
+                }
                 Err(_) => return,
             }
         }
     }
 }
 
-fn apply<D: Daemon>(item: Item, daemon: &mut D) {
+/// Asks for the first of the lists that wait: answered, or last in line. One with too little time left is
+/// answered `ServerCancelled`, saying what it waited for.
+///
+/// Pinned by: `lsp::tests::should_answer_server_cancelled_saying_why_when_no_time_is_left_to_ask_again`
+/// and `lsp::tests::should_not_ask_for_a_list_when_almost_no_time_is_left`.
+fn next_list<D: Daemon>(daemon: &mut D, lists: &mut Lists) {
+    let Some(asking) = lists.waiting.pop_front() else {
+        return;
+    };
+    if asking.cancel.load(Ordering::Acquire) {
+        return;
+    }
+    if asking.left() < AGAIN_WITH {
+        asking.give_up(
+            SERVER_CANCELLED,
+            "No partial list is sent: ask again shortly, or search the text for the name",
+        );
+        return;
+    }
+    put(daemon, asking, lists);
+}
+
+/// Asks the daemon, and hands its answer on; a list that is not whole yet waits to be asked for again.
+fn put<D: Daemon>(daemon: &mut D, asking: Asking, lists: &mut Lists) {
+    let left = asking.left();
+    let answer = if asking.cancel.load(Ordering::Acquire) {
+        Err(Failure::new(
+            ErrorCode::RequestCancelled,
+            "the request was cancelled",
+        ))
+    } else if left.is_zero() {
+        Err(Failure::new(
+            SERVER_CANCELLED,
+            "the request's deadline passed while it waited for the daemon: ask again",
+        ))
+    } else {
+        daemon.ask(asking.ask.clone(), left)
+    };
+    match answer {
+        Err(failure) if failure.code == ErrorCode::Indexing => lists.waiting.push_back(Asking {
+            why: Some(failure.message),
+            ..asking
+        }),
+        Err(failure) if failure.code == ErrorCode::NoList => Asking {
+            why: Some(failure.message),
+            ..asking
+        }
+        .give_up(
+            REQUEST_FAILED,
+            "No partial list is sent: search the text for the name",
+        ),
+        answer => (asking.reply)(answer),
+    }
+}
+
+/// Answers the lists that wait and ask about the document `uri`, whose text is now another: their positions
+/// are the old one's.
+fn outdated(uri: &DocumentUri, lists: &mut Lists) {
+    for asking in std::mem::take(&mut lists.waiting) {
+        let of = asking.ask.document();
+        if of.is_some_and(|of| of.file() == uri.file()) {
+            (asking.reply)(Err(Failure::new(
+                ErrorCode::ContentModified,
+                "the document changed while the worktree was being indexed: ask again",
+            )));
+        } else {
+            lists.waiting.push_back(asking);
+        }
+    }
+}
+
+/// Applies one item; whether it was a question other than a list, after which a list has its turn.
+fn apply<D: Daemon>(item: Item, daemon: &mut D, lists: &mut Lists) -> bool {
     match item {
-        Item::Open(uri, said) => daemon.open(uri, said),
-        Item::Change(uri, said) => daemon.change(uri, said),
-        Item::Close(uri) => daemon.close(&uri),
+        Item::Open(uri, said) => {
+            outdated(&uri, lists);
+            daemon.open(uri, said);
+        }
+        Item::Change(uri, said) => {
+            outdated(&uri, lists);
+            daemon.change(uri, said);
+        }
+        Item::Close(uri) => {
+            outdated(&uri, lists);
+            daemon.close(&uri);
+        }
         Item::Watch(encoding, notifier) => daemon.watch(encoding, notifier),
+        Item::Leave => {
+            for asking in lists.waiting.drain(..) {
+                asking.give_up(SERVER_CANCELLED, "The session is ending");
+            }
+        }
         Item::Ask {
             ask,
             deadline,
             cancel,
             reply,
         } => {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let answer = if cancel.load(Ordering::Acquire) {
-                Err(Failure::new(
-                    ErrorCode::RequestCancelled,
-                    "the request was cancelled",
-                ))
-            } else if left.is_zero() {
-                Err(Failure::new(
-                    SERVER_CANCELLED,
-                    "the request's deadline passed while it waited for the daemon: ask again",
-                ))
-            } else {
-                daemon.ask(ask, left)
+            let asking = Asking {
+                ask,
+                deadline,
+                cancel,
+                reply,
+                why: None,
             };
-            // A job that is gone was cancelled before it ran: nobody waits.
-            let _ = reply.send(answer);
+            if !asking.ask.whole() {
+                put(daemon, asking, lists);
+                return true;
+            }
+            if lists.waiting.len() < LISTS {
+                let asked = |other: &Asking| other.why.is_some();
+                let at = lists.waiting.iter().position(asked);
+                lists
+                    .waiting
+                    .insert(at.unwrap_or(lists.waiting.len()), asking);
+            } else {
+                (asking.reply)(Err(Failure::new(
+                    SERVER_CANCELLED,
+                    "too many lists wait: ask again shortly",
+                )));
+            }
         }
     }
+    false
 }
 
 /// The session's phase, shared with [`exit_code`] once the session is over.
@@ -406,17 +606,13 @@ pub struct Session {
     parted: HashSet<FileUri>,
     book: Arc<UriBook>,
     link: SyncSender<Item>,
-    /// The cancel flag and the answer's way back of each request queued for the link, by id
-    /// (pruned once the link and the job let theirs go).
-    flags: HashMap<RequestId, Waiting>,
+    /// The cancel flag of each request queued for the link, by id (pruned once the link let its go).
+    flags: HashMap<RequestId, Arc<AtomicBool>>,
     /// Rung after every item queued, for a link that waits on the daemon too.
     ringer: Option<Ringer>,
     /// The session's own notifications, once the adapter hands it over.
     notifier: Option<Notifier>,
 }
-
-/// A request queued for the link, as the main loop can still reach it.
-type Waiting = (Arc<AtomicBool>, SyncSender<Result<Answer, Failure>>);
 
 impl std::fmt::Debug for Session {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -489,6 +685,19 @@ impl Session {
             col: position.character,
             position_encoding: self.encoding,
             clamp: true,
+            whole: false,
+        })
+    }
+
+    /// [`Session::at`] for a method whose LSP result has no place for what its list misses (LSP-09).
+    fn whole(
+        &self,
+        uri: &DocumentUri,
+        position: jfl_adapter_lsp::Position,
+    ) -> Result<PositionParams, Reply> {
+        Ok(PositionParams {
+            whole: true,
+            ..self.at(uri, position)?
         })
     }
 
@@ -509,7 +718,7 @@ impl Session {
             Navigation::References => {
                 let (uri, position, include_declaration) = translate::reference_position(params)
                     .ok_or_else(|| invalid("not a text document position"))?;
-                let at = self.at(&uri, position)?;
+                let at = self.whole(&uri, position)?;
                 let ask = Ask::References(ReferencesParams {
                     at,
                     exact_only: initialized.references == ReferencesMode::Exact,
@@ -557,7 +766,7 @@ impl Session {
             }
             Navigation::Implementation => {
                 let (uri, p) = position(params)?;
-                Ok((Ask::Implementations(self.at(&uri, p)?), Some(uri)))
+                Ok((Ask::Implementations(self.whole(&uri, p)?), Some(uri)))
             }
             Navigation::Definition => {
                 let (uri, p) = position(params)?;
@@ -567,7 +776,7 @@ impl Session {
     }
 
     /// A navigation request: asked of the daemon through the link, answered on the pool once the
-    /// link has the daemon's answer ([`answered`]).
+    /// link has the daemon's answer ([`answered`]), and holding no thread until then.
     fn navigate(
         &mut self,
         id: RequestId,
@@ -596,17 +805,46 @@ impl Session {
             Ok(asked) => asked,
             Err(reply) => return Dispatch::Now(reply),
         };
-        let (reply, answer) = sync_channel(1);
         let cancel = Arc::new(AtomicBool::new(false));
-        self.flags
-            .retain(|_, (flag, _)| Arc::strong_count(flag) > 1);
-        self.flags.insert(id, (Arc::clone(&cancel), reply.clone()));
+        self.flags.retain(|_, flag| Arc::strong_count(flag) > 1);
+        self.flags.insert(id, Arc::clone(&cancel));
+        let (later, dispatch) = Later::new();
+        let notifier = self.notifier.clone();
+        let reply: Back = Box::new(move |answer| {
+            later.run(Job::new(move |book: &UriBook, cancelled: &Cancel| {
+                let echo = Echo {
+                    named: named.as_ref(),
+                    opened: Some(book),
+                };
+                match answer {
+                    // A request cancelled meanwhile is answered `RequestCancelled`: no warning about
+                    // a list the client never gets.
+                    Ok(found) => answered(
+                        &found,
+                        carrier,
+                        &echo,
+                        notifier.as_ref().filter(|_| !cancelled.is_cancelled()),
+                    ),
+                    // No name at the position: LSP's "no definition", "no hover", "no references".
+                    Err(failure) if failure.code == ErrorCode::NoSymbol => {
+                        Reply::result(&serde_json::Value::Null)
+                    }
+                    // A daemon of an older build of the same major, still running, without this
+                    // method: the client is told the request failed, never "no such method" for one
+                    // `initialize` offered ([`OLDER_DAEMON`]).
+                    Err(failure) if failure.code == ErrorCode::MethodNotFound => {
+                        Reply::error(REQUEST_FAILED, OLDER_DAEMON)
+                    }
+                    Err(failure) => Reply::error(failure.code, failure.message),
+                }
+            }));
+        });
         let item = Item::Ask {
             ask,
             deadline: Instant::now()
                 .checked_add(CALL_BUDGET)
                 .unwrap_or_else(Instant::now),
-            cancel: Arc::clone(&cancel),
+            cancel,
             reply,
         };
         if !self.send(item) {
@@ -615,36 +853,7 @@ impl Session {
                 "the link to the daemon is gone",
             ));
         }
-        let notifier = self.notifier.clone();
-        Dispatch::Pool(Job::new(move |book: &UriBook, cancelled: &Cancel| {
-            let _held = cancel;
-            let echo = Echo {
-                named: named.as_ref(),
-                opened: Some(book),
-            };
-            match answer.recv() {
-                // A request cancelled meanwhile is answered `RequestCancelled`: no warning about
-                // a list the client never gets.
-                Ok(Ok(found)) => answered(
-                    &found,
-                    carrier,
-                    &echo,
-                    notifier.as_ref().filter(|_| !cancelled.is_cancelled()),
-                ),
-                // No name at the position: LSP's "no definition", "no hover", "no references".
-                Ok(Err(failure)) if failure.code == ErrorCode::NoSymbol => {
-                    Reply::result(&serde_json::Value::Null)
-                }
-                // A daemon of an older build of the same major, still running, without this
-                // method: the client is told the request failed, never "no such method" for one
-                // `initialize` offered ([`OLDER_DAEMON`]).
-                Ok(Err(failure)) if failure.code == ErrorCode::MethodNotFound => {
-                    Reply::error(REQUEST_FAILED, OLDER_DAEMON)
-                }
-                Ok(Err(failure)) => Reply::error(failure.code, failure.message),
-                Err(_) => Reply::error(ErrorCode::InternalError, "the link to the daemon is gone"),
-            }
-        }))
+        dispatch
     }
 
     fn opened(&mut self, params: serde_json::Value) {
@@ -782,14 +991,13 @@ impl Handler for Session {
     }
 
     fn cancelled(&mut self, id: &RequestId) {
-        if let Some((flag, reply)) = self.flags.remove(id) {
+        if let Some(flag) = self.flags.remove(id) {
             flag.store(true, Ordering::Release);
-            // Wakes a job still waiting for the link; a full channel already holds its answer.
-            let _ = reply.try_send(Err(Failure::new(
-                ErrorCode::RequestCancelled,
-                "the request was cancelled",
-            )));
         }
+    }
+
+    fn closing(&mut self) {
+        self.send(Item::Leave);
     }
 
     fn ended(&self) -> bool {
@@ -938,6 +1146,7 @@ impl Daemon for ProxyDaemon {
 
     fn ask(&mut self, ask: Ask, budget: Duration) -> Result<Answer, Failure> {
         let proxy = self.proxy()?;
+        let whole = ask.whole();
         let asked = match ask {
             Ask::Definition(p) => call::<Definition>(proxy, p, budget).map(Answer::Envelope),
             Ask::Hover(p) => call::<Hover>(proxy, p, budget).map(Answer::Hover),
@@ -950,12 +1159,20 @@ impl Daemon for ProxyDaemon {
             }
             Ask::Symbols(p) => call::<Symbols>(proxy, p, budget).map(Answer::Symbols),
         };
-        asked.map_err(|(failure, lost)| {
+        let answer = asked.map_err(|(failure, lost)| {
             if lost {
                 proxy.abandon();
             }
             failure
-        })
+        })?;
+        if whole
+            && let Answer::Envelope(list) = &answer
+            && !list.completeness.complete()
+            && proxy.daemon_protocol() < Some(WHOLE_SINCE)
+        {
+            return Err(Failure::new(REQUEST_FAILED, OLDER_DAEMON_LIST));
+        }
+        Ok(answer)
     }
 
     fn watch(&mut self, encoding: PositionEncoding, notifier: Notifier) {
@@ -1029,7 +1246,7 @@ enum Carrier {
 }
 
 /// The LSP result for the daemon's answer `found`, an envelope carried as `carrier`, locations
-/// echoed through `echo`. A references list the session's `referencesLimit` cut is said with
+/// echoed through `echo`. What a references list lacks ([`translate::references_message`]) is said with
 /// `window/showMessage` through `notifier`, sent before the result (LSP-07); `None` when the
 /// request was cancelled meanwhile.
 fn answered(
@@ -1044,12 +1261,10 @@ fn answered(
         }
         (Answer::Envelope(envelope), Carrier::References(mode, limit)) => {
             let sent = translate::references(envelope, mode, limit, echo);
-            if let (Some(cut), Some(notifier)) = (sent.cut, notifier) {
+            let message = translate::references_message(envelope, sent.cut);
+            if let (Some(message), Some(notifier)) = (message, notifier) {
                 // A session that has ended takes nothing; the result is still the answer.
-                let _ = notifier.notify(
-                    "window/showMessage",
-                    &translate::references_cut_message(cut),
-                );
+                let _ = notifier.notify("window/showMessage", &message);
             }
             Reply::result(&sent.locations)
         }
@@ -1250,6 +1465,15 @@ mod tests {
         );
     }
 
+    /// A request's way back, and where its answer comes.
+    fn back() -> (Back, Receiver<Result<Answer, Failure>>) {
+        let (reply, answer) = sync_channel(1);
+        let reply = Box::new(move |answer| {
+            let _ = reply.send(answer);
+        });
+        (reply, answer)
+    }
+
     /// A daemon that counts the definitions it is asked and answers each with an error.
     struct Counting(u32);
 
@@ -1273,10 +1497,11 @@ mod tests {
             col: 0,
             position_encoding: PositionEncoding::Utf16,
             clamp: true,
+            whole: false,
         };
         let mut answers = Vec::new();
         for deadline in [Instant::now(), Instant::now() + CALL_BUDGET] {
-            let (reply, answer) = sync_channel(1);
+            let (reply, answer) = back();
             items
                 .send(Item::Ask {
                     ask: Ask::Definition(params.clone()),
@@ -1300,6 +1525,214 @@ mod tests {
             .collect();
         assert_eq!(codes, [SERVER_CANCELLED, ErrorCode::NoSymbol]);
         assert_eq!(daemon.0, 1);
+    }
+
+    /// A daemon still indexing, which counts what it is asked.
+    struct Indexing(u32);
+
+    impl Daemon for Indexing {
+        fn open(&mut self, _: DocumentUri, _: Said) {}
+        fn change(&mut self, _: DocumentUri, _: Said) {}
+        fn close(&mut self, _: &DocumentUri) {}
+        fn ask(&mut self, _: Ask, _: Duration) -> Result<Answer, Failure> {
+            self.0 = self.0.saturating_add(1);
+            Err(Failure::new(
+                ErrorCode::Indexing,
+                "9 files are not read yet",
+            ))
+        }
+    }
+
+    /// A list asked for with `left` until its deadline, and where its answer comes.
+    fn list(left: Duration) -> (Item, Receiver<Result<Answer, Failure>>) {
+        let (reply, answer) = back();
+        let item = Item::Ask {
+            ask: Ask::Implementations(PositionParams {
+                uri: DocumentUri::parse("file:///w/A.java").unwrap(),
+                line: 0,
+                col: 0,
+                position_encoding: PositionEncoding::Utf16,
+                clamp: true,
+                whole: true,
+            }),
+            deadline: Instant::now().checked_add(left).unwrap(),
+            cancel: Arc::new(AtomicBool::new(false)),
+            reply,
+        };
+        (item, answer)
+    }
+
+    #[test]
+    fn should_give_up_every_list_that_waits_when_the_client_leaves() {
+        // given: a list refused once, and one not asked for yet
+        let mut daemon = Indexing(0);
+        let mut lists = Lists::default();
+        let (first, first_answer) = list(CALL_BUDGET);
+        let (second, second_answer) = list(CALL_BUDGET);
+        apply(first, &mut daemon, &mut lists);
+        next_list(&mut daemon, &mut lists);
+        apply(second, &mut daemon, &mut lists);
+        let before = daemon.0;
+
+        // when
+        apply(Item::Leave, &mut daemon, &mut lists);
+
+        // then: both are answered at once, and the daemon is asked for neither
+        assert_eq!((before, daemon.0, lists.waiting.len()), (1, 1, 0));
+        for (answer, why) in [
+            (first_answer, "9 files are not read yet"),
+            (second_answer, "other lists were made first"),
+        ] {
+            let failure = answer.try_recv().unwrap().unwrap_err();
+            assert_eq!(failure.code, SERVER_CANCELLED);
+            assert_eq!(failure.message, format!("{why}. The session is ending"));
+        }
+    }
+
+    #[test]
+    fn should_refuse_a_list_when_too_many_wait() {
+        // given: as many lists as may wait
+        let mut daemon = Indexing(0);
+        let mut lists = Lists::default();
+        let mut answers = Vec::new();
+        for _ in 0..LISTS {
+            let (item, answer) = list(CALL_BUDGET);
+            apply(item, &mut daemon, &mut lists);
+            answers.push(answer);
+        }
+
+        // when
+        let (item, answer) = list(CALL_BUDGET);
+        apply(item, &mut daemon, &mut lists);
+
+        // then: that one alone is answered
+        let failure = answer.try_recv().unwrap().unwrap_err();
+        assert_eq!(failure.code, SERVER_CANCELLED);
+        assert_eq!((lists.waiting.len(), daemon.0), (LISTS, 0));
+        assert!(answers.iter().all(|a| a.try_recv().is_err()));
+    }
+
+    #[test]
+    fn should_answer_server_cancelled_saying_why_when_no_time_is_left_to_ask_again() {
+        // given: a list the daemon refused, with less time left than another answer may take
+        let (item, answer) = list(CALL_BUDGET);
+        let mut daemon = Indexing(0);
+        let mut lists = Lists::default();
+        apply(item, &mut daemon, &mut lists);
+        next_list(&mut daemon, &mut lists);
+        let waited = lists.waiting.len();
+        for asking in &mut lists.waiting {
+            asking.deadline = Instant::now();
+        }
+
+        // when
+        next_list(&mut daemon, &mut lists);
+
+        // then
+        let failure = answer.try_recv().unwrap().unwrap_err();
+        assert_eq!((waited, lists.waiting.len(), daemon.0), (1, 0, 1));
+        assert_eq!(failure.code, SERVER_CANCELLED);
+        assert!(failure.message.starts_with("9 files are not read yet. "));
+    }
+
+    #[test]
+    fn should_not_ask_for_a_list_when_almost_no_time_is_left() {
+        // given: a list that waited behind others for nearly all its time
+        let (item, answer) = list(AGAIN_WITH);
+        let mut daemon = Indexing(0);
+        let mut lists = Lists::default();
+        apply(item, &mut daemon, &mut lists);
+
+        // when
+        next_list(&mut daemon, &mut lists);
+
+        // then: the daemon, which would cost the connection, is not asked
+        let failure = answer.try_recv().unwrap().unwrap_err();
+        assert_eq!((lists.waiting.len(), daemon.0), (0, 0));
+        assert_eq!(failure.code, SERVER_CANCELLED);
+        assert!(failure.message.starts_with("other lists were made first. "));
+    }
+
+    /// A daemon of `protocol` on the socket of `state` for one connection, which answers every request after
+    /// the handshake with the next of `answers`.
+    fn older_daemon(
+        state: &StateDir,
+        protocol: Version,
+        answers: Vec<serde_json::Value>,
+    ) -> thread::JoinHandle<()> {
+        use jfl_adapter_ipc::{Accepted, Incoming, Listener};
+        let runtime = super::super::ports::runtime().unwrap();
+        let socket = SocketPath::of_state(state).unwrap();
+        let entered = runtime.enter();
+        let listener = Listener::bind(&socket, jfl_adapter_ipc::current_uid()).unwrap();
+        drop(entered);
+        let hello = serde_json::json!({"protocol": protocol,
+            "server": {"version": "0.0.1", "pid": 1}});
+        thread::spawn(move || {
+            runtime.block_on(async {
+                let Accepted::Peer(mut reader, mut writer) = listener.accept().await.unwrap()
+                else {
+                    panic!("refused");
+                };
+                for answer in std::iter::once(hello).chain(answers) {
+                    let Incoming::Call(call) = reader.next().await else {
+                        panic!("not a request");
+                    };
+                    let answer = super::super::service::result_body(call.id, &answer);
+                    writer.send(&answer).await.unwrap();
+                }
+            });
+        })
+    }
+
+    #[test]
+    fn should_refuse_a_list_that_may_be_short_when_the_daemon_is_older_than_the_flag() {
+        // given: daemons of the protocol before the flag and of the flag's, with a list each that is not
+        // complete, and then one that is
+        let scratch = jfl_testkit::fixtures::ScratchDir::new(&std::env::temp_dir(), "jfl-older");
+        let scratch = scratch.unwrap();
+        let answer = |complete: bool| {
+            let because = if complete {
+                vec![]
+            } else {
+                vec!["module : partly indexed"]
+            };
+            serde_json::json!({"schema_version": {"major": 1, "minor": 0}, "position_encoding": "utf-16",
+                "query": null, "view": {"worktree": "file:///w", "head": null, "generation": 1},
+                "target": null, "exact": [], "possible": [], "complete": complete,
+                "incomplete_because": because, "freshness": {"synced_at": null, "pending_events": 0}})
+        };
+        let before = Version {
+            minor: WHOLE_SINCE.minor.checked_sub(1).unwrap(),
+            ..WHOLE_SINCE
+        };
+
+        // when: both lists are asked of each
+        let asked = [before, WHOLE_SINCE].map(|protocol| {
+            let dir = scratch.path().join(protocol.minor.to_string());
+            let state = StateDir::open(&dir).unwrap();
+            let served = older_daemon(&state, protocol, vec![answer(false), answer(true)]);
+            let config = LspConfig {
+                state_dir: dir,
+                idle: None,
+            };
+            let mut daemon = ProxyDaemon::new(config, Path::new("/nonexistent"), "older");
+            let codes = [(); 2].map(|()| {
+                let (Item::Ask { ask, .. }, _) = list(CALL_BUDGET) else {
+                    panic!("not a question");
+                };
+                daemon
+                    .ask(ask, CALL_BUDGET)
+                    .map(|_| ())
+                    .map_err(|failure| (failure.code, failure.message))
+            });
+            served.join().unwrap();
+            codes
+        });
+
+        // then: the older one's list is refused, saying what to do, unless it is complete
+        let refused = Err((REQUEST_FAILED, OLDER_DAEMON_LIST.to_owned()));
+        assert_eq!(asked, [[refused, Ok(())], [Ok(()), Ok(())]]);
     }
 
     fn ended(input: End) -> Ended {

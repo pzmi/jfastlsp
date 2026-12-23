@@ -517,6 +517,106 @@ fn should_say_a_file_is_stale_when_it_changed_after_the_pin() {
 }
 
 #[test]
+fn should_say_a_file_with_an_implementation_is_stale_when_it_changed_after_the_pin() {
+    // given
+    use jfl_application::queries::Missed;
+    let mut world = World::new(vec![
+        (
+            "a/A.java".to_owned(),
+            b"package a;\n\npublic interface A {}\n".to_vec(),
+        ),
+        (
+            "a/B.java".to_owned(),
+            b"package a;\n\nclass B implements A {}\n".to_vec(),
+        ),
+    ]);
+    let offset = u32::try_from(world.text("a/A.java").find("A {").unwrap()).unwrap();
+    let moved = b"// moved\npackage a;\n\nclass B implements A {}\n";
+
+    // when: the file is rewritten after the request pinned its generation, with all the time there is
+    let (_, _, below) = world.lists_after(
+        "a/A.java",
+        offset,
+        || After::new(usize::MAX),
+        |tree| tree.write("m/a/B.java", moved).unwrap(),
+    );
+
+    // then
+    assert_eq!(below.missed, Missed::Stale(1));
+    assert!(below.envelope.possible().is_empty());
+}
+
+#[test]
+fn should_list_every_implementation_before_it_proves_one_when_the_deadline_is_near() {
+    // given: more subtypes of `a.A` than are read at once, and a file of more local ones than are read
+    // between two readings of the deadline
+    use jfl_application::queries::Missed;
+    let mut files = vec![file("a/A.java", "package a;\n\npublic interface A {}\n")];
+    for n in 0..40 {
+        let text = format!("package b;\n\nimport a.A;\n\nclass B{n} implements A {{}}\n");
+        files.push((format!("b/B{n}.java"), text.into_bytes()));
+    }
+    let locals: String = (0..70)
+        .map(|n| format!("        class L{n} implements A {{}}\n"))
+        .collect();
+    let host = format!(
+        "package c;\n\nimport a.A;\n\nclass Host {{\n    void m() {{\n{locals}    }}\n}}\n"
+    );
+    files.push(("c/Host.java".to_owned(), host.into_bytes()));
+    let mut world = World::new(files);
+    let offset = u32::try_from(world.text("a/A.java").find("A {").unwrap()).unwrap();
+    let mut listed = |n| {
+        let (_, _, found) = world.lists("a/A.java", offset, || After::new(n));
+        let envelope = found.envelope;
+        let sizes = (envelope.exact().len(), envelope.possible().len());
+        (found.missed, sizes)
+    };
+    let whole = listed(usize::MAX);
+
+    // when: the deadline passes at each reading in turn, until nothing is missed
+    let first = (1..10_000)
+        .map(&mut listed)
+        .find(|(missed, _)| *missed == Missed::Nothing);
+
+    // then: every one is listed, and not one was proved yet
+    assert_eq!(whole, (Missed::Nothing, (40, 70)));
+    assert_eq!(first, Some((Missed::Nothing, (0, 110))));
+}
+
+#[test]
+fn should_list_what_writes_its_name_as_possible_when_the_type_is_declared_outside_the_index() {
+    // given: a type that names `Comparator`, one below it, an anonymous one; and `Closeable`, which nothing
+    // implements
+    use jfl_application::queries::Missed;
+    let mut world = World::new(vec![
+        file(
+            "a/Task.java",
+            "package a;\n\nimport java.io.Closeable;\nimport java.util.Comparator;\n\nabstract class Task implements Comparator<Task> {\n    Closeable open;\n    Comparator<Task> by = new Comparator<>() {};\n}\n",
+        ),
+        file("a/Sub.java", "package a;\n\nclass Sub extends Task {}\n"),
+    ]);
+    let at = |world: &World<_>, name: &str| {
+        u32::try_from(world.text("a/Task.java").find(name).unwrap()).unwrap()
+    };
+    let (comparator, closeable) = (at(&world, "Comparator<"), at(&world, "Closeable open"));
+    let unlimited = || After::new(usize::MAX);
+
+    // when
+    let (_, _, below) = world.lists("a/Task.java", comparator, unlimited);
+    let (_, _, none) = world.lists("a/Task.java", closeable, unlimited);
+
+    // then: possible ones and why the list may lack some; and never an empty list that looks whole
+    let envelope = below.envelope;
+    assert_eq!(below.missed, Missed::Nothing);
+    assert_eq!((envelope.exact().len(), envelope.possible().len()), (0, 3));
+    assert_eq!(
+        envelope.incomplete_because(),
+        [jfl_domain::IncompleteReason::TargetUnresolved]
+    );
+    assert_eq!(none.missed, Missed::NotDeclared);
+}
+
+#[test]
 fn should_say_capped_when_more_subtypes_creations_or_local_classes_match_than_the_limit() {
     // given: four named subtypes of `Shape`; then three anonymous ones and no named one; then a
     // local class with two local classes below it

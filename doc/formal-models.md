@@ -311,6 +311,10 @@ the testkit's fakes, and `tests/views_machine.rs` runs the registry against a re
     each such order is among its runs, and it claims no liveness of views. The liveness it does claim, that a
     waiting proxy is served (`daemon.qnt`'s `EventuallyServed`), takes each daemon move as finite and fair: a step is one
     slice, run to its end, and at most one comes between two frames.
+  - **Which files a slice takes** (LSP-09): those that write a name asked about go first. `reconcilePart` takes any
+    subset of the dirty files that holds what a waiting request needs, so the order is not the model's. A list refused
+    because such files are unread is a request answered and finished as any other: its pin is let go, and asking
+    again is a new request.
   - **A rescan during the settle** (IDX-09e): it delivers the deferred files the settle has not
     yet delivered and leaves every one of them the listing admits and no waiting request needs
     (`reconcileStart`'s `leave`), so it lists, stats and reads what changed elsewhere, and the

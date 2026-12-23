@@ -37,6 +37,42 @@ fn should_refuse_a_fifo_without_blocking_when_it_is_read_or_stated() {
 }
 
 #[test]
+fn should_leave_out_the_files_that_do_not_write_a_name_when_it_is_looked_for() {
+    // given
+    let scratch = Scratch::new("may-write");
+    let root = scratch.path().join("root");
+    let files: [(&str, &[u8], bool); 7] = [
+        ("Money.java", b"class Money {}", true),
+        ("After.java", b"class After { MyMoney n; Money m; }", true),
+        ("Escaped.java", b"class Escaped { Mon\\u0065y m; }", true),
+        (
+            "Longer.java",
+            b"class Longer { Moneys m; MyMoney n; }",
+            false,
+        ),
+        (
+            "Dollar.java",
+            b"class Dollar { $Money m; Money_ n; }",
+            false,
+        ),
+        ("Other.java", b"class Other {}", false),
+        ("Empty.java", b"", false),
+    ];
+    let mut paths = Vec::new();
+    for (path, bytes, _) in files {
+        write(&root, path, bytes).unwrap();
+        paths.push(RelPath::new(path).unwrap());
+    }
+    let adapter = FsSourceTree::new(InlinePool, FsConfig::default());
+
+    // when
+    let may = block_on(adapter.may_write(&uri(&root), paths, "Money", 1024));
+
+    // then
+    assert_eq!(may, files.map(|(_, _, may)| may));
+}
+
+#[test]
 fn should_pass_over_a_fifo_without_blocking_when_it_is_prefetched() {
     // given
     let scratch = Scratch::new("fifo-prefetch");

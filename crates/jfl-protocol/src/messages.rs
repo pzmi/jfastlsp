@@ -326,6 +326,18 @@ pub struct PositionParams {
     /// Pinned by: `tests/compat.rs::should_read_clamp_as_false_when_it_is_absent_and_write_it_only_when_true`.
     #[serde(default, skip_serializing_if = "core::ops::Not::not")]
     pub clamp: bool,
+    /// Answer references and implementations only with a list no hit is known to be missing from, else
+    /// with an error that says why: [`ErrorCode::Indexing`](crate::rpc::ErrorCode::Indexing) while files
+    /// that may hold a hit are not indexed yet or changed after the pin,
+    /// [`ErrorCode::NoList`](crate::rpc::ErrorCode::NoList) when asking again would not help (the file asked
+    /// about cannot be indexed, the hits' files take too long to read). For a carrier whose list has no place for the
+    /// envelope's completeness (`jfl lsp`); other methods ignore it. Additive (protocol 1.4, LSP-09):
+    /// written only when `true`, `false` when absent; a daemon that does not know it sends the partial
+    /// envelope, which says so itself.
+    ///
+    /// Pinned by: `tests/compat.rs::should_read_whole_as_false_when_it_is_absent_and_write_it_only_when_true`.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub whole: bool,
 }
 
 /// `jfl/references` params.

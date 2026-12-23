@@ -6,7 +6,9 @@
 //!   a request. A request is either answered on the spot ([`Dispatch::Now`], for what needs no
 //!   work: an unknown method, `initialize`), or handed to the pool with a snapshot of the state
 //!   taken at that moment ([`Dispatch::Pool`]): a later notification never changes what an earlier
-//!   request sees.
+//!   request sees. One that waits for something else first ([`Dispatch::Later`]: another thread's
+//!   answer) is handed to the pool only once that is there ([`Later::run`]): it holds no thread
+//!   meanwhile, so however many wait, a request that need not is run at once.
 //! - **The pool** is a fixed number of threads behind a bounded queue: a full queue stops the main
 //!   loop, which stops reading, so a client that floods requests is slowed, never buffered without
 //!   bound.
@@ -16,8 +18,9 @@
 //!   flag is set when its job returns is answered `RequestCancelled` (-32800) instead of its result.
 //!   A cancel that arrives after the answer was sent, or names an id never seen, is ignored.
 //! - **Every request is answered exactly once**: by its reply, `RequestCancelled` (a request
-//!   cancelled while queued never starts), `MethodNotFound`, or `InternalError` when the handler,
-//!   the snapshot or the job panics. A request that reuses an id still in flight is answered
+//!   cancelled while queued never starts, one that waits for its [`Later`] is answered at once),
+//!   `MethodNotFound`, or `InternalError` when the handler, the snapshot or the job panics, or every
+//!   [`Later`] of the request is dropped unused. A request that reuses an id still in flight is answered
 //!   `InvalidRequest` with a null id, so the client's pending request under that id is not settled
 //!   by it.
 //! - **A panic in the handler does not end or hang the session.** `request`, `snapshot` and
@@ -32,7 +35,8 @@
 //!   thread that keeps its notifier can never keep the session from ending.
 //! - **The handler may end the session** ([`Handler::ended`], LSP's `exit`, plan §2.5): checked
 //!   after each notification; the loop then stops reading, and [`serve`] returns once every job
-//!   finished and every reply was written, with [`End::Exit`].
+//!   finished and every reply was written, with [`End::Exit`]. However the input ends, the handler is
+//!   told ([`Handler::closing`]), so it can give up what the session's end need not wait for.
 //!
 //! The pool and the writer are scoped threads: [`serve`] returns only after every job finished and
 //! every reply was written. The reader is not: it blocks in `read`, which nothing can interrupt
@@ -47,7 +51,7 @@ use std::num::NonZeroUsize;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::thread;
 
 use jfl_protocol::frame::{DEFAULT_MAX_FRAME_LEN, Oversized};
@@ -135,6 +139,12 @@ pub trait Handler {
     fn ended(&self) -> bool {
         false
     }
+
+    /// No message will be read any more, whatever ended the input: told once, on the main loop, before
+    /// [`serve`] waits for the requests in flight. Ignored by default.
+    ///
+    /// Pinned by: `tests/server.rs::should_tell_the_handler_when_the_input_has_ended`.
+    fn closing(&mut self) {}
 }
 
 /// What becomes of a request.
@@ -143,6 +153,8 @@ pub enum Dispatch<S> {
     Now(Reply),
     /// Run on the pool against a snapshot taken now.
     Pool(Job<S>),
+    /// Run on the pool against a snapshot taken now, once its [`Later`] hands the work over.
+    Later(Parking<S>),
     /// No such method: answered `MethodNotFound` (-32601).
     MethodNotFound,
 }
@@ -158,6 +170,81 @@ impl<S> Job<S> {
     pub fn new(work: impl FnOnce(&S, &Cancel) -> Reply + Send + 'static) -> Self {
         Self(Box::new(work))
     }
+}
+
+/// The way a request answered by [`Dispatch::Later`] gets its work, from any thread: it holds no thread
+/// until then. Once every clone is dropped with no work handed over, the request is answered
+/// `InternalError`.
+///
+/// Pinned by: `tests/server.rs::should_run_a_quick_request_when_more_wait_than_there_are_workers`
+/// and `::should_answer_internal_error_when_every_later_is_dropped_unused`.
+pub struct Later<S>(Arc<Hold<S>>);
+
+impl<S> Clone for Later<S> {
+    fn clone(&self) -> Self {
+        Self(Arc::clone(&self.0))
+    }
+}
+
+impl<S> Later<S> {
+    /// A request's two ends: what hands the work over, and what the handler returns.
+    #[must_use]
+    pub fn new() -> (Self, Dispatch<S>) {
+        let slot = Arc::new(Mutex::new(Slot::Empty));
+        let later = Self(Arc::new(Hold(Arc::clone(&slot))));
+        (later, Dispatch::Later(Parking(slot)))
+    }
+
+    /// Hands the request's work to the pool; does nothing when it has some already or was cancelled.
+    /// Waits while the pool's queue is full.
+    pub fn run(&self, job: Job<S>) {
+        fill(&self.0.0, job);
+    }
+}
+
+/// The main loop's end of a [`Later`].
+pub struct Parking<S>(Arc<Mutex<Slot<S>>>);
+
+/// What the clones of a [`Later`] share: the last one dropped fills the slot if none did.
+struct Hold<S>(Arc<Mutex<Slot<S>>>);
+
+impl<S> Drop for Hold<S> {
+    fn drop(&mut self) {
+        fill(&self.0, Job(Box::new(|_, _| failed())));
+    }
+}
+
+/// Where a request that waits for its work is.
+enum Slot<S> {
+    /// Neither the main loop nor the work has come.
+    Empty,
+    /// The work came first.
+    Ready(Job<S>),
+    /// The main loop came first.
+    Parked(Waiter<S>),
+    /// Handed to the pool.
+    Done,
+}
+
+/// Puts the work where its request waits, once.
+fn fill<S>(slot: &Mutex<Slot<S>>, job: Job<S>) {
+    let waiter = {
+        let mut slot = lock(slot);
+        match std::mem::replace(&mut *slot, Slot::Done) {
+            Slot::Empty => {
+                *slot = Slot::Ready(job);
+                return;
+            }
+            Slot::Ready(first) => {
+                *slot = Slot::Ready(first);
+                return;
+            }
+            Slot::Parked(waiter) => waiter,
+            Slot::Done => return,
+        }
+    };
+    // The slot is let go: nothing holds it while the pool's queue is waited for.
+    waiter.queue(job);
 }
 
 /// A request's cancel flag, set by `$/cancelRequest` while it is in flight.
@@ -269,7 +356,7 @@ where
     // live outside the scope; the main loop holds the queue's only sender.
     let (job_tx, job_rx) = sync_channel::<Work<H::Snapshot>>(config.queue);
     let job_rx = Mutex::new(job_rx);
-    let in_flight = Mutex::new(HashMap::<RequestId, Cancel>::new());
+    let in_flight: Book<H::Snapshot> = Mutex::new(HashMap::new());
     let max_frame_len = config.max_frame_len;
 
     thread::scope(|scope| {
@@ -306,6 +393,7 @@ where
             Ok(_detached) => main.run(in_rx),
             Err(err) => End::Read(err.kind()),
         };
+        main.closing();
         drop(main);
         // The writer ends once every sender is gone: the handler's notifier must not keep it.
         notifier.close();
@@ -322,11 +410,49 @@ struct Work<S> {
     job: Job<S>,
 }
 
+/// A request that is to be handed to the pool, with the way there.
+struct Waiter<S> {
+    id: RequestId,
+    snapshot: Arc<S>,
+    cancel: Cancel,
+    jobs: SyncSender<Work<S>>,
+}
+
+impl<S> Waiter<S> {
+    fn queue(self, job: Job<S>) {
+        let Self {
+            id,
+            snapshot,
+            cancel,
+            jobs,
+        } = self;
+        let work = Work {
+            id,
+            snapshot,
+            cancel,
+            job,
+        };
+        // The workers live as long as any sender, this one included, so the queue is never closed
+        // under it.
+        let _ = jobs.send(work);
+    }
+}
+
+/// The requests not answered yet, by id.
+type Book<S> = Mutex<HashMap<RequestId, InFlight<S>>>;
+
+/// A request not answered yet, as a cancel reaches it.
+struct InFlight<S> {
+    cancel: Cancel,
+    /// Where it waits for its work, for a [`Dispatch::Later`]; gone once every [`Later`] is.
+    slot: Option<Weak<Mutex<Slot<S>>>>,
+}
+
 struct MainLoop<'a, H: Handler> {
     handler: &'a mut H,
     out: SyncSender<Outgoing>,
     jobs: SyncSender<Work<H::Snapshot>>,
-    in_flight: &'a Mutex<HashMap<RequestId, Cancel>>,
+    in_flight: &'a Book<H::Snapshot>,
 }
 
 #[derive(Deserialize)]
@@ -374,6 +500,11 @@ impl<H: Handler> MainLoop<'_, H> {
         End::Read(io::ErrorKind::BrokenPipe)
     }
 
+    fn closing(&mut self) {
+        let handler = &mut *self.handler;
+        let _ = panic::catch_unwind(AssertUnwindSafe(|| handler.closing()));
+    }
+
     fn request(&mut self, request: Request) {
         let id = request.id.clone();
         if lock(self.in_flight).contains_key(&id) {
@@ -397,35 +528,71 @@ impl<H: Handler> MainLoop<'_, H> {
                 self.send(reply.into_outgoing(id));
             }
             Dispatch::Pool(job) => {
-                let handler = &*self.handler;
-                let Ok(snapshot) = panic::catch_unwind(AssertUnwindSafe(|| handler.snapshot()))
-                else {
-                    self.send(failed().into_outgoing(id));
+                if let Some(waiter) = self.waiter(id, None) {
+                    waiter.queue(job);
+                }
+            }
+            Dispatch::Later(Parking(slot)) => {
+                let Some(waiter) = self.waiter(id, Some(Arc::downgrade(&slot))) else {
                     return;
                 };
-                // Only this loop inserts, and it checked above, so the id is free.
-                let cancel = Cancel::default();
-                lock(self.in_flight).insert(id.clone(), cancel.clone());
-                let work = Work {
-                    id,
-                    snapshot,
-                    cancel,
-                    job,
+                let ready = {
+                    let mut slot = lock(&slot);
+                    match std::mem::replace(&mut *slot, Slot::Done) {
+                        Slot::Ready(job) => job,
+                        // Only this loop parks, and each slot is dispatched once.
+                        Slot::Empty | Slot::Parked(_) | Slot::Done => {
+                            *slot = Slot::Parked(waiter);
+                            return;
+                        }
+                    }
                 };
-                // The workers live as long as this loop, so the queue is never closed under it.
-                let _ = self.jobs.send(work);
+                waiter.queue(ready);
             }
         }
+    }
+
+    /// Request `id` in the book, on its way to the pool; `None` when it was answered instead, its
+    /// snapshot failing.
+    fn waiter(
+        &self,
+        id: RequestId,
+        slot: Option<Weak<Mutex<Slot<H::Snapshot>>>>,
+    ) -> Option<Waiter<H::Snapshot>> {
+        let handler = &*self.handler;
+        let Ok(snapshot) = panic::catch_unwind(AssertUnwindSafe(|| handler.snapshot())) else {
+            self.send(failed().into_outgoing(id));
+            return None;
+        };
+        // Only this loop inserts, and it checked before the dispatch, so the id is free.
+        let cancel = Cancel::default();
+        let entry = InFlight {
+            cancel: cancel.clone(),
+            slot,
+        };
+        lock(self.in_flight).insert(id.clone(), entry);
+        Some(Waiter {
+            id,
+            snapshot,
+            cancel,
+            jobs: self.jobs.clone(),
+        })
     }
 
     fn notification(&mut self, notification: Notification) {
         if notification.method == "$/cancelRequest" {
             if let Ok(CancelParams { id }) = serde_json::from_value(notification.params) {
-                let found = lock(self.in_flight).get(&id).cloned();
-                if let Some(cancel) = found {
+                let found = lock(self.in_flight)
+                    .get(&id)
+                    .map(|request| (request.cancel.clone(), request.slot.clone()));
+                if let Some((cancel, slot)) = found {
                     cancel.set();
                     let handler = &mut *self.handler;
                     let _ = panic::catch_unwind(AssertUnwindSafe(|| handler.cancelled(&id)));
+                    // One that still waits for its work is answered now: a worker answers for it.
+                    if let Some(slot) = slot.and_then(|slot| slot.upgrade()) {
+                        fill(&slot, Job(Box::new(|_, _| failed())));
+                    }
                 }
             }
             return;
@@ -467,11 +634,7 @@ fn read_all<R: Read>(input: R, max_frame_len: usize, incoming: &SyncSender<Incom
     }
 }
 
-fn work<S>(
-    jobs: &Mutex<Receiver<Work<S>>>,
-    in_flight: &Mutex<HashMap<RequestId, Cancel>>,
-    out: &SyncSender<Outgoing>,
-) {
+fn work<S>(jobs: &Mutex<Receiver<Work<S>>>, in_flight: &Book<S>, out: &SyncSender<Outgoing>) {
     loop {
         let next = lock(jobs).recv();
         let Ok(Work {

@@ -27,4 +27,6 @@ pub mod transport;
 /// An LSP position as the client sends it.
 pub use gen_lsp_types::Position;
 pub use lsp_server::{Notification, Request, RequestId};
-pub use server::{Cancel, Config, Dispatch, Ended, Handler, Job, Notifier, Reply, serve};
+pub use server::{
+    Cancel, Config, Dispatch, Ended, Handler, Job, Later, Notifier, Parking, Reply, serve,
+};

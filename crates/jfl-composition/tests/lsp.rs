@@ -30,10 +30,12 @@ mod given {
         Change(String, i32, String),
         Close(String),
         Definition(u32, u32),
+        /// Its line, and whether the list must be whole.
+        References(u32, bool),
     }
 
-    /// A daemon that reports each call on `heard` and answers each definition with what the test
-    /// sends on `answers` (waiting for it); every other method it answers `MethodNotFound`, as a
+    /// A daemon that reports each call on `heard` and answers each definition and references with what the
+    /// test sends on `answers` (waiting for it); every other method it answers `MethodNotFound`, as a
     /// daemon of an older build does.
     pub(crate) struct StandIn {
         heard: SyncSender<Heard>,
@@ -62,13 +64,17 @@ mod given {
         }
 
         fn ask(&mut self, ask: Ask, _budget: std::time::Duration) -> Result<Answer, Failure> {
-            let Ask::Definition(params) = ask else {
-                return Err(Failure {
-                    code: jfl_protocol::rpc::ErrorCode::MethodNotFound,
-                    message: "the stand-in answers definitions only".to_owned(),
-                });
+            let heard = match ask {
+                Ask::Definition(at) => Heard::Definition(at.line, at.col),
+                Ask::References(asked) => Heard::References(asked.at.line, asked.at.whole),
+                _ => {
+                    return Err(Failure {
+                        code: jfl_protocol::rpc::ErrorCode::MethodNotFound,
+                        message: "the stand-in answers definitions and references only".to_owned(),
+                    });
+                }
             };
-            let _ = self.heard.send(Heard::Definition(params.line, params.col));
+            let _ = self.heard.send(heard);
             self.answers
                 .lock()
                 .unwrap()
@@ -132,6 +138,12 @@ mod given {
         pub(crate) fn definition(&mut self, id: u32, line: u32, character: u32) {
             self.send(&json!({"jsonrpc": "2.0", "id": id, "method": "textDocument/definition",
                 "params": {"textDocument": {"uri": MAIN}, "position": {"line": line, "character": character}}}));
+        }
+
+        pub(crate) fn references(&mut self, id: u32, line: u32) {
+            self.send(&json!({"jsonrpc": "2.0", "id": id, "method": "textDocument/references",
+                "params": {"textDocument": {"uri": MAIN}, "position": {"line": line, "character": 0},
+                    "context": {"includeDeclaration": false}}}));
         }
 
         pub(crate) fn cancel(&mut self, id: u32) {
@@ -214,6 +226,7 @@ mod given {
 
 use given::{Client, Heard, MAIN, envelope};
 use jfl_composition::daemon::lsp::Failure;
+use jfl_protocol::rpc::ErrorCode;
 use serde_json::json;
 
 #[test]
@@ -281,6 +294,170 @@ fn should_answer_at_once_and_never_ask_the_daemon_when_a_queued_request_is_cance
     );
     client.barrier("after-close");
     assert_eq!(client.heard.recv().unwrap(), Heard::Close(MAIN.to_owned()));
+    client.finish();
+}
+
+/// The daemon's refusal of a list whose files are not all indexed.
+#[cfg(test)]
+fn indexing() -> Result<jfl_protocol::WireEnvelope, Failure> {
+    Err(Failure {
+        code: ErrorCode::Indexing,
+        message: "still being indexed".to_owned(),
+    })
+}
+
+#[test]
+fn should_ask_again_and_let_others_by_when_the_daemon_is_still_indexing() {
+    // given: references refused twice, and a definition that comes while they are asked again
+    let mut client = Client::start();
+    client.references(1, 7);
+    let first = client.heard.recv().unwrap();
+    client.answers.send(indexing()).unwrap();
+    let second = client.heard.recv().unwrap();
+    client.definition(2, 3, 5);
+    client.barrier("asked");
+
+    // when
+    client.answers.send(indexing()).unwrap();
+    let third = client.heard.recv().unwrap();
+    client.answers.send(Ok(envelope())).unwrap();
+    let definition = client.answer(&json!(2));
+    let fourth = client.heard.recv().unwrap();
+    client.answers.send(Ok(envelope())).unwrap();
+    let references = client.answer(&json!(1));
+
+    // then: the definition went before the third time, and the client saw no refusal
+    let asked = Heard::References(7, true);
+    assert_eq!(
+        [first, second, third, fourth],
+        [asked.clone(), asked.clone(), Heard::Definition(3, 5), asked]
+    );
+    assert!(definition["result"].is_array(), "{definition}");
+    assert_eq!(references["result"][0]["range"]["start"]["line"], 3);
+    client.finish();
+}
+
+#[test]
+fn should_answer_a_definition_after_one_list_when_many_lists_wait() {
+    // given: 25 lists, more than the session has threads and its pool has room for, the first refused
+    let mut client = Client::start();
+    client.references(0, 0);
+    let first = client.heard.recv().unwrap();
+    for id in 1..25 {
+        client.references(id, id);
+    }
+    client.definition(100, 3, 5);
+    client.barrier("asked");
+
+    // when: the list with the daemon is refused, and what comes next is answered
+    client.answers.send(indexing()).unwrap();
+    let second = client.heard.recv().unwrap();
+    client.answers.send(Ok(envelope())).unwrap();
+    let definition = client.answer(&json!(100));
+    let mut asked = Vec::new();
+    for _ in 0..25 {
+        asked.push(client.heard.recv().unwrap());
+        client.answers.send(Ok(envelope())).unwrap();
+    }
+    let answers: Vec<bool> = (0..25)
+        .map(|id| client.answer(&json!(id))["result"].is_array())
+        .collect();
+
+    // then: the definition waited for one list alone; then each list not asked for yet had its turn before
+    // the one refused, and each was answered
+    assert_eq!(first, Heard::References(0, true));
+    assert_eq!(second, Heard::Definition(3, 5));
+    assert!(definition["result"].is_array(), "{definition}");
+    let lines = (1..25).chain([0]);
+    let want: Vec<Heard> = lines.map(|line| Heard::References(line, true)).collect();
+    assert_eq!(asked, want);
+    assert_eq!(answers, [true; 25]);
+    client.finish();
+}
+
+#[test]
+fn should_answer_a_definition_after_one_list_when_many_lists_wait_on_a_settled_view() {
+    // given: 25 lists, none of which the daemon refuses
+    let mut client = Client::start();
+    client.references(0, 0);
+    let first = client.heard.recv().unwrap();
+    for id in 1..25 {
+        client.references(id, id);
+    }
+    client.definition(100, 3, 5);
+    client.barrier("asked");
+
+    // when: the list with the daemon is answered
+    client.answers.send(Ok(envelope())).unwrap();
+    let second = client.heard.recv().unwrap();
+    for _ in 0..25 {
+        client.answers.send(Ok(envelope())).unwrap();
+    }
+    let definition = client.answer(&json!(100));
+    let answers: Vec<bool> = (0..25)
+        .map(|id| client.answer(&json!(id))["result"].is_array())
+        .collect();
+
+    // then
+    assert_eq!(first, Heard::References(0, true));
+    assert_eq!(second, Heard::Definition(3, 5));
+    assert!(definition["result"].is_array(), "{definition}");
+    assert_eq!(answers, [true; 25]);
+    client.finish();
+}
+
+#[test]
+fn should_say_to_search_the_text_at_once_when_asking_again_would_not_help() {
+    // given
+    let mut client = Client::start();
+    client.references(1, 7);
+    assert_eq!(client.heard.recv().unwrap(), Heard::References(7, true));
+
+    // when
+    let refusal = Failure {
+        code: ErrorCode::NoList,
+        message: "too many files".to_owned(),
+    };
+    client.answers.send(Err(refusal)).unwrap();
+    let answer = client.answer(&json!(1));
+
+    // then: asked once
+    assert_eq!(answer["error"]["code"], -32803, "{answer}");
+    assert_eq!(
+        answer["error"]["message"],
+        "too many files. No partial list is sent: search the text for the name"
+    );
+    client.barrier("after");
+    assert!(client.heard.try_recv().is_err());
+    client.finish();
+}
+
+#[test]
+fn should_answer_content_modified_when_the_document_changes_while_a_list_is_waited_for() {
+    // given: references on an open document, refused once
+    let mut client = Client::start();
+    client.notify(
+        "textDocument/didOpen",
+        json!({"textDocument": {"uri": MAIN, "languageId": "java", "version": 1, "text": "class A {}\n"}}),
+    );
+    assert!(matches!(client.heard.recv().unwrap(), Heard::Open(..)));
+    client.references(1, 0);
+    assert_eq!(client.heard.recv().unwrap(), Heard::References(0, true));
+    client.answers.send(indexing()).unwrap();
+    assert_eq!(client.heard.recv().unwrap(), Heard::References(0, true));
+
+    // when: the document changes before the second refusal
+    client.notify(
+        "textDocument/didChange",
+        json!({"textDocument": {"uri": MAIN, "version": 2}, "contentChanges": [{"text": "\nclass A {}\n"}]}),
+    );
+    client.barrier("changed");
+    client.answers.send(indexing()).unwrap();
+    let answer = client.answer(&json!(1));
+
+    // then: the old position is not asked about in the new text
+    assert_eq!(answer["error"]["code"], -32801, "{answer}");
+    assert!(matches!(client.heard.recv().unwrap(), Heard::Change(..)));
     client.finish();
 }
 

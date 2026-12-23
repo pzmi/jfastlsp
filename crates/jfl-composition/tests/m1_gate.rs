@@ -294,6 +294,7 @@ mod given {
             col: u32::try_from(column).unwrap(),
             position_encoding: PositionEncoding::Utf16,
             clamp: false,
+            whole: false,
         }
     }
 }
@@ -859,6 +860,7 @@ fn should_answer_each_golden_or_its_pinned_proof_when_its_query_is_asked_through
                 col: number("col"),
                 position_encoding: PositionEncoding::Utf16,
                 clamp: false,
+                whole: false,
             }
         };
         // when: asked until the view is whole (its first answers may be partial, and say so)

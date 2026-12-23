@@ -131,7 +131,7 @@ fn check_waiting<F: Factory>(
     after_a_failure: Duration,
 ) -> Vec<Violation> {
     let whole_deadline = hint_deadline;
-    let cases: [(&'static str, Run<F>); 34] = [
+    let cases: [(&'static str, Run<F>); 35] = [
         ("lists_java_files_once", Run::Plain(lists_java_files_once)),
         (
             "counts_other_jvm_sources",
@@ -169,6 +169,10 @@ fn check_waiting<F: Factory>(
         (
             "prefetch_is_only_a_hint",
             Run::Plain(prefetch_is_only_a_hint),
+        ),
+        (
+            "misses_no_file_that_may_write_a_name",
+            Run::Plain(misses_no_file_that_may_write_a_name),
         ),
         ("watch_hints_a_write", Run::Hints(watch_hints_a_write)),
         (
@@ -679,6 +683,37 @@ fn prefetch_is_only_a_hint<F: Factory>(factory: &F, _: Duration) -> Result<(), S
             "after a prefetch: missing.java {missing:?}, listing {:?} (was {:?})",
             relisted.files, listed.files
         ));
+    }
+    Ok(())
+}
+
+/// A look for a name (LSP-09) passes over no file that may write it, those it cannot tell of included.
+/// What it leaves out besides is the implementation's: the default leaves out nothing.
+fn misses_no_file_that_may_write_a_name<F: Factory>(
+    factory: &F,
+    _: Duration,
+) -> Result<(), String> {
+    const LIMIT: usize = 64;
+    let long = format!("class Long {{}}{}Money", " ".repeat(LIMIT));
+    let files: [(&str, &[u8]); 5] = [
+        ("Money.java", b"class Money {}"),
+        ("Uses.java", b"class Uses { int a = Money.s; }"),
+        ("End.java", b"class End {} // Money"),
+        ("Escaped.java", b"class Escaped { Mon\\u0065y m; }"),
+        ("Long.java", long.as_bytes()),
+    ];
+    let fx = factory.fixture(ROOMY)?;
+    let mut asked = vec![rel("Missing.java")?];
+    for (path, bytes) in files {
+        fx.write(path, bytes)?;
+        asked.push(rel(path)?);
+    }
+    let got = block_on(
+        fx.tree()
+            .may_write(fx.root(), asked.clone(), "Money", LIMIT),
+    );
+    if got != vec![true; asked.len()] {
+        return Err(format!("`Money` may be in each of {asked:?}: {got:?}"));
     }
     Ok(())
 }
@@ -1701,6 +1736,22 @@ mod tests {
         }
     });
 
+    // Looks for a name as it is written alone, missing one spelled with an escape.
+    broken!(LooksPastEscapes {
+        delegate!(list);
+        delegate!(read);
+        delegate!(stat);
+        delegate!(watch);
+        async fn may_write(&self, root: &FileUri, paths: Vec<RelPath>, name: &str, limit: usize)
+            -> Vec<bool> {
+            let mut may = self.0.may_write(root, paths.clone(), name, limit).await;
+            for (path, may) in paths.iter().zip(&mut may) {
+                *may &= path.as_str() != "Escaped.java";
+            }
+            may
+        }
+    });
+
     /// Tells no directory from the next one at its path.
     struct RootByPath(FakeSourceTree);
 
@@ -2600,6 +2651,18 @@ mod tests {
 
         // then
         assert_eq!(failed, ["prefetch_is_only_a_hint"]);
+    }
+
+    #[test]
+    fn should_fail_misses_no_file_that_may_write_a_name_when_an_escape_is_passed_over() {
+        // given
+        let suite_on_broken = || run::<LooksPastEscapes>();
+
+        // when
+        let failed = suite_on_broken();
+
+        // then
+        assert_eq!(failed, ["misses_no_file_that_may_write_a_name"]);
     }
 
     #[test]

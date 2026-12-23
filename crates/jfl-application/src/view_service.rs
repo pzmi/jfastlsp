@@ -443,6 +443,8 @@ struct Opened<W> {
     tally: (usize, usize),
     /// The files the open left [`Summary::Pending`] and no build has read yet, in order.
     deferred: BTreeSet<RelPath>,
+    /// The names looked for in them ([`ViewService::unread_naming`]), the last one asked about last.
+    searches: Vec<Search>,
     /// Whether the settle has delivered them.
     delivered: bool,
     /// The request that asked about it last ([`RequestId`]'s number), for the settle's order.
@@ -456,6 +458,43 @@ struct Opened<W> {
     /// Whether the next rescan reads every file again, trusting no stat: the directory may be another
     /// than the one the entries were read from, with equal stats ([`ViewService::doubt_the_stats`]).
     reread: bool,
+}
+
+/// How many names a view's deferred files are looked through for at once: one more forgets the name not
+/// asked about for longest, whose look then starts again.
+const SEARCHES: usize = 8;
+
+/// The files one job of a look for a name reads, about 5 ms warm.
+const SEARCH_BATCH: usize = 64;
+
+/// A look for a name in the files a view has not read yet ([`ViewService::unread_naming`]), kept from one
+/// request to the next.
+#[derive(Debug)]
+struct Search {
+    name: String,
+    /// The deferred files not looked at.
+    unseen: BTreeSet<RelPath>,
+    /// Those that may write the name, not indexed yet.
+    found: BTreeSet<RelPath>,
+}
+
+impl<W> Opened<W> {
+    /// The next `count` deferred files to read: those that may write a name asked about, the last one's
+    /// first, then the rest in order.
+    fn next(&self, count: usize) -> Vec<RelPath> {
+        // Nothing asked about is left to find: the order alone, without a set of what was taken.
+        if self.searches.iter().all(|s| s.found.is_empty()) {
+            return self.deferred.iter().take(count).cloned().collect();
+        }
+        let named = self.searches.iter().rev().flat_map(|s| &s.found);
+        let mut taken = BTreeSet::new();
+        named
+            .chain(&self.deferred)
+            .filter(|path| self.deferred.contains(*path) && taken.insert(*path))
+            .take(count)
+            .cloned()
+            .collect()
+    }
 }
 
 /// The look at the open views' roots that is out ([`ViewService::close_gone`]).
@@ -1670,6 +1709,8 @@ where
             let (files, indexed) = counted(opened.tally, opened.scan_gaps);
             opened.counts = (published.generation, files, indexed);
             opened.deferred = deferred_in(published);
+            // Another listing: the files are looked at again.
+            opened.searches.clear();
             opened.unheard.linked = published
                 .index
                 .iter()
@@ -1713,6 +1754,10 @@ where
                     .is_some_and(|e| matches!(e.summary, Some(Summary::Pending)))
                 {
                     opened.deferred.remove(path);
+                    for search in &mut opened.searches {
+                        search.unseen.remove(path);
+                        search.found.remove(path);
+                    }
                 }
             }
             opened.tally = (entries, indexed);
@@ -1830,6 +1875,7 @@ where
                 counts: (Generation(0), 0, 0),
                 tally: (0, 0),
                 deferred: BTreeSet::new(),
+                searches: Vec::new(),
                 delivered: false,
                 asked: 0,
                 unheard,
@@ -2134,6 +2180,14 @@ where
                         .view(root)
                         .is_some_and(|v| v.published.index.contains_key(&path))
                 {
+                    // What a look for a name saw in it may be gone.
+                    if let Some(opened) = self.views.get_mut(root)
+                        && opened.deferred.contains(&path)
+                    {
+                        for search in &mut opened.searches {
+                            search.unseen.insert(path.clone());
+                        }
+                    }
                     self.registry.deliver(Event::File {
                         view: root.clone(),
                         path,
@@ -2857,9 +2911,110 @@ where
         Ok(true)
     }
 
+    /// How many files of `root`'s view that may write `name` are not indexed yet, those not looked at
+    /// included: 0 once every place of the name is in the generation, though the view may still be
+    /// partly indexed (LSP-09). Looks through the files the open deferred ([`SourceTree::may_write`])
+    /// until `deadline`, one batch at least, and goes on where it stopped when asked again. The settle
+    /// reads the files it found first. A file of another JVM language is not looked at but counted: it may
+    /// use a declaration by a name of its own (`url` for `getURL`), and its names are quick to read.
+    ///
+    /// Pinned by: `tests/view_service.rs::should_read_the_files_that_write_the_name_first_when_a_view_is_partly_indexed`
+    /// and `tests/view_service.rs::should_look_at_a_file_again_when_it_changes_before_it_is_indexed`.
+    ///
+    /// Cancellation: a look dropped starts again.
+    pub async fn unread_naming<D: crate::queries::Deadline>(
+        &mut self,
+        root: &FileUri,
+        name: &str,
+        deadline: &D,
+    ) -> usize {
+        let Some(opened) = self.views.get_mut(root) else {
+            return 0;
+        };
+        if opened.deferred.is_empty() {
+            opened.searches.clear();
+            return 0;
+        }
+        let at = opened.searches.iter().position(|s| s.name == name);
+        let mut search = at.map_or_else(
+            || {
+                let other =
+                    |path: &RelPath| crate::source_tree::is_other_source_name(path.file_name());
+                let (found, unseen) = opened.deferred.iter().cloned().partition(other);
+                Search {
+                    name: name.to_owned(),
+                    unseen,
+                    found,
+                }
+            },
+            |at| opened.searches.remove(at),
+        );
+        let width = self.config.parallelism.max(1);
+        let limit = MAX_SOURCE_BYTES.saturating_add(4);
+        while !search.unseen.is_empty() {
+            let mut batches: Vec<Vec<RelPath>> = Vec::new();
+            while batches.len() < width && !search.unseen.is_empty() {
+                let batch = core::iter::from_fn(|| search.unseen.pop_first());
+                batches.push(batch.take(SEARCH_BATCH).collect());
+            }
+            let tree = &self.tree;
+            let looked = bounded(width, batches, |batch| async move {
+                let may = tree.may_write(root, batch.clone(), name, limit).await;
+                batch.into_iter().zip(may)
+            })
+            .await;
+            let named = looked.into_iter().flatten().filter(|(_, may)| *may);
+            search.found.extend(named.map(|(path, _)| path));
+            if deadline.passed() {
+                break;
+            }
+        }
+        let left = search.unseen.len().saturating_add(search.found.len());
+        if let Some(opened) = self.views.get_mut(root) {
+            opened.searches.push(search);
+            if opened.searches.len() > SEARCHES {
+                opened.searches.remove(0);
+            }
+        }
+        left
+    }
+
+    /// How many files of `answer`'s generation that may write `name` cannot be indexed ([`Summary::Gap`]: not
+    /// UTF-8, too large, unreadable), those not looked at before `deadline` included: a use in one is in no
+    /// list, now or later (LSP-09).
+    ///
+    /// Pinned by: `tests/view_service.rs::should_count_the_files_that_cannot_be_indexed_when_they_may_write_the_name`.
+    ///
+    /// Cancellation: reads only.
+    pub async fn unindexable_naming<D: crate::queries::Deadline>(
+        &self,
+        answer: &Answer,
+        name: &str,
+        deadline: &D,
+    ) -> usize {
+        let gaps = answer.generation.index.iter();
+        let gaps = gaps.filter(|(_, e)| matches!(e.summary, Some(Summary::Gap)));
+        let mut unseen: Vec<RelPath> = gaps.map(|(path, _)| path.clone()).collect();
+        let limit = MAX_SOURCE_BYTES.saturating_add(4);
+        let mut naming = 0_usize;
+        while !unseen.is_empty() && !deadline.passed() {
+            let batch = unseen.split_off(unseen.len().saturating_sub(SEARCH_BATCH));
+            let may = self.tree.may_write(&answer.view, batch, name, limit).await;
+            naming = naming.saturating_add(may.into_iter().filter(|may| *may).count());
+        }
+        naming.saturating_add(unseen.len())
+    }
+
+    /// How many files of `root`'s view the open left to the settle and no step has read yet.
+    #[must_use]
+    pub fn unread(&self, root: &FileUri) -> usize {
+        self.views.get(root).map_or(0, |o| o.deferred.len())
+    }
+
     /// One slice of the settle (IDX-09d): reads at most `slice` of the files an open left
     /// [`Summary::Pending`], in the view asked about last of those that have one (IDX-56: who waits
-    /// for a view is served before who left it), as one build of file events (the
+    /// for a view is served before who left it), those that may write a name asked about first
+    /// ([`ViewService::unread_naming`]), as one build of file events (the
     /// model's `deliver` for every deferred file, then `reconcilePart`, `summarise` and
     /// `publish`), and publishes it. Whether a deferred file remains in any view. The daemon
     /// calls it once a request that opened a view has its answer, one slice per step between
@@ -2893,16 +3048,10 @@ where
             } else {
                 opened.deferred.iter().cloned().collect()
             };
-            let take: BTreeSet<RelPath> =
-                opened.deferred.iter().take(slice.max(1)).cloned().collect();
             // This slice's files and the next one's are prefetched: the disk reads ahead of the
             // parse, and the next slice's first reads find their files on the way (IDX-19).
-            let ahead: Vec<RelPath> = opened
-                .deferred
-                .iter()
-                .take(slice.max(1).saturating_mul(2))
-                .cloned()
-                .collect();
+            let ahead = opened.next(slice.max(1).saturating_mul(2));
+            let take: BTreeSet<RelPath> = ahead.iter().take(slice.max(1)).cloned().collect();
             let dirty = self.registry.view(&root).map(|v| &v.dirty);
             let missing: Vec<RelPath> = take
                 .iter()
