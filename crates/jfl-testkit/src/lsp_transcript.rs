@@ -404,6 +404,18 @@ impl Live {
         found.ok_or_else(|| fail("no message"))
     }
 
+    /// The server's messages that are there and were not taken yet, without waiting: for a test that drives
+    /// several sessions at once.
+    pub fn arrived(&mut self) -> Vec<Value> {
+        let bytes = fs::read(&self.output).unwrap_or_default();
+        let new: Vec<Value> = complete_frames(&bytes)
+            .into_iter()
+            .skip(self.taken)
+            .collect();
+        self.taken = self.taken.saturating_add(new.len());
+        new
+    }
+
     /// Closes the server's input, then waits at most `deadline` for its exit code.
     pub fn finish(mut self, deadline: Duration) -> Result<Option<i32>, Failure> {
         self.input = None;

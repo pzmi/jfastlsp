@@ -39,6 +39,11 @@ impl Drop for ScratchDir {
     }
 }
 
+/// The text of the file `path`.
+pub fn text_of(path: &Path) -> Result<String, String> {
+    std::fs::read_to_string(path).map_err(|e| format!("reading {}: {e}", path.display()))
+}
+
 /// Every file under `dir`, by its path relative to `dir` (`/`-separated), with its bytes: a
 /// fixture tree to hand [`git::Repo::init`].
 pub fn files_under(dir: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {

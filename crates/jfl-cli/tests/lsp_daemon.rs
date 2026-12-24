@@ -6,6 +6,8 @@
 //! the last one stopped when the test's world is dropped.
 
 #[cfg(test)]
+mod claude_code;
+#[cfg(test)]
 mod support;
 
 #[cfg(test)]

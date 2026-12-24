@@ -316,6 +316,15 @@ way Java has, with packages of the JDK's names, member types of every access and
 (`tools/javac-bindings/LentMethods.java`). A `complete` answer that misses one is wrong. The gate reads a recording of
 fixed seeds and needs no JDK; `just lent-programs` asks others, and `just lent-programs write` records again.
 
+### 7.7 Sessions as Claude Code has them
+
+The levels above ask one session, or the daemon itself. `crates/jfl-cli/tests/claude_code/mod.rs` (LSP-20) runs the real `jfl lsp`, one
+process per session, over one real daemon, with a client that does what Claude Code does; the module says which of it is observed
+and which assumed. One test has two sessions and three worktrees with the same class on other lines, a subagent's among them, edited by shells
+that tell nobody; every definition, hover, list and symbol is held to the disk of the worktree asked about, and hover's count to the list's length. The other
+has five sessions over four worktrees that never stop asking, one of them started when the others are busy: each has every question answered,
+and its whole worktree within 100 of its own answers. That is a count, never a time.
+
 ---
 
 ## 8. Fuzzing

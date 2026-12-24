@@ -161,6 +161,7 @@ CLI carrier), **SEM-07** (M4),
 | LSP-17 | `workspace/symbol` searches the worktree last asked about (the first field test, 2026-12-23) | LSP-06 | standard | S |  | any |
 | LSP-18 | Keep the proofs made for a generation, so a very common name's list settles (LSP-09's review) | LSP-09 | deep | M |  | any |
 | LSP-19 | What a client sees of every reason an answer may be short (the first field test, 2026-12-23) | LSP-09, LSP-17 | standard | S |  | any |
+| LSP-20 | Replay sessions as Claude Code has them, many and busy among them (the first field test, 2026-12-23) | LSP-14, LSP-16, LSP-17, IDX-56 | standard | S |  | any |
 | LSP-21 | Say when symbols, an outline or implementations are not whole (LSP-19's table) | LSP-19 | deep | M |  | any |
 | LSP-06 | M1 gate suite and the blocking bench gate | BENCH-04, LSP-03, LSP-04, LSP-05, LSP-07, LSP-11, IDX-19, IDX-21, IDX-22, IDX-30, IDX-32, IDX-41, IDX-42, IDX-43 | deep | M | ⛳ | — |
 | PREC-01 | A likely definition over LSP (ADR 0045) | LSP-06 | deep | S |  | PREC-02, IDX-23 |
@@ -6145,6 +6146,27 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
     declarations (`tests/definitions/references.rs::should_say_syntax_errors_of_symbols_when_a_file_that_does_not_parse_lost_one`)
 - **As built:** the reasons that reach no client though they matter are marked `Gap` in the table and are LSP-21's.
 - **Impact:** symbols are no longer called complete in a view with a file that does not parse.
+
+#### LSP-20: Replay sessions as Claude Code has them
+- **Depends on:** LSP-14, LSP-16, LSP-17, IDX-56. **Model:** standard. **Size:** S. **Parallel with:** any.
+- **Cites:** plan §2.3 to §2.5, §4.1, §4.4, §5.1; ver §7.5, §7.7.
+- **Why:** the first field test, 2026-12-23, found faults that every test had passed, because the tests asked as no real client does.
+- **What Claude Code does.** Observed: it opens a file with its text when it first asks about it, says nothing of a shell's edits, asks at positions
+  of the disk's text, and asks one session about files of other worktrees. Reported (plan §5.1): one `jfl lsp` per subagent. Assumed: it never closes a file, sends no
+  `workspace/didChangeWatchedFiles`, asks several questions at once, and says its own edit by `didChange` with the whole text and `didSave`
+  after the disk has it. Its public documentation (read 2026-12-24) says nothing of these notifications.
+- **Reuse considered:** `Live` and the worlds of `lsp_daemon.rs`. No new dependency.
+- **Accept:**
+  - [x] sessions over several worktrees, a subagent's file in another worktree than the root, shell edits, a daemon killed after one:
+    `crates/jfl-cli/tests/claude_code/mod.rs::should_answer_each_agent_from_the_disk_of_the_worktree_it_asks_about_when_only_shells_edit`;
+    red without LSP-14's, LSP-16's or LSP-17's fix
+  - [x] clients that never stop asking, a cold start among them, each answered and each with a whole worktree within a count of its own answers:
+    `…::daemon_or_jvm::should_answer_every_agent_and_index_every_worktree_when_none_of_them_stops_asking`; red without IDX-56's step after a question
+- **Not caught here:** IDX-56's order of views (the one asked about last first). By path instead, each worktree still becomes whole within the count;
+  `crates/jfl-application/tests/view_service.rs::should_read_a_slice_of_the_view_asked_about_last_when_two_have_deferred_files` pins it.
+- **Known limits, not tested as faults:** the first list of a very common name (LSP-18), and first questions that pass their deadline at nine new
+  worktrees of a large repository.
+- **Impact:** tests only.
 
 #### LSP-21: Say when symbols, an outline or implementations are not whole
 - **Depends on:** LSP-19. **Model:** deep. **Size:** M. **Parallel with:** any.
