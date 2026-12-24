@@ -21,8 +21,8 @@ use gen_lsp_types::{
     TextDocumentContentChangeEvent, TextDocumentPositionParams, Uri,
 };
 use jfl_domain::{
-    ByteOffset, DEADLINE_CUT_PROOF, FileUri, LineIndex, NAMED_IN_UNINDEXABLE, PositionEncoding,
-    PositionError, SymbolId, UriError,
+    ByteOffset, DEADLINE_CUT_PROOF, FileUri, LineIndex, NAMED_IN_UNINDEXABLE, NOT_SEARCHED_YET,
+    PositionEncoding, PositionError, RESULTS_CAPPED, SYMBOLS_UNADDRESSED, SymbolId, UriError,
 };
 use jfl_protocol::DocumentUri;
 use jfl_protocol::envelope::{
@@ -355,12 +355,50 @@ pub fn references_message(envelope: &WireEnvelope, cut: Option<ReferencesCut>) -
     if let Some(files) = because.iter().find(|r| r.contains(NAMED_IN_UNINDEXABLE)) {
         parts.push(format!("may lack uses: {files}"));
     }
+    warning("textDocument/references", &parts)
+}
+
+/// The warning that `method`'s list lacks what `parts` say; `None` with no part.
+fn warning(method: &str, parts: &[String]) -> Option<Value> {
     (!parts.is_empty()).then(|| {
         serde_json::json!({
             "type": WARNING,
-            "message": format!("jfl: textDocument/references {}", parts.join("; it ")),
+            "message": format!("jfl: {method} {}", parts.join("; it ")),
         })
     })
+}
+
+/// Those of the reasons `because` an answer is incomplete that hold one of `words`, as the parts of a
+/// [`warning`].
+fn lacking(because: &[String], words: &[&str]) -> Vec<String> {
+    let said = |reason: &&String| words.iter().any(|w| reason.contains(w));
+    let because = because.iter().filter(said);
+    because.map(|r| format!("is not whole: {r}")).collect()
+}
+
+/// The `window/showMessage` params that say a `textDocument/implementation` list was cut at the most candidates a
+/// query looks at (LSP-21): hover counts references alone, so nothing else says it. As
+/// [`references_message`] otherwise.
+///
+/// Pinned by: `translate::tests::should_say_what_symbols_and_implementations_lack_when_they_were_cut`.
+#[must_use]
+pub fn implementation_message(envelope: &WireEnvelope) -> Option<Value> {
+    let because = envelope.completeness.incomplete_because();
+    let parts = lacking(because, &[RESULTS_CAPPED]);
+    warning("textDocument/implementation", &parts)
+}
+
+/// The `window/showMessage` params that say what the symbols of a `workspace/symbol` lack (LSP-21): more matched
+/// than are listed, files are not read yet, or declarations have no identity to list them by. Files that do not
+/// parse or are in another language are not said: a repository that has some has them at every search, and an empty
+/// answer that one of them may prove wrong is an error instead. As [`references_message`] otherwise.
+///
+/// Pinned by: `translate::tests::should_say_what_symbols_and_implementations_lack_when_they_were_cut`.
+#[must_use]
+pub fn symbols_message(result: &SymbolsResult) -> Option<Value> {
+    let because = result.completeness.incomplete_because();
+    let words = [RESULTS_CAPPED, NOT_SEARCHED_YET, SYMBOLS_UNADDRESSED];
+    warning("workspace/symbol", &lacking(because, &words))
 }
 
 /// `textDocument/implementation`'s result for an envelope: `exact` first, then `possible` (plan
@@ -612,6 +650,27 @@ pub fn document_symbols(result: &DocumentSymbolsResult) -> Value {
     )
 }
 
+/// The simple name a `SymbolId`'s text stands for, and what holds it: the enclosing type, or the package of a
+/// top-level type. The text itself when it is none.
+#[must_use]
+pub fn symbol_name(symbol: &str) -> (String, Option<String>) {
+    let Ok(id) = SymbolId::parse(symbol) else {
+        return (symbol.to_owned(), None);
+    };
+    let types: Vec<&str> = id.types().collect();
+    if let Some(member) = id.member() {
+        return (member.name().to_owned(), Some(types.join(".")));
+    }
+    let package: Vec<&str> = id.package().collect();
+    let (last, outer) = types.split_last().unwrap_or((&"", &[]));
+    let container = if outer.is_empty() {
+        (!package.is_empty()).then(|| package.join("."))
+    } else {
+        Some(outer.join("."))
+    };
+    ((*last).to_owned(), container)
+}
+
 /// `workspace/symbol`'s result: LSP's `SymbolInformation[]`, each with its simple name, kind,
 /// location (its URI echoed) and container (the enclosing type, or the package of a top-level
 /// type), best match first as the daemon ranked them.
@@ -625,25 +684,7 @@ pub fn workspace_symbols(result: &SymbolsResult, echo: &Echo<'_>) -> Value {
             .symbols
             .iter()
             .map(|s| {
-                let (name, container) = match SymbolId::parse(&s.symbol) {
-                    Ok(id) => {
-                        let types: Vec<&str> = id.types().collect();
-                        let package: Vec<&str> = id.package().collect();
-                        match id.member() {
-                            Some(member) => (member.name().to_owned(), Some(types.join("."))),
-                            None => {
-                                let (last, outer) = types.split_last().unwrap_or((&"", &[]));
-                                let container = if outer.is_empty() {
-                                    (!package.is_empty()).then(|| package.join("."))
-                                } else {
-                                    Some(outer.join("."))
-                                };
-                                ((*last).to_owned(), container)
-                            }
-                        }
-                    }
-                    Err(_) => (s.symbol.clone(), None),
-                };
+                let (name, container) = symbol_name(&s.symbol);
                 let mut info = serde_json::json!({
                     "name": name,
                     "kind": symbol_kind(s.kind),
@@ -1566,6 +1607,57 @@ mod tests {
             [
                 format!("jfl: textDocument/references {cut}; it {files}"),
                 format!("jfl: textDocument/references {files}"),
+            ]
+        );
+    }
+
+    #[test]
+    fn should_say_what_symbols_and_implementations_lack_when_they_were_cut() {
+        // given: every reason of an answer that was cut, in a repository with files in other languages
+        use jfl_domain::IncompleteReason;
+        let because = [
+            IncompleteReason::NotSearchedYet { files: 9 },
+            IncompleteReason::OtherLanguageSources { files: 3 },
+            IncompleteReason::ResultsCapped { limit: 100 },
+            IncompleteReason::SymbolsUnaddressed { count: 2 },
+            IncompleteReason::SyntaxErrors { files: 4 },
+        ]
+        .map(|reason| format!("\"{reason}\""));
+        let answer = |members: &str, because: &[String]| {
+            let because = because.join(",");
+            format!(
+                r#"{{"schema_version":{{"major":1,"minor":0}},"position_encoding":"utf-16",{VIEW},{members},"complete":false,"incomplete_because":[{because}]}}"#
+            )
+        };
+        let list = r#""query":null,"target":null,"exact":[],"possible":[],"freshness":{"synced_at":null,"pending_events":0}"#;
+        let symbols = |because: &[String]| -> SymbolsResult {
+            serde_json::from_str(&answer(r#""symbols":[]"#, because)).unwrap()
+        };
+        let envelope: WireEnvelope = serde_json::from_str(&answer(list, &because)).unwrap();
+
+        // when
+        let said = [
+            symbols_message(&symbols(&because)),
+            implementation_message(&envelope),
+            symbols_message(&symbols(&because[1..2])),
+        ]
+        .map(|message| message.map(|m| m["message"].as_str().unwrap().to_owned()));
+
+        // then: what every search of that repository has is not said
+        assert_eq!(
+            said,
+            [
+                Some(
+                    "jfl: workspace/symbol is not whole: 9 files not searched yet: the worktree is still being \
+                     indexed; it is not whole: results capped at 100; it is not whole: 2 matching declarations \
+                     have no symbol id and are not listed"
+                        .to_owned()
+                ),
+                Some(
+                    "jfl: textDocument/implementation is not whole: results capped at 100"
+                        .to_owned()
+                ),
+                None
             ]
         );
     }

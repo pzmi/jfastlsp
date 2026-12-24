@@ -323,7 +323,8 @@ process per session, over one real daemon, with a client that does what Claude C
 and which assumed. One test has two sessions and three worktrees with the same class on other lines, a subagent's among them, edited by shells
 that tell nobody; every definition, hover, list and symbol is held to the disk of the worktree asked about, and hover's count to the list's length. The other
 has five sessions over four worktrees that never stop asking, one of them started when the others are busy: each has every question answered,
-and its whole worktree within 100 of its own answers. That is a count, never a time.
+and its whole worktree within 100 of its own answers. That is a count, never a time. The third (LSP-21) asks `workspace/symbol` as the first question in
+worktrees that nobody asked about: the class, or "ask again", and "nothing" only from a worktree read whole.
 
 ---
 

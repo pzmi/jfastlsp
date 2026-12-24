@@ -55,10 +55,13 @@ const OUTLINE: Seen =
 const PUSHED: Seen = Seen::Unsaid("the file's syntax errors are pushed as diagnostics");
 const VIEW: Seen =
     Seen::Unsaid("hover on any name of that worktree says it, as the plugin's skill tells");
-const SYMBOLS: Seen = Seen::Gap("LSP-21: a short list of symbols looks whole");
-const EMPTY_OUTLINE: Seen = Seen::Gap("LSP-21: the outline of a file jfl cannot read is empty");
+const SEARCHED: Seen = Seen::Unsaid(
+    "a search that may lack the very name is not sent (the table of `Missed`); `NotSearchedYet` says the rest",
+);
+const ELSEWHERE: Seen = Seen::Unsaid(
+    "every search of such a repository has it; an empty one is not sent when one of the files may write the name",
+);
 const ESCAPED: Seen = Seen::Gap("plan §2.5, what a list still leaves unsaid: unicode escapes");
-const CAPPED: Seen = Seen::Gap("LSP-21: more than 20,000 implementations are cut");
 
 /// A reason's cells: [`column`] gives each method its own.
 type Row = [Seen; 7];
@@ -99,13 +102,13 @@ rows! { reasons: IncompleteReason => Row;
     R::NoVisibleModules => R::NoVisibleModules,
         [STATUS, COUNTS, STATUS, HOVER, HOVER, OUTLINE, VIEW];
     R::ModuleNotIndexed { .. } => R::ModuleNotIndexed { module: ModuleName::worktree() },
-        [STATUS, REFUSED, REFUSED, HOVER, HOVER, OUTLINE, SYMBOLS];
+        [STATUS, REFUSED, REFUSED, HOVER, HOVER, OUTLINE, SEARCHED];
     R::ModulePartlyIndexed { .. } => R::ModulePartlyIndexed { module: ModuleName::worktree(), indexed: 1, files: 9 },
-        [STATUS, REFUSED, REFUSED, HOVER, HOVER, OUTLINE, SYMBOLS];
+        [STATUS, REFUSED, REFUSED, HOVER, HOVER, OUTLINE, SEARCHED];
     R::ModuleAtOtherGeneration { .. } => R::ModuleAtOtherGeneration { module: ModuleName::worktree(), generation: Generation(7) },
         [STATUS, COUNTS, STATUS, HOVER, HOVER, OUTLINE, VIEW];
     R::ModuleStale { .. } => R::ModuleStale { module: ModuleName::worktree(), stale: 2 },
-        [STATUS, REFUSED, REFUSED, HOVER, HOVER, OUTLINE, SYMBOLS];
+        [STATUS, REFUSED, REFUSED, HOVER, HOVER, OUTLINE, REFUSED];
     R::GeneratedSourcesMissing { .. } => R::GeneratedSourcesMissing { module: ModuleName::worktree(), roots: 1 },
         [STATUS, COUNTS, STATUS, HOVER, HOVER, OUTLINE, VIEW];
     R::GenerationMismatch { .. } => R::GenerationMismatch { computed: Generation(7), view: Generation(1) },
@@ -115,7 +118,7 @@ rows! { reasons: IncompleteReason => Row;
     R::IndexLoading => R::IndexLoading,
         [STATUS, COUNTS, STATUS, HOVER, HOVER, OUTLINE, VIEW];
     R::Deadline => R::Deadline,
-        [STATUS, REFUSED, REFUSED, HOVER, HOVER, NEVER, SYMBOLS];
+        [STATUS, REFUSED, REFUSED, HOVER, HOVER, NEVER, REFUSED];
     R::NotWatched => R::NotWatched,
         [STATUS, COUNTS, STATUS, HOVER, HOVER, OUTLINE, VIEW];
     R::UnheardPathsOverLimit { .. } => R::UnheardPathsOverLimit { paths: 5, largest: UnheardKind::SeveralNames, of_largest: 4, limit: 3 },
@@ -123,11 +126,11 @@ rows! { reasons: IncompleteReason => Row;
     R::WatcherLostEvents => R::WatcherLostEvents,
         [STATUS, COUNTS, STATUS, HOVER, HOVER, OUTLINE, VIEW];
     R::TargetUnresolved => R::TargetUnresolved,
-        [STATUS, REFUSED, REFUSED, HOVER, HOVER, EMPTY_OUTLINE, SYMBOLS];
+        [STATUS, REFUSED, REFUSED, HOVER, HOVER, REFUSED, REFUSED];
     R::TargetNotIndexed => R::TargetNotIndexed,
         [STATUS, STATUS, REFUSED, HOVER, HOVER, NEVER, NEVER];
     R::ResultsCapped { .. } => R::ResultsCapped { limit: 100 },
-        [STATUS, COUNTS, CAPPED, HOVER, HOVER, NEVER, SYMBOLS];
+        [STATUS, COUNTS, MESSAGE, HOVER, HOVER, NEVER, MESSAGE];
     R::ImplicitUses => R::ImplicitUses,
         [NEVER, COUNTS, NEVER, HOVER, HOVER, NEVER, NEVER];
     R::GeneratedSourcesUnknown { .. } => R::GeneratedSourcesUnknown { files: 2 },
@@ -137,15 +140,17 @@ rows! { reasons: IncompleteReason => Row;
     R::PossibleLeftOut { .. } => R::PossibleLeftOut { count: 2 },
         [NEVER, ASKED, NEVER, HOVER, HOVER, NEVER, NEVER];
     R::SyntaxErrors { .. } => R::SyntaxErrors { files: 2 },
-        [STATUS, COUNTS, STATUS, HOVER, HOVER, PUSHED, SYMBOLS];
+        [STATUS, COUNTS, STATUS, HOVER, HOVER, PUSHED, ELSEWHERE];
     R::OtherLanguageSources { .. } => R::OtherLanguageSources { files: 2 },
-        [STATUS, COUNTS, COUNTS, HOVER, HOVER, NEVER, SYMBOLS];
+        [STATUS, COUNTS, COUNTS, HOVER, HOVER, NEVER, ELSEWHERE];
     R::SymbolsUnaddressed { .. } => R::SymbolsUnaddressed { count: 2 },
-        [NEVER, NEVER, NEVER, HOVER, HOVER, NEVER, SYMBOLS];
+        [NEVER, NEVER, NEVER, HOVER, HOVER, NEVER, MESSAGE];
     R::LocalClassesUnfollowed { .. } => R::LocalClassesUnfollowed { files: 2 },
         [NEVER, NEVER, ESCAPED, HOVER, HOVER, NEVER, NEVER];
     R::NamedInUnindexable { .. } => R::NamedInUnindexable { files: 2 },
         [NEVER, MESSAGE, NEVER, HOVER, HOVER, NEVER, NEVER];
+    R::NotSearchedYet { .. } => R::NotSearchedYet { files: 2 },
+        [NEVER, NEVER, NEVER, HOVER, HOVER, NEVER, MESSAGE];
 }
 
 /// What a list's request ends in, for what the list missed.
@@ -170,6 +175,10 @@ rows! { misses: Missed => [End; 2];
     Missed::Unbound(Unbound::NotIndexable) => Missed::Unbound(Unbound::NotIndexable), [End::Never, End::Never];
     Missed::Unbound(Unbound::NoResolver) => Missed::Unbound(Unbound::NoResolver), [End::Never, End::Never];
     Missed::NotDeclared => Missed::NotDeclared, [End::Never, End::Never];
+    Missed::Unindexed => Missed::Unindexed, [End::Again, End::Again];
+    Missed::Unsearched(_) => Missed::Unsearched(2), [End::Never, End::Never];
+    Missed::Unaddressed(_) => Missed::Unaddressed(2), [End::Never, End::Never];
+    Missed::QueryTooLong => Missed::QueryTooLong, [End::Never, End::Never];
 }
 
 const FILE: &str = "file:///w/A.java";
@@ -264,6 +273,7 @@ impl Daemon for Partial {
                 let found = DocumentSymbols {
                     symbols,
                     completeness,
+                    missed: Missed::Nothing,
                     position_encoding,
                 };
                 Answer::DocumentSymbols(document_symbols_result(&found, &view(), &p.uri))
@@ -278,6 +288,7 @@ impl Daemon for Partial {
                     container: None,
                 }],
                 completeness,
+                missed: Missed::Nothing,
                 position_encoding,
             })),
         };
@@ -401,22 +412,48 @@ impl Daemon for Refusing {
     }
 }
 
+/// What the session asks for whole: a list, a search and an outline.
+fn refusable() -> [Ask; 3] {
+    let uri = DocumentUri::parse(FILE).unwrap();
+    let position_encoding = PositionEncoding::Utf16;
+    [
+        Ask::Implementations(PositionParams {
+            uri: uri.clone(),
+            line: 0,
+            col: 6,
+            position_encoding,
+            clamp: true,
+            whole: true,
+        }),
+        Ask::Symbols(
+            SymbolsParams {
+                worktree: uri.clone(),
+                query: "A".to_owned(),
+                kind: None,
+                limit: None,
+                position_encoding,
+                whole: true,
+            },
+            None,
+        ),
+        Ask::DocumentSymbols(DocumentSymbolsParams {
+            uri,
+            position_encoding,
+            whole: true,
+        }),
+    ]
+}
+
 #[test]
 fn should_send_no_list_and_say_what_to_do_when_the_list_missed_hits() {
     // given: every way to miss hits
     for (missed, ends) in misses() {
-        for (unread, want) in [9, 0].into_iter().zip(ends) {
+        let states = [9, 0].into_iter().zip(ends);
+        let asked = states.flat_map(|state| refusable().map(|ask| (state, ask)));
+        for ((unread, want), ask) in asked {
             let (tell, answer) = sync_channel(1);
-            let at = PositionParams {
-                uri: DocumentUri::parse(FILE).unwrap(),
-                line: 0,
-                col: 6,
-                position_encoding: PositionEncoding::Utf16,
-                clamp: true,
-                whole: true,
-            };
             let item = Item::Ask {
-                ask: Ask::Implementations(at),
+                ask,
                 deadline: Instant::now().checked_add(CALL_BUDGET).unwrap(),
                 cancel: Arc::new(AtomicBool::new(false)),
                 reply: Box::new(move |answer| tell.send(answer).unwrap()),

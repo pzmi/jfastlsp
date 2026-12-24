@@ -487,6 +487,15 @@ pub struct SymbolsParams {
     /// The encoding of the answer's ranges.
     #[serde(with = "encoding")]
     pub position_encoding: PositionEncoding,
+    /// Refuse a search that may have missed the name it was asked for, with the codes of
+    /// [`PositionParams::whole`]: files not read yet may declare it, time ran out, or nothing was found and
+    /// files that are not searched may declare it. One that found the very name is answered, saying what
+    /// else it lacks. Additive (protocol 1.5, LSP-21): written only when `true`, `false` when absent; a
+    /// daemon that does not know it sends what it found, which says whether that is complete.
+    ///
+    /// Pinned by: `tests/compat.rs::should_read_a_search_s_whole_as_false_when_it_is_absent_and_write_it_only_when_true`.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub whole: bool,
 }
 
 /// A declaration's kind on the wire: the kinds of the languages indexed today, which is Java's.
@@ -580,6 +589,12 @@ pub struct DocumentSymbolsParams {
     /// The encoding of the answer's ranges.
     #[serde(with = "encoding")]
     pub position_encoding: PositionEncoding,
+    /// Refuse the outline of a document that was not read, instead of an empty one, with the codes of
+    /// [`PositionParams::whole`]. Additive (protocol 1.5, LSP-21), as [`SymbolsParams::whole`].
+    ///
+    /// Pinned by: `tests/compat.rs::should_read_a_search_s_whole_as_false_when_it_is_absent_and_write_it_only_when_true`.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub whole: bool,
 }
 
 /// One declaration of a document, as `jfl/documentSymbols` lists it.

@@ -131,7 +131,8 @@ E0's to show (LSP-06's rerun).
 | an error in place of a list says whether to ask again or to search the text | `crates/jfl-composition/tests/lsp.rs::should_say_to_search_the_text_at_once_when_asking_again_would_not_help`; `lsp::tests::should_answer_server_cancelled_saying_why_when_no_time_is_left_to_ask_again` |
 | `partly indexed` that lasts: files no list has | plan §2.5, "What a list still leaves unsaid" (LSP-09) |
 | a list shorter than the counts is not whole | plan §2.5, "A limit of the carrier" (LSP-09) |
-| implementations: proven first, and nothing says whether the list is whole | `fixtures/lsp/implementation.jsonl`; `translate::implementation` sends no notice (LSP-08, LSP-09) |
+| implementations: proven first, and nothing the agent reads says that the list was cut | `fixtures/lsp/implementation.jsonl`; `translate::implementation_message` is a `window/showMessage` (LSP-08, LSP-21) |
+| a symbol search: an error is not "none", a hit in a new worktree may have a namesake not found yet, 100 at most | `views::tests::should_never_send_an_empty_search_of_a_view_not_wholly_read_when_whole_is_asked`, `::should_refuse_an_empty_search_only_when_a_file_not_searched_writes_the_name` (LSP-21) |
 | without the `LSP` tool, grep | the tools reference: the tool stays inactive in cloud sessions |
 | an empty or failed answer is not proof of no usages | plan §2.5: LSP's list carries no completeness (`translate::references`) |
 
@@ -214,6 +215,8 @@ and the plugin does not load. `referencesMode` and `referencesLimit` live inside
 | Does the LSP tool truncate a `findReferences` result before the agent reads it, and at what size? | **Not documented.** The tools reference describes the LSP tool's operations but no size limit for its results; the documented limits are the Bash tool's (about 30,000 characters inline, then a file and a 2,000-character preview). This environment's Claude Code persisted another tool's 90.7 KB result to a file with a 2,000-character preview, so a generic large-result path exists; whether the LSP tool takes it, and at what size, is unknown. | The tools reference (read 2026-12-21); one observation of another tool in this sandbox. **Owner-side check below.** |
 | In what form does the agent read the list? | Probably text grouped by file, not LSP's JSON: the 2.1.353 binary holds the strings of a `findReferences` formatter (`Found 1 reference:`, `references across`, a filter for locations with no URI). The bytes `doc/bench/README.md` reports are LSP's JSON and so an upper bound on what the agent pays. | Static reading of the strings in the installed Claude Code 2.1.353 binary; not run. **Owner-side check below.** |
 | Is `window/showMessage` shown to the agent or the user? | **Probably not.** The 2.1.353 binary contains `textDocument/references`, `publishDiagnostics` and `initializationOptions` but no `window/showMessage` (nor `window/logMessage`) string, which suggests no handler: a JSON-RPC client drops a notification it has none for. jfl therefore also says a cut in hover's counts, which the agent does read. | Static reading of the binary's strings; not run. **Owner-side check below.** |
+| Does the agent read an error's message? | **Yes, for `hover`**: the first field test (2026-12-23) has the words of one. That it does for `workspaceSymbol`, `documentSymbol` and `goToImplementation` too is **assumed**: they are operations of the same tool. | Observed once, for one operation, with 2.1.357. **Owner-side check below.** |
+| Does the client ask again by itself after `ServerCancelled` (-32802)? | **Assumed not.** LSP 3.17 lets a client do so; no documentation of Claude Code's says it does. So the message itself says to ask again or to search the text. | Not checked. |
 
 ### Owner-side check (needs a real Claude Code session)
 
@@ -231,7 +234,9 @@ owner's machine, with the LSP plugin (LSP-05) on the small corpus (junit-framewo
 3. Ask for hover on the same declaration and confirm the counts line carries
    "(textDocument/references may cut them: it sends all it proves exact, and at most 25
    possible, nearest first: referencesLimit)".
-4. Write the three answers into the table above, with the Claude Code version, and tick LSP-07's
+4. In a worktree made a moment before, ask `workspaceSymbol` for a name that no file has, in a large repository. Record
+   whether the agent reads the error ("the worktree is still being indexed …") and what it does next.
+5. Write the four answers into the table above, with the Claude Code version, and tick LSP-07's
    (owner) item. Note the tokens or characters per location the agent reads: DEC-06's
    card says which answers reopen the default. LSP-06's (owner) E0 rerun measures the arms on the
    agent's tasks.

@@ -360,8 +360,25 @@ labelled interface); it maps the envelope onto plain LSP 3.17:
   import or a local class spelled with Unicode escapes may be missing; implementations of a type declared outside the
   indexed sources are found by its name, not through another such type. Reasons true of nearly every answer (other languages, implicit uses,
   generated sources) are hover's alone. A list shorter than hover's counts is not whole (the
-  plugin's skill says so). `workspace/symbol`, `documentSymbol` and a list of implementations over the cap say nothing of what they lack
-  (LSP-21). What a client sees of every reason, for every method, is one table that is run as a test:
+  plugin's skill says so). A list of implementations cut at the same 20,000 is said by `window/showMessage`, since hover does not count them.
+- **A symbol search and an outline are not sent as `[]` for want of looking** (LSP-21): an agent reads that as "there is none". They use
+  the list's two errors, with the same waiting:
+  - *While files are not read yet,* a search is sent once it found the very name asked for, with a `window/showMessage` that files are left. An
+    agent that has a hit goes on with it; an error would send it to a text search for what is already found, on a large
+    repository for as long as the first indexing takes. The price: another declaration of the same name may be missing, and the client
+    probably does not show the message. To make that rare, the files called by the name are read before every other, and a search waits for them.
+    Without the very name the search waits, also when names like it were found, and ends in `ServerCancelled`, which then has up to five of
+    them with their files.
+  - *An empty query,* which Claude Code is reported to have sent for `workspaceSymbol` in some versions (not recorded here), asks for no name:
+    it gets the first 100 of what is read, cold or whole, and the message says that it is cut. It waits only while nothing at all is read.
+  - *With every file read,* a search that found something is sent, and the cap of 100 is said by `window/showMessage`. An empty one is
+    `RequestFailed` when a file that is not searched, or not in full, may write the name: one of another language, that does not parse, or
+    that cannot be indexed. No such file, and `[]` is the answer: a repository that has such files hears of them only when they matter. A
+    query over 256 bytes is `RequestFailed`.
+  - *An outline* of a file that is not read yet waits; of one that cannot be indexed it is `RequestFailed`. A file with no declarations has `[]`.
+  - *A daemon before protocol 1.5* cannot refuse: a search without the very name, or an empty outline, that it does not call complete is
+    refused as its lists are.
+- **What a client sees** of every reason, for every method, is one table that is run as a test:
   `crates/jfl-composition/src/daemon/lsp/losses.rs` (LSP-19).
 - `textDocument/definition` returns one location, or the bounded overload set; where nothing is proved it
   returns the likely one (ADR 0045): what the scope rules bind, one declaration or a type's overloads, five at most, and never

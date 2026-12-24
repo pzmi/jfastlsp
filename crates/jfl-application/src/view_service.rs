@@ -478,15 +478,48 @@ struct Search {
     found: BTreeSet<RelPath>,
 }
 
+impl Search {
+    /// A look for `name` in the `deferred` files that has not begun. Files called by the name count as found,
+    /// and those of other JVM languages: they may use a declaration by a name of their own.
+    fn new(name: &str, deferred: &BTreeSet<RelPath>) -> Self {
+        let known = |path: &RelPath| is_other(path) || is_file_of(path, name);
+        let (found, unseen) = deferred.iter().cloned().partition(known);
+        Self {
+            name: name.to_owned(),
+            unseen,
+            found,
+        }
+    }
+}
+
+fn is_other(path: &RelPath) -> bool {
+    crate::source_tree::is_other_source_name(path.file_name())
+}
+
+/// Whether `path` is the file a type called `name` is declared in, going by the file's name alone.
+fn is_file_of(path: &RelPath, name: &str) -> bool {
+    stem(path) == name && !is_other(path)
+}
+
+/// The file's name without its extension.
+fn stem(path: &RelPath) -> &str {
+    let name = path.file_name();
+    name.rsplit_once('.').map_or(name, |(stem, _)| stem)
+}
+
 impl<W> Opened<W> {
     /// The next `count` deferred files to read: those that may write a name asked about, the last one's
-    /// first, then the rest in order.
+    /// first and of each name's first the files called by it, then the rest in order.
     fn next(&self, count: usize) -> Vec<RelPath> {
         // Nothing asked about is left to find: the order alone, without a set of what was taken.
         if self.searches.iter().all(|s| s.found.is_empty()) {
             return self.deferred.iter().take(count).cloned().collect();
         }
-        let named = self.searches.iter().rev().flat_map(|s| &s.found);
+        // The second time a file comes, `taken` drops it.
+        let named = self.searches.iter().rev().flat_map(|s| {
+            let called = s.found.iter().filter(move |path| is_file_of(path, &s.name));
+            called.chain(&s.found)
+        });
         let mut taken = BTreeSet::new();
         named
             .chain(&self.deferred)
@@ -494,6 +527,14 @@ impl<W> Opened<W> {
             .take(count)
             .cloned()
             .collect()
+    }
+
+    /// Keeps `search` for the next request, and the oldest no longer once there are too many.
+    fn keep(&mut self, search: Search) {
+        self.searches.push(search);
+        if self.searches.len() > SEARCHES {
+            self.searches.remove(0);
+        }
     }
 }
 
@@ -2937,16 +2978,7 @@ where
         }
         let at = opened.searches.iter().position(|s| s.name == name);
         let mut search = at.map_or_else(
-            || {
-                let other =
-                    |path: &RelPath| crate::source_tree::is_other_source_name(path.file_name());
-                let (found, unseen) = opened.deferred.iter().cloned().partition(other);
-                Search {
-                    name: name.to_owned(),
-                    unseen,
-                    found,
-                }
-            },
+            || Search::new(name, &opened.deferred),
             |at| opened.searches.remove(at),
         );
         let width = self.config.parallelism.max(1);
@@ -2971,12 +3003,28 @@ where
         }
         let left = search.unseen.len().saturating_add(search.found.len());
         if let Some(opened) = self.views.get_mut(root) {
-            opened.searches.push(search);
-            if opened.searches.len() > SEARCHES {
-                opened.searches.remove(0);
-            }
+            opened.keep(search);
         }
         left
+    }
+
+    /// How many files of `root`'s view that are called by `name` (`name.java`) are not indexed yet: a type of
+    /// that name is most likely declared in one, and no file has to be opened to know them (LSP-21). The settle
+    /// reads them before every other. A symbol search waits for them, and then only when it did not find the
+    /// name.
+    ///
+    /// Pinned by: `tests/view_service.rs::should_read_the_file_called_by_the_name_first_when_a_symbol_is_searched`.
+    pub fn unread_called(&mut self, root: &FileUri, name: &str) -> usize {
+        let Some(opened) = self.views.get_mut(root) else {
+            return 0;
+        };
+        let called = opened.deferred.iter().filter(|p| is_file_of(p, name));
+        let called = called.count();
+        if called > 0 && opened.searches.iter().all(|s| s.name != name) {
+            let search = Search::new(name, &opened.deferred);
+            opened.keep(search);
+        }
+        called
     }
 
     /// How many files of `answer`'s generation that may write `name` cannot be indexed ([`Summary::Gap`]: not
@@ -2994,12 +3042,64 @@ where
     ) -> usize {
         let gaps = answer.generation.index.iter();
         let gaps = gaps.filter(|(_, e)| matches!(e.summary, Some(Summary::Gap)));
-        let mut unseen: Vec<RelPath> = gaps.map(|(path, _)| path.clone()).collect();
+        let gaps = gaps.map(|(path, _)| path.clone()).collect();
+        self.naming(&answer.view, gaps, name, deadline).await
+    }
+
+    /// How many files of `answer`'s generation may declare `name` though a symbol search does not list it: those
+    /// that cannot be indexed, or that do not parse and so may have lost a declaration, when they may write the
+    /// name; and those of other JVM languages that hold it (LSP-21). Files not looked at before `deadline` are
+    /// included.
+    ///
+    /// Pinned by: `tests/view_service.rs::should_count_the_files_that_are_not_searched_when_they_may_write_the_name`.
+    ///
+    /// Cancellation: reads only.
+    pub async fn unsearched_naming<D: crate::queries::Deadline>(
+        &self,
+        answer: &Answer,
+        name: &str,
+        deadline: &D,
+    ) -> usize {
+        let mut unseen = Vec::new();
+        let mut holding = 0_usize;
+        for (path, entry) in &answer.generation.index {
+            match &entry.summary {
+                Some(Summary::Gap) => unseen.push(path.clone()),
+                Some(Summary::Indexed { summary, .. }) if summary.syntax_errors() => {
+                    unseen.push(path.clone());
+                }
+                // Its names could not be read: its bytes can.
+                Some(Summary::Other { names, .. }) if names.is_hidden() => {
+                    unseen.push(path.clone());
+                }
+                Some(Summary::Other { names, .. }) => {
+                    // The class of `Ledger.kt`'s functions is `LedgerKt`, which the file does not write.
+                    let facade = names.reading() == Reading::Kotlin
+                        && name.strip_suffix("Kt") == Some(stem(path));
+                    if facade || names.has(name) {
+                        holding = holding.saturating_add(1);
+                    }
+                }
+                Some(Summary::Indexed { .. } | Summary::Absent | Summary::Pending) | None => {}
+            }
+        }
+        let naming = self.naming(&answer.view, unseen, name, deadline).await;
+        holding.saturating_add(naming)
+    }
+
+    /// How many of `unseen` may write `name`, those not looked at before `deadline` included.
+    async fn naming<D: crate::queries::Deadline>(
+        &self,
+        root: &FileUri,
+        mut unseen: Vec<RelPath>,
+        name: &str,
+        deadline: &D,
+    ) -> usize {
         let limit = MAX_SOURCE_BYTES.saturating_add(4);
         let mut naming = 0_usize;
         while !unseen.is_empty() && !deadline.passed() {
             let batch = unseen.split_off(unseen.len().saturating_sub(SEARCH_BATCH));
-            let may = self.tree.may_write(&answer.view, batch, name, limit).await;
+            let may = self.tree.may_write(root, batch, name, limit).await;
             naming = naming.saturating_add(may.into_iter().filter(|may| *may).count());
         }
         naming.saturating_add(unseen.len())

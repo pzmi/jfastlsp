@@ -512,6 +512,34 @@ Measured 2026-12-23 on the machine, load and corpus of the section above; one ru
   this too 0.8 s (two runs each, 2026-12-24, load 4 to 5). Ending the look for the name after two slices' worth of files changed nothing that
   could be measured. A smaller slice would shorten the wait and lengthen the indexing; it was not tried.
 
+#### The first symbol search of a new worktree (LSP-21)
+
+`workspace/symbol` is the first question after `initialize` and one opened file, in a worktree nobody asked about before, with an empty store.
+Before, it was answered from the files read so far. Now a name that is not among them is waited for, and the file called by it is read first.
+
+Measured 2026-12-24 through `jfl lsp` (a script outside the repository) on a 4-CPU VM, load 4 to 5 with another lane building; release builds of
+LSP-20's commit and of this change in turn, medians of three runs (large: of two):
+
+| corpus, query | before | after |
+|:--|:--|:--|
+| small, exact name | 46 ms: `[]` | 117 ms: found |
+| small, prefix / camel humps | 51 / 47 ms: `[]` | 506 / 470 ms: 100 hits, the name among them |
+| small, a name that does not exist | 68 ms: `[]` | 537 ms: `[]`, every file read |
+| small, empty | 62 ms: 100 hits | 52 ms: 100 hits |
+| medium, exact name | 106 ms: `[]` | 147 ms: found (both declarations) |
+| medium, prefix / camel humps | 106 / 119 ms: `[]` | 2.2 / 3.6 s: 100 hits, the name among them |
+| medium, a name that does not exist | 131 ms: `[]` | 3.5 s: `[]`, every file read |
+| medium, empty | 136 ms: 100 hits | 125 ms: 100 hits |
+| large, exact name | 0.5 s: `[]` | 0.6 s: found |
+| large, prefix | 0.6 s: `[]` | 5.1 s: the error, which names the class and its file |
+| large, a name that does not exist | 0.6 s: `[]` | 5.2 s: the error |
+
+- **Each `[]` before was wrong** but the ones for the name that does not exist, which nothing told from the others.
+- **A prefix waits for the whole view:** no file is called by it, so nothing says which to read first. Small was whole after 0.5 s, medium after
+  2.0 to 4.0 s, large after 15 to 24 s. Until then a search on large that is not for an exact name fails after 5 s, however often it is asked.
+- **After a hover** (medium), the first search found one like name before, never the one asked for; after, 0.1 s for the exact name and 2.6 to
+  2.7 s for the others, none an error.
+
 #### Rescans during a settle (IDX-09e)
 
 A rescan due while a settle has files left leaves them to the slices (the model's `reconcileStart` with its `leave`): it lists and stats the view, reads what changed elsewhere and the files waiting requests need, and publishes; the slices read the rest. Before, it read every deferred file in one build, in the settle's step or inline in the request that found it due. `just bench-views` ends with the triggers it can drive, on a scratch repository of the checkout's `.java` files with a linked agent worktree (`.claude/worktrees/bench`, the target layout, whose `HEAD` lives outside its root), each on a fresh service with an empty store after one slice: a commit in the worktree (no watcher event; the request's stat sees it and runs the rescan inline), a build file written (a hint naming no `.java` file, which the shell takes as it takes a `.git` change), and a `.java` file created and asked for (the request's part finds it unknown and escalates to a rescan). A lost watch and an overflow are not driven (the bench cannot make the kernel drop a watch or overflow its queue); they set the same rescan, and the component tests cover the path. A one-off probe (as IDX-09d's) drove the release `jfl lsp` on a copy of the same worktree: a definition opens the view, the trigger, definitions back to back for 1.5 s, then SIGTERM to the daemon, timed to its exit.

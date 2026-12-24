@@ -1932,6 +1932,7 @@ fn should_warn_once_and_answer_when_a_gitignore_is_too_long() {
             kind: None,
             limit: None,
             position_encoding: jfl_domain::PositionEncoding::Utf16,
+            whole: false,
         };
         match proxy.call::<Symbols>(params, BUDGET).unwrap().outcome {
             Outcome::Result(symbols) => symbols.symbols.len(),
@@ -1989,6 +1990,7 @@ fn should_bind_the_worktree_s_view_through_the_probe_name_when_its_symbols_are_a
                 kind: None,
                 limit: None,
                 position_encoding: jfl_domain::PositionEncoding::Utf16,
+                whole: false,
             },
             BUDGET,
         )

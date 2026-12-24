@@ -474,6 +474,12 @@ pub enum IncompleteReason {
         /// How many files.
         files: u32,
     },
+    /// A symbol search found the very name asked for, and files not read yet may declare it again (LSP-21):
+    /// said of an answer for a carrier that sends such a list. Passes: the view is still being indexed.
+    NotSearchedYet {
+        /// How many files.
+        files: u32,
+    },
 }
 
 /// What a view can still catch up with, which its reasons do not say
@@ -512,7 +518,8 @@ impl IncompleteReason {
             | Self::ModuleStale { .. }
             | Self::GenerationMismatch { .. }
             | Self::IndexLoading
-            | Self::Deadline => true,
+            | Self::Deadline
+            | Self::NotSearchedYet { .. } => true,
             Self::NoVisibleModules
             | Self::GeneratedSourcesMissing { .. }
             | Self::NotWatched
@@ -605,7 +612,7 @@ impl fmt::Display for IncompleteReason {
             Self::WatcherLostEvents => f.write_str("watcher lost events"),
             Self::TargetUnresolved => f.write_str("target not resolved from syntax"),
             Self::TargetNotIndexed => f.write_str("target declared outside the indexed sources"),
-            Self::ResultsCapped { limit } => write!(f, "results capped at {limit}"),
+            Self::ResultsCapped { limit } => write!(f, "{RESULTS_CAPPED} {limit}"),
             Self::ImplicitUses => f.write_str("the target may be used without its name"),
             Self::GeneratedSourcesUnknown { files } => write!(
                 f,
@@ -637,10 +644,7 @@ impl fmt::Display for IncompleteReason {
                 )
             }
             Self::SymbolsUnaddressed { count } => {
-                write!(
-                    f,
-                    "{count} matching declarations have no symbol id and are not listed"
-                )
+                write!(f, "{count} {SYMBOLS_UNADDRESSED}")
             }
             Self::LocalClassesUnfollowed { files } => write!(
                 f,
@@ -650,6 +654,9 @@ impl fmt::Display for IncompleteReason {
             Self::NamedInUnindexable { files } => {
                 write!(f, "{} {NAMED_IN_UNINDEXABLE}", Counted(*files, "file"))
             }
+            Self::NotSearchedYet { files } => {
+                write!(f, "{} {NOT_SEARCHED_YET}", Counted(*files, "file"))
+            }
         }
     }
 }
@@ -658,6 +665,15 @@ impl fmt::Display for IncompleteReason {
 /// reason's text knows it (LSP-09).
 pub const NAMED_IN_UNINDEXABLE: &str =
     "that may use the target cannot be indexed (not UTF-8, too large or unreadable)";
+
+/// The words of [`IncompleteReason::NotSearchedYet`] after its count, known the same way (LSP-21).
+pub const NOT_SEARCHED_YET: &str = "not searched yet: the worktree is still being indexed";
+
+/// The words of [`IncompleteReason::ResultsCapped`] before its limit, known the same way (LSP-21).
+pub const RESULTS_CAPPED: &str = "results capped at";
+
+/// The words of [`IncompleteReason::SymbolsUnaddressed`] after its count, known the same way (LSP-21).
+pub const SYMBOLS_UNADDRESSED: &str = "matching declarations have no symbol id and are not listed";
 
 /// The detail of a possible hit whose proof the query's deadline cut short: `possible` for want of time,
 /// not of evidence, and the answer's completeness unchanged. Known the same way.
@@ -1302,6 +1318,7 @@ mod tests {
             IncompleteReason::TargetUnresolved,
             IncompleteReason::OtherLanguageSources { files: 154 },
             IncompleteReason::NamedInUnindexable { files: 1 },
+            IncompleteReason::NotSearchedYet { files: 1 },
         ];
         let unwatched = [&all[..], &[IncompleteReason::NotWatched]].concat();
         let passing = |reasons: &[IncompleteReason], indexing, cookies| -> Vec<bool> {
@@ -1317,12 +1334,21 @@ mod tests {
         let read_only = passing(&all, false, false);
         let unwatched = passing(&unwatched, false, true);
         // then
-        assert_eq!(indexing, [true, true, true, true, false, false, false]);
-        assert_eq!(settled, [false, true, true, true, false, false, false]);
-        assert_eq!(read_only, [false, false, true, true, false, false, false]);
+        assert_eq!(
+            indexing,
+            [true, true, true, true, false, false, false, true]
+        );
+        assert_eq!(
+            settled,
+            [false, true, true, true, false, false, false, true]
+        );
+        assert_eq!(
+            read_only,
+            [false, false, true, true, false, false, false, true]
+        );
         assert_eq!(
             unwatched,
-            [false, false, true, false, false, false, false, false]
+            [false, false, true, false, false, false, false, true, false]
         );
     }
 

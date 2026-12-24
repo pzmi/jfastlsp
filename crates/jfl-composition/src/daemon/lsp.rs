@@ -57,6 +57,11 @@
 //!   time): `RequestFailed` at once, saying to search the text. A daemon
 //!   older than protocol 1.4 does not know the flag: a list of its that it does not call complete is not
 //!   sent either, and the error says to end that daemon ([`OLDER_DAEMON_LIST`]).
+//!   A symbol search and an outline are asked the same way (LSP-21), since `[]` reads as "there is none". They
+//!   are quick, so they do not wait their turn among the lists: only one refused as `Indexing` waits with them.
+//!   A search that found the very name is sent though files are not read yet. What such a list lacks, the cap on
+//!   symbols and the one on implementations are said by `window/showMessage` ([`translate::symbols_message`],
+//!   [`translate::implementation_message`]). For a daemon older than protocol 1.5, [`short_of_older`] decides.
 //!
 //! - **Pushed diagnostics** (LSP-04, plan §2.5, §3.2). A client whose `initialize` declares
 //!   `textDocument.publishDiagnostics` ([`translate::wants_diagnostics`]) gets its open documents'
@@ -124,7 +129,7 @@ use jfl_domain::{FileUri, PositionEncoding};
 use jfl_protocol::messages::{
     ClientKind, Definition, DocumentSymbols, DocumentSymbolsParams, DocumentSymbolsResult, Hover,
     HoverResult, Implementations, PositionParams, References, ReferencesParams, Symbols,
-    SymbolsParams, SymbolsResult,
+    SymbolsParams, SymbolsResult, WireSymbol,
 };
 use jfl_protocol::rpc::{ErrorCode, Outcome};
 use jfl_protocol::{DocumentUri, Version, WireEnvelope};
@@ -162,7 +167,8 @@ pub const OLDER_DAEMON: &str = "the running jfl daemon is an older build without
      end its `jfl daemon` process (or wait for its idle exit) and the next request starts this build's";
 
 /// What a references or implementation request is answered when the running daemon is older than
-/// [`WHOLE_SINCE`] and does not call its list complete: it cannot say whether the list misses known hits.
+/// [`WHOLE_SINCE`] and does not call its list complete: it cannot say whether the list misses known hits. The
+/// same for a symbol search or an outline, and [`SYMBOLS_WHOLE_SINCE`] ([`short_of_older`]).
 /// Every upgrade meets this, since a daemon of the same major is not replaced ([`OLDER_DAEMON`]).
 ///
 /// Pinned by: `lsp::tests::should_refuse_a_list_that_may_be_short_when_the_daemon_is_older_than_the_flag`.
@@ -172,6 +178,10 @@ pub const OLDER_DAEMON_LIST: &str = "the running jfl daemon is an older build th
 
 /// The first protocol whose daemon refuses a list it knows to be short ([`PositionParams::whole`]).
 const WHOLE_SINCE: Version = Version { major: 1, minor: 4 };
+
+/// The first protocol whose daemon refuses a symbol search or an outline it knows to be short
+/// ([`SymbolsParams::whole`], LSP-21).
+const SYMBOLS_WHOLE_SINCE: Version = Version { major: 1, minor: 5 };
 
 /// The navigation methods, each asked of the daemon by one `jfl/` method ([`Ask`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -374,12 +384,31 @@ const LISTS: usize = 64;
 const AGAIN_WITH: Duration = Duration::from_secs(3);
 
 impl Ask {
-    /// Whether it asks for a list that must be whole.
+    /// Whether it asks for an answer that must be whole.
     const fn whole(&self) -> bool {
         match self {
             Self::Definition(p) | Self::Hover(p) | Self::Implementations(p) => p.whole,
             Self::References(p) => p.at.whole,
-            Self::DocumentSymbols(_) | Self::Symbols(..) => false,
+            Self::DocumentSymbols(p) => p.whole,
+            Self::Symbols(p, _) => p.whole,
+        }
+    }
+
+    /// Whether it waits its turn among the lists from the start: those that can take the daemon's 2 s. A symbol
+    /// search and an outline are quick, and wait only once refused.
+    const fn takes_turns(&self) -> bool {
+        self.whole() && !matches!(self, Self::DocumentSymbols(_) | Self::Symbols(..))
+    }
+
+    /// What the client can do instead of asking again.
+    const fn otherwise(&self) -> &'static str {
+        match self {
+            Self::DocumentSymbols(_) => "read the file itself",
+            Self::Definition(_)
+            | Self::Hover(_)
+            | Self::References(_)
+            | Self::Implementations(_)
+            | Self::Symbols(..) => "search the text for the name",
         }
     }
 
@@ -462,10 +491,9 @@ fn next_list<D: Daemon>(daemon: &mut D, lists: &mut Lists) {
         return;
     }
     if asking.left() < AGAIN_WITH {
-        asking.give_up(
-            SERVER_CANCELLED,
-            "No partial list is sent: ask again shortly, or search the text for the name",
-        );
+        let otherwise = asking.ask.otherwise();
+        let then = format!("No partial list is sent: ask again shortly, or {otherwise}");
+        asking.give_up(SERVER_CANCELLED, &then);
         return;
     }
     put(daemon, asking, lists);
@@ -497,20 +525,31 @@ fn put<D: Daemon>(daemon: &mut D, mut asking: Asking, lists: &mut Lists) {
         }
     };
     match answer {
+        // A quick question is asked before it takes a place among the lists.
+        Err(failure) if failure.code == ErrorCode::Indexing && lists.waiting.len() >= LISTS => {
+            (asking.reply)(Err(too_many()));
+        }
         Err(failure) if failure.code == ErrorCode::Indexing => lists.waiting.push_back(Asking {
             why: Some(failure.message),
             ..asking
         }),
-        Err(failure) if failure.code == ErrorCode::NoList => Asking {
-            why: Some(failure.message),
-            ..asking
+        Err(failure) if failure.code == ErrorCode::NoList => {
+            let otherwise = asking.ask.otherwise();
+            Asking {
+                why: Some(failure.message),
+                ..asking
+            }
+            .give_up(
+                REQUEST_FAILED,
+                &format!("No partial list is sent: {otherwise}"),
+            );
         }
-        .give_up(
-            REQUEST_FAILED,
-            "No partial list is sent: search the text for the name",
-        ),
         answer => (asking.reply)(answer),
     }
+}
+
+fn too_many() -> Failure {
+    Failure::new(SERVER_CANCELLED, "too many lists wait: ask again shortly")
 }
 
 /// Answers the lists that wait and ask about the document `uri`, whose text is now another: their positions
@@ -563,7 +602,7 @@ fn apply<D: Daemon>(item: Item, daemon: &mut D, lists: &mut Lists) -> bool {
                 reply,
                 why: None,
             };
-            if !asking.ask.whole() {
+            if !asking.ask.takes_turns() {
                 put(daemon, asking, lists);
                 return true;
             }
@@ -574,10 +613,7 @@ fn apply<D: Daemon>(item: Item, daemon: &mut D, lists: &mut Lists) -> bool {
                     .waiting
                     .insert(at.unwrap_or(lists.waiting.len()), asking);
             } else {
-                (asking.reply)(Err(Failure::new(
-                    SERVER_CANCELLED,
-                    "too many lists wait: ask again shortly",
-                )));
+                (asking.reply)(Err(too_many()));
             }
         }
     }
@@ -771,6 +807,7 @@ impl Session {
                 let ask = Ask::DocumentSymbols(DocumentSymbolsParams {
                     uri: uri.clone(),
                     position_encoding: self.encoding,
+                    whole: true,
                 });
                 Ok((ask, Some(uri)))
             }
@@ -793,6 +830,7 @@ impl Session {
                         kind: None,
                         limit: None,
                         position_encoding: self.encoding,
+                        whole: true,
                     },
                     near.map(|_| root),
                 );
@@ -1190,6 +1228,10 @@ impl Daemon for ProxyDaemon {
     fn ask(&mut self, ask: Ask, budget: Duration) -> Result<Answer, Failure> {
         let proxy = self.proxy()?;
         let whole = ask.whole();
+        let query = match &ask {
+            Ask::Symbols(p, _) => p.query.clone(),
+            _ => String::new(),
+        };
         let asked = match ask {
             Ask::Definition(p) => call::<Definition>(proxy, p, budget).map(Answer::Envelope),
             Ask::Hover(p) => call::<Hover>(proxy, p, budget).map(Answer::Hover),
@@ -1208,11 +1250,7 @@ impl Daemon for ProxyDaemon {
             }
             failure
         })?;
-        if whole
-            && let Answer::Envelope(list) = &answer
-            && !list.completeness.complete()
-            && proxy.daemon_protocol() < Some(WHOLE_SINCE)
-        {
+        if whole && short_of_older(&answer, &query, proxy.daemon_protocol()) {
             return Err(Failure::new(REQUEST_FAILED, OLDER_DAEMON_LIST));
         }
         Ok(answer)
@@ -1259,6 +1297,34 @@ impl Daemon for ProxyDaemon {
     }
 }
 
+/// Whether `answer` may be short, from a daemon whose `protocol` does not refuse such answers itself. A
+/// references or implementation list is, unless it is complete. A daemon's symbols are complete on few repositories
+/// (any file in another language takes it from them), so the rule is the newer daemon's as far as it can be told: a
+/// search that found the very name of the `query` is sent, and so is an outline that has anything.
+///
+/// Pinned by: `lsp::tests::should_refuse_a_list_that_may_be_short_when_the_daemon_is_older_than_the_flag`
+/// and `lsp::tests::should_refuse_a_search_without_the_name_when_the_daemon_is_older_than_its_flag`.
+fn short_of_older(answer: &Answer, query: &str, protocol: Option<Version>) -> bool {
+    match answer {
+        Answer::Envelope(list) => protocol < Some(WHOLE_SINCE) && !list.completeness.complete(),
+        Answer::Symbols(found) => {
+            let named = |s: &WireSymbol| translate::symbol_name(&s.symbol).0 == query;
+            let answered = if query.is_empty() {
+                !found.symbols.is_empty()
+            } else {
+                found.symbols.iter().any(named)
+            };
+            protocol < Some(SYMBOLS_WHOLE_SINCE) && !found.completeness.complete() && !answered
+        }
+        Answer::DocumentSymbols(outline) => {
+            protocol < Some(SYMBOLS_WHOLE_SINCE)
+                && !outline.completeness.complete()
+                && outline.symbols.is_empty()
+        }
+        Answer::Hover(_) => false,
+    }
+}
+
 /// `M` asked through `proxy`: its result, or the failure and whether the connection is lost (the
 /// proxy is then abandoned, to reconnect at the next call).
 fn call<M: jfl_protocol::messages::Method>(
@@ -1289,8 +1355,9 @@ enum Carrier {
 }
 
 /// The LSP result for the daemon's answer `found`, an envelope carried as `carrier`, locations
-/// echoed through `echo`. What a references list lacks ([`translate::references_message`]) is said with
-/// `window/showMessage` through `notifier`, sent before the result (LSP-07); `None` when the
+/// echoed through `echo`. What a list of references, implementations or symbols lacks
+/// ([`translate::references_message`], [`translate::implementation_message`], [`translate::symbols_message`]) is
+/// said with `window/showMessage` through `notifier`, sent before the result (LSP-07); `None` when the
 /// request was cancelled meanwhile.
 fn answered(
     found: &Answer,
@@ -1298,20 +1365,23 @@ fn answered(
     echo: &Echo<'_>,
     notifier: Option<&Notifier>,
 ) -> Reply {
+    let say = |message: Option<serde_json::Value>| {
+        if let (Some(message), Some(notifier)) = (message, notifier) {
+            // A session that has ended takes nothing; the result is still the answer.
+            let _ = notifier.notify("window/showMessage", &message);
+        }
+    };
     match (found, carrier) {
         (Answer::Envelope(envelope), Carrier::Definition) => {
             Reply::result(&translate::definition(envelope, echo))
         }
         (Answer::Envelope(envelope), Carrier::References(mode, limit)) => {
             let sent = translate::references(envelope, mode, limit, echo);
-            let message = translate::references_message(envelope, sent.cut);
-            if let (Some(message), Some(notifier)) = (message, notifier) {
-                // A session that has ended takes nothing; the result is still the answer.
-                let _ = notifier.notify("window/showMessage", &message);
-            }
+            say(translate::references_message(envelope, sent.cut));
             Reply::result(&sent.locations)
         }
         (Answer::Envelope(envelope), Carrier::Implementation) => {
+            say(translate::implementation_message(envelope));
             Reply::result(&translate::implementation(envelope, echo))
         }
         (Answer::Hover(hover), Carrier::Hover(mode, limit)) => {
@@ -1327,6 +1397,7 @@ fn answered(
             },
         ) => Reply::result(&translate::document_symbols_flat(symbols, echo)),
         (Answer::Symbols(symbols), Carrier::Symbols) => {
+            say(translate::symbols_message(symbols));
             Reply::result(&translate::workspace_symbols(symbols, echo))
         }
         // The link asks the daemon the method the carrier was made for, so each of these is a
@@ -1779,6 +1850,85 @@ mod tests {
         // then: the older one's list is refused, saying what to do, unless it is complete
         let refused = Err((REQUEST_FAILED, OLDER_DAEMON_LIST.to_owned()));
         assert_eq!(asked, [[refused, Ok(())], [Ok(()), Ok(())]]);
+    }
+
+    #[test]
+    fn should_refuse_a_search_without_the_name_when_the_daemon_is_older_than_its_flag() {
+        // given: daemons of the protocol before the flag and of the flag's, whose searches for `A` find nothing, a
+        // name like it and the name, none of them complete, and nothing of a whole view; and an outline of
+        // nothing
+        let scratch = jfl_testkit::fixtures::ScratchDir::new(&std::env::temp_dir(), "jfl-search");
+        let scratch = scratch.unwrap();
+        let answer = |found: &[&str], complete: bool| {
+            let because = if complete { vec![] } else { vec!["deadline"] };
+            let symbol = |id: &&str| {
+                serde_json::json!({"symbol": id, "kind": "class",
+                    "location": {"uri": "file:///w/A.java", "range": [0, 6, 0, 7]}})
+            };
+            let symbols: Vec<_> = found.iter().map(symbol).collect();
+            serde_json::json!({"schema_version": {"major": 1, "minor": 0}, "position_encoding": "utf-16",
+                "view": {"worktree": "file:///w", "head": null, "generation": 1},
+                "uri": "file:///w/A.java", "symbols": symbols, "complete": complete,
+                "incomplete_because": because})
+        };
+        let answers = vec![
+            answer(&[], false),
+            answer(&["a.Ab"], false),
+            answer(&["a.Ab", "a.A"], false),
+            answer(&[], true),
+            answer(&[], false),
+        ];
+        let uri = |uri: &str| DocumentUri::parse(uri).unwrap();
+        let search = Ask::Symbols(
+            SymbolsParams {
+                worktree: uri("file:///w"),
+                query: "A".to_owned(),
+                kind: None,
+                limit: None,
+                position_encoding: PositionEncoding::Utf16,
+                whole: true,
+            },
+            None,
+        );
+        let outline = Ask::DocumentSymbols(DocumentSymbolsParams {
+            uri: uri("file:///w/A.java"),
+            position_encoding: PositionEncoding::Utf16,
+            whole: true,
+        });
+        let asks = [
+            search.clone(),
+            search.clone(),
+            search.clone(),
+            search,
+            outline,
+        ];
+        // literal: the version that has the flag is a fact of the released protocol
+        let version = |minor| Version { major: 1, minor };
+
+        // when
+        let sent = [version(4), version(5)].map(|protocol| {
+            let dir = scratch.path().join(protocol.minor.to_string());
+            let state = StateDir::open(&dir).unwrap();
+            let served = older_daemon(&state, protocol, answers.clone());
+            let config = LspConfig {
+                state_dir: dir,
+                idle: None,
+            };
+            let mut daemon = ProxyDaemon::new(config, Path::new("/nonexistent"), "older");
+            let sent = asks.clone().map(|ask| match daemon.ask(ask, CALL_BUDGET) {
+                Ok(_) => true,
+                Err(failure) => {
+                    assert_eq!(failure.message, OLDER_DAEMON_LIST);
+                    assert_eq!(failure.code, REQUEST_FAILED);
+                    false
+                }
+            });
+            served.join().unwrap();
+            sent
+        });
+
+        // then: the newer one refuses such answers itself
+        assert_eq!(sent, [[false, false, true, true, false], [true; 5]]);
     }
 
     fn ended(input: End) -> Ended {

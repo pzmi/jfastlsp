@@ -178,6 +178,7 @@ mod given {
                 kind: None,
                 limit,
                 position_encoding: PositionEncoding::Utf16,
+                whole: false,
             })
         }
     }

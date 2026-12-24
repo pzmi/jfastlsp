@@ -665,6 +665,7 @@ fn should_match_the_golden_when_hover_and_symbols_are_encoded() {
         kind: Some(SymbolFilter::Type),
         limit: Some(50),
         position_encoding: PositionEncoding::Utf8,
+        whole: false,
     };
     let symbols = SymbolsResult {
         schema_version: SCHEMA_VERSION,
@@ -727,6 +728,7 @@ fn should_match_the_golden_when_hover_and_symbols_are_encoded() {
             DocumentSymbolsParams {
                 uri: uri(BILL),
                 position_encoding: PositionEncoding::Utf16,
+                whole: false,
             },
         ),
         response_case::<DocumentSymbols>("jfl.documentSymbols.response", ok(7, document_symbols)),

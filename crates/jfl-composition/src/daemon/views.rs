@@ -72,8 +72,8 @@ use jfl_adapter_ipc::Call;
 use jfl_adapter_store::{Blake3, DiskSummaryStore};
 use jfl_application::Sources as _;
 use jfl_application::queries::{
-    ListName, Listed, Missed, Unbound, definition, document_symbols, hover, implementations_listed,
-    references_listed, references_name, workspace_symbols,
+    ListName, Listed, MAX_QUERY_BYTES, Missed, Unbound, definition, document_symbols, hover,
+    implementations_listed, references_listed, references_name, workspace_symbols,
 };
 use jfl_application::syntax_indexer::{MAX_SOURCE_BYTES, strip_bom};
 use jfl_application::{
@@ -83,7 +83,7 @@ use jfl_application::{
 };
 use jfl_domain::{
     Envelope, FileUri, Freshness, IncompleteReason, Location, Position, PositionEncoding, RelPath,
-    View,
+    SYMBOLS_UNADDRESSED, View,
 };
 use jfl_protocol::codec;
 use jfl_protocol::envelope::{
@@ -225,6 +225,16 @@ impl Asked {
             Self::Position(_, p) => Some(p),
             Self::References(p) => Some(&p.at),
             Self::DocumentSymbols(_) | Self::Symbols(_) => None,
+        }
+    }
+
+    /// Whether an answer that may be short is refused ([`PositionParams::whole`]).
+    fn whole(&self) -> bool {
+        match self {
+            Self::Position(_, p) => p.whole,
+            Self::References(p) => p.at.whole,
+            Self::DocumentSymbols(p) => p.whole,
+            Self::Symbols(p) => p.whole,
         }
     }
 
@@ -480,7 +490,7 @@ impl Views {
         {
             position = clamped;
         }
-        let whole = asked.position().is_some_and(|p| p.whole);
+        let whole = asked.whole();
         let pinned = Pinned {
             answer: &answer,
             head,
@@ -514,7 +524,7 @@ impl Views {
             missed = listed.missed;
             Found::Envelope(listed.envelope)
         };
-        let found = match asked {
+        let mut found = match asked {
             // Not asked: `unindexed` is the answer.
             _ if unindexed.is_some() => Err(QueryError::NotInGeneration),
             Asked::Position(Operation::Hover, _) => hover(
@@ -573,6 +583,13 @@ impl Views {
                 ))
             }
         };
+        let missed = match (&mut found, asked) {
+            (Ok(Found::Symbols(symbols)), Asked::Symbols(p)) if whole => {
+                self.unfound(&answer, symbols, &p.query).await
+            }
+            (Ok(Found::DocumentSymbols(symbols, _)), _) => symbols.missed,
+            _ => missed,
+        };
         let id = answer.id;
         let unread = self.engine.unread(&answer.view);
         let respell = super::spelling::client_root(asked_file, &answer.view)
@@ -584,14 +601,26 @@ impl Views {
         if let Some(message) = unindexed {
             return Err((ErrorCode::Indexing, message));
         }
-        if whole && let Some(refusal) = refused(missed, unread) {
-            return Err(refusal);
+        if whole && let Some((code, mut why)) = refused(missed, unread) {
+            if missed == Missed::Unindexed
+                && let Ok(Found::Symbols(symbols)) = &found
+            {
+                why.push_str(&like_it(symbols));
+            }
+            return Err((code, why));
         }
         let found = match respell {
             Some((from, to)) => found.map(|found| found.respelled(&from, &to)),
             None => found,
         };
         found.map_err(|e| {
+            if whole
+                && matches!(asked, Asked::DocumentSymbols(_))
+                && matches!(e, QueryError::NotInGeneration)
+            {
+                let why = "the file asked about is not one that jfl indexes, or is deleted";
+                return (ErrorCode::NoList, why.to_owned());
+            }
             let code = match e {
                 QueryError::NoSymbol => ErrorCode::NoSymbol,
                 QueryError::Position(_) => ErrorCode::PositionOutOfRange,
@@ -606,13 +635,16 @@ impl Views {
     /// Why the list `asked` for cannot be whole yet, for [`PositionParams::whole`]; `None` when no file
     /// that may hold a hit is left to index. References wait for the files that may write the target's name,
     /// which the settle then reads first ([`ViewService::unread_naming`]). Implementations wait for every
-    /// file: a subtype of a subtype writes neither the target's name nor one known before it is read.
+    /// file: a subtype of a subtype writes neither the target's name nor one known before it is read. A
+    /// symbol search waits for the files called by the name, which are read next, and what else it waits for
+    /// depends on what it finds ([`Views::unfound`]).
     ///
     /// A name that could not be looked up in time is not known, never "nothing left": every file then may
     /// hold a hit.
     ///
-    /// Pinned by: `tests/daemon.rs::should_refuse_a_list_as_indexing_until_every_file_that_names_the_target_is_read_when_whole_is_asked`
-    /// and `views::tests::should_send_no_short_list_when_every_lookup_runs_out_of_time`.
+    /// Pinned by: `tests/daemon.rs::should_refuse_a_list_as_indexing_until_every_file_that_names_the_target_is_read_when_whole_is_asked`,
+    /// `views::tests::should_send_no_short_list_when_every_lookup_runs_out_of_time` and
+    /// `views::tests::should_wait_for_each_file_called_by_the_name_when_one_of_them_was_read`.
     async fn unindexed(
         &mut self,
         pinned: &Pinned<'_>,
@@ -623,6 +655,7 @@ impl Views {
         let waits_for = match asked {
             _ if self.engine.unread(view) == 0 => return None,
             Asked::Position(Operation::Impls, _) => self.engine.unread(view),
+            Asked::Symbols(p) => self.engine.unread_called(view, &p.query),
             Asked::References(_) => {
                 let deadline = ClockDeadline::new(&self.clock, self.queries.definition_budget);
                 let sources = self.engine.sources();
@@ -652,7 +685,7 @@ impl Views {
                     ) => return None,
                 }
             }
-            // Their answers say nothing over LSP of what they miss (`lsp::losses`).
+            // An outline is of a file the request itself reads; the others are not lists.
             Asked::Position(
                 Operation::Def
                 | Operation::Refs
@@ -661,14 +694,77 @@ impl Views {
                 | Operation::Other,
                 _,
             )
-            | Asked::DocumentSymbols(_)
-            | Asked::Symbols(_) => return None,
+            | Asked::DocumentSymbols(_) => return None,
         };
         (waits_for > 0).then(|| {
             format!(
                 "the worktree is still being indexed: {waits_for} files that may hold a hit are not read yet"
             )
         })
+    }
+}
+
+impl Views {
+    /// What a search for `query` missed that found `symbols`, for [`SymbolsParams::whole`]. An agent reads
+    /// "nothing found" as "does not exist", and a list without the name it asked for the same way. So while
+    /// files are not read yet:
+    ///
+    /// - the very name found: sent, with [`IncompleteReason::NotSearchedYet`]. The question is answered; another
+    ///   declaration of the same name may be missing. Refused, it would send the agent to a text search for
+    ///   what is already found, for as long as the worktree is being indexed.
+    /// - otherwise not sent: the files that may write the name are read first. The refusal names some of the
+    ///   names like it that were found ([`like_it`]).
+    /// - an empty query asks for no name, and is sent whatever was found, with the same reason. It waits only
+    ///   while nothing was.
+    ///
+    /// With every file read, a list with a symbol is sent. For an empty one the files that are not searched are
+    /// looked through for the name, so that "nothing" is refused only when one of them may declare it, and not at
+    /// every miss in a repository that has such files.
+    ///
+    /// Pinned by: `views::tests::should_never_send_an_empty_search_of_a_view_not_wholly_read_when_whole_is_asked`
+    /// and `views::tests::should_refuse_an_empty_search_only_when_a_file_not_searched_writes_the_name`.
+    async fn unfound(
+        &mut self,
+        answer: &jfl_application::Answer,
+        symbols: &mut Symbols,
+        query: &str,
+    ) -> Missed {
+        if symbols.missed != Missed::Nothing {
+            return symbols.missed;
+        }
+        let deadline = ClockDeadline::new(&self.clock, SEARCH_SLICE);
+        let count = |files: usize| u32::try_from(files).unwrap_or(u32::MAX);
+        let mut listed = symbols.symbols.iter().filter(|s| s.symbol.is_some());
+        let unread = self.engine.unread(&answer.view);
+        if unread > 0 {
+            if listed.any(|s| query.is_empty() || s.name == query) {
+                let reason = IncompleteReason::NotSearchedYet {
+                    files: count(unread),
+                };
+                symbols.completeness = symbols.completeness.clone().and(reason);
+                return Missed::Nothing;
+            }
+            if !query.is_empty() {
+                // Only so that they are read next: this answer waits for every file.
+                let look = self.engine.unread_naming(&answer.view, query, &deadline);
+                let _left = look.await;
+            }
+            return Missed::Unindexed;
+        }
+        if listed.next().is_some() {
+            return Missed::Nothing;
+        }
+        if !symbols.symbols.is_empty() {
+            return Missed::Unaddressed(count(symbols.symbols.len()));
+        }
+        if query.is_empty() {
+            return Missed::Nothing;
+        }
+        let files = self.engine.unsearched_naming(answer, query, &deadline);
+        match files.await {
+            0 => Missed::Nothing,
+            files => Missed::Unsearched(count(files)),
+        }
     }
 }
 
@@ -748,6 +844,67 @@ pub(super) fn refused(missed: Missed, unread: usize) -> Option<(ErrorCode, Strin
         }
         Missed::NotDeclared => lasting(
             "the name at the position is not declared in the indexed sources, and no implementation was found by its name",
+        ),
+        Missed::Unindexed => Some((
+            ErrorCode::Indexing,
+            format!(
+                "the worktree is still being indexed ({unread} files are not read yet), and no declaration of exactly that name was found yet"
+            ),
+        )),
+        Missed::Unsearched(files) => Some((
+            ErrorCode::NoList,
+            format!(
+                "nothing by that name is declared in the Java files searched, but files that are not searched, or not in full, may write it: {files} (another language, syntax errors, not UTF-8 or too large)"
+            ),
+        )),
+        Missed::Unaddressed(count) => {
+            Some((ErrorCode::NoList, format!("{count} {SYMBOLS_UNADDRESSED}")))
+        }
+        Missed::QueryTooLong => Some((
+            ErrorCode::NoList,
+            format!(
+                "the query is longer than {MAX_QUERY_BYTES} bytes, and nothing was searched for it"
+            ),
+        )),
+    }
+}
+
+/// The most names like the one searched for that a refusal has, and the most characters of each name and path:
+/// an agent pays for them in tokens, and both are the repository's text.
+const LIKE_IT: usize = 5;
+const LIKE_IT_CHARS: usize = 200;
+
+/// What a refused search says of the names it did find, so that one for a prefix is no dead end: the best of
+/// them, each with its file and line. Empty when it found none.
+///
+/// Pinned by: `views::tests::should_name_five_at_most_of_the_names_found_when_the_very_name_was_not`.
+fn like_it(symbols: &Symbols) -> String {
+    let cut = |text: &str| -> String {
+        let mut cut: String = text.chars().take(LIKE_IT_CHARS).collect();
+        if cut.len() < text.len() {
+            cut.push('…');
+        }
+        cut
+    };
+    let named = symbols.symbols.iter().take(LIKE_IT).map(|s| {
+        let (uri, line) = (&s.location.uri, s.location.range.start().line());
+        let path = uri.relative_to(&symbols.view.worktree);
+        let path = path.as_ref().map_or(uri.path(), RelPath::as_str);
+        format!(
+            "{} ({}:{})",
+            cut(&s.name),
+            cut(path),
+            line.saturating_add(1)
+        )
+    });
+    let named: Vec<String> = named.collect();
+    let more = symbols.symbols.len().saturating_sub(named.len());
+    match (named.is_empty(), more) {
+        (true, _) => String::new(),
+        (false, 0) => format!("; names like it so far: {}", named.join(", ")),
+        (false, more) => format!(
+            "; names like it so far: {} and {more} more",
+            named.join(", ")
         ),
     }
 }
@@ -1075,6 +1232,10 @@ mod tests {
             (Missed::Unbound(Unbound::NotIndexable), [never, never]),
             (Missed::Unbound(Unbound::NoResolver), [never, never]),
             (Missed::NotDeclared, [never, never]),
+            (Missed::Unindexed, [again, again]),
+            (Missed::Unsearched(1), [never, never]),
+            (Missed::Unaddressed(1), [never, never]),
+            (Missed::QueryTooLong, [never, never]),
         ];
 
         // when
@@ -1093,11 +1254,31 @@ mod tests {
         root: &Path,
         method: &str,
     ) -> Result<BTreeSet<String>, i64> {
+        let params = serde_json::json!({"uri": format!("file://{}/a/Main.java", root.display()),
+            "line": 1, "col": 13, "position_encoding": "utf-16", "whole": true});
+        let answer = answered(runtime, views, method, params);
+        if let Some(code) = answer["error"]["code"].as_i64() {
+            return Err(code);
+        }
+        let hits = ["exact", "possible"].map(|list| answer["result"][list].as_array().unwrap());
+        let file = |hit: &serde_json::Value| {
+            let uri = hit["uri"].as_str().unwrap();
+            uri.rsplit('/').next().unwrap().to_owned()
+        };
+        Ok(hits.into_iter().flatten().map(file).collect())
+    }
+
+    /// The answer of `views` to `method`.
+    fn answered(
+        runtime: &tokio::runtime::Runtime,
+        views: &mut Views,
+        method: &str,
+        params: serde_json::Value,
+    ) -> serde_json::Value {
         let call = Call {
             id: RequestId::Number(1),
             method: method.to_owned(),
-            params: serde_json::json!({"uri": format!("file://{}/a/Main.java", root.display()),
-                "line": 1, "col": 13, "position_encoding": "utf-16", "whole": true}),
+            params,
         };
         let server = ServerInfo {
             version: "0.1.0".to_owned(),
@@ -1109,16 +1290,311 @@ mod tests {
             overlays: &overlays,
         };
         let answer = runtime.block_on(views.answer(&call, &context));
-        let answer: serde_json::Value = serde_json::from_slice(&answer).unwrap();
+        serde_json::from_slice(&answer).unwrap()
+    }
+
+    /// The views of a daemon that was asked nothing yet, over a worktree of `files`: where that is, and the
+    /// directory to keep while they are used.
+    fn over(
+        runtime: &tokio::runtime::Runtime,
+        files: &[(&str, &[u8])],
+    ) -> (Views, std::path::PathBuf, jfl_testkit::fixtures::ScratchDir) {
+        let scratch = jfl_testkit::fixtures::ScratchDir::new(&std::env::temp_dir(), "jfl-search");
+        let scratch = scratch.unwrap();
+        let root = std::fs::canonicalize(scratch.path()).unwrap().join("wt");
+        let _repo = jfl_testkit::fixtures::git::Repo::init(&root, files).unwrap();
+        let entered = runtime.enter();
+        let pool = TokioPool::current().unwrap();
+        let views = Views::open(scratch.path(), &pool, "t9").unwrap();
+        drop(entered);
+        (views, root, scratch)
+    }
+
+    /// What a search for `query` in `root`'s worktree is answered when a whole one is asked for: the names found
+    /// and whether files are said to be left, or the error.
+    fn search(
+        runtime: &tokio::runtime::Runtime,
+        views: &mut Views,
+        root: &Path,
+        query: &str,
+    ) -> Result<(Vec<String>, bool), (i64, String)> {
+        let params = serde_json::json!({"worktree": format!("file://{}", root.display()),
+            "query": query, "kind": null, "limit": null, "position_encoding": "utf-16", "whole": true});
+        let answer = answered(runtime, views, messages::Symbols::NAME, params);
         if let Some(code) = answer["error"]["code"].as_i64() {
-            return Err(code);
+            let message = answer["error"]["message"].as_str().unwrap();
+            return Err((code, message.to_owned()));
         }
-        let hits = ["exact", "possible"].map(|list| answer["result"][list].as_array().unwrap());
-        let file = |hit: &serde_json::Value| {
-            let uri = hit["uri"].as_str().unwrap();
-            uri.rsplit('/').next().unwrap().to_owned()
+        let symbols = answer["result"]["symbols"].as_array().unwrap();
+        let name = |s: &serde_json::Value| s["symbol"].as_str().unwrap().to_owned();
+        let because = answer["result"]["incomplete_because"].to_string();
+        let left = because.contains(jfl_domain::NOT_SEARCHED_YET);
+        Ok((symbols.iter().map(name).collect(), left))
+    }
+
+    #[test]
+    fn should_never_send_an_empty_search_of_a_view_not_wholly_read_when_whole_is_asked() {
+        // given: a view its open reads in part; a class in the file of its name, one in another's, and names that
+        // are like one another in files read early
+        let mut files = vec![
+            ("a/Main.java".to_owned(), "package a;\nclass Main {}\n"),
+            ("a/Mainly.java".to_owned(), "package a;\nclass Mainly {}\n"),
+            ("y/Far.java".to_owned(), "package y;\nclass Far {}\n"),
+            ("z/Host.java".to_owned(), "package z;\nclass Guest {}\n"),
+        ];
+        files.extend((0..2000).map(|n| (format!("b/C{n}.java"), "package b;\nclass C {}\n")));
+        let files: Vec<(&str, &[u8])> = files
+            .iter()
+            .map(|(path, text)| (path.as_str(), text.as_bytes()))
+            .collect();
+        let runtime = super::super::ports::runtime().unwrap();
+        let (mut views, root, _scratch) = over(&runtime, &files);
+        let view = FileUri::from_path(root.to_str().unwrap()).unwrap();
+        let queries = ["Main", "Far", "Guest", "Mai", "None"];
+
+        // when: each is searched for before each slice, and once all are read
+        let mut rounds = Vec::new();
+        loop {
+            let answers = queries.map(|query| search(&runtime, &mut views, &root, query));
+            rounds.push((views.engine.unread(&view), answers));
+            if views.engine.unread(&view) == 0 {
+                break;
+            }
+            if let Some(step) = views.background() {
+                runtime.block_on(step);
+            }
+        }
+
+        // then: until all are read, the very name or "ask again", never less
+        let settled = [
+            Ok((vec!["a.Main".to_owned(), "a.Mainly".to_owned()], false)),
+            Ok((vec!["y.Far".to_owned()], false)),
+            Ok((vec!["z.Guest".to_owned()], false)),
+            Ok((vec!["a.Main".to_owned(), "a.Mainly".to_owned()], false)),
+            Ok((vec![], false)),
+        ];
+        let (last, before) = rounds.split_last().unwrap();
+        assert_eq!(last.1, settled);
+        assert!(before.len() >= 3, "{rounds:?}");
+        let again = i64::from(ErrorCode::Indexing.code());
+        for (unread, answers) in before {
+            for (answer, query) in answers.iter().zip(queries) {
+                match answer {
+                    Ok((found, left)) => {
+                        let named = |s: &String| s.ends_with(&format!(".{query}"));
+                        assert!(*left && found.iter().any(named), "{query}: {answer:?}");
+                    }
+                    Err((code, _)) => assert_eq!(*code, again, "{query}, {unread} unread"),
+                }
+            }
+            assert!(answers[3].is_err() && answers[4].is_err(), "{answers:?}");
+        }
+        // the file called by the name is read next, and the ones that write it soon after
+        let found = |query: usize| {
+            before
+                .iter()
+                .position(|(_, answers)| answers[query].is_ok())
         };
-        Ok(hits.into_iter().flatten().map(file).collect())
+        assert!(found(1).is_some_and(|round| round <= 2), "{rounds:?}");
+        assert!(found(2).is_some_and(|round| round <= 2), "{rounds:?}");
+    }
+
+    #[test]
+    fn should_wait_for_each_file_called_by_the_name_when_one_of_them_was_read() {
+        // given: two classes of one name, each in a file of that name, only the first of them read
+        let mut files = vec![
+            ("a/Twin.java".to_owned(), "package a;\nclass Twin {}\n"),
+            ("z/Twin.java".to_owned(), "package z;\nclass Twin {}\n"),
+        ];
+        files.extend((0..2000).map(|n| (format!("b/C{n}.java"), "package b;\nclass C {}\n")));
+        let files: Vec<(&str, &[u8])> = files
+            .iter()
+            .map(|(path, text)| (path.as_str(), text.as_bytes()))
+            .collect();
+        let runtime = super::super::ports::runtime().unwrap();
+        let (mut views, root, _scratch) = over(&runtime, &files);
+        let view = FileUri::from_path(root.to_str().unwrap()).unwrap();
+        let opened = search(&runtime, &mut views, &root, "");
+        let all = views.engine.unread(&view);
+        while views.engine.unread(&view) == all {
+            if let Some(step) = views.background() {
+                runtime.block_on(step);
+            }
+        }
+
+        // when: the name is searched for before and after the slice that this makes read the other
+        let one = search(&runtime, &mut views, &root, "Twin");
+        let unread = views.engine.unread(&view);
+        while views.engine.unread(&view) == unread {
+            if let Some(step) = views.background() {
+                runtime.block_on(step);
+            }
+        }
+        let both = search(&runtime, &mut views, &root, "Twin");
+
+        // then
+        assert!(opened.is_err(), "{opened:?}");
+        let (code, message) = one.unwrap_err();
+        assert_eq!(code, i64::from(ErrorCode::Indexing.code()));
+        assert!(message.contains(": 1 files that may hold"), "{message}");
+        assert_eq!(
+            both,
+            Ok((vec!["a.Twin".to_owned(), "z.Twin".to_owned()], true))
+        );
+    }
+
+    #[test]
+    fn should_name_five_at_most_of_the_names_found_when_the_very_name_was_not() {
+        // given: a view its open reads in part, with one name like the first query, seven like the second and more
+        // declarations than a list has
+        let mut files = vec![(
+            "a/Billing.java".to_owned(),
+            "package a;\n\nclass Billing {}\n".to_owned(),
+        )];
+        files.extend((0..7).map(|n| {
+            let text = format!("package a;\nclass Shop{n} {{}}\n");
+            (format!("a/Shop{n}.java"), text)
+        }));
+        files.extend((0..1100).map(|n| {
+            let text = format!("package b;\nclass C{n} {{}}\n");
+            (format!("b/C{n}.java"), text)
+        }));
+        let files: Vec<(&str, &[u8])> = files
+            .iter()
+            .map(|(path, text)| (path.as_str(), text.as_bytes()))
+            .collect();
+        let runtime = super::super::ports::runtime().unwrap();
+        let (mut views, root, _scratch) = over(&runtime, &files);
+        let view = FileUri::from_path(root.to_str().unwrap()).unwrap();
+
+        // the first question opens the view, and reads nothing of it
+        let opened = search(&runtime, &mut views, &root, "").unwrap_err().0;
+        let all = views.engine.unread(&view);
+        while views.engine.unread(&view) == all {
+            if let Some(step) = views.background() {
+                runtime.block_on(step);
+            }
+        }
+
+        // when: also a query of no letters, now and once every file is read
+        let refused = ["Bill", "Shop", "Nothing"]
+            .map(|query| search(&runtime, &mut views, &root, query).unwrap_err().1);
+        let cold = search(&runtime, &mut views, &root, "").unwrap();
+        while views.engine.unread(&view) > 0 {
+            if let Some(step) = views.background() {
+                runtime.block_on(step);
+            }
+        }
+        let whole = search(&runtime, &mut views, &root, "").unwrap();
+
+        // then: the names with their places, and no wait for a query that names nothing
+        assert_eq!(opened, i64::from(ErrorCode::Indexing.code()));
+        let said = |at: usize| refused[at].split_once("found yet").unwrap().1;
+        assert_eq!(
+            said(0),
+            "; names like it so far: Billing (a/Billing.java:3)"
+        );
+        let five: Vec<String> = (0..5)
+            .map(|n| format!("Shop{n} (a/Shop{n}.java:2)"))
+            .collect();
+        let five = five.join(", ");
+        assert_eq!(
+            said(1),
+            format!("; names like it so far: {five} and 2 more")
+        );
+        assert_eq!(said(2), "");
+        assert_eq!((cold.0.len(), cold.1), (100, true));
+        assert_eq!((whole.0.len(), whole.1), (100, false));
+    }
+
+    #[test]
+    fn should_refuse_an_empty_search_only_when_a_file_not_searched_writes_the_name() {
+        // given: a view wholly read, with a file that does not parse, one that is not UTF-8 and one in Kotlin
+        let files = [
+            ("a/Main.java", b"package a;\nclass Main {}\n".as_slice()),
+            (
+                "a/Broken.java",
+                b"package a;\nclass { Lost lost(; }\n".as_slice(),
+            ),
+            (
+                "a/Latin.java",
+                b"package a;\nclass Latin {} // caf\xe9\n".as_slice(),
+            ),
+            (
+                "a/Ledger.kt",
+                b"package a\nclass Entry\nfun total() = 1\n".as_slice(),
+            ),
+        ];
+        let runtime = super::super::ports::runtime().unwrap();
+        let (mut views, root, _scratch) = over(&runtime, &files);
+        let long = "A".repeat(MAX_QUERY_BYTES + 1);
+        let queries = [
+            "Main", "Nowhere", "Lost", "Latin", "Entry", "LedgerKt", &long,
+        ];
+
+        // when
+        let answers = queries.map(|query| {
+            let answer = search(&runtime, &mut views, &root, query);
+            answer.map(|(found, _)| found.len())
+        });
+
+        // then: a plain "nothing" for the name that no file writes
+        let never = i64::from(ErrorCode::NoList.code());
+        assert_eq!((&answers[0], &answers[1]), (&Ok(1), &Ok(0)));
+        for (answer, query) in answers[2..6].iter().zip(&queries[2..]) {
+            let Err((code, message)) = answer else {
+                panic!("{query}: {answer:?}");
+            };
+            assert_eq!(*code, never, "{query}");
+            assert!(message.contains("may write it: 1 ("), "{query}: {message}");
+        }
+        assert!(
+            matches!(&answers[6], Err((code, why)) if *code == never && why.contains("longer than 256")),
+            "{:?}",
+            answers[6]
+        );
+    }
+
+    #[test]
+    fn should_say_why_there_is_no_outline_when_the_document_is_not_indexed() {
+        // given: a file with no declaration, one that is not UTF-8 and one that is not there
+        let files = [
+            ("a/Empty.java", b"package a;\n".as_slice()),
+            (
+                "a/Latin.java",
+                b"package a;\nclass Latin {} // caf\xe9\n".as_slice(),
+            ),
+        ];
+        let runtime = super::super::ports::runtime().unwrap();
+        let (mut views, root, _scratch) = over(&runtime, &files);
+
+        // when: the outline of each is asked for, and the second also as a client that reads the reasons
+        let mut outline = |file: &str, whole: bool| {
+            let params = serde_json::json!({"uri": format!("file://{}/a/{file}", root.display()),
+                "position_encoding": "utf-16", "whole": whole});
+            answered(
+                &runtime,
+                &mut views,
+                messages::DocumentSymbols::NAME,
+                params,
+            )
+        };
+        let empty = outline("Empty.java", true);
+        let refused = ["Latin.java", "Gone.java"].map(|file| outline(file, true));
+        let labelled = outline("Latin.java", false);
+
+        // then
+        assert_eq!(empty["result"]["symbols"], serde_json::json!([]), "{empty}");
+        for (answer, why) in refused.iter().zip(["cannot be indexed", "is deleted"]) {
+            assert_eq!(
+                answer["error"]["code"],
+                ErrorCode::NoList.code(),
+                "{answer}"
+            );
+            let message = answer["error"]["message"].as_str().unwrap();
+            assert!(message.contains(why), "{message}");
+        }
+        assert_eq!(labelled["result"]["complete"], false, "{labelled}");
     }
 
     #[test]
@@ -1218,6 +1694,7 @@ mod tests {
             },
             symbols: vec![symbol(Some("a.A")), symbol(None)],
             completeness: Completeness::because(IncompleteReason::Deadline),
+            missed: Missed::Deadline,
             position_encoding: PositionEncoding::Utf16,
         };
 

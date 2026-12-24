@@ -6180,9 +6180,24 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   mend is said, or refused with `RequestFailed`. What is true of nearly every answer stays unsaid. Protocol fields are additive.
 - **Reuse considered:** `Missed`, `refused` and the link's waiting lists.
 - **Accept:**
-  - [ ] no cell of LSP-19's table is a `Gap` that names this card
-  - [ ] a search of a view still being indexed is not answered with a list that lacks a symbol it will have
-- **Impact:** agents no longer read a missing symbol as "it does not exist".
+  - [x] no cell of LSP-19's table is a `Gap` that names this card
+  - [x] a search of a view still being indexed is never answered `[]`, nor with a list that lacks the very name asked for
+    (`views::tests::should_never_send_an_empty_search_of_a_view_not_wholly_read_when_whole_is_asked`; reworded 2026-12-24: once the name is
+    found it is sent, though another declaration of it may still be missing, and a message says so)
+  - [x] the refusal names up to five like names with their files, and an empty query neither waits nor fails
+    (`…::should_name_five_at_most_of_the_names_found_when_the_very_name_was_not`)
+  - [x] an empty search of a view wholly read is an error only when a file that is not searched may write the name
+    (`…::should_refuse_an_empty_search_only_when_a_file_not_searched_writes_the_name`)
+  - [x] no outline of a file that was not read (`…::should_say_why_there_is_no_outline_when_the_document_is_not_indexed`)
+  - [x] asked first in a cold worktree through the real `jfl lsp`
+    (`crates/jfl-cli/tests/claude_code/mod.rs::daemon_or_jvm::should_find_the_class_or_say_to_ask_again_when_a_search_is_the_first_question_in_a_worktree`)
+  - [x] the latency of a first search, before and after, on small and medium (`doc/bench/README.md`)
+- **Decided:** hits with a message, not a refusal, once the very name is found (plan §2.5 says why). What Claude Code does with an
+  error and with a message, observed and assumed, is in `doc/plugins.md`.
+- **Known limits:** a prefix search in a worktree that takes longer than 5 s to index (large does) is refused until it is indexed; in an empty search, the files that are not searched are looked through for the query as a whole word, so a prefix of a name they
+  declare is not noticed; an outline of a file that does not parse may lack declarations, which its pushed diagnostics tell.
+- **Impact:** agents no longer read a missing symbol as "it does not exist". Protocol 1.5 (`whole` on `jfl/symbols` and
+  `jfl/documentSymbols`). LSP capabilities (`workspace/symbol`, `documentSymbol`, `implementation`).
 
 #### LSP-06: ⛳ M1 gate suite and the blocking bench gate
 - **Depends on:** BENCH-04 (the workflow, its runner class and its history; found missing 2026-12-22), LSP-03, LSP-04, LSP-05, LSP-07, IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), IDX-22 (a mount inside a watched view, a known `complete=true` hole, orchestrator 2026-12-21), IDX-30 (a deleted worktree's view is never freed, orchestrator 2026-12-22), IDX-32 (the change fuzzer, orchestrator 2026-12-22), IDX-41 (a `.gitignore` that is a link, a known `complete=true` hole, IDX-39's review, 2026-12-22), IDX-42 (braces in a `.gitignore`, the same, IDX-41's review, 2026-12-22), IDX-43 (`core.ignoreCase`, the same, on macOS by default, 2026-12-22), LSP-11 (hover's unexplained `incomplete`, EVAL-13, 2026-12-22), the owner's word on ADR 0041 (LSP-10). DEC-06's first half, the `referencesMode` default, is decided (2026-12-21) and no longer waits for E0, nor this card on it. **Model:** deep. **Size:** M. **Parallel with:** none.

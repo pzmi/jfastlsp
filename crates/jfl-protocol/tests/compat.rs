@@ -337,6 +337,36 @@ fn should_read_whole_as_false_when_it_is_absent_and_write_it_only_when_true() {
 }
 
 #[test]
+fn should_read_a_search_s_whole_as_false_when_it_is_absent_and_write_it_only_when_true() {
+    use jfl_protocol::messages::{DocumentSymbolsParams, SymbolsParams};
+
+    // given: a search and an outline, as a proxy before protocol 1.5 sends them, and as this one does
+    let search = r#"{"worktree":"file:///w","query":"A","kind":null,"limit":null,"position_encoding":"utf-16"}"#;
+    let outline = r#"{"uri":"file:///w/A.java","position_encoding":"utf-16"}"#;
+    let whole = |params: &str| params.replace('}', r#","whole":true}"#);
+
+    // when
+    let [old, new] = [search.to_owned(), whole(search)]
+        .map(|json| (serde_json::from_str::<SymbolsParams>(&json).unwrap(), json));
+    let [old_outline, new_outline] = [outline.to_owned(), whole(outline)].map(|json| {
+        (
+            serde_json::from_str::<DocumentSymbolsParams>(&json).unwrap(),
+            json,
+        )
+    });
+
+    // then
+    assert_eq!([old.0.whole, new.0.whole], [false, true]);
+    assert_eq!([old_outline.0.whole, new_outline.0.whole], [false, true]);
+    for (params, json) in [old, new] {
+        assert_eq!(serde_json::to_string(&params).unwrap(), json);
+    }
+    for (params, json) in [old_outline, new_outline] {
+        assert_eq!(serde_json::to_string(&params).unwrap(), json);
+    }
+}
+
+#[test]
 fn should_read_documents_without_the_disk_seen_when_a_proxy_of_1_2_sends_them() {
     use jfl_protocol::messages::{DidChangeParams, DidOpenParams};
 

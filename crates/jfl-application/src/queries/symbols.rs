@@ -20,6 +20,11 @@
 //! the pinned generation once (the generation's name table, built once per generation and kept
 //! in the `QueryCache`); a symbol's location needs its file's text (`Sources`), read only for the
 //! symbols listed.
+//!
+//! **What an answer misses** ([`Missed`], LSP-21) is said beside it, for a carrier whose result has no place
+//! for the completeness: hits the deadline or a change on disk left out, a query too long to match, a document
+//! that was not read. What the files not read yet or not searched may hold is the caller's to say, who knows
+//! them ([`ViewService::unread`](crate::view_service::ViewService::unread)).
 
 use core::cmp::Ordering;
 use std::collections::{BTreeMap, BinaryHeap};
@@ -29,7 +34,10 @@ use jfl_domain::{
     Range, RelPath, SymbolId, SyntaxKey, View,
 };
 
-use super::{Deadline, Pinned, QueryCache, QueryConfig, QueryError, Sources, convert, read_texts};
+use super::{
+    Deadline, Missed, Pinned, QueryCache, QueryConfig, QueryError, Sources, Unbound, convert,
+    read_texts,
+};
 use crate::view_service::Summary;
 
 /// The longest query matched, in bytes; a longer one matches nothing, and its answer says it is
@@ -95,6 +103,8 @@ pub struct Symbols {
     pub symbols: Vec<WorkspaceSymbol>,
     /// Whether every declaration matching the query is listed.
     pub completeness: Completeness,
+    /// What the list misses that the search knows of.
+    pub missed: Missed,
     /// The encoding of every range.
     pub position_encoding: PositionEncoding,
 }
@@ -125,6 +135,8 @@ pub struct DocumentSymbols {
     pub symbols: Vec<DocumentSymbol>,
     /// Whether the document's declarations are all listed (the pin's completeness).
     pub completeness: Completeness,
+    /// Whether the document was read at all: an outline that was not is empty and says nothing of it.
+    pub missed: Missed,
     /// The encoding of every range.
     pub position_encoding: PositionEncoding,
 }
@@ -288,6 +300,7 @@ pub async fn workspace_symbols<S: Sources, D: Deadline>(
         view: pinned.view(),
         symbols: Vec::new(),
         completeness: answer.completeness.clone().deadline(),
+        missed: Missed::Deadline,
         position_encoding: encoding,
     };
     let Some(snapshot) = cache.snapshot(answer, deadline) else {
@@ -306,9 +319,10 @@ pub async fn workspace_symbols<S: Sources, D: Deadline>(
     let mut kept: BinaryHeap<Kept<'_>> = BinaryHeap::with_capacity(limit.saturating_add(1));
     let mut matched = 0_usize;
     let mut capped = false;
+    let mut hits_missing = false;
     for (i, (name, hits)) in snapshot.names().enumerate() {
         if i % 4096 == 4095 && deadline.passed() {
-            completeness = completeness.deadline();
+            hits_missing = true;
             break;
         }
         let Some(rank) = matcher.as_ref().and_then(|m| m.rank(name)) else {
@@ -364,7 +378,8 @@ pub async fn workspace_symbols<S: Sources, D: Deadline>(
     wanted.sort_unstable_by_key(|w| w.0);
     wanted.dedup_by_key(|w| w.0);
     let (texts, stale, cut) = read_texts(&answer.view, wanted, sources, deadline).await;
-    if cut {
+    hits_missing |= cut;
+    if hits_missing {
         completeness = completeness.deadline();
     }
     let mut symbols = Vec::with_capacity(kept.len());
@@ -398,15 +413,22 @@ pub async fn workspace_symbols<S: Sources, D: Deadline>(
             stale,
         });
     }
+    let missed = if matcher.is_none() {
+        Missed::QueryTooLong
+    } else {
+        Missed::of(hits_missing, stale)
+    };
     Symbols {
         view: pinned.view(),
         symbols,
         completeness,
+        missed,
         position_encoding: encoding,
     }
 }
 
-/// `textDocument/documentSymbol`: every declaration of the request's file, in source order.
+/// `textDocument/documentSymbol`: every declaration of the request's file, in source order. One that is not
+/// indexed has an empty list that says so ([`DocumentSymbols::missed`]): not read yet, or not readable.
 ///
 /// Pinned by `jfl-lang-java`'s `tests/queries.rs::should_list_a_document_s_declarations_when_asked_for_its_symbols`
 /// and `jfl-composition`'s `tests/definitions/references.rs::should_say_syntax_errors_of_symbols_when_a_file_that_does_not_parse_lost_one`.
@@ -426,9 +448,14 @@ pub async fn document_symbols<S: Sources>(
         Some(Summary::Indexed { key, summary }) => (key, summary),
         Some(Summary::Absent | Summary::Other { .. }) => return Err(QueryError::NotInGeneration),
         Some(Summary::Gap | Summary::Pending) | None => {
+            let why = match &entry.summary {
+                Some(Summary::Gap) => Unbound::NotIndexable,
+                _ => Unbound::Unread,
+            };
             return Ok(DocumentSymbols {
                 symbols: Vec::new(),
                 completeness: completeness.and(IncompleteReason::TargetUnresolved),
+                missed: Missed::Unbound(why),
                 position_encoding: encoding,
             });
         }
@@ -465,6 +492,7 @@ pub async fn document_symbols<S: Sources>(
     Ok(DocumentSymbols {
         symbols,
         completeness,
+        missed: Missed::Nothing,
         position_encoding: encoding,
     })
 }

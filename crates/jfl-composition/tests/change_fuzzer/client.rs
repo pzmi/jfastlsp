@@ -98,6 +98,7 @@ impl World {
                     kind: None,
                     limit: None,
                     position_encoding: PositionEncoding::Utf16,
+                    whole: false,
                 })?;
                 let found = answer.symbols.into_iter();
                 let found: Vec<_> = found.map(|s| (s.location.uri, s.location.range)).collect();

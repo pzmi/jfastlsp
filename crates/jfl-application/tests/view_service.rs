@@ -1906,6 +1906,60 @@ fn should_count_the_files_that_cannot_be_indexed_when_they_may_write_the_name() 
 }
 
 #[test]
+fn should_read_the_file_called_by_the_name_first_when_a_symbol_is_searched() {
+    // given: a view whose open deferred files that write `Z`, and last the one called by it
+    let world = World::new(&[
+        ("p/A.java", b"class A {}"),
+        ("q/C.java", b"class C { Z z; }"),
+        ("q/D.java", b"class D { Z z; }"),
+        ("q/Z.kt", b"class K"),
+        ("z/Z.java", b"class Z {}"),
+    ]);
+    let mut service = world.deferring(0);
+    let first = ask(&mut service, "/w/m/p/A.java");
+    service.finish(first.id).unwrap();
+    let root = uri("/w/m");
+
+    // when: the name is searched for, and one file is read
+    let before = service.unread_called(&root, "Z");
+    block_on(service.settle(1)).unwrap();
+    let after = service.unread_called(&root, "Z");
+    let answer = ask(&mut service, "/w/m/p/A.java");
+
+    // then: that one, before those that only write the name
+    assert_eq!((before, after), (1, 0));
+    assert_ne!(summary_of(&answer, "z/Z.java"), Some(Summary::Pending));
+    assert_eq!(summary_of(&answer, "q/C.java"), Some(Summary::Pending));
+}
+
+#[test]
+fn should_count_the_files_that_are_not_searched_when_they_may_write_the_name() {
+    // given: files the indexer refuses and files in Kotlin, one of each naming `A`, and the file of `LKt`
+    let world = World::new(&[
+        ("p/B.java", b"class B { A a; }"),
+        ("p/C.java", b"BAD class C { A a; }"),
+        ("p/D.java", b"BAD class D {}"),
+        ("p/K.kt", b"class K(val a: A)"),
+        ("p/L.kt", b"fun f() = 1"),
+    ]);
+    let mut service = world.service();
+    let answer = ask(&mut service, "/w/m/p/B.java");
+    let clock = FakeWallClock::at(1_800_000_000);
+    let within = |name: &str, budget| {
+        let deadline = jfl_application::ClockDeadline::new(&clock, budget);
+        block_on(service.unsearched_naming(&answer, name, &deadline))
+    };
+
+    // when
+    let second = Duration::from_secs(1);
+    let looked = ["A", "LKt", "X"].map(|name| within(name, second));
+    let late = within("A", Duration::ZERO);
+
+    // then: a file not looked at may write it
+    assert_eq!((looked, late), ([2, 1, 0], 3));
+}
+
+#[test]
 fn should_look_at_a_file_again_when_it_changes_before_it_is_indexed() {
     // given: a deferred file that did not name `A` when it was looked at
     let world = World::new(&[

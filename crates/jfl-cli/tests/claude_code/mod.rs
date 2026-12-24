@@ -7,6 +7,8 @@
 //! - each subagent has a `jfl lsp` of its own: **reported** (plan §5.1). One process also gets questions about files of
 //!   another worktree than its root: **observed** (LSP-17);
 //! - it asks at positions of the disk's text, which is what the agent has read: **observed** (LSP-15);
+//! - told `ServerCancelled` with "ask again", it asks again: **assumed** (LSP-21); what it does with an error is not
+//!   documented, and jfl's messages say what to do;
 //! - it never closes a file and never sends `workspace/didChangeWatchedFiles`: **assumed**, the harder case,
 //!   since neither is in Claude Code's documentation;
 //! - its own edits are written to the disk and then said by `didChange` with the whole text and `didSave`: **assumed**;
@@ -127,6 +129,27 @@ mod given {
             assert!(self.waiting.is_empty());
             self.send(method, file, needle);
             self.answer()
+        }
+
+        /// What a search for `name`, which `file` writes, finds: asked again each time the answer says to.
+        pub(crate) fn search(&mut self, file: &Path, name: &str) -> Value {
+            assert!(self.waiting.is_empty());
+            for _ in 0..10 {
+                self.send("workspace/symbol", file, name);
+                let message = loop {
+                    let message = self.lsp.next(DEADLINE).unwrap();
+                    if message["method"].is_null() {
+                        break message;
+                    }
+                };
+                if message["error"]["code"] != -32802 {
+                    return self.read(message).unwrap();
+                }
+                let said = message["error"]["message"].as_str().unwrap();
+                assert!(said.contains("ask again"), "{said}");
+                self.waiting.clear();
+            }
+            panic!("never answered: {name}");
         }
 
         /// The agent's own edit of `file`: the disk first, then the server.
@@ -319,6 +342,47 @@ fn should_answer_each_agent_from_the_disk_of_the_worktree_it_asks_about_when_onl
 mod daemon_or_jvm {
     use super::*;
 
+    /// Writes `FILES` classes to `repo`, so that an open does not read all of a worktree.
+    fn many(repo: &Repo) {
+        for n in 0..FILES {
+            let text = format!("package many;\nclass C{n} {{}}\n");
+            repo.write(&format!("src/many/p{}/C{n}.java", n % 10), text.as_bytes())
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn should_find_the_class_or_say_to_ask_again_when_a_search_is_the_first_question_in_a_worktree()
+    {
+        // given: worktrees that nobody asked about and that an open reads in part, with a class in the file of its
+        // name and one in another's
+        let world = World::new();
+        let repo = checkout(&world);
+        many(&repo);
+        let _files = shop(repo.root());
+        let host = "src/zoo/Host.java";
+        let zoo = "package zoo;\n\nclass Guest {} // Nobody\n";
+        repo.write(host, zoo.as_bytes()).unwrap();
+        repo.commit_all("many").unwrap();
+        let mut agent = Agent::start(&world, "agent", repo.root());
+        let cold = |name: &str| repo.add_agent_worktree(name).unwrap().root().to_owned();
+
+        // when: each is searched for in a worktree of its own
+        let [one, two, three] = ["one", "two", "three"].map(cold);
+        let called = agent.search(&one.join(TILL), "Shop");
+        let other = agent.search(&two.join(host), "Guest");
+        let nobody = agent.search(&three.join(host), "Nobody");
+        let after = agent.ask(HOVER, &three.join(TILL), "Shop at");
+
+        // then: the class where that worktree has it, and "nothing" only once the worktree was read whole
+        assert_eq!(places(&called), [on_disk(&one.join(SHOP), "class Shop")]);
+        assert_eq!(places(&other), [on_disk(&two.join(host), "class Guest")]);
+        assert_eq!(nobody, serde_json::json!([]));
+        let status = after["contents"]["value"].as_str().unwrap();
+        assert!(status.contains("`exact`"), "{status}");
+        agent.leave();
+    }
+
     /// Questions a busy session has sent and not had answered: enough that one is always at the daemon, also while
     /// this test looks at the other sessions.
     const AHEAD: usize = 16;
@@ -384,11 +448,7 @@ mod daemon_or_jvm {
         // others, and a session that starts in the fourth when each of them has had an answer
         let world = World::new();
         let repo = checkout(&world);
-        for n in 0..FILES {
-            let text = format!("package many;\nclass C{n} {{}}\n");
-            repo.write(&format!("src/many/p{}/C{n}.java", n % 10), text.as_bytes())
-                .unwrap();
-        }
+        many(&repo);
         let _files = shop(repo.root());
         repo.commit_all("many").unwrap();
         let [one, two, late] = ["one", "two", "late"].map(|name| {

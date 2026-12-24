@@ -1647,6 +1647,10 @@ fn should_say_incomplete_when_a_symbol_query_is_over_the_limit() {
         symbols.completeness.reasons(),
         [IncompleteReason::TargetUnresolved]
     );
+    assert_eq!(
+        symbols.missed,
+        jfl_application::queries::Missed::QueryTooLong
+    );
 }
 
 /// The 0-based line of the `nth` occurrence of `needle` in `file` of `world`.
