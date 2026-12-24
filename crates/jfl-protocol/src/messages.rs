@@ -440,11 +440,11 @@ pub struct HoverResult {
     pub module: Option<String>,
     /// The reference summary, for a declaration.
     pub references: Option<ReferenceSummary>,
-    /// Why the target is unresolved, when it is: the `unresolved: <reason>` status line.
+    /// Why the target is unresolved, when it is, a likely one included (`status` says which).
     pub unresolved: Option<String>,
-    /// The whole status line (plan §2.2): `exact`, `ambiguous (3 overloads)` or
-    /// `unresolved: <reasons>`, with ` (incomplete: <reasons>)` after a resolved target whose
-    /// definition is not complete. LSP's only completeness channel (plan §2.5): `jfl lsp` shows
+    /// The whole status line (plan §2.2): `exact`, `ambiguous (3 overloads)`,
+    /// `likely, not proved: <why>` (ADR 0045) or `unresolved: <reasons>`, with
+    /// ` (incomplete: <reasons>)` after the first three when the definition misses more than that. LSP's only completeness channel (plan §2.5): `jfl lsp` shows
     /// it as the daemon wrote it. Additive (LSP-03): written only when present, so a daemon of
     /// the minor before writes the same bytes as before; a reader that drops it keeps every
     /// other member, and no hit hangs on it.

@@ -6139,15 +6139,23 @@ Measured at e0a58e7 on 2026-12-23, in the sandbox under load, on uses that javac
   those on small were wrong, against one in 26 of the rest. PREC-05 answers them by the receiver's written type.
 - **Hover on the use says so**: `likely, not proved: <reason>` where it says `unresolved` today, so that LSP has a place that
   tells the two apart. The envelope does not change, and `complete` stays false for such a target.
+- **`new T(…)` gives the constructor** when `T` is only a candidate too and its argument count leaves one; else `T`
+  (the orchestrator, 2026-12-24). It is the one candidate of the envelope that changes. Implementations asked there stay `T`'s.
 - The plugin's skill says that a definition can be a likely one, and that hover tells.
 - **Reuse considered:** the scope rules' candidates and `Unproved`'s two reasons; nothing new.
 - **Accept:**
-  - [ ] transcripts, golden first: a likely definition, a proved one sent alone, more than five, and a name-only candidate, both `[]`
-  - [ ] hover's words for each, and `jfl/definition`'s envelope unchanged (its goldens do not move)
-  - [ ] definitions answered, right and wrong on the three tiers, library names included; wrong ones among the likely at most 5 %
-  - [ ] the plugin's skill and plan §2.5 say it, each claim with its test
-  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
-- **Impact:** LSP capabilities (definition); hover's status line; the plugin's skill.
+  - [x] transcripts, golden first: a likely definition, a proved one sent alone, more than five, and a name-only candidate, both `[]`:
+    `fixtures/lsp/definition-likely.jsonl`
+  - [x] hover's words for each (the same transcript), and `jfl/definition`'s envelope unchanged (its goldens did not move), but for `new T(…)`:
+    `crates/jfl-lang-java/tests/queries.rs::should_offer_a_candidate_type_s_constructor_only_when_the_arity_leaves_one`
+  - [x] definitions answered, right and wrong on the three tiers, library names included; wrong ones among the likely at most 4 %
+    (the orchestrator, 2026-12-24): 1.5, 0.4 and 0.6 % (`doc/bench/README.md`, "Likely definitions")
+  - [x] the plugin's skill and plan §2.5 say it, each claim with its test:
+    `crates/jfl-composition/tests/plugin.rs::should_say_hover_tells_a_likely_definition_when_the_lsp_plugin_s_skill_guides_an_agent`
+  - [x] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects (the same section); BENCH-05's cases do not exist yet
+- **Left:** `new R(…)` of a record with another constructor beside its canonical one offers only the declared ones; `super(…)` in
+  a class named like its superclass offers its own. Both are candidates, never proofs.
+- **Impact:** LSP capabilities (definition); hover's status line; `jfl/definition`'s candidate for `new T(…)`; the plugin's skill.
 
 #### PREC-02: The shares, measured against javac by one recipe
 - **Depends on:** LSP-06. **Model:** standard. **Size:** M. **Parallel with:** PREC-01.

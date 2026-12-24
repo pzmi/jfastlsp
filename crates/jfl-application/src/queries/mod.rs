@@ -1056,22 +1056,49 @@ pub struct Hover {
 }
 
 impl Hover {
-    /// The status line (plan §2.2): `exact`, `ambiguous (3 overloads)` or
-    /// `unresolved: <reasons>`; ` (incomplete: …)` follows when the answer is not complete.
+    /// Why the target is unresolved, in words; `None` when it is resolved.
+    #[must_use]
+    pub fn unresolved(&self) -> Option<String> {
+        self.envelope
+            .target()
+            .is_none()
+            .then(|| self.reasons(|_| true))
+    }
+
+    /// Why the answer is not complete, in words: the reasons `keep` keeps.
+    fn reasons(&self, keep: impl Fn(&IncompleteReason) -> bool) -> String {
+        self.envelope
+            .incomplete_because()
+            .iter()
+            .filter(|reason| keep(reason))
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+
+    /// The status line (plan §2.2): `exact`, `ambiguous (3 overloads)`, `likely, not proved: <why>`
+    /// where the definition has a likely one ([`Envelope::likely_definition`], ADR 0045: what `jfl lsp`
+    /// sends then) or `unresolved: <reasons>`; ` (incomplete: …)` follows when the answer is not
+    /// complete for a reason not said yet.
     ///
-    /// Pinned by: `jfl-lang-java`'s `tests/queries.rs::should_describe_the_declaration_when_hovering_a_call`.
+    /// Pinned by: `jfl-lang-java`'s `tests/queries.rs::should_say_exact_likely_or_unresolved_when_a_name_is_hovered`.
     #[must_use]
     pub fn status_line(&self) -> String {
-        let reasons = || {
-            self.envelope
-                .incomplete_because()
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join("; ")
-        };
+        let reasons = || self.reasons(|_| true);
         match self.envelope.target().map(|t| t.status) {
-            None => format!("unresolved: {}", reasons()),
+            None => match self.envelope.likely_definition() {
+                [] => format!("unresolved: {}", reasons()),
+                [first, ..] => {
+                    // "Not proved" is what an unresolved target means here: only the rest is news.
+                    let rest = self.reasons(|r| *r != IncompleteReason::TargetUnresolved);
+                    let head = format!("likely, not proved: {}", first.why);
+                    if rest.is_empty() {
+                        head
+                    } else {
+                        format!("{head} (incomplete: {rest})")
+                    }
+                }
+            },
             Some(status) => {
                 let head = match status {
                     TargetStatus::Exact => "exact".to_owned(),

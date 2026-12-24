@@ -483,7 +483,9 @@ mod checks {
         owed
     }
 
-    /// What `jfl lsp` sends for `envelope` (plan §2.5).
+    /// What `jfl lsp` sends for `envelope` (plan §2.5): of a definition the proved, else a proved owner's
+    /// overloads, else at most five candidates of which none only shares the name (ADR 0045), else nothing.
+    /// The rule is written out here, not asked of the code that applies it.
     pub(crate) fn mapped(op: &str, envelope: &Value) -> Vec<Place> {
         let envelope: WireEnvelope = serde_json::from_value(envelope.clone()).unwrap();
         if op != "def" {
@@ -493,7 +495,14 @@ mod checks {
             .target
             .as_ref()
             .is_some_and(|t| t.status == jfl_protocol::envelope::WireTargetStatus::Ambiguous);
-        if !envelope.exact.is_empty() || !ambiguous {
+        let by_name = ["receiver_type_unknown", "method_reference"];
+        let likely = envelope.target.is_none()
+            && envelope.possible.len() <= 5
+            && envelope
+                .possible
+                .iter()
+                .all(|hit| !by_name.contains(&hit.reason.as_str()));
+        if !envelope.exact.is_empty() || !(ambiguous || likely) {
             return envelope
                 .exact
                 .iter()

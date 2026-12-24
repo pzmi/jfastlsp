@@ -841,6 +841,21 @@ impl Reason {
     }
 }
 
+/// Why a definition's candidate is not proved although the language's scope rules bind it: with one of
+/// these reasons it is a likely definition (ADR 0045). With any other it may only share the name, as a
+/// member of a receiver whose type is unknown does.
+///
+/// Pinned by: `envelope::tests::should_offer_a_likely_definition_only_when_scope_rules_bind_every_candidate`.
+pub const LIKELY_REASONS: [Reason; 4] = [
+    Reason::NameAndArity,
+    Reason::OverloadNotProved,
+    Reason::ImportUnresolved,
+    Reason::SupertypeNotIndexed,
+];
+
+/// The most candidates that still make a likely definition: a longer list says too little.
+pub const MAX_LIKELY: usize = 5;
+
 /// The longest [`Why`] detail kept, in bytes; a longer one is cut at a character boundary.
 pub const MAX_WHY_DETAIL_LEN: usize = 256;
 
@@ -1012,6 +1027,24 @@ pub struct Envelope {
 }
 
 impl Envelope {
+    /// The likely definition of **a definition's envelope** (ADR 0045): its candidates, when nothing is
+    /// resolved, the scope rules bind every one of them ([`LIKELY_REASONS`]) and they are at most
+    /// [`MAX_LIKELY`]; else empty. They stay `possible`. The `possible` hits of another query are not
+    /// definitions, and this says nothing about them.
+    ///
+    /// Pinned by: `envelope::tests::should_offer_a_likely_definition_only_when_scope_rules_bind_every_candidate`.
+    #[must_use]
+    pub fn likely_definition(&self) -> &[PossibleHit] {
+        let likely = self.target.is_none()
+            && self.exact.is_empty()
+            && self.possible.len() <= MAX_LIKELY
+            && self
+                .possible
+                .iter()
+                .all(|hit| LIKELY_REASONS.contains(&hit.why.reason()));
+        if likely { &self.possible } else { &[] }
+    }
+
     /// The envelope of `parts`: `exact` and `possible` sorted by URI and range and
     /// deduplicated, a location in `exact` dropped from `possible`, and of two `possible` hits at
     /// one location the one whose [`Why`] sorts first kept.
@@ -1667,6 +1700,45 @@ mod tests {
         assert_eq!(refused, None);
         assert_eq!(built.exact(), [long]);
         assert!(kept.is_some());
+    }
+
+    #[test]
+    fn should_offer_a_likely_definition_only_when_scope_rules_bind_every_candidate() {
+        // given
+        let hits = |reasons: &[Reason]| -> Vec<PossibleHit> {
+            (0..)
+                .zip(reasons)
+                .map(|(line, reason)| PossibleHit {
+                    location: location("/r/A.java", line, 0),
+                    why: Why::new(*reason),
+                    proximity: None,
+                })
+                .collect()
+        };
+        let five = [Reason::OverloadNotProved; MAX_LIKELY];
+        let six = [Reason::OverloadNotProved; MAX_LIKELY + 1];
+        let bound = [&LIKELY_REASONS[..], &five];
+        let not_likely = [
+            &six[..],
+            &[Reason::ReceiverTypeUnknown],
+            &[Reason::MethodReference],
+            &[Reason::NameAndArity, Reason::ReceiverTypeUnknown],
+        ];
+        // when
+        let likely = |reasons: &[Reason]| {
+            envelope(Vec::new(), hits(reasons))
+                .likely_definition()
+                .len()
+        };
+        let beside_a_proof = envelope(vec![location("/r/B.java", 1, 0)], hits(&five));
+        // then
+        for reasons in bound {
+            assert_eq!(likely(reasons), reasons.len(), "{reasons:?}");
+        }
+        for reasons in not_likely {
+            assert_eq!(likely(reasons), 0, "{reasons:?}");
+        }
+        assert!(beside_a_proof.likely_definition().is_empty());
     }
 
     #[test]

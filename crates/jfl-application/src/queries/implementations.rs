@@ -163,7 +163,7 @@ async fn collect<S: Sources, D: Deadline>(
                 Outcome::Outside => IncompleteReason::TargetNotIndexed,
                 _ => IncompleteReason::TargetUnresolved,
             });
-            (outcome_hits(outcome), false)
+            (outcome_types(snapshot, outcome), false)
         }
     };
     // The targets' types (a method's owner), and the method targets.
@@ -809,14 +809,26 @@ fn slice(text: &str, range: ByteRange) -> Option<&str> {
     text.get(at(range.start())?..at(range.end())?)
 }
 
-/// The declarations an outcome lists as candidates of a target not proved.
-fn outcome_hits(outcome: &Outcome) -> Vec<Hit> {
-    match outcome {
+/// The declarations an outcome lists as candidates of a target not proved, a constructor as its type:
+/// at `new T()` the implementations asked for are `T`'s, and no constructor has any.
+///
+/// Pinned by: `jfl-lang-java`'s `tests/queries.rs::should_list_the_subtypes_when_an_unproved_creation_is_asked_for_implementations`.
+fn outcome_types(snapshot: &Snapshot, outcome: &Outcome) -> Vec<Hit> {
+    let hits = match outcome {
         Outcome::Exact(hit) => vec![*hit],
         Outcome::Overloads { all, .. } => all.clone(),
         Outcome::Unproved(hits, _) | Outcome::Receiver { hits, .. } => hits.clone(),
         Outcome::Outside | Outcome::Unknown => Vec::new(),
-    }
+    };
+    hits.into_iter()
+        .map(|hit| match snapshot.decl(hit) {
+            Some(d) if d.kind == DeclKind::Constructor => Hit {
+                file: hit.file,
+                decl: d.parent.unwrap_or(hit.decl),
+            },
+            _ => hit,
+        })
+        .collect()
 }
 
 /// A file's resolver and its reading of the file's code: a file of a language with no resolver

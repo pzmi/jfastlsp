@@ -66,6 +66,7 @@ fn should_pass_every_transcript_when_run_against_jfl_lsp() {
         "position-encoding-utf8",
         "document-sync",
         "uri-echo-worktree",
+        "definition-likely",
         "malformed-header-unknown-field",
         "oversized-frame",
         "unknown-request",

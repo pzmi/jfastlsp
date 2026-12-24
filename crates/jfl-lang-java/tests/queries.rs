@@ -586,6 +586,48 @@ fn should_offer_the_constructor_of_that_arity_when_a_type_is_created() {
 }
 
 #[test]
+fn should_offer_a_candidate_type_s_constructor_only_when_the_arity_leaves_one() {
+    // given: `Tally` and `AnonBase` of the file's package, so only candidates; one of `Tally`'s
+    // constructors takes one argument, and all three of `AnonBase`'s do
+    let world = World::new();
+    let mut service = world.service();
+    let clerk = ask(&mut service, "refs/Clerk.java");
+    let nested = ask(&mut service, "probe2/AnonNested.java");
+    let one = world.at("refs/Clerk.java", "new Tally(1)", 0, 5);
+    let three = world.at("probe2/AnonNested.java", "new AnonBase(xs", 0, 5);
+    // when
+    let constructor = def(&service, &clerk, one).unwrap();
+    let class = def(&service, &nested, three).unwrap();
+    // then: `Tally(int)`, and `AnonBase` itself, both likely and neither proved
+    assert_eq!(
+        possible_places(&constructor),
+        [("Tally.java".to_owned(), 10)]
+    );
+    assert_eq!(possible_places(&class), [("AnonBase.java".to_owned(), 3)]);
+    for envelope in [&constructor, &class] {
+        assert!(envelope.exact().is_empty() && !envelope.complete());
+        assert_eq!(envelope.likely_definition(), envelope.possible());
+    }
+}
+
+#[test]
+fn should_list_the_subtypes_when_an_unproved_creation_is_asked_for_implementations() {
+    // given: `new Tally(1)`, whose candidate is a constructor
+    let world = World::new();
+    let mut service = world.service();
+    let clerk = ask(&mut service, "refs/Clerk.java");
+    let at = world.at("refs/Clerk.java", "new Tally(1)", 0, 5);
+    // when
+    let envelope = impls(&service, &clerk, at).unwrap();
+    // then: `Audit` and `Spot`, which extend `Tally`
+    assert!(envelope.exact().is_empty() && !envelope.complete());
+    assert_eq!(
+        possible_places(&envelope),
+        [("Audit.java".to_owned(), 3), ("Audit.java".to_owned(), 10)]
+    );
+}
+
+#[test]
 fn should_say_why_when_a_definition_finds_nothing() {
     // given: `List` is a library type; Ledger's `add` comes from ArrayList, outside the index
     let world = World::new();
@@ -889,7 +931,7 @@ fn should_leave_out_a_file_and_say_so_when_it_changed_after_the_pin() {
 }
 
 #[test]
-fn should_describe_the_declaration_when_hovering_its_name_and_say_unresolved_at_a_use() {
+fn should_say_exact_likely_or_unresolved_when_a_name_is_hovered() {
     // given
     let world = World::new();
     let mut service = world.service();
@@ -917,6 +959,7 @@ fn should_describe_the_declaration_when_hovering_its_name_and_say_unresolved_at_
         world.at("billing/Billing.java", "standard()", 0, 2),
     );
     let used = run(&shop, world.at("shop/Shop.java", "standard", 0, 2));
+    let by_name = run(&shop, world.at("shop/Shop.java", "charge(cart", 0, 1));
     let outside = run(&shop, world.at("shop/Shop.java", "List<Receipt>", 0, 1));
     // then
     assert_eq!(declared.status_line(), "exact");
@@ -933,9 +976,47 @@ fn should_describe_the_declaration_when_hovering_its_name_and_say_unresolved_at_
     assert!(declared.range.is_some());
     assert_eq!(
         used.status_line(),
-        "unresolved: target not resolved from syntax"
+        "likely, not proved: matched by name and arity (bound by scope rules read from syntax, not proved)"
     );
     assert!(used.declarations.is_empty());
+    assert_eq!(
+        used.unresolved().as_deref(),
+        Some("target not resolved from syntax")
+    );
+    // what else is missing is said after it, but not again that nothing is proved
+    let answered = &used.envelope;
+    let pending = jfl_application::queries::Hover {
+        envelope: Envelope::new(jfl_domain::EnvelopeParts {
+            view: answered.view().clone(),
+            target: None,
+            exact: Vec::new(),
+            possible: answered.possible().to_vec(),
+            completeness: shop
+                .completeness
+                .clone()
+                .and(IncompleteReason::TargetUnresolved),
+            freshness: Freshness {
+                pending_events: 1,
+                ..answered.freshness()
+            },
+            position_encoding: UTF16,
+        }),
+        ..used.clone()
+    };
+    let line = pending.status_line();
+    assert!(
+        line.starts_with("likely, not proved: ")
+            && line.ends_with(&format!(
+                " (incomplete: {})",
+                IncompleteReason::PendingChanges { events: 1 }
+            )),
+        "{line}"
+    );
+    // a call on a field: its candidates only share the name
+    assert_eq!(
+        by_name.status_line(),
+        "unresolved: target not resolved from syntax"
+    );
     assert_eq!(
         outside.status_line(),
         "unresolved: target declared outside the indexed sources"

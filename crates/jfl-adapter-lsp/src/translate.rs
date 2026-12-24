@@ -141,14 +141,15 @@ pub fn locations(envelope: &WireEnvelope, echo: &Echo<'_>) -> Vec<Location> {
 
 /// `textDocument/definition`'s result for an envelope (plan §2.5, the LSP-02 card's decision):
 /// the `exact` locations; else, when the target is a proved owner's overload set
-/// (`ambiguous`), those overloads; else nothing. The other `possible` candidates (same-name
-/// members of any type, for an unknown receiver) are never sent: plan §2.2 forbids a same-name
-/// match from another type, and LSP's result has no place to say they are unproved. LSP's
-/// definition cannot carry completeness either: an empty, incomplete answer is `[]`; hover's
-/// status line is LSP's channel for it (LSP-03), and `jfl/definition` and the CLI keep the whole
-/// envelope.
+/// (`ambiguous`), those overloads; else the likely definition, what the scope rules bind without a
+/// proof ([`WireEnvelope::likely_definition`], ADR 0045); else nothing. The other `possible`
+/// candidates (same-name members of any type, for an unknown receiver) are never sent: plan §2.2
+/// forbids a same-name match from another type. LSP's result has no place to say that a likely one is
+/// unproved, nor for completeness: hover's status line on the same use is LSP's channel for both, and
+/// `jfl/definition` and the CLI keep the whole envelope.
 ///
-/// Pinned by: `translate::tests::should_send_exact_hits_or_the_overload_set_and_nothing_else_when_a_definition_is_translated`.
+/// Pinned by: `translate::tests::should_send_the_proved_or_the_likely_and_nothing_else_when_a_definition_is_translated`
+/// and the transcript `fixtures/lsp/definition-likely.jsonl`.
 #[must_use]
 pub fn definition(envelope: &WireEnvelope, echo: &Echo<'_>) -> Vec<Location> {
     if !envelope.exact.is_empty() {
@@ -162,22 +163,23 @@ pub fn definition(envelope: &WireEnvelope, echo: &Echo<'_>) -> Vec<Location> {
         .target
         .as_ref()
         .is_some_and(|t| t.status == WireTargetStatus::Ambiguous);
-    if overloads {
-        return envelope
-            .possible
-            .iter()
-            .map(|hit| {
-                location(
-                    &WireLocation {
-                        uri: hit.uri.clone(),
-                        range: hit.range,
-                    },
-                    echo,
-                )
-            })
-            .collect();
-    }
-    Vec::new()
+    let unproved = if overloads {
+        &envelope.possible
+    } else {
+        envelope.likely_definition()
+    };
+    unproved
+        .iter()
+        .map(|hit| {
+            location(
+                &WireLocation {
+                    uri: hit.uri.clone(),
+                    range: hit.range,
+                },
+                echo,
+            )
+        })
+        .collect()
 }
 
 /// What `textDocument/references` sends (plan §2.5): the `exact` hits alone, or `exact` then
@@ -1026,22 +1028,24 @@ mod tests {
     }
 
     #[test]
-    fn should_send_exact_hits_or_the_overload_set_and_nothing_else_when_a_definition_is_translated()
-    {
+    fn should_send_the_proved_or_the_likely_and_nothing_else_when_a_definition_is_translated() {
         // given
-        let envelope = |target: &str, exact: &str| -> WireEnvelope {
+        let envelope = |target: &str, exact: &str, reason: &str| -> WireEnvelope {
             serde_json::from_str(&format!(
-                r#"{{"schema_version":{{"major":1,"minor":0}},"position_encoding":"utf-16","query":null,"view":{{"worktree":"file:///w","head":null,"generation":1}},"target":{target},"exact":[{exact}],"possible":[{{"uri":"file:///w/P.java","range":[1,2,1,4],"reason":"overload_not_proved","why":"overload not proved"}}],"complete":false,"incomplete_because":["deadline"],"freshness":{{"synced_at":null,"pending_events":0}}}}"#
+                r#"{{"schema_version":{{"major":1,"minor":0}},"position_encoding":"utf-16","query":null,"view":{{"worktree":"file:///w","head":null,"generation":1}},"target":{target},"exact":[{exact}],"possible":[{{"uri":"file:///w/P.java","range":[1,2,1,4],"reason":"{reason}","why":"w"}}],"complete":false,"incomplete_because":["deadline"],"freshness":{{"synced_at":null,"pending_events":0}}}}"#
             ))
             .unwrap()
         };
         let hit = r#"{"uri":"file:///w/E.java","range":[5,0,5,3]}"#;
-        let exact = envelope(r#"{"symbol":"a.E#m()","status":"exact"}"#, hit);
+        let bound = "overload_not_proved";
+        let exact = envelope(r#"{"symbol":"a.E#m()","status":"exact"}"#, hit, bound);
         let overloads = envelope(
             r#"{"symbol":"a.P#m()","status":"ambiguous","overloads":1}"#,
             "",
+            bound,
         );
-        let unresolved = envelope("null", "");
+        let likely = envelope("null", "", "name_and_arity");
+        let by_name = envelope("null", "", "receiver_type_unknown");
 
         // when
         let uris = |e: &WireEnvelope| -> Vec<String> {
@@ -1051,10 +1055,11 @@ mod tests {
                 .collect()
         };
 
-        // then: never the possible candidates of an unproved receiver
+        // then: a proof alone, and never the possible candidates of an unproved receiver
         assert_eq!(uris(&exact), ["file:///w/E.java"]);
         assert_eq!(uris(&overloads), ["file:///w/P.java"]);
-        assert!(uris(&unresolved).is_empty());
+        assert_eq!(uris(&likely), ["file:///w/P.java"]);
+        assert!(uris(&by_name).is_empty());
     }
 
     #[test]

@@ -248,7 +248,7 @@ The envelope is a `jfl-domain` type; its JSON form is a `jfl-protocol` golden (�
 |---|---|---|
 | definition | `exact` when proved | **Bounded ambiguity**: when the owner type is proved but the overload is not, all overloads of that name in that type. Never a candidate that shares only the name. LSP may send a likely one where none is proved (ADR 0045, §2.5) |
 | references | `exact` plus the `possible` superset | Recall matters most: agents use references for impact analysis before changing a signature |
-| hover | Signature, Javadoc, declaring type and module, and a status line: `exact`, `ambiguous (3 overloads)` or `unresolved: <reason>`; for a declaration also the reference summary `12 exact, 3 possible, complete`, or `incomplete` with its own reasons, those that pass marked `for now` (§2.5) | Replaces a file read and gives the LSP carrier its only completeness channel |
+| hover | Signature, Javadoc, declaring type and module, and a status line: `exact`, `ambiguous (3 overloads)`, `likely, not proved: <why>` or `unresolved: <reason>`; for a declaration also the reference summary `12 exact, 3 possible, complete`, or `incomplete` with its own reasons, those that pass marked `for now` (§2.5) | Replaces a file read and gives the LSP carrier its only completeness channel |
 | documentSymbol / workspaceSymbol | Declarations from the syntax index; candidates are fine because this is search | n/a |
 | implementation | Proved subtype edges in `exact`; same-name types that extend an unresolved supertype in `possible` | n/a |
 | call hierarchy | As references, from call sites; virtual-dispatch targets listed and marked | n/a |
@@ -356,8 +356,10 @@ labelled interface); it maps the envelope onto plain LSP 3.17:
   indexed sources are found by its name, not through another such type. Reasons true of nearly every answer (other languages, implicit uses,
   generated sources) are hover's alone. A list shorter than hover's counts is not whole (the
   plugin's skill says so).
-- `textDocument/definition` returns one location, or the bounded overload set; where nothing is proved it may
-  return the likely declaration (ADR 0045; PREC-01 builds it, and until then the list is empty). LSP cannot
+- `textDocument/definition` returns one location, or the bounded overload set; where nothing is proved it
+  returns the likely one (ADR 0045): what the scope rules bind, one declaration or a type's overloads, five at most, and never
+  a candidate that only shares the name, as a call on a variable has; otherwise an empty list. For `new T(…)` that is
+  the constructor its argument count leaves, or `T`. LSP cannot
   mark it as unproved: hover's status line on the same use does.
 - `textDocument/documentSymbol`, `textDocument/implementation`, and `workspace/symbol`, which searches one worktree: that
   of the document the client last opened, changed or asked about, else the root's (LSP-17). The request carries

@@ -1,0 +1,32 @@
+{"comment": "A likely definition (ADR 0045, plan §2.5): where nothing is proved, textDocument/definition sends what the scope rules bind, and hover on the same use says `likely, not proved`. In Till: `new Basket(3)` sends the one constructor of that arity, and `new Basket(\"two\", 3)`, which two constructors take, the class; `tip(1)` both overloads; the proved `all(other)` its method alone. Nothing is sent for `ring(1)`, whose six overloads are more than five, nor for `other.tip(1)`, whose candidates only share the name; hover says `unresolved` for both."}
+{"send": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": {}}}}
+{"send": {"jsonrpc": "2.0", "method": "initialized", "params": {}}}
+{"send": {"jsonrpc": "2.0", "id": 2, "method": "textDocument/definition", "params": {"textDocument": {"uri": "file://{{root}}/src/demo/likely/Till.java"}, "position": {"line": 3, "character": 21}}}}
+{"send": {"jsonrpc": "2.0", "id": 3, "method": "textDocument/hover", "params": {"textDocument": {"uri": "file://{{root}}/src/demo/likely/Till.java"}, "position": {"line": 3, "character": 21}}}}
+{"send": {"jsonrpc": "2.0", "id": 4, "method": "textDocument/definition", "params": {"textDocument": {"uri": "file://{{root}}/src/demo/likely/Till.java"}, "position": {"line": 4, "character": 21}}}}
+{"send": {"jsonrpc": "2.0", "id": 5, "method": "textDocument/hover", "params": {"textDocument": {"uri": "file://{{root}}/src/demo/likely/Till.java"}, "position": {"line": 4, "character": 21}}}}
+{"send": {"jsonrpc": "2.0", "id": 6, "method": "textDocument/definition", "params": {"textDocument": {"uri": "file://{{root}}/src/demo/likely/Till.java"}, "position": {"line": 17, "character": 8}}}}
+{"send": {"jsonrpc": "2.0", "id": 7, "method": "textDocument/hover", "params": {"textDocument": {"uri": "file://{{root}}/src/demo/likely/Till.java"}, "position": {"line": 17, "character": 8}}}}
+{"send": {"jsonrpc": "2.0", "id": 8, "method": "textDocument/definition", "params": {"textDocument": {"uri": "file://{{root}}/src/demo/likely/Till.java"}, "position": {"line": 20, "character": 8}}}}
+{"send": {"jsonrpc": "2.0", "id": 9, "method": "textDocument/hover", "params": {"textDocument": {"uri": "file://{{root}}/src/demo/likely/Till.java"}, "position": {"line": 20, "character": 8}}}}
+{"send": {"jsonrpc": "2.0", "id": 10, "method": "textDocument/definition", "params": {"textDocument": {"uri": "file://{{root}}/src/demo/likely/Till.java"}, "position": {"line": 18, "character": 8}}}}
+{"send": {"jsonrpc": "2.0", "id": 11, "method": "textDocument/hover", "params": {"textDocument": {"uri": "file://{{root}}/src/demo/likely/Till.java"}, "position": {"line": 18, "character": 8}}}}
+{"send": {"jsonrpc": "2.0", "id": 12, "method": "textDocument/definition", "params": {"textDocument": {"uri": "file://{{root}}/src/demo/likely/Till.java"}, "position": {"line": 19, "character": 14}}}}
+{"send": {"jsonrpc": "2.0", "id": 13, "method": "textDocument/hover", "params": {"textDocument": {"uri": "file://{{root}}/src/demo/likely/Till.java"}, "position": {"line": 19, "character": 14}}}}
+{"send": {"jsonrpc": "2.0", "id": 14, "method": "shutdown"}}
+{"send": {"jsonrpc": "2.0", "method": "exit"}}
+{"expect": {"jsonrpc": "2.0", "id": 1, "result": {"capabilities": {"positionEncoding": "utf-16", "textDocumentSync": {"openClose": true, "change": 2}, "definitionProvider": true, "referencesProvider": true, "hoverProvider": true, "documentSymbolProvider": true, "implementationProvider": true}, "serverInfo": {"name": "jfl", "version": "<any>"}}}}
+{"expect": {"jsonrpc": "2.0", "id": 2, "result": [{"uri": "file://{{root_uri}}/src/demo/likely/Basket.java", "range": {"start": {"line": 3, "character": 4}, "end": {"line": 3, "character": 10}}}]}}
+{"expect": {"jsonrpc": "2.0", "id": 3, "result": {"contents": {"kind": "markdown", "value": "`likely, not proved: matched by name and arity (same package: source sets and generated sources are not known yet)`\n\nmodule `:`"}, "range": {"start": {"line": 3, "character": 21}, "end": {"line": 3, "character": 27}}}}}
+{"expect": {"jsonrpc": "2.0", "id": 4, "result": [{"uri": "file://{{root_uri}}/src/demo/likely/Basket.java", "range": {"start": {"line": 2, "character": 6}, "end": {"line": 2, "character": 12}}}]}}
+{"expect": {"jsonrpc": "2.0", "id": 5, "result": {"contents": {"kind": "markdown", "value": "`likely, not proved: matched by name and arity (same package: source sets and generated sources are not known yet)`\n\nmodule `:`"}, "range": {"start": {"line": 4, "character": 21}, "end": {"line": 4, "character": 27}}}}}
+{"expect": {"jsonrpc": "2.0", "id": 6, "result": [{"uri": "file://{{root}}/src/demo/likely/Till.java", "range": {"start": {"line": 6, "character": 9}, "end": {"line": 6, "character": 12}}}, {"uri": "file://{{root}}/src/demo/likely/Till.java", "range": {"start": {"line": 7, "character": 9}, "end": {"line": 7, "character": 12}}}]}}
+{"expect": {"jsonrpc": "2.0", "id": 7, "result": {"contents": {"kind": "markdown", "value": "`likely, not proved: overload not proved (owner bound by scope rules read from syntax, not proved)`\n\nmodule `:`"}, "range": {"start": {"line": 17, "character": 8}, "end": {"line": 17, "character": 11}}}}}
+{"expect": {"jsonrpc": "2.0", "id": 8, "result": [{"uri": "file://{{root}}/src/demo/likely/Till.java", "range": {"start": {"line": 16, "character": 9}, "end": {"line": 16, "character": 12}}}]}}
+{"expect": {"jsonrpc": "2.0", "id": 9, "result": {"contents": {"kind": "markdown", "value": "```java\nvoid all(Till other)\n```\n\n`exact`\n\nmodule `:`"}, "range": {"start": {"line": 20, "character": 8}, "end": {"line": 20, "character": 11}}}}}
+{"expect": {"jsonrpc": "2.0", "id": 10, "result": []}}
+{"expect": {"jsonrpc": "2.0", "id": 11, "result": {"contents": {"kind": "markdown", "value": "`unresolved: target not resolved from syntax`\n\nmodule `:`"}, "range": {"start": {"line": 18, "character": 8}, "end": {"line": 18, "character": 12}}}}}
+{"expect": {"jsonrpc": "2.0", "id": 12, "result": []}}
+{"expect": {"jsonrpc": "2.0", "id": 13, "result": {"contents": {"kind": "markdown", "value": "`unresolved: target not resolved from syntax`\n\nmodule `:`"}, "range": {"start": {"line": 19, "character": 14}, "end": {"line": 19, "character": 17}}}}}
+{"expect": {"jsonrpc": "2.0", "id": 14, "result": null}}
+{"exit": 0}

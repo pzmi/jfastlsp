@@ -26,7 +26,10 @@ const ALLOWED_ITEMS: &[&str] = &[
     "DeclKind",
     "Envelope",
     "FileUri",
+    // ADR 0045: which `possible` hits are a likely definition. Read, and never a claim.
+    "LIKELY_REASONS",
     "Location",
+    "MAX_LIKELY",
     "ObjectId",
     "Position",
     "PositionEncoding",

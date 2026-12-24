@@ -73,7 +73,7 @@
 //!
 //! - **Navigation** (LSP-03, plan §2.2, §2.5). Each method asks the daemon's one `jfl/` method
 //!   ([`Ask`]) and maps its answer in [`translate`]: `textDocument/definition` the `exact`
-//!   locations, or a proved owner's overload set, or nothing ([`translate::definition`]);
+//!   locations, or a proved owner's overload set, or the likely definition, or nothing ([`translate::definition`]);
 //!   `textDocument/references` the `exact` hits, then in `superset` mode the `possible` ones
 //!   ([`translate::references`]; the mode is the client's `initializationOptions.referencesMode`
 //!   or [`translate::DEFAULT_REFERENCES_MODE`], read once at `initialize`), the `possible` ones

@@ -39,8 +39,8 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use jfl_domain::{
-    Completeness, Envelope, Location, ObjectId, PositionEncoding, PossibleHit, Proximity, Range,
-    Reason, Target, TargetStatus, View,
+    Completeness, Envelope, LIKELY_REASONS, Location, MAX_LIKELY, ObjectId, PositionEncoding,
+    PossibleHit, Proximity, Range, Reason, Target, TargetStatus, View,
 };
 use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -470,6 +470,23 @@ pub struct WireEnvelope {
 }
 
 impl WireEnvelope {
+    /// The likely definition of a definition's envelope, by the rule of
+    /// [`Envelope::likely_definition`]. A reason this build does not know is never likely.
+    ///
+    /// Pinned by: `envelope::tests::should_offer_the_domain_s_likely_definition_when_an_envelope_is_read`.
+    #[must_use]
+    pub fn likely_definition(&self) -> &[WirePossible] {
+        let likely = self.target.is_none()
+            && self.exact.is_empty()
+            && self.possible.len() <= MAX_LIKELY
+            && self.possible.iter().all(|hit| {
+                LIKELY_REASONS
+                    .iter()
+                    .any(|reason| reason_code(*reason) == hit.reason)
+            });
+        if likely { &self.possible } else { &[] }
+    }
+
     /// The wire form of `envelope`, in its order and encoding, with the `query` it answered.
     ///
     /// Pinned by: `tests/golden.rs::should_match_the_golden_when_every_message_is_encoded`.
@@ -556,6 +573,45 @@ mod tests {
         assert_eq!(read, PROXIMITIES.map(Some));
         assert_eq!(hit(Some("next_door")).proximity(), None);
         assert_eq!(hit(None).proximity(), None);
+    }
+
+    #[test]
+    fn should_offer_the_domain_s_likely_definition_when_an_envelope_is_read() {
+        // given: a definition's envelope with `possible` hits of these reasons, one per line
+        let envelope = |target: &str, exact: &str, reasons: &[&str]| -> WireEnvelope {
+            let possible: Vec<String> = reasons
+                .iter()
+                .enumerate()
+                .map(|(line, reason)| {
+                    alloc::format!(
+                        r#"{{"uri":"file:///w/P.java","range":[{line},2,{line},4],"reason":"{reason}","why":"w"}}"#
+                    )
+                })
+                .collect();
+            serde_json::from_str(&alloc::format!(
+                r#"{{"schema_version":{{"major":1,"minor":0}},"position_encoding":"utf-16","query":null,"view":{{"worktree":"file:///w","head":null,"generation":1}},"target":{target},"exact":[{exact}],"possible":[{}],"complete":false,"incomplete_because":["deadline"],"freshness":{{"synced_at":null,"pending_events":0}}}}"#,
+                possible.join(",")
+            ))
+            .unwrap()
+        };
+        let bound = LIKELY_REASONS.map(reason_code);
+        let hit = r#"{"uri":"file:///w/E.java","range":[5,0,5,3]}"#;
+        let ambiguous = r#"{"symbol":"a.P#m()","status":"ambiguous","overloads":1}"#;
+        // when
+        let likely = envelope("null", "", &bound);
+        let others = [
+            envelope("null", "", &["name_and_arity"; MAX_LIKELY + 1]),
+            envelope("null", "", &["receiver_type_unknown"]),
+            envelope("null", "", &["name_and_arity", "method_reference"]),
+            envelope("null", "", &["a_newer_minor_s"]),
+            envelope("null", hit, &bound),
+            envelope(ambiguous, "", &bound),
+        ];
+        // then
+        assert_eq!(likely.likely_definition(), likely.possible);
+        for other in others {
+            assert!(other.likely_definition().is_empty(), "{other:?}");
+        }
     }
 
     #[test]

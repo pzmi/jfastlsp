@@ -323,6 +323,20 @@ fn should_describe_itself_within_the_listing_s_cap_when_the_lsp_plugin_s_skill_i
     assert!(!body.trim().is_empty());
 }
 
+/// The words are hover's: `fixtures/lsp/definition-likely.jsonl` has them beside the definitions.
+#[test]
+fn should_say_hover_tells_a_likely_definition_when_the_lsp_plugin_s_skill_guides_an_agent() {
+    // given
+    const LIKELY: &str = include_str!("../../../fixtures/lsp/definition-likely.jsonl");
+
+    // when
+    let said = |words: &str| SKILL.contains(words) && LIKELY.contains(words);
+
+    // then
+    assert!(SKILL.contains("**A definition can be a likely one, not proved:**"));
+    assert!(said("`likely, not proved"));
+}
+
 #[test]
 fn should_state_the_server_s_default_limit_when_the_lsp_plugin_s_skill_guides_an_agent() {
     // given

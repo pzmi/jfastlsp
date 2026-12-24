@@ -968,6 +968,27 @@ A warm open pays most, 12 ms on small and 29 ms on medium, since these names are
 
 **Their order.** They rank after every Java candidate, so the 50 an LSP client gets lose no Java one to them: a name as common as `getName`, called as `name` in Kotlin and Groovy, has 665 places on medium beside 5,038 in Java. The query's own cap (20,000) is never reached.
 
+### Likely definitions (PREC-01)
+
+Where nothing is proved, `jfl lsp` sends what the scope rules bind (ADR 0045). Measured 2026-12-24 through the real `jfl lsp` on the 4 vCPU Xeon at 2.10 GHz: 6,000 uses a corpus, drawn with a fixed seed from all that javac 21 reads in it, library names included, each answer held against javac's binding. Small had most of its libraries on javac's classpath, medium and large none. The recipe is PREC-02's.
+
+| | small | medium | large |
+|:--|--:|--:|--:|
+| uses of a declaration of the view | 3,437 | 3,623 | 4,393 |
+| answered before, all proved | 26 % | 32 % | 12 % |
+| answered now | 71 % | 70 % | 52 % |
+| uses with a likely answer, library names included | 1,519 | 1,357 | 1,749 |
+| of these, the declaration alone | 86 % | 93 % | 82 % |
+| the declaration among two to five | 12 % | 5 % | 15 % |
+| the class, where its argument count leaves two constructors or more | 0.5 % | 1.9 % | 2.4 % |
+| another place than javac's | 23 (1.5 %) | 5 (0.4 %) | 11 (0.6 %) |
+
+**The last row, read one by one, is mostly not jfl's error**: javac puts `value` at the constant of `@Execution(CONCURRENT)`, and `Object`'s constructor at the interface of `new Node() { … }`, where jfl names the constant and the interface. Without those, none on small and medium is wrong and 5 on large are: twice `new R(…)` of a record that declares another constructor beside its canonical one, twice a member of a nested class whose supertype is not in the view, which an outer class has too, and once `super(…)` in a class named like its superclass.
+
+**Not answered:** a call on a variable or a chain, whose candidates only share the name (PREC-05 reads the receiver's written type), and more than five overloads.
+
+**It costs nothing to ask.** `just bench jfl-instructions small`, before and after: the eight counts within 0.03 %. `just bench jfl-lsp`, three runs of each in turn, the middle one: definition p50 / p95 on small 0.65 / 1.32 ms before and 0.67 / 1.35 after, on medium 0.71 / 1.14 and 0.56 / 0.82; the runs differ among themselves by as much.
+
 ### The daemon's IPC (IDX-12, `just bench-daemon`)
 
 `crates/jfl-composition/benches/daemon.rs` times the daemon as a client meets it: the test daemon binary (the `jfl daemon` entry) spawned detached through `jfl-process` by a real proxy, in a scratch state directory, release build.

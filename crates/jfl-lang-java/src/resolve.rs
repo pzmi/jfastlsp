@@ -817,6 +817,28 @@ impl Resolver<'_, '_> {
         )
     }
 
+    /// What an instance creation of `binding` calls. Of a type that is only a candidate, its one
+    /// constructor for `arity`, or the type itself where the arguments' count leaves more than one: the
+    /// overloads of a type that may not be the one meant say less than the type does.
+    ///
+    /// Pinned by: `tests/queries.rs::should_offer_a_candidate_type_s_constructor_only_when_the_arity_leaves_one`.
+    fn created(&self, binding: TypeBinding, arity: Option<u8>) -> Outcome {
+        match binding {
+            TypeBinding::Found(owner) => self.constructors(owner, arity),
+            TypeBinding::Unproved(types, why) => Outcome::Unproved(
+                types
+                    .into_iter()
+                    .map(|owner| match self.constructors(owner, arity) {
+                        Outcome::Exact(constructor) => constructor,
+                        _ => owner,
+                    })
+                    .collect(),
+                why,
+            ),
+            TypeBinding::Outside => Outcome::Outside,
+        }
+    }
+
     /// What the name at `site` of `file` binds to; `text` is the file's text. At most `cap`
     /// candidates of an unknown receiver are listed.
     pub(crate) fn resolve_site(
@@ -876,16 +898,10 @@ impl Resolver<'_, '_> {
             RefShape::TypeUse | RefShape::Annotation => {
                 binding_outcome(self.type_at(&at, span, name))
             }
-            RefShape::New => match self.type_at(&at, span, name) {
-                TypeBinding::Found(owner) => self.constructors(owner, arity),
-                other => binding_outcome(other),
-            },
+            RefShape::New => self.created(self.type_at(&at, span, name), arity),
             RefShape::MethodRef if scan::followed_by_method_ref(text, span.1) => {
                 // `Type::new`: the site is the type; its constructors, any arity.
-                match self.type_at(&at, span, name) {
-                    TypeBinding::Found(owner) => self.constructors(owner, None),
-                    other => binding_outcome(other),
-                }
+                self.created(self.type_at(&at, span, name), None)
             }
             RefShape::Call => self.unqualified(&at, name, Member::Method, arity, cap),
             RefShape::Name => {

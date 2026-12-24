@@ -853,7 +853,6 @@ fn hover_result(found: &Hover) -> HoverResult {
     let envelope = &found.envelope;
     let first = found.declarations.first();
     let target = envelope.target().map(WireTarget::from);
-    let status = found.status_line();
     HoverResult {
         schema_version: SCHEMA_VERSION,
         position_encoding: envelope.position_encoding(),
@@ -875,14 +874,9 @@ fn hover_result(found: &Hover) -> HoverResult {
                 })
                 .collect(),
         }),
-        unresolved: target.is_none().then(|| {
-            status
-                .strip_prefix("unresolved: ")
-                .unwrap_or(&status)
-                .to_owned()
-        }),
+        unresolved: found.unresolved(),
         target,
-        status: Some(status),
+        status: Some(found.status_line()),
     }
 }
 

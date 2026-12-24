@@ -4,6 +4,8 @@ description: How to read the LSP tool's answers for Java from jfl. Use before fi
 
 For Java symbols, use the `LSP` tool before grep when it is available; otherwise grep.
 
+- **A definition can be a likely one, not proved:** nothing in the answer says so, but hover on the same use does
+  (`likely, not proved`, not `exact`). Before you rely on it, read the declaration it gives.
 - **References** lists the proven hits first, every one however many (over a thousand is no mistake), then by
   default at most the 50 nearest unproven candidates (matched by name; the list does not mark
   where they start).
