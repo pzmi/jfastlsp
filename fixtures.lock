@@ -41,6 +41,7 @@ b5b234fd2900d366fa2830f46d7db1cd57f496135f462008b290e1d859fac25c  crates/jfl-com
 f4bcdfd6c1ed0a72ea41356faf35effe9eb4a88e371d358918a342d0b6944d66  crates/jfl-composition/tests/fixtures/javac/generated/src/main/java/gen/other/Item.java
 4066f111bfba12f73e6afe610438483888ec95bd7db8d14d23e9f34fff2f1f7f  crates/jfl-composition/tests/fixtures/javac/generated/src/main/java/gen/other/PBase1.java
 067c5084f50a749cdd1ff1fe6a399e6b8b13052eb7c1089747aaf099cc63b207  crates/jfl-composition/tests/fixtures/javac/generated/src/main/java/gen/other/PBase2.java
+acd0607b3f53936d96f19bff3ab7aecdcc0652d2901705f048ac7d640eee8b6a  crates/jfl-composition/tests/fixtures/javac/lent.tsv
 deedbc7367ed642766ebbb1da84f502a569a274661ae6c0eff5e1327270f80b2  crates/jfl-composition/tests/fixtures/javac/shop.tsv
 94984ca657a2dd7b1d6b090c9332f38f327ed44935dc5e45e275bcaa0f4c7abc  crates/jfl-composition/tests/fixtures/plugin/lsp-unknown-key.json
 ed7484b12740529877c4295ccd0b594f31432869aa07361c1f9e61d1181fb116  crates/jfl-composition/tests/fixtures/plugin/manifest-unknown-field.json
@@ -270,7 +271,7 @@ c46c1573c561c2f98a448cd97d783dc6feb108bd80379bcd771cc52f156744e5  fixtures/java/
 91e352dd8eedeed41483c8ab91702221d9de5b7ed0d3387f79f9ead724aee99a  fixtures/java/summaries/orchard/projects/shop/src/main/java/com/acme/shop/Obscure.java.json
 a64a7595ad2f97f9fc24c00abf344cb92078ad48cdaeca873d583e0f21b1868f  fixtures/java/summaries/orchard/projects/shop/src/main/java/com/acme/shop/Retry.java.json
 6d19b51d6ddc297c8ae2f84617807dd86543b495483f488b5248f09e2e67daee  fixtures/java/summaries/orchard/projects/shop/src/main/java/com/acme/shop/Shop.java.json
-047b03777107072844a8d402a40d9d29f991548bc32dce9de1d2d9d470086d4e  fixtures/java/summaries/orchard/syntax/Declarations.java.json
+b593006cc0e72d7a8f00eb6173e84d47b60c7b69e07b70b85df3c6a5dabb7600  fixtures/java/summaries/orchard/syntax/Declarations.java.json
 cea351143e3fabe8adda79fcfeb0fcf960b1fa1e5fb5f5713e1a16e336b342f8  fixtures/java/summaries/orchard/syntax/Javadoc.java.json
 0ef12449eedd8f1fdcb6defedcad0e56a2702327608142742a8663a81fa67a2e  fixtures/java/summaries/orchard/syntax/LineEnds.java.json
 4d869bd37ff17514e859ef9ad27d125a62fda1758aad7e60b3219dd35fb72002  fixtures/java/summaries/orchard/syntax/Locals.java.json

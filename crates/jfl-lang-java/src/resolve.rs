@@ -60,7 +60,9 @@ use std::collections::BTreeSet;
 
 use jfl_application::queries::snapshot::{FileEntry, Hit, Lookup, Outcome, Unproved};
 use jfl_application::resolver::FileFacts;
-use jfl_domain::{DeclId, DeclKind, FileSummary, Modifiers, RefShape, ReferenceSite};
+use jfl_domain::{
+    DeclId, DeclKind, FileSummary, Import, Modifiers, RefShape, ReferenceSite, last_segment,
+};
 
 use crate::scan::{self, Before, Scope};
 
@@ -250,17 +252,28 @@ pub(crate) enum TypeBinding {
 
 impl Resolver<'_, '_> {
     /// The declarations directly inside `owner` named `name` that `member` accepts.
-    fn declared(&self, owner: Hit, name: &str, member: Member) -> Vec<Hit> {
+    pub(crate) fn declared(&self, owner: Hit, name: &str, member: Member) -> Vec<Hit> {
         let Some(f) = self.file(owner.file) else {
             return Vec::new();
         };
-        self.children(owner)
-            .filter(|&h| {
-                f.summary
-                    .declaration(h.decl)
-                    .is_some_and(|d| member.accepts(d.kind) && f.summary.str(d.name) == name)
+        // A type may have many members, and a file many of one name: the fewer are read.
+        let of_name = self.declarations_named(name);
+        let from = of_name.partition_point(|h| h.file < owner.file);
+        let of_name = of_name.get(from..).unwrap_or(&[]);
+        let here = of_name.partition_point(|h| h.file == owner.file);
+        let of_name = of_name.get(..here).unwrap_or(&[]);
+        let wanted = |h: &Hit| {
+            f.summary.declaration(h.decl).is_some_and(|d| {
+                d.parent == Some(owner.decl)
+                    && member.accepts(d.kind)
+                    && f.summary.str(d.name) == name
             })
-            .collect()
+        };
+        if self.children(owner).take(here).count() < here {
+            self.children(owner).filter(wanted).collect()
+        } else {
+            of_name.iter().copied().filter(wanted).collect()
+        }
     }
 }
 
@@ -388,11 +401,7 @@ impl Resolver<'_, '_> {
         {
             out.outside |= implicit(d.kind, name, member);
         }
-        let scope: Vec<DeclId> = self
-            .enclosing_of(owner)
-            .into_iter()
-            .filter(|&id| id != owner.decl)
-            .collect();
+        let scope = self.around(owner);
         let deeper = walk.depth.saturating_add(1);
         for written in supertypes {
             let up = match self.resolve_written(owner.file, &scope, written, deeper) {
@@ -425,9 +434,9 @@ impl Resolver<'_, '_> {
 
     /// Whether methods `a` and `b` are proved to take the same parameter types, so that one
     /// overrides the other: the types as written are equal, and each one is a primitive, or binds
-    /// to the same view declaration from both files, or is the same import, or is written in two
-    /// files of one package with the same on-demand imports and no single-type import of it.
-    /// Anything less leaves both as overloads (`java.util.Date` against `java.sql.Date`).
+    /// to the same view declaration from both files, or is the same type outside the index
+    /// ([`same_outside`]). Anything less leaves both as overloads (`java.util.Date` against
+    /// `java.sql.Date`).
     ///
     /// Pinned by: `tests/queries.rs::should_match_javac_or_stay_possible_when_the_review_s_probes_are_asked`
     /// (`def.probe.textual-override`).
@@ -451,48 +460,14 @@ impl Resolver<'_, '_> {
             let rb = self.resolve_written(b.file, &scope_b, base, depth.saturating_add(1));
             match (ra, rb) {
                 (TypeBinding::Found(x), TypeBinding::Found(y)) => x == y,
-                (TypeBinding::Outside, TypeBinding::Outside) => {
-                    if base.contains('.') {
-                        return true;
-                    }
-                    let single = |f: &FileEntry| {
-                        f.summary
-                            .imports()
-                            .iter()
-                            .find(|i| {
-                                !i.on_demand
-                                    && !i.module
-                                    && f.summary.str(i.name).rsplit('.').next() == Some(base)
-                            })
-                            .map(|i| f.summary.str(i.name).to_owned())
-                    };
-                    let on_demand = |f: &FileEntry| -> Vec<String> {
-                        let mut all: Vec<String> = f
-                            .summary
-                            .imports()
-                            .iter()
-                            .filter(|i| i.on_demand || i.module)
-                            .map(|i| f.summary.str(i.name).to_owned())
-                            .collect();
-                        all.sort_unstable();
-                        all
-                    };
-                    match (single(fa), single(fb)) {
-                        (Some(x), Some(y)) => x == y,
-                        (None, None) => {
-                            fa.summary.package() == fb.summary.package()
-                                && on_demand(fa) == on_demand(fb)
-                        }
-                        _ => false,
-                    }
-                }
+                (TypeBinding::Outside, TypeBinding::Outside) => same_outside(fa, fb, base),
                 _ => false,
             }
         })
     }
 
     /// The declarations enclosing `hit`'s own, innermost first, `hit` included.
-    fn enclosing_of(&self, hit: Hit) -> Vec<DeclId> {
+    pub(crate) fn enclosing_of(&self, hit: Hit) -> Vec<DeclId> {
         let mut chain = Vec::new();
         let mut next = Some(hit.decl);
         while let Some(id) = next {
@@ -510,9 +485,17 @@ impl Resolver<'_, '_> {
         chain
     }
 
+    /// The declarations around the type `owner`, innermost first: what its own supertype clause sees.
+    pub(crate) fn around(&self, owner: Hit) -> Vec<DeclId> {
+        self.enclosing_of(owner)
+            .into_iter()
+            .filter(|&id| id != owner.decl)
+            .collect()
+    }
+
     /// A type name as written in a supertype clause or a qualifier (`Base`, `java.io.Closeable`,
     /// `Map.Entry`), resolved from `scope` of `file`.
-    fn resolve_written(
+    pub(crate) fn resolve_written(
         &self,
         file: u32,
         scope: &[DeclId],
@@ -660,7 +643,11 @@ impl Resolver<'_, '_> {
                     [one] => {
                         let members = self.members_at(*one, name, Member::Type, depth);
                         match (members.hits.as_slice(), members.outside) {
-                            ([hit], false) => TypeBinding::Found(*hit),
+                            // The import may name a method or a field instead of a type that it
+                            // cannot name.
+                            ([hit], false) if self.importable(*hit, file) => {
+                                TypeBinding::Found(*hit)
+                            }
                             _ => TypeBinding::Unproved(members.hits, Unproved::Supertype),
                         }
                     }
@@ -692,9 +679,9 @@ impl Resolver<'_, '_> {
         if !same.is_empty() {
             return TypeBinding::Unproved(same, Unproved::SamePackage);
         }
-        // On-demand imports (and `java.lang.*`, never in view): if the code compiles, at most one
-        // offers the name.
-        let mut offered = Vec::new();
+        // On-demand imports, `java.lang.*` among them, which only a view of the JDK's sources has: if
+        // the code compiles, at most one offers the name.
+        let mut offered = self.types_qualified(&format!("java.lang.{name}"));
         let mut modules = false;
         for import in f.summary.imports() {
             if import.module {
@@ -715,6 +702,26 @@ impl Resolver<'_, '_> {
             ([], false) => TypeBinding::Outside,
             (many, _) => TypeBinding::Unproved(many.to_vec(), Unproved::Import),
         }
+    }
+
+    /// Whether a static import in `file` that names the member type at `hit` imports it: a static
+    /// type that is accessible in the file's package (JLS 7.5.3). An import that names one it cannot
+    /// import names a method or a field alone, and the type of its name is then from elsewhere.
+    ///
+    /// Pinned by: `jfl-composition`'s `tests/definitions/lent.rs` (each modifier).
+    pub(crate) fn importable(&self, hit: Hit, file: u32) -> bool {
+        let Some(d) = self.decl(hit) else {
+            return false;
+        };
+        let of_interface = d
+            .parent
+            .and_then(|decl| self.decl(Hit { decl, ..hit }))
+            .is_some_and(|p| matches!(p.kind, DeclKind::Interface | DeclKind::Annotation));
+        of_interface
+            || (d.kind != DeclKind::Class || d.modifiers.contains(Modifiers::STATIC))
+                && (d.modifiers.contains(Modifiers::PUBLIC)
+                    || !d.modifiers.contains(Modifiers::PRIVATE)
+                        && self.package(hit.file) == self.package(file))
     }
 
     /// Every member of the view named `name` that `member` accepts and, for a call's `arity`,
@@ -1178,9 +1185,39 @@ fn binding_outcome(binding: TypeBinding) -> Outcome {
     }
 }
 
+/// Whether `written`, bound outside the index in both files, is proved to be the same type there: its
+/// first segment is the same single-type import, or no such import and `java` or `javax`, or read the
+/// same way by both files, which are then of one package and have the same other imports.
+///
+/// Pinned by: `jfl-composition`'s `tests/definitions/lent.rs`.
+fn same_outside(a: &FileEntry, b: &FileEntry, written: &str) -> bool {
+    let first = written.split('.').next().unwrap_or(written);
+    let imports = |f: &FileEntry, wanted: fn(&Import) -> bool, of_name: bool| {
+        f.summary
+            .imports()
+            .iter()
+            .filter(|i| wanted(i))
+            .map(|i| (i.is_static, i.module, f.summary.str(i.name).to_owned()))
+            .filter(|(_, _, name)| !of_name || last_segment(name) == first)
+            .collect::<BTreeSet<_>>()
+    };
+    let single = |f| imports(f, |i| !i.on_demand && !i.module && !i.is_static, true);
+    let (one, other) = (single(a), single(b));
+    if !one.is_empty() || !other.is_empty() {
+        return one == other;
+    }
+    // A single static import may name a method alone, and the type is then from elsewhere.
+    let statics = |f| imports(f, |i| !i.on_demand && !i.module && i.is_static, true);
+    let on_demand = |f| imports(f, |i| i.on_demand || i.module, false);
+    (first != written && matches!(first, "java" | "javax"))
+        || (a.summary.package() == b.summary.package()
+            && statics(a) == statics(b)
+            && on_demand(a) == on_demand(b))
+}
+
 /// Whether a type of `kind` with no supertype clause has members named `name` outside the index:
 /// `Object`'s methods, `Enum`'s, a record's `Record` methods, an annotation's `annotationType`.
-fn implicit(kind: DeclKind, name: &str, member: Member) -> bool {
+pub(crate) fn implicit(kind: DeclKind, name: &str, member: Member) -> bool {
     match member {
         Member::Method => {
             OBJECT_METHODS.contains(&name)

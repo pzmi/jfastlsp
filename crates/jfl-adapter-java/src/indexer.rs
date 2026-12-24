@@ -20,7 +20,7 @@ use crate::trees::{TREE_CACHE_BYTES, TREE_CACHE_FILES, Trees};
 
 /// The summariser's format version (a `SyntaxKey` input): bumped whenever the same bytes would
 /// summarise differently.
-pub const SUMMARISER_VERSION: u32 = 1;
+pub const SUMMARISER_VERSION: u32 = 2;
 
 thread_local! {
     /// This thread's parser. A parser holds a few kilobytes of tables and its parse stack; making

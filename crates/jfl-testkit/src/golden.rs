@@ -3,8 +3,8 @@
 //!
 //! **The format** is JSON, one record per line so a review reads a diff line by line: the
 //! language (IDX-17), the package,
-//! the imports, the declarations (with their symbol identity, when they have one), the reference
-//! sites and the syntax diagnostics. A range is `line:column-line:column`, 1-based, columns in
+//! the imports, the declarations (with their symbol identity, when they have one), the local types
+//! that may lend a method (only in a file that has some), the reference sites and the syntax diagnostics. A range is `line:column-line:column`, 1-based, columns in
 //! UTF-8 bytes (`jfl`'s CLI convention, plan §2.3), of the file's text after a dropped byte-order
 //! mark. [`render`] writes it; [`parse`] reads it back into the [`Indexed`] it describes, building
 //! the summary in the order the adapter does, so a parsed golden equals the adapter's value (the
@@ -239,6 +239,15 @@ pub fn render(indexed: &Indexed, bytes: &[u8]) -> Result<String, String> {
             "symbol": symbol,
         }));
     }
+    let mut local_types = Vec::new();
+    for l in summary.local_types() {
+        let at = ByteRange::new(l.at, l.at).map_err(|e| e.to_string())?;
+        local_types.push(json!({
+            "at": lines.at(at)?,
+            "name": summary.str(l.name),
+            "supertypes": summary.list(l.supertypes).collect::<Vec<&str>>(),
+        }));
+    }
     let mut references = Vec::new();
     for r in summary.references() {
         let mut site = json!({
@@ -268,9 +277,14 @@ pub fn render(indexed: &Indexed, bytes: &[u8]) -> Result<String, String> {
     for (key, items) in [
         ("imports", &imports),
         ("declarations", &declarations),
+        ("local_types", &local_types),
         ("references", &references),
         ("diagnostics", &diagnostics),
     ] {
+        // Few files have one: the others' goldens say nothing of them.
+        if key == "local_types" && items.is_empty() {
+            continue;
+        }
         let _ = write!(out, "  \"{key}\": [");
         for (i, item) in items.iter().enumerate() {
             let sep = if i == 0 { "\n" } else { ",\n" };
@@ -396,6 +410,14 @@ pub fn parse(golden: &str, bytes: &[u8]) -> Result<Indexed, String> {
                 javadoc,
             })
             .map_err(|e| e.to_string())?;
+    }
+    if root.contains_key("local_types") {
+        for l in objects(root, "local_types")? {
+            let at = lines.range(string(l, "at")?)?.start();
+            builder
+                .local_type(at, string(l, "name")?, &strings(l, "supertypes")?)
+                .map_err(|e| e.to_string())?;
+        }
     }
     let shapes: BTreeMap<&str, RefShape> =
         RefShape::ALL.iter().map(|&s| (shape_name(s), s)).collect();

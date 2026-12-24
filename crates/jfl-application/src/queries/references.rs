@@ -37,7 +37,7 @@
 //!   every site of the name is then `possible`);
 //! - the target may be used without its name (`ImplicitUses`, [`NameResolver::implicit_uses`]): a method a type
 //!   outside the index may declare too (a library supertype's, `Object`'s: implicit calls,
-//!   callers outside the view), a record component or its accessor (record patterns), a
+//!   callers outside the view) or that a type below lends to another supertype (IDX-53), a record component or its accessor (record patterns), a
 //!   constructor a zero-argument call reaches (a subclass's implicit `super()`) or of an enum
 //!   (its constants), an annotation's `value` element;
 //! - files of other JVM languages can see the target and may use it where no name of theirs says so
@@ -49,7 +49,8 @@
 //!   generates is not indexed before the project model names the roots (the card's Decided rule);
 //! - the target's top-level type is declared twice in the view (`TargetDeclaredTwice`): source
 //!   sets are not told apart, so its `exact` sites are left `possible` too;
-//! - the scan or the reads passed the deadline (`deadline`), a candidate's file moved on since the
+//! - the scan, the reads or the search for uses without a name passed the deadline (`deadline`; the last leaves
+//!   no hit out, so a carrier still sends the list: [`Missed`]), a candidate's file moved on since the
 //!   pin (`ModuleStale`), more sites matched than [`QueryConfig::references_limit`]
 //!   (`ResultsCapped`), or `possible` was left out on request (`PossibleLeftOut`).
 //!
@@ -397,13 +398,16 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
     let rules: Option<&dyn NameResolver> = target
         .and_then(|hit| snapshot.file(hit.file))
         .and_then(|f| resolvers.resolver(f.summary.language()));
-    let lookup = Lookup::new(snapshot, None);
+    let lookup = Lookup::new(snapshot, Some(deadline));
     // The scan: every site of the name the target's kind and parameters allow.
     let mut candidates: Vec<Candidate> = Vec::new();
     let mut capped = false;
     // Set only where the deadline leaves hits out of the list, which a carrier then refuses to send
     // ([`Missed::of`]); a deadline that only leaves an answer less certain has a flag of its own.
     let mut hits_missing = false;
+    // Whether the deadline cut the search for uses without a name: the list has every hit there is, and
+    // whether it is all of the target's uses is not known.
+    let mut unnamed_unknown = false;
     // The resolver that reads imports, looked up once per run of files of one language rather
     // than once per file.
     let mut readers: Option<(Language, Option<&dyn NameResolver>)> = None;
@@ -679,7 +683,11 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
                 exact.push(at);
             }
         }
-        if rules.is_none_or(|rules| rules.implicit_uses(&lookup, hit)) {
+        let implicit = rules.is_none_or(|rules| rules.implicit_uses(&lookup, hit));
+        if lookup.cut() {
+            // The deadline cut the search for them, which has then shown nothing.
+            unnamed_unknown = true;
+        } else if implicit {
             completeness = completeness.and(IncompleteReason::ImplicitUses);
         }
         if twice {
@@ -700,7 +708,7 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
             files: snapshot.processor_files(),
         });
     }
-    if hits_missing {
+    if hits_missing || unnamed_unknown {
         completeness = completeness.deadline();
     }
     if stale > 0 {

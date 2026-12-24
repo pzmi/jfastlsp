@@ -37,6 +37,9 @@
     {"annotations":[],"at":"91:5-96:6","id":27,"javadoc":null,"kind":"class","modifiers":[],"name":"Inner2","name_at":"91:11-91:17","params":[],"parent":0,"permits":[],"signature":"class Inner2 extends Thread implements Runnable, Inner<Integer>","supertypes":["Thread","Runnable","Inner"],"symbol":"syntax.Declarations$Inner2"},
     {"annotations":["Override"],"at":"92:9-95:10","id":28,"javadoc":null,"kind":"method","modifiers":["public"],"name":"element","name_at":"93:24-93:31","params":[],"parent":27,"permits":[],"signature":"@Override public Integer element()","supertypes":[],"symbol":"syntax.Declarations$Inner2#element()"}
   ],
+  "local_types": [
+    {"at":"8:38-8:38","name":"","supertypes":["Comparable","Serializable"]}
+  ],
   "references": [
     {"at":"3:16-3:28","name":"Serializable","shape":"qualified_name"},
     {"at":"4:18-4:22","name":"List","shape":"qualified_name"},

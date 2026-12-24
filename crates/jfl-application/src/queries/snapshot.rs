@@ -12,11 +12,13 @@
 
 use core::fmt;
 use core::ops::Deref;
-use std::collections::HashMap;
-use std::sync::Arc;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, OnceLock};
 
-use jfl_domain::{ByteRange, DeclId, Declaration, FileSummary, ReferenceSite, RelPath, SyntaxKey};
+use jfl_domain::{
+    ByteRange, DeclId, Declaration, FileSummary, ReferenceSite, RelPath, SyntaxKey, last_segment,
+};
 
 use super::Deadline;
 use crate::resolver::FileFacts;
@@ -71,10 +73,48 @@ pub struct Snapshot {
     processor: Vec<bool>,
     /// How many files use a known source generator ([`FileFacts::processor`]).
     processors: u32,
+    /// Every type by the types its clause names, in order, made on the first answer that looks down
+    /// a hierarchy and kept by an update ([`Snapshot::update_below`]).
+    below: OnceLock<BelowTable>,
+    /// The first segments of the files' packages; made when first asked for.
+    roots: OnceLock<BTreeSet<Box<str>>>,
     /// How many files had a syntax error when summarised ([`FileSummary::syntax_errors`]).
     broken: u32,
     /// The generation's files of other languages, which no table here holds (IDX-34).
     others: OtherSources,
+}
+
+/// Every type by the names of the view its clause writes.
+#[derive(Debug)]
+struct BelowTable {
+    /// In order.
+    entries: Vec<Below>,
+    /// How many slots there were when every clause was read: a name with a later slot may be written
+    /// by a clause that has no entry for it.
+    slots: usize,
+}
+
+/// A type whose supertype clause writes a name of the view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Below {
+    /// The slot of the name's last segment.
+    slot: u32,
+    subtype: Subtype,
+}
+
+/// A type that names a supertype: one of the tables, or one the declarations leave out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Subtype {
+    /// A declared type.
+    Declared(Hit),
+    /// A local type or an intersection of the file at `file`: its index in
+    /// [`FileSummary::local_types`].
+    Local {
+        /// The file.
+        file: u32,
+        /// The index.
+        at: u32,
+    },
 }
 
 /// `(parent, child)` for every declaration of `f` with a parent, by parent.
@@ -374,6 +414,8 @@ impl Snapshot {
             generated,
             processor,
             processors: 0,
+            below: OnceLock::new(),
+            roots: OnceLock::new(),
             broken: 0,
             others: OtherSources::default(),
         };
@@ -508,6 +550,8 @@ impl Snapshot {
             .count();
         self.files = files;
         self.insert(&added);
+        self.update_below(&kept, &added);
+        self.roots = OnceLock::new();
         let processors = self.processor.iter().filter(|&&p| p).count();
         self.processors = u32::try_from(processors).unwrap_or(u32::MAX);
         self.broken = self
@@ -824,6 +868,26 @@ impl Snapshot {
             .unwrap_or("")
     }
 
+    /// Whether a file of the view is in a package whose first segment is `root`.
+    ///
+    /// The first call after a file changed reads every file's package.
+    ///
+    /// Pinned by: `snapshot::tests::should_answer_as_a_fresh_build_when_a_snapshot_is_updated`.
+    pub fn declares_packages_in(&self, root: &str) -> bool {
+        self.roots
+            .get_or_init(|| {
+                let mut roots: BTreeSet<Box<str>> = BTreeSet::new();
+                for package in self.files.iter().filter_map(|f| f.summary.package()) {
+                    let first = package.split('.').next().unwrap_or(package);
+                    if !roots.contains(first) {
+                        roots.insert(first.into());
+                    }
+                }
+                roots
+            })
+            .contains(root)
+    }
+
     /// The parameter types of a callable (none for a record component: its accessor).
     pub fn params(&self, hit: Hit) -> Vec<&str> {
         match (self.file(hit.file), self.decl(hit)) {
@@ -835,6 +899,97 @@ impl Snapshot {
     /// Every type declaration of the view named `name`.
     pub fn types_named(&self, name: &str) -> &[Hit] {
         self.named(name).map_or(&[], |s| s.types.as_slice())
+    }
+
+    /// Every type of the view whose supertype clause writes a name with the last segment `name`,
+    /// each once per time it does: the types below one of that name are among them, whatever their
+    /// clauses bind to. None for a name the view does not declare.
+    ///
+    /// The first call reads every type's clause; after an update only a changed file's are read, or
+    /// all again when it declares a type of a new name.
+    ///
+    /// Pinned by: `snapshot::tests::should_list_the_types_below_a_name_when_their_clause_writes_it`
+    /// and `snapshot::tests::should_answer_as_a_fresh_build_when_a_snapshot_is_updated`.
+    pub fn subtypes_named(&self, name: &str) -> impl Iterator<Item = Subtype> + '_ {
+        let slot = self
+            .names
+            .get(name)
+            .copied()
+            .filter(|_| !self.types_named(name).is_empty());
+        let below = self.below.get_or_init(|| self.every_below());
+        let from = below.entries.partition_point(|b| Some(b.slot) < slot);
+        below
+            .entries
+            .get(from..)
+            .unwrap_or(&[])
+            .iter()
+            .take_while(move |b| Some(b.slot) == slot)
+            .map(|b| b.subtype)
+    }
+
+    fn every_below(&self) -> BelowTable {
+        let mut entries = Vec::new();
+        for file in (0_u32..).take(self.files.len()) {
+            self.below_in(file, &mut entries);
+        }
+        entries.sort_unstable();
+        BelowTable {
+            entries,
+            slots: self.table.slots.len(),
+        }
+    }
+
+    /// Adds the types of `file` that write a name of the view in their clause.
+    fn below_in(&self, file: u32, out: &mut Vec<Below>) {
+        let Some(f) = self.file(file) else {
+            return;
+        };
+        let s = &f.summary;
+        let mut add = |subtype, supertypes| {
+            for written in s.list(supertypes) {
+                // A name the view does not declare has nothing of the view above it.
+                if let Some(&slot) = self.names.get(last_segment(written)) {
+                    out.push(Below { slot, subtype });
+                }
+            }
+        };
+        for (decl, d) in s.declarations() {
+            if d.kind.is_type() {
+                add(Subtype::Declared(Hit { file, decl }), d.supertypes);
+            }
+        }
+        for (at, l) in (0_u32..).zip(s.local_types()) {
+            add(Subtype::Local { file, at }, l.supertypes);
+        }
+    }
+
+    /// Brings `below` from an earlier generation to this one: `kept` is each old file's new index,
+    /// `added` the files to read. A slot never moves, so the kept files' entries stay; but a clause
+    /// may have none for a name that got its slot since, so once that is a type's the table is made
+    /// afresh when it is next asked for.
+    ///
+    /// Pinned by: `snapshot::tests::should_list_the_types_below_a_name_when_its_type_is_declared_later`.
+    fn update_below(&mut self, kept: &[Option<u32>], added: &[u32]) {
+        let slots = &self.table.slots;
+        let current = |below: &BelowTable| {
+            slots
+                .get(below.slots..)
+                .is_some_and(|new| new.iter().all(|s| s.types.is_empty()))
+        };
+        let Some(mut below) = self.below.take().filter(current) else {
+            return;
+        };
+        below.entries.retain_mut(|b| {
+            let (Subtype::Declared(Hit { file, .. }) | Subtype::Local { file, .. }) =
+                &mut b.subtype;
+            renumbered(kept, *file).map(|new| *file = new).is_some()
+        });
+        for &file in added {
+            self.below_in(file, &mut below.entries);
+        }
+        // Stable for its speed on what is in order but for the end.
+        below.entries.sort();
+        self.below = OnceLock::from(below);
     }
 
     /// The type declarations of a named package whose qualified name is `qualified` (a type of
@@ -1000,7 +1155,9 @@ mod tests {
         let name = |k: usize| POOL[k.checked_rem(POOL.len()).unwrap_or(0)];
         let (s, v) = (usize::from(slot), usize::from(variant));
         let mut builder = SummaryBuilder::new(Language::Java);
-        builder.package(["p", "q"][v % 2]).unwrap();
+        // One variant in a package of its own, which an update may add or take away.
+        let package = if v == 7 { "java.p" } else { ["p", "q"][v % 2] };
+        builder.package(package).unwrap();
         match v % 4 {
             1 => {
                 builder
@@ -1014,6 +1171,10 @@ mod tests {
             }
             _ => {}
         }
+        let above = [
+            name(s.wrapping_mul(5).wrapping_add(v)),
+            "java.util.Map.Entry",
+        ];
         let decl = |builder: &mut SummaryBuilder, kind, parent, name, at: u32| {
             builder
                 .declaration(&DeclarationInput {
@@ -1025,7 +1186,7 @@ mod tests {
                     range: range(at, at.saturating_add(9)),
                     signature: name,
                     params: &[],
-                    supertypes: &[],
+                    supertypes: if kind == DeclKind::Class { &above } else { &[] },
                     permits: &[],
                     annotations: &[],
                     javadoc: None,
@@ -1056,6 +1217,11 @@ mod tests {
             name(s.wrapping_add(v.wrapping_mul(2))),
             130,
         );
+        if v % 2 == 1 {
+            builder
+                .local_type(ByteOffset::new(131), "L", &above)
+                .unwrap();
+        }
         let mut digest = [0_u8; 32];
         digest[0] = slot;
         digest[1] = variant;
@@ -1091,6 +1257,8 @@ mod tests {
         children: Vec<Vec<(DeclId, DeclId)>>,
         generated: Vec<bool>,
         counts: (u32, u32),
+        below: Vec<Vec<Subtype>>,
+        roots: [bool; 3],
     }
 
     fn observed(snapshot: &Snapshot) -> Observed {
@@ -1123,6 +1291,10 @@ mod tests {
             children: snapshot.children.clone(),
             generated,
             counts: (snapshot.processor_files(), snapshot.syntax_error_files()),
+            below: POOL
+                .map(|name| snapshot.subtypes_named(name).collect())
+                .to_vec(),
+            roots: ["p", "java", "jav"].map(|root| snapshot.declares_packages_in(root)),
         }
     }
 
@@ -1157,6 +1329,81 @@ mod tests {
                 snapshot = updated;
             }
         }
+    }
+
+    #[test]
+    fn should_list_the_types_below_a_name_when_their_clause_writes_it() {
+        // given: a file whose two classes and local type write `get` (the pool's fifth name, 3 * 5 + 1),
+        // and one that declares types of that name and of another
+        let files = vec![
+            named_file("a/A.java", &["get".to_owned(), "run".to_owned()], 1),
+            world_file(3, 1),
+        ];
+        let snapshot = Snapshot::new(files, &facts);
+        // when
+        let below: Vec<Subtype> = snapshot.subtypes_named("get").collect();
+        // then
+        assert_eq!(
+            below,
+            vec![
+                Subtype::Declared(Hit {
+                    file: 1,
+                    decl: DeclId(0)
+                }),
+                Subtype::Declared(Hit {
+                    file: 1,
+                    decl: DeclId(1)
+                }),
+                Subtype::Local { file: 1, at: 0 },
+            ]
+        );
+        assert_eq!(snapshot.subtypes_named("run").count(), 0);
+        assert_eq!(snapshot.subtypes_named("absent").count(), 0);
+    }
+
+    #[test]
+    fn should_list_the_types_below_a_name_when_its_type_is_declared_later() {
+        // given: a file whose two classes write `get`, which nothing declares; then a file with a method of
+        // that name, then with a type of it
+        let plain = |names: &[&str], key| {
+            let names: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
+            named_file("z/Z.java", &names, key)
+        };
+        let of = |s: &Snapshot| s.subtypes_named("get").count();
+        // `world_file(4, 3)` declares a method `get`: the pool's fifth name (4 + 2 * 3)
+        let mut method = world_file(4, 3);
+        method.path = RelPath::new("z/Z.java").unwrap();
+        let rounds = [
+            plain(&["Z"], 1),
+            method,
+            plain(&["get"], 2),
+            plain(&["Z"], 3),
+        ];
+        let mut snapshot: Option<Snapshot> = None;
+        let mut counts = Vec::new();
+        // when
+        for round in rounds {
+            let files = [
+                world_file(4, 2),
+                // A type of the name `world_file(4, 3)` declares, which is then not new.
+                named_file("y/B.java", &["B".to_owned()], 9),
+                named_file("y/Y2.java", &["Y2".to_owned()], 10),
+                round,
+            ];
+            let next = match snapshot.take() {
+                None => Snapshot::new(files.to_vec(), &facts),
+                Some(before) => {
+                    let (after, updated) =
+                        before.update(files.iter().map(|f| (&f.path, &f.key, &f.summary)), &facts);
+                    assert!(updated);
+                    after
+                }
+            };
+            counts.push(of(&next));
+            snapshot = Some(next);
+        }
+        // then
+        assert_eq!(counts, [0, 0, 2, 0]);
     }
 
     #[test]

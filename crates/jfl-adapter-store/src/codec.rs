@@ -1,7 +1,7 @@
 //! The entry format (format version [`FORMAT_VERSION`]): a fixed header, then the head (every
 //! part of the summary but its reference sites, the distinct names those sites use, since
-//! format 2 whether the file had a syntax error, and since format 3 the file's language), then the
-//! reference sites, each section a postcard record (ADR 0025).
+//! format 2 whether the file had a syntax error, since format 3 the file's language, and since format
+//! 4 the local types that may lend a method), then the reference sites, each section a postcard record (ADR 0025).
 //!
 //! ```text
 //! 0..4    magic "JFLS"
@@ -33,14 +33,14 @@
 use jfl_application::{Declarations, DeclarationsError};
 use jfl_domain::{
     Arity, ByteOffset, ByteRange, DeclId, DeclKind, Declaration, FileSummary, Import, Language,
-    ListRef, Modifiers, RefShape, ReferenceSite, Span, StrId, SummaryError, SummaryParts,
-    SyntaxKey,
+    ListRef, LocalType, Modifiers, RefShape, ReferenceSite, Span, StrId, SummaryError,
+    SummaryParts, SyntaxKey,
 };
 use serde::{Deserialize, Serialize};
 
 /// The format version written in every header. Bumped whenever the same summary would encode
 /// differently or an old reader would misread a new entry; an entry of another version is a miss.
-pub const FORMAT_VERSION: u32 = 3;
+pub const FORMAT_VERSION: u32 = 4;
 
 /// The header's magic bytes.
 pub const MAGIC: [u8; 4] = *b"JFLS";
@@ -106,6 +106,9 @@ struct Head<'a> {
     names: Vec<u32>,
     /// [`SummaryParts::syntax_errors`] (format 2, IDX-11).
     syntax_errors: bool,
+    /// [`SummaryParts::local_types`]: where, the name, the supertypes' start and length (format 4,
+    /// IDX-53).
+    local_types: Vec<(u32, u32, u32, u32)>,
 }
 
 const STATIC: u8 = 1;
@@ -261,6 +264,11 @@ pub fn encode(key: &SyntaxKey, summary: &FileSummary) -> Result<Vec<u8>, Corrupt
         type_names: parts.type_names.iter().map(|t| t.0).collect(),
         names: names.iter().map(|n| n.0).collect(),
         syntax_errors: parts.syntax_errors,
+        local_types: parts
+            .local_types
+            .iter()
+            .map(|l| (l.at.get(), l.name.0, l.supertypes.start, l.supertypes.len))
+            .collect(),
     };
     let mut previous = 0_i64;
     let references: Vec<ReferenceRecord> = parts
@@ -365,6 +373,15 @@ fn head_parts(head: &[u8]) -> Result<(SummaryParts, Box<[StrId]>), Corrupt> {
             .iter()
             .map(declaration_of)
             .collect::<Result<_, _>>()?,
+        local_types: head
+            .local_types
+            .iter()
+            .map(|&(at, name, start, len)| LocalType {
+                at: ByteOffset::new(at),
+                name: StrId(name),
+                supertypes: list_of((start, len)),
+            })
+            .collect(),
         type_names: head.type_names.iter().copied().map(StrId).collect(),
         references: Box::new([]),
         syntax_errors: head.syntax_errors,

@@ -56,5 +56,8 @@
 (continue_statement) @skip.label
 (type_parameter) @skip.type_parameter
 
+; An intersection cast's types: a type of both may lend a method of one to the other.
+(cast_expression) @cast
+
 ; Not Java: a string template parses, but was withdrawn in Java 23 (ADR 0022).
 (template_expression) @template

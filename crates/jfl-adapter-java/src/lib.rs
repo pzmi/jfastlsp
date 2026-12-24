@@ -23,6 +23,8 @@
 //!   constants (one per declarator), enum constants, record components and annotation elements.
 //!   A declaration in a block, a lambda or an anonymous class body (a local or anonymous class,
 //!   and everything in it) has no symbol identity and is left out; its reference sites stay.
+//! - **Local types**: such a class, or an intersection in a bound or a cast, is kept by its name and
+//!   its supertypes where it may lend a method of one to another (`jfl_domain::LocalType`, IDX-53).
 //! - **Signature**: the header as written from the declaration's start (annotations and their
 //!   arguments included) to its body, its initializer (a field) or its arguments (an enum
 //!   constant), comments left out, white space collapsed, no trailing `;`.

@@ -39,8 +39,9 @@ pub use keys::{
 pub use language::Language;
 pub use path::{PathError, RelPath};
 pub use summary::{
-    Arity, DeclId, Declaration, DeclarationInput, FileSummary, Import, ListRef, Modifiers,
-    RefShape, ReferenceSite, Span, StrId, SummaryBuilder, SummaryError, SummaryParts,
+    Arity, DeclId, Declaration, DeclarationInput, FileSummary, Import, ListRef, LocalType,
+    Modifiers, RefShape, ReferenceSite, Span, StrId, SummaryBuilder, SummaryError, SummaryParts,
+    last_segment,
 };
 pub use symbol::{
     DeclKind, MemberId, SymbolError, SymbolId, TypeParam, erase_parameter_type,

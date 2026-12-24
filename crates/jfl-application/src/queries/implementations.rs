@@ -7,8 +7,9 @@
 //! constant body that does. For a method: every method of those types that overrides it, and every
 //! local class, anonymous class or enum constant body among them (whose members the summary does
 //! not hold, so the class itself is the candidate). A lambda or a method reference is not one (it
-//! declares no class), nor is a class that only inherits an implementation from a type outside the
-//! hierarchy (it declares no method).
+//! declares no class). A class that only inherits an implementation declares no method: the method it
+//! inherits, of a class outside the hierarchy (`class Sub extends Base implements T {}`, `Base.m()`),
+//! is the implementation (`lent_to`, IDX-53).
 //!
 //! **`possible` is a superset by name** (plan §2.1, §2.2): every type declaration of the view
 //! whose supertype clause names, by its last segment, the target type or a type already found, to
@@ -19,7 +20,9 @@
 //! are left out), and, in its file, the local and anonymous classes below such a local class, and
 //! below every class the file declares outside the summary once a use there is not plain
 //! ([`TypeUses::declared_names`]); every constant with a brace of a target enum or of an enum
-//! found below it; for a method, every method of the name and parameter count those types declare.
+//! found below it; for a method, every method of the name and parameter count those types declare,
+//! a record's component among them, and for an interface's, those that the classes above them and
+//! above the local classes declare (a local class above stands for its own methods).
 //!
 //! **`exact` only with evidence.** A type is `exact` when every edge of a chain from it to the
 //! target is proved: the supertype is written as a simple name in its clause, and the
@@ -62,13 +65,13 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use jfl_domain::{
-    ByteRange, DEADLINE_CUT_PROOF, DeclKind, Envelope, EnvelopeParts, IncompleteReason, Location,
-    Modifiers, ModuleName, Position, PositionEncoding, PossibleHit, Reason, RefShape,
-    ReferenceSite, Target, TargetStatus, Why,
+    ByteRange, DEADLINE_CUT_PROOF, DeclKind, Declaration, Envelope, EnvelopeParts,
+    IncompleteReason, Location, Modifiers, ModuleName, Position, PositionEncoding, PossibleHit,
+    Reason, RefShape, ReferenceSite, Target, TargetStatus, Why, last_segment,
 };
 
 use super::references::{Listed, Missed, parts};
-use super::snapshot::{Cursor, Hit, Lookup, Outcome, Snapshot};
+use super::snapshot::{Cursor, Hit, Lookup, Outcome, Snapshot, Subtype};
 use super::{
     Bind, Bound, Deadline, FileText, Pinned, QueryCache, QueryConfig, QueryError, READS_IN_FLIGHT,
     Sources, bind, convert,
@@ -128,6 +131,175 @@ pub async fn implementations_listed<S: Sources, D: Deadline>(
 struct Found {
     /// The written supertypes (as in the clause) whose last segment named a type of the closure.
     written: Vec<String>,
+}
+
+/// Whether the summary of `file` holds the type whose name is at `range`.
+fn recorded(snapshot: &Snapshot, file: u32, range: ByteRange) -> bool {
+    snapshot.file(file).is_some_and(|f| {
+        f.summary
+            .declarations()
+            .any(|(_, d)| d.kind.is_type() && d.name_range == range)
+    })
+}
+
+/// The supertypes the clause of the type at `hit` writes.
+fn supertypes_of(snapshot: &Snapshot, hit: Hit) -> impl Iterator<Item = &str> {
+    let clause = snapshot.file(hit.file).zip(snapshot.decl(hit));
+    clause
+        .into_iter()
+        .flat_map(|(f, d)| f.summary.list(d.supertypes))
+}
+
+/// What classes outside the hierarchy may lend to an interface's method ([`lent_to`]).
+#[derive(Debug, Default)]
+struct Lent<'s> {
+    /// The methods of the view's classes.
+    methods: BTreeSet<Hit>,
+    /// Per file, the names above its local types: a local class of the name may be the lender, and
+    /// the summary does not hold its members.
+    locals: BTreeMap<u32, BTreeSet<&'s str>>,
+    /// More methods matched than were wanted.
+    capped: bool,
+}
+
+/// Adds the local types of the view below those of `locals` to them: a local type is named only in
+/// its file.
+fn with_locals_below(snapshot: &Snapshot, locals: &mut BTreeSet<(u32, u32)>) {
+    let mut by_file: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+    for &(file, at) in locals.iter() {
+        by_file.entry(file).or_default().push(at);
+    }
+    for (file, mut queue) in by_file {
+        let Some(f) = snapshot.file(file) else {
+            continue;
+        };
+        let types = f.summary.local_types();
+        let mut below: HashMap<&str, Vec<u32>> = HashMap::new();
+        for (at, l) in (0_u32..).zip(types) {
+            for written in f.summary.list(l.supertypes) {
+                below.entry(last_segment(written)).or_default().push(at);
+            }
+        }
+        while let Some(at) = queue.pop() {
+            let named = usize::try_from(at).ok().and_then(|at| types.get(at));
+            let name = named.map_or("", |l| f.summary.str(l.name));
+            // Once per name: every type of the name leads to the same ones.
+            for at in below.remove(name).unwrap_or_default() {
+                if locals.insert((file, at)) {
+                    queue.push(at);
+                }
+            }
+        }
+    }
+}
+
+/// The methods a class outside the hierarchy may lend to the interface method `method`: `class Sub
+/// extends Base implements T {}` implements `T.m()` by `Base.m()`. By name, as the rest of
+/// `possible`: every class above a found type or above one of `locals`, none of the hierarchy, and
+/// its public methods of the name and parameter count. A class's method is implemented only by the
+/// classes below it, so it has none. At most `limit` methods.
+///
+/// Pinned by: `jfl-composition`'s
+/// `tests/definitions/lent.rs::should_list_the_inherited_method_when_a_type_below_an_interface_declares_none`
+/// and `should_list_what_a_local_class_inherits_when_an_interface_s_method_is_asked`.
+fn lent_to<'s>(
+    snapshot: &'s Snapshot,
+    method: Hit,
+    roots: &BTreeSet<Hit>,
+    found: &BTreeMap<Hit, Found>,
+    locals: &BTreeSet<(u32, u32)>,
+    limit: usize,
+) -> Lent<'s> {
+    let mut out = Lent::default();
+    let Some((m, f)) = snapshot.decl(method).zip(snapshot.file(method.file)) else {
+        return out;
+    };
+    let of_interface = m
+        .parent
+        .and_then(|decl| {
+            snapshot.decl(Hit {
+                file: method.file,
+                decl,
+            })
+        })
+        .is_some_and(|o| o.kind == DeclKind::Interface);
+    if !of_interface
+        || m.modifiers.contains(Modifiers::STATIC)
+        || m.modifiers.contains(Modifiers::PRIVATE)
+    {
+        return out;
+    }
+    let name = f.summary.str(m.name);
+    let mut names: BTreeSet<&str> = BTreeSet::new();
+    let mut queue: Vec<&str> = Vec::new();
+    for &hit in found.keys() {
+        queue.extend(supertypes_of(snapshot, hit).map(last_segment));
+    }
+    // Up from the local types: a name above one is a local type's of its file, or the view's.
+    let mut above_locals: Vec<(u32, u32)> = locals.iter().copied().collect();
+    let mut by_name: BTreeMap<u32, HashMap<&str, Vec<u32>>> = BTreeMap::new();
+    while let Some((file, at)) = above_locals.pop() {
+        let Some((f, l)) = snapshot
+            .file(file)
+            .and_then(|f| Some((f, f.summary.local_types().get(usize::try_from(at).ok()?)?)))
+        else {
+            continue;
+        };
+        // An intersection is no class.
+        if f.summary.str(l.name).is_empty() {
+            continue;
+        }
+        let named = by_name.entry(file).or_insert_with(|| {
+            let mut named: HashMap<&str, Vec<u32>> = HashMap::new();
+            for (at, l) in (0_u32..).zip(f.summary.local_types()) {
+                named.entry(f.summary.str(l.name)).or_default().push(at);
+            }
+            named
+        });
+        for written in f.summary.list(l.supertypes) {
+            let above = last_segment(written);
+            queue.push(above);
+            if out.locals.entry(file).or_default().insert(above) {
+                let types = named.get(above).into_iter().flatten();
+                above_locals.extend(types.map(|&at| (file, at)));
+            }
+        }
+    }
+    while let Some(above) = queue.pop() {
+        if !names.insert(above) {
+            continue;
+        }
+        for &class in snapshot.types_named(above) {
+            if roots.contains(&class)
+                || found.contains_key(&class)
+                || snapshot
+                    .decl(class)
+                    .is_none_or(|d| d.kind != DeclKind::Class)
+            {
+                continue;
+            }
+            queue.extend(supertypes_of(snapshot, class).map(last_segment));
+            for own in snapshot.children(class) {
+                let Some((d, f)) = snapshot.decl(own).zip(snapshot.file(own.file)) else {
+                    continue;
+                };
+                if d.kind != DeclKind::Method
+                    || !d.modifiers.contains(Modifiers::PUBLIC)
+                    || d.modifiers.contains(Modifiers::STATIC)
+                    || d.params.len != m.params.len
+                    || f.summary.str(d.name) != name
+                {
+                    continue;
+                }
+                if out.methods.len() == limit {
+                    out.capped = true;
+                    return out;
+                }
+                out.methods.insert(own);
+            }
+        }
+    }
+    out
 }
 
 /// What the proofs of one candidate file gave: per supertype name written in the header of a found type
@@ -206,9 +378,9 @@ async fn collect<S: Sources, D: Deadline>(
     // ([`Missed::of`]); a deadline that only leaves an answer less certain has a flag of its own.
     let mut hits_missing = false;
     let mut capped = false;
-    // Every type declaration by the last segment of each supertype its clause writes.
-    let mut by_super: HashMap<&str, Vec<(Hit, &str)>> = HashMap::new();
-    if seeking {
+    // The types that write the undeclared type's name, which no table of the snapshot has.
+    let mut below_undeclared: Vec<Hit> = Vec::new();
+    if let Some(name) = undeclared {
         for (at, f) in snapshot.files().iter().enumerate() {
             if at % SCAN_DEADLINE_EVERY == SCAN_DEADLINE_EVERY - 1 && deadline.passed() {
                 hits_missing = true;
@@ -217,18 +389,11 @@ async fn collect<S: Sources, D: Deadline>(
             let Ok(file) = u32::try_from(at) else {
                 break;
             };
-            for (decl, d) in f.summary.declarations() {
-                if !d.kind.is_type() {
-                    continue;
-                }
-                for written in f.summary.list(d.supertypes) {
-                    let last = written.rsplit('.').next().unwrap_or(written);
-                    by_super
-                        .entry(last)
-                        .or_default()
-                        .push((Hit { file, decl }, written));
-                }
-            }
+            let below = f.summary.declarations().filter(|(_, d)| {
+                let mut clause = f.summary.list(d.supertypes);
+                d.kind.is_type() && clause.any(|written| last_segment(written) == name)
+            });
+            below_undeclared.extend(below.map(|(decl, _)| Hit { file, decl }));
         }
     }
     // The closure by name, from the targets' types or the undeclared one.
@@ -243,8 +408,26 @@ async fn collect<S: Sources, D: Deadline>(
         .collect();
     let mut queue: Vec<&str> = names.iter().copied().collect();
     let mut found: BTreeMap<Hit, Found> = BTreeMap::new();
+    let mut local_types: BTreeSet<(u32, u32)> = BTreeSet::new();
     while let Some(name) = queue.pop() {
-        for &(hit, written) in by_super.get(name).map_or(&[][..], Vec::as_slice) {
+        let mut below: Vec<Hit> = snapshot
+            .subtypes_named(name)
+            .filter_map(|subtype| match subtype {
+                Subtype::Declared(hit) => Some(hit),
+                // Listed from its file's text below, with the local types a summary leaves out.
+                Subtype::Local { file, at } => {
+                    local_types.insert((file, at));
+                    None
+                }
+            })
+            .collect();
+        if undeclared == Some(name) {
+            below.append(&mut below_undeclared);
+            below.sort_unstable();
+        }
+        // Once each, however many of its supertypes have the name.
+        below.dedup();
+        for hit in below {
             if roots.contains(&hit) {
                 continue;
             }
@@ -252,11 +435,11 @@ async fn collect<S: Sources, D: Deadline>(
                 capped = true;
                 continue;
             }
-            found
-                .entry(hit)
-                .or_default()
-                .written
-                .push(written.to_owned());
+            found.entry(hit).or_default().written.extend(
+                supertypes_of(snapshot, hit)
+                    .filter(|written| last_segment(written) == name)
+                    .map(str::to_owned),
+            );
             if let Some(n) = name_of(hit)
                 && names.insert(n)
             {
@@ -313,6 +496,20 @@ async fn collect<S: Sources, D: Deadline>(
                 })
         })
         .collect();
+    let mut inherited: BTreeSet<Hit> = BTreeSet::new();
+    let mut lenders: BTreeMap<u32, BTreeSet<&str>> = BTreeMap::new();
+    if !methods.is_empty() {
+        with_locals_below(snapshot, &mut local_types);
+    }
+    for &method in &methods {
+        let room = config.references_limit.saturating_sub(inherited.len());
+        let lent = lent_to(snapshot, method, &roots, &found, &local_types, room);
+        inherited.extend(lent.methods);
+        capped |= lent.capped;
+        for (file, names) in lent.locals {
+            lenders.entry(file).or_default().extend(names);
+        }
+    }
     // The candidate files, each with its found types. Every text first, then the local classes, and the
     // proofs of the found types' header sites with the time that is left: a text not read or a use not
     // followed loses hits, a proof not made only leaves one `possible` (LSP-09, the references rule).
@@ -323,8 +520,16 @@ async fn collect<S: Sources, D: Deadline>(
     for &(file, _) in creations.iter().chain(&uses) {
         by_file.entry(file).or_default();
     }
-    for hit in roots.iter().chain(&constants).chain(&targets) {
+    for hit in roots
+        .iter()
+        .chain(&constants)
+        .chain(&targets)
+        .chain(&inherited)
+    {
         by_file.entry(hit.file).or_default();
+    }
+    for &file in lenders.keys() {
+        by_file.entry(file).or_default();
     }
     let root_path = &pinned.answer.view;
     let wanted = by_file.keys().filter(|file| **file != bound.request_file);
@@ -367,18 +572,14 @@ async fn collect<S: Sources, D: Deadline>(
     let mut locals: Vec<PossibleHit> = Vec::new();
     let mut listed: BTreeSet<(u32, u32)> = BTreeSet::new();
     let mut added = 0_usize;
-    let mut unfollowed = 0_u32;
+    let mut unfollowed: BTreeSet<u32> = BTreeSet::new();
     let mut readings = 0_usize;
     'local: for (&file, sites) in &uses_by_file {
         let (Some(text), Some(f)) = (texts.get(&file), snapshot.file(file)) else {
             continue;
         };
         let (rules, code) = reading(&*bound.resolvers, text);
-        let recorded = |range: ByteRange| {
-            f.summary
-                .declarations()
-                .any(|(_, d)| d.kind.is_type() && d.name_range == range)
-        };
+        let recorded = |range| recorded(snapshot, file, range);
         // A use in the header of a type the summary holds and the answer already lists: after
         // its name, before its first recorded member (the summary's bound, which a language's
         // reading cannot widen), with no block opened between (`opens_brace`, a contract case).
@@ -462,7 +663,9 @@ async fn collect<S: Sources, D: Deadline>(
                                             }
                                         }
                                     }
-                                    None => unfollowed = unfollowed.saturating_add(1),
+                                    None => {
+                                        unfollowed.insert(file);
+                                    }
                                 }
                             }
                             (site.range, local(unplain))
@@ -501,9 +704,46 @@ async fn collect<S: Sources, D: Deadline>(
             pending = by_name.get(name.as_str()).cloned().unwrap_or_default();
         }
     }
-    if unfollowed > 0 {
-        completeness =
-            completeness.and(IncompleteReason::LocalClassesUnfollowed { files: unfollowed });
+    // The local classes above a local class of the type: the method it inherits may be one's.
+    for (&file, names) in &lenders {
+        let Some(text) = texts.get(&file) else {
+            continue;
+        };
+        if deadline.passed() {
+            hits_missing = true;
+            break;
+        }
+        let (_, code) = reading(&*bound.resolvers, text);
+        let Some(declared) = code.declared_names() else {
+            unfollowed.insert(file);
+            continue;
+        };
+        for range in declared {
+            let lends = slice(&text.text, range).is_some_and(|name| names.contains(name))
+                && !recorded(snapshot, file, range);
+            if !lends || !listed.insert((file, range.start().get())) {
+                continue;
+            }
+            if added == config.references_limit {
+                capped = true;
+                break;
+            }
+            added = added.saturating_add(1);
+            if let Some(location) = locate_in(file, range) {
+                locals.push(PossibleHit {
+                    location,
+                    why: local(
+                        "a local class above a local class of the type, which may inherit its method",
+                    ),
+                    proximity: None,
+                });
+            }
+        }
+    }
+    if !unfollowed.is_empty() {
+        completeness = completeness.and(IncompleteReason::LocalClassesUnfollowed {
+            files: u32::try_from(unfollowed.len()).unwrap_or(u32::MAX),
+        });
     }
     let job = Job {
         snapshot,
@@ -651,19 +891,21 @@ async fn collect<S: Sources, D: Deadline>(
             let Some(f) = snapshot.file(owner.file) else {
                 continue;
             };
-            for (decl, c) in f.summary.declarations() {
-                if c.parent != Some(owner.decl)
-                    || c.kind != DeclKind::Method
-                    || f.summary.str(c.name) != name
-                    || c.params.len != m.params.len
-                {
+            let of_name: Vec<(Hit, &Declaration)> = snapshot
+                .children(owner)
+                .filter_map(|hit| Some((hit, f.summary.declaration(hit.decl)?)))
+                .filter(|(_, c)| f.summary.str(c.name) == name && c.params.len == m.params.len)
+                .collect();
+            let declared = of_name.iter().any(|(_, c)| c.kind == DeclKind::Method);
+            for (hit, c) in of_name {
+                // A record's component has an accessor of its name, unless the record declares it.
+                let component = c.kind == DeclKind::RecordComponent;
+                let accessor = component && overridable && !declared;
+                if !accessor && c.kind != DeclKind::Method {
                     continue;
                 }
-                let hit = Hit {
-                    file: owner.file,
-                    decl,
-                };
                 let proved_override = overridable
+                    && !component
                     && (accessible_anywhere || package_of(owner.file) == package_of(method.file))
                     && exact_types.contains(&owner)
                     && !c.modifiers.contains(Modifiers::STATIC)
@@ -672,7 +914,9 @@ async fn collect<S: Sources, D: Deadline>(
                 let why = (!proved_override).then(|| {
                     Why::with_detail(
                         Reason::OverloadNotProved,
-                        if lookup.cut() || cut_proofs.contains(&owner) {
+                        if component {
+                            "a record component of the name, whose accessor may implement the method"
+                        } else if lookup.cut() || cut_proofs.contains(&owner) {
                             DEADLINE_CUT_PROOF
                         } else {
                             "same name and parameter count in a subtype; the override is not proved"
@@ -682,6 +926,18 @@ async fn collect<S: Sources, D: Deadline>(
                 add(locate(hit, c.name_range), why);
             }
         }
+    }
+    for &hit in &inherited {
+        let Some(d) = snapshot.decl(hit) else {
+            continue;
+        };
+        add(
+            locate(hit, d.name_range),
+            Some(Why::with_detail(
+                Reason::OverloadNotProved,
+                "same name and parameter count in a class above a subtype, which may inherit it as its own",
+            )),
+        );
     }
     for &(file, site) in &creations {
         let Some(text) = texts.get(&file) else {

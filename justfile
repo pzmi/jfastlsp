@@ -498,6 +498,29 @@ javac-bindings mode="check": _preflight
     java tools/javac-bindings/JavacBindings.java {{quote(mode)}} "$out/shop.tsv" fixtures/java/projects/shop
     java tools/javac-bindings/JavacBindings.java {{quote(mode)}} "$out/generated.tsv" "$out/generated"
 
+# What a subtype lends, against javac (IDX-53, ver §7): random programs of
+# jfl-composition's tests/definitions/lent_generator.rs, compiled and loaded with the pinned JDK
+# (tools/javac-bindings/LentMethods.java), each method asked for its references and implementations.
+# `fuzz` asks `seeds` programs from `from`; `write` records the gate's seeds in
+# tests/fixtures/javac/lent.tsv, `check` compares with it. Not a stage of `check`, which reads the
+# recording. `just lent-programs`, `just lent-programs fuzz 50000 9000`.
+lent-programs mode="fuzz" from="10000" seeds="3000": _preflight
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case {{quote(mode)}} in fuzz|write|check) ;; *) echo "lent-programs: mode must be fuzz, write or check" >&2; exit 2;; esac
+    recording=crates/jfl-composition/tests/fixtures/javac/lent.tsv
+    work="$(mktemp -d)"
+    trap 'rm -rf "$work"' EXIT
+    run() { {{cargo}} test --locked -p jfl-composition --features long-fuzz --test definitions -- --nocapture --exact "lent_programs::daemon_or_jvm::$1"; }
+    JFL_FUZZ_MODE={{quote(mode)}} JFL_FUZZ_FROM={{quote(from)}} JFL_FUZZ_SEEDS={{quote(seeds)}} JFL_FUZZ_PROGRAMS="$work/programs" run should_write_the_programs_when_a_recipe_names_the_seeds
+    javac -d "$work/tool" tools/javac-bindings/LentMethods.java
+    java -Xmx512m -cp "$work/tool" LentMethods "$work/programs" "$work/lent.tsv" "$work/classes"
+    case {{quote(mode)}} in
+      write) cp "$work/lent.tsv" "$recording" ;;
+      check) diff "$recording" "$work/lent.tsv" ;;
+      fuzz) JFL_FUZZ_TRUTH="$work/lent.tsv" run should_never_say_complete_when_a_recipe_names_the_programs ;;
+    esac
+
 # The daemon's IPC as a client meets it (IDX-12): the test daemon spawned on demand by a real proxy
 # (spawn to ready), then connect and the version handshake, and a trivial request's round trip, at
 # p50 and p95. No corpus: none of it reads a Java file. Reports, never gates. `just bench-daemon`.

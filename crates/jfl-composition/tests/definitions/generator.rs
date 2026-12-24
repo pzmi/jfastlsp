@@ -36,8 +36,14 @@ impl Rng {
         self.next().checked_rem(n).unwrap_or(0)
     }
 
-    fn chance(&mut self, percent: u64) -> bool {
+    pub(crate) fn chance(&mut self, percent: u64) -> bool {
         self.below(100) < percent
+    }
+
+    /// One of `all`, which is not empty.
+    pub(crate) fn pick<'a, T>(&mut self, all: &'a [T]) -> &'a T {
+        let at = self.below(u64::try_from(all.len()).unwrap());
+        all.get(usize::try_from(at).unwrap()).unwrap()
     }
 }
 

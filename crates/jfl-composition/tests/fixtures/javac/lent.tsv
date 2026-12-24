@@ -1,0 +1,464 @@
+program	3	388b33e7e071a32f
+program	6	25e5daca49e397ba
+impl	6	r.B$Runnable#close/0	r.D$N#close/0
+program	7	31a86580c8afc8d5
+program	9	156dc23e832a2104
+impl	9	q.B$A#close/0	javax.mine.D$A#close/0
+impl	9	q.E$AutoCloseable#run/0	q.B#run/0
+lent	9	javax.mine.D#equals/1
+lent	9	javax.mine.D#hashCode/0
+lent	9	javax.mine.D#toString/0
+program	16	172a889717a78ee7
+lent	16	p.D#equals/1
+lent	16	p.D#hashCode/0
+lent	16	p.D#toString/0
+program	18	684b338c101ae9a1
+impl	18	p.D$Runnable#run/0	q.A#run/0
+lent	18	p.D$Runnable#run/0
+program	20	48df7dd5840862d9
+impl	20	p.E$Runnable#run/0	p.D$A#run/0
+program	22	53d0efcdecc6d6f7
+lent	22	p.E#accept/1
+program	23	95d90a9a53da7367
+program	24	9e8852718651ef95
+lent	24	p.E$A#run/0
+program	26	01ca83fc76382032
+program	27	9fc9012fdfcb5bb9
+program	32	125b6083a4e5f16c
+program	37	782650e8fd29294e
+program	42	6876b9656b35bc94
+impl	42	javax.mine.A$Runnable#run/0	javax.mine.B$A#run/0
+lent	42	javax.mine.A#equals/1
+lent	42	javax.mine.A#hashCode/0
+lent	42	javax.mine.A#toString/0
+program	43	1cd69c94d585ae1f
+impl	43	p.B$AutoCloseable#close/0	q.E$N#close/0
+lent	43	javax.mine.D#close/0
+lent	43	p.B#accept/1
+program	47	45702bf779cd7095
+lent	47	q.E#accept/1
+program	57	7c05cd17cd7d8cf8
+program	68	ca9babb9afb2965f
+program	69	9e410e2dbae90c66
+lent	69	p.Runnable$N#run/0
+program	71	388c2a6ea158bf80
+lent	71	p.E#equals/1
+lent	71	p.E#hashCode/0
+lent	71	p.E#toString/0
+program	73	e4336d28bca1b593
+program	74	585d72590fce3d8c
+program	78	1316ab2b20078cb2
+lent	78	q.Runnable#run/0
+program	79	15769c87a5f28264
+lent	79	q.Runnable#close/0
+program	80	ec41a64eab2415fe
+program	81	10dc7582a7be98cb
+program	84	5c79ff42d9482eec
+program	89	837313b0d64a6eb1
+program	90	33ccc029f86a32ad
+program	96	3bbdc9f85cd5c0b8
+lent	96	p.B#equals/1
+lent	96	p.B#hashCode/0
+lent	96	p.B#toString/0
+lent	96	p.C$Runnable#close/0
+lent	96	r.E#close/0
+program	98	7a4348526bc4bc91
+program	104	3c6d596e33139964
+impl	104	javax.mine.C#get/0	javax.mine.A#get/0
+program	106	8c8ea6f033978ea2
+program	108	d896dd60b0942df0
+program	115	223564e04e7d73ca
+impl	115	r.E$Runnable#run/0	p.D#run/0
+program	122	c48eb205161e7e38
+program	124	b3fdad792080579c
+program	129	daf8b0be7578aa95
+lent	129	q.C#equals/1
+lent	129	q.C#hashCode/0
+lent	129	q.C#toString/0
+program	131	7378a0031a36fb0d
+program	132	1daf3c547621eac0
+lent	132	p.C$A#close/0
+lent	132	q.E#equals/1
+lent	132	q.E#hashCode/0
+lent	132	q.E#toString/0
+program	133	f22f9006a6c07204
+program	134	2513babbe8fb8ea1
+program	138	ffc423846740361b
+program	140	671870973fe44383
+program	141	ac1534cceb019b32
+lent	141	javax.mine.E#equals/1
+lent	141	javax.mine.E#hashCode/0
+lent	141	javax.mine.E#toString/0
+program	144	92f5954cb5dd518b
+impl	144	p.C$A#run/0	r.B$N#run/0
+lent	144	p.B#equals/1
+lent	144	p.B#hashCode/0
+lent	144	p.B#toString/0
+lent	144	q.Runnable#equals/1
+lent	144	q.Runnable#hashCode/0
+lent	144	q.Runnable#toString/0
+program	147	dadeba8ff7fc2941
+lent	147	javax.mine.D#equals/1
+lent	147	javax.mine.D#hashCode/0
+lent	147	javax.mine.D#toString/0
+program	148	e06150a5eefbeb34
+program	153	16c5d17efb8bf0bb
+program	156	4f3206231f988107
+impl	156	javax.mine.C#run/0	javax.mine.C$A#run/0
+impl	156	javax.mine.C#run/0	q.E#run/0
+impl	156	javax.mine.C#run/0	q.E$A#run/0
+impl	156	javax.mine.C$A#run/0	q.E#run/0
+impl	156	q.Runnable#close/0	q.E$AutoCloseable#close/0
+program	161	918ba16b5471f26d
+impl	161	p.Runnable#get/0	javax.mine.D$A#get/0
+program	172	c990459ae5625792
+lent	172	q.C#accept/1
+program	180	099b18197b25c0a2
+program	182	5aa8e173411db877
+impl	182	p.D$N#close/0	javax.mine.C#close/0
+lent	182	javax.mine.C#close/0
+lent	182	p.D$N#close/0
+program	184	47601065fda58a57
+program	197	a168cefa117e88aa
+impl	197	q.C#accept/1	q.D#accept/1
+program	207	3efe009731808239
+impl	207	javax.mine.C#run/0	q.B#run/0
+program	218	2b97ef68a7b22e6e
+program	228	cd7f9cb296468330
+impl	228	q.E$Runnable#close/0	p.B#close/0
+lent	228	p.B#run/0
+program	238	3100fcc033dcf8bf
+program	240	f24b713aa748ebc6
+program	253	97c869b56bcbc593
+program	258	40e0b9e26b69b8cb
+program	262	08db16235693e5ec
+lent	262	p.B#run/0
+program	263	7135654733b484f6
+program	267	b22032cc32a4830a
+impl	267	javax.mine.C$AutoCloseable#close/0	javax.mine.C#close/0
+impl	267	javax.mine.C$AutoCloseable#run/0	javax.mine.C#run/0
+program	268	967e5620aebc5b96
+lent	268	javax.mine.B$Runnable#run/0
+program	272	5336f8110f87a04c
+lent	272	r.B#equals/1
+lent	272	r.B#hashCode/0
+lent	272	r.B#toString/0
+program	274	129d4869f7567cb8
+program	284	bb3b3ed7bc259c01
+impl	284	r.D$Runnable#close/0	javax.mine.D#close/0
+impl	284	r.D$Runnable#run/0	javax.mine.D#run/0
+lent	284	q.Runnable#equals/1
+lent	284	q.Runnable#hashCode/0
+lent	284	q.Runnable#toString/0
+program	287	cba3259bf98c24a0
+lent	287	javax.mine.A$Runnable#close/0
+program	288	e545d18d84164356
+impl	288	q.Runnable$A#close/0	p.Runnable#close/0
+impl	288	q.Runnable$A#run/0	p.Runnable#run/0
+impl	288	q.Runnable$A#run/0	q.B$Runnable#run/0
+lent	288	q.B$Runnable#run/0
+program	293	20dfef2c43d75a82
+lent	293	q.E#equals/1
+lent	293	q.E#hashCode/0
+lent	293	q.E#toString/0
+program	294	d804973d86c28578
+lent	294	r.D$A#run/0
+program	296	993c5796fd94f5d5
+program	297	8ae976f6bc505e03
+lent	297	q.D#equals/1
+lent	297	q.D#hashCode/0
+lent	297	q.D#toString/0
+lent	297	q.E$1G#close/0
+program	298	63b0fc7d5502bf17
+program	299	b174dd0ebc2f1ae9
+lent	299	q.D#run/0
+program	303	95d473405f9c9f4f
+lent	303	javax.mine.B#equals/1
+lent	303	javax.mine.B#hashCode/0
+lent	303	javax.mine.B#toString/0
+program	304	703cec87f6cdbea1
+impl	304	q.B$N#accept/1	q.E#accept/1
+program	306	941cdeefc3576556
+impl	306	javax.mine.Runnable$N#get/0	q.B#get/0
+lent	306	q.B#get/0
+program	318	bc06f700c6ec5dac
+impl	318	javax.mine.B$A#run/0	javax.mine.Runnable$AutoCloseable#run/0
+impl	318	javax.mine.B$A#run/0	r.D$A#run/0
+impl	318	javax.mine.Runnable$AutoCloseable#run/0	r.D$A#run/0
+program	322	138645cc6141891f
+lent	322	r.D#accept/1
+lent	322	r.E$A#run/0
+program	328	90444cd5585d256d
+lent	328	javax.mine.D#run/0
+program	331	3680d2e2453c2d13
+program	332	5b33abc7bcb2cdc7
+impl	332	java.lang.A#close/0	javax.mine.D$A#close/0
+impl	332	java.lang.A#close/0	q.C$N#close/0
+impl	332	java.lang.A#run/0	q.C#run/0
+impl	332	java.lang.A#run/0	q.C$N#run/0
+impl	332	javax.mine.D#run/0	q.C$N#run/0
+program	333	db7bb9124bc89b05
+program	337	667a1b0512f2ffaf
+program	347	95b401a634864779
+lent	347	javax.mine.C#equals/1
+lent	347	javax.mine.C#hashCode/0
+lent	347	javax.mine.C#toString/0
+lent	347	javax.mine.C$Runnable#run/0
+program	348	6cabf510286888ce
+program	349	2361b7f48697cfca
+impl	349	r.C$N#close/0	q.Runnable#close/0
+lent	349	q.Runnable#equals/1
+lent	349	q.Runnable#hashCode/0
+lent	349	q.Runnable#toString/0
+program	351	4288b05b5e98f99c
+program	353	e6ae30b4e1c80587
+impl	353	q.B$AutoCloseable#run/0	p.E$AutoCloseable#run/0
+lent	353	p.E$AutoCloseable#accept/1
+lent	353	q.B$1G#run/0
+program	356	ef7fca075397b668
+impl	356	r.B$A#run/0	q.A$Runnable#run/0
+program	363	82b63ef594a5f374
+impl	363	javax.mine.D$N#close/0	r.B$A#close/0
+impl	363	javax.mine.D$N#run/0	r.B#run/0
+impl	363	javax.mine.D$N#run/0	r.B$A#run/0
+lent	363	javax.mine.D$N#run/0
+lent	363	q.C#equals/1
+lent	363	q.C#hashCode/0
+lent	363	q.C#toString/0
+lent	363	r.B#run/0
+lent	363	r.B$A#run/0
+program	367	1e537e132d94e877
+impl	367	q.C#get/0	q.E$A#get/0
+lent	367	q.E$A#run/0
+program	369	1e537e132d94e877
+impl	369	q.C#get/0	q.E$A#get/0
+lent	369	q.E$A#run/0
+program	371	7eebf6200bc84f40
+program	375	e4d3f7b7776bcf0e
+program	380	bf1a9e4e988ab162
+impl	380	p.D#close/0	q.A$Runnable#close/0
+impl	380	p.D#run/0	q.A$Runnable#run/0
+program	381	42e81ddd45130b4d
+program	383	96554119de16ea65
+lent	383	q.A#equals/1
+lent	383	q.A#hashCode/0
+lent	383	q.A#toString/0
+program	384	45fb9db645f853ca
+lent	384	r.D#close/0
+program	386	455a63b3d5bd529d
+program	388	6aa8fea464940485
+impl	388	q.D$Runnable#close/0	javax.mine.C#close/0
+lent	388	p.D#equals/1
+lent	388	p.D#hashCode/0
+lent	388	p.D#toString/0
+lent	388	q.D$N#close/0
+program	389	8fe3f13c2829bd78
+program	391	a14884dbca6f29aa
+program	392	a9004f14074a07b9
+lent	392	p.C#equals/1
+lent	392	p.C#hashCode/0
+lent	392	p.C#toString/0
+program	394	b48dcc1114ca4ce9
+impl	394	p.C$Runnable#close/0	p.C$N#close/0
+lent	394	r.C#equals/1
+lent	394	r.C#hashCode/0
+lent	394	r.C#toString/0
+program	396	5bdf3faf75cb5479
+lent	396	q.C#equals/1
+lent	396	q.C#hashCode/0
+lent	396	q.C#toString/0
+program	398	9cf3c696e06c0de7
+lent	398	p.C#equals/1
+lent	398	p.C#hashCode/0
+lent	398	p.C#toString/0
+program	402	3a626001dd034383
+impl	402	q.C#close/0	javax.mine.A#close/0
+program	403	91ca7c34bf03c4f6
+lent	403	p.B#equals/1
+lent	403	p.B#hashCode/0
+lent	403	p.B#toString/0
+lent	403	r.B$N#close/0
+program	404	7626672f371da8c7
+impl	404	javax.mine.A$AutoCloseable#close/0	p.C$N#close/0
+impl	404	javax.mine.A$AutoCloseable#close/0	q.A#close/0
+impl	404	p.C$N#close/0	q.A#close/0
+lent	404	q.A#close/0
+program	406	46333f2253223cb7
+program	409	24ae09dcc91aca52
+program	411	c08f699bfae10729
+impl	411	p.Runnable$N#close/0	q.Runnable#close/0
+lent	411	p.Runnable#equals/1
+lent	411	p.Runnable#hashCode/0
+lent	411	p.Runnable#toString/0
+program	412	9eaa0114ebfb6421
+program	414	2fa4a33e09c39aef
+lent	414	p.D#equals/1
+lent	414	p.D#hashCode/0
+lent	414	p.D#toString/0
+program	418	704dd269e8872b14
+lent	418	q.C#equals/1
+lent	418	q.C#hashCode/0
+lent	418	q.C#toString/0
+program	420	2e88fd583768fb34
+lent	420	r.B#equals/1
+lent	420	r.B#hashCode/0
+lent	420	r.B#toString/0
+program	421	539ea49b54488263
+lent	421	p.E#close/0
+program	423	df79b6df98476980
+program	424	514c2ac68995bdeb
+program	432	3f43095687df3702
+program	433	0db5295fed6f7e1a
+lent	433	r.Runnable#equals/1
+lent	433	r.Runnable#hashCode/0
+lent	433	r.Runnable#toString/0
+program	437	60845156e6bde487
+lent	437	p.E#equals/1
+lent	437	p.E#hashCode/0
+lent	437	p.E#toString/0
+program	438	5253314e3c0a1a6a
+program	439	c8c499a4c386049b
+program	443	d6d96338e3c099af
+impl	443	q.B$AutoCloseable#get/0	r.Runnable#get/0
+lent	443	r.Runnable#equals/1
+lent	443	r.Runnable#hashCode/0
+lent	443	r.Runnable#toString/0
+program	444	e678a843dd807768
+program	447	04240db19a7058b4
+program	450	d1eabebaad63c7cc
+program	454	68a623fa50abc034
+program	460	b09b781562c802cc
+impl	460	r.A#run/0	r.Runnable#run/0
+program	462	fc859ec65757f972
+lent	462	q.B#get/0
+program	465	fa4fa36c084df312
+lent	465	q.B#get/0
+program	466	e0067297d004723d
+program	468	58fa00fe3834e098
+lent	468	q.C#get/0
+program	470	70c57ec44fad567c
+lent	470	q.C#run/0
+lent	470	r.D#equals/1
+lent	470	r.D#hashCode/0
+lent	470	r.D#toString/0
+program	471	e017064f1433b38b
+lent	471	p.C#equals/1
+lent	471	p.C#hashCode/0
+lent	471	p.C#toString/0
+program	472	ef309c5c6b15f7d0
+lent	472	r.D#run/0
+program	489	fdb3ed70235be6e3
+lent	489	r.A#equals/1
+lent	489	r.A#hashCode/0
+lent	489	r.A#toString/0
+program	495	c26cc6ad0fe0e065
+impl	495	javax.mine.B#get/0	javax.mine.B$Runnable#get/0
+impl	495	q.E#run/0	p.Runnable$AutoCloseable#run/0
+lent	495	p.Runnable#equals/1
+lent	495	p.Runnable#hashCode/0
+lent	495	p.Runnable#toString/0
+lent	495	q.E$AutoCloseable#get/0
+lent	495	q.Runnable$AutoCloseable#run/0
+program	496	28e51d8315d6d61c
+lent	496	javax.mine.B#get/0
+lent	496	javax.mine.B$N#get/0
+program	509	7ac555f5249000ea
+lent	509	javax.mine.E#get/0
+lent	509	javax.mine.E$AutoCloseable#get/0
+program	514	64f33b2aef123c43
+impl	514	r.D$AutoCloseable#accept/1	javax.mine.Runnable#accept/1
+impl	514	r.D$AutoCloseable#get/0	r.D$A#get/0
+lent	514	r.D$Runnable#close/0
+program	516	591cdd9cd3f56808
+impl	516	javax.mine.B$A#accept/1	javax.mine.B#accept/1
+impl	516	javax.mine.B$A#accept/1	javax.mine.B$Runnable#accept/1
+impl	516	javax.mine.B$A#close/0	javax.mine.B$Runnable#close/0
+impl	516	javax.mine.B$A#close/0	r.C#close/0
+impl	516	javax.mine.B$A#get/0	javax.mine.B$Runnable#get/0
+impl	516	javax.mine.B$A#get/0	r.C#get/0
+impl	516	javax.mine.B$Runnable#close/0	r.C#close/0
+impl	516	javax.mine.B$Runnable#get/0	r.C#get/0
+program	529	2f61c78629173d61
+lent	529	p.E#get/0
+lent	529	q.C#run/0
+lent	529	q.E#get/0
+program	530	f0e8438779699d1e
+program	532	9b3b05a8b981b3f6
+impl	532	p.C$N#get/0	javax.mine.B#get/0
+impl	532	p.C$N#run/0	javax.mine.B#run/0
+impl	532	p.E#get/0	javax.mine.B#get/0
+impl	532	p.E#get/0	p.C$N#get/0
+impl	532	p.E#run/0	javax.mine.B#run/0
+impl	532	p.E#run/0	p.C$N#run/0
+impl	532	p.E$AutoCloseable#run/0	javax.mine.B#run/0
+impl	532	p.E$AutoCloseable#run/0	p.C$N#run/0
+program	533	89d3bd2d923033b8
+lent	533	p.E#get/0
+program	535	248f8fbcda742d9c
+lent	535	q.C#get/0
+program	543	9aba4f27f3d168ba
+program	545	123cb86c946ec303
+program	546	4e8102dcf0d8f3a6
+program	547	212cf77e124d4e19
+impl	547	p.E#get/0	p.Runnable#get/0
+lent	547	p.E#get/0
+lent	547	p.Runnable#get/0
+program	550	8b9491389e11b9b0
+program	558	c7bcf59b3c47a2f0
+impl	558	q.D$AutoCloseable#run/0	javax.mine.A$Runnable#run/0
+lent	558	q.D#equals/1
+lent	558	q.D#hashCode/0
+lent	558	q.D#toString/0
+lent	558	q.Runnable$N#run/0
+program	561	09b9df3eef2e79b0
+lent	561	q.D$AutoCloseable#close/0
+program	565	3f3db00c4370353c
+lent	565	javax.mine.A#run/0
+program	567	fb20a18f99929740
+lent	567	javax.mine.A#equals/1
+lent	567	javax.mine.A#hashCode/0
+lent	567	javax.mine.A#toString/0
+program	578	48c09cd1d021b47b
+impl	578	r.Runnable$A#close/0	javax.mine.C$AutoCloseable#close/0
+impl	578	r.Runnable$A#get/0	r.Runnable$N#get/0
+impl	578	r.Runnable$N#close/0	javax.mine.C$AutoCloseable#close/0
+impl	578	r.Runnable$N#run/0	javax.mine.C$AutoCloseable#run/0
+program	591	8895267beaee0047
+lent	591	javax.mine.E#equals/1
+lent	591	javax.mine.E#hashCode/0
+lent	591	javax.mine.E#toString/0
+program	593	748e392e68713be4
+lent	593	javax.mine.D#equals/1
+lent	593	javax.mine.D#hashCode/0
+lent	593	javax.mine.D#toString/0
+program	599	38ee6b37397a148b
+impl	599	r.Runnable$A#close/0	r.E$Runnable#close/0
+lent	599	r.E$Runnable#accept/1
+lent	599	r.Runnable$A#get/0
+program	1339	71ef021855615aba
+impl	1339	p.B#get/0	q.D$1G#get/0
+program	1604	b1aac0fa32836bdc
+impl	1604	java.lang.A#get/0	javax.mine.C#get/0
+impl	1604	java.lang.A#get/0	r.D#get/0
+impl	1604	java.lang.A#run/0	javax.mine.C#run/0
+lent	1604	java.lang.A#get/0
+lent	1604	java.lang.A#run/0
+lent	1604	r.D#get/0
+program	3217	c3d59513fd282ce4
+impl	3217	q.Runnable$AutoCloseable#close/0	javax.mine.A$N#close/0
+lent	3217	q.Runnable$AutoCloseable#close/0
+program	3446	4de4ee0bf6eb7924
+impl	3446	r.D$Runnable#get/0	r.D#get/0
+program	4718	2b93afcdf92366a8
+impl	4718	p.D$Runnable#run/0	q.Runnable$AutoCloseable#run/0
+lent	4718	p.D$Runnable#run/0
+program	5149	7f2c08472af36323
+impl	5149	java.lang.A#close/0	p.Runnable#close/0
+impl	5149	java.lang.A#run/0	p.E#run/0
+lent	5149	java.lang.A#close/0
+program	5254	79833c6883bd2a43
+lent	5254	p.A$AutoCloseable#close/0
+program	6678	2542b014a7b85880
+lent	6678	p.B$A#accept/1
+program	7928	8d25a370bdc065f8
+lent	7928	r.A$AutoCloseable#get/0

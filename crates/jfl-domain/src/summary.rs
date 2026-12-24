@@ -2,7 +2,8 @@
 //!
 //! A [`FileSummary`] holds the file's [`Language`] (IDX-17), the package, the imports, every declaration (kind, name, signature
 //! with annotations, modifiers, Javadoc range, supertypes and permitted subtypes by name,
-//! parameter types, annotation names) and every reference site (simple
+//! parameter types, annotation names), the types left out of them that may lend a method
+//! ([`LocalType`]) and every reference site (simple
 //! name, arity, syntactic shape). The extractor (IDX-07) fills it through [`SummaryBuilder`] and
 //! leaves comments and string literals out of the reference sites; the store (IDX-08) persists its
 //! [`SummaryParts`] with postcard and reads them back through [`FileSummary::from_parts`], which
@@ -41,7 +42,7 @@ use core::mem::size_of;
 use crate::digest::{Digest, Encoder, KeyHasher};
 use crate::language::Language;
 use crate::symbol::{DeclKind, MemberId, SymbolError, SymbolId};
-use crate::text::ByteRange;
+use crate::text::{ByteOffset, ByteRange};
 
 /// A string of a summary: an index into [`SummaryParts::strings`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -284,6 +285,29 @@ pub struct Declaration {
     pub javadoc: Option<ByteRange>,
 }
 
+/// The last segment of a type's name as written (`Map.Entry`: `Entry`).
+#[must_use]
+pub fn last_segment(written: &str) -> &str {
+    written.rsplit('.').next().unwrap_or(written)
+}
+
+/// A type the declarations leave out that has several supertypes: a local class, record, enum or
+/// interface (or a type inside one or inside an anonymous class), or an intersection (`<T extends A
+/// & B>`, `(A & B) x`). It has no identity and is never an answer; it is kept because it may lend a
+/// method of one supertype to another, which calls the method without its name.
+///
+/// A named one with a single supertype is kept only when another of the file names it as its own
+/// supertype, so that the chain is whole; any other lends nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct LocalType {
+    /// A byte of it, where the names it writes are in scope.
+    pub at: ByteOffset,
+    /// Its simple name; empty for an intersection.
+    pub name: StrId,
+    /// Its supertypes' names as written, erased.
+    pub supertypes: ListRef,
+}
+
 /// A place a name is used, outside comments and string literals.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ReferenceSite {
@@ -316,6 +340,8 @@ pub struct SummaryParts {
     pub imports: Box<[Import]>,
     /// The declarations, each after its parent.
     pub declarations: Box<[Declaration]>,
+    /// The types left out of `declarations` that may lend a method, in source order.
+    pub local_types: Box<[LocalType]>,
     /// The lists that [`ListRef`]s point into.
     pub type_names: Box<[StrId]>,
     /// The reference sites, in source order.
@@ -404,6 +430,7 @@ pub struct SummaryBuilder {
     package: Option<StrId>,
     imports: Vec<Import>,
     declarations: Vec<Declaration>,
+    local_types: Vec<LocalType>,
     type_names: Vec<StrId>,
     references: Vec<ReferenceSite>,
 }
@@ -420,6 +447,7 @@ impl SummaryBuilder {
             package: None,
             imports: Vec::new(),
             declarations: Vec::new(),
+            local_types: Vec::new(),
             type_names: Vec::new(),
             references: Vec::new(),
         }
@@ -512,6 +540,23 @@ impl SummaryBuilder {
         Ok(id)
     }
 
+    /// Adds a type the declarations leave out ([`LocalType`]).
+    pub fn local_type(
+        &mut self,
+        at: ByteOffset,
+        name: &str,
+        supertypes: &[&str],
+    ) -> Result<(), SummaryError> {
+        let name = self.intern(name)?;
+        let supertypes = self.list(supertypes)?;
+        self.local_types.push(LocalType {
+            at,
+            name,
+            supertypes,
+        });
+        Ok(())
+    }
+
     /// Adds a reference site.
     pub fn reference(
         &mut self,
@@ -543,6 +588,7 @@ impl SummaryBuilder {
                 package: self.package,
                 imports: exact(&self.imports),
                 declarations: exact(&self.declarations),
+                local_types: exact(&self.local_types),
                 type_names: exact(&self.type_names),
                 references: exact(&self.references),
                 syntax_errors: false,
@@ -614,6 +660,10 @@ impl FileSummary {
         for reference in &parts.references {
             check(reference.name)?;
         }
+        for local in &parts.local_types {
+            check(local.name)?;
+            check_list(local.supertypes)?;
+        }
         for (i, declaration) in parts.declarations.iter().enumerate() {
             let at = index(i)?;
             if declaration.parent.is_some_and(|parent| parent.0 >= at) {
@@ -632,6 +682,7 @@ impl FileSummary {
                 strings: exact(&parts.strings),
                 imports: exact(&parts.imports),
                 declarations: exact(&parts.declarations),
+                local_types: exact(&parts.local_types),
                 type_names: exact(&parts.type_names),
                 references: exact(&parts.references),
                 ..parts
@@ -735,6 +786,12 @@ impl FileSummary {
     #[must_use]
     pub fn declaration(&self, id: DeclId) -> Option<&Declaration> {
         self.parts.declarations.get(usize::try_from(id.0).ok()?)
+    }
+
+    /// The types the declarations leave out that may lend a method, in source order.
+    #[must_use]
+    pub fn local_types(&self) -> &[LocalType] {
+        &self.parts.local_types
     }
 
     /// The reference sites, in source order.
@@ -875,6 +932,7 @@ impl FileSummary {
                     .len()
                     .saturating_mul(size_of::<Declaration>()),
             )
+            .saturating_add(p.local_types.len().saturating_mul(size_of::<LocalType>()))
             .saturating_add(p.type_names.len().saturating_mul(size_of::<StrId>()))
             .saturating_add(
                 p.references
@@ -1399,12 +1457,13 @@ mod tests {
     }
 
     /// Where each part's block starts.
-    fn blocks(parts: &SummaryParts) -> [usize; 6] {
+    fn blocks(parts: &SummaryParts) -> [usize; 7] {
         [
             parts.text.as_ptr().addr(),
             parts.strings.as_ptr().addr(),
             parts.imports.as_ptr().addr(),
             parts.declarations.as_ptr().addr(),
+            parts.local_types.as_ptr().addr(),
             parts.type_names.as_ptr().addr(),
             parts.references.as_ptr().addr(),
         ]
@@ -1424,11 +1483,15 @@ mod tests {
         builder
             .reference("Base", range(6, 9), RefShape::Name, Arity::of(0))
             .unwrap();
+        builder
+            .local_type(ByteOffset::new(7), "L", &["Base", "Other"])
+            .unwrap();
         let grown = [
             builder.text.as_ptr().addr(),
             builder.strings.as_ptr().addr(),
             builder.imports.as_ptr().addr(),
             builder.declarations.as_ptr().addr(),
+            builder.local_types.as_ptr().addr(),
             builder.type_names.as_ptr().addr(),
             builder.references.as_ptr().addr(),
         ];
@@ -1441,7 +1504,7 @@ mod tests {
 
         // then: each part is a new block, made while the old one lived; a block shrunk in place
         // would still be the old one, slack included
-        let kept = |old: [usize; 6], new: [usize; 6]| old.iter().zip(new).any(|(a, b)| *a == b);
+        let kept = |old: [usize; 7], new: [usize; 7]| old.iter().zip(new).any(|(a, b)| *a == b);
         assert!(!kept(grown, blocks(built.parts())));
         assert!(!kept(decoded, blocks(read.parts())));
         assert_eq!(built, read);

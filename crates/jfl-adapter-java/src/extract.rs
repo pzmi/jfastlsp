@@ -12,7 +12,7 @@ use jfl_application::syntax_indexer::{
 use jfl_domain::Language;
 use jfl_domain::{
     Arity, ByteOffset, ByteRange, DeclId, DeclKind, DeclarationInput, Modifiers, RefShape,
-    SummaryBuilder, SummaryError, erase_parameter_type_with, parameter_type_base,
+    SummaryBuilder, SummaryError, erase_parameter_type_with, last_segment, parameter_type_base,
 };
 use tree_sitter::{Node, ParseOptions, ParseState, Parser, Tree, TreeCursor};
 
@@ -159,9 +159,25 @@ struct Captured<'t> {
     templates: Vec<(usize, usize)>,
     scopes: Vec<Scope>,
     locals: Vec<LocalDef>,
+    /// The intersections of several types, each with where it is and its types.
+    intersections: Vec<(Node<'t>, Vec<Node<'t>>)>,
 }
 
-impl Captured<'_> {
+/// A type the declarations leave out, or an intersection, with its supertypes' names.
+struct Unlisted {
+    at: ByteOffset,
+    name: String,
+    supertypes: Vec<String>,
+}
+
+impl<'t> Captured<'t> {
+    /// Adds the types of `list`, a bound's or a cast's, if they are several.
+    fn intersection(&mut self, at: Node<'t>, list: Vec<Node<'t>>) {
+        if list.len() > 1 {
+            self.intersections.push((at, list));
+        }
+    }
+
     /// Adds a leaf's candidate, the walk being in order. At one place (a missing name has no
     /// length) the more specific stays, as between any two candidates.
     ///
@@ -471,6 +487,22 @@ fn capture_node<'t>(
             .find(|n| n.kind_id() == k.type_identifier)
         {
             out.skips.push(name.start_byte());
+        }
+        let bound = node
+            .named_children(walker)
+            .find(|n| n.kind_id() == k.type_bound);
+        if let Some(bound) = bound {
+            budget.scan(bound);
+            let types = bound
+                .named_children(walker)
+                .filter(|n| !is_comment(grammar, *n))
+                .collect();
+            out.intersection(bound, types);
+        }
+    } else if at == c.cast {
+        // One type is by far the commonest, and is no intersection.
+        if node.child_count() > 4 {
+            out.intersection(node, declarators(node, f.type_, walker));
         }
     } else if at == c.template {
         out.templates.push(span(node));
@@ -1070,6 +1102,7 @@ impl File<'_> {
         let mut next_scope = 0_usize;
         // Enclosing type declarations: (end, kept id, node, type parameters).
         let mut types: Vec<OpenType<'_>> = Vec::new();
+        let mut unlisted: Vec<Unlisted> = Vec::new();
         let Some(first) = decls.first() else {
             return Ok(());
         };
@@ -1106,6 +1139,14 @@ impl File<'_> {
             let skipped = local || orphan;
             if skipped {
                 if decl.kind.is_type() {
+                    let above = self.supertypes(decl.node, &mut walker);
+                    if !above.is_empty() {
+                        unlisted.push(Unlisted {
+                            at: self.node_range(decl.name)?.start(),
+                            name: java_name(self.node_text(decl.name)).into_owned(),
+                            supertypes: self.erased(above),
+                        });
+                    }
                     types.push(OpenType {
                         end,
                         id: None,
@@ -1149,7 +1190,76 @@ impl File<'_> {
                 });
             }
         }
+        for (at, list) in &captured.intersections {
+            unlisted.push(Unlisted {
+                at: self.node_range(*at)?.start(),
+                name: String::new(),
+                supertypes: self.erased(list.clone()),
+            });
+        }
+        self.local_types(unlisted, builder)
+    }
+
+    /// Adds those of `unlisted` that may lend a method: with several supertypes, or the only
+    /// supertype's name of another of them ([`jfl_domain::LocalType`]).
+    ///
+    /// Pinned by: `extract::tests::should_keep_a_local_type_when_it_may_lend_a_method`.
+    fn local_types(
+        &self,
+        mut unlisted: Vec<Unlisted>,
+        builder: &mut SummaryBuilder,
+    ) -> Result<(), SyntaxIndexError> {
+        let names = unlisted.iter().map(|u| u.supertypes.len());
+        self.budget.charge(names.fold(0, usize::saturating_add));
+        self.budget.check()?;
+        let extended: std::collections::HashSet<String> = unlisted
+            .iter()
+            .flat_map(|u| &u.supertypes)
+            .map(|s| last_segment(s).to_owned())
+            .collect();
+        unlisted.retain(|u| u.supertypes.len() > 1 || extended.contains(&u.name));
+        unlisted.sort_by_key(|u| u.at);
+        for u in &unlisted {
+            let supertypes: Vec<&str> = u.supertypes.iter().map(String::as_str).collect();
+            builder.local_type(u.at, &u.name, &supertypes)?;
+        }
         Ok(())
+    }
+
+    /// The types `node`'s `extends` and `implements` clauses write.
+    fn supertypes<'t>(&self, node: Node<'t>, walker: &mut TreeCursor<'t>) -> Vec<Node<'t>> {
+        let f = &self.grammar.fields;
+        let mut supertypes = Vec::new();
+        if let Some(superclass) = node.child_by_field_id(f.superclass)
+            && let Some(ty) = first_named(self.grammar, superclass, walker)
+        {
+            supertypes.push(ty);
+        }
+        if let Some(list) = node.child_by_field_id(f.interfaces) {
+            supertypes.extend(self.type_list(list, walker));
+        }
+        self.budget.scan(node);
+        let extends = node
+            .named_children(walker)
+            .find(|n| n.kind_id() == self.grammar.kinds.extends_interfaces);
+        if let Some(list) = extends {
+            supertypes.extend(self.type_list(list, walker));
+        }
+        supertypes
+    }
+
+    /// The types of `list` as written, erased.
+    fn erased(&self, list: Vec<Node<'_>>) -> Vec<String> {
+        list.into_iter()
+            .map(|n| {
+                self.erase(
+                    n.start_byte(),
+                    n.end_byte(),
+                    &TypeScope::default(),
+                    self.comments,
+                )
+            })
+            .collect()
     }
 
     /// The parts of `decl` its declaration node's other declarators share.
@@ -1193,7 +1303,6 @@ impl File<'_> {
     ) -> Result<Entry, SyntaxIndexError> {
         let comments = self.comments;
         let f = &self.grammar.fields;
-        let k = &self.grammar.kinds;
         let node = decl.node;
         let modifiers = shared.modifiers;
         let callable = matches!(decl.kind, DeclKind::Method | DeclKind::Constructor);
@@ -1224,36 +1333,10 @@ impl File<'_> {
         } else {
             modifiers
         };
-        let erased = |list: Vec<Node<'_>>| -> Vec<String> {
-            list.into_iter()
-                .map(|n| {
-                    self.erase(
-                        n.start_byte(),
-                        n.end_byte(),
-                        &TypeScope::default(),
-                        comments,
-                    )
-                })
-                .collect()
-        };
         let mut supertypes = Vec::new();
         let mut permits = Vec::new();
         if decl.kind.is_type() {
-            if let Some(superclass) = node.child_by_field_id(f.superclass)
-                && let Some(ty) = first_named(self.grammar, superclass, walker)
-            {
-                supertypes.push(ty);
-            }
-            if let Some(list) = node.child_by_field_id(f.interfaces) {
-                supertypes.extend(self.type_list(list, walker));
-            }
-            self.budget.scan(node);
-            let extends = node
-                .named_children(walker)
-                .find(|n| n.kind_id() == k.extends_interfaces);
-            if let Some(list) = extends {
-                supertypes.extend(self.type_list(list, walker));
-            }
+            supertypes = self.supertypes(node, walker);
             if let Some(list) = node.child_by_field_id(f.permits) {
                 permits.extend(self.type_list(list, walker));
             }
@@ -1267,8 +1350,8 @@ impl File<'_> {
             range: self.node_range(node)?,
             signature,
             params,
-            supertypes: erased(supertypes),
-            permits: erased(permits),
+            supertypes: self.erased(supertypes),
+            permits: self.erased(permits),
             annotations: shared.annotations.clone(),
             javadoc: shared.javadoc,
             type_params: own_params,
@@ -1995,6 +2078,52 @@ mod tests {
                 (summary.str(r.name).to_owned(), start, r.shape, r.arity.0)
             })
             .collect()
+    }
+
+    #[test]
+    fn should_keep_a_local_type_when_it_may_lend_a_method() {
+        // given: in a method, a lambda, an anonymous class and a type inside a local one; one that
+        // another extends, and ones that lend nothing; intersections in a bound and a cast
+        let text = "class A<T extends B & p.C<T>> extends B implements C {\n\
+                    void m() { class L extends B<int[]> implements p.C { class In implements C, D {} }\n\
+                    class One extends B {} class Two extends One {} class None {}\n\
+                    Runnable r = () -> { record R(int x) implements C, D {} };\n\
+                    new B() { interface I extends C, D {} enum E implements C /* , D */ {} };\n\
+                    Object o = (B & /* x */ C) null; o = (B) o; }\n\
+                    <U extends B> void n() {} }";
+        // when
+        let indexed = steps_per_byte(text).0.unwrap();
+        // then
+        let summary = &indexed.summary;
+        let kept: Vec<(usize, &str, Vec<&str>)> = summary
+            .local_types()
+            .iter()
+            .map(|l| {
+                (
+                    usize::try_from(l.at.get()).unwrap(),
+                    summary.str(l.name),
+                    summary.list(l.supertypes).collect(),
+                )
+            })
+            .collect();
+        let at = |needle: &str| text.find(needle).unwrap();
+        let named = |needle: &str| {
+            at(needle)
+                .checked_add(needle.find(' ').unwrap() + 1)
+                .unwrap()
+        };
+        assert_eq!(
+            kept,
+            vec![
+                (at("extends B & p.C"), "", vec!["B", "p.C"]),
+                (named("class L"), "L", vec!["B", "p.C"]),
+                (named("class In"), "In", vec!["C", "D"]),
+                (named("class One"), "One", vec!["B"]),
+                (named("record R"), "R", vec!["C", "D"]),
+                (named("interface I"), "I", vec!["C", "D"]),
+                (at("(B & "), "", vec!["B", "C"]),
+            ]
+        );
     }
 
     #[test]

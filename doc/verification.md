@@ -308,6 +308,14 @@ position there; where it is the client's and the disk has another, the request i
 older time are moved into place, documents are opened and written before the first question, and the daemon is
 killed (LSP-16). Every write gets another modification time. Fixed seeds run in `integration-tests`; `just fuzz-documents` runs more.
 
+### 7.6 Random programs against javac
+
+`crates/jfl-composition/tests/definitions/lent_programs.rs` (IDX-53) asks about uses and implementations that no name shows: a class
+that hands an inherited method to another supertype. A seeded generator writes small programs whose clauses name each other's types in every
+way Java has, with packages of the JDK's names, member types of every access and static members named as types; javac compiles them, and the reflection of the classes says which methods are lent and which implement which
+(`tools/javac-bindings/LentMethods.java`). A `complete` answer that misses one is wrong. The gate reads a recording of
+fixed seeds and needs no JDK; `just lent-programs` asks others, and `just lent-programs write` records again.
+
 ---
 
 ## 8. Fuzzing

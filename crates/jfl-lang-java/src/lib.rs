@@ -12,6 +12,7 @@
 //! - `scan`: Java's lexical rules over a file's text (comments, literals, text blocks, `$` in
 //!   identifiers, Javadoc's words);
 //! - `references`: a references query's rules (shapes, arities, access, implicit uses);
+//! - `lent`: whether a type below a method's own lends it to another supertype;
 //! - [`JavaResolver`]: the port's implementation over them, and `JavaCode`, its reading of a
 //!   file's type uses for the implementations query (`scan::Code`).
 //!
@@ -27,6 +28,8 @@ use jfl_domain::{
     ByteOffset, ByteRange, FileSummary, Language, Modifiers, RefShape, ReferenceSite,
 };
 
+mod denoted;
+mod lent;
 mod references;
 mod resolve;
 mod scan;

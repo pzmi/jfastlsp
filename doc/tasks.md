@@ -49,6 +49,7 @@ CLI carrier), **SEM-07** (M4),
 | FND-17 | A request through a link to its worktree (macOS's `$TMPDIR`) was refused, never answered | FND-16, LSP-02 | standard | M |  | IDX-09e |
 | FND-18 | Two test races on main: a spawn doomed by a stopping daemon's lock, a publication read early | FND-17 | standard | M |  | IDX-09e |
 | FND-19 | The endpoint contract hangs on macOS | IDX-12b | standard | M |  | — |
+| FND-20 | The architecture tests refuse a tree they were not built from (IDX-53's review) | FND-08 | standard | S |  | any |
 | XT-01 | Scaffold `tools/xtask` and port the gate composition | FND-08, FND-09 | deep | M |  | FND-10, EVAL lane |
 | XT-02 | Tool pins: `tools/versions.toml`, `cargo xtask doctor`, `install-tools` | XT-01 | standard | M |  | EVAL lane |
 | XT-03 | Security and workflow stages into xtask | XT-02 | standard | M |  | EVAL lane |
@@ -135,6 +136,9 @@ CLI carrier), **SEM-07** (M4),
 | IDX-50 | A view with thousands of tracked files missing, or directories in their place (after M1; IDX-34's review) | IDX-34, IDX-49 | deep | S |  | any |
 | IDX-51 | Many hits on one long line of non-ASCII text (after M1; IDX-34's review) | IDX-34 | standard | S |  | any |
 | IDX-56 | Views are indexed while questions keep coming, the one asked about first (the first field test, 2026-12-23) | LSP-06 | deep | S |  | any |
+| IDX-53 | A method a type below lends to another supertype (IDX-52's review) | IDX-11, LSP-03 | deep | M |  | any |
+| IDX-57 | Implementations past the deadline in a file of many types (after M1; IDX-53) | IDX-53 | deep | S |  | any |
+| IDX-54 | The same, lent by a class of another JVM language (IDX-53) | IDX-34, IDX-53 | deep | M |  | any |
 | IDX-48 | Narrower rules for AspectJ files and for constructors beside Groovy (after M1; IDX-34's plan) | IDX-34 | deep | M |  | any |
 | IDX-36 | Compact summaries in memory, one block each (the memory lane, with IDX-23) | IDX-23 | deep | M |  | lane PREC, IDX-13 |
 | IDX-37 | Flat name tables (the memory lane) | IDX-36 | deep | M |  | lane PREC, IDX-13, IDX-14 |
@@ -926,6 +930,17 @@ foundation piece by piece (ADR 0035).
 - **Impact:** `jfl-testkit` (`contracts::endpoint::check_case`, `case_names`, `open`'s doc);
   `jfl-adapter-ipc`'s tests (`tests/contract.rs` rewritten around bounded waits, `plenty` moved
   to `tests/endpoint.rs`, its only user).
+
+#### FND-20: The architecture tests refuse a tree they were not built from
+- **Depends on:** FND-08. **Model:** standard. **Size:** S. **Parallel with:** any.
+- **Cites:** fnd §3; ver §13; IDX-53's review.
+- **Why:** `tools/jfl-architecture`'s tests find the repository by the `CARGO_MANIFEST_DIR` they were compiled with. When two worktrees share a target directory, Cargo may take the program that
+  the other one built, and the stage then judges the other tree: one gate failed so on a file its commit does not have, and could as well have passed.
+- **Candidates:** Cargo and nextest set `CARGO_MANIFEST_DIR` when they run a test too, so comparing it with the compiled one is a few lines in the one place that gives the root; the same for
+  every test that reads the repository by the compiled path.
+- **Accept:**
+  - [ ] a test program run for another worktree fails, naming both paths
+- **Impact:** the gate, where worktrees share a target directory.
 
 ### Lane XT: port mayfly's `xtask`, piece by piece
 
@@ -5085,6 +5100,87 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [ ] references in a Java file of the largest size, one line, half of it not ASCII, end within a small multiple of the same file in ASCII
   - [ ] no position changes: the property of the sweep holds, and every golden
 - **Impact:** hostile and generated files; nothing measurable on the bench corpus.
+
+#### IDX-53: A method a type below lends to another supertype
+- **Depends on:** IDX-11, LSP-03. **Model:** deep. **Size:** M. **Parallel with:** any that leaves the references and implementations queries alone.
+- **Cites:** plan §2.1; ADR 0014; IDX-52's review.
+- **Why:** a wrong `complete=true`, older than IDX-52 and with no generated code in it. `class Base { public void close() {} }`, `class Sub extends Base
+  implements AutoCloseable {}`: `try (Sub s = …)` calls `Base.close()` (javac 21), and so does every library caller of an `AutoCloseable`. The answer for `Base.close()` was
+  `complete` with no use, because the rule for uses without a name looked at the types above `Base` and never at those below.
+- **Rule:** `jfl-lang-java`'s `lent` module. A type below the method's own that does not declare it again gives `ImplicitUses` unless each other supertype of it is **proved**
+  to be a type of the view that leaves the index nowhere and has no method of the name. A class's method that is not `public` is never lent (JLS 8.4.8.3).
+- **Only a proof is harmless.** The first version read a binding that is not proved, or that is "outside", as harmless; the review found five wrong `complete` in that. The
+  `denoted` module now says which types of the view a name may denote, and whether it is proved to be one of them. A type of the package is proved only in the file's own
+  directory: elsewhere it may be another source set's. Nothing is proved in a type the declarations leave out, since what is around it is not known.
+- **What a proof is, read once as a whole.** The second review found three more wrong proofs there: every `javax.` name taken for the JDK's, though an API's sources declare such packages; a static import
+  proved by a type that it cannot import, when it names a method; a view with a package `java.lang`. The module's documentation now goes through the Java Language Specification's rules for a type name
+  one by one, with what proves each, the test that shows it, and what counts as unproved; then the premises.
+- **Types no summary held.** A local class, a class in an anonymous one, a bound `<T extends Base & AutoCloseable>` and a cast to such an intersection lend as well. A summary now keeps
+  their supertypes (`LocalType`), only where there are several or another such type extends it.
+- **Reuse considered:** the resolver's member walk and its proof of same parameters; the table by supertype that the implementations query built for each request is now the
+  snapshot's, made once for a generation.
+- **Accept:**
+  - [x] each shape, and each that lends nothing, for references and hover: `crates/jfl-composition/tests/definitions/lent.rs`
+  - [x] implementations of an interface's method list the one a class below inherits from a class outside the hierarchy, a local class too, and a record's component: the same file
+  - [x] random programs against javac, no wrong `complete` for references or implementations: `tests/definitions/lent_programs.rs`, `just lent-programs`
+  - [x] a file of 100,000 types below one is answered within the deadline, no name looked up twice: `lent::tests`, `tests/definitions/lent.rs`
+  - [x] the shares and the gating metrics, measured (below)
+- **As built (2026-12-24):**
+  - **Mirrors looked for,** a question that looks up and never down. Implementations had it: with `class Sub extends Base implements T {}`, `T.m()`'s implementation `Base.m()` was left out of a
+    `complete` answer, by the query's own definition; now it is `possible`, by name, for a local class too. Constructors look down already (every implicit `super()`), types are always named,
+    fields are never reached through another supertype. Other JVM languages have it still: IDX-54.
+  - **A view type that has a method of the name** counts too, though calls through it write the name and are listed. It costs nothing on the samples.
+  - **The older users of `same_parameters`** (the member walk's overrides, the implementations' `exact`) had the review's hole for `Map.Entry` by another import; the rule is fixed for all.
+  - **Random programs** (`lent_generator.rs`): the gate asks the 176 that compile of 609 fixed seeds, 9 of them chosen because a fault planted in the rule was wrong there.
+    `just lent-programs fuzz <from> <seeds>` asks more: none is wrong of 8,917 programs. They have a `javax` package, some a type of `java.lang`, member types of every access, static members by the names of
+    types, and a class outside the view that hands member types down. Programs with fewer lenders find more: each other lender withholds `complete` by itself and hides the fault. What they seldom
+    hit, `tests/definitions/lent.rs` has a case for.
+  - **Shares,** complete answers of 400 methods, references and hover alike: 332 on small, 335 without the rule. Medium and large have no complete answer yet for
+    other reasons; there `ImplicitUses` goes from 127 to 134 and from 265 to 268 of the 400. No gating instruction count on small moves by more than 0.2 %.
+  - **Time:** references of a method with 100,000 types nested in one class below its own: from 12 s to 22 ms. A search that needs longer (100,000
+    types that all carry the name of the one above) ends as `deadline`, 2.0 to 2.4 s after it began.
+  - **The table by supertype** follows an update by the changed files alone. Made whole it takes 7 ms on medium and 40 ms on large (a busy machine), once for a view, and again when an edit
+    declares a type of a name the view did not hold.
+  - **Format:** the summariser is version 2 and the store's entry format 4, so a store is built again once.
+- **Left:**
+  - What a type outside the index declares is not known, so a method is withheld for `Serializable` too, which has none. A list of the JDK's commonest interfaces with their methods would tell
+    them apart.
+  - An override is not proved when a parameter's type is of the package, or when its class has a library supertype and the parameter is no primitive: `complete` is withheld for nothing. The project
+    model (PROJ) tells the first.
+  - The implementations query itself goes past its deadline in a file of many types: IDX-57.
+  - **The view's type is taken for the one compiled against.** A stub of a library's interface in the view (`interface Res {}`) hides that the real one extends `AutoCloseable`, and the answer is then a wrong
+    `complete`. Every proof by a qualified name has this premise, the resolver's too. The project model (PROJ) knows the class path. The other premises of a proof are in `denoted`'s documentation.
+  - Premises, as before: reflection, the methods serialization calls by name (`readResolve`, `writeReplace`), and a class outside the view that extends one of the view's.
+- **Impact:** the completeness of references and hover; implementations of an interface's methods; summaries, the store's format.
+
+#### IDX-57: Implementations past the deadline in a file of many types
+- **Depends on:** IDX-53. **Model:** deep. **Size:** S. **Parallel with:** any that leaves the implementations query alone.
+- **Cites:** plan §1.7, §11; ADR 0031; IDX-53's measurements.
+- **Why:** the query reads each found type's header by going over every reference of its file, and the local-class pass over every found type for a use, so a file costs the product of
+  the two. With N types nested in one class below the target's, implementations take 5 s at 20,000 and 22 to 51 s at 100,000 before they say `deadline` (4 CPUs, 2026-12-24). It is older than IDX-53.
+- **What it costs others:** the answer that says `deadline` arrives up to 12 s after it: 2.4 to 2.7 s, 5.8 to 6.4 s and 12 s at 20,000, 50,000 and 100,000 types, where `main` before IDX-53 took 2.6 to 3.0, 8.1 to 9.2 and 18 to 19 s
+  (one machine, other work beside it: read the direction only). The server is one thread, so a hover of **another client on another connection** waits for all of it, before IDX-53 too.
+- **Candidates:** the references of a type's header by binary search, if a summary has them in offset order; the header ranges sorted once for the local pass; the deadline read in both loops.
+- **Reuse considered:** `Snapshot::children`, `Lookup::step`.
+- **Accept:**
+  - [ ] implementations below 100,000 nested types end within the request's budget and a small margin, measured
+  - [ ] a hover on another connection meanwhile waits no longer than that, measured
+  - [ ] no answer on the bench corpus or in the goldens changes
+- **Impact:** hostile and generated files.
+
+#### IDX-54: A method lent by a class of another JVM language
+- **Depends on:** IDX-34, IDX-53. **Model:** deep. **Size:** M. **Parallel with:** any that leaves `other_names` alone.
+- **Cites:** plan §1.4, §2.1; ADR 0014; IDX-34, IDX-53.
+- **Why:** a wrong `complete=true`, known and not fixed, older than IDX-53 (seen in jfl for Kotlin and Groovy, 2026-12-23). `class K : Base(), Runnable` in Kotlin, or its like in Groovy and Scala, lends `Base.run()` to `Runnable` and holds no `run`, so the file
+  is taken to use nothing. A Java `class Low extends K implements Runnable` does it too, below a type the index does not hold. Names each language's own syntax calls (`close`, `iterator`,
+  `compareTo` in Kotlin) are withheld already (`Reading::calls_unnamed`).
+- **Candidates:** a file that names the method's type, or a type below it, counts. Counting only files that name the type itself takes small from 331 to 313 complete answers of 400
+  (measured), more than all of IDX-53 did. So read more first: whether the name stands in a class's header, by each language's syntax, with every doubt counted.
+- **Reuse considered:** `OtherNames`, which could keep one more bit for each name, as it does for a rename.
+- **Accept:**
+  - [ ] both shapes above are withheld, in each language that can write them, each run with its compiler
+  - [ ] a file that only uses the type withholds nothing, and the share on small is within 1 point of IDX-53's
+- **Impact:** the completeness of references and hover beside other JVM languages.
 
 #### IDX-48: Narrower rules for AspectJ files and for constructors beside Groovy
 - **Depends on:** IDX-34 (after M1). **Model:** deep. **Size:** M. **Parallel with:** any that leaves the references query's completeness alone.

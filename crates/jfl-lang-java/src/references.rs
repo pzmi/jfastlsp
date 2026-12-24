@@ -11,6 +11,7 @@ use jfl_domain::{
     ByteRange, DeclKind, Declaration, FileSummary, Modifiers, RefShape, ReferenceSite,
 };
 
+use crate::lent::lent;
 use crate::resolve::{Member, Resolver};
 
 /// Whether `d` (`hit`) is accessible only from its own package (JLS 6.6.1): no access modifier,
@@ -86,6 +87,8 @@ pub(crate) fn compatible(
 /// `exact ∪ possible`) is on the IDX-11 card's Left:
 /// - a method or record component whose type's hierarchy leaves the index, or that has one of
 ///   `Object`'s names: `should_say_implicit_uses_when_a_method_may_be_called_without_its_name`;
+/// - a method a type below its own lends to a supertype outside the index ([`lent`]):
+///   `jfl-composition`'s `should_say_implicit_uses_when_a_type_below_lends_the_method`;
 /// - a constructor a zero-argument call reaches (no parameters, or variable arity), private
 ///   included (a nested subclass's implicit `super()`, JLS 6.6.1, 8.8.7), and an enum's:
 ///   `should_list_this_super_and_method_references_when_a_constructor_s_references_are_asked`
@@ -124,9 +127,11 @@ pub(crate) fn implicit(resolver: &Resolver<'_, '_>, hit: Hit, d: &Declaration) -
         {
             true
         }
-        DeclKind::Method if !private && !d.modifiers.contains(Modifiers::STATIC) => {
-            owner.is_none_or(|owner| resolver.members(owner, name, Member::Method).outside)
-        }
+        DeclKind::Method if !private && !d.modifiers.contains(Modifiers::STATIC) => owner
+            .is_none_or(|owner| {
+                resolver.members(owner, name, Member::Method).outside
+                    || lent(resolver, owner, hit, d, name)
+            }),
         DeclKind::Constructor => owner_kind == Some(DeclKind::Enum) || resolver.applicable(hit, 0),
         DeclKind::AnnotationElement => name == "value",
         _ => false,

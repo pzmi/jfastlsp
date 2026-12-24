@@ -209,6 +209,7 @@ names!(
         ref_case_label = "reference.case_label", true;
         skip_label = "skip.label", true;
         skip_type_parameter = "skip.type_parameter", true;
+        cast = "cast", true;
         template = "template", true;
         scope = "local.scope", true;
         scope_callable = "local.scope.callable", true;
