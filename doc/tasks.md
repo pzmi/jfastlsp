@@ -114,7 +114,7 @@ CLI carrier), **SEM-07** (M4),
 | IDX-20 | A watched filesystem unmounted, or the FSEvents root changed, is a lost watch | DEP-07, IDX-09 | standard | S |  | IDX-21 |
 | IDX-21 | Raise the daemon's soft `RLIMIT_NOFILE` on macOS (before M1) | DEP-07, IDX-12 | standard | S |  | IDX-20 |
 | IDX-22 | A filesystem mounted inside a watched view is seen on Linux (before M1) | IDX-20 | deep | M |  | IDX-21 |
-| IDX-23 | The summary vocabulary split: a neutral declaration and a per-language extension table (IDX-17's remains); opens the memory lane, right after M1 | IDX-17, IDX-24, LSP-06 | deep | L |  | IDX-13, IDX-25 |
+| IDX-23 | The summary vocabulary split: a neutral declaration and a per-language extension table (IDX-17's remains); opens the memory lane, right after M1 | IDX-17, IDX-24, LSP-06 | deep | L |  | PREC-01, IDX-25 |
 | IDX-24 | The scope facts' home and the references query's reading of imports, out of Java's shape (IDX-17's remains) | IDX-17 | deep | M |  | IDX-25 |
 | IDX-25 | Language-neutral tests of `admit`, `other_languages` and `definition_others` over a fake in `jfl-application` (IDX-17's remains) | IDX-17 | standard | M |  | IDX-23, IDX-24 |
 | IDX-27 | The protocol's Java-shaped vocabulary made language-neutral: `SymbolKind`, `SymbolFilter`, `DiagnosticSource::Javac`, `Reason` wording (IDX-17's audit) | IDX-17 | standard | M |  | IDX-23, IDX-24, IDX-25 |
@@ -136,9 +136,9 @@ CLI carrier), **SEM-07** (M4),
 | IDX-51 | Many hits on one long line of non-ASCII text (after M1; IDX-34's review) | IDX-34 | standard | S |  | any |
 | IDX-56 | Views are indexed while questions keep coming, the one asked about first (the first field test, 2026-12-23) | LSP-06 | deep | S |  | any |
 | IDX-48 | Narrower rules for AspectJ files and for constructors beside Groovy (after M1; IDX-34's plan) | IDX-34 | deep | M |  | any |
-| IDX-36 | Compact summaries in memory, one block each (the memory lane, with IDX-23) | IDX-23 | deep | M |  | IDX-13 |
-| IDX-37 | Flat name tables (the memory lane) | IDX-36 | deep | M |  | IDX-13, IDX-14 |
-| IDX-38 | The large tier's memory measured again; reference sites on disk only if still over (the memory lane) | IDX-37 | deep | L |  | IDX-13, IDX-14 |
+| IDX-36 | Compact summaries in memory, one block each (the memory lane, with IDX-23) | IDX-23 | deep | M |  | lane PREC, IDX-13 |
+| IDX-37 | Flat name tables (the memory lane) | IDX-36 | deep | M |  | lane PREC, IDX-13, IDX-14 |
+| IDX-38 | The large tier's memory measured again; reference sites on disk only if still over (the memory lane) | IDX-37 | deep | L |  | lane PREC, IDX-13, IDX-14 |
 | LSP-01 | LSP adapter on `lsp-server` and the LSP conformance harness | IDX-03; started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton | deep | L |  | IDX-09, IDX-10 |
 | LSP-02 | `jfl lsp`: lifecycle, encodings, document sync, deadlines | LSP-01, IDX-12 | deep | L |  | IDX-11 |
 | LSP-03 | Navigation methods (`referencesMode` default `superset`, DEC-06) | LSP-02, IDX-11 | standard | L |  | LSP-04 |
@@ -157,7 +157,16 @@ CLI carrier), **SEM-07** (M4),
 | LSP-17 | `workspace/symbol` searches the worktree last asked about (the first field test, 2026-12-23) | LSP-06 | standard | S |  | any |
 | LSP-18 | Keep the proofs made for a generation, so a very common name's list settles (LSP-09's review) | LSP-09 | deep | M |  | any |
 | LSP-06 | M1 gate suite and the blocking bench gate | BENCH-04, LSP-03, LSP-04, LSP-05, LSP-07, LSP-11, IDX-19, IDX-21, IDX-22, IDX-30, IDX-32, IDX-41, IDX-42, IDX-43 | deep | M | ⛳ | — |
-| IDX-13 | `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls`, in two steps | LSP-06, IDX-34 | standard | L |  | IDX-23, IDX-36, IDX-37, IDX-38 |
+| PREC-01 | A likely definition over LSP (ADR 0045) | LSP-06 | deep | S |  | PREC-02, IDX-23 |
+| PREC-02 | The shares, measured against javac by one recipe | LSP-06 | standard | M |  | PREC-01 |
+| PREC-03 | Prove `Type.member`, single static imports and the import's own name | PREC-02 | deep | M |  | IDX-36 |
+| PREC-04 | Prove types of the same package | PREC-03 | deep | M |  | IDX-36 |
+| PREC-05 | Prove members behind a receiver whose type is written | PREC-04 | deep | M |  | IDX-37 |
+| PREC-06 | Prove inside lambdas, `switch` and initializers | PREC-05 | deep | S |  | the memory lane |
+| PREC-07 | Uses proved to be another declaration's come last | PREC-03 | deep | S |  | the memory lane |
+| PREC-08 | Implementations that extend another type of the name come last | PREC-04, PREC-07 | deep | S |  | the memory lane |
+| PREC-09 | Overrides and overloads told apart in references; the lane's last measurement | PREC-06, PREC-07 | deep | M |  | the memory lane |
+| IDX-13 | `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls`, in two steps | LSP-06, IDX-34, PREC-08, PREC-09 | standard | L |  | IDX-23, IDX-36, IDX-37, IDX-38 |
 | IDX-14 | CLI plugin, skill, `AGENTS.md` and cloud setup | IDX-13 | standard | M |  | — |
 | IDX-15 | M2 gate: the CLI carrier | IDX-14 | standard | M | ⛳ | — |
 | IDX-35 | Incoming calls: `prepareCallHierarchy`, `incomingCalls` and `jfl calls --incoming` | IDX-15 | standard | M |  | PROJ-01, PROJ-03 |
@@ -174,7 +183,7 @@ CLI carrier), **SEM-07** (M4),
 | DEP-06 | Bump mise-action and codeql-action (Dependabot pzmi/jfastlsp#9, re-made as a task commit) | DEP-04 | light | S |  | any |
 | DEP-07 | Take notify 9.0.0, a major version, for the fs adapter's watcher (Dependabot pzmi/jfastlsp#4, re-made as a task commit) | DEP-03, IDX-09 | standard | M |  | any |
 | DEP-08 | Bump codeql-action to 4.39.7, a security release (Dependabot pzmi/jfastlsp#10, re-made as a task commit) | DEP-06 | light | S |  | any |
-| SEM-09 | Spike: more `exact` in references from the source-only resolver | IDX-15 | deep | S |  | PROJ-01..PROJ-05 |
+| SEM-09 | Spike: more `exact` in references from the source-only resolver (not needed: lane PREC builds it, ADR 0044) | — | deep | S |  | — |
 | SEM-01 | Resolver core per DEC-04 | PROJ-05, DEC-04 | deep | L |  | SEM-04 |
 | SEM-02 | Resolver: inferred receivers and generated members | SEM-01 | deep | L |  | SEM-05 |
 | SEM-03 | Exact answers in the envelope; envelope-honesty mutants | SEM-02 | deep | M |  | SEM-05 |
@@ -543,7 +552,7 @@ foundation piece by piece (ADR 0035).
 - Asked "Approve the memory exception for M1, and the build order after M1?", the owner said: "I approve but
   optimising memory is fast follow up". M1 may pass with plan §1.7's "Peak RSS of the syntax tier (large)"
   open: 250 MB, about 499 MiB measured. **The budget is unchanged and the row stays "over".**
-- **Fast follow-up:** the memory lane starts right after M1, in parallel with the CLI: IDX-23 with IDX-36, then
+- **Fast follow-up:** the memory lane starts right after M1, in parallel with the CLI (since 2026-12-23 with lane PREC, ADR 0044): IDX-23 with IDX-36, then
   IDX-37, then IDX-38. No other row is waived: the cold large index (IDX-33) is still the owner's.
 - **Accept:**
   - [x] plan §1.7 and §10.1, `doc/eval/m1.md` and the LSP-06 and IDX-29 cards say the row is over and waived for M1, with the date; the budget's number is as it was
@@ -1886,7 +1895,7 @@ target repository is private, only aggregated reports under `doc/eval/` are comm
 
 #### DEC-06: `referencesMode` default and the build order after M1
 - **Depends on:** nothing: both halves are decided. E0 (EVAL-04, LSP-06's rerun) confirms them. **Model:** deep. **Size:** S. **Parallel with:** DEC-03, DEC-04, DEC-05.
-- **Cites:** plan §1.4, §2.4, §2.5, §9.2, §10; ADR 0034, ADR 0040, ADR 0042.
+- **Cites:** plan §1.4, §2.4, §2.5, §9.2, §10; ADR 0034, ADR 0040, ADR 0042, ADR 0044.
 - Two halves, both decided (below): the `referencesMode` default, and the operation priority (the order in
   which LSP operations and CLI subcommands are built), with what the CLI's skill teaches.
 - **Decided (first half):** 2026-12-21 (owner, on an advisor's recommendation; ADR 0040).
@@ -1918,6 +1927,11 @@ target repository is private, only aggregated reports under `doc/eval/` are comm
   4. **Not built:** the LSP operations the client's tool cannot call (plan §1.4).
 
   The memory lane runs beside the CLI (BOOT-08).
+- **Changed, 2026-12-23** (owner; ADR 0044): **precision from source alone comes before the CLI** (lane PREC, PREC-01..PREC-09),
+  with the memory lane beside it, and SEM-09 falls away. Steps 1 to 4 follow, otherwise as they are. References
+  and like searches on very common names may get slower for it, inside plan §1.7's 300 ms row and with a fixed time allowance for the
+  proofs; `bench-gate` red on that is the slowdown accepted, nothing wider. And `jfl lsp` may send a likely
+  definition where none is proved (ADR 0045).
 - **What reopens the second half**, once E0 or a rerun reports:
   - call hierarchy is 10 % or more of the LSP calls: incoming calls go ahead of M2; under about 2 %: back to M5;
   - `workspaceSymbol` dominates: `sym` and names come first in IDX-13;
@@ -4163,7 +4177,8 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 #### IDX-23: The summary vocabulary split: a neutral declaration and a per-language extension table
 - **Depends on:** IDX-17, LSP-06 (it opens the memory lane, right after M1: BOOT-08), IDX-24. IDX-24 first: once the references query stops reading
   `Import`'s Java flags, those flags can move into Java's extension without two lanes editing the
-  same fields. **Model:** deep. **Size:** L. **Parallel with:** IDX-25, and the CLI (IDX-13).
+  same fields. **Model:** deep. **Size:** L. **Parallel with:** IDX-25, and PREC-01 and PREC-02 (no other card of lane PREC: both
+  edit the resolver's reading of declarations).
 - **Cites:** plan §5.5, §6.1, §6.3; fnd §6 (persistent state, format versions); ver §4
   (goldens); ADR 0014, ADR 0031.
 - **Why:** IDX-17's audit of `jfl-domain`'s summary found it Java-shaped: `DeclKind`'s eleven
@@ -5100,13 +5115,13 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [ ] plan §2.1 says what a pattern pointcut is to an answer
 - **Impact:** `complete` in a repository with aspects or with Groovy tests.
 
-**The memory lane** (BOOT-08; right after M1, beside the CLI): IDX-23 with IDX-36, then IDX-37, then IDX-38.
+**The memory lane** (BOOT-08; right after M1, beside lane PREC, ADR 0044, then the CLI): IDX-23 with IDX-36, then IDX-37, then IDX-38.
 IDX-29's card has the measurements and what each step should save. Not part of it: a change of allocator, and
 one string table for all summaries.
 
 #### IDX-36: Compact summaries in memory, one block each
 - **Depends on:** IDX-23, with which it is designed and done, for one bump of the store's format. **Model:** deep.
-  **Size:** M. **Parallel with:** IDX-13.
+  **Size:** M. **Parallel with:** lane PREC, IDX-13.
 - **Cites:** plan §1.7, §5.5; fnd §6; ADR 0031; IDX-29's card.
 - **Why:** on large, reference sites take 138 MiB, strings and spans 124 and declarations 50 of the 439 MiB in
   use, and size-class rounding about 28 (`doc/bench/README.md`, "Memory, part by part").
@@ -5122,7 +5137,7 @@ one string table for all summaries.
 - **Impact:** speed (memory); the store's format (a cache), in IDX-23's bump.
 
 #### IDX-37: Flat name tables
-- **Depends on:** IDX-36. **Model:** deep. **Size:** M. **Parallel with:** IDX-13, IDX-14.
+- **Depends on:** IDX-36. **Model:** deep. **Size:** M. **Parallel with:** lane PREC, IDX-13, IDX-14.
 - **Cites:** plan §1.7, §5.5; ADR 0031; IDX-18's and IDX-29's cards.
 - **Why:** a large view's name tables take 79 MiB: a boxed key, a slot and two lists per name. One sorted arena
   with offset arrays should save about 60, and every extra worktree pays for tables of its own.
@@ -5137,7 +5152,7 @@ one string table for all summaries.
 - **Impact:** speed (memory).
 
 #### IDX-38: The large tier's memory measured again; reference sites on disk only if still over
-- **Depends on:** IDX-37. **Model:** deep. **Size:** L (S if the measurement is within budget). **Parallel with:** IDX-13, IDX-14.
+- **Depends on:** IDX-37. **Model:** deep. **Size:** L (S if the measurement is within budget). **Parallel with:** lane PREC, IDX-13, IDX-14.
 - **Cites:** plan §1.7, §4, §5.5; ADR 0007, ADR 0014, ADR 0031; IDX-29's card.
 - **Measure first:** `just bench jfl-worktrees large`, part by part as IDX-29 did. Within 250 MB: record it, close
   the waiver in plan §1.7 and stop.
@@ -6089,14 +6104,177 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05). The first half is done; **the cases do not exist** and need EVAL-08, so this is the owner's at the checkpoint. What there is on real repositories, and what it cannot see: `doc/eval/m1.md`, "Real repositories"
 - **Impact:** none.
 
+### Lane PREC: precision from source alone, before the CLI
+
+What the resolver there is (`jfl-lang-java`) can prove, and offer, without a project model (ADR 0044, the owner,
+2026-12-23). It runs after M1 and before lane CLI, one card at a time and in the order below; the memory lane is the
+other lane. Rules for every card:
+
+- **`exact` only with evidence, and nothing leaves the superset.** A new proof is a row of `prove.rs`'s `ALLOWLIST`, with
+  the javac differential for it (`crates/jfl-composition/tests/definitions/`), its ways to be wrong each a refused case.
+- **No new field in the summaries.** What a proof needs from the use's own file is read from the tree the query parses
+  already (`JavaSiteSyntax`). So the store's format is the memory lane's alone, and the lanes meet only in the names of
+  the types IDX-23 renames: it runs beside PREC-01 or PREC-02 only, and a later card starts from it or before it.
+- **A type that leaves the view ends the proof.** A supertype that is not in the view may declare the member or the type.
+- **Shares before and after**, on small, medium and large, against javac (PREC-02): uses proved, definitions answered,
+  and uses of another class among a references list's first 50.
+
+Measured at e0a58e7 on 2026-12-23, in the sandbox under load, on uses that javac binds to a declaration of the view
+(small with most of its libraries on javac's classpath, the others with none, so theirs are weaker):
+
+| | small | medium | large |
+|:--|--:|--:|--:|
+| definitions answered over LSP, all right | 27 % | 32 % | 12 % |
+| references proved, of all uses of 400 random declarations | 15 % | 21 % | 12 % |
+| the same, 100 methods whose name is used 200 times or more | 12 % | 5 % | 0.1 % |
+| of their first lists, uses of another class of the view | 45 % | 55 % | 33 % |
+
+#### PREC-01: A likely definition over LSP
+- **Depends on:** LSP-06. **Model:** deep. **Size:** S. **Parallel with:** PREC-02, IDX-23.
+- **Cites:** plan §2.2, §2.5; ADR 0014, ADR 0045.
+- **Why:** the query often holds one candidate that the scope rules bind, and `translate::definition` drops it. A build
+  that sent up to five candidates, those by name alone included, answered 83, 80 and 67 % of the definitions of small, medium and large.
+- **Scope:** where nothing is proved, send what the scope rules bind (one declaration, or a type's overloads), five at most.
+  **Not** what only shares the name, as a call on a local or a field has it: in the same measurement a third of the answers to
+  those on small were wrong, against one in 26 of the rest. PREC-05 answers them by the receiver's written type.
+- **Hover on the use says so**: `likely, not proved: <reason>` where it says `unresolved` today, so that LSP has a place that
+  tells the two apart. The envelope does not change, and `complete` stays false for such a target.
+- The plugin's skill says that a definition can be a likely one, and that hover tells.
+- **Reuse considered:** the scope rules' candidates and `Unproved`'s two reasons; nothing new.
+- **Accept:**
+  - [ ] transcripts, golden first: a likely definition, a proved one sent alone, more than five, and a name-only candidate, both `[]`
+  - [ ] hover's words for each, and `jfl/definition`'s envelope unchanged (its goldens do not move)
+  - [ ] definitions answered, right and wrong on the three tiers, library names included; wrong ones among the likely at most 5 %
+  - [ ] the plugin's skill and plan §2.5 say it, each claim with its test
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** LSP capabilities (definition); hover's status line; the plugin's skill.
+
+#### PREC-02: The shares, measured against javac by one recipe
+- **Depends on:** LSP-06. **Model:** standard. **Size:** M. **Parallel with:** PREC-01.
+- **Cites:** plan §1.7; ver §7, §10; ADR 0031, ADR 0044.
+- **Why:** every card of this lane reports the same shares, and a wrong `exact` must be seen on real code, not only on fixtures.
+- `just precision <corpus>`: javac's bindings of the corpus (`tools/javac-bindings`, extended to whole source sets,
+  attributed with errors), then a sample with a fixed seed through `jfl lsp`: the table above, by form of use and of
+  receiver, and **every `exact` that javac binds elsewhere, listed**. Reports, never gates.
+- What javac cannot say is counted apart: a file outside the source sets, an unbound use, and known artefacts (the element
+  shorthand of an annotation, overloads of a method reference with a type missing).
+- **Reuse considered:** `tools/javac-bindings` and the bench's LSP client; a `scip-java` index needs the corpus built (BENCH-05).
+- **Accept:**
+  - [ ] the recipe on small, medium and large, with the machine named, its rows in `doc/bench/README.md`
+  - [ ] on small, javac has the libraries on its classpath, fetched by pinned checksum, or the row says which are missing
+  - [ ] a planted wrong proof is listed
+- **Impact:** none (a tool).
+
+#### PREC-03: Prove `Type.member`, single static imports and the import's own name
+- **Depends on:** PREC-02. **Model:** deep. **Size:** M. **Parallel with:** IDX-36.
+- **Cites:** plan §1.7, §2.1, §5.6; ver §7; ADR 0014, ADR 0044. JLS 6.4.1, 6.4.2, 6.5.2, 7.5.1, 7.5.3, 15.12.1.
+- **Scope:** three constructs: a member behind a type's name; a name or call bound by a single static import; the type a
+  single-type import names. First commit: the import's own name, the smallest.
+- **Refused, each a case:** a variable, parameter, pattern or field of the qualifier's name, inherited ones included (6.4.2);
+  a member that the owner or an enclosing type may inherit from outside the view; two static imports of one name; a method of an
+  enclosing type before a static import's (15.12.1); a type declared twice in the view; an owner that Lombok changes.
+- **The time allowance for the proofs starts here** (ADR 0044): a fixed part of the request's time, nearest files first,
+  checked before each file's parse and in each lookup. A use it does not reach stays `possible` and says so; it never makes the list
+  incomplete.
+- **Accept:**
+  - [ ] each construct in `ALLOWLIST`, with the javac differential and every refusal above
+  - [ ] no wrong `exact` under `just precision` on the three tiers; the shares before and after
+  - [ ] the allowance's edge under a fake clock: what is reached is `exact`, the rest `possible` with the reason, and the whole list the same
+  - [ ] references within plan §1.7's 300 ms p95 on medium, common names included
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** more `exact`; speed (references on common names).
+
+#### PREC-04: Prove types of the same package
+- **Depends on:** PREC-03. **Model:** deep. **Size:** M. **Parallel with:** IDX-36.
+- **Cites:** plan §2.1, §5.6; ver §7; ADR 0014, ADR 0044. JLS 6.4.1, 7.3, 7.4.
+- **Scope, two commits:** **1.** a type declared in the same directory; **2.** a type of a test's package in `src/main` of
+  the same module. The second rests on Gradle's layout, not on the language, so its review decides whether that is evidence; if
+  not, it stays likely until PROJ-02.
+- **Refused:** a member type of that name that an enclosing type declares, or may inherit from outside the view; a type
+  parameter or a local type; a single-type import of the name; a package's type declared twice; another module's directory.
+- **Accept:**
+  - [ ] the differential with each refusal, among them a type in another directory of the package and a class whose supertype is not in the view
+  - [ ] no wrong `exact` under `just precision` on the three tiers; the shares before and after
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** more `exact`.
+
+#### PREC-05: Prove members behind a receiver whose type is written
+- **Depends on:** PREC-04. **Model:** deep. **Size:** M. **Parallel with:** IDX-37.
+- **Cites:** plan §2.1, §5.6; ver §7; ADR 0014, ADR 0044. JLS 4.4, 6.3, 6.4, 8.2, 8.4.8, 14.4, 14.30.
+- **Scope:** receivers that are a local, a parameter or a field with its type written, `var` with `new T(...)`, and
+  `new T(...)` or a cast itself. `JavaSiteSyntax` gains the receiver and the declaration that binds it. A field of another
+  file has its type in that file's tree, read through the trees' cache.
+- **Refused:** a lambda's untyped parameter, a pattern variable, `var` with any other initializer; an array; a type parameter
+  (its bound is not the type of a member); a type whose hierarchy leaves the view, even where a member of the name is found in it.
+- Where the receiver's type is known but the member is not proved, its candidates are likely (PREC-01), in place of the name's.
+- **Accept:**
+  - [ ] the differential by kind of receiver, with each refusal, a shadowed field and two locals of one name in sibling blocks among them
+  - [ ] no wrong `exact` under `just precision` on the three tiers; the shares before and after
+  - [ ] the cost of the field's file measured on medium; if it breaks a row, the span of a field's type goes to the memory lane's next format, not into this card
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** more `exact`; definitions behind a receiver.
+
+#### PREC-06: Prove inside lambdas, `switch` and initializers
+- **Depends on:** PREC-05. **Model:** deep. **Size:** S. **Parallel with:** any of the memory lane.
+- **Cites:** plan §5.6; ver §7; ADR 0014, ADR 0044. JLS 6.3, 8.6, 8.7, 14.11.1, 15.27.2.
+- **Scope:** the places `scopes::KINDS` refuses today, for the constructs already proved: a lambda's body, a `switch`'s rules
+  and groups, field and static initializers. Anonymous and local classes stay refused.
+- **Refused:** a `case` label's name, which is a constant of the selector's enum (14.11.1) and not what the scope says; a
+  lambda's parameter of the name; a pattern's variable.
+- **Accept:**
+  - [ ] the differential for each place and refusal; no wrong `exact` under `just precision`; the shares before and after
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** more `exact`.
+
+#### PREC-07: Uses proved to be another declaration's come last
+- **Depends on:** PREC-03; best after PREC-06. **Model:** deep. **Size:** S. **Parallel with:** any of the memory lane.
+- **Cites:** plan §2.2, §2.5; ADR 0014, ADR 0040, ADR 0044.
+- **Scope:** `possible` in this order: what may be the target, nearest first; then what the resolver proves to be another
+  declaration's, which it says today and does not use for the order. An override and an overload of the target count with the first.
+  The qualifier's own text (another type's name before the dot) decides between equals only if measured to help: alone it moved little.
+- Nothing is left out: the counts, the list without a limit and `complete` stay as they are. Whether LSP leaves such uses out
+  is the owner's question, not decided.
+- **Accept:**
+  - [ ] a transcript whose limit cuts the proved strangers first; with `referencesLimit` 0 the same locations as before
+  - [ ] uses of another class among the first 50, before and after, on the three tiers
+  - [ ] the order is one for one generation when the allowance is not reached, and said in plan §2.5 when it is
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** LSP capabilities (the order of references).
+
+#### PREC-08: Implementations that extend another type of the name come last
+- **Depends on:** PREC-04, PREC-07. **Model:** deep. **Size:** S. **Parallel with:** any of the memory lane.
+- **Cites:** plan §2.2; ADR 0014, ADR 0044; LSP-08's card.
+- **Scope:** a class whose header is proved to name another type is said to, and goes last with everything that is in
+  the closure only through it. Same-package headers are proved by PREC-04. LSP-08's limit then cuts those first.
+- **Accept:**
+  - [ ] a golden with two interfaces of one name and the classes of both, a class reached by both ways among them
+  - [ ] the completeness oracle passes for implementations; the list is the same set as before
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** LSP capabilities (the order of implementations).
+
+#### PREC-09: Overrides and overloads told apart in references; the lane's last measurement
+- **Depends on:** PREC-06, PREC-07. **Model:** deep. **Size:** M. **Parallel with:** any of the memory lane.
+- **Cites:** plan §2.2; ver §7; ADR 0014, ADR 0044; SEM-03's and DEC-06's cards. JLS 8.4.2, 8.4.8.1, 15.12.2.
+- **Scope:** a call proved to bind to an override, or to the method the target overrides, stays `possible`, says which, and
+  follows the target's own; a call proved to have another overload's number of arguments goes with PREC-07's last. A varargs overload
+  takes any number from its fixed ones less one; overloads of one number are never told apart here (boxing and subtyping
+  need the arguments' types).
+- **The lane's end:** `just precision` on the three tiers beside this lane's table, and SEM-03's list sizes (`exact` is never
+  cut), to the owner with DEC-06's criteria. Then lane CLI starts.
+- **Accept:**
+  - [ ] the differential for overrides through a class and an interface, a varargs overload and two of one number
+  - [ ] the shares and the list sizes in `doc/bench/README.md`, before the lane and after
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** references' reasons and order; perhaps a protocol minor.
+
 ### Lane CLI: M2, the JSON CLI carrier
 
-The second carrier (ADR 0034): the `jfl` subcommands with the full envelope, the CLI plugin with
+The second carrier (ADR 0034), after lane PREC (ADR 0044): the `jfl` subcommands with the full envelope, the CLI plugin with
 `bin/` and the skill, `AGENTS.md` and cloud sessions. The cards keep their IDX ids from plan v3.1
 so citations stay valid; IDX-15 is M2's gate.
 
 #### IDX-13: `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls`
-- **Depends on:** LSP-06, IDX-34 (its completeness rule first, so that the last line and the goldens are written once; orchestrator, 2026-12-22). **Model:** standard. **Size:** L, in two steps. **Parallel with:** the memory lane (IDX-23, IDX-36, IDX-37, IDX-38).
+- **Depends on:** LSP-06, IDX-34 (its completeness rule first, so that the last line and the goldens are written once; orchestrator, 2026-12-22), PREC-08 and PREC-09 (lane PREC comes first: ADR 0044). **Model:** standard. **Size:** L, in two steps. **Parallel with:** the memory lane (IDX-23, IDX-36, IDX-37, IDX-38).
 - **Cites:** plan §2.3, §2.4; ver §2, §4; ADR 0034, ADR 0040, ADR 0042.
 - **Two steps, a commit each** (DEC-06, the owner, 2026-12-22): **1.** `refs`, `sym`, `status`, with the output, exit
   codes, schema and `daemon` they need; **2.** `def`, `hover`, `impls`, and `sync` last. `sync` is not taught to agents
@@ -6291,7 +6469,8 @@ so citations stay valid; IDX-15 is M2's gate.
 ### Lane SEM: M4, resolver and semantic diagnostics
 
 #### SEM-09: Spike: more `exact` in references from the source-only resolver
-- **Depends on:** IDX-15 (after M2, beside PROJ). **Model:** deep. **Size:** S. **Parallel with:** PROJ-01..PROJ-05.
+- **Not needed** (the owner, 2026-12-23, ADR 0044): lane PREC answers the question by building it, before the CLI. PREC-05 is
+  the written receiver, and PREC-02 the comparison with javac. The card stays for the record.
 - **Cites:** plan §1.7, §2.1, §5.6; ver §7; ADR 0014, ADR 0042.
 - The question (DEC-06, the owner, 2026-12-22): how many more references can the resolver there is (`jfl-lang-java`,
   source only) prove when the receiver's type is written in the source, as a field's, parameter's or local's is? It
@@ -6310,7 +6489,9 @@ so citations stay valid; IDX-15 is M2's gate.
 - The resolver DEC-04 chose (our own grows in `jfl-lang-java` behind the `NameResolver` port,
   plan §5.6, decided 2026-12-21 on IDX-17: scopes, imports, type hierarchy, member lookup,
   overload selection, expression types for receivers on fields, parameters, locals and chains)
-  over summaries and library APIs, at a pinned generation. A new crate, if one is needed, takes
+  over summaries and library APIs, at a pinned generation. It starts from lane PREC's rules (`resolve/prove.rs`): static calls,
+  the same package and receivers with a written type are proved by then where the whole hierarchy is in the view, so its gain
+  is where it is not, and chains and generics. A new crate, if one is needed, takes
   its `members`, policy and edges in this commit. Results carry their evidence. If DEC-04 picks
   the javac-attributed arm, this task consumes SEM-04's worker and lands after it; the orchestrator
   re-orders the two.
@@ -6338,13 +6519,14 @@ so citations stay valid; IDX-15 is M2's gate.
 #### SEM-03: Exact answers in the envelope; envelope-honesty mutants
 - **Depends on:** SEM-02. **Model:** deep. **Size:** M. **Parallel with:** SEM-05.
 - **Cites:** plan §2.1, §2.2; ver §7.3; ADR 0014.
-- Its place is after M3, not pulled ahead (DEC-06, 2026-12-22, ADR 0042). REL-01's outgoing calls wait for it.
+- Its place is after M3, not pulled ahead (DEC-06, 2026-12-22, ADR 0042). What needs no project model is lane PREC's, before
+  the CLI (ADR 0044): this card adds what SEM-01 and SEM-02 prove. REL-01's outgoing calls wait for it.
 - Queries use resolver evidence for `exact` (definition, references, implementation edges, hover
   status); the curated envelope-honesty mutants of ver §7.3 (flip a scoping rule, drop an import,
   treat an unindexed module as indexed, ignore a deadline), each with the named test that must
   fail, run in `integration-tests`.
 - The list sizes of LSP answers re-measured (`just bench-queries small`, LSP-03's rows in
-  `doc/bench/README.md`): before this card nearly every reference is `possible`, so the token cost
+  `doc/bench/README.md`): before lane PREC nearly every reference is `possible`, so the token cost
   DEC-06 weighed (LSP-03's Done) is the pre-resolver one; the new numbers go to the owner in case
   they reopen DEC-06 (orchestrator, 2026-12-21, from LSP-07). They include the `exact` lists'
   sizes, which are never cut (tens of thousands of tokens there reopen DEC-06), and how often the

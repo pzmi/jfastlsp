@@ -161,7 +161,7 @@ reference machine: a sandbox's or the runner's number for a row is evidence, not
 
 **One row is waived for M1 (the owner, 2026-12-22):** the peak RSS of the syntax tier on large, measured
 at about 499 MiB for one view (IDX-29). M1 may pass with it over. The budget stays 250 MB and the row stays "over"; it
-is due as a fast follow-up, by the memory lane that starts right after M1, in parallel with the CLI (§10.2).
+is due as a fast follow-up, by the memory lane that starts right after M1, in parallel with lane PREC (§10.2).
 
 ---
 
@@ -246,7 +246,7 @@ The envelope is a `jfl-domain` type; its JSON form is a `jfl-protocol` golden (�
 
 | Operation | Precision rule | What fills the gap |
 |---|---|---|
-| definition | `exact` when proved | **Bounded ambiguity**: when the owner type is proved but the overload is not, all overloads of that name in that type. Never a same-name match from another type |
+| definition | `exact` when proved | **Bounded ambiguity**: when the owner type is proved but the overload is not, all overloads of that name in that type. Never a candidate that shares only the name. LSP may send a likely one where none is proved (ADR 0045, §2.5) |
 | references | `exact` plus the `possible` superset | Recall matters most: agents use references for impact analysis before changing a signature |
 | hover | Signature, Javadoc, declaring type and module, and a status line: `exact`, `ambiguous (3 overloads)` or `unresolved: <reason>`; for a declaration also the reference summary `12 exact, 3 possible, complete`, or `incomplete` with its own reasons, those that pass marked `for now` (§2.5) | Replaces a file read and gives the LSP carrier its only completeness channel |
 | documentSymbol / workspaceSymbol | Declarations from the syntax index; candidates are fine because this is search | n/a |
@@ -356,7 +356,9 @@ labelled interface); it maps the envelope onto plain LSP 3.17:
   indexed sources are found by its name, not through another such type. Reasons true of nearly every answer (other languages, implicit uses,
   generated sources) are hover's alone. A list shorter than hover's counts is not whole (the
   plugin's skill says so).
-- `textDocument/definition` returns one location, or the bounded overload set.
+- `textDocument/definition` returns one location, or the bounded overload set; where nothing is proved it may
+  return the likely declaration (ADR 0045; PREC-01 builds it, and until then the list is empty). LSP cannot
+  mark it as unproved: hover's status line on the same use does.
 - `textDocument/documentSymbol`, `textDocument/implementation`, and `workspace/symbol`, which searches one worktree: that
   of the document the client last opened, changed or asked about, else the root's (LSP-17). The request carries
   a query and no document. Claude Code's tool takes a file for every operation, `workspaceSymbol` too, but the
@@ -1243,8 +1245,13 @@ subcommands' order is §2.4's.
 **Gate (IDX-15):** works in a cloud session through the setup script; `--json` envelopes on the
 50 golden cases agree with the LSP carrier's answers; the CLI rows of §1.7 within budget; the share of
 answers that are `complete` on small and medium reported.
-**First, before the CLI: `complete` in a repository with other JVM languages** (IDX-34; the orchestrator,
+**Before the CLI: `complete` in a repository with other JVM languages** (IDX-34; the orchestrator,
 2026-12-22), so that the CLI's last line and its goldens are written once.
+**Then, still before the CLI: precision from source alone** (ADR 0044; lane PREC, PREC-01..PREC-09): a likely
+definition over LSP; then more uses proved without a classpath, by `Type.member` and static imports, types of the
+same package, and receivers whose type is written; then uses proved to belong to another class sent last, and
+implementations and overrides told apart. Judged against javac on the corpus:
+uses proved, definitions answered, and uses of another class among a references list's first 50. No wrong `exact`.
 **Beside it, from the day M1 passes: the memory lane** (the owner, 2026-12-22), for the row waived in §1.7:
 IDX-23 with IDX-36, then IDX-37, then IDX-38.
 **Right after the gate: incoming calls** (IDX-35), over LSP and as `jfl calls --incoming` (ADR 0042).
@@ -1253,16 +1260,15 @@ IDX-23 with IDX-36, then IDX-37, then IDX-38.
 
 The opt-in Gradle model (§5.7), by wrapping microsoft/build-server-for-gradle (ADR 0026), cached
 per build fingerprint and shared; `EnvironmentKey`; the JAR and JDK class-file index shared by
-checksum, multi-release aware. Tasks PROJ-01..PROJ-05. In parallel, the spike SEM-09: more `exact` in
-references from the source-only resolver we have, before M4's (ADR 0042).
+checksum, multi-release aware. Tasks PROJ-01..PROJ-05.
 **Gate:** classpath divergence isolates environments; no test-to-main leaks (a main source set
 never sees test-only types); malformed-JAR fuzzing clean; hover and definition resolve into
 library types.
 
 ### 10.4 M4: resolver and semantic diagnostics
 
-The resolver chosen by DEC-04, classpath-aware; `javac` workers (our own warm worker, scip-java plugin)
-with processor handling; the SCIP baseline import formerly planned as M6, if DEC-04 keeps it
+The resolver chosen by DEC-04, classpath-aware, which starts from what lane PREC proves from source alone
+(§10.2); `javac` workers (our own warm worker, scip-java plugin) with processor handling; the SCIP baseline import formerly planned as M6, if DEC-04 keeps it
 (SEM-08), with `scip-java` as the oracle throughout. Tasks SEM-01..SEM-08.
 **Gates:**
 - **Precision** ≥ 99.5 % of `exact` answers agree with SCIP on the target repository.
@@ -1345,7 +1351,7 @@ Each open choice is a task that records an ADR; nothing here is decided by an im
 | Resolver | DEC-04 | E2 |
 | Semantic diagnostics in v1 | DEC-05 | E3 |
 | `referencesMode` default | DEC-06 (owner): **decided 2026-12-21**, `superset` with `possible` cut by default (ADR 0040) | the list sizes of LSP-03 and LSP-07; LSP-06's E0 rerun confirms it |
-| Operation priority | DEC-06 (owner): **decided 2026-12-22**, the build order after M1 (ADR 0042, §10.2) | what the index can answer today and what the client's tool can call; LSP-06's E0 rerun confirms it |
+| Operation priority | DEC-06 (owner): **decided 2026-12-22**, the build order after M1 (ADR 0042, §10.2); **changed 2026-12-23**: precision from source alone before the CLI (ADR 0044) | what the index can answer today and what the client's tool can call; LSP-06's E0 rerun confirms it |
 | M1 with the large tier's memory row over | BOOT-08 (owner): **waived 2026-12-22**, a fast follow-up right after M1 (§1.7) | IDX-29's measurements |
 | Confirm the Proposed defaults (ADRs 0005–0010, 0013–0031) | DEC-07 (owner): **decided 2026-11-17** (ADRs 0033–0036 and the amendments) | this plan and the survey evidence |
 | The §1.7 speed targets | DEC-02 ⛳ (owner) | the BENCH-03 baseline |

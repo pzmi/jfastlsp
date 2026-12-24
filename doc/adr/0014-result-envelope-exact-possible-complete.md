@@ -4,7 +4,7 @@ Date: 2026-11-16
 
 ## Status
 
-Accepted (owner, 2026-11-17).
+Accepted (owner, 2026-11-17). Superseded by [0045](0045-lsp-may-send-a-likely-definition-the-envelope-keeps-the-difference.md) in part, for what LSP's definition sends: a likely one where none is proved (2026-12-23).
 
 ## Context
 

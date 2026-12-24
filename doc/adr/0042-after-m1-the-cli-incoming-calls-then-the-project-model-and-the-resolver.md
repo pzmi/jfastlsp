@@ -4,7 +4,7 @@ Date: 2026-12-22
 
 ## Status
 
-Accepted (owner, 2026-12-22)
+Accepted (owner, 2026-12-22). Superseded by [0044](0044-precision-from-source-alone-comes-before-the-cli.md) in part, for the order after M1: precision from source alone comes before the CLI (2026-12-23).
 
 ## Context
 
