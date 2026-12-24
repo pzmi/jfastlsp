@@ -5,11 +5,11 @@
 //!
 //! The work is `crates/jfl-composition/benches/instructions.rs` (this crate imports no production
 //! crate). It runs each operation inside one function, [`MEASURED`]; callgrind collects only there
-//! (`--toggle-collect`) and writes a profile each time the function returns (`--dump-after`), so the
-//! n-th profile's total is the n-th operation's count, set-up excluded. The program prints the names
-//! in the same order. Collection is switched per thread, so the one other thread that does an
-//! operation's work, the walk's, has a switch of its own ([`WALKER`]); what is not counted is listed
-//! in the program's documentation.
+//! (`--toggle-collect`), from zero each time it is entered (`--zero-before`), and writes a profile
+//! each time it returns (`--dump-after`), so the n-th profile's total is the n-th operation's count,
+//! set-up excluded. The program prints the names in the same order. Collection is switched per
+//! thread, so the one other thread that does an operation's work, the walk's, has a switch of its
+//! own ([`WALKER`]); what is not counted is listed in the program's documentation.
 //!
 //! **Reused, not built:** callgrind counts. `gungraun` drives the same callgrind; it would add its
 //! crates to a product crate's dev-graph and a runner to install at the same version, for a baseline
@@ -45,6 +45,9 @@ pub fn argv(program: &Path, out: &Path, plant: bool) -> Vec<String> {
         "--tool=callgrind".to_string(),
         // The same pattern in both: callgrind gives a function the options of one pattern only.
         format!("--toggle-collect={MEASURED}"),
+        // The walk's switch counts between operations too. A request made there lists the checkout
+        // again when the watch overflowed (BENCH-09), and the next operation's profile held that.
+        format!("--zero-before={MEASURED}"),
         format!("--dump-after={MEASURED}"),
         format!("--toggle-collect={WALKER}"),
         format!("--callgrind-out-file={}", out.display()),
@@ -169,6 +172,7 @@ mod tests {
                 "--quiet",
                 "--tool=callgrind",
                 "--toggle-collect=instructions::measured",
+                "--zero-before=instructions::measured",
                 "--dump-after=instructions::measured",
                 "--toggle-collect=<ignore::walk::Worker>::run",
                 "--callgrind-out-file=/s/out",

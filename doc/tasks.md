@@ -66,6 +66,7 @@ CLI carrier), **SEM-07** (M4),
 | BENCH-06 | Lombok repository in the corpus and as a second evaluation target | BENCH-01 | standard | S |  | BENCH-05 |
 | BENCH-07 | Creep fails against values recorded at each ⛳, first at M1's | BENCH-04, LSP-06 | standard | S |  | any |
 | BENCH-08 | The rows of plan §1.7 on one machine, a Mac included | BENCH-04, LSP-06 | standard | M |  | any |
+| BENCH-09 | `jfl-instructions` counts no walk made between two operations | BENCH-04 | standard | S |  | any |
 | FORMAL-01 | Formal toolchain: Quint, Apalache, JDK pins, `MODELS`, formal stages | FND-05 | standard | M |  | EVAL-12, BENCH-04 |
 | FORMAL-02 | Conformance harness: ITF drivers, committed-trace replay, negative controls | FORMAL-01 | deep | M |  | EVAL-07, EVAL-05 |
 | FORMAL-03 | `views.qnt`: generations, freshness, completeness | FORMAL-02, DEC-02; started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton | deep | M |  | IDX-01, IDX-04 |
@@ -136,6 +137,7 @@ CLI carrier), **SEM-07** (M4),
 | IDX-50 | A view with thousands of tracked files missing, or directories in their place (after M1; IDX-34's review) | IDX-34, IDX-49 | deep | S |  | any |
 | IDX-51 | Many hits on one long line of non-ASCII text (after M1; IDX-34's review) | IDX-34 | standard | S |  | any |
 | IDX-56 | Views are indexed while questions keep coming, the one asked about first (the first field test, 2026-12-23) | LSP-06 | deep | S |  | any |
+| IDX-60 | Files another process only reads send the watch no event (BENCH-09) | DEP-07 | standard | S |  | any |
 | IDX-53 | A method a type below lends to another supertype (IDX-52's review) | IDX-11, LSP-03 | deep | M |  | any |
 | IDX-55 | The same, lent by a class of another JVM language: every file that names the type counts (IDX-53) | IDX-34, IDX-53 | deep | S |  | any |
 | IDX-54 | A narrower rule for it: only a file that may extend the type counts (IDX-55) | IDX-55 | deep | M |  | any |
@@ -1335,6 +1337,24 @@ dispatch jobs or `(owner)` items.
   - [ ] (owner) run on the Mac. **Never run on one:** the recipe under bash 3.2; `ps`, `time -l`, `top`, `pmset`, `vm_stat` and `sysctl`
         output as that macOS version prints it; the `perl` alarm in place of `timeout`; `purge` through `sudo -n` from the bench's
         own process group; whether `vm_stat` shows the emptying
+- **Impact:** benchmarks only.
+
+#### BENCH-09: `jfl-instructions` counts no walk made between two operations
+- **Depends on:** BENCH-04. **Model:** standard. **Size:** S. **Parallel with:** any.
+- **Cites:** `doc/bench/README.md`, "What gates"; ADR 0031.
+- **Why:** `name_tables`, a metric that gates, read 34 or 80 M instructions for one program. The query's own count never moved. The rest was a
+  listing of the checkout made between `open` and `name_tables`: the walk's thread has a collection switch of its own, which counts wherever
+  a walk runs, and the next profile held it. It has been so since the suite's first commit (BENCH-04).
+- **What makes the view list again:** a change in the checkout, or the watch's queue overflowing because another process reads it (IDX-60).
+  Counted: one overflow, one more listing, one more registration of every watch, and 79.8 M.
+- callgrind starts each operation from zero (`--zero-before`), so whatever set-up left behind is dropped.
+- **Weighed:** a private copy of the checkout for each run (it does not stop a walk from being counted, only what causes one here); an empty
+  operation before `name_tables` to take the count (a metric that means nothing).
+- **Reuse considered:** callgrind's own option; no new dependency.
+- **Accept:**
+  - [x] the option is on the command line: `instructions::tests::should_collect_and_dump_at_the_measured_function_when_the_program_is_run`
+  - [x] `name_tables` by `jfl-bench` with eight `rg` reading the checkout: 80,167,716 before, 34,043,031 after, 34,047,533 with nothing reading
+  - [x] the other seven operations count what they did, so no baseline starts again
 - **Impact:** benchmarks only.
 
 ### Lane FORMAL: formal models and conformance
@@ -5091,6 +5111,40 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [x] the wait it adds is bounded: `daemon::run::tests::should_hold_a_step_back_when_questions_wait_long_and_the_work_is_not_starved`
   - [x] 1, 3 and 9 worktrees of large before and after: `doc/bench/README.md`, "Several worktrees asked at once"
 - **Impact:** how soon answers are whole with several worktrees. No protocol change, no model change (`doc/formal-models.md`, "When a slice comes, and of which view").
+
+#### IDX-60: Files another process only reads send the watch no event
+- **Depends on:** DEP-07. **Model:** standard. **Size:** S. **Parallel with:** any that leaves the fs adapter's watch alone.
+- **Cites:** plan §1.7, §4.3; ADR 0031; DEP-07; `doc/formal-models.md` (the views model's events).
+- **Why:** the watch asks the kernel for every open (`EVENT_KINDS`, `crates/jfl-adapter-fs/src/watch.rs`) and drops each one. The mask is ours:
+  DEP-07 named the kinds `notify` 8 had asked for, which are also `notify` 9's default, for the sake of the close after writing. So each `rg`, build or
+  `git status` beside a daemon, and each file the daemon reads itself, wakes the watcher's thread for nothing.
+- **Measured (2026-12-24, Linux, 4 vCPU, other builds running; a release daemon on a private copy, a hover four times a second; counted in the watch's
+  handler; the kernel's queue holds 16,384 events):**
+
+  | | events | of them opens | overflows, listings again |
+  |:--|--:|--:|--:|
+  | the daemon opens small / medium | 7,177 / 34,445 | 7,161 / 34,409 | 0 |
+  | `rg` over the `.java` files once, small / medium | 3,411 / 14,892 | 3,402 / 14,883 | 0 |
+  | the same 20 times | 67,890 / 297,528 | 67,875 / 297,504 | 0 |
+  | eight at once, 20 times each | 542,745 / 2,379,792 | 542,709 / 2,379,570 | 0 |
+  | eight at once, the daemon on one CPU with eight busy processes, medium | 594,877 | 594,844 | 0 |
+  | the daemon stopped (`SIGSTOP`) while one `rg` reads medium twice | 27,608 | 27,601 | 1 |
+  | **without opens:** opening medium / eight at once, 20 times each / stopped | 57 / 117 / 6 | 0 | 0 |
+
+  - **At normal speed reading never overflowed the queue.** The deepest seen, sampled every half a millisecond, was 89 kB: at most 2,800 events, under a fifth of it. So this costs CPU, not listings.
+  - **A daemon that does not run for a while does overflow** (stopped, a suspended container, callgrind): two reads of medium are enough. The answer stays
+    right: the view is listed and every watch registered again.
+- **What:** `EVENT_KINDS` becomes `CORE | ACCESS_CLOSE`, on inotify the same mask without `IN_OPEN`.
+- **Nothing the views model needs is lost.** Its events come from creations, deletions, moves, writes, changes of metadata and the close after
+  writing, all still asked for. The handler returns on an open before it reads anything of it, and `notify` 9.0.0's own bookkeeping of watches does not use it.
+  The fs adapter's suites, the watch's contract suite among them, passed in a scratch copy without opens, but for the test that pins the mask.
+- **Reuse considered:** `notify`'s event kinds; no new dependency.
+- **Accept:**
+  - [ ] the mask has no open, and still the close after writing: `watch::tests::should_ask_the_backend_for_the_close_after_writing_when_a_watch_starts`
+  - [ ] a real watch hands its handler nothing when a file is only read, and the write after it (a test that is red with the old mask)
+  - [ ] the watch contract suite, the mount tests, the views driver and the change fuzzer: nothing wrong
+  - [ ] the table's rows again, and the watcher thread's instructions beside `open` (176 M before, `doc/bench/README.md`)
+- **Impact:** the daemon's CPU while agents search and build beside it. No protocol change, no model change.
 
 #### IDX-51: Many hits on one long line of non-ASCII text
 - **Depends on:** IDX-34 (after M1). **Model:** standard. **Size:** S. **Parallel with:** any that leaves the references query alone.

@@ -1555,6 +1555,12 @@ gives the same counts, since valgrind presents its own CPU: measured on the runn
 compiler bump moves the counts, as it moves the product. It takes about three minutes and needs the pinned valgrind 3.22.0
 (`just bench-valgrind` on a runner).
 
+**Each operation counts from zero** (BENCH-09, 2026-12-24). Until then `name_tables` could read 71 to 92 M in place of 34 for the same
+program. The walk's thread was counted between the operations too, and the requests made before `name_tables` list the checkout again when
+the watch tells of a change or has overflowed. Under callgrind another process that only reads the checkout overflows it, since every open is an
+event (IDX-60). Eight `rg` at once, three times during `open`, `name_tables` by `jfl-bench`: 80.2 M before, 34.0 M after. The other seven
+operations never moved, so the stored history stays comparable.
+
 ### Reading the history
 
 The `gh-pages` branch holds `dev/bench/data.js` and a page of charts, `dev/bench/index.html`, written
