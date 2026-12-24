@@ -652,7 +652,17 @@ impl Views {
                     ) => return None,
                 }
             }
-            _ => return None,
+            // Their answers say nothing over LSP of what they miss (`lsp::losses`).
+            Asked::Position(
+                Operation::Def
+                | Operation::Refs
+                | Operation::Hover
+                | Operation::Calls
+                | Operation::Other,
+                _,
+            )
+            | Asked::DocumentSymbols(_)
+            | Asked::Symbols(_) => return None,
         };
         (waits_for > 0).then(|| {
             format!(
@@ -706,7 +716,7 @@ impl Views {
 /// what to do instead.
 ///
 /// Pinned by: `views::tests::should_ask_again_only_while_the_index_catches_up_when_a_list_missed_hits`.
-fn refused(missed: Missed, unread: usize) -> Option<(ErrorCode, String)> {
+pub(super) fn refused(missed: Missed, unread: usize) -> Option<(ErrorCode, String)> {
     let lasting = |why: &str| Some((ErrorCode::NoList, why.to_owned()));
     match missed {
         Missed::Nothing => None,
@@ -849,7 +859,7 @@ impl Service for Views {
 /// `jfl/hover`'s result for what [`hover`] found: the first declaration described, and the
 /// status line's reasons when the target is unresolved. The reference summary arrives with
 /// IDX-11.
-fn hover_result(found: &Hover) -> HoverResult {
+pub(super) fn hover_result(found: &Hover) -> HoverResult {
     let envelope = &found.envelope;
     let first = found.declarations.first();
     let target = envelope.target().map(WireTarget::from);
@@ -882,7 +892,7 @@ fn hover_result(found: &Hover) -> HoverResult {
 
 /// `jfl/documentSymbols`' result: the declarations of `uri` in source order, each after its
 /// parent (by index).
-fn document_symbols_result(
+pub(super) fn document_symbols_result(
     symbols: &DocumentSymbols,
     view: &View,
     uri: &DocumentUri,
@@ -914,7 +924,7 @@ fn document_symbols_result(
 /// string on the wire, additive like every reason), never that a cap cut them.
 ///
 /// Pinned by: `views::tests::should_say_unaddressed_not_capped_when_a_symbol_has_no_id`.
-fn symbols_result(symbols: &Symbols) -> SymbolsResult {
+pub(super) fn symbols_result(symbols: &Symbols) -> SymbolsResult {
     let listed: Vec<WireSymbol> = symbols
         .symbols
         .iter()

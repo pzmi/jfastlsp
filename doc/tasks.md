@@ -160,6 +160,8 @@ CLI carrier), **SEM-07** (M4),
 | LSP-16 | An open document is dated when the client says it (the first field test, 2026-12-23) | LSP-15 | deep | S |  | any |
 | LSP-17 | `workspace/symbol` searches the worktree last asked about (the first field test, 2026-12-23) | LSP-06 | standard | S |  | any |
 | LSP-18 | Keep the proofs made for a generation, so a very common name's list settles (LSP-09's review) | LSP-09 | deep | M |  | any |
+| LSP-19 | What a client sees of every reason an answer may be short (the first field test, 2026-12-23) | LSP-09, LSP-17 | standard | S |  | any |
+| LSP-21 | Say when symbols, an outline or implementations are not whole (LSP-19's table) | LSP-19 | deep | M |  | any |
 | LSP-06 | M1 gate suite and the blocking bench gate | BENCH-04, LSP-03, LSP-04, LSP-05, LSP-07, LSP-11, IDX-19, IDX-21, IDX-22, IDX-30, IDX-32, IDX-41, IDX-42, IDX-43 | deep | M | ⛳ | — |
 | PREC-01 | A likely definition over LSP (ADR 0045) | LSP-06 | deep | S |  | PREC-02, IDX-23 |
 | PREC-02 | The shares, measured against javac by one recipe | LSP-06 | standard | M |  | PREC-01 |
@@ -6124,6 +6126,41 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   - [ ] the memory kept is bounded, measured part by part in `doc/bench/README.md`
   - [ ] the table above measured again; the freshness and query rows of plan §1.7 no slower than `bench-gate` allows
 - **Impact:** speed; memory.
+
+#### LSP-19: What a client sees of every reason an answer may be short
+- **Depends on:** LSP-09, LSP-17. **Model:** standard. **Size:** S. **Parallel with:** any.
+- **Cites:** plan §2.1, §2.3, §2.5; ver §2; ADR 0014.
+- **Why:** the first field test, 2026-12-23: the daemon knew why an answer was short or incomplete, and on the way to the client
+  the reason was dropped. No test asked, since each looked at one method and one reason.
+- **Reuse considered:** the in-memory pipe and the session, link and wire conversions of the product; no new dependency.
+- **Accept:**
+  - [x] one table says what the client sees of every `IncompleteReason` for every method served, and each cell is run from the daemon's
+    answer to the client's bytes (`daemon::lsp::losses::should_show_the_client_each_reason_or_say_why_not_when_an_answer_is_incomplete`);
+    a cell in which nothing is seen says why
+  - [x] the same for every `Missed`: the list, `ServerCancelled` or `RequestFailed`, with its words
+    (`daemon::lsp::losses::should_send_no_list_and_say_what_to_do_when_the_list_missed_hits`)
+  - [x] a new reason, a new `Missed` or a new method does not compile until it has its cells; `Views::unindexed` has no wildcard over
+    what was asked either
+  - [x] found by the table: `workspace/symbol` and `documentSymbol` called themselves complete though a file did not parse and had lost
+    declarations (`tests/definitions/references.rs::should_say_syntax_errors_of_symbols_when_a_file_that_does_not_parse_lost_one`)
+- **As built:** the reasons that reach no client though they matter are marked `Gap` in the table and are LSP-21's.
+- **Impact:** symbols are no longer called complete in a view with a file that does not parse.
+
+#### LSP-21: Say when symbols, an outline or implementations are not whole
+- **Depends on:** LSP-19. **Model:** deep. **Size:** M. **Parallel with:** any.
+- **Cites:** plan §2.1, §2.5; ADR 0014.
+- **Why:** LSP-19's table. Three answers look whole and are not, and nothing says so:
+  - `workspace/symbol`: a short list or `[]` while the view is partly indexed or stale, when time ran out, at the cap of 100, for a
+    query over the length limit, and where a file does not parse or is of another JVM language.
+  - `textDocument/documentSymbol`: `[]` for a file that jfl cannot index or has not read.
+  - `textDocument/implementation`: cut at 20,000 candidates.
+- **Scope:** as for references (LSP-09): what asking again would mend is waited for and then refused with `ServerCancelled`; what it would not
+  mend is said, or refused with `RequestFailed`. What is true of nearly every answer stays unsaid. Protocol fields are additive.
+- **Reuse considered:** `Missed`, `refused` and the link's waiting lists.
+- **Accept:**
+  - [ ] no cell of LSP-19's table is a `Gap` that names this card
+  - [ ] a search of a view still being indexed is not answered with a list that lacks a symbol it will have
+- **Impact:** agents no longer read a missing symbol as "it does not exist".
 
 #### LSP-06: ⛳ M1 gate suite and the blocking bench gate
 - **Depends on:** BENCH-04 (the workflow, its runner class and its history; found missing 2026-12-22), LSP-03, LSP-04, LSP-05, LSP-07, IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), IDX-22 (a mount inside a watched view, a known `complete=true` hole, orchestrator 2026-12-21), IDX-30 (a deleted worktree's view is never freed, orchestrator 2026-12-22), IDX-32 (the change fuzzer, orchestrator 2026-12-22), IDX-41 (a `.gitignore` that is a link, a known `complete=true` hole, IDX-39's review, 2026-12-22), IDX-42 (braces in a `.gitignore`, the same, IDX-41's review, 2026-12-22), IDX-43 (`core.ignoreCase`, the same, on macOS by default, 2026-12-22), LSP-11 (hover's unexplained `incomplete`, EVAL-13, 2026-12-22), the owner's word on ADR 0041 (LSP-10). DEC-06's first half, the `referencesMode` default, is decided (2026-12-21) and no longer waits for E0, nor this card on it. **Model:** deep. **Size:** M. **Parallel with:** none.

@@ -360,7 +360,9 @@ labelled interface); it maps the envelope onto plain LSP 3.17:
   import or a local class spelled with Unicode escapes may be missing; implementations of a type declared outside the
   indexed sources are found by its name, not through another such type. Reasons true of nearly every answer (other languages, implicit uses,
   generated sources) are hover's alone. A list shorter than hover's counts is not whole (the
-  plugin's skill says so).
+  plugin's skill says so). `workspace/symbol`, `documentSymbol` and a list of implementations over the cap say nothing of what they lack
+  (LSP-21). What a client sees of every reason, for every method, is one table that is run as a test:
+  `crates/jfl-composition/src/daemon/lsp/losses.rs` (LSP-19).
 - `textDocument/definition` returns one location, or the bounded overload set; where nothing is proved it
   returns the likely one (ADR 0045): what the scope rules bind, one declaration or a type's overloads, five at most, and never
   a candidate that only shares the name, as a call on a variable has; otherwise an empty list. For `new T(…)` that is

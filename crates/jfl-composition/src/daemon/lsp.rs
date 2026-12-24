@@ -1486,6 +1486,9 @@ fn call_failure(error: &ProxyError) -> Failure {
 }
 
 #[cfg(test)]
+mod losses;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

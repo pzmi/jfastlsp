@@ -750,6 +750,28 @@ fn should_say_syntax_errors_when_a_file_of_the_view_does_not_parse() {
 }
 
 #[test]
+fn should_say_syntax_errors_of_symbols_when_a_file_that_does_not_parse_lost_one() {
+    // given: a file whose syntax error hides its second class from the parser
+    let torn = "package a;\n\nclass Torn {\n    void open(int n {\n        n(\n\nclass Hidden {}\n";
+    let whole = "package a;\n\nclass Whole {}\n";
+    let files = [("a/Torn.java", torn), ("a/Whole.java", whole)];
+    let files = files.map(|(path, text)| (path.to_owned(), text.as_bytes().to_vec()));
+    let mut world = World::new(files.to_vec());
+
+    // when
+    let (outline, found) = world.symbols("a/Torn.java", "Hidden");
+    let (other, _) = world.symbols("a/Whole.java", "Hidden");
+
+    // then: neither answer that lacks it is complete; the outline of a file that parses is
+    let reason = [jfl_domain::IncompleteReason::SyntaxErrors { files: 1 }];
+    assert!(outline.symbols.iter().all(|s| s.name != "Hidden"));
+    assert!(found.symbols.is_empty(), "{found:?}");
+    assert_eq!(outline.completeness.reasons(), reason);
+    assert_eq!(found.completeness.reasons(), reason);
+    assert!(other.completeness.is_complete());
+}
+
+#[test]
 fn should_count_build_scripts_and_build_src_only_for_build_logic_when_a_view_has_them() {
     // given: Groovy build scripts, a Groovy source in `buildSrc` and a Java plugin beside it,
     // which only the build's scripts and `buildSrc` can see; each names both targets or the plugin's

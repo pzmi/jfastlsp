@@ -37,13 +37,13 @@ mod given {
 
     use jfl_adapter_java::{Grammar, GrammarSpec, JavaIndexer};
     use jfl_application::queries::{
-        ListName, Listed, definition, hover, implementations, implementations_listed, references,
-        references_listed, references_name,
+        ListName, Listed, definition, document_symbols, hover, implementations,
+        implementations_listed, references, references_listed, references_name, workspace_symbols,
     };
     use jfl_application::syntax_indexer::SyntaxIndexer;
     use jfl_application::{
-        Answer, ClockDeadline, CountingClock, Hover, Pinned, QueryCache, QueryConfig,
-        ReferencesQuery, ServiceConfig, ViewService,
+        Answer, ClockDeadline, CountingClock, DocumentSymbols, Hover, Pinned, QueryCache,
+        QueryConfig, ReferencesQuery, ServiceConfig, SymbolQuery, Symbols, ViewService,
     };
     use jfl_domain::{
         ByteOffset, DeclKind, Envelope, FileSummary, FileUri, Freshness, LineIndex, Position,
@@ -314,6 +314,37 @@ mod given {
                 &QueryCache::new(jfl_composition::languages::resolvers()),
             ))
             .unwrap()
+        }
+
+        /// The outline of `path`, and what a search of its view for `query` finds.
+        pub(crate) fn symbols(&mut self, path: &str, query: &str) -> (DocumentSymbols, Symbols) {
+            let answer = self.ask(path);
+            let pinned = Pinned {
+                answer: &answer,
+                head: None,
+                freshness: Freshness {
+                    synced_at: None,
+                    pending_events: 0,
+                },
+            };
+            let sources = self.service.sources();
+            let config = QueryConfig::default();
+            let clock = FakeWallClock::at(1_800_000_000);
+            let outline = block_on(document_symbols(&pinned, &sources, UTF16)).unwrap();
+            let found = block_on(workspace_symbols(
+                &pinned,
+                &sources,
+                SymbolQuery {
+                    text: query,
+                    filter: None,
+                    limit: None,
+                },
+                UTF16,
+                &config,
+                &ClockDeadline::new(&clock, config.symbols_budget),
+                &QueryCache::new(jfl_composition::languages::resolvers()),
+            ));
+            (outline, found)
         }
 
         /// What a carrier that shows the lists alone asks at byte `offset` of `path` (LSP-09): what the

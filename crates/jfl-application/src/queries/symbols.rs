@@ -296,6 +296,8 @@ pub async fn workspace_symbols<S: Sources, D: Deadline>(
     // Any file of another JVM language may declare a symbol the search does not list, whatever names
     // it holds: a Kotlin file's own class (`LedgerKt`) is named by the file alone (IDX-16).
     completeness = super::with_others(completeness, snapshot.others().total());
+    // A file that did not parse may have lost a declaration (LSP-19).
+    completeness = super::syntax_errors(completeness, &snapshot);
     let matcher = Matcher::new(query.text);
     if matcher.is_none() {
         // A query over the limit matches nothing here, yet a declaration may have that name.
@@ -406,7 +408,8 @@ pub async fn workspace_symbols<S: Sources, D: Deadline>(
 
 /// `textDocument/documentSymbol`: every declaration of the request's file, in source order.
 ///
-/// Pinned by `jfl-lang-java`'s `tests/queries.rs::should_list_a_document_s_declarations_when_asked_for_its_symbols`.
+/// Pinned by `jfl-lang-java`'s `tests/queries.rs::should_list_a_document_s_declarations_when_asked_for_its_symbols`
+/// and `jfl-composition`'s `tests/definitions/references.rs::should_say_syntax_errors_of_symbols_when_a_file_that_does_not_parse_lost_one`.
 pub async fn document_symbols<S: Sources>(
     pinned: &Pinned<'_>,
     sources: &S,
@@ -429,6 +432,11 @@ pub async fn document_symbols<S: Sources>(
                 position_encoding: encoding,
             });
         }
+    };
+    let completeness = if summary.syntax_errors() {
+        completeness.and(IncompleteReason::SyntaxErrors { files: 1 })
+    } else {
+        completeness
     };
     let text = sources
         .text(&answer.view, &answer.path, key)
