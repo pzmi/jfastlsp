@@ -29,7 +29,7 @@ use std::path::Path;
 
 use jfl_application::queries::{definition, hover, implementations, references};
 use jfl_application::{
-    Answer, ClockDeadline, Pinned, QueryCache, QueryConfig, ReferencesQuery, Summary,
+    Answer, ClockDeadline, Pinned, QueryCache, QueryConfig, ReferencesQuery, RequestId, Summary,
 };
 use jfl_domain::{
     ByteOffset, DeclKind, Envelope, FileUri, IncompleteReason, LineIndex, Modifiers,
@@ -144,7 +144,7 @@ impl Share {
     }
 }
 
-fn percent(part: usize, whole: usize) -> f64 {
+pub(super) fn percent(part: usize, whole: usize) -> f64 {
     let as_f64 = |n: usize| f64::from(u32::try_from(n).unwrap_or(u32::MAX));
     if whole == 0 {
         0.0
@@ -286,7 +286,7 @@ impl Named {
             let mut hover = Vec::new();
             for _ in 0..ROUNDS {
                 let start = std::time::Instant::now();
-                let _ = std::hint::black_box(ask.references(service, &config, &cache));
+                let _ = std::hint::black_box(ask.references(service, &config, &cache, false));
                 refs.push(start.elapsed());
                 let start = std::time::Instant::now();
                 let _ = std::hint::black_box(ask.hover(service, &config, &cache));
@@ -399,7 +399,7 @@ pub(super) fn report(
             };
             let ask = Ask::new(service, root, checkout, &place.path, place.offset)?;
             let Some(ask) = ask else { continue };
-            let envelope = ask.references(service, &config, &cache);
+            let envelope = ask.references(service, &config, &cache, false);
             match &envelope {
                 Some(envelope) => {
                     refs.envelope(envelope);
@@ -453,7 +453,7 @@ pub(super) fn report(
 }
 
 /// One place, pinned.
-struct Ask {
+pub(super) struct Ask {
     answer: Answer,
     position: jfl_domain::Position,
 }
@@ -474,9 +474,29 @@ impl Ask {
         let Ok(position) = lines.position(ByteOffset::new(offset), PositionEncoding::Utf16) else {
             return Ok(None);
         };
+        Self::open(service, root, path, position).map(Some)
+    }
+
+    /// Pins a request at `position` of `path`.
+    pub(super) fn open(
+        service: &mut Service,
+        root: &FileUri,
+        path: &RelPath,
+        position: jfl_domain::Position,
+    ) -> Result<Self, String> {
         let uri = root.join(path).map_err(|e| e.to_string())?;
         let answer = block_on(service.request(&uri)).map_err(|e| e.to_string())?;
-        Ok(Some(Self { answer, position }))
+        Ok(Self { answer, position })
+    }
+
+    /// The same request, asked at another place of its file.
+    pub(super) const fn at(&mut self, position: jfl_domain::Position) {
+        self.position = position;
+    }
+
+    /// The request's id, to finish it by.
+    pub(super) const fn id(&self) -> RequestId {
+        self.answer.id
     }
 
     fn pinned(&self) -> Pinned<'_> {
@@ -487,17 +507,20 @@ impl Ask {
         }
     }
 
-    fn references(
+    /// With `proximity`, the `possible` hits ranked as `jfl lsp` asks for them.
+    pub(super) fn references(
         &self,
         service: &Service,
         config: &QueryConfig,
         cache: &QueryCache,
+        proximity: bool,
     ) -> Option<Envelope> {
         block_on(references(
             &self.pinned(),
             &service.sources(),
             ReferencesQuery {
                 position: self.position,
+                proximity,
                 ..ReferencesQuery::default()
             },
             PositionEncoding::Utf16,
@@ -552,7 +575,7 @@ impl Ask {
         .ok()
     }
 
-    fn definition(
+    pub(super) fn definition(
         &self,
         service: &Service,
         config: &QueryConfig,

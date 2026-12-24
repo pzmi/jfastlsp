@@ -483,6 +483,47 @@ bench-complete corpus="small" plant="none": _preflight (_require "rg")
     { printf '%s\n' "$root"; git -C "$root" ls-files -z -- '*.java'; } \
       | {{cargo}} bench --locked -p jfl-composition --bench queries -- --complete "$tokens" ${extra[@]+"${extra[@]}"}
 
+# How useful the answers are, held against javac (PREC-02, crates/jfl-composition/benches/precision.rs):
+# definitions proved, answered and wrong, references proved, another class's places among a list's first 50, and the
+# share of `complete`, with every wrong proof and every false `complete` listed. javac 21 attributes the corpus's sources
+# as they are (tools/javac-bindings/CorpusBindings.java): nothing of it is built, and no library is fetched, so names
+# that need one are left out and counted. No deadline can pass: a busy machine gives the same figures. `small` is held to
+# tools/jfl-bench/precision/small.json (bench.yml's `precision` job; doc/bench/README.md, "When `precision` is red"); the others
+# report. `plant` spoils one answer of each kind that must never be, and fails.
+# `just precision medium`, `just precision small plant`.
+precision corpus="small" plant="none": _preflight
+    #!/usr/bin/env bash
+    set -euo pipefail
+    corpus={{quote(corpus)}}
+    case {{quote(plant)}} in none) extra=() ;; plant) extra=(--plant) ;; *) echo "precision: plant must be none or plant" >&2; exit 2 ;; esac
+    # What javac reads: production and test sources that compile together, without the build's own and the
+    # samples, which declare one type many times.
+    case "$corpus" in
+      small) heap=3g; sources=(':(glob)**/src/*/java/**/*.java' ':(exclude)documentation') ;;
+      medium) heap=4g; sources=(':(glob)**/src/*/java/**/*.java') ;;
+      large) heap=8g; sources=(':(glob)server/src/*/java/**/*.java' ':(glob)libs/**/src/*/java/**/*.java' ':(glob)test/framework/src/*/java/**/*.java') ;;
+      *) echo "precision: small, medium or large" >&2; exit 2 ;;
+    esac
+    bash scripts/bench-corpus.sh fetch "$corpus"
+    root="$(bash scripts/bench-corpus.sh path "$corpus")"
+    # The pinned JDK, never the machine's: the figures are of its javac.
+    jdk="$(mise where java)"
+    exports=()
+    for package in api code tree util; do
+      exports+=(--add-exports "jdk.compiler/com.sun.tools.javac.$package=ALL-UNNAMED")
+    done
+    scratch="$(mktemp -d)"
+    trap 'rm -rf "$scratch"' EXIT
+    git -C "$root" ls-files -z -- "${sources[@]}" ':(exclude,glob)**/module-info.java' \
+      | "$jdk/bin/java" "-Xmx$heap" "${exports[@]}" tools/javac-bindings/CorpusBindings.java "$root" "$scratch/bindings.tsv"
+    { printf '%s\n' "$root"; git -C "$root" ls-files -z -- '*.java'; } \
+      | {{cargo}} bench --locked -p jfl-composition --bench queries -- \
+          --precision "$scratch/bindings.tsv" --out "$scratch/figures.json" ${extra[@]+"${extra[@]}"}
+    cat "$scratch/figures.json"
+    if [ "$corpus" = small ]; then
+      {{cargo}} run --locked --quiet -p jfl-bench -- precision --pins tools/jfl-bench/precision/small.json "$scratch/figures.json"
+    fi
+
 # javac's binding of every name of the queries' differential projects (IDX-10, ver §7): compiles
 # fixtures/java/projects/shop and the generated corpus of crates/jfl-composition/tests/fixtures/
 # javac/generated with the pinned JDK (tools/javac-bindings/JavacBindings.java, attribution only)

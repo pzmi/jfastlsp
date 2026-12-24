@@ -371,6 +371,9 @@ at the end (ADR 0031, BENCH lane).
    reports and never gates; `check` and `land.sh` do not run `bench-gate` (fnd §9). Each
    milestone gate checks the absolute targets on the recorded reference machine. A budget is
    changed only by the owner, never loosened to make a run pass.
+   **The answers' usefulness is held beside it** (PREC-02): `just precision small`, in `bench.yml`'s `precision`
+   job, compares the answers with javac's bindings and fails on a figure worse than its pin. It takes no time
+   measure and passes no deadline, so its figures are the same on every machine.
    A test that times something against a fixed bound runs in the `serial` nextest profile, after
    the others.
 

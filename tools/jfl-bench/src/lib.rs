@@ -13,7 +13,8 @@
 //! callgrind. A suite reports and never gates; `gate-run` measures one and holds its steady metrics
 //! to the runner class's stored `history` (`gate`), which only `bench.yml`'s `bench-gate` does.
 //! BENCH-08 adds `jfl-memory` (`memory`), what macOS needs beside `/proc` (`darwin`, `load`), and
-//! `rows`, which holds one machine's reports against plan §1.7.
+//! `rows`, which holds one machine's reports against plan §1.7. PREC-02 adds `precision`, which holds the
+//! answers' usefulness to its pins.
 
 pub mod arms;
 pub mod cli;
@@ -32,6 +33,7 @@ pub mod load;
 pub mod lsp;
 pub mod machine;
 pub mod memory;
+pub mod precision;
 pub mod procfs;
 pub mod queries;
 pub mod report;

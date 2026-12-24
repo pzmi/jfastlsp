@@ -159,6 +159,11 @@ comparisons, even as medians (`doc/bench/README.md`, "What gates"). A regression
 owner (there, "When `bench-gate` is red"). The rows are held at each milestone gate, on the
 reference machine: a sandbox's or the runner's number for a row is evidence, not the verdict.
 
+**Speed is not the only thing held (PREC-02, 2026-12-24):** a fast answer that proves less is a regression too.
+`bench.yml`'s `precision` job holds the share of definitions and references proved and answered, of wrong ones, and
+of `complete` answers, all against javac on small, to pinned figures; only the owner accepts a worse one
+(`doc/bench/README.md`, "When `precision` is red").
+
 **One row is waived for M1 (the owner, 2026-12-22):** the peak RSS of the syntax tier on large, measured
 at about 499 MiB for one view (IDX-29). M1 may pass with it over. The budget stays 250 MB and the row stays "over"; it
 is due as a fast follow-up, by the memory lane that starts right after M1, in parallel with lane PREC (§10.2).

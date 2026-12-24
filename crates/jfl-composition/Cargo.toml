@@ -7,7 +7,7 @@ license.workspace = true
 repository.workspace = true
 readme.workspace = true
 publish = false
-# Each bench is named below: `benches/completeness.rs` is a module of `queries`.
+# Each bench is named below: `benches/completeness.rs` and `precision.rs` are modules of `queries`.
 autobenches = false
 description = "Wiring for the daemon and the proxies: runtime and task supervision and the daemon launcher."
 

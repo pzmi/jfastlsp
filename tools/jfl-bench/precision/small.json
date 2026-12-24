@@ -1,0 +1,14 @@
+{
+  "asked": {"pin": 267565, "worse": "changed", "allowance": 0},
+  "uses_judged": {"pin": 154585, "worse": "changed", "allowance": 0},
+  "definitions_proved": {"pin": 27.75, "worse": "lower", "allowance": 0.3},
+  "definitions_answered": {"pin": 71.96, "worse": "lower", "allowance": 0.3},
+  "definitions_complete": {"pin": 18.39, "worse": "lower", "allowance": 0.3},
+  "likely_wrong": {"pin": 0.01, "worse": "higher", "allowance": 0.05},
+  "references_proved": {"pin": 27.13, "worse": "lower", "allowance": 0.3},
+  "references_complete": {"pin": 86.09, "worse": "lower", "allowance": 0.3},
+  "common_methods_proved": {"pin": 3.12, "worse": "lower", "allowance": 0.1},
+  "common_methods_another_class": {"pin": 61.06, "worse": "higher", "allowance": 0.3},
+  "wrong_proofs": {"pin": 0, "worse": "higher", "allowance": 0},
+  "false_complete": {"pin": 0, "worse": "higher", "allowance": 0}
+}

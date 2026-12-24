@@ -193,6 +193,38 @@ fn should_store_nothing_when_the_gate_failed_or_a_slowdown_was_planted() -> Test
 }
 
 #[test]
+fn should_fail_on_a_drop_in_usefulness_when_a_push_lands() -> TestResult {
+    // given
+    let workflow = bench_yml()?;
+    let recipe = std::fs::read_to_string(root().join("justfile"))?;
+    // when
+    let job = workflow
+        .get("jobs")
+        .and_then(|jobs| jobs.get("precision"))
+        .ok_or("no precision job")?;
+    let steps = job
+        .get("steps")
+        .and_then(Value::as_sequence)
+        .ok_or("no steps")?;
+    let last = steps.last().ok_or("no last step")?;
+    // then: on every push, the recipe that holds small to its pins, and nothing that hides its failure
+    assert_eq!(
+        job.get("if").and_then(Value::as_str),
+        Some("github.event_name == 'push' || inputs.job == 'precision'")
+    );
+    assert_eq!(
+        last,
+        &serde_norway::from_str::<Value>("run: just precision small")?
+    );
+    assert_eq!(job.get("continue-on-error"), None);
+    assert!(steps.iter().all(|s| s.get("continue-on-error").is_none()));
+    assert!(recipe.contains(
+        "precision --pins tools/jfl-bench/precision/small.json \"$scratch/figures.json\""
+    ));
+    Ok(())
+}
+
+#[test]
 fn should_let_only_store_write_when_it_runs_no_code_of_the_repository() -> TestResult {
     // given
     let workflow = bench_yml()?;

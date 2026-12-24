@@ -6250,24 +6250,43 @@ Measured at e0a58e7 on 2026-12-23, in the sandbox under load, on uses that javac
     `crates/jfl-composition/tests/plugin.rs::should_say_hover_tells_a_likely_definition_when_the_lsp_plugin_s_skill_guides_an_agent`
   - [x] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects (the same section); BENCH-05's cases do not exist yet
 - **Left:** `new R(…)` of a record with another constructor beside its canonical one offers only the declared ones; `super(…)` in
-  a class named like its superclass offers its own. Both are candidates, never proofs.
+  a class named like its superclass offers its own; and a name in a nested class whose supertype is not in the view offers the outer
+  class's member, which the supertype's may hide (`leafName()` in a `Builder`). A call there is offered the only method of its name even
+  where the argument count does not fit (`get()` for `get(K)`), so for that one a check of the count would do. They are nearly all
+  of the wrong ones `just precision` finds: 6, 12 and 83 of about 50,000 likely answers a corpus. All are candidates, never proofs.
 - **Impact:** LSP capabilities (definition); hover's status line; `jfl/definition`'s candidate for `new T(…)`; the plugin's skill.
 
 #### PREC-02: The shares, measured against javac by one recipe
 - **Depends on:** LSP-06. **Model:** standard. **Size:** M. **Parallel with:** PREC-01.
 - **Cites:** plan §1.7; ver §7, §10; ADR 0031, ADR 0044.
 - **Why:** every card of this lane reports the same shares, and a wrong `exact` must be seen on real code, not only on fixtures.
-- `just precision <corpus>`: javac's bindings of the corpus (`tools/javac-bindings`, extended to whole source sets,
-  attributed with errors), then a sample with a fixed seed through `jfl lsp`: the table above, by form of use and of
-  receiver, and **every `exact` that javac binds elsewhere, listed**. Reports, never gates.
-- What javac cannot say is counted apart: a file outside the source sets, an unbound use, and known artefacts (the element
-  shorthand of an annotation, overloads of a method reference with a type missing).
-- **Reuse considered:** `tools/javac-bindings` and the bench's LSP client; a `scip-java` index needs the corpus built (BENCH-05).
+  It is also the first guard against a product that gets less useful (the orchestrator, 2026-12-24): `bench-gate` holds speed only.
+- `just precision <corpus>`: javac's bindings of the corpus's sources, attributed with errors
+  (`tools/javac-bindings/CorpusBindings.java`), then all of small's uses and declarations, or a sample with a fixed seed, asked in process and translated
+  as `jfl lsp` does (`crates/jfl-composition/benches/precision.rs`): the shares, and **every `exact` that javac binds elsewhere and every
+  `complete` list without a use that javac knows, listed**.
+- **It gates on small** (the orchestrator, 2026-12-24; the card said "never gates"): `bench.yml`'s job `precision`, on every push,
+  holds each figure to its pin in `tools/jfl-bench/precision/small.json`. Worse by more than the allowance fails; better asks for the pin to
+  be moved in the same commit. Only the owner accepts a worse product (`doc/bench/README.md`, "When `precision` is red"). Medium and large are run by hand.
+- **No figure depends on the machine:** in the run no deadline can pass. So an answer that a real deadline cuts is not seen here.
+- **javac has no library of the corpus** (the card asked for them on small). Twenty JARs, 20 MB, would be fetched on every run to judge
+  about 16,000 places more on small, most of them library names; and recorded bindings would commit positions of an EPL-2.0 repository, which
+  `doc/bench-corpus.md` rules out. What javac cannot judge without them is left out of the shares and counted, a call among overloads with an unknown type included.
+- **Reuse considered:** `tools/javac-bindings` (its fixtures' oracle stays: it refuses a source with errors, by design), the bench's
+  view service and `Ask`; `jfl-bench gate` compares with a history, which figures without noise do not need; a `scip-java` index needs the corpus built (BENCH-05).
 - **Accept:**
-  - [ ] the recipe on small, medium and large, with the machine named, its rows in `doc/bench/README.md`
-  - [ ] on small, javac has the libraries on its classpath, fetched by pinned checksum, or the row says which are missing
-  - [ ] a planted wrong proof is listed
-- **Impact:** none (a tool).
+  - [x] the recipe on small, medium and large, with the machine named, its rows in `doc/bench/README.md` ("Usefulness against javac")
+  - [x] no wrong `exact` and no false `complete` found on the three. On small and medium that includes proofs at variables, type variables and
+    packages, and the proofs javac cannot judge are counted (21 and 770 on small, beside 28,933 held)
+  - [x] the same figures from two runs, one of them on a busy machine
+  - [x] a drop in any figure fails, a rise asks for the pin: `tools/jfl-bench/src/precision.rs::should_fail_when_any_one_figure_is_worse_by_more_than_its_allowance`
+    and `::should_give_the_pin_to_write_when_a_figure_got_better`; the job runs on every push:
+    `tools/jfl-architecture/tests/bench_workflow.rs::should_fail_on_a_drop_in_usefulness_when_a_push_lands`
+  - [x] planted wrong proofs, one at a variable among them, and a planted false `complete` are listed, and fail (`just precision small plant`)
+  - [ ] the job's first run on `main` is green, and its time is in `doc/bench/README.md` (the orchestrator, after the push)
+- **Left:** a likely definition names the field that a variable shadows, at 6 uses on small and 7 on medium: a pattern variable, or a
+  variable used inside an anonymous class. PREC-05 and PREC-06 must not prove there.
+- **Impact:** CI (`precision`, outside `Required`).
 
 #### PREC-03: Prove `Type.member`, single static imports and the import's own name
 - **Depends on:** PREC-02. **Model:** deep. **Size:** M. **Parallel with:** IDX-36.
@@ -6277,6 +6296,8 @@ Measured at e0a58e7 on 2026-12-23, in the sandbox under load, on uses that javac
 - **Refused, each a case:** a variable, parameter, pattern or field of the qualifier's name, inherited ones included (6.4.2);
   a member that the owner or an enclosing type may inherit from outside the view; two static imports of one name; a method of an
   enclosing type before a static import's (15.12.1); a type declared twice in the view; an owner that Lombok changes.
+- **With the first envelope goldens that move**, the words of a likely candidate: hover and `why` say "matched by name and arity (bound by scope
+  rules read from syntax, not proved)" of a field or a type too, which has no arity (`WhyPossible::NameAndArity`'s words; the code stays).
 - **The time allowance for the proofs starts here** (ADR 0044): a fixed part of the request's time, nearest files first,
   checked before each file's parse and in each lookup. A use it does not reach stays `possible` and says so; it never makes the list
   incomplete.

@@ -44,7 +44,8 @@
 //!   file read, to tell the scan from the reads of the listed symbols' files); p50 and p95 per kind.
 //!
 //! `just bench-complete SIZE` runs this bench's other mode, `completeness.rs`: the share of
-//! `complete` answers, and ripgrep against them.
+//! `complete` answers, and ripgrep against them. `just precision SIZE` runs `precision.rs`: the answers
+//! against javac's bindings of the corpus.
 //!
 //! Plan §1.7 measures `jfl def` and `jfl hover` end to end through the CLI (from M2) and through
 //! `jfl lsp` (from M1); this bench is the in-process share of those rows, the floor a carrier adds
@@ -82,6 +83,7 @@ use jfl_domain::{
 use jfl_protocol::WireEnvelope;
 
 mod completeness;
+mod precision;
 
 /// Reference sites picked when `--picks` is not given.
 const PICKS: usize = 200;
@@ -964,6 +966,21 @@ fn main() -> Result<(), String> {
             &root,
             Path::new(checkout),
             Path::new(&tokens),
+            plant,
+        )?;
+        drop(service);
+        let _ = std::fs::remove_dir_all(&store);
+        return Ok(());
+    }
+    if let Some(bindings) = text_after("--precision") {
+        let out = text_after("--out").ok_or("--precision needs --out FILE")?;
+        let plant = std::env::args().any(|a| a == "--plant");
+        precision::report(
+            &mut service,
+            &first,
+            &root,
+            Path::new(checkout),
+            (Path::new(&bindings), Path::new(&out)),
             plant,
         )?;
         drop(service);

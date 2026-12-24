@@ -23,6 +23,7 @@ just bench-protocol                # jfl-protocol's encode, frame decode and env
 just bench-fs small [cold]         # jfl-adapter-fs's walk (paths, paths and stat; 1 and 4 threads; warm, and cold only when asked: it drops the page cache) and a watch's start (divan), after checking the listing is git ls-files' set
 just bench-queries medium          # jfl-application's definition, hover, references and workspace symbols over the view service on the corpus (IDX-10, IDX-11)
 just bench-complete small [plant]   # how many answers are `complete`, by kind of question, and ripgrep against them (IDX-34)
+just precision small [plant]        # the answers against javac's bindings: proved, right, wrong, `complete` (PREC-02); small is held to its pins
 just bench-lsp                     # jfl-adapter-lsp's round trip of one request through a session in memory, and a 1k- and 10k-location answer on the typed path and through a JSON value (divan, synthetic)
 ```
 
@@ -970,7 +971,7 @@ A warm open pays most, 12 ms on small and 29 ms on medium, since these names are
 
 ### Likely definitions (PREC-01)
 
-Where nothing is proved, `jfl lsp` sends what the scope rules bind (ADR 0045). Measured 2026-12-24 through the real `jfl lsp` on the 4 vCPU Xeon at 2.10 GHz: 6,000 uses a corpus, drawn with a fixed seed from all that javac 21 reads in it, library names included, each answer held against javac's binding. Small had most of its libraries on javac's classpath, medium and large none. The recipe is PREC-02's.
+Where nothing is proved, `jfl lsp` sends what the scope rules bind (ADR 0045). Measured 2026-12-24 through the real `jfl lsp` on the 4 vCPU Xeon at 2.10 GHz: 6,000 uses a corpus, drawn with a fixed seed from all that javac 21 reads in it, library names included, each answer held against javac's binding. Small had most of its libraries on javac's classpath, medium and large none. `just precision`, below, has measured them since.
 
 | | small | medium | large |
 |:--|--:|--:|--:|
@@ -988,6 +989,56 @@ Where nothing is proved, `jfl lsp` sends what the scope rules bind (ADR 0045). M
 **Not answered:** a call on a variable or a chain, whose candidates only share the name (PREC-05 reads the receiver's written type), and more than five overloads.
 
 **It costs nothing to ask.** `just bench jfl-instructions small`, before and after: the eight counts within 0.03 %. `just bench jfl-lsp`, three runs of each in turn, the middle one: definition p50 / p95 on small 0.65 / 1.32 ms before and 0.67 / 1.35 after, on medium 0.71 / 1.14 and 0.56 / 0.82; the runs differ among themselves by as much.
+
+### Usefulness against javac (PREC-02, `just precision`)
+
+`tools/javac-bindings/CorpusBindings.java` has javac 21 attribute a corpus's sources as they are, errors included, and writes where each name binds. `crates/jfl-composition/benches/precision.rs`, a mode of the queries' bench, draws places from that list by a fixed seed, asks the queries there in process, and takes the answers through `jfl lsp`'s own translation, as a client that sets no option gets them. Definition is asked at 200,000 uses, and at 200,000 uses of variables, type variables and packages; references at 12,000 used declarations and at 1,000 methods whose name is used 200 times or more. On small that is all there are.
+
+Measured 2026-12-24 with the product of 74a17d7 (large: of 8c9afa8), in the sandbox (Intel Xeon at 2.10 GHz, 4 vCPU, 16 GB, shared; other builds beside it):
+
+| | small | medium | large |
+|:--|--:|--:|--:|
+| uses javac binds; those it cannot without the libraries | 154,585; 43,805 | 945,912; 388,176 | 2,297,713; 445,267, packages not counted |
+| definitions asked; at uses of a declaration of the view | all; 102,430 | 200,000; 136,024 | 200,000; 146,391 |
+| **of these, proved** | 27.7 % | 32.6 % | 12.9 % |
+| **answered right** (proved or likely) | 72.0 % | 69.9 % | 51.5 % |
+| a constructor's; a field's | 99; 87 % | 91; 89 % | 90; 66 % |
+| a method's; a type's | 47; 89 % | 29; 92 % | 28; 67 % |
+| **likely answers of another place than javac's** | 6 of 45,293 (0.01 %) | 12 of 50,771 (0.02 %) | 83 of 56,548 (0.15 %) |
+| definitions `complete` | 18.4 % | 0 | 9.5 % |
+| used declarations asked for references; their uses | all 11,696; 104,758 | 12,000; 106,524 | 12,000; 160,589 |
+| **their uses proved** | 27.1 % | 29.9 % | 12.7 % |
+| in the list sent | 73.3 % | 72.0 % | 51.3 % |
+| references `complete` | 86.1 % | 0 | 0 |
+| common methods asked; their uses | all 735; 16,395 | 1,000; 15,855 | 1,000; 33,615 |
+| their uses proved | 3.1 % | 3.0 % | 0.2 % |
+| **among their first 50 places, another class's** | 61.1 % | 75.2 % | 66.8 % |
+| uses of variables, type variables and packages asked; likely answers there, all wrong | all 100,549; 6 | 200,000 of 596,816; 7 | not run |
+| **wrong proofs; `complete` lists without a use** | 0; 0 | 0; 0 | 0; 0, variables not looked at |
+| places the references prove, held against javac | 28,933 | 32,305 | not counted |
+| not held: javac cannot bind it; in a file javac did not read; no row | 21; 770; 0 | 7; 0; 0 | not counted |
+| the recipe's time, built | 1.8 to 2.4 min | 6.0 to 8.0 min | 28 min, without the variables |
+
+- **Right** is the declaration javac binds, among at most five; or its class, where the arguments leave more than one constructor.
+- **What "0 wrong proofs" covers.** A proved definition is wrong unless every place it has is right. A proved reference is
+  wrong at a use of any other declaration, of the JDK, or of a variable, a type variable or a package: a variable that shadows a field
+  is the likeliest wrong proof. A definition proved at such a use is wrong when it names a member or a type of the view, or another file; `jfl` proves none there.
+  A record's component is right for the parameter that its compact constructor takes unwritten, which has no other place.
+  **Not covered**: a proof where javac cannot bind the name, or in a file it does not read (on small `documentation` and the sources outside `src/*/java`). The run counts both,
+  and lists each proof in a file javac read at a name without a row: there is none.
+- **The likely answers at variables** (13 on small and medium) name a field that the variable shadows: a pattern variable
+  (`x instanceof T name`), or a variable or parameter used inside an anonymous class.
+- **Large** was run before variables were looked at, and before every place of a proof had to be right.
+- **Another class's** is a use of a member of another class, the JDK's included, that neither overrides the asked one nor is overridden by it, among those of the first 50 places that javac can judge.
+- **No library is on javac's classpath**: nothing is fetched beyond the corpus. What javac then cannot bind is left out and counted, and so is a call among overloads when an argument's or a parameter's type is unknown, since javac takes any of them; and so is a class that two modules declare, since javac reads all modules as one. On small, 20 JARs (20 MB) would bind about 16,000 places more, five in six of them library names; of the uses of small's own declarations 3 % are lost without them.
+- **No deadline can pass in the run**, so an answer that a real one cuts short is not seen, and the figures do not depend on the machine: runs on small, alone and beside the medium run at a load of 8 on the 4 CPUs, gave the same figures to the last digit.
+- **The likely wrong ones are of four kinds**, on PREC-01's card. Most on large are a record's canonical constructor.
+- **Why all of small's declarations**: a few have most of the uses. With 1,000 drawn, the share proved was 22, 25 or 44 % by the seed; all of them give 27 %. Medium's and large's are samples: compare them only with runs of the same recipe on the same corpus.
+- **IDX-53** took references `complete` on small from 86.9 to 86.1 %, by withholding it where a subtype may lend the method; nothing else in the small and medium columns moved. The pin starts after it.
+- **The table of PREC-01 differs** by its sample, by javac's libraries on small, and by counting an answer whatever it said.
+- **Beside `bench-complete`**, whose groups have as many draws of each kind: here a share is of the declarations as they are, and only used ones.
+
+`just precision small plant` spoils an answer of each kind: six wrong proofs and two false `complete` are listed, and it fails. The six: a definition with a wrong place beside the right one, a definition at a variable, and in each of two references lists a use of the JDK's and one of a package (a row like a variable's).
 
 ### The daemon's IPC (IDX-12, `just bench-daemon`)
 
@@ -1530,6 +1581,24 @@ starts the workflow.
 **Time.** The gate's job took 5.5 to 7 minutes on the runner, once 17, and 7 and 9 with a rerun of the
 instructions; it stops at 60 minutes.
 
+### When `precision` is red
+
+`bench.yml`'s `precision` job runs `just precision small` on every push to `main` and holds each figure to its pin in
+`tools/jfl-bench/precision/small.json`. It has no history and no second run: the same code gives the same figures. **Red means that the
+answers got less useful, or that one is wrong**, and is fixed at once, like red CI. The failing lines name the figures.
+
+1. **`wrong_proofs` or `false_complete` above 0**: an `exact` that javac binds elsewhere, or a `complete` list without a use that is there. The
+   log lists each. It is a defect of the product (ADR 0014) or of the oracle; read the place, then fix or revert. Never raise these pins.
+2. **Any other figure worse than its pin by more than the allowance**: fix or revert. **Only the owner accepts a less useful product**, a
+   gain elsewhere included: write on the task's card the figure, its old and new value, the reason and the owner's date, and move the pin in that commit.
+3. **`asked` or `uses_judged` changed**: what is measured changed (the corpus pin, the JDK, the oracle, the sample). The orchestrator moves
+   all the pins in a commit that says so and brings no product change.
+4. **Nothing was measured** (a fetch, an install or the job itself died): re-run once, as any CI job.
+
+**Better than a pin by more than the allowance** passes with a warning that holds the line to write: move the pin in the same commit, else the next
+drop back to it goes unseen. The allowance (0.3 points; 0.1 where the figure itself is small) is for a trade within a change, not for noise.
+Run the recipe before landing a change to the resolver, the envelope or the translation: it takes about two minutes, and needs a JDK 21.
+
 ### Dispatches
 
 *Actions → Benchmarks → Run workflow*, one at a time, each after the last has ended:
@@ -1541,6 +1610,7 @@ instructions; it stops at 60 minutes.
 | A slowdown that reproduces | `main`, `plant` `always` | red: `definition` +19.5 % in both runs, nothing stored (run 51004009201) |
 | A slow run that does not | `main`, `plant` `once` | green after the second run, nothing stored (run 51005562018) |
 | The cold index (LSP-06) | `main`, `job` `cold-index` | the "view open, empty store, page cache dropped" lines of each size; the settle's "MiB read" says whether the cache was cold |
+| The usefulness against javac (PREC-02) | any branch, `job` `precision` | green, "no figure worse than its pin" |
 | jdtls on medium (BENCH-03) | `main`, `job` `jdtls` | the `jdtls-medium` artifact |
 
 `plant` makes the counted program ask `definition` for six rounds in place of five; no other run passes it.

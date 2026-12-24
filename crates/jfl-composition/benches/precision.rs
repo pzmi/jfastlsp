@@ -1,0 +1,772 @@
+//! How useful the answers are, held against javac (PREC-02, ADR 0044): `just precision SIZE`, a mode of
+//! the queries' bench (`queries.rs`).
+//!
+//! `tools/javac-bindings/CorpusBindings.java` has written where javac binds every name of the corpus. This
+//! asks the queries at places drawn from **that** list by a fixed seed, so a change of the product never
+//! moves the sample, and takes the answers through `jfl-adapter-lsp`'s translation, as `jfl lsp` sends them
+//! to a client that sets no option:
+//!
+//! - **Definition** at [`USES`] uses. Of those of a declaration of the view: proved, answered with the right
+//!   place (proved, or likely: ADR 0045), and nothing. Of the likely answers, those of names from the JDK included: how many name
+//!   another place than javac.
+//! - **References** at [`DECLARED`] used declarations, and at [`COMMON`] methods whose name is used
+//!   at [`COMMON_USES`] places or more: how many of the uses javac knows are proved; how many are in the list sent; and of
+//!   the first [`FIRST`] places, how many are a use of another class's member (not of an overload, nor of a
+//!   method that overrides or is overridden).
+//! - **`complete`**: its share among both.
+//! - **What must never be**, each listed: an `exact` that javac binds elsewhere, and a `complete` list
+//!   without a use that javac knows.
+//!
+//! What javac cannot judge without the corpus's libraries is left out of every share, and counted.
+//!
+//! **No deadline can pass** ([`UNHURRIED`]), so the figures are the same on a busy machine and on an idle
+//! one. An answer that a real deadline cuts short is therefore not seen here: the times are the other
+//! suites' to hold.
+//!
+//! `--plant` spoils one answer of each kind that must never be, so the run has to list them.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::Path;
+use std::time::Duration;
+
+use jfl_adapter_lsp::translate::{self, Echo, ReferencesMode};
+use jfl_application::{QueryCache, QueryConfig};
+use jfl_domain::{ByteOffset, FileUri, LineIndex, Position, PositionEncoding, RelPath};
+use jfl_protocol::WireEnvelope;
+
+use super::completeness::{Ask, percent};
+use super::{Picker, Service, block_on};
+
+/// Uses asked for their definition: more than small has, so every proof there is held against javac.
+const USES: usize = 200_000;
+/// Uses of variables, type variables and packages asked for their definition.
+const LOCALS: usize = 200_000;
+/// Used declarations asked for their references: more than small has, so all of them there. Their shares are of
+/// their uses, most of which a few declarations have, so a sample's share is its few largest: 22 to 44 % on small
+/// by the seed, with 1,000 drawn, where all of them give 27 %.
+const DECLARED: usize = 12_000;
+/// Methods with a common name asked for their references: more than small has too.
+const COMMON: usize = 1_000;
+/// From how many uses of its name on a method's name is common.
+const COMMON_USES: usize = 200;
+/// The places of a references list judged one by one: what an agent reads first.
+const FIRST: usize = 50;
+/// A budget no question meets.
+const UNHURRIED: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// A place: the file's number, and the line and UTF-16 column.
+type Spot = (usize, u32, u32);
+
+/// A declaration of the corpus, as javac has it.
+struct Declared {
+    kind: String,
+    /// Its type's binary name; its own for a type.
+    owner: String,
+    name: String,
+    spot: Spot,
+}
+
+/// What javac binds a use to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Bound {
+    /// A declaration of the corpus.
+    To(usize),
+    /// One of the JDK.
+    Outside,
+}
+
+/// javac's bindings of the corpus.
+struct Oracle {
+    files: Vec<RelPath>,
+    numbers: HashMap<String, usize>,
+    declared: Vec<Declared>,
+    /// Which declaration has its name at a place.
+    named: HashMap<Spot, usize>,
+    bound: BTreeMap<Spot, Bound>,
+    /// The uses of variables, type variables and packages, with which it is.
+    locals: BTreeMap<Spot, String>,
+    /// Those of the parameters a compact constructor takes unwritten, with the component: the one place they have.
+    components: HashMap<Spot, usize>,
+    /// The uses javac cannot bind.
+    unbound: HashSet<Spot>,
+    /// Pairs of a method and one that it overrides.
+    overrides: HashSet<(usize, usize)>,
+}
+
+fn field<'t>(row: &[&'t str], at: usize) -> Result<&'t str, String> {
+    row.get(at)
+        .copied()
+        .ok_or_else(|| format!("a row of the bindings is short: {row:?}"))
+}
+
+fn number<T: std::str::FromStr>(row: &[&str], at: usize) -> Result<T, String> {
+    field(row, at)?
+        .parse()
+        .map_err(|_| format!("no number in the bindings: {row:?}"))
+}
+
+impl Oracle {
+    fn read(path: &Path, checkout: &Path) -> Result<Self, String> {
+        let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+        let mut out = Self {
+            files: Vec::new(),
+            numbers: HashMap::new(),
+            declared: Vec::new(),
+            named: HashMap::new(),
+            bound: BTreeMap::new(),
+            locals: BTreeMap::new(),
+            components: HashMap::new(),
+            unbound: HashSet::new(),
+            overrides: HashSet::new(),
+        };
+        let mut lines: Vec<(LineIndex, u32)> = Vec::new();
+        let mut spot = |out: &mut Self, path: &str, offset: u32| -> Result<Spot, String> {
+            let file = match out.numbers.get(path) {
+                Some(file) => *file,
+                None => {
+                    let bytes = std::fs::read(checkout.join(path)).map_err(|e| e.to_string())?;
+                    let kept = jfl_application::syntax_indexer::strip_bom(&bytes);
+                    let mark = u32::try_from(bytes.len().saturating_sub(kept.len()))
+                        .map_err(|e| e.to_string())?;
+                    let index = LineIndex::new(&String::from_utf8_lossy(kept))
+                        .map_err(|e| e.to_string())?;
+                    lines.push((index, mark));
+                    out.files
+                        .push(RelPath::new(path).map_err(|e| e.to_string())?);
+                    let file = out.files.len().saturating_sub(1);
+                    out.numbers.insert(path.to_owned(), file);
+                    file
+                }
+            };
+            let (index, mark) = lines.get(file).ok_or("a file without lines")?;
+            let offset = offset.saturating_sub(*mark);
+            let at = index
+                .position(ByteOffset::new(offset), PositionEncoding::Utf16)
+                .map_err(|e| format!("{path}, byte {offset}: {e}"))?;
+            Ok((file, at.line(), at.column()))
+        };
+        for line in text.lines() {
+            let row: Vec<&str> = line.split('\t').collect();
+            match field(&row, 0)? {
+                "decl" => {
+                    let at = spot(&mut out, field(&row, 5)?, number(&row, 6)?)?;
+                    if number::<usize>(&row, 1)? != out.declared.len() {
+                        return Err(format!("a declaration out of order: {line}"));
+                    }
+                    out.named.entry(at).or_insert(out.declared.len());
+                    out.declared.push(Declared {
+                        kind: field(&row, 2)?.to_owned(),
+                        owner: field(&row, 3)?.to_owned(),
+                        name: field(&row, 4)?.to_owned(),
+                        spot: at,
+                    });
+                }
+                "use" => {
+                    let at = spot(&mut out, field(&row, 2)?, number(&row, 3)?)?;
+                    out.bound.insert(at, Bound::To(number(&row, 1)?));
+                }
+                "outside" => {
+                    let at = spot(&mut out, field(&row, 1)?, number(&row, 2)?)?;
+                    out.bound.insert(at, Bound::Outside);
+                }
+                "local" => {
+                    let at = spot(&mut out, field(&row, 1)?, number(&row, 2)?)?;
+                    out.locals.insert(at, field(&row, 3)?.to_owned());
+                }
+                "component" => {
+                    let at = spot(&mut out, field(&row, 2)?, number(&row, 3)?)?;
+                    out.components.insert(at, number(&row, 1)?);
+                    out.locals.insert(at, "component's parameter".to_owned());
+                }
+                "unbound" => {
+                    let at = spot(&mut out, field(&row, 1)?, number(&row, 2)?)?;
+                    out.unbound.insert(at);
+                }
+                "file" => {
+                    spot(&mut out, field(&row, 1)?, 0)?;
+                }
+                "overrides" => {
+                    out.overrides.insert((number(&row, 1)?, number(&row, 2)?));
+                }
+                other => return Err(format!("an unknown row of the bindings: {other}")),
+            }
+        }
+        Ok(out)
+    }
+
+    fn declared(&self, id: usize) -> Result<&Declared, String> {
+        self.declared
+            .get(id)
+            .ok_or_else(|| format!("no declaration {id}"))
+    }
+
+    fn path(&self, spot: Spot) -> &str {
+        self.files.get(spot.0).map_or("?", RelPath::as_str)
+    }
+
+    /// `path:line:column` as an editor counts, and what is declared or used there.
+    fn place(&self, spot: Spot) -> String {
+        let at = format!(
+            "{}:{}:{}",
+            self.path(spot),
+            spot.1.saturating_add(1),
+            spot.2.saturating_add(1)
+        );
+        match self.named.get(&spot).and_then(|id| self.declared.get(*id)) {
+            Some(d) => format!("{} {}#{} ({at})", d.kind, d.owner, d.name),
+            None => at,
+        }
+    }
+
+    fn says(&self, bound: Bound) -> String {
+        match bound {
+            Bound::To(id) => self
+                .declared
+                .get(id)
+                .map_or_else(String::new, |d| self.place(d.spot)),
+            Bound::Outside => "the JDK".to_owned(),
+        }
+    }
+
+    /// Whether a use bound to `id` is one of `target`: of itself, or of a constructor of the type it is.
+    fn is_use_of(&self, id: usize, target: usize) -> Result<bool, String> {
+        let (used, asked) = (self.declared(id)?, self.declared(target)?);
+        Ok(id == target
+            || asked.kind == "type" && used.kind == "constructor" && used.owner == asked.owner)
+    }
+
+    /// Whether the one overrides the other: a call of either may run the asked one.
+    fn related(&self, id: usize, target: usize) -> bool {
+        self.overrides.contains(&(id, target)) || self.overrides.contains(&(target, id))
+    }
+}
+
+/// `n` of `pool`, without repetition, in `pool`'s order: the places of one file together.
+fn drawn<T: Clone + Ord>(picker: &mut Picker, pool: &[T], n: usize) -> Vec<T> {
+    let mut pool = pool.to_vec();
+    let n = n.min(pool.len());
+    for at in 0..n {
+        let rest = pool.len().saturating_sub(at);
+        pool.swap(at, at.saturating_add(picker.below(rest)));
+    }
+    pool.truncate(n);
+    pool.sort_unstable();
+    pool
+}
+
+fn add(count: &mut usize, n: impl Into<usize>) {
+    *count = count.saturating_add(n.into());
+}
+
+/// What the definitions answered.
+#[derive(Default)]
+struct Definitions {
+    asked: usize,
+    own: usize,
+    proved: usize,
+    answered: usize,
+    likely: usize,
+    likely_wrong: Vec<String>,
+    complete: usize,
+    /// Per kind of declaration: its uses, those proved and those answered.
+    kinds: BTreeMap<String, [usize; 3]>,
+}
+
+/// What the definitions answered at uses of what is no declaration of the view.
+#[derive(Default)]
+struct Locals {
+    asked: usize,
+    /// Proofs of the variable's own declaration: in its file, at what is no member or type, or its component.
+    own: usize,
+    likely: Vec<String>,
+}
+
+/// Where the places are that a references answer proves and javac's bindings cannot judge.
+#[derive(Default)]
+struct Uncovered {
+    /// Proofs held against javac.
+    judged: usize,
+    unbound: usize,
+    /// In a file javac did not read.
+    unread: usize,
+    /// In a file it read, at a name it has no row for.
+    no_row: BTreeSet<Spot>,
+}
+
+/// What the references of one group answered.
+#[derive(Default)]
+struct References {
+    asked: usize,
+    uses: usize,
+    proved: usize,
+    sent: usize,
+    complete: usize,
+    first: usize,
+    first_another: usize,
+    unjudged: usize,
+}
+
+/// The run: what is asked, and what must never be.
+struct Run<'a> {
+    oracle: &'a Oracle,
+    root: &'a FileUri,
+    config: QueryConfig,
+    cache: QueryCache,
+    plant: bool,
+    wrong_proofs: Vec<String>,
+    false_complete: Vec<String>,
+    uncovered: Uncovered,
+}
+
+/// The request of the file asked last: the places are asked file by file.
+#[derive(Default)]
+struct Open(Option<(usize, Ask)>);
+
+impl Open {
+    fn at(&mut self, service: &mut Service, run: &Run<'_>, spot: Spot) -> Result<&Ask, String> {
+        let position = Position::new(spot.1, spot.2);
+        if self.0.as_ref().is_none_or(|(file, _)| *file != spot.0) {
+            self.close(service)?;
+            let path = run.oracle.files.get(spot.0).ok_or("no such file")?;
+            self.0 = Some((spot.0, Ask::open(service, run.root, path, position)?));
+        }
+        let (_, ask) = self.0.as_mut().ok_or("no request")?;
+        ask.at(position);
+        Ok(ask)
+    }
+
+    fn close(&mut self, service: &mut Service) -> Result<(), String> {
+        let Some((_, ask)) = self.0.take() else {
+            return Ok(());
+        };
+        service.finish(ask.id()).map_err(|e| e.to_string())
+    }
+}
+
+impl Run<'_> {
+    /// The place at `line` and `column` of the file at `uri`.
+    fn spot(&self, uri: &str, line: u32, column: u32) -> Result<Spot, String> {
+        let uri = FileUri::parse(uri).map_err(|e| e.to_string())?;
+        let path = uri
+            .relative_to(self.root)
+            .ok_or("an answer outside the checkout")?;
+        // A file javac did not read has no number: a place that is no other's.
+        let file = self.oracle.numbers.get(path.as_str()).copied();
+        Ok((file.unwrap_or(usize::MAX), line, column))
+    }
+
+    fn definitions(&mut self, service: &mut Service, uses: &[Spot]) -> Result<Definitions, String> {
+        let (mut out, mut open) = (Definitions::default(), Open::default());
+        let mut planted = !self.plant;
+        for spot in uses {
+            let oracle = self.oracle;
+            let bound = oracle.bound.get(spot).ok_or("a use without a binding")?;
+            let ask = open.at(service, self, *spot)?;
+            let envelope = ask.definition(service, &self.config, &self.cache);
+            add(&mut out.asked, true);
+            let (mut places, mut proved) = (Vec::new(), false);
+            if let Some(envelope) = &envelope {
+                let wire = WireEnvelope::from_domain(envelope, None);
+                proved = !wire.exact.is_empty();
+                add(&mut out.complete, envelope.complete());
+                for at in translate::definition(&wire, &Echo::default()) {
+                    let start = at.range.start;
+                    places.push(self.spot(&at.uri.0, start.line, start.character)?);
+                }
+            }
+            if !planted && proved {
+                // Beside the places it has: one wrong place is a wrong proof.
+                places.push(oracle.declared(usize::from(*bound == Bound::To(0)))?.spot);
+                planted = true;
+            }
+            let right = match bound {
+                Bound::Outside => false,
+                Bound::To(id) => {
+                    let to = oracle.declared(*id)?;
+                    // The class, where its arguments leave more than one constructor.
+                    let class = |at: &Spot| {
+                        oracle
+                            .named
+                            .get(at)
+                            .is_some_and(|named| oracle.is_use_of(*id, *named).unwrap_or_default())
+                    };
+                    let is_right = |at: &Spot| *at == to.spot || class(at);
+                    // Each place of a proof is one; a likely answer is right when one of its places is.
+                    let right = if proved {
+                        !places.is_empty() && places.iter().all(is_right)
+                    } else {
+                        places.iter().any(is_right)
+                    };
+                    let kind = out.kinds.entry(to.kind.clone()).or_default();
+                    let counted = [true, proved && right, right];
+                    for (n, counts) in kind.iter_mut().zip(counted) {
+                        add(n, counts);
+                    }
+                    add(&mut out.own, true);
+                    add(&mut out.proved, proved && right);
+                    add(&mut out.answered, right);
+                    right
+                }
+            };
+            if places.is_empty() {
+                continue;
+            }
+            add(&mut out.likely, !proved);
+            if !right {
+                let said: Vec<String> = places.iter().map(|at| oracle.place(*at)).collect();
+                let line = format!(
+                    "definition at {}: jfl says {}, javac {}",
+                    oracle.place(*spot),
+                    said.join(" or "),
+                    oracle.says(*bound)
+                );
+                if proved {
+                    self.wrong_proofs.push(line);
+                } else {
+                    out.likely_wrong.push(line);
+                }
+            }
+        }
+        open.close(service)?;
+        Ok(out)
+    }
+
+    /// Asks the definition at uses of variables, type variables and packages: whatever names a member or a
+    /// type of the view there, or any place of another file, is wrong.
+    fn locals(&mut self, service: &mut Service, uses: &[Spot]) -> Result<Locals, String> {
+        let (mut out, mut open) = (Locals::default(), Open::default());
+        let mut planted = !self.plant;
+        for spot in uses {
+            let oracle = self.oracle;
+            let ask = open.at(service, self, *spot)?;
+            let envelope = ask.definition(service, &self.config, &self.cache);
+            add(&mut out.asked, true);
+            let Some(envelope) = &envelope else { continue };
+            let wire = WireEnvelope::from_domain(envelope, None);
+            let mut proved = !wire.exact.is_empty();
+            let mut places = Vec::new();
+            for at in translate::definition(&wire, &Echo::default()) {
+                let start = at.range.start;
+                places.push(self.spot(&at.uri.0, start.line, start.character)?);
+            }
+            if !planted && !oracle.components.contains_key(spot) {
+                places = vec![oracle.declared(0)?.spot];
+                proved = true;
+                planted = true;
+            }
+            for at in &places {
+                let component = oracle.components.get(spot);
+                let is_own = match oracle.named.get(at) {
+                    Some(named) => component == Some(named),
+                    None => at.0 == spot.0,
+                };
+                if is_own {
+                    add(&mut out.own, proved);
+                    continue;
+                }
+                let lines = if proved {
+                    &mut self.wrong_proofs
+                } else {
+                    &mut out.likely
+                };
+                lines.push(format!(
+                    "definition at {}: jfl says {}, javac a {}",
+                    oracle.place(*spot),
+                    oracle.place(*at),
+                    oracle.locals.get(spot).map_or("?", String::as_str)
+                ));
+            }
+        }
+        open.close(service)?;
+        Ok(out)
+    }
+
+    fn references(
+        &mut self,
+        service: &mut Service,
+        targets: &[usize],
+        known: &HashMap<usize, BTreeSet<Spot>>,
+    ) -> Result<References, String> {
+        let (mut out, mut open) = (References::default(), Open::default());
+        let mut planted = !self.plant;
+        for target in targets {
+            let oracle = self.oracle;
+            let asked = oracle.declared(*target)?;
+            let empty = BTreeSet::new();
+            let uses = known.get(target).unwrap_or(&empty);
+            let ask = open.at(service, self, asked.spot)?;
+            let envelope = ask.references(service, &self.config, &self.cache, true);
+            add(&mut out.asked, true);
+            add(&mut out.uses, uses.len());
+            let Some(envelope) = envelope else { continue };
+            let wire = WireEnvelope::from_domain(&envelope, None);
+            let list = |mode, limit| -> Result<Vec<Spot>, String> {
+                translate::references(&wire, mode, limit, &Echo::default())
+                    .locations
+                    .iter()
+                    .map(|at| {
+                        let start = at.range.start;
+                        self.spot(&at.uri.0, start.line, start.character)
+                    })
+                    .collect()
+            };
+            let mut exact = list(ReferencesMode::Exact, None)?;
+            let whole = list(ReferencesMode::Superset, None)?;
+            let sent = list(
+                ReferencesMode::Superset,
+                translate::DEFAULT_REFERENCES_LIMIT,
+            )?;
+            let mut listed: BTreeSet<Spot> = whole.into_iter().collect();
+            let mut complete = envelope.complete();
+            add(&mut out.complete, complete);
+            if !planted && let Some(first) = uses.first() {
+                complete = true;
+                listed.remove(first);
+                exact.extend(oracle.locals.keys().next());
+                exact.extend(
+                    oracle
+                        .bound
+                        .iter()
+                        .find(|(_, bound)| **bound == Bound::Outside)
+                        .map(|(at, _)| *at),
+                );
+                planted = true;
+            }
+            let count = |list: &[Spot]| {
+                let list: BTreeSet<&Spot> = list.iter().collect();
+                uses.iter().filter(|at| list.contains(at)).count()
+            };
+            add(&mut out.proved, count(&exact));
+            add(&mut out.sent, count(&sent));
+            for at in &exact {
+                let Some(bound) = oracle.bound.get(at) else {
+                    let uncovered = &mut self.uncovered;
+                    if let Some(kind) = oracle.locals.get(at) {
+                        add(&mut uncovered.judged, true);
+                        if oracle.components.get(at) == Some(target) {
+                            continue;
+                        }
+                        self.wrong_proofs.push(format!(
+                            "references of {}: jfl proves {}, javac says a {kind}",
+                            oracle.place(asked.spot),
+                            oracle.place(*at)
+                        ));
+                    } else if oracle.unbound.contains(at) {
+                        add(&mut uncovered.unbound, true);
+                    } else if at.0 == usize::MAX {
+                        add(&mut uncovered.unread, true);
+                    } else {
+                        uncovered.no_row.insert(*at);
+                    }
+                    continue;
+                };
+                add(&mut self.uncovered.judged, true);
+                let right = match bound {
+                    Bound::Outside => false,
+                    Bound::To(id) => {
+                        oracle.is_use_of(*id, *target)? || oracle.related(*id, *target)
+                    }
+                };
+                if !right {
+                    self.wrong_proofs.push(format!(
+                        "references of {}: jfl proves {}, javac says {}",
+                        oracle.place(asked.spot),
+                        oracle.place(*at),
+                        oracle.says(*bound)
+                    ));
+                }
+            }
+            if complete {
+                for at in uses.difference(&listed) {
+                    self.false_complete.push(format!(
+                        "references of {}: complete without {}",
+                        oracle.place(asked.spot),
+                        oracle.place(*at)
+                    ));
+                }
+            }
+            for at in sent.iter().take(FIRST) {
+                let Some(bound) = oracle.bound.get(at) else {
+                    add(&mut out.unjudged, true);
+                    continue;
+                };
+                add(&mut out.first, true);
+                let another = match bound {
+                    Bound::Outside => true,
+                    Bound::To(id) => {
+                        oracle.declared(*id)?.owner != asked.owner && !oracle.related(*id, *target)
+                    }
+                };
+                add(&mut out.first_another, another);
+            }
+        }
+        open.close(service)?;
+        Ok(out)
+    }
+}
+
+/// The oracle's uses of each declaration; a type's are its constructors' too.
+fn known(oracle: &Oracle) -> HashMap<usize, BTreeSet<Spot>> {
+    let types: HashMap<&str, usize> = oracle
+        .declared
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| d.kind == "type")
+        .map(|(id, d)| (d.owner.as_str(), id))
+        .collect();
+    let mut known: HashMap<usize, BTreeSet<Spot>> = HashMap::new();
+    for (at, bound) in &oracle.bound {
+        let Bound::To(id) = bound else { continue };
+        known.entry(*id).or_default().insert(*at);
+        if let Some(d) = oracle.declared.get(*id)
+            && d.kind == "constructor"
+            && let Some(class) = types.get(d.owner.as_str())
+        {
+            known.entry(*class).or_default().insert(*at);
+        }
+    }
+    known
+}
+
+/// Asks and reports, over the settled view of `checkout`, against `bindings`; the figures go to `out` as JSON.
+pub(super) fn report(
+    service: &mut Service,
+    first: &FileUri,
+    root: &FileUri,
+    checkout: &Path,
+    (bindings, out): (&Path, &Path),
+    plant: bool,
+) -> Result<(), String> {
+    let oracle = Oracle::read(bindings, checkout)?;
+    // A generation javac's places are true of: the checkout is pinned and clean.
+    let answer = block_on(service.request(first)).map_err(|e| e.to_string())?;
+    service.finish(answer.id).map_err(|e| e.to_string())?;
+    let mut picker = Picker(0x9E37_79B9_7F4A_7C15);
+    let judged: Vec<Spot> = oracle.bound.keys().copied().collect();
+    let known = known(&oracle);
+    let mut names: HashMap<&str, usize> = HashMap::new();
+    for bound in oracle.bound.values() {
+        if let Bound::To(id) = bound {
+            add(names.entry(&oracle.declared(*id)?.name).or_default(), true);
+        }
+    }
+    let used: Vec<usize> = (0..oracle.declared.len())
+        .filter(|id| known.contains_key(id))
+        .collect();
+    let common: Vec<usize> = used
+        .iter()
+        .copied()
+        .filter(|id| {
+            oracle.declared.get(*id).is_some_and(|d| {
+                d.kind == "method" && names.get(d.name.as_str()) >= Some(&COMMON_USES)
+            })
+        })
+        .collect();
+    println!(
+        "  javac: {} files, {} declarations, {} uses it binds, {} it cannot without the corpus's libraries; {} uses of variables, type variables and packages",
+        oracle.files.len(),
+        oracle.declared.len(),
+        judged.len(),
+        oracle.unbound.len(),
+        oracle.locals.len()
+    );
+    let mut run = Run {
+        oracle: &oracle,
+        root,
+        config: QueryConfig {
+            definition_budget: UNHURRIED,
+            references_budget: UNHURRIED,
+            ..QueryConfig::default()
+        },
+        cache: QueryCache::new(jfl_composition::languages::resolvers()),
+        plant,
+        wrong_proofs: Vec::new(),
+        false_complete: Vec::new(),
+        uncovered: Uncovered::default(),
+    };
+    let definitions = run.definitions(service, &drawn(&mut picker, &judged, USES))?;
+    let random = run.references(service, &drawn(&mut picker, &used, DECLARED), &known)?;
+    let often = run.references(service, &drawn(&mut picker, &common, COMMON), &known)?;
+    let locals: Vec<Spot> = oracle.locals.keys().copied().collect();
+    let locals = run.locals(service, &drawn(&mut picker, &locals, LOCALS))?;
+
+    println!(
+        "  definition at {} uses, {} of them of the view's declarations: {:.1} % proved, {:.1} % answered right; {} likely answers, {} of another place ({:.2} %); {:.1} % complete",
+        definitions.asked,
+        definitions.own,
+        percent(definitions.proved, definitions.own),
+        percent(definitions.answered, definitions.own),
+        definitions.likely,
+        definitions.likely_wrong.len(),
+        percent(definitions.likely_wrong.len(), definitions.likely),
+        percent(definitions.complete, definitions.asked)
+    );
+    for (kind, [uses, proved, answered]) in &definitions.kinds {
+        println!(
+            "    of a {kind}: {uses} uses, {:.1} % proved, {:.1} % answered right",
+            percent(*proved, *uses),
+            percent(*answered, *uses)
+        );
+    }
+    for (label, r) in [("used declarations", &random), ("common methods", &often)] {
+        println!(
+            "  references of {} {label}, {} uses: {:.1} % proved, {:.1} % in the list sent; of the first {FIRST} places another class's {:.1} % ({} of {}; {} more not judged); {:.1} % complete",
+            r.asked,
+            r.uses,
+            percent(r.proved, r.uses),
+            percent(r.sent, r.uses),
+            percent(r.first_another, r.first),
+            r.first_another,
+            r.first,
+            r.unjudged,
+            percent(r.complete, r.asked)
+        );
+    }
+    println!(
+        "  definition at {} uses of variables, type variables and packages: {} proofs of the variable itself, {} likely places",
+        locals.asked,
+        locals.own,
+        locals.likely.len()
+    );
+    println!(
+        "  places the references prove: {} held against javac; not judged: {} javac cannot bind, {} in files it did not read, {} it has no row for",
+        run.uncovered.judged,
+        run.uncovered.unbound,
+        run.uncovered.unread,
+        run.uncovered.no_row.len()
+    );
+    for at in &run.uncovered.no_row {
+        println!("    no row: {}", oracle.place(*at));
+    }
+    for (label, lines) in [
+        ("likely, another place", &definitions.likely_wrong),
+        ("likely, where javac has no declaration", &locals.likely),
+        ("WRONG PROOF", &run.wrong_proofs),
+        ("FALSE COMPLETE", &run.false_complete),
+    ] {
+        println!("  {label}: {}", lines.len());
+        for line in lines {
+            println!("    {line}");
+        }
+    }
+    let asked = [definitions.asked, random.asked, often.asked, locals.asked]
+        .into_iter()
+        .fold(0_usize, usize::saturating_add);
+    // Two decimals: what the pins say.
+    let percent = |part, whole| (percent(part, whole) * 100.0).round() / 100.0;
+    let figures = serde_json::json!({
+        "asked": asked,
+        "uses_judged": judged.len(),
+        "definitions_proved": percent(definitions.proved, definitions.own),
+        "definitions_answered": percent(definitions.answered, definitions.own),
+        "likely_wrong": percent(definitions.likely_wrong.len(), definitions.likely),
+        "definitions_complete": percent(definitions.complete, definitions.asked),
+        "references_proved": percent(random.proved, random.uses),
+        "references_complete": percent(random.complete, random.asked),
+        "common_methods_proved": percent(often.proved, often.uses),
+        "common_methods_another_class": percent(often.first_another, often.first),
+        "wrong_proofs": run.wrong_proofs.len(),
+        "false_complete": run.false_complete.len(),
+    });
+    std::fs::write(out, format!("{figures:#}\n")).map_err(|e| e.to_string())
+}

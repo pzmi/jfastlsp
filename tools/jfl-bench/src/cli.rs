@@ -12,6 +12,7 @@ use crate::history;
 use crate::incremental;
 use crate::load;
 use crate::machine;
+use crate::precision;
 use crate::queries;
 use crate::report::{self, Report};
 use crate::rows;
@@ -53,6 +54,9 @@ usage: jfl-bench <command>
                          fail on a metric more than 10 % worse than the median of the old reports of
                          its runner class, in both runs when a rerun is given; only
                          metrics marked `gates`
+  precision --pins PINS.json FIGURES.json
+                         fail on a figure worse than its pin by more than its allowance (`just
+                         precision small`)
   parse ROOT             the E1 pipeline once, one JSON line [--threads N] [--upto read|hash|parse|extract]
   queries ROOT           queries picked by seed [--count N] [--seed N]
   fanout ROOT            the most-imported project types and their dependants [--count N]
@@ -151,6 +155,7 @@ pub fn run(args: Vec<OsString>) -> Result<()> {
         "gate" => cmd_gate(parse_args(rest, &[])?),
         "gate-run" => cmd_gate_run(parse_args(rest, &["allow-debug"])?),
         "history" => cmd_history(parse_args(rest, &[])?),
+        "precision" => cmd_precision(parse_args(rest, &[])?),
         "parse" => cmd_parse(parse_args(rest, &[])?),
         "queries" => cmd_queries(parse_args(rest, &[])?),
         "fanout" => cmd_fanout(parse_args(rest, &[])?),
@@ -494,6 +499,36 @@ fn cmd_gate(p: Parsed) -> Result<()> {
             " (run the suite again and pass both)"
         },
         found.missing.len()
+    )))
+}
+
+fn cmd_precision(p: Parsed) -> Result<()> {
+    p.only(&["pins"])?;
+    let pins = p.flag("pins").context("precision needs --pins FILE")?;
+    let figures = p
+        .positional
+        .first()
+        .context("precision needs the figures' file")?;
+    let read = |path: &str| std::fs::read_to_string(path).context(format!("read {path}"));
+    let judged = precision::judge(
+        &serde_json::from_str(&read(pins)?).context(format!("parse {pins}"))?,
+        &serde_json::from_str(&read(figures)?).context(format!("parse {figures}"))?,
+    )?;
+    for line in &judged.failures {
+        println!("::error title=precision::{line}");
+    }
+    for line in &judged.rises {
+        println!(
+            "::warning title=precision (better)::move the pin in {pins} in the same commit: {line}"
+        );
+    }
+    if judged.failures.is_empty() {
+        println!("precision: no figure worse than its pin");
+        return Ok(());
+    }
+    Err(BenchError::new(format!(
+        "precision: {} figure(s) worse than pinned (doc/bench/README.md, \"When `precision` is red\")",
+        judged.failures.len()
     )))
 }
 

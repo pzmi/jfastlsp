@@ -10,6 +10,8 @@
 # read-only token. `store` alone may write: it checks nothing out, runs no code of this repository, and
 # passes the measuring job's one JSON file to one pinned action.
 #
+# `precision` holds the answers' usefulness to pinned figures (PREC-02), on every push too.
+#
 # tools/jfl-architecture/tests/bench_workflow.rs holds the triggers, the permissions, the runner class
 # and the steps.
 name: Benchmarks
@@ -22,7 +24,7 @@ on:
       job:
         description: What to run
         type: choice
-        options: [gate, cold-index, jdtls]
+        options: [gate, precision, cold-index, jdtls]
         default: gate
       mode:
         description: What a regression in both runs does (gate)
@@ -95,6 +97,36 @@ jobs:
           name: bench-gate
           path: target/bench-gate
           retention-days: 90
+
+  # The answers' usefulness against javac's bindings, held to pinned figures (PREC-02): on every push,
+  # like the gate. Beside it and not in it: its figures have pins and no history, so a drop here does
+  # not keep the times from being stored. doc/bench/README.md, "When `precision` is red".
+  precision:
+    name: Precision against javac
+    if: github.event_name == 'push' || inputs.job == 'precision'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: mise and the tools of mise.lock
+        uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+        with:
+          version: 2026.10.10
+          sha256: 7d79972e15549b286dcf9e25ef8c4fcef3d9fd7c0332d11cdfbc7d2842c418be # linux-x64
+          install_args: --locked just java
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+          # mise.toml's [env] stays out of the gate's environment (ARCH-ci-lockstep).
+          env: false
+      - name: Rust toolchain of rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: mise-${{ hashFiles('mise.lock') }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: just precision small
 
   store:
     name: Store the history
