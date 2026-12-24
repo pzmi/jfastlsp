@@ -27,7 +27,7 @@
         13
       ],
       "reason": "name_and_arity",
-      "why": "matched by name and arity (bound by scope rules read from syntax, not proved)"
+      "why": "matched by name (bound by scope rules read from syntax, not proved)"
     }
   ],
   "complete": false,

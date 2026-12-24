@@ -1478,7 +1478,7 @@ mod tests {
     fn should_send_the_nearest_possible_hits_first_and_cut_only_them_when_a_limit_is_set() {
         // given: the envelope's order is by URI; the ranks say how near each file is
         let hit = |uri: &str, proximity: Option<&str>| {
-            let mut hit = serde_json::json!({"uri": uri, "range": [1, 2, 1, 4], "reason": "name_and_arity", "why": "matched by name and arity"});
+            let mut hit = serde_json::json!({"uri": uri, "range": [1, 2, 1, 4], "reason": "name_and_arity", "why": "matched by name"});
             if let (Some(p), Some(o)) = (proximity, hit.as_object_mut()) {
                 o.insert("proximity".into(), Value::from(p));
             }

@@ -25,7 +25,9 @@ pub enum SiteForm {
     /// The simple type name of an instance creation without a class body: `Money` of
     /// `new Money(…)`.
     New,
-    /// Anything else (a qualified name, `super.`, a method reference, an element key, a `case`
+    /// The last name of a single-type import: `Money` of `import com.acme.Money;`.
+    Import,
+    /// Anything else (a qualified name, another import's, `super.`, a method reference, an element key, a `case`
     /// label, ...): never proved.
     Other,
 }

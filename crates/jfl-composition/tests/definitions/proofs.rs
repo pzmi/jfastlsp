@@ -1,0 +1,138 @@
+//! What the resolver proves of the constructs of lane PREC, and what it refuses, each case against
+//! javac (PREC-03).
+//!
+//! The project `tests/fixtures/javac/proofs` compiles, and its lines say what must become of the names
+//! on them: `// proves: NAME` has the last `NAME` of the line answered `exact`, `// refuses: NAME (why)`
+//! has it not. Every `exact` answer is held to javac's binding of the site, whatever its line says.
+//! What no one compilation shows (a type declared twice, what Lombok adds) is a view of its own here.
+
+use jfl_application::QueryCache;
+
+use super::given::{World, assert_fresh, differential, fixtures, recording};
+use super::references::{assert_clean, differential as references_differential};
+use jfl_testkit::golden;
+
+fn project() -> World {
+    World::new(golden::files_under(&fixtures().join("proofs"), ".java").unwrap())
+}
+
+/// Whether the definition at the last `name` of `line` in `path` is `exact`.
+fn proved(world: &mut World, path: &str, line: &str, name: &str) -> bool {
+    let text = world.text(path);
+    let from = text.find(line).unwrap();
+    let words = line.match_indices(name).filter(|(at, _)| {
+        let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+        let after = at.saturating_add(name.len());
+        !word(line[..*at].chars().next_back()) && !word(line[after..].chars().next())
+    });
+    let (at, _) = words.last().unwrap();
+    let at = u32::try_from(from.saturating_add(at)).unwrap();
+    let cache = QueryCache::new(jfl_composition::languages::resolvers());
+    !world.def(path, at, &cache).exact().is_empty()
+}
+
+/// The lines of `world` that say what becomes of a name: the file, the line's code, the name, whether it
+/// is proved, and the whole line.
+fn marked(world: &World) -> Vec<(String, String, String, bool, String)> {
+    let mut out = Vec::new();
+    for (path, text) in world.files() {
+        for line in core::str::from_utf8(text).unwrap().lines() {
+            for (marker, proves) in [("// proves: ", true), ("// refuses: ", false)] {
+                let Some((code, says)) = line.split_once(marker) else {
+                    continue;
+                };
+                let name = says.split(' ').next().unwrap();
+                out.push((
+                    path.clone(),
+                    code.to_owned(),
+                    name.to_owned(),
+                    proves,
+                    line.to_owned(),
+                ));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn should_prove_or_refuse_each_name_as_its_line_says_when_the_project_is_asked() {
+    // given
+    let mut world = project();
+    let marked = marked(&world);
+    // when
+    let mut wrong = Vec::new();
+    for (path, code, name, proves, line) in &marked {
+        assert_eq!(
+            world.text(path).matches(code.as_str()).count(),
+            1,
+            "{path}: `{code}` is twice in the file"
+        );
+        if proved(&mut world, path, code, name) != *proves {
+            wrong.push(format!("{path}: {line}"));
+        }
+    }
+    // then
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    let proofs = marked.iter().filter(|m| m.3).count();
+    assert!(proofs > 1 && marked.len() > proofs, "{marked:?}");
+}
+
+#[test]
+fn should_match_javac_when_any_name_or_declaration_of_the_project_is_asked() {
+    // given
+    let mut world = project();
+    let recorded = recording("proofs");
+    assert_fresh(&world, &recorded, "proofs");
+    // when
+    let definitions = differential(&mut world, &recorded);
+    let references = references_differential(&mut world, &recorded);
+    // then
+    assert!(
+        definitions.wrong.is_empty(),
+        "{}",
+        definitions.wrong.join("\n")
+    );
+    assert_clean(&references);
+}
+
+/// Views that no one compilation shows: what each shows, its files (a line `=== <path>` before each),
+/// the file, line and name asked, and whether it is proved.
+const VIEWS: &[(&str, &str, [&str; 3], bool)] = &[
+    (
+        "a type that an import names",
+        "=== m/a/T.java\npackage a;\npublic class T {}\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U { T t; }\n",
+        ["n/U.java", "import a.T;", "T"],
+        true,
+    ),
+    (
+        "a type that an import names, declared twice",
+        "=== m/a/T.java\npackage a;\npublic class T {}\n\
+         === k/a/T.java\npackage a;\npublic class T {}\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U { T t; }\n",
+        ["n/U.java", "import a.T;", "T"],
+        false,
+    ),
+];
+
+#[test]
+fn should_prove_only_what_one_declaration_of_the_view_can_be_when_no_compilation_shows_it() {
+    // given
+    let views = VIEWS.iter().map(|&(shows, text, asked, proves)| {
+        let files = text.split("=== ").filter(|part| !part.is_empty());
+        let files = files.map(|part| {
+            let (path, body) = part.split_once('\n').unwrap();
+            (path.to_owned(), body.as_bytes().to_vec())
+        });
+        let mut files: Vec<_> = files.collect();
+        files.sort();
+        (shows, World::new(files), asked, proves)
+    });
+    for (shows, mut world, [path, line, name], proves) in views {
+        // when
+        let proved = proved(&mut world, path, line, name);
+        // then
+        assert_eq!(proved, proves, "{shows}");
+    }
+}

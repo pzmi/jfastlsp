@@ -287,7 +287,8 @@ mod given {
                 .incomplete_because()
                 .contains(&IncompleteReason::TargetUnresolved)
             && envelope.possible().iter().all(|p| {
-                p.why.to_string() == "matched by name and arity (bound by scope rules read from syntax, not proved)"
+                p.why.to_string()
+                    == "matched by name (bound by scope rules read from syntax, not proved)"
             });
         match (gated, possible_places(envelope).as_slice()) {
             (true, [one]) => Some(one.clone()),
@@ -976,7 +977,7 @@ fn should_say_exact_likely_or_unresolved_when_a_name_is_hovered() {
     assert!(declared.range.is_some());
     assert_eq!(
         used.status_line(),
-        "likely, not proved: matched by name and arity (bound by scope rules read from syntax, not proved)"
+        "likely, not proved: matched by name (bound by scope rules read from syntax, not proved)"
     );
     assert!(used.declarations.is_empty());
     assert_eq!(
@@ -2513,8 +2514,11 @@ fn should_list_each_anonymous_class_when_an_abstract_method_s_implementations_ar
             ("AnonNested.java".to_owned(), 35),
         ]
     );
-    assert!(envelope.possible().iter().all(|p| p.why.to_string()
-        == "matched by name and arity (an anonymous class may extend the type)"));
+    assert!(
+        envelope.possible().iter().all(
+            |p| p.why.to_string() == "matched by name (an anonymous class may extend the type)"
+        )
+    );
 }
 
 #[test]

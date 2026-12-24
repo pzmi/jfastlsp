@@ -30,7 +30,7 @@
         25
       ],
       "reason": "name_and_arity",
-      "why": "matched by name and arity (not proved)"
+      "why": "matched by name (not proved)"
     },
     {
       "uri": "file:///w/m/src/main/java/com/acme/refs/Audit.java",
@@ -41,7 +41,7 @@
         13
       ],
       "reason": "name_and_arity",
-      "why": "matched by name and arity (not proved)"
+      "why": "matched by name (not proved)"
     },
     {
       "uri": "file:///w/m/src/main/java/com/acme/refs/Audit.java",
@@ -52,7 +52,7 @@
         24
       ],
       "reason": "name_and_arity",
-      "why": "matched by name and arity (not proved)"
+      "why": "matched by name (not proved)"
     },
     {
       "uri": "file:///w/m/src/main/java/com/acme/refs/Audit.java",
@@ -63,7 +63,7 @@
         18
       ],
       "reason": "name_and_arity",
-      "why": "matched by name and arity (not proved)"
+      "why": "matched by name (not proved)"
     },
     {
       "uri": "file:///w/m/src/main/java/com/acme/refs/Clerk.java",
@@ -74,7 +74,7 @@
         23
       ],
       "reason": "name_and_arity",
-      "why": "matched by name and arity (not proved)"
+      "why": "matched by name (not proved)"
     },
     {
       "uri": "file:///w/m/src/main/java/com/acme/refs/Clerk.java",
@@ -85,7 +85,7 @@
         41
       ],
       "reason": "name_and_arity",
-      "why": "matched by name and arity (not proved)"
+      "why": "matched by name (not proved)"
     },
     {
       "uri": "file:///w/m/src/main/java/com/acme/refs/Clerk.java",
@@ -96,7 +96,7 @@
         38
       ],
       "reason": "name_and_arity",
-      "why": "matched by name and arity (not proved)"
+      "why": "matched by name (not proved)"
     },
     {
       "uri": "file:///w/m/src/main/java/com/acme/refs/Clerk.java",
@@ -107,7 +107,7 @@
         22
       ],
       "reason": "name_and_arity",
-      "why": "matched by name and arity (not proved)"
+      "why": "matched by name (not proved)"
     },
     {
       "uri": "file:///w/m/src/main/java/com/acme/refs/Clerk.java",
@@ -129,7 +129,7 @@
         12
       ],
       "reason": "name_and_arity",
-      "why": "matched by name and arity (not proved)"
+      "why": "matched by name (not proved)"
     }
   ],
   "complete": true,

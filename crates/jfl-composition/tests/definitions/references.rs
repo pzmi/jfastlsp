@@ -97,7 +97,7 @@ fn inside(start: u32, end: u32) -> u32 {
 
 /// What the references differential found over one project.
 #[derive(Debug, Default)]
-struct Tally {
+pub(super) struct Tally {
     /// Declarations asked.
     targets: usize,
     /// Sites javac binds to them.
@@ -143,7 +143,7 @@ impl Tally {
 }
 
 /// Asks the references of every declaration of `world` and checks each answer against javac.
-fn differential(world: &mut World, recorded: &Recording) -> Tally {
+pub(super) fn differential(world: &mut World, recorded: &Recording) -> Tally {
     let bound = bound_sites(world, recorded);
     let cache = QueryCache::new(jfl_composition::languages::resolvers());
     let mut tally = Tally::default();
@@ -208,7 +208,7 @@ fn differential_at_uses(world: &mut World, recorded: &Recording) -> Tally {
     tally
 }
 
-fn assert_clean(tally: &Tally) {
+pub(super) fn assert_clean(tally: &Tally) {
     assert!(
         tally.missing.is_empty() && tally.wrong.is_empty(),
         "{} missing and {} wrong over {} declarations:\n{}\n{}",
@@ -864,9 +864,9 @@ fn should_list_every_site_before_it_proves_one_when_the_deadline_is_near() {
         .map(|n| listed(&After::new(n)))
         .find(|(missed, ..)| !missed);
 
-    // then: every site is listed (each field, which can be proved, and each import), and not one was
+    // then: every site is listed (each field and each import, which can be proved), and not one was
     // proved yet
-    assert_eq!(whole, (false, 40, 40));
+    assert_eq!(whole, (false, 80, 0));
     assert_eq!(first, Some((false, 0, 80)));
 }
 

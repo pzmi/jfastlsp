@@ -1047,7 +1047,15 @@ Measured 2026-12-24 with the product of 74a17d7 (large: of 8c9afa8), in the sand
 | not held: javac cannot bind it; in a file javac did not read; no row | 21; 770; 0 | 7; 0; 0 | not counted |
 | the recipe's time, built | 1.8 to 2.4 min | 6.0 to 8.0 min | 28 min, without the variables |
 
-- **Since then** `references_complete` on small is 85.33, for wrong `complete` answers now withheld ("When `precision` is red", the table).
+**Since then** (the same recipe and corpora; "right", "another class's" and the common methods' uses did not move unless said):
+
+| | small | medium |
+|:--|--:|--:|
+| PREC-03, the import's own name: definitions proved; `complete` | 34.1 %; 22.6 % | 38.9 %; 0 |
+| used declarations' uses proved; in the list sent | 33.3 %; 77.0 % | 37.5 %; 77.6 % |
+| wrong proofs; `complete` lists without a use | 0; 0 | 0; 0 |
+
+- **IDX-55 and IDX-54**: `references_complete` on small is 85.33, for wrong `complete` answers now withheld ("When `precision` is red", the table).
 - **Right** is the declaration javac binds, among at most five; or its class, where the arguments leave more than one constructor.
 - **What "0 wrong proofs" covers.** A proved definition is wrong unless every place it has is right. A proved reference is
   wrong at a use of any other declaration, of the JDK, or of a variable, a type variable or a package: a variable that shadows a field

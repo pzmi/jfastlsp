@@ -559,7 +559,7 @@ mod tests {
                 .unwrap(),
             ),
             reason: "name_and_arity".into(),
-            why: "matched by name and arity".into(),
+            why: "matched by name".into(),
             proximity: code.map(Into::into),
         };
 

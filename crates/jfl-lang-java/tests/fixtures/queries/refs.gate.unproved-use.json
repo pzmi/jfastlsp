@@ -27,7 +27,7 @@
         18
       ],
       "reason": "name_and_arity",
-      "why": "matched by name and arity (the target is not resolved)"
+      "why": "matched by name (the target is not resolved)"
     },
     {
       "uri": "file:///w/m/src/main/java/com/acme/refs/Clerk.java",
@@ -38,7 +38,7 @@
         18
       ],
       "reason": "name_and_arity",
-      "why": "matched by name and arity (the target is not resolved)"
+      "why": "matched by name (the target is not resolved)"
     },
     {
       "uri": "file:///w/m/src/main/java/com/acme/refs/Clerk.java",
@@ -60,7 +60,7 @@
         12
       ],
       "reason": "name_and_arity",
-      "why": "matched by name and arity (the target is not resolved)"
+      "why": "matched by name (the target is not resolved)"
     },
     {
       "uri": "file:///w/m/src/main/java/com/acme/refs/Tally.java",
@@ -71,7 +71,7 @@
         17
       ],
       "reason": "name_and_arity",
-      "why": "matched by name and arity (the target is not resolved)"
+      "why": "matched by name (the target is not resolved)"
     },
     {
       "uri": "file:///w/m/src/main/java/com/acme/refs/Tally.java",
@@ -82,7 +82,7 @@
         16
       ],
       "reason": "name_and_arity",
-      "why": "matched by name and arity (the target is not resolved)"
+      "why": "matched by name (the target is not resolved)"
     }
   ],
   "complete": false,

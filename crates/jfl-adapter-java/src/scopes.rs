@@ -514,6 +514,19 @@ fn form(path: &[Step<'_>], site: usize) -> (SiteForm, usize) {
             {
                 SiteForm::Other
             }
+            // `import a.b.T;`, neither static, nor on demand, nor of a module: the walk outward
+            // starts from the import.
+            ("scoped_identifier", "name") => {
+                let import = site.saturating_sub(2);
+                let single = path.get(import).is_some_and(|step| {
+                    step.node.kind() == "import_declaration"
+                        && !has_child(step.node, &["static", "asterisk", "module"])
+                });
+                if single {
+                    return (SiteForm::Import, import);
+                }
+                SiteForm::Other
+            }
             (kind, field) if NAME_PLACES.contains(&(kind, field)) => SiteForm::Name,
             _ => SiteForm::Other,
         };
@@ -871,6 +884,24 @@ mod tests {
                 SiteForm::Type,
             ]
         );
+    }
+
+    #[test]
+    fn should_place_only_the_last_name_of_a_single_type_import_when_imports_are_read() {
+        // given: a type's, with comments; a static one's; two on demand; a module's; a package's
+        // name, a qualified name in a body
+        let text = "package dee.Tee; import a. /* x */ Bee // y\n; import static a.Bee.cee; \
+                    import a.Eff.*; import static a.Gee.*; import module a.Aitch; \
+                    class A { int f() { return a.Jay; } }";
+        // when
+        let found = ["Bee", "cee", "Eff", "Gee", "Aitch", "Tee", "Jay"].map(|name| {
+            let facts = facts(text, name, 0).unwrap();
+            (facts.form == SiteForm::Import).then_some(facts.around)
+        });
+        // then
+        let mut want = vec![None; 7];
+        want[0] = Some(vec![Around::Unit]);
+        assert_eq!(found.to_vec(), want);
     }
 
     #[test]

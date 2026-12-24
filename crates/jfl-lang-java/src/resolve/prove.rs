@@ -32,12 +32,15 @@
 //! - `new T(…)` without a class body: `T` proved as above, a class (not a record or enum) whose
 //!   file does not use Lombok, then its one constructor applicable by arity (or the implicit one
 //!   when it declares none).
+//! - The last name of a single-type import (7.5.1): the one type of the view by the qualified name;
+//!   none when the view has two. That the view's is the one compiled against is a premise
+//!   ([`crate::denoted`]).
 //!
 //! Pinned by: `jfl-composition`'s `tests/definitions/main.rs` (each construct, and every site of the
 //! fixture projects and the generated corpus against javac's recorded bindings) and
 //! `prove::tests` (each frame shape refused).
 
-use jfl_domain::{ByteRange, DeclId, DeclKind, RefShape, ReferenceSite};
+use jfl_domain::{ByteRange, DeclId, DeclKind, Import, RefShape, ReferenceSite, last_segment};
 
 use jfl_application::queries::snapshot::{Hit, Outcome};
 use jfl_application::scope_facts::java::{Around, JavaSiteSyntax, SiteForm};
@@ -62,11 +65,13 @@ pub(crate) enum Construct {
     TypeInHeader,
     /// `new T(…)` without a class body, in a method's or constructor's body.
     NewInBody,
+    /// The last name of a single-type import.
+    ImportedType,
 }
 
 /// What a site's form and its innermost frame make of it, with the summary's shape it must have:
 /// the allowlist. Anything not listed is not proved.
-const ALLOWLIST: [(SiteForm, Frame, RefShape, Construct); 12] = [
+const ALLOWLIST: [(SiteForm, Frame, RefShape, Construct); 13] = [
     (
         SiteForm::Name,
         Frame::Body,
@@ -139,6 +144,12 @@ const ALLOWLIST: [(SiteForm, Frame, RefShape, Construct); 12] = [
         RefShape::New,
         Construct::NewInBody,
     ),
+    (
+        SiteForm::Import,
+        Frame::Unit,
+        RefShape::QualifiedName,
+        Construct::ImportedType,
+    ),
 ];
 
 /// The innermost frame around a site that is not code.
@@ -152,6 +163,8 @@ enum Frame {
     FieldHeader,
     /// A type's header.
     TypeHeader,
+    /// None: the site is an import.
+    Unit,
 }
 
 /// A proved site's construct and the types whose scopes it is resolved in, innermost first.
@@ -211,6 +224,12 @@ impl Resolver<'_, '_> {
                 }
                 exact(self.constructors(owner, arity))
             }
+            Construct::ImportedType => {
+                let import = summary.imports().iter().find(|i| {
+                    i.range.start() <= site.range.start() && site.range.end() <= i.range.end()
+                })?;
+                self.imported_type(file, import, name)
+            }
         };
         // A lookup cut by the deadline or the budget answered "outside" somewhere: no proof.
         hit.filter(|_| !self.cut())
@@ -226,6 +245,7 @@ impl Resolver<'_, '_> {
             Around::CallableHeader(name) => (Frame::CallableHeader, Some(name), None),
             Around::FieldHeader => (Frame::FieldHeader, None, None),
             Around::TypeHeader(name) => (Frame::TypeHeader, None, Some(name)),
+            Around::Unit => (Frame::Unit, None, None),
             _ => return None,
         };
         let construct = ALLOWLIST
@@ -233,7 +253,7 @@ impl Resolver<'_, '_> {
             .find(|(form, f, shape, _)| *form == syntax.form && *f == frame && *shape == site.shape)
             .map(|&(_, _, _, construct)| construct)?;
         let mut types = Vec::new();
-        let mut unit = false;
+        let mut unit = frame == Frame::Unit;
         for around in frames {
             match around {
                 Around::TypeBody(name) if !unit => types.push(self.declared_at(file, name, true)?),
@@ -263,7 +283,7 @@ impl Resolver<'_, '_> {
             if parent(owner) != types.first().copied() {
                 return None;
             }
-        } else if types.is_empty() {
+        } else if types.is_empty() && frame != Frame::Unit {
             return None;
         }
         Some(Placed { construct, types })
@@ -353,13 +373,18 @@ impl Resolver<'_, '_> {
         if !own.is_empty() {
             return None;
         }
-        let import = summary.imports().iter().find(|i| {
-            !i.is_static
-                && !i.on_demand
-                && !i.module
-                && summary.str(i.name).rsplit('.').next() == Some(name)
-        })?;
-        match self.types_qualified(summary.str(import.name)).as_slice() {
+        let mut imports = summary.imports().iter();
+        imports.find_map(|import| self.imported_type(file, import, name))
+    }
+
+    /// The type `name` that `import` of `file` imports, if it is a single-type import of it: the one
+    /// type of the view by the qualified name (JLS 7.5.1). Two may be of source sets that never meet.
+    fn imported_type(&self, file: u32, import: &Import, name: &str) -> Option<Hit> {
+        let written = self.file(file)?.summary.str(import.name);
+        if import.is_static || import.on_demand || import.module || last_segment(written) != name {
+            return None;
+        }
+        match self.types_qualified(written).as_slice() {
             [one] => Some(*one),
             _ => None,
         }

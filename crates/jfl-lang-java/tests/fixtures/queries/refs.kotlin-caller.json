@@ -52,7 +52,7 @@
         12
       ],
       "reason": "name_and_arity",
-      "why": "matched by name and arity (not proved)"
+      "why": "matched by name (not proved)"
     },
     {
       "uri": "file:///w/m/src/main/java/com/acme/refs/Tally.java",
@@ -63,7 +63,7 @@
         17
       ],
       "reason": "name_and_arity",
-      "why": "matched by name and arity (not proved)"
+      "why": "matched by name (not proved)"
     },
     {
       "uri": "file:///w/m/src/main/java/com/acme/refs/Tally.java",
@@ -74,7 +74,7 @@
         16
       ],
       "reason": "name_and_arity",
-      "why": "matched by name and arity (not proved)"
+      "why": "matched by name (not proved)"
     },
     {
       "uri": "file:///w/m/src/main/kotlin/com/acme/refs/Ledger.kt",

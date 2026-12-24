@@ -65,8 +65,9 @@ fn provable(site: &ReferenceSite, text: &str) -> bool {
         | RefShape::Annotation
         | RefShape::New => true,
         RefShape::QualifiedName | RefShape::QualifiedCall => {
-            usize::try_from(site.range.start().get())
-                .is_ok_and(|start| scan::before(text, start) == scan::Before::This)
+            usize::try_from(site.range.start().get()).is_ok_and(|start| {
+                scan::before(text, start) == scan::Before::This || scan::in_import(text, start)
+            })
         }
         RefShape::MethodRef => false,
     }

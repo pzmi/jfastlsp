@@ -1,0 +1,34 @@
+# javac-bindings 1: javac's binding of every name in the project; written by `just javac-bindings`, never by hand
+file	a/Coin.java	e782047280d9653c
+site	a/Coin.java	8	9	package	a
+site	a/Coin.java	126	130	local	PARAMETER	seed
+file	b/Imports.java	2d9a1c6aaa81602
+site	b/Imports.java	8	9	package	b
+site	b/Imports.java	19	20	package	a
+site	b/Imports.java	21	25	decl	CLASS	Coin	a/Coin.java	12	176
+site	b/Imports.java	50	51	package	a
+site	b/Imports.java	52	56	decl	CLASS	Coin	a/Coin.java	12	176
+site	b/Imports.java	96	97	package	a
+site	b/Imports.java	100	104	decl	CLASS	Coin	a/Coin.java	12	176
+site	b/Imports.java	107	111	decl	CLASS	Side	a/Coin.java	147	174
+site	b/Imports.java	136	140	package	java
+site	b/Imports.java	141	145	package	java.util
+site	b/Imports.java	146	150	outside	INTERFACE	java.util.List
+site	b/Imports.java	195	199	package	java
+site	b/Imports.java	200	204	package	java.util
+site	b/Imports.java	205	215	package	java.util.concurrent
+site	b/Imports.java	269	270	package	a
+site	b/Imports.java	271	275	decl	CLASS	Coin	a/Coin.java	12	176
+site	b/Imports.java	369	373	decl	CLASS	Coin	a/Coin.java	12	176
+site	b/Imports.java	384	388	decl	CLASS	Side	a/Coin.java	147	174
+site	b/Imports.java	399	403	outside	INTERFACE	java.util.List
+site	b/Imports.java	404	408	decl	CLASS	Coin	a/Coin.java	12	176
+site	b/Imports.java	435	439	decl	METHOD	flip	a/Coin.java	76	141
+file	d/Coin.java	58667b1b89d235b4
+site	d/Coin.java	8	9	package	d
+file	d/OnDemandInside.java	d02543af95316473
+site	d/OnDemandInside.java	8	9	package	d
+site	d/OnDemandInside.java	19	20	package	a
+site	d/OnDemandInside.java	21	25	decl	CLASS	Coin	a/Coin.java	12	176
+site	d/OnDemandInside.java	146	150	decl	CLASS	Coin	d/Coin.java	12	50
+site	d/OnDemandInside.java	240	244	decl	CLASS	Side	a/Coin.java	147	174

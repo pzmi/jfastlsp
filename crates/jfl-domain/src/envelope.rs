@@ -817,7 +817,8 @@ pub enum Reason {
     /// The owner type is proved but not the overload: every overload is listed (bounded
     /// ambiguity).
     OverloadNotProved,
-    /// Matched by simple name and arity only.
+    /// Matched by simple name only, and a call by its number of arguments too: in words "matched by name",
+    /// since a field or a type has no arity.
     NameAndArity,
     /// A method reference (a method named as a value, not called: Java's `Foo::bar`), matched by
     /// name whatever the arity.
@@ -845,7 +846,7 @@ impl Reason {
         match self {
             Self::ReceiverTypeUnknown => "receiver type unknown",
             Self::OverloadNotProved => "overload not proved",
-            Self::NameAndArity => "matched by name and arity",
+            Self::NameAndArity => "matched by name",
             Self::MethodReference => "method reference, matched by name",
             Self::ImportUnresolved => "import unresolved",
             Self::GeneratedMember => "member may be generated",

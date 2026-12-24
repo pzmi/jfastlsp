@@ -30,7 +30,7 @@
         18
       ],
       "reason": "name_and_arity",
-      "why": "matched by name and arity (not proved)"
+      "why": "matched by name (not proved)"
     },
     {
       "uri": "file:///w/m/src/main/java/com/acme/money/Money.java",
