@@ -45,6 +45,7 @@ pub mod shared_index;
 pub mod shared_summaries;
 pub mod source_tree;
 pub mod summary_store;
+mod supertypes;
 pub mod syntax_indexer;
 pub mod view_service;
 pub mod views;

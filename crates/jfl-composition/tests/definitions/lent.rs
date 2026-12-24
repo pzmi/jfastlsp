@@ -942,9 +942,60 @@ fn should_miss_nothing_when_only_the_search_for_uses_without_a_name_runs_out_of_
 }
 
 /// Each case: what it shows, the whole view, the method's file and text, and how many files of other
-/// languages may lend it. No such file writes the method's name. In a chain only the first type of
+/// languages may lend it. No such file writes the method's name. What may be a supertype's place in a
+/// file is told from what is before the name (IDX-54). In a chain only the first type of
 /// another language names a Java type that the view knows to be below the method's.
 const OTHER_LANGUAGES: &[(&str, &str, &str, &str, u32)] = &[
+    // javac and Groovy 2.5 read an escape before they look for comments. The first three print `run` through jte 3.2.1
+    // with javac 21, the last two through groovyc 2.5.23; the one with more than one `u` is JLS 3.3's.
+    (
+        "a jte class behind a comment whose end is an escape",
+        "=== a/Base.java\npackage a;\npublic class Base { public void run() {} }\n\
+         === t/T.jte\n@import a.Base\n!{class K extends /* c \\u002a/ Base implements Runnable {} new Thread(new K()).start();}\n",
+        "a/Base.java",
+        "run",
+        1,
+    ),
+    (
+        "a jte class behind a comment whose first slash is an escape",
+        "=== a/Base.java\npackage a;\npublic class Base { public void run() {} }\n\
+         === t/T.jte\n@import a.Base\n!{class K extends \\u002f/ comment\nBase implements Runnable {} new Thread(new K()).start();}\n",
+        "a/Base.java",
+        "run",
+        1,
+    ),
+    (
+        "a jte class behind a comment whose second slash is an escape",
+        "=== a/Base.java\npackage a;\npublic class Base { public void run() {} }\n\
+         === t/T.jte\n@import a.Base\n!{class K extends /\\u002f comment\nBase implements Runnable {} new Thread(new K()).start();}\n",
+        "a/Base.java",
+        "run",
+        1,
+    ),
+    (
+        "a jte class behind a comment and an escape with more than one u",
+        "=== a/Base.java\npackage a;\npublic class Base { public void run() {} }\n\
+         === t/T.jte\n@import a.Base\n!{class K extends /* c \\uu002a/ Base implements Runnable {} new Thread(new K()).start();}\n",
+        "a/Base.java",
+        "run",
+        1,
+    ),
+    (
+        "a Groovy class behind a comment whose end is an escape",
+        "=== a/Base.java\npackage a;\npublic class Base { public void run() {} }\n\
+         === g/K.groovy\nclass K extends /* c \\u002a/ a.Base implements Runnable {}\n",
+        "a/Base.java",
+        "run",
+        1,
+    ),
+    (
+        "a Groovy class behind a comment whose slash is an escape",
+        "=== a/Base.java\npackage a;\npublic class Base { public void run() {} }\n\
+         === g/K.groovy\nclass K extends \\u002f/ comment\na.Base implements Runnable {}\n",
+        "a/Base.java",
+        "run",
+        1,
+    ),
     (
         "a Kotlin class",
         "=== a/Base.java\npackage a;\npublic class Base { public void run() {} }\n\
@@ -1142,9 +1193,36 @@ const OTHER_LANGUAGES: &[(&str, &str, &str, &str, u32)] = &[
         0,
     ),
     (
+        "an object, its supertype behind a comment and an annotation, and quoted",
+        "=== a/Base.java\npackage a;\npublic class Base { public void run() {} }\n\
+         === k/K.kt\npackage k\n@Target(AnnotationTarget.TYPE) annotation class Mark(val s: String)\n\
+         val k: Runnable = object : // first\n    @Mark(\"x\") a.`Base`(), Runnable {}\n",
+        "a/Base.java",
+        "run",
+        1,
+    ),
+    (
+        "a Kotlin and a Groovy file and a template that only use the type",
+        "=== a/Base.java\npackage a;\npublic class Base { public void run() {} }\n\
+         === k/K.kt\npackage k\nimport a.Base\n/** A [Base]. */\nfun f(b: Base) { val c: Base = b; println(Base()); println(c as Base) }\n\
+         === g/G.groovy\npackage g\nimport a.Base\nclass G { final Base b; Base f(Base c) { return Base.cast(c) } }\n\
+         === t/T.jte\n@import a.Base\n${((Base) b).toString()}\n",
+        "a/Base.java",
+        "run",
+        0,
+    ),
+    (
+        "a Scala file that only uses it, not told from one that extends it",
+        "=== a/Base.java\npackage a;\npublic class Base { public void run() {} }\n\
+         === s/S.scala\npackage s\nclass S { def f(b: a.Base) = b }\n",
+        "a/Base.java",
+        "run",
+        1,
+    ),
+    (
         "a final class",
         "=== a/Base.java\npackage a;\npublic final class Base { public void run() {} }\n\
-         === k/K.kt\npackage k\nval base = a.Base()\n",
+         === k/K.kt\npackage k\nval bases = listOf(1, a.Base())\n",
         "a/Base.java",
         "run",
         0,
@@ -1155,7 +1233,7 @@ const OTHER_LANGUAGES: &[(&str, &str, &str, &str, u32)] = &[
          === b/Last.java\npackage b;\npublic final class Last implements a.Named {}\n\
          === b/One.java\npackage b;\npublic enum One implements a.Named { A }\n\
          === b/Two.java\npackage b;\npublic record Two(int x) implements a.Named {}\n\
-         === k/K.kt\npackage k\nfun f(l: b.Last, o: b.One, t: b.Two) {}\n",
+         === k/K.kt\npackage k\nval all = listOf(1, b.Last(), b.One.A, b.Two(1))\n",
         "a/Named.java",
         "run",
         0,
@@ -1210,11 +1288,23 @@ fn should_count_a_file_of_another_language_when_its_class_may_lend_to_an_interfa
     // given: a Java class that implements `Shape.area` by what it inherits from a class of another language,
     // directly, below a Java class, or as a local class; that file writes neither `Shape` nor the Java class
     const SHAPE: &str = "=== a/Shape.java\npackage a;\npublic interface Shape { double area(); }\n";
-    const LENDER: &str = "=== g/Big.groovy\npackage g\nclass Big { double area() { 1 } }\n";
+    const LENDER: &str = "=== g/All.groovy\npackage g\nclass Big { double area() { 1 } }\n\
+                          === k/All.kt\npackage k\n/** A class. */\nopen class Large { fun area() = 1.0 }\n";
     let cases = [
         (
             "directly",
             "=== b/S.java\npackage b;\nclass S extends g.Big implements a.Shape {}\n",
+            false,
+        ),
+        (
+            "with an escape before its name (Groovy 2.5)",
+            "=== g/Escaped.groovy\npackage g\nclass /* c \\u002a/ Hidden { double area() { 1 } }\n\
+             === b/S.java\npackage b;\nclass S extends g.Hidden implements a.Shape {}\n",
+            false,
+        ),
+        (
+            "from Kotlin",
+            "=== b/S.java\npackage b;\nclass S extends k.Large implements a.Shape {}\n",
             false,
         ),
         (
@@ -1277,8 +1367,6 @@ fn should_count_a_file_of_another_language_when_its_class_may_lend_to_an_interfa
     }
 }
 
-/// Each was compiled and run (groovyc 3.0.24, 5.0.8 and 5.1.3): the thread runs the method of `Base`, whose
-/// name and class the Groovy file does not write.
 /// The base class of a script may be named only in the compiler's configuration. Groovy takes only a subclass
 /// of `groovy.lang.Script`, which is outside the view, so each of its methods may be lent unseen already.
 #[test]
@@ -1298,6 +1386,8 @@ fn should_not_be_complete_when_the_target_is_in_a_class_configured_as_the_base_o
     }
 }
 
+/// Each was compiled and run (groovyc 3.0.24, 5.0.8 and 5.1.3): the thread runs the method of `Base`, whose
+/// name and class the Groovy file does not write.
 #[test]
 fn should_count_a_groovy_file_when_it_may_put_an_interface_on_an_object() {
     const FAC: &str = "=== a/Fac.java\npackage a;\npublic class Fac { public static Object make() { return new Base(); } }\n";

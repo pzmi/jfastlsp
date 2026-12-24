@@ -30,13 +30,18 @@ use std::collections::HashMap;
 use jfl_domain::{ByteOffset, ByteRange, DeclKind, Digest, KeyHasher, SyntaxInputs, SyntaxKey};
 
 use crate::languages::Reading;
+use crate::supertypes::Header;
 use crate::syntax_indexer::{MAX_SOURCE_BYTES, strip_bom};
 
 /// The version of what [`read_names`] makes of the same bytes, an input of [`names_key`].
-const NAMES_VERSION: u32 = 3;
+const NAMES_VERSION: u32 = 4;
 
 /// The bit of a name's count that says one of its places gives it another name ([`Renames`]).
 const RENAMED: u32 = 1 << 31;
+
+/// The bit that says one of its places may be in a type's header, for a supertype or for the type's own name
+/// ([`Header`]): a file that declares `Mid` gives a Java class below it `Mid`'s methods.
+const HEADER: u32 = 1 << 30;
 
 /// Whether a file could name a target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -78,7 +83,7 @@ pub struct OtherNames {
     text: Box<str>,
     /// Where each name ends in `text`.
     ends: Box<[u32]>,
-    /// How many places hold each name, and [`RENAMED`].
+    /// How many places hold each name, with [`RENAMED`] and [`HEADER`].
     counts: Box<[u32]>,
 }
 
@@ -418,11 +423,20 @@ pub fn read_names(reading: Reading, bytes: &[u8]) -> OtherNames {
     if hides(reading, text) {
         return OtherNames::hidden(reading);
     }
-    let mut names: Vec<(Cow<'_, str>, bool)> = Vec::new();
+    let mut names: Vec<(Cow<'_, str>, u32)> = Vec::new();
+    let header = Header::new(reading, text);
+    let mut delegates = false;
     let mut renames = Renames::new(reading, text);
     each_name(reading, text, |at, name| {
-        let renamed = renames.after(at.saturating_add(name.len()));
-        names.push((name, renamed));
+        delegates |= name == "by" && header.may_delegate(at);
+        let mut bits = 0;
+        if renames.after(at.saturating_add(name.len())) {
+            bits |= RENAMED | HEADER;
+        }
+        if header.may_name(at) || header.may_declare(at, &name) {
+            bits |= HEADER;
+        }
+        names.push((name, bits));
     });
     names.sort_unstable_by(|(a, _), (b, _)| order(a, b));
     let mut kept = String::new();
@@ -438,8 +452,7 @@ pub fn read_names(reading: Reading, bytes: &[u8]) -> OtherNames {
         };
         ends.push(end);
         // No file has that many: `MAX_SOURCE_BYTES`.
-        let renamed = same.iter().any(|(_, renamed)| *renamed);
-        counts.push(count | if renamed { RENAMED } else { 0 });
+        counts.push(same.iter().fold(count, |sum, (_, bits)| sum | bits));
     }
     let mut names = OtherNames {
         reading,
@@ -456,6 +469,12 @@ pub fn read_names(reading: Reading, bytes: &[u8]) -> OtherNames {
         && (text.contains('*') || text.contains("&#"));
     names.uses_any = generators(reading).iter().any(|word| names.has(word))
         || (reading == Reading::Gsp && GRAILS_GENERATORS.iter().any(|word| names.has(word)));
+    // Another name for a type, or members generated from one, need no header that names it.
+    if names.may_alias() || names.uses_any || delegates {
+        for count in &mut names.counts {
+            *count |= HEADER;
+        }
+    }
     names.forwards = matches!(reading, Reading::Groovy | Reading::Gsp)
         && FORWARDERS.iter().any(|word| names.has(word));
     names
@@ -974,7 +993,9 @@ impl OtherNames {
         self.found(&Forms::of(self.reading, target))
             .into_iter()
             .filter_map(|at| self.counts.get(at))
-            .fold(0, |sum, count| sum.saturating_add(count & !RENAMED))
+            .fold(0, |sum, count| {
+                sum.saturating_add(count & !(RENAMED | HEADER))
+            })
     }
 
     /// Whether the file could name `target`.
@@ -1023,8 +1044,10 @@ impl OtherNames {
         }
     }
 
-    /// Whether the file could name one of `types`, as [`Self::mention`] says of each: the file is read once,
-    /// however many there are.
+    /// Whether the file could name one of `types` where it may declare it or have it for a supertype ([`Header`]), and otherwise as
+    /// [`Self::mention`] says of each: the file is read once, however many there are.
+    ///
+    /// A name at the end of a run that starts with a digit counts wherever it is.
     ///
     /// Pinned by: `other_names::tests::should_say_of_many_types_what_it_says_of_each_when_a_file_is_asked_once`.
     #[must_use]
@@ -1046,15 +1069,19 @@ impl OtherNames {
         if self.numbers().any(ends_with_one) {
             return true;
         }
+        let in_header = |at: usize| self.counts.get(at).is_some_and(|count| count & HEADER != 0);
         // The side that has fewer is gone through, the other searched.
         if self.ends.len() < types.names.len() {
             return (0..self.ends.len())
+                .filter(|at| in_header(*at))
                 .filter_map(|at| self.name(at))
                 .any(|name| types.has(name, reading));
         }
         types.names.iter().any(|&(name, open)| {
-            (open || reading.reaches_private())
-                && self.name(self.first_not(|n| order(n, name).is_lt())) == Some(name)
+            (open || reading.reaches_private()) && {
+                let at = self.first_not(|n| order(n, name).is_lt());
+                self.name(at) == Some(name) && in_header(at)
+            }
         })
     }
 
@@ -1131,12 +1158,16 @@ mod tests {
             "a b c dim e f g h i",
             "DDim",
             "\\u0061",
+            "a, Dim b In",
         ];
         for reading in all {
             for text in texts {
                 let file = names(reading, text);
                 for mask in 0..1_u32 << shapes.len() {
                     for private in [0, u32::MAX, 0b101_0101] {
+                        // but for a language that tells a supertype's place, where only `, Dim` is one
+                        let told =
+                            matches!(reading, Reading::Kotlin | Reading::Groovy | Reading::Jte);
                         let types: Vec<(&str, bool)> = (0..)
                             .zip(shapes)
                             .filter(|(i, _)| mask >> i & 1 == 1)
@@ -1147,6 +1178,12 @@ mod tests {
                         // then
                         let each = types.iter().any(|&(name, private)| {
                             let kind = DeclKind::Class;
+                            let plain = !name.is_empty() && name.bytes().all(is_name_byte);
+                            if told && !file.is_hidden() && plain && !text.starts_with('0') {
+                                return name == "Dim"
+                                    && !(private && !reading.reaches_private())
+                                    && text.contains(", Dim");
+                            }
                             file.mention(&NamedTarget {
                                 name,
                                 kind,
@@ -1157,6 +1194,41 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn should_take_every_name_for_a_supertype_when_the_file_may_give_a_class_one_elsewhere() {
+        // given: each names `Dim` where no supertype is; what comes after lets it be one all the same
+        for (reading, text, more) in [
+            (
+                Reading::Kotlin,
+                "val d = Dim()",
+                "\ntypealias T = (List<Dim>)",
+            ),
+            (Reading::Kotlin, "import a.Dim", " as D\nclass K : D()"),
+            (
+                Reading::Kotlin,
+                "fun f(d: Dim) = d",
+                "\nclass K(d: Runnable) : Runnable by d",
+            ),
+            (
+                Reading::Groovy,
+                "f(Dim)",
+                "\nimport groovy.transform.BaseScript",
+            ),
+            (
+                Reading::Groovy,
+                "import a.Dim",
+                " as D\nclass K extends D {}",
+            ),
+        ] {
+            let types = TypeNames::new([("Dim", false)]);
+            // when
+            let [plain, given] = [text.to_owned(), format!("{text}{more}")]
+                .map(|text| names(reading, &text).mention_any(&types));
+            // then
+            assert_eq!([plain, given], [false, true], "{text}{more}");
         }
     }
 
@@ -1299,7 +1371,10 @@ mod tests {
         // given: texts of half a megabyte, where a walk from each name to the end of what follows it
         // would read tens of thousands of times as much
         let fill = |unit: &str| unit.repeat((1 << 19) / unit.len());
-        for unit in ["a/*", "//a\n", "a//", "a/**/", "/*a*/\n", "a\\\n", "a `"] {
+        for unit in [
+            "a/*", "//a\n", "a//", "a/**/", "/*a*/\n", "a\\\n", "a `", "a.", "a\n.", "a\r", "a\r.",
+            "a:", "a ",
+        ] {
             // when: quadratic, this does not end within the test's time
             let names = names(Reading::Kotlin, &fill(unit));
             // then

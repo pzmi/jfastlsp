@@ -2164,7 +2164,7 @@ fn should_say_implicit_uses_when_a_record_pattern_may_call_the_accessor() {
 /// (plan §1.4), so its call is `possible` by the name it holds (IDX-34).
 const KOTLIN_CALLER: (&str, &[u8]) = (
     "m/src/main/kotlin/com/acme/refs/Ledger.kt",
-    b"package com.acme.refs\n\nfun record(t: Tally) {\n    t.post(7)\n}\n\nfun show(m: com.acme.money.Money) = m.cents()\n",
+    b"package com.acme.refs\n\nfun record(t: Tally) {\n    t.post(7)\n}\n\nfun show(m: com.acme.money.Money) = m.cents()\n\nclass Daybook : Tally()\n",
 );
 
 /// The same file saved in another encoding: its names are not read, so it may use any target.
@@ -2193,8 +2193,8 @@ fn should_list_the_call_of_a_kotlin_file_when_it_names_the_target() {
     let mut service = world.service();
     let tally = ask(&mut service, "refs/Tally.java");
     let unread = refs(&service, &tally, at).unwrap();
-    // then: the same sites and the Kotlin call; the file names the method's class, which a class of its
-    // own might extend, so it is counted too (IDX-55)
+    // then: the same sites and the Kotlin call; a class of the file extends the method's, and might lend it,
+    // so the file is counted too (IDX-55)
     let mut want = all_places(&before);
     want.push(place("Ledger.kt", 3));
     want.sort();

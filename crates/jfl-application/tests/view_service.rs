@@ -2420,10 +2420,10 @@ fn should_count_other_language_files_again_when_one_is_created_or_removed() {
     let a = jfl_domain::RelPath::new("A.java").unwrap();
 
     // when: a Kotlin file created, edited, then removed
-    world.tree.write("m/src/L.kt", b"fun f() {}").unwrap();
+    world.tree.write("m/src/L.kt", b"class K : f()").unwrap();
     let created = ask(&mut service, "/w/m/A.java");
     service.finish(created.id).unwrap();
-    world.tree.write("m/src/L.kt", b"fun g() {}").unwrap();
+    world.tree.write("m/src/L.kt", b"class K : g()").unwrap();
     let edited = ask(&mut service, "/w/m/A.java");
     service.finish(edited.id).unwrap();
     world.tree.remove("m/src/L.kt").unwrap();
@@ -2441,8 +2441,7 @@ fn should_count_other_language_files_again_when_one_is_created_or_removed() {
     assert_eq!(removed.other_sources().seen_from(&a), 0);
 }
 
-/// How many files of other languages of the answer's generation could name the method `name` of
-/// `A.java`.
+/// How many files of other languages of the answer's generation may have the type `name` for a supertype.
 #[cfg(test)]
 fn naming(answer: &Answer, name: &str) -> u32 {
     let types = jfl_application::TypeNames::new([(name, false)]);
@@ -2452,11 +2451,11 @@ fn naming(answer: &Answer, name: &str) -> u32 {
 
 #[test]
 fn should_count_an_unread_file_of_another_language_when_the_open_defers_it() {
-    // given: a Kotlin file that names `g` alone, in a view whose open reads one directory; then the
+    // given: a Kotlin file whose class has `g` alone above it, in a view whose open reads one directory; then the
     // same view in a service started again over the same store
     let files: [(&str, &[u8]); 3] = [
         ("A.java", b"class A {}"),
-        ("k/K.kt", b"fun g() {}"),
+        ("k/K.kt", b"class K : g()"),
         ("k/B.java", b"class B {}"),
     ];
     let world = World::new(&files);
@@ -2520,7 +2519,7 @@ fn should_count_a_file_of_another_language_for_every_target_when_it_cannot_be_re
         ("K.kt", b"caf\xE9"),
         ("L.kt", &large),
         ("C.kt", &cut),
-        ("M.kt", b"fun g() {}"),
+        ("M.kt", b"class K : g()"),
     ]);
     let mut service = world.service();
     // when
@@ -2536,7 +2535,7 @@ fn should_see_an_edit_of_a_tracked_file_of_another_language_when_no_event_tells_
     let world = World::new(&[
         ("A.java", b"class A {}"),
         (".gitignore", b"gen/\n"),
-        ("gen/K.kt", b"fun f() {}"),
+        ("gen/K.kt", b"class K : f()"),
     ]);
     let mut service = world.service();
     let first = ask(&mut service, "/w/m/A.java");
@@ -2544,7 +2543,7 @@ fn should_see_an_edit_of_a_tracked_file_of_another_language_when_no_event_tells_
     // when
     world
         .tree
-        .write_unheard("m/gen/K.kt", b"fun g() {}")
+        .write_unheard("m/gen/K.kt", b"class K : g()")
         .unwrap();
     let after = ask(&mut service, "/w/m/A.java");
     // then

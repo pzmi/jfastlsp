@@ -485,9 +485,9 @@ fn should_stay_complete_when_no_file_of_another_language_could_use_the_target() 
     // then
     assert!(foo.complete(), "{:?}", foo.incomplete_because());
     assert!(size.complete(), "{:?}", size.incomplete_because());
-    // but where a class of theirs may extend the bean, each file that names it is counted: the Kotlin,
-    // the Groovy, the Scala and the Xtend one
-    assert_eq!(counted(&open), 4);
+    // but where a class of theirs may extend the bean, a file that names it is counted, unless what is before
+    // the name shows that none does: so the Scala and the Xtend one, not the Kotlin and the Groovy one
+    assert_eq!(counted(&open), 2);
     // and every file that does use one is listed: all but the Groovy one and the build script
     assert!(url.complete(), "{:?}", url.incomplete_because());
     assert_eq!(

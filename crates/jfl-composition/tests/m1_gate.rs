@@ -853,7 +853,7 @@ fn should_answer_each_golden_or_its_pinned_proof_when_its_query_is_asked_through
         if beside_kotlin(&name) {
             let caller = root.join("src/main/kotlin/com/acme/refs/Ledger.kt");
             std::fs::create_dir_all(caller.parent().unwrap()).unwrap();
-            let text = "package com.acme.refs\n\nfun record(t: Tally) {\n    t.post(7)\n}\n\nfun show(m: com.acme.money.Money) = m.cents()\n";
+            let text = "package com.acme.refs\n\nfun record(t: Tally) {\n    t.post(7)\n}\n\nfun show(m: com.acme.money.Money) = m.cents()\n\nclass Daybook : Tally()\n";
             std::fs::write(caller, text).unwrap();
         }
         let text = String::from_utf8(bytes)

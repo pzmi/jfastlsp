@@ -5219,7 +5219,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [x] (owner) the lower pin accepted: the owner, 2026-12-24, under the rule of `doc/bench/README.md`, "When `precision` is red", item 2, which this commit writes down
 - **Many heirs beside many files** (the review): each file was asked once for each heir and no deadline was read. A file is now asked once for all, and the deadline is read before each: 8,000 heirs beside 400 small files
   took 168 ms and take 1.1 ms; 1,000 beside 100 files of 600 numbers each 525 ms and 18 ms (release build, the function alone, in the sandbox). A deadline that passes there says so and keeps the list.
-- **Left:** it is blunt: a file that only uses the type counts as well. IDX-54.
+- **Left:** it is blunt: a file that only uses the type counts as well. IDX-54 has narrowed it.
 - **Impact:** the completeness of references and hover for methods, beside other JVM languages.
 
 #### IDX-54: A narrower rule for a method lent by another JVM language
@@ -5227,17 +5227,29 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Cites:** plan §1.4, §2.1; ADR 0014; IDX-34, IDX-55.
 - **Why:** IDX-55 withholds `complete` for every file that names the method's type or one below it, and most only use it. Counting the files that name the type itself, without the types
   below it, took small from 331 to 313 complete answers of 400, more than all of IDX-53 did.
-- **Candidate:** read more: whether the name stands in a class's header, by each language's syntax, with every doubt counted (a `typealias`, a renaming import, an anonymous
-  `object : Base(), Runnable`).
-- **The review's form of it** (IDX-55, 2026-12-24): one more bit for each name, as `RENAMED` is kept: some place of it could be a supertype. Kotlin: after `:` or `,`, before `as`, or after `=` in a file with `typealias`. Groovy
-  and Scala: after `extends`, `implements`, `with`, `new` or `,`, or before `as` or `=>`; Scala also in a file with `type`. A comment before the name is a doubt, and every doubt counts. Its rough count of (file, Java type
-  name) pairs that stay: 21 % on small (584 of 2,719), 17 % on spring-framework, 29 % on elasticsearch. That is no share of answers yet.
-- **Done in IDX-55:** the other rule the review found, that Kotlin and Groovy lend no method that is not `public`. It gave 0.24 points on small. Open: the same for Scala.
+- **The rule:** each name has one more bit, as `RENAMED` is kept: a place of it may be in a class's header, a supertype's or the class's own (`supertypes.rs`). **Doubt is a yes:** a place is ruled out only when what stands before it is on a list of what no supertype
+  follows, in Kotlin, Groovy and a `.jte` template. Every place of the other languages counts, Scala's too. It reads back at most 1,024 bytes, 16 qualifiers and 16 comments; further is a doubt.
+- **What a sketch got wrong**, found by asking each language's own parser about generated texts: `` class `(a` : Base() ``, `@[Ann] Base()`, `: (Base)`, `: suspend a.Base` in Kotlin, and `1new Base() {}` in Groovy. Each is a
+  case of `supertypes::tests`. **Not told apart**, so counted: `fun f(): Base` from `class K(): Base`.
+- **What the parsers could not show, the random programs did:** with a bit for supertypes alone 9 implementations answers of 24,000 programs were wrong. `class S extends g.Big implements Shape {}` in Java gets `Shape`'s method from
+  Groovy's `Big`, whose file has `Big` only where it declares it. So a type's own declaration is in the bit.
+- **Checked against the parsers** (2026-12-24, by a harness outside the repository, since it takes the compilers' jars): of generated texts that parse without an error, 122,704 of Kotlin (2.0.21), 12,502 of Groovy (3.0.24) and
+  37,130 of Java (21) have the name in a header, and none is missed; nor is one of the 430 supertypes in the 629 Kotlin files of the bench repositories. In Kotlin texts with a syntax error 114 of 256,486 are: a file refused by the version that builds it has no classes.
+- **What it gives** (`just precision small`): `references_complete` 84.17 to **85.33**, within 1 point of IDX-53's 86.09; no other figure moves. `just bench-complete small`: methods 329 to 332 of 400, as before IDX-55.
+- **What it costs** (`just bench jfl-instructions small`): `open` 0.7 % more instructions, for the look at what is before each name; nothing else moves by 0.1 %.
+- **Newer syntax is a premise** (plan §2.1). What Kotlin 2.1 to 2.3 adds that is known (`@all:Ann`, context parameters, `$$"…"`) puts nothing on the list before a supertype.
+- **Reviewed independently** (2026-12-24), with a second generator and more versions: Kotlin 2.0.21, 2.3.21 and 2.5.0; Groovy 2.5.23, 3.0.24, 4.0.28, 5.0.0, 5.1.3 and 6.0.2; javac 21; jte 3.2.1. No parser reads a header without an error that
+  the rule misses. **One wrong `complete` found and closed:** javac and Groovy 2.5 read an escape before they look for comments, so in `extends /* c \u002a/ Base` the comment's end was not seen. A Groovy or `.jte` file with a `\u` anywhere has no list
+  now: a pattern for the escapes of `/` and `*` would also have to know `\uu002a`.
+- **Left:** a return type, and Scala. `@param Base b` in a `.jte` file and `@param b: Base` in a `.kte` one still count, since `param` reads as an annotation: the commonest way a template names a type, so a possible gain. IDX-55's other rule, that Kotlin and Groovy lend no method that is not `public`, is also open for Scala.
 - **Also:** a type whose constructors are all `private` cannot be extended from another file, and is not told apart today.
 - **Reuse considered:** `OtherNames`, which could keep one more bit for each name, as it does for a rename.
 - **Accept:**
-  - [ ] every case of IDX-55's test stays withheld, each shape run with its language's compiler
-  - [ ] a file that only uses the type withholds nothing, and the share on small is within 1 point of IDX-53's
+  - [x] every case of IDX-55's test stays withheld, each shape run with its language's compiler: `crates/jfl-composition/tests/definitions/lent.rs::should_count_a_file_of_another_language_when_it_may_lend_the_method`, with one
+    more, whose supertype is behind a comment and an annotation, and quoted (kotlinc 2.0.21, run)
+  - [x] a file that only uses the type withholds nothing (the same test), and the share on small is within 1 point of IDX-53's (above)
+  - [x] each place and each doubt: `supertypes::tests`; a file that gives a type another name or has members generated: `other_names::tests::should_take_every_name_for_a_supertype_when_the_file_may_give_a_class_one_elsewhere`
+  - [x] random programs beside Groovy, as IDX-55's: 48,000 seeds, of which 13,407 give programs that compile; 4,271 methods lent, no wrong `complete`
 - **Impact:** the completeness of references and hover beside other JVM languages.
 
 #### IDX-48: Narrower rules for AspectJ files and for constructors beside Groovy

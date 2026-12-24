@@ -212,18 +212,21 @@ Every navigation query returns one envelope (ADR 0014):
   no such name is: an operator, a constructor beside Groovy, any target beside AspectJ, any member
   where the file holds a word that has the language's own compiler generate code over another
   class's members (Groovy's `@ListenerList`, Scala's `export`); for a method, any file that names
-  its type or a type below it that inherits it, since a class there may lend the method to another
-  supertype and never write it (`class K : Base(), Runnable`; IDX-55), except that Kotlin and Groovy lend no
+  its type or a type below it that inherits it **in a class's header** (below), since a class there
+  may lend the method to another supertype and never write it (`class K : Base(), Runnable`; IDX-55), except that Kotlin and Groovy lend no
   class's method that is not `public`; for a method, any Groovy file that may put an interface on an object at run
   time (`x as Runnable`, `asType`, `withTraits`, `ProxyGenerator`), which then calls the object's methods; a file that gives the target
   another name (an import with `as` or `=>`, a `typealias`) or calls a constructor by `super`,
   whose places are listed and are not all; and a file that cannot be read as names (not UTF-8, too
   large, unreadable, or with a character, an escape or markup not on the allowlist, per language,
   of those that leave a name as it is written). Implementations list no such place and **withdraw
-  `complete` for every file that names the type or one found below it**: it may declare a subtype,
+  `complete` for every file that names the type or one found below it in a class's header**: it may declare a subtype,
   whose own subtypes need not name the target; for an interface's method, one that names a type above
   one found, too, whose class may lend the method (IDX-55), its own file name among the names, since a Groovy script's
-  class has no other; references of the type give the places. The rule,
+  class has no other; references of the type give the places. **A class's header** (IDX-54) is told in Kotlin, Groovy and a `.jte` template from
+  what is before the name: `class` or a word like it, or anything that is not on a list of what no supertype follows (`(b: Base`, `val b: Base`,
+  `return Base`, `import a.Base`). So every doubt counts: a comment that may hide one, an annotation, a quoted name, any escape, a Groovy or `.jte` file with a `\u` in it, a file with a
+  `typealias`, with Kotlin's `by` in a class's header or with members generated. In the other languages every place counts. The rule,
   each line with the case that breaks a narrower one, is IDX-34's card (`doc/tasks.md`). Workspace
   symbols withdraw it when the view holds any; definitions and hover when any can see the
   request's file and the binding is not proved exact, and even a proved one when an AspectJ file
@@ -245,7 +248,8 @@ Every navigation query returns one envelope (ADR 0014):
   names no method (Kotlin's `by`); a Groovy script's base class that only the compiler's configuration names, in a view that holds the source of `groovy.lang.Script` itself; code that an annotation, macro or compiler plugin of another
   library generates (Grails' in a Groovy file, a Scala macro annotation, an Xtend active
   annotation of one's own), or that such a library runs by reflection; a file behind a symbolic
-  link, which is not read (as Java's); a lambda that implements an interface, unnamed in Java too;
+  link, which is not read (as Java's); a lambda that implements an interface, unnamed in Java too (Kotlin names it: `Shape { 1.0 }`);
+  a file that the compiler version which builds it refuses, which has no classes; a later version's syntax that puts something new before a supertype (checked with the parsers of Kotlin 2.0.21, 2.3.21 and 2.5.0, Groovy 2.5.23, 3.0.24, 4.0.28, 5.0.0, 5.1.3 and 6.0.2, and javac 21; `.jte` files run with jte 3.2.1);
   names in tag library descriptors, XML, and files a page includes under another extension; a
   language outside the allowlist.
 - **`incomplete_because`**: a non-empty list whenever `complete` is `false`. An answer with no

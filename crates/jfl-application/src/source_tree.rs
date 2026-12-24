@@ -1291,8 +1291,8 @@ mod tests {
 
     #[test]
     fn should_count_only_the_files_that_could_name_the_target_when_it_is_asked_for() {
-        // given: a file that names `size`, one that does not, one not read yet, a build script
-        // that names it, and an aspect
+        // given: a file that names `size` where a supertype is, one that does not, one that only uses `depth`,
+        // one not read yet, a build script that names `size`, and an aspect
         let read = |path: &str, text: &str| {
             let path = rel(path);
             let names = reading(path.file_name())
@@ -1300,9 +1300,10 @@ mod tests {
             (path, names)
         };
         let files = [
-            read("build.gradle", "size()"),
-            read("k/A.kt", "fun f(b: B) = b.size()"),
-            read("k/B.kt", "fun f(b: B) = b.weight()"),
+            read("build.gradle", "class A extends size {}"),
+            read("k/A.kt", "class C(b: B) : size(b)"),
+            read("k/B.kt", "class C(b: B) : weight(b)"),
+            read("k/D.kt", "fun f(d: depth) = depth(d)"),
         ];
         let target = |name| NamedTarget {
             name,
