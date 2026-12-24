@@ -1058,9 +1058,20 @@ Measured 2026-12-24 with the product of 74a17d7 (large: of 8c9afa8), in the sand
 | used declarations' uses proved; in the list sent | 38.6 %; 79.3 % | 37.3 %; 76.2 % |
 | common methods' uses proved; in the list sent | 16.6 %; 40.2 % | 4.8 %; 44.3 % |
 | wrong proofs; `complete` lists without a use | 0; 0 | 0; 0 |
+| PREC-04, a type of the package in the same directory: definitions proved; `complete` | 47.5 %; 31.5 % | 49.0 %; 0 |
+| used declarations' uses proved; in the list sent | 45.6 %; 82.2 % | 44.8 %; 79.2 % |
+| common methods' uses proved; in the list sent | 24.2 %; 46.9 % | 6.2 %; 44.3 % |
+| wrong proofs; `complete` lists without a use | 0; 0 | 0; 0 |
 
 On large, after both and with variables looked at: definitions proved 18.5 %, `complete` 13.5 %; uses proved 15.5 %, in the list sent 53.4 %; common
 methods' uses proved 0.5 %; likely answers of another place 0.17 %, and 30 at variables; no wrong proof and no `complete` list without a use.
+After PREC-04: definitions proved 22.6 %, `complete` 16.6 %; uses proved 19.0 %, in the list sent 55.3 %; common methods' uses proved 0.9 %; likely answers of
+another place 0.18 %, and 31 at variables; no wrong proof and no `complete` list without a use.
+
+**PREC-04 also closes supertypes of the same directory**, so fewer methods may be lent unseen: `just bench-complete small`, references of methods `complete`
+at 91.2 % of 400 for 83.0 %, definitions at uses 29.8 % for 25.8 %, and every other row the same; no file missed on any tier. `just precision small`
+says `references_complete` 86.35 for 85.33. `just bench jfl-instructions small`: `references` 1.72 G for 1.63 G (+5.6 %, more files that can prove something are parsed),
+`definition` -0.2 %, `hover` -2.7 %.
 
 **What the proofs' allowance costs and spares** (PREC-03, 4 MiB parsed a list; medium): 445 of the 2.5e4 places of 50 widely used types go
 unchecked, and 7,699 with 2 MiB. Without an allowance 39.2 % of the uses are proved and 78.1 % are in the list sent. Those 50 lists took 199 to 281 ms at

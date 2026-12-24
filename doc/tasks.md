@@ -6450,7 +6450,7 @@ Measured at e0a58e7 on 2026-12-23, in the sandbox under load, on uses that javac
   - [x] transcripts, golden first: a likely definition, a proved one sent alone, more than five, and a name-only candidate, both `[]`:
     `fixtures/lsp/definition-likely.jsonl`
   - [x] hover's words for each (the same transcript), and `jfl/definition`'s envelope unchanged (its goldens did not move), but for `new T(…)`:
-    `crates/jfl-lang-java/tests/queries.rs::should_offer_a_candidate_type_s_constructor_only_when_the_arity_leaves_one`
+    the same transcript, and `crates/jfl-lang-java/tests/queries.rs::should_offer_only_the_constructors_the_arity_leaves_when_a_bound_type_is_created`
   - [x] definitions answered, right and wrong on the three tiers, library names included; wrong ones among the likely at most 4 %
     (the orchestrator, 2026-12-24): 1.5, 0.4 and 0.6 % (`doc/bench/README.md`, "Likely definitions")
   - [x] the plugin's skill and plan §2.5 say it, each claim with its test:
@@ -6541,10 +6541,16 @@ Measured at e0a58e7 on 2026-12-23, in the sandbox under load, on uses that javac
 - **Refused:** a member type of that name that an enclosing type declares, or may inherit from outside the view; a type
   parameter or a local type; a single-type import of the name; a package's type declared twice; another module's directory.
 - **Accept:**
-  - [ ] the differential with each refusal, among them a type in another directory of the package and a class whose supertype is not in the view
-  - [ ] no wrong `exact` under `just precision` on the three tiers; the shares before and after
-  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
-- **Impact:** more `exact`.
+  - [x] the differential with each refusal, among them a type in another directory of the package and a class whose supertype is not in the view: the package `d` of
+    `tests/fixtures/javac/proofs`, and the views of `tests/definitions/proofs.rs`; the random programs of `just proof-programs` have the construct too
+  - [x] no wrong `exact` under `just precision` on the three tiers; the shares before and after (`doc/bench/README.md`, "Since then"), `just bench-complete` beside it
+  - [x] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects (the same section); BENCH-05's cases do not exist yet
+- **Done, the first commit:** the type is proved when its file is in the use's directory, both files' `package` is the directory's last names, and the view declares the qualified
+  name once, wherever. Also refused: a file of another language beside it that may declare the name (`OtherSources::may_declare_beside`), or that cannot be read as names; and a static
+  import of the name. The premise, which `denoted` states: the files of one directory are compiled together.
+- **It proves supertypes too**, so a class whose supertypes are beside it has a known hierarchy: more methods are proved, and more reference lists `complete`.
+- **Left:** a type of the package in another directory (the second commit, and PROJ-02 for the rest); a directory below no directory of its package's names.
+- **Impact:** more `exact`; more `complete` references of methods.
 
 #### PREC-05: Prove members behind a receiver whose type is written
 - **Depends on:** PREC-04. **Model:** deep. **Size:** M. **Parallel with:** IDX-37.

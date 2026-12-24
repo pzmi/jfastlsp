@@ -1,4 +1,4 @@
-{"comment": "textDocument/hover (plan §2.2, §2.5): Markdown with the signature, the daemon's status line (LSP's only completeness channel, the same text as jfl/hover's status), a declaration's reference counts, its module and its Javadoc, and the hovered name's range. On Shape#area's declaration every reference is possible; on a use of Greeter in Main its target is exact. A position on no name answers null; a name only the scope rules bind (ADR 0045) says it is likely, not proved; definition-likely.jsonl has the unresolved ones."}
+{"comment": "textDocument/hover (plan §2.2, §2.5): Markdown with the signature, the daemon's status line (LSP's only completeness channel, the same text as jfl/hover's status), a declaration's reference counts, its module and its Javadoc, and the hovered name's range. On Shape#area's declaration every reference is possible; on a use of Greeter in Main its target is exact. A position on no name answers null; Shape in Circle's header, a type of the package beside the file, is exact; definition-likely.jsonl has the likely ones (ADR 0045) and the unresolved."}
 {"send": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": {}}}}
 {"send": {"jsonrpc": "2.0", "method": "initialized", "params": {}}}
 {"send": {"jsonrpc": "2.0", "id": 2, "method": "textDocument/hover", "params": {"textDocument": {"uri": "file://{{root}}/src/demo/shape/Shape.java"}, "position": {"line": 5, "character": 9}}}}
@@ -11,6 +11,6 @@
 {"expect": {"jsonrpc": "2.0", "id": 2, "result": {"contents": {"kind": "markdown", "value": "```java\nint area()\n```\n\n`exact`\n\nreferences: 0 exact, 3 possible, complete\n\nmodule `:`\n\nThe area, rounded."}, "range": {"start": {"line": 5, "character": 8}, "end": {"line": 5, "character": 12}}}}}
 {"expect": {"jsonrpc": "2.0", "id": 3, "result": {"contents": {"kind": "markdown", "value": "```java\npublic class Greeter\n```\n\n`exact`\n\nmodule `:`\n\nSays 😀."}, "range": {"start": {"line": 12, "character": 27}, "end": {"line": 12, "character": 34}}}}}
 {"expect": {"jsonrpc": "2.0", "id": 4, "result": null}}
-{"expect": {"jsonrpc": "2.0", "id": 5, "result": {"contents": {"kind": "markdown", "value": "`likely, not proved: a supertype outside the index may declare it`\n\nmodule `:`"}, "range": {"start": {"line": 2, "character": 31}, "end": {"line": 2, "character": 36}}}}}
+{"expect": {"jsonrpc": "2.0", "id": 5, "result": {"contents": {"kind": "markdown", "value": "```java\npublic interface Shape\n```\n\n`exact`\n\nmodule `:`\n\nHas an area."}, "range": {"start": {"line": 2, "character": 31}, "end": {"line": 2, "character": 36}}}}}
 {"expect": {"jsonrpc": "2.0", "id": 6, "result": null}}
 {"exit": 0}

@@ -1,6 +1,6 @@
 package a;
 
-/** Below a class of its package, which no import names. */
+/** Below a class of its package, which is beside it. */
 public class Token extends Metal {
     public static final int VALUE = 1;
 

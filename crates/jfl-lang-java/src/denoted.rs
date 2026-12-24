@@ -18,7 +18,7 @@
 //! | 6.3, 6.4.1: a local class, a type inside one or inside an anonymous class | never: no summary holds what is in scope ("a member type that a local class inherits") | all |
 //! | 6.3, 8.1.2: a type parameter | never: javac refuses it in a clause | a name that a parameter around it has |
 //! | 8.5: a member type of an enclosing type, declared there | always: it hides an inherited one ("a quiet interface, of the enclosing type") | |
-//! | 8.5, 9.5: one that the enclosing type inherits | when each supertype is `Found` by [`Resolver::resolve_written`] ("a quiet interface, inherited by the enclosing type"); one that is not inherited is none ("a private type of the name, which the enclosing type does not inherit") | the hierarchy leaves the index, or may ("inherited from the package's class", "a member type that a class outside the view may hand down") |
+//! | 8.5, 9.5: one that the enclosing type inherits | when each supertype is `Found` by [`Resolver::resolve_written`] ("a quiet interface, inherited by the enclosing type"); one that is not inherited is none ("a private type of the name, which the enclosing type does not inherit") | the hierarchy leaves the index, or may ("inherited from a class of the package that another source set has", "a member type that a class outside the view may hand down") |
 //! | 6.3, 6.4.1: the enclosing type's own name, after its members | always ("a quiet interface around the class") | |
 //! | 7.6: a top-level type of the file | always ("a quiet interface, of the file") | |
 //! | 7.5.1: a single-type import | when the view has the type: the import names nothing else ("interfaces of the view that say nothing of it") | the view has none |
@@ -52,7 +52,7 @@
 
 use std::collections::BTreeSet;
 
-use jfl_application::queries::snapshot::{FileEntry, Hit};
+use jfl_application::queries::snapshot::Hit;
 use jfl_domain::{DeclId, Import, last_segment};
 
 use crate::resolve::{Member, Resolver};
@@ -218,7 +218,10 @@ impl Resolver<'_, '_> {
         let beside: Vec<Hit> = package
             .iter()
             .copied()
-            .filter(|hit| self.file(hit.file).is_some_and(|g| same_directory(f, g)))
+            .filter(|hit| {
+                self.file(hit.file)
+                    .is_some_and(|g| g.path.directory() == f.path.directory())
+            })
             // With no package, a file may be a class of its own, whose members its types are.
             .filter(|_| f.summary.package().is_some())
             .collect();
@@ -267,8 +270,4 @@ impl Resolver<'_, '_> {
         }
         whole
     }
-}
-
-fn same_directory(a: &FileEntry, b: &FileEntry) -> bool {
-    a.path.parent() == b.path.parent()
 }

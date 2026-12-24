@@ -27,13 +27,15 @@
 //!   proved the same, else both are overloads (JLS 8.2, 8.4.8);
 //! - the file's own types and its single-type imports (`TargetNotIndexed` when the import's
 //!   type is not in view);
+//! - a type of the file's package in the file's own directory, when nothing else of the view may be the type
+//!   of that name ([`Resolver::beside`]);
 //! - a qualified type name by its first segment through the same scope; only a first segment
 //!   that is no type may be a package, and then a view type of that name is only a candidate.
 //!   A default-package type is never visible from a named package.
 //!
 //! Never `exact`, until what is named here is known:
-//! - the file's package and its on-demand imports (`possible`): the package may hold types the
-//!   snapshot lacks (a pending file, a gap, generated sources) and source sets are not told
+//! - the file's package in another directory and its on-demand imports (`possible`): the package may hold
+//!   types the snapshot lacks (a pending file, a gap, generated sources) and source sets are not told
 //!   apart, so a test type may be offered to main code; the project model (PROJ) tightens this;
 //! - a site inside an anonymous class, a local class or an enum constant's body (their members
 //!   are not in the summary), found by scanning the member's text;
@@ -662,6 +664,9 @@ impl Resolver<'_, '_> {
             };
         }
         // The package's top-level types.
+        if let Some(beside) = self.beside(file, name) {
+            return TypeBinding::Found(beside);
+        }
         let package = f.summary.package();
         let same: Vec<Hit> = self
             .types_named(name)
@@ -673,7 +678,7 @@ impl Resolver<'_, '_> {
                     && self.decl(h).is_some_and(|d| d.parent.is_none())
             })
             .collect();
-        // Never exact before the project model (PROJ): the package may hold types the snapshot
+        // Else never exact before the project model (PROJ): the package may hold types the snapshot
         // lacks (a pending file, a gap, generated sources) that would be the ones meant, and a
         // view type found may be in a source set the file cannot see (a test type from main).
         if !same.is_empty() {
@@ -702,6 +707,42 @@ impl Resolver<'_, '_> {
             ([], false) => TypeBinding::Outside,
             (many, _) => TypeBinding::Unproved(many.to_vec(), Unproved::Import),
         }
+    }
+
+    /// The top-level type `name` of `file`'s package that is declared in the file's own directory, when nothing
+    /// else of the view may be the type of that name (JLS 6.3, 7.3). It is what the name means where no type
+    /// further in and no single import has it: neither an import on demand nor `java.lang` shadows it (6.4.1).
+    ///
+    /// That the files of one directory are compiled together is a premise ([`crate::denoted`]). It is
+    /// taken only where the layout bears it out:
+    /// - the directory is the package's (`a/b` of `a.b`), so neither file is one that a build moves or a tool
+    ///   reads alone; a file of no package says nothing by its place, and may be a class of its own (JEP 512);
+    /// - no other type of the view has the qualified name: with two, a build may leave this one out;
+    /// - no file of another language in the directory may declare it
+    ///   ([`jfl_application::source_tree::OtherSources::may_declare_beside`]).
+    ///
+    /// Pinned by: `jfl-composition`'s `tests/definitions/proofs.rs` (each, and the project's lines against javac).
+    pub(crate) fn beside(&self, file: u32, name: &str) -> Option<Hit> {
+        let f = self.file(file)?;
+        let package = f.summary.package()?;
+        let directory = f.path.directory();
+        let near = |hit: &Hit| {
+            self.file(hit.file)
+                .is_some_and(|g| g.path.directory() == directory)
+                && self.decl(*hit).is_some_and(|d| d.parent.is_none())
+        };
+        // Most names have none, and no text is made for them.
+        if !self.types_named(name).iter().any(near) || !is_directory_of(directory, package) {
+            return None;
+        }
+        let &[hit] = self
+            .types_qualified(&format!("{package}.{name}"))
+            .as_slice()
+        else {
+            return None;
+        };
+        let others = self.others();
+        (near(&hit) && !others.may_declare_beside(&f.path, name, || !self.step())).then_some(hit)
     }
 
     /// Whether a static import in `file` that names the member at `hit` imports it: a static one that is
@@ -836,7 +877,8 @@ impl Resolver<'_, '_> {
     /// constructor for `arity`, or the type itself where the arguments' count leaves more than one: the
     /// overloads of a type that may not be the one meant say less than the type does.
     ///
-    /// Pinned by: `tests/queries.rs::should_offer_a_candidate_type_s_constructor_only_when_the_arity_leaves_one`.
+    /// Pinned by: `tests/queries.rs::should_offer_only_the_constructors_the_arity_leaves_when_a_bound_type_is_created`, and of a
+    /// candidate `jfl-cli`'s `tests/lsp_transcripts.rs` (`definition-likely`).
     fn created(&self, binding: TypeBinding, arity: Option<u8>) -> Outcome {
         match binding {
             TypeBinding::Found(owner) => self.constructors(owner, arity),
@@ -969,6 +1011,10 @@ impl Resolver<'_, '_> {
                     _ => None,
                 };
                 let Some(owner) = owner else {
+                    // With no lookup left the receiver was not looked for: nothing is known of it.
+                    if self.left() == 0 {
+                        return Outcome::Unknown;
+                    }
                     let (hits, capped) = self.every_member(name, member, arity, cap);
                     return Outcome::Receiver {
                         hits,
@@ -1223,6 +1269,16 @@ fn same_outside(a: &FileEntry, b: &FileEntry, written: &str) -> bool {
             && on_demand(a) == on_demand(b))
 }
 
+/// Whether the files of `package` are to be in `directory`: its last components are the package's segments.
+///
+/// Pinned by: `resolve::tests::should_take_a_directory_for_a_package_s_only_when_it_ends_in_all_its_segments`.
+fn is_directory_of(directory: &str, package: &str) -> bool {
+    let mut components = directory.rsplit('/');
+    package
+        .rsplit('.')
+        .all(|segment| components.next() == Some(segment))
+}
+
 /// Whether a type of `kind` with no supertype clause has members named `name` outside the index:
 /// `Object`'s methods, `Enum`'s, a record's `Record` methods, an annotation's `annotationType`.
 pub(crate) fn implicit(kind: DeclKind, name: &str, member: Member) -> bool {
@@ -1261,6 +1317,24 @@ mod tests {
 
     fn range(start: u32, end: u32) -> ByteRange {
         ByteRange::new(ByteOffset::new(start), ByteOffset::new(end)).unwrap()
+    }
+
+    #[test]
+    fn should_take_a_directory_for_a_package_s_only_when_it_ends_in_all_its_segments() {
+        // given
+        let asked = [
+            ("src/main/java/a/b", "a.b"),
+            ("a/b", "a.b"),
+            ("b", "a.b"),
+            ("x/b", "a.b"),
+            ("xa/b", "a.b"),
+            ("a/b/c", "a.b"),
+            ("", "a"),
+        ];
+        // when
+        let taken = asked.map(|(directory, package)| is_directory_of(directory, package));
+        // then
+        assert_eq!(taken, [true, true, false, false, false, false, false]);
     }
 
     /// One file of package `p` declaring each `(name, supertypes)` as a top-level class.

@@ -523,48 +523,40 @@ fn should_offer_the_bound_declaration_as_the_only_candidate_when_imports_and_rec
 }
 
 #[test]
-fn should_keep_same_package_and_on_demand_types_possible_when_nothing_else_names_them() {
-    // given: Cart is in Shop's package; Money comes through `import com.acme.money.*`. Either
-    // may be shadowed by a type the view does not hold (a pending file, generated sources) or
-    // be in a source set Shop cannot see, until the project model (PROJ).
+fn should_keep_an_on_demand_type_possible_when_nothing_else_names_it() {
+    // given: Money comes through `import com.acme.money.*`. It may be shadowed by a type of Shop's own
+    // package that the view does not hold (a pending file, generated sources), until the project model (PROJ).
+    let world = World::new();
+    let mut service = world.service();
+    let shop = ask(&mut service, "shop/Shop.java");
+    let at = world.at("shop/Shop.java", "Money amount", 0, 1);
+    // when
+    let envelope = def(&service, &shop, at).unwrap();
+    // then
+    assert_eq!(envelope.target(), None);
+    assert!(envelope.exact().is_empty());
+    assert_eq!(possible_places(&envelope).len(), 1);
+    assert_eq!(possible_places(&envelope)[0].0, "Money.java");
+    assert!(envelope.possible()[0].why.to_string().contains("on-demand"));
+    assert!(!envelope.complete());
+}
+
+#[test]
+fn should_offer_a_type_of_the_package_when_it_is_declared_in_the_file_s_directory() {
+    // given: Cart is beside Shop, and Receipt beside Billing, which creates it. The scope rules bind both, and
+    // the canned syntax proves nothing.
     let world = World::new();
     let mut service = world.service();
     let shop = ask(&mut service, "shop/Shop.java");
     let billing = ask(&mut service, "billing/Billing.java");
-    let cases = [
-        (
-            &shop,
-            world.at("shop/Shop.java", "Cart cart", 0, 1),
-            "Cart.java",
-            "same package",
-        ),
-        (
-            &shop,
-            world.at("shop/Shop.java", "Money amount", 0, 1),
-            "Money.java",
-            "on-demand",
-        ),
-        (
-            &billing,
-            world.at("billing/Billing.java", "new Receipt", 0, 5),
-            "Receipt.java",
-            "same package",
-        ),
-    ];
-    for (answer, at, file, why) in cases {
-        // when
-        let envelope = def(&service, answer, at).unwrap();
-        // then
-        assert_eq!(envelope.target(), None, "{file}");
-        assert!(envelope.exact().is_empty(), "{file}");
-        assert_eq!(possible_places(&envelope).len(), 1, "{file}");
-        assert_eq!(possible_places(&envelope)[0].0, file);
-        assert!(
-            envelope.possible()[0].why.to_string().contains(why),
-            "{file}"
-        );
-        assert!(!envelope.complete(), "{file}");
-    }
+    let cart = world.at("shop/Shop.java", "Cart cart", 0, 1);
+    let receipt = world.at("billing/Billing.java", "new Receipt", 0, 5);
+    // when
+    let cart = def(&service, &shop, cart).unwrap();
+    let receipt = def(&service, &billing, receipt).unwrap();
+    // then
+    assert_eq!(candidate(&cart).unwrap().0, "Cart.java");
+    assert_eq!(candidate(&receipt).unwrap().0, "Receipt.java");
 }
 
 #[test]
@@ -587,9 +579,9 @@ fn should_offer_the_constructor_of_that_arity_when_a_type_is_created() {
 }
 
 #[test]
-fn should_offer_a_candidate_type_s_constructor_only_when_the_arity_leaves_one() {
-    // given: `Tally` and `AnonBase` of the file's package, so only candidates; one of `Tally`'s
-    // constructors takes one argument, and all three of `AnonBase`'s do
+fn should_offer_only_the_constructors_the_arity_leaves_when_a_bound_type_is_created() {
+    // given: `Tally` and `AnonBase`, each beside the file that creates it; one of `Tally`'s constructors takes
+    // one argument, and all three of `AnonBase`'s do
     let world = World::new();
     let mut service = world.service();
     let clerk = ask(&mut service, "refs/Clerk.java");
@@ -598,14 +590,17 @@ fn should_offer_a_candidate_type_s_constructor_only_when_the_arity_leaves_one() 
     let three = world.at("probe2/AnonNested.java", "new AnonBase(xs", 0, 5);
     // when
     let constructor = def(&service, &clerk, one).unwrap();
-    let class = def(&service, &nested, three).unwrap();
-    // then: `Tally(int)`, and `AnonBase` itself, both likely and neither proved
+    let constructors = def(&service, &nested, three).unwrap();
+    // then: both likely and neither proved
     assert_eq!(
         possible_places(&constructor),
         [("Tally.java".to_owned(), 10)]
     );
-    assert_eq!(possible_places(&class), [("AnonBase.java".to_owned(), 3)]);
-    for envelope in [&constructor, &class] {
+    assert_eq!(
+        possible_places(&constructors),
+        [4, 6, 8].map(|line| ("AnonBase.java".to_owned(), line))
+    );
+    for envelope in [&constructor, &constructors] {
         assert!(envelope.exact().is_empty() && !envelope.complete());
         assert_eq!(envelope.likely_definition(), envelope.possible());
     }

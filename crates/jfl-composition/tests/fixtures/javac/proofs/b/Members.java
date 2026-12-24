@@ -38,7 +38,7 @@ class Members {
         int g = Vault.open(1); // refuses: open (the class above may have one)
         int h = Coin.stack(null, null, null); // proves: stack
         int i = Suit.valueOf("CLUBS").ordinal(); // refuses: valueOf (declared nowhere)
-        int k = Token.spend(1); // refuses: spend (the class above is not proved to be of the view)
+        int k = Token.spend(1); // proves: spend
         int l = Token.VALUE; // proves: VALUE
         int j = List.of().size(); // refuses: of (outside the view)
         return Coin.<Object>flip(1); // refuses: flip (its type arguments hide the name before it)

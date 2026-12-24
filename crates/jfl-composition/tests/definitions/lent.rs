@@ -398,9 +398,18 @@ const OTHERS: &[(&str, &str, &str, &str, bool)] = &[
         false,
     ),
     (
-        "a quiet interface, inherited from the package's class, which is not proved",
+        "a quiet interface, inherited from a class of the package beside the file",
         "=== a/Base2.java\npackage a;\npublic class Base2 { public void run() {} }\n\
          === m/Up.java\npackage m;\nclass Up { interface Near {} }\n\
+         === m/Main.java\npackage m;\nclass Main extends Up { static class Sub extends a.Base2 implements Near {} }\n",
+        "a/Base2.java",
+        "run",
+        false,
+    ),
+    (
+        "a quiet interface, inherited from a class of the package that another source set has, which is not proved",
+        "=== a/Base2.java\npackage a;\npublic class Base2 { public void run() {} }\n\
+         === t/m/Up.java\npackage m;\nclass Up { interface Near {} }\n\
          === m/Main.java\npackage m;\nclass Main extends Up { static class Sub extends a.Base2 implements Near {} }\n",
         "a/Base2.java",
         "run",
@@ -1654,7 +1663,7 @@ fn should_list_the_inherited_method_when_a_type_below_an_interface_declares_none
     let of = implementations(files, "a/Shape.java", "of(");
     let class = implementations(files, "a/Base.java", "area");
     // then: both classes', since which one is inherited is not proved, and by name the third's; a
-    // class's method is implemented only below it
+    // class's method is implemented only below it, and that is proved
     let listed = |lines: &[&str]| lines.iter().map(|l| (*l).to_owned()).collect::<Vec<_>>();
     assert_eq!(
         area,
@@ -1666,5 +1675,5 @@ fn should_list_the_inherited_method_when_a_type_below_an_interface_declares_none
     );
     assert_eq!(draw, (listed(&[]), 0, true));
     assert_eq!(of, (listed(&[]), 0, true));
-    assert_eq!(class, (listed(&["a/Mid.java:2"]), 0, true));
+    assert_eq!(class, (listed(&[]), 1, true));
 }

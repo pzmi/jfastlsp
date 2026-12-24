@@ -7,7 +7,7 @@
 //! The gate asks the programs of fixed seeds of a recording (`tests/fixtures/javac/programs.tsv`) that holds
 //! each one's digest, so it needs no JDK; `just proof-programs write` records it again after the generator
 //! changes, and `just proof-programs fuzz <from> <seeds>` asks others. **It holds fewer programs than seeds**: javac
-//! still refuses most of them without the lines it named, and those are left out. The gate's 400 seeds give 126.
+//! still refuses most of them without the lines it named, and those are left out. The gate's 600 seeds give 131.
 
 use std::collections::BTreeMap;
 

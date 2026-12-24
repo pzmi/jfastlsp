@@ -26,8 +26,8 @@
         36,
         15
       ],
-      "reason": "overload_not_proved",
-      "why": "overload not proved (owner bound by scope rules read from syntax, not proved)"
+      "reason": "name_and_arity",
+      "why": "matched by name (bound by scope rules read from syntax, not proved)"
     }
   ],
   "complete": false,

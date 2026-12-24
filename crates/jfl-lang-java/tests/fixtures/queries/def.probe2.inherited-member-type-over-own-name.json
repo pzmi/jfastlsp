@@ -19,17 +19,6 @@
   "exact": [],
   "possible": [
     {
-      "uri": "file:///w/m/src/main/java/com/acme/probe2/Self.java",
-      "range": [
-        3,
-        6,
-        3,
-        10
-      ],
-      "reason": "supertype_not_indexed",
-      "why": "a supertype outside the index may declare it"
-    },
-    {
       "uri": "file:///w/m/src/main/java/com/acme/probe2/SelfBase.java",
       "range": [
         4,
@@ -37,8 +26,8 @@
         4,
         21
       ],
-      "reason": "supertype_not_indexed",
-      "why": "a supertype outside the index may declare it"
+      "reason": "name_and_arity",
+      "why": "matched by name (bound by scope rules read from syntax, not proved)"
     }
   ],
   "complete": false,

@@ -1,7 +1,7 @@
 //! Implementations over this crate's indexer (LSP-03; plan §2.2): its summaries for the closure,
 //! its parse for the proofs of each supertype clause. A subtype is `exact` only when each edge of
 //! its chain is proved (a simple name bound by the allowlist's `TypeInHeader`); one bound through
-//! its package, which nothing proves before the project model, stays `possible`.
+//! its package in another directory, which nothing proves before the project model, stays `possible`.
 
 use jfl_application::QueryCache;
 use jfl_domain::Envelope;
@@ -33,8 +33,8 @@ fn file(path: &str, text: &str) -> (String, Vec<u8>) {
     (path.to_owned(), text.as_bytes().to_vec())
 }
 
-/// An interface implemented through imports (proved), within a package (not proved), by a
-/// subclass of an implementation and by an anonymous class.
+/// An interface implemented through imports and beside the file (proved), through the package in another
+/// directory (not proved), by a subclass of an implementation and by an anonymous class.
 fn shapes() -> World {
     World::new(vec![
         file(
@@ -48,6 +48,10 @@ fn shapes() -> World {
         file(
             "b/Big.java",
             "package b;\n\nclass Big extends Circle {\n    public double area() { return 2; }\n}\n",
+        ),
+        file(
+            "test/b/Far.java",
+            "package b;\n\nclass Far extends Circle {\n    public double area() { return 5; }\n}\n",
         ),
         file(
             "c/Square.java",
@@ -65,7 +69,8 @@ fn shapes() -> World {
 }
 
 #[test]
-fn should_prove_each_subtype_whose_chain_is_imported_when_a_type_s_implementations_are_asked() {
+fn should_prove_each_subtype_whose_chain_is_imported_or_beside_it_when_a_type_s_implementations_are_asked()
+ {
     // given
     let mut world = shapes();
     let offset = u32::try_from(world.text("a/Shape.java").find("Shape {").unwrap()).unwrap();
@@ -77,11 +82,12 @@ fn should_prove_each_subtype_whose_chain_is_imported_when_a_type_s_implementatio
         &QueryCache::new(jfl_composition::languages::resolvers()),
     );
 
-    // then: Big extends Circle through its package, which nothing proves; the anonymous class is
-    // a candidate; `new Circle()` opens no body
+    // then: Far extends Circle through its package from another directory, which nothing proves; the
+    // anonymous class is a candidate; `new Circle()` opens no body
     assert_eq!(
         exact(&envelope),
         [
+            ("b/Big.java".to_owned(), 2),
             ("b/Circle.java".to_owned(), 4),
             ("c/Square.java".to_owned(), 4),
             ("d/Ring.java".to_owned(), 4),
@@ -89,7 +95,10 @@ fn should_prove_each_subtype_whose_chain_is_imported_when_a_type_s_implementatio
     );
     assert_eq!(
         possible(&envelope),
-        [("b/Big.java".to_owned(), 2), ("c/Use.java".to_owned(), 6)]
+        [
+            ("c/Use.java".to_owned(), 6),
+            ("test/b/Far.java".to_owned(), 2)
+        ]
     );
 }
 
@@ -110,6 +119,7 @@ fn should_prove_each_override_of_a_proved_subtype_when_a_method_s_implementation
     assert_eq!(
         exact(&envelope),
         [
+            ("b/Big.java".to_owned(), 3),
             ("b/Circle.java".to_owned(), 5),
             ("c/Square.java".to_owned(), 5),
             ("d/Ring.java".to_owned(), 5),
@@ -117,12 +127,15 @@ fn should_prove_each_override_of_a_proved_subtype_when_a_method_s_implementation
     );
     assert_eq!(
         possible(&envelope),
-        [("b/Big.java".to_owned(), 3), ("c/Use.java".to_owned(), 6)]
+        [
+            ("c/Use.java".to_owned(), 6),
+            ("test/b/Far.java".to_owned(), 3)
+        ]
     );
 }
 
 #[test]
-fn should_leave_a_subtype_possible_when_its_header_binds_through_the_package_of_the_fixture() {
+fn should_prove_a_subtype_when_its_header_names_the_type_beside_it_and_not_its_own_member() {
     // given: shop's HSub extends the top-level HBase of its package and declares a member HBase
     let mut world = World::shop();
     let path = "src/main/java/com/acme/probe2/HBase.java";
@@ -135,10 +148,10 @@ fn should_leave_a_subtype_possible_when_its_header_binds_through_the_package_of_
         &QueryCache::new(jfl_composition::languages::resolvers()),
     );
 
-    // then
-    assert!(envelope.exact().is_empty());
+    // then: a header's scope is outside the body
+    assert!(envelope.possible().is_empty());
     assert_eq!(
-        possible(&envelope),
+        exact(&envelope),
         [("src/main/java/com/acme/probe2/HSub.java".to_owned(), 3)]
     );
 }
@@ -298,7 +311,8 @@ fn should_list_a_type_the_summary_holds_once_when_its_clause_is_not_plain() {
     let [types, _] = shape_and_area(&mut world);
 
     // then: once, by its name from the summary, not again at the use in its header
-    assert_eq!(possible(&types), [("a/Host.java".to_owned(), 2)]);
+    assert_eq!(exact(&types), [("a/Host.java".to_owned(), 2)]);
+    assert!(types.possible().is_empty());
 }
 
 #[test]
@@ -374,12 +388,9 @@ fn should_list_an_enum_constant_body_when_the_enum_is_found_below_the_interface(
         &QueryCache::new(jfl_composition::languages::resolvers()),
     );
 
-    // then: `PLUS` (a body) and `Ops.apply`; `ZERO` has no body
-    assert!(envelope.exact().is_empty());
-    assert_eq!(
-        possible(&envelope),
-        [("a/Ops.java".to_owned(), 3), ("a/Ops.java".to_owned(), 8)]
-    );
+    // then: `PLUS` (a body) and the proved `Ops.apply`; `ZERO` has no body
+    assert_eq!(exact(&envelope), [("a/Ops.java".to_owned(), 8)]);
+    assert_eq!(possible(&envelope), [("a/Ops.java".to_owned(), 3)]);
 }
 
 /// `a.Base` with a `run()` of `access` and `b.Sub`, which imports it, with its own `run()`.

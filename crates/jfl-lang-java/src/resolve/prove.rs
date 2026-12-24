@@ -32,10 +32,11 @@
 //!   type around the site from the innermost: its member types (declared ones hide inherited
 //!   ones; an inherited one shadows the type's own name, 6.4.1; a hierarchy that leaves the index
 //!   ends the proof), then the type's own name; then the file's own top-level types; then its
-//!   single-type imports. In a type's header (its annotations, type parameters, `extends`,
+//!   single-type imports; then, with no single import of the name, the type of the file's package beside it, in
+//!   its own directory ([`Resolver::beside`]). In a type's header (its annotations, type parameters, `extends`,
 //!   `implements`, `permits`) the same from the type around it, since a member's scope is the
-//!   body (6.3, 8.1.6). The file's package and on-demand imports are never proved before the
-//!   project model (PROJ).
+//!   body (6.3, 8.1.6). The package's types in other directories and on-demand imports are never proved
+//!   before the project model (PROJ).
 //! - `new T(…)` without a class body: `T` proved as above, a class (not a record or enum) whose
 //!   file does not use Lombok, then its one constructor applicable by arity (or the implicit one
 //!   when it declares none).
@@ -352,8 +353,9 @@ impl Resolver<'_, '_> {
     }
 
     /// Whether [`Resolver::proved_type`] may prove the simple name `name` a type's somewhere in `file`: a type
-    /// of the file or a member type of any has the name, or an import names the one type of it. Asked before the
-    /// file is parsed, which it spares for a variable's member and for a type outside the view.
+    /// of the file or a member type of any has the name, an import names the one type of it, or the package has it
+    /// beside the file. Asked before the file is parsed, which it spares for a variable's member and for a type
+    /// outside the view.
     ///
     /// Pinned by: `jfl-composition`'s `tests/definitions/proofs.rs` (each proof there passes it).
     pub(crate) fn may_be_type(&self, file: u32, name: &str) -> bool {
@@ -364,6 +366,7 @@ impl Resolver<'_, '_> {
                 let mut imports = f.summary.imports().iter();
                 imports.any(|import| self.imported_type(file, import, name).is_some())
             })
+            || self.beside(file, name).is_some()
     }
 
     /// Whether a bare name or call `name` (`this`: one behind `this`) may be proved somewhere in `file`: a type of the
@@ -478,7 +481,7 @@ impl Resolver<'_, '_> {
     }
 
     /// A simple type name seen from inside `types` (innermost first): each one's member types,
-    /// then its own name; the file's top-level types; its single-type imports.
+    /// then its own name; the file's top-level types; its single-type imports; the type of its package beside it.
     fn proved_type(&self, file: u32, types: &[DeclId], name: &str) -> Option<Hit> {
         let summary = &self.file(file)?.summary;
         for &decl in types {
@@ -515,8 +518,15 @@ impl Resolver<'_, '_> {
         if !own.is_empty() {
             return None;
         }
-        let mut imports = summary.imports().iter();
-        imports.find_map(|import| self.imported_type(file, import, name))
+        let mut single = summary
+            .imports()
+            .iter()
+            .filter(|i| !i.on_demand && !i.module && last_segment(summary.str(i.name)) == name);
+        // An import of the name shadows the package's type (6.4.1), and a static one may import a type.
+        if single.clone().next().is_some() {
+            return single.find_map(|import| self.imported_type(file, import, name));
+        }
+        self.beside(file, name)
     }
 
     /// The type `name` that `import` of `file` imports, if it is a single-type import of it: the one

@@ -21,13 +21,35 @@
     {
       "uri": "file:///w/m/src/main/java/com/acme/probe2/AnonBase.java",
       "range": [
-        3,
-        15,
-        3,
-        23
+        4,
+        4,
+        4,
+        12
       ],
-      "reason": "name_and_arity",
-      "why": "matched by name (same package: source sets and generated sources are not known yet)"
+      "reason": "overload_not_proved",
+      "why": "overload not proved (owner bound by scope rules read from syntax, not proved)"
+    },
+    {
+      "uri": "file:///w/m/src/main/java/com/acme/probe2/AnonBase.java",
+      "range": [
+        6,
+        4,
+        6,
+        12
+      ],
+      "reason": "overload_not_proved",
+      "why": "overload not proved (owner bound by scope rules read from syntax, not proved)"
+    },
+    {
+      "uri": "file:///w/m/src/main/java/com/acme/probe2/AnonBase.java",
+      "range": [
+        8,
+        4,
+        8,
+        12
+      ],
+      "reason": "overload_not_proved",
+      "why": "overload not proved (owner bound by scope rules read from syntax, not proved)"
     }
   ],
   "complete": false,

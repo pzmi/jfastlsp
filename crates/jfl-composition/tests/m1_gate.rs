@@ -404,19 +404,33 @@ mod checks {
     );
 
     #[rustfmt::skip]
-    const PROVED: [Proof; 12] = [
+    const PROVED: [Proof; 19] = [
         ("def.inherited-method.json", &[("billing/Billing.java", 32, 26)],
             Some("com.acme.billing.Billing#standard()"), true),
         ("def.probe.field-beside-patterns.json", &[("probe/Patterns.java", 6, 8)],
             Some("com.acme.probe.Patterns#count"), true),
         ("def.probe.inherited-across-packages.json", &[("billing/Billing.java", 32, 26)],
             Some("com.acme.billing.Billing#standard()"), true),
+        ("def.probe.interface-static-not-inherited.json", &[("probe/Host2.java", 4, 16)],
+            Some("com.acme.probe.Host2#tool()"), true),
         ("def.probe.package-private-not-inherited.json", &[("shop/Retry.java", 6, 8)],
             Some("com.acme.shop.Retry#retries()"), true),
+        ("def.probe.private-not-inherited.json", &[("probe/Host.java", 4, 9)],
+            Some("com.acme.probe.Host#helper()"), true),
+        ("def.probe2.inherited-member-type-over-own-name.json", &[("probe2/SelfBase.java", 4, 17)],
+            Some("com.acme.probe2.SelfBase$Self"), true),
+        ("def.same-package-supertype.json", &[("billing/Billing.java", 36, 8)],
+            Some("com.acme.billing.Billing#retries()"), true),
         ("impls.gate.class-across-packages.json",
-            &[("shop/Discount.java", 5, 6), ("shop/Retry.java", 10, 10)], None, true),
+            &[("billing/PremiumBilling.java", 5, 13), ("shop/Discount.java", 5, 6), ("shop/Retry.java", 10, 10)],
+            None, true),
+        ("impls.gate.class.json", &[("refs/Audit.java", 3, 6), ("refs/Audit.java", 10, 6)], None, true),
         ("refs.field.text-block-and-comment.json",
             &[("refs/Tally.java", 12, 8), ("refs/Tally.java", 18, 8)], None, true),
+        ("refs.gate.class.json",
+            &[("refs/Audit.java", 3, 20), ("refs/Audit.java", 10, 19), ("refs/Audit.java", 14, 13),
+                ("refs/Clerk.java", 9, 18), ("refs/Clerk.java", 24, 17)], None, true),
+        ("refs.gate.enum-constant.json", &[("refs/Entry.java", 9, 30)], None, true),
         ("refs.gate.private-field.json",
             &[("refs/Tally.java", 19, 8), ("refs/Tally.java", 34, 15)], None, true),
         ("refs.gate.private-method.json", &[("billing/Billing.java", 13, 8)], None, true),
@@ -429,6 +443,15 @@ mod checks {
         ("refs.method.comments-and-strings.json",
             &[("refs/Tally.java", 24, 8), ("refs/Tally.java", 25, 13), ("refs/Tally.java", 40, 12)],
             None, true),
+    ];
+
+    /// Definitions the daemon proves to be none of the golden's candidates: a name in a type's header, which the
+    /// scope rules of the text read in its body. The golden, the file under `com/acme/`, the name's range and the
+    /// target. Javac's bindings too.
+    #[rustfmt::skip]
+    const CORRECTED: [(&str, &str, [u32; 4], &str); 2] = [
+        ("def.probe2.header-annotation.json", "probe2/Marker.java", [3, 11, 3, 17], "com.acme.probe2.Marker"),
+        ("def.probe2.header-extends.json", "probe2/HBase.java", [3, 6, 3, 11], "com.acme.probe2.HBase"),
     ];
 
     /// The parts of an answer that are its own, not its run's (`view`, `freshness`, `query`).
@@ -447,9 +470,19 @@ mod checks {
     }
 
     /// The answer a real daemon owes for the golden `name`: the golden itself, but for the
-    /// [`PROVED`] locations.
+    /// [`PROVED`] and [`CORRECTED`] locations.
     pub(crate) fn owed(name: &str, golden: &Value) -> Value {
         let mut owed = golden.clone();
+        if let Some((_, file, range, symbol)) = CORRECTED.iter().find(|c| c.0 == name) {
+            let asked = golden["query"]["uri"].as_str().unwrap();
+            let (root, _) = asked.split_once("/com/acme/").unwrap();
+            owed["exact"] = json!([{"uri": format!("{root}/com/acme/{file}"), "range": range}]);
+            owed["possible"] = json!([]);
+            owed["target"] = json!({"symbol": symbol, "status": "exact"});
+            owed["incomplete_because"] = json!([]);
+            owed["complete"] = json!(true);
+            return owed;
+        }
         let Some((_, proved, target, complete)) = PROVED.iter().find(|p| p.0 == name) else {
             return owed;
         };

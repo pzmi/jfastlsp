@@ -11,7 +11,7 @@
 //! ([`Listing::other`]), so an answer they may contradict says so (IDX-16).
 
 use core::future::Future;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use jfl_domain::{FileUri, RelPath, SyntaxKey};
 
@@ -94,6 +94,8 @@ pub struct OtherSources {
     unlisted: u32,
     /// The directories strictly below the root that hold a [`SETTINGS_FILES`] file, sorted.
     build_roots: Vec<RelPath>,
+    /// The files' indexes by directory, in the order of its text; made when first asked for.
+    by_directory: OnceLock<Vec<u32>>,
 }
 
 /// A file as [`OtherSources::new`] takes it: its path and, once read, the key of its content (`None`:
@@ -200,6 +202,7 @@ impl OtherSources {
             files,
             unlisted,
             build_roots,
+            by_directory: OnceLock::new(),
         }
     }
 
@@ -254,6 +257,37 @@ impl OtherSources {
     #[must_use]
     pub fn seen_from(&self, path: &RelPath) -> u32 {
         self.count(path, |_| true)
+    }
+
+    /// Whether a file in `path`'s own directory may declare the type `name`, or name it in a header: one that
+    /// cannot be told apart counts, as does each that the last listing has no entry for, which may be in any
+    /// directory. `cut` is read before each file; once it says to stop, one may.
+    ///
+    /// Pinned by: `source_tree::tests::should_ask_only_the_files_beside_when_a_type_may_be_declared_there`.
+    #[must_use]
+    pub fn may_declare_beside(&self, path: &RelPath, name: &str, cut: impl Fn() -> bool) -> bool {
+        if self.unlisted > 0 {
+            return true;
+        }
+        if self.files.is_empty() {
+            return false;
+        }
+        let file = |at: &u32| usize::try_from(*at).ok().and_then(|at| self.files.get(at));
+        let of = |at: &u32| file(at).map_or("", |f| f.path.directory());
+        let by_directory = self.by_directory.get_or_init(|| {
+            let mut every: Vec<u32> = (0_u32..).take(self.files.len()).collect();
+            every.sort_by(|a, b| of(a).cmp(of(b)));
+            every
+        });
+        let directory = path.directory();
+        let from = by_directory.partition_point(|at| of(at) < directory);
+        let types = TypeNames::new([(name, false)]);
+        by_directory
+            .get(from..)
+            .unwrap_or(&[])
+            .iter()
+            .take_while(|at| of(at) == directory)
+            .any(|at| cut() || file(at).is_none_or(|f| f.may_declare(&types)))
     }
 
     /// How many of the files that can see `path` could declare or name one of `types`, declared there
@@ -1287,6 +1321,55 @@ mod tests {
         assert_eq!(aspects.aspects_seen_from(&build_src), 2);
         // the one without an entry may be an aspect
         assert_eq!(others.aspects_seen_from(&build_src), 1);
+    }
+
+    #[test]
+    fn should_ask_only_the_files_beside_when_a_type_may_be_declared_there() {
+        // given: beside `a/B.java` a file that declares `size`, one that uses it and one of its own name; below,
+        // above and in a directory that the text of `a` begins, others
+        let read = |path: &str, text: &str| {
+            let path = rel(path);
+            let names = reading(path.file_name())
+                .map(|reading| Arc::new(crate::other_names::read_names(reading, text.as_bytes())));
+            (path, names)
+        };
+        let files = [
+            read("Top.kt", "class top"),
+            read("a/A.kt", "class size"),
+            read("a/Depth.kt", "fun f() = weight()"),
+            read("a/b/C.kt", "class below"),
+            read("a-b/D.kt", "class near"),
+        ];
+        let listed = || {
+            files
+                .iter()
+                .map(|(path, names)| (path, names.as_ref().map(|n| (None, n))))
+        };
+        let pending = rel("a/P.kt");
+        let main = rel("a/B.java");
+        let others = OtherSources::new(listed(), 0);
+        let unread = OtherSources::new(listed().chain([(&pending, None)]), 0);
+        let unlisted = OtherSources::new(listed(), 1);
+        let asked = std::cell::Cell::new(0);
+        let go = || {
+            asked.set(asked.get() + 1);
+            false
+        };
+        // when
+        let named = ["size", "Depth", "weight", "below", "near", "top"]
+            .map(|name| others.may_declare_beside(&main, name, go));
+        asked.set(0);
+        let none = others.may_declare_beside(&main, "none", go);
+        let read_for_one = asked.get();
+        // then
+        assert_eq!(named, [true, true, false, false, false, false]);
+        assert_eq!((none, read_for_one), (false, 2));
+        assert!(others.may_declare_beside(&rel("B.java"), "top", go));
+        assert!(!others.may_declare_beside(&rel("c/B.java"), "size", go));
+        assert!(unread.may_declare_beside(&main, "none", go));
+        assert!(unlisted.may_declare_beside(&rel("c/B.java"), "none", go));
+        // and one may, once the time is up
+        assert!(others.may_declare_beside(&main, "none", || true));
     }
 
     #[test]

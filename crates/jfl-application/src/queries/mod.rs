@@ -493,7 +493,8 @@ fn named_target<'a>(summary: &'a FileSummary, d: &Declaration) -> NamedTarget<'a
 /// [`other_languages`] for a definition or hover from `path`, whose outcome is `proved` exact or
 /// not. A proved binding needs no file of another language to hold: the prover binds only
 /// through the file's own and enclosing types, supertypes resolved from them, single-type
-/// imports or a single static import of a member (its owner a type of the view), and a supertype outside the
+/// imports, a single static import of a member (its owner a type of the view) or a type of the package beside the
+/// file (none, when a file of another language beside it may declare the name), and a supertype outside the
 /// index ends the proof; a Kotlin, Groovy, Scala, … type of
 /// the same qualified name as a Java one is a duplicate class, and none of them adds a member
 /// to a Java class (Kotlin's extension functions compile to static methods of another class).

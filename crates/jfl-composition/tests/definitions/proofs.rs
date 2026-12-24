@@ -1,5 +1,5 @@
 //! What the resolver proves of the constructs of lane PREC, and what it refuses, each case against
-//! javac (PREC-03).
+//! javac (PREC-03, PREC-04).
 //!
 //! The project `tests/fixtures/javac/proofs` compiles, and its lines say what must become of the names
 //! on them: `// proves: NAME` has the last `NAME` of the line answered `exact`, `// refuses: NAME (why)`
@@ -170,6 +170,163 @@ const VIEWS: &[(&str, &str, [&str; 3], bool)] = &[
          === n/U.java\npackage n;\nimport a.T;\nimport lombok.extern.slf4j.Slf4j;\n@Slf4j\nclass U { int u() { return T.f(); } }\n",
         ["n/U.java", "return T.f();", "f"],
         false,
+    ),
+    (
+        "a member behind a type below one of its package in another directory",
+        "=== t/a/M.java\npackage a;\npublic class M {}\n\
+         === m/a/T.java\npackage a;\npublic class T extends M { public static int f() { return 1; } }\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U { int u() { return T.f(); } }\n",
+        ["n/U.java", "return T.f();", "f"],
+        false,
+    ),
+    (
+        "a type of the package beside the file",
+        "=== m/a/T.java\npackage a;\nclass T {}\n\
+         === m/a/U.java\npackage a;\nclass U { T t; }\n",
+        ["m/a/U.java", "class U { T t; }", "T"],
+        true,
+    ),
+    (
+        "a type of the package in another directory",
+        "=== t/a/T.java\npackage a;\nclass T {}\n\
+         === m/a/U.java\npackage a;\nclass U { T t; }\n",
+        ["m/a/U.java", "class U { T t; }", "T"],
+        false,
+    ),
+    (
+        "a type of the package beside the file, declared in another directory too",
+        "=== m/a/T.java\npackage a;\nclass T {}\n\
+         === t/a/T.java\npackage a;\nclass T {}\n\
+         === m/a/U.java\npackage a;\nclass U { T t; }\n",
+        ["m/a/U.java", "class U { T t; }", "T"],
+        false,
+    ),
+    (
+        "a type of the package beside the file, declared there twice",
+        "=== m/a/S.java\npackage a;\nclass T {}\n\
+         === m/a/T.java\npackage a;\nclass T {}\n\
+         === m/a/U.java\npackage a;\nclass U { T t; }\n",
+        ["m/a/U.java", "class U { T t; }", "T"],
+        false,
+    ),
+    (
+        "a type of the package beside the file, in a directory that is not the package's",
+        "=== m/b/T.java\npackage a;\nclass T {}\n\
+         === m/b/U.java\npackage a;\nclass U { T t; }\n",
+        ["m/b/U.java", "class U { T t; }", "T"],
+        false,
+    ),
+    (
+        "a type of the package beside the file, in a directory of the last segment alone",
+        "=== m/c/T.java\npackage a.b.c;\nclass T {}\n\
+         === m/c/U.java\npackage a.b.c;\nclass U { T t; }\n",
+        ["m/c/U.java", "class U { T t; }", "T"],
+        false,
+    ),
+    (
+        "a type beside the file, of another package",
+        "=== m/a/T.java\npackage b;\nclass T {}\n\
+         === m/a/U.java\npackage a;\nclass U { T t; }\n",
+        ["m/a/U.java", "class U { T t; }", "T"],
+        false,
+    ),
+    (
+        "a type beside the file, in no package",
+        "=== m/T.java\nclass T {}\n\
+         === m/U.java\nclass U { T t; }\n",
+        ["m/U.java", "class U { T t; }", "T"],
+        false,
+    ),
+    (
+        "a type of the package beside a Kotlin file that declares it",
+        "=== m/a/K.kt\npackage a\nclass T\n\
+         === m/a/T.java\npackage a;\nclass T {}\n\
+         === m/a/U.java\npackage a;\nclass U { T t; }\n",
+        ["m/a/U.java", "class U { T t; }", "T"],
+        false,
+    ),
+    (
+        "a type of the package beside a Groovy script of its name",
+        "=== m/a/T.groovy\npackage a\nprintln 1\n\
+         === m/a/T.java\npackage a;\nclass T {}\n\
+         === m/a/U.java\npackage a;\nclass U { T t; }\n",
+        ["m/a/U.java", "class U { T t; }", "T"],
+        false,
+    ),
+    (
+        "a type of the package beside a Kotlin file that uses it",
+        "=== m/a/K.kt\npackage a\nfun f(): Any { return T() }\n\
+         === m/a/T.java\npackage a;\nclass T {}\n\
+         === m/a/U.java\npackage a;\nclass U { T t; }\n",
+        ["m/a/U.java", "class U { T t; }", "T"],
+        true,
+    ),
+    (
+        "a type of the package, a Kotlin file elsewhere declaring it",
+        "=== k/a/K.kt\npackage a\nclass T\n\
+         === m/a/T.java\npackage a;\nclass T {}\n\
+         === m/a/U.java\npackage a;\nclass U { T t; }\n",
+        ["m/a/U.java", "class U { T t; }", "T"],
+        true,
+    ),
+    (
+        "a type of the package beside a class that Lombok may give a member type",
+        "=== m/a/T.java\npackage a;\nclass T {}\n\
+         === m/a/U.java\npackage a;\nimport lombok.Builder;\n@Builder\nclass U { T t; }\n",
+        ["m/a/U.java", "class U { T t; }", "T"],
+        false,
+    ),
+    (
+        "a type of the package beside a class below one that Lombok changes",
+        "=== m/a/S.java\npackage a;\nimport lombok.Builder;\n@Builder\nclass S {}\n\
+         === m/a/T.java\npackage a;\nclass T {}\n\
+         === m/a/U.java\npackage a;\nclass U extends S { T t; }\n",
+        ["m/a/U.java", "class U extends S { T t; }", "T"],
+        false,
+    ),
+    (
+        "a type of the package in a class below one that the view lacks",
+        "=== m/a/T.java\npackage a;\nclass T {}\n\
+         === m/a/U.java\npackage a;\nclass U extends S { T t; }\n",
+        ["m/a/U.java", "class U extends S { T t; }", "T"],
+        false,
+    ),
+    (
+        "a type of the package in a class below one of the package in another directory",
+        "=== t/a/S.java\npackage a;\nclass S {}\n\
+         === m/a/T.java\npackage a;\nclass T {}\n\
+         === m/a/U.java\npackage a;\nclass U extends S { T t; }\n",
+        ["m/a/U.java", "class U extends S { T t; }", "T"],
+        false,
+    ),
+    (
+        "a type of the package in a class below another beside it",
+        "=== m/a/S.java\npackage a;\nclass S {}\n\
+         === m/a/T.java\npackage a;\nclass T {}\n\
+         === m/a/U.java\npackage a;\nclass U extends S { T t; }\n",
+        ["m/a/U.java", "class U extends S { T t; }", "T"],
+        true,
+    ),
+    (
+        "a type of the package, an import of its name from outside the view",
+        "=== m/a/T.java\npackage a;\nclass T {}\n\
+         === m/a/U.java\npackage a;\nimport g.T;\nclass U { T t; }\n",
+        ["m/a/U.java", "class U { T t; }", "T"],
+        false,
+    ),
+    (
+        "a type of the package, a static import of its name from outside the view",
+        "=== m/a/T.java\npackage a;\nclass T {}\n\
+         === m/a/U.java\npackage a;\nimport static g.G.T;\nclass U { T t; }\n",
+        ["m/a/U.java", "class U { T t; }", "T"],
+        false,
+    ),
+    (
+        "a type of the package, an on-demand import from outside the view",
+        "=== m/a/T.java\npackage a;\nclass T {}\n\
+         === m/a/U.java\npackage a;\nimport g.*;\nclass U { T t; }\n",
+        ["m/a/U.java", "class U { T t; }", "T"],
+        true,
     ),
 ];
 

@@ -1,6 +1,7 @@
-//! Random Java programs for what is proved of a name (PREC-03): few names, each at once a type's, a
+//! Random Java programs for what is proved of a name (PREC-03, PREC-04): few names, each at once a type's, a
 //! member type's, a field's and a variable's, in two packages and a library's, below one another and imported
-//! each way Java has, with the uses that the proofs are of. A use, an import and a member each have a line,
+//! each way Java has, with the uses that the proofs are of. The library has a type of one of the packages too, and a
+//! file may declare a second type of its package. A use, an import and a member each have a line,
 //! so what javac refuses is left out by its line (`tools/javac-bindings/ProofSites.java`) and nothing here has to
 //! know what compiles.
 
@@ -14,13 +15,14 @@ pub(crate) type Program = Vec<(String, String)>;
 /// The names that types, fields and variables share.
 const NAMES: [&str; 4] = ["A", "B", "C", "D"];
 /// Each type by its file's root, its package and its name.
-const TYPES: [(&str, &str, &str); 8] = [
+const TYPES: [(&str, &str, &str); 9] = [
     ("main", "p", "A"),
     ("main", "p", "B"),
     ("main", "p", "C"),
     ("main", "q", "A"),
     ("main", "q", "D"),
     ("main", "q", "E"),
+    ("lib", "p", "D"),
     ("lib", "l", "C"),
     ("lib", "l", "L"),
 ];
@@ -36,10 +38,10 @@ const ACCESS: [&str; 6] = [
 const ARGUMENTS: [&str; 4] = ["1", "\"s\"", "null", "'c'"];
 const PARAMETERS: [&str; 4] = ["int", "String", "Object", "long"];
 
-/// The seeds the gate asks; javac takes the programs of 126 of them (`proof_programs`).
+/// The seeds the gate asks; javac takes the programs of 131 of them (`proof_programs`).
 #[cfg(feature = "long-fuzz")]
 pub(crate) fn gate() -> Vec<u64> {
-    (1..=400).collect()
+    (1..=600).collect()
 }
 
 fn arguments(rng: &mut Rng) -> String {
@@ -112,6 +114,9 @@ fn member(rng: &mut Rng, interface: bool) -> String {
 
 /// What a use is of: a member behind a type's name, or one by its own.
 fn used(rng: &mut Rng) -> String {
+    if rng.chance(10) {
+        return format!("new {}()", rng.pick(&["A", "B", "C", "D", "E"]));
+    }
     let behind = if rng.chance(60) {
         format!("{}.", rng.pick(&["A", "B", "C", "D", "E", "L"]))
     } else {
@@ -203,8 +208,12 @@ pub(crate) fn program(seed: u64) -> Program {
         let above = TYPES.get(..at).filter(|above| !above.is_empty());
         let extends = match above {
             Some(above) if !interface && rng.chance(45) => {
-                let (_, package, name) = *rng.pick(above);
-                format!(" extends {package}.{name}")
+                let (_, of, name) = *rng.pick(above);
+                if of == *package && rng.chance(60) {
+                    format!(" extends {name}")
+                } else {
+                    format!(" extends {of}.{name}")
+                }
             }
             _ if !interface && rng.chance(8) => " extends l.L".to_owned(),
             _ => String::new(),
@@ -229,6 +238,13 @@ pub(crate) fn program(seed: u64) -> Program {
             text.push_str("  }\n");
         }
         text.push_str("}\n");
+        if *root == "main" && rng.chance(20) {
+            let second = *rng.pick(&["B", "C", "D", "E"]);
+            let _ = writeln!(
+                text,
+                "class {second} {{ static int x = 5; static int f(int a) {{ return 1; }} }}"
+            );
+        }
         out.push((format!("{root}/{package}/{name}.java"), text));
     }
     out

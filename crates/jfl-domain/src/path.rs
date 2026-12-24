@@ -102,6 +102,14 @@ impl RelPath {
         self.0.rsplit('/').next().unwrap_or(&self.0)
     }
 
+    /// The text of the path without its last component, `""` for a single component.
+    ///
+    /// Pinned by: `path::tests::should_give_the_directory_s_text_when_a_path_has_one`.
+    #[must_use]
+    pub fn directory(&self) -> &str {
+        self.0.rsplit_once('/').map_or("", |(parent, _)| parent)
+    }
+
     /// The path without its last component, or `None` for a single component.
     #[must_use]
     pub fn parent(&self) -> Option<Self> {
@@ -183,6 +191,16 @@ mod tests {
         let refused = RelPath::new(&long);
         // then
         assert_eq!(refused, Err(PathError::TooLong { len: long.len() }));
+    }
+
+    #[test]
+    fn should_give_the_directory_s_text_when_a_path_has_one() {
+        // given
+        let paths = ["a/b/C.java", "a/C.java", "C.java"].map(|p| RelPath::new(p).unwrap());
+        // when
+        let directories = paths.each_ref().map(RelPath::directory);
+        // then
+        assert_eq!(directories, ["a/b", "a", ""]);
     }
 
     #[test]
