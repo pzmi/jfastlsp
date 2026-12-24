@@ -362,7 +362,7 @@ labelled interface); it maps the envelope onto plain LSP 3.17:
   of an older build (before protocol 1.4), which every upgrade meets, cannot say whether a list is whole: one it does
   not call complete is refused with `RequestFailed`, saying to end that daemon. The CLI keeps the partial, labelled envelope.
 - **What a list still leaves unsaid:** `possible` hits cut by `referencesLimit` are told only by
-  `window/showMessage` and hover, the first saying also when time ran out before some of them were checked, so that
+  `window/showMessage` and hover, the first saying also when time or the proofs' allowance (§2.7) ran out before some of them were checked, so that
   proved uses may be among those cut; more than 20,000 candidates are capped, which hover says; a
   binding that is not proved yet, because the view is partly indexed or time ran out, makes a hit
   `possible` that a later list has as `exact`; a use in a file that cannot be indexed (not UTF-8, too large)
@@ -450,7 +450,10 @@ labelled interface); it maps the envelope onto plain LSP 3.17:
 
 Internal deadlines sit well below the client's `requestTimeout`: 300 ms for definition and hover,
 2 s for references and symbols. References read every candidate's text before they prove any, so what the deadline
-cuts first is precision, not hits. At the deadline the daemon returns what it has, with
+cuts first is precision, not hits. Their proofs also have an allowance (`QueryConfig::proofs_allowance`, PREC-03; ADR 0044):
+the candidates' files are parsed nearest first, and none is begun once 4 MiB are parsed, each file counted as 4 KiB more. It is a
+measure of work and not of time, so an answer does not depend on the machine's load; a use it does not reach is `possible`,
+says "not checked: nearer files used up the allowance for proofs", and leaves `complete` as it is. At the deadline the daemon returns what it has, with
 `complete=false` and `incomplete_because: ["deadline"]`, never a hang. The server may start
 mid-task on the first `.java` touch, so index loading continues in the background after
 `initialize`, and early answers are partial and say so. It also continues while questions keep coming: the

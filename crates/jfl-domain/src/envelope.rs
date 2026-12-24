@@ -679,6 +679,10 @@ pub const SYMBOLS_UNADDRESSED: &str = "matching declarations have no symbol id a
 /// not of evidence, and the answer's completeness unchanged. Known the same way.
 pub const DEADLINE_CUT_PROOF: &str = "the deadline cut its proof short";
 
+/// The detail of a possible hit that was not looked at for a proof, since the proofs of the files nearer to the
+/// question took what one answer spends on them. As [`DEADLINE_CUT_PROOF`] otherwise.
+pub const ALLOWANCE_CUT_PROOF: &str = "not checked: nearer files used up the allowance for proofs";
+
 /// Whether `exact ∪ possible` is proved to hold every reference, and if not, why.
 ///
 /// Pinned by: `envelope::tests::should_be_complete_only_when_every_visible_module_is_indexed_and_fresh`

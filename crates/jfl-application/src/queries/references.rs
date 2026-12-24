@@ -28,7 +28,9 @@
 //! including a site proved bound to another declaration: the superset does not lean on the proofs.
 //! A proof cut short by the deadline only leaves the site `possible`, saying so in its reason
 //! ("the deadline cut its proof short"), so it costs precision, never completeness: the
-//! implementations query follows the same rule. Pinned by
+//! implementations query follows the same rule. The proofs have an allowance of their own
+//! ([`QueryConfig::proofs_allowance`]), spent on the nearest files first: a site of a file it does not reach is
+//! `possible` too, and says so ("not checked: nearer files used up the allowance for proofs"). Pinned by
 //! `jfl-composition`'s `tests/definitions/references.rs::should_keep_a_site_possible_saying_why_when_the_deadline_cuts_its_proof`.
 //!
 //! **`complete`** (plan §2.1) starts from the pin (every file of the worktree indexed and fresh,
@@ -61,6 +63,7 @@
 //!
 //! **Proximity** (LSP-07): asked with [`ReferencesQuery::proximity`], each `possible` hit says how
 //! near its file is to the asked one ([`Proximity`]), for a carrier that sends only the nearest;
+//! asked for or not, the proofs are made in that order;
 //! an order, never a filter (`Near`); a hit in another language's file comes after every Java one. Pinned by `jfl-composition`'s
 //! `tests/definitions/references.rs::should_rank_possible_references_by_proximity_when_asked`.
 //!
@@ -72,9 +75,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use jfl_domain::{
-    ByteRange, Completeness, DEADLINE_CUT_PROOF, Declaration, Envelope, EnvelopeParts,
-    IncompleteReason, Language, Location, ModuleName, Position, PositionEncoding, PossibleHit,
-    Progress, Proximity, Reason, RefShape, ReferenceSite, Target, TargetStatus, Why,
+    ALLOWANCE_CUT_PROOF, ByteRange, Completeness, DEADLINE_CUT_PROOF, Declaration, Envelope,
+    EnvelopeParts, IncompleteReason, Language, Location, ModuleName, Position, PositionEncoding,
+    PossibleHit, Progress, Proximity, Reason, RefShape, ReferenceSite, Target, TargetStatus, Why,
 };
 
 use super::others::Look;
@@ -384,8 +387,8 @@ enum Found {
 struct Proved {
     file: u32,
     proofs: Vec<Option<Hit>>,
-    /// Per candidate (in order), whether the deadline cut its proof short.
-    cut_proofs: Vec<bool>,
+    /// Per candidate (in order), what kept it from being checked for a proof, as its detail says it.
+    cut_proofs: Vec<Option<&'static str>>,
 }
 
 /// The references of `bound`'s target (module documentation).
@@ -577,24 +580,26 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
             capped |= found.capped;
         }
     }
-    let proved = view_service::bounded(READS_IN_FLIGHT, by_file, |(file, sites)| {
-        job.prove(file, texts.get(&file).cloned(), sites)
-    })
-    .await;
+    let near = Near::new(snapshot, resolvers, bound.request_file, target);
+    let ranks: BTreeMap<u32, Proximity> = by_file
+        .keys()
+        .filter_map(|&file| Some((file, near.of(file)?)))
+        .collect();
+    let proximity = |file: u32| ranks.get(&file).copied().filter(|_| query.proximity);
+    let mut work: Vec<Work> = by_file
+        .into_iter()
+        .map(|(file, sites)| job.work(file, texts.get(&file), sites))
+        .collect();
+    work.sort_by_key(|work| (ranks.get(&work.file).copied(), work.file));
+    within(&mut work, config.proofs_allowance);
+    let proved = view_service::bounded(READS_IN_FLIGHT, work, |work| job.prove(work)).await;
     let mut proofs: BTreeMap<u32, Vec<Option<Hit>>> = BTreeMap::new();
-    let mut cut_proofs: BTreeMap<u32, Vec<bool>> = BTreeMap::new();
+    let mut cut_proofs: BTreeMap<u32, Vec<Option<&'static str>>> = BTreeMap::new();
     for r in proved {
         proofs.insert(r.file, r.proofs);
         cut_proofs.insert(r.file, r.cut_proofs);
     }
     let twice = target.is_some_and(|hit| snapshot.declared_twice(hit));
-    let near = Near::new(
-        snapshot,
-        resolvers,
-        bound.request_file,
-        target,
-        query.proximity,
-    );
     // The candidates, located: exact when proved bound to the target, else possible.
     let mut exact: Vec<Location> = Vec::new();
     let mut possible: Vec<PossibleHit> = Vec::new();
@@ -623,7 +628,7 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
                 possible.push(PossibleHit {
                     location,
                     why: Why::with_detail(Reason::NameAndArity, "an import's qualifier"),
-                    proximity: near.of(c.file),
+                    proximity: proximity(c.file),
                 });
             }
         }
@@ -642,7 +647,7 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
             .get(&c.file)
             .and_then(|p| p.get(*index))
             .copied()
-            .unwrap_or(false);
+            .flatten();
         *index = index.saturating_add(1);
         let Some(location) = locate(snapshot, root, &texts, c.file, site.range, encoding) else {
             continue;
@@ -655,7 +660,7 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
                     Reason::NameAndArity,
                     "the syntax-tree resolver binds it to another declaration",
                 ),
-                proximity: near.of(c.file),
+                proximity: proximity(c.file),
             }),
             _ => {
                 let this = texts.get(&c.file).is_some_and(|t| {
@@ -668,12 +673,11 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
                 let why = why(&site, target.is_some(), this);
                 possible.push(PossibleHit {
                     location,
-                    why: if proof_cut {
-                        Why::with_detail(why.reason(), DEADLINE_CUT_PROOF)
-                    } else {
-                        why
+                    why: match proof_cut {
+                        Some(cut) => Why::with_detail(why.reason(), cut),
+                        None => why,
                     },
-                    proximity: near.of(c.file),
+                    proximity: proximity(c.file),
                 });
             }
         }
@@ -799,7 +803,6 @@ struct Near<'a> {
     declaring: Vec<String>,
     /// The declaring type's package.
     declaring_package: &'a str,
-    asked_for: bool,
 }
 
 impl<'a> Near<'a> {
@@ -808,7 +811,6 @@ impl<'a> Near<'a> {
         resolvers: &'a dyn NameResolvers,
         asked: u32,
         target: Option<Hit>,
-        asked_for: bool,
     ) -> Self {
         let package = snapshot
             .file(asked)
@@ -816,7 +818,7 @@ impl<'a> Near<'a> {
             .unwrap_or("");
         let mut declaring = Vec::new();
         let mut declaring_package = "";
-        if asked_for && let Some(hit) = target {
+        if let Some(hit) = target {
             let mut next = Some(hit.decl);
             while let Some(decl) = next {
                 let Some(d) = snapshot.decl(Hit {
@@ -848,15 +850,11 @@ impl<'a> Near<'a> {
             package,
             declaring,
             declaring_package,
-            asked_for,
         }
     }
 
-    /// The rank of the snapshot's `file`; `None` when the query did not ask for one.
+    /// The rank of the snapshot's `file`; `None` when it has none.
     fn of(&self, file: u32) -> Option<Proximity> {
-        if !self.asked_for {
-            return None;
-        }
         if file == self.asked {
             return Some(Proximity::SameFile);
         }
@@ -906,6 +904,16 @@ impl ReferenceCounts {
     }
 }
 
+/// One candidate file and its sites, before any is proved.
+struct Work {
+    file: u32,
+    sites: Vec<ReferenceSite>,
+    /// The file's text and the sites of it that may be proved; `None` when there is nothing to prove.
+    provable: Option<(Arc<FileText>, Vec<usize>)>,
+    /// Whether the allowance reaches the file ([`QueryConfig::proofs_allowance`]).
+    reached: bool,
+}
+
 /// What every candidate file's job shares.
 struct Job<'a, S, D> {
     snapshot: &'a Snapshot,
@@ -916,80 +924,101 @@ struct Job<'a, S, D> {
 }
 
 impl<S: Sources, D: Deadline> Job<'_, S, D> {
-    /// Proves the provable sites of one candidate file against the target (one parse for all of them), on
-    /// its `text`; none when it was not read.
-    async fn prove(
-        &self,
-        file: u32,
-        text: Option<Arc<FileText>>,
-        sites: Vec<ReferenceSite>,
-    ) -> Proved {
-        let Self {
-            snapshot,
-            sources,
-            deadline,
-            bound,
-            target,
-        } = *self;
-        let none = vec![None; sites.len()];
-        let mut cut_proofs = vec![false; sites.len()];
-        let Some(text) = text else {
-            return Proved {
-                file,
-                proofs: none,
-                cut_proofs,
-            };
-        };
-        // Only a site the allowlist could prove is parsed for, and only while the deadline allows;
-        // the file's own language proves its sites.
-        let rules = bound.resolvers.resolver(text.language);
-        let mut provable: Vec<usize> = match (target, rules) {
-            (Some(_), Some(rules)) => sites
-                .iter()
-                .enumerate()
-                .filter(|(_, s)| rules.provable(s, &text.text))
-                .map(|(i, _)| i)
-                .collect(),
-            _ => Vec::new(),
-        };
-        if !provable.is_empty() && deadline.passed() {
-            for &i in &provable {
-                if let Some(slot) = cut_proofs.get_mut(i) {
-                    *slot = true;
-                }
-            }
-            provable.clear();
-        }
-        let mut proofs = none;
-        if !provable.is_empty() {
-            let ranges = provable
-                .iter()
-                .filter_map(|&i| sites.get(i).map(|s| s.range))
-                .collect();
-            let facts = sources.sites_syntax(&text, ranges).await;
-            for (&i, syntax) in provable.iter().zip(facts) {
-                let (Some(syntax), Some(site), Some(slot), Some(rules)) =
-                    (syntax, sites.get(i), proofs.get_mut(i), rules)
-                else {
-                    continue;
-                };
-                // Each proof has its own lookup budget; a cut one proves nothing.
-                let lookup = Lookup::new(snapshot, Some(deadline));
-                let proved = rules.prove(&lookup, file, site, &syntax);
-                if lookup.cut() {
-                    if let Some(c) = cut_proofs.get_mut(i) {
-                        *c = true;
-                    }
-                } else {
-                    *slot = proved;
-                }
-            }
-        }
-        Proved {
+    /// The work of `file`, whose `text` is `None` when it was not read. Only a site that the allowlist could
+    /// prove is parsed for; the file's own language proves its sites.
+    fn work(&self, file: u32, text: Option<&Arc<FileText>>, sites: Vec<ReferenceSite>) -> Work {
+        let provable = self.target.zip(text).and_then(|(_, text)| {
+            let rules = self.bound.resolvers.resolver(text.language)?;
+            // One budget and the deadline for all the file's sites; what they cut goes to `prove`, which says so.
+            let lookup = Lookup::new(self.snapshot, Some(self.deadline));
+            let provable = rules.provable(&lookup, file, &sites, &text.text);
+            let provable: Vec<usize> = (0..).zip(provable).filter(|p| p.1).map(|p| p.0).collect();
+            (!provable.is_empty()).then(|| (Arc::clone(text), provable))
+        });
+        Work {
             file,
-            proofs,
-            cut_proofs,
+            sites,
+            provable,
+            reached: true,
         }
+    }
+
+    /// Proves the provable sites of one candidate file against the target (one parse for all of them), when
+    /// the allowance reaches it and while the deadline allows.
+    async fn prove(&self, work: Work) -> Proved {
+        let Work {
+            file,
+            sites,
+            provable,
+            reached,
+        } = work;
+        let mut proved = Proved {
+            file,
+            proofs: vec![None; sites.len()],
+            cut_proofs: vec![None; sites.len()],
+        };
+        let Some((text, provable)) = provable else {
+            return proved;
+        };
+        let cut = if !reached {
+            Some(ALLOWANCE_CUT_PROOF)
+        } else if self.deadline.passed() {
+            Some(DEADLINE_CUT_PROOF)
+        } else {
+            None
+        };
+        if cut.is_some() {
+            for i in provable {
+                if let Some(slot) = proved.cut_proofs.get_mut(i) {
+                    *slot = cut;
+                }
+            }
+            return proved;
+        }
+        let rules = self.bound.resolvers.resolver(text.language);
+        let ranges = provable
+            .iter()
+            .filter_map(|&i| sites.get(i).map(|s| s.range))
+            .collect();
+        let facts = self.sources.sites_syntax(&text, ranges).await;
+        for (&i, syntax) in provable.iter().zip(facts) {
+            let (Some(syntax), Some(site), Some(slot), Some(cut), Some(rules)) = (
+                syntax,
+                sites.get(i),
+                proved.proofs.get_mut(i),
+                proved.cut_proofs.get_mut(i),
+                rules,
+            ) else {
+                continue;
+            };
+            // Each proof has its own lookup budget; a cut one proves nothing.
+            let lookup = Lookup::new(self.snapshot, Some(self.deadline));
+            let hit = rules.prove(&lookup, file, site, &syntax);
+            if lookup.cut() {
+                *cut = Some(DEADLINE_CUT_PROOF);
+            } else {
+                *slot = hit;
+            }
+        }
+        proved
+    }
+}
+
+/// Marks the `work`, nearest first, that `allowance` reaches: a file is begun while some of it is left, so
+/// the first always is. By what is parsed and not by the clock: the same answer whenever it is asked.
+///
+/// Pinned by: `jfl-composition`'s
+/// `tests/definitions/references.rs::should_prove_the_nearest_files_when_the_allowance_reaches_no_more`.
+fn within(work: &mut [Work], allowance: usize) {
+    let mut spent = 0_usize;
+    for work in work {
+        let Some((text, _)) = &work.provable else {
+            continue;
+        };
+        work.reached = spent < allowance;
+        spent = spent
+            .saturating_add(text.text.len())
+            .saturating_add(super::PROOFS_FILE);
     }
 }
 

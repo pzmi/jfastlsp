@@ -27,6 +27,12 @@ fn proved(world: &mut World, path: &str, line: &str, name: &str) -> bool {
     });
     let (at, _) = words.last().unwrap();
     let at = u32::try_from(from.saturating_add(at)).unwrap();
+    let sites = world.summary(path);
+    let mut sites = sites.references().iter();
+    if !sites.any(|site| site.range.start().get() == at) {
+        // A variable's name is no reference of the summary.
+        return false;
+    }
     let cache = QueryCache::new(jfl_composition::languages::resolvers());
     !world.def(path, at, &cache).exact().is_empty()
 }
@@ -112,6 +118,57 @@ const VIEWS: &[(&str, &str, [&str; 3], bool)] = &[
          === k/a/T.java\npackage a;\npublic class T {}\n\
          === n/U.java\npackage n;\nimport a.T;\nclass U { T t; }\n",
         ["n/U.java", "import a.T;", "T"],
+        false,
+    ),
+    (
+        "a member behind a type",
+        "=== m/a/T.java\npackage a;\npublic class T { public static int f() { return 1; } }\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U { int u() { return T.f(); } }\n",
+        ["n/U.java", "return T.f();", "f"],
+        true,
+    ),
+    (
+        "a member behind a type, declared twice",
+        "=== m/a/T.java\npackage a;\npublic class T { public static int f() { return 1; } }\n\
+         === k/a/T.java\npackage a;\npublic class T { public static int f() { return 2; } }\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U { int u() { return T.f(); } }\n",
+        ["n/U.java", "return T.f();", "f"],
+        false,
+    ),
+    (
+        "a single static import",
+        "=== m/a/T.java\npackage a;\npublic class T { public static int f() { return 1; } }\n\
+         === n/U.java\npackage n;\nimport static a.T.f;\nclass U { int u() { return f(); } }\n",
+        ["n/U.java", "return f();", "f"],
+        true,
+    ),
+    (
+        "a single static import of a type declared twice",
+        "=== m/a/T.java\npackage a;\npublic class T { public static int f() { return 1; } }\n\
+         === k/a/T.java\npackage a;\npublic class T { public static int f() { return 2; } }\n\
+         === n/U.java\npackage n;\nimport static a.T.f;\nclass U { int u() { return f(); } }\n",
+        ["n/U.java", "return f();", "f"],
+        false,
+    ),
+    (
+        "a member behind a type that Lombok changes",
+        "=== m/a/T.java\npackage a;\nimport lombok.Builder;\n@Builder\npublic class T { public static int f() { return 1; } }\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U { int u() { return T.f(); } }\n",
+        ["n/U.java", "return T.f();", "f"],
+        false,
+    ),
+    (
+        "a single static import of a type that Lombok changes",
+        "=== m/a/T.java\npackage a;\nimport lombok.Builder;\n@Builder\npublic class T { public static int f() { return 1; } }\n\
+         === n/U.java\npackage n;\nimport static a.T.f;\nclass U { int u() { return f(); } }\n",
+        ["n/U.java", "return f();", "f"],
+        false,
+    ),
+    (
+        "a member behind a type, in a class that Lombok may give a field",
+        "=== m/a/T.java\npackage a;\npublic class T { public static int f() { return 1; } }\n\
+         === n/U.java\npackage n;\nimport a.T;\nimport lombok.extern.slf4j.Slf4j;\n@Slf4j\nclass U { int u() { return T.f(); } }\n",
+        ["n/U.java", "return T.f();", "f"],
         false,
     ),
 ];

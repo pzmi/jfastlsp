@@ -409,6 +409,7 @@ fn canned_java(snapshot: &Snapshot, file: u32, site: &ReferenceSite) -> Vec<Java
         form: form(site),
         around: vec![Around::Unit],
         shadowed: false,
+        qualifier: None,
     };
     let Some(f) = snapshot.file(file) else {
         return vec![unit];
@@ -434,6 +435,7 @@ fn canned_java(snapshot: &Snapshot, file: u32, site: &ReferenceSite) -> Vec<Java
             form: form(site),
             around,
             shadowed: false,
+            qualifier: None,
         },
     ]
 }
@@ -446,7 +448,8 @@ fn proofs(
 ) -> Result<Vec<(u32, ReferenceSite, SiteSyntax, Hit)>, String> {
     let mut out = Vec::new();
     for (file, text, site) in sites(snapshot)? {
-        if !resolver.provable(&site, &text) {
+        let lookup = Lookup::new(snapshot, None);
+        if resolver.provable(&lookup, file, &[site], &text) != [true] {
             continue;
         }
         for syntax in canned(resolver.language(), snapshot, file, &site) {
@@ -1099,8 +1102,17 @@ mod tests {
             }
         }
 
-        fn provable(&self, site: &ReferenceSite, text: &str) -> bool {
-            matches!(self, Self::ProvesAcrossNames) || FAKE.provable(site, text)
+        fn provable(
+            &self,
+            lookup: &Lookup<'_>,
+            file: u32,
+            sites: &[ReferenceSite],
+            text: &str,
+        ) -> Vec<bool> {
+            if matches!(self, Self::ProvesAcrossNames) {
+                return vec![true; sites.len()];
+            }
+            FAKE.provable(lookup, file, sites, text)
         }
 
         fn resolve_site(

@@ -1,0 +1,235 @@
+//! Random Java programs for what is proved of a name (PREC-03): few names, each at once a type's, a
+//! member type's, a field's and a variable's, in two packages and a library's, below one another and imported
+//! each way Java has, with the uses that the proofs are of. A use, an import and a member each have a line,
+//! so what javac refuses is left out by its line (`tools/javac-bindings/ProofSites.java`) and nothing here has to
+//! know what compiles.
+
+use std::fmt::Write as _;
+
+use super::generator::Rng;
+
+/// Files by path: under `main/` the view's, under `lib/` a library's, which the view does not have.
+pub(crate) type Program = Vec<(String, String)>;
+
+/// The names that types, fields and variables share.
+const NAMES: [&str; 4] = ["A", "B", "C", "D"];
+/// Each type by its file's root, its package and its name.
+const TYPES: [(&str, &str, &str); 8] = [
+    ("main", "p", "A"),
+    ("main", "p", "B"),
+    ("main", "p", "C"),
+    ("main", "q", "A"),
+    ("main", "q", "D"),
+    ("main", "q", "E"),
+    ("lib", "l", "C"),
+    ("lib", "l", "L"),
+];
+const METHODS: [&str; 3] = ["f", "g", "h"];
+const ACCESS: [&str; 6] = [
+    "public ",
+    "public ",
+    "public ",
+    "protected ",
+    "",
+    "private ",
+];
+const ARGUMENTS: [&str; 4] = ["1", "\"s\"", "null", "'c'"];
+const PARAMETERS: [&str; 4] = ["int", "String", "Object", "long"];
+
+/// The seeds the gate asks; javac takes the programs of 126 of them (`proof_programs`).
+#[cfg(feature = "long-fuzz")]
+pub(crate) fn gate() -> Vec<u64> {
+    (1..=400).collect()
+}
+
+fn arguments(rng: &mut Rng) -> String {
+    let count = rng.below(3);
+    let given: Vec<&str> = (0..count).map(|_| *rng.pick(&ARGUMENTS)).collect();
+    given.join(", ")
+}
+
+/// A type of [`TYPES`] by its simple or its qualified name.
+fn supertype(rng: &mut Rng) -> String {
+    let (_, package, name) = *rng.pick(&TYPES);
+    if rng.chance(50) {
+        name.to_owned()
+    } else {
+        format!("{package}.{name}")
+    }
+}
+
+/// A field, a method or a member type without a member, on a line.
+fn member(rng: &mut Rng, interface: bool) -> String {
+    let access = if interface { "" } else { *rng.pick(&ACCESS) };
+    let is_static = if !interface && rng.chance(75) {
+        "static "
+    } else {
+        ""
+    };
+    match rng.below(10) {
+        0..=3 => {
+            let name = if rng.chance(45) {
+                *rng.pick(&NAMES)
+            } else {
+                *rng.pick(&["x", "y"])
+            };
+            let kind = if NAMES.contains(&name) == rng.chance(20) {
+                "int"
+            } else {
+                *rng.pick(&NAMES)
+            };
+            let value = if kind == "int" { "1" } else { "null" };
+            format!("{access}{is_static}{kind} {name} = {value};")
+        }
+        4..=8 => {
+            let name = *rng.pick(&METHODS);
+            let count = rng.below(3);
+            let mut parameters: Vec<String> = (0..count)
+                .map(|n| format!("{} a{n}", rng.pick(&PARAMETERS)))
+                .collect();
+            if rng.chance(8) {
+                parameters.push("Object... more".to_owned());
+            }
+            let is_static = if interface { "static " } else { is_static };
+            let parameters = parameters.join(", ");
+            format!("{access}{is_static}int {name}({parameters}) {{ return 1; }}")
+        }
+        _ => {
+            let extends = if rng.chance(40) {
+                format!(" extends {}", supertype(rng))
+            } else {
+                String::new()
+            };
+            let name = *rng.pick(&NAMES);
+            let field = if rng.chance(60) { "x" } else { "y" };
+            let body = format!(
+                "public static int {field} = 2; public static int f(int a) {{ return 1; }}"
+            );
+            format!("{access}{is_static}class {name}{extends} {{ {body} }}")
+        }
+    }
+}
+
+/// What a use is of: a member behind a type's name, or one by its own.
+fn used(rng: &mut Rng) -> String {
+    let behind = if rng.chance(60) {
+        format!("{}.", rng.pick(&["A", "B", "C", "D", "E", "L"]))
+    } else {
+        String::new()
+    };
+    if rng.chance(50) {
+        format!("{behind}{}({})", rng.pick(&METHODS), arguments(rng))
+    } else if behind.is_empty() || rng.chance(25) {
+        format!("{behind}{}", rng.pick(&NAMES))
+    } else {
+        format!("{behind}{}", rng.pick(&["x", "y"]))
+    }
+}
+
+/// A method that has a use, and it may be a variable of a type's name around, before or after it.
+fn probe(rng: &mut Rng, number: usize) -> String {
+    let used = used(rng);
+    let is_static = if rng.chance(40) { "static " } else { "" };
+    // Mostly the name that the use is behind.
+    let name = match used.split_once('.') {
+        Some((behind, _)) if rng.chance(75) => behind,
+        _ => *rng.pick(&NAMES),
+    };
+    let kind = *rng.pick(&["A", "B", "int", "C", "D"]);
+    let head = format!("{is_static}Object probe{number}");
+    match rng.below(14) {
+        0 => format!("{head}({kind} {name}) {{ return {used}; }}"),
+        1 => format!("{head}() {{ {kind} {name}; {name} = null; return {used}; }}"),
+        2 => format!("{head}() {{ {{ {kind} {name}; }} return {used}; }}"),
+        3 => format!(
+            "{head}(Object o) {{ if (o instanceof {kind} {name}) {{ return {used}; }} return 1; }}"
+        ),
+        4 => format!(
+            "{head}(Object o) {{ if (!(o instanceof {kind} {name})) {{ return 1; }} return {used}; }}"
+        ),
+        5 => format!(
+            "{head}() {{ java.util.function.Supplier<Object> s = () -> {used}; return s; }}"
+        ),
+        6 => format!(
+            "{head}() {{ return new Object() {{ int {name} = 3; Object in() {{ return {used}; }} }}; }}"
+        ),
+        7 => format!("{head}() {{ class {name} {{ static int x = 4; }} return {used}; }}"),
+        8 => format!("{is_static}<{name}> Object probe{number}() {{ return {used}; }}"),
+        _ => format!("{head}() {{ return {used}; }}"),
+    }
+}
+
+fn import(rng: &mut Rng) -> String {
+    let (_, package, name) = *rng.pick(&TYPES);
+    let member = match rng.below(3) {
+        0 => *rng.pick(&METHODS),
+        1 => *rng.pick(&NAMES),
+        _ => *rng.pick(&["x", "y"]),
+    };
+    match rng.below(10) {
+        0..=3 => format!("import {package}.{name};"),
+        4 => format!("import {package}.*;"),
+        5 => format!("import {package}.{name}.{};", rng.pick(&NAMES)),
+        6 => format!("import static {package}.{name}.*;"),
+        _ => format!("import static {package}.{name}.{member};"),
+    }
+}
+
+fn members(rng: &mut Rng, interface: bool, probes: &mut usize, indent: &str, out: &mut String) {
+    for _ in 0..rng.below(5).saturating_add(1) {
+        let _ = writeln!(out, "{indent}{}", member(rng, interface));
+    }
+    if !interface {
+        for _ in 0..rng.below(4).saturating_add(1) {
+            *probes = probes.saturating_add(1);
+            let _ = writeln!(out, "{indent}{}", probe(rng, *probes));
+        }
+    }
+}
+
+/// The program of `seed`.
+pub(crate) fn program(seed: u64) -> Program {
+    let mut rng = Rng(seed);
+    let mut out = Program::new();
+    let mut probes = 0;
+    for (at, (root, package, name)) in TYPES.iter().enumerate() {
+        let mut text = format!("package {package};\n");
+        for _ in 0..rng.below(6) {
+            let _ = writeln!(text, "{}", import(&mut rng));
+        }
+        let interface = rng.chance(15);
+        let kind = if interface { "interface" } else { "class" };
+        // Only a type before it, so that none is below itself.
+        let above = TYPES.get(..at).filter(|above| !above.is_empty());
+        let extends = match above {
+            Some(above) if !interface && rng.chance(45) => {
+                let (_, package, name) = *rng.pick(above);
+                format!(" extends {package}.{name}")
+            }
+            _ if !interface && rng.chance(8) => " extends l.L".to_owned(),
+            _ => String::new(),
+        };
+        let extends = if *root == "lib" {
+            String::new()
+        } else {
+            extends
+        };
+        let _ = writeln!(text, "public {kind} {name}{extends} {{");
+        members(&mut rng, interface, &mut probes, "  ", &mut text);
+        if !interface && rng.chance(50) {
+            let extends = if rng.chance(50) {
+                format!(" extends {}", supertype(&mut rng))
+            } else {
+                String::new()
+            };
+            let inner = *rng.pick(&["A", "B", "In", "In"]);
+            let is_static = if rng.chance(50) { "static " } else { "" };
+            let _ = writeln!(text, "  {is_static}class {inner}{extends} {{");
+            members(&mut rng, false, &mut probes, "    ", &mut text);
+            text.push_str("  }\n");
+        }
+        text.push_str("}\n");
+        out.push((format!("{root}/{package}/{name}.java"), text));
+    }
+    out
+}

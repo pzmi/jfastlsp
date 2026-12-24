@@ -1,5 +1,5 @@
 package d;
 
 class Coin {
-    static int rim = 4;
+    static int SIDES = 4;
 }

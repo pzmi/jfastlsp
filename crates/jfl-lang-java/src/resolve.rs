@@ -200,7 +200,7 @@ impl<'s> Deref for Resolver<'_, 's> {
 }
 
 /// The kind of member a lookup wants.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Member {
     /// Methods (a record's components count as accessors).
     Method,
@@ -704,11 +704,12 @@ impl Resolver<'_, '_> {
         }
     }
 
-    /// Whether a static import in `file` that names the member type at `hit` imports it: a static
-    /// type that is accessible in the file's package (JLS 7.5.3). An import that names one it cannot
-    /// import names a method or a field alone, and the type of its name is then from elsewhere.
+    /// Whether a static import in `file` that names the member at `hit` imports it: a static one that is
+    /// accessible in the file's package (JLS 7.5.3). An import that names a type it cannot import
+    /// names a method or a field alone, and the type of its name is then from elsewhere.
     ///
-    /// Pinned by: `jfl-composition`'s `tests/definitions/lent.rs` (each modifier).
+    /// Pinned by: `jfl-composition`'s `tests/definitions/lent.rs` (each modifier of a type) and
+    /// `tests/definitions/proofs.rs` (a method's and a field's).
     pub(crate) fn importable(&self, hit: Hit, file: u32) -> bool {
         let Some(d) = self.decl(hit) else {
             return false;
@@ -717,11 +718,18 @@ impl Resolver<'_, '_> {
             .parent
             .and_then(|decl| self.decl(Hit { decl, ..hit }))
             .is_some_and(|p| matches!(p.kind, DeclKind::Interface | DeclKind::Annotation));
-        of_interface
-            || (d.kind != DeclKind::Class || d.modifiers.contains(Modifiers::STATIC))
-                && (d.modifiers.contains(Modifiers::PUBLIC)
-                    || !d.modifiers.contains(Modifiers::PRIVATE)
-                        && self.package(hit.file) == self.package(file))
+        // What is static unwritten: a constant, a type that is not a class (JLS 8.9.1, 8.5.1, 9.3, 9.5).
+        let implied = match d.kind {
+            DeclKind::Class | DeclKind::Field => of_interface,
+            DeclKind::EnumConstant => true,
+            kind => kind.is_type(),
+        };
+        let public = of_interface
+            || d.kind == DeclKind::EnumConstant
+            || d.modifiers.contains(Modifiers::PUBLIC);
+        (implied || d.modifiers.contains(Modifiers::STATIC))
+            && !d.modifiers.contains(Modifiers::PRIVATE)
+            && (public || self.package(hit.file) == self.package(file))
     }
 
     /// Every member of the view named `name` that `member` accepts and, for a call's `arity`,
@@ -1235,7 +1243,7 @@ mod tests {
     use jfl_application::queries::Deadline;
     use jfl_application::queries::snapshot::{STEP_BUDGET, Snapshot};
     use jfl_domain::{
-        ByteOffset, ByteRange, DeclarationInput, Digest, Language, RelPath, SummaryBuilder,
+        Arity, ByteOffset, ByteRange, DeclarationInput, Digest, Language, RelPath, SummaryBuilder,
         SyntaxInputs, SyntaxKey,
     };
     use std::sync::Arc;
@@ -1392,6 +1400,67 @@ mod tests {
         assert!(members.outside);
         assert_eq!(deadline.read.load(Ordering::Relaxed), 1);
         assert_eq!(STEP_BUDGET.saturating_sub(resolver.left()), STEP_BUDGET);
+    }
+
+    #[test]
+    fn should_ask_once_for_all_sites_when_they_ask_the_same_of_a_file() {
+        // given: 300 classes in chains of ten, none with a method `C0`, and calls of that name
+        let names: Vec<String> = (0..300).map(|i| format!("C{i}")).collect();
+        let above: Vec<Vec<&str>> = (1..=300_usize)
+            .map(|i| match names.get(i) {
+                Some(above) if i % 10 != 0 => vec![above.as_str()],
+                _ => Vec::new(),
+            })
+            .collect();
+        let classes: Vec<(&str, &[&str])> = names
+            .iter()
+            .zip(&above)
+            .map(|(n, s)| (n.as_str(), s.as_slice()))
+            .collect();
+        let snapshot = snapshot(&classes);
+        let summary = &snapshot.file(0).unwrap().summary;
+        let site = ReferenceSite {
+            name: summary.declaration(DeclId(0)).unwrap().name,
+            range: range(0, 2),
+            shape: RefShape::Call,
+            arity: Arity(0),
+        };
+        let asked = |sites: usize, deadline| {
+            let lookup = Lookup::new(&snapshot, deadline);
+            let sites = vec![site; sites];
+            let provable = crate::provable(&Resolver(&lookup), 0, &sites, "C0()");
+            (
+                provable,
+                STEP_BUDGET.saturating_sub(lookup.left()),
+                lookup.cut(),
+            )
+        };
+
+        // when
+        let (one, for_one, _) = asked(1, None);
+        let (all, for_all, _) = asked(5_000, None);
+        let (spent, for_spent, _) = asked(30_000, None);
+
+        // then: the classes are walked for the first alone, and each site more is one lookup
+        assert_eq!((one, all), (vec![false], vec![false; 5_000]));
+        assert!(for_one > 300, "{for_one}");
+        assert_eq!(for_all, for_one.saturating_add(4_999));
+        // no file takes more than one budget, and what is left when it is spent is said provable
+        assert_eq!(for_spent, STEP_BUDGET);
+        assert_eq!(spent.len(), 30_000);
+        assert_eq!((spent.first(), spent.last()), (Some(&false), Some(&true)));
+
+        // when: the deadline passes inside the walk for the first site
+        let deadline = Readings {
+            after: 3,
+            read: std::sync::atomic::AtomicUsize::new(0),
+        };
+        let (left, _, cut) = asked(5_000, Some(&deadline));
+
+        // then: it ends there, and every site is left to the proof, which says why
+        assert!(cut);
+        assert_eq!(left, vec![true; 5_000]);
+        assert_eq!(deadline.read.load(Ordering::Relaxed), 3);
     }
 
     /// A file at `path` of `package` (`None`: the default package) with these single-type

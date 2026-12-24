@@ -1,16 +1,139 @@
 # javac-bindings 1: javac's binding of every name in the project; written by `just javac-bindings`, never by hand
-file	a/Coin.java	e782047280d9653c
+file	a/Coin.java	abab2b5af598b6ba
 site	a/Coin.java	8	9	package	a
-site	a/Coin.java	126	130	local	PARAMETER	seed
-file	b/Imports.java	2d9a1c6aaa81602
+site	a/Coin.java	19	20	package	a
+site	a/Coin.java	21	26	decl	CLASS	Metal	a/Metal.java	12	367
+site	a/Coin.java	35	36	package	a
+site	a/Coin.java	37	42	decl	INTERFACE	Shape	a/Shape.java	12	220
+site	a/Coin.java	71	76	decl	CLASS	Metal	a/Metal.java	12	367
+site	a/Coin.java	88	93	decl	INTERFACE	Shape	a/Shape.java	12	220
+site	a/Coin.java	269	273	local	PARAMETER	seed
+site	a/Coin.java	351	355	decl	METHOD	flip	a/Coin.java	219	284
+site	a/Coin.java	356	360	local	PARAMETER	seed
+site	a/Coin.java	440	444	local	PARAMETER	seed
+site	a/Coin.java	480	486	outside	CLASS	java.lang.String
+site	a/Coin.java	510	514	local	PARAMETER	seed
+site	a/Coin.java	515	521	outside	METHOD	java.lang.String#length
+site	a/Coin.java	560	564	decl	CLASS	Coin	a/Coin.java	45	886
+site	a/Coin.java	592	597	local	PARAMETER	coins
+site	a/Coin.java	598	604	outside	FIELD	Array#length
+site	a/Coin.java	652	656	decl	CLASS	Coin	a/Coin.java	45	886
+site	a/Coin.java	657	662	decl	FIELD	SIDES	a/Coin.java	100	134
+site	a/Coin.java	665	669	decl	CLASS	Coin	a/Coin.java	45	886
+site	a/Coin.java	670	676	decl	FIELD	minted	a/Coin.java	139	167
+site	a/Coin.java	762	766	decl	CLASS	Coin	a/Coin.java	45	886
+site	a/Coin.java	776	780	decl	IMPLICIT_CONSTRUCTOR	Coin	a/Coin.java	45	886
+site	a/Coin.java	840	844	decl	CLASS	Coin	a/Coin.java	45	886
+site	a/Coin.java	845	850	decl	FIELD	SIDES	a/Coin.java	100	134
+file	a/Kin.java	553283e297a767bc
+site	a/Kin.java	8	9	package	a
+site	a/Kin.java	26	27	package	a
+site	a/Kin.java	28	33	decl	CLASS	Names	a/Names.java	12	558
+site	a/Kin.java	53	54	package	a
+site	a/Kin.java	55	60	decl	CLASS	Names	a/Names.java	12	558
+site	a/Kin.java	109	112	decl	METHOD	kin	a/Names.java	347	410
+site	a/Kin.java	168	172	decl	METHOD	near	a/Names.java	287	341
+file	a/Kinds.java	4ad3c2bd7e21e333
+site	a/Kinds.java	8	9	package	a
+site	a/Kinds.java	174	178	local	PARAMETER	seed
+file	a/Metal.java	f10775e222cd3426
+site	a/Metal.java	8	9	package	a
+site	a/Metal.java	162	167	decl	CLASS	Metal	a/Metal.java	12	367
+site	a/Metal.java	168	174	decl	FIELD	SECRET	a/Metal.java	78	114
+site	a/Metal.java	257	263	local	PARAMETER	moulds
+site	a/Metal.java	320	325	decl	CLASS	Metal	a/Metal.java	12	367
+site	a/Metal.java	326	330	decl	METHOD	melt	a/Metal.java	120	199
+site	a/Metal.java	335	340	decl	METHOD	smelt	a/Metal.java	276	365
+file	a/Names.java	21eeebe5b7883386
+site	a/Names.java	8	9	package	a
+site	a/Names.java	203	207	local	PARAMETER	seed
+site	a/Names.java	270	274	local	PARAMETER	seed
+site	a/Names.java	330	334	local	PARAMETER	seed
+site	a/Names.java	399	403	local	PARAMETER	seed
+site	a/Names.java	463	467	local	PARAMETER	seed
+site	a/Names.java	545	549	local	PARAMETER	seed
+file	a/OneStaticPrivate.java	d84eb47a03e342c2
+site	a/OneStaticPrivate.java	8	9	package	a
+site	a/OneStaticPrivate.java	26	27	package	a
+site	a/OneStaticPrivate.java	28	33	decl	CLASS	Names	a/Names.java	12	558
+site	a/OneStaticPrivate.java	51	52	package	a
+site	a/OneStaticPrivate.java	53	57	decl	CLASS	Safe	a/Safe.java	12	133
+site	a/OneStaticPrivate.java	212	216	decl	METHOD	only	a/Names.java	220	281
+site	a/OneStaticPrivate.java	347	351	decl	FIELD	only	a/Safe.java	36	63
+file	a/Safe.java	946847d05f2fc641
+site	a/Safe.java	8	9	package	a
+site	a/Safe.java	120	124	local	PARAMETER	seed
+file	a/Shape.java	1acfc51e2268500e
+site	a/Shape.java	8	9	package	a
+site	a/Shape.java	96	101	decl	FIELD	EDGES	a/Shape.java	41	55
+site	a/Shape.java	169	174	decl	INTERFACE	Shape	a/Shape.java	12	220
+site	a/Shape.java	175	179	decl	METHOD	unit	a/Shape.java	61	125
+site	a/Shape.java	184	189	decl	INTERFACE	Shape	a/Shape.java	12	220
+site	a/Shape.java	190	195	decl	FIELD	EDGES	a/Shape.java	41	55
+file	a/Stand.java	dcd754324c952c71
+site	a/Stand.java	8	9	package	a
+site	a/Stand.java	51	55	decl	CLASS	Prop	a/Stand.java	80	142
+site	a/Stand.java	67	71	decl	IMPLICIT_CONSTRUCTOR	Prop	a/Stand.java	80	142
+file	a/Suit.java	b9170f984d6b5aca
+site	a/Suit.java	8	9	package	a
+site	a/Suit.java	73	77	decl	ENUM	Suit	a/Suit.java	12	134
+site	a/Suit.java	103	108	decl	ENUM_CONSTANT	CLUBS	a/Suit.java	35	40
+file	a/Token.java	7c60339a1828cc42
+site	a/Token.java	8	9	package	a
+site	a/Token.java	99	104	decl	CLASS	Metal	a/Metal.java	12	367
+site	a/Token.java	202	206	local	PARAMETER	seed
+file	a/Vault.java	7f1db6324f3cce93
+site	a/Vault.java	8	9	package	a
+site	a/Vault.java	19	23	package	java
+site	a/Vault.java	24	28	package	java.util
+site	a/Vault.java	29	38	outside	CLASS	java.util.ArrayList
+site	a/Vault.java	68	77	outside	CLASS	java.util.ArrayList
+site	a/Vault.java	78	82	decl	CLASS	Coin	a/Coin.java	45	886
+site	a/Vault.java	180	184	local	PARAMETER	door
+file	b/Fields.java	1d662f855f6bbcb6
+site	b/Fields.java	8	9	package	b
+site	b/Fields.java	19	20	package	a
+site	b/Fields.java	21	25	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Fields.java	214	219	decl	CLASS	Purse	b/Fields.java	127	176
+site	b/Fields.java	231	236	decl	IMPLICIT_CONSTRUCTOR	Purse	b/Fields.java	127	176
+site	b/Fields.java	278	282	decl	FIELD	Coin	b/Fields.java	214	239
+site	b/Fields.java	283	288	decl	FIELD	SIDES	b/Fields.java	156	170
+site	b/Fields.java	397	401	decl	FIELD	Coin	b/Fields.java	214	239
+site	b/Fields.java	402	407	decl	FIELD	SIDES	b/Fields.java	156	170
+site	b/Fields.java	521	529	decl	CLASS	Declared	b/Fields.java	182	489
+site	b/Fields.java	569	573	decl	FIELD	Coin	b/Fields.java	214	239
+site	b/Fields.java	574	579	decl	FIELD	SIDES	b/Fields.java	156	170
+site	b/Fields.java	674	678	package	java
+site	b/Fields.java	679	683	package	java.util
+site	b/Fields.java	684	693	outside	CLASS	java.util.ArrayList
+site	b/Fields.java	694	700	outside	CLASS	java.lang.String
+site	b/Fields.java	741	745	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Fields.java	746	751	decl	FIELD	SIDES	a/Coin.java	100	134
+site	b/Fields.java	880	885	decl	CLASS	Purse	b/Fields.java	127	176
+site	b/Fields.java	897	902	decl	IMPLICIT_CONSTRUCTOR	Purse	b/Fields.java	127	176
+site	b/Fields.java	945	951	decl	CLASS	Hiding	b/Fields.java	842	911
+site	b/Fields.java	991	995	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Fields.java	996	1001	decl	FIELD	SIDES	a/Coin.java	100	134
+file	b/Heirs.java	e6d40d2460295c39
+site	b/Heirs.java	8	9	package	b
+site	b/Heirs.java	19	20	package	a
+site	b/Heirs.java	21	26	decl	CLASS	Names	a/Names.java	12	558
+site	b/Heirs.java	107	112	decl	CLASS	Names	a/Names.java	12	558
+site	b/Heirs.java	144	147	decl	FIELD	own	a/Names.java	75	107
+site	b/Heirs.java	200	204	decl	METHOD	only	a/Names.java	220	281
+site	b/Heirs.java	261	265	outside	FIELD	b.Heirs#this
+site	b/Heirs.java	266	272	decl	FIELD	fields	a/Names.java	112	147
+site	b/Heirs.java	328	332	outside	FIELD	b.Heirs#this
+site	b/Heirs.java	333	341	decl	METHOD	instance	a/Names.java	416	474
+file	b/Imports.java	7938d674fe5e24e6
 site	b/Imports.java	8	9	package	b
 site	b/Imports.java	19	20	package	a
-site	b/Imports.java	21	25	decl	CLASS	Coin	a/Coin.java	12	176
+site	b/Imports.java	21	25	decl	CLASS	Coin	a/Coin.java	45	886
 site	b/Imports.java	50	51	package	a
-site	b/Imports.java	52	56	decl	CLASS	Coin	a/Coin.java	12	176
+site	b/Imports.java	52	56	decl	CLASS	Coin	a/Coin.java	45	886
 site	b/Imports.java	96	97	package	a
-site	b/Imports.java	100	104	decl	CLASS	Coin	a/Coin.java	12	176
-site	b/Imports.java	107	111	decl	CLASS	Side	a/Coin.java	147	174
+site	b/Imports.java	100	104	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Imports.java	107	111	decl	CLASS	Side	a/Coin.java	707	884
 site	b/Imports.java	136	140	package	java
 site	b/Imports.java	141	145	package	java.util
 site	b/Imports.java	146	150	outside	INTERFACE	java.util.List
@@ -18,17 +141,334 @@ site	b/Imports.java	195	199	package	java
 site	b/Imports.java	200	204	package	java.util
 site	b/Imports.java	205	215	package	java.util.concurrent
 site	b/Imports.java	269	270	package	a
-site	b/Imports.java	271	275	decl	CLASS	Coin	a/Coin.java	12	176
-site	b/Imports.java	369	373	decl	CLASS	Coin	a/Coin.java	12	176
-site	b/Imports.java	384	388	decl	CLASS	Side	a/Coin.java	147	174
+site	b/Imports.java	271	275	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Imports.java	369	373	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Imports.java	384	388	decl	CLASS	Side	a/Coin.java	707	884
 site	b/Imports.java	399	403	outside	INTERFACE	java.util.List
-site	b/Imports.java	404	408	decl	CLASS	Coin	a/Coin.java	12	176
-site	b/Imports.java	435	439	decl	METHOD	flip	a/Coin.java	76	141
-file	d/Coin.java	58667b1b89d235b4
+site	b/Imports.java	404	408	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Imports.java	435	439	decl	METHOD	flip	a/Coin.java	219	284
+file	b/Members.java	4b9de10ba4f55b05
+site	b/Members.java	8	9	package	b
+site	b/Members.java	19	20	package	a
+site	b/Members.java	21	25	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Members.java	34	35	package	a
+site	b/Members.java	36	41	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/Members.java	50	51	package	a
+site	b/Members.java	52	57	decl	CLASS	Names	a/Names.java	12	558
+site	b/Members.java	66	67	package	a
+site	b/Members.java	68	73	decl	INTERFACE	Shape	a/Shape.java	12	220
+site	b/Members.java	82	83	package	a
+site	b/Members.java	84	88	decl	ENUM	Suit	a/Suit.java	12	134
+site	b/Members.java	97	98	package	a
+site	b/Members.java	99	104	decl	CLASS	Token	a/Token.java	72	215
+site	b/Members.java	113	114	package	a
+site	b/Members.java	115	120	decl	CLASS	Vault	a/Vault.java	41	193
+site	b/Members.java	129	133	package	java
+site	b/Members.java	134	138	package	java.util
+site	b/Members.java	139	143	outside	INTERFACE	java.util.List
+site	b/Members.java	266	271	decl	CLASS	Inner	b/Members.java	166	311
+site	b/Members.java	272	277	decl	FIELD	depth	b/Members.java	195	216
+site	b/Members.java	328	334	outside	CLASS	java.lang.Object
+site	b/Members.java	356	360	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Members.java	361	366	decl	FIELD	SIDES	a/Coin.java	100	134
+site	b/Members.java	401	405	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Members.java	406	413	decl	FIELD	DENSITY	a/Metal.java	37	73
+site	b/Members.java	450	454	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Members.java	455	460	decl	FIELD	EDGES	a/Shape.java	41	55
+site	b/Members.java	495	499	decl	ENUM	Suit	a/Suit.java	12	134
+site	b/Members.java	500	506	decl	ENUM_CONSTANT	HEARTS	a/Suit.java	46	52
+site	b/Members.java	507	514	outside	METHOD	java.lang.Enum#ordinal
+site	b/Members.java	552	557	decl	CLASS	Vault	a/Vault.java	41	193
+site	b/Members.java	558	563	decl	FIELD	DOORS	a/Vault.java	90	124
+site	b/Members.java	598	602	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Members.java	603	607	decl	CLASS	Side	a/Coin.java	707	884
+site	b/Members.java	608	610	decl	FIELD	OF	a/Coin.java	742	783
+site	b/Members.java	611	617	decl	FIELD	weight	a/Coin.java	195	213
+site	b/Members.java	672	676	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Members.java	679	684	decl	FIELD	SIDES	a/Coin.java	100	134
+site	b/Members.java	744	748	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Members.java	749	753	decl	METHOD	flip	a/Coin.java	219	284
+site	b/Members.java	790	794	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Members.java	795	799	decl	METHOD	flip	a/Coin.java	290	384
+site	b/Members.java	839	843	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Members.java	844	848	decl	METHOD	melt	a/Metal.java	120	199
+site	b/Members.java	884	888	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Members.java	889	893	decl	METHOD	cast	a/Metal.java	205	270
+site	b/Members.java	930	935	decl	INTERFACE	Shape	a/Shape.java	12	220
+site	b/Members.java	936	940	decl	METHOD	unit	a/Shape.java	61	125
+site	b/Members.java	976	980	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Members.java	981	985	decl	METHOD	toss	a/Coin.java	390	451
+site	b/Members.java	1047	1052	decl	CLASS	Vault	a/Vault.java	41	193
+site	b/Members.java	1053	1057	decl	METHOD	open	a/Vault.java	130	191
+site	b/Members.java	1126	1130	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Members.java	1131	1136	decl	METHOD	stack	a/Coin.java	536	611
+site	b/Members.java	1189	1193	decl	ENUM	Suit	a/Suit.java	12	134
+site	b/Members.java	1194	1201	outside	METHOD	a.Suit#valueOf
+site	b/Members.java	1211	1218	outside	METHOD	java.lang.Enum#ordinal
+site	b/Members.java	1277	1282	decl	CLASS	Token	a/Token.java	72	215
+site	b/Members.java	1283	1288	decl	METHOD	spend	a/Token.java	151	213
+site	b/Members.java	1377	1382	decl	CLASS	Token	a/Token.java	72	215
+site	b/Members.java	1383	1388	decl	FIELD	VALUE	a/Token.java	111	145
+site	b/Members.java	1423	1427	outside	INTERFACE	java.util.List
+site	b/Members.java	1428	1430	outside	METHOD	java.util.List#of
+site	b/Members.java	1433	1437	outside	METHOD	java.util.List#size
+site	b/Members.java	1490	1494	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Members.java	1496	1502	outside	CLASS	java.lang.Object
+site	b/Members.java	1503	1507	decl	METHOD	flip	a/Coin.java	219	284
+site	b/Members.java	1618	1623	decl	CLASS	Names	a/Names.java	12	558
+site	b/Members.java	1624	1628	decl	METHOD	only	a/Names.java	220	281
+site	b/Members.java	1629	1633	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Members.java	1634	1638	decl	METHOD	flip	a/Coin.java	219	284
+site	b/Members.java	1639	1644	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/Members.java	1645	1649	decl	METHOD	cast	a/Metal.java	205	270
+file	b/Mixed.java	ce53928ecc68149a
+site	b/Mixed.java	8	9	package	b
+site	b/Mixed.java	26	27	package	a
+site	b/Mixed.java	28	33	decl	CLASS	Kinds	a/Kinds.java	73	187
+site	b/Mixed.java	54	55	package	a
+site	b/Mixed.java	56	61	decl	CLASS	Names	a/Names.java	12	558
+site	b/Mixed.java	206	210	decl	METHOD	only	a/Names.java	220	281
+site	b/Mixed.java	301	305	decl	FIELD	only	a/Kinds.java	98	125
+file	b/Nested.java	35997706732410ca
+site	b/Nested.java	8	9	package	b
+site	b/Nested.java	19	20	package	a
+site	b/Nested.java	21	25	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Nested.java	221	225	decl	CLASS	Base	b/Nested.java	92	189
+site	b/Nested.java	265	269	decl	CLASS	Coin	b/Nested.java	120	183
+site	b/Nested.java	270	275	decl	FIELD	SIDES	b/Nested.java	152	173
+site	b/Nested.java	378	382	decl	CLASS	Coin	b/Nested.java	120	183
+site	b/Nested.java	383	388	decl	FIELD	SIDES	b/Nested.java	152	173
+site	b/Nested.java	471	475	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Nested.java	476	481	decl	FIELD	SIDES	a/Coin.java	100	134
+site	b/Nested.java	686	688	decl	CLASS	In	b/Nested.java	537	591
+site	b/Nested.java	689	694	decl	FIELD	depth	b/Nested.java	560	581
+site	b/Nested.java	697	702	decl	CLASS	Outer	b/Nested.java	515	870
+site	b/Nested.java	703	705	decl	CLASS	In	b/Nested.java	537	591
+site	b/Nested.java	706	711	decl	FIELD	depth	b/Nested.java	560	581
+site	b/Nested.java	814	816	decl	CLASS	In	b/Nested.java	537	591
+site	b/Nested.java	817	822	decl	FIELD	depth	b/Nested.java	560	581
+file	b/OnDemand.java	d62e81efc4b45a3d
+site	b/OnDemand.java	8	9	package	b
+site	b/OnDemand.java	26	27	package	a
+site	b/OnDemand.java	28	33	decl	CLASS	Names	a/Names.java	12	558
+site	b/OnDemand.java	45	46	package	a
+site	b/OnDemand.java	47	51	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/OnDemand.java	60	61	package	a
+site	b/OnDemand.java	62	67	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/OnDemand.java	191	196	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/OnDemand.java	197	204	decl	FIELD	DENSITY	a/Metal.java	37	73
+site	b/OnDemand.java	261	266	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/OnDemand.java	267	271	decl	METHOD	cast	a/Metal.java	205	270
+site	b/OnDemand.java	272	276	decl	FIELD	Coin	a/Names.java	37	70
+site	b/OnDemand.java	279	282	decl	FIELD	own	a/Names.java	75	107
+file	b/OnDemandHeir.java	2eefcb9a925c7ec1
+site	b/OnDemandHeir.java	8	9	package	b
+site	b/OnDemandHeir.java	26	27	package	a
+site	b/OnDemandHeir.java	28	33	decl	CLASS	Vault	a/Vault.java	41	193
+site	b/OnDemandHeir.java	45	46	package	a
+site	b/OnDemandHeir.java	47	52	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/OnDemandHeir.java	105	110	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/OnDemandHeir.java	111	118	decl	FIELD	DENSITY	a/Metal.java	37	73
+file	b/OnDemandOutside.java	65d3ffcadc1fd354
+site	b/OnDemandOutside.java	8	9	package	b
+site	b/OnDemandOutside.java	26	30	package	java
+site	b/OnDemandOutside.java	31	35	package	java.util
+site	b/OnDemandOutside.java	36	39	outside	INTERFACE	java.util.Map
+site	b/OnDemandOutside.java	51	52	package	a
+site	b/OnDemandOutside.java	53	58	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/OnDemandOutside.java	114	119	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/OnDemandOutside.java	120	127	decl	FIELD	DENSITY	a/Metal.java	37	73
+file	b/OneStatic.java	244b3d467e33c96f
+site	b/OneStatic.java	8	9	package	b
+site	b/OneStatic.java	26	27	package	a
+site	b/OneStatic.java	28	33	decl	CLASS	Names	a/Names.java	12	558
+site	b/OneStatic.java	48	49	package	a
+site	b/OneStatic.java	50	54	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/OneStatic.java	161	162	package	a
+site	b/OneStatic.java	163	167	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/OneStatic.java	168	172	decl	METHOD	flip	a/Coin.java	219	284
+site	b/OneStatic.java	178	182	decl	FIELD	Coin	a/Names.java	37	70
+file	b/OneStaticQualifier.java	3dff645510cca87f
+site	b/OneStaticQualifier.java	8	9	package	b
+site	b/OneStaticQualifier.java	26	27	package	a
+site	b/OneStaticQualifier.java	28	33	decl	CLASS	Stand	a/Stand.java	12	144
+site	b/OneStaticQualifier.java	48	49	package	a
+site	b/OneStaticQualifier.java	50	54	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/OneStaticQualifier.java	184	188	decl	FIELD	Coin	a/Stand.java	37	74
+site	b/OneStaticQualifier.java	189	194	decl	FIELD	SIDES	a/Stand.java	115	136
+file	b/Qualified.java	efa3d67176a5f9b
+site	b/Qualified.java	8	9	package	b
+site	b/Qualified.java	19	20	package	a
+site	b/Qualified.java	21	26	decl	INTERFACE	Shape	a/Shape.java	12	220
+site	b/Qualified.java	142	147	decl	INTERFACE	Shape	a/Shape.java	12	220
+site	b/Qualified.java	256	265	decl	CLASS	Qualified	b/Qualified.java	115	525
+site	b/Qualified.java	266	271	decl	CLASS	Inner	b/Qualified.java	181	419
+site	b/Qualified.java	272	276	outside	FIELD	b.Qualified.Inner#this
+site	b/Qualified.java	277	282	decl	FIELD	count	b/Qualified.java	203	217
+site	b/Qualified.java	366	375	decl	CLASS	Qualified	b/Qualified.java	115	525
+site	b/Qualified.java	376	381	decl	FIELD	Inner	b/Qualified.java	154	175
+site	b/Qualified.java	462	467	decl	INTERFACE	Shape	a/Shape.java	12	220
+site	b/Qualified.java	468	473	outside	FIELD	b.Qualified#super
+site	b/Qualified.java	474	480	decl	METHOD	around	a/Shape.java	131	218
+file	b/Statics.java	39d333c39784d504
+site	b/Statics.java	8	9	package	b
+site	b/Statics.java	26	27	package	a
+site	b/Statics.java	28	32	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Statics.java	56	57	package	a
+site	b/Statics.java	58	62	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Statics.java	84	85	package	a
+site	b/Statics.java	86	90	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Statics.java	111	112	package	a
+site	b/Statics.java	113	117	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Statics.java	138	139	package	a
+site	b/Statics.java	140	144	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Statics.java	165	166	package	a
+site	b/Statics.java	167	172	decl	CLASS	Names	a/Names.java	12	558
+site	b/Statics.java	190	191	package	a
+site	b/Statics.java	192	197	decl	CLASS	Names	a/Names.java	12	558
+site	b/Statics.java	222	223	package	a
+site	b/Statics.java	224	229	decl	INTERFACE	Shape	a/Shape.java	12	220
+site	b/Statics.java	250	251	package	a
+site	b/Statics.java	252	256	decl	ENUM	Suit	a/Suit.java	12	134
+site	b/Statics.java	279	280	package	a
+site	b/Statics.java	281	286	decl	CLASS	Vault	a/Vault.java	41	193
+site	b/Statics.java	307	311	package	java
+site	b/Statics.java	312	316	package	java.lang
+site	b/Statics.java	317	321	outside	CLASS	java.lang.Math
+site	b/Statics.java	335	336	package	a
+site	b/Statics.java	337	341	decl	ENUM	Suit	a/Suit.java	12	134
+site	b/Statics.java	394	399	decl	FIELD	SIDES	a/Coin.java	100	134
+site	b/Statics.java	434	441	decl	FIELD	DENSITY	a/Metal.java	37	73
+site	b/Statics.java	478	482	decl	METHOD	flip	a/Coin.java	219	284
+site	b/Statics.java	519	523	decl	METHOD	flip	a/Coin.java	290	384
+site	b/Statics.java	563	567	decl	METHOD	melt	a/Metal.java	120	199
+site	b/Statics.java	603	607	decl	METHOD	unit	a/Shape.java	61	125
+site	b/Statics.java	635	639	decl	ENUM	Suit	a/Suit.java	12	134
+site	b/Statics.java	644	650	decl	ENUM_CONSTANT	HEARTS	a/Suit.java	46	52
+site	b/Statics.java	686	694	decl	METHOD	instance	a/Names.java	480	556
+site	b/Statics.java	738	742	decl	METHOD	toss	a/Coin.java	390	451
+site	b/Statics.java	804	808	decl	METHOD	open	a/Vault.java	130	191
+site	b/Statics.java	877	880	outside	METHOD	java.lang.Math#max
+site	b/Statics.java	939	943	decl	METHOD	only	a/Names.java	220	281
+site	b/Statics.java	1001	1004	decl	FIELD	own	a/Names.java	75	107
+site	b/Statics.java	1064	1068	decl	ENUM	Suit	a/Suit.java	12	134
+site	b/Statics.java	1090	1091	local	PARAMETER	s
+site	b/Statics.java	1112	1118	decl	ENUM_CONSTANT	HEARTS	a/Suit.java	46	52
+site	b/Statics.java	1307	1312	local	PARAMETER	SIDES
+site	b/Statics.java	1487	1491	local	PARAMETER	seed
+site	b/Statics.java	1551	1556	decl	FIELD	SIDES	b/Statics.java	1388	1409
+site	b/Statics.java	1627	1631	decl	METHOD	melt	b/Statics.java	1512	1588
+site	b/Statics.java	1703	1707	decl	METHOD	flip	b/Statics.java	1419	1502
+site	b/Statics.java	1782	1785	decl	CLASS	Own	b/Statics.java	1361	1749
+site	b/Statics.java	1825	1829	decl	METHOD	melt	b/Statics.java	1512	1588
+site	b/Statics.java	1932	1937	decl	FIELD	SIDES	b/Statics.java	1388	1409
+site	b/Statics.java	2024	2028	package	java
+site	b/Statics.java	2029	2033	package	java.util
+site	b/Statics.java	2034	2043	outside	CLASS	java.util.ArrayList
+site	b/Statics.java	2044	2050	outside	CLASS	java.lang.String
+site	b/Statics.java	2091	2095	decl	METHOD	flip	a/Coin.java	219	284
+site	b/Statics.java	2200	2205	decl	FIELD	SIDES	a/Coin.java	100	134
+site	b/Statics.java	2380	2386	decl	CLASS	Hiding	b/Statics.java	2281	2346
+site	b/Statics.java	2426	2431	decl	FIELD	SIDES	a/Coin.java	100	134
+file	b/Twice.java	927fee2209377448
+site	b/Twice.java	8	9	package	b
+site	b/Twice.java	26	27	package	a
+site	b/Twice.java	28	32	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Twice.java	53	54	package	a
+site	b/Twice.java	55	60	decl	CLASS	Names	a/Names.java	12	558
+site	b/Twice.java	75	76	package	a
+site	b/Twice.java	77	82	decl	CLASS	Names	a/Names.java	12	558
+site	b/Twice.java	128	132	decl	METHOD	flip	a/Coin.java	290	384
+site	b/Twice.java	221	226	decl	CLASS	Names	a/Names.java	12	558
+site	b/Twice.java	227	231	decl	METHOD	flip	a/Names.java	153	214
+file	b/Variables.java	78a735afc8a03fdc
+site	b/Variables.java	8	9	package	b
+site	b/Variables.java	19	20	package	a
+site	b/Variables.java	21	25	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Variables.java	34	35	package	a
+site	b/Variables.java	36	41	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/Variables.java	50	51	package	a
+site	b/Variables.java	52	56	decl	ENUM	Suit	a/Suit.java	12	134
+site	b/Variables.java	65	69	package	java
+site	b/Variables.java	70	74	package	java.util
+site	b/Variables.java	75	79	outside	INTERFACE	java.util.List
+site	b/Variables.java	88	92	package	java
+site	b/Variables.java	93	97	package	java.util
+site	b/Variables.java	98	106	package	java.util.function
+site	b/Variables.java	107	115	outside	INTERFACE	java.util.function.Function
+site	b/Variables.java	337	341	local	PARAMETER	seed
+site	b/Variables.java	386	391	decl	CLASS	Purse	b/Variables.java	219	358
+site	b/Variables.java	403	408	decl	IMPLICIT_CONSTRUCTOR	Purse	b/Variables.java	219	358
+site	b/Variables.java	427	431	local	LOCAL_VARIABLE	Coin
+site	b/Variables.java	432	437	decl	FIELD	SIDES	b/Variables.java	248	262
+site	b/Variables.java	501	506	decl	CLASS	Purse	b/Variables.java	219	358
+site	b/Variables.java	530	534	local	PARAMETER	Coin
+site	b/Variables.java	535	539	decl	METHOD	flip	b/Variables.java	297	352
+site	b/Variables.java	598	604	outside	CLASS	java.lang.Object
+site	b/Variables.java	622	623	local	PARAMETER	o
+site	b/Variables.java	635	640	decl	CLASS	Purse	b/Variables.java	219	358
+site	b/Variables.java	668	672	local	BINDING_VARIABLE	Coin
+site	b/Variables.java	673	677	decl	METHOD	flip	b/Variables.java	297	352
+site	b/Variables.java	781	787	outside	CLASS	java.lang.Object
+site	b/Variables.java	807	808	local	PARAMETER	o
+site	b/Variables.java	820	825	decl	CLASS	Purse	b/Variables.java	219	358
+site	b/Variables.java	854	858	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Variables.java	859	863	decl	METHOD	flip	a/Coin.java	219	284
+site	b/Variables.java	1008	1013	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/Variables.java	1014	1021	decl	FIELD	DENSITY	a/Metal.java	37	73
+site	b/Variables.java	1082	1103	outside	CLASS	java.lang.IllegalStateException
+site	b/Variables.java	1165	1169	outside	INTERFACE	java.util.List
+site	b/Variables.java	1170	1175	decl	CLASS	Purse	b/Variables.java	219	358
+site	b/Variables.java	1221	1226	decl	CLASS	Purse	b/Variables.java	219	358
+site	b/Variables.java	1235	1241	local	PARAMETER	purses
+site	b/Variables.java	1257	1260	local	LOCAL_VARIABLE	sum
+site	b/Variables.java	1264	1269	local	LOCAL_VARIABLE	Metal
+site	b/Variables.java	1270	1277	decl	FIELD	DENSITY	b/Variables.java	271	287
+site	b/Variables.java	1348	1351	local	LOCAL_VARIABLE	sum
+site	b/Variables.java	1387	1395	outside	INTERFACE	java.util.function.Function
+site	b/Variables.java	1396	1401	decl	CLASS	Purse	b/Variables.java	219	358
+site	b/Variables.java	1403	1410	outside	CLASS	java.lang.Integer
+site	b/Variables.java	1424	1428	local	PARAMETER	Coin
+site	b/Variables.java	1429	1433	decl	METHOD	flip	b/Variables.java	297	352
+site	b/Variables.java	1493	1494	local	LOCAL_VARIABLE	f
+site	b/Variables.java	1495	1500	outside	METHOD	java.util.function.Function#apply
+site	b/Variables.java	1505	1510	decl	IMPLICIT_CONSTRUCTOR	Purse	b/Variables.java	219	358
+site	b/Variables.java	1516	1520	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Variables.java	1521	1525	decl	METHOD	flip	a/Coin.java	219	284
+site	b/Variables.java	1697	1701	local	PARAMETER	seed
+site	b/Variables.java	1742	1746	decl	CLASS	Coin	b/Variables.java	1621	1726
+site	b/Variables.java	1747	1751	decl	METHOD	flip	b/Variables.java	1646	1716
+site	b/Variables.java	1814	1819	decl	CLASS	Purse	b/Variables.java	219	358
+site	b/Variables.java	1839	1843	local	TYPE_PARAMETER	Suit
+site	b/Variables.java	1864	1865	package	a
+site	b/Variables.java	1866	1870	decl	ENUM	Suit	a/Suit.java	12	134
+site	b/Variables.java	1871	1876	decl	METHOD	first	a/Suit.java	59	132
+site	b/Variables.java	1879	1886	outside	METHOD	java.lang.Enum#ordinal
+site	b/Variables.java	2104	2110	outside	CLASS	java.lang.Object
+site	b/Variables.java	2132	2133	local	PARAMETER	o
+site	b/Variables.java	2145	2150	decl	CLASS	Purse	b/Variables.java	219	358
+site	b/Variables.java	2182	2186	local	BINDING_VARIABLE	plan
+site	b/Variables.java	2187	2192	decl	FIELD	SIDES	b/Variables.java	248	262
+site	b/Variables.java	2227	2231	decl	FIELD	plan	b/Variables.java	2067	2080
+site	b/Variables.java	2335	2340	decl	CLASS	Purse	b/Variables.java	219	358
+site	b/Variables.java	2373	2378	decl	IMPLICIT_CONSTRUCTOR		b/Variables.java	2381	2642
+site	b/Variables.java	2447	2455	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Variables.java	2536	2540	decl	FIELD	plan	b/Variables.java	2407	2420
+site	b/Variables.java	2663	2668	local	LOCAL_VARIABLE	purse
+site	b/Variables.java	2669	2673	decl	METHOD	flip	b/Variables.java	297	352
+site	b/Variables.java	2745	2751	outside	CLASS	java.lang.Object
+site	b/Variables.java	2783	2789	decl	IMPLICIT_CONSTRUCTOR		b/Variables.java	2792	2985
+site	b/Variables.java	2871	2875	local	PARAMETER	plan
+site	b/Variables.java	3006	3010	local	LOCAL_VARIABLE	made
+site	b/Variables.java	3011	3019	outside	METHOD	java.lang.Object#hashCode
+site	b/Variables.java	3024	3028	local	PARAMETER	seed
+file	d/Coin.java	6fc62cab3371ce5c
 site	d/Coin.java	8	9	package	d
-file	d/OnDemandInside.java	d02543af95316473
+file	d/OnDemandInside.java	a4b7b101eb5eafba
 site	d/OnDemandInside.java	8	9	package	d
 site	d/OnDemandInside.java	19	20	package	a
-site	d/OnDemandInside.java	21	25	decl	CLASS	Coin	a/Coin.java	12	176
-site	d/OnDemandInside.java	146	150	decl	CLASS	Coin	d/Coin.java	12	50
-site	d/OnDemandInside.java	240	244	decl	CLASS	Side	a/Coin.java	147	174
+site	d/OnDemandInside.java	21	25	decl	CLASS	Coin	a/Coin.java	45	886
+site	d/OnDemandInside.java	146	150	decl	CLASS	Coin	d/Coin.java	12	52
+site	d/OnDemandInside.java	240	244	decl	CLASS	Side	a/Coin.java	707	884
+site	d/OnDemandInside.java	281	285	decl	CLASS	Coin	d/Coin.java	12	52
+site	d/OnDemandInside.java	286	291	decl	FIELD	SIDES	d/Coin.java	29	50

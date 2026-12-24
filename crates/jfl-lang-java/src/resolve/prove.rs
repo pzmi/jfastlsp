@@ -18,9 +18,16 @@
 //!   a type further in whose hierarchy leaves the index (or whose file uses Lombok) ends the
 //!   proof. A field is the one the owner declares, or the one it inherits from a closed
 //!   hierarchy; a method is the one overload applicable by arity in a closed hierarchy.
-//!   Single-static and on-demand imports are not followed (not proved).
+//!   With no such member in any type around the site, a name that exactly one single static import
+//!   has is the static member it imports (7.5.3), which shadows any that is imported on demand
+//!   (6.4.1); on-demand imports are not followed (not proved).
 //! - `this.name` and `this.name(…)`: the same lookup in the innermost type alone (15.11.1,
 //!   15.12.1).
+//! - `Type.name` and `Type.name(…)` (6.5.2, 15.11, 15.12.1): the simple name before the dot is a type's
+//!   when no variable of the name is in scope (6.4.2), then proved as below; the member is then
+//!   looked up through that type's closed hierarchy. "In scope" counts any binder of the callable, a
+//!   field a type around the site has or may inherit from outside the index, and one a static
+//!   import may name (any single one of the name; one on demand of a type not known whole).
 //! - A simple type name or annotation name (6.5.5.1): in the body or a member's header, each
 //!   type around the site from the innermost: its member types (declared ones hide inherited
 //!   ones; an inherited one shadows the type's own name, 6.4.1; a hierarchy that leaves the index
@@ -65,13 +72,17 @@ pub(crate) enum Construct {
     TypeInHeader,
     /// `new T(…)` without a class body, in a method's or constructor's body.
     NewInBody,
+    /// `Type.name` in a method's or constructor's body.
+    MemberNameInBody,
+    /// `Type.name(…)` in a method's or constructor's body.
+    MemberCallInBody,
     /// The last name of a single-type import.
     ImportedType,
 }
 
 /// What a site's form and its innermost frame make of it, with the summary's shape it must have:
 /// the allowlist. Anything not listed is not proved.
-const ALLOWLIST: [(SiteForm, Frame, RefShape, Construct); 13] = [
+const ALLOWLIST: [(SiteForm, Frame, RefShape, Construct); 15] = [
     (
         SiteForm::Name,
         Frame::Body,
@@ -145,6 +156,18 @@ const ALLOWLIST: [(SiteForm, Frame, RefShape, Construct); 13] = [
         Construct::NewInBody,
     ),
     (
+        SiteForm::MemberName,
+        Frame::Body,
+        RefShape::QualifiedName,
+        Construct::MemberNameInBody,
+    ),
+    (
+        SiteForm::MemberCall,
+        Frame::Body,
+        RefShape::QualifiedCall,
+        Construct::MemberCallInBody,
+    ),
+    (
         SiteForm::Import,
         Frame::Unit,
         RefShape::QualifiedName,
@@ -191,7 +214,9 @@ impl Resolver<'_, '_> {
         site: &ReferenceSite,
         syntax: &JavaSiteSyntax,
     ) -> Option<Hit> {
-        if syntax.shadowed {
+        // A name behind a type's is that type's member, whatever a variable is called.
+        let behind = matches!(syntax.form, SiteForm::MemberName | SiteForm::MemberCall);
+        if syntax.shadowed && !behind {
             return None;
         }
         let placed = self.place(file, site, syntax)?;
@@ -223,6 +248,14 @@ impl Resolver<'_, '_> {
                     return None;
                 }
                 exact(self.constructors(owner, arity))
+            }
+            Construct::MemberNameInBody | Construct::MemberCallInBody => {
+                let member = match placed.construct {
+                    Construct::MemberCallInBody => Member::Method,
+                    _ => Member::Field,
+                };
+                let owner = self.qualifying_type(file, &placed.types, syntax)?;
+                exact(self.decide(self.members(owner, name, member), member, arity))
             }
             Construct::ImportedType => {
                 let import = summary.imports().iter().find(|i| {
@@ -306,8 +339,90 @@ impl Resolver<'_, '_> {
             .map(|(id, _)| id)
     }
 
+    /// For a site in an import of `file`, whether its name is one that an import is proved to name; `None`
+    /// anywhere else. Asked before the file is parsed.
+    pub(crate) fn in_import(&self, file: u32, site: &ReferenceSite) -> Option<bool> {
+        let summary = &self.file(file)?.summary;
+        let import = summary
+            .imports()
+            .iter()
+            .find(|i| i.range.start() <= site.range.start() && site.range.end() <= i.range.end())?;
+        let name = summary.str(site.name);
+        Some(self.imported_type(file, import, name).is_some())
+    }
+
+    /// Whether [`Resolver::proved_type`] may prove the simple name `name` a type's somewhere in `file`: a type
+    /// of the file or a member type of any has the name, or an import names the one type of it. Asked before the
+    /// file is parsed, which it spares for a variable's member and for a type outside the view.
+    ///
+    /// Pinned by: `jfl-composition`'s `tests/definitions/proofs.rs` (each proof there passes it).
+    pub(crate) fn may_be_type(&self, file: u32, name: &str) -> bool {
+        let near =
+            |hit: &Hit| hit.file == file || self.decl(*hit).is_some_and(|d| d.parent.is_some());
+        self.types_named(name).iter().any(near)
+            || self.file(file).is_some_and(|f| {
+                let mut imports = f.summary.imports().iter();
+                imports.any(|import| self.imported_type(file, import, name).is_some())
+            })
+    }
+
+    /// Whether a bare name or call `name` (`this`: one behind `this`) may be proved somewhere in `file`: a type of the
+    /// file has or inherits a member of the name, or the file's one single static import of it is proved. Asked
+    /// before the file is parsed, which it spares where the name is of a variable or from outside the view.
+    ///
+    /// Pinned by: `jfl-composition`'s `tests/definitions/proofs.rs` (each proof there passes it).
+    pub(crate) fn may_be_member(
+        &self,
+        file: u32,
+        name: &str,
+        member: Member,
+        arity: Option<u8>,
+        this: bool,
+    ) -> bool {
+        let has = |decl| {
+            let members = self.members(Hit { file, decl }, name, member);
+            !members.hits.is_empty()
+        };
+        self.file(file).is_some_and(|f| {
+            let mut declared = f.summary.declarations();
+            declared.any(|(decl, d)| d.kind.is_type() && has(decl))
+        }) || (!this
+            && self
+                .statically_imported(file, name, member, arity)
+                .is_some())
+    }
+
+    /// The type that the simple name before a member's is proved to be: no variable of that name is in
+    /// scope, which would be meant before a type (JLS 6.4.2), a field that a type around the site
+    /// may inherit or a static import may name among them, and the name is a type's.
+    fn qualifying_type(&self, file: u32, types: &[DeclId], syntax: &JavaSiteSyntax) -> Option<Hit> {
+        let qualifier = syntax.qualifier.as_ref().filter(|q| !q.shadowed)?;
+        let name = &*qualifier.name;
+        let no_field = |owner: Hit| {
+            let fields = self.members(owner, name, Member::Field);
+            fields.hits.is_empty() && !fields.outside
+        };
+        if !types.iter().all(|&decl| no_field(Hit { file, decl })) {
+            return None;
+        }
+        let summary = &self.file(file)?.summary;
+        for import in summary.imports().iter().filter(|i| i.is_static) {
+            let written = summary.str(import.name);
+            let none = if import.on_demand {
+                matches!(self.types_qualified(written).as_slice(), [one] if no_field(*one))
+            } else {
+                last_segment(written) != name
+            };
+            if !none {
+                return None;
+            }
+        }
+        self.proved_type(file, types, name)
+    }
+
     /// A bare field name or unqualified call: the innermost of `types` with a member of `name`
-    /// owns it; a type further in whose hierarchy may hold one outside the index ends the proof.
+    /// owns it; a type further in whose hierarchy may hold one outside the index ends the proof. With no
+    /// such member in any of them, what the file imports by a single static import.
     fn proved_member(
         &self,
         file: u32,
@@ -325,7 +440,34 @@ impl Resolver<'_, '_> {
                 return None;
             }
         }
-        None
+        self.statically_imported(file, name, member, arity)
+    }
+
+    /// The member `name` that the one single static import of that name in `file` imports: a static
+    /// and accessible one ([`Resolver::importable`]) of the one type it names, declared there or
+    /// inherited (JLS 7.5.3). It shadows what the static imports on demand have (6.4.1).
+    fn statically_imported(
+        &self,
+        file: u32,
+        name: &str,
+        member: Member,
+        arity: Option<u8>,
+    ) -> Option<Hit> {
+        let summary = &self.file(file)?.summary;
+        let mut owners = summary
+            .imports()
+            .iter()
+            .filter(|i| i.is_static && !i.on_demand)
+            .filter_map(|i| summary.str(i.name).rsplit_once('.'))
+            .filter(|(_, last)| *last == name);
+        let ((owner, _), None) = (owners.next()?, owners.next()) else {
+            return None;
+        };
+        let &[owner] = self.types_qualified(owner).as_slice() else {
+            return None;
+        };
+        exact(self.decide(self.members(owner, name, member), member, arity))
+            .filter(|&hit| self.importable(hit, file))
     }
 
     fn decide(&self, members: Members, member: Member, arity: Option<u8>) -> Outcome {
@@ -531,6 +673,7 @@ mod tests {
             form,
             around,
             shadowed: false,
+            qualifier: None,
         };
         let hit = resolver.prove(0, &site(snapshot, at), &syntax)?;
         Some(snapshot.qualified(hit))
@@ -575,6 +718,7 @@ mod tests {
             form,
             around,
             shadowed,
+            qualifier: None,
         };
         let mut denied = in_body();
         denied.insert(1, Around::Denied("lambda_expression"));

@@ -541,6 +541,29 @@ javac-bindings mode="check": _preflight
       java tools/javac-bindings/JavacBindings.java {{quote(mode)}} "$out/$project.tsv" "$out/$project"
     done
 
+# What is proved of a name, against javac (PREC-03, ver §7): random programs of jfl-composition's
+# tests/definitions/proof_generator.rs, attributed by the pinned JDK
+# (tools/javac-bindings/ProofSites.java), each name asked for its definition. `fuzz` asks `seeds`
+# programs from `from`; `write` records the gate's seeds in tests/fixtures/javac/programs.tsv, `check`
+# compares with it. Not a stage of `check`, which reads the recording. `just proof-programs`,
+# `just proof-programs fuzz 50000 9000`.
+proof-programs mode="fuzz" from="10000" seeds="3000": _preflight
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case {{quote(mode)}} in fuzz|write|check) ;; *) echo "proof-programs: mode must be fuzz, write or check" >&2; exit 2;; esac
+    recording=crates/jfl-composition/tests/fixtures/javac/programs.tsv
+    work="$(mktemp -d)"
+    trap 'rm -rf "$work"' EXIT
+    run() { {{cargo}} test --locked -p jfl-composition --features long-fuzz --test definitions -- --nocapture --exact "proof_programs::daemon_or_jvm::$1"; }
+    JFL_FUZZ_MODE={{quote(mode)}} JFL_FUZZ_FROM={{quote(from)}} JFL_FUZZ_SEEDS={{quote(seeds)}} JFL_FUZZ_PROGRAMS="$work/programs" run should_write_the_programs_when_a_recipe_names_the_seeds
+    javac -d "$work/tool" tools/javac-bindings/ProofSites.java
+    java -Xmx512m -cp "$work/tool" ProofSites "$work/programs" "$work/programs.tsv"
+    case {{quote(mode)}} in
+      write) cp "$work/programs.tsv" "$recording" ;;
+      check) diff "$recording" "$work/programs.tsv" ;;
+      fuzz) JFL_FUZZ_TRUTH="$work/programs.tsv" run should_prove_what_javac_binds_when_a_recipe_names_the_programs ;;
+    esac
+
 # What a subtype lends, against javac (IDX-53, ver §7): random programs of
 # jfl-composition's tests/definitions/lent_generator.rs, compiled and loaded with the pinned JDK
 # (tools/javac-bindings/LentMethods.java), each method asked for its references and implementations.

@@ -37,7 +37,8 @@
 //! - **implementations** (LSP-03) at picked type declarations, at those of types whose name is
 //!   used at 200 or more sites (widely used: the worst case, as the query reads every file that
 //!   uses the name for local classes) and at method declarations: the query alone, and the same
-//!   list sizes for `textDocument/implementation`'s result (`exact` then `possible`);
+//!   list sizes for `textDocument/implementation`'s result (`exact` then `possible`); at the widely used types
+//!   the references too, whose uses are the most to prove (PREC-03);
 //! - **workspace symbols**: the first three letters of picked declaration names (prefix), the
 //!   whole names (exact), their humps' initials (`NPE` for `NullPointerException`), and one
 //!   letter (the widest scan), and the prefixes again with a limit of one (the scan with a single
@@ -77,8 +78,8 @@ use jfl_application::{
     WallClock,
 };
 use jfl_domain::{
-    ByteOffset, ByteRange, Envelope, FileUri, Freshness, LineIndex, PositionEncoding, Proximity,
-    RelPath, TargetStatus,
+    ALLOWANCE_CUT_PROOF, ByteOffset, ByteRange, DEADLINE_CUT_PROOF, Envelope, FileUri, Freshness,
+    LineIndex, PositionEncoding, PossibleHit, Proximity, RelPath, TargetStatus,
 };
 use jfl_protocol::WireEnvelope;
 
@@ -1283,11 +1284,13 @@ fn main() -> Result<(), String> {
         ("types", &type_picks),
         ("methods", &method_picks),
         // Last, so the rows before it keep their seeded picks.
-        ("widely used types", &common_type_picks),
+        (WIDELY_USED, &common_type_picks),
     ] {
         let mut alone = Vec::new();
         let mut sized: Vec<Sized> = Vec::new();
         let mut complete = 0_usize;
+        let mut used = Vec::new();
+        let (mut proved, mut unproved, mut unchecked) = (0_usize, 0_usize, 0_usize);
         for _ in 0..REFS_QUERIES {
             let Some((path, offset)) = pool.get(picker.below(pool.len())) else {
                 break;
@@ -1318,7 +1321,35 @@ fn main() -> Result<(), String> {
                 complete = complete.saturating_add(usize::from(envelope.complete()));
                 sized.push(Sized::of(envelope));
             }
+            if label == WIDELY_USED {
+                let query = ReferencesQuery {
+                    position,
+                    ..ReferencesQuery::default()
+                };
+                let started = Instant::now();
+                let deadline = ClockDeadline::new(&clock, config.references_budget);
+                let envelope = block_on(references(
+                    &pinned, &sources, query, encoding, &config, &deadline, &cache,
+                ));
+                used.push(started.elapsed());
+                if let Ok(envelope) = &envelope {
+                    let cut = |hit: &&PossibleHit| {
+                        let cuts = [ALLOWANCE_CUT_PROOF, DEADLINE_CUT_PROOF];
+                        hit.why.detail().is_some_and(|why| cuts.contains(&why))
+                    };
+                    proved = proved.saturating_add(envelope.exact().len());
+                    unproved = unproved.saturating_add(envelope.possible().len());
+                    unchecked =
+                        unchecked.saturating_add(envelope.possible().iter().filter(cut).count());
+                }
+            }
             service.finish(answer.id).map_err(|e| e.to_string())?;
+        }
+        if !used.is_empty() {
+            println!(
+                "  {}; {proved} exact, {unproved} possible, {unchecked} of them not checked: the allowance or the deadline",
+                line(&format!("references, {label}, query alone"), &used)
+            );
         }
         println!(
             "  {}; {complete} complete",
@@ -1335,6 +1366,8 @@ fn main() -> Result<(), String> {
     Ok(())
 }
 
+/// The types whose references are asked too: the most files to parse for proofs (PREC-03).
+const WIDELY_USED: &str = "widely used types";
 /// Reference queries of each kind.
 const REFS_QUERIES: usize = 50;
 /// A method name used at this many sites of the view or more is a common one.

@@ -45,8 +45,8 @@ impl NameResolver for ByNameResolver {
         FileFacts::UNKNOWN
     }
 
-    fn provable(&self, _: &ReferenceSite, _: &str) -> bool {
-        false
+    fn provable(&self, _: &Lookup<'_>, _: u32, sites: &[ReferenceSite], _: &str) -> Vec<bool> {
+        vec![false; sites.len()]
     }
 
     fn resolve_site(

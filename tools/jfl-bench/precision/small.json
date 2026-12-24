@@ -1,13 +1,13 @@
 {
   "asked": {"pin": 267565, "worse": "changed", "allowance": 0},
   "uses_judged": {"pin": 154585, "worse": "changed", "allowance": 0},
-  "definitions_proved": {"pin": 34.10, "worse": "lower", "allowance": 0.3},
+  "definitions_proved": {"pin": 40.42, "worse": "lower", "allowance": 0.3},
   "definitions_answered": {"pin": 71.96, "worse": "lower", "allowance": 0.3},
-  "definitions_complete": {"pin": 22.59, "worse": "lower", "allowance": 0.3},
+  "definitions_complete": {"pin": 26.79, "worse": "lower", "allowance": 0.3},
   "likely_wrong": {"pin": 0.01, "worse": "higher", "allowance": 0.05},
-  "references_proved": {"pin": 33.34, "worse": "lower", "allowance": 0.3},
+  "references_proved": {"pin": 38.63, "worse": "lower", "allowance": 0.3},
   "references_complete": {"pin": 85.33, "worse": "lower", "allowance": 0.3},
-  "common_methods_proved": {"pin": 3.12, "worse": "lower", "allowance": 0.1},
+  "common_methods_proved": {"pin": 16.58, "worse": "lower", "allowance": 0.1},
   "common_methods_another_class": {"pin": 61.06, "worse": "higher", "allowance": 0.3},
   "wrong_proofs": {"pin": 0, "worse": "higher", "allowance": 0},
   "false_complete": {"pin": 0, "worse": "higher", "allowance": 0}

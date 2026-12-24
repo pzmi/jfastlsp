@@ -1054,6 +1054,34 @@ Measured 2026-12-24 with the product of 74a17d7 (large: of 8c9afa8), in the sand
 | PREC-03, the import's own name: definitions proved; `complete` | 34.1 %; 22.6 % | 38.9 %; 0 |
 | used declarations' uses proved; in the list sent | 33.3 %; 77.0 % | 37.5 %; 77.6 % |
 | wrong proofs; `complete` lists without a use | 0; 0 | 0; 0 |
+| PREC-03, `Type.member` and the single static import, with the allowance: definitions proved; `complete` | 40.4 %; 26.8 % | 41.0 %; 0 |
+| used declarations' uses proved; in the list sent | 38.6 %; 79.3 % | 37.3 %; 76.2 % |
+| common methods' uses proved; in the list sent | 16.6 %; 40.2 % | 4.8 %; 44.3 % |
+| wrong proofs; `complete` lists without a use | 0; 0 | 0; 0 |
+
+On large, after both and with variables looked at: definitions proved 18.5 %, `complete` 13.5 %; uses proved 15.5 %, in the list sent 53.4 %; common
+methods' uses proved 0.5 %; likely answers of another place 0.17 %, and 30 at variables; no wrong proof and no `complete` list without a use.
+
+**What the proofs' allowance costs and spares** (PREC-03, 4 MiB parsed a list; medium): 445 of the 2.5e4 places of 50 widely used types go
+unchecked, and 7,699 with 2 MiB. Without an allowance 39.2 % of the uses are proved and 78.1 % are in the list sent. Those 50 lists took 199 to 281 ms at
+p95 in four runs and at most 344 ms, common method names 100 to 136 ms at p95, all `just bench-queries medium` on the machine above, with other
+lanes building beside most of the runs, so upper bounds, and all but one from before the next paragraph's check.
+
+**A file is parsed only when the tables have something its sites may be proved to be** (PREC-03). Of the 456 files that `references` parsed for its 20 common
+names, 9 gave a proof of the declaration asked, 24 of another, and 423 of nothing: mostly, no type of the file has a member of the name
+and no import names one of the view. The tables say so before the parse (`Resolver::may_be_member`, `may_be_type`). The definitions proved
+are the same share to two decimals on small and medium, and the uses proved rise by 0.1 to 0.3 points, since the allowance now goes to files that can use it.
+`just bench jfl-instructions small`, against 43f74ad:
+
+| | before | after | |
+|:--|--:|--:|--:|
+| `definition` | 3.63 G | 0.68 G | -81 % |
+| `hover` | 3.54 G | 0.41 G | -88 % |
+| `references` (common names) | 4.24 G | 1.63 G | -61 % |
+
+The other five operations are within 0.1 %. The tables are asked once a file for what its sites have in common, with one step budget a file and under the
+deadline: asked again for each site, 2,265 uses of `setState` on large took 2.3 to 3.3 s in the look-up alone, under a 2 s deadline, and take 4.5 ms;
+5,000 calls in a made file of 300 nested types 3.0 to 5.4 s, and 1.3 ms (one session of a release `jfl lsp`, three or four requests each, other lanes building).
 
 - **IDX-55 and IDX-54**: `references_complete` on small is 85.33, for wrong `complete` answers now withheld ("When `precision` is red", the table).
 - **Right** is the declaration javac binds, among at most five; or its class, where the arguments leave more than one constructor.
@@ -1065,7 +1093,7 @@ Measured 2026-12-24 with the product of 74a17d7 (large: of 8c9afa8), in the sand
   and lists each proof in a file javac read at a name without a row: there is none.
 - **The likely answers at variables** (13 on small and medium) name a field that the variable shadows: a pattern variable
   (`x instanceof T name`), or a variable or parameter used inside an anonymous class.
-- **Large** was run before variables were looked at, and before every place of a proof had to be right.
+- **Large's column** was run before variables were looked at, and before every place of a proof had to be right.
 - **Another class's** is a use of a member of another class, the JDK's included, that neither overrides the asked one nor is overridden by it, among those of the first 50 places that javac can judge.
 - **No library is on javac's classpath**: nothing is fetched beyond the corpus. What javac then cannot bind is left out and counted, and so is a call among overloads when an argument's or a parameter's type is unknown, since javac takes any of them; and so is a class that two modules declare, since javac reads all modules as one. On small, 20 JARs (20 MB) would bind about 16,000 places more, five in six of them library names; of the uses of small's own declarations 3 % are lost without them.
 - **No deadline can pass in the run**, so an answer that a real one cuts short is not seen, and the figures do not depend on the machine: runs on small, alone and beside the medium run at a load of 8 on the 4 CPUs, gave the same figures to the last digit.

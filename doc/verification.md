@@ -316,6 +316,14 @@ way Java has, with packages of the JDK's names, member types of every access and
 (`tools/javac-bindings/LentMethods.java`). A `complete` answer that misses one is wrong. The gate reads a recording of
 fixed seeds and needs no JDK; `just lent-programs` asks others, and `just lent-programs write` records again.
 
+`crates/jfl-composition/tests/definitions/proof_programs.rs` (PREC-03) asks what is proved. Its programs give one name to types, member
+types, fields and variables, in two packages and a library that the view does not have, one below another and imported in every way; javac's
+attribution says what each name is bound to (`tools/javac-bindings/ProofSites.java`). An `exact` definition that is another
+declaration, or of a name bound to a variable or outside the view, is wrong. Each import, member and use has a line of its own, and those javac
+refuses are left out by line, so the generator need not know what compiles.
+A program whose rest javac still refuses is left out whole: of the gate's 400 seeds 126 programs remain, and about three in ten of any others. `just proof-programs` asks others
+and prints how many it kept.
+
 ### 7.7 Sessions as Claude Code has them
 
 The levels above ask one session, or the daemon itself. `crates/jfl-cli/tests/claude_code/mod.rs` (LSP-20) runs the real `jfl lsp`, one

@@ -28,6 +28,10 @@ mod lent_programs;
 #[cfg(test)]
 mod other_languages;
 #[cfg(test)]
+mod proof_generator;
+#[cfg(test)]
+mod proof_programs;
+#[cfg(test)]
 mod proofs;
 #[cfg(test)]
 mod references;

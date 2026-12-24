@@ -155,9 +155,17 @@ pub trait NameResolver: Send + Sync + fmt::Debug {
     /// What the language decides about the file `summary` summarises ([`FileFacts`]).
     fn facts(&self, summary: &FileSummary) -> FileFacts;
 
-    /// Whether `site` (of a file whose text is `text`) has a shape [`NameResolver::prove`] could
-    /// prove: a filter before the indexer's parse, never evidence.
-    fn provable(&self, site: &ReferenceSite, text: &str) -> bool;
+    /// Whether [`NameResolver::prove`] could prove each of `sites`, which are in `file`, whose text is `text`, by
+    /// its shape and the tables: a filter before the indexer's parse, never evidence. One answer a site, in their order.
+    /// `lookup`'s budget and deadline are for all of them together: the sites left when it is spent are said to be
+    /// provable, since their proofs say what was cut and a site left out here says nothing.
+    fn provable(
+        &self,
+        lookup: &Lookup<'_>,
+        file: u32,
+        sites: &[ReferenceSite],
+        text: &str,
+    ) -> Vec<bool>;
 
     /// What the name at `site` of `file` binds to by the language's scope rules, which rank
     /// candidates: the queries admit an `Exact` or `Overloads` from here only as `possible`
@@ -282,8 +290,8 @@ mod tests {
             }
         }
 
-        fn provable(&self, _: &ReferenceSite, _: &str) -> bool {
-            false
+        fn provable(&self, _: &Lookup<'_>, _: u32, sites: &[ReferenceSite], _: &str) -> Vec<bool> {
+            vec![false; sites.len()]
         }
 
         fn resolve_site(

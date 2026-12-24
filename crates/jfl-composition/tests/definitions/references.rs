@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use jfl_adapter_java::JavaIndexer;
 use jfl_application::syntax_indexer::{Indexed, SyntaxIndexError, SyntaxIndexer};
-use jfl_application::{QueryCache, ReferencesQuery};
+use jfl_application::{QueryCache, QueryConfig, ReferencesQuery};
 use jfl_domain::{
     DeclKind, Envelope, FileSummary, Language, Modifiers, Position, Proximity, SummaryBuilder,
 };
@@ -834,6 +834,73 @@ fn should_count_build_scripts_and_build_src_only_for_build_logic_when_a_view_has
 }
 
 #[test]
+fn should_prove_the_nearest_files_when_the_allowance_reaches_no_more() {
+    // given: uses of `a.A` in its file, in its package and in two files that
+    // import it, the nearest last by path; each can be proved
+    let used = |head: &str, name: &str, used: &str| {
+        let text = format!("{head}\nclass {name} {{\n    {used} one() {{ return null; }}\n}}\n");
+        text.into_bytes()
+    };
+    let nested = "package z;\n\npublic class A {\n    A own() { return null; }\n}\n";
+    let files = [
+        (
+            "a/Far.java",
+            used("package a;\n\nimport z.*;\nimport z.A;\n", "Far", "A"),
+        ),
+        (
+            "b/Other.java",
+            used("package b;\n\nimport z.A;\n", "Other", "A"),
+        ),
+        ("z/A.java", nested.as_bytes().to_vec()),
+        (
+            "z/Beside.java",
+            used("package z;\n\nimport z.A;\n", "Beside", "A"),
+        ),
+    ];
+    let mut world = World::new(files.map(|(p, b)| (p.to_owned(), b)).to_vec());
+    let offset = u32::try_from(world.text("z/A.java").find("A {").unwrap()).unwrap();
+    let mut asked = |allowance: usize| {
+        let config = QueryConfig {
+            proofs_allowance: allowance,
+            ..QueryConfig::default()
+        };
+        let found = world.refs_config("z/A.java", offset, &config, |_| {});
+        let files: BTreeSet<String> = places(found.exact().iter())
+            .into_iter()
+            .map(|place| place.0)
+            .collect();
+        let mut all = places(found.exact().iter());
+        all.extend(places(found.possible().iter().map(|p| &p.location)));
+        let unsaid = found.possible().iter().filter(|hit| {
+            hit.why.detail() != Some("not checked: nearer files used up the allowance for proofs")
+        });
+        (
+            files,
+            all,
+            unsaid.count(),
+            found.complete(),
+            found.incomplete_because().to_vec(),
+        )
+    };
+
+    // when: an allowance for one file, two, three, and all
+    let answers = [1, 5_000, 10_000, usize::MAX].map(&mut asked);
+
+    // then: the nearest are proved, the rest `possible` saying why; the list and what it says of itself
+    // are the same
+    let near = ["z/A.java", "z/Beside.java", "a/Far.java", "b/Other.java"];
+    let [.., whole] = &answers;
+    for (answer, reached) in answers.iter().zip(1_usize..) {
+        let (files, all, unsaid, ..) = answer;
+        let wanted = near.iter().take(reached);
+        assert_eq!(files, &wanted.map(|p| (*p).to_owned()).collect());
+        assert_eq!((all, *unsaid), (&whole.1, 0), "{reached}");
+        assert_eq!((&answer.3, &answer.4), (&whole.3, &whole.4), "{reached}");
+    }
+    assert_eq!(answers, [1, 5_000, 10_000, usize::MAX].map(&mut asked));
+}
+
+#[test]
 fn should_list_every_site_before_it_proves_one_when_the_deadline_is_near() {
     // given: more files that use `a.A` than are read at once
     use super::implementations::After;
@@ -1021,6 +1088,54 @@ fn should_keep_a_site_possible_saying_why_when_the_deadline_cuts_its_proof() {
         }
     }
     assert!(kept >= 1, "{kept}");
+}
+
+#[test]
+fn should_say_that_no_use_was_checked_when_the_deadline_passes_while_the_file_is_looked_up() {
+    // given: twenty uses in the last of sixty types, the others in chains of ten without the field, so
+    // that looking it up in the file reads the deadline some times before any proof
+    use super::implementations::{After, CUT_PROOF};
+    let mut user = "package b;\n\nimport a.K;\n\nclass U {\n".to_owned();
+    for i in 0..60 {
+        let above = if i % 10 == 9 {
+            String::new()
+        } else {
+            format!(" extends C{}", i + 1)
+        };
+        user.push_str(&format!("    static class C{i}{above} {{}}\n"));
+    }
+    user.push_str("    static class Last extends K {\n        void m() {\n");
+    user.push_str(&"            foo++;\n".repeat(20));
+    user.push_str("        }\n    }\n}\n");
+    let declaring = "package a;\n\npublic class K {\n    public int foo;\n}\n";
+    let mut world = World::new(vec![
+        ("a/K.java".to_owned(), declaring.as_bytes().to_vec()),
+        ("b/U.java".to_owned(), user.into_bytes()),
+    ]);
+    let offset = u32::try_from(declaring.find("foo").unwrap()).unwrap();
+    let mut asked = |deadline: &After| {
+        let cache = QueryCache::new(jfl_composition::languages::resolvers());
+        world.refs_with("a/K.java", offset, deadline, &cache)
+    };
+    let whole = asked(&After::new(usize::MAX));
+    assert_eq!(whole.exact().len(), 20);
+
+    // when: the deadline passes at each reading in turn, until one run never reaches it
+    let mut none_checked = 0_usize;
+    for n in 1..10_000 {
+        let deadline = After::new(n);
+        let cut = asked(&deadline);
+        if !deadline.ever_passed() {
+            break;
+        }
+        let said = |hit: &&jfl_domain::PossibleHit| hit.why.detail() == Some(CUT_PROOF);
+        if cut.complete() == whole.complete() && cut.possible().iter().filter(said).count() == 20 {
+            none_checked = none_checked.saturating_add(1);
+        }
+    }
+
+    // then: every use is kept and says so, at each reading of the look-up and not only at the proof's first
+    assert!(none_checked > 4, "{none_checked}");
 }
 
 /// Each `possible` hit of `envelope` as its file's name and its rank, in the envelope's order.

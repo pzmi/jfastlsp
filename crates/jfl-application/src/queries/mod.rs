@@ -93,10 +93,17 @@ pub struct QueryConfig {
     /// The most reference sites a references answer lists; past it the answer says
     /// `ResultsCapped`.
     pub references_limit: usize,
+    /// How much of the candidates' files one references answer parses for its proofs, in bytes, each file
+    /// counted as [`PROOFS_FILE`] bytes more (plan §2.7): the nearest files first, and none begun once it is
+    /// spent.
+    pub proofs_allowance: usize,
 }
 
+/// What a file costs of [`QueryConfig::proofs_allowance`] beside its bytes.
+pub const PROOFS_FILE: usize = 4 * 1024;
+
 impl Default for QueryConfig {
-    /// Plan §2.7's deadlines, 64 candidates, 100 symbols and 20,000 references.
+    /// Plan §2.7's deadlines, 64 candidates, 100 symbols, 20,000 references and 4 MiB parsed for proofs.
     fn default() -> Self {
         Self {
             definition_budget: Duration::from_millis(300),
@@ -105,6 +112,7 @@ impl Default for QueryConfig {
             symbols_limit: 100,
             references_budget: Duration::from_secs(2),
             references_limit: 20_000,
+            proofs_allowance: 4 * 1024 * 1024,
         }
     }
 }
@@ -484,8 +492,9 @@ fn named_target<'a>(summary: &'a FileSummary, d: &Declaration) -> NamedTarget<'a
 
 /// [`other_languages`] for a definition or hover from `path`, whose outcome is `proved` exact or
 /// not. A proved binding needs no file of another language to hold: the prover binds only
-/// through the file's own and enclosing types, supertypes resolved from them or single-type
-/// imports, and a supertype outside the index ends the proof; a Kotlin, Groovy, Scala, … type of
+/// through the file's own and enclosing types, supertypes resolved from them, single-type
+/// imports or a single static import of a member (its owner a type of the view), and a supertype outside the
+/// index ends the proof; a Kotlin, Groovy, Scala, … type of
 /// the same qualified name as a Java one is a duplicate class, and none of them adds a member
 /// to a Java class (Kotlin's extension functions compile to static methods of another class).
 /// AspectJ does (inter-type declarations, `declare parents`), so an aspect that can see `path`
@@ -707,9 +716,14 @@ async fn bind<S: Sources, D: Deadline>(
     let lookup = Lookup::new(&snapshot, Some(deadline));
     // The syntax tree around a site, read only while the deadline allows (its parse is bounded
     // by the indexer's work budget, not by the deadline) and only for a site the allowlist could
-    // prove: the parse is most of a definition's time.
+    // prove: the parse is most of a definition's time. The tables are asked with a budget of their own.
+    let may_prove = |site: &ReferenceSite| {
+        let lookup = Lookup::new(&snapshot, Some(deadline));
+        let provable = rules.provable(&lookup, request_file, std::slice::from_ref(site), &own.text);
+        provable.contains(&true) && !lookup.cut()
+    };
     let syntax = match cursor {
-        Cursor::Site(site) if !deadline.passed() && rules.provable(&site, &own.text) => {
+        Cursor::Site(site) if !deadline.passed() && may_prove(&site) => {
             sources.site_syntax(&own, site.range).await
         }
         _ => None,
@@ -1224,8 +1238,8 @@ mod tests {
             FileFacts::UNKNOWN
         }
 
-        fn provable(&self, _: &ReferenceSite, _: &str) -> bool {
-            true
+        fn provable(&self, _: &Lookup<'_>, _: u32, sites: &[ReferenceSite], _: &str) -> Vec<bool> {
+            vec![true; sites.len()]
         }
 
         fn resolve_site(
@@ -1373,6 +1387,7 @@ mod tests {
             form: crate::scope_facts::java::SiteForm::Type,
             around: vec![crate::scope_facts::java::Around::Unit],
             shadowed: false,
+            qualifier: None,
         });
         let claims = [
             Hit {
@@ -1407,6 +1422,7 @@ mod tests {
             form: crate::scope_facts::java::SiteForm::Type,
             around: vec![crate::scope_facts::java::Around::Unit],
             shadowed: false,
+            qualifier: None,
         });
         let lookup = Lookup::new(&snapshot, None);
         let other = Hit {

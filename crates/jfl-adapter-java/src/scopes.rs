@@ -27,7 +27,7 @@
 //! Pinned by: `scopes::tests` (the table against the grammar, each form and frame) and
 //! `jfl-composition`'s `tests/definitions/main.rs` (every site of the fixture projects against javac's bindings).
 
-use jfl_application::scope_facts::java::{Around, JavaSiteSyntax, SiteForm};
+use jfl_application::scope_facts::java::{Around, JavaSiteSyntax, Qualifier, SiteForm};
 use jfl_domain::{ByteOffset, ByteRange};
 use tree_sitter::{Node, Tree};
 
@@ -468,11 +468,24 @@ fn at<'t>(root: Node<'t>, src: &[u8], name: ByteRange, budget: &Budget) -> Optio
     let around = around(&path, from, budget);
     // Only a walk that reached the unit can be proved; the binder scan is spent only then, and
     // such a walk passes at most one callable.
-    let shadowed = around.last() == Some(&Around::Unit) && shadowed(&path, &spelled, src, budget);
+    let placed = around.last() == Some(&Around::Unit);
+    let shadowed_by = |name: &str| placed && shadowed(&path, name, src, budget);
+    let qualifier = if matches!(form, SiteForm::MemberName | SiteForm::MemberCall) {
+        let parent = site.checked_sub(1).and_then(|up| path.get(up))?.node;
+        let object = parent.child_by_field_name("object")?;
+        let name = java_name(core::str::from_utf8(src.get(object.byte_range())?).ok()?);
+        Some(Qualifier {
+            shadowed: shadowed_by(&name),
+            name: name.into(),
+        })
+    } else {
+        None
+    };
     Some(JavaSiteSyntax {
         form,
         around,
-        shadowed,
+        shadowed: shadowed_by(&spelled),
+        qualifier,
     })
 }
 
@@ -501,10 +514,27 @@ fn form(path: &[Step<'_>], site: usize) -> (SiteForm, usize) {
             ("method_invocation", "name") => match parent.child_by_field_name("object") {
                 None if !has_child(parent, &["super"]) => SiteForm::Call,
                 Some(object) if object.kind() == "this" => SiteForm::ThisCall,
+                // Not `X.super.name(…)`.
+                Some(object) if object.kind() == "identifier" && !has_child(parent, &["super"]) => {
+                    SiteForm::MemberCall
+                }
                 _ => SiteForm::Other,
             },
             ("field_access", "field") => match parent.child_by_field_name("object") {
                 Some(object) if object.kind() == "this" => SiteForm::ThisName,
+                // Neither `X.super.name`, nor the `X.name` of `X.name.this` and `X.name.super`,
+                // which is a type's.
+                Some(object)
+                    if object.kind() == "identifier"
+                        && !has_child(parent, &["super"])
+                        && !site.checked_sub(2).and_then(|i| path.get(i)).is_some_and(
+                            |outer| {
+                                up.field == "object" && has_child(outer.node, &["this", "super"])
+                            },
+                        ) =>
+                {
+                    SiteForm::MemberName
+                }
                 _ => SiteForm::Other,
             },
             // `X.this` and `X.super`: the qualifier is a type name, never an ambiguous name
@@ -879,11 +909,39 @@ mod tests {
                 SiteForm::Other,
                 SiteForm::Other,
                 SiteForm::Name,
-                SiteForm::Other,
+                SiteForm::MemberCall,
                 SiteForm::Other,
                 SiteForm::Type,
             ]
         );
+    }
+
+    #[test]
+    fn should_read_the_simple_name_before_a_member_when_nothing_else_is_there() {
+        // given: a type's members; a parameter's; behind `super`, `this`, a call, a longer name
+        let text = "class A { int f(P par) { return Q.one + Q.two() + par.three + Q.super.four() \
+                    + Q.R.this.five + g().seven + Q.zed.eight + this.nine; } }";
+        // when
+        let names = [
+            "one", "two", "three", "four", "R", "five", "seven", "zed", "eight", "nine",
+        ];
+        let found = names.map(|name| {
+            let start = text.find(&format!(".{name}")).unwrap().saturating_add(1);
+            let skip = text.match_indices(name).filter(|(at, _)| *at < start);
+            let qualifier = facts(text, name, skip.count())
+                .unwrap_or_else(|| panic!("{name}"))
+                .qualifier?;
+            Some((name, qualifier.name.into_string(), qualifier.shadowed))
+        });
+        // then
+        let found: Vec<(&str, String, bool)> = found.into_iter().flatten().collect();
+        let want = [
+            ("one", "Q", false),
+            ("two", "Q", false),
+            ("three", "par", true),
+            ("zed", "Q", false),
+        ];
+        assert_eq!(found, want.map(|(n, q, s)| (n, q.to_owned(), s)));
     }
 
     #[test]

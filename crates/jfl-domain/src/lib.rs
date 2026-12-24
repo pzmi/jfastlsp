@@ -27,11 +27,11 @@ pub mod uri;
 
 pub use digest::{Digest, KeyHasher};
 pub use envelope::{
-    Completeness, DEADLINE_CUT_PROOF, Envelope, EnvelopeParts, Freshness, Generation,
-    IncompleteReason, IndexState, IndexStateError, LIKELY_REASONS, Location, MAX_LIKELY,
-    ModuleIndex, ModuleName, ModuleNameError, NAMED_IN_UNINDEXABLE, NOT_SEARCHED_YET, ObjectId,
-    ObjectIdError, PossibleHit, Progress, Proximity, RESULTS_CAPPED, Reason, SYMBOLS_UNADDRESSED,
-    Target, TargetStatus, UnheardKind, UnixMillis, View, Why, completeness,
+    ALLOWANCE_CUT_PROOF, Completeness, DEADLINE_CUT_PROOF, Envelope, EnvelopeParts, Freshness,
+    Generation, IncompleteReason, IndexState, IndexStateError, LIKELY_REASONS, Location,
+    MAX_LIKELY, ModuleIndex, ModuleName, ModuleNameError, NAMED_IN_UNINDEXABLE, NOT_SEARCHED_YET,
+    ObjectId, ObjectIdError, PossibleHit, Progress, Proximity, RESULTS_CAPPED, Reason,
+    SYMBOLS_UNADDRESSED, Target, TargetStatus, UnheardKind, UnixMillis, View, Why, completeness,
 };
 pub use keys::{
     EnvironmentInputs, EnvironmentKey, JdkIdentity, SemanticKey, SyntaxInputs, SyntaxKey,

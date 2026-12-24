@@ -6497,11 +6497,27 @@ Measured at e0a58e7 on 2026-12-23, in the sandbox under load, on uses that javac
   checked before each file's parse and in each lookup. A use it does not reach stays `possible` and says so; it never makes the list
   incomplete.
 - **Accept:**
-  - [ ] each construct in `ALLOWLIST`, with the javac differential and every refusal above
-  - [ ] no wrong `exact` under `just precision` on the three tiers; the shares before and after
-  - [ ] the allowance's edge under a fake clock: what is reached is `exact`, the rest `possible` with the reason, and the whole list the same
-  - [ ] references within plan §1.7's 300 ms p95 on medium, common names included
-  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+  - [x] each construct in `ALLOWLIST`, with the javac differential and every refusal above: the project `tests/fixtures/javac/proofs`, whose lines
+    say what is proved and what refused, and views that no compilation shows (`tests/definitions/proofs.rs`)
+  - [x] no wrong `exact` under `just precision` on the three tiers; the shares before and after (`doc/bench/README.md`, "Since then")
+  - [x] the allowance's edge: what is reached is `exact`, the rest `possible` with the reason, and the whole list the same:
+    `tests/definitions/references.rs::should_prove_the_nearest_files_when_the_allowance_reaches_no_more`. It counts what is parsed and
+    reads no clock (the orchestrator, 2026-12-24), so there is no fake one; the 2 s deadline is still read before each parse and in each lookup
+  - [x] references within plan §1.7's 300 ms p95 on medium, common names included, and widely used types, a new row of `just bench-queries`
+  - [x] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects (the same section); BENCH-05's cases do not exist yet
+- **Done:** random programs against javac hold the proofs too (`just proof-programs`, ver §7.6): no wrong proof in 3,497 programs with 20,544 proofs.
+- **The allowance is 4 MiB of files parsed, in place of "about 100 ms"** (the orchestrator, 2026-12-24): counting bytes gives the same answer on every machine and under
+  every load; it stays inside plan §1.7's 300 ms on medium; and 2 MiB leaves seventeen times as many places of widely used types unchecked (7,699 for 445).
+- **`bench-gate`, `jfl-instructions/small/references`:** proving more parses more files. The first commit alone reads 4,807,220,419 for 4,234,434,102 (+13.5 %), and the second read
+  4,746,649,103 (+12.1 %) before its last change, both over the gate's 10 %. The owner accepted that on 2026-12-23, for this one metric: searches on very common names may
+  get slower inside the 300 ms row with a fixed allowance (DEC-06, ADR 0044), and the suite asks only names with 200 uses or more. **It is not needed:** profiled, nearly all of the
+  files parsed could prove nothing, so the tables are now asked first for bare names too (`Resolver::may_be_member`), and the two commits together read
+  1,632,598,222 (-61 %), with `definition` -81 % and `hover` -88 %. They land in one push, since the gate judges its last commit.
+- **What is asked of the tables is bounded by the file and not by its sites** (the review's R1): each question once, one step budget and the deadline for all the sites
+  of a file (`jfl-lang-java`'s `resolve::tests::should_ask_once_for_all_sites_when_they_ask_the_same_of_a_file`); what is cut goes to the proof, which says so
+  (`should_say_that_no_use_was_checked_when_the_deadline_passes_while_the_file_is_looked_up`). A definition asks for one site, with a budget and the deadline of its own.
+- **Left:** a member type behind a type's name (`Outer.Inner`), a call with type arguments (`Type.<T>of()`), and any name imported on demand stay `possible`.
+  So does `Type` itself in `Type.of()` as a use of the type, which the same evidence would prove.
 - **Impact:** more `exact`; speed (references on common names).
 
 #### PREC-04: Prove types of the same package
@@ -6527,6 +6543,8 @@ Measured at e0a58e7 on 2026-12-23, in the sandbox under load, on uses that javac
 - **Refused:** a lambda's untyped parameter, a pattern variable, `var` with any other initializer; an array; a type parameter
   (its bound is not the type of a member); a type whose hierarchy leaves the view, even where a member of the name is found in it.
 - Where the receiver's type is known but the member is not proved, its candidates are likely (PREC-01), in place of the name's.
+- **Left by PREC-03:** a comment or type arguments close before a qualified name (`/* … */ this.cache`, `Type.<T>of()`) make the text scanner (`scan::before`) miss its
+  receiver, so 7 names of 43,919 on small that could be proved stay `possible`, 142 of 264,527 on medium.
 - **Accept:**
   - [ ] the differential by kind of receiver, with each refusal, a shadowed field and two locals of one name in sibling blocks among them
   - [ ] no wrong `exact` under `just precision` on the three tiers; the shares before and after

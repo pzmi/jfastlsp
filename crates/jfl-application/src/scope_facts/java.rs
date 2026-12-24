@@ -25,6 +25,11 @@ pub enum SiteForm {
     /// The simple type name of an instance creation without a class body: `Money` of
     /// `new Money(…)`.
     New,
+    /// `Money.ZERO`: a name behind one simple name, which is a type or a variable
+    /// ([`JavaSiteSyntax::qualifier`]).
+    MemberName,
+    /// `Money.of(…)`: a call behind one simple name.
+    MemberCall,
     /// The last name of a single-type import: `Money` of `import com.acme.Money;`.
     Import,
     /// Anything else (a qualified name, another import's, `super.`, a method reference, an element key, a `case`
@@ -72,5 +77,16 @@ pub struct JavaSiteSyntax {
     /// Whether a local variable, parameter, pattern, lambda, catch, `for` or resource variable,
     /// local type or type parameter of the site's name is declared in a callable or type around
     /// it, wherever in that callable or type: such a name may be the one meant.
+    pub shadowed: bool,
+    /// The simple name before the site's of a [`SiteForm::MemberName`] or [`SiteForm::MemberCall`].
+    pub qualifier: Option<Qualifier>,
+}
+
+/// The simple name that a site's name is behind: `Money` of `Money.of(…)`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Qualifier {
+    /// The name.
+    pub name: Box<str>,
+    /// [`JavaSiteSyntax::shadowed`] of this name.
     pub shadowed: bool,
 }

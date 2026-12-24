@@ -1,0 +1,212 @@
+//! What is proved of a name, against javac (PREC-03): random programs (`proof_generator.rs`), the definition
+//! of every name of each, and what javac binds it to (`tools/javac-bindings/ProofSites.java`).
+//!
+//! **The property.** An `exact` answer is the declaration that javac binds the name to; a name that javac
+//! binds to a variable, or to a declaration that the view does not have, has none.
+//!
+//! The gate asks the programs of fixed seeds of a recording (`tests/fixtures/javac/programs.tsv`) that holds
+//! each one's digest, so it needs no JDK; `just proof-programs write` records it again after the generator
+//! changes, and `just proof-programs fuzz <from> <seeds>` asks others. **It holds fewer programs than seeds**: javac
+//! still refuses most of them without the lines it named, and those are left out. The gate's 400 seeds give 126.
+
+use std::collections::BTreeMap;
+
+use jfl_application::QueryCache;
+
+use super::given::{ROOT, World, fixtures, fnv1a64};
+use super::proof_generator::{Program, program};
+
+/// A declaration: its file and its line, from 1.
+type Place = (String, u32);
+
+/// What javac says of one program.
+#[derive(Debug, Default)]
+struct Truth {
+    digest: String,
+    /// The lines it refuses, from 1, by file.
+    dropped: BTreeMap<String, Vec<usize>>,
+    /// What the name at an offset of a file is bound to.
+    sites: BTreeMap<(String, u32), Place>,
+}
+
+fn truths(recording: &str) -> BTreeMap<u64, Truth> {
+    let mut truths: BTreeMap<u64, Truth> = BTreeMap::new();
+    for line in recording.lines() {
+        let fields: Vec<&str> = line.split('\t').collect();
+        let truth = truths.entry(fields[1].parse().unwrap()).or_default();
+        match fields.as_slice() {
+            ["program", _, digest] => (*digest).clone_into(&mut truth.digest),
+            ["drop", _, path, lines] => {
+                let lines = lines.split(',').map(|n| n.parse().unwrap());
+                truth.dropped.insert((*path).to_owned(), lines.collect());
+            }
+            ["sites", _, path, sites] => {
+                for site in sites.split(' ') {
+                    let parts: Vec<&str> = site.split(':').collect();
+                    truth.sites.insert(
+                        ((*path).to_owned(), parts[0].parse().unwrap()),
+                        (parts[1].to_owned(), parts[2].parse().unwrap()),
+                    );
+                }
+            }
+            other => panic!("an unknown line {other:?}"),
+        }
+    }
+    truths
+}
+
+fn digest(program: &Program) -> String {
+    let text: String = program
+        .iter()
+        .map(|(path, text)| format!("{path}\n{text}"))
+        .collect();
+    format!("{:016x}", fnv1a64(text.as_bytes()))
+}
+
+/// `text` without the lines `dropped`, each left empty.
+fn without(text: &str, dropped: &[usize]) -> String {
+    let lines = text.lines().zip(1_usize..);
+    let kept = lines.map(|(line, n)| if dropped.contains(&n) { "" } else { line });
+    kept.flat_map(|line| [line, "\n"]).collect()
+}
+
+#[derive(Debug, Default)]
+struct Tally {
+    programs: usize,
+    /// Names bound to a declaration of the view, and those proved.
+    bound: usize,
+    proved: usize,
+    /// Those proved that are written behind a type's name, and by a name alone.
+    behind: usize,
+    alone: usize,
+    wrong: Vec<String>,
+}
+
+fn count(n: &mut usize, counts: bool) {
+    *n = n.saturating_add(usize::from(counts));
+}
+
+/// Asks each program of `truths` and counts.
+fn ask(truths: &BTreeMap<u64, Truth>) -> Tally {
+    let mut tally = Tally::default();
+    for (&seed, truth) in truths {
+        let program = program(seed);
+        assert_eq!(
+            digest(&program),
+            truth.digest,
+            "program {seed} is not the one recorded: run `just proof-programs write`"
+        );
+        count(&mut tally.programs, true);
+        let seen = program.into_iter().filter(|(p, _)| p.starts_with("main/"));
+        let seen = seen.map(|(path, text)| {
+            let dropped = truth.dropped.get(&path).map_or(&[][..], Vec::as_slice);
+            let text = without(&text, dropped);
+            (path, text.into_bytes())
+        });
+        let mut world = World::new(seen.collect());
+        let cache = QueryCache::new(jfl_composition::languages::resolvers());
+        let paths: Vec<String> = world.files().iter().map(|(p, _)| p.clone()).collect();
+        for path in paths {
+            let summary = world.summary(&path);
+            for site in summary.references() {
+                let at = site.range.start().get();
+                let bound = truth.sites.get(&(path.clone(), at));
+                count(
+                    &mut tally.bound,
+                    bound.is_some_and(|(p, _)| p.starts_with("main/")),
+                );
+                let answer = world.def(&path, at, &cache);
+                let Some(proved) = answer.exact().first() else {
+                    continue;
+                };
+                count(&mut tally.proved, true);
+                let before = usize::try_from(at).unwrap();
+                let before = &world.text(&path)[..before];
+                count(&mut tally.behind, before.ends_with('.'));
+                count(&mut tally.alone, before.ends_with(' '));
+                let proved: Place = (
+                    proved
+                        .uri
+                        .path()
+                        .strip_prefix(&format!("{ROOT}/"))
+                        .unwrap()
+                        .to_owned(),
+                    proved.range.start().line().saturating_add(1),
+                );
+                if bound != Some(&proved) {
+                    let line = before.matches('\n').count();
+                    let line = world.text(&path).lines().nth(line).unwrap();
+                    tally.wrong.push(format!(
+                        "{seed} {path}: {} of `{}` is {proved:?}, javac's {bound:?}",
+                        summary.str(site.name),
+                        line.trim()
+                    ));
+                }
+            }
+        }
+    }
+    tally
+}
+
+#[test]
+fn should_prove_what_javac_binds_when_a_random_program_shares_names() {
+    // given
+    let recording = std::fs::read_to_string(fixtures().join("programs.tsv")).unwrap();
+    // when
+    let tally = ask(&truths(&recording));
+    // then: no wrong proof, over programs with proofs of each sort
+    assert_eq!(tally.wrong, Vec::<String>::new());
+    assert!(
+        tally.programs > 100 && tally.behind > 50 && tally.alone > 100,
+        "{tally:?}"
+    );
+}
+
+/// What `just proof-programs` runs: compiled only for it, so nothing in the environment changes what the
+/// gate asks.
+#[cfg(feature = "long-fuzz")]
+mod daemon_or_jvm {
+    use std::fmt::Write as _;
+
+    use super::{ask, truths};
+    use crate::proof_generator::{gate, program};
+
+    fn given(name: &str) -> String {
+        std::env::var(name).unwrap()
+    }
+
+    #[test]
+    fn should_write_the_programs_when_a_recipe_names_the_seeds() {
+        // given
+        let seeds = if given("JFL_FUZZ_MODE") == "fuzz" {
+            let from: u64 = given("JFL_FUZZ_FROM").parse().unwrap();
+            let count: u64 = given("JFL_FUZZ_SEEDS").parse().unwrap();
+            (from..from.saturating_add(count)).collect()
+        } else {
+            gate()
+        };
+        // when
+        let mut out = String::new();
+        for seed in seeds {
+            for (path, text) in program(seed) {
+                write!(out, "=== {seed} {path}\n{text}").unwrap();
+            }
+        }
+        // then
+        std::fs::write(given("JFL_FUZZ_PROGRAMS"), out).unwrap();
+    }
+
+    #[test]
+    fn should_prove_what_javac_binds_when_a_recipe_names_the_programs() {
+        // given
+        let recording = std::fs::read_to_string(given("JFL_FUZZ_TRUTH")).unwrap();
+        // when
+        let tally = ask(&truths(&recording));
+        // then
+        println!(
+            "{} programs; {} names bound in the view, {} proved, {} behind a name, {} alone",
+            tally.programs, tally.bound, tally.proved, tally.behind, tally.alone
+        );
+        assert!(tally.wrong.is_empty(), "{:#?}", tally.wrong);
+    }
+}

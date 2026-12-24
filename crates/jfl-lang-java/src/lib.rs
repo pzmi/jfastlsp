@@ -20,6 +20,8 @@
 //! same tests, moved beside them (`tests/queries.rs`, the unit tests) and by `jfl-composition`'s
 //! `tests/definitions/` (javac's bindings of the fixture projects).
 
+use std::collections::BTreeMap;
+
 use jfl_application::queries::snapshot::{Hit, Lookup, Outcome};
 use jfl_application::resolver::{Clause, FileFacts, Heirs, NameResolver, Reach, TypeUses};
 use jfl_application::scope_facts::SiteSyntax;
@@ -34,7 +36,7 @@ mod references;
 mod resolve;
 mod scan;
 
-use resolve::Resolver;
+use resolve::{Member, Resolver};
 
 /// Java's [`NameResolver`]: the rules of `resolve`, `resolve::prove`, `scan` and `references`.
 ///
@@ -51,25 +53,95 @@ impl JavaResolver {
     }
 }
 
-/// Whether `site` has a shape the syntax-tree resolver's allowlist can prove: a bare name or
-/// call, a type, an annotation or an instance creation, or a qualified name or call whose
-/// receiver is `this`. A filter before the parse, never evidence: when the text scanner misreads a
-/// receiver (a comment between `this` and the dot) the site is only left unproved.
+/// What the tables are asked for a site: the same for every site of a file that asks the same.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Question<'a> {
+    /// [`Resolver::may_be_member`].
+    Member {
+        name: &'a str,
+        member: Member,
+        arity: Option<u8>,
+        this: bool,
+    },
+    /// [`Resolver::may_be_type`].
+    Type(&'a str),
+}
+
+/// Whether each of `sites` has a shape the syntax-tree resolver's allowlist can prove, and the tables something it
+/// may be proved to be: a bare name or call, or one behind `this`, of a member that a type of the file has or an
+/// import names; a type, an annotation or an instance creation of a name that may be a type's; a qualified name or call
+/// whose receiver is such a name; a type that an import names. A filter before the parse, never evidence: when the
+/// text scanner misreads a receiver (a comment between `this` and the dot) the site is only left unproved.
 ///
-/// Pinned by: `jfl-composition`'s `tests/definitions/main.rs` (the floors of proved sites).
-fn provable(site: &ReferenceSite, text: &str) -> bool {
+/// Each question is asked of the tables once, and each site is one lookup more, so a file costs one budget at most and
+/// reads the deadline on the way.
+///
+/// Pinned by: `resolve::tests::should_ask_once_for_all_sites_when_they_ask_the_same_of_a_file`, and
+/// `jfl-composition`'s `tests/definitions/main.rs` (the floors of proved sites).
+fn provable(
+    resolver: &Resolver<'_, '_>,
+    file: u32,
+    sites: &[ReferenceSite],
+    text: &str,
+) -> Vec<bool> {
+    let mut known = BTreeMap::new();
+    let mut answers = Vec::with_capacity(sites.len());
+    for site in sites {
+        let provable = resolver.step()
+            && match question(resolver, file, site, text) {
+                Err(provable) => provable,
+                Ok(question) => *known.entry(question).or_insert_with(|| match question {
+                    Question::Member {
+                        name,
+                        member,
+                        arity,
+                        this,
+                    } => resolver.may_be_member(file, name, member, arity, this),
+                    Question::Type(name) => resolver.may_be_type(file, name),
+                }),
+            };
+        // An answer the budget or the deadline cut is none.
+        answers.push(provable || resolver.left() == 0);
+    }
+    answers
+}
+
+/// What decides whether `site` is [`provable`], or the answer where no question of the file does.
+fn question<'a>(
+    resolver: &'a Resolver<'_, '_>,
+    file: u32,
+    site: &ReferenceSite,
+    text: &'a str,
+) -> Result<Question<'a>, bool> {
+    let name = resolver.file(file).ok_or(false)?.summary.str(site.name);
+    let member = |this| Question::Member {
+        name,
+        member: match site.shape {
+            RefShape::Call | RefShape::QualifiedCall => Member::Method,
+            _ => Member::Field,
+        },
+        arity: site.shape.has_arity().then_some(site.arity.0),
+        this,
+    };
     match site.shape {
-        RefShape::Name
-        | RefShape::Call
-        | RefShape::TypeUse
-        | RefShape::Annotation
-        | RefShape::New => true,
+        RefShape::Name | RefShape::Call => Ok(member(false)),
+        RefShape::TypeUse | RefShape::Annotation | RefShape::New => Ok(Question::Type(name)),
         RefShape::QualifiedName | RefShape::QualifiedCall => {
-            usize::try_from(site.range.start().get()).is_ok_and(|start| {
-                scan::before(text, start) == scan::Before::This || scan::in_import(text, start)
-            })
+            if let Some(imported) = resolver.in_import(file, site) {
+                return Err(imported);
+            }
+            let start = usize::try_from(site.range.start().get()).map_err(|_| false)?;
+            match scan::before(text, start) {
+                scan::Before::This => Ok(member(true)),
+                scan::Before::Ident { start, end }
+                    if scan::before(text, start) == scan::Before::Nothing =>
+                {
+                    text.get(start..end).map(Question::Type).ok_or(false)
+                }
+                _ => Err(false),
+            }
         }
-        RefShape::MethodRef => false,
+        RefShape::MethodRef => Err(false),
     }
 }
 
@@ -82,8 +154,14 @@ impl NameResolver for JavaResolver {
         resolve::facts(summary)
     }
 
-    fn provable(&self, site: &ReferenceSite, text: &str) -> bool {
-        provable(site, text)
+    fn provable(
+        &self,
+        lookup: &Lookup<'_>,
+        file: u32,
+        sites: &[ReferenceSite],
+        text: &str,
+    ) -> Vec<bool> {
+        provable(&Resolver(lookup), file, sites, text)
     }
 
     fn resolve_site(
@@ -234,6 +312,7 @@ mod tests {
             form: SiteForm::Type,
             around,
             shadowed: false,
+            qualifier: None,
         })
     }
 

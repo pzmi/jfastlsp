@@ -155,27 +155,6 @@ pub(crate) fn dotted_ending_at<'t>(text: &'t str, start: usize, end: usize) -> O
     Some(parts.join("."))
 }
 
-/// Whether the qualified name whose last segment starts at `start` may be an import's: the keyword is
-/// among the names, dots and white space right before it (at most [`IMPORT_REACH`] bytes). Of a name
-/// after a comment that says `import` too, which costs a parse and proves nothing.
-///
-/// Pinned by: `scan::tests::should_find_the_import_when_a_qualified_name_is_read`.
-pub(crate) fn in_import(text: &str, start: usize) -> bool {
-    let bytes = text.as_bytes();
-    let from = start.saturating_sub(IMPORT_REACH);
-    let before = bytes.get(from..start).unwrap_or(&[]);
-    before
-        .rsplit(|b| !is_ident_byte(*b) && *b != b'.' && !b.is_ascii_whitespace())
-        .next()
-        .is_some_and(|run| {
-            run.split(|b| !is_ident_byte(*b))
-                .any(|word| word == b"import")
-        })
-}
-
-/// How far before a name [`in_import`] looks.
-const IMPORT_REACH: usize = 512;
-
 /// Whether the bare name at `start..end` is an annotation element's key (`@Column(name = "n")`):
 /// `(` or `,` before it and a single `=` after it. An assignment written the same way
 /// (`for (i = 0; …)`) matches too, which is conservative.
@@ -1237,28 +1216,6 @@ fn clause(b: &[u8], start: usize) -> Option<Clause> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn should_find_the_import_when_a_qualified_name_is_read() {
-        // given: each text up to a qualified name's last segment
-        let long = format!("import {}", "a.".repeat(IMPORT_REACH));
-        let cases = [
-            ("import a.b.", true),
-            ("class A {}\nimport\n  static a . b.", true),
-            ("import a.B;\nclass C { int x = a.", false),
-            ("importer.", false),
-            ("reimport a.", false),
-            ("import a. /* why */ ", false),
-            (long.as_str(), false),
-            ("", false),
-        ];
-        for (text, want) in cases {
-            // when
-            let found = in_import(text, text.len());
-            // then
-            assert_eq!(found, want, "{text:.40}");
-        }
-    }
 
     #[test]
     fn should_find_the_class_of_a_supertype_clause_only_when_the_text_is_plain() {

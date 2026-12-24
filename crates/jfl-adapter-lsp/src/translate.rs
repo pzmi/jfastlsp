@@ -21,8 +21,9 @@ use gen_lsp_types::{
     TextDocumentContentChangeEvent, TextDocumentPositionParams, Uri,
 };
 use jfl_domain::{
-    ByteOffset, DEADLINE_CUT_PROOF, FileUri, LineIndex, NAMED_IN_UNINDEXABLE, NOT_SEARCHED_YET,
-    PositionEncoding, PositionError, RESULTS_CAPPED, SYMBOLS_UNADDRESSED, SymbolId, UriError,
+    ALLOWANCE_CUT_PROOF, ByteOffset, DEADLINE_CUT_PROOF, FileUri, LineIndex, NAMED_IN_UNINDEXABLE,
+    NOT_SEARCHED_YET, PositionEncoding, PositionError, RESULTS_CAPPED, SYMBOLS_UNADDRESSED,
+    SymbolId, UriError,
 };
 use jfl_protocol::DocumentUri;
 use jfl_protocol::envelope::{
@@ -324,10 +325,10 @@ pub fn references(
 const WARNING: u32 = 2;
 
 /// The `window/showMessage` params that say what a `textDocument/references` list lacks: that it was
-/// `cut` (LSP-07), with the proofs the deadline cut short, whose uses are then among the `possible`; and the uses
+/// `cut` (LSP-07), with the uses that neither time nor the allowance was left to check, which are then among the `possible`; and the uses
 /// in files that cannot be indexed (LSP-09). `None` when it lacks nothing it knows of. One warning for the
-/// list, sent before the result. Both of LSP-09's are known by the daemon's words ([`DEADLINE_CUT_PROOF`],
-/// [`NAMED_IN_UNINDEXABLE`]): one of a build that words them otherwise is not told apart, and only not said.
+/// list, sent before the result. They are known by the daemon's words ([`DEADLINE_CUT_PROOF`],
+/// [`ALLOWANCE_CUT_PROOF`], [`NAMED_IN_UNINDEXABLE`]): one of a build that words them otherwise is not told apart, and only not said.
 /// Whether Claude Code shows it to the agent is not documented (`doc/plugins.md`).
 ///
 /// Pinned by: `fixtures/lsp/references-limit.jsonl`
@@ -341,12 +342,23 @@ pub fn references_message(envelope: &WireEnvelope, cut: Option<ReferencesCut>) -
              locations (initializationOptions.referencesLimit)",
             cut.exact, cut.sent, cut.possible
         );
-        let unproved = |hit: &&WirePossible| hit.why.contains(DEADLINE_CUT_PROOF);
-        let unproved = envelope.possible.iter().filter(unproved).count();
-        if unproved > 0 {
+        let mut unchecked = Vec::new();
+        for (words, ended) in [
+            (DEADLINE_CUT_PROOF, "time ran out"),
+            (ALLOWANCE_CUT_PROOF, "the allowance for proofs was used up"),
+        ] {
+            let cut = |hit: &&WirePossible| hit.why.contains(words);
+            let count = envelope.possible.iter().filter(cut).count();
+            if count > 0 {
+                unchecked.push(format!(
+                    "{ended} before {count} of the possible were checked"
+                ));
+            }
+        }
+        if !unchecked.is_empty() {
             part.push_str(&format!(
-                "; time ran out before {unproved} of the possible were checked, so uses that can be \
-                 proved may be among those sent as possible or cut"
+                "; {}, so uses that can be proved may be among those sent as possible or cut",
+                unchecked.join(" and ")
             ));
         }
         parts.push(part);
@@ -1572,7 +1584,7 @@ mod tests {
 
     #[test]
     fn should_say_once_what_a_list_lacks_when_time_ran_out_or_a_file_cannot_be_indexed() {
-        // given: a list with two proofs cut short, and uses in files that cannot be indexed
+        // given: a list with a proof cut short and a use not checked, and uses in files that cannot be indexed
         let hit = |line: u32, detail: &'static str| {
             let why = jfl_domain::Why::with_detail(jfl_domain::Reason::NameAndArity, detail);
             format!(
@@ -1583,7 +1595,7 @@ mod tests {
         let json = format!(
             r#"{{"schema_version":{{"major":1,"minor":0}},"position_encoding":"utf-16","query":null,{VIEW},"target":null,"exact":[],"possible":[{},{},{}],"complete":false,"incomplete_because":["deadline","{because}"],"freshness":{{"synced_at":null,"pending_events":0}}}}"#,
             hit(1, DEADLINE_CUT_PROOF),
-            hit(2, DEADLINE_CUT_PROOF),
+            hit(2, ALLOWANCE_CUT_PROOF),
             hit(3, "two declarations"),
         );
         let envelope: WireEnvelope = serde_json::from_str(&json).unwrap();
@@ -1601,7 +1613,7 @@ mod tests {
 
         // then
         let files = "may lack uses: 2 files that may use the target cannot be indexed (not UTF-8, too large or unreadable)";
-        let cut = "sent 0 exact and the 1 nearest of 3 possible locations (initializationOptions.referencesLimit); time ran out before 2 of the possible were checked, so uses that can be proved may be among those sent as possible or cut";
+        let cut = "sent 0 exact and the 1 nearest of 3 possible locations (initializationOptions.referencesLimit); time ran out before 1 of the possible were checked and the allowance for proofs was used up before 1 of the possible were checked, so uses that can be proved may be among those sent as possible or cut";
         assert_eq!(
             said,
             [
