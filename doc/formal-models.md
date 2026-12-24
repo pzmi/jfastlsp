@@ -345,7 +345,7 @@ the testkit's fakes, and `tests/views_machine.rs` runs the registry against a re
   watch raises an event for every change of its view's files (mounts apart). The real one hears
   changes made through the names in the directories it holds a watch on. Neither Apalache nor the
   simulation says anything about any other change; LSP-10's review found wrong answers that the model
-  held through. The premise is ADR 0041's (Proposed): **a change made through the view's own paths is
+  held through. The premise is ADR 0041's: **a change made through the view's own paths is
   seen**, and one made through another path where the daemon can know of it. The code checks it here:
   - **Every directory a scan admits is covered, or the answer is not complete**, however the
     directory came to be admitted. The listing names the directories it read, the watch says
@@ -433,7 +433,7 @@ the testkit's fakes, and `tests/views_machine.rs` runs the registry against a re
   written at (the model's `cookieSeq`, the driver's event `seq`), and the registry ignores one
   that is not the request's latest queued cookie:
   `tests/views.rs::should_wait_for_the_second_cookie_when_a_stale_first_cookie_event_arrives`.
-- **Changes `complete=true` does not cover** (ADR 0041, Proposed; the first is ADR 0037's):
+- **Changes `complete=true` does not cover** (ADR 0041; the first is ADR 0037's):
   - a write through a writable `mmap`;
   - a write in place through a hard link made after the view last stat'ed the file, an ignore file
     included. `sync` sees it. `cp -al` of a whole main worktree is seen by the next request, since it

@@ -17,8 +17,8 @@ the same stages on every push to `main`.
 adversarial second review over the range since the previous `checkpoint-*` tag, lands the fixes,
 tags `checkpoint-<ID>` locally and reports to the owner with the open owner decisions.
 Checkpoints: **FND-05** (gate, dependency law and CI; the owner confirms the Proposed defaults,
-DEC-07), **FORMAL-05** (models and harness), **DEC-02** (phase 0 go/no-go and the speed
-targets), **LSP-06** (M1, the LSP carrier, and the blocking bench gate), **IDX-15** (M2, the
+DEC-07), **FORMAL-05** (models and harness), **LSP-06** (M1, the LSP carrier, and the blocking
+bench gate), **DEC-02** (the go/no-go memo and the speed targets, after the field test), **IDX-15** (M2, the
 CLI carrier), **SEM-07** (M4),
 **REL-06** (release preview).
 
@@ -69,7 +69,7 @@ CLI carrier), **SEM-07** (M4),
 | BENCH-09 | `jfl-instructions` counts no walk made between two operations | BENCH-04 | standard | S |  | any |
 | FORMAL-01 | Formal toolchain: Quint, Apalache, JDK pins, `MODELS`, formal stages | FND-05 | standard | M |  | EVAL-12, BENCH-04 |
 | FORMAL-02 | Conformance harness: ITF drivers, committed-trace replay, negative controls | FORMAL-01 | deep | M |  | EVAL-07, EVAL-05 |
-| FORMAL-03 | `views.qnt`: generations, freshness, completeness | FORMAL-02, DEC-02; started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton | deep | M |  | IDX-01, IDX-04 |
+| FORMAL-03 | `views.qnt`: generations, freshness, completeness | FORMAL-02 | deep | M |  | IDX-01, IDX-04 |
 | FORMAL-04 | `daemon.qnt`: single owner, spawn, reconnect, no ghost buffers | FORMAL-03 | deep | M |  | IDX-02 |
 | FORMAL-05 | `diagnostics.qnt`: staleness | FORMAL-04 | deep | M | ⛳ | IDX-03 |
 | DEC-01 | (owner) Choose the target Java repository | — | light | S |  | FND-01, FND-02 |
@@ -79,7 +79,7 @@ CLI carrier), **SEM-07** (M4),
 | EVAL-03 | E0 arms, Harbor images and runbook | EVAL-01, EVAL-11 | standard | M |  | FND-06 |
 | EVAL-12 | E0 control set from Multi-SWE-bench Java | EVAL-01 | standard | S |  | FORMAL-01 |
 | EVAL-13 | A one-command install and a field-test kit | LSP-05, XT-01 | standard | S |  | any |
-| EVAL-04 | (owner) Run E0 and report | EVAL-02, EVAL-03, EVAL-12 | standard | M |  | — |
+| EVAL-04 | (owner) Run E0 and report (after M1) | EVAL-02, EVAL-03, EVAL-12, LSP-06 | standard | M |  | — |
 | EVAL-05 | E1 in the harness: parse and summarise the corpus on the bench runner and the target | BENCH-04 | standard | S |  | FORMAL-02 |
 | EVAL-06 | E4: stock jdtls at 1, 3 and 10 worktrees | FND-12, BENCH-02 | standard | M |  | FND-05, EVAL-08 |
 | EVAL-07 | Golden resolution corpus and `java-fixtures` stage | FORMAL-01 | deep | L |  | FORMAL-02 |
@@ -90,11 +90,11 @@ CLI carrier), **SEM-07** (M4),
 | DEC-04 | Resolver and the SCIP baseline (from E2) | EVAL-09 | deep | S |  | DEC-03, DEC-05, DEC-06 |
 | DEC-05 | Semantic diagnostics in v1 (from E3) | EVAL-10 | deep | S |  | DEC-03, DEC-04, DEC-06 |
 | DEC-06 | `referencesMode` default (decided 2026-12-21) and the build order after M1 (decided 2026-12-22); E0 confirms both | — | deep | S |  | DEC-03, DEC-04, DEC-05 |
-| DEC-02 | Go/no-go memo, the kill criterion and the speed targets | DEC-03, DEC-04, DEC-05, DEC-06, DEC-07, EVAL-06, BENCH-03 | deep | M | ⛳ | — |
-| IDX-01 | Domain: paths, positions and encodings | DEC-02; started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton | standard | M |  | IDX-04, FORMAL-03 |
-| IDX-02 | Domain: summaries, symbols, cache keys, the envelope | IDX-01; started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton | deep | M |  | IDX-04, FORMAL-04 |
-| IDX-03 | Protocol v1: messages, versions, frame decoder, goldens | IDX-02; started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton | deep | M |  | IDX-05, IDX-06, FORMAL-05 |
-| IDX-04 | `jfl-process`: argv-only child runner | DEC-02; started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton | deep | M |  | IDX-01, IDX-02, FORMAL-03 |
+| DEC-02 | Go/no-go memo of one page, after the field test; the speed targets | DEC-03, DEC-06, DEC-07, BENCH-03, BENCH-08, LSP-06 | deep | S | ⛳ | — |
+| IDX-01 | Domain: paths, positions and encodings | — | standard | M |  | IDX-04, FORMAL-03 |
+| IDX-02 | Domain: summaries, symbols, cache keys, the envelope | IDX-01 | deep | M |  | IDX-04, FORMAL-04 |
+| IDX-03 | Protocol v1: messages, versions, frame decoder, goldens | IDX-02 | deep | M |  | IDX-05, IDX-06, FORMAL-05 |
+| IDX-04 | `jfl-process`: argv-only child runner | — | deep | M |  | IDX-01, IDX-02, FORMAL-03 |
 | IDX-05 | Git adapter: roots, identity, freshness stat, changed files | IDX-01, IDX-04 | standard | M |  | IDX-03, IDX-06 |
 | IDX-06 | FS adapter: scanning, nested-worktree exclusion, watcher hints | IDX-01 | standard | M |  | IDX-03, IDX-05 |
 | IDX-07 | Syntax adapter: tree-sitter summaries and the golden Java corpus | IDX-02 | deep | L |  | IDX-08 |
@@ -150,7 +150,7 @@ CLI carrier), **SEM-07** (M4),
 | IDX-36 | Compact summaries in memory, one block each (the memory lane, with IDX-23) | IDX-23 | deep | M |  | lane PREC, IDX-13 |
 | IDX-37 | Flat name tables (the memory lane) | IDX-36 | deep | M |  | lane PREC, IDX-13, IDX-14 |
 | IDX-38 | The large tier's memory measured again; reference sites on disk only if still over (the memory lane) | IDX-37 | deep | L |  | lane PREC, IDX-13, IDX-14 |
-| LSP-01 | LSP adapter on `lsp-server` and the LSP conformance harness | IDX-03; started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton | deep | L |  | IDX-09, IDX-10 |
+| LSP-01 | LSP adapter on `lsp-server` and the LSP conformance harness | IDX-03 | deep | L |  | IDX-09, IDX-10 |
 | LSP-02 | `jfl lsp`: lifecycle, encodings, document sync, deadlines | LSP-01, IDX-12 | deep | L |  | IDX-11 |
 | LSP-03 | Navigation methods (`referencesMode` default `superset`, DEC-06) | LSP-02, IDX-11 | standard | L |  | LSP-04 |
 | LSP-04 | Syntax diagnostics and the coordinator (diagnostics driver) | LSP-02, FORMAL-05 | deep | L |  | LSP-03, LSP-05 |
@@ -205,7 +205,7 @@ CLI carrier), **SEM-07** (M4),
 | SEM-05 | Semantic diagnostics, processors and `jfl diag` | SEM-04, LSP-04 | deep | L |  | SEM-02, SEM-03, SEM-08 |
 | SEM-06 | SCIP differential gates | SEM-03, EVAL-08 | deep | M |  | — |
 | SEM-08 | SCIP baseline import (M6 folded in) | SEM-06 | deep | M |  | SEM-05 |
-| SEM-07 | M4 gate | SEM-05, SEM-06, SEM-08 | standard | M | ⛳ | — |
+| SEM-07 | M4 gate | SEM-05, SEM-06, SEM-08, BENCH-05 | standard | M | ⛳ | — |
 | REL-01 | Outgoing calls: `outgoingCalls` and `jfl calls --outgoing` | IDX-35, SEM-03 | standard | M |  | SEM-05, REL-03 |
 | REL-02 | Resource limits and watcher recovery | SEM-07 | deep | L |  | REL-03 |
 | REL-03 | Fuzz lane | SEM-07 | standard | M |  | REL-01, REL-02 |
@@ -1364,8 +1364,7 @@ dispatch jobs or `(owner)` items.
 ### Lane FORMAL: formal models and conformance
 
 The toolchain and the conformance harness (FORMAL-01, FORMAL-02) come right after CI, beside
-phase 0; the three models (FORMAL-03 to FORMAL-05) describe a product that is built only after
-the go decision, so they follow DEC-02 and still precede the tasks that implement what they model
+phase 0; the three models (FORMAL-03 to FORMAL-05) precede the tasks that implement what they model
 (model first, ADR 0007): `views.qnt` before IDX-09, `daemon.qnt` before IDX-12, `diagnostics.qnt`
 before LSP-04.
 
@@ -1480,8 +1479,8 @@ before LSP-04.
 - **Impact:** none (tooling).
 
 #### FORMAL-03: `views.qnt`: generations, freshness, completeness
-- **Depends on:** FORMAL-02, DEC-02. **Model:** deep. **Size:** M. **Parallel with:** IDX-01, IDX-04.
-- **Ordering:** started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton.
+- **Depends on:** FORMAL-02. **Model:** deep. **Size:** M. **Parallel with:** IDX-01, IDX-04.
+- **Ordering:** started before DEC-02 by the owner's delegation (2026-11-17). DEC-02 now follows M1 (the owner, 2026-12-23).
 - **Cites:** plan §4, §7.1, §2.1; ver §6.1; ADR 0007, ADR 0014, ADR 0017.
 - The model of plan §7.1: worktrees with files and versions, `HEAD` changes touching many files,
   watcher hints that can be lost, duplicated or reordered, reconcile steps, atomic publish,
@@ -1747,8 +1746,14 @@ target repository is private, only aggregated reports under `doc/eval/` are comm
 - **Impact:** `jfl`'s version line names the commit of an installed build.
 
 #### EVAL-04: (owner) Run E0 and report
-- **Depends on:** EVAL-02, EVAL-03, EVAL-12. **Model:** standard. **Size:** M. **Parallel with:** none.
+- **Depends on:** EVAL-02, EVAL-03, EVAL-12, LSP-06. **Model:** standard. **Size:** M. **Parallel with:** none.
 - **Cites:** plan §1.2, §1.3, §9.2; ver §11.
+- **After M1** (the owner, 2026-12-23). E0 has never run, and none of EVAL-02, 03 and 12 is built. The gates that follow
+  (IDX-15, SEM-07) rerun a subset of it.
+- **With `jfl`'s LSP plugin, three arms** (moved from LSP-06's card): `exact`; `superset` whole (`referencesLimit` 0); and
+  `superset` with `referencesLimit` 50, the default; optionally a fourth at 100. Each is set through `initializationOptions`.
+  They confirm DEC-06's first half or reopen it by that card's criteria: each failure is traced to whether the missed
+  site was beyond the cut.
 - The owner runs every task of the target set and the control set (EVAL-12) three times per arm on
   Harbor and hands the trajectories to `jfl-eval report` locally. An agent turns the aggregated
   report into `doc/eval/e0-results.md`: the metrics of plan §1.2 rows 1 to 3 per arm, separately for
@@ -1937,7 +1942,7 @@ target repository is private, only aggregated reports under `doc/eval/` are comm
 - **Impact:** none (decision).
 
 #### DEC-06: `referencesMode` default and the build order after M1
-- **Depends on:** nothing: both halves are decided. E0 (EVAL-04, LSP-06's rerun) confirms them. **Model:** deep. **Size:** S. **Parallel with:** DEC-03, DEC-04, DEC-05.
+- **Depends on:** nothing: both halves are decided. E0 (EVAL-04, after M1) confirms them. **Model:** deep. **Size:** S. **Parallel with:** DEC-03, DEC-04, DEC-05.
 - **Cites:** plan §1.4, §2.4, §2.5, §9.2, §10; ADR 0034, ADR 0040, ADR 0042, ADR 0044.
 - Two halves, both decided (below): the `referencesMode` default, and the operation priority (the order in
   which LSP operations and CLI subcommands are built), with what the CLI's skill teaches.
@@ -1952,7 +1957,7 @@ target repository is private, only aggregated reports under `doc/eval/` are comm
   - The CLI's compact output shrinks an oversized answer to counts per file and then to a total,
     always labelled; `--json` is never cut (plan §2.4; IDX-13 builds it).
   - The LSP plugin ships short guidance for agents (`plugin/lsp/skills/navigate/SKILL.md`).
-  - LSP-06's (owner) E0 item confirms the decision instead of preceding it.
+  - E0 (EVAL-04) confirms the decision instead of preceding it.
 - **What reopens the first half:**
   - the client delivers long lists whole, and an uncapped E0 arm clearly beats the capped one;
   - E0 failures traced to sites beyond the cut;
@@ -1975,7 +1980,7 @@ target repository is private, only aggregated reports under `doc/eval/` are comm
   and like searches on very common names may get slower for it, inside plan §1.7's 300 ms row and with a fixed time allowance for the
   proofs; `bench-gate` red on that is the slowdown accepted, nothing wider. And `jfl lsp` may send a likely
   definition where none is proved (ADR 0045).
-- **What reopens the second half**, once E0 or a rerun reports:
+- **What reopens the second half**, once E0 reports:
   - call hierarchy is 10 % or more of the LSP calls: incoming calls go ahead of M2; under about 2 %: back to M5;
   - `workspaceSymbol` dominates: `sym` and names come first in IDX-13;
   - agents ignore the CLI even with the skill: no more CLI breadth, and completeness goes into hover.
@@ -1992,25 +1997,32 @@ target repository is private, only aggregated reports under `doc/eval/` are comm
   - [x] the default built and pinned: `fixtures/lsp/references-default-limit.jsonl` (no `initializationOptions`, 53 possible, the 50 nearest sent, the cut said twice), `references-no-limit.jsonl` (`referencesLimit` 0, all 53), `translate::tests::should_read_the_references_limit_when_the_client_names_a_whole_number`, `::should_say_the_list_may_be_cut_when_hover_s_counts_are_complete`
   - [x] the LSP plugin's guidance ships by a documented mechanism, its number held to the constant (`crates/jfl-composition/tests/plugin.rs::should_state_the_server_s_default_limit_when_the_lsp_plugin_s_skill_guides_an_agent`; `doc/plugins.md`)
   - [x] (owner) the second half decided: ADR 0042; plan §1.4, §2.4, §2.5, §10 and the Decisions table (plan §14) updated
-  - [ ] (owner) E0 confirms both halves, or reopens one by the criteria above (LSP-06's rerun)
+  - [ ] (owner) E0 confirms both halves, or reopens one by the criteria above (EVAL-04, after M1; until then both stand unconfirmed)
 - **Impact:** LSP capabilities (references cut by default); distribution (the plugin's skill); fixtures; bench (`queries`).
 
 #### DEC-02: ⛳ Go/no-go memo, the kill criterion and the speed targets
-- **Depends on:** DEC-03, DEC-04, DEC-05, DEC-06, DEC-07, EVAL-06, BENCH-03. **Model:** deep. **Size:** M. **Parallel with:** none.
-- The kill criterion comes first: this memo waits only on the measurements that decide it (E0 to
-  E4, the speed baseline), not on the formal models (FORMAL-03 to FORMAL-05 follow it) or the
-  coverage tooling.
+- **Depends on:** DEC-03, DEC-06, DEC-07, BENCH-03, BENCH-08 (a cold cache and memory measured on macOS), LSP-06 (its field test, stock jdtls beside it). **Model:** deep. **Size:** S. **Parallel with:** none.
+- **Re-cut by the owner, 2026-12-23:** one page after the field test, in place of a memo that waited for E0 to E4. DEC-04 and
+  DEC-05, with E2 and E3, are no longer its inputs: each is decided before the milestone it decides (SEM-01, SEM-04). E4 is
+  not one either: the field test's scenario J starts stock jdtls in one worktree and in three (EVAL-06 stays, for ten).
 - **Cites:** plan §1.3, §1.7, §9.3; ADR 0009, ADR 0028, ADR 0031.
-- `doc/eval/go-no-go.md`: each criterion of plan §9.3 with its numbers and source report, the
-  kill criterion of plan §1.3 against E0 and E4 (stock jdtls as the baseline), the §1.7
-  speed targets against BENCH-03's baseline, the recommended decision and what changes in the
-  plan if it is "go with changes" (a list of task-card edits). A draft ADR (Proposed) recording
-  the decision. The kill criterion (plan §1.3): if jfastlsp cannot beat stock jdtls on
-  speed with honest envelopes, the memo recommends stopping or a rescope (and lists the
-  task-card edits a rescope needs); it never recommends shipping jdtls, which stays a
-  testing and comparison arm (ADR 0028, amended).
+- `doc/eval/go-no-go.md`, one page, on the kill criterion of plan §1.3:
+  1. **speed beside stock jdtls** on the owner's Mac: time to a first right definition and memory, in one worktree and in three;
+     the §1.7 rows on the same machine;
+  2. **honest answers:** any wrong `complete`, any path of another worktree;
+  3. **whether agents went back to `rg`**, and how often because an answer said `incomplete`; the three to five tasks done with
+     and without `jfl`.
+
+  **It says what it cannot show:** task success with any statistical weight, a control set, ten worktrees of jdtls, and
+  anything about E2 and E3. Then the recommendation: go; a rescope, with the task-card edits it needs (agents back at `rg`
+  asks for one, not for a stop); or stop, if jfl cannot beat stock jdtls on speed with honest envelopes. It never
+  recommends shipping jdtls, which stays a testing and comparison arm (ADR 0028, amended).
+- **The budgets of plan §1.7 are set again** from the owner's Mac, idle: they came from a cloud VM. The full index runs on
+  four threads whatever the machine has, so more cores do not shorten its rows.
+- A draft ADR (Proposed) records the decision and supersedes what is left of ADR 0009's order (product lanes after DEC-02).
+  Work after M1 does not wait for it: ADR 0042 orders that.
 - **Accept:**
-  - [ ] memo and draft ADR committed; every number traces to a committed report
+  - [ ] memo and draft ADR committed; every number traces to a committed report, aggregates only
   - [ ] (owner) go, go with changes (a rescope), or stop, and the §1.7 targets confirmed; the ADR's status says so and `doc/tasks.md` reflects it
 - **Impact:** none (decision).
 
@@ -2021,8 +2033,8 @@ agents first by the LSP lane (ADR 0034, LSP first). The CLI cards IDX-13..IDX-15
 but follow in lane CLI (M2). Starts after the go decision.
 
 #### IDX-01: Domain: paths, positions and encodings
-- **Depends on:** DEC-02. **Model:** standard. **Size:** M. **Parallel with:** IDX-04, FORMAL-03.
-- **Ordering:** started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton.
+- **Depends on:** none. **Model:** standard. **Size:** M. **Parallel with:** IDX-04, FORMAL-03.
+- **Ordering:** started before DEC-02 by the owner's delegation (2026-11-17). DEC-02 now follows M1 (the owner, 2026-12-23).
 - **Cites:** plan §2.3, §6.1; fnd §2.3, §4.3; ver §2, §3.
 - In `jfl-domain`: validated value types for worktree-relative paths and `file://` URIs (percent
   encoding, no `..` escape), a `LineIndex` over UTF-8 bytes (LF, CRLF and a lone CR, LSP 3.17's
@@ -2041,7 +2053,7 @@ but follow in lane CLI (M2). Starts after the go decision.
 
 #### IDX-02: Domain: summaries, symbols, cache keys, the envelope
 - **Depends on:** IDX-01. **Model:** deep. **Size:** M. **Parallel with:** IDX-04, FORMAL-04.
-- **Ordering:** started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton.
+- **Ordering:** started before DEC-02 by the owner's delegation (2026-11-17). DEC-02 now follows M1 (the owner, 2026-12-23).
 - **Cites:** plan §2.1, §2.2, §5.4; ADR 0014.
 - In `jfl-domain`: `FileSummary` (package, imports, declarations with kind, name, signature,
   modifiers, Javadoc range, supertypes by name; reference sites by simple name, arity and syntactic
@@ -2066,7 +2078,7 @@ but follow in lane CLI (M2). Starts after the go decision.
 
 #### IDX-03: Protocol v1: messages, versions, frame decoder, goldens
 - **Depends on:** IDX-02. **Model:** deep. **Size:** M. **Parallel with:** IDX-05, IDX-06, FORMAL-05.
-- **Ordering:** started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton.
+- **Ordering:** started before DEC-02 by the owner's delegation (2026-11-17). DEC-02 now follows M1 (the owner, 2026-12-23).
 - **Cites:** plan §2.4, §5.3, §6.6; ver §4; fnd §6; ADR 0021.
 - `jfl-protocol`: the handshake (protocol major and minor, client kind), request and response
   messages for every operation of plan §2.4 and document sync (open, change, close with versions),
@@ -2096,8 +2108,8 @@ but follow in lane CLI (M2). Starts after the go decision.
 - **Impact:** protocol (v1).
 
 #### IDX-04: `jfl-process`: argv-only child runner
-- **Depends on:** DEC-02. **Model:** deep. **Size:** M. **Parallel with:** IDX-01, IDX-02, FORMAL-03.
-- **Ordering:** started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton.
+- **Depends on:** none. **Model:** deep. **Size:** M. **Parallel with:** IDX-01, IDX-02, FORMAL-03.
+- **Ordering:** started before DEC-02 by the owner's delegation (2026-11-17). DEC-02 now follows M1 (the owner, 2026-12-23).
 - **Cites:** plan §6.2, §6.5, §11; fnd §2.4, §4.4; ver §5.
 - `jfl-process` (support): run a child from a program path and argv (no shell, no string splitting),
   a cleared environment plus an explicit allowlist, a working directory, a deadline, its own process
@@ -5631,7 +5643,7 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
 
 #### LSP-01: LSP adapter on `lsp-server` and the LSP conformance harness
 - **Depends on:** IDX-03. **Model:** deep. **Size:** L. **Parallel with:** IDX-09, IDX-10.
-- **Ordering:** started before DEC-02 by the owner's delegation (2026-11-17); DEC-02 still gates work beyond the walking skeleton.
+- **Ordering:** started before DEC-02 by the owner's delegation (2026-11-17). DEC-02 now follows M1 (the owner, 2026-12-23).
 - **Cites:** plan §2.5, §6.2, §11; ver §2, §4, §8; ADR 0020, ADR 0021.
 - `jfl-adapter-lsp` on `lsp-server` 0.10 and `gen-lsp-types` 0.11 (exact pin): the synchronous main
   loop (notifications applied in order, requests on a bounded pool against a snapshot), framing
@@ -6102,7 +6114,7 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
 - **Why:** LSP-03's list sizes (`doc/bench/README.md`) put `superset` at about 9k, 33k and 90k
   tokens for common names (p50, p95, max) before SEM-03, while `exact` mode answers `[]` at p95.
   This card builds the middle way (a limit, and an order that keeps the likeliest under it) and
-  checks what the client does with a long list; LSP-06's (owner) E0 rerun measures it for
+  checks what the client does with a long list; E0 (EVAL-04) measures it for
   DEC-06. Everything here can finish before M1.
 - An opt-in `initializationOptions.referencesLimit` (a positive integer; no default, so a client
   that names none gets every location): `exact` is never cut, `possible` is cut to N after it, and
@@ -6157,8 +6169,8 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   ranks cost nothing measurable: the query with and without them, in turns, p50 3.6 and 4.3 ms,
   p95 37 and 47 ms (common), p50 1.0 and 1.2 ms (rare); before this card 5.8 and 31 ms (common),
   1.3 and 3.4 ms (rare), the sandbox's noise.
-- **Left after LSP-07:** the (owner) client check above; which limit E0 runs with is LSP-06's
-  (owner) rerun and DEC-06's, not this card's (the bench reports 25, 50 and 100); the ranks are
+- **Left after LSP-07:** the (owner) client check above; which limit E0 runs with is EVAL-04's
+  and DEC-06's, not this card's (the bench reports 25, 50 and 100); the ranks are
   by file, not by distance inside the asked file or by the module graph (M3's project model could
   add "same module" between the package and the importers); `textDocument/implementation` keeps
   the envelope's order and no limit (its lists are short but for widely used types, p95 300;
@@ -6284,7 +6296,7 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
     raises a rescan for each directory it makes; a stat costs about 1 µs.
   - `jfl/symbols` is the only method that names no file.
 - **Open:**
-  - (owner) ADR 0041, Proposed: what `complete` covers, and a write in place through a hard link made
+  - ADR 0041 (accepted by the owner, 2026-12-23): what `complete` covers, and a write in place through a hard link made
     after the last stat, which is still a wrong `complete=true`. IDX-31 and IDX-32 come from it.
   - A request on a file the view does not hold (ignored, or not Java) still rescans each time.
 - **Impact:** speed; `complete=true` is right or withheld where changes with no event made it wrong,
@@ -6556,7 +6568,7 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   `jfl/documentSymbols`). LSP capabilities (`workspace/symbol`, `documentSymbol`, `implementation`).
 
 #### LSP-06: ⛳ M1 gate suite and the blocking bench gate
-- **Depends on:** BENCH-04 (the workflow, its runner class and its history; found missing 2026-12-22), LSP-03, LSP-04, LSP-05, LSP-07, IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), IDX-22 (a mount inside a watched view, a known `complete=true` hole, orchestrator 2026-12-21), IDX-30 (a deleted worktree's view is never freed, orchestrator 2026-12-22), IDX-32 (the change fuzzer, orchestrator 2026-12-22), IDX-41 (a `.gitignore` that is a link, a known `complete=true` hole, IDX-39's review, 2026-12-22), IDX-42 (braces in a `.gitignore`, the same, IDX-41's review, 2026-12-22), IDX-43 (`core.ignoreCase`, the same, on macOS by default, 2026-12-22), LSP-11 (hover's unexplained `incomplete`, EVAL-13, 2026-12-22), the owner's word on ADR 0041 (LSP-10). DEC-06's first half, the `referencesMode` default, is decided (2026-12-21) and no longer waits for E0, nor this card on it. **Model:** deep. **Size:** M. **Parallel with:** none.
+- **Depends on:** BENCH-04 (the workflow, its runner class and its history; found missing 2026-12-22), LSP-03, LSP-04, LSP-05, LSP-07, IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), IDX-22 (a mount inside a watched view, a known `complete=true` hole, orchestrator 2026-12-21), IDX-30 (a deleted worktree's view is never freed, orchestrator 2026-12-22), IDX-32 (the change fuzzer, orchestrator 2026-12-22), IDX-41 (a `.gitignore` that is a link, a known `complete=true` hole, IDX-39's review, 2026-12-22), IDX-42 (braces in a `.gitignore`, the same, IDX-41's review, 2026-12-22), IDX-43 (`core.ignoreCase`, the same, on macOS by default, 2026-12-22), LSP-11 (hover's unexplained `incomplete`, EVAL-13, 2026-12-22), the owner's word on ADR 0041 (LSP-10; accepted 2026-12-23). DEC-06's first half, the `referencesMode` default, is decided (2026-12-21) and no longer waits for E0, nor this card on it. **Model:** deep. **Size:** M. **Parallel with:** none.
 - **Cites:** plan §1.7, §10.1; ver §7.2, §10, §11; ADR 0014, ADR 0017, ADR 0031, ADR 0034.
 - The M1 gate as tests, through `jfl lsp` (ADR 0034): the envelope on 50 golden cases (protocol
   goldens, and their LSP mapping); the completeness mutation test adding a caller in each module
@@ -6605,7 +6617,11 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
 - **Its review (2026-12-22)** found no wrong number, and two ways to a wrong `complete` that `doc/eval/m1.md` did not name: Java that Git ignores,
   generated code first of all (a premise for the owner), and hover beside unsaved text (LSP-13). It checked 106,942 uses that javac binds on
   junit-framework's code under `complete`, and none was missing.
-- **Remains, in `doc/eval/m1.md`, "For the checkpoint":** the owner's decisions and runs. For the orchestrator: the ⛳ review, and
+- **Decided by the owner, 2026-12-23** (`doc/eval/m1.md`, "For the checkpoint", 1 to 5): ADR 0041 accepted; `complete` covers the
+  view's files (ADR 0043, built by IDX-52); BENCH-05's cases move to SEM-07; E0 comes after M1 (EVAL-04) and DEC-02 is a
+  one-page memo after the field test; the reference machine is the owner's Mac, idle, and the cold rows do not hold M1.
+  **M1 has not passed:** the first field test (2026-12-23) found blocking faults, and a second, short round follows.
+- **Remains, in `doc/eval/m1.md`, "For the checkpoint":** the owner's decisions 6 and 7 and runs. For the orchestrator: the ⛳ review, and
   recording creep's first values (BENCH-07).
 - **Reuse considered:** the goldens of IDX-10, the oracle of IDX-11 and the transcript client of LSP-01,
   extended; `jfl-bench compare`'s band has no direction, history or rerun, so `gate` is its own.
@@ -6626,8 +6642,8 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
     is 2.45 s, IDX-19); over it, the plan's timeout or the settle changes, by the owner's call (at most 0.54 s of the 10 s
     on large, in the sandbox, for a hover, the only request timed: a request waits behind one slice of the settle, not all of it;
     `just bench jfl-lsp large`'s `settle_request_max_ms`)
-  - [ ] (owner) **E0 has not run, so there is nothing to rerun: whether this moves after M1 is the owner's at the checkpoint** (advised). The E0 task subset with the LSP plugin, three ways: `exact`, `superset` whole (`referencesLimit` 0), and `superset` with `referencesLimit` 50, the default; optionally a fourth at 100 (each set through `initializationOptions`); aggregates in `doc/eval/m1.md` and the numbers in `doc/eval/e0-results.md`. It confirms DEC-06's first half, or reopens it by that card's criteria: failures are traced to whether the missed site was beyond the cut
-  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05). The first half is done; **the cases do not exist** and need EVAL-08, so this is the owner's at the checkpoint. What there is on real repositories, and what it cannot see: `doc/eval/m1.md`, "Real repositories"
+  - [ ] (owner) the field test (`tools/field-test/SCENARIOS.md`; decision 7 of `doc/eval/m1.md`, open), its aggregates in `doc/eval/m1.md`. Its scenario I stands in for E0, which is EVAL-04's, after M1 (the owner, 2026-12-23)
+  - [x] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects. The real-corpus cases (BENCH-05), which do not exist, moved to M4's gate, SEM-07 (the owner, 2026-12-23). What there is on real repositories, and what it cannot see: `doc/eval/m1.md`, "Real repositories"
 - **Impact:** none.
 
 ### Lane PREC: precision from source alone, before the CLI
@@ -6937,7 +6953,7 @@ so citations stay valid; IDX-15 is M2's gate.
   - [ ] every automatable gate item has a passing test named in `doc/eval/m2.md`
   - [ ] the CLI rows of plan §1.7 measured, with the reference-machine run (owner) where the sandbox differs
   - [ ] the share of `complete` answers on small and medium (IDX-34's metric) in `doc/eval/m2.md`
-  - [ ] (owner) the E0 task subset rerun with the CLI plugin; aggregates in `doc/eval/m2.md`
+  - [ ] (owner) the E0 task subset run with the CLI plugin; aggregates in `doc/eval/m2.md`. E0's first run is EVAL-04's, after M1: this is a rerun only if that has been done
   - [ ] (owner) the cloud-session check of IDX-14 done
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** none.
@@ -7205,7 +7221,7 @@ so citations stay valid; IDX-15 is M2's gate.
 - **Impact:** cache format (baseline); `--json` schema (additive).
 
 #### SEM-07: ⛳ M4 gate
-- **Depends on:** SEM-05, SEM-06, SEM-08. **Model:** standard. **Size:** M. **Parallel with:** none.
+- **Depends on:** SEM-05, SEM-06, SEM-08, BENCH-05 (the owner, 2026-12-23). **Model:** standard. **Size:** M. **Parallel with:** none.
 - **Cites:** plan §10.4; ver §7, §11.
 - `doc/eval/m4.md` with each gate item and its evidence (SEM-08's baseline included if DEC-04 kept
   it): precision, coverage per construct,
@@ -7214,8 +7230,9 @@ so citations stay valid; IDX-15 is M2's gate.
   - [ ] every automatable item has a passing test or committed measurement named in `doc/eval/m4.md`
   - [ ] (owner) precision, coverage and recall on the target repository meet plan §10.4
   - [ ] (owner) zero false errors on a clean checkout of the target repository; p95 within budget
-  - [ ] (owner) the E0 task subset rerun; aggregates in `doc/eval/m4.md`
-  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+  - [ ] (owner) the E0 task subset run (a rerun if E0 has run by then, EVAL-04); aggregates in `doc/eval/m4.md`
+  - [ ] BENCH-05's real-corpus cases, at least 300 checked by SCIP, hold: each expected symbol or `possible` reason, and no wrong `exact` (moved from M1's gate, LSP-06, by the owner, 2026-12-23)
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects
 - **Impact:** none.
 
 ### Lane REL: M5, outgoing calls, hardening and release

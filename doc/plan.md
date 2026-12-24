@@ -54,11 +54,11 @@ what a user gets at 1, 3 and 10 worktrees, including that every subagent starts 
 stock `jdtls-lsp` plugin keys `-data` on the worktree's basename
 ([claude-code#67182](https://github.com/anthropics/claude-code/issues/67182)).
 
-**The kill criterion:** if phase 0 measurements show that jfastlsp cannot beat that baseline on
+**The kill criterion:** if the measurements show that jfastlsp cannot beat that baseline on
 speed (the §1.7 rows, at 10 worktrees) while giving honest envelopes (§2.1), the project stops or
 is rescoped. It does not become "ship jdtls": jdtls is for testing and comparison only, never a
-shipped fallback product (ADR 0028, amended 2026-11-17). The owner decides at DEC-02
-(ADR 0009).
+shipped fallback product (ADR 0028, amended 2026-11-17). The owner decides at DEC-02, after
+the field test (§9.3).
 
 ### 1.4 Non-goals (v1)
 
@@ -108,8 +108,9 @@ repository (owner-run). The "measured" column is the E1 spike, **measured 2026-1
 Xeon 2.3 GHz VM** (15 GB RAM, virtio disk; tree-sitter 0.27.2 with tree-sitter-java-orchard
 0.5.25, 4 threads; warm is the median of three runs, cold follows a page-cache drop). Its budgets
 leave about 1.5× headroom. Rows marked *v3* come from plan v3's deadlines; rows marked
-*proposed* are planner targets that BENCH-03's baseline confirms or corrects. The owner confirms
-the table at DEC-02; a target is changed only by the owner, never loosened to make a run pass.
+*proposed* are planner targets that BENCH-03's baseline confirms or corrects. The owner sets
+the table again at DEC-02, from the reference machine; a target is changed only by the owner, never
+loosened to make a run pass.
 
 | Metric (corpus) | Budget | Measured 2026-11-16 | Arm to beat |
 |:--|:--|:--|:--|
@@ -163,6 +164,11 @@ reference machine: a sandbox's or the runner's number for a row is evidence, not
 `bench.yml`'s `precision` job holds the share of definitions and references proved and answered, of wrong ones, and
 of `complete` answers, all against javac on small, to pinned figures; only the owner accepts a worse one, but
 for a small fall in `complete` that prevents a wrong one (`doc/bench/README.md`, "When `precision` is red").
+
+**The reference machine is the owner's Mac, run idle** (the owner, 2026-12-23), and `just bench-rows` (BENCH-08) measures
+the rows there, with `purge` for the two cold ones; it has not run on a Mac yet. The budgets came from a cloud VM
+and may be loose there, so DEC-02 sets them again from it. **The cold rows do not hold M1:** a waiver is asked for only if they are over
+on that machine.
 
 **One row is waived for M1 (the owner, 2026-12-22):** the peak RSS of the syntax tier on large, measured
 at about 499 MiB for one view (IDX-29). M1 may pass with it over. The budget stays 250 MB and the row stays "over"; it
@@ -597,7 +603,7 @@ be relied on or the last listing left gaps (LSP-10). The Git stat includes the c
 asked again whether those patterns ignore case (`core.ignoreCase`, on by default on macOS), and another
 answer is a change of the view (IDX-43).
 
-What `complete=true` covers is every change made through the view's own paths (ADR 0041, Proposed).
+What `complete=true` covers is every change made through the view's own paths (ADR 0041).
 That the watch hears them is checked, not assumed: each directory a listing admits has to be covered
 by the watch, or the watch counts as lost. What decides the view and can change with no event is
 stat'ed before every pin: tracked files the listing leaves out, files and ignore files with more than
@@ -1217,7 +1223,7 @@ model's caching are covered by component tests unless a defect shows they need a
 Quint conformance, **differential** (SCIP oracle on the golden corpus and, owner-run, on the
 target repository), the **completeness oracle** (an inserted caller appears in `exact ∪
 possible` or `complete=false`), the **envelope-honesty mutation suite**, fuzzing, mutation
-testing, benchmarks, and the **agent evaluation** rerun per milestone. The **golden Java
+testing, benchmarks, and the **agent evaluation** per milestone. The **golden Java
 fixture corpus** (`fixtures/java/`) holds small projects (single module, multi-module Gradle,
 nested worktrees, Lombok, generated sources, multi-release JARs) and per-construct resolution
 cases with expected answers. Toy fixtures are not enough for a speed product: correctness tests
@@ -1241,7 +1247,7 @@ owner's machine, and only aggregated numbers come back (ADR 0004, ADR 0009).
 
 | Id | Experiment | Output | Decision it drives |
 |---|---|---|---|
-| **E0** | **Agent eval** on [Harbor](https://github.com/harbor-framework/harbor) (ADR 0029). 15 to 20 real tasks from the target repository's history (bug fixes, signature changes, cross-module features, a rename) plus 10 to 20 Gradle instances from [Multi-SWE-bench](https://github.com/multi-swe-bench/multi-swe-bench)'s Java set as an external control. Arms: grep only; the stock `jdtls-lsp` plugin (the jdtls baseline, §1.3); `kmp-lsp` at a pinned commit. 3 runs per task per arm | success, tool calls, tokens, broken-build edits, a histogram of the LSP operations Claude actually calls, its reaction to empty references, diagnostics wait time, whether the server starts on the first `.java` touch | kill criterion (§1.3); operation priority (DEC-06); confirms the `referencesMode` default (ADR 0040) |
+| **E0** | **Agent eval** on [Harbor](https://github.com/harbor-framework/harbor) (ADR 0029). 15 to 20 real tasks from the target repository's history (bug fixes, signature changes, cross-module features, a rename) plus 10 to 20 Gradle instances from [Multi-SWE-bench](https://github.com/multi-swe-bench/multi-swe-bench)'s Java set as an external control. Arms: grep only; the stock `jdtls-lsp` plugin (the jdtls baseline, §1.3); `kmp-lsp` at a pinned commit. 3 runs per task per arm | success, tool calls, tokens, broken-build edits, a histogram of the LSP operations Claude actually calls, its reaction to empty references, diagnostics wait time, whether the server starts on the first `.java` touch | kill criterion (§1.3); operation priority (DEC-06); confirms the `referencesMode` default (ADR 0040). **After M1** (the owner, 2026-12-23): its task set, arms and control set are not built |
 | **E1** | Absolute parse + summarise time for a full worktree (cold and warm file cache), RSS of the in-memory summary index, and the parse-error rate of both Java grammars (ADR 0022), on the bench corpus and the target. **Spike done 2026-11-16** (§1.7, §5.5); EVAL-05 re-runs it in the harness | seconds, files per second, MB, error rate | storage tier (DEC-03) |
 | **E2** | **Resolver bake-off** (§5.6) on 200+ golden cases, the real-corpus cases and the target repository against a SCIP index from `scip-java` | precision, coverage by construct, latency, cost | resolver (DEC-04) |
 | **E3** | `javac` worker spike, our own worker with one warm javac context (ADR 0036): single-file compile latency with `-sourcepath`, per module; ECJ batch (`-proceedOnError`) as a comparison arm; whether javac checks dependency bodies under `-implicit:none`; the scip-java plugin's attribution cost and its output on files with errors | p50, p95, RSS, false errors, `EnvironmentKey` count across 10 worktrees | diagnostics in v1 (DEC-05) |
@@ -1258,19 +1264,25 @@ servers at all; whether `${CLAUDE_PROJECT_DIR}` is substituted inside `.lsp.json
 
 ### 9.3 Go/no-go
 
-Proceed (DEC-02, owner) if (a) E0 shows a gap the design can close (an LSP or CLI arm beats grep on
-rows 1 to 3 of §1.2, and stock jdtls does not already win at 10 worktrees on memory and
-latency), (b) E2 shows a path to ≥ 70 % `exact` coverage of call sites with ≥ 99.5 % precision, the
-rest covered soundly by `possible`, and (c) E3's single-file p95 is under 3 s (otherwise diagnostics
-fall back per DEC-05, which does not by itself stop the project), and (d) the BENCH baseline
-(BENCH-03) shows the §1.7 targets are reachable on the corpus.
+**DEC-02 is a one-page memo after the field test** (the owner, 2026-12-23), not a gate that waits for E0 to E4.
+It judges the kill criterion (§1.3) on three things: **speed beside stock jdtls**, on the owner's Mac; **honest
+answers**: no wrong `complete`, no path of another worktree; and **whether agents went back to `rg`**, which would
+ask for a rescope, not a stop. **It says what it cannot show:** task success with any statistical weight, which is
+E0's, and anything about E2 and E3. It also sets the §1.7 budgets again (there).
+
+What this section asked of E2 and E3 stays with their own decisions, before the milestone each decides: a path to
+≥ 70 % `exact` coverage of call sites with ≥ 99.5 % precision, the rest covered soundly by `possible` (DEC-04, before
+M4's resolver); a single-file p95 under 3 s, or diagnostics fall back (DEC-05, which does not by itself stop the
+project).
 
 ---
 
 ## 10. Milestones
 
-Each milestone ends with an E0-style eval rerun on a subset of tasks (owner-run), so progress is
-measured in agent terms, and with the §1.7 budget checked on the bench corpus: from M1 on, a
+Each milestone from M2 on ends with an E0-style eval on a subset of tasks (owner-run), so progress is
+measured in agent terms. E0 has never run: its first run comes after M1 (EVAL-04), and at M1 the field test
+stands in for it, with three to five real tasks done with and without `jfl`: a direction, not a statistic (the
+owner, 2026-12-23). Each milestone also ends with the §1.7 budget checked on the bench corpus: from M1 on, a
 tracked metric that regresses by more than 10 % fails the gate (ADR 0031).
 
 ### 10.1 M1: LSP vertical slice (syntax + envelope, through `jfl lsp`)
@@ -1290,7 +1302,8 @@ across 3 worktrees; outranks `jdtls-lsp` for `.java` when both are installed, or
 they cannot coexist; the §1.7 rows M1 touches (index time, RSS, definition, hover, references and
 symbol latency through `jfl lsp`, `initialize`, marginal worktree, freshness lag) within budget on
 the corpus, except the large tier's memory, which the owner waived for M1 (§1.7), and the >10 %
-regression gate blocking from here on.
+regression gate blocking from here on; the field test (§9.3). The rows are judged on the reference
+machine, and the cold ones do not hold M1 (§1.7).
 
 ### 10.2 M2: JSON CLI carrier
 
@@ -1302,7 +1315,7 @@ subcommands' order is §2.4's.
 50 golden cases agree with the LSP carrier's answers; the CLI rows of §1.7 within budget; the share of
 answers that are `complete` on small and medium reported.
 **Before the CLI: `complete` in a repository with other JVM languages** (IDX-34; the orchestrator,
-2026-12-22), so that the CLI's last line and its goldens are written once.
+2026-12-22; landed 2026-12-23), so that the CLI's last line and its goldens are written once.
 **Then, still before the CLI: precision from source alone** (ADR 0044; lane PREC, PREC-01..PREC-09): a likely
 definition over LSP; then more uses proved without a classpath, by `Type.member` and static imports, types of the
 same package, and receivers whose type is written; then uses proved to belong to another class sent last, and
@@ -1332,6 +1345,8 @@ The resolver chosen by DEC-04, classpath-aware, which starts from what lane PREC
   construct silently drops out.
 - **Recall of the envelope:** for every SCIP reference, it is in `exact ∪ possible` when
   `complete=true` (zero misses).
+- **Real-corpus cases** (BENCH-05): at least 300, checked by SCIP, hold. Moved here from M1 (the owner,
+  2026-12-23), since they check binding that mostly arrives with this resolver.
 - **Diagnostics:** zero false errors on a clean checkout of the target repository (Lombok and
   MapStruct included); p95 under E3's budget.
 
@@ -1402,15 +1417,16 @@ Each open choice is a task that records an ADR; nothing here is decided by an im
 | Decision | Task | Input |
 |---|---|---|
 | Target Java repository | DEC-01 (owner) | the criteria sheet of DEC-01 |
-| Go/no-go and the kill criterion | DEC-02 ⛳ (owner) | E0–E4 |
+| Go/no-go and the kill criterion | DEC-02 ⛳ (owner), a one-page memo (§9.3) | the field test, stock jdtls beside it |
 | Storage tier | DEC-03 (owner): **decided 2026-11-18**, the §5.5 default | E1 |
 | Resolver | DEC-04 | E2 |
 | Semantic diagnostics in v1 | DEC-05 | E3 |
-| `referencesMode` default | DEC-06 (owner): **decided 2026-12-21**, `superset` with `possible` cut by default (ADR 0040) | the list sizes of LSP-03 and LSP-07; LSP-06's E0 rerun confirms it |
-| Operation priority | DEC-06 (owner): **decided 2026-12-22**, the build order after M1 (ADR 0042, §10.2); **changed 2026-12-23**: precision from source alone before the CLI (ADR 0044) | what the index can answer today and what the client's tool can call; LSP-06's E0 rerun confirms it |
+| What `complete` covers | the M1 checkpoint (owner): **decided 2026-12-23**, changes through the view's own paths (ADR 0041) and the view's files, not generated code (ADR 0043) | `doc/eval/m1.md` |
+| `referencesMode` default | DEC-06 (owner): **decided 2026-12-21**, `superset` with `possible` cut by default (ADR 0040) | the list sizes of LSP-03 and LSP-07; E0 (EVAL-04) confirms it |
+| Operation priority | DEC-06 (owner): **decided 2026-12-22**, the build order after M1 (ADR 0042, §10.2); **changed 2026-12-23**: precision from source alone before the CLI (ADR 0044) | what the index can answer today and what the client's tool can call; E0 (EVAL-04) confirms it |
 | M1 with the large tier's memory row over | BOOT-08 (owner): **waived 2026-12-22**, a fast follow-up right after M1 (§1.7) | IDX-29's measurements |
 | Confirm the Proposed defaults (ADRs 0005–0010, 0013–0031) | DEC-07 (owner): **decided 2026-11-17** (ADRs 0033–0036 and the amendments) | this plan and the survey evidence |
-| The §1.7 speed targets | DEC-02 ⛳ (owner) | the BENCH-03 baseline |
+| The §1.7 speed targets | DEC-02 ⛳ (owner) | the owner's Mac, idle (BENCH-08), beside the BENCH-03 baseline |
 | Shared skills plugin or repo-local skills | DEC-08 (owner): **decided 2026-11-17**, repo-local for now | the plugin-marketplace option of §16 |
 | Keep the SCIP baseline import (SEM-08) | DEC-04 | E2 and M4's coverage gap |
 | javac worker build and launch | SEM-04 (ADR) | startup cost |

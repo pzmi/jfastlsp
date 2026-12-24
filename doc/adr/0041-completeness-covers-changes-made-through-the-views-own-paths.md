@@ -4,7 +4,7 @@ Date: 2026-12-22
 
 ## Status
 
-Proposed
+Accepted (owner, 2026-12-23)
 
 ## Context
 

@@ -390,7 +390,8 @@ at the end (ADR 0031, BENCH lane).
    in-process suite's instruction counts and the daemon's memory, with wall time, the median of
    several sessions, reported beside them (BENCH-04; blocking since LSP-06). A local or sandbox `just bench`
    reports and never gates; `check` and `land.sh` do not run `bench-gate` (fnd §9). Each
-   milestone gate checks the absolute targets on the recorded reference machine. A budget is
+   milestone gate checks the absolute targets on the recorded reference machine: the owner's Mac, idle
+   (the owner, 2026-12-23), once the bench measures a cold cache and memory there (BENCH-08). A budget is
    changed only by the owner, never loosened to make a run pass.
    **The answers' usefulness is held beside it** (PREC-02): `just precision small`, in `bench.yml`'s `precision`
    job, compares the answers with javac's bindings and fails on a figure worse than its pin. It takes no time
@@ -424,8 +425,9 @@ at the end (ADR 0031, BENCH lane).
    instances as an external control (EVAL-12), so E0 is not fitted to one repository; being
    public, the control set is committed. The harness produces an aggregated report; if the
    target repository is private, only the report enters this repository (plan §9.1).
-3. **Regression use:** a fixed task subset reruns at each milestone gate (LSP-06, IDX-15,
-   SEM-07, REL-06); results are stored with the `jfl` version and the Claude Code version.
+3. **Regression use:** a fixed task subset reruns at each milestone gate (IDX-15,
+   SEM-07, REL-06), from E0's first run on (EVAL-04, after M1); at LSP-06 the field test stands in for it (the
+   owner, 2026-12-23). Results are stored with the `jfl` version and the Claude Code version.
 
 ---
 

@@ -121,7 +121,7 @@ the `description` is listed in context (cut at 1,536 characters, and it can be d
 listing of all skills is over its budget), the body only once the skill is used. So the description carries the essentials by itself (LSP before grep where
 the tool exists, lists can be cut or miss sites, hover for the counts, an empty answer proves
 nothing). Whether agents follow it is
-E0's to show (LSP-06's rerun).
+the field test's to show first, then E0's (EVAL-04).
 
 | The skill says | Pinned by |
 |:--|:--|
@@ -239,5 +239,5 @@ owner's machine, with the LSP plugin (LSP-05) on the small corpus (junit-framewo
    whether the agent reads the error ("the worktree is still being indexed …") and what it does next.
 5. Write the four answers into the table above, with the Claude Code version, and tick LSP-07's
    (owner) item. Note the tokens or characters per location the agent reads: DEC-06's
-   card says which answers reopen the default. LSP-06's (owner) E0 rerun measures the arms on the
+   card says which answers reopen the default. E0 (EVAL-04) measures the arms on the
    agent's tasks.

@@ -31,7 +31,7 @@ or any AspectJ file, for every target.
 
 ## 0. On a Mac: jfl's own tests first (optional)
 
-Nothing of jfl since 2026-12-21 has run on a Mac, and its macOS checks on GitHub are off. Run its tests here first, so
+jfl's tests last ran on a Mac on 2026-12-23, at a46a768, and its macOS checks on GitHub are off. Run its tests here first, so
 that a broken build is not taken for a fault that your repository shows. **In the jfastlsp checkout, not the project:**
 
 ```bash

@@ -4,7 +4,7 @@ Date: 2026-11-16
 
 ## Status
 
-Accepted (owner, 2026-11-17). Superseded by [0045](0045-lsp-may-send-a-likely-definition-the-envelope-keeps-the-difference.md) in part, for what LSP's definition sends: a likely one where none is proved (2026-12-23).
+Accepted (owner, 2026-11-17). Superseded in part by [0043](0043-complete-covers-the-views-files-not-code-a-build-generates.md) (what `complete` covers: the view's files; 2026-12-23) and by [0045](0045-lsp-may-send-a-likely-definition-the-envelope-keeps-the-difference.md) (what LSP's definition sends: a likely one where none is proved; 2026-12-23).
 
 ## Context
 

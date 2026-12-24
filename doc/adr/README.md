@@ -82,7 +82,7 @@ for the owner's decisions.
 | [0011](0011-pinned-toolchains-rust-1-97-0-and-tools-versions-toml.md) | Pinned toolchains: Rust 1.97.0, edition 2024; JDK and tools in tools/versions.toml | Superseded by 0030; tool pins restored by 0035 |
 | [0012](0012-port-xtask-from-mayfly.md) | Port xtask from mayfly | Superseded by 0030; direction restored by 0035 |
 | [0013](0013-two-carriers-over-one-query-engine-cli-first.md) | Two carriers over one query engine: JSON CLI first, LSP second | Superseded by 0034 |
-| [0014](0014-result-envelope-exact-possible-complete.md) | Result envelope: exact, possible, complete | Accepted (owner, 2026-11-17); superseded in part by 0045 (LSP's definition) |
+| [0014](0014-result-envelope-exact-possible-complete.md) | Result envelope: exact, possible, complete | Accepted (owner, 2026-11-17); superseded in part by 0043 (what `complete` covers) and by 0045 (LSP's definition) |
 | [0015](0015-no-jvm-and-no-build-on-the-request-path.md) | No JVM and no build on the request path | Accepted (owner, 2026-11-17) |
 | [0016](0016-one-daemon-per-user-with-thin-proxies.md) | One daemon per user with thin per-client proxies | Accepted (owner, 2026-11-17) |
 | [0017](0017-bind-views-per-request-uri-exclude-nested-worktrees.md) | Bind views per request URI; exclude nested worktrees | Accepted (owner, 2026-11-17); amended 2026-11-18 (accepted 2026-11-18) |
@@ -109,8 +109,9 @@ for the owner's decisions.
 | [0038](0038-record-decisions-change-them-by-a-new-record.md) | Record important decisions; change one by a new record that supersedes it | Accepted (owner, 2026-11-18) |
 | [0039](0039-timed-waits-only-deadlines-and-ticks-in-the-daemon-timer-module.md) | Timed waits: only deadlines and ticks, in the daemon's timer module | Accepted (owner, 2026-11-24) |
 | [0040](0040-lsp-is-best-effort-the-cli-is-the-complete-interface.md) | LSP is best effort, the CLI is the complete interface | Accepted (owner, 2026-12-21) |
-| [0041](0041-completeness-covers-changes-made-through-the-views-own-paths.md) | Completeness covers changes made through the view's own paths | Proposed |
+| [0041](0041-completeness-covers-changes-made-through-the-views-own-paths.md) | Completeness covers changes made through the view's own paths | Accepted (owner, 2026-12-23) |
 | [0042](0042-after-m1-the-cli-incoming-calls-then-the-project-model-and-the-resolver.md) | After M1: the CLI, incoming calls, then the project model and the resolver | Accepted (owner, 2026-12-22); superseded in part by 0044 (the order after M1) |
+| [0043](0043-complete-covers-the-views-files-not-code-a-build-generates.md) | `complete` covers the view's files, not code a build generates | Accepted (owner, 2026-12-23) |
 | [0044](0044-precision-from-source-alone-comes-before-the-cli.md) | Precision from source alone comes before the CLI | Accepted (owner, 2026-12-23) |
 | [0045](0045-lsp-may-send-a-likely-definition-the-envelope-keeps-the-difference.md) | LSP may send a likely definition; the envelope keeps the difference | Accepted (owner, 2026-12-23) |
 | [0046](0046-the-standard-source-layout-is-evidence-of-its-own-kind.md) | The standard source layout is evidence of its own kind | Proposed |

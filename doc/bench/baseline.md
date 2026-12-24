@@ -1,7 +1,7 @@
 # Baseline: the comparison arms and the incremental suite (BENCH-03)
 
 The first baseline with every comparison arm, measured before any product code exists, and the
-syntax-tier proxies of plan §1.7's incremental rows. It feeds DEC-02 (plan §9.3 (d): "the BENCH
+syntax-tier proxies of plan §1.7's incremental rows. It feeds DEC-02 (plan §9.3 (d), until 2026-12-23: "the BENCH
 baseline shows the §1.7 targets are reachable on the corpus"). It **reports and never gates**
 (ADR 0031); budgets are changed only by the owner, and nothing here loosens one. Every number names
 its suite, machine and corpus; the raw reports are in [`results/bench-03/`](results/bench-03/)
