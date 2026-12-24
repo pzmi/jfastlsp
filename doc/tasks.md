@@ -18,8 +18,8 @@ adversarial second review over the range since the previous `checkpoint-*` tag, 
 tags `checkpoint-<ID>` locally and reports to the owner with the open owner decisions.
 Checkpoints: **FND-05** (gate, dependency law and CI; the owner confirms the Proposed defaults,
 DEC-07), **FORMAL-05** (models and harness), **LSP-06** (M1, the LSP carrier, and the blocking
-bench gate), **DEC-02** (the go/no-go memo and the speed targets, after the field test), **IDX-15** (M2, the
-CLI carrier), **SEM-07** (M4),
+bench gate), **DEC-02** (the go/no-go memo and the speed targets, after the field test), **PROJ-05** (M3, libraries
+and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4),
 **REL-06** (release preview).
 
 ## Overview
@@ -181,17 +181,21 @@ CLI carrier), **SEM-07** (M4),
 | PREC-05 | Prove members behind a receiver whose type is written | PREC-04 | deep | M |  | IDX-37 |
 | PREC-06 | Prove inside lambdas, `switch` and initializers | PREC-05 | deep | S |  | the memory lane |
 | PREC-07 | Uses proved to be another declaration's come last | PREC-03 | deep | S |  | the memory lane |
-| PREC-08 | Implementations that extend another type of the name come last | PREC-04, PREC-07 | deep | S |  | the memory lane |
-| PREC-09 | Overrides and overloads told apart in references; the lane's last measurement | PREC-06, PREC-07 | deep | M |  | the memory lane |
-| IDX-13 | `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls`, in two steps | LSP-06, IDX-34, PREC-08, PREC-09 | standard | L |  | IDX-23, IDX-36, IDX-37, IDX-38 |
+| PREC-08 | Implementations that extend another type of the name come last; the lane's last measurement | PREC-04, PREC-07 | deep | S |  | the memory lane |
+| PROJ-06 | Members Lombok adds, worked out from its annotations, in two steps (first of M3) | IDX-58, PREC-03 | deep | L |  | PROJ-03, PROJ-04 |
+| PROJ-03 | Class-file, JAR and `lib/modules` reader on cafebabe and ristretto_jimage | FND-10 | deep | L |  | PROJ-06 |
+| PROJ-04 | JDK API index from `lib/modules` and `ct.sym`, the shared library index | PROJ-03 | standard | M |  | PROJ-06 |
+| PROJ-07 | A proof goes on through a supertype of the JDK | PROJ-04, PREC-06 | deep | M |  | PROJ-06 |
+| PROJ-01 | Gradle model: wrap build-server-for-gradle, opt-in, fingerprint cache | — (after PROJ-07 by the lane's order) | deep | L |  | any |
+| PROJ-02 | Modules, visibility and `EnvironmentKey` in the envelope | PROJ-01 | deep | M |  | any |
+| PROJ-08 | A proof goes on through a supertype in a third-party JAR | PROJ-02, PROJ-07 | deep | M |  | PROJ-09 |
+| PROJ-09 | Generated sources found on disk, possibly stale, never a proof | IDX-52, PREC-01 | deep | M |  | PROJ-08 |
+| PROJ-05 | Library types in hover and definition; M3 gate | PROJ-02, PROJ-04, PROJ-06, PROJ-07, PROJ-08, PROJ-09 | standard | M | ⛳ | — |
+| IDX-13 | `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls`, in two steps | LSP-06, IDX-34, PREC-08, PROJ-05 | standard | L |  | IDX-23, IDX-36, IDX-37, IDX-38 |
 | IDX-14 | CLI plugin, skill, `AGENTS.md` and cloud setup | IDX-13 | standard | M |  | — |
 | IDX-15 | M2 gate: the CLI carrier | IDX-14 | standard | M | ⛳ | — |
-| IDX-35 | Incoming calls: `prepareCallHierarchy`, `incomingCalls` and `jfl calls --incoming` | IDX-15 | standard | M |  | PROJ-01, PROJ-03 |
-| PROJ-01 | Gradle model: wrap build-server-for-gradle, opt-in, fingerprint cache | IDX-15 | deep | L |  | PROJ-03 |
-| PROJ-02 | Modules, visibility and `EnvironmentKey` in the envelope | PROJ-01 | deep | M |  | PROJ-04 |
-| PROJ-03 | Class-file, JAR and `lib/modules` reader on cafebabe and ristretto_jimage | IDX-15, FND-10 | deep | L |  | PROJ-01 |
-| PROJ-04 | JDK API index from `lib/modules` and `ct.sym`, the shared library index | PROJ-03 | standard | M |  | PROJ-02 |
-| PROJ-05 | Library types in hover and definition; M3 gate | PROJ-02, PROJ-04 | standard | M |  | — |
+| IDX-35 | Incoming calls: `prepareCallHierarchy`, `incomingCalls` and `jfl calls --incoming` | IDX-15 | standard | M |  | PREC-09 |
+| PREC-09 | Overrides and overloads told apart in references (after the CLI, ADR 0047) | PREC-06, PREC-07, IDX-15 | deep | M |  | any |
 | DEP-01 | Switch cafebabe from the git pin to the first release with the 2026-11-13 hostile-input fix | PROJ-03 and a cafebabe release with the fix | light | S |  | any |
 | DEP-02 | Bump similar to 3.2.1 (Dependabot pzmi/jfastlsp#1, re-made as a task commit) | FORMAL-02 | light | S |  | any |
 | DEP-03 | Take the rest of Dependabot's cargo group, raise floors (pzmi/jfastlsp#6, re-made as a task commit) | DEP-02, commit 5c9478e | light | S |  | any |
@@ -569,7 +573,7 @@ foundation piece by piece (ADR 0035).
 - Asked "Approve the memory exception for M1, and the build order after M1?", the owner said: "I approve but
   optimising memory is fast follow up". M1 may pass with plan §1.7's "Peak RSS of the syntax tier (large)"
   open: 250 MB, about 499 MiB measured. **The budget is unchanged and the row stays "over".**
-- **Fast follow-up:** the memory lane starts right after M1, in parallel with the CLI (since 2026-12-23 with lane PREC, ADR 0044): IDX-23 with IDX-36, then
+- **Fast follow-up:** the memory lane starts right after M1, in parallel with the CLI (since 2026-12-23 with lane PREC and then lane PROJ, ADR 0044, ADR 0047): IDX-23 with IDX-36, then
   IDX-37, then IDX-38. No other row is waived: the cold large index (IDX-33) is still the owner's.
 - **Accept:**
   - [x] plan §1.7 and §10.1, `doc/eval/m1.md` and the LSP-06 and IDX-29 cards say the row is over and waived for M1, with the date; the budget's number is as it was
@@ -1983,6 +1987,8 @@ target repository is private, only aggregated reports under `doc/eval/` are comm
   and like searches on very common names may get slower for it, inside plan §1.7's 300 ms row and with a fixed time allowance for the
   proofs; `bench-gate` red on that is the slowdown accepted, nothing wider. And `jfl lsp` may send a likely
   definition where none is proved (ADR 0045).
+- **Changed, 2026-12-24** (owner; ADR 0047): **libraries and generated code (M3, lane PROJ) come after lane PREC and before the
+  CLI**. Steps 1, 2 and 4 follow, then M4. PREC-09 waits until after the CLI.
 - **What reopens the second half**, once E0 reports:
   - call hierarchy is 10 % or more of the LSP calls: incoming calls go ahead of M2; under about 2 %: back to M5;
   - `workspaceSymbol` dominates: `sym` and names come first in IDX-13;
@@ -5696,7 +5702,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [ ] plan §2.1 says what a pattern pointcut is to an answer
 - **Impact:** `complete` in a repository with aspects or with Groovy tests.
 
-**The memory lane** (BOOT-08; right after M1, beside lane PREC, ADR 0044, then the CLI): IDX-23 with IDX-36, then IDX-37, then IDX-38.
+**The memory lane** (BOOT-08; right after M1, beside lane PREC, ADR 0044, then lane PROJ, ADR 0047): IDX-23 with IDX-36, then IDX-37, then IDX-38.
 IDX-29's card has the measurements and what each step should save. Not part of it: a change of allocator, and
 one string table for all summaries.
 
@@ -6764,8 +6770,8 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
 ### Lane PREC: precision from source alone, before the CLI
 
 What the resolver there is (`jfl-lang-java`) can prove, and offer, without a project model (ADR 0044, the owner,
-2026-12-23). It runs after M1 and before lane CLI, one card at a time and in the order below; the memory lane is the
-other lane. Rules for every card:
+2026-12-23). It runs after M1 and before lane PROJ (ADR 0047), one card at a time and in the order below, PREC-09 left for after the CLI; the memory lane is the
+other lane. One exception: PROJ-06, lane PROJ's first card, needs nothing after PREC-03 and may start before the rest. Rules for every card:
 
 - **`exact` only with evidence, and nothing leaves the superset.** A new proof is a row of `prove.rs`'s `ALLOWLIST`, with
   the javac differential for it (`crates/jfl-composition/tests/definitions/`), its ways to be wrong each a refused case.
@@ -6844,7 +6850,7 @@ Measured at e0a58e7 on 2026-12-23, in the sandbox under load, on uses that javac
     and `::should_give_the_pin_to_write_when_a_figure_got_better`; the job runs on every push:
     `tools/jfl-architecture/tests/bench_workflow.rs::should_fail_on_a_drop_in_usefulness_when_a_push_lands`
   - [x] planted wrong proofs, one at a variable among them, and a planted false `complete` are listed, and fail (`just precision small plant`)
-  - [ ] the job's first run on `main` is green, and its time is in `doc/bench/README.md` (the orchestrator, after the push)
+  - [x] the job's first run on `main` is green, and its time is in `doc/bench/README.md`: af2602c, 3 min 17 s
 - **Left:** a likely definition names the field that a variable shadows, at 6 uses on small and 7 on medium: a pattern variable, or a
   variable used inside an anonymous class. PREC-05 and PREC-06 must not prove there.
 - **Impact:** CI (`precision`, outside `Required`).
@@ -6993,40 +6999,41 @@ Measured at e0a58e7 on 2026-12-23, in the sandbox under load, on uses that javac
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** LSP capabilities (the order of references).
 
-#### PREC-08: Implementations that extend another type of the name come last
+#### PREC-08: Implementations that extend another type of the name come last; the lane's last measurement
 - **Depends on:** PREC-04, PREC-07. **Model:** deep. **Size:** S. **Parallel with:** any of the memory lane.
 - **Cites:** plan §2.2; ADR 0014, ADR 0044; LSP-08's card.
 - **Scope:** a class whose header is proved to name another type is said to, and goes last with everything that is in
   the closure only through it. Same-package headers are proved by PREC-04. LSP-08's limit then cuts those first.
+- **The lane's end:** `just precision` on the three tiers beside this lane's table, and SEM-03's list sizes (`exact` is never
+  cut), to the owner with DEC-06's criteria. Then lane PROJ starts (ADR 0047).
 - **Accept:**
   - [ ] a golden with two interfaces of one name and the classes of both, a class reached by both ways among them
+  - [ ] the shares and the list sizes in `doc/bench/README.md`, before the lane and after
   - [ ] the completeness oracle passes for implementations; the list is the same set as before
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** LSP capabilities (the order of implementations).
 
-#### PREC-09: Overrides and overloads told apart in references; the lane's last measurement
-- **Depends on:** PREC-06, PREC-07. **Model:** deep. **Size:** M. **Parallel with:** any of the memory lane.
+#### PREC-09: Overrides and overloads told apart in references
+- **Depends on:** PREC-06, PREC-07; IDX-15, since it comes after the CLI (ADR 0047): it orders and explains, and proves no use more. **Model:** deep. **Size:** M. **Parallel with:** any.
 - **Cites:** plan §2.2; ver §7; ADR 0014, ADR 0044; SEM-03's and DEC-06's cards. JLS 8.4.2, 8.4.8.1, 15.12.2.
 - **Scope:** a call proved to bind to an override, or to the method the target overrides, stays `possible`, says which, and
   follows the target's own; a call proved to have another overload's number of arguments goes with PREC-07's last. A varargs overload
   takes any number from its fixed ones less one; overloads of one number are never told apart here (boxing and subtyping
   need the arguments' types).
-- **The lane's end:** `just precision` on the three tiers beside this lane's table, and SEM-03's list sizes (`exact` is never
-  cut), to the owner with DEC-06's criteria. Then lane CLI starts.
 - **Accept:**
   - [ ] the differential for overrides through a class and an interface, a varargs overload and two of one number
-  - [ ] the shares and the list sizes in `doc/bench/README.md`, before the lane and after
+  - [ ] uses of another class among the first 50, before and after, on the three tiers
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** references' reasons and order; perhaps a protocol minor.
 
 ### Lane CLI: M2, the JSON CLI carrier
 
-The second carrier (ADR 0034), after lane PREC (ADR 0044): the `jfl` subcommands with the full envelope, the CLI plugin with
+The second carrier (ADR 0034), after lanes PREC and PROJ (ADR 0044, ADR 0047): the `jfl` subcommands with the full envelope, the CLI plugin with
 `bin/` and the skill, `AGENTS.md` and cloud sessions. The cards keep their IDX ids from plan v3.1
 so citations stay valid; IDX-15 is M2's gate.
 
 #### IDX-13: `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls`
-- **Depends on:** LSP-06, IDX-34 (its completeness rule first, so that the last line and the goldens are written once; orchestrator, 2026-12-22), PREC-08 and PREC-09 (lane PREC comes first: ADR 0044). **Model:** standard. **Size:** L, in two steps. **Parallel with:** the memory lane (IDX-23, IDX-36, IDX-37, IDX-38).
+- **Depends on:** LSP-06, IDX-34 (its completeness rule first, so that the last line and the goldens are written once; orchestrator, 2026-12-22), PREC-08 and PROJ-05 (lanes PREC and PROJ come first: ADR 0044, ADR 0047). **Model:** standard. **Size:** L, in two steps. **Parallel with:** the memory lane (IDX-23, IDX-36, IDX-37, IDX-38).
 - **Cites:** plan §2.3, §2.4; ver §2, §4; ADR 0034, ADR 0040, ADR 0042.
 - **Two steps, a commit each** (DEC-06, the owner, 2026-12-22): **1.** `refs`, `sym`, `status`, with the output, exit
   codes, schema and `daemon` they need; **2.** `def`, `hover`, `impls`, and `sync` last. `sync` is not taught to agents
@@ -7104,7 +7111,7 @@ so citations stay valid; IDX-15 is M2's gate.
 #### IDX-35: Incoming calls: `prepareCallHierarchy`, `incomingCalls` and `jfl calls --incoming`
 - **Depends on:** IDX-15; next after it (DEC-06, ADR 0042; moved up from M5, split from REL-01, which keeps
   outgoing calls). E0's share of call hierarchy may move it (DEC-06's card). **Model:** standard. **Size:** M.
-  **Parallel with:** PROJ-01, PROJ-03.
+  **Parallel with:** PREC-09.
 - **Cites:** plan §2.2, §2.4, §2.5; ADR 0014, ADR 0040, ADR 0042.
 - Who calls this: the references query kept to call sites, each with the declaration that encloses it, `exact` and
   `possible` as references have them, and calls that may arrive by virtual dispatch marked. `jfl/calls` is in
@@ -7121,15 +7128,42 @@ so citations stay valid; IDX-15 is M2's gate.
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** LSP capabilities; CLI.
 
-### Lane PROJ: M3, project model and library APIs
+### Lane PROJ: M3, libraries and generated code, before the CLI
+
+After lane PREC and before lane CLI (ADR 0047, the owner, 2026-12-24). A supertype that is not in the view, or a file that Lombok
+rewrites, ends a proof today; this lane lets it go on where what stands behind it is known. The order, by the measured gain for the effort (the cards keep their ids, so read it here):
+
+1. **PROJ-06**, Lombok's members, in two steps: needs no library, no build and no new adapter, so it may start right after IDX-58 and PREC-03
+   (both landed) without waiting for the rest of lane PREC.
+2. **PROJ-03, PROJ-04, PROJ-07**, the JDK: smaller, but in every repository, and the reader that the JARs need. May run beside PROJ-06.
+3. **PROJ-01, PROJ-02, PROJ-08**, third-party JARs with the Gradle model: the largest gain, where a repository extends libraries, and the most work.
+4. **PROJ-09**, generated sources on disk: more places found, nothing more proved. Then **PROJ-05**, and the gate.
+
+Uses of the view's own declarations proved, all / calls only, in per cent, each row on top of the one above. Measured 2026-12-24 with a prototype
+of the rules against javac 21 with the libraries on its classpath:
+
+| | small | medium | large | fineract |
+|:--|--:|--:|--:|--:|
+| PREC-03 to PREC-06 | 66.4 / 45.0 | 73.6 / 45.5 | 31.8 / 8.6 | 52.9 / 30.2 |
+| + Lombok's members | no Lombok | no Lombok | no Lombok | 76.5 / 58.9 |
+| + the JDK's `java.*` | 68.9 / 48.1 | 78.3 / 54.4 | 37.5 / 15.1 | 77.9 / 60.5 |
+| + third-party JARs | 69.1 / 48.3 | 80.4 / 58.4 | 74.7 / 57.5 | 83.3 / 68.6 |
+
+**They are upper bounds:** a prototype, not the resolver; every JAR visible to every module; one JDK release, not the union; Lombok's
+guard ignored; no time allowance; `src/main` taken as seen from a test. On large almost all of the third-party step is one chain, Lucene's test base and JUnit 4 below it. What stays
+after all of it is mostly chains, overloads of one arity, lambdas' parameters and the same package in another module (M4).
+
+Rules for every card, beside lane PREC's: **what is not known refuses** (a release, a version, a class file, a setting), and a library
+is told by the class file found, **never by how the name looks**: `javax.*` is the JDK's and libraries' both.
 
 #### PROJ-01: Gradle model: wrap build-server-for-gradle, opt-in, fingerprint cache
-- **Depends on:** IDX-15. **Model:** deep. **Size:** L. **Parallel with:** PROJ-03.
+- **Depends on:** nothing (M2's gate was listed and is not needed); it comes after PROJ-07 by the lane's order. **Model:** deep. **Size:** L. **Parallel with:** any.
 - **Cites:** plan §5.7, §11; fnd §2.4; ADR 0015, ADR 0026.
 - `ProjectModelSource` port; `java/gradle-model/`, a Tooling API client of about 200 lines that
   runs microsoft/build-server-for-gradle's `GetSourceSetsAction` (its plugin injected by an init
   script, release pinned) and prints the `GradleSourceSet`s as JSON (ADR 0026);
-  `jfl-adapter-gradle` launches it through `jfl-process`: refuse without the opt-in of plan §5.7;
+  `jfl-adapter-gradle` launches it through `jfl-process`: refuse without the opt-in of plan §5.7, here the entry in the
+  user's configuration, never a file of the repository (the flag on `jfl sync` comes with IDX-13);
   map source sets (main and test separately), dependencies, classpaths, the processor path, JDK
   and `--release`; cache by build-file fingerprint in the store; run in the background, one run per
   fingerprint at a time, never on the request path. First check on the Lombok and MapStruct
@@ -7140,15 +7174,18 @@ so citations stay valid; IDX-15 is M2's gate.
 - **Reuse considered:** microsoft/build-server-for-gradle wrapped (ADR 0026); BSP to its server as
   the fallback; our own helper over `EclipseProject`/`IdeaProject` rejected (misses per-source-set
   detail); kmp-lsp's and ktlsp's Gradle-cache readers as the no-model reference.
+- **The opt-in's words:** "This runs the repository's own build code (its Gradle scripts and plugins) with your rights." In the
+  configuration's documentation and in what `status` says of a repository that is not allowed.
 - **Accept:**
-  - [ ] without the opt-in, no Gradle process starts (integration test watching `jfl-process`)
+  - [ ] without the opt-in, no Gradle process starts (integration test watching `jfl-process`), and an entry in the repository's own files allows nothing
+  - [ ] a request is answered while the model runs, and never waits for it (test)
   - [ ] models of the multi-module and Lombok fixtures match their goldens; two worktrees with the same build files share one model
   - [ ] contract suite green for fake and adapter; the `compilerArgs` finding recorded (and a new ADR superseding 0026 if the mechanism changes, ADR 0038)
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** new adapter; config (opt-in key).
 
 #### PROJ-02: Modules, visibility and `EnvironmentKey` in the envelope
-- **Depends on:** PROJ-01. **Model:** deep. **Size:** M. **Parallel with:** PROJ-04.
+- **Depends on:** PROJ-01. **Model:** deep. **Size:** M. **Parallel with:** any.
 - **Cites:** plan §2.1, §5.4, §10.3; ver §7.2.
 - With a project model: per-module views of the index, module visibility (which modules can see
   which; main never sees test), `complete` over the modules that can see the target's module,
@@ -7173,8 +7210,10 @@ so citations stay valid; IDX-15 is M2's gate.
 - **Impact:** `--json` schema (additive: module fields).
 
 #### PROJ-03: Class-file, JAR and `lib/modules` reader on cafebabe and ristretto_jimage
-- **Depends on:** IDX-15, FND-10. **Model:** deep. **Size:** L. **Parallel with:** PROJ-01.
+- **Depends on:** FND-10. **Model:** deep. **Size:** L, in two steps. **Parallel with:** PROJ-06.
 - **Cites:** plan §5.8, §11; ver §4, §8; ADR 0023 (amended 2026-11-17).
+- **Two steps, a commit each:** **1.** class files, `lib/modules` and the capped zip reader that `ct.sym` needs too, enough for PROJ-04 and PROJ-07;
+  **2.** JARs with multi-release selection, for PROJ-08.
 - `LibraryIndexer` port; `jfl-adapter-classfile` on `cafebabe` (pinned to the git commit with its
   2026-11-13 hostile-input panic fix until a release carries it, with the per-crate source
   exception in `deny.toml` and FND-08's N4 source check, each with its reason and a comment that
@@ -7198,13 +7237,14 @@ so citations stay valid; IDX-15 is M2's gate.
 - **Impact:** new adapter.
 
 #### PROJ-04: JDK API index from `lib/modules` and `ct.sym`, the shared library index
-- **Depends on:** PROJ-03. **Model:** standard. **Size:** M. **Parallel with:** PROJ-02.
+- **Depends on:** PROJ-03's first step. **Model:** standard. **Size:** M. **Parallel with:** PROJ-06.
 - **Cites:** plan §5.4, §5.8; fnd §6; ADR 0023 (amended 2026-11-17).
 - JDK API summaries for the JDK's own release from `$JAVA_HOME/lib/modules` (PROJ-03's reader),
   and for an older `--release` from `$JAVA_HOME/lib/ct.sym`, which stubs only earlier releases
   (Temurin 24 and later ship no `jmods/`), and a `LibraryStore` in
   `jfl-adapter-store` keyed by content checksum, shared by every view, versioned like the summary
   cache.
+- **For PROJ-07:** beside a release's own API, the names of members and the supertypes of each `java.*` type as a union over every release read.
 - **Reuse considered:** `ct.sym` read with `zip`; `lib/modules` through `ristretto_jimage` (ADR 0023,
   amended).
 - **Accept:**
@@ -7213,18 +7253,117 @@ so citations stay valid; IDX-15 is M2's gate.
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** cache format (library index v1).
 
-#### PROJ-05: Library types in hover and definition; M3 gate
-- **Depends on:** PROJ-02, PROJ-04. **Model:** standard. **Size:** M. **Parallel with:** none.
+#### PROJ-05: ⛳ Library types in hover and definition; M3 gate
+- **Depends on:** PROJ-02, PROJ-04; PROJ-06 to PROJ-09, for the gate. **Model:** standard. **Size:** M. **Parallel with:** none.
 - **Cites:** plan §10.3; ver §8.
 - Hover and definition into library types (signature, Javadoc when a sources JAR exists, the
   library's coordinates); `doc/eval/m3.md` lists the M3 gate items with their tests: classpath
   divergence isolates, no test-to-main leaks, malformed-JAR property tests, library hover and
-  definition.
+  definition; no wrong `exact` under `just precision` on the four sizes, and the shares before the lane and after beside its table.
+  A checkpoint (⛳): lane CLI starts after it.
 - **Accept:**
   - [ ] every M3 gate item has a passing test named in `doc/eval/m3.md`
   - [ ] golden envelopes for hover and definition on library types
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** `--json` schema (additive).
+
+#### PROJ-06: Members Lombok adds, worked out from its annotations, in two steps
+- **Depends on:** IDX-58 (the same table) and PREC-03, both landed: the first card of M3, which may start before lane PREC ends. **Model:** deep. **Size:** L, in two steps. **Parallel with:** PROJ-03, PROJ-04.
+- **Cites:** plan §2.1, §5.6; ver §7; ADR 0014, ADR 0043, ADR 0047; IDX-52, IDX-58, IDX-64.
+- **Why:** any use of Lombok in a file ends every proof that meets its types (`generates_members`), since a member may be there that the text does not
+  show. On fineract that guard alone costs 23.6 points of all uses. **Dropping it would be wrong:** it added about 3,800 wrong
+  proofs in the prototype, most of them generated constructors and getters taken for something else. So the members must be known.
+- **Two steps, a commit each:**
+  1. the loggers and `@RequiredArgsConstructor`, `@AllArgsConstructor`, `@NoArgsConstructor`: up to 19 points;
+  2. `@Getter`, `@Setter`, `@Data`, `@Value`, `@Accessors`, `@ToString`, `@EqualsAndHashCode`: about 4 more, 9 once the libraries are read. `@Builder` adds 0.3 and only if it is
+     cheap.
+- **The points are on top of PREC-06's proofs.** What is proved before PREC-05 and PREC-06 land is less, and each step reports its own.
+- **The table is IDX-52's and IDX-58's**, `LOMBOK_FEATURES` in `crates/jfl-lang-java/src/processors.rs`. It holds what a feature's code may use, the kind of method it may add
+  (`Added`) and the types its code names; this card adds the members themselves, as a pure function of the declaration, its annotations' arguments and the configuration. A type's members are then the written ones and these.
+- **Whose annotation it is** is decided by the import rules, never by its look; a view that declares `lombok` itself is refused.
+- **`lombok.config`** is read from the file's directory up to the root, as Lombok does: `config.stopBubbling`, `import`, and each key that adds, names or
+  drops a member (`lombok.accessors.*`, `lombok.log.fieldName`, ...). It is an input of the answer: a change of it is seen like a source's. A key that is not in the table refuses.
+  One above the worktree, which Lombok would read too, refuses. IDX-64 (a wrong `complete`, open) may read the same file: one reader, made by whichever card comes first.
+- **The version** is known only from the project model. Until then a feature is in the table only as far as every Lombok version read adds the same
+  members; where they differ, it refuses.
+- **Refused, each a case:** a feature, argument or key that is not in the table; `@Delegate`, `@SuperBuilder`, `@ExtensionMethod`; a type whose supertype
+  is unknown; a written member of the generated one's name, unless the rule that Lombok skips it is in the table.
+- **A use of a generated member** (38,260 on fineract, 7.5 % on top of the uses counted: two thirds getters) has no declaration in the text. It never counts as a reference to the
+  field. That a definition there may lead to the field or the annotation, said to be generated, is decided with the goldens at intake.
+- **Reuse considered:** `LOMBOK_FEATURES`; Lombok itself needs a JVM (ADR 0015) and is the oracle, not the product.
+- **Accept:**
+  - [ ] the differential against javac with Lombok's processor, for each feature, argument and configuration key in the table, and each refusal
+  - [ ] each row held against more than one Lombok version, which are named; an unknown feature, argument or key refuses (tests)
+  - [ ] no wrong `exact` under `just precision` on the `lombok` size, which it learns here: javac with Lombok's processor; the shares before and after each step
+  - [ ] a changed `lombok.config` changes the next answer (test)
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** more `exact`; `lombok.config` a new input of the view.
+
+#### PROJ-07: A proof goes on through a supertype of the JDK
+- **Depends on:** PROJ-04, PREC-06. **Model:** deep. **Size:** M. **Parallel with:** PROJ-06.
+- **Cites:** plan §2.1, §5.6, §5.8; ver §7; ADR 0014, ADR 0015, ADR 0047. JLS 6.4.1, 7.5.1, 8.2, 8.4.8, 9.4.1.
+- **Scope:** `prove.rs`'s walk over the supertypes goes on through a type whose class file is known, here `java.*` alone; every other type
+  outside the view still ends it. The library's member itself is no answer yet (PROJ-05). Up to 5.7 points on large, 4.7 on medium, 2.5 on small.
+- **What is honest without a project model:**
+  - **`java.*` only.** No other code may define a class there. `javax.*`, `org.w3c.*` and the rest may come from a JAR too, and gave 0.1 points.
+  - **The release is not known, so the names are a union** over every release read (`ct.sym`'s and the image's own): a member that any has, by name, refuses the
+    proof, and every supertype that any has is walked. One release's list would prove a use that another release binds to the JDK.
+  - **A release newer than the image** may have a member that none read has. **At intake, before code:** what is evidence there, and which JDK is read
+    when the machine has several or none. To weigh: a names table made from the newest JDK and shipped with `jfl`, which needs no JDK on the machine. What stays open refuses.
+- **The supertype's own name** goes through the import rules: a single-type import or a qualified name is evidence; `java.lang` and on-demand imports only when no type of the
+  name can come before it (a member type, the file's, the package's in the view). A type of the name that a JAR has in the file's own package stays unseen without the
+  project model. That is a premise, as PREC-04's of a library's class placed first is (ADR 0046), and this card says so in plan §2.1 beside it.
+- **Refused, each a case:** a member in one release only; the view declaring the `java.*` type itself; a method that both a library superclass and an interface of the
+  view declare (the prototype took the wrong one at about 20 uses on large), unless JLS 8.4.8's rule is written and tested.
+- **Reuse considered:** PROJ-04's index; `prove.rs`'s walk. The JDK's own model needs a JVM (ADR 0015).
+- **Accept:**
+  - [ ] the differential with javac, run at two releases at least for the cases whose members differ, and each refusal
+  - [ ] no wrong `exact` under `just precision` on the four sizes; the shares before and after
+  - [ ] without a JDK found, the answers are those of before, and `status` says so (test)
+  - [ ] references within plan §1.7's 300 ms p95 on medium; the index's memory, once for all views
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** more `exact`; memory.
+
+#### PROJ-08: A proof goes on through a supertype in a third-party JAR
+- **Depends on:** PROJ-02, PROJ-03's second step, PROJ-07. **Model:** deep. **Size:** M. **Parallel with:** PROJ-09.
+- **Cites:** plan §2.1, §5.4, §5.7, §5.8; ver §7; ADR 0014, ADR 0015, ADR 0047.
+- **Scope:** PROJ-07's walk, for a type found on **the compile classpath that the project model gives for the file's own source set**, in its order and with its `--release`, which
+  then replaces the union for the JDK too. Up to 37 points on large, 2 on medium, 5 on fineract after PROJ-06, 0.2 on small.
+- **Only with the model.** A JAR found in Gradle's cache without one gives `possible` or a likely definition (ADR 0045), never `exact` or
+  `complete`: nothing says which version the module compiles with, or whether it sees the JAR.
+- **Refused, each a case:** a model whose fingerprint is not the build files' of now; a JAR that is missing, unreadable or over the caps; a type that two entries of the
+  classpath hold with different members; a supertype of the library's that is on no classpath; a file in no source set.
+- **With the model** the same package in another module's directory can be decided too (5.6 points on large, 6.0 on small): PROJ-02's visibility is the evidence. Its own commit, or a card.
+- **Reuse considered:** PROJ-07's walk, PROJ-02's `EnvironmentKey`, PROJ-04's `LibraryStore`.
+- **Accept:**
+  - [ ] the differential with javac on fixture builds: two source sets with two versions of one JAR, a test base in a JAR, and each refusal
+  - [ ] without the opt-in, with JARs in Gradle's cache: no `exact` and no `complete` that rests on one (test)
+  - [ ] a changed build file ends the proofs that rest on the old model, until the new one is there (test)
+  - [ ] no wrong `exact` on the corpus with a model, the shares before and after. `just precision` gives javac no library today, and what it cannot bind is not judged, so it needs the classpath
+    first. The corpus's Gradle builds run only in `bench.yml` or with the owner
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** more `exact` where the model is allowed.
+
+#### PROJ-09: Generated sources found on disk, possibly stale, never a proof
+- **Depends on:** IDX-52, PREC-01. **Model:** deep. **Size:** M. **Parallel with:** PROJ-08.
+- **Cites:** plan §2.1, §4.2, §5.7; ADR 0014, ADR 0043, ADR 0045, ADR 0047.
+- **Why:** after a build the worktree holds what its generators wrote, in directories Git ignores. On fineract 787 files import such types, and about 94,000 names in them bind to nothing
+  without them. An agent asks where such a type is, and gets no answer.
+- **Scope:** `.java` files below a build's generated-source directories are read as **additional files**, apart from the view's: by Gradle's default
+  places (`build/generated/`), and by the roots the project model names once there is one. A place in them is sent as `possible`, or as a likely
+  definition, **named as generated and possibly stale**: the last build wrote it, perhaps on another branch.
+- **What it never does** (ADR 0043: `complete` covers the files Git shows): no `exact`, in such a file or through one; no change to `complete`, which neither waits for these files
+  nor is given because of them; no change to the counts of the view's own files. A generated type never proves by its absence either. IDX-52's statement and guard stay as they are.
+- **Bounded:** a file and byte limit of its own, indexed after the view's files, never holding up a view; a nested worktree's are not read; no link is followed.
+- **At intake:** whether they are read by default or by a setting; how a list ranks them (after the view's, to begin with); freshness (a build rewrites thousands at once).
+- **Reuse considered:** the scanner and the summaries as they are. ADR 0043 rejected reading them **for `complete`**, for being stale; this reads them for places only.
+- **Accept:**
+  - [ ] a fixture with a generated mapper: the definition of its type is found and named as generated; the same envelope but for that with the directory absent
+  - [ ] a stale generated file that calls a removed method makes nothing `exact` and changes no `complete` (test)
+  - [ ] the completeness oracle passes with and without generated directories
+  - [ ] index time and memory of a built checkout, before and after
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** `possible` and likely definitions in a built worktree; `--json` schema (additive: generated).
 
 ### Lane SEM: M4, resolver and semantic diagnostics
 
@@ -7267,8 +7406,8 @@ so citations stay valid; IDX-15 is M2's gate.
 #### SEM-02: Resolver: inferred receivers and generated members
 - **Depends on:** SEM-01. **Model:** deep. **Size:** L. **Parallel with:** SEM-05.
 - **Cites:** plan §3.3, §5.6; ver §7.1.
-- `var`, lambdas (target typing), streams, method references, and members generated by Lombok and
-  MapStruct (from the processors in the project model, marked as generated); what stays unproved
+- `var`, lambdas (target typing), streams, method references, and members generated by Lombok (what PROJ-06
+  refuses without a version) and MapStruct (from the processors in the project model, marked as generated); what stays unproved
   falls to `possible` with its reason.
 - **Accept:**
   - [ ] the corpus's `var`, lambda, stream, method-reference and Lombok cases resolve or fall to `possible` exactly as their expected files say

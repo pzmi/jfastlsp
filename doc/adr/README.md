@@ -112,6 +112,7 @@ for the owner's decisions.
 | [0041](0041-completeness-covers-changes-made-through-the-views-own-paths.md) | Completeness covers changes made through the view's own paths | Accepted (owner, 2026-12-23) |
 | [0042](0042-after-m1-the-cli-incoming-calls-then-the-project-model-and-the-resolver.md) | After M1: the CLI, incoming calls, then the project model and the resolver | Accepted (owner, 2026-12-22); superseded in part by 0044 (the order after M1) |
 | [0043](0043-complete-covers-the-views-files-not-code-a-build-generates.md) | `complete` covers the view's files, not code a build generates | Accepted (owner, 2026-12-23) |
-| [0044](0044-precision-from-source-alone-comes-before-the-cli.md) | Precision from source alone comes before the CLI | Accepted (owner, 2026-12-23) |
+| [0044](0044-precision-from-source-alone-comes-before-the-cli.md) | Precision from source alone comes before the CLI | Accepted (owner, 2026-12-23); superseded in part by 0047 (item 2, the order after lane PREC) |
 | [0045](0045-lsp-may-send-a-likely-definition-the-envelope-keeps-the-difference.md) | LSP may send a likely definition; the envelope keeps the difference | Accepted (owner, 2026-12-23) |
 | [0046](0046-the-standard-source-layout-is-evidence-of-its-own-kind.md) | The standard source layout is evidence of its own kind | Proposed |
+| [0047](0047-libraries-and-generated-code-come-before-the-cli.md) | Libraries and generated code come before the CLI | Accepted (owner, 2026-12-24) |

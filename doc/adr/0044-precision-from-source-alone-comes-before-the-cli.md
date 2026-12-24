@@ -4,7 +4,7 @@ Date: 2026-12-23
 
 ## Status
 
-Accepted (owner, 2026-12-23). Supersedes [0042](0042-after-m1-the-cli-incoming-calls-then-the-project-model-and-the-resolver.md) in part, for the order after M1.
+Accepted (owner, 2026-12-23); superseded in part by [0047](0047-libraries-and-generated-code-come-before-the-cli.md) (item 2, the order after lane PREC). Supersedes [0042](0042-after-m1-the-cli-incoming-calls-then-the-project-model-and-the-resolver.md) in part, for the order after M1.
 
 ## Context
 

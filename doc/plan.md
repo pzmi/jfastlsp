@@ -879,9 +879,11 @@ not name (§6.3). Expected weak spots: inferred receivers and generated members,
 
 ### 5.7 Project model (Gradle)
 
-Opt-in per repository, because it runs the project's build code: `jfl` never runs Gradle until
-the repository is allowed (a `jfl` config entry naming the repository's common directory, or a
-flag on `jfl sync --project-model`). The model (modules, source sets, dependencies, classpaths,
+Opt-in per repository, because **it runs the build's own code**: Gradle executes the repository's build
+scripts and plugins, with the user's rights. `jfl` never runs Gradle until the user allows the repository (an entry in
+the user's own `jfl` configuration naming the repository's common directory, never a file of the repository; from M2 also
+a flag on `jfl sync --project-model`), and the opt-in's documentation says in those words what it allows. It runs in the
+background, never on the request path (ADR 0015). The model (modules, source sets, dependencies, classpaths,
 processor path, JDK, `--release`) is computed by `jfl-adapter-gradle` through `jfl-process`,
 cached per **build-file fingerprint** (digest of `settings.gradle*`, every `build.gradle*`,
 `gradle.properties`, the wrapper properties and version catalogs) and shared across worktrees
@@ -890,7 +892,7 @@ with the same fingerprint. The mechanism wraps
 ADR 0026): a small JVM helper (`java/gradle-model/`) runs its `GetSourceSetsAction`, whose
 `GradleSourceSet` already carries source and generated-source roots, the compile classpath, module
 dependencies, the Java home and version and `compilerArgs`, and prints JSON. Without the model:
-syntax-only answers, the whole worktree as one module, and `status` says so.
+no proof through a third-party JAR (§5.8), the whole worktree as one module, and `status` says so.
 
 ### 5.8 Library and JDK index
 
@@ -903,6 +905,15 @@ multi-release selection are our own. The JDK's own API comes from the runtime im
 FND-10), and older `--release` APIs from `$JAVA_HOME/lib/ct.sym`, which stubs only earlier
 releases; Temurin 24 and later ship no `jmods/` (ADR 0023, amended). Class files and JARs are
 untrusted input (§11).
+
+**What a library type may prove** (ADR 0047): a proof that meets a supertype outside the view goes on when its class
+file is known.
+
+- **The JDK, without a project model:** `java.*` only, found as a class in the image, never by the name's look. The
+  release a module compiles for is not known, so a type's member names and supertypes are the **union** over the releases read. A name
+  that any of them has may be the library's, and refuses the proof (PROJ-07).
+- **A third-party JAR:** only on the classpath the project model gives for the file's source set (PROJ-08). A JAR found in
+  Gradle's cache without a model gives `possible` or a likely answer, never `exact` or `complete`.
 
 The detail (ADR 0023 recorded it; retired into this section and §16 on 2026-11-24):
 
@@ -1321,20 +1332,28 @@ answers that are `complete` on small and medium reported.
 **Then, still before the CLI: precision from source alone** (ADR 0044; lane PREC, PREC-01..PREC-09): a likely
 definition over LSP; then more uses proved without a classpath, by `Type.member` and static imports, types of the
 same package, and receivers whose type is written; then uses proved to belong to another class sent last, and
-implementations and overrides told apart. Judged against javac on the corpus:
+implementations told apart (overrides, PREC-09, wait until after the CLI). Judged against javac on the corpus:
 uses proved, definitions answered, and uses of another class among a references list's first 50. No wrong `exact`.
 **Beside it, from the day M1 passes: the memory lane** (the owner, 2026-12-22), for the row waived in §1.7:
 IDX-23 with IDX-36, then IDX-37, then IDX-38.
+**Then, still before the CLI: M3**, libraries and generated code (ADR 0047, §10.3). The milestones keep their names: M3 comes before M2.
 **Right after the gate: incoming calls** (IDX-35), over LSP and as `jfl calls --incoming` (ADR 0042).
 
-### 10.3 M3: project model and library APIs
+### 10.3 M3: libraries and generated code (before M2)
+
+**It comes after lane PREC and before the CLI** (ADR 0047). In this order, by the measured gain for the effort
+(`doc/tasks.md`, lane PROJ, has the figures): the members Lombok adds (PROJ-06, which needs nothing
+of lane PREC after PREC-03 and may start beside the rest of it); the JDK's types (PROJ-03, PROJ-04, PROJ-07); third-party
+JARs with the Gradle model (PROJ-01, PROJ-02, PROJ-08); generated sources found on disk, as possibly stale
+and never a proof (PROJ-09); hover and definition into libraries (PROJ-05).
 
 The opt-in Gradle model (§5.7), by wrapping microsoft/build-server-for-gradle (ADR 0026), cached
 per build fingerprint and shared; `EnvironmentKey`; the JAR and JDK class-file index shared by
-checksum, multi-release aware. Tasks PROJ-01..PROJ-05.
+checksum, multi-release aware. Tasks PROJ-01..PROJ-09.
 **Gate:** classpath divergence isolates environments; no test-to-main leaks (a main source set
 never sees test-only types); malformed-JAR fuzzing clean; hover and definition resolve into
-library types.
+library types; no wrong `exact` against javac on the four corpus sizes, with the JDK, the libraries and Lombok's members in play, and the
+shares proved reported before and after; without the opt-in, no Gradle process and no proof through a JAR.
 
 ### 10.4 M4: resolver and semantic diagnostics
 
@@ -1374,7 +1393,7 @@ runs in the javac worker, so it is SEM-08 in M4, kept or dropped by DEC-04 (ADR 
 | Another local user talks to the daemon | `0700` state dir, `0600` socket and lock, peer uid check | IDX-12 integration tests |
 | A crafted Java file, class file, JAR or frame crashes or exhausts the daemon | bounded parsers, no panics, size and depth limits, fuzz targets | IDX-07, PROJ-03, LSP-01, REL-03 |
 | Zip bombs and path tricks in JARs | entry count, ratio and size caps; entries never extracted to disk by name | PROJ-03 |
-| Running untrusted build code | the Gradle model is opt-in per repository; never on the request path | PROJ-01 |
+| Running untrusted build code | the Gradle model runs the build's own code with the user's rights, so it is opt-in per repository, from the user's configuration and never the repository's; never on the request path | PROJ-01 |
 | Command injection through file names | argv only through `jfl-process`, never a shell | IDX-04 |
 | Leaking source text | logs carry no source text or file contents; no telemetry | fnd §5 review |
 | Symlinks escaping a worktree | the scanner follows no link; every read and stat of a view's file refuses one at any component below the root, in the call that opens it (`openat2` with `RESOLVE_NO_SYMLINKS`, `O_NOFOLLOW_ANY` on macOS), whatever named the path. A `.gitignore` that is a link has no rules, as in Git, and is not opened. Exceptions: Git's own files, `info/exclude` among them, and the client's own open document | IDX-06, IDX-39, IDX-41 |
@@ -1425,7 +1444,7 @@ Each open choice is a task that records an ADR; nothing here is decided by an im
 | Semantic diagnostics in v1 | DEC-05 | E3 |
 | What `complete` covers | the M1 checkpoint (owner): **decided 2026-12-23**, changes through the view's own paths (ADR 0041) and the view's files, not generated code (ADR 0043) | `doc/eval/m1.md` |
 | `referencesMode` default | DEC-06 (owner): **decided 2026-12-21**, `superset` with `possible` cut by default (ADR 0040) | the list sizes of LSP-03 and LSP-07; E0 (EVAL-04) confirms it |
-| Operation priority | DEC-06 (owner): **decided 2026-12-22**, the build order after M1 (ADR 0042, §10.2); **changed 2026-12-23**: precision from source alone before the CLI (ADR 0044) | what the index can answer today and what the client's tool can call; E0 (EVAL-04) confirms it |
+| Operation priority | DEC-06 (owner): **decided 2026-12-22**, the build order after M1 (ADR 0042, §10.2); **changed 2026-12-23**: precision from source alone before the CLI (ADR 0044); **changed 2026-12-24**: then libraries and generated code (M3), then the CLI (ADR 0047) | what the index can answer today and what the client's tool can call; E0 (EVAL-04) confirms it |
 | M1 with the large tier's memory row over | BOOT-08 (owner): **waived 2026-12-22**, a fast follow-up right after M1 (§1.7) | IDX-29's measurements |
 | Confirm the Proposed defaults (ADRs 0005–0010, 0013–0031) | DEC-07 (owner): **decided 2026-11-17** (ADRs 0033–0036 and the amendments) | this plan and the survey evidence |
 | The §1.7 speed targets | DEC-02 ⛳ (owner) | the owner's Mac, idle (BENCH-08), beside the BENCH-03 baseline |

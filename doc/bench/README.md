@@ -1743,6 +1743,8 @@ answers got less useful, or that one is wrong**, and is fixed at once, like red 
 drop back to it goes unseen. The allowance (0.3 points; 0.1 where the figure itself is small) is for a trade within a change, not for noise.
 Run the recipe before landing a change to the resolver, the envelope or the translation: it takes about two minutes, and needs a JDK 21.
 
+**Time.** The job's first run on `main` (af2602c, 2026-12-24) was green and took 3 min 17 s on the runner, its builds included.
+
 ### Dispatches
 
 *Actions → Benchmarks → Run workflow*, one at a time, each after the last has ended:
