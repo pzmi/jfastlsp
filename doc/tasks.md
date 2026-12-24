@@ -5134,16 +5134,28 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - **At normal speed reading never overflowed the queue.** The deepest seen, sampled every half a millisecond, was 89 kB: at most 2,800 events, under a fifth of it. So this costs CPU, not listings.
   - **A daemon that does not run for a while does overflow** (stopped, a suspended container, callgrind): two reads of medium are enough. The answer stays
     right: the view is listed and every watch registered again.
+- **The watch's thread beside a release daemon on medium** (2026-12-24; its voluntary context switches and CPU time, two runs each, other builds running):
+
+  | | wakes before | after | CPU before | after |
+  |:--|--:|--:|--:|--:|
+  | the daemon opens | 6,374 and 7,855 | 22 and 23 | 0.21 s | 0.01 to 0.02 s |
+  | eight `rg` over the `.java` files at once, 20 times each | 228,445 and 260,574 | 52 and 53 | 10.5 and 11.7 s | 0.00 s |
+
+  The other wakes are the cookies of the hovers asked meanwhile. Over the `jfl-instructions` program the thread runs 62 M instructions for 188 M.
 - **What:** `EVENT_KINDS` becomes `CORE | ACCESS_CLOSE`, on inotify the same mask without `IN_OPEN`.
+- **macOS:** FSEvents has no event for an open and takes no mask; `notify` filters what it delivers by the kinds, so nothing changes there. Not run.
+- **The model stays as it is:** neither `formal/views.qnt` (an event is a file's or Git metadata's change, or a request's cookie) nor its driver names an open.
 - **Nothing the views model needs is lost.** Its events come from creations, deletions, moves, writes, changes of metadata and the close after
   writing, all still asked for. The handler returns on an open before it reads anything of it, and `notify` 9.0.0's own bookkeeping of watches does not use it.
   The fs adapter's suites, the watch's contract suite among them, passed in a scratch copy without opens, but for the test that pins the mask.
 - **Reuse considered:** `notify`'s event kinds; no new dependency.
 - **Accept:**
-  - [ ] the mask has no open, and still the close after writing: `watch::tests::should_ask_the_backend_for_the_close_after_writing_when_a_watch_starts`
-  - [ ] a real watch hands its handler nothing when a file is only read, and the write after it (a test that is red with the old mask)
-  - [ ] the watch contract suite, the mount tests, the views driver and the change fuzzer: nothing wrong
-  - [ ] the table's rows again, and the watcher thread's instructions beside `open` (176 M before, `doc/bench/README.md`)
+  - [x] the mask has no open, and still the close after writing: `watch::tests::should_ask_the_backend_for_the_close_after_writing_when_a_watch_starts`
+  - [x] a real watch hands its handler nothing when a file is only read, and the write after it: `watch::tests::inotify::should_hand_over_nothing_when_a_file_is_only_read`, red with the old mask
+  - [x] every event the model needs still arrives from the real inotify, each at a path of its own, and for each kind taken out of the mask the test names the changes lost:
+    `watch::tests::inotify::should_hint_each_change_when_it_is_the_only_event_at_its_path`; and the kernel's overflow, forced without root: `::should_report_an_overflow_when_the_kernels_queue_is_full`
+  - [x] the watch contract suite, the mount tests, the views driver and the change fuzzer (40 seeds): nothing wrong
+  - [x] the thread's wakes and instructions, above; of the first table only its last row was counted without opens
 - **Impact:** the daemon's CPU while agents search and build beside it. No protocol change, no model change.
 
 #### IDX-51: Many hits on one long line of non-ASCII text

@@ -795,8 +795,8 @@ fn watch_hints_a_write<F: Factory>(
 /// and on the fake, which delivers inside the write,
 /// `tests::should_replace_every_path_by_one_rescan_when_the_fake_overflows_before_a_take`).
 ///
-/// The backend's overflow (inotify `IN_Q_OVERFLOW`) cannot be forced without root `sysctl`s; the
-/// adapter's event mapping pins it (`jfl_adapter_fs::watch::tests`).
+/// The backend's overflow (inotify `IN_Q_OVERFLOW`) cannot be forced through the port; the
+/// adapter's own tests force it (`jfl_adapter_fs::watch::tests`).
 fn watch_reports_queue_full<F: Factory>(
     factory: &F,
     deadline: Duration,

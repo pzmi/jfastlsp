@@ -36,10 +36,9 @@
 //! What does hold a watch is recorded and asked for after each scan ([`Hints::uncovered`]).
 //!
 //! Everything flows through a bounded, coalescing `jfl_application::hints` queue (no debounce
-//! timer, no unbounded channel). Access events are dropped (inotify reports every open, and the
-//! indexer's own reads would flood the queue), except a close after writing. The backend is asked
-//! for exactly `notify` 8's event kinds ([`EVENT_KINDS`]), so a change of `notify`'s default
-//! cannot take the close after writing away. `notify` does not follow links (it does by default),
+//! timer, no unbounded channel). Of the access events only a close after writing is asked for
+//! ([`EVENT_KINDS`]) and hinted: an open changes nothing, and every read of a file, the indexer's
+//! own included, would raise one. `notify` does not follow links (it does by default),
 //! and its event-loop thread is its own (fnd §2.4: the crate holds no `spawn` grant; the thread is
 //! notify's, stopped when the watch drops).
 //!
@@ -93,8 +92,8 @@
 //! rely on the watcher there, after its filesystem-type check); and the first walk races with
 //! directories created during it (watch, then list, makes the listing see them).
 //!
-//! Pinned by: `watch::tests` (the event mapping, the unmount and root-changed losses and the
-//! event kinds asked for), `tests/watch.rs` (the watched set) and the
+//! Pinned by: `watch::tests` (the event mapping, the unmount and root-changed losses, the event
+//! kinds asked for and, over the real inotify, each change by itself and the kernel's overflow), `tests/watch.rs` (the watched set) and the
 //! `source_tree`
 //! contract suite (a real watcher's hints, the order, and the queue's overflow).
 
@@ -126,14 +125,20 @@ const PER_DIRECTORY: bool = true;
 #[cfg(target_os = "macos")]
 const PER_DIRECTORY: bool = false;
 
-/// The event kinds the backend is asked for: `notify` 8's (on inotify `IN_CREATE`, `IN_DELETE`,
-/// `IN_MOVED_FROM`, `IN_MOVED_TO`, `IN_MODIFY`, `IN_ATTRIB`, `IN_OPEN` and `IN_CLOSE_WRITE`), which
-/// `notify` 9's `Config::default()` also names today. Named here because the handler needs the
-/// close after writing ([`subject`]), and `notify` changed its default once during 9's release
-/// candidates. Opens reach the handler only to be dropped.
-const EVENT_KINDS: EventKindMask = EventKindMask::CORE
-    .union(EventKindMask::ACCESS_OPEN)
-    .union(EventKindMask::ACCESS_CLOSE);
+/// The event kinds the backend is asked for: on inotify `IN_CREATE`, `IN_DELETE`, `IN_MOVED_FROM`,
+/// `IN_MOVED_TO`, `IN_MODIFY`, `IN_ATTRIB` and `IN_CLOSE_WRITE`. Named here because the handler
+/// needs the close after writing ([`subject`]), and `notify` changed its default once during 9's
+/// release candidates.
+///
+/// **Not `IN_OPEN`**, which `notify`'s default has: it tells of no change, and a search or a build
+/// beside the daemon opens every file. Each open would wake the watch's thread, and while the
+/// daemon does not run they fill the kernel's queue, whose overflow lists the view again (IDX-60).
+/// FSEvents has no event for an open or a close and takes no mask: `notify` filters what it
+/// delivers by these kinds, so leaving opens out changes nothing on macOS.
+///
+/// Pinned by: `watch::tests::inotify::should_hand_over_nothing_when_a_file_is_only_read` and
+/// `::should_hint_each_change_when_it_is_the_only_event_at_its_path`.
+const EVENT_KINDS: EventKindMask = EventKindMask::CORE.union(EventKindMask::ACCESS_CLOSE);
 
 /// The `info` `notify` 9.0.0 sets on inotify's `IN_UNMOUNT` (`src/inotify.rs:383`,
 /// `unmount_event`): a watched directory's filesystem was unmounted and the kernel dropped its
@@ -1048,7 +1053,186 @@ mod tests {
         assert!(!config.follow_symlinks());
         assert!(asked.matches(&close_after_writing));
         assert!(asked.contains(EventKindMask::CORE));
+        // Reading a file changes nothing the views model has an event for, so neither its open nor
+        // its close is asked for: agents search and build beside the daemon, and each would wake it.
+        assert!(!asked.intersects(EventKindMask::ACCESS_OPEN));
         assert!(!asked.intersects(EventKindMask::ACCESS_CLOSE_NOWRITE));
+    }
+
+    /// The real backend, asked as [`watch`] asks it. Linux only: FSEvents reports neither opens nor
+    /// closes, and joins what happens to one path.
+    #[cfg(target_os = "linux")]
+    mod inotify {
+        use std::fs::{self, File, OpenOptions, Permissions};
+        use std::io::Write as _;
+        use std::os::unix::fs::PermissionsExt as _;
+        use std::sync::mpsc::sync_channel;
+        use std::time::Duration;
+
+        use jfl_testkit::exec::InlinePool;
+        use jfl_testkit::fixtures::ScratchDir;
+        use jfl_testkit::poll::{PollTimeout, wait_until};
+
+        use super::super::*;
+
+        /// A deadline no healthy watcher comes near; a passing test returns at the event.
+        const GENEROUS: Duration = Duration::from_secs(20);
+
+        /// Under `/tmp`: the crate holds no env grant to read `TMPDIR`.
+        fn scratch(name: &str) -> ScratchDir {
+            ScratchDir::new(Path::new("/tmp"), name).unwrap()
+        }
+
+        /// Takes hints until one is `wanted`.
+        fn hinted(
+            watch: &mut FsWatch<InlinePool>,
+            what: &str,
+            mut wanted: impl FnMut(&Hint) -> bool,
+        ) -> Result<(), PollTimeout> {
+            wait_until(GENEROUS, what, || {
+                std::iter::from_fn(|| watch.try_next()).any(|hint| wanted(&hint))
+            })
+        }
+
+        #[test]
+        fn should_hand_over_nothing_when_a_file_is_only_read() {
+            // given: a directory watched for exactly what the adapter asks for
+            let scratch = scratch("jfl-watch-read");
+            let read = scratch.path().join("Read.java");
+            let written = scratch.path().join("Written.java");
+            fs::write(&read, "class Read {}").unwrap();
+            fs::write(&written, "class Written {}").unwrap();
+            let (events, received) = sync_channel(1024);
+            let events = move |event| events.send(event).unwrap_or_default();
+            let mut watcher = RecommendedWatcher::new(events, config()).unwrap();
+            let once = RecursiveMode::NonRecursive;
+            watcher.watch(scratch.path(), once).unwrap();
+
+            // when: a file is read and the directory listed, then another file written
+            fs::read(&read).unwrap();
+            assert_eq!(fs::read_dir(scratch.path()).unwrap().count(), 2);
+            fs::write(&written, "class Written { int w; }").unwrap();
+
+            // then: each event up to the close after writing is of the write, none of an open
+            let closed = EventKind::Access(AccessKind::Close(AccessMode::Write));
+            let mut heard: Vec<Event> = Vec::new();
+            wait_until(GENEROUS, "the close after writing", || {
+                heard.extend(received.try_iter().map(Result::unwrap));
+                heard.iter().any(|event| event.kind == closed)
+            })
+            .unwrap();
+            for event in &heard {
+                let writes = event.kind == closed || event.kind.is_modify();
+                assert!(writes && event.paths == [written.clone()], "{heard:?}");
+            }
+        }
+
+        /// Each change that raises an event in the views model (`doc/formal-models.md`), at a path
+        /// where nothing else happens, so that its hint can come of that event alone: red for each kind
+        /// left out of [`EVENT_KINDS`]. The overflow has the next test.
+        #[test]
+        fn should_hint_each_change_when_it_is_the_only_event_at_its_path() {
+            // given
+            let scratch = scratch("jfl-watch-each");
+            let root = scratch.path().join("root");
+            fs::create_dir_all(root.join("a")).unwrap();
+            for name in ["Written", "Closed", "Old", "Leaves", "Deleted", "Moded"] {
+                fs::write(root.join(format!("a/{name}.java")), "class C {}").unwrap();
+            }
+            let outside = scratch.path().join("Outside.java");
+            fs::write(&outside, "class C {}").unwrap();
+            let open = |path: &str| {
+                let mut options = OpenOptions::new();
+                options.append(true).open(root.join(path)).unwrap()
+            };
+            // Opened before the watch and never written to: its close is all that a write through a
+            // mapping raises.
+            let mut closed = Some(open("a/Closed.java"));
+            let mut written = open("a/Written.java");
+            let mut created = None;
+            let at = |path: &str| root.join(path);
+            let left = scratch.path().join("Left.java");
+            let mut watch = watch(&root, 1024, 1, InlinePool).unwrap();
+            let changes: [(&[&str], &mut dyn FnMut()); 10] = [
+                // created, and written to, neither closed yet
+                (&["a/Created.java"], &mut || {
+                    created = Some(File::create(at("a/Created.java")).unwrap());
+                }),
+                (&["a/Written.java"], &mut || {
+                    written.write_all(b"class D {}").unwrap();
+                }),
+                (&["a/Closed.java"], &mut || drop(closed.take())),
+                // renamed, moved out of the root and into it
+                (&["a/Old.java", "a/New.java"], &mut || {
+                    fs::rename(at("a/Old.java"), at("a/New.java")).unwrap();
+                }),
+                (&["a/Leaves.java"], &mut || {
+                    fs::rename(at("a/Leaves.java"), &left).unwrap();
+                }),
+                (&["a/Comes.java"], &mut || {
+                    fs::rename(&outside, at("a/Comes.java")).unwrap();
+                }),
+                (&["a/Deleted.java"], &mut || {
+                    fs::remove_file(at("a/Deleted.java")).unwrap();
+                }),
+                // its attributes, which can make it unreadable
+                (&["a/Moded.java"], &mut || {
+                    let mode = Permissions::from_mode(0o600);
+                    fs::set_permissions(at("a/Moded.java"), mode).unwrap();
+                }),
+                // a directory made with a file already in it, then what is written there later
+                (&["made"], &mut || {
+                    fs::create_dir(at("made")).unwrap();
+                    fs::write(at("made/In.java"), "class In {}").unwrap();
+                }),
+                (&["made/Later.java"], &mut || {
+                    fs::write(at("made/Later.java"), "class Later {}").unwrap();
+                }),
+            ];
+
+            // when: each change is made once the hints of the one before it came
+            let mut unheard = Vec::new();
+            for (paths, change) in changes {
+                change();
+                for path in paths {
+                    let hint = Hint::Changed(RelPath::new(path).unwrap());
+                    let came = hinted(&mut watch, path, |taken| *taken == hint);
+                    unheard.extend(came.err());
+                }
+            }
+
+            // then
+            assert_eq!(unheard, []);
+        }
+
+        /// The kernel's own overflow: the handler waits for a lock this test holds, as a daemon that
+        /// does not run would, while more is raised than the kernel's queue takes.
+        #[test]
+        fn should_report_an_overflow_when_the_kernels_queue_is_full() {
+            // given: a watch whose thread stops at a new directory
+            let scratch = scratch("jfl-watch-full");
+            let mut watch = watch(scratch.path(), 1024, 1, InlinePool).unwrap();
+            let limit = fs::read_to_string("/proc/sys/fs/inotify/max_queued_events").unwrap();
+            let limit: usize = limit.trim().parse().unwrap();
+            let pending = Arc::clone(&watch.pending);
+            let held = lock(&pending);
+            fs::create_dir(scratch.path().join("stops")).unwrap();
+
+            // when: each turn raises a creation, a close after writing and a deletion
+            let churned = scratch.path().join("Churned.java");
+            for _ in 0..limit {
+                drop(File::create(&churned).unwrap());
+                fs::remove_file(&churned).unwrap();
+            }
+            drop(held);
+
+            // then
+            let overflows = |hint: &Hint| match hint {
+                Hint::Rescan(rescan) => rescan.reasons.contains(RescanReason::WatcherOverflow),
+                Hint::Changed(_) => false,
+            };
+            assert_eq!(hinted(&mut watch, "the overflow", overflows), Ok(()));
+        }
     }
 
     #[test]
