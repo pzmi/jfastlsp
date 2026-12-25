@@ -144,6 +144,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | IDX-53 | A method a type below lends to another supertype (IDX-52's review) | IDX-11, LSP-03 | deep | M |  | any |
 | IDX-55 | The same, lent by a class of another JVM language: every file that names the type counts (IDX-53) | IDX-34, IDX-53 | deep | S |  | any |
 | IDX-58 | **A wrong `complete`, before any new feature:** a view that itself declares a type Lombok's code names (IDX-52) | IDX-52 | deep | S |  | any |
+| IDX-66 | **A wrong `complete`:** Groovy's library puts an interface on an object by a name jfl does not know, or from a Java file (IDX-62's plan) | IDX-55 | deep | S |  | any |
 | IDX-62 | One word in a Groovy comment costs a whole codebase its methods (IDX-55, measured for IDX-52) | IDX-52, LSP-06 | deep | M |  | any |
 | IDX-61 | A narrower guard for `javax.inject` and for benchmarks (IDX-52) | IDX-52 | deep | S |  | any |
 | IDX-54 | A narrower rule for it: only a file that may extend the type counts (IDX-55) | IDX-55 | deep | M |  | any |
@@ -5577,6 +5578,28 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [ ] a changed `lombok.config` changes the next answer; one that is too long or is not UTF-8 withholds instead of being ignored
   - [ ] the share of `complete` on small and on a corpus that uses Lombok, before and after
 - **Impact:** `complete` for annotation types in a view with Lombok; under (a), one more kind of file to read.
+
+#### IDX-66: Groovy's library puts an interface on an object, asked by any language
+- **Depends on:** IDX-55. **Model:** deep. **Size:** S. **Parallel with:** any that leaves `other_names.rs` and `queries/snapshot.rs` alone.
+- **Cites:** plan §2.1; ADR 0014; IDX-55. **A wrong `complete=true`.**
+- **Why:** a method counts as used by any Groovy file that may put an interface on an object, told by four words (IDX-55). Its review looked for the syntax and for `ProxyGenerator`. Others do the same, and each of these programs ran a method that no file names (2026-12-25, Groovy 3.0.24 and 5.0.0):
+  - from Groovy: `new ProxyGeneratorAdapter(…).delegatingProxy(o, [:])`, `Traits.getAsType(o, Runnable)`, and `instantiateDelegate`, `instantiateDelegateWithBaseClass` or `delegatingProxy` on a generator that a Java class holds, where the Groovy file has none of the
+    classes' names;
+  - **from Java, or Kotlin (2.0.21):** the same calls, and `DefaultGroovyMethods.asType(o, Runnable.class)` or `ScriptBytecodeAdapter.asType`, by a class below either too. No Java file was looked at for this. The proxy calls `private` methods as well.
+- **Do:** seven names count in a file of any language, Java's by the names of its summary: the two classes', the three methods' that take the object, `getAsType` and `withTraits`. `asType` alone is common (25 Java files of the corpora have it, none for Groovy's), so outside
+  Groovy it counts only in a file that also writes `groovy`, as one that names either class does; a Java class below one of the two counts by itself. A Java file that counts gives `ImplicitUses` to every method of the view.
+- **What the list rests on:** the callers of `Proxy.newProxyInstance`, `ProxyGenerator`, `ProxyGeneratorAdapter` and `getAsType` in Groovy's own JARs, 3.0.24 and 5.0.0: everything else wraps a closure. `MockFor` and `StubFor` make one inside the library, which plan §2.1 has as a premise;
+  so are reflection (`invokeMethod(o, "asType", …)`) and the JDK's own proxies.
+- **What it costs:** no file of the four corpora on this machine has one of the seven names, and none has `asType` with `groovy`, so no share moves. Every distinct name of every Java file is looked at, by its length first. Asking for each word in turn took `name_tables` from 35.85 to
+  41.68 million instructions on small, and one pass to 37.97; `generates_members` walked every declaration's annotations again after `generator` had found none of a known processor's, Lombok's included, and no longer does: 36.09. `open`, `definition`, `hover`, `references` and `symbols` move by less than 0.02 %.
+- **Reuse considered:** IDX-55's `forwards`; the snapshot's per-file facts (IDX-58's `writes`).
+- **Accept:**
+  - [x] the cases fail before and pass after, in Groovy, Java and Kotlin; an `asType` of another library stays `complete`, and so does a field: twelve cases, two of them another library's, of `public` and `private` methods, and five more in Groovy. Of 33 planted faults one survived (the rule for a Java file applied to fields), which
+    the field's check now fails
+  - [x] the three tiers before and after, `complete` of 400 for references of types, methods and fields: small 395, 358, 350; medium 0, 0, 0, and without its AspectJ files 384, 0, 336; large 389, 0, 0; the same before, and no place missed. `just precision small`: `references_complete` 85.64 and
+    `definitions_complete` 31.50, both as before
+  - [ ] Groovy 2.5 and 4: the same programs (their JARs are not on the machine yet)
+- **Impact:** fewer wrong `complete`; no protocol change; the names of other languages' files are read again (their version is 8).
 
 #### IDX-62: Words of a Groovy file that cost a whole codebase
 - **Depends on:** IDX-52, LSP-06; before IDX-61. **Model:** deep. **Size:** M. **Parallel with:** any that leaves `other_names.rs` and `languages.rs` alone.

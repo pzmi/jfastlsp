@@ -10,8 +10,11 @@
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
+use jfl_application::other_names::{is_proxy_word, makes_a_proxy};
 use jfl_application::resolver::{Added, FileFacts, Generator, Unwritten};
-use jfl_domain::{ByteOffset, DeclId, DeclKind, FileSummary, RefShape, ReferenceSite};
+use jfl_domain::{
+    ByteOffset, DeclId, DeclKind, FileSummary, RefShape, ReferenceSite, last_segment,
+};
 
 /// The packages of the annotation processors jfl knows (IDX-11, IDX-52): a file that imports from
 /// one, or names one of its annotations qualified, may have sources generated from it (a mapper's
@@ -697,16 +700,17 @@ fn generates_members(summary: &FileSummary) -> bool {
 /// What Java decides about a file when the name tables are built: Lombok may add members to its
 /// types ([`generates_members`]) and call what the file does not write ([`unwritten`]), a known annotation
 /// processor may generate sources from it ([`generator`]), and its own annotation types may carry one's
-/// ([`composed`]), and which of its types may pass one's on ([`passes_on`]).
+/// ([`composed`]), which of its types may pass one's on ([`passes_on`]), and whether the file may put an interface on an
+/// object ([`makes_proxies`]).
 pub(crate) fn facts(summary: &FileSummary) -> FileFacts {
     let generator = generator(summary);
-    // Most files use none, and then have neither.
+    // Most files use none, and then have neither, nor members of Lombok's: `generator` asks the same names.
     let ((unwritten, adds, writes), composed, passes_on) = if generator == Generator::None {
         (Default::default(), Vec::new(), Vec::new())
     } else {
         (unwritten(summary), composed(summary), passes_on(summary))
     };
-    let some = if generates_members(summary) {
+    let some = if generator != Generator::None && generates_members(summary) {
         Added::Others
     } else {
         Added::None
@@ -718,7 +722,47 @@ pub(crate) fn facts(summary: &FileSummary) -> FileFacts {
         writes,
         composed,
         passes_on,
+        makes_proxies: makes_proxies(summary),
     }
+}
+
+/// Whether the file may have Groovy's library put an interface on an object ([`makes_a_proxy`]): by the names it writes, a
+/// declaration's own included, or by a class below one of the two whose static `asType` does it, which another file may then
+/// call by that class. The words are sought among the file's distinct names, not at each of its sites, and by their
+/// length first: every name of the view is looked at here.
+///
+/// Pinned by: `processors::tests::should_count_a_file_when_it_writes_a_word_that_makes_a_proxy` and `jfl-composition`'s
+/// `tests/definitions/lent.rs::should_count_a_file_when_it_may_have_groovy_s_library_put_an_interface_on_an_object`.
+fn makes_proxies(summary: &FileSummary) -> bool {
+    let parts = summary.parts();
+    let text = parts.text.as_bytes();
+    let words: Vec<&[u8]> = parts
+        .strings
+        .iter()
+        .filter(|span| matches!(span.len, 6 | 9 | 10 | 14 | 15 | 19..=21 | 32))
+        .filter_map(|span| {
+            let start = usize::try_from(span.start).ok()?;
+            let end = start.checked_add(usize::try_from(span.len).ok()?)?;
+            text.get(start..end)
+                .filter(|name| is_proxy_word(name) || is_with_as_type(name))
+        })
+        .collect();
+    let segment = |word: &str| {
+        let imports = summary.imports().iter().map(|i| summary.str(i.name));
+        let mut names = imports.chain(summary.package());
+        names.any(|name| name.split('.').any(|segment| segment == word))
+    };
+    makes_a_proxy(|word| words.contains(&word.as_bytes()) || (word == "groovy" && segment(word)))
+        || (words.iter().any(|word| is_with_as_type(word))
+            && summary.declarations().any(|(_, d)| {
+                let above = |name: &str| is_with_as_type(last_segment(name).as_bytes());
+                d.kind == DeclKind::Class && summary.list(d.supertypes).any(above)
+            }))
+}
+
+/// Whether `name` is one of Groovy's classes whose static `asType` puts an interface on an object.
+const fn is_with_as_type(name: &[u8]) -> bool {
+    matches!(name, b"DefaultGroovyMethods" | b"ScriptBytecodeAdapter")
 }
 
 #[cfg(test)]
@@ -802,6 +846,42 @@ mod tests {
         // then
         assert_eq!(wrong, Vec::<&String>::new());
         assert_eq!(unseen, Vec::<&str>::new());
+    }
+
+    #[test]
+    fn should_count_a_file_when_it_writes_a_word_that_makes_a_proxy() {
+        // given: each word alone, and the words that say nothing alone
+        let alone = [
+            "ProxyGenerator",
+            "ProxyGeneratorAdapter",
+            "delegatingProxy",
+            "getAsType",
+            "instantiateDelegate",
+            "instantiateDelegateWithBaseClass",
+            "withTraits",
+        ];
+        let counts = |package: &str, imports: &[&str], names: &[&str]| {
+            makes_proxies(&file("p/A.java", Some(package), imports, names).summary)
+        };
+        // when
+        let missed: Vec<&str> = alone
+            .into_iter()
+            .filter(|word| !counts("p", &[], &["A", word]))
+            .collect();
+        // then
+        assert_eq!(missed, Vec::<&str>::new());
+        assert!(counts("p", &[], &["asType", "groovy"]));
+        assert!(counts("p", &["org.codehaus.groovy.runtime.X"], &["asType"]));
+        assert!(counts("org.codehaus.groovy.runtime", &[], &["asType"]));
+        assert!(!counts("p", &["x.groovyish.Y"], &["asType"]));
+        assert!(!counts("p", &["groovy.lang.Closure"], &["A"]));
+        for name in [
+            "DefaultGroovyMethods",
+            "ScriptBytecodeAdapter",
+            "getAsTypes",
+        ] {
+            assert!(!counts("p", &[], &[name]), "{name}");
+        }
     }
 
     #[test]

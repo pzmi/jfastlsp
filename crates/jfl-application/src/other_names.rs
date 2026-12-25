@@ -35,7 +35,7 @@ use crate::supertypes::Header;
 use crate::syntax_indexer::{MAX_SOURCE_BYTES, strip_bom};
 
 /// The version of what [`read_names`] makes of the same bytes, an input of [`names_key`].
-const NAMES_VERSION: u32 = 7;
+const NAMES_VERSION: u32 = 8;
 
 /// The bit of a name's count that says one of its places gives it another name ([`Renames`]).
 const RENAMED: u32 = 1 << 31;
@@ -85,7 +85,7 @@ pub struct OtherNames {
     /// Whether the file has code generated that uses members it does not name ([`generators`]).
     uses_any: bool,
     /// Whether the file may put an interface on an object at run time, whose calls then reach the object's
-    /// methods of the same names ([`FORWARDERS`]).
+    /// methods of the same names ([`FORWARDERS`], [`makes_a_proxy`]).
     forwards: bool,
     /// Whether a `$` that ends a name is there, and whether any character is not ASCII: a name of such alone (`$`,
     /// `高`) is no name here.
@@ -112,13 +112,54 @@ pub struct OtherNames {
 /// whose methods call the object's own of the same names, `private` and `static` ones too.
 /// `new Thread(Fac.make() as Runnable)` runs `Base.run()` and names neither `Base` nor `run`; a trait,
 /// also one of a library, does the same (`as T`, `asType(T)`, `withTraits(T)`). Each was run on 3.0.24,
-/// 5.0.8 and 5.1.3, where a cast and a typed variable are refused. `ProxyGenerator` is the class of Groovy's
-/// library that makes such a proxy when it is asked to (run on 3.0.24 and 5.0.0). The word `as` of an import or a comment
-/// counts too: every doubt does.
+/// 5.0.8 and 5.1.3, where a cast and a typed variable are refused. The word `as` of an import or a comment
+/// counts too: every doubt does. So do the words of [`PROXY_MAKERS`].
 ///
 /// Pinned by: `jfl-composition`'s
 /// `tests/definitions/lent.rs::should_count_a_groovy_file_when_it_may_put_an_interface_on_an_object`.
-const FORWARDERS: [&str; 4] = ["as", "asType", "withTraits", "ProxyGenerator"];
+const FORWARDERS: [&str; 2] = ["as", "asType"];
+
+/// The names by which any language of the JVM has Groovy's library make such a proxy: its two classes that make one, the
+/// methods of theirs that take the object (an instance of either may come from another file), and the two static methods that call
+/// them. Each was run on 3.0.24 and 5.0.0, from Groovy and from Java. A library that makes one inside itself (Groovy's own
+/// `MockFor`), and a proxy made by reflection, are premises (plan §2.1).
+const PROXY_MAKERS: [&str; 7] = [
+    "ProxyGenerator",
+    "ProxyGeneratorAdapter",
+    "delegatingProxy",
+    "getAsType",
+    "instantiateDelegate",
+    "instantiateDelegateWithBaseClass",
+    "withTraits",
+];
+
+/// Whether `name` is one of the words that [`makes_a_proxy`] asks for: a caller with many names asks each once.
+///
+/// Pinned by: `tests::should_know_each_word_when_a_proxy_is_asked_for`.
+pub const fn is_proxy_word(name: &[u8]) -> bool {
+    matches!(
+        name,
+        b"ProxyGenerator"
+            | b"ProxyGeneratorAdapter"
+            | b"delegatingProxy"
+            | b"getAsType"
+            | b"instantiateDelegate"
+            | b"instantiateDelegateWithBaseClass"
+            | b"withTraits"
+            | b"asType"
+            | b"groovy"
+    )
+}
+
+/// Whether a file of a language with no coercion of its own may have Groovy's library put an interface on an object, by the
+/// names that it `holds`: one of [`PROXY_MAKERS`], or `asType` in a file that writes `groovy`, as one does that names a class
+/// of `org.codehaus.groovy.runtime` with it. Alone that name is common, and says nothing.
+///
+/// Pinned by: `jfl-composition`'s
+/// `tests/definitions/lent.rs::should_count_a_file_when_it_may_have_groovy_s_library_put_an_interface_on_an_object`.
+pub fn makes_a_proxy(holds: impl Fn(&str) -> bool) -> bool {
+    PROXY_MAKERS.iter().any(|word| holds(word)) || (holds("asType") && holds("groovy"))
+}
 
 /// The names of some types, to ask many files whether they could name any of them
 /// ([`OtherNames::mention_any`]).
@@ -251,7 +292,7 @@ impl<'a> Forms<'a> {
 }
 
 /// A component's accessor and an annotation's element are called as methods.
-const fn is_method(kind: DeclKind) -> bool {
+pub(crate) const fn is_method(kind: DeclKind) -> bool {
     matches!(
         kind,
         DeclKind::Method | DeclKind::RecordComponent | DeclKind::AnnotationElement
@@ -608,8 +649,9 @@ pub fn read_names(reading: Reading, bytes: &[u8]) -> OtherNames {
             *count |= HEADER;
         }
     }
-    names.forwards = matches!(reading, Reading::Groovy | Reading::Gsp)
-        && FORWARDERS.iter().any(|word| names.has(word));
+    names.forwards = makes_a_proxy(|word| names.has(word))
+        || (matches!(reading, Reading::Groovy | Reading::Gsp)
+            && FORWARDERS.iter().any(|word| names.has(word)));
     names
 }
 
@@ -1327,13 +1369,16 @@ impl OtherNames {
             kind,
             private,
         } = *target;
-        if private && !self.reading.reaches_private() {
+        // Groovy's proxy calls `private` methods too, whichever language asked for it.
+        let forwarded = is_method(kind) && self.forwards;
+        if private && !forwarded && !self.reading.reaches_private() {
             return Mention::No;
         }
         let may = self.hidden
             || name.is_empty()
             || !name.bytes().all(is_name_byte)
-            || (is_method(kind) && (self.forwards || self.calls_unnamed(name)))
+            || forwarded
+            || (is_method(kind) && self.calls_unnamed(name))
             // `b.dim = [1, 2]` calls `Dim(int, int)`.
             || (kind == DeclKind::Constructor
                 && matches!(self.reading, Reading::Groovy | Reading::Gsp))
@@ -1482,6 +1527,28 @@ mod tests {
             kind: DeclKind::Method,
             private: false,
         }
+    }
+
+    #[test]
+    fn should_know_each_word_when_a_proxy_is_asked_for() {
+        // given: every word asked for, with each answer to `asType`
+        let asked = std::cell::RefCell::new(Vec::new());
+        // when
+        for as_type in [false, true] {
+            let found = makes_a_proxy(|word| {
+                asked.borrow_mut().push(word.to_owned());
+                as_type && word == "asType"
+            });
+            assert!(!found);
+        }
+        let asked = asked.into_inner();
+        // then
+        assert!(asked.iter().any(|word| word == "groovy"));
+        assert_eq!(
+            asked.iter().find(|word| !is_proxy_word(word.as_bytes())),
+            None
+        );
+        assert!(!is_proxy_word(b"asTypes") && !is_proxy_word(b"as"));
     }
 
     #[test]

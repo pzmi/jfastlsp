@@ -80,6 +80,8 @@ pub struct Snapshot {
     composed: Vec<Hit>,
     /// The types that may pass a generator's annotation on ([`FileFacts::passes_on`]), in no order.
     passes_on: Vec<Hit>,
+    /// The files that may put an interface on an object ([`FileFacts::makes_proxies`]), in no order.
+    makes_proxies: Vec<u32>,
     /// How many files no resolver reads.
     unread: u32,
     /// Every type by the types its clause names, in order, made on the first answer that looks down
@@ -417,6 +419,7 @@ impl Snapshot {
         let mut composed = Vec::new();
         let mut passes_on = Vec::new();
         let mut writes = Vec::new();
+        let mut makes_proxies = Vec::new();
         let (adds, generators) = (0_u32..)
             .zip(&files)
             .map(|(file, f)| {
@@ -424,6 +427,7 @@ impl Snapshot {
                 composed.extend(facts.composed.iter().map(|&decl| Hit { file, decl }));
                 passes_on.extend(facts.passes_on.iter().map(|&decl| Hit { file, decl }));
                 writes.extend(facts.writes.iter().map(|&names| (file, names)));
+                makes_proxies.extend(facts.makes_proxies.then_some(file));
                 (facts.adds, (facts.generator, facts.unwritten))
             })
             .unzip();
@@ -437,6 +441,7 @@ impl Snapshot {
             writes,
             composed,
             passes_on,
+            makes_proxies,
             unread: 0,
             below: OnceLock::new(),
             roots: OnceLock::new(),
@@ -515,6 +520,8 @@ impl Snapshot {
         renumber(&mut self.passes_on, &kept);
         self.writes
             .retain_mut(|(file, _)| renumbered(&kept, *file).map(|new| *file = new).is_some());
+        self.makes_proxies
+            .retain_mut(|file| renumbered(&kept, *file).map(|new| *file = new).is_some());
         // Whether a kept file moved: then every hit and per-file entry is renumbered, else only
         // the changed files' entries are made again in place (an edit's common case).
         let moved = kept.len() != files.len()
@@ -575,6 +582,8 @@ impl Snapshot {
             let passes_on = facts.passes_on.iter();
             self.passes_on
                 .extend(passes_on.map(|&decl| Hit { file, decl }));
+            self.makes_proxies
+                .extend(facts.makes_proxies.then_some(file));
         }
         // Files with a syntax error, counted from the changed ones (a summary is a cache miss).
         let lost = gone
@@ -781,6 +790,11 @@ impl Snapshot {
     /// How many files use a known source generator, those of other languages with them.
     pub fn processor_files(&self) -> u32 {
         self.reached().files()
+    }
+
+    /// Whether a file may put an interface on an object, whose calls reach the object's methods ([`FileFacts::makes_proxies`]).
+    pub const fn makes_proxies(&self) -> bool {
+        !self.makes_proxies.is_empty()
     }
 
     /// How many files no resolver reads ([`Generator::Unknown`]).
@@ -1180,6 +1194,7 @@ mod tests {
             } else {
                 Vec::new()
             },
+            makes_proxies: imports("org.mapstruct"),
         }
     }
 
@@ -1400,6 +1415,7 @@ mod tests {
         writes: Vec<(u32, &'static [&'static str])>,
         composed: Vec<Hit>,
         passes_on: Vec<Hit>,
+        makes_proxies: Vec<u32>,
         reached: Vec<&'static str>,
         counts: (u32, u32),
         below: Vec<Vec<Subtype>>,
@@ -1436,6 +1452,8 @@ mod tests {
         composed.sort_unstable();
         let mut passes_on = snapshot.passes_on.clone();
         passes_on.sort_unstable();
+        let mut makes_proxies = snapshot.makes_proxies.clone();
+        makes_proxies.sort_unstable();
         Observed {
             files,
             names,
@@ -1445,6 +1463,7 @@ mod tests {
             writes,
             composed,
             passes_on,
+            makes_proxies,
             reached: POOL
                 .into_iter()
                 .filter(|name| {

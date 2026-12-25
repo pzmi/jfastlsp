@@ -1433,6 +1433,36 @@ fn should_count_a_groovy_file_when_it_may_put_an_interface_on_an_object() {
             true,
         ),
         (
+            "by the class that writes Groovy's proxies",
+            &open,
+            "Class[] faces = [Runnable]\ndef o = a.Fac.make()\nnew Thread(new org.codehaus.groovy.runtime.ProxyGeneratorAdapter([:], Object, faces, o.class.classLoader, false, o.class).delegatingProxy(o, [:])).start()",
+            true,
+        ),
+        (
+            "by the method behind a trait's coercion",
+            &open,
+            "new Thread(org.codehaus.groovy.transform.trait.Traits.getAsType(a.Fac.make(), T)).start()",
+            true,
+        ),
+        (
+            "by a generator that a Java class holds",
+            &open,
+            "new Thread(j.Held.GEN.instantiateDelegate([Runnable], a.Fac.make())).start()",
+            true,
+        ),
+        (
+            "and its other method",
+            &open,
+            "new Thread(j.Held.GEN.instantiateDelegateWithBaseClass([:], [Runnable], a.Fac.make(), Object)).start()",
+            true,
+        ),
+        (
+            "by an adapter that a Java class makes",
+            &open,
+            "new Thread(j.Held.adapter().delegatingProxy(a.Fac.make(), [:])).start()",
+            true,
+        ),
+        (
             "a final class",
             &class("public final class", "public"),
             interface,
@@ -1482,6 +1512,138 @@ fn should_count_a_groovy_file_when_it_may_put_an_interface_on_an_object() {
     ));
     let run = at(&world, "a/Base.java", "run");
     assert!(world.refs("a/Base.java", run, &cache()).complete());
+}
+
+/// Each that counts was compiled and run (Groovy 3.0.24 and 5.0.0 with javac 21; the first Kotlin one with Kotlin 2.0.21 and
+/// Groovy 3.0.24): the proxy's `run` runs the method of `Base`, which the file does not name.
+#[test]
+fn should_count_a_file_when_it_may_have_groovy_s_library_put_an_interface_on_an_object() {
+    const FAC: &str = "=== a/Fac.java\npackage a;\npublic class Fac { public static Object make() { return new Base(); } }\n";
+    const RUNTIME: &str = "org.codehaus.groovy.runtime";
+    let java = |imported: &str, made: &str| {
+        format!(
+            "=== j/Use.java\npackage j;\n{imported}\nclass Use {{ void go() throws Throwable {{ new Thread((Runnable) {made}).start(); }} }}\n"
+        )
+    };
+    let kotlin = |imported: &str, made: &str| {
+        format!(
+            "=== k/Use.kt\npackage k\n{imported}\nfun go() {{ Thread({made} as Runnable).start() }}\n"
+        )
+    };
+    let below = |imported: &str, above: &str| {
+        format!(
+            "=== j/Mine.java\npackage j;\n{imported}\npublic class Mine extends {above} {{}}\n{}",
+            java("", "Mine.asType(a.Fac.make(), Runnable.class)")
+        )
+    };
+    let cases = [
+        (
+            "the generator",
+            java(
+                "import groovy.util.ProxyGenerator;",
+                "ProxyGenerator.INSTANCE.instantiateDelegate(java.util.List.of(Runnable.class), a.Fac.make())",
+            ),
+            true,
+        ),
+        (
+            "one from elsewhere",
+            java(
+                "",
+                "Held.GEN.instantiateDelegate(java.util.List.of(Runnable.class), a.Fac.make())",
+            ),
+            true,
+        ),
+        (
+            "an adapter from elsewhere",
+            java(
+                "",
+                "Held.adapter().delegatingProxy(a.Fac.make(), java.util.Map.of())",
+            ),
+            true,
+        ),
+        (
+            "the method behind a trait's coercion",
+            java(
+                "import org.codehaus.groovy.transform.trait.Traits;",
+                "Traits.getAsType(a.Fac.make(), Runnable.class)",
+            ),
+            true,
+        ),
+        (
+            "the coercion's method",
+            java(
+                &format!("import {RUNTIME}.DefaultGroovyMethods;"),
+                "DefaultGroovyMethods.asType(a.Fac.make(), Runnable.class)",
+            ),
+            true,
+        ),
+        (
+            "the same, qualified",
+            java(
+                "",
+                &format!("{RUNTIME}.ScriptBytecodeAdapter.asType(a.Fac.make(), Runnable.class)"),
+            ),
+            true,
+        ),
+        (
+            "the same, by a class below",
+            below("", &format!("{RUNTIME}.DefaultGroovyMethods")),
+            true,
+        ),
+        (
+            "the same, by a class below the other",
+            below(
+                &format!("import {RUNTIME}.ScriptBytecodeAdapter;"),
+                "ScriptBytecodeAdapter",
+            ),
+            true,
+        ),
+        (
+            "a method of that name of another library's",
+            java(
+                "import x.Types;",
+                "Types.asType(a.Fac.make(), Runnable.class)",
+            ),
+            false,
+        ),
+        (
+            "in Kotlin",
+            kotlin(
+                &format!("import {RUNTIME}.DefaultGroovyMethods"),
+                "DefaultGroovyMethods.asType(a.Fac.make(), Runnable::class.java)",
+            ),
+            true,
+        ),
+        (
+            "in Kotlin, the generator",
+            kotlin(
+                "import groovy.util.ProxyGenerator",
+                "ProxyGenerator.INSTANCE.instantiateDelegate(listOf(Runnable::class.java), a.Fac.make())",
+            ),
+            true,
+        ),
+        (
+            "in Kotlin, a method of that name of another library's",
+            kotlin("import x.asType", "a.Fac.make().asType()"),
+            false,
+        ),
+    ];
+    for (what, code, counts) in cases {
+        for access in ["public", "private"] {
+            // given
+            let mut world = view(&format!(
+                "=== a/Base.java\npackage a;\npublic class Base {{ int dim; {access} void run() {{}} }}\n{FAC}{code}"
+            ));
+            let run = at(&world, "a/Base.java", "run");
+            let dim = at(&world, "a/Base.java", "dim");
+            // when
+            let answer = world.refs("a/Base.java", run, &cache());
+            let field = world.refs("a/Base.java", dim, &cache());
+            // then: a proxy reaches methods only
+            assert_eq!(answer.complete(), !counts, "{what}, {access}");
+            assert!(field.complete(), "{what}, {access}");
+        }
+    }
 }
 
 /// The files of other languages are read last, so a deadline that passes among them leaves the whole list, and an

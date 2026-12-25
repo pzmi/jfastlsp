@@ -37,7 +37,8 @@
 //! no pending change, a watched view) and is withdrawn, each with its reason, when:
 //! - the target is not one declaration (`TargetUnresolved`: the cursor's binding is not proved;
 //!   every site of the name is then `possible`), or known only by the standard source layout (`TargetByLayout`);
-//! - the target may be used without its name (`ImplicitUses`, [`NameResolver::implicit_uses`]): a method a type
+//! - the target may be used without its name (`ImplicitUses`, [`NameResolver::implicit_uses`]; any method when a file
+//!   may put an interface on an object, [`Snapshot::makes_proxies`]): a method a type
 //!   outside the index may declare too (a library supertype's, `Object`'s: implicit calls,
 //!   callers outside the view) or that a type below lends to another supertype (IDX-53), a record component or its accessor (record patterns), a
 //!   constructor a zero-argument call reaches (a subclass's implicit `super()`) or of an enum
@@ -90,7 +91,7 @@ use super::{
     Bind, Bound, Deadline, FileText, Pinned, QueryCache, QueryConfig, QueryError, READS_IN_FLIGHT,
     Sources, Unbound, bind, convert,
 };
-use crate::other_names::TypeNames;
+use crate::other_names::{TypeNames, is_method};
 use crate::resolver::{Heirs, NameResolver, NameResolvers, Proof, Reach};
 use crate::source_tree::Lenders;
 use crate::view_service;
@@ -719,7 +720,7 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
         if lookup.cut() {
             // The deadline cut the search for them, which has then shown nothing.
             unnamed_unknown = true;
-        } else if implicit {
+        } else if implicit || (is_method(d.kind) && snapshot.makes_proxies()) {
             completeness = completeness.and(IncompleteReason::ImplicitUses);
         }
         if twice {

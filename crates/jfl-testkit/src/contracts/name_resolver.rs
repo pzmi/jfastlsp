@@ -1125,6 +1125,7 @@ mod tests {
                     writes: Vec::new(),
                     composed: Vec::new(),
                     passes_on: Vec::new(),
+                    makes_proxies: false,
                 },
                 _ => FAKE.facts(summary),
             }

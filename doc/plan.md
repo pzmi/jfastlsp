@@ -235,7 +235,8 @@ Every navigation query returns one envelope (ADR 0014):
   its type or a type below it that inherits it **in a class's header** (below), since a class there
   may lend the method to another supertype and never write it (`class K : Base(), Runnable`; IDX-55), except that Kotlin and Groovy lend no
   class's method that is not `public`; for a method, any Groovy file that may put an interface on an object at run
-  time (`x as Runnable`, `asType`, `withTraits`, `ProxyGenerator`), which then calls the object's methods; a file that gives the target
+  time (`x as Runnable`, `asType`, `withTraits`, `ProxyGenerator`), which then calls the object's methods, and
+  any file of the view, Java's too, that has Groovy's library do so (`ProxyGenerator`, `Traits.getAsType`, `DefaultGroovyMethods.asType`; IDX-66); a file that gives the target
   another name (an import with `as` or `=>`, a `typealias`) or calls a constructor by `super`,
   whose places are listed and are not all; and a file that cannot be read as names (not UTF-8, too
   large, unreadable, or with a character, an escape or markup not on the allowlist, per language,

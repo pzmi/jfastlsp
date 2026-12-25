@@ -100,6 +100,10 @@ pub struct FileFacts {
     /// takes for annotated itself (Java: `@Inherited`): every one of those with a generator's annotation on or in
     /// them, but for what is known to pass on none.
     pub passes_on: Vec<DeclId>,
+    /// Whether it may have a library put an interface on an object at run time, whose calls then reach the object's methods of
+    /// the same names, `private` and static ones too (Java: Groovy's `ProxyGenerator`): any method may then be
+    /// called with neither its name nor its type written.
+    pub makes_proxies: bool,
 }
 
 /// What a generator's code may call of a type it was not told of by name, since the source has the
@@ -177,6 +181,7 @@ impl FileFacts {
         writes: Vec::new(),
         composed: Vec::new(),
         passes_on: Vec::new(),
+        makes_proxies: true,
     };
 }
 
@@ -411,6 +416,7 @@ mod tests {
                 writes: Vec::new(),
                 composed: Vec::new(),
                 passes_on: Vec::new(),
+                makes_proxies: false,
             }
         }
 
@@ -538,6 +544,7 @@ mod tests {
                 writes: Vec::new(),
                 composed: Vec::new(),
                 passes_on: Vec::new(),
+                makes_proxies: false,
             }
         );
         let known = KnownGenerator {
