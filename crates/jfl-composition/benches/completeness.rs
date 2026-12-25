@@ -21,6 +21,10 @@
 //! answers, that hover counts as many as references lists, and what they cost: the answers with the
 //! most of them, asked again and timed.
 //!
+//! **The empty lists of implementations** (LSP-22): how many there are, and how many `jfl lsp` refuses because a file of
+//! another language is seen to extend the type, each named so that the refusal can be checked by reading. A
+//! refusal that is usually wrong would teach an agent to ignore it.
+//!
 //! `--plant` takes every answer for `complete` and its places in other languages' files for not found, so the
 //! differential has to report misses: the check that it can. Reports, never gates. What it cannot see is a use that
 //! writes no name of the target, as a coercion's (`x as Runnable`): `rg` finds none either.
@@ -31,7 +35,9 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
-use jfl_application::queries::{definition, hover, implementations, references};
+use jfl_application::queries::{
+    Listed, Missed, definition, hover, implementations_listed, references,
+};
 use jfl_application::{
     Answer, ClockDeadline, Pinned, QueryCache, QueryConfig, ReferencesQuery, RequestId, Summary,
 };
@@ -317,6 +323,40 @@ impl Named {
     }
 }
 
+/// The empty lists among the implementations answers.
+#[derive(Default)]
+struct Empty {
+    lists: usize,
+    /// Where each that is refused was asked, and how many files are seen to extend the type.
+    refused: Vec<String>,
+}
+
+impl Empty {
+    fn add(&mut self, place: &Place, listed: &Listed) {
+        let envelope = &listed.envelope;
+        if !envelope.exact().is_empty() || !envelope.possible().is_empty() {
+            return;
+        }
+        self.lists = self.lists.saturating_add(1);
+        if let Missed::OtherLanguages(files) = listed.missed {
+            let Place { name, path, .. } = place;
+            self.refused.push(format!("{name} in {path}: {files}"));
+        }
+    }
+
+    fn print(&self, label: &str) {
+        println!(
+            "  empty, implementations of {label}: {}, of which {} ({:.1} %) refused: a file of another language is seen to extend the type",
+            self.lists,
+            self.refused.len(),
+            percent(self.refused.len(), self.lists)
+        );
+        for refused in &self.refused {
+            println!("    refused: {refused}");
+        }
+    }
+}
+
 /// A place to ask at, and what is named there.
 #[derive(Clone)]
 struct Place {
@@ -411,6 +451,7 @@ pub(super) fn report(
         let implemented = matches!(*label, "types" | "methods");
         let (mut refs, mut hovers, mut impls) =
             (Share::default(), Share::default(), Share::default());
+        let mut empty = Empty::default();
         for _ in 0..SAMPLE {
             let Some(place) = pool.get(picker.below(pool.len())) else {
                 break;
@@ -439,7 +480,10 @@ pub(super) fn report(
             }
             if implemented {
                 match ask.implementations(service, &config, &cache) {
-                    Some(envelope) => impls.envelope(&envelope),
+                    Some(listed) => {
+                        impls.envelope(&listed.envelope);
+                        empty.add(place, &listed);
+                    }
                     None => impls.refused = impls.refused.saturating_add(1),
                 }
             }
@@ -453,6 +497,7 @@ pub(super) fn report(
         println!("  {}", hovers.line(&format!("hover's counts of {label}")));
         if implemented {
             println!("  {}", impls.line(&format!("implementations of {label}")));
+            empty.print(label);
         }
     }
     let mut definitions = Share::default();
@@ -598,8 +643,8 @@ impl Ask {
         service: &Service,
         config: &QueryConfig,
         cache: &QueryCache,
-    ) -> Option<Envelope> {
-        block_on(implementations(
+    ) -> Option<Listed> {
+        block_on(implementations_listed(
             &self.pinned(),
             &service.sources(),
             self.position,

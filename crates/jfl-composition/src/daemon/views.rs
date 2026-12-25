@@ -852,6 +852,12 @@ pub(super) fn refused(missed: Missed, unread: usize) -> Option<(ErrorCode, Strin
         Missed::NotDeclared => lasting(
             "the name at the position is not declared in the indexed sources, and no implementation was found by its name",
         ),
+        Missed::OtherLanguages(files) => Some((
+            ErrorCode::NoList,
+            format!(
+                "no implementation was found in Java, but {files} files in other languages (Kotlin, Groovy) seem to extend the type or a subtype of it"
+            ),
+        )),
         Missed::Unindexed => Some((
             ErrorCode::Indexing,
             format!(
@@ -1241,6 +1247,7 @@ mod tests {
             (Missed::Unbound(Unbound::NotIndexable), [never, never]),
             (Missed::Unbound(Unbound::NoResolver), [never, never]),
             (Missed::NotDeclared, [never, never]),
+            (Missed::OtherLanguages(1), [never, never]),
             (Missed::Unindexed, [again, again]),
             (Missed::Unsearched(1), [never, never]),
             (Missed::Unaddressed(1), [never, never]),
@@ -1562,6 +1569,51 @@ mod tests {
             matches!(&answers[6], Err((code, why)) if *code == never && why.contains("longer than 256")),
             "{:?}",
             answers[6]
+        );
+    }
+
+    #[test]
+    fn should_refuse_no_implementations_only_when_a_file_of_another_language_extends_the_type() {
+        // given: a type that a Kotlin class extends, one that Kotlin only uses, and one with a Java class too
+        let files = [
+            ("a/Lone.java", b"package a;\npublic class Lone {}\n".as_slice()),
+            ("a/Used.java", b"package a;\npublic class Used {}\n".as_slice()),
+            ("a/Both.java", b"package a;\npublic class Both {}\n".as_slice()),
+            ("a/Main.java", b"package a;\nclass Main extends Both {}\n".as_slice()),
+            (
+                "k/K.kt",
+                b"package k\nclass K : a.Lone()\nclass L : a.Both()\nfun f(u: a.Used): a.Used = u\n".as_slice(),
+            ),
+        ];
+        let runtime = super::super::ports::runtime().unwrap();
+        let (mut views, root, _scratch) = over(&runtime, &files);
+
+        // when: the implementations of each are asked for, and of the first as a client that reads the reasons
+        let mut implementations = |name: &str, whole: bool| {
+            let params = serde_json::json!({"uri": format!("file://{}/a/{name}.java", root.display()),
+                "line": 1, "col": 13, "position_encoding": "utf-16", "whole": whole});
+            answered(
+                &runtime,
+                &mut views,
+                messages::Implementations::NAME,
+                params,
+            )
+        };
+        let [lone, used, both] = ["Lone", "Used", "Both"].map(|name| implementations(name, true));
+        let labelled = implementations("Lone", false);
+
+        // then: only the empty list that a file contradicts is an error
+        let hits = |answer: &serde_json::Value| {
+            let of = |list: &str| answer["result"][list].as_array().map(Vec::len);
+            Some(of("exact")? + of("possible")?)
+        };
+        let message = lone["error"]["message"].as_str().unwrap();
+        assert_eq!(lone["error"]["code"], ErrorCode::NoList.code(), "{lone}");
+        assert!(message.contains("1 files in other languages"), "{message}");
+        assert_eq!((hits(&used), hits(&both)), (Some(0), Some(1)));
+        assert_eq!(
+            (hits(&labelled), &labelled["result"]["complete"]),
+            (Some(0), &serde_json::json!(false))
         );
     }
 

@@ -328,6 +328,9 @@ pub enum Missed {
     /// Everything: what the position names is declared in no indexed source, and nothing was found by its
     /// name (implementations).
     NotDeclared,
+    /// No implementation was found, and so many files of other languages are seen to extend a type of the name asked
+    /// about, or of one below it: "none" would probably be wrong (LSP-22).
+    OtherLanguages(u32),
     /// A search did not find the very name asked for, and files not read yet may declare it (LSP-21).
     Unindexed,
     /// A search found nothing, and so many files that are not searched, or not in full, may write the name:

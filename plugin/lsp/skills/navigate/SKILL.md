@@ -21,7 +21,7 @@ For Java symbols, use the `LSP` tool before grep when it is available; otherwise
   the references list. A list shorter than exact plus possible is not whole: grep for the name.
 - **A reference in a Kotlin, Groovy, Scala, JSP or other JVM language's file** is a place that holds the
   name, or a property's (`url` for `getURL`), in code, a comment or a string: read it before counting
-  it as a use. Implementations never list such files: ask the references of the type.
+  it as a use. Implementations never list such files: ask the references of the type, and of each subtype listed.
 - **`incomplete` says why:** what follows `for now` passes, so hover again shortly; any other reason lasts.
 - **What `complete` covers:** every change made through the project's own paths, unsaved ones aside.
   A file edited in place through a hard link made elsewhere (a `cp -al` copy) can be missed: grep then.
@@ -36,10 +36,15 @@ For Java symbols, use the `LSP` tool before grep when it is available; otherwise
   `incomplete`, or that references may cut the list, or the list is shorter than they are, also
   grep for the name.
 - **Implementations** lists proven subtypes or overrides first, then unproven ones. In a new
-  worktree it fails until every file is indexed. Nothing says what else it may lack: before relying on it, grep for the type's or method's name.
+  worktree it fails until every file is indexed. Subtypes that Kotlin or another language declares, or that a build
+  generates (a mapper's `…Impl`), are in no list, and hover's `complete` does not speak of them: before relying on a list, grep
+  for the type's or method's name and for the names of the subtypes listed.
 - **`workspaceSymbol` and `documentSymbol` that fail did not look everywhere:** an error is never "there is none"; do what it says. A search
   lists the best 100 matches. In a new worktree it answers as soon as it has the exact name, so a second class of that name may
   be missing: ask again when it matters. Without the exact name (a prefix) it waits, and its error may name like classes with their files.
+- **An empty `workspaceSymbol` means that no Java source here declares the name.** A library's or a generated type or
+  method has none either: look at the imports of a file that uses it.
+- **`documentSymbol` lists what the file's text declares,** without local and anonymous classes and without what Lombok adds.
 - **`workspaceSymbol` searches one worktree:** that of the file this session last opened, edited or asked about, whoever
   did. Look at the paths of its hits. If they are in another worktree, or a symbol you expect is missing, hover on a
   file of yours and ask again at once.

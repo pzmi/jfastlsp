@@ -92,6 +92,97 @@ impl<'t> Header<'t> {
             && before.behind_comments(|before| !before.follows_none(language).unwrap_or(false))
     }
 
+    /// Whether the name from `at` to `end` is seen to be a supertype's: it stands in the list behind a class's or an
+    /// object's `:`, `extends` or `implements`. Evidence, where [`Self::may_name`] is a doubt: what stands before it is
+    /// read back to the word that declares the type, and anything that is not such a header is a no. So one behind a
+    /// comment or an annotation, or too far from that word, is passed over, as is Groovy's `new Base() {}`.
+    ///
+    /// Pinned by: `supertypes::tests::should_see_a_supertype_only_when_it_is_in_the_list_of_a_type_s_header`.
+    pub(crate) fn extends(&self, at: usize, end: usize) -> bool {
+        let Some(language) = self.language else {
+            return false;
+        };
+        let after = self.text.get(end..).unwrap_or("");
+        // `Base.Builder`: the type is the last of them.
+        if after.trim_start_matches('`').trim_start().starts_with('.') {
+            return false;
+        }
+        let start = self.text.floor_char_boundary(at.saturating_sub(FAR));
+        let before = self.text.get(start..at).unwrap_or("");
+        let mut before = before.strip_suffix('`').unwrap_or(before).trim_end();
+        for _ in 0..QUALIFIERS {
+            let Some(qualifier) = before.strip_suffix('.') else {
+                break;
+            };
+            before = last_word(qualifier.trim_end()).0.trim_end();
+        }
+        language.lists_supertypes(before)
+    }
+
+    /// Whether the name from `at` to `end` is seen to be that of an override, or of a method that may be one: behind Kotlin's
+    /// `override fun`, or in Groovy, where an override need not say so, behind a type or a modifier on its line and before `(…) {` or `(…) throws`. A call of an inherited method
+    /// is no evidence of an override: a test class calls the assertions of the class it extends.
+    ///
+    /// Pinned by: `supertypes::tests::should_see_a_method_only_when_it_is_declared_with_a_body`.
+    pub(crate) fn defines(&self, at: usize, end: usize) -> bool {
+        let Some(language) = self.language else {
+            return false;
+        };
+        let after = self.text.get(end..).unwrap_or("");
+        let after = after.strip_prefix('`').unwrap_or(after);
+        let Some(inside) = after.trim_start_matches([' ', '\t']).strip_prefix('(') else {
+            return false;
+        };
+        let start = self.text.floor_char_boundary(at.saturating_sub(FAR));
+        let before = self.text.get(start..at).unwrap_or("");
+        let before = before.strip_suffix('`').unwrap_or(before);
+        let before = before.trim_end_matches([' ', '\t']);
+        if language == Language::Kotlin {
+            // `override fun <T> name(`: Kotlin has no override without the word.
+            let generic = before.strip_suffix('>').and_then(|generic| {
+                let (outside, parameters) = generic.rsplit_once("fun")?;
+                let own = parameters.trim_start().starts_with('<');
+                (own && !parameters.contains(['(', '{', '='])).then_some(outside)
+            });
+            let named = || match last_word(before) {
+                (outside, "fun") => Some(outside),
+                _ => None,
+            };
+            let mut rest = generic.or_else(named).unwrap_or("");
+            loop {
+                let (shorter, word) = last_word(rest.trim_end());
+                match word {
+                    "override" => return true,
+                    "public" | "protected" | "internal" | "final" | "open" | "suspend"
+                    | "operator" | "infix" => {
+                        rest = shorter;
+                    }
+                    _ => return false,
+                }
+            }
+        }
+        let word = last_word(before).1;
+        if matches!(
+            word,
+            "return" | "new" | "else" | "throw" | "assert" | "in" | "case"
+        ) || (word.is_empty() && !before.ends_with(['>', ']']))
+        {
+            return false;
+        }
+        let mut open = 1_usize;
+        let close = inside.char_indices().take(FAR).find(|(_, c)| {
+            match c {
+                '(' => open = open.saturating_add(1),
+                ')' => open = open.saturating_sub(1),
+                _ => {}
+            }
+            open == 0
+        });
+        let behind = close.and_then(|(at, _)| inside.get(at.saturating_add(1)..));
+        let behind = behind.unwrap_or("").trim_start();
+        behind.starts_with('{') || behind.starts_with("throws")
+    }
+
     /// Whether `name`, which starts at `at`, may be a type's that this file declares.
     pub(crate) fn may_declare(&self, at: usize, name: &str) -> bool {
         let Some(language) = self.declares else {
@@ -321,7 +412,67 @@ fn glued(word: &str) -> bool {
     word.starts_with(|c: char| c.is_numeric()) && word.contains(char::is_alphabetic)
 }
 
+/// `text` without the name or number at its end, and that: empty when there is none.
+fn last_word(text: &str) -> (&str, &str) {
+    let rest = text.trim_end_matches(|c: char| c == '_' || c.is_alphanumeric());
+    (rest, text.get(rest.len()..).unwrap_or(""))
+}
+
 impl Language {
+    /// Whether what follows `before` is one of the supertypes of the type that `before` ends in the header of.
+    fn lists_supertypes(self, before: &str) -> bool {
+        let clause = |word: &str| self == Self::Java && matches!(word, "extends" | "implements");
+        let opens = before.ends_with(',')
+            || clause(last_word(before).1)
+            || (self == Self::Kotlin && before.ends_with(':'));
+        if !opens {
+            return false;
+        }
+        // Back to the word that declares the type, over what is in brackets.
+        let (mut rest, mut inside, mut listed) = (before, 0_usize, false);
+        loop {
+            let (shorter, word) = last_word(rest);
+            if !word.is_empty() {
+                rest = shorter;
+                if inside > 0 {
+                    continue;
+                }
+                listed |= clause(word);
+                match word {
+                    "class" | "interface" | "object" | "enum" | "record" | "trait" if listed => {
+                        return true;
+                    }
+                    "fun" | "val" | "var" | "where" | "import" | "return" => return false,
+                    _ => continue,
+                }
+            }
+            let mut chars = rest.chars();
+            let Some(last) = chars.next_back() else {
+                return false;
+            };
+            rest = chars.as_str();
+            match last {
+                ')' | ']' => inside = inside.saturating_add(1),
+                '>' if !rest.ends_with('-') => inside = inside.saturating_add(1),
+                '(' | '[' | '<' => {
+                    let Some(outside) = inside.checked_sub(1) else {
+                        return false;
+                    };
+                    inside = outside;
+                }
+                '{' | '}' | ';' | '=' if inside == 0 => return false,
+                // One `:` opens the list; behind a second, the first was of no header.
+                ':' if inside == 0 && self == Self::Kotlin => {
+                    if listed {
+                        return false;
+                    }
+                    listed = true;
+                }
+                _ => {}
+            }
+        }
+    }
+
     /// Whether a supertype may follow `word`.
     fn names_after(self, word: &str) -> bool {
         match self {
@@ -653,6 +804,125 @@ mod tests {
         ];
         // then
         assert_eq!(doubted.concat(), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn should_see_a_supertype_only_when_it_is_in_the_list_of_a_type_s_header() {
+        // given: each with `Base` where a supertype is, and where a use, a doubt or another type's part is
+        let kotlin = [
+            "class K : Base()",
+            "class K\n    :\n    Base()",
+            "class K<T : Any>(val a: Int = f(1)) : Runnable, Base()",
+            "class K : Out<Int>(), a.b.Base",
+            "class K(b: A) : A by b, `Base`()",
+            "interface K : Base",
+            "enum class K : Base { A }",
+            "val a = object : Base() {}",
+            "companion object : Base()",
+        ];
+        let groovy = [
+            "class K extends Base {}",
+            "class K<T extends A> extends a.b.Base {}",
+            "class K extends A implements B, Base {}",
+            "interface K extends A, Base {}",
+            "enum K implements Base { A }",
+            "trait K implements Base {}",
+        ];
+        let no_kotlin = [
+            "fun f(): Base",
+            "class K { fun f(): Base = g() }",
+            "class K { val a: Base = b }",
+            "class K(a: Base)",
+            "class K(a: Int, b: Base) : A()",
+            "class K : List<Base>",
+            "class K<T> : A where T : Base",
+            "class K : Base.Builder()",
+            "class K : `Base`.Builder()",
+            "class K : A(1, Base)",
+            "class K { init { f(1, Base) } }",
+            "enum class K { A, Base }",
+            "val a: Base",
+            "{ a: Int, b: Base -> a }",
+            "import a.Base",
+            "class Base : A()",
+            "K::class; a ?: Base",
+            "class K : A by b ?: Base",
+        ];
+        let no_groovy = [
+            "import a.Base\n\nBase a = null",
+            "class K { void f() throws A, Base {} }",
+            "class K<T extends Base> {}",
+            "class K extends Base.Builder {}",
+            "class K extends A { Base b }",
+            "class K extends A { def f(a, Base b) {} }",
+            "def a = [1, Base]",
+            "new Base() {}",
+            "class Base {}",
+        ];
+        // when
+        let seen = |reading, texts: &[&'static str], want: bool| -> Vec<&'static str> {
+            let extends = |text: &str| {
+                let at = text.rfind("Base").unwrap();
+                Header::new(reading, text).extends(at, at + 4)
+            };
+            let wrong = texts.iter().filter(|text| extends(text) != want);
+            wrong.copied().collect()
+        };
+        let wrong = [
+            seen(Reading::Kotlin, &kotlin, true),
+            seen(Reading::Kotlin, &no_kotlin, false),
+            seen(Reading::Groovy, &groovy, true),
+            seen(Reading::Groovy, &no_groovy, false),
+            // languages with no such list
+            seen(Reading::Scala, &["class K extends Base"], false),
+            seen(Reading::Jsp, &["<%@ page import=\"a.Base\" %>"], false),
+        ];
+        // then
+        assert_eq!(wrong.concat(), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn should_see_a_method_only_when_it_is_declared_with_a_body() {
+        // given
+        let cases = [
+            (Reading::Kotlin, "override fun ping() {}", true),
+            (Reading::Kotlin, "override fun ping(): Int = 1", true),
+            (Reading::Kotlin, "override suspend fun `ping`() {}", true),
+            (
+                Reading::Kotlin,
+                "public override\nfun <T : A<T>> ping(t: T) {}",
+                true,
+            ),
+            (Reading::Kotlin, "fun ping() {}", false),
+            (Reading::Kotlin, "fun <T> ping(t: T) {}", false),
+            (Reading::Kotlin, "override val a = 1; fun ping() {}", false),
+            (Reading::Kotlin, "ping()", false),
+            (Reading::Kotlin, "val a = b.ping()", false),
+            (Reading::Kotlin, "fun f() = ping()", false),
+            (Reading::Kotlin, "fun f(a: List<A>) { a > ping() }", false),
+            (Reading::Kotlin, "import a.ping", false),
+            (Reading::Groovy, "void ping() {}", true),
+            (
+                Reading::Groovy,
+                "List<A> ping(A a, f = g()) throws E {}",
+                true,
+            ),
+            (Reading::Groovy, "A[] ping()\n{}", true),
+            (Reading::Groovy, "ping()", false),
+            (Reading::Groovy, "a\nping() {}", false),
+            (Reading::Groovy, "a.ping() { b }", false),
+            (Reading::Groovy, "return ping() { b }", false),
+            (Reading::Groovy, "println ping()", false),
+            (Reading::Groovy, "abstract void ping()", false),
+            (Reading::Scala, "override def ping() {}", false),
+        ];
+        for (reading, text, want) in cases {
+            let at = text.rfind("ping").unwrap();
+            // when
+            let defines = Header::new(reading, text).defines(at, at + 4);
+            // then
+            assert_eq!(defines, want, "{reading:?} {text}");
+        }
     }
 
     #[test]

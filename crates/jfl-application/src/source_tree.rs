@@ -547,6 +547,33 @@ impl OtherSources {
         self.count_until(path, cut, |file| file.may_declare(types))
     }
 
+    /// How many of the files that can see `path` are seen to extend a type named as one of `types`
+    /// ([`OtherNames::extends_any`]) and, if `method` is given, to declare one of that name. Evidence, where [`Self::mentioning`]
+    /// counts each doubt: a file that cannot be told apart, and one that the last listing has no entry for, are none.
+    /// `None` when `cut`, read before each file, said to stop.
+    ///
+    /// Pinned by: `jfl-composition`'s
+    /// `tests/definitions/other_languages.rs::should_miss_an_implementation_only_when_a_file_is_seen_to_extend_the_type`.
+    #[must_use]
+    pub fn extending(
+        &self,
+        path: &RelPath,
+        types: &TypeNames<'_>,
+        method: Option<&str>,
+        cut: impl Fn() -> bool,
+    ) -> Option<u32> {
+        let mut files = 0_u32;
+        for file in self.seeing(path) {
+            if cut() {
+                return None;
+            }
+            let extends = file.names.extends_any(types)
+                && method.is_none_or(|method| file.names.defines(method));
+            files = files.saturating_add(u32::from(extends));
+        }
+        Some(files)
+    }
+
     /// How many of the files that can see `path` may use `target`, declared there, where no name of
     /// theirs says so: their places are not the whole answer. Such a file reads so by itself
     /// ([`Mention::May`]), or could name one of the types that `lenders` has: a type of its own may

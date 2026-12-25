@@ -1085,8 +1085,30 @@ async fn collect<S: Sources, D: Deadline>(
     }
     // Nothing found of what the view does not declare: "none" would be a guess.
     let unknown = targets.is_empty() && exact.is_empty() && possible.is_empty();
+    // Nothing found in Java, though something can extend the target: a file of another language may be seen to.
+    // Only an empty list is asked about: an agent goes on from a hit, and reads "none" as the end.
+    let extensible = targets
+        .iter()
+        .filter_map(|&hit| snapshot.decl(hit))
+        .all(|d| d.kind != DeclKind::Annotation);
+    let none = exact.is_empty() && possible.is_empty();
+    let elsewhere = if none && resolved && !roots.is_empty() && open == Open::View && extensible {
+        let types = TypeNames::new(names.iter().map(|name| (*name, false)));
+        let method = methods.first().and_then(|&hit| {
+            let f = snapshot.file(hit.file)?;
+            Some(f.summary.str(snapshot.decl(hit)?.name))
+        });
+        let others = snapshot.others();
+        // Cut short, the files have shown nothing, as above.
+        others
+            .extending(subject, &types, method, || deadline.passed())
+            .unwrap_or_default()
+    } else {
+        0
+    };
     let missed = match Missed::of(hits_missing, stale) {
         Missed::Nothing if unknown => Missed::NotDeclared,
+        Missed::Nothing if elsewhere > 0 => Missed::OtherLanguages(elsewhere),
         missed => missed,
     };
     Listed {

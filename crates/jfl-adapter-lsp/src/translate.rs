@@ -21,9 +21,9 @@ use gen_lsp_types::{
     TextDocumentContentChangeEvent, TextDocumentPositionParams, Uri,
 };
 use jfl_domain::{
-    ALLOWANCE_CUT_PROOF, ByteOffset, DEADLINE_CUT_PROOF, FileUri, LineIndex, NAMED_IN_UNINDEXABLE,
-    NOT_SEARCHED_YET, PositionEncoding, PositionError, RESULTS_CAPPED, SYMBOLS_UNADDRESSED,
-    SymbolId, UriError,
+    ALLOWANCE_CUT_PROOF, ByteOffset, DEADLINE_CUT_PROOF, FileUri, LOCAL_CLASSES_UNFOLLOWED,
+    LineIndex, NAMED_IN_UNINDEXABLE, NOT_SEARCHED_YET, PositionEncoding, PositionError,
+    RESULTS_CAPPED, SYMBOLS_UNADDRESSED, SymbolId, UriError,
 };
 use jfl_protocol::DocumentUri;
 use jfl_protocol::envelope::{
@@ -395,14 +395,15 @@ fn lacking(because: &[String], words: &[&str]) -> Vec<String> {
 }
 
 /// The `window/showMessage` params that say a `textDocument/implementation` list was cut at the most candidates a
-/// query looks at (LSP-21): hover counts references alone, so nothing else says it. As
-/// [`references_message`] otherwise.
+/// query looks at (LSP-21), or may lack a local class whose names are spelled with Unicode escapes (LSP-22): hover
+/// counts references alone, so nothing else says it. That a subtype may be in another language or generated is not
+/// said: in a repository where it may be, it may at nearly every list. As [`references_message`] otherwise.
 ///
 /// Pinned by: `translate::tests::should_say_what_symbols_and_implementations_lack_when_they_were_cut`.
 #[must_use]
 pub fn implementation_message(envelope: &WireEnvelope) -> Option<Value> {
     let because = envelope.completeness.incomplete_because();
-    let parts = lacking(because, &[RESULTS_CAPPED]);
+    let parts = lacking(because, &[RESULTS_CAPPED, LOCAL_CLASSES_UNFOLLOWED]);
     warning("textDocument/implementation", &parts)
 }
 
@@ -1664,6 +1665,8 @@ mod tests {
             IncompleteReason::ResultsCapped { limit: 100 },
             IncompleteReason::SymbolsUnaddressed { count: 2 },
             IncompleteReason::SyntaxErrors { files: 4 },
+            IncompleteReason::LocalClassesUnfollowed { files: 1 },
+            IncompleteReason::GeneratedSourcesUnknown { files: 5 },
         ]
         .map(|reason| format!("\"{reason}\""));
         let answer = |members: &str, because: &[String]| {
@@ -1697,7 +1700,8 @@ mod tests {
                         .to_owned()
                 ),
                 Some(
-                    "jfl: textDocument/implementation is not whole: results capped at 100"
+                    "jfl: textDocument/implementation is not whole: results capped at 100; it is not whole: \
+                     local classes of 1 file could not be followed (a Unicode escape)"
                         .to_owned()
                 ),
                 None

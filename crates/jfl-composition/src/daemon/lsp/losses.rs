@@ -6,7 +6,7 @@
 //! **A choice has to be made**: a new reason, a new [`NotCovered`], a new [`Missed`] or a new [`Navigation`] does not compile
 //! here until it has its row or column (no match below has a wildcard), and a served method that
 //! `initialize` offers without being a [`Navigation`] fails the test. A cell in which the client sees nothing says why
-//! that is right ([`Seen::Unsaid`]), or that it is not ([`Seen::Gap`], with the card that is to close it).
+//! that is right ([`Seen::Unsaid`]).
 //!
 //! Each cell is run, not only read: the reason goes into the daemon's own answer, through its wire
 //! form, a session of `jfl lsp` and its link, to the bytes the client reads.
@@ -37,8 +37,6 @@ enum Seen {
     Message,
     /// The answer as if it were whole, and this is why that is right.
     Unsaid(&'static str),
-    /// The answer as if it were whole, which it may not be: a known fault, and where it is recorded.
-    Gap(&'static str),
 }
 
 const HOVER: Seen = Seen::Hover;
@@ -62,7 +60,10 @@ const SEARCHED: Seen = Seen::Unsaid(
 const ELSEWHERE: Seen = Seen::Unsaid(
     "every search of such a repository has it; an empty one is not sent when one of the files may write the name",
 );
-const ESCAPED: Seen = Seen::Gap("plan §2.5, what a list still leaves unsaid: unicode escapes");
+/// Not hover's to say: it counts references of the target, and a subtype may hang on a type below it.
+const BELOW: Seen = Seen::Unsaid(
+    "LSP has no place for it; the plugin's skill says that such subtypes are in no list, and an empty list is not sent when a file seems to have one (`Missed::OtherLanguages`)",
+);
 
 /// A reason's cells: [`column`] gives each method its own.
 type Row = [Seen; 7];
@@ -137,7 +138,7 @@ rows! { reasons: IncompleteReason => Row;
     R::ImplicitUses => R::ImplicitUses,
         [NEVER, COUNTS, NEVER, HOVER, HOVER, NEVER, NEVER];
     R::GeneratedSourcesUnknown { .. } => R::GeneratedSourcesUnknown { files: 2 },
-        [NEVER, COUNTS, COUNTS, HOVER, HOVER, NEVER, NEVER];
+        [NEVER, COUNTS, BELOW, HOVER, HOVER, NEVER, NEVER];
     R::TargetDeclaredTwice => R::TargetDeclaredTwice,
         [NEVER, COUNTS, COUNTS, HOVER, HOVER, NEVER, NEVER];
     R::PossibleLeftOut { .. } => R::PossibleLeftOut { count: 2 },
@@ -145,11 +146,11 @@ rows! { reasons: IncompleteReason => Row;
     R::SyntaxErrors { .. } => R::SyntaxErrors { files: 2 },
         [STATUS, COUNTS, STATUS, HOVER, HOVER, PUSHED, ELSEWHERE];
     R::OtherLanguageSources { .. } => R::OtherLanguageSources { files: 2 },
-        [STATUS, COUNTS, COUNTS, HOVER, HOVER, NEVER, ELSEWHERE];
+        [STATUS, COUNTS, BELOW, HOVER, HOVER, NEVER, ELSEWHERE];
     R::SymbolsUnaddressed { .. } => R::SymbolsUnaddressed { count: 2 },
         [NEVER, NEVER, NEVER, HOVER, HOVER, NEVER, MESSAGE];
     R::LocalClassesUnfollowed { .. } => R::LocalClassesUnfollowed { files: 2 },
-        [NEVER, NEVER, ESCAPED, HOVER, HOVER, NEVER, NEVER];
+        [NEVER, NEVER, MESSAGE, HOVER, HOVER, NEVER, NEVER];
     R::NamedInUnindexable { .. } => R::NamedInUnindexable { files: 2 },
         [NEVER, MESSAGE, NEVER, HOVER, HOVER, NEVER, NEVER];
     R::NotSearchedYet { .. } => R::NotSearchedYet { files: 2 },
@@ -215,6 +216,7 @@ rows! { misses: Missed => [End; 2];
     Missed::Unbound(Unbound::NotIndexable) => Missed::Unbound(Unbound::NotIndexable), [End::Never, End::Never];
     Missed::Unbound(Unbound::NoResolver) => Missed::Unbound(Unbound::NoResolver), [End::Never, End::Never];
     Missed::NotDeclared => Missed::NotDeclared, [End::Never, End::Never];
+    Missed::OtherLanguages(_) => Missed::OtherLanguages(2), [End::Never, End::Never];
     Missed::Unindexed => Missed::Unindexed, [End::Again, End::Again];
     Missed::Unsearched(_) => Missed::Unsearched(2), [End::Never, End::Never];
     Missed::Unaddressed(_) => Missed::Unaddressed(2), [End::Never, End::Never];
@@ -419,7 +421,7 @@ fn should_show_the_client_each_reason_or_say_why_not_when_an_answer_is_incomplet
                 let want = match row[column] {
                     Seen::Hover => "hover",
                     Seen::Message => "message",
-                    Seen::Unsaid(why) | Seen::Gap(why) => {
+                    Seen::Unsaid(why) => {
                         assert!(!why.is_empty(), "{name}: nothing is seen of {words}");
                         "nothing"
                     }

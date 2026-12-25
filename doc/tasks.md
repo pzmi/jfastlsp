@@ -179,6 +179,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | LSP-19 | What a client sees of every reason an answer may be short (the first field test, 2026-12-23) | LSP-09, LSP-17 | standard | S |  | any |
 | LSP-20 | Replay sessions as Claude Code has them, many and busy among them (the first field test, 2026-12-23) | LSP-14, LSP-16, LSP-17, IDX-56 | standard | S |  | any |
 | LSP-21 | Say when symbols, an outline or implementations are not whole (LSP-19's table) | LSP-19 | deep | M |  | any |
+| LSP-22 | Refuse an empty list of implementations that another language's file contradicts (LSP-21's audit) | LSP-21 | standard | S |  | any |
 | LSP-06 | M1 gate suite and the blocking bench gate | BENCH-04, LSP-03, LSP-04, LSP-05, LSP-07, LSP-11, IDX-19, IDX-21, IDX-22, IDX-30, IDX-32, IDX-41, IDX-42, IDX-43 | deep | M | ⛳ | — |
 | PREC-01 | A likely definition over LSP (ADR 0045) | LSP-06 | deep | S |  | PREC-02, IDX-23 |
 | PREC-02 | The shares, measured against javac by one recipe | LSP-06 | standard | M |  | PREC-01 |
@@ -6835,6 +6836,44 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   declare is not noticed; an outline of a file that does not parse may lack declarations, which its pushed diagnostics tell.
 - **Impact:** agents no longer read a missing symbol as "it does not exist". Protocol 1.5 (`whole` on `jfl/symbols` and
   `jfl/documentSymbols`). LSP capabilities (`workspace/symbol`, `documentSymbol`, `implementation`).
+
+#### LSP-22: Refuse an empty list of implementations that another language's file contradicts
+- **Depends on:** LSP-21. **Model:** standard. **Size:** S. **Parallel with:** any.
+- **Cites:** plan §2.1, §2.5; ADR 0014, ADR 0043.
+- **Why:** an audit of what LSP-21 left. An implementations list that lacks a Kotlin or a generated subtype looks whole, and LSP-19's table said that hover tells: it does not always.
+- **Hover's `complete` is true, and the fault was in our text.** With `Sub extends Base` in Java and `class K : Sub()` in Kotlin, hover on `Base` counts one reference, `complete`. `K.kt` never writes `Base`, so no
+  reference is missing; it is the list of implementations that lacks `K`, and its envelope says so (`complete=false`). Nothing is to be fixed in the counts: the table and the skill read them as if they spoke of subtypes. So it is with generated code.
+- **Scope:**
+  1. An empty list is `RequestFailed` when a file of another language is *seen* to extend the type or one below it, and for a method to override one of its name. Protocol unchanged: `whole` asks for it, so the CLI keeps the labelled envelope.
+  2. A local class spelled with Unicode escapes is said by `window/showMessage`.
+  3. The table's two cells give the true reason; it has no `Gap` left, so that value is gone.
+  4. The skill says what no list has, what an empty search means, and what an outline leaves out.
+- **Seen, not doubted:** what withholds `complete` counts every doubt (`Header::may_name`: a function that returns the type, an import above the name, any AspectJ file). As a reason to refuse, that would be wrong most of the time. `Header::extends`
+  reads back from the name to the word that declares the type, and says yes only inside its list of supertypes. Kotlin and Groovy have such a reading, by the words outside their comments.
+- **Known limits:**
+  - a Scala, Xtend or Clojure subtype still leaves `[]`, with nothing said, as before;
+  - a Groovy property that implements a getter, and an override that is written otherwise than Kotlin's `override fun name(` or Groovy's `type name(…) {`, are not seen: `[]`, as before;
+  - a type is known by its simple name: a Kotlin class that extends another library's type of that name refuses the list wrongly. So does, for a method, an override of that name in another class of the same file.
+- **Measured** (every type and method of the corpora whose list is empty, not only the 400 that `bench-complete` samples; its samples refuse none):
+  - small: 0 of 3,061 types and 0 of 12,264 methods;
+  - medium: 6 of 13,587 types and 7 of 66,723 methods, each read against its file. Two of the 13 are wrong: `SecurityManager` and its `allowAccessTo` in `framework-docs`, which declares that interface once in Java and
+    once in Kotlin, under one full name; the Kotlin object implements the Kotlin one. The other 11 are right: five Java types that a Groovy script or a Kotlin test extends, and six methods that these override.
+  - The first rule for methods, "the file writes the name", refused 7 of small's methods, all wrong: a Kotlin test class that calls the assertions it inherits. The second, "declares a method of it", refused 11 of medium's 18 wrongly
+    (a class of the same name with its own methods, and a test class beside the subtype). Hence `override`. The figures for medium are the second rule's over everything, asked again by the last rule, which is narrower, of all that the second had refused.
+- **Stays `[]`:** a search for a name that is used here and declared elsewhere (a library's or a generated type). It is true, and the skill says how to read it; PROJ-05 and PROJ-09 will give an answer.
+- **Not refused:** a list with a hit, and an empty one that only generated code may contradict: which processors write subtypes is in no table, so every class in a file with Lombok would be refused. PROJ-09 finds the generated class.
+- **Stop rule:** if more than a quarter of small's empty lists would be refused (`just bench-complete small`), the refusal does not land.
+- **Reuse considered:** `Header`, the names of other languages' files, `Missed`, `refused`.
+- **Accept:**
+  - [x] hover's counts complete and the implementations not, for the program above: `tests/definitions/other_languages.rs::should_keep_hover_s_counts_complete_when_only_a_subtype_of_a_subtype_is_in_another_language`
+  - [x] the share of empty lists refused, on small and medium, each refusal read against its file, and how many are wrong because the type extended is another of the same name
+  - [x] an error only for an empty list that a file contradicts: `…::should_miss_an_implementation_only_when_a_file_is_seen_to_extend_the_type`, `…::should_send_the_list_when_it_has_one_implementation_or_nothing_can_extend_the_type`,
+    `views::tests::should_refuse_no_implementations_only_when_a_file_of_another_language_extends_the_type`, and over LSP `fixtures/lsp/implementation.jsonl`
+  - [x] `supertypes::tests::should_see_a_supertype_only_when_it_is_in_the_list_of_a_type_s_header`, `…::should_see_a_method_only_when_it_is_declared_with_a_body`
+  - [x] no `Gap` in the table
+  - [x] planted faults, each caught by a named test (14): every doubt counted, a list with a hit refused, the method's name not asked, a call of it taken for one, Kotlin's `override` not asked, a closed type asked
+  - [x] runs on the bench corpus: `just bench jfl-instructions small`, against 4e7276e on the same machine: `open` +0.24 %, `name_tables` +0.01 %, no other above +0.01 %; and the figures above
+- **Impact:** LSP `textDocument/implementation`: an error where `[]` was probably wrong. The names of other languages' files are read again once.
 
 #### LSP-06: ⛳ M1 gate suite and the blocking bench gate
 - **Depends on:** BENCH-04 (the workflow, its runner class and its history; found missing 2026-12-22), LSP-03, LSP-04, LSP-05, LSP-07, IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), IDX-22 (a mount inside a watched view, a known `complete=true` hole, orchestrator 2026-12-21), IDX-30 (a deleted worktree's view is never freed, orchestrator 2026-12-22), IDX-32 (the change fuzzer, orchestrator 2026-12-22), IDX-41 (a `.gitignore` that is a link, a known `complete=true` hole, IDX-39's review, 2026-12-22), IDX-42 (braces in a `.gitignore`, the same, IDX-41's review, 2026-12-22), IDX-43 (`core.ignoreCase`, the same, on macOS by default, 2026-12-22), LSP-11 (hover's unexplained `incomplete`, EVAL-13, 2026-12-22), the owner's word on ADR 0041 (LSP-10; accepted 2026-12-23). DEC-06's first half, the `referencesMode` default, is decided (2026-12-21) and no longer waits for E0, nor this card on it. **Model:** deep. **Size:** M. **Parallel with:** none.

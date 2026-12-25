@@ -7,6 +7,7 @@
 //! `should_stay_complete_…`. The other tests say which places are listed, and when a listed file is
 //! counted too.
 
+use jfl_application::queries::Missed;
 use jfl_application::{QueryCache, QueryConfig, ReferencesQuery};
 use jfl_domain::{Envelope, IncompleteReason, LineIndex, PositionEncoding, Proximity};
 
@@ -602,6 +603,138 @@ fn should_count_a_file_for_implementations_only_when_it_names_the_type_or_one_be
     let (none, one) = ((0, true), (1, false));
     assert_eq!(counts, [none, none, one, one, one, one]);
 }
+/// A type and one below it.
+const BASE: &str = "package a;\npublic class Base {\n    public void ping() {}\n}\n";
+const SUB: &str = "package a;\npublic class Sub extends Base {}\n";
+
+/// Of the declaration at `target` in [`BASE`]: how many implementations are listed, what the list is known to miss,
+/// and whether it is complete.
+fn implementations_of(world: &mut World, target: &str) -> (usize, Missed, bool) {
+    let at = u32::try_from(BASE.find(target).unwrap()).unwrap();
+    let unlimited = || super::implementations::After::new(usize::MAX);
+    let (_, _, listed) = world.lists("a/Base.java", at, unlimited);
+    let hits = listed
+        .envelope
+        .exact()
+        .len()
+        .saturating_add(listed.envelope.possible().len());
+    (hits, listed.missed, listed.envelope.complete())
+}
+
+/// The view of `files`.
+fn view_of(files: &[(&str, &str)]) -> World {
+    let mut all: Vec<_> = files
+        .iter()
+        .map(|(path, text)| ((*path).to_owned(), text.as_bytes().to_vec()))
+        .collect();
+    all.sort();
+    World::new(all)
+}
+
+#[test]
+fn should_keep_hover_s_counts_complete_when_only_a_subtype_of_a_subtype_is_in_another_language() {
+    // given: a Kotlin class below `Sub`, which never writes `Base`
+    let mut world = view_of(&[
+        ("a/Base.java", BASE),
+        ("a/Sub.java", SUB),
+        ("k/K.kt", "class K : a.Sub()"),
+    ]);
+    // when
+    let at = u32::try_from(BASE.find("Base {").unwrap()).unwrap();
+    let hover = world.hover_config("a/Base.java", at, &QueryConfig::default());
+    let below = implementations_of(&mut world, "Base {");
+    // then: every reference of `Base` is counted, and that says nothing of its implementations, which lack `K`
+    let counts = hover.references.unwrap();
+    assert_eq!(
+        (counts.exact + counts.possible, counts.complete),
+        (1, true),
+        "{:?}",
+        counts.reasons
+    );
+    assert_eq!(below, (1, Missed::Nothing, false));
+}
+
+#[test]
+fn should_miss_an_implementation_only_when_a_file_is_seen_to_extend_the_type() {
+    // given: a file of another language beside `Base`; how many implementations of it and of `ping` a file seems to have
+    let extended = "class K : a.Base() { override fun ping() {} }";
+    let cases = [
+        ("k/K.kt", extended, [1, 1]),
+        (
+            "k/K.groovy",
+            "class K extends a.Base { void ping() {} }",
+            [1, 1],
+        ),
+        // a subtype that is not seen to override the method
+        ("k/K.kt", "class K : a.Base()", [1, 0]),
+        // nor one that calls it, as a test class does the assertions it inherits
+        (
+            "k/K.kt",
+            "class K : a.Base() { fun pong() = ping() }",
+            [1, 0],
+        ),
+        // uses, and a class of the same name
+        (
+            "k/K.kt",
+            "import a.Base\nfun f(b: Base): Base = b.also { it.ping() }",
+            [0, 0],
+        ),
+        ("k/K.kt", "class Base { fun ping() {} }", [0, 0]),
+        // files that only could: they withhold `complete`, and refuse no list
+        (
+            "k/K.aj",
+            "aspect K { void f(a.Base b) { b.ping(); } }",
+            [0, 0],
+        ),
+        (
+            "k/K.scala",
+            "class K extends a.Base { override def ping() = () }",
+            [0, 0],
+        ),
+        // a build script sees no source of the view
+        ("k/build.gradle.kts", extended, [0, 0]),
+    ];
+    for (path, text, want) in cases {
+        let mut world = view_of(&[("a/Base.java", BASE), (path, text)]);
+        // when
+        let missed = ["Base {", "ping"].map(|target| implementations_of(&mut world, target));
+        // then
+        let said = want.map(|files| match files {
+            0 => (0, Missed::Nothing),
+            files => (0, Missed::OtherLanguages(files)),
+        });
+        let missed = missed.map(|(hits, missed, _)| (hits, missed));
+        assert_eq!(missed, said, "{path}: {text}");
+    }
+}
+
+#[test]
+fn should_send_the_list_when_it_has_one_implementation_or_nothing_can_extend_the_type() {
+    // given: a Java subtype beside the Kotlin one, that has the method or not; and types no class extends
+    let kotlin = "class K : a.Base() { override fun ping() {} }";
+    let sub = "class K : a.Sub() { override fun ping() {} }";
+    let mut beside = view_of(&[
+        ("a/Base.java", BASE),
+        ("a/Sub.java", SUB),
+        ("k/K.kt", kotlin),
+    ]);
+    let mut below = view_of(&[("a/Base.java", BASE), ("a/Sub.java", SUB), ("k/K.kt", sub)]);
+    let closed = ["final class", "@interface"].map(|kind| {
+        let text = format!("package a;\npublic {kind} Shut {{}}\n");
+        let mut world = view_of(&[("a/Shut.java", &text), ("k/K.kt", "class K : a.Shut()")]);
+        let at = u32::try_from(text.find("Shut").unwrap()).unwrap();
+        let unlimited = || super::implementations::After::new(usize::MAX);
+        world.lists("a/Shut.java", at, unlimited).2.missed
+    });
+    // when
+    let of_the_type = [&mut beside, &mut below].map(|w| implementations_of(w, "Base {"));
+    let of_the_method = [&mut beside, &mut below].map(|w| implementations_of(w, "ping"));
+    // then: a list with a hit is sent; the method has none in Java, and a class below `Sub` seems to
+    assert_eq!(of_the_type, [(1, Missed::Nothing, false); 2]);
+    assert_eq!(of_the_method, [(0, Missed::OtherLanguages(1), false); 2]);
+    assert_eq!(closed, [Missed::Nothing; 2]);
+}
+
 #[test]
 fn should_keep_the_reason_beside_the_places_when_a_file_gives_the_target_another_name() {
     // given: files whose uses, or another file's, are under a name of their own

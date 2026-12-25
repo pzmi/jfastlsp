@@ -687,7 +687,7 @@ impl fmt::Display for IncompleteReason {
             }
             Self::LocalClassesUnfollowed { files } => write!(
                 f,
-                "local classes of {} could not be followed (a Unicode escape)",
+                "local classes of {} {LOCAL_CLASSES_UNFOLLOWED}",
                 Counted(*files, "file")
             ),
             Self::NamedInUnindexable { files } => {
@@ -699,6 +699,10 @@ impl fmt::Display for IncompleteReason {
         }
     }
 }
+
+/// The words of [`IncompleteReason::LocalClassesUnfollowed`] after its count, known as [`NAMED_IN_UNINDEXABLE`]
+/// is (LSP-22).
+pub const LOCAL_CLASSES_UNFOLLOWED: &str = "could not be followed (a Unicode escape)";
 
 /// The words of [`IncompleteReason::NamedInUnindexable`] after its count: how a carrier that gets only the
 /// reason's text knows it (LSP-09).

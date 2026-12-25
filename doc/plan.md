@@ -381,7 +381,8 @@ labelled interface); it maps the envelope onto plain LSP 3.17:
   `ServerCancelled` (-32802) with how many files are left and "ask again". A file that changed while the
   list was made is waited for the same way. Where asking again would not help it says so at once and to
   search the text (`RequestFailed`, -32803): the file asked about cannot be indexed (not UTF-8), the type
-  whose implementations are asked is not declared in the indexed sources and none is found by its name, or, with every file indexed, the
+  whose implementations are asked is not declared in the indexed sources and none is found by its name, none is found in Java
+  and a Kotlin or Groovy file is seen to extend the type or one below it (LSP-22), or, with every file indexed, the
   hits' files could not be read within the 2 s deadline. Proofs that ran out of time refuse nothing: their
   hits are `possible`. A list waits without holding up the session's other requests, each of which waits for
   one list at most, also on a settled view; when the client leaves, the lists that wait are given up. A daemon
@@ -394,9 +395,12 @@ labelled interface); it maps the envelope onto plain LSP 3.17:
   `possible` that a later list has as `exact`; a use in a file that cannot be indexed (not UTF-8, too large)
   is missing, which the CLI's reasons and `window/showMessage` say, and hover shows only as a view that stays partly
   indexed; an
-  import or a local class spelled with Unicode escapes may be missing; implementations of a type declared outside the
+  import spelled with Unicode escapes may be missing, and a local class so spelled, which `window/showMessage` says; implementations of a type declared outside the
   indexed sources are found by its name, not through another such type. Reasons true of nearly every answer (other languages, implicit uses,
-  generated sources) are hover's alone. A list shorter than hover's counts is not whole (the
+  generated sources) are hover's alone. Hover does not have them for implementations: it counts references, and a Kotlin class below a
+  Java subtype never writes the target's name, so the counts are rightly `complete` where a list of implementations is not. A list that is sent may
+  lack such a subtype, or a generated one, and a search with hits another declaration: LSP cannot say so, the plugin's skill does, and
+  the CLI's envelope carries `complete` and its reasons (LSP-22). A list shorter than hover's counts is not whole (the
   plugin's skill says so). A list of implementations cut at the same 20,000 is said by `window/showMessage`, since hover does not count them.
 - **A symbol search and an outline are not sent as `[]` for want of looking** (LSP-21): an agent reads that as "there is none". They use
   the list's two errors, with the same waiting:

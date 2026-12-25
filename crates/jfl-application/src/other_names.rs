@@ -38,7 +38,7 @@ use crate::supertypes::Header;
 use crate::syntax_indexer::{MAX_SOURCE_BYTES, strip_bom};
 
 /// The version of what [`read_names`] makes of the same bytes, an input of [`names_key`].
-const NAMES_VERSION: u32 = 9;
+const NAMES_VERSION: u32 = 10;
 
 /// The bit of a name's count that says one of its places gives it another name ([`Renames`]).
 const RENAMED: u32 = 1 << 31;
@@ -53,6 +53,16 @@ const DECLARED: u32 = 1 << 29;
 
 /// The bit that says one of its places may be outside the file's comments, told in Kotlin alone ([`comments`]).
 const IN_CODE: u32 = 1 << 28;
+
+/// The bit that says one of its places is seen to be a supertype's ([`Header::extends`]), and in no comment.
+const EXTENDED: u32 = 1 << 27;
+
+/// The bit that says one of its places is seen to be the name of a method with a body ([`Header::defines`]), and in no
+/// comment.
+const DEFINED: u32 = 1 << 26;
+
+/// What of a name's count is no part of the number.
+const BITS: u32 = RENAMED | HEADER | DECLARED | IN_CODE | EXTENDED | DEFINED;
 
 /// Whether a file could name a target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -103,7 +113,7 @@ pub struct OtherNames {
     text: Box<str>,
     /// Where each name ends in `text`.
     ends: Box<[u32]>,
-    /// How many places hold each name, with [`RENAMED`], [`HEADER`], [`DECLARED`] and [`IN_CODE`].
+    /// How many places hold each name, with [`RENAMED`], [`HEADER`], [`DECLARED`], [`IN_CODE`], [`EXTENDED`] and [`DEFINED`].
     counts: Box<[u32]>,
     /// Whether the file may name its class where the name is not told ([`class_names`]).
     any_class: bool,
@@ -602,6 +612,13 @@ pub fn read_names(reading: Reading, bytes: &[u8]) -> OtherNames {
         }
         if !commented(at) {
             bits |= IN_CODE;
+            let end = at.saturating_add(name.len());
+            if header.extends(at, end) && !in_groovy_s(at) {
+                bits |= EXTENDED;
+            }
+            if header.defines(at, end) && !in_groovy_s(at) {
+                bits |= DEFINED;
+            }
         }
         names.push((name, bits));
     });
@@ -1389,9 +1406,7 @@ impl OtherNames {
         self.found(&Forms::of(self.reading, target))
             .into_iter()
             .filter_map(|at| self.counts.get(at))
-            .fold(0, |sum, count| {
-                sum.saturating_add(count & !(RENAMED | HEADER | DECLARED | IN_CODE))
-            })
+            .fold(0, |sum, count| sum.saturating_add(count & !BITS))
     }
 
     /// Whether the file could name `target`.
@@ -1482,6 +1497,26 @@ impl OtherNames {
                 self.name(at) == Some(name) && in_header(at)
             }
         })
+    }
+
+    /// Whether the file is seen to extend a type named as one of `types` ([`Header::extends`]): evidence, where
+    /// [`Self::mention_any`] says that it could. So no doubt counts here, nor a language whose headers are not read.
+    ///
+    /// Pinned by: `other_names::tests::should_see_a_type_extended_only_when_its_name_is_where_a_supertype_is`.
+    #[must_use]
+    pub fn extends_any(&self, types: &TypeNames<'_>) -> bool {
+        self.words_with(EXTENDED)
+            .any(|name| types.has(name, self.reading))
+    }
+
+    /// Whether the file is seen to declare a method `name` with a body ([`Header::defines`]), whatever its parameters.
+    ///
+    /// Pinned by: `other_names::tests::should_see_a_method_defined_only_when_its_body_is_in_no_comment`.
+    #[must_use]
+    pub fn defines(&self, name: &str) -> bool {
+        let at = self.first_not(|n| order(n, name).is_lt());
+        let bits = self.counts.get(at).copied().unwrap_or_default();
+        self.name(at) == Some(name) && bits & DEFINED != 0
     }
 
     /// Whether the file is seen to declare the top-level type `name` of `package`, `by_file` when its own name makes one of
@@ -1859,6 +1894,62 @@ mod tests {
         // then
         assert_eq!(bits >> 28, 0b1111);
         assert_eq!(places, 3);
+    }
+
+    #[test]
+    fn should_see_a_type_extended_only_when_its_name_is_where_a_supertype_is() {
+        // given: the name where a supertype is, and where none is; and languages that do not tell the two apart
+        let cases = [
+            (Reading::Kotlin, "class K : a.Dim()", true),
+            (Reading::Kotlin, "val d = object : Dim {}", true),
+            (Reading::Groovy, "class K implements Runnable, Dim {}", true),
+            (
+                Reading::Kotlin,
+                "import a.Dim\nfun f(d: Dim) = Dim()",
+                false,
+            ),
+            (Reading::Kotlin, "class Dim", false),
+            (Reading::Groovy, "import a.Dim\nDim d = null", false),
+            (Reading::Kotlin, "// class K : Dim()\nclass K", false),
+            (
+                Reading::Groovy,
+                "/* class K extends Dim */ class K {}",
+                false,
+            ),
+            // another name for a type makes every name doubtful, which is no evidence
+            (Reading::Kotlin, "typealias T = A\nfun f(d: Dim) = d", false),
+            (Reading::Kotlin, "class K : Other()", false),
+            (Reading::Scala, "class K extends Dim", false),
+            (Reading::Jsp, "<%@ page import=\"a.Dim\" %>", false),
+            (Reading::AspectJ, "aspect A extends Dim {}", false),
+        ];
+        let types = TypeNames::new([("Dim", false), ("Sub", false)]);
+        for (reading, text, want) in cases {
+            // when
+            let extends = names(reading, text).extends_any(&types);
+            // then
+            assert_eq!(extends, want, "{reading:?} {text}");
+        }
+    }
+
+    #[test]
+    fn should_see_a_method_defined_only_when_its_body_is_in_no_comment() {
+        // given: a method with a body, a call, and a body in a comment
+        let cases = [
+            (Reading::Kotlin, "class K { override fun dim() {} }", true),
+            (Reading::Groovy, "class K { void dim() {} }", true),
+            (Reading::Kotlin, "fun f() = dim()", false),
+            (Reading::Kotlin, "// override fun dim() {}\nclass K", false),
+            (Reading::Groovy, "/* void dim() {} */ class K {}", false),
+            (Reading::Groovy, "class K { void other() {} }", false),
+            (Reading::Scala, "def dim() {}", false),
+        ];
+        for (reading, text, want) in cases {
+            // when
+            let defines = names(reading, text).defines("dim");
+            // then
+            assert_eq!(defines, want, "{reading:?} {text}");
+        }
     }
 
     #[test]
