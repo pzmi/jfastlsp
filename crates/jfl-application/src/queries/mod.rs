@@ -1439,7 +1439,7 @@ mod tests {
                 file: Digest::from_bytes([0; 32]),
                 grammar: "g",
                 grammar_version: "1",
-                summariser_version: 1,
+                summariser_version: jfl_domain::RaisedBy::card("T-1"),
             },
             Zero,
         );

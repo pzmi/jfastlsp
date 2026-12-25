@@ -5,7 +5,7 @@
 //!
 //! ```text
 //! 0..4    magic "JFLS"
-//! 4..8    format version, u32 little-endian
+//! 4..8    format version, the code of its card ([`RaisedBy::code`]), u32 little-endian
 //! 8..40   the SyntaxKey the entry is stored under
 //! 40..44  head length, u32 little-endian
 //! 44..48  reference sites' length, u32 little-endian
@@ -33,14 +33,15 @@
 use jfl_application::{Declarations, DeclarationsError};
 use jfl_domain::{
     Arity, ByteOffset, ByteRange, DeclId, DeclKind, Declaration, FileSummary, Import, Language,
-    ListRef, LocalType, Modifiers, RefShape, ReferenceSite, Span, StrId, SummaryError,
+    ListRef, LocalType, Modifiers, RaisedBy, RefShape, ReferenceSite, Span, StrId, SummaryError,
     SummaryParts, SyntaxKey,
 };
 use serde::{Deserialize, Serialize};
 
-/// The format version written in every header. Bumped whenever the same summary would encode
-/// differently or an old reader would misread a new entry; an entry of another version is a miss.
-pub const FORMAT_VERSION: u32 = 4;
+/// The card that last changed the format: raised whenever the same summary would encode
+/// differently or an old reader would misread a new entry. The store's marker holds it whole and every header its
+/// code; an entry of another version is a miss.
+pub const FORMAT_VERSION: RaisedBy = RaisedBy::card("IDX-53");
 
 /// The header's magic bytes.
 pub const MAGIC: [u8; 4] = *b"JFLS";
@@ -69,7 +70,7 @@ pub enum Corrupt {
     #[error("entry has no store magic")]
     Magic,
     /// Another format version (fnd §6: discarded, never migrated).
-    #[error("entry is of format version {0}")]
+    #[error("entry is of another format version (code {0:08x})")]
     Version(u32),
     /// Stored under another key.
     #[error("entry belongs to another key")]
@@ -304,7 +305,7 @@ pub fn seal(key: &SyntaxKey, head: &[u8], references: &[u8]) -> Result<Vec<u8>, 
             .saturating_add(references.len()),
     );
     entry.extend_from_slice(&MAGIC);
-    entry.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
+    entry.extend_from_slice(&FORMAT_VERSION.code().to_le_bytes());
     entry.extend_from_slice(key.digest().as_bytes());
     entry.extend_from_slice(&head_len.to_le_bytes());
     entry.extend_from_slice(&refs_len.to_le_bytes());
@@ -325,7 +326,7 @@ fn sections<'e>(key: &SyntaxKey, entry: &'e [u8]) -> Result<(&'e [u8], &'e [u8])
         return Err(Corrupt::Magic);
     }
     let version = le_u32(header, 4);
-    if version != FORMAT_VERSION {
+    if version != FORMAT_VERSION.code() {
         return Err(Corrupt::Version(version));
     }
     if header.get(8..40) != Some(&key.digest().as_bytes()[..]) {
@@ -559,7 +560,7 @@ mod tests {
         // given
         let entry = encode(&key(1), &summary()).unwrap();
         let mut version = entry.clone();
-        version[4] = 1;
+        version[4..8].copy_from_slice(&1_u32.to_le_bytes());
         let mut flipped = entry.clone();
         if let Some(last) = flipped.last_mut() {
             *last ^= 1;

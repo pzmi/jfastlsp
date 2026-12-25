@@ -29,7 +29,7 @@
 use core::future::Future;
 use std::sync::Arc;
 
-use jfl_domain::{ByteRange, FileSummary, Language, SummaryError};
+use jfl_domain::{ByteRange, FileSummary, Language, RaisedBy, SummaryError};
 
 use crate::queries::FileText;
 use crate::scope_facts::SiteSyntax;
@@ -141,9 +141,8 @@ pub trait SyntaxIndexer: Send + Sync + 'static {
     /// The grammar, for the `SyntaxKey`.
     fn grammar(&self) -> GrammarId;
 
-    /// The summariser's format version, for the `SyntaxKey`: bumped whenever the same bytes would
-    /// summarise differently.
-    fn summariser_version(&self) -> u32;
+    /// The card that last changed how the same bytes are summarised, for the `SyntaxKey`.
+    fn summariser_version(&self) -> RaisedBy;
 
     /// Indexes `bytes`, a whole file as read from disk (a leading byte-order mark included).
     ///
@@ -191,13 +190,13 @@ pub trait SyntaxIndexer: Send + Sync + 'static {
 }
 
 /// What a [`SyntaxKey`](jfl_domain::SyntaxKey) reads of a language's indexer: its grammar and its
-/// summariser's format version.
+/// summariser's version.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct KeyInputs {
     /// [`SyntaxIndexer::grammar`].
     pub grammar: GrammarId,
     /// [`SyntaxIndexer::summariser_version`].
-    pub summariser_version: u32,
+    pub summariser_version: RaisedBy,
 }
 
 /// The indexers of every wired language, as the view service and the queries reach them: each
@@ -410,8 +409,8 @@ mod tests {
             }
         }
 
-        fn summariser_version(&self) -> u32 {
-            7
+        fn summariser_version(&self) -> RaisedBy {
+            RaisedBy::card("T-7")
         }
 
         fn index(
@@ -464,7 +463,7 @@ mod tests {
             inputs,
             Some(KeyInputs {
                 grammar: set.grammar(),
-                summariser_version: 7,
+                summariser_version: RaisedBy::card("T-7"),
             })
         );
         assert_eq!(indexed.map(|i| i.summary.language()), Ok(Language::Java));

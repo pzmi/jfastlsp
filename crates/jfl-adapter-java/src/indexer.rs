@@ -10,17 +10,15 @@ use jfl_application::scope_facts::SiteSyntax;
 use jfl_application::scope_facts::java::JavaSiteSyntax;
 use jfl_application::syntax_indexer::{GrammarId, Indexed, SyntaxIndexError, SyntaxIndexer};
 use jfl_application::{BlockingPool, FileText};
-use jfl_domain::ByteRange;
-use jfl_domain::Language;
+use jfl_domain::{ByteRange, Language, RaisedBy};
 
 use crate::extract::{self, Work, Worker};
 use crate::grammar::Grammar;
 use crate::scopes;
 use crate::trees::{TREE_CACHE_BYTES, TREE_CACHE_FILES, Trees};
 
-/// The summariser's format version (a `SyntaxKey` input): bumped whenever the same bytes would
-/// summarise differently.
-pub const SUMMARISER_VERSION: u32 = 3;
+/// The card that last changed how the same bytes are summarised (a `SyntaxKey` input).
+pub const SUMMARISER_VERSION: RaisedBy = RaisedBy::card("IDX-52");
 
 thread_local! {
     /// This thread's parser. A parser holds a few kilobytes of tables and its parse stack; making
@@ -155,7 +153,7 @@ impl<P: BlockingPool> SyntaxIndexer for JavaIndexer<P> {
         self.grammar.id()
     }
 
-    fn summariser_version(&self) -> u32 {
+    fn summariser_version(&self) -> RaisedBy {
         SUMMARISER_VERSION
     }
 

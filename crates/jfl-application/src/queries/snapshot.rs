@@ -1266,7 +1266,7 @@ mod tests {
                 file: Digest::from_bytes([0; 32]),
                 grammar: "g",
                 grammar_version: "1",
-                summariser_version: 1,
+                summariser_version: jfl_domain::RaisedBy::card("T-1"),
             },
             Zero,
         );
@@ -1412,7 +1412,7 @@ mod tests {
                 file: Digest::from_bytes(digest),
                 grammar: "g",
                 grammar_version: "1",
-                summariser_version: 1,
+                summariser_version: jfl_domain::RaisedBy::card("T-1"),
             },
             Fnv(0xcbf2_9ce4_8422_2325),
         );
@@ -1706,7 +1706,7 @@ mod tests {
                     file: Digest::from_bytes(digest),
                     grammar: "g",
                     grammar_version: "1",
-                    summariser_version: 1,
+                    summariser_version: jfl_domain::RaisedBy::card("T-1"),
                 },
                 Fnv(0xcbf2_9ce4_8422_2325),
             ),

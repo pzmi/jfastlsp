@@ -29,7 +29,9 @@ use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::ops::Range;
 
-use jfl_domain::{ByteOffset, ByteRange, DeclKind, Digest, KeyHasher, SyntaxInputs, SyntaxKey};
+use jfl_domain::{
+    ByteOffset, ByteRange, DeclKind, Digest, KeyHasher, RaisedBy, SyntaxInputs, SyntaxKey,
+};
 
 use crate::groovy_comments;
 use crate::kotlin_comments::comments;
@@ -37,8 +39,8 @@ use crate::languages::Reading;
 use crate::supertypes::Header;
 use crate::syntax_indexer::{MAX_SOURCE_BYTES, strip_bom};
 
-/// The version of what [`read_names`] makes of the same bytes, an input of [`names_key`].
-const NAMES_VERSION: u32 = 10;
+/// The card that last changed what [`read_names`] makes of the same bytes, an input of [`names_key`].
+const NAMES_VERSION: RaisedBy = RaisedBy::card("LSP-22");
 
 /// The bit of a name's count that says one of its places gives it another name ([`Renames`]).
 const RENAMED: u32 = 1 << 31;

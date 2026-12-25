@@ -218,7 +218,7 @@ mod tests {
             file: Blake3::digest(b"class A {}"),
             grammar: "tree-sitter-java-orchard",
             grammar_version: "0.5.25",
-            summariser_version: 1,
+            summariser_version: jfl_domain::RaisedBy::card("T-1"),
         };
         // when
         let key = SyntaxKey::derive(&inputs, Blake3::new());

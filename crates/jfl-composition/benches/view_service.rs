@@ -606,7 +606,7 @@ fn synthetic_key(n: usize) -> SyntaxKey {
             file: Blake3::digest(&n.to_le_bytes()),
             grammar: "bench",
             grammar_version: "0",
-            summariser_version: 0,
+            summariser_version: jfl_domain::RaisedBy::card("T-0"),
         },
         Blake3::new(),
     )

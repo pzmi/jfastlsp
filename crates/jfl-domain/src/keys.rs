@@ -34,6 +34,12 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use crate::digest::{Digest, Encoder, KeyHasher};
+use crate::raised::RaisedBy;
+
+/// How each key's inputs are encoded: the card that last changed it.
+const SYNTAX_KEY: RaisedBy = RaisedBy::card("FND-21");
+const ENVIRONMENT_KEY: RaisedBy = RaisedBy::card("FND-21");
+const SEMANTIC_KEY: RaisedBy = RaisedBy::card("FND-21");
 
 macro_rules! key {
     ($(#[$doc:meta])* $name:ident) => {
@@ -93,18 +99,18 @@ pub struct SyntaxInputs<'a> {
     pub grammar: &'a str,
     /// The grammar crate's exact version.
     pub grammar_version: &'a str,
-    /// The summariser's own format version: bumped whenever extraction changes its output.
-    pub summariser_version: u32,
+    /// The card that last changed what the summariser makes of the same bytes: raised whenever extraction changes its output.
+    pub summariser_version: RaisedBy,
 }
 
 impl SyntaxKey {
     /// The key of `inputs`.
     pub fn derive<H: KeyHasher>(inputs: &SyntaxInputs<'_>, hasher: H) -> Self {
-        let mut encoder = Encoder::new(hasher, "jfl.syntax-key.v1");
+        let mut encoder = Encoder::new(hasher, "jfl.syntax-key", SYNTAX_KEY);
         encoder.digest(&inputs.file);
         encoder.str(inputs.grammar);
         encoder.str(inputs.grammar_version);
-        encoder.u32(inputs.summariser_version);
+        encoder.str(inputs.summariser_version.as_str());
         Self(encoder.finish())
     }
 }
@@ -144,7 +150,7 @@ pub struct EnvironmentInputs<'a> {
 impl EnvironmentKey {
     /// The key of `inputs`.
     pub fn derive<H: KeyHasher>(inputs: &EnvironmentInputs<'_>, hasher: H) -> Self {
-        let mut encoder = Encoder::new(hasher, "jfl.environment-key.v1");
+        let mut encoder = Encoder::new(hasher, "jfl.environment-key", ENVIRONMENT_KEY);
         for digests in [inputs.classpath, inputs.module_path] {
             encoder.len(digests.len());
             for digest in digests {
@@ -192,7 +198,7 @@ impl SemanticKey {
         let mut reads = reads.to_vec();
         reads.sort_unstable();
         reads.dedup();
-        let mut encoder = Encoder::new(hasher, "jfl.semantic-key.v1");
+        let mut encoder = Encoder::new(hasher, "jfl.semantic-key", SEMANTIC_KEY);
         encoder.digest(&syntax.0);
         encoder.digest(&environment.0);
         encoder.len(reads.len());
@@ -241,7 +247,7 @@ mod tests {
             file: digest(1),
             grammar: "tree-sitter-java-orchard",
             grammar_version: "0.5.2",
-            summariser_version: 1,
+            summariser_version: RaisedBy::card("T-1"),
         };
         let syntaxes = [
             base,
@@ -258,7 +264,7 @@ mod tests {
                 ..base
             },
             SyntaxInputs {
-                summariser_version: 2,
+                summariser_version: RaisedBy::card("T-2"),
                 ..base
             },
         ];
@@ -389,13 +395,13 @@ mod tests {
     #[test]
     fn should_never_collide_when_two_kinds_of_key_share_inputs() {
         // given
-        // inputs that are all zeros and empty strings
+        // inputs that are all zeros and empty strings, but for the version
         // when
         let empty_syntax = syntax(&SyntaxInputs {
             file: digest(0),
             grammar: "",
             grammar_version: "",
-            summariser_version: 0,
+            summariser_version: RaisedBy::card("T-0"),
         });
         let empty_semantic = SemanticKey::derive(
             &SyntaxKey::from_digest(digest(0)),

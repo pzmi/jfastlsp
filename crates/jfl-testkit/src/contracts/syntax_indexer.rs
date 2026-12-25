@@ -278,8 +278,8 @@ mod tests {
             ORCHARD
         }
 
-        fn summariser_version(&self) -> u32 {
-            1
+        fn summariser_version(&self) -> jfl_domain::RaisedBy {
+            jfl_domain::RaisedBy::card("T-1")
         }
 
         fn index(

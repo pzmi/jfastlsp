@@ -87,7 +87,7 @@ fn should_miss_when_an_entry_is_flipped_misplaced_or_of_another_version() {
     let mut flipped = whole.clone();
     flipped[whole.len() / 2] ^= 0x10;
     let mut version = whole.clone();
-    version[4] = 0;
+    version[4] ^= 1;
     let mut grown = whole.clone();
     grown.push(0);
     let cases = [(2, flipped), (3, version), (4, whole), (5, grown)];

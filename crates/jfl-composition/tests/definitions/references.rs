@@ -362,7 +362,7 @@ impl SyntaxIndexer for Ignoring {
         self.inner.grammar()
     }
 
-    fn summariser_version(&self) -> u32 {
+    fn summariser_version(&self) -> jfl_domain::RaisedBy {
         self.inner.summariser_version()
     }
 

@@ -50,6 +50,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | FND-18 | Two test races on main: a spawn doomed by a stopping daemon's lock, a publication read early | FND-17 | standard | M |  | IDX-09e |
 | FND-19 | The endpoint contract hangs on macOS | IDX-12b | standard | M |  | — |
 | FND-20 | The architecture tests refuse a tree they were not built from (IDX-53's review) | FND-08 | standard | S |  | any |
+| FND-21 | A version of what is kept is a card's id, never a number (LSP-22's rebase) | IDX-08 | standard | S |  | any |
 | XT-01 | Scaffold `tools/xtask` and port the gate composition | FND-08, FND-09 | deep | M |  | FND-10, EVAL lane |
 | XT-02 | Tool pins: `tools/versions.toml`, `cargo xtask doctor`, `install-tools` | XT-01 | standard | M |  | EVAL lane |
 | XT-03 | Security and workflow stages into xtask | XT-02 | standard | M |  | EVAL lane |
@@ -980,6 +981,36 @@ foundation piece by piece (ADR 0035).
   - [x] a right run is never refused: a fresh worktree in a used target directory, as `land.sh` makes one, builds its own and passes; `just` starts
     everything in its justfile's checkout, `ci-parity` and the jobs of `bench.yml` with it
 - **Impact:** the gate and the benches, where worktrees share a target directory.
+
+#### FND-21: A version of what is kept is a card's id, never a number
+- **Depends on:** IDX-08. **Model:** standard. **Size:** S. **Parallel with:** any (it touches every file that has such a version).
+- **Cites:** fnd §6; plan §5.4, §6.6; ADR 0002.
+- **Why:** LSP-22 and IDX-62 both raised `NAMES_VERSION` from 8 to 9. The two lines were the same, so git merged them, and two readings would have shared one key: a daemon would have
+  taken the names that the other build had read, with a wrong `complete=true` as the worst of it. It was seen by eye.
+- **What is of that kind** (whatever a key or a kept file reads):
+  - in the `SyntaxKey`: `NAMES_VERSION`, `SUMMARISER_VERSION`, and the encoding of the key itself. The names of the readings (`Reading::key_name`) are words, and conflict by themselves;
+  - in the other keys: the encodings of `EnvironmentKey`, `SemanticKey` and the declaration API's digest (none is stored yet);
+  - the summary store's `FORMAT_VERSION`;
+  - contracts, not keys, with the same fault: `PROTOCOL_VERSION` and `SCHEMA_VERSION`.
+- **Not of that kind:** `ORCHARD_VERSION` (`Cargo.lock` decides it, and one number is one grammar); the processor table (read when a question is asked, kept nowhere); versions of other programs' formats
+  (hyperfine's, Harbor's). Left as they are: the report schemas of `jfl-eval` and `jfl-bench`, which are 1, share no store, and are read by one program at a time.
+- **Decided:** the version *is* the id: `RaisedBy::card("LSP-22")`. The inputs of a key have that type, so a new reader cannot be written with a number, and an id of another shape does not compile. No check of
+  the gate is needed, and no pin moves. The two contracts are compared as numbers and stay so; each has a history in its documentation, a line per raise with its card, and a test holds that the last line is the version.
+- **Tried in git 2.43**, each as merge, rebase and cherry-pick, in both orders, with another file changed beside it: a number raised by both is silent in all six; the id conflicts in all six, and so does the history's line.
+  `land.sh` cherry-picks and refuses every conflict but `Cargo.lock` and the ADR index.
+- **Considered:**
+  - the number with the card in a comment on its line: conflicts as well, but a raise that leaves the comment is silent in all six, and no test of one tree can see it. It also needs a rule that knows which constants to look for;
+  - a digest of the reader's source in the key: no raise to forget. But somebody lists the modules it calls, a missing one is as silent as today, and a reworded comment reads every file again.
+- **Not covered:** a change of a reader with no raise at all; a new kind of kept file whose author gives it a number (fnd §6 says not to; review reads it).
+- **Reuse considered:** the standard library only; no new dependency.
+- **Accept:**
+  - [x] `raised::tests::should_take_an_id_only_when_it_has_the_shape_of_a_card_s`, `…::should_give_another_code_when_the_id_is_another`
+  - [x] the keys differ when only the id does: `keys::tests::should_change_each_key_when_any_of_its_inputs_changes`
+  - [x] a number in place of an id, and an id of another shape, do not compile (by hand: E0308 and E0080)
+  - [x] a protocol or schema version raised without its line fails: `version::tests::should_end_in_this_version_and_its_card_when_a_history_is_read` (planted)
+  - [x] runs on the bench corpus, against 24a3b02 on one machine: `just bench jfl-instructions small`: `index` +0.00 %, `open` +0.01 %, `walk` +0.02 %, `name_tables` -0.18 %, and the four requests 0.9 to 3.3 % fewer
+    (nothing they run was changed on purpose; the other keys are the likely cause, not looked into). `just bench-store small`: entries of the same size, all 1,813 read back equal; its times differ by more than one run can tell
+- **Impact:** every daemon indexes its worktrees once more: all keys and the store's marker change. No protocol change.
 
 ### Lane XT: port mayfly's `xtask`, piece by piece
 

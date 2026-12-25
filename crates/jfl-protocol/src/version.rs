@@ -42,6 +42,9 @@ pub struct Version {
 ///   drops both and reads such a hit as plain `exact`; `complete` does not rest on them.
 /// - 1.7 (IDX-52): `not_covered` ([`NOT_COVERED_SINCE`]).
 ///
+/// A raise adds its line, with its card: two branches that take one number then conflict there, where the number alone
+/// would merge (FND-21). Pinned by: `version::tests::should_end_in_this_version_and_its_card_when_a_history_is_read`.
+///
 /// Pinned by: `tests/compat.rs::should_decode_the_messages_of_protocol_1_0_when_this_build_speaks_a_newer_minor`.
 pub const PROTOCOL_VERSION: Version = Version { major: 1, minor: 7 };
 
@@ -52,8 +55,11 @@ pub const NOT_COVERED_SINCE: Version = Version { major: 1, minor: 7 };
 
 /// The `schema_version` of every result a carrier prints (`--json`, plan §2.4): the envelope,
 /// hover, symbols, diagnostics, status and sync. A reason's words (`why`, `incomplete_because`)
-/// are text, not schema: rewording one moves its goldens and leaves this version alone. Members
-/// added before the first carrier prints a result (the CLI, M2) are part of 1.0.
+/// are text, not schema: rewording one moves its goldens and leaves this version alone.
+///
+/// - 1.0 (IDX-03): and the members added before the first carrier prints a result (the CLI, M2).
+///
+/// A raise adds its line, as [`PROTOCOL_VERSION`]'s does.
 pub const SCHEMA_VERSION: Version = Version { major: 1, minor: 0 };
 
 /// A peer's version whose major is not ours.
@@ -89,6 +95,40 @@ impl fmt::Display for Version {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloc::format;
+    use alloc::vec::Vec;
+
+    #[test]
+    fn should_end_in_this_version_and_its_card_when_a_history_is_read() {
+        // given: the documentation of each constant that numbers a contract
+        let source = include_str!("version.rs");
+        for (name, now) in [
+            ("PROTOCOL_VERSION", PROTOCOL_VERSION),
+            ("SCHEMA_VERSION", SCHEMA_VERSION),
+        ] {
+            let (before, _) = source.split_once(&format!("\npub const {name}: ")).unwrap();
+            let (_, documentation) = before.rsplit_once("\n\n").unwrap();
+            // when: `- 1.7 (IDX-52): …`
+            let history: Vec<(Version, &str)> = documentation
+                .lines()
+                .filter_map(|line| line.strip_prefix("/// - ")?.split_once(' '))
+                .filter_map(|(version, rest)| {
+                    let (major, minor) = version.trim_end_matches(':').split_once('.')?;
+                    let version = Version {
+                        major: major.parse().ok()?,
+                        minor: minor.parse().ok()?,
+                    };
+                    Some((version, rest))
+                })
+                .collect();
+            // then
+            let (last, rest) = history.last().unwrap();
+            let card = rest.strip_prefix('(').and_then(|rest| rest.split_once(')'));
+            assert_eq!(*last, now, "{name} was raised without a line for it");
+            assert!(card.is_some_and(|(id, _)| id.contains('-')), "{rest}");
+            assert!(history.is_sorted_by(|a, b| a.0 < b.0), "{history:?}");
+        }
+    }
 
     #[test]
     fn should_accept_any_minor_when_the_major_matches() {

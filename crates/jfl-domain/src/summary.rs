@@ -42,8 +42,12 @@ use core::mem::size_of;
 
 use crate::digest::{Digest, Encoder, KeyHasher};
 use crate::language::Language;
+use crate::raised::RaisedBy;
 use crate::symbol::{DeclKind, MemberId, SymbolError, SymbolId};
 use crate::text::{ByteOffset, ByteRange};
+
+/// How a declaration's API is encoded for its digest: the card that last changed it.
+const DECLARATION_API: RaisedBy = RaisedBy::card("FND-21");
 
 /// A string of a summary: an index into [`SummaryParts::strings`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -907,7 +911,7 @@ impl FileSummary {
     /// an unknown id. Ranges, Javadoc and bodies are not read.
     pub fn api_digest<H: KeyHasher>(&self, id: DeclId, hasher: H) -> Option<Digest> {
         let chain = self.chain(id)?;
-        let mut encoder = Encoder::new(hasher, "jfl.declaration-api.v2");
+        let mut encoder = Encoder::new(hasher, "jfl.declaration-api", DECLARATION_API);
         encoder.str(self.package().unwrap_or(""));
         // Sorted: the order of imports changes no meaning, so it changes no key.
         let mut imports: Vec<(&str, u32)> = self

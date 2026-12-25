@@ -750,7 +750,7 @@ daemon are the closest published shapes (§16).
 
 | Key | Derived from | Shares |
 |---|---|---|
-| `SyntaxKey` | file bytes digest, grammar version, summariser version | a file's syntax summary across every worktree and commit |
+| `SyntaxKey` | file bytes digest, grammar version, summariser version (the card that last raised it, FND-21) | a file's syntax summary across every worktree and commit |
 | `EnvironmentKey` | the ordered classpath and module path (each entry by content digest), JDK identity (vendor, version, `release` file digest), `--release`, semantic compiler flags, annotation-processor path and options | `javac` workers, library indexes, semantic results |
 | `SemanticKey` | the file's `SyntaxKey`, the `EnvironmentKey`, and the digest of every declaration summary its resolution read | a file's resolution results, only within one `EnvironmentKey` |
 

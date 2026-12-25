@@ -190,7 +190,7 @@ fn tables(resolver: &dyn NameResolver) -> Result<Snapshot, String> {
                 file: Digest::from_bytes([i; 32]),
                 grammar: "contract",
                 grammar_version: "1",
-                summariser_version: 1,
+                summariser_version: jfl_domain::RaisedBy::card("T-1"),
             },
             FnvHasher::default(),
         );

@@ -4,7 +4,7 @@
 //! `jfl-domain` computes no hash: an adapter reads bytes and digests them with `blake3`, and the
 //! key derivations here feed a [`KeyHasher`] the adapter supplies. What the domain owns is the
 //! *encoding* of each key's inputs: every field length-prefixed and every key kind tagged with its
-//! own name and format version, so two different inputs never feed the hasher the same bytes and a
+//! own name and version ([`RaisedBy`]), so two different inputs never feed the hasher the same bytes and a
 //! `SyntaxKey` can never equal an `EnvironmentKey` by construction.
 //!
 //! Rejected alternative: taking `blake3` as a dependency here. It compiles C and assembly through a
@@ -12,6 +12,8 @@
 //! free of it and lets tests use a deterministic in-crate hasher.
 
 use core::fmt;
+
+use crate::raised::RaisedBy;
 
 /// A 32-byte content digest (blake3 in production), computed by the caller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -60,10 +62,11 @@ pub(crate) struct Encoder<H> {
 }
 
 impl<H: KeyHasher> Encoder<H> {
-    /// An encoder whose first field is `tag`, the name and format version of what is encoded.
-    pub(crate) fn new(hasher: H, tag: &str) -> Self {
+    /// An encoder whose first fields are `kind`, the name of what is encoded, and the card that last changed how.
+    pub(crate) fn new(hasher: H, kind: &str, raised: RaisedBy) -> Self {
         let mut encoder = Self { hasher };
-        encoder.str(tag);
+        encoder.str(kind);
+        encoder.str(raised.as_str());
         encoder
     }
 
@@ -143,10 +146,10 @@ mod tests {
     #[test]
     fn should_encode_differently_when_a_field_boundary_moves() {
         // given
-        let mut ab_c = Encoder::new(RecordingHasher::default(), "t");
+        let mut ab_c = Encoder::new(RecordingHasher::default(), "t", RaisedBy::card("T-1"));
         ab_c.str("ab");
         ab_c.str("c");
-        let mut a_bc = Encoder::new(RecordingHasher::default(), "t");
+        let mut a_bc = Encoder::new(RecordingHasher::default(), "t", RaisedBy::card("T-1"));
         a_bc.str("a");
         a_bc.str("bc");
         // when

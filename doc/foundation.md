@@ -587,9 +587,13 @@ There is no event store (ADR 0008). What persists:
 
 1. **Caches** (summaries, library indexes, project models) carry a format version in their
    header; a different version is discarded and rebuilt, never migrated. Losing the state
-   directory loses time, never correctness.
+   directory loses time, never correctness. The version of a cache, and of each reader or encoding whose output a
+   key stands for, is the id of the card that last changed it (`jfl_domain::RaisedBy`, FND-21), never a number: two branches that
+   raise one number merge without a conflict and share a key. A raise writes its card's id; when that line conflicts, the branch that
+   lands second writes its own id with `.2` behind it, since the merged reading is neither branch's. Two things no check sees, so
+   review reads for them: a reader changed without raising its version, and a new kind of stored file whose version is a plain number.
 2. **The protocol** between proxies and the daemon is versioned (plan §6.6): additive minors,
-   a major bump refused at the handshake.
+   a major bump refused at the handshake. A raise adds its line, with its card, to the version's history (`jfl-protocol`'s `version.rs`).
 3. **The `--json` schema, CLI flags, config keys and LSP settings** are never renamed or retyped;
    they gain optional fields. A breaking change is a new major version with an ADR.
 4. **Ask of every change to the protocol, `--json`, config or a cache format:** is an older proxy,
