@@ -7071,6 +7071,7 @@ Measured at e0a58e7 on 2026-12-23, in the sandbox under load, on uses that javac
   declares `say()`**, and so does `super.say()`; not with `suppressBaseMethods = false`. No call in such a type is proved by its receiver. To be shown by a case of the differential.
 - **`lombok.fieldDefaults.defaultFinal = true`** makes a field with a constant initializer a constant, in files that never name Lombok too, and `f(b ? x : 'a')` then takes `f(char)` where it took `f(int)`. It matters once an overload is chosen by the types of the
   arguments: that proof has to ask `jfl_application::lombok_config` for this key first (IDX-68).
+- **`f(T::new)` with one overload for a `Supplier` and one for a `Function`** binds without Lombok and is ambiguous with a constructor that Lombok adds to `T`. A proof by the type of an argument has to ask whether `T` may have more constructors (PROJ-06).
 - **Accept:**
   - [ ] the differential by kind of receiver, with each refusal, a shadowed field and two locals of one name in sibling blocks among them
   - [ ] no wrong `exact` under `just precision` on the three tiers; the shares before and after
@@ -7374,7 +7375,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Impact:** `--json` schema (additive).
 
 #### PROJ-06: Members Lombok adds, worked out from its annotations, in two steps
-- **Depends on:** IDX-58 (the same table) and PREC-03, both landed: the first card of M3, which may start before lane PREC ends. **Model:** deep. **Size:** L, in two steps. **Parallel with:** PROJ-03, PROJ-04.
+- **Depends on:** IDX-68 (the reader of `lombok.config`), IDX-58 (the same table) and PREC-03; the last two landed: the first card of M3, which may start before lane PREC ends. **Model:** deep. **Size:** L, in two steps. **Parallel with:** PROJ-03, PROJ-04.
 - **Cites:** plan §2.1, §5.6; ver §7; ADR 0014, ADR 0043, ADR 0047; IDX-52, IDX-58, IDX-64.
 - **Why:** any use of Lombok in a file ends every proof that meets its types (`generates_members`), since a member may be there that the text does not
   show. On fineract that guard alone costs 23.6 points of all uses. **Dropping it would be wrong:** it added about 3,800 wrong
@@ -7386,13 +7387,20 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **The points are on top of PREC-06's proofs.** What is proved before PREC-05 and PREC-06 land is less, and each step reports its own.
 - **The table is IDX-52's and IDX-58's**, `LOMBOK_FEATURES` in `crates/jfl-lang-java/src/processors.rs`. It holds what a feature's code may use, the kind of method it may add
   (`Added`) and the types its code names; this card adds the members themselves, as a pure function of the declaration, its annotations' arguments and the configuration. A type's members are then the written ones and these.
+- **Step 1 asks one question,** in place of the file's flag: may Lombok have put a member of this name and kind into this type? *No* lets the proof go on; *yes* and *not known* end it. So it lists the most a feature may add, never what Lombok skips, and holds
+  whether Lombok runs or not. A logger: the field `log` and each value of `lombok.log.fieldName`. A constructor annotation: every constructor, and every method name once `staticName` or a backslash is in its text. `@NonNull`, `@SneakyThrows`: nothing.
+- **A feature that is not listed** makes its type **and every type nested in it, at any depth,** not known. Its type is the one it stands on, or the one around the constructor, method or field it stands on (`@Builder` on a constructor or a static method). `@Builder`, `@SuperBuilder` and `@FieldNameConstants` write fields into a nested type of the source that has no annotation, and such a field hides an inherited one (run with 1.18.38).
+- **`@ExtensionMethod` and `@Helper`** anywhere in a file refuse the whole file: both send a plain call elsewhere.
+- **Before step 2, open:** whether the calls of a generated getter are listed as `possible` references of its field, last and with a reason that says Lombok writes the method from it. They are no uses of the field for javac, and who renames it wants them. The proposal is to list them; it needs
+  a reason of a new kind in the protocol, goldens first.
+- **The constructor question is asked wherever a constructor call is proved.** Today that is `new T(…)` alone; the card that proves `super(5)`, `this(5)`, `new A(5) {}` or an enum constant's arguments asks it there too.
 - **Whose annotation it is** is decided by the import rules, never by its look; a view that declares `lombok` itself is refused.
-- **`lombok.config`** is read from the file's directory up to the root, as Lombok does: `config.stopBubbling`, `import`, and each key that adds, names or
-  drops a member (`lombok.accessors.*`, `lombok.log.fieldName`, ...). It is an input of the answer: a change of it is seen like a source's. A key that is not in the table refuses.
-  One above the worktree, which Lombok would read too, refuses. IDX-64 (a wrong `complete`, open) may read the same file: one reader, made by whichever card comes first.
+- **`lombok.config`** is read by IDX-68's reader (`jfl_application::lombok_config`): the most that any file of the view, or above it, may say. This card adds `lombok.log.fieldName` to the keys it acts on, so a comment that holds it makes the file not known as well.
+  Each value counts as written, also one that 1.18.38 refuses, since Lombok checked it less strictly before 1.18.10. Step 2 adds the ones that name or
+  drop an accessor. Where a file is not known, a file that uses Lombok proves what it does today.
 - **The version** is known only from the project model. Until then a feature is in the table only as far as every Lombok version read adds the same
   members; where they differ, it refuses.
-- **Refused, each a case:** a feature, argument or key that is not in the table; `@Delegate`, `@SuperBuilder`, `@ExtensionMethod`; a type whose supertype
+- **Refused, each a case:** a feature, argument or key that is not in the table; `@Delegate`, `@SuperBuilder`, `@ExtensionMethod`, `@Helper`; a written `ABuilder`, a class that `builderClassName` names and a written `Fields`; a type whose supertype
   is unknown; a written member of the generated one's name, unless the rule that Lombok skips it is in the table.
 - **A use of a generated member** (38,260 on fineract, 7.5 % on top of the uses counted: two thirds getters) has no declaration in the text. It never counts as a reference to the
   field. That a definition there may lead to the field or the annotation, said to be generated, is decided with the goldens at intake.
@@ -7402,6 +7410,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
   - [ ] each row held against more than one Lombok version, which are named; an unknown feature, argument or key refuses (tests)
   - [ ] no wrong `exact` under `just precision` on the `lombok` size, which it learns here: javac with Lombok's processor; the shares before and after each step
   - [ ] a changed `lombok.config` changes the next answer (test)
+  - [ ] planted faults, each caught by a named test: a nested type not refused, `staticName` or the configured name ignored, the outer type not asked
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** more `exact`; `lombok.config` a new input of the view.
 
