@@ -154,6 +154,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | IDX-69 | A null annotation that a `lombok.config` names by an inherited or a nested type (IDX-64's review) | IDX-64 | deep | S |  | any |
 | IDX-70 | Places for a `lombok.config` take half of what a pin may stat, in views without Lombok too (IDX-68's review) | IDX-68 | deep | S |  | any |
 | IDX-71 | A look above the root may ask an automounter for a mount, and wait (IDX-68's review) | IDX-68 | deep | S |  | any |
+| IDX-72 | A generation's first query looks at each file's names once (`name_tables` stands 7.8 % over its baseline) | IDX-68 | deep | M |  | any |
 | IDX-57 | Implementations past the deadline in a file of many types (after M1; IDX-53) | IDX-53 | deep | S |  | any |
 | IDX-48 | Narrower rules for AspectJ files and for constructors beside Groovy (after M1; IDX-34's plan) | IDX-34 | deep | M |  | any |
 | IDX-36 | Compact summaries in memory, one block each (the memory lane, with IDX-23) | IDX-23 | deep | M |  | lane PREC, IDX-13 |
@@ -5673,6 +5674,27 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [ ] what a pin costs, before and after (`doc/bench/README.md`, "The look above the root")
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** none for a project whose directories above are plain ones.
+
+#### IDX-72: A generation's first query looks at each file's names once
+- **Depends on:** IDX-68; part B also on PROJ-06's rule, whose code it shares. **Model:** deep. **Size:** M. **Parallel with:** any that leaves the part's file alone.
+- **Cites:** plan §1.7, §5.5, §16; ADR 0031; IDX-18, IDX-37, IDX-52, IDX-66, IDX-68.
+- **Why:** `jfl-instructions`' `name_tables` on small is 36.67 million instructions, 7.8 % over its baseline of 34.02, and `bench-gate` fails at 10 %. Rules to come add work for each file. The baseline stays where it is.
+- **Where it goes** (callgrind, a build of IDX-66's before its last step): the table of declared names 21.3 million, what `facts` asks about each file about 7.9, the query itself 3.9, parents and children 2.0.
+- **Three parts, each a commit of its own; no answer changes:**
+  - **A.** `Answer::settings` took the file name of every path of the generation to find each `lombok.config`. A file's summary tells most of them apart. A profile of main showed 0.585 million instructions there, 0.547 of them to cut the name out of its path: what IDX-68 had added. They are 0.015 now, and `name_tables` goes from 36.75 to 36.12 million, 6.2 % over the baseline; the other seven operations move by less than 0.03 %.
+  - **B.** `generator` asks a declaration's annotations by their list and again by their sites, in every file, and all the names it asks about are among the distinct strings that `makes_proxies` walks. One walk of these for all words; `generator` looks further only where one is in a processor's package or is the first segment of one.
+  - **C.** A new name is hashed to be looked up, again to be put in, and again each time the map grows; and it is stored twice. Two forms, both measured: **C1** makes room in the map for every declaration beforehand; **C2** is a map of slots (`hashbrown`'s table, without its default hasher) with each hash beside its slot and
+    the text read from the name table. **Open:** which of the two. IDX-37 replaces the same map, so it waits until that card's time is known; C2 only if it is clearly better in instructions and in memory.
+- **Not done:** what `facts` finds kept in the stored summary. It would save less than B leaves it, change the store's format, and make every change of the processor table read all sources again.
+- **Reuse considered:** `hashbrown`, the map std itself uses, in `Cargo.lock` already for the tools; std's keyed hasher stays, since names come from untrusted sources.
+- **Accept:**
+  - [x] A: a profile of main before, and `name_tables` before and after; a config without a summary still counts as one that may say anything, and no other file does:
+    `tests/view_service.rs::should_count_only_a_config_as_one_when_files_have_no_summary`, which passes on the code before too; eight planted faults, each caught
+  - [ ] B: the old and the new `generator` agree on generated summaries and on every file of small, medium and lombok; the share of files that it looks further into
+  - [ ] C: instructions and memory of both forms beside main's; an updated snapshot answers as a fresh one; the dependency's reason in the commit, and `deny.toml` with it
+  - [ ] each (A: done): `open`, `definition`, `hover`, `references` and `symbols` not slower; `just precision small` and `just bench-complete small` unchanged
+  - [ ] (A: done, on small) runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** speed of the first query after a change; no answer.
 
 #### IDX-66: Groovy's library puts an interface on an object, asked by any language
 - **Depends on:** IDX-55. **Model:** deep. **Size:** S. **Parallel with:** any that leaves `other_names.rs` and `queries/snapshot.rs` alone.

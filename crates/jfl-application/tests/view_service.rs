@@ -2499,6 +2499,32 @@ fn should_read_the_settings_again_when_a_config_of_the_view_changes() {
 }
 
 #[test]
+fn should_count_only_a_config_as_one_when_files_have_no_summary() {
+    // given: a config that says nothing, and one source that waits to be read
+    let world = World::new(&[
+        ("A.java", b"class A {}"),
+        ("p/B.java", b"class B {}"),
+        ("p/lombok.config", b""),
+    ]);
+    let mut answer = ask_view(&mut world.deferring(1));
+    assert_eq!(summary_of(&answer, "p/B.java"), Some(Summary::Pending));
+    let config = rel("p/lombok.config");
+    let mut seen = vec![private(&answer, ["A.java", "p/B.java"])];
+    // when: the config has none either, for each reason there is, and then is gone
+    let none = [Some(Summary::Gap), Some(Summary::Pending), None];
+    for summary in none.into_iter().chain([Some(Summary::Absent)]) {
+        let index = &mut Arc::make_mut(&mut answer.generation).index;
+        let mut entry = index.get(&config).unwrap().clone();
+        entry.summary = summary;
+        index.insert(config.clone(), entry);
+        seen.push(private(&answer, ["A.java", "p/B.java"]));
+    }
+    // then
+    let (no, unknown) = ([false, false], [false, true]);
+    assert_eq!(seen, [no, unknown, unknown, unknown, no]);
+}
+
+#[test]
 fn should_read_the_settings_again_when_a_config_above_the_root_changes() {
     // given
     let world = World::new(&[("A.java", b"class A {}")]);

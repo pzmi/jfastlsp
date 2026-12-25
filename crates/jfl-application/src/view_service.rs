@@ -443,19 +443,24 @@ impl Answer {
     }
 
     /// What the `lombok.config`s of the pinned generation and those above its root may say. Walks the generation,
-    /// as [`Answer::other_sources`] does.
+    /// as [`Answer::other_sources`] does, and takes a path's name only where its summary does not tell what it is:
+    /// the first query of a generation pays for every file here.
+    ///
+    /// Pinned by: `tests/view_service.rs::should_count_only_a_config_as_one_when_files_have_no_summary`.
     #[must_use]
     pub fn settings(&self) -> Settings {
-        let listed = self
-            .generation
-            .index
-            .iter()
-            .filter(|(path, _)| is_settings_name(path.file_name()))
-            .filter_map(|(path, entry)| match &entry.summary {
-                Some(Summary::Absent) => None,
-                Some(Summary::Settings(config)) => Some((path, Some(&**config))),
-                _ => Some((path, None)),
-            });
+        let listed =
+            self.generation
+                .index
+                .iter()
+                .filter_map(|(path, entry)| match &entry.summary {
+                    Some(Summary::Settings(config)) => Some((path, Some(&**config))),
+                    // A file's name decides which of these it gets, so a config has no other's.
+                    Some(Summary::Absent | Summary::Indexed { .. } | Summary::Other { .. }) => None,
+                    Some(Summary::Gap | Summary::Pending) | None => {
+                        is_settings_name(path.file_name()).then_some((path, None))
+                    }
+                });
         let unknown = [None];
         let above = self.settings_above.as_ref();
         let above = above.as_deref().unwrap_or(&unknown);
