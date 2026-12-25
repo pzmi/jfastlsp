@@ -496,6 +496,18 @@ fn has_child(node: Node<'_>, kinds: &[&str]) -> bool {
         .any(|c| kinds.contains(&c.kind()))
 }
 
+/// Whether the qualified name that the identifier at `path[site]` is a part of stands before a `this` or a `super`:
+/// `X` and `Y` of `X.Y.this`, however long the name is.
+///
+/// Pinned by: `tests::should_read_a_type_qualifier_when_this_or_super_follows_a_longer_name`.
+fn before_this(path: &[Step<'_>], site: usize) -> bool {
+    let steps = path.get(..site).unwrap_or(&[]);
+    let pairs = steps.iter().zip(steps.iter().skip(1)).rev();
+    pairs
+        .take_while(|(_, inner)| inner.field == "object" && inner.node.kind() == "field_access")
+        .any(|(outer, _)| has_child(outer.node, &["this", "super"]))
+}
+
 /// What the identifier at `path[site]` is, and the index of the node the walk outward starts
 /// from (the site's own place: the identifier, its `generic_type`, or its annotation).
 fn form(path: &[Step<'_>], site: usize) -> (SiteForm, usize) {
@@ -527,20 +539,16 @@ fn form(path: &[Step<'_>], site: usize) -> (SiteForm, usize) {
                 Some(object)
                     if object.kind() == "identifier"
                         && !has_child(parent, &["super"])
-                        && !site.checked_sub(2).and_then(|i| path.get(i)).is_some_and(
-                            |outer| {
-                                up.field == "object" && has_child(outer.node, &["this", "super"])
-                            },
-                        ) =>
+                        && !before_this(path, site) =>
                 {
                     SiteForm::MemberName
                 }
                 _ => SiteForm::Other,
             },
-            // `X.this` and `X.super`: the qualifier is a type name, never an ambiguous name
-            // (JLS 15.8.4, 15.11.2, 15.12.1; the slice-2 review's H2).
+            // `X.this`, `X.Y.this` and `X.super`: each name before it is a type's or a package's, never
+            // an ambiguous one (JLS 6.5.1, 15.8.4, 15.11.2, 15.12.1; the slice-2 review's H2).
             ("field_access" | "method_invocation", "object")
-                if has_child(parent, &["this", "super"]) =>
+                if has_child(parent, &["this", "super"]) || before_this(path, site) =>
             {
                 SiteForm::Other
             }
@@ -1044,6 +1052,38 @@ mod tests {
                 SiteForm::Name
             ]
         );
+    }
+
+    #[test]
+    fn should_read_a_type_qualifier_when_this_or_super_follows_a_longer_name() {
+        // given: fields by the names of the types around, and the same names before a member
+        let text = "class Aa { static Aa Aa; Aa Bb; class Bb { Aa Cc; class Cc { Object f() { \
+                    g(Aa.Bb.this, Aa.Bb.Cc.this); Aa.Bb.super.hashCode(); \
+                    return g(this, Aa.Bb.Aa); } } } }";
+        let calls = text.split_once("g(").unwrap();
+        let from = calls.0.len();
+        // when
+        let form = |name: &str, nth: usize| {
+            let before = text
+                .match_indices(name)
+                .filter(|(at, _)| *at < from)
+                .count();
+            facts(text, name, before.saturating_add(nth)).map(|f| f.form)
+        };
+        let types = [
+            ("Aa", 0),
+            ("Bb", 0),
+            ("Aa", 1),
+            ("Bb", 1),
+            ("Cc", 0),
+            ("Aa", 2),
+            ("Bb", 2),
+        ];
+        let types = types.map(|(name, nth)| form(name, nth));
+        let names = [("Aa", 3), ("Bb", 3)].map(|(name, nth)| form(name, nth));
+        // then: `this` as an argument is no part of the name beside it
+        assert_eq!(types, [Some(SiteForm::Other); 7]);
+        assert_eq!(names, [Some(SiteForm::Name), Some(SiteForm::MemberName)]);
     }
 
     /// The units the walk from the `count` `skip` bytes into the first `needle` spends, and its

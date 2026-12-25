@@ -462,6 +462,41 @@ site	b/Variables.java	2871	2875	local	PARAMETER	plan
 site	b/Variables.java	3006	3010	local	LOCAL_VARIABLE	made
 site	b/Variables.java	3011	3019	outside	METHOD	java.lang.Object#hashCode
 site	b/Variables.java	3024	3028	local	PARAMETER	seed
+file	b/Within.java	c13d8667ac79e70b
+site	b/Within.java	8	9	package	b
+site	b/Within.java	130	136	decl	CLASS	Within	b/Within.java	104	621
+site	b/Within.java	149	155	decl	CLASS	Within	b/Within.java	104	621
+site	b/Within.java	168	174	decl	CLASS	Within	b/Within.java	104	621
+site	b/Within.java	210	216	decl	CLASS	Within	b/Within.java	104	621
+site	b/Within.java	259	265	outside	CLASS	java.lang.Object
+site	b/Within.java	295	301	decl	CLASS	Within	b/Within.java	104	621
+site	b/Within.java	302	308	decl	CLASS	Middle	b/Within.java	187	619
+site	b/Within.java	309	313	outside	FIELD	b.Within.Middle#this
+site	b/Within.java	385	391	outside	CLASS	java.lang.Object
+site	b/Within.java	421	427	decl	CLASS	Within	b/Within.java	104	621
+site	b/Within.java	428	434	decl	CLASS	Middle	b/Within.java	187	619
+site	b/Within.java	435	440	decl	CLASS	Inner	b/Within.java	233	613
+site	b/Within.java	441	445	outside	FIELD	b.Within.Middle.Inner#this
+site	b/Within.java	446	447	decl	METHOD	i	b/Within.java	521	603
+site	b/Within.java	521	527	outside	CLASS	java.lang.Object
+site	b/Within.java	557	563	decl	FIELD	Within	b/Within.java	123	144
+site	b/Within.java	564	570	decl	FIELD	Middle	b/Within.java	149	163
+site	b/Within.java	749	755	decl	CLASS	Within	b/Within.java	104	621
+site	b/Within.java	806	812	decl	CLASS	Within	b/Within.java	104	621
+site	b/Within.java	885	891	outside	CLASS	java.lang.Object
+site	b/Within.java	925	931	decl	CLASS	Around	b/Within.java	723	1301
+site	b/Within.java	932	938	decl	CLASS	Middle	b/Within.java	769	1299
+site	b/Within.java	939	944	decl	CLASS	Inner	b/Within.java	829	1293
+site	b/Within.java	945	949	outside	FIELD	b.Around.Middle.Inner#this
+site	b/Within.java	1029	1035	outside	CLASS	java.lang.Object
+site	b/Within.java	1069	1075	decl	CLASS	Around	b/Within.java	723	1301
+site	b/Within.java	1076	1082	decl	CLASS	Middle	b/Within.java	769	1299
+site	b/Within.java	1083	1088	decl	CLASS	Inner	b/Within.java	829	1293
+site	b/Within.java	1089	1094	decl	CLASS	Least	b/Within.java	855	1283
+site	b/Within.java	1095	1099	outside	FIELD	b.Around.Middle.Inner.Least#this
+site	b/Within.java	1179	1185	outside	CLASS	java.lang.Object
+site	b/Within.java	1219	1225	decl	CLASS	Around	b/Within.java	723	1301
+site	b/Within.java	1226	1232	decl	FIELD	Middle	b/Within.java	742	763
 file	d/Beside.java	54e2d717bc265a81
 site	d/Beside.java	8	9	package	d
 site	d/Beside.java	19	23	package	java
