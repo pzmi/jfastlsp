@@ -79,6 +79,10 @@ its files can use a Java declaration, or declare what a Java name binds to, so a
 them answers incomplete for what they can see and could name (§2.1). Whether Kotlin becomes an indexed language
 is a DEC-02 question.
 
+Nor is what a build's own settings do to a file. `lombok.config` is read (IDX-68, IDX-64): one key makes package-private
+fields private in files that never name Lombok, one names annotations that Lombok writes. A field it may change is neither
+`exact` nor left out, and a file that cannot be read for certain counts as one that may say anything.
+
 ### 1.5 Guardrails
 
 - **No JVM and no build on the request path** (ADR 0015). JVMs run only as background workers
@@ -611,7 +615,8 @@ That the watch hears them is checked, not assumed: each directory a listing admi
 by the watch, or the watch counts as lost. What decides the view and can change with no event is
 stat'ed before every pin: tracked files the listing leaves out, files and ignore files with more than
 one name or mounted alone, and the `.git` that makes a directory a
-nested root or would (one per nested root, and one per directory above a tracked file left out). A
+nested root or would (one per nested root, and one per directory above a tracked file left out). A `lombok.config`
+in such a directory is stat'ed too, there or not, and those above the root are read again (IDX-68). A
 path with a symbolic link at any component below the root is not in the view, however it was found:
 it counts as a file that is not there, until a real one is (IDX-39). A pin stats at most 4,096 of
 these, at 1 to 2 µs each (about 10 µs for a deep path where a sandbox refuses `openat2`). Past that no answer is complete, the reason
@@ -1397,7 +1402,7 @@ runs in the javac worker, so it is SEM-08 in M4, kept or dropped by DEC-04 (ADR 
 | Running untrusted build code | the Gradle model runs the build's own code with the user's rights, so it is opt-in per repository, from the user's configuration and never the repository's; never on the request path | PROJ-01 |
 | Command injection through file names | argv only through `jfl-process`, never a shell | IDX-04 |
 | Leaking source text | logs carry no source text or file contents; no telemetry | fnd §5 review |
-| Symlinks escaping a worktree | the scanner follows no link; every read and stat of a view's file refuses one at any component below the root, in the call that opens it (`openat2` with `RESOLVE_NO_SYMLINKS`, `O_NOFOLLOW_ANY` on macOS), whatever named the path. A `.gitignore` that is a link has no rules, as in Git, and is not opened. Exceptions: Git's own files, `info/exclude` among them, and the client's own open document | IDX-06, IDX-39, IDX-41 |
+| Symlinks escaping a worktree | the scanner follows no link; every read and stat of a view's file refuses one at any component below the root, in the call that opens it (`openat2` with `RESOLVE_NO_SYMLINKS`, `O_NOFOLLOW_ANY` on macOS), whatever named the path. A `.gitignore` that is a link has no rules, as in Git, and is not opened. Exceptions, read from outside the view: Git's own files, `info/exclude` among them; the client's own open document; and `lombok.config` in each directory above the root, that one name alone, at most 64 KiB, never through a link at the file itself, and none of its text shown (IDX-68) | IDX-06, IDX-39, IDX-41, IDX-68 |
 
 ---
 

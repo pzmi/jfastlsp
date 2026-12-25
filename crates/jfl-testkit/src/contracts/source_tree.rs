@@ -131,11 +131,16 @@ fn check_waiting<F: Factory>(
     after_a_failure: Duration,
 ) -> Vec<Violation> {
     let whole_deadline = hint_deadline;
-    let cases: [(&'static str, Run<F>); 36] = [
+    let cases: [(&'static str, Run<F>); 38] = [
         ("lists_java_files_once", Run::Plain(lists_java_files_once)),
         (
             "counts_other_jvm_sources",
             Run::Plain(counts_other_jvm_sources),
+        ),
+        ("lists_every_config", Run::Plain(lists_every_config)),
+        (
+            "reads_what_is_above_the_root",
+            Run::Plain(reads_what_is_above_the_root),
         ),
         ("lists_with_stat", Run::Plain(lists_with_stat)),
         ("skips_nested_worktree", Run::Plain(skips_nested_worktree)),
@@ -366,6 +371,59 @@ fn counts_other_jvm_sources<F: Factory>(factory: &F, _: Duration) -> Result<(), 
     }
     if listing.other.iter().any(|f| f.stat.is_some()) || stated.other.len() != 4 {
         return Err("the stats of other languages' files do not follow the mode".to_owned());
+    }
+    Ok(())
+}
+
+/// A `lombok.config` is listed whether Git ignores it or not, since Lombok reads it (IDX-68), but for one that a rule
+/// keeps out with its directory; one that is a link is named and not followed.
+fn lists_every_config<F: Factory>(factory: &F, _: Duration) -> Result<(), String> {
+    let fx = factory.fixture(ROOMY)?;
+    fx.write("a/A.java", b"class A {}")?;
+    fx.write(".gitignore", b"lombok.config\ngen/\n")?;
+    fx.write("lombok.config", b"")?;
+    fx.write("a/Lombok.Config", b"")?;
+    fx.write("b/my-lombok.config", b"")?;
+    fx.write("gen/lombok.config", b"")?;
+    fx.link_inside("b/lombok.config", "lombok.config")?;
+    let listing = list(&fx, ListMode::Paths)?;
+    expect_files(&listing, &["a/A.java"])?;
+    let other: Vec<&str> = listing.other.iter().map(|f| f.path.as_str()).collect();
+    if other != ["a/Lombok.Config", "lombok.config"] {
+        return Err(format!("listed the configs {other:?}"));
+    }
+    expect_skipped(&listing, &[("b/lombok.config", Exclusion::Symlink)])
+}
+
+/// A file above the root is read in each directory, the nearest first, and one that cannot be read whole, or that is a link,
+/// is said to be there. The root's own is not among them.
+fn reads_what_is_above_the_root<F: Factory>(factory: &F, _: Duration) -> Result<(), String> {
+    const NAME: &str = "lombok.config";
+    let fx = factory.fixture(ROOMY)?;
+    fx.write("a/b/c/lombok.config", b"own")?;
+    fx.write("a/lombok.config", b"12345")?;
+    fx.write("d/e/E.java", b"class E {}")?;
+    fx.write("lombok.config", b"1234")?;
+    fx.link_inside("d/lombok.config", "lombok.config")?;
+    let whole = |text: &str| Some(text.as_bytes().to_vec());
+    let cases = [
+        ("a/b/c", 4, [None, whole("1234")]),
+        ("a/b/c", 5, [whole("12345"), whole("1234")]),
+        ("d/e", 5, [None, whole("1234")]),
+    ];
+    for (dir, limit, want) in cases {
+        let root = fx.root().join(&rel(dir)?).map_err(|e| e.to_string())?;
+        let found = block_on(fx.tree().read_above(&root, NAME, limit));
+        let look = fx.tree().look_above(&root, NAME, limit);
+        if look() != found {
+            return Err(format!("above {dir}, looked at here: not {found:?}"));
+        }
+        // A real fixture has directories above it.
+        if !found.as_ref().is_ok_and(|found| found.starts_with(&want)) {
+            return Err(format!(
+                "above {dir}, to {limit} bytes: {found:?}, want {want:?}"
+            ));
+        }
     }
     Ok(())
 }
@@ -1482,7 +1540,9 @@ mod tests {
     use super::*;
     use crate::fakes::source_tree::{FakeSourceTree, FakeWatch};
     use jfl_application::RootSeen;
-    use jfl_application::source_tree::{ReadBytes, Rescan, RescanReasons, RootsSeen, is_cookie};
+    use jfl_application::source_tree::{
+        LookAbove, ReadBytes, Rescan, RescanReasons, RootsSeen, is_cookie,
+    };
 
     const FAST: Duration = Duration::from_millis(50);
 
@@ -1637,6 +1697,9 @@ mod tests {
             }
         };
         (cookie) => {
+            fn look_above(&self, root: &FileUri, name: &'static str, limit: usize) -> LookAbove {
+                self.0.look_above(root, name, limit)
+            }
             async fn root_seen(&self, root: &FileUri) -> Result<RootSeen, SourceTreeError> {
                 self.0.root_seen(root).await
             }
@@ -1849,6 +1912,9 @@ mod tests {
     }
 
     impl SourceTree for RootByPath {
+        fn look_above(&self, root: &FileUri, name: &'static str, limit: usize) -> LookAbove {
+            self.0.look_above(root, name, limit)
+        }
         delegate!(list);
         delegate!(read);
         delegate!(stat);
@@ -2343,6 +2409,9 @@ mod tests {
                 takes: 0,
             })
         }
+        fn look_above(&self, root: &FileUri, name: &'static str, limit: usize) -> LookAbove {
+            self.fake.look_above(root, name, limit)
+        }
         async fn root_seen(&self, root: &FileUri) -> Result<RootSeen, SourceTreeError> {
             self.fake.root_seen(root).await
         }
@@ -2557,6 +2626,7 @@ mod tests {
         assert_eq!(
             failed,
             [
+                "reads_what_is_above_the_root",
                 "tells_a_root_from_the_next_at_its_path",
                 "reports_a_local_filesystem",
                 "cookie_follows_earlier_changes",
@@ -2667,7 +2737,7 @@ mod tests {
         let failed = suite_on_broken();
 
         // then
-        assert_eq!(failed, ["counts_other_jvm_sources"]);
+        assert_eq!(failed, ["counts_other_jvm_sources", "lists_every_config"]);
     }
 
     #[test]

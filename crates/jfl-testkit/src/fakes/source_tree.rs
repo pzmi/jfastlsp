@@ -23,10 +23,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use jfl_application::hints::{HintQueue, HintSink, hint_queue};
 use jfl_application::names::composed;
 use jfl_application::source_tree::{
-    BUILD_FILES, Exclusion, FileStat, FsKind, GitEntry, HintSubject, Links, ListMode, ListedFile,
-    Listing, MTime, NameCase, ReadBytes, RescanReason, RootsSeen, Skipped, SourceTree,
-    SourceTreeError, Unlisted, UnlistedReason, WatchErrorKind, exclusion, hint_excluded,
-    hinted_path, is_cookie_name, is_git_metadata, is_indexed_file_name, is_other_source_name,
+    Above, BUILD_FILES, Exclusion, FileStat, FsKind, GitEntry, HintSubject, Links, ListMode,
+    ListedFile, Listing, LookAbove, MTime, NameCase, ReadBytes, RescanReason, RootsSeen, Skipped,
+    SourceTree, SourceTreeError, Unlisted, UnlistedReason, WatchErrorKind, exclusion,
+    hint_excluded, hinted_path, is_cookie_name, is_git_metadata, is_indexed_file_name,
+    is_other_source_name, is_settings_name,
 };
 use jfl_application::{DirId, NameForm, NameRules, RootSeen};
 use jfl_domain::{FileUri, RelPath};
@@ -494,6 +495,26 @@ impl FakeSourceTree {
         }
     }
 
+    fn above(&self, root: &FileUri, name: &str, limit: usize) -> Above {
+        let base = self.key(root).ok_or(SourceTreeError::RootNotFound)?;
+        let state = self.lock();
+        let mut found = Vec::new();
+        let mut at = base.as_str();
+        while !at.is_empty() {
+            at = parent_of(at).unwrap_or("");
+            let key = join(at, name);
+            found.extend(state.entries.get(&key).map(|entry| match entry {
+                Entry::File { bytes, .. }
+                    if bytes.len() <= limit && !state.denied.contains(&key) =>
+                {
+                    Some(bytes.to_vec())
+                }
+                _ => None,
+            }));
+        }
+        Ok(found)
+    }
+
     /// What is at `root` now.
     fn root_now(&self, root: &FileUri) -> Result<RootSeen, SourceTreeError> {
         let key = self.key(root).ok_or(SourceTreeError::RootNotFound)?;
@@ -787,9 +808,13 @@ fn walk(
             NameForm::Composed => composed(name),
         };
         let unsure = seen.is_none();
+        // Lombok reads its settings whether Git ignores them or not.
+        let settings = !is_dir && is_settings_name(name);
         let is_source = matches!(entry, Entry::File { .. })
+            && !settings
             && (is_indexed_file_name(name) || is_other_source_name(name));
         match seen {
+            _ if settings => {}
             Some(seen) if ignored(ignores, &seen, is_dir) => continue,
             Some(_) => {}
             None if is_source => {
@@ -815,8 +840,8 @@ fn walk(
                 why: UnlistedReason::NonUtf8Name,
             }),
             Entry::Link { to_dir, .. } => {
-                if let Some(path) =
-                    under(base, key).filter(|_| *to_dir || is_indexed_file_name(name))
+                if let Some(path) = under(base, key)
+                    .filter(|_| *to_dir || is_indexed_file_name(name) || is_settings_name(name))
                 {
                     listing.skipped.push(Skipped {
                         path,
@@ -932,6 +957,11 @@ impl SourceTree for FakeSourceTree {
             bytes.len() > limit || text.contains("\\u") || text.split(word).any(|w| w == name)
         };
         paths.iter().map(may).collect()
+    }
+
+    fn look_above(&self, root: &FileUri, name: &'static str, limit: usize) -> LookAbove {
+        let (tree, root) = (self.clone(), root.clone());
+        Box::new(move || tree.above(&root, name, limit))
     }
 
     async fn root_seen(&self, root: &FileUri) -> Result<RootSeen, SourceTreeError> {

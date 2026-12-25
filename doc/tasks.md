@@ -148,7 +148,11 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | IDX-62 | One word in a Groovy comment costs a whole codebase its methods (IDX-55, measured for IDX-52) | IDX-52, LSP-06 | deep | M |  | any |
 | IDX-61 | A narrower guard for `javax.inject` and for benchmarks (IDX-52) | IDX-52 | deep | S |  | any |
 | IDX-54 | A narrower rule for it: only a file that may extend the type counts (IDX-55) | IDX-55 | deep | M |  | any |
+| IDX-68 | **A wrong `exact`, before any new feature:** a `lombok.config` makes fields private in files that never name Lombok (PROJ-06's plan) | IDX-58 | deep | M |  | any |
 | IDX-64 | A type of the view's own that a `lombok.config` names (IDX-58) | IDX-58 | deep | S |  | any |
+| IDX-69 | A null annotation that a `lombok.config` names by an inherited or a nested type (IDX-64's review) | IDX-64 | deep | S |  | any |
+| IDX-70 | Places for a `lombok.config` take half of what a pin may stat, in views without Lombok too (IDX-68's review) | IDX-68 | deep | S |  | any |
+| IDX-71 | A look above the root may ask an automounter for a mount, and wait (IDX-68's review) | IDX-68 | deep | S |  | any |
 | IDX-57 | Implementations past the deadline in a file of many types (after M1; IDX-53) | IDX-53 | deep | S |  | any |
 | IDX-48 | Narrower rules for AspectJ files and for constructors beside Groovy (after M1; IDX-34's plan) | IDX-34 | deep | M |  | any |
 | IDX-36 | Compact summaries in memory, one block each (the memory lane, with IDX-23) | IDX-23 | deep | M |  | lane PREC, IDX-13 |
@@ -5562,6 +5566,35 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Left, a known wrong `complete`:** a type that a `lombok.config` names itself (`lombok.addNullAnnotations = CUSTOM:…`): IDX-64.
 - **Impact:** `complete` in a view that declares a library Lombok calls; none elsewhere.
 
+#### IDX-68: A `lombok.config` makes fields private in files that never name Lombok
+- **Depends on:** IDX-58. **Model:** deep. **Size:** M. **Parallel with:** any that leaves `view_service.rs` and `resolve.rs` alone. In one commit with IDX-64: both need one reader.
+- **Cites:** plan §1.4, §4.3, §11; ADR 0014, ADR 0041, ADR 0043. JLS 8.2, 8.3, 6.4.1. **A wrong `exact`, and a wrong `complete=true`.**
+- **Why:** `lombok.fieldDefaults.defaultPrivate = true` makes each package-private instance field of a class or an enum `private`, in every file that Lombok sees, whether it names Lombok or not. In `class P { int x = 1; }
+  class O { int x = 2; class Sub extends P { int read() { return x; } } }`, `read()` gives 1, and with the key 2: `P.x` is no longer inherited and the name goes on to `O.x`. For the definition of that `x` jfl gave `P.x`, `exact`, and nothing else, `complete`: wrong in both. Among the references of `P.x` the use was `exact`, and among those of `O.x` it was listed as another declaration's.
+- **Which keys do it, and which features** (run with 1.18.38 and javac 21): each key it knows, with every kind of value, over a program with every kind of declaration that names no Lombok, and the class files compared. Two of the 79 change any:
+  this one and `lombok.fieldDefaults.defaultFinal` (below). Of its handlers for javac, only that of field defaults and the one for `val` visit code with no annotation, and `val` needs Lombok's name in the file. With no key Lombok changes nothing in such a program.
+- **The rule:** an *inherited* package-private instance field, in a file that such a key may reach, is neither proved nor passed over: its use is `possible` for it and for the field further out. Static fields, fields with an access written and interfaces' are
+  not changed, nor is a use in the field's own class.
+- **The reader** (`jfl_application::lombok_config`): the most that may hold, not Lombok's own lookup. A file's value counts for all below its directory, whatever another file or a later line says. Lines end where Lombok's do (a lone CR, U+0085, U+2028 and U+2029 too).
+  A file is not known, and may say anything, when it has an `import`, a key that is not in the list of 1.18.38's (and `lombok.jacksonized.jacksonVersion`), a line that is no setting, a comment that holds one of the two keys, is over 64 KiB or is not UTF-8; so is a link.
+- **Above the root:** Lombok reads on past a worktree's `.git`, so jfl reads `lombok.config` in each directory above, unless the root's own file has `config.stopBubbling = true` on one line alone, with a plain `=`: Lombok reads on past `+= true` and `-= true` (run). A worktree nested in its main checkout would else be answered without the main one's settings.
+  One that is there and may not be read is not known: the build may run as another user. A directory above that may not be listed hides none, since the way to the root goes through it, and to search it is enough to tell.
+- **Freshness:** a listed one is a file of the view like any other, whether Git ignores it or not, and is read at the open, never deferred. One beside a tracked file in an ignored directory is stat'ed at each pin, and those above the root are read at each pin.
+- **Premises:** a project reached through a link has other directories above it for Lombok, which goes up the path that `javac` was given, than for jfl, which goes up the real one. A build that has the key but runs no Lombok gets `possible` where `exact` was right.
+- **`defaultFinal`** makes `int x = 1` a constant, which can choose another overload of the same count of arguments (`f(b ? x : 'a')`, `char` or `int`). Nothing jfl proves today rests on it: PREC-05's card has the note.
+- **Reuse considered:** no crate reads the format. The `ini` readers split lines and join values in other ways, and a difference is a wrong answer here.
+- **Accept:**
+  - [x] the program above fails before, in `exact` and in `complete`, and passes after: `tests/definitions/lombok_config.rs::should_neither_prove_nor_pass_over_a_field_when_a_config_may_make_it_private` and `…::should_not_give_the_inherited_field_as_the_definition_when_a_config_may_make_it_private`
+  - [x] a config made, edited, removed, turned into a link, in an ignored directory and above the root changes the next answer (`tests/view_service.rs`). Its review found the link missed when an answer had
+    seen the config gone: `exact` and `complete`, for as long as it lay there. It is looked for at each pin now (`…::should_see_a_link_when_it_comes_where_an_answer_saw_the_config_gone`)
+  - [x] the `source_tree` contract holds the fake and the real tree to what they list and read above the root
+  - [x] the shares of `exact` and `complete`, before and after: the same to the last answer, on small (`just precision small`, `just bench-complete small`: definitions proved 47.54 %, references proved 45.59 %, no wrong
+    proof, no false `complete`) and on fineract, which uses Lombok (`just bench-complete lombok`, `just bench-queries lombok`). Its one config ends the way up and has neither key, so it shows what the reading costs and not what the rule takes away
+  - [x] the look above the root costs a view without Lombok a few microseconds a pin. On small, 5 directories below `/`, a request alone took 129 µs before and 133 µs after (first quartile of the medians of 180 runs of 1,000 requests, two cores
+    of the shared 4-CPU sandbox under load, the builds in turn; the medians 143 and 146). In a job of its own the look took 11 to 15 µs, so it goes in the job of Git's stat set, which each pin waits for. `definition` and `references` (`just bench-queries small`)
+    are the same within the noise of four runs each
+- **Impact:** `exact` for inherited package-private fields under such a config; one more kind of file to read, and a look in each directory above the root at every pin.
+
 #### IDX-64: A type of the view's own that a `lombok.config` names
 - **Depends on:** IDX-58. **Model:** deep. **Size:** S. **Parallel with:** any that leaves `jfl-lang-java`'s `processors` and `queries/generators.rs` alone.
 - **Cites:** plan §2.1, §4.2; ADR 0014, ADR 0043; IDX-58. **A wrong `complete=true`.**
@@ -5572,12 +5605,58 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Candidates:** (a) read `lombok.config` as the walk reads ignore files: bounded, followed for freshness, with the names after `CUSTOM:` as names that Lombok's code writes. It has imports and bubbles up to the parent directories, and any
   file of a view may bring one; the union of all in the view is enough. (b) with no reading: every annotation type of the view counts as written when a file uses a feature of Lombok that adds a method. That costs
   answers in each view with Lombok, so it is to be measured first.
+- **Chosen: (a),** with IDX-68's reader: the names after `CUSTOM:` of every file of the view, and of those above it, are names that Lombok's code writes, once any file uses a feature of Lombok. Where one is not known (an `import`, a key of a
+  newer Lombok), every annotation type of the view is.
 - **Reuse considered:** `FileFacts::writes` and `Reached::written` of IDX-58.
 - **Accept:**
-  - [ ] a case with that key fails before and passes after; an annotation type that no `lombok.config` names stays `complete` under (a)
-  - [ ] a changed `lombok.config` changes the next answer; one that is too long or is not UTF-8 withholds instead of being ignored
-  - [ ] the share of `complete` on small and on a corpus that uses Lombok, before and after
+  - [x] a case with that key fails before and passes after; an annotation type that no `lombok.config` names stays `complete` under (a)
+  - [x] a changed `lombok.config` changes the next answer; one that is too long or is not UTF-8 withholds instead of being ignored
+  - [x] the share of `complete` on small and on a corpus that uses Lombok, before and after
 - **Impact:** `complete` for annotation types in a view with Lombok; under (a), one more kind of file to read.
+
+#### IDX-69: A null annotation that a `lombok.config` names by an inherited or a nested type
+- **Depends on:** IDX-64. **Model:** deep. **Size:** S. **Parallel with:** any that leaves `queries/generators.rs` alone.
+- **Cites:** plan §2.1; ADR 0014, ADR 0043; IDX-64. JLS 6.5.5, 8.5. **A wrong `complete=true`,** older than IDX-64, which left it.
+- **Why:** a name after `CUSTOM:` may go through a type, and IDX-64 marks only the type declared by that very name.
+  - **Inherited:** with `CUSTOM:my.Heir.NonNull`, where `my.Heir extends Outer` and `Outer` declares `NonNull`, Lombok writes the name, it compiles, and the class file has `my/Outer$NonNull` (run with 1.18.38). No type is declared by the name,
+    so nothing is marked, and references to `Outer.NonNull` are `complete` with no word of it.
+  - **Nested:** with `CUSTOM:my.Outer.NonNull`, `NonNull` is marked and `Outer` is not, which the written code names too. jfl counts the qualifier of an import as a use.
+- **Proposed:** the types around a type that is found are marked with it. Where none is found, but the start of the name is a type of the view, the file is one that may name any.
+- **To look at:** the type around may be declared by a file of another language, where IDX-64 follows a file that writes every segment of the name.
+- **Reuse considered:** `types_qualified` and IDX-64's `configured`; Java's own rule for an inherited member type is in `jfl-lang-java`, which the queries do not call for this.
+- **Accept:**
+  - [ ] a case of each kind fails before and passes after; an annotation type that no `lombok.config` may mean stays `complete`
+  - [ ] the share of `complete` on small and on the `lombok` corpus, before and after
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** `complete` for annotation types in a view with Lombok and such a setting.
+
+#### IDX-70: Places for a `lombok.config` take half of what a pin may stat
+- **Depends on:** IDX-68. **Model:** deep. **Size:** S. **Parallel with:** any that leaves `view_service.rs` alone.
+- **Cites:** plan §4.3; ADR 0014; IDX-68, LSP-10.
+- **Why:** beside each tracked file in an ignored directory a pin stats the file and, for each directory above it that the listing did not read, a place for a `.git` and since IDX-68 one for a `lombok.config`. At most 4,096 paths (`UNHEARD_CAP`), past which no answer is `complete`.
+  - **The limit comes sooner, without Lombok too.** With one tracked file in each ignored directory it is reached at about 1,365 directories, before at about 2,047 (run on the fake: 1,400 of them were 2,801 paths and `complete`, and are 4,202 now). The benchmark corpora have none of this, so their shares do not show it.
+  - **The reason names the wrong thing:** it says "nested repository markers" of paths of which half are places for a config (`UnheardKind::GitEntries`, its text and its doc comment, and `UNHEARD_CAP`'s).
+- **Candidates:** (a) one stat of the directory for both, since its `mtime` moves when an entry is made or removed, with a look inside only when it moved; to be checked against the racy rule and against file systems that keep no such time; (b) no place for a config where no file of the view
+  uses Lombok, which IDX-68 cannot take as it is: the key acts on files that never name Lombok; (c) a limit of their own. Each with its cost for a pin (`doc/bench/README.md`, "What a pin's stats cost").
+- **Reuse considered:** `Unheard`'s classes and `stat_batches`; no crate.
+- **Accept:**
+  - [ ] 2,000 ignored directories with a tracked file each are `complete`, and a config made, linked or removed in one of them changes the next answer
+  - [ ] the reason says what there is too much of; the golden first
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** `complete` in views with many tracked files in ignored directories; the text of one reason.
+
+#### IDX-71: A look above the root may ask an automounter for a mount
+- **Depends on:** IDX-68. **Model:** deep. **Size:** S. **Parallel with:** any that leaves `view_service.rs` and `jfl-adapter-fs`'s `file.rs` alone.
+- **Cites:** plan §4.3, §5.2, §11; ADR 0014; IDX-68.
+- **Why** (read, not run): each pin opens `lombok.config` in every directory above the root. In a directory that an automounter keeps, as `/home` may be, to open a name is to ask for a mount of that name, which can take seconds or hang. The look has no deadline, and the daemon waits for it, so
+  other requests wait too. Git has `GIT_CEILING_DIRECTORIES` for this.
+- **To decide at intake:** whether a directory of that kind is told by its file system and passed over, whether the look gets a deadline, or both. **One that is passed over is not known:** Lombok would read a config there. That such a directory can hold no file of the name is evidence only where it is true.
+- **Reuse considered:** the mount table that the walk reads already; `RootsSeen`'s look with one thread at most, for roots that hang.
+- **Accept:**
+  - [ ] a directory above the root that hangs delays no request on another view, and the answers of its own view say that the settings are not known (test on a tree that hangs)
+  - [ ] what a pin costs, before and after (`doc/bench/README.md`, "The look above the root")
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** none for a project whose directories above are plain ones.
 
 #### IDX-66: Groovy's library puts an interface on an object, asked by any language
 - **Depends on:** IDX-55. **Model:** deep. **Size:** S. **Parallel with:** any that leaves `other_names.rs` and `queries/snapshot.rs` alone.
@@ -6988,6 +7067,10 @@ Measured at e0a58e7 on 2026-12-23, in the sandbox under load, on uses that javac
 - Where the receiver's type is known but the member is not proved, its candidates are likely (PREC-01), in place of the name's.
 - **Left by PREC-03:** a comment or type arguments close before a qualified name (`/* … */ this.cache`, `Type.<T>of()`) make the text scanner (`scan::before`) miss its
   receiver, so 7 names of 43,919 on small that could be proved stay `possible`, 142 of 264,527 on medium.
+- **What Lombok does to a call that this card would prove** (found for PROJ-06, run with 1.18.38): in a type with `@ExtensionMethod`, the types nested in it included, a call `t.say()` goes to the extension's static method **even where the type of `t`
+  declares `say()`**, and so does `super.say()`; not with `suppressBaseMethods = false`. No call in such a type is proved by its receiver. To be shown by a case of the differential.
+- **`lombok.fieldDefaults.defaultFinal = true`** makes a field with a constant initializer a constant, in files that never name Lombok too, and `f(b ? x : 'a')` then takes `f(char)` where it took `f(int)`. It matters once an overload is chosen by the types of the
+  arguments: that proof has to ask `jfl_application::lombok_config` for this key first (IDX-68).
 - **Accept:**
   - [ ] the differential by kind of receiver, with each refusal, a shadowed field and two locals of one name in sibling blocks among them
   - [ ] no wrong `exact` under `just precision` on the three tiers; the shares before and after

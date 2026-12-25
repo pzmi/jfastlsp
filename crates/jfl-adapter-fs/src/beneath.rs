@@ -27,7 +27,7 @@ use rustix::io::Errno;
 use crate::FsConfig;
 
 /// How a file is opened to be read: a FIFO never blocks the open.
-const READ: OFlags = OFlags::RDONLY
+pub const READ: OFlags = OFlags::RDONLY
     .union(OFlags::NONBLOCK)
     .union(OFlags::CLOEXEC);
 

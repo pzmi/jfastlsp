@@ -2,8 +2,14 @@
 //! worktree, and which of them each Git operation moves.
 
 use std::fs;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use jfl_application::{GitFile, GitSnapshot, HeadState, Worktree, WorktreeKind};
+use jfl_adapter_git::{GitConfig, GitRepoProbe};
+use jfl_application::{
+    BlockingPool, GitFile, GitSnapshot, HeadState, Interrupted, RepoProbe, Worktree, WorktreeKind,
+};
+use jfl_testkit::exec::{InlinePool, block_on};
 use jfl_testkit::fixtures::git::Repo;
 
 #[cfg(test)]
@@ -50,6 +56,44 @@ fn setup(scratch: &Scratch) -> (Repo, Worktree, Worktree) {
         .unwrap()
         .unwrap();
     (main, main_tree, agent_tree)
+}
+
+/// An [`InlinePool`] that says whether a job of its runs.
+#[derive(Clone, Default)]
+struct Marked(Arc<AtomicBool>);
+
+impl BlockingPool for Marked {
+    fn run<T, F>(&self, job: F) -> impl Future<Output = Result<T, Interrupted>> + Send
+    where
+        T: Send + 'static,
+        F: FnOnce() -> T + Send + 'static,
+    {
+        let running = Arc::clone(&self.0);
+        InlinePool.run(move || {
+            running.store(true, Ordering::SeqCst);
+            let done = job();
+            running.store(false, Ordering::SeqCst);
+            done
+        })
+    }
+}
+
+#[test]
+fn should_run_what_is_beside_a_snapshot_on_the_pool_when_it_takes_one() {
+    // given
+    let scratch = Scratch::new("beside");
+    let (_main, main, _agent) = setup(&scratch);
+    let pool = Marked::default();
+    let probe = GitRepoProbe::new(pool.clone(), GitConfig::default());
+
+    // when
+    let running = Arc::clone(&pool.0);
+    let beside = move || running.load(Ordering::SeqCst);
+    let (snapshot, on_the_pool) = block_on(probe.snapshot_and(&main, beside));
+
+    // then
+    assert!(snapshot.is_ok(), "{snapshot:?}");
+    assert_eq!(on_the_pool, Some(true));
 }
 
 #[test]

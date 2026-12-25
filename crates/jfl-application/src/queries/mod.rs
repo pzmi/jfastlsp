@@ -406,8 +406,11 @@ impl QueryCache {
                 false,
             ),
         };
-        let snapshot =
-            Arc::new(snapshot.with_others(answer.other_sources(), self.resolvers.generators()));
+        let snapshot = Arc::new(
+            snapshot
+                .with_others(answer.other_sources(), self.resolvers.generators())
+                .with_settings(answer.settings()),
+        );
         self.builds.fetch_add(1, Ordering::Relaxed);
         if updated {
             self.updates.fetch_add(1, Ordering::Relaxed);
@@ -687,7 +690,9 @@ async fn bind<S: Sources, D: Deadline>(
         .ok_or(QueryError::NotInGeneration)?;
     let (key, summary) = match &entry.summary {
         Some(Summary::Indexed { key, summary }) => (key, summary),
-        Some(Summary::Absent | Summary::Other { .. }) => return Err(QueryError::NotInGeneration),
+        Some(Summary::Absent | Summary::Other { .. } | Summary::Settings(_)) => {
+            return Err(QueryError::NotInGeneration);
+        }
         // Not read yet, or not indexable: nothing proves what is at the position.
         gap @ (Some(Summary::Gap | Summary::Pending) | None) => {
             return Ok(Bind::Early(

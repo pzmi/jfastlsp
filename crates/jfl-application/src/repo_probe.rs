@@ -364,6 +364,18 @@ pub trait RepoProbe: Send + Sync {
         worktree: &Worktree,
     ) -> impl Future<Output = Result<GitSnapshot, RepoProbeError>> + Send;
 
+    /// [`RepoProbe::snapshot`], and what `also` gives, run after it in the same job where a probe has jobs: for what each
+    /// pin asks that costs less than a hand-off to the pool. `None` when it did not run.
+    ///
+    /// Pinned by the `repo_probe` contract suite (`takes_a_snapshot_and_runs_what_is_beside_it`).
+    fn snapshot_and<T: Send + 'static>(
+        &self,
+        worktree: &Worktree,
+        also: impl FnOnce() -> T + Send + 'static,
+    ) -> impl Future<Output = (Result<GitSnapshot, RepoProbeError>, Option<T>)> + Send {
+        async move { (self.snapshot(worktree).await, Some(also())) }
+    }
+
     /// `HEAD`'s tree; `None` on an unborn branch.
     fn head_tree(
         &self,

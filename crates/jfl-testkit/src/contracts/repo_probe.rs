@@ -95,7 +95,7 @@ type Case<F> = fn(&F) -> Result<(), String>;
 
 /// Runs every case; an empty list is a pass.
 pub fn check<F: Factory>(factory: &F) -> Vec<Violation> {
-    let cases: [(&'static str, Case<F::Fixture>); 23] = [
+    let cases: [(&'static str, Case<F::Fixture>); 24] = [
         ("resolves_the_main_worktree", resolves_the_main_worktree),
         (
             "resolves_a_nested_linked_worktree_to_itself",
@@ -110,6 +110,10 @@ pub fn check<F: Factory>(factory: &F) -> Vec<Violation> {
             resolves_nothing_outside_a_repository,
         ),
         ("snapshot_is_stable", snapshot_is_stable),
+        (
+            "takes_a_snapshot_and_runs_what_is_beside_it",
+            takes_a_snapshot_and_runs_what_is_beside_it,
+        ),
         ("snapshot_sees_staging", snapshot_sees_staging),
         ("snapshot_sees_a_commit", snapshot_sees_a_commit),
         ("snapshot_sees_a_checkout", snapshot_sees_a_checkout),
@@ -334,6 +338,16 @@ fn snapshot_is_stable<X: Fixture>(fx: &X) -> Result<(), String> {
     let after = snap(fx, &main)?;
     ensure(before == again && again == after, || {
         format!("the snapshot moved with no Git operation: {before:?} then {after:?}")
+    })
+}
+
+/// The snapshot is the same with a job beside it, which runs too.
+fn takes_a_snapshot_and_runs_what_is_beside_it<X: Fixture>(fx: &X) -> Result<(), String> {
+    let main = main_repo(fx)?;
+    let alone = snap(fx, &main)?;
+    let (beside, ran) = block_on(fx.probe().snapshot_and(&main, || 7));
+    ensure(beside.as_ref() == Ok(&alone) && ran == Some(7), || {
+        format!("{beside:?} and {ran:?}, alone {alone:?}")
     })
 }
 

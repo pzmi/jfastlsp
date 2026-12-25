@@ -436,6 +436,21 @@ impl FakeRepoProbe {
         Ok(())
     }
 
+    /// Writes the file `name` in a directory of the worktree at `root` whose own name is not UTF-8.
+    pub fn write_below_non_utf8(
+        &self,
+        root: &FileUri,
+        name: &str,
+        bytes: &[u8],
+    ) -> Result<(), String> {
+        let mut model = self.model();
+        let at = model.tree_at(root)?;
+        let path = [b"\xff-not-utf-8/", name.as_bytes()].concat();
+        let tree = model.trees.get_mut(at).ok_or("no such worktree")?;
+        tree.disk.insert(path, bytes.to_vec());
+        Ok(())
+    }
+
     /// Removes a file, or a directory's files, from the working tree.
     pub fn remove(&self, path: &FileUri) -> Result<(), String> {
         let mut model = self.model();

@@ -357,7 +357,12 @@ the testkit's fakes, and `tests/views_machine.rs` runs the registry against a re
     than one name; files mounted alone over one of the view's, where even a write through the view's
     own path raises nothing; `.gitignore` files that have more than one name or are such a
     mount; each nested root's `.git`; and the places where a `.git` would take a tracked file out of
-    the view. A file behind a symbolic link is stat'ed as one that is not there (IDX-39): which files
+    the view, or a `lombok.config` count for one. The `lombok.config`s above the root, where no watch is, are read
+    again, and a difference is a rescan
+    (`should_read_the_settings_again_when_a_config_above_the_root_changes`). These are compared by what they say, not
+    by a stat, so one that goes from X to Y and back to X within one request is not seen; an answer is wrong by that only if
+    a file of the view changes in the same request too. A `lombok.config` that the view holds as absent is looked for as a link as
+    well (`should_see_a_link_when_it_comes_where_an_answer_saw_the_config_gone`). A file behind a symbolic link is stat'ed as one that is not there (IDX-39): which files
     the view holds is the model's input, so the rule changes no transition. A change is delivered as
     a file event or a rescan, made by the shell as the settle's
     are: an over-approximation of `deliver`. An equal stat at the pin proves the file has not changed

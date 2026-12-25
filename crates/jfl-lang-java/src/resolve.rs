@@ -285,6 +285,9 @@ impl Resolver<'_, '_> {
                     !private && !static_of_interface && (!package_private || walk.package.is_some())
                 })
             });
+            // A `lombok.config` may make the field private: it is then not inherited, and its name binds further
+            // out. The two cannot be told apart here, so it is neither proved nor passed over (IDX-68).
+            out.outside |= declared.iter().any(|&h| self.may_become_private(h));
         }
         if member == Member::Method
             && declared.iter().any(|&h| {
@@ -361,6 +364,30 @@ impl Resolver<'_, '_> {
             };
             self.walk_members(up, name, member, &next, seen, out);
         }
+    }
+
+    /// Whether `hit` is a field that Lombok makes `private` where a `lombok.config` asks for it, though its file
+    /// may not name Lombok: one of a class or an enum, with no access written, and not static.
+    ///
+    /// Pinned by: `jfl-composition`'s
+    /// `tests/definitions/lombok_config.rs::should_neither_prove_nor_pass_over_a_field_when_a_config_may_make_it_private`.
+    fn may_become_private(&self, hit: Hit) -> bool {
+        let kept = [
+            Modifiers::PUBLIC,
+            Modifiers::PROTECTED,
+            Modifiers::PRIVATE,
+            Modifiers::STATIC,
+        ];
+        self.decl(hit).is_some_and(|d| {
+            d.kind == DeclKind::Field
+                && !kept.iter().any(|&modifier| d.modifiers.contains(modifier))
+                && !d.parent.is_some_and(|decl| {
+                    let owner = self.decl(Hit { decl, ..hit });
+                    owner.is_some_and(|o| {
+                        matches!(o.kind, DeclKind::Interface | DeclKind::Annotation)
+                    })
+                })
+        }) && self.may_make_private(hit.file)
     }
 
     /// Whether methods `a` and `b` are proved to take the same parameter types, so that one

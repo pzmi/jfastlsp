@@ -22,6 +22,7 @@ use jfl_domain::{
 
 use super::Deadline;
 use super::generators::Reached;
+use crate::lombok_config::Settings;
 use crate::resolver::{Added, FileFacts, Generator, KnownGenerator, Unwritten};
 use crate::source_tree::OtherSources;
 
@@ -99,6 +100,8 @@ pub struct Snapshot {
     /// The generators known by name ([`crate::resolver::NameResolver::generators`]), which one of those
     /// files may use.
     known: Vec<KnownGenerator>,
+    /// What the generation's `lombok.config`s may say (IDX-68, IDX-64).
+    settings: Settings,
 }
 
 /// Every type by the names of the view its clause writes.
@@ -449,6 +452,7 @@ impl Snapshot {
             broken: 0,
             others: OtherSources::default(),
             known: Vec::new(),
+            settings: Settings::default(),
         };
         let every: Vec<u32> = (0_u32..).take(snapshot.files.len()).collect();
         snapshot.insert(&every);
@@ -770,6 +774,29 @@ impl Snapshot {
             reached: OnceLock::new(),
             ..self
         }
+    }
+
+    /// This snapshot with what its generation's `lombok.config`s may say. What generated code may use is worked out
+    /// again.
+    #[must_use]
+    pub fn with_settings(self, settings: Settings) -> Self {
+        Self {
+            settings,
+            reached: OnceLock::new(),
+            ..self
+        }
+    }
+
+    /// What the view's `lombok.config`s may say.
+    pub(super) const fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    /// Whether a package-private instance field that `file` declares may be `private` when it is compiled
+    /// ([`Settings::may_be_private`]): whether a class of the package inherits it is then not known.
+    pub fn may_make_private(&self, file: u32) -> bool {
+        self.file(file)
+            .is_none_or(|f| self.settings.may_be_private(&f.path))
     }
 
     /// The generators known by name.

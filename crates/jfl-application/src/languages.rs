@@ -197,6 +197,8 @@ pub enum SourceKind {
     Other(OtherLanguage),
     /// A Gradle build script ([`BUILD_SCRIPT_SUFFIXES`]): counted for build logic only.
     BuildScript,
+    /// A `lombok.config` ([`crate::lombok_config`]): read for what it lets Lombok do, and no source.
+    Settings,
 }
 
 /// What a file of this name is, `None` when no listing rule reads it. A name must hold more than
@@ -208,6 +210,9 @@ pub enum SourceKind {
 pub fn source_kind(name: &str) -> Option<SourceKind> {
     if let Some(language) = indexed_language(name) {
         return Some(SourceKind::Indexed(language));
+    }
+    if is_settings_name(name) {
+        return Some(SourceKind::Settings);
     }
     let has = |suffix: &str| {
         name.len()
@@ -225,13 +230,20 @@ pub fn source_kind(name: &str) -> Option<SourceKind> {
         .map(|(_, language)| SourceKind::Other(*language))
 }
 
-/// Whether a listing counts a file of this name as another JVM language's source or a build
-/// script ([`source_kind`]).
+/// Whether a file of this name is a `lombok.config`. In any case, for a filesystem that ignores it; on another
+/// Lombok opens no such file, and one more is read than counts.
+#[must_use]
+pub fn is_settings_name(name: &str) -> bool {
+    name.eq_ignore_ascii_case(crate::lombok_config::CONFIG_FILE)
+}
+
+/// Whether a listing keeps a file of this name beside those of the indexed languages: another JVM language's
+/// source, a build script or a `lombok.config` ([`source_kind`]).
 #[must_use]
 pub fn is_other_source_name(name: &str) -> bool {
     matches!(
         source_kind(name),
-        Some(SourceKind::Other(_) | SourceKind::BuildScript)
+        Some(SourceKind::Other(_) | SourceKind::BuildScript | SourceKind::Settings)
     )
 }
 
@@ -262,7 +274,7 @@ pub enum Reading {
     Jte,
 }
 
-/// The reading of a file of this name; `None` when no listing counts it.
+/// The reading of a file of this name; `None` when it is no source that a listing counts.
 ///
 /// Pinned by: `languages::tests::should_read_a_file_by_the_language_of_its_code_when_a_listing_counts_it`.
 #[must_use]
@@ -274,7 +286,7 @@ pub fn reading(name: &str) -> Option<Reading> {
             .is_some_and(|tail| tail.eq_ignore_ascii_case(end))
     });
     Some(match source_kind(name)? {
-        SourceKind::Indexed(_) => return None,
+        SourceKind::Indexed(_) | SourceKind::Settings => return None,
         SourceKind::BuildScript | SourceKind::Other(OtherLanguage::Jte) if kotlin => {
             Reading::Kotlin
         }
@@ -589,6 +601,9 @@ mod tests {
             ("build.gradle", Some(SourceKind::BuildScript)),
             ("settings.gradle.kts", Some(SourceKind::BuildScript)),
             ("conventions.gradle", Some(SourceKind::BuildScript)),
+            ("lombok.config", Some(SourceKind::Settings)),
+            ("Lombok.Config", Some(SourceKind::Settings)),
+            ("my-lombok.config", None),
             (".kt", None),
             (".gradle", None),
             ("app.cljs", None),

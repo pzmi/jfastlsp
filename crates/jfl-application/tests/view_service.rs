@@ -7,8 +7,8 @@ use std::task::Poll;
 use std::time::Duration;
 
 use jfl_application::source_tree::{
-    FileStat, FsKind, Hint, Hints, Links, ListMode, Listing, MTime, ReadBytes, RootsSeen,
-    SourceTree, SourceTreeError, WatchErrorKind,
+    FileStat, FsKind, Hint, Hints, Links, ListMode, Listing, LookAbove, MTime, ReadBytes,
+    RootsSeen, SourceTree, SourceTreeError, WatchErrorKind,
 };
 use jfl_application::syntax_indexer::{GrammarId, Indexed, SyntaxIndexError, SyntaxIndexer};
 use jfl_application::view_service::UNHEARD_CAP;
@@ -549,6 +549,10 @@ mod given {
 
     impl SourceTree for Interrupted {
         type Watch = FakeWatch;
+
+        fn look_above(&self, root: &FileUri, name: &'static str, limit: usize) -> LookAbove {
+            self.0.look_above(root, name, limit)
+        }
 
         async fn root_seen(&self, root: &FileUri) -> Result<RootSeen, SourceTreeError> {
             self.around(Call::RootSeen, self.0.root_seen(root)).await
@@ -2452,6 +2456,257 @@ fn naming(answer: &Answer, name: &str) -> u32 {
     let types = jfl_application::TypeNames::new([(name, false)]);
     let files = answer.other_sources();
     files.mentioning(&rel("A.java"), &types, || false).unwrap()
+}
+
+/// Whether each of `paths` may have its fields made private, by the answer's settings.
+#[cfg(test)]
+fn private<const N: usize>(answer: &Answer, paths: [&str; N]) -> [bool; N] {
+    let settings = answer.settings();
+    paths.map(|path| settings.may_be_private(&rel(path)))
+}
+
+#[cfg(test)]
+const PRIVATE: &[u8] = b"lombok.fieldDefaults.defaultPrivate = true";
+
+#[test]
+fn should_read_the_settings_again_when_a_config_of_the_view_changes() {
+    // given: a view read whole, and one whose open defers the config's directory; the config is one Git ignores
+    for budget in [256, 1] {
+        let world = World::new(&[("A.java", b"class A {}"), ("p/B.java", b"class B {}")]);
+        world.tree.write("m/.gitignore", b"lombok.config").unwrap();
+        world.tree.write("m/p/lombok.config", PRIVATE).unwrap();
+        let mut service = world.deferring(budget);
+        let mut seen = Vec::new();
+        let mut note = |answer: Answer| {
+            seen.push(private(&answer, ["A.java", "p/B.java"]));
+            answer
+        };
+        // when: opened, edited, one more made, and both removed
+        let opened = note(ask_view(&mut service));
+        world.tree.write("m/p/lombok.config", b"").unwrap();
+        note(ask_view(&mut service));
+        world.tree.write("m/lombok.config", PRIVATE).unwrap();
+        note(ask_view(&mut service));
+        world.tree.remove("m/lombok.config").unwrap();
+        world.tree.remove("m/p/lombok.config").unwrap();
+        let last = note(ask_view(&mut service));
+        // then
+        let expected = [[false, true], [false, false], [true, true], [false, false]];
+        assert_eq!(seen, expected, "{budget}");
+        assert!(last.generation.generation > opened.generation.generation);
+        assert_eq!(opened.completeness.is_complete(), budget == 256);
+    }
+}
+
+#[test]
+fn should_read_the_settings_again_when_a_config_above_the_root_changes() {
+    // given
+    let world = World::new(&[("A.java", b"class A {}")]);
+    let mut service = world.service();
+    let mut answers = vec![ask_view(&mut service)];
+    // when: made, left alone, edited to say nothing, one that cannot be read, and removed; no watch is there
+    world.tree.write("lombok.config", PRIVATE).unwrap();
+    answers.push(ask_view(&mut service));
+    answers.push(ask_view(&mut service));
+    world.tree.write("lombok.config", b"").unwrap();
+    answers.push(ask_view(&mut service));
+    world.tree.deny("lombok.config", true);
+    answers.push(ask_view(&mut service));
+    world.tree.remove("lombok.config").unwrap();
+    answers.push(ask_view(&mut service));
+    // then: each change is in a generation of its own
+    let seen: Vec<bool> = answers
+        .iter()
+        .map(|a| private(a, ["A.java"]) == [true])
+        .collect();
+    assert_eq!(seen, [false, true, true, false, true, false]);
+    let generations: Vec<_> = answers.iter().map(|a| a.generation.generation).collect();
+    let new: Vec<bool> = generations.windows(2).map(|two| two[1] > two[0]).collect();
+    assert_eq!(new, [true, false, true, true, true]);
+    for answer in &answers {
+        assert!(answer.completeness.is_complete(), "{:?}", reasons(answer));
+    }
+}
+
+/// `/w/m` with a tracked file in an ignored directory, in which no change is heard.
+#[cfg(test)]
+fn beside_an_ignored_file() -> World {
+    let world = World::new(&[("A.java", b"class A {}"), ("gen/p/B.java", b"class B {}")]);
+    world.tree.write("m/.gitignore", b"gen/").unwrap();
+    world.tree.deafen("m/gen", true);
+    world
+}
+
+#[test]
+fn should_read_a_config_when_it_is_beside_a_tracked_file_in_an_ignored_directory() {
+    // given: a tracked file that the listing leaves out, where no watch is
+    let world = beside_an_ignored_file();
+    let mut service = world.service();
+    let paths = ["A.java", "gen/p/B.java"];
+    let before = ask_view(&mut service);
+    // when: one is made above it, changed, made a link, and removed
+    world.tree.write("m/gen/lombok.config", PRIVATE).unwrap();
+    let made = ask_view(&mut service);
+    world
+        .tree
+        .write("m/gen/lombok.config", b"# nothing")
+        .unwrap();
+    let edited = ask_view(&mut service);
+    world.tree.remove("m/gen/lombok.config").unwrap();
+    world.tree.link("m/gen/lombok.config", false).unwrap();
+    let linked = ask_view(&mut service);
+    let still = ask_view(&mut service);
+    world.tree.remove("m/gen/lombok.config").unwrap();
+    let removed = ask_view(&mut service);
+    // then: where a link leads is not known, and once a scan found it, neither is how many there are
+    let answers = [&before, &made, &edited, &linked, &still, &removed];
+    let (none, below, all) = ([false, false], [false, true], [true, true]);
+    let seen = answers.map(|answer| private(answer, paths));
+    assert_eq!(seen, [none, below, none, below, all, none]);
+}
+
+#[test]
+fn should_see_a_link_when_it_comes_where_an_answer_saw_the_config_gone() {
+    // given
+    let world = beside_an_ignored_file();
+    world.tree.write("m/gen/lombok.config", PRIVATE).unwrap();
+    let mut service = world.service();
+    let paths = ["A.java", "gen/p/B.java"];
+    let opened = ask_view(&mut service);
+    // when: a request between the removal and the link
+    world.tree.remove("m/gen/lombok.config").unwrap();
+    let removed = ask_view(&mut service);
+    world.tree.link("m/gen/lombok.config", false).unwrap();
+    let linked = ask_view(&mut service);
+    let still = ask_view(&mut service);
+    world.tree.remove("m/gen/lombok.config").unwrap();
+    let gone = ask_view(&mut service);
+    // then
+    let answers = [&opened, &removed, &linked, &still, &gone];
+    let (none, below, all) = ([false, false], [false, true], [true, true]);
+    let seen = answers.map(|answer| private(answer, paths));
+    assert_eq!(seen, [below, none, all, all, none]);
+}
+
+#[test]
+fn should_publish_nothing_when_a_directory_has_a_config_s_name() {
+    // given: one that takes the place of a config in an ignored directory
+    let world = beside_an_ignored_file();
+    world.tree.write("m/gen/lombok.config", PRIVATE).unwrap();
+    let mut service = world.service();
+    ask_view(&mut service);
+    world.tree.remove("m/gen/lombok.config").unwrap();
+    world.tree.mkdir("m/gen/lombok.config").unwrap();
+    let (taken, _) = twice(&mut service);
+    let listed = world.tree.listings();
+    // when
+    let (first, second) = twice(&mut service);
+    // then
+    assert!(second.completeness.is_complete(), "{:?}", reasons(&second));
+    assert_eq!(first.generation.generation, second.generation.generation);
+    assert_eq!(world.tree.listings(), listed);
+    // Lombok reads nothing there, but what the file system may show it later is not known.
+    assert_eq!(private(&taken, ["gen/p/B.java"]), [true]);
+}
+
+#[test]
+fn should_publish_nothing_when_a_tracked_config_stays_away() {
+    // given: Git goes on tracking it, so the view goes on asking for it
+    let world = World::new(&[("A.java", b"class A {}"), ("gen/lombok.config", PRIVATE)]);
+    world.tree.write("m/.gitignore", b"gen/").unwrap();
+    world.tree.deafen("m/gen", true);
+    world.tree.remove("m/gen/lombok.config").unwrap();
+    let mut service = world.service();
+    ask_view(&mut service);
+    let listed = world.tree.listings();
+    // when
+    let (first, second) = twice(&mut service);
+    // then
+    assert!(second.completeness.is_complete(), "{:?}", reasons(&second));
+    assert_eq!(first.generation.generation, second.generation.generation);
+    assert_eq!(world.tree.listings(), listed);
+}
+
+#[test]
+fn should_see_a_link_when_the_config_went_between_a_listing_and_its_read() {
+    // given: a config that a rescan finds, and that is gone once it looks at the files
+    let world = beside_an_ignored_file();
+    let moment = given::Moment::default();
+    let tree = given::Interrupted(world.tree.clone(), Arc::clone(&moment));
+    let mut service = world.service_over(tree);
+    let paths = ["A.java", "gen/p/B.java"];
+    ask_view(&mut service);
+    let disk = world.tree.clone();
+    let remove = move || disk.remove("m/gen/lombok.config").unwrap();
+    *moment.lock().unwrap() = Some((given::Call::Stat, false, Box::new(remove)));
+    world.tree.write("m/gen/lombok.config", PRIVATE).unwrap();
+    let without = ask_view(&mut service);
+    // when
+    world.tree.link("m/gen/lombok.config", false).unwrap();
+    let linked = ask_view(&mut service);
+    // then
+    assert!(moment.lock().unwrap().is_none());
+    assert_eq!(private(&without, paths), [false, false]);
+    assert_eq!(private(&linked, paths), [true, true]);
+}
+
+#[test]
+fn should_not_know_the_settings_when_a_config_may_be_where_it_cannot_look() {
+    // given: a directory that may not be read, a config that may not be looked at beside an ignored file, a tracked
+    // one whose path is not UTF-8, and a file name of which it is not sure what Git's rules see, which hides none
+    let unreadable = beside_an_ignored_file();
+    unreadable.tree.write("m/q/C.java", b"class C {}").unwrap();
+    unreadable.tree.unreadable("m/q").unwrap();
+    let denied = beside_an_ignored_file();
+    denied.tree.deny("m/gen/lombok.config", true);
+    let unnamed = beside_an_ignored_file();
+    let root = uri(MAIN);
+    unnamed
+        .probe
+        .write_below_non_utf8(&root, "lombok.config", PRIVATE)
+        .unwrap();
+    unnamed.probe.stage(&root, ".").unwrap();
+    let unsure = beside_an_ignored_file();
+    unsure
+        .probe
+        .set_config(&root, "core.precomposeUnicode", "true")
+        .unwrap();
+    unsure.tree.write("m/\u{2126}.java", b"class Y {}").unwrap();
+    // when
+    let answers = [&unreadable, &denied, &unnamed, &unsure].map(|w| ask_view(&mut w.service()));
+    // then
+    let seen = answers.map(|answer| private(&answer, ["A.java"]));
+    assert_eq!(seen, [[true], [true], [true], [false]]);
+}
+
+#[test]
+fn should_not_know_the_settings_when_a_link_takes_a_config_s_place() {
+    // given
+    let world = World::new(&[("A.java", b"class A {}"), ("p/lombok.config", b"")]);
+    let mut service = world.service();
+    let plain = ask_view(&mut service);
+    // when
+    world.tree.remove("m/p/lombok.config").unwrap();
+    world.tree.link("m/p/lombok.config", false).unwrap();
+    let linked = ask_view(&mut service);
+    world.tree.remove("m/p/lombok.config").unwrap();
+    world.tree.write("m/p/lombok.config", b"").unwrap();
+    let again = ask_view(&mut service);
+    // then
+    let seen = [&plain, &linked, &again].map(|answer| private(answer, ["p/B.java"]));
+    assert_eq!(seen, [[false], [true], [false]]);
+}
+
+#[test]
+fn should_take_a_config_for_one_that_may_say_anything_when_it_cannot_be_read() {
+    // given
+    let long = vec![b' '; jfl_application::lombok_config::MAX_CONFIG_BYTES + 1];
+    let world = World::new(&[("A.java", b"class A {}"), ("p/lombok.config", &long)]);
+    // when
+    let answer = ask_view(&mut world.service());
+    // then
+    assert_eq!(private(&answer, ["A.java", "p/B.java"]), [false, true]);
+    assert!(answer.settings().may_write_any());
 }
 
 #[test]

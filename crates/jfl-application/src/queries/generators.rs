@@ -31,9 +31,10 @@
 //! itself.
 //!
 //! What none of it sees is a premise, and can give a wrong `complete`: a name in an annotation's string, a
-//! generator the language does not know, a type that only a processor's own configuration names or that a release
-//! newer than the listed one writes (IDX-58, IDX-64), and a library's annotation type that carries a processor's, for
-//! which no statement appears when no other file uses a processor.
+//! generator the language does not know, a type that only a processor's own configuration names, but for a
+//! `lombok.config`'s (IDX-64), or that a release newer than the listed one writes (IDX-58), and a library's
+//! annotation type that carries a processor's, for which no statement appears when no other file uses a
+//! processor.
 //!
 //! Pinned by: `jfl-composition`'s `tests/definitions/generated.rs`.
 
@@ -168,7 +169,11 @@ impl Reached {
                 Generator::None | Generator::Unknown => {}
             }
         }
-        for name in snapshot.writes() {
+        let writes = snapshot.writes();
+        if !writes.is_empty() {
+            pass.configured();
+        }
+        for name in writes {
             pass.written(name);
         }
         let others = snapshot.others().compiled();
@@ -455,9 +460,34 @@ impl<'s> Pass<'s> {
                 self.other(at, Reach::Members);
             }
         }
-        let mut types = self.snapshot.types_qualified(name);
-        if !types.is_empty() {
-            self.add(simple, Reach::Members);
+        self.written_types(self.snapshot.types_qualified(name));
+    }
+
+    /// Marks what a `lombok.config` has Lombok write into the code it makes: the annotations that one names, and
+    /// every one of the view when one may name any.
+    ///
+    /// Pinned by: `jfl-composition`'s
+    /// `tests/definitions/lombok_config.rs::should_withhold_complete_when_a_config_names_the_annotation`.
+    fn configured(&mut self) {
+        let snapshot = self.snapshot;
+        for name in snapshot.settings().writes() {
+            self.written(name);
+        }
+        if !snapshot.settings().may_write_any() {
+            return;
+        }
+        for (file, f) in (0_u32..).zip(snapshot.files()) {
+            let declared = f.summary.declarations();
+            let annotations = declared.filter(|(_, d)| d.kind == DeclKind::Annotation);
+            self.written_types(annotations.map(|(decl, _)| Hit { file, decl }).collect());
+        }
+    }
+
+    /// Marks `types` as code put into some file writes them: themselves, those nested in them, and their members.
+    fn written_types(&mut self, mut types: Vec<Hit>) {
+        let snapshot = self.snapshot;
+        for name in types.iter().filter_map(|&hit| name_of(snapshot, hit)) {
+            self.add(name, Reach::Members);
         }
         while let Some(hit) = types.pop() {
             if self.reached.written.insert(hit) {

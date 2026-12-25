@@ -16,6 +16,7 @@
 //!   ([`Listing::linked_ignores`]). `$GIT_DIR/info/exclude` is followed, as every Git follows it.
 //! - A Mac's Git composes the names it reads before its rules see them ([`jfl_application::names`], IDX-46). So
 //!   do the rules here, and the listing keeps the disk's spelling.
+//! - A `lombok.config` that they hide is listed all the same: Lombok reads it (IDX-68).
 //! - Hidden directories are walked: Git tracks them.
 //! - `jfl_application::source_tree::exclusion`'s rules, and `.git` itself.
 //! - Symbolic links are never followed; one to a directory or to a `.java` file is reported as
@@ -40,7 +41,8 @@ use jfl_application::NameRules;
 use jfl_application::languages::indexed_language_of_bytes;
 use jfl_application::source_tree::{
     BUILD_FILES, Exclusion, GitEntry, GitMarker, ListMode, ListedFile, Listing, NameCase, Skipped,
-    Unlisted, UnlistedReason, exclusion, is_git_metadata, is_other_source_name, nested_root,
+    Unlisted, UnlistedReason, exclusion, is_git_metadata, is_other_source_name, is_settings_name,
+    nested_root,
 };
 use jfl_domain::RelPath;
 
@@ -261,9 +263,13 @@ fn is_indexed_name(name: &OsStr) -> bool {
 }
 
 /// Whether a listing names `entry`, no directory, when no rule ignores it. The rules are asked
-/// about no other: most files of a tree are none of these.
+/// about no other: most files of a tree are none of these. Nor about a `lombok.config`, which counts for Lombok
+/// whether Git ignores it or not.
 fn is_reported(entry: &DirEntry) -> bool {
     let name = entry.file_name();
+    if name.to_str().is_some_and(is_settings_name) {
+        return false;
+    }
     is_indexed_name(name)
         || !entry.file_type().is_some_and(|t| t.is_file())
         || is_other_source_name(&name.to_string_lossy())
@@ -377,7 +383,9 @@ fn keep(entry: &DirEntry, root: &Path, case: NameCase, skipped: &Mutex<Vec<Skipp
     };
     let path = entry.path();
     let why = if file_type.is_symlink() {
-        let reported = is_indexed_name(name) || fs::metadata(path).is_ok_and(|m| m.is_dir());
+        let reported = is_indexed_name(name)
+            || name.to_str().is_some_and(is_settings_name)
+            || fs::metadata(path).is_ok_and(|m| m.is_dir());
         if !reported {
             return false;
         }

@@ -24,8 +24,8 @@
 use std::path::{Path, PathBuf};
 
 use jfl_application::source_tree::{
-    FileStat, FsKind, Links, ListMode, Listing, MTime, ReadBytes, RootsSeen, SourceTree,
-    SourceTreeError, is_cookie, is_cookie_name,
+    Above, FileStat, FsKind, Links, ListMode, Listing, LookAbove, MTime, ReadBytes, RootsSeen,
+    SourceTree, SourceTreeError, is_cookie, is_cookie_name,
 };
 use jfl_application::{BlockingPool, DEFAULT_HINT_CAPACITY, NameRules, RootSeen};
 use jfl_domain::{FileUri, RelPath};
@@ -175,6 +175,16 @@ impl<P: BlockingPool + Clone> SourceTree for FsSourceTree<P> {
         self.pool
             .run(move || file::read(&open_root(&root, &config)?, &path, limit))
             .await?
+    }
+
+    async fn read_above(&self, root: &FileUri, name: &'static str, limit: usize) -> Above {
+        let look = self.look_above(root, name, limit);
+        self.pool.run(look).await?
+    }
+
+    fn look_above(&self, root: &FileUri, name: &'static str, limit: usize) -> LookAbove {
+        let root = root.clone();
+        Box::new(move || Ok(file::read_above(Path::new(root.path()), name, limit)))
     }
 
     async fn root_seen(&self, root: &FileUri) -> Result<RootSeen, SourceTreeError> {

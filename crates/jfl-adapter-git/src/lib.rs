@@ -43,10 +43,11 @@ use cli::Git;
 /// and each extension of `jfl_application::source_tree::OTHER_JVM_EXTENSIONS` and
 /// `BUILD_SCRIPT_SUFFIXES` (`.gradle.kts` is under `.kts`) without regard to case, as
 /// `source_kind` matches them (IDX-16). `*` matches across `/` in a pathspec without `glob`
-/// magic, so each names the extension anywhere in the tree.
+/// magic, so each names the extension anywhere in the tree. Last, `lombok.config`, and what only ends so, which
+/// the names' own rule then drops.
 ///
 /// Pinned by: `tests::should_name_every_extension_of_the_registry_when_tracked_files_are_asked_for`.
-pub const TRACKED_PATHSPECS: [&str; 23] = [
+pub const TRACKED_PATHSPECS: [&str; 24] = [
     "*.java",
     ":(icase)*.kt",
     ":(icase)*.kts",
@@ -70,6 +71,7 @@ pub const TRACKED_PATHSPECS: [&str; 23] = [
     ":(icase)*.jte",
     ":(icase)*.kte",
     ":(icase)*.gradle",
+    ":(icase)*lombok.config",
 ];
 
 /// The output a reconcile command may print: 64 MiB, room for `ls-files` of a worktree two
@@ -483,6 +485,17 @@ where
         self.pool.run(move || snapshot::snapshot(&worktree)).await?
     }
 
+    async fn snapshot_and<T: Send + 'static>(
+        &self,
+        worktree: &Worktree,
+        also: impl FnOnce() -> T + Send + 'static,
+    ) -> (Result<GitSnapshot, RepoProbeError>, Option<T>) {
+        let worktree = worktree.clone();
+        let job = move || (snapshot::snapshot(&worktree), Some(also()));
+        let ran = self.pool.run(job).await;
+        ran.unwrap_or_else(|interrupted| (Err(interrupted.into()), None))
+    }
+
     async fn head_tree(&self, worktree: &Worktree) -> Result<Option<ObjectId>, RepoProbeError> {
         let (inner, worktree) = (Arc::clone(&self.inner), worktree.clone());
         self.pool.run(move || inner.head_tree(&worktree)).await?
@@ -542,6 +555,7 @@ mod tests {
             .map(|(extension, _)| *extension)
             .chain(BUILD_SCRIPT_SUFFIXES.iter().copied())
             .filter(|suffix| *suffix != ".gradle.kts")
+            .chain([jfl_application::lombok_config::CONFIG_FILE])
             .map(|suffix| format!(":(icase)*{suffix}"))
             .chain(
                 INDEXED_LANGUAGES

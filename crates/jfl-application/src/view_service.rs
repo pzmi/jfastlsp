@@ -131,7 +131,8 @@ use jfl_domain::{
 };
 
 use crate::clock::{WallClock, elapsed};
-use crate::languages::{Reading, indexed_language, reading};
+use crate::languages::{Reading, indexed_language, is_settings_name, reading};
+use crate::lombok_config::{CONFIG_FILE, LombokConfig, MAX_CONFIG_BYTES, Settings};
 use crate::names::{NameRules, alike};
 use crate::other_names::{OtherNames, names_key, read_names};
 use crate::queries::{FileText, OtherText, Sources};
@@ -142,9 +143,9 @@ use crate::root::{RootFate, RootSeen};
 use crate::scope_facts::SiteSyntax;
 use crate::shared_summaries::SharedSummaries;
 use crate::source_tree::{
-    BUILD_FILES, Exclusion, FileStat, FsKind, Hint, Hints, Links, ListMode, MTime, OtherSources,
-    Rescan, RescanReason, RescanReasons, RootsSeen, Skipped, SourceTree, SourceTreeError,
-    WatchErrorKind, cookie_name, cookie_stamp, is_cookie,
+    Above, BUILD_FILES, Exclusion, FileStat, FsKind, Hint, Hints, Links, ListMode, MTime,
+    OtherSources, Rescan, RescanReason, RescanReasons, RootsSeen, Skipped, SourceTree,
+    SourceTreeError, WatchErrorKind, cookie_name, cookie_stamp, is_cookie,
 };
 use crate::summary_store::SummaryStore;
 use crate::syntax_indexer::{MAX_SOURCE_BYTES, SyntaxIndexers, strip_bom};
@@ -175,6 +176,9 @@ pub enum Summary {
         /// The names.
         names: Arc<OtherNames>,
     },
+    /// What a `lombok.config` may say (IDX-68). One that could not be read whole may say anything: no gap, for it
+    /// is counted against each answer that it could change.
+    Settings(Arc<LombokConfig>),
     /// The file exists and has no summary: it could not be read whole, or the indexer refused
     /// it. A gap, never an empty summary (ADR 0014).
     Gap,
@@ -199,6 +203,7 @@ impl PartialEq for Summary {
             (Self::Other { key: a, names: x }, Self::Other { key: b, names: y }) => {
                 a == b && (a.is_some() || x == y)
             }
+            (Self::Settings(a), Self::Settings(b)) => a == b,
             _ => false,
         }
     }
@@ -398,6 +403,12 @@ pub struct Answer {
     /// How many files of other JVM languages the view's last scan counted and has no entry for
     /// ([`Answer::other_sources`]).
     pub unlisted_others: u32,
+    /// What the `lombok.config`s above the view's root hold ([`SourceTree::read_above`]).
+    pub settings_above: Arc<Above>,
+    /// Whether the view may have a `lombok.config` that no entry shows ([`Answer::settings`]).
+    ///
+    /// Pinned by: `tests/view_service.rs::should_not_know_the_settings_when_a_config_may_be_where_it_cannot_look`.
+    pub settings_unseen: bool,
     /// Each cookie's round trip, written to delivered (at most two).
     pub cookie_round_trips: Vec<Duration>,
 }
@@ -416,7 +427,9 @@ impl Answer {
             .filter_map(|(path, entry)| match &entry.summary {
                 Some(Summary::Other { key, names }) => Some((path, Some((*key, names)))),
                 Some(Summary::Pending) | None => Some((path, None)),
-                Some(Summary::Absent | Summary::Indexed { .. } | Summary::Gap) => None,
+                Some(
+                    Summary::Absent | Summary::Indexed { .. } | Summary::Settings(_) | Summary::Gap,
+                ) => None,
             });
         let unread = self
             .generation
@@ -427,6 +440,26 @@ impl Answer {
             })
             .map(|(path, _)| path);
         OtherSources::new(files, self.unlisted_others).with_unread(unread)
+    }
+
+    /// What the `lombok.config`s of the pinned generation and those above its root may say. Walks the generation,
+    /// as [`Answer::other_sources`] does.
+    #[must_use]
+    pub fn settings(&self) -> Settings {
+        let listed = self
+            .generation
+            .index
+            .iter()
+            .filter(|(path, _)| is_settings_name(path.file_name()))
+            .filter_map(|(path, entry)| match &entry.summary {
+                Some(Summary::Absent) => None,
+                Some(Summary::Settings(config)) => Some((path, Some(&**config))),
+                _ => Some((path, None)),
+            });
+        let unknown = [None];
+        let above = self.settings_above.as_ref();
+        let above = above.as_deref().unwrap_or(&unknown);
+        Settings::new(listed, above, self.settings_unseen)
     }
 }
 
@@ -445,6 +478,10 @@ struct Opened<W> {
     unknown_ignores: u64,
     /// How many files of other JVM languages the last scan counted and has no entry for.
     unlisted_others: u32,
+    /// What the last scan read above the root ([`Answer::settings_above`]).
+    settings_above: Arc<Above>,
+    /// Whether the last scan found a `lombok.config` it cannot read: a link.
+    settings_hidden: bool,
     /// The roots of other views below this one, as the last scan skipped them (nested worktrees
     /// and repositories, agent worktrees, links) or as they were opened since: their files are
     /// never this view's.
@@ -570,9 +607,10 @@ struct Unheard {
     linked: BTreeSet<RelPath>,
     /// The files the view holds that are mount points ([`Listing::mounted`](crate::source_tree::Listing)).
     mounted: Vec<RelPath>,
-    /// Each nested root's `.git`: once it is gone, the files below are this view's.
+    /// Each nested root's `.git`: once it is gone, the files below are this view's. And each `lombok.config` that
+    /// is a link where the listing did not look.
     markers: Vec<RelPath>,
-    /// Where a `.git` would make a file of `files` another view's.
+    /// Where a `.git` would make a file of `files` another view's, or a `lombok.config` count for one.
     unmarked: Vec<RelPath>,
     /// The listing's [`Listing::indirect_ignores`](crate::source_tree::Listing), as they were
     /// when it was taken.
@@ -643,7 +681,7 @@ impl Unheard {
 enum Check<'a> {
     /// A file the view holds, against its entry.
     File(&'a RelPath),
-    /// A `.git` that was there or not.
+    /// A `.git`, or a `lombok.config`, that was there or not.
     Git { path: &'a RelPath, there: bool },
     /// An ignore file, against what the last scan saw of it.
     Ignore {
@@ -686,9 +724,22 @@ struct Scan {
     unknown_ignores: u64,
     nested: Vec<RelPath>,
     unlisted_others: u32,
+    settings_above: Above,
+    settings_hidden: bool,
     unheard: Unheard,
     /// Every directory it admitted.
     dirs: Vec<RelPath>,
+}
+
+/// The `lombok.config`s of the directories that a listing did not read.
+#[derive(Debug, Default)]
+struct UnlistedSettings {
+    files: Vec<RelPath>,
+    links: Vec<RelPath>,
+    /// Where none is.
+    absent: Vec<RelPath>,
+    /// How many could not be looked for.
+    gaps: u64,
 }
 
 /// One summarised file: its path, what the stat saw before the read, the summary, and whether
@@ -823,6 +874,9 @@ impl Drop for Permit<'_> {
 /// waits for a hand-off to a pool thread and back (66 µs on the bench VM), more than a write in
 /// key order costs; four threads also write faster than one (`just bench-views`' stages).
 const WRITERS: usize = 4;
+
+/// A snapshot of Git's files, and when it was asked for.
+type GitLook = (MTime, Result<GitSnapshot, RepoProbeError>);
 
 /// Nothing untold, and no limit passed.
 const NOTHING_UNTOLD: Untold = Untold {
@@ -1054,6 +1108,11 @@ fn marker(dir: &str) -> Option<RelPath> {
 
 /// The `.git` of every directory above one of `files`, the root's left out.
 fn markers_above(files: &[RelPath]) -> Vec<RelPath> {
+    dirs_above(files).into_iter().filter_map(marker).collect()
+}
+
+/// Every directory above one of `files`, the root left out.
+fn dirs_above(files: &[RelPath]) -> BTreeSet<&str> {
     let mut dirs = BTreeSet::new();
     for file in files {
         let mut path = file.as_str();
@@ -1064,7 +1123,7 @@ fn markers_above(files: &[RelPath]) -> Vec<RelPath> {
             path = dir;
         }
     }
-    dirs.into_iter().filter_map(marker).collect()
+    dirs
 }
 
 /// Whether the published `entry` has more than one name.
@@ -1094,7 +1153,10 @@ fn count(published: &Published<FileSeen, GitObserved, Summary>, scan_gaps: u64) 
 fn tally(entry: &Entry<FileSeen, Summary>) -> (usize, usize) {
     let gap = matches!(entry.summary, Some(Summary::Gap | Summary::Pending) | None);
     // One whose names are hidden counts here too: it is answered for by its hidden names.
-    let other = matches!(entry.summary, Some(Summary::Other { .. }));
+    let other = matches!(
+        entry.summary,
+        Some(Summary::Other { .. } | Summary::Settings(_))
+    );
     let indexed = other || matches!(entry.summary, Some(Summary::Indexed { .. }));
     (
         usize::from(entry.seen.stat.is_some() || gap || other),
@@ -1203,6 +1265,10 @@ where
                 }
             }
         };
+        if is_settings_name(path.file_name()) {
+            let (seen, summary) = self.settings(root, path, seen).await;
+            return (seen, summary, false);
+        }
         let Some(stat) = seen.stat else {
             return (seen, Summary::Absent, false);
         };
@@ -1276,6 +1342,33 @@ where
             }
             Err(_) => (seen, Summary::Gap, false),
         }
+    }
+
+    /// [`Reader::summarise`] of a `lombok.config`: small, so it is read here and kept nowhere else. One that is a
+    /// link now is there for Lombok, and not known: absent, it would be taken to say nothing until the next
+    /// scan.
+    async fn settings(
+        &self,
+        root: &FileUri,
+        path: &RelPath,
+        seen: FileSeen,
+    ) -> (FileSeen, Summary) {
+        let read = match seen.stat {
+            Some(_) => self.tree.read(root, path, MAX_CONFIG_BYTES).await,
+            None => Err(SourceTreeError::NotFound),
+        };
+        let (seen, config) = match read {
+            Ok(read) if !read.truncated => (seen, LombokConfig::read(&read.bytes)),
+            Err(SourceTreeError::NotFound | SourceTreeError::NotAFile) => {
+                let there = self.tree.stat_batch(root, vec![path.clone()], Links::Keep);
+                if there.await.iter().all(|stat| *stat == Ok(None)) {
+                    return (UNKNOWN, Summary::Absent);
+                }
+                (UNKNOWN, LombokConfig::unknown())
+            }
+            Ok(_) | Err(_) => (seen, LombokConfig::unknown()),
+        };
+        (seen, Summary::Settings(Arc::new(config)))
     }
 
     /// [`Reader::summarise`] of a file of another language (IDX-34), whose stat was `stat`: its
@@ -1406,6 +1499,15 @@ where
     async fn git(&mut self, worktree: &Worktree) -> GitSeen<GitObserved> {
         let at = self.clock.now();
         let snapshot = self.probe.snapshot(worktree).await;
+        self.observed(worktree, (at, snapshot)).await
+    }
+
+    /// What `look`, a snapshot of `worktree` and when it was asked for, says of Git's files.
+    async fn observed(
+        &mut self,
+        worktree: &Worktree,
+        (at, snapshot): GitLook,
+    ) -> GitSeen<GitObserved> {
         let names = match &snapshot {
             Ok(snapshot) => self.name_rules(worktree, snapshot, at).await,
             Err(_) => None,
@@ -1525,6 +1627,9 @@ where
                 .ignores
                 .push((path, stat.map(|stat| self.seen(stat, at))));
         }
+        let mut settings_hidden = listing.skipped.iter().any(|skipped| {
+            skipped.why == Exclusion::Symlink && is_settings_name(skipped.path.file_name())
+        });
         let mut stats = BTreeMap::new();
         let mut paths = BTreeSet::new();
         for file in listing.files.iter().chain(&listing.other) {
@@ -1564,6 +1669,18 @@ where
                     }
                 }
                 left_out.retain(|p| !nested.iter().any(|o| under(p, o)));
+                // Lombok reads a `lombok.config` there too, tracked or not.
+                let configs = self
+                    .unlisted_settings(&worktree.root, &left_out, &listing.dirs)
+                    .await;
+                gaps = gaps.saturating_add(configs.gaps);
+                settings_hidden |= !configs.links.is_empty();
+                left_out.retain(|path| !configs.links.contains(path));
+                unheard.markers.extend(configs.links);
+                unheard.unmarked.extend(configs.absent);
+                left_out.extend(configs.files);
+                left_out.sort_unstable();
+                left_out.dedup();
                 paths.extend(left_out.iter().cloned());
                 unheard.files = left_out;
                 unkept = unkept.saturating_add(tracked.other_unrepresentable);
@@ -1596,9 +1713,48 @@ where
                 })
                 .collect(),
             unlisted_others: u32::try_from(unkept).unwrap_or(u32::MAX),
+            settings_above: self.settings_above(&worktree.root).await,
+            settings_hidden,
             unheard,
             dirs: listing.dirs,
         })
+    }
+
+    /// What the `lombok.config`s above `root` hold.
+    async fn settings_above(&self, root: &FileUri) -> Above {
+        self.tree
+            .read_above(root, CONFIG_FILE, MAX_CONFIG_BYTES)
+            .await
+    }
+
+    /// Looks for a `lombok.config` in each directory above one of `left_out`, the files that the listing has not, but
+    /// for the directories it did read.
+    ///
+    /// Pinned by: `tests/view_service.rs::should_read_a_config_when_it_is_beside_a_tracked_file_in_an_ignored_directory`.
+    async fn unlisted_settings(
+        &self,
+        root: &FileUri,
+        left_out: &[RelPath],
+        listed: &[RelPath],
+    ) -> UnlistedSettings {
+        let listed: BTreeSet<&str> = listed.iter().map(RelPath::as_str).collect();
+        let paths: Vec<RelPath> = dirs_above(left_out)
+            .into_iter()
+            .filter(|dir| !listed.contains(dir))
+            .filter_map(|dir| RelPath::new(&format!("{dir}/{CONFIG_FILE}")).ok())
+            .collect();
+        let mut found = UnlistedSettings::default();
+        let there = self.stat_batches(root, &paths, Links::Keep).await;
+        let plain = self.stat_batches(root, &paths, Links::Refuse).await;
+        for ((path, there), plain) in paths.into_iter().zip(there).zip(plain) {
+            match (there, plain) {
+                (Ok(None), Ok(_)) => found.absent.push(path),
+                (Ok(Some(_)), Ok(Some(_))) => found.files.push(path),
+                (Ok(Some(_)), Ok(None)) => found.links.push(path),
+                _ => found.gaps = found.gaps.saturating_add(1),
+            }
+        }
+        found
     }
 
     /// Drops from `left_out`, tracked paths the listing has not, each that is a listed file under
@@ -1699,10 +1855,18 @@ where
     /// Whether something else is where one of `read`, now absent, was a file: a directory of its
     /// name, whose sources no file event names, so a rescan has to list them (IDX-49). Asked after
     /// the read, so what comes later has a hint of its own. Only of a part: any other build is a
-    /// rescan, whose listing finds the directory, and Git may go on tracking the file it replaced.
+    /// rescan, whose listing finds the directory, and Git may go on tracking the file it replaced. A
+    /// `lombok.config` that is a link now counts too: where one may be is the scan's to say.
     ///
-    /// Pinned by: `tests/view_service.rs::should_read_the_files_below_when_a_directory_takes_a_file_s_name`.
+    /// Pinned by: `tests/view_service.rs::should_read_the_files_below_when_a_directory_takes_a_file_s_name`
+    /// and `..._should_not_know_the_settings_when_a_link_takes_a_config_s_place`.
     async fn replaced(&self, root: &FileUri, read: &[Summarised]) -> bool {
+        let linked = |file: &Summarised| {
+            matches!(file.summary, Summary::Settings(_)) && file.seen.stat.is_none()
+        };
+        if read.iter().any(linked) {
+            return true;
+        }
         let absent: Vec<RelPath> = read
             .iter()
             .filter(|file| file.summary == Summary::Absent)
@@ -1881,7 +2045,8 @@ where
         let mut later = Vec::new();
         for path in scan.paths {
             let stat = scan.stats.get(&path).copied();
-            if whole || in_package(&path) {
+            // The settings change what is said of any file.
+            if whole || in_package(&path) || is_settings_name(path.file_name()) {
                 now.push((path, stat.map(|s| self.seen(Some(s), at))));
             } else {
                 // Listed, not read: racy, so no stat proves it fresh and a stat-less listing
@@ -1932,6 +2097,8 @@ where
                 lasting_gaps: scan.lasting_gaps,
                 unknown_ignores: scan.unknown_ignores,
                 unlisted_others: scan.unlisted_others,
+                settings_above: Arc::new(scan.settings_above),
+                settings_hidden: scan.settings_hidden,
                 nested: scan.nested,
                 counts: (Generation(0), 0, 0),
                 tally: (0, 0),
@@ -2481,6 +2648,8 @@ where
                 opened.lasting_gaps = scan.lasting_gaps;
                 opened.unknown_ignores = scan.unknown_ignores;
                 opened.unlisted_others = scan.unlisted_others;
+                opened.settings_above = Arc::new(scan.settings_above);
+                opened.settings_hidden = scan.settings_hidden;
                 opened.nested = scan.nested;
                 opened.unheard = scan.unheard;
                 if let Some(watch) = &opened.watch {
@@ -2562,12 +2731,23 @@ where
     /// change before it was taken. Without the cookie the answer is incomplete anyway and the
     /// question waits for the next request.
     ///
+    /// The snapshot of Git's files that the pin is to take is asked for at the same time, and given back: it is as good as
+    /// one asked for later, since a change of either after it is after the request.
+    ///
     /// Pinned by: `tests/view_service.rs::should_hear_later_changes_when_an_ignored_directory_joins_the_view`,
     /// `tests/view_service.rs::should_answer_from_a_tracked_file_of_the_same_size_and_mtime_when_it_is_edited`,
     /// `tests/view_service.rs::should_list_again_when_an_ignore_file_changes_under_another_name`,
+    /// `tests/view_service.rs::should_read_the_settings_again_when_a_config_above_the_root_changes`,
+    /// `tests/view_service.rs::should_see_a_link_when_it_comes_where_an_answer_saw_the_config_gone`,
+    /// `tests/view_service.rs::should_see_a_link_when_the_config_went_between_a_listing_and_its_read`,
     /// `tests/view_service.rs::should_notice_the_last_of_several_nested_roots_when_its_git_entry_is_removed`
     /// and `tests/view_service.rs::should_never_answer_complete_from_half_a_change_when_one_file_is_heard_and_one_is_not`.
-    async fn untold(&mut self, id: RequestId, root: &FileUri) -> Result<Untold, ServiceError> {
+    async fn untold(
+        &mut self,
+        id: RequestId,
+        worktree: &Worktree,
+    ) -> Result<(Untold, Option<GitLook>), ServiceError> {
+        let root = &worktree.root;
         let told = self
             .registry
             .request(id)
@@ -2578,10 +2758,10 @@ where
                     let asked = core::mem::take(&mut opened.unheard.uncovered);
                     !asked.is_empty() && !watch.uncovered(&asked).is_empty()
                 }
-                None => return Ok(NOTHING_UNTOLD),
+                None => return Ok((NOTHING_UNTOLD, None)),
             },
             Some(opened) if opened.watch.is_some() => false,
-            _ => return Ok(NOTHING_UNTOLD),
+            _ => return Ok((NOTHING_UNTOLD, None)),
         };
         if lost {
             let reasons = RescanReasons::of(RescanReason::WatcherError(WatchErrorKind::Other));
@@ -2593,13 +2773,14 @@ where
                 },
             )
             .await?;
-            return Ok(Untold {
+            let lost = Untold {
                 changed: true,
                 over_limit: None,
-            });
+            };
+            return Ok((lost, None));
         }
         let (Some(opened), Some(view)) = (self.views.get(root), self.registry.view(root)) else {
-            return Ok(NOTHING_UNTOLD);
+            return Ok((NOTHING_UNTOLD, None));
         };
         let unheard = &opened.unheard;
         let over_limit = unheard.over_limit();
@@ -2611,24 +2792,38 @@ where
         } else {
             unheard.checks().collect()
         };
-        let mut rescan = false;
         let mut files = BTreeSet::new();
         let mut appeared = Vec::new();
+        let held_absent = |path: &RelPath| {
+            let held = view.published.index.get(path);
+            held.is_none_or(|entry| entry.seen.stat.is_none())
+        };
+        let mut gone_configs = Vec::new();
         // A held file behind a link is gone from the view; a `.git` that is one still marks a root.
         let (held, rest): (Vec<_>, Vec<_>) = checks
             .into_iter()
             .partition(|check| matches!(check, Check::File(_)));
-        for (checks, links) in [(rest, Links::Keep), (held, Links::Refuse)] {
-            let asked: Vec<RelPath> = checks
-                .iter()
-                .map(|check| match check {
-                    Check::File(path) | Check::Git { path, .. } | Check::Ignore { path, .. } => {
-                        (*path).clone()
-                    }
-                })
-                .collect();
-            let at = self.clock.now();
-            let found = self.stat_batches(root, &asked, links).await;
+        let asked = |checks: &[Check<'_>]| -> Vec<RelPath> {
+            let path = |check: &Check<'_>| match check {
+                Check::File(path) | Check::Git { path, .. } | Check::Ignore { path, .. } => {
+                    (*path).clone()
+                }
+            };
+            checks.iter().map(path).collect()
+        };
+        let (asked_rest, asked_held) = (asked(&rest), asked(&held));
+        let at = self.clock.now();
+        let stats = both(
+            self.stat_batches(root, &asked_rest, Links::Keep),
+            self.stat_batches(root, &asked_held, Links::Refuse),
+        );
+        // No watch is above the root.
+        let look = self.tree.look_above(root, CONFIG_FILE, MAX_CONFIG_BYTES);
+        let look = self.probe.snapshot_and(worktree, look);
+        let ((found_rest, found_held), (snapshot, above)) = both(stats, look).await;
+        let above = above.unwrap_or(Err(SourceTreeError::Interrupted));
+        let mut rescan = above != *opened.settings_above;
+        for (checks, found) in [(rest, found_rest), (held, found_held)] {
             for (check, now) in checks.into_iter().zip(found) {
                 let now = now.map(|now| self.seen(now, at));
                 match check {
@@ -2643,12 +2838,15 @@ where
                             (None, Ok(now)) => now.stat.is_none(),
                             (_, Err(_)) => false,
                         };
+                        let is_away = now.is_ok_and(|now| now.stat.is_none());
+                        if is_away && held_absent(path) && is_settings_name(path.file_name()) {
+                            gone_configs.push(path.clone());
+                        }
                         if !unchanged
                             && !view.dirty.contains(path)
                             && !opened.deferred.contains(path)
                         {
-                            let held = view.published.index.get(path);
-                            if held.is_none_or(|entry| entry.seen.stat.is_none()) {
+                            if held_absent(path) {
                                 appeared.push(path.clone());
                             } else {
                                 files.insert(path.clone());
@@ -2658,6 +2856,10 @@ where
                 }
             }
         }
+        // A `lombok.config` held as absent, gone since a request or between a listing and its read, may be a link
+        // now: that counts, and a held file's stat takes it for nothing. Where there is one, a rescan says what it is.
+        let links = self.stat_batches(root, &gone_configs, Links::Keep).await;
+        rescan |= links.iter().any(|there| !matches!(there, Ok(None)));
         // Something is where the view holds no file. The batch does not say what: a directory in the
         // place of a tracked file stays there, and is no change of each request (IDX-49).
         for path in appeared {
@@ -2681,10 +2883,11 @@ where
                 path,
             })?;
         }
-        Ok(Untold {
+        let untold = Untold {
             changed,
             over_limit,
-        })
+        };
+        Ok((untold, Some((at, snapshot))))
     }
 
     /// The paths of `root`'s build the view does not admit, and whether a rescan must decide
@@ -2828,11 +3031,14 @@ where
             }
             // Whatever it found is delivered, so even with no round left for it the pin below sees
             // it due and is not complete.
-            let untold = self.untold(id, &root).await?;
+            let (untold, look) = self.untold(id, &worktree).await?;
             if untold.changed && !voluntary {
                 continue;
             }
-            let git = self.git(&worktree).await;
+            let git = match look {
+                Some(look) => self.observed(&worktree, look).await,
+                None => self.git(&worktree).await,
+            };
             let opened = self.views.get(&root).map(|o| (o.counts, o.scan_gaps));
             let progress = self.views.get(&root).map_or(
                 Progress {
@@ -2845,6 +3051,16 @@ where
                 },
             );
             let unlisted_others = self.views.get(&root).map_or(0, |o| o.unlisted_others);
+            let (settings_above, settings_unseen) = self.views.get(&root).map_or_else(
+                || (Arc::new(Ok(Vec::new())), true),
+                |o| {
+                    let unseen = o.settings_hidden
+                        || o.unlisted_others > 0
+                        // A file whose spelling is not sure is listed: it hides none.
+                        || o.scan_gaps > o.lasting_gaps;
+                    (Arc::clone(&o.settings_above), unseen)
+                },
+            );
             let pin = self.registry.request_pin(id, &git)?;
             let mut completeness = pin.completeness.clone();
             let (files, indexed) = match opened {
@@ -2875,6 +3091,8 @@ where
                 progress,
                 complete_view: pin.complete_view.clone(),
                 unlisted_others,
+                settings_above,
+                settings_unseen,
                 cookie_round_trips: round_trips,
             });
         }
@@ -3105,7 +3323,13 @@ where
                         holding = holding.saturating_add(1);
                     }
                 }
-                Some(Summary::Indexed { .. } | Summary::Absent | Summary::Pending) | None => {}
+                Some(
+                    Summary::Indexed { .. }
+                    | Summary::Settings(_)
+                    | Summary::Absent
+                    | Summary::Pending,
+                )
+                | None => {}
             }
         }
         let naming = self.naming(&answer.view, unseen, name, deadline).await;

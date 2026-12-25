@@ -24,6 +24,7 @@
 //! - [`queries`] (IDX-10): definition, hover, document and workspace symbols over a pinned
 //!   generation, each answer with its completeness (plan §2.1, §2.2, §2.7); its `snapshot`
 //!   module holds the name tables and the neutral vocabulary of resolution (IDX-17).
+//! - [`lombok_config`] (IDX-68, IDX-64): what the `lombok.config` files of a view, and those above it, may say.
 //! - [`other_names`] (IDX-34): the names a file of another JVM language holds, and whether it could
 //!   name a Java declaration.
 //! - [`resolver`] (IDX-17): the `NameResolver` port, a language's rules for what a name binds
@@ -37,6 +38,7 @@ pub mod diagnostics;
 pub mod hints;
 mod kotlin_comments;
 pub mod languages;
+pub mod lombok_config;
 pub mod names;
 pub mod other_names;
 pub mod queries;

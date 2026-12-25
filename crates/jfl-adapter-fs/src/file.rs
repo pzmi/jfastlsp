@@ -15,10 +15,11 @@ use std::path::Path;
 use jfl_application::source_tree::{FileStat, Links, MTime, ReadBytes, SourceTreeError};
 use jfl_domain::RelPath;
 use memchr::memmem;
-use rustix::fs::{FileType, Stat};
+use rustix::fs::{FileType, Mode, OFlags, Stat};
+use rustix::io::Errno;
 
 use crate::FsConfig;
-use crate::beneath::Root;
+use crate::beneath::{READ, Root};
 
 /// Maps an I/O error to the port's error. A missing component or a component that is a file is
 /// `NotFound`: either way nothing is at the path.
@@ -121,6 +122,37 @@ pub fn stat(root: &Root, path: &RelPath) -> Result<FileStat, SourceTreeError> {
     } else {
         Err(SourceTreeError::NotAFile)
     }
+}
+
+/// Reads at most `limit` bytes of the file `name` in each directory above `root`, the nearest first: `None` for one
+/// that is there and is a link, is no regular file, is longer, or cannot be read. A directory where nothing is
+/// gives nothing.
+///
+/// A refusal of permission is about the file, not about a directory: to look a name up in one takes the right to search it, and
+/// the path to the root goes through each of them, so who can reach the root can tell that no file is there, in a
+/// directory it may not list too. What refuses is then there, and a build of another user may read it: `None`.
+///
+/// Pinned by the `source_tree` contract suite (`reads_what_is_above_the_root`),
+/// `tests/files.rs::should_tell_a_file_it_may_not_read_from_none_when_it_looks_above_the_root` and
+/// `tests/files.rs::should_not_block_or_follow_when_what_is_above_the_root_is_no_plain_file`.
+#[must_use]
+pub fn read_above(root: &Path, name: &str, limit: usize) -> Vec<Option<Vec<u8>>> {
+    let one = |dir: &Path| {
+        let flags = READ.union(OFlags::NOFOLLOW);
+        let file = match rustix::fs::open(dir.join(name), flags, Mode::empty()) {
+            Ok(file) => std::fs::File::from(file),
+            Err(Errno::NOENT | Errno::NOTDIR) => return None,
+            Err(_) => return Some(None),
+        };
+        if !file.metadata().is_ok_and(|meta| meta.is_file()) {
+            return Some(None);
+        }
+        let mut bytes = Vec::new();
+        let most = u64::try_from(limit).unwrap_or(u64::MAX).saturating_add(1);
+        let read = file.take(most).read_to_end(&mut bytes);
+        Some((read.is_ok() && bytes.len() <= limit).then_some(bytes))
+    };
+    root.ancestors().skip(1).filter_map(one).collect()
 }
 
 /// Starts the kernel reading the first `limit` bytes of each regular file `root/path` into the

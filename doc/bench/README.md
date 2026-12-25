@@ -1526,6 +1526,11 @@ outside the repository, 100 requests each through `jfl lsp`, load 3.5 to 4), p50
 
 About 1 µs a path, 256 to a job and four jobs at once: one job for each path took 28 µs in the review.
 
+**The look above the root** (IDX-68, 2026-12-25, `just bench-queries small` with a loop over the request alone, 5 directories below `/`, two cores
+of the shared 4-CPU sandbox under load). Each pin reads the `lombok.config` of every directory above the root. In a job of its own that took 11 to
+15 µs, so it goes in the job of Git's stat set, where a request takes 3 to 5 µs more: 129 µs before and 133 µs after (first quartile of the medians of 180 runs of
+1,000 requests, the builds in turn; the medians 143 and 146).
+
 **On the first definition and the walk.** The first definition on medium was slower in 9 of 12 and 6 of 8
 pairs, by 16 and 25 ms at the median, inside runs that spread over 100. The walk now also looks at each
 directory's `.gitignore` and reads the mount table: 47.0 M instructions on small against main's 42.6 M

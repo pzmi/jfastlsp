@@ -25,7 +25,7 @@ use crate::root::RootSeen;
 
 pub use crate::languages::{
     BUILD_SCRIPT_SUFFIXES, OTHER_JVM_EXTENSIONS, OtherLanguage, SourceKind, is_indexed_file_name,
-    is_other_source_name, source_kind,
+    is_other_source_name, is_settings_name, source_kind,
 };
 
 /// Directory names that hold a build's output when they sit beside a build file (Gradle's
@@ -334,12 +334,12 @@ impl OtherSources {
     }
 
     /// These and the view's other files that have no summary, in path order, those of [`Self::new`]'s languages
-    /// left out: what one of them declares is in no table.
+    /// and a `lombok.config` left out: what one of them declares is in no table.
     #[must_use]
     pub fn with_unread<'a>(self, paths: impl IntoIterator<Item = &'a RelPath>) -> Self {
         let unread = paths
             .into_iter()
-            .filter(|path| reading(path.file_name()).is_none())
+            .filter(|path| !is_other_source_name(path.file_name()))
             .cloned()
             .collect();
         Self {
@@ -669,8 +669,8 @@ pub enum Exclusion {
     /// A build's output ([`BUILD_OUTPUT_DIRS`] beside a [`BUILD_FILES`] file) or tool state
     /// ([`TOOL_STATE_DIRS`]).
     BuildOutput,
-    /// A symbolic link to a directory or a `.java` file: never followed, so nothing outside the
-    /// root is listed (plan §11) and nothing inside it twice.
+    /// A symbolic link to a directory or a `.java` file, or that is a `lombok.config`: never followed, so nothing
+    /// outside the root is listed (plan §11) and nothing inside it twice.
     Symlink,
 }
 
@@ -737,9 +737,11 @@ pub struct Listing {
     pub unlisted_count: u64,
     /// How many of those are [`UnlistedReason::UnsureSpelling`]: another listing of the same tree has them too.
     pub unsure_count: u64,
-    /// Other JVM languages' sources and Gradle build scripts ([`is_other_source_name`]), under
+    /// Other JVM languages' sources, Gradle build scripts and `lombok.config`s ([`is_other_source_name`]), under
     /// the same exclusion rules as `.java` files and stat'ed as they are: never among `files`,
-    /// sorted by path, at most [`MAX_LISTED_OTHER`] (IDX-16, IDX-34).
+    /// sorted by path, at most [`MAX_LISTED_OTHER`] (IDX-16, IDX-34). A `lombok.config` that an ignore pattern hides is
+    /// listed too, since Lombok reads it, unless a directory above it is hidden; one that is a link is in `skipped`
+    /// (IDX-68).
     pub other: Vec<ListedFile>,
     /// How many there were in all, a name that is not a [`RelPath`] included.
     pub other_count: u64,
@@ -1262,6 +1264,35 @@ pub trait SourceTree: Send + Sync {
         limit: usize,
     ) -> impl Future<Output = Result<ReadBytes, SourceTreeError>> + Send;
 
+    /// The file `name` of each directory above `root`, the nearest first and none where nothing is: its content,
+    /// `None` when it is there and cannot be read whole within `limit` bytes, a link and what is no regular file
+    /// among them. Of what is outside the root nothing else is ever read, and only for a `lombok.config`, which a
+    /// build reads there too ([`crate::lombok_config`]). Cancel-safe.
+    ///
+    /// The default runs [`SourceTree::look_above`] here.
+    ///
+    /// Pinned by the `source_tree` contract suite (`reads_what_is_above_the_root`).
+    fn read_above(
+        &self,
+        root: &FileUri,
+        name: &'static str,
+        limit: usize,
+    ) -> impl Future<Output = Above> + Send {
+        core::future::ready(self.look_above(root, name, limit)())
+    }
+
+    /// [`SourceTree::read_above`] for the caller to run where it may block: each pin looks there, in the job of
+    /// [`RepoProbe::snapshot_and`](crate::RepoProbe::snapshot_and), since a job of its own costs more than the look
+    /// (`doc/bench/README.md`, "The look above the root").
+    ///
+    /// The default knows nothing.
+    ///
+    /// Pinned by the `source_tree` contract suite (`reads_what_is_above_the_root`).
+    fn look_above(&self, root: &FileUri, name: &'static str, limit: usize) -> LookAbove {
+        let _ = (root, name, limit);
+        Box::new(|| Err(SourceTreeError::Io(std::io::ErrorKind::Unsupported)))
+    }
+
     /// What is at `root` now: what tells a view its directory is gone or another is there
     /// ([`RootSeen::fate`]). Nothing at the path is an answer; a root or a directory above it that
     /// cannot be asked (permissions, an I/O error) is an error. Cancel-safe.
@@ -1405,6 +1436,12 @@ pub trait SourceTree: Send + Sync {
     }
 }
 
+/// [`SourceTree::look_above`]'s look. It blocks.
+pub type LookAbove = Box<dyn FnOnce() -> Above + Send>;
+
+/// What [`SourceTree::read_above`] found.
+pub type Above = Result<Vec<Option<Vec<u8>>>, SourceTreeError>;
+
 /// What sits at `<dir>/.git`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GitEntry {
@@ -1516,8 +1553,8 @@ pub fn hinted_path(path: RelPath) -> RelPath {
 /// Whether a change at `path` is left out of the hints: under a `.git` directory, under
 /// `.claude/worktrees/`, or, for a [`HintSubject::File`] only, a file whose name has an extension
 /// no listing or exclusion rule reads (a `.class` file a build writes, an editor's swap file).
-/// `.java` files, other JVM languages' sources and build scripts ([`source_kind`]: their count
-/// is the view's, IDX-16), `.gitignore` and [`BUILD_FILES`] are always hinted, and so is every directory
+/// `.java` files, other JVM languages' sources, build scripts and `lombok.config`s ([`source_kind`]: what they
+/// hold is the view's, IDX-16), `.gitignore` and [`BUILD_FILES`] are always hinted, and so is every directory
 /// and every change of unknown kind, whatever its name: `java.base` and `org.eclipse.core` are
 /// directories. A build file is one in any case: where the filesystem ignores case, `Pom.xml` makes the
 /// `build` beside it a build's output, so its going has to be heard.

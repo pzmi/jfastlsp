@@ -212,8 +212,8 @@ const COLLECTIONS: &[&str] = &[
 /// view that declares one itself. A type nested in one counts with it. Compared with what `delombok` of 1.18.38
 /// writes for a program of each feature, with and without the settings that name a type, and with the names in its
 /// handlers' code. A name of `java.*` is listed like any other. Left out: a type that a `lombok.config` names
-/// itself, which jfl does not read (`lombok.addNullAnnotations = CUSTOM:…`, IDX-64; `@CustomLog`'s is covered by
-/// [`Beyond::Statics`]).
+/// itself (`lombok.addNullAnnotations = CUSTOM:…`), which `jfl_application::lombok_config` reads there (IDX-64);
+/// `@CustomLog`'s is covered by [`Beyond::Statics`].
 ///
 /// And the methods it may add to the class it stands on, for what a type below inherits: an accessor for a
 /// field; `@Delegate` and a builder (`toBuilder`, and any method in a builder the file declares itself), any. What the

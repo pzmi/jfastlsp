@@ -446,7 +446,9 @@ pub async fn document_symbols<S: Sources>(
         .ok_or(QueryError::NotInGeneration)?;
     let (key, summary) = match &entry.summary {
         Some(Summary::Indexed { key, summary }) => (key, summary),
-        Some(Summary::Absent | Summary::Other { .. }) => return Err(QueryError::NotInGeneration),
+        Some(Summary::Absent | Summary::Other { .. } | Summary::Settings(_)) => {
+            return Err(QueryError::NotInGeneration);
+        }
         Some(Summary::Gap | Summary::Pending) | None => {
             let why = match &entry.summary {
                 Some(Summary::Gap) => Unbound::NotIndexable,

@@ -2,6 +2,8 @@
 //! writer unless it is opened non-blocking), and a prefetch passes over one; a stale cookie is swept and nothing else; an
 //! existing cookie name is left alone; a directory on another device is a gap, not walked.
 
+use std::pin::pin;
+use std::task::{Context, Waker};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use jfl_adapter_fs::walk::list_on;
@@ -9,7 +11,7 @@ use jfl_adapter_fs::{FsConfig, FsSourceTree};
 use jfl_application::NameRules;
 use jfl_application::source_tree::{ListMode, MTime, SourceTree, SourceTreeError, UnlistedReason};
 use jfl_domain::RelPath;
-use jfl_testkit::exec::{InlinePool, block_on};
+use jfl_testkit::exec::{GatedPool, InlinePool, block_on};
 use jfl_testkit::fixtures::fifo;
 
 #[cfg(test)]
@@ -33,6 +35,68 @@ fn should_refuse_a_fifo_without_blocking_when_it_is_read_or_stated() {
     // then
     assert_eq!(read, Err(SourceTreeError::NotAFile));
     assert_eq!(stat, Err(SourceTreeError::NotAFile));
+}
+
+#[test]
+fn should_not_block_or_follow_when_what_is_above_the_root_is_no_plain_file() {
+    // given: a FIFO, a link to a file and a directory, each in a directory above the root
+    let scratch = Scratch::new("above");
+    let root = scratch.path().join("a/b/c/root");
+    write(&root, "A.java", b"class A {}").unwrap();
+    write(scratch.path(), "outside", b"x").unwrap();
+    fifo(&scratch.path().join("a/b/c/lombok.config")).unwrap();
+    let link = scratch.path().join("a/b/lombok.config");
+    std::os::unix::fs::symlink(scratch.path().join("outside"), link).unwrap();
+    std::fs::create_dir(scratch.path().join("a/lombok.config")).unwrap();
+    let adapter = FsSourceTree::new(InlinePool, FsConfig::default());
+
+    // when
+    let found = block_on(adapter.read_above(&uri(&root), "lombok.config", 16)).unwrap();
+
+    // then
+    assert!(found.starts_with(&[None, None, None]), "{found:?}");
+}
+
+#[test]
+fn should_look_above_the_root_on_the_pool_when_it_is_asked_what_is_there() {
+    // given: a pool that never runs a job
+    let scratch = Scratch::new("above-pool");
+    let pool = GatedPool::default();
+    let adapter = FsSourceTree::new(pool.clone(), FsConfig::default());
+    let root = uri(scratch.path());
+    let mut look = pin!(adapter.read_above(&root, "lombok.config", 16));
+
+    // when
+    let polled = look.as_mut().poll(&mut Context::from_waker(Waker::noop()));
+
+    // then
+    assert!(polled.is_pending());
+    assert_eq!(pool.started(), 1);
+}
+
+#[test]
+fn should_tell_a_file_it_may_not_read_from_none_when_it_looks_above_the_root() {
+    // given: a directory that may be searched and not listed, and above it a file that may not be read
+    let mode = |path: &std::path::Path, mode| {
+        std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(mode)).unwrap();
+    };
+    let scratch = Scratch::new("above-denied");
+    let root = scratch.path().join("a/b/root");
+    write(&root, "A.java", b"class A {}").unwrap();
+    let denied = scratch.path().join("a/lombok.config");
+    write(scratch.path(), "a/lombok.config", b"x").unwrap();
+    mode(&denied, 0o000);
+    mode(&scratch.path().join("a/b"), 0o311);
+    // A superuser reads it all the same.
+    let readable = std::fs::read(&denied).ok();
+    let adapter = FsSourceTree::new(InlinePool, FsConfig::default());
+
+    // when
+    let found = block_on(adapter.read_above(&uri(&root), "lombok.config", 16)).unwrap();
+    mode(&scratch.path().join("a/b"), 0o755);
+
+    // then: nothing for the first, and the second is there
+    assert_eq!(found.first(), Some(&readable));
 }
 
 #[test]

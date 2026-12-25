@@ -115,9 +115,14 @@ fn at(world: &World, path: &str, name: &str) -> u32 {
     u32::try_from(world.text(path).find(name).unwrap()).unwrap()
 }
 
-fn refs(world: &mut World, path: &str, name: &str) -> Envelope {
+pub(super) fn refs(world: &mut World, path: &str, name: &str) -> Envelope {
     let at = at(world, path, name);
     world.refs(path, at, &cache())
+}
+
+pub(super) fn def(world: &mut World, path: &str, name: &str) -> Envelope {
+    let at = at(world, path, name);
+    world.def(path, at, &cache())
 }
 
 fn impls(world: &mut World, path: &str, name: &str) -> Envelope {
@@ -127,7 +132,7 @@ fn impls(world: &mut World, path: &str, name: &str) -> Envelope {
 
 /// What an answer says of generated code.
 #[derive(Debug, PartialEq, Eq)]
-enum Says {
+pub(super) enum Says {
     /// Incomplete for it, and for nothing else.
     Withheld(u32),
     /// Complete, with the statement.
@@ -363,7 +368,7 @@ fn should_carry_what_the_counts_do_not_cover_when_hovering_a_declaration() {
 }
 
 /// What an answer says of generated code, and whether `complete` hangs on it.
-fn generated(answer: &Envelope) -> Says {
+pub(super) fn generated(answer: &Envelope) -> Says {
     let reason = answer.incomplete_because().iter().find_map(|r| match r {
         IncompleteReason::GeneratedSourcesUnknown { files } => Some(*files),
         _ => None,
@@ -387,7 +392,7 @@ type Case = (
     Says,
 );
 
-fn view(files: &[(&str, &str)]) -> World {
+pub(super) fn view(files: &[(&str, &str)]) -> World {
     let mut files: Vec<(String, Vec<u8>)> = files
         .iter()
         .map(|(path, text)| ((*path).to_owned(), text.as_bytes().to_vec()))
