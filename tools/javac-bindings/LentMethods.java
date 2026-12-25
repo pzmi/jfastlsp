@@ -269,8 +269,17 @@ public final class LentMethods {
         for (Type bound : variable.getBounds()) {
           bounds.add((Class<?>) (bound instanceof ParameterizedType p ? p.getRawType() : bound));
         }
-        lent(bounds, facts);
+        if (possible(bounds)) {
+          lent(bounds, facts);
+        }
       }
+    }
+
+    /** Whether an object can be of all of {@code types}: of a final class, only if that is below the others. */
+    private static boolean possible(List<Class<?>> types) {
+      return types.stream()
+          .filter(c -> Modifier.isFinal(c.getModifiers()))
+          .allMatch(c -> types.stream().allMatch(other -> other.isAssignableFrom(c)));
     }
 
     /** The program's methods that a type below each of {@code types} lends to a library's. */

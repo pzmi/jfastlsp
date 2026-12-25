@@ -25,10 +25,11 @@ use super::generator::Rng;
 pub(crate) type Program = BTreeMap<String, String>;
 
 /// The seeds that the gate asks: some in a row, and some of the first 9,000 in which a fault planted in
-/// the rule was wrong. Found for this generator: another one makes other programs of them.
+/// the rule was wrong. The last has a type variable that no object can be of: below a record and an interface that it does
+/// not implement. Found for this generator: another one makes other programs of them.
 #[cfg(feature = "long-fuzz")]
 pub(crate) fn gate() -> Vec<u64> {
-    let chosen = [1339, 1604, 3217, 3446, 4718, 5149, 5254, 6678, 7928];
+    let chosen = [1339, 1604, 3217, 3446, 4718, 5149, 5254, 6678, 7928, 30284];
     (1..=600).chain(chosen).collect()
 }
 

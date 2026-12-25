@@ -41,8 +41,8 @@ b5b234fd2900d366fa2830f46d7db1cd57f496135f462008b290e1d859fac25c  crates/jfl-com
 f4bcdfd6c1ed0a72ea41356faf35effe9eb4a88e371d358918a342d0b6944d66  crates/jfl-composition/tests/fixtures/javac/generated/src/main/java/gen/other/Item.java
 4066f111bfba12f73e6afe610438483888ec95bd7db8d14d23e9f34fff2f1f7f  crates/jfl-composition/tests/fixtures/javac/generated/src/main/java/gen/other/PBase1.java
 067c5084f50a749cdd1ff1fe6a399e6b8b13052eb7c1089747aaf099cc63b207  crates/jfl-composition/tests/fixtures/javac/generated/src/main/java/gen/other/PBase2.java
-acd0607b3f53936d96f19bff3ab7aecdcc0652d2901705f048ac7d640eee8b6a  crates/jfl-composition/tests/fixtures/javac/lent.tsv
-71238e8dc8bf824b2f8d297ee9f7edf68d466fd68c74bd8791bf6ee491ce226c  crates/jfl-composition/tests/fixtures/javac/programs.tsv
+fa64df4f70481ae138d357aa449455b6f91ac7c4192050655ac18eafc4e46319  crates/jfl-composition/tests/fixtures/javac/lent.tsv
+ef16d047b01fbfe6b9e2830c504099d57b12bc7b9c18007c92541edec4bdce9b  crates/jfl-composition/tests/fixtures/javac/programs.tsv
 7bec36eaee3747f2e8251adeb454c0ebfad9af6f8119d36f30adc15b27ad14d8  crates/jfl-composition/tests/fixtures/javac/proofs.tsv
 64dd271167c04ba23c614a0292f870d3d3d2d4426675741e142d9b4ccc375532  crates/jfl-composition/tests/fixtures/javac/proofs/a/Coin.java
 b946d1daee91e865731b36bb0510b99247c066c599e3487059d6be7d4bf7654c  crates/jfl-composition/tests/fixtures/javac/proofs/a/Kin.java

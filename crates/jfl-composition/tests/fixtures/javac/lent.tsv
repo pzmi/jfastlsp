@@ -462,3 +462,7 @@ program	6678	2542b014a7b85880
 lent	6678	p.B$A#accept/1
 program	7928	8d25a370bdc065f8
 lent	7928	r.A$AutoCloseable#get/0
+program	30284	083f0917f31d3e89
+lent	30284	p.C#equals/1
+lent	30284	p.C#hashCode/0
+lent	30284	p.C#toString/0

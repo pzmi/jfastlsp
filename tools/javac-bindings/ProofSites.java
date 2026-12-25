@@ -63,7 +63,7 @@ public final class ProofSites {
     final TreeSet<Integer> dropped = new TreeSet<>();
 
     Source(String path) {
-      super(URI.create("string:///" + path.substring(path.indexOf('/') + 1)), Kind.SOURCE);
+      super(URI.create("string:///" + path), Kind.SOURCE);
       this.path = path;
       this.lines = new ArrayList<>();
     }
@@ -159,8 +159,7 @@ public final class ProofSites {
 
   /** The path of a unit's file in its program: javac hands back a wrapper of the file it was given. */
   private static String path(CompilationUnitTree unit) {
-    String path = unit.getSourceFile().toUri().getPath().substring(1);
-    return (path.startsWith("l/") ? "lib/" : "main/") + path;
+    return unit.getSourceFile().toUri().getPath().substring(1);
   }
 
   private static void write(
