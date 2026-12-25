@@ -1052,6 +1052,27 @@ Measured 2026-12-24 with the product of 74a17d7 (large: of 8c9afa8), in the sand
 | not held: javac cannot bind it; in a file javac did not read; no row | 21; 770; 0 | 7; 0; 0 | not counted |
 | the recipe's time, built | 1.8 to 2.4 min | 6.0 to 8.0 min | 28 min, without the variables |
 
+**With Lombok** (PROJ-06, `just precision lombok`): javac runs Lombok's own processor (1.18.38, `scripts/lombok-fetch.sh`), over 2,942 files of fineract, its modules without the largest one, the generated clients and the end-to-end tests. What it
+added is what javac holds after the processor and its parser had not read; jfl's table of features has no part in it. An `exact` at a use of such a member is a wrong proof. javac then reads the files again without the processor, since a proof has to hold whether Lombok runs or
+not: where the two bind a use to different declarations, an `exact` of either is wrong too. Where the second cannot judge, for want of the type of a generated member, the first alone does: `exact_judged_with_lombok_only` counts those proofs. A pick among
+overloads counts as not judged only where the first reading's method could have been picked too, in the type that the second selects from; `tools/javac-bindings/lombok` has a case of each kind, compared before the corpus is read.
+A call that Lombok sends elsewhere (`@ExtensionMethod`, `@Helper`) is held against what is called then, and an `exact` at a name that it took away is wrong. With Lombok the uses that javac cannot bind are asked as well: no proof there can be called
+wrong, so their number is pinned (`exact_at_unbound_uses`). A constructor it added counts as its class, and those uses and the proofs at them
+are counted by themselves, a definition's and a reference's.
+**Not seen:** a `@Delegate` of a type that is in no file adds nothing and Lombok does not say so; its uses are among those that javac cannot bind.
+Every use and every used declaration is asked, as on small. Measured 2026-12-25, before PROJ-06's rule, on the same machine, in 5.7 min with the build of the bench:
+
+| | lombok |
+|:--|--:|
+| uses javac binds; those it cannot without the libraries | 224,683; 80,896 |
+| of the view's declarations; of what Lombok added; of a constructor it added | 139,413; 12,456; 699 |
+| uses bound otherwise without Lombok; that only the reading with it judges | 0; 2,236 |
+| definitions proved; answered right; `complete` | 19.5 %; 64.8 %; 12.1 % |
+| used declarations asked for references; their uses proved; `complete` | all 19,529; 19.1 %; 20.7 % |
+| `complete` definitions at uses of what Lombok added; names it took away | 0; 19, none proved |
+| proofs that only the reading with Lombok judges; at uses that javac cannot bind | 39; 21: all read by hand, all right by the number of arguments or for want of an overload |
+| **wrong proofs; `complete` lists without a use** | 0; 0 |
+
 **Since then** (the same recipe and corpora; "right", "another class's" and the common methods' uses did not move unless said):
 
 | | small | medium |
@@ -1115,6 +1136,9 @@ deadline: asked again for each site, 2,265 uses of `setState` on large took 2.3 
 
 - **IDX-52, IDX-54 and IDX-55**: `references_complete` on small is 85.64, for wrong `complete` answers now withheld ("When `precision` is red", the table).
 - **Right** is the declaration javac binds, among at most five; or its class, where the arguments leave more than one constructor.
+- **What "0 false `complete`" covers.** A `complete` list of references without a use that javac knows, and since PROJ-06 a `complete` definition that does not list
+  the declaration javac binds, at every use asked. Neither small nor lombok has one.
+  A use that javac cannot bind stays unjudged for `complete` too.
 - **What "0 wrong proofs" covers.** A proved definition is wrong unless every place it has is right. A proved reference is
   wrong at a use of any other declaration, of the JDK, or of a variable, a type variable or a package: a variable that shadows a field
   is the likeliest wrong proof. A definition proved at such a use is wrong when it names a member or a type of the view, or another file; `jfl` proves none there.
@@ -1133,7 +1157,7 @@ deadline: asked again for each site, 2,265 uses of `setState` on large took 2.3 
 - **The table of PREC-01 differs** by its sample, by javac's libraries on small, and by counting an answer whatever it said.
 - **Beside `bench-complete`**, whose groups have as many draws of each kind: here a share is of the declarations as they are, and only used ones.
 
-`just precision small plant` spoils an answer of each kind: six wrong proofs and two false `complete` are listed, and it fails. The six: a definition with a wrong place beside the right one, a definition at a variable, and in each of two references lists a use of the JDK's and one of a package (a row like a variable's).
+`just precision small plant` spoils an answer of each kind: six wrong proofs and three false `complete` (a definition, and two references lists) are listed, and it fails. The six: a definition with a wrong place beside the right one, a definition at a variable, and in each of two references lists a use of the JDK's and one of a package (a row like a variable's).
 
 #### Generated code beside the answer (IDX-52)
 
@@ -1712,8 +1736,8 @@ instructions; it stops at 60 minutes.
 
 ### When `precision` is red
 
-`bench.yml`'s `precision` job runs `just precision small` on every push to `main` and holds each figure to its pin in
-`tools/jfl-bench/precision/small.json`. It has no history and no second run: the same code gives the same figures. **Red means that the
+`bench.yml`'s `precision` job runs `just precision small` and `just precision lombok` on every push to `main` and holds each figure to its pin in
+`tools/jfl-bench/precision/small.json` and `lombok.json`. It has no history and no second run: the same code gives the same figures. **Red means that the
 answers got less useful, or that one is wrong**, and is fixed at once, like red CI. The failing lines name the figures.
 
 1. **`wrong_proofs` or `false_complete` above 0**: an `exact` that javac binds elsewhere, or a `complete` list without a use that is there. The
@@ -1748,9 +1772,18 @@ answers got less useful, or that one is wrong**, and is fixed at once, like red 
    **What `missed` holds:** that an answer said to be `complete` lists every file in which `rg` finds the target's name. It says nothing of a use that writes no name, as a coercion's (`x as Runnable`): a rule that frees too much of those shows in no figure
    here, and only its tests hold it. `just bench-complete medium-without-aspectj plant` must be red by it.
 
-3. **`asked` or `uses_judged` changed**: what is measured changed (the corpus pin, the JDK, the oracle, the sample). The orchestrator moves
+3. **`asked`, a figure of `uses_…` or `names_taken_away` changed**: what is measured changed (the corpus pin, the JDK, the oracle, the sample). The orchestrator moves
    all the pins in a commit that says so and brings no product change.
-4. **Nothing was measured** (a fetch, an install or the job itself died): re-run once, as any CI job.
+4. **On `lombok`, what javac judges by half or not at all.** These figures move with a rule about Lombok, so they are not of the measurement alone:
+   `exact_judged_with_lombok_only`, `exact_at_unbound_uses`, `generated_constructors_proved`, `generated_constructors_in_references` and `exact_not_known`. The last counts the proofs of the first two kinds whose hash is not in
+   `tools/jfl-bench/precision/lombok.known`. **The author reads them before the pins move**, in the source, by the rules of the language and as if Lombok did not run:
+   - each new proof that only the reading with Lombok judges: the log lists all;
+   - 30 of those at uses that javac cannot bind, which the log draws, or all where they are fewer;
+   - each use of a constructor that Lombok added that a definition or a list of references proves: both are listed.
+
+   One that is wrong stops the change, like a `wrong_proofs` above 0. Otherwise the same commit moves the pins, takes the new `lombok.known` (the log says where it is) and says on the card how many were read and by what they are right. The reviewer reads
+   ten of them again. Without a change of the product these pins do not move, and the file is never written to silence the figure.
+5. **Nothing was measured** (a fetch, an install or the job itself died; "lombok-fetch: the download failed"): re-run once, as any CI job. Lombok's JAR comes from the job's cache, and is downloaded only when there is none.
 
 **Better than a pin by more than the allowance** passes with a warning that holds the line to write: move the pin in the same commit, else the next
 drop back to it goes unseen. The allowance (0.3 points; 0.1 where the figure itself is small) is for a trade within a change, not for noise.

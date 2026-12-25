@@ -502,9 +502,10 @@ bench-complete corpus="small" plant="none": _preflight (_require "rg")
 # definitions proved, answered and wrong, references proved, another class's places among a list's first 50, and the
 # share of `complete`, with every wrong proof and every false `complete` listed. javac 21 attributes the corpus's sources
 # as they are (tools/javac-bindings/CorpusBindings.java): nothing of it is built, and no library is fetched, so names
-# that need one are left out and counted. No deadline can pass: a busy machine gives the same figures. `small` is held to
-# tools/jfl-bench/precision/small.json (bench.yml's `precision` job; doc/bench/README.md, "When `precision` is red"); the others
-# report. `plant` spoils one answer of each kind that must never be, and fails.
+# that need one are left out and counted. No deadline can pass: a busy machine gives the same figures. `lombok` runs
+# Lombok's processor in javac, so that what it adds is known (scripts/lombok-fetch.sh; the JAR is a tool of this recipe alone).
+# `small` and `lombok` are held to tools/jfl-bench/precision/<corpus>.json (bench.yml's `precision` job; doc/bench/README.md,
+# "When `precision` is red"); the others report. `plant` spoils one answer of each kind that must never be, and fails.
 # `just precision medium`, `just precision small plant`.
 precision corpus="small" plant="none": _preflight
     #!/usr/bin/env bash
@@ -517,7 +518,9 @@ precision corpus="small" plant="none": _preflight
       small) heap=3g; sources=(':(glob)**/src/*/java/**/*.java' ':(exclude)documentation') ;;
       medium) heap=4g; sources=(':(glob)**/src/*/java/**/*.java') ;;
       large) heap=8g; sources=(':(glob)server/src/*/java/**/*.java' ':(glob)libs/**/src/*/java/**/*.java' ':(glob)test/framework/src/*/java/**/*.java') ;;
-      *) echo "precision: small, medium or large" >&2; exit 2 ;;
+      # The modules that share one kind of code, without the largest, the generated clients and the tests of the whole.
+      lombok) heap=4g; sources=(':(glob)fineract-*/src/*/java/**/*.java' ':(exclude)fineract-provider' ':(exclude)fineract-working-capital*' ':(exclude)fineract-e2e*' ':(exclude)fineract-client*' ':(exclude)fineract-avro*' ':(exclude)fineract-querydsl*') ;;
+      *) echo "precision: small, medium, large or lombok" >&2; exit 2 ;;
     esac
     bash scripts/bench-corpus.sh fetch "$corpus"
     root="$(bash scripts/bench-corpus.sh path "$corpus")"
@@ -529,15 +532,35 @@ precision corpus="small" plant="none": _preflight
     done
     scratch="$(mktemp -d)"
     trap 'rm -rf "$scratch"' EXIT
+    processor=()
+    if [ "$corpus" = lombok ]; then
+      jar="$(bash scripts/lombok-fetch.sh)"
+      mkdir "$scratch/classes"
+      processor=("$jar" "$scratch/classes")
+      # First what the reading without Lombok says of each kind of difference: the corpus may have none of one.
+      cases=tools/javac-bindings/lombok
+      printf 'p/Cases.java\0' \
+        | "$jdk/bin/java" "${exports[@]}" tools/javac-bindings/CorpusBindings.java \
+            "$cases" "$scratch/cases.tsv" "${processor[@]}"
+      grep -E '^(use|without|alone|generated|moved)' "$scratch/cases.tsv" | LC_ALL=C sort | diff "$cases/expected.tsv" - \
+        || { echo "precision: the oracle's rows for $cases are not expected.tsv's" >&2; exit 1; }
+      extra+=(--known "$PWD/tools/jfl-bench/precision/lombok.known")
+    fi
     git -C "$root" ls-files -z -- "${sources[@]}" ':(exclude,glob)**/module-info.java' \
-      | "$jdk/bin/java" "-Xmx$heap" "${exports[@]}" tools/javac-bindings/CorpusBindings.java "$root" "$scratch/bindings.tsv"
+      | "$jdk/bin/java" "-Xmx$heap" "${exports[@]}" tools/javac-bindings/CorpusBindings.java \
+          "$root" "$scratch/bindings.tsv" ${processor[@]+"${processor[@]}"}
     { printf '%s\n' "$root"; git -C "$root" ls-files -z -- '*.java'; } \
       | {{cargo}} bench --locked -p jfl-composition --bench queries -- \
           --precision "$scratch/bindings.tsv" --out "$scratch/figures.json" ${extra[@]+"${extra[@]}"}
     cat "$scratch/figures.json"
-    if [ "$corpus" = small ]; then
-      {{cargo}} run --locked --quiet -p jfl-bench -- precision --pins tools/jfl-bench/precision/small.json "$scratch/figures.json"
+    if [ -e "$scratch/figures.known" ]; then
+      kept="${CARGO_TARGET_DIR:-target}/precision-lombok.known"
+      cp "$scratch/figures.known" "$kept"
+      echo "precision: the hashes of this run's proofs, for a commit that moves the pins: $kept"
     fi
+    case "$corpus" in
+      small|lombok) {{cargo}} run --locked --quiet -p jfl-bench -- precision --pins "tools/jfl-bench/precision/$corpus.json" "$scratch/figures.json" ;;
+    esac
 
 # javac's binding of every name of the queries' differential projects (IDX-10, ver §7): compiles
 # fixtures/java/projects/shop, and the generated corpus and the proofs' cases of

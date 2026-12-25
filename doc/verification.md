@@ -393,8 +393,8 @@ at the end (ADR 0031, BENCH lane).
    milestone gate checks the absolute targets on the recorded reference machine: the owner's Mac, idle
    (the owner, 2026-12-23), once the bench measures a cold cache and memory there (BENCH-08). A budget is
    changed only by the owner, never loosened to make a run pass.
-   **The answers' usefulness is held beside it** (PREC-02): `just precision small`, in `bench.yml`'s `precision`
-   job, compares the answers with javac's bindings and fails on a figure worse than its pin. It takes no time
+   **The answers' usefulness is held beside it** (PREC-02): `just precision small` and `just precision lombok`, in `bench.yml`'s `precision`
+   job, compare the answers with javac's bindings, the second with Lombok's processor on and without it, and fail on a figure worse than its pin. It takes no time
    measure and passes no deadline, so its figures are the same on every machine.
    A test that times something against a fixed bound runs in the `serial` nextest profile, after
    the others.

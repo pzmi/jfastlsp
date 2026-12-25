@@ -207,9 +207,10 @@ fn should_fail_on_a_drop_in_usefulness_when_a_push_lands() -> TestResult {
         .get("steps")
         .and_then(Value::as_sequence)
         .ok_or("no steps")?;
-    let recipes = steps.get(steps.len().saturating_sub(2)..);
-    // then: on every push, the recipes that hold small and a copy of medium to their pins, the second also when the first
-    // fails, and nothing that hides a failure
+    // Around them is the cache of Lombok's JAR: restored before the first, and kept after the last.
+    let recipes = steps.get(steps.len().saturating_sub(5)..steps.len().saturating_sub(1));
+    // then: on every push, the recipes that hold small, the files with Lombok and a copy of medium to their pins, each also
+    // when one before fails, and nothing that hides a failure
     assert_eq!(
         job.get("if").and_then(Value::as_str),
         Some("github.event_name == 'push' || inputs.job == 'precision'")
@@ -220,6 +221,10 @@ fn should_fail_on_a_drop_in_usefulness_when_a_push_lands() -> TestResult {
             &[
                 serde_norway::from_str::<Value>("run: just precision small")?,
                 serde_norway::from_str::<Value>(
+                    "{id: fetch, if: always(), run: bash scripts/lombok-fetch.sh}"
+                )?,
+                serde_norway::from_str::<Value>("{if: always(), run: just precision lombok}")?,
+                serde_norway::from_str::<Value>(
                     "{if: always(), run: just bench-complete medium-without-aspectj}"
                 )?,
             ][..]
@@ -228,11 +233,65 @@ fn should_fail_on_a_drop_in_usefulness_when_a_push_lands() -> TestResult {
     assert_eq!(job.get("continue-on-error"), None);
     assert!(steps.iter().all(|s| s.get("continue-on-error").is_none()));
     assert!(recipe.contains(
-        "precision --pins tools/jfl-bench/precision/small.json \"$scratch/figures.json\""
+        "small|lombok) {{cargo}} run --locked --quiet -p jfl-bench -- precision --pins \"tools/jfl-bench/precision/$corpus.json\" \"$scratch/figures.json\""
     ));
     assert!(recipe.contains(
         "precision --pins tools/jfl-bench/precision/medium-without-aspectj.json \"$scratch/figures.json\""
     ));
+    Ok(())
+}
+
+#[test]
+fn should_take_lombok_from_a_cache_when_there_is_one() -> TestResult {
+    // given
+    let workflow = bench_yml()?;
+    let steps = workflow
+        .get("jobs")
+        .and_then(|jobs| jobs.get("precision"))
+        .and_then(|job| job.get("steps"))
+        .and_then(Value::as_sequence)
+        .ok_or("no steps")?;
+    let at = |action: &str| {
+        steps.iter().position(|step| {
+            step.get("uses")
+                .and_then(Value::as_str)
+                .is_some_and(|uses| uses.starts_with(action))
+        })
+    };
+    // when
+    let restore = at("actions/cache/restore@").ok_or("nothing restored")?;
+    let save = at("actions/cache/save@").ok_or("nothing kept")?;
+    let asked = steps
+        .iter()
+        .position(|step| step.get("run").and_then(Value::as_str) == Some("just precision lombok"))
+        .ok_or("no lombok step")?;
+    let with = |step: usize, input: &str| {
+        steps
+            .get(step)
+            .and_then(|step| step.get("with"))
+            .and_then(|with| with.get(input))
+            .and_then(Value::as_str)
+    };
+    // then: before it is asked for, from the directory of scripts/lombok-fetch.sh; kept only on `main`, whatever the figures
+    // say, and only when it was fetched
+    assert!(restore < asked && asked < save);
+    assert_eq!(with(restore, "path"), Some("~/.cache/jfastlsp/lombok"));
+    assert_eq!(
+        with(restore, "key"),
+        Some("lombok-${{ hashFiles('scripts/lombok-fetch.sh') }}")
+    );
+    for input in ["path", "key"] {
+        assert_eq!(with(restore, input), with(save, input), "{input}");
+    }
+    assert_eq!(
+        steps
+            .get(save)
+            .and_then(|step| step.get("if"))
+            .and_then(Value::as_str),
+        Some(
+            "always() && github.ref == 'refs/heads/main' && steps.fetch.outcome == 'success' && steps.lombok.outputs.cache-hit != 'true'"
+        )
+    );
     Ok(())
 }
 

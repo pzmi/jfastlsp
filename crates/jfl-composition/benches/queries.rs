@@ -977,13 +977,18 @@ fn main() -> Result<(), String> {
     }
     if let Some(bindings) = text_after("--precision") {
         let out = text_after("--out").ok_or("--precision needs --out FILE")?;
+        let known = text_after("--known");
         let plant = std::env::args().any(|a| a == "--plant");
         precision::report(
             &mut service,
             &first,
             &root,
             Path::new(checkout),
-            (Path::new(&bindings), Path::new(&out)),
+            (
+                Path::new(&bindings),
+                Path::new(&out),
+                known.as_deref().map(Path::new),
+            ),
             plant,
         )?;
         drop(service);

@@ -1,0 +1,85 @@
+alone	overload	p/Cases.java	1204
+alone	overload	p/Cases.java	2281
+alone	overload	p/Cases.java	2307
+alone	overload	p/Cases.java	3418
+alone	overload	p/Cases.java	3578
+alone	overload	p/Cases.java	3667
+alone	overload	p/Cases.java	3760
+alone	type	p/Cases.java	1357
+generated	method	p.Part	getNext	p/Cases.java	1347
+generated	method	p.Part	getSize	p/Cases.java	1076
+generated	method	p.Part	getSize	p/Cases.java	1236
+generated	method	p.Part	getSize	p/Cases.java	2291
+generated	method	p.Part	getSize	p/Cases.java	2322
+generated	method	p.Part	getSize	p/Cases.java	2935
+generated	method	p.Part	getSize	p/Cases.java	3078
+generated	method	p.Part	getSize	p/Cases.java	3268
+generated	method	p.Part	getSize	p/Cases.java	3428
+generated	method	p.Part	getSize	p/Cases.java	3588
+generated	method	p.Part	getSize	p/Cases.java	3677
+generated	method	p.Part	getSize	p/Cases.java	3770
+moved	-	p/Cases.java	3860
+use	0	p/Cases.java	1107
+use	0	p/Cases.java	1263
+use	0	p/Cases.java	2173
+use	0	p/Cases.java	2842
+use	0	p/Cases.java	3001
+use	0	p/Cases.java	306
+use	0	p/Cases.java	3176
+use	0	p/Cases.java	3335
+use	0	p/Cases.java	3559
+use	0	p/Cases.java	3648
+use	0	p/Cases.java	3741
+use	0	p/Cases.java	916
+use	10	p/Cases.java	1198
+use	10	p/Cases.java	1460
+use	11	p/Cases.java	883
+use	13	p/Cases.java	1204
+use	19	p/Cases.java	1486
+use	20	p/Cases.java	1571
+use	20	p/Cases.java	1639
+use	22	p/Cases.java	1605
+use	23	p/Cases.java	1709
+use	3	p/Cases.java	1357
+use	30	p/Cases.java	1873
+use	31	p/Cases.java	2042
+use	31	p/Cases.java	2625
+use	31	p/Cases.java	2787
+use	33	p/Cases.java	3068
+use	35	p/Cases.java	2281
+use	35	p/Cases.java	2925
+use	35	p/Cases.java	3418
+use	35	p/Cases.java	3578
+use	35	p/Cases.java	3667
+use	35	p/Cases.java	3760
+use	36	p/Cases.java	2550
+use	36	p/Cases.java	3121
+use	36	p/Cases.java	3540
+use	36	p/Cases.java	3618
+use	36	p/Cases.java	3707
+use	37	p/Cases.java	2307
+use	37	p/Cases.java	3253
+use	4	p/Cases.java	782
+use	41	p/Cases.java	2476
+use	44	p/Cases.java	2822
+use	46	p/Cases.java	2981
+use	48	p/Cases.java	3155
+use	48	p/Cases.java	3314
+use	51	p/Cases.java	2919
+use	51	p/Cases.java	3062
+use	57	p/Cases.java	3247
+use	57	p/Cases.java	3412
+use	6	p/Cases.java	1065	generated
+use	6	p/Cases.java	903
+without	-	p/Cases.java	1486
+without	21	p/Cases.java	1709
+without	27	p/Cases.java	1873
+without	34	p/Cases.java	3253
+without	38	p/Cases.java	3068
+without	42	p/Cases.java	2925
+without	45	p/Cases.java	2919
+without	47	p/Cases.java	3062
+without	49	p/Cases.java	3247
+without	49	p/Cases.java	3412
+without	5	p/Cases.java	883
+without	9	p/Cases.java	1065

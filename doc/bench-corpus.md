@@ -53,6 +53,8 @@ included.
 
 ## Fetching
 
+`scripts/lombok-fetch.sh` puts Lombok's JAR (MIT, one version by its SHA-256) in the cache beside the corpus, for `just precision lombok` alone.
+
 `scripts/bench-corpus.sh [fetch] [small|medium|lombok|huge-files|large|large-permissive|all]`
 clones each repository shallow at its pin into `${XDG_CACHE_HOME:-$HOME/.cache}/jfastlsp/bench-corpus` (override
 with `--cache DIR`; a directory inside this repository is refused),

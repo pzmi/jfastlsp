@@ -126,10 +126,33 @@ jobs:
         with:
           key: mise-${{ hashFiles('mise.lock') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Maven Central refuses a busy address for a while, and the runners share theirs. scripts/lombok-fetch.sh checks the
+      # JAR's checksum on each call, so an older script's copy is no risk: a JAR that is not the pinned one is refused.
+      - name: Lombok's JAR
+        id: lombok
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/jfastlsp/lombok
+          key: lombok-${{ hashFiles('scripts/lombok-fetch.sh') }}
+          restore-keys: lombok-
       - run: just precision small
-      # A larger codebase, whose methods one file of another language can cost (IDX-62). Also when small is red.
+      # A step of its own, so that only a JAR that was fetched and checked is kept below. Also when small is red.
+      - id: fetch
+        if: always()
+        run: bash scripts/lombok-fetch.sh
+      # The same held against javac with Lombok's processor (PROJ-06). Also when small is red.
+      - if: always()
+        run: just precision lombok
+      # A larger codebase, whose methods one file of another language can cost (IDX-62). Also when one before is red.
       - if: always()
         run: just bench-complete medium-without-aspectj
+      # Also when a figure is red, and never after a refused download: a key is written once, so what is stored stays.
+      - name: Keep Lombok's JAR
+        if: always() && github.ref == 'refs/heads/main' && steps.fetch.outcome == 'success' && steps.lombok.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/jfastlsp/lombok
+          key: lombok-${{ hashFiles('scripts/lombok-fetch.sh') }}
 
   store:
     name: Store the history

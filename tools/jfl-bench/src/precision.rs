@@ -1,5 +1,6 @@
 //! The guard on usefulness (PREC-02, ADR 0044): `just precision small`'s figures against the pinned
-//! ones of `tools/jfl-bench/precision/small.json`, and `just bench-complete medium-without-aspectj`'s (IDX-62) against its own.
+//! ones of `tools/jfl-bench/precision/small.json`, `just precision lombok`'s (PROJ-06) and `just bench-complete
+//! medium-without-aspectj`'s (IDX-62) each against its own beside it.
 //!
 //! The figures are the same on every machine (the sample, the corpus and the JDK are pinned, and no
 //! deadline can pass), so the pins are values and not a history, and a second run says nothing new. The
@@ -210,17 +211,47 @@ mod tests {
     #[test]
     fn should_hold_what_must_never_be_at_zero_when_the_committed_pins_are_read() {
         // given
-        let text = include_str!("../precision/small.json");
-        // when
-        let pins: Pins = serde_json::from_str(text).unwrap();
-        // then
-        for name in ["wrong_proofs", "false_complete"] {
+        let small = (
+            include_str!("../precision/small.json"),
+            &["asked", "uses_judged"][..],
+        );
+        let lombok = (
+            include_str!("../precision/lombok.json"),
+            &[
+                "asked",
+                "uses_judged",
+                "uses_generated",
+                "uses_otherwise_without_lombok",
+                "uses_judged_with_lombok_only",
+                "exact_judged_with_lombok_only",
+                "uses_of_generated_constructors",
+                "generated_constructors_proved",
+                "generated_constructors_in_references",
+                "names_taken_away",
+                "uses_unbound",
+                "exact_at_unbound_uses",
+            ][..],
+        );
+        for (text, of_the_measurement) in [small, lombok] {
+            // when
+            let pins: Pins = serde_json::from_str(text).unwrap();
+            // then
+            for name in ["wrong_proofs", "false_complete"] {
+                let held = &pins[name];
+                assert_eq!((held.pin, held.allowance), (0.0, 0.0), "{name}");
+                assert_eq!(held.worse, Worse::Higher, "{name}");
+            }
+            for name in of_the_measurement {
+                assert_eq!(pins[*name].worse, Worse::Changed, "{name}");
+            }
+        }
+        // when: what only the run with Lombok has
+        let pins: Pins = serde_json::from_str(lombok.0).unwrap();
+        // then: a proof that nobody has seen, and an answer that says it is whole where no file has the declaration
+        for name in ["exact_not_known", "definitions_complete_at_generated"] {
             let held = &pins[name];
             assert_eq!((held.pin, held.allowance), (0.0, 0.0), "{name}");
             assert_eq!(held.worse, Worse::Higher, "{name}");
-        }
-        for name in ["asked", "uses_judged"] {
-            assert_eq!(pins[name].worse, Worse::Changed, "{name}");
         }
         // when: the larger codebase's
         let text = include_str!("../precision/medium-without-aspectj.json");

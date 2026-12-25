@@ -16,10 +16,28 @@
 //! - **`complete`**: its share among both.
 //! - **By the standard source layout** (ADR 0046): the share of the uses whose proof rests on it, among the
 //!   proved ones and also by itself, so that what the project model checks later is known. A wrong one says it.
-//! - **What must never be**, each listed: an `exact` that javac binds elsewhere, and a `complete` list
-//!   without a use that javac knows.
+//! - **What must never be**, each listed: an `exact` that javac binds elsewhere, a `complete` list
+//!   without a use that javac knows, and a `complete` definition without the declaration that javac binds.
 //!
-//! What javac cannot judge without the corpus's libraries is left out of every share, and counted.
+//! What javac cannot judge without the corpus's libraries is left out of every share, and counted. A proof there is never
+//! called wrong, so with Lombok each such use is asked too, and the number of proofs is pinned: a rule that proves more
+//! than before may prove it there first.
+//!
+//! **Members that Lombok adds** (`just precision lombok`, where javac ran its processor) are in no file, so an
+//! `exact` at a use of one is a wrong proof, for a definition and in a references list alike. A constructor it adds is
+//! its class, as a default one is; how many of those uses are proved is counted by itself, and each is listed: such a proof is
+//! right only as long as the class is what it names. **A proof has to agree with javac without the processor too**:
+//! a member that is bound only because Lombok ran, or that another would take the place of if it had not, is not
+//! proved by what the files say, so an `exact` there is wrong whichever of the two it names. **Where javac without the
+//! processor cannot judge**, for want of a type that a generated member has, a proof is held against the reading with
+//! Lombok alone: that says nothing against it, but half of the check is missing, so those proofs are counted. **A name that
+//! Lombok took away** (`moved`) calls nothing, so an `exact` at one is wrong. These figures are given only
+//! when Lombok added something.
+//!
+//! **Which of the proofs that javac does not judge in full are new** is told by `--known FILE`, with a hash of each that
+//! was there when the pins were set (no path of the corpus is committed): the new ones that only the reading with Lombok
+//! judges are all printed for a person to read, and [`TO_READ`] of the new ones that it does not judge at all. The hashes
+//! of this run are written beside `--out`, for the commit that moves the pins.
 //!
 //! **No deadline can pass** ([`UNHURRIED`]), so the figures are the same on a busy machine and on an idle
 //! one. An answer that a real deadline cuts short is therefore not seen here: the times are the other
@@ -54,6 +72,10 @@ const COMMON: usize = 1_000;
 const COMMON_USES: usize = 200;
 /// The places of a references list judged one by one: what an agent reads first.
 const FIRST: usize = 50;
+/// Of the new proofs at uses that javac cannot bind, how many are printed to be read.
+const TO_READ: usize = 30;
+/// What is said of a name that Lombok took away.
+const TAKEN: &str = "a name that Lombok took away";
 /// What a wrong proof's line says when it rests on the layout.
 const BY_LAYOUT: &str = " by the standard source layout";
 /// A budget no question meets.
@@ -71,12 +93,26 @@ struct Declared {
     spot: Spot,
 }
 
+/// A declaration that Lombok added: it has no place.
+struct Generated {
+    kind: String,
+    /// Its type's binary name; its own for a type.
+    owner: String,
+    name: String,
+}
+
+impl Generated {
+    fn says(&self) -> String {
+        format!("a generated {} {}#{}", self.kind, self.owner, self.name)
+    }
+}
+
 /// What javac binds a use to.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Bound {
     /// A declaration of the corpus.
     To(usize),
-    /// One of the JDK.
+    /// One of the JDK, or of Lombok's JAR.
     Outside,
 }
 
@@ -93,7 +129,17 @@ struct Oracle {
     /// Those of the parameters a compact constructor takes unwritten, with the component: the one place they have.
     components: HashMap<Spot, usize>,
     /// The uses javac cannot bind.
-    unbound: HashSet<Spot>,
+    unbound: BTreeSet<Spot>,
+    /// The uses of what Lombok added, which no file has.
+    generated: BTreeMap<Spot, Generated>,
+    /// Those of a constructor that it added, each in `bound` too, to the class.
+    generated_constructors: BTreeSet<Spot>,
+    /// Of the uses bound to a declaration, those that javac binds otherwise without Lombok's processor.
+    without: BTreeMap<Spot, Bound>,
+    /// Of the same uses, those that it cannot judge without the processor, with why.
+    alone: BTreeMap<Spot, String>,
+    /// The names that Lombok took away, with what they are without it.
+    moved: BTreeMap<Spot, Bound>,
     /// Pairs of a method and one that it overrides.
     overrides: HashSet<(usize, usize)>,
 }
@@ -121,7 +167,12 @@ impl Oracle {
             bound: BTreeMap::new(),
             locals: BTreeMap::new(),
             components: HashMap::new(),
-            unbound: HashSet::new(),
+            unbound: BTreeSet::new(),
+            generated: BTreeMap::new(),
+            generated_constructors: BTreeSet::new(),
+            without: BTreeMap::new(),
+            alone: BTreeMap::new(),
+            moved: BTreeMap::new(),
             overrides: HashSet::new(),
         };
         let mut lines: Vec<(LineIndex, u32)> = Vec::new();
@@ -169,6 +220,39 @@ impl Oracle {
                 "use" => {
                     let at = spot(&mut out, field(&row, 2)?, number(&row, 3)?)?;
                     out.bound.insert(at, Bound::To(number(&row, 1)?));
+                    match row.get(4) {
+                        None => {}
+                        Some(&"generated") => {
+                            out.generated_constructors.insert(at);
+                        }
+                        Some(_) => return Err(format!("an unknown mark of a use: {line}")),
+                    }
+                }
+                "generated" => {
+                    let at = spot(&mut out, field(&row, 4)?, number(&row, 5)?)?;
+                    let added = Generated {
+                        kind: field(&row, 1)?.to_owned(),
+                        owner: field(&row, 2)?.to_owned(),
+                        name: field(&row, 3)?.to_owned(),
+                    };
+                    out.generated.insert(at, added);
+                }
+                kind @ ("without" | "moved") => {
+                    let at = spot(&mut out, field(&row, 2)?, number(&row, 3)?)?;
+                    let bound = match field(&row, 1)? {
+                        "-" => Bound::Outside,
+                        _ => Bound::To(number(&row, 1)?),
+                    };
+                    let to = if kind == "moved" {
+                        &mut out.moved
+                    } else {
+                        &mut out.without
+                    };
+                    to.insert(at, bound);
+                }
+                "alone" => {
+                    let at = spot(&mut out, field(&row, 2)?, number(&row, 3)?)?;
+                    out.alone.insert(at, field(&row, 1)?.to_owned());
                 }
                 "outside" => {
                     let at = spot(&mut out, field(&row, 1)?, number(&row, 2)?)?;
@@ -229,7 +313,41 @@ impl Oracle {
                 .declared
                 .get(id)
                 .map_or_else(String::new, |d| self.place(d.spot)),
-            Bound::Outside => "the JDK".to_owned(),
+            Bound::Outside => "the JDK or Lombok".to_owned(),
+        }
+    }
+
+    /// What a wrong proof's line says of javac at `spot`, bound to `bound`.
+    fn says_at(&self, spot: Spot, bound: Bound) -> String {
+        let says = self.says(bound);
+        match self.without.get(&spot) {
+            None => says,
+            Some(Bound::Outside) => {
+                format!("{says}, and without Lombok nothing that the files declare")
+            }
+            Some(other) => format!("{says}, and without Lombok {}", self.says(*other)),
+        }
+    }
+
+    /// Whether a use bound to `bound` may be shown at `at`: its declaration, or the class, where its arguments leave
+    /// more than one constructor.
+    fn leads_to(&self, bound: Bound, at: Spot) -> Result<bool, String> {
+        let Bound::To(id) = bound else {
+            return Ok(false);
+        };
+        if self.declared(id)?.spot == at {
+            return Ok(true);
+        }
+        self.named
+            .get(&at)
+            .map_or(Ok(false), |named| self.is_use_of(id, *named))
+    }
+
+    /// Whether a use bound to `bound` may be proved one of `target`: of itself, or of a method it is related to.
+    fn is_proved_of(&self, bound: Bound, target: usize) -> Result<bool, String> {
+        match bound {
+            Bound::Outside => Ok(false),
+            Bound::To(id) => Ok(self.is_use_of(id, target)? || self.related(id, target)),
         }
     }
 
@@ -277,6 +395,17 @@ struct Definitions {
     kinds: BTreeMap<String, [usize; 3]>,
     /// Of the proved, those whose proof rests on the standard source layout.
     by_layout: usize,
+    /// The proofs, right ones, at uses of a constructor that Lombok added.
+    generated_constructors: Vec<String>,
+}
+
+/// What the definitions answered at uses of what Lombok added, or at names it took away.
+#[derive(Default)]
+struct AtNone {
+    asked: usize,
+    /// The uses with a likely answer: a guess, as no place is right.
+    likely: usize,
+    complete: usize,
 }
 
 /// What the definitions answered at uses of what is no declaration of the view.
@@ -324,6 +453,12 @@ struct Run<'a> {
     plant: bool,
     wrong_proofs: Vec<String>,
     false_complete: Vec<String>,
+    /// The uses that a definition or a list of references proves, and only the reading with Lombok judges, as right.
+    alone: BTreeSet<Spot>,
+    /// The uses that one proves and javac cannot bind, with what they are proved to be.
+    unjudged: BTreeMap<Spot, BTreeSet<Spot>>,
+    /// The uses of a constructor that Lombok added that a list of references of its class proves.
+    generated_constructors: BTreeSet<Spot>,
     uncovered: Uncovered,
 }
 
@@ -364,12 +499,37 @@ impl Run<'_> {
         Ok((file.unwrap_or(usize::MAX), line, column))
     }
 
+    /// Every place that `wire` lists, proved or not.
+    fn listed(&self, wire: &WireEnvelope) -> Result<Vec<Spot>, String> {
+        let exact = wire
+            .exact
+            .iter()
+            .map(|hit| (&hit.location.uri, &hit.location.range));
+        exact
+            .chain(wire.possible.iter().map(|hit| (&hit.uri, &hit.range)))
+            .map(|(uri, range)| {
+                let start = range.0.start();
+                self.spot(&uri.to_string(), start.line(), start.column())
+            })
+            .collect()
+    }
+
+    /// Keeps a `complete` definition at `spot` that lacks what javac says there, whatever it says beside it.
+    fn lacks(&mut self, spot: Spot, says: &str) {
+        self.false_complete.push(format!(
+            "definition at {}: complete without {says}",
+            self.oracle.place(spot)
+        ));
+    }
+
     fn definitions(&mut self, service: &mut Service, uses: &[Spot]) -> Result<Definitions, String> {
         let (mut out, mut open) = (Definitions::default(), Open::default());
-        let mut planted = !self.plant;
+        let (mut planted, mut planted_without) = (!self.plant, !self.plant);
+        let mut planted_lack = !self.plant;
         for spot in uses {
             let oracle = self.oracle;
             let bound = oracle.bound.get(spot).ok_or("a use without a binding")?;
+            let without = oracle.without.get(spot);
             let ask = open.at(service, self, *spot)?;
             let envelope = ask.definition(service, &self.config, &self.cache);
             add(&mut out.asked, true);
@@ -383,24 +543,43 @@ impl Run<'_> {
                     let start = at.range.start;
                     places.push(self.spot(&at.uri.0, start.line, start.character)?);
                 }
+                if envelope.complete() {
+                    let mut has = false;
+                    for at in self.listed(&wire)? {
+                        has |= oracle.leads_to(*bound, at)?;
+                    }
+                    if !(has && planted_lack) {
+                        self.lacks(*spot, &oracle.says(*bound));
+                        planted_lack = true;
+                    }
+                }
             }
             if !planted && proved {
                 // Beside the places it has: one wrong place is a wrong proof.
                 places.push(oracle.declared(usize::from(*bound == Bound::To(0)))?.spot);
                 planted = true;
             }
+            if !planted_without
+                && without.is_some()
+                && let Bound::To(id) = bound
+            {
+                // What javac says with Lombok, and only then.
+                places = vec![oracle.declared(*id)?.spot];
+                proved = true;
+                planted_without = true;
+            }
             let right = match bound {
                 Bound::Outside => false,
                 Bound::To(id) => {
                     let to = oracle.declared(*id)?;
-                    // The class, where its arguments leave more than one constructor.
-                    let class = |at: &Spot| {
-                        oracle
-                            .named
-                            .get(at)
-                            .is_some_and(|named| oracle.is_use_of(*id, *named).unwrap_or_default())
+                    // A proof has to hold without Lombok too; a likely answer is held against the build's binding.
+                    let is_right = |at: &Spot| {
+                        oracle.leads_to(*bound, *at).unwrap_or_default()
+                            && (!proved
+                                || without.is_none_or(|other| {
+                                    oracle.leads_to(*other, *at).unwrap_or_default()
+                                }))
                     };
-                    let is_right = |at: &Spot| *at == to.spot || class(at);
                     // Each place of a proof is one; a likely answer is right when one of its places is.
                     let right = if proved {
                         !places.is_empty() && places.iter().all(is_right)
@@ -419,6 +598,16 @@ impl Run<'_> {
                     right
                 }
             };
+            if proved && right && oracle.alone.contains_key(spot) {
+                self.alone.insert(*spot);
+            }
+            if proved && right && oracle.generated_constructors.contains(spot) {
+                out.generated_constructors.push(format!(
+                    "definition at {}: {}",
+                    oracle.place(*spot),
+                    oracle.says(*bound)
+                ));
+            }
             if places.is_empty() {
                 continue;
             }
@@ -430,7 +619,7 @@ impl Run<'_> {
                     oracle.place(*spot),
                     said.join(" or "),
                     if by_layout { BY_LAYOUT } else { "" },
-                    oracle.says(*bound)
+                    oracle.says_at(*spot, *bound)
                 );
                 if proved {
                     self.wrong_proofs.push(line);
@@ -466,13 +655,17 @@ impl Run<'_> {
                 proved = true;
                 planted = true;
             }
+            let component = oracle.components.get(spot);
+            let is_own = |at: &Spot| match oracle.named.get(at) {
+                Some(named) => component == Some(named),
+                None => at.0 == spot.0,
+            };
+            if envelope.complete() && !self.listed(&wire)?.iter().any(is_own) {
+                let kind = oracle.locals.get(spot).map_or("?", String::as_str);
+                self.lacks(*spot, &format!("the {kind}"));
+            }
             for at in &places {
-                let component = oracle.components.get(spot);
-                let is_own = match oracle.named.get(at) {
-                    Some(named) => component == Some(named),
-                    None => at.0 == spot.0,
-                };
-                if is_own {
+                if is_own(at) {
                     add(&mut out.own, proved);
                     continue;
                 }
@@ -491,6 +684,71 @@ impl Run<'_> {
         }
         open.close(service)?;
         Ok(out)
+    }
+
+    /// Asks the definition at `uses`, where no declaration of the files is right, as `says` tells of each: every proof there
+    /// is wrong.
+    fn at_none(
+        &mut self,
+        service: &mut Service,
+        uses: &[Spot],
+        says: impl Fn(&Spot) -> String,
+    ) -> Result<AtNone, String> {
+        let (mut out, mut open) = (AtNone::default(), Open::default());
+        let mut planted = !self.plant;
+        for spot in uses {
+            let oracle = self.oracle;
+            let ask = open.at(service, self, *spot)?;
+            let envelope = ask.definition(service, &self.config, &self.cache);
+            add(&mut out.asked, true);
+            let Some(envelope) = &envelope else { continue };
+            let wire = WireEnvelope::from_domain(envelope, None);
+            let mut proved = !wire.exact.is_empty();
+            if envelope.complete() {
+                add(&mut out.complete, true);
+                self.lacks(*spot, &says(spot));
+            }
+            let mut places = Vec::new();
+            for at in translate::definition(&wire, &Echo::default()) {
+                let start = at.range.start;
+                places.push(self.spot(&at.uri.0, start.line, start.character)?);
+            }
+            if !planted {
+                places = vec![oracle.declared(0)?.spot];
+                proved = true;
+                planted = true;
+            }
+            add(&mut out.likely, !proved && !places.is_empty());
+            if proved {
+                let said: Vec<String> = places.iter().map(|at| oracle.place(*at)).collect();
+                self.wrong_proofs.push(format!(
+                    "definition at {}: jfl says {}, javac {}",
+                    oracle.place(*spot),
+                    said.join(" or "),
+                    says(spot)
+                ));
+            }
+        }
+        open.close(service)?;
+        Ok(out)
+    }
+
+    /// Asks the definition at `uses` that javac cannot bind, and keeps each proof: nothing here says that it is right.
+    fn unbound(&mut self, service: &mut Service, uses: &[Spot]) -> Result<usize, String> {
+        let (mut asked, mut open) = (0, Open::default());
+        for spot in uses {
+            let ask = open.at(service, self, *spot)?;
+            let envelope = ask.definition(service, &self.config, &self.cache);
+            add(&mut asked, true);
+            let Some(envelope) = &envelope else { continue };
+            for hit in envelope.exact() {
+                let start = hit.range.start();
+                let to = self.spot(&hit.uri.to_string(), start.line(), start.column())?;
+                self.unjudged.entry(*spot).or_default().insert(to);
+            }
+        }
+        open.close(service)?;
+        Ok(asked)
     }
 
     fn references(
@@ -535,6 +793,8 @@ impl Run<'_> {
                 complete = true;
                 listed.remove(first);
                 exact.extend(oracle.locals.keys().next());
+                exact.extend(oracle.generated.keys().next());
+                exact.extend(oracle.moved.keys().next());
                 exact.extend(
                     oracle
                         .bound
@@ -570,8 +830,24 @@ impl Run<'_> {
                             oracle.place(asked.spot),
                             oracle.place(*at)
                         ));
+                    } else if let Some(added) = oracle.generated.get(at) {
+                        add(&mut uncovered.judged, true);
+                        self.wrong_proofs.push(format!(
+                            "references of {}: jfl proves {}, javac says {}",
+                            oracle.place(asked.spot),
+                            oracle.place(*at),
+                            added.says()
+                        ));
+                    } else if oracle.moved.contains_key(at) {
+                        add(&mut uncovered.judged, true);
+                        self.wrong_proofs.push(format!(
+                            "references of {}: jfl proves {}, {TAKEN}",
+                            oracle.place(asked.spot),
+                            oracle.place(*at)
+                        ));
                     } else if oracle.unbound.contains(at) {
                         add(&mut uncovered.unbound, true);
+                        self.unjudged.entry(*at).or_default().insert(asked.spot);
                     } else if at.0 == usize::MAX {
                         add(&mut uncovered.unread, true);
                     } else {
@@ -580,13 +856,11 @@ impl Run<'_> {
                     continue;
                 };
                 add(&mut self.uncovered.judged, true);
-                let right = match bound {
-                    Bound::Outside => false,
-                    Bound::To(id) => {
-                        oracle.is_use_of(*id, *target)? || oracle.related(*id, *target)
-                    }
+                let holds_without = match oracle.without.get(at) {
+                    None => true,
+                    Some(other) => oracle.is_proved_of(*other, *target)?,
                 };
-                if !right {
+                if !(oracle.is_proved_of(*bound, *target)? && holds_without) {
                     self.wrong_proofs.push(format!(
                         "references of {}: jfl proves {}{}, javac says {}",
                         oracle.place(asked.spot),
@@ -596,8 +870,15 @@ impl Run<'_> {
                         } else {
                             ""
                         },
-                        oracle.says(*bound)
+                        oracle.says_at(*at, *bound)
                     ));
+                } else {
+                    if oracle.alone.contains_key(at) {
+                        self.alone.insert(*at);
+                    }
+                    if oracle.generated_constructors.contains(at) {
+                        self.generated_constructors.insert(*at);
+                    }
                 }
             }
             if complete {
@@ -610,6 +891,11 @@ impl Run<'_> {
                 }
             }
             for at in sent.iter().take(FIRST) {
+                if let Some(added) = oracle.generated.get(at) {
+                    add(&mut out.first, true);
+                    add(&mut out.first_another, added.owner != asked.owner);
+                    continue;
+                }
                 let Some(bound) = oracle.bound.get(at) else {
                     add(&mut out.unjudged, true);
                     continue;
@@ -652,16 +938,50 @@ fn known(oracle: &Oracle) -> HashMap<usize, BTreeSet<Spot>> {
     known
 }
 
-/// Asks and reports, over the settled view of `checkout`, against `bindings`; the figures go to `out` as JSON.
+/// A hash of `line`, FNV-1a: it names a place of the corpus in a committed file without saying it.
+fn hash(line: &str) -> String {
+    let hash = line.bytes().fold(0xCBF2_9CE4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3)
+    });
+    format!("{hash:016x}")
+}
+
+/// Of `proofs`, those whose hash `known` has not; each hash goes to `hashes`.
+fn new_ones(
+    proofs: Vec<String>,
+    known: &BTreeSet<String>,
+    hashes: &mut BTreeSet<String>,
+) -> Vec<String> {
+    proofs
+        .into_iter()
+        .filter(|line| {
+            let hash = hash(line);
+            let is_new = !known.contains(&hash);
+            hashes.insert(hash);
+            is_new
+        })
+        .collect()
+}
+
+/// Asks and reports, over the settled view of `checkout`, against `bindings`; the figures go to `out` as JSON. `known` has the
+/// hashes of the proofs that were there before, of those that javac does not judge in full.
 pub(super) fn report(
     service: &mut Service,
     first: &FileUri,
     root: &FileUri,
     checkout: &Path,
-    (bindings, out): (&Path, &Path),
+    (bindings, out, known_proofs): (&Path, &Path, Option<&Path>),
     plant: bool,
 ) -> Result<(), String> {
-    let oracle = Oracle::read(bindings, checkout)?;
+    let mut oracle = Oracle::read(bindings, checkout)?;
+    if plant {
+        // The corpus may have no use that is bound otherwise without Lombok.
+        let use_of_one =
+            |(at, bound): (&Spot, &Bound)| matches!(bound, Bound::To(_)).then_some(*at);
+        let at = oracle.bound.iter().rev().find_map(use_of_one);
+        oracle.without.extend(at.map(|at| (at, Bound::Outside)));
+    }
+    let oracle = oracle;
     // A generation javac's places are true of: the checkout is pinned and clean.
     let answer = block_on(service.request(first)).map_err(|e| e.to_string())?;
     service.finish(answer.id).map_err(|e| e.to_string())?;
@@ -706,13 +1026,39 @@ pub(super) fn report(
         plant,
         wrong_proofs: Vec::new(),
         false_complete: Vec::new(),
+        alone: BTreeSet::new(),
+        unjudged: BTreeMap::new(),
+        generated_constructors: BTreeSet::new(),
         uncovered: Uncovered::default(),
     };
-    let definitions = run.definitions(service, &drawn(&mut picker, &judged, USES))?;
-    let random = run.references(service, &drawn(&mut picker, &used, DECLARED), &known)?;
+    let by_lombok = !oracle.generated.is_empty() || !oracle.generated_constructors.is_empty();
+    // With Lombok each is asked, as on small: a wrong proof is rare, and a sample may miss it.
+    let at_most = |n| if by_lombok { usize::MAX } else { n };
+    let definitions = run.definitions(service, &drawn(&mut picker, &judged, at_most(USES)))?;
+    let random = run.references(
+        service,
+        &drawn(&mut picker, &used, at_most(DECLARED)),
+        &known,
+    )?;
     let often = run.references(service, &drawn(&mut picker, &common, COMMON), &known)?;
     let locals: Vec<Spot> = oracle.locals.keys().copied().collect();
     let locals = run.locals(service, &drawn(&mut picker, &locals, LOCALS))?;
+    let generated: Vec<Spot> = oracle.generated.keys().copied().collect();
+    let generated = run.at_none(service, &generated, |at| {
+        oracle
+            .generated
+            .get(at)
+            .map_or_else(String::new, Generated::says)
+    })?;
+    let moved: Vec<Spot> = oracle.moved.keys().copied().collect();
+    let moved = run.at_none(service, &moved, |_| TAKEN.to_owned())?;
+    let unbound: Vec<Spot> = oracle.unbound.iter().copied().collect();
+    let unbound = if by_lombok {
+        run.unbound(service, &unbound)?
+    } else {
+        0
+    };
+    let (mut new_alone, mut new_unjudged) = (Vec::new(), Vec::new());
 
     println!(
         "  definition at {} uses, {} of them of the view's declarations: {:.1} % proved ({:.1} by the standard source layout), {:.1} % answered right; {} likely answers, {} of another place ({:.2} %); {:.1} % complete",
@@ -754,6 +1100,81 @@ pub(super) fn report(
         locals.own,
         locals.likely.len()
     );
+    if by_lombok {
+        println!(
+            "  definition at {} uses of what Lombok added: {} likely answers, {} complete; {} uses bound otherwise without Lombok, where no proof of either is right; of {} uses of a constructor it added, {} proved, to its class",
+            generated.asked,
+            generated.likely,
+            generated.complete,
+            oracle.without.len(),
+            oracle.generated_constructors.len(),
+            definitions.generated_constructors.len()
+        );
+        for line in &definitions.generated_constructors {
+            println!("    {line}");
+        }
+        for at in &run.generated_constructors {
+            println!("    {}: proved in a list of references", oracle.place(*at));
+        }
+        let mut why: BTreeMap<&str, [usize; 2]> = BTreeMap::new();
+        for (at, reason) in &oracle.alone {
+            let [uses, proved] = why.entry(reason).or_default();
+            add(uses, true);
+            add(proved, run.alone.contains(at));
+        }
+        println!(
+            "  definition at {} names that Lombok took away: {} likely answers, {} complete; its class proved by references at {} uses of a constructor it added",
+            moved.asked,
+            moved.likely,
+            moved.complete,
+            run.generated_constructors.len()
+        );
+        println!(
+            "  proofs that only the reading with Lombok judges: {}, at {} such uses",
+            run.alone.len(),
+            oracle.alone.len()
+        );
+        for (reason, [uses, proved]) in &why {
+            println!("    for want of {reason}: {uses} uses, {proved} proved");
+        }
+        println!(
+            "  proofs at uses that javac cannot bind: {}, at {unbound} such uses",
+            run.unjudged.len()
+        );
+        let known: BTreeSet<String> = match known_proofs {
+            Some(path) => std::fs::read_to_string(path)
+                .map_err(|e| e.to_string())?
+                .lines()
+                .map(str::to_owned)
+                .collect(),
+            None => BTreeSet::new(),
+        };
+        let mut hashes = BTreeSet::new();
+        let alone = run.alone.iter().map(|at| {
+            let says = oracle.bound.get(at).map(|bound| oracle.says(*bound));
+            format!("{}, {}", oracle.place(*at), says.unwrap_or_default())
+        });
+        new_alone = new_ones(alone.collect(), &known, &mut hashes);
+        let unjudged = run.unjudged.iter().map(|(at, to)| {
+            let to: Vec<String> = to.iter().map(|to| oracle.place(*to)).collect();
+            format!("{}, {}", oracle.place(*at), to.join(" or "))
+        });
+        new_unjudged = new_ones(unjudged.collect(), &known, &mut hashes);
+        println!(
+            "  of the two, new since the pins: {} and {}; {} of the ones known are gone",
+            new_alone.len(),
+            new_unjudged.len(),
+            known.difference(&hashes).count()
+        );
+        for line in &new_alone {
+            println!("    to read: {line}");
+        }
+        for line in drawn(&mut picker, &new_unjudged, TO_READ) {
+            println!("    to read, javac cannot bind it: {line}");
+        }
+        let hashes: Vec<String> = hashes.into_iter().map(|hash| hash + "\n").collect();
+        std::fs::write(out.with_extension("known"), hashes.concat()).map_err(|e| e.to_string())?;
+    }
     println!(
         "  places the references prove: {} held against javac; not judged: {} javac cannot bind, {} in files it did not read, {} it has no row for",
         run.uncovered.judged,
@@ -775,12 +1196,20 @@ pub(super) fn report(
             println!("    {line}");
         }
     }
-    let asked = [definitions.asked, random.asked, often.asked, locals.asked]
-        .into_iter()
-        .fold(0_usize, usize::saturating_add);
+    let asked = [
+        definitions.asked,
+        random.asked,
+        often.asked,
+        locals.asked,
+        generated.asked,
+        moved.asked,
+        unbound,
+    ]
+    .into_iter()
+    .fold(0_usize, usize::saturating_add);
     // Two decimals: what the pins say.
     let percent = |part, whole| (percent(part, whole) * 100.0).round() / 100.0;
-    let figures = serde_json::json!({
+    let mut figures = serde_json::json!({
         "asked": asked,
         "uses_judged": judged.len(),
         "definitions_proved": percent(definitions.proved, definitions.own),
@@ -796,5 +1225,39 @@ pub(super) fn report(
         "wrong_proofs": run.wrong_proofs.len(),
         "false_complete": run.false_complete.len(),
     });
+    if by_lombok && let Some(figures) = figures.as_object_mut() {
+        // Each is pinned beside the others, so an oracle whose processor did not run fails on their absence.
+        for (name, count) in [
+            ("uses_generated", oracle.generated.len()),
+            ("uses_otherwise_without_lombok", oracle.without.len()),
+            ("uses_judged_with_lombok_only", oracle.alone.len()),
+            ("exact_judged_with_lombok_only", run.alone.len()),
+            (
+                "uses_of_generated_constructors",
+                oracle.generated_constructors.len(),
+            ),
+            (
+                "generated_constructors_proved",
+                definitions.generated_constructors.len(),
+            ),
+            (
+                "generated_constructors_in_references",
+                run.generated_constructors.len(),
+            ),
+            ("names_taken_away", oracle.moved.len()),
+            (
+                "definitions_complete_at_generated",
+                generated.complete.saturating_add(moved.complete),
+            ),
+            ("uses_unbound", oracle.unbound.len()),
+            ("exact_at_unbound_uses", run.unjudged.len()),
+            (
+                "exact_not_known",
+                new_alone.len().saturating_add(new_unjudged.len()),
+            ),
+        ] {
+            figures.insert(name.to_owned(), count.into());
+        }
+    }
     std::fs::write(out, format!("{figures:#}\n")).map_err(|e| e.to_string())
 }
