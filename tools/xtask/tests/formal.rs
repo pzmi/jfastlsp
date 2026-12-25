@@ -5,9 +5,11 @@
 //! for that reason, naming the fix; the control passes. The real tools run in the gate's own
 //! `formal-typecheck` and `formal-test` stages over the real model, and in `just formal-verify`.
 
+mod support;
+
 use std::error::Error;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Output};
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -29,7 +31,7 @@ fn smoke_only(text: &str) -> String {
 }
 
 fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    support::manifest_dir().join("../..")
 }
 
 fn printed(output: &Output) -> String {

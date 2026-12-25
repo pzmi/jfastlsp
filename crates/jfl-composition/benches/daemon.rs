@@ -63,6 +63,7 @@ fn proxy(state: &StateDir, socket: &SocketPath, name: &str) -> Proxy<ProcessLaun
 }
 
 fn main() -> Result<(), String> {
+    jfl_testkit::checkout::built_here(env!("CARGO_MANIFEST_DIR"), std::env::current_dir())?;
     let root = std::env::temp_dir().join(format!("jfl-bench-daemon-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     let state = StateDir::open(&root.join("s")).map_err(|e| e.to_string())?;

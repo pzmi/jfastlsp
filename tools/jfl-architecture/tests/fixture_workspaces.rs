@@ -11,12 +11,13 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use jfl_architecture::checkout::manifest_dir;
 use jfl_architecture::{Finding, Scope, check_repository};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
 fn fixture(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+    manifest_dir(env!("CARGO_MANIFEST_DIR"))
         .join("fixtures")
         .join(name)
 }

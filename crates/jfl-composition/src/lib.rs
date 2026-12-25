@@ -26,7 +26,7 @@ static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use jfl_testkit::checkout::manifest_dir;
 
     /// Whether a bench's source names this crate outside a comment (a `use` of it, or a path
     /// through it), which links its `#[global_allocator]`.
@@ -40,7 +40,7 @@ mod tests {
     #[test]
     fn should_import_this_crate_in_every_bench_when_the_benches_are_read() {
         // given
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("benches");
+        let dir = manifest_dir(env!("CARGO_MANIFEST_DIR"), std::env::current_dir()).join("benches");
         let benches: Vec<_> = std::fs::read_dir(&dir)
             .unwrap()
             .map(|entry| entry.unwrap().path())

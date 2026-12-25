@@ -1006,7 +1006,10 @@ impact (if any) are stated ([`sdlc.md`](sdlc.md) has the full list).
 1. Reads `tasks.md`'s Decisions and rules, then only the sections the task cites, then the files
    it changes.
 2. Works in **its own git worktree** on a branch from current `origin/main`, with **its own
-   `CARGO_TARGET_DIR`** (deleted when done); temporary files go in the session scratchpad.
+   `CARGO_TARGET_DIR`** (deleted when done); temporary files go in the session scratchpad. Two worktrees
+   that share a target directory are handed each other's programs, since cargo names and dates a
+   workspace crate the same in both. The tests that judge the repository and `jfl-composition`'s
+   benches refuse to run then, naming both trees (FND-20); the other tests cannot tell.
 3. Updates policy first when a new dependency, edge or authority is needed, with a recorded reason
    (commit message or ADR when the context is worth keeping).
 4. **Model first** (ADR 0007): a change to views and generations, the daemon lifecycle or

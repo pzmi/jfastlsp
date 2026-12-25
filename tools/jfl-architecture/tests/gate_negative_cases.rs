@@ -15,14 +15,16 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use jfl_architecture::checkout::manifest_dir;
+
 type TestResult = Result<(), Box<dyn Error>>;
 
 fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    manifest_dir(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 fn fixture(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+    manifest_dir(env!("CARGO_MANIFEST_DIR"))
         .join("fixtures")
         .join(name)
 }
@@ -120,10 +122,10 @@ fn should_fail_clippy_when_a_crate_without_the_process_grant_names_command() -> 
 #[test]
 fn should_pass_clippy_when_the_crate_holds_the_process_grant() -> TestResult {
     // given: jfl-architecture's own list, which lifts the process grant
-    let granted = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let granted = manifest_dir(env!("CARGO_MANIFEST_DIR"));
 
     // when
-    let output = clippy("process-without-grant", granted, "process-control")?;
+    let output = clippy("process-without-grant", &granted, "process-control")?;
 
     // then
     assert!(output.status.success(), "{}", printed(&output));

@@ -6,6 +6,8 @@
 //! the justfile there. Each child gets a cleared environment plus [`PASSED_THROUGH`], so a case
 //! sets exactly the steering it tests.
 
+mod support;
+
 use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -14,7 +16,7 @@ use std::process::{Command, Output};
 type TestResult = Result<(), Box<dyn Error>>;
 
 fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    support::manifest_dir().join("../..")
 }
 
 fn printed(output: &Output) -> String {

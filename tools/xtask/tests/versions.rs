@@ -3,9 +3,12 @@
 //! XT-08 removes mise, both install paths must fetch the same assets (XT-02). A version bump that
 //! changes one file without the others fails here and in `doctor`.
 
+mod support;
+
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::path::Path;
+use std::process::Command;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -13,7 +16,7 @@ type TestResult = Result<(), Box<dyn Error>>;
 type Pins = BTreeMap<(String, String), (String, String, String)>;
 
 fn read(file: &str) -> Result<toml::Table, Box<dyn Error>> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let root = support::manifest_dir().join("../..");
     Ok(std::fs::read_to_string(root.join(file))?.parse()?)
 }
 
@@ -110,7 +113,7 @@ fn should_pin_the_assets_of_mise_lock_when_versions_toml_is_read_with_a_toml_par
 #[test]
 fn should_see_a_difference_when_mise_lock_moves_alone() -> TestResult {
     // given: the repository's mise.lock with one checksum changed, as a bump of mise.lock alone
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let root = support::manifest_dir().join("../..");
     let lock_text = std::fs::read_to_string(root.join("mise.lock"))?;
     let first = lock_text
         .split("checksum = \"sha256:")
@@ -125,5 +128,51 @@ fn should_see_a_difference_when_mise_lock_moves_alone() -> TestResult {
 
     // then
     assert_ne!(pins, lock);
+    Ok(())
+}
+
+#[test]
+fn should_fail_and_name_both_trees_when_the_program_is_run_for_another_worktree() -> TestResult {
+    // given: this very program, and another checkout, as a worktree that shares the target
+    // directory has it
+    let root = support::manifest_dir().join("../..").canonicalize()?;
+    let other = std::env::temp_dir()
+        .canonicalize()?
+        .join(format!("jfl-xtask-other-{}", std::process::id()));
+    std::fs::create_dir_all(other.join(".config"))?;
+    std::fs::write(other.join(".config/gate.sha256"), "")?;
+
+    // when: a case of it that passes here
+    let run = |dir: &Path| {
+        Command::new(std::env::current_exe()?)
+            .args([
+                "--exact",
+                "should_see_a_difference_when_mise_lock_moves_alone",
+            ])
+            .current_dir(dir)
+            .output()
+    };
+    let (here, there) = (run(&root), run(&other));
+    std::fs::remove_dir_all(&other)?;
+
+    // then
+    let (here, there) = (here?, there?);
+    assert!(here.status.success(), "{here:?}");
+    assert!(
+        String::from_utf8_lossy(&here.stdout).contains("1 passed"),
+        "{here:?}"
+    );
+    assert!(!there.status.success(), "{there:?}");
+    let printed = [there.stdout, there.stderr].concat();
+    let printed = String::from_utf8_lossy(&printed);
+    let named = format!("and is run for {}:", other.display());
+    assert!(printed.contains(&named), "{printed}");
+    assert!(
+        printed.contains(&format!(
+            "built from {}",
+            env!("CARGO_MANIFEST_DIR").trim_end_matches("/tools/xtask")
+        )),
+        "{printed}"
+    );
     Ok(())
 }

@@ -4,9 +4,10 @@
 
 use std::collections::BTreeSet;
 use std::error::Error;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
+use jfl_architecture::checkout::manifest_dir;
 use jfl_architecture::ci;
 use serde_json::Value as Json;
 use serde_norway::Value;
@@ -26,7 +27,7 @@ fi
 "#;
 
 fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    manifest_dir(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 fn bench_yml() -> Result<Value, Box<dyn Error>> {

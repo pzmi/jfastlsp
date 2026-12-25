@@ -4,8 +4,8 @@
 //! reason; the unchanged files must produce nothing.
 
 use std::error::Error;
-use std::path::Path;
 
+use jfl_architecture::checkout::manifest_dir;
 use jfl_architecture::ci::{self, NIGHTLY, REQUIRED_CHECKS, RULE, WORKFLOW};
 use jfl_architecture::{Finding, tree::MemoryTree};
 
@@ -22,14 +22,14 @@ struct Files {
 
 fn repo_file(path: &str) -> Result<String, Box<dyn Error>> {
     Ok(std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
+        manifest_dir(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
             .join(path),
     )?)
 }
 
 fn baseline() -> Result<Files, Box<dyn Error>> {
-    let catalog = ci::xtask_catalog(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+    let catalog = ci::xtask_catalog(&manifest_dir(env!("CARGO_MANIFEST_DIR")).join("../.."))
         .map_err(|finding| finding.to_string())?;
     Ok(Files {
         workflow: repo_file(WORKFLOW)?,

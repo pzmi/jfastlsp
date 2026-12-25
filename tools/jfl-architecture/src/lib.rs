@@ -18,6 +18,7 @@
 //! it did, and the rest binds by review), and running `scripts/clippy-lists.sh` as the
 //! `ARCH-clippy-lists` check (a generator bug would then agree with itself).
 
+pub mod checkout;
 pub mod ci;
 pub mod clippy_lists;
 pub mod fixtures_lock;

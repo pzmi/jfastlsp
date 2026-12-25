@@ -6,6 +6,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use jfl_testkit::checkout::manifest_dir;
 use jfl_testkit::fixtures::git::Repo;
 use jfl_testkit::fixtures::{ScratchDir, files_under, symlink};
 use jfl_testkit::lsp_transcript::substitute;
@@ -19,7 +20,7 @@ const STOP: Duration = Duration::from_secs(10);
 
 /// `fixtures/lsp/`.
 pub(crate) fn fixtures() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/lsp")
+    manifest_dir(env!("CARGO_MANIFEST_DIR"), std::env::current_dir()).join("../../fixtures/lsp")
 }
 
 /// One test's world: a worktree under `a+b/c@d/` (so every answer naming a file the client never

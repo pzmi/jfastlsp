@@ -168,6 +168,7 @@ fn read_input() -> Result<Input, String> {
 }
 
 fn main() -> Result<(), String> {
+    jfl_testkit::checkout::built_here(env!("CARGO_MANIFEST_DIR"), std::env::current_dir())?;
     let (cold, root, files) = read_input()?;
     let total: usize = files.iter().map(|(_, b)| b.len()).sum();
     println!(

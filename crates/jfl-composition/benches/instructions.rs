@@ -178,6 +178,7 @@ fn at(root: &FileUri, checkout: &Path, path: &RelPath, offset: u32) -> Option<At
 }
 
 fn main() -> Result<(), String> {
+    jfl_testkit::checkout::built_here(env!("CARGO_MANIFEST_DIR"), std::env::current_dir())?;
     let planted = std::env::args().any(|a| a == "--plant");
     let mut input = String::new();
     std::io::stdin()

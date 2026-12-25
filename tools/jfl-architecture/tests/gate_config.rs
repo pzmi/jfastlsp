@@ -6,8 +6,8 @@
 //! repository's own (`bash scripts/xtask.sh list --json`, since XT-01).
 
 use std::error::Error;
-use std::path::Path;
 
+use jfl_architecture::checkout::manifest_dir;
 use jfl_architecture::gate::{self, MISE, MISE_LOCK, NEXTEST, PINS, RULE, TOOLCHAIN};
 use jfl_architecture::tree::{DiskTree, MemoryTree};
 use jfl_architecture::{Finding, ci};
@@ -15,7 +15,7 @@ use jfl_architecture::{Finding, ci};
 type TestResult = Result<(), Box<dyn Error>>;
 
 fn root() -> std::path::PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    manifest_dir(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 fn repo_file(path: &str) -> Result<String, Box<dyn Error>> {

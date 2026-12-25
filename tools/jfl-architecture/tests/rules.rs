@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::path::Path;
 
+use jfl_architecture::checkout::manifest_dir;
 use jfl_architecture::tree::MemoryTree;
 use jfl_architecture::{Finding, RULES, Scope, check, check_repository, parse_metadata};
 use serde_json::{Value, json};
@@ -1133,7 +1134,7 @@ fn should_report_arch_metadata_when_cargo_metadata_fails() -> TestResult {
 #[test]
 fn should_report_arch_metadata_when_the_root_sits_inside_another_workspace() -> TestResult {
     // given: a directory inside this repository's workspace, with no workspace of its own
-    let inner = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let inner = manifest_dir(env!("CARGO_MANIFEST_DIR")).join("src");
 
     // when
     let findings = check_repository(&inner, Scope::ALL);
@@ -1202,7 +1203,7 @@ const OTHER_CASES: [(&str, &str); 11] = [
 /// (the tasks that put rules in this crate).
 fn fnd_rules() -> Result<BTreeSet<String>, Box<dyn Error>> {
     let fnd = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../doc/foundation.md"),
+        manifest_dir(env!("CARGO_MANIFEST_DIR")).join("../../doc/foundation.md"),
     )?;
     let section = fnd
         .split("\n### 3.3 Rules")
@@ -1304,7 +1305,7 @@ fn should_fail_the_meta_test_when_a_rule_has_no_negative_case() -> TestResult {
 
 fn repo_file(path: &str) -> Result<String, Box<dyn Error>> {
     Ok(std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
+        manifest_dir(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
             .join(path),
     )?)

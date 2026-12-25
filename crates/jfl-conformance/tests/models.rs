@@ -9,10 +9,12 @@ use std::collections::BTreeSet;
 use std::error::Error;
 use std::path::{Path, PathBuf};
 
+use jfl_testkit::checkout::manifest_dir;
+
 type TestResult = Result<(), Box<dyn Error>>;
 
 fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    manifest_dir(env!("CARGO_MANIFEST_DIR"), std::env::current_dir()).join("../..")
 }
 
 /// One model of the registry: (name, file, main, steps, sim_steps).

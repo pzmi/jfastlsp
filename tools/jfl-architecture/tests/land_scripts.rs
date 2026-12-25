@@ -15,10 +15,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use jfl_architecture::checkout::manifest_dir;
+
 type TestResult = Result<(), Box<dyn Error>>;
 
 fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    manifest_dir(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 fn script(name: &str) -> PathBuf {

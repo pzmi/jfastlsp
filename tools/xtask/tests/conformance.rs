@@ -7,9 +7,11 @@
 //! one thing and the stage must fail for that reason; the controls pass. The real Quint and the
 //! real replay run in the gate's own `formal-freshness` and `conformance-replay` stages.
 
+mod support;
+
 use std::error::Error;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Output};
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -35,7 +37,7 @@ fn smoke_only(text: &str) -> String {
 }
 
 fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    support::manifest_dir().join("../..")
 }
 
 fn printed(output: &Output) -> String {

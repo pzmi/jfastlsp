@@ -311,6 +311,7 @@ mod checks {
 
     use super::given::{BOUND, Lsp, Place, Protocol, World, at, place, places, set, uri, words};
     use jfl_protocol::envelope::WireEnvelope;
+    use jfl_testkit::checkout::manifest_dir;
     use jfl_testkit::fixtures::files_under;
     use jfl_testkit::fixtures::git::Repo;
     use jfl_testkit::poll::wait_until;
@@ -377,8 +378,8 @@ mod checks {
     }
 
     /// The repository's root.
-    pub(crate) fn repository() -> &'static Path {
-        Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+    pub(crate) fn repository() -> PathBuf {
+        manifest_dir(env!("CARGO_MANIFEST_DIR"), std::env::current_dir()).join("../..")
     }
 
     /// A git copy at `to` of the fixture tree `from`.

@@ -46,7 +46,7 @@ mod unread;
 
 #[cfg(test)]
 mod given {
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
     use std::sync::Arc;
 
     use jfl_adapter_java::{Grammar, GrammarSpec, JavaIndexer};
@@ -63,6 +63,7 @@ mod given {
         ByteOffset, DeclKind, Envelope, FileSummary, FileUri, Freshness, LineIndex, Position,
         PositionEncoding, UnixMillis,
     };
+    use jfl_testkit::checkout::manifest_dir;
     use jfl_testkit::exec::{InlinePool, block_on};
     use jfl_testkit::fakes::clock::FakeWallClock;
     use jfl_testkit::fakes::hasher::FnvHasher;
@@ -78,7 +79,8 @@ mod given {
         ViewService<FakeSourceTree, FakeRepoProbe, X, MemorySummaryStore, FakeWallClock, FnvHasher>;
 
     pub(crate) fn fixtures() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/javac")
+        manifest_dir(env!("CARGO_MANIFEST_DIR"), std::env::current_dir())
+            .join("tests/fixtures/javac")
     }
 
     pub(crate) fn uri(path: &str) -> FileUri {
@@ -119,7 +121,7 @@ mod given {
     /// The multi-module fixture's files: `ledger-core`, `ledger-api` over it, `ledger-app` over
     /// both.
     pub(crate) fn ledger_files() -> Vec<(String, Vec<u8>)> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let root = manifest_dir(env!("CARGO_MANIFEST_DIR"), std::env::current_dir());
         let ledger = root.join("../../tools/jfl-bench/fixtures/multi-module");
         golden::files_under(&ledger, ".java").unwrap()
     }

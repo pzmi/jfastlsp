@@ -3,16 +3,16 @@
 //! `tests/architecture.rs` (the `architecture` stage).
 
 use std::error::Error;
-use std::path::Path;
 
 use jfl_architecture::Finding;
+use jfl_architecture::checkout::manifest_dir;
 use jfl_architecture::fixtures_lock::{self, LOCK, RULE};
 use jfl_architecture::tree::{DiskTree, MemoryTree, Tree};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
 fn root() -> std::path::PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    manifest_dir(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 /// The repository's locked fixtures and its lock, in memory.

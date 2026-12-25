@@ -6,6 +6,8 @@
 //! builds, so the failure is the rule's. Every case is a nested cargo build, in nextest's
 //! `nested-cargo` group (.config/nextest.toml).
 
+mod support;
+
 use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -13,7 +15,7 @@ use std::process::{Command, Output};
 type TestResult = Result<(), Box<dyn Error>>;
 
 fn fixture(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+    support::manifest_dir()
         .join("../jfl-architecture/fixtures")
         .join(name)
 }

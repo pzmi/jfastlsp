@@ -6,6 +6,8 @@
 //! cargo build, in nextest's `nested-cargo` group; it builds into the caller's CARGO_TARGET_DIR
 //! (or the repository's target directory, as the gate does), where the gate built xtask already.
 
+mod support;
+
 use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -16,7 +18,7 @@ use sha2::{Digest as _, Sha256};
 type TestResult = Result<(), Box<dyn Error>>;
 
 fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    support::manifest_dir().join("../..")
 }
 
 fn printed(output: &Output) -> String {

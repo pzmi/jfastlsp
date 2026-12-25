@@ -38,6 +38,11 @@ because a mise shim in front of either adds its launcher's start-up time and mem
 `queries`, `machine` and `sample` (a debugging aid, see below); `jfl-bench` with no arguments
 prints them.
 
+**Before and after need a target directory each.** Two worktrees that share one overwrite each other's
+program, and the comparison then runs one build twice. A bench of `jfl-composition` started in one worktree
+and built from another refuses, naming both (FND-20), by whatever path it is started. The
+benches of the other crates and the `jfl` that `jfl-bench` runs have no such check.
+
 Nothing from the corpus is ever committed. Run on a quiet machine: close other builds, and read
 the report's `spread_pct`. Needs hyperfine 2.0.0 (its export `schema_version` 2; any other is
 refused) and ripgrep 15.2.0, as `mise.toml` pins.

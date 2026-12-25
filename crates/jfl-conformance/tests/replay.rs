@@ -7,7 +7,7 @@
 
 use std::error::Error;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use jfl_conformance::HarnessError;
 use jfl_conformance::cli;
@@ -19,6 +19,7 @@ use jfl_conformance::replay::{self, Context, Failure};
 use jfl_conformance::smoke;
 use jfl_conformance::trace;
 use jfl_conformance::views;
+use jfl_testkit::checkout::manifest_dir;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -26,7 +27,7 @@ type TestResult = Result<(), Box<dyn Error>>;
 const COMMITTED: &str = "formal/traces/regression/smoke-counts-up.itf.json";
 
 fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    manifest_dir(env!("CARGO_MANIFEST_DIR"), std::env::current_dir()).join("../..")
 }
 
 fn committed() -> Result<String, Box<dyn Error>> {

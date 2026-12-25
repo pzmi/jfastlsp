@@ -959,11 +959,25 @@ foundation piece by piece (ADR 0035).
 - **Cites:** fnd §3; ver §13; IDX-53's review.
 - **Why:** `tools/jfl-architecture`'s tests find the repository by the `CARGO_MANIFEST_DIR` they were compiled with. When two worktrees share a target directory, Cargo may take the program that
   the other one built, and the stage then judges the other tree: one gate failed so on a file its commit does not have, and could as well have passed.
-- **Candidates:** Cargo and nextest set `CARGO_MANIFEST_DIR` when they run a test too, so comparing it with the compiled one is a few lines in the one place that gives the root; the same for
-  every test that reads the repository by the compiled path.
+- **Seen again (2026-12-25), both halves:**
+  - **the gate:** a landing's worktree built the test programs in a target directory that a lane then used again. Cargo built nothing (0.07 s), and four
+    architecture tests failed on files "missing" at the landing's path, which was deleted by then.
+  - **a bench:** two worktrees with one target directory overwrote each other's bench program, and a comparison of before and after ran one build twice, with no sign of it.
+- **Decided:** the program compares the checkout around the directory it is started in with the one compiled into it, and refuses, naming both. Cargo
+  and nextest start tests and benches in their package's directory, so this sees what the runtime `CARGO_MANIFEST_DIR` would. It also sees a bench program started by its path, where
+  cargo sets nothing. It compares the library that holds the check too, since cargo may link another worktree's library into this one's program.
+- **Where:** all of `jfl-architecture`'s tests, xtask's integration tests, the tests of `jfl-conformance`, `jfl-cli` and `jfl-composition` that read the
+  repository, and the eight benches of `jfl-composition`. Three copies of one short function, since `jfl-architecture`, xtask and `jfl-testkit` may not depend on each other.
+- **Not covered:** xtask's unit tests, the goldens of `jfl-lang-java` and `jfl-adapter-java`, the fixtures of `jfl-eval` and `jfl-bench`, the other crates' benches, and the
+  `jfl` that `jfl-bench` runs; nor any other library linked in from the other tree. A target directory per worktree (fnd §11.2) is still the rule.
+- **Reuse considered:** the standard library only; no new dependency, no new grant.
 - **Accept:**
-  - [ ] a test program run for another worktree fails, naming both paths
-- **Impact:** the gate, where worktrees share a target directory.
+  - [x] a test program run for another worktree fails, naming both paths (`tests/architecture.rs` and xtask's `tests/versions.rs`,
+    `should_fail_and_name_both_trees_when_the_program_is_run_for_another_worktree`; by hand with two worktrees and one target directory, the other one there and gone)
+  - [x] so does a bench program of `jfl-composition`, started by cargo or by its path (`queries`, by hand)
+  - [x] a right run is never refused: a fresh worktree in a used target directory, as `land.sh` makes one, builds its own and passes; `just` starts
+    everything in its justfile's checkout, `ci-parity` and the jobs of `bench.yml` with it
+- **Impact:** the gate and the benches, where worktrees share a target directory.
 
 ### Lane XT: port mayfly's `xtask`, piece by piece
 

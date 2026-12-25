@@ -893,6 +893,7 @@ fn rescans_during_a_settle(
 }
 
 fn main() -> Result<(), String> {
+    jfl_testkit::checkout::built_here(env!("CARGO_MANIFEST_DIR"), std::env::current_dir())?;
     let mut input = Vec::new();
     std::io::stdin()
         .read_to_end(&mut input)

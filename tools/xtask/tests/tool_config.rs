@@ -8,6 +8,8 @@
 //! launcher would build: with the reviewer's payload in mise.toml it must not call mise beyond
 //! `--version`, and it must never call `mise trust` other than to remove a trust.
 
+mod support;
+
 use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -16,7 +18,7 @@ use std::process::{Command, Output};
 type TestResult = Result<(), Box<dyn Error>>;
 
 fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    support::manifest_dir().join("../..")
 }
 
 fn printed(output: &Output) -> String {

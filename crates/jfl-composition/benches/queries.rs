@@ -863,6 +863,7 @@ const REPEAT_FILES: usize = 20;
 const REPEAT_SITES: usize = 10;
 
 fn main() -> Result<(), String> {
+    jfl_testkit::checkout::built_here(env!("CARGO_MANIFEST_DIR"), std::env::current_dir())?;
     let mut input = Vec::new();
     std::io::stdin()
         .read_to_end(&mut input)
