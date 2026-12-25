@@ -89,6 +89,10 @@ pub struct FileFacts {
     pub generator: Generator,
     /// What code put into this file may call though the file writes neither its name nor its type's.
     pub unwritten: Unwritten,
+    /// The types that code put into this file names though the file may not, by qualified name (Java: Lombok's
+    /// `@Slf4j` writes `org.slf4j.LoggerFactory.getLogger(…)`). A list for each feature that has one, so that a file
+    /// holds no names of its own. Only a view that declares such a type has a use of it that no file shows.
+    pub writes: Vec<&'static [&'static str]>,
     /// The annotation types it declares that themselves carry a generator's annotation (Java: a
     /// `@Service` that is a `@Singleton`): a file that uses one uses the generator.
     pub composed: Vec<DeclId>,
@@ -170,6 +174,7 @@ impl FileFacts {
             statics: true,
             anything: true,
         },
+        writes: Vec::new(),
         composed: Vec::new(),
         passes_on: Vec::new(),
     };
@@ -403,6 +408,7 @@ mod tests {
                 adds: Added::None,
                 generator: Generator::Own,
                 unwritten: Unwritten::default(),
+                writes: Vec::new(),
                 composed: Vec::new(),
                 passes_on: Vec::new(),
             }
@@ -529,6 +535,7 @@ mod tests {
                 adds: Added::None,
                 generator: Generator::Own,
                 unwritten: Unwritten::default(),
+                writes: Vec::new(),
                 composed: Vec::new(),
                 passes_on: Vec::new(),
             }

@@ -8,6 +8,7 @@
 //! taken from how it looks: `javax.*` is a processor's, an API's and the JDK's.
 
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 
 use jfl_application::resolver::{Added, FileFacts, Generator, Unwritten};
 use jfl_domain::{ByteOffset, DeclId, DeclKind, FileSummary, RefShape, ReferenceSite};
@@ -63,6 +64,128 @@ pub(crate) enum Beyond {
     Statics,
 }
 
+/// What any code of Lombok's may name whichever feature writes it: what it marks its code with, the checks for
+/// `@NonNull`, which most features write for a field or a parameter that has it, and the annotations that a
+/// `lombok.config` asks for by a word (`lombok.addNullAnnotations = jspecify`, `checkerframework`).
+const ANY_FEATURE: &[&str] = &[
+    "android.support.annotation.NonNull",
+    "android.support.annotation.Nullable",
+    "androidx.annotation.NonNull",
+    "androidx.annotation.Nullable",
+    "com.google.common.base.Preconditions",
+    "edu.umd.cs.findbugs.annotations.NonNull",
+    "edu.umd.cs.findbugs.annotations.Nullable",
+    "edu.umd.cs.findbugs.annotations.SuppressFBWarnings",
+    "jakarta.annotation.Generated",
+    "jakarta.annotation.Nonnull",
+    "jakarta.annotation.Nullable",
+    "java.lang.AssertionError",
+    "java.lang.Deprecated",
+    "java.lang.IllegalArgumentException",
+    "java.lang.NullPointerException",
+    "java.lang.Object",
+    "java.lang.Override",
+    "java.lang.String",
+    "java.lang.SuppressWarnings",
+    "java.util.Objects",
+    "javax.annotation.Generated",
+    "javax.annotation.Nonnull",
+    "javax.annotation.Nullable",
+    "lombok.Generated",
+    "org.checkerframework.checker.calledmethods.qual.CalledMethods",
+    "org.checkerframework.checker.nullness.qual.NonNull",
+    "org.checkerframework.checker.nullness.qual.Nullable",
+    "org.checkerframework.common.aliasing.qual.Unique",
+    "org.checkerframework.common.returnsreceiver.qual.This",
+    "org.checkerframework.dataflow.qual.Pure",
+    "org.checkerframework.dataflow.qual.SideEffectFree",
+    "org.eclipse.jdt.annotation.NonNull",
+    "org.eclipse.jdt.annotation.Nullable",
+    "org.jetbrains.annotations.NotNull",
+    "org.jetbrains.annotations.Nullable",
+    "org.jmlspecs.annotation.NonNull",
+    "org.jmlspecs.annotation.Nullable",
+    "org.jspecify.annotations.NonNull",
+    "org.jspecify.annotations.Nullable",
+    "org.netbeans.api.annotations.common.NonNull",
+    "org.netbeans.api.annotations.common.NullAllowed",
+    "org.springframework.lang.NonNull",
+    "org.springframework.lang.Nullable",
+];
+
+const CONSTRUCTOR: &[&str] = &["java.beans.ConstructorProperties"];
+
+/// `equals`, `hashCode` and `toString`, and a constructor.
+const VALUE: &[&str] = &[
+    "java.beans.ConstructorProperties",
+    "java.lang.Double",
+    "java.lang.Float",
+    "java.util.Arrays",
+];
+
+/// `@Getter(lazy = true)`.
+const BOXES: &[&str] = &[
+    "java.lang.Boolean",
+    "java.lang.Byte",
+    "java.lang.Character",
+    "java.lang.Double",
+    "java.lang.Float",
+    "java.lang.Integer",
+    "java.lang.Long",
+    "java.lang.Short",
+    "java.util.concurrent.atomic.AtomicReference",
+];
+
+const LOCKS: &[&str] = &[
+    "java.util.concurrent.locks.Lock",
+    "java.util.concurrent.locks.ReadWriteLock",
+    "java.util.concurrent.locks.ReentrantLock",
+    "java.util.concurrent.locks.ReentrantReadWriteLock",
+];
+
+const JACKSON: &[&str] = &[
+    "com.fasterxml.jackson.databind.annotation.JsonDeserialize",
+    "com.fasterxml.jackson.databind.annotation.JsonPOJOBuilder",
+];
+
+const FUNCTIONS: &[&str] = &[
+    "java.lang.Boolean",
+    "java.util.function.DoubleUnaryOperator",
+    "java.util.function.Function",
+    "java.util.function.IntUnaryOperator",
+    "java.util.function.LongUnaryOperator",
+    "java.util.function.UnaryOperator",
+];
+
+/// `@Singular`: Guava's by the field's type, or for the JDK's too with `lombok.singular.useGuava`.
+const COLLECTIONS: &[&str] = &[
+    "com.google.common.collect.ImmutableBiMap",
+    "com.google.common.collect.ImmutableCollection",
+    "com.google.common.collect.ImmutableList",
+    "com.google.common.collect.ImmutableMap",
+    "com.google.common.collect.ImmutableSet",
+    "com.google.common.collect.ImmutableSortedMap",
+    "com.google.common.collect.ImmutableSortedSet",
+    "com.google.common.collect.ImmutableTable",
+    "com.google.common.collect.Table",
+    "java.lang.Integer",
+    "java.lang.Iterable",
+    "java.util.ArrayList",
+    "java.util.Collection",
+    "java.util.Collections",
+    "java.util.LinkedHashMap",
+    "java.util.LinkedHashSet",
+    "java.util.List",
+    "java.util.Map",
+    "java.util.NavigableMap",
+    "java.util.NavigableSet",
+    "java.util.Set",
+    "java.util.SortedMap",
+    "java.util.SortedSet",
+    "java.util.TreeMap",
+    "java.util.TreeSet",
+];
+
 /// Every public type of Lombok 1.18.38 (compared with its published jar) but `ConfigurationKeys`,
 /// with the most that its code may use of a type the file does not name. One that is not here may
 /// use anything ([`unwritten`]).
@@ -80,64 +203,151 @@ pub(crate) enum Beyond {
 /// - `@ToString` and `@EqualsAndHashCode`, which on other types call only what every object has, an implicit
 ///   use whether or not Lombok is there;
 /// - `val` and `var`, `@NonNull`, `@SneakyThrows`, `@Singular`, `@Generated` and the loggers, which call the
-///   JDK's, Lombok's or a library's code or none. **Not so in a view that declares such a type itself**
-///   (`org.slf4j.LoggerFactory`): a wrong `complete`, IDX-58's to close with a column of names here.
+///   JDK's, Lombok's or a library's code or none.
+///
+/// **Last, the types whose names its code writes** (`org.slf4j.LoggerFactory`), besides [`ANY_FEATURE`]'s, for a
+/// view that declares one itself. A type nested in one counts with it. Compared with what `delombok` of 1.18.38
+/// writes for a program of each feature, with and without the settings that name a type, and with the names in its
+/// handlers' code. A name of `java.*` is listed like any other. Left out: a type that a `lombok.config` names
+/// itself, which jfl does not read (`lombok.addNullAnnotations = CUSTOM:…`, IDX-64; `@CustomLog`'s is covered by
+/// [`Beyond::Statics`]).
 ///
 /// And the methods it may add to the class it stands on, for what a type below inherits: an accessor for a
 /// field; `@Delegate` and a builder (`toBuilder`, and any method in a builder the file declares itself), any. What the
 /// others add is no instance method: constructors, fields, types, static methods.
 ///
 /// Sorted. Pinned by: `processors::tests::should_know_what_each_lombok_feature_may_use_when_a_file_imports_it`.
-pub(crate) const LOMBOK_FEATURES: [(&str, Beyond, Added); 46] = [
-    ("AccessLevel", Beyond::Nothing, Added::Others),
-    ("Accessors", Beyond::Nothing, Added::Others),
-    ("AllArgsConstructor", Beyond::Nothing, Added::Others),
-    ("Builder", Beyond::Nothing, Added::Any),
+pub(crate) const LOMBOK_FEATURES: [(&str, Beyond, Added, &[&str]); 46] = [
+    ("AccessLevel", Beyond::Nothing, Added::Others, &[]),
+    ("Accessors", Beyond::Nothing, Added::Others, &[]),
+    (
+        "AllArgsConstructor",
+        Beyond::Nothing,
+        Added::Others,
+        CONSTRUCTOR,
+    ),
+    ("Builder", Beyond::Nothing, Added::Any, VALUE),
     // `@Cleanup var r = open()` calls `close()` on what `open` returns; `@Cleanup("free")`, `free()`.
-    ("Cleanup", Beyond::NoArguments, Added::Others),
-    ("CommonsLog", Beyond::Nothing, Added::Others),
+    (
+        "Cleanup",
+        Beyond::NoArguments,
+        Added::Others,
+        &["java.util.Collections"],
+    ),
+    (
+        "CommonsLog",
+        Beyond::Nothing,
+        Added::Others,
+        &[
+            "org.apache.commons.logging.Log",
+            "org.apache.commons.logging.LogFactory",
+        ],
+    ),
     // `lombok.config` names the factory's static method (`lombok.log.custom.declaration`).
-    ("CustomLog", Beyond::Statics, Added::Others),
-    ("Data", Beyond::Nothing, Added::Accessors),
-    ("Delegate", Beyond::Nothing, Added::Any),
-    ("EqualsAndHashCode", Beyond::Nothing, Added::Accessors),
-    ("ExtensionMethod", Beyond::Nothing, Added::Others),
-    ("FieldDefaults", Beyond::Nothing, Added::Others),
-    ("FieldNameConstants", Beyond::Nothing, Added::Others),
-    ("Flogger", Beyond::Nothing, Added::Others),
-    ("Generated", Beyond::Nothing, Added::Others),
-    ("Getter", Beyond::Nothing, Added::Accessors),
-    ("Helper", Beyond::Nothing, Added::Others),
-    ("JBossLog", Beyond::Nothing, Added::Others),
-    ("Jacksonized", Beyond::Nothing, Added::Others),
+    ("CustomLog", Beyond::Statics, Added::Others, &[]),
+    ("Data", Beyond::Nothing, Added::Accessors, VALUE),
+    ("Delegate", Beyond::Nothing, Added::Any, &[]),
+    (
+        "EqualsAndHashCode",
+        Beyond::Nothing,
+        Added::Accessors,
+        VALUE,
+    ),
+    ("ExtensionMethod", Beyond::Nothing, Added::Others, &[]),
+    ("FieldDefaults", Beyond::Nothing, Added::Others, &[]),
+    ("FieldNameConstants", Beyond::Nothing, Added::Others, &[]),
+    (
+        "Flogger",
+        Beyond::Nothing,
+        Added::Others,
+        &["com.google.common.flogger.FluentLogger"],
+    ),
+    ("Generated", Beyond::Nothing, Added::Others, &[]),
+    ("Getter", Beyond::Nothing, Added::Accessors, BOXES),
+    ("Helper", Beyond::Nothing, Added::Others, &[]),
+    (
+        "JBossLog",
+        Beyond::Nothing,
+        Added::Others,
+        &["org.jboss.logging.Logger"],
+    ),
+    ("Jacksonized", Beyond::Nothing, Added::Others, JACKSON),
     // `@Locked.Read("rw")` calls `lock()` on what the field's own `readLock()` returns.
-    ("Locked", Beyond::NoArguments, Added::Others),
-    ("Log", Beyond::Nothing, Added::Others),
-    ("Log4j", Beyond::Nothing, Added::Others),
-    ("Log4j2", Beyond::Nothing, Added::Others),
-    ("Lombok", Beyond::Nothing, Added::Others),
-    ("NoArgsConstructor", Beyond::Nothing, Added::Others),
-    ("NonFinal", Beyond::Nothing, Added::Others),
-    ("NonNull", Beyond::Nothing, Added::Others),
-    ("PackagePrivate", Beyond::Nothing, Added::Others),
-    ("RequiredArgsConstructor", Beyond::Nothing, Added::Others),
-    ("Setter", Beyond::Nothing, Added::Accessors),
-    ("Singular", Beyond::Nothing, Added::Others),
-    ("Slf4j", Beyond::Nothing, Added::Others),
-    ("SneakyThrows", Beyond::Nothing, Added::Others),
-    ("StandardException", Beyond::Nothing, Added::Others),
-    ("SuperBuilder", Beyond::Nothing, Added::Any),
-    ("Synchronized", Beyond::Nothing, Added::Others),
-    ("ToString", Beyond::Nothing, Added::Accessors),
-    ("Tolerate", Beyond::Nothing, Added::Others),
-    ("UtilityClass", Beyond::Nothing, Added::Others),
-    ("Value", Beyond::Nothing, Added::Accessors),
-    ("With", Beyond::Nothing, Added::Accessors),
-    ("WithBy", Beyond::Nothing, Added::Accessors),
-    ("Wither", Beyond::Nothing, Added::Accessors),
-    ("XSlf4j", Beyond::Nothing, Added::Others),
-    ("val", Beyond::Nothing, Added::Others),
-    ("var", Beyond::Nothing, Added::Others),
+    ("Locked", Beyond::NoArguments, Added::Others, LOCKS),
+    (
+        "Log",
+        Beyond::Nothing,
+        Added::Others,
+        &["java.util.logging.Logger"],
+    ),
+    (
+        "Log4j",
+        Beyond::Nothing,
+        Added::Others,
+        &["org.apache.log4j.Logger"],
+    ),
+    (
+        "Log4j2",
+        Beyond::Nothing,
+        Added::Others,
+        &[
+            "org.apache.logging.log4j.LogManager",
+            "org.apache.logging.log4j.Logger",
+        ],
+    ),
+    ("Lombok", Beyond::Nothing, Added::Others, &[]),
+    ("NoArgsConstructor", Beyond::Nothing, Added::Others, &[]),
+    ("NonFinal", Beyond::Nothing, Added::Others, &[]),
+    ("NonNull", Beyond::Nothing, Added::Others, &[]),
+    ("PackagePrivate", Beyond::Nothing, Added::Others, &[]),
+    (
+        "RequiredArgsConstructor",
+        Beyond::Nothing,
+        Added::Others,
+        CONSTRUCTOR,
+    ),
+    ("Setter", Beyond::Nothing, Added::Accessors, &[]),
+    ("Singular", Beyond::Nothing, Added::Others, COLLECTIONS),
+    (
+        "Slf4j",
+        Beyond::Nothing,
+        Added::Others,
+        &["org.slf4j.Logger", "org.slf4j.LoggerFactory"],
+    ),
+    (
+        "SneakyThrows",
+        Beyond::Nothing,
+        Added::Others,
+        &["java.lang.Throwable", "lombok.Lombok"],
+    ),
+    (
+        "StandardException",
+        Beyond::Nothing,
+        Added::Others,
+        &["java.beans.ConstructorProperties", "java.lang.Throwable"],
+    ),
+    ("SuperBuilder", Beyond::Nothing, Added::Any, VALUE),
+    ("Synchronized", Beyond::Nothing, Added::Others, &[]),
+    ("ToString", Beyond::Nothing, Added::Accessors, VALUE),
+    ("Tolerate", Beyond::Nothing, Added::Others, &[]),
+    (
+        "UtilityClass",
+        Beyond::Nothing,
+        Added::Others,
+        &["java.lang.UnsupportedOperationException"],
+    ),
+    ("Value", Beyond::Nothing, Added::Accessors, VALUE),
+    ("With", Beyond::Nothing, Added::Accessors, &[]),
+    ("WithBy", Beyond::Nothing, Added::Accessors, FUNCTIONS),
+    ("Wither", Beyond::Nothing, Added::Accessors, &[]),
+    (
+        "XSlf4j",
+        Beyond::Nothing,
+        Added::Others,
+        &["org.slf4j.ext.XLogger", "org.slf4j.ext.XLoggerFactory"],
+    ),
+    ("val", Beyond::Nothing, Added::Others, &[]),
+    ("var", Beyond::Nothing, Added::Others, &[]),
 ];
 
 /// One bit for the first six bytes of `name`, the length of the shortest package on the list; none for a
@@ -313,13 +523,14 @@ fn lombok_feature(name: &str) -> Option<&str> {
         .find(|s| s.starts_with(|c: char| c.is_uppercase()) || matches!(*s, "val" | "var"))
 }
 
-/// What Lombok's code in `summary`'s file may call that the file writes neither by name nor by type, and the
-/// methods it may add to its classes ([`LOMBOK_FEATURES`]). A file that imports from Lombok and has an annotation of a listed simple name
-/// uses that feature, since an on-demand import does not say whose the name is.
+/// What Lombok's code in `summary`'s file may call that the file writes neither by name nor by type, the
+/// methods it may add to its classes, and the types it names ([`LOMBOK_FEATURES`]). A file that imports from Lombok
+/// and has an annotation of a listed simple name uses that feature, since an on-demand import does not say whose the name is.
 ///
 /// Pinned by: `processors::tests::should_know_what_each_lombok_feature_may_use_when_a_file_imports_it`.
-fn unwritten(summary: &FileSummary) -> (Unwritten, Added) {
+fn unwritten(summary: &FileSummary) -> (Unwritten, Added, Vec<&'static [&'static str]>) {
     let mut unwritten = Unwritten::default();
+    let mut writes: BTreeSet<&'static [&'static str]> = BTreeSet::new();
     let mut adds = Added::None;
     let known = |feature: &str| {
         let at = LOMBOK_FEATURES.binary_search_by(|(name, ..)| (*name).cmp(feature));
@@ -327,8 +538,14 @@ fn unwritten(summary: &FileSummary) -> (Unwritten, Added) {
     };
     let mut add = |feature: &str| {
         let known = known(feature);
-        adds = adds.max(known.map_or(Added::Any, |(_, _, adds)| *adds));
-        match known.map(|(_, beyond, _)| beyond) {
+        adds = adds.max(known.map_or(Added::Any, |(_, _, adds, _)| *adds));
+        writes.insert(ANY_FEATURE);
+        writes.extend(
+            known
+                .map(|(.., names)| *names)
+                .filter(|names| !names.is_empty()),
+        );
+        match known.map(|(_, beyond, ..)| beyond) {
             Some(Beyond::Nothing) => {}
             Some(Beyond::NoArguments) => unwritten.no_arguments = true,
             Some(Beyond::Statics) => unwritten.statics = true,
@@ -356,7 +573,7 @@ fn unwritten(summary: &FileSummary) -> (Unwritten, Added) {
             }
         }
     }
-    (unwritten, adds)
+    (unwritten, adds, writes.into_iter().collect())
 }
 
 /// Whether `name`, an annotation as `summary` writes it, may be of a package that `listed` takes: named
@@ -484,8 +701,8 @@ fn generates_members(summary: &FileSummary) -> bool {
 pub(crate) fn facts(summary: &FileSummary) -> FileFacts {
     let generator = generator(summary);
     // Most files use none, and then have neither.
-    let ((unwritten, adds), composed, passes_on) = if generator == Generator::None {
-        (<(Unwritten, Added)>::default(), Vec::new(), Vec::new())
+    let ((unwritten, adds, writes), composed, passes_on) = if generator == Generator::None {
+        (Default::default(), Vec::new(), Vec::new())
     } else {
         (unwritten(summary), composed(summary), passes_on(summary))
     };
@@ -498,6 +715,7 @@ pub(crate) fn facts(summary: &FileSummary) -> FileFacts {
         adds: adds.max(some),
         generator,
         unwritten,
+        writes,
         composed,
         passes_on,
     }
@@ -727,7 +945,12 @@ mod tests {
         };
         let names = LOMBOK_FEATURES.map(|(name, ..)| name);
         assert!(names.is_sorted());
-        for (feature, beyond, adds) in LOMBOK_FEATURES {
+        for (feature, beyond, adds, names) in LOMBOK_FEATURES {
+            assert!(names.is_sorted(), "{feature}");
+            let lists: Vec<_> = [names, ANY_FEATURE]
+                .into_iter()
+                .filter(|names| !names.is_empty())
+                .collect();
             // when: imported, imported on demand, and written qualified
             let import = format!("lombok.{feature}");
             let imported = facts(&annotated(None, &[&import], &[], &[feature]));
@@ -737,6 +960,11 @@ mod tests {
             for seen in [imported, on_demand, qualified] {
                 assert_eq!(seen.unwritten, of(beyond), "{feature}");
                 assert_eq!(seen.adds, adds, "{feature}");
+                assert_eq!(seen.writes.len(), lists.len(), "{feature}");
+                assert!(
+                    lists.iter().all(|names| seen.writes.contains(names)),
+                    "{feature}"
+                );
                 assert_eq!(seen.generator, Generator::Named, "{feature}");
             }
         }

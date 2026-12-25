@@ -146,6 +146,7 @@ CLI carrier), **SEM-07** (M4),
 | IDX-62 | One word in a Groovy comment costs a whole codebase its methods (IDX-55, measured for IDX-52) | IDX-52, LSP-06 | deep | M |  | any |
 | IDX-61 | A narrower guard for `javax.inject` and for benchmarks (IDX-52) | IDX-52 | deep | S |  | any |
 | IDX-54 | A narrower rule for it: only a file that may extend the type counts (IDX-55) | IDX-55 | deep | M |  | any |
+| IDX-64 | A type of the view's own that a `lombok.config` names (IDX-58) | IDX-58 | deep | S |  | any |
 | IDX-57 | Implementations past the deadline in a file of many types (after M1; IDX-53) | IDX-53 | deep | S |  | any |
 | IDX-48 | Narrower rules for AspectJ files and for constructors beside Groovy (after M1; IDX-34's plan) | IDX-34 | deep | M |  | any |
 | IDX-36 | Compact summaries in memory, one block each (the memory lane, with IDX-23) | IDX-23 | deep | M |  | lane PREC, IDX-13 |
@@ -5301,8 +5302,8 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [x] a new `NotCovered` does not compile until `crates/jfl-composition/src/daemon/lsp/losses.rs` says what a client of `jfl lsp` sees of it
   - [x] the share of `complete` on small, the gating metrics' instructions and memory again (below, `doc/bench/README.md`). Before it, the review measured on medium `rss_base_peak` and `rss_base` 111.1 to 113.1 MiB and per
     worktree 23.6 to 23.1 MiB, one run each
-- **Left:** **a known wrong `complete`**, in a view that itself declares the logging library or the lock and collection classes Lombok calls (`org.slf4j.LoggerFactory` by `@Slf4j`): IDX-58. Types that
-  `lombok.config` names for its other keys (a null annotation of the project's own), wrong in the same way; a feature of Lombok that is not listed, under
+- **Left:** a view that itself declares the logging library or the lock and collection classes Lombok calls, closed by IDX-58. **A known wrong `complete`:** a type that a
+  `lombok.config` names (a null annotation of the project's own), IDX-64; a feature of Lombok that is not listed, under
   an on-demand import. The premises above are wrong `complete`s of the same kind where they do not hold.
 - **What it costs** (2026-12-25, `just precision small`): `references_complete` **86.35 to 85.64**, its pin moved with it; no other figure moves, `wrong_proofs` and `false_complete` stay 0. The base is PREC-04's.
   - **The first version's rules took 0.31** (85.33 to 85.02 before PREC-04), 36 answers, listed below; 35 were right.
@@ -5460,25 +5461,49 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   that they use nothing beyond what the file names, which holds only where the view does not declare the library. Read from the code, not yet run.
 - **The case, first** (in `tests/definitions/generated.rs`, seen to fail before the rule is written): `org/slf4j/LoggerFactory.java` with `public static Logger getLogger(Class<?> type)`, `org/slf4j/Logger.java`, and
   `u/User.java` with `import lombok.extern.slf4j.Slf4j;` and `@Slf4j public class User {}`. References to `getLogger`, to `LoggerFactory` and to `Logger` must be withheld for generated code; today each is expected to come
-  back `complete`, with the statement beside it. Beside it, two that must stay `complete`: the same `LoggerFactory` in another package, and a method `getLogger` of an unrelated type.
+  back `complete`, with the statement beside it (compiled on 2026-12-25: `User`'s class file has `invokestatic org/slf4j/LoggerFactory.getLogger`). Beside it, two that must stay `complete`: the same `LoggerFactory` in another package, and a method `getLogger` of an unrelated type.
 - **Rule:** when a file uses a feature and the view declares a type that the feature's code names, that type and its members count as reached, those of its supertypes too, as if the file had named it (IDX-52's rules 2
   and 3). **The type itself counts as well**, which it does not for a name the file writes: there the file is a hit, here it shows none.
-- **The names, a fourth column of `processors::LOMBOK_FEATURES`,** qualified, each feature with its own. Read in the published jar of 1.18.38 (2026-12-24):
-  - the loggers: `Slf4j` `org.slf4j.Logger`, `org.slf4j.LoggerFactory`; `XSlf4j` `org.slf4j.ext.XLogger`, `org.slf4j.ext.XLoggerFactory`; `Log4j` `org.apache.log4j.Logger`; `Log4j2` `org.apache.logging.log4j.Logger`,
-    `org.apache.logging.log4j.LogManager`; `CommonsLog` `org.apache.commons.logging.Log`, `org.apache.commons.logging.LogFactory`; `JBossLog` `org.jboss.logging.Logger`; `Flogger` `com.google.common.flogger.FluentLogger`; `Log`
-    `java.util.logging.Logger`;
-  - `Singular`: `java.util` collections and `java.util.Collections`, and `com.google.common.collect`'s immutable ones; `Getter` (`lazy`): `java.util.concurrent.atomic.AtomicReference`; `Cleanup`: `java.util.Collections`;
-    `Jacksonized`: `com.fasterxml.jackson.databind.annotation.JsonDeserialize`;
-  - **not finished:** `Locked`'s lock classes, what a builder copies of Jackson's annotations, `SneakyThrows`, `NonNull`, `ToString`, `EqualsAndHashCode`, `StandardException` and the rest are to be read too, each compiled and read with `javap`. A name of
-    `java.*` is listed like any other: a view may declare it, and no name is the JDK's by its look.
-- **The hook:** a file keeps which features it uses, not their names (46 rows fit one word), in `FileFacts`; `NameResolver` gains one method that gives the qualified names of such a set, empty for a language with no
-  generator, with its case in the `name_resolver` contract suite and the fake. `queries/generators.rs` looks each up once with `Snapshot::types_qualified` when it makes the reached types. A feature that is not listed counts as anything already.
+- **The names, a fourth column of `processors::LOMBOK_FEATURES`,** qualified, each feature with its own, and one list, `ANY_FEATURE`, for what any of them may write: `lombok.Generated` and the other marks, the checks of `@NonNull`,
+  and the annotations that a `lombok.config` asks for by a word (`jspecify`, `checkerframework`), listed whether it does or not, since jfl does not read that file. A name of `java.*` is listed like any other: a view may declare it.
+- **Where they come from** (1.18.38): the names in each handler's code in the published jar, and what `delombok` writes for 43 programs, one or two of each feature that writes code, under four `lombok.config`s: none, `nonNull.exceptionType` of
+  `JDK` and of `IllegalArgumentException`, and one with every other key that adds a name. Those that need the JDK alone were also compiled and read with `javap`: besides the listed names they have only what
+  `javac` itself writes for a string's `+` and an enum.
+- **Why `ANY_FEATURE` and the column are whole for 1.18.38:** every type name in a string of the jar's 273 classes for `javac`, its handlers and its configuration is listed, is a name of `javac`'s or of Lombok's own that is written into no program, or is
+  one of the 257 that `HandlerUtil` alone holds. Those are the annotations that Lombok copies from a field, which the file writes itself, so the answer has a site.
+- **A premise:** a name that a later Lombok writes is not listed, and is a wrong `complete` in a view that declares that type, until the table is compared again. A new feature is no such case: one that is not listed counts as anything.
+- **What stays `complete`:** a type of the same simple name in another package, and its members too when the view does not declare the listed type. When it declares both, the other's members are withheld and the type itself is
+  not, because reached members are by simple name (IDX-52). **Another JVM language:** a Kotlin or Groovy `org.slf4j.LoggerFactory` is followed to what its header names, so a Java supertype's members are withheld; the Kotlin
+  type itself is no target, since jfl answers for declarations in Java. One in another package is left alone. Each has its test.
+- **The hook:** `FileFacts::writes`, for each feature of the file that has one its list, which is static, so a file holds no names. A snapshot keeps them only for the files that have any. **Not the set of
+  features and the method of `NameResolver` that this card first planned:** the lists need no second question to the language. `queries/generators.rs` looks each name up once with `Snapshot::types_qualified` when it makes the reached types;
+  a file of another language that may declare the type is followed when it writes every segment of the name. A feature that is not listed counts as anything already.
 - **Reuse considered:** `LOMBOK_FEATURES` and the reached types of IDX-52; `Snapshot::types_qualified`. A card that works out the members Lombok adds extends the same table.
 - **Accept:**
-  - [ ] the case above fails before the rule and passes after it, and one case for each feature that has names; the two beside it stay `complete`
-  - [ ] each row's names checked against what Lombok 1.18.38 writes, compiled and read back
-  - [ ] a view that declares none of these types gives the same answers as before; the share of `complete` on small unchanged, `name_tables` within 10 %
+  - [x] the case above fails before the rule and passes after it, and one case for each feature that has names; the two beside it stay `complete`: `tests/definitions/generated.rs::should_withhold_complete_when_the_view_declares_a_type_that_lombok_s_code_names`,
+    `…::should_withhold_complete_when_the_view_declares_any_type_a_lombok_feature_names`, and `…::should_withhold_complete_when_a_file_of_another_language_declares_a_type_that_lombok_s_code_names`
+  - [x] each row's names checked against what Lombok 1.18.38 writes, as above
+  - [x] a view that declares none of these types gives the same answers as before: `references_complete` 85.64 and `definitions_complete` 31.50 on small, each as its pin, and the counts of `just bench-complete` the same on small and on medium
+    without its AspectJ files. `name_tables` 35.84 M instructions, and 35.84 M before. **No file of the three corpora imports from Lombok,** so these say what the rule costs elsewhere, not what it costs a view with Lombok
+- **Left, a known wrong `complete`:** a type that a `lombok.config` names itself (`lombok.addNullAnnotations = CUSTOM:…`): IDX-64.
 - **Impact:** `complete` in a view that declares a library Lombok calls; none elsewhere.
+
+#### IDX-64: A type of the view's own that a `lombok.config` names
+- **Depends on:** IDX-58. **Model:** deep. **Size:** S. **Parallel with:** any that leaves `jfl-lang-java`'s `processors` and `queries/generators.rs` alone.
+- **Cites:** plan §2.1, §4.2; ADR 0014, ADR 0043; IDX-58. **A wrong `complete=true`.**
+- **Why:** with `lombok.addNullAnnotations = CUSTOM:my.NonNull:my.Nullable`, Lombok puts `@my.NonNull` on the methods and parameters it writes. No Java file of the view need write either name, so references to `my.NonNull` or to its
+  elements are `complete` with no use shown. Checked with `delombok` of 1.18.38 (2026-12-25): `@Data` writes both. ADR 0043 names as a premise that jfl reads no processor's own configuration, and this is one place where it does not hold.
+- **The other keys, looked at in IDX-58:** `lombok.log.custom.declaration` is covered, since `@CustomLog` counts every static method and type as used; `lombok.copyableAnnotations` copies what a file of the view writes, so
+  the answer has a site; every other key that adds a type adds one of a fixed name, listed in `processors`.
+- **Candidates:** (a) read `lombok.config` as the walk reads ignore files: bounded, followed for freshness, with the names after `CUSTOM:` as names that Lombok's code writes. It has imports and bubbles up to the parent directories, and any
+  file of a view may bring one; the union of all in the view is enough. (b) with no reading: every annotation type of the view counts as written when a file uses a feature of Lombok that adds a method. That costs
+  answers in each view with Lombok, so it is to be measured first.
+- **Reuse considered:** `FileFacts::writes` and `Reached::written` of IDX-58.
+- **Accept:**
+  - [ ] a case with that key fails before and passes after; an annotation type that no `lombok.config` names stays `complete` under (a)
+  - [ ] a changed `lombok.config` changes the next answer; one that is too long or is not UTF-8 withholds instead of being ignored
+  - [ ] the share of `complete` on small and on a corpus that uses Lombok, before and after
+- **Impact:** `complete` for annotation types in a view with Lombok; under (a), one more kind of file to read.
 
 #### IDX-62: Words of a Groovy file that cost a whole codebase
 - **Depends on:** IDX-52, LSP-06; before IDX-61. **Model:** deep. **Size:** M. **Parallel with:** any that leaves `other_names.rs` and `languages.rs` alone.

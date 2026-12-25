@@ -14,6 +14,8 @@
 //!   constructors, getters and setters of the types an annotated declaration mentions;
 //! - a method that such code may call through another type: one that overrides one of either, or that a
 //!   type below its own lends to one;
+//! - a type of the view whose qualified name such code writes though no file does ([`Snapshot::writes`]: a logging
+//!   library's own `LoggerFactory`), and its members as for the names above;
 //! - [`Unwritten`]: a declaration that code put into a file uses with neither its name nor its type
 //!   written there, which only its shape tells;
 //! - a type such code may extend, for an implementations answer ([`may_extend`]), and a method that code put into
@@ -29,8 +31,9 @@
 //! itself.
 //!
 //! What none of it sees is a premise, and can give a wrong `complete`: a name in an annotation's string, a
-//! generator the language does not know, and a library's annotation type that carries a processor's, for which no
-//! statement appears when no other file uses a processor.
+//! generator the language does not know, a type that only a processor's own configuration names or that a release
+//! newer than the listed one writes (IDX-58, IDX-64), and a library's annotation type that carries a processor's, for
+//! which no statement appears when no other file uses a processor.
 //!
 //! Pinned by: `jfl-composition`'s `tests/definitions/generated.rs`.
 
@@ -65,6 +68,8 @@ pub(super) struct Reached {
     /// The files with a type below one that may pass a processor's annotation on (`@Inherited`: JMH's `@State`, one of the
     /// project's own that is a `@Singleton`), by name and however far, with what that processor's code may use.
     inherited: BTreeMap<u32, Generator>,
+    /// The types that code put into some file names while no file need, with those nested in them.
+    written: BTreeSet<Hit>,
     /// What the code put into any of the files may call unwritten.
     unwritten: Unwritten,
     /// How many files use a processor, and how many of them one whose code goes beyond the file.
@@ -162,6 +167,9 @@ impl Reached {
                 Generator::Beans => pass.beans(file),
                 Generator::None | Generator::Unknown => {}
             }
+        }
+        for name in snapshot.writes() {
+            pass.written(name);
         }
         let others = snapshot.others().compiled();
         for (at, (other, direct)) in others.zip(uses_of_others).enumerate() {
@@ -429,6 +437,35 @@ impl<'s> Pass<'s> {
         {
             *seen = reach;
             self.queue.push(slot);
+        }
+    }
+
+    /// Marks the types with the qualified name `name`, which code put into some file writes: themselves, since no
+    /// file shows it, and their members as for any other name. A file of another language that may declare one is
+    /// followed when it writes every segment of the name.
+    ///
+    /// Pinned by: `jfl-composition`'s
+    /// `tests/definitions/generated.rs::should_withhold_complete_when_the_view_declares_a_type_that_lombok_s_code_names`.
+    fn written(&mut self, name: &str) {
+        let simple = last_segment(name);
+        let declaring = self.declared.get(simple).cloned().unwrap_or_default();
+        for at in declaring {
+            let names = self.others.get(at).map(|(names, _)| *names);
+            if names.is_some_and(|names| name.split('.').all(|segment| names.may_hold(segment))) {
+                self.other(at, Reach::Members);
+            }
+        }
+        let mut types = self.snapshot.types_qualified(name);
+        if !types.is_empty() {
+            self.add(simple, Reach::Members);
+        }
+        while let Some(hit) = types.pop() {
+            if self.reached.written.insert(hit) {
+                let nested = self.snapshot.children(hit);
+                types.extend(
+                    nested.filter(|&hit| self.snapshot.decl(hit).is_some_and(|d| d.kind.is_type())),
+                );
+            }
         }
     }
 
@@ -817,7 +854,10 @@ pub(super) fn may_use(snapshot: &Snapshot, target: Hit, own_file_only: bool) -> 
     if reached.calls_unwritten(d) {
         return true;
     }
-    // A type that is reached is named by a file of the view, which the answer lists.
+    if reached.written.contains(&target) {
+        return true;
+    }
+    // Any other type that is reached is named by a file of the view, which the answer lists.
     let Some(owner) = d
         .parent
         .filter(|_| !d.kind.is_type())

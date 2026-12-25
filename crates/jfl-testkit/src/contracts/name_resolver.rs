@@ -1122,6 +1122,7 @@ mod tests {
                     adds: Added::None,
                     generator: Generator::None,
                     unwritten: Unwritten::default(),
+                    writes: Vec::new(),
                     composed: Vec::new(),
                     passes_on: Vec::new(),
                 },

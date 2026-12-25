@@ -73,6 +73,9 @@ pub struct Snapshot {
     /// Per file, the source generator it uses ([`FileFacts::generator`]) and what the code put into it
     /// may call unwritten ([`FileFacts::unwritten`]).
     generators: Vec<(Generator, Unwritten)>,
+    /// The types that code put into a file names unwritten, each list with its file ([`FileFacts::writes`]), in no
+    /// order.
+    writes: Vec<(u32, &'static [&'static str])>,
     /// The annotation types that carry a generator's annotation ([`FileFacts::composed`]), in no order.
     composed: Vec<Hit>,
     /// The types that may pass a generator's annotation on ([`FileFacts::passes_on`]), in no order.
@@ -413,12 +416,14 @@ impl Snapshot {
         let children = files.iter().map(parent_pairs).collect();
         let mut composed = Vec::new();
         let mut passes_on = Vec::new();
+        let mut writes = Vec::new();
         let (adds, generators) = (0_u32..)
             .zip(&files)
             .map(|(file, f)| {
                 let facts = facts(&f.summary);
                 composed.extend(facts.composed.iter().map(|&decl| Hit { file, decl }));
                 passes_on.extend(facts.passes_on.iter().map(|&decl| Hit { file, decl }));
+                writes.extend(facts.writes.iter().map(|&names| (file, names)));
                 (facts.adds, (facts.generator, facts.unwritten))
             })
             .unzip();
@@ -429,6 +434,7 @@ impl Snapshot {
             children,
             adds,
             generators,
+            writes,
             composed,
             passes_on,
             unread: 0,
@@ -507,6 +513,8 @@ impl Snapshot {
         self.remove(&gone, kept.len());
         renumber(&mut self.composed, &kept);
         renumber(&mut self.passes_on, &kept);
+        self.writes
+            .retain_mut(|(file, _)| renumbered(&kept, *file).map(|new| *file = new).is_some());
         // Whether a kept file moved: then every hit and per-file entry is renumbered, else only
         // the changed files' entries are made again in place (an edit's common case).
         let moved = kept.len() != files.len()
@@ -559,6 +567,8 @@ impl Snapshot {
             if let Some(slot) = self.generators.get_mut(at) {
                 *slot = (facts.generator, facts.unwritten);
             }
+            self.writes
+                .extend(facts.writes.iter().map(|&names| (file, names)));
             let composed = facts.composed.iter();
             self.composed
                 .extend(composed.map(|&decl| Hit { file, decl }));
@@ -786,6 +796,12 @@ impl Snapshot {
             .and_then(|f| self.generators.get(f))
             .copied()
             .unwrap_or((Generator::Unknown, Unwritten::default()))
+    }
+
+    /// The qualified names of the types that code put into some file names unwritten ([`FileFacts::writes`]), once each.
+    pub(super) fn writes(&self) -> BTreeSet<&'static str> {
+        let names = self.writes.iter().flat_map(|(_, names)| names.iter());
+        names.copied().collect()
     }
 
     /// The annotation types that carry a generator's annotation.
@@ -1149,6 +1165,11 @@ mod tests {
                 no_arguments: imports("lombok"),
                 ..Unwritten::default()
             },
+            writes: if imports("lombok") {
+                vec![&["p.A"]]
+            } else {
+                Vec::new()
+            },
             composed: if imports("org.mapstruct") {
                 vec![DeclId(0)]
             } else {
@@ -1376,6 +1397,7 @@ mod tests {
         children: Vec<Vec<(DeclId, DeclId)>>,
         generated: Vec<bool>,
         generators: Vec<(Generator, Unwritten)>,
+        writes: Vec<(u32, &'static [&'static str])>,
         composed: Vec<Hit>,
         passes_on: Vec<Hit>,
         reached: Vec<&'static str>,
@@ -1408,6 +1430,8 @@ mod tests {
             .take(snapshot.files().len())
             .map(|file| snapshot.generated(file))
             .collect();
+        let mut writes = snapshot.writes.clone();
+        writes.sort_unstable();
         let mut composed = snapshot.composed.clone();
         composed.sort_unstable();
         let mut passes_on = snapshot.passes_on.clone();
@@ -1418,6 +1442,7 @@ mod tests {
             children: snapshot.children.clone(),
             generated,
             generators: snapshot.generators.clone(),
+            writes,
             composed,
             passes_on,
             reached: POOL

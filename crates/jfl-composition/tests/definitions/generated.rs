@@ -2342,3 +2342,271 @@ fn should_follow_a_kotlin_type_when_its_name_has_no_ascii_letter() {
     // then
     assert_eq!(found, Vec::<String>::new());
 }
+
+/// The logging library, declared by the view itself.
+const FACTORY_OF_LOGS: &str = "package org.slf4j;
+
+public class LoggerFactory extends base.Shared {
+    public static Logger getLogger(Class<?> type) { return null; }
+    public static class Held { public void nested(int at) {} }
+}
+";
+const LOGS: &str = "package org.slf4j;\n\npublic interface Logger {}\n";
+const SHARED: &str =
+    "package base;\n\npublic class Shared {\n    public static void above(int at) {}\n}\n";
+/// javac with Lombok writes `invokestatic org/slf4j/LoggerFactory.getLogger` into it.
+const LOGGED_USER: &str =
+    "package u;\n\nimport lombok.extern.slf4j.Slf4j;\n\n@Slf4j\npublic class User {}\n";
+
+#[test]
+fn should_withhold_complete_when_the_view_declares_a_type_that_lombok_s_code_names() {
+    // given: no file of the view writes `LoggerFactory` or `getLogger`, and the compiled `User` calls it
+    const FILES: &[(&str, &str)] = &[
+        ("base/Shared.java", SHARED),
+        ("org/slf4j/Logger.java", LOGS),
+        ("org/slf4j/LoggerFactory.java", FACTORY_OF_LOGS),
+        ("u/User.java", LOGGED_USER),
+    ];
+    // the same class in another package, and a method of that name in a type that no such code calls
+    const ELSEWHERE: &[(&str, &str)] = &[
+        (
+            "q/LoggerFactory.java",
+            "package q;\n\npublic class LoggerFactory {\n    public static Object getLogger(Class<?> type) { return null; }\n}\n",
+        ),
+        ("u/User.java", LOGGED_USER),
+    ];
+    const UNRELATED: &[(&str, &str)] = &[
+        ("base/Shared.java", SHARED),
+        ("org/slf4j/Logger.java", LOGS),
+        ("org/slf4j/LoggerFactory.java", FACTORY_OF_LOGS),
+        (
+            "q/Other.java",
+            "package q;\n\npublic class Other {\n    public static Object getLogger(Class<?> type) { return null; }\n}\n",
+        ),
+        ("u/User.java", LOGGED_USER),
+    ];
+    // both: the type is told apart, its members are by simple name
+    const BOTH: &[(&str, &str)] = &[
+        ("base/Shared.java", SHARED),
+        ("org/slf4j/Logger.java", LOGS),
+        ("org/slf4j/LoggerFactory.java", FACTORY_OF_LOGS),
+        ELSEWHERE[0],
+        ("u/User.java", LOGGED_USER),
+    ];
+    // a feature that names none of them
+    const GETTER: &[(&str, &str)] = &[
+        ("base/Shared.java", SHARED),
+        ("org/slf4j/LoggerFactory.java", FACTORY_OF_LOGS),
+        (
+            "u/User.java",
+            "package u;\n\nimport lombok.Getter;\n\n@Getter\npublic class User {}\n",
+        ),
+    ];
+    const FACTORY: &str = "org/slf4j/LoggerFactory.java";
+    // when
+    let unlike = unlike(
+        &[
+            (FILES, FACTORY, "getLogger", Says::Withheld(1)),
+            (FILES, FACTORY, "LoggerFactory", Says::Withheld(1)),
+            (FILES, FACTORY, "Held", Says::Withheld(1)),
+            (FILES, FACTORY, "nested", Says::Withheld(1)),
+            (FILES, "org/slf4j/Logger.java", "Logger", Says::Withheld(1)),
+            (FILES, "base/Shared.java", "above", Says::Withheld(1)),
+            // named by the header of `LoggerFactory`, which the answer lists
+            (FILES, "base/Shared.java", "Shared", Says::Beside(1)),
+            (
+                ELSEWHERE,
+                "q/LoggerFactory.java",
+                "getLogger",
+                Says::Beside(1),
+            ),
+            (
+                ELSEWHERE,
+                "q/LoggerFactory.java",
+                "LoggerFactory",
+                Says::Beside(1),
+            ),
+            (
+                BOTH,
+                "q/LoggerFactory.java",
+                "LoggerFactory",
+                Says::Beside(1),
+            ),
+            (BOTH, "q/LoggerFactory.java", "getLogger", Says::Withheld(1)),
+            (UNRELATED, "q/Other.java", "getLogger", Says::Beside(1)),
+            (GETTER, FACTORY, "getLogger", Says::Beside(1)),
+            (GETTER, FACTORY, "LoggerFactory", Says::Beside(1)),
+        ],
+        refs,
+    );
+
+    // then
+    assert_eq!(unlike, Vec::<String>::new());
+}
+
+#[test]
+fn should_withhold_complete_when_a_file_of_another_language_declares_a_type_that_lombok_s_code_names()
+ {
+    // given: the member is declared in Java, behind the library's class in Kotlin or Groovy
+    let kotlin = "package org.slf4j\n\nopen class LoggerFactory : base.Shared()\n";
+    let elsewhere = "package q\n\nopen class LoggerFactory : base.Shared()\n";
+    // when
+    let mut found = Vec::new();
+    for (path, text) in [
+        ("k/Log.kt", kotlin),
+        (
+            "k/Log.groovy",
+            "package org.slf4j\n\nclass LoggerFactory extends base.Shared {}\n",
+        ),
+        ("k/Other.kt", elsewhere),
+    ] {
+        let mut view = view(&[
+            ("base/Shared.java", SHARED),
+            (path, text),
+            ("u/User.java", LOGGED_USER),
+        ]);
+        found.push(generated(&refs(&mut view, "base/Shared.java", "above")));
+    }
+
+    // then
+    assert_eq!(
+        found,
+        [Says::Withheld(1), Says::Withheld(1), Says::Beside(1)]
+    );
+}
+
+/// A class `User` with one use of each feature of Lombok whose code names types, and those types, as
+/// `delombok` of 1.18.38 writes them.
+const NAMED_BY_FEATURE: [(&str, &str); 26] = [
+    (
+        "@lombok.extern.slf4j.Slf4j class User {}",
+        "org.slf4j.Logger org.slf4j.LoggerFactory lombok.Generated java.lang.SuppressWarnings",
+    ),
+    (
+        "@lombok.extern.slf4j.XSlf4j class User {}",
+        "org.slf4j.ext.XLogger org.slf4j.ext.XLoggerFactory",
+    ),
+    (
+        "@lombok.extern.log4j.Log4j class User {}",
+        "org.apache.log4j.Logger",
+    ),
+    (
+        "@lombok.extern.log4j.Log4j2 class User {}",
+        "org.apache.logging.log4j.LogManager org.apache.logging.log4j.Logger",
+    ),
+    (
+        "@lombok.extern.apachecommons.CommonsLog class User {}",
+        "org.apache.commons.logging.Log org.apache.commons.logging.LogFactory",
+    ),
+    (
+        "@lombok.extern.jbosslog.JBossLog class User {}",
+        "org.jboss.logging.Logger",
+    ),
+    (
+        "@lombok.extern.flogger.Flogger class User {}",
+        "com.google.common.flogger.FluentLogger",
+    ),
+    (
+        "@lombok.extern.java.Log class User {}",
+        "java.util.logging.Logger",
+    ),
+    (
+        "class User { void f() { @lombok.Cleanup var r = open(); } }",
+        "java.util.Collections",
+    ),
+    (
+        "class User { @lombok.Getter(lazy = true) private final int i = 1; }",
+        "java.util.concurrent.atomic.AtomicReference java.lang.Integer java.lang.Boolean java.lang.Byte java.lang.Character java.lang.Double java.lang.Float java.lang.Long java.lang.Short java.lang.Object",
+    ),
+    (
+        "class User { @lombok.Locked void f() {} }",
+        "java.util.concurrent.locks.Lock java.util.concurrent.locks.ReentrantLock",
+    ),
+    (
+        "class User { @lombok.Locked.Read void f() {} }",
+        "java.util.concurrent.locks.ReadWriteLock java.util.concurrent.locks.ReentrantReadWriteLock",
+    ),
+    (
+        "class User { @lombok.SneakyThrows void f() {} }",
+        "lombok.Lombok java.lang.Throwable",
+    ),
+    (
+        "class User { void f(@lombok.NonNull Object o) {} }",
+        "java.lang.NullPointerException java.lang.IllegalArgumentException java.util.Objects com.google.common.base.Preconditions",
+    ),
+    (
+        "class User { @lombok.Synchronized void f() {} }",
+        "java.lang.Object",
+    ),
+    (
+        "@lombok.ToString class User { int[] a; }",
+        "java.util.Arrays java.lang.Override java.lang.String org.jspecify.annotations.NonNull org.checkerframework.dataflow.qual.SideEffectFree",
+    ),
+    (
+        "@lombok.EqualsAndHashCode class User { double d; }",
+        "java.util.Arrays java.lang.Double java.lang.Float java.lang.Object org.jspecify.annotations.Nullable",
+    ),
+    (
+        "@lombok.Data class User { double d; }",
+        "java.util.Arrays java.lang.Double java.lang.Float java.beans.ConstructorProperties",
+    ),
+    (
+        "@lombok.Value class User { double d; }",
+        "java.util.Arrays java.lang.Double java.lang.Float java.beans.ConstructorProperties",
+    ),
+    (
+        "@lombok.AllArgsConstructor class User { int a; }",
+        "java.beans.ConstructorProperties edu.umd.cs.findbugs.annotations.SuppressFBWarnings javax.annotation.Generated jakarta.annotation.Generated",
+    ),
+    (
+        "@lombok.Builder class User { int[] a; }",
+        "java.util.Arrays org.checkerframework.common.aliasing.qual.Unique",
+    ),
+    (
+        "@lombok.Builder class User { @lombok.Singular(\"a\") Object a; }",
+        "java.util.ArrayList java.util.Collections java.util.LinkedHashMap java.util.LinkedHashSet java.util.TreeMap java.util.TreeSet java.util.Map java.lang.Integer java.lang.Iterable com.google.common.collect.ImmutableList com.google.common.collect.ImmutableSet com.google.common.collect.ImmutableMap com.google.common.collect.ImmutableSortedSet com.google.common.collect.ImmutableSortedMap com.google.common.collect.ImmutableBiMap com.google.common.collect.ImmutableTable com.google.common.collect.Table",
+    ),
+    (
+        "@lombok.extern.jackson.Jacksonized @lombok.Builder class User { int a; }",
+        "com.fasterxml.jackson.databind.annotation.JsonDeserialize com.fasterxml.jackson.databind.annotation.JsonPOJOBuilder",
+    ),
+    (
+        "@lombok.experimental.WithBy class User { int a; }",
+        "java.util.function.Function java.util.function.UnaryOperator java.util.function.IntUnaryOperator java.util.function.LongUnaryOperator java.util.function.DoubleUnaryOperator java.lang.Boolean",
+    ),
+    (
+        "@lombok.experimental.StandardException class User extends Exception {}",
+        "java.beans.ConstructorProperties java.lang.Throwable java.lang.String",
+    ),
+    (
+        "@lombok.experimental.UtilityClass class User {}",
+        "java.lang.UnsupportedOperationException",
+    ),
+];
+
+#[test]
+fn should_withhold_complete_when_the_view_declares_any_type_a_lombok_feature_names() {
+    // given
+    let mut unlike = Vec::new();
+    for (user, names) in NAMED_BY_FEATURE {
+        let user = format!("package u;\n\n{user}\n");
+        for name in names.split(' ') {
+            let path = format!("{}.java", name.replace('.', "/"));
+            let (package, simple) = name.rsplit_once('.').unwrap_or_default();
+            let text = format!(
+                "package {package};\n\npublic class {simple} {{\n    public static void call(int at) {{}}\n}}\n"
+            );
+            // when
+            let mut view = view(&[(path.as_str(), text.as_str()), ("u/User.java", &user)]);
+            for target in [simple, "call"] {
+                let says = generated(&refs(&mut view, &path, target));
+                if says != Says::Withheld(1) {
+                    unlike.push(format!("{user}: {name}, {target}: {says:?}"));
+                }
+            }
+        }
+    }
+
+    // then
+    assert_eq!(unlike, Vec::<String>::new());
+}
