@@ -7,13 +7,13 @@ use std::task::Poll;
 use std::time::Duration;
 
 use jfl_application::source_tree::{
-    FileStat, FsKind, Hint, Hints, Links, ListMode, Listing, MTime, NameCase, ReadBytes, RootsSeen,
+    FileStat, FsKind, Hint, Hints, Links, ListMode, Listing, MTime, ReadBytes, RootsSeen,
     SourceTree, SourceTreeError, WatchErrorKind,
 };
 use jfl_application::syntax_indexer::{GrammarId, Indexed, SyntaxIndexError, SyntaxIndexer};
 use jfl_application::view_service::UNHEARD_CAP;
 use jfl_application::{
-    Answer, CountingClock, GitFile, RepoProbe, RepoProbeError, RootSeen, ServiceConfig,
+    Answer, CountingClock, GitFile, NameRules, RepoProbe, RepoProbeError, RootSeen, ServiceConfig,
     ServiceError, Summary, SummaryStore, ViewError, ViewService, WallClock,
 };
 use jfl_domain::Language;
@@ -1081,19 +1081,20 @@ mod given {
         }
     }
 
-    /// The fake tree on a filesystem that ignores case, as far as one file goes: what is listed as
-    /// `foo.java` is found under `Foo.java` too.
-    pub(crate) struct IgnoresCase(pub(crate) FakeSourceTree);
+    /// The fake tree on a filesystem that ignores case and Unicode's two spellings, as far as one file each
+    /// goes: what is listed as `foo.java` is found under `Foo.java` too, and one with its accent by itself
+    /// under the composed name.
+    pub(crate) struct MacsDisk(pub(crate) FakeSourceTree);
 
     fn spelled(path: &RelPath) -> RelPath {
-        if path.as_str() == "Foo.java" {
-            rel("foo.java")
-        } else {
-            path.clone()
+        match path.as_str() {
+            "Foo.java" => rel("foo.java"),
+            "\u{c9}.java" => rel("E\u{301}.java"),
+            _ => path.clone(),
         }
     }
 
-    impl SourceTree for IgnoresCase {
+    impl SourceTree for MacsDisk {
         type Watch = FakeWatch;
 
         async fn stat_batch(
@@ -1113,9 +1114,9 @@ mod given {
             &self,
             root: &FileUri,
             mode: ListMode,
-            case: NameCase,
+            names: NameRules,
         ) -> Result<Listing, SourceTreeError> {
-            self.0.list_matching(root, mode, case).await
+            self.0.list_matching(root, mode, names).await
         }
         async fn read(
             &self,
@@ -1144,7 +1145,7 @@ mod given {
     }
 }
 use given::{
-    AsyncTakesOnly, DeadlinesCounted, Gates, IgnoresCase, LateWriter, MAIN, NESTED, Prefetches,
+    AsyncTakesOnly, DeadlinesCounted, Gates, LateWriter, MAIN, MacsDisk, NESTED, Prefetches,
     RefusesTheRewatch, RefusingWatch, RescanAtCookie, SlowListing, Stalls, World, ask, ask_view,
     drop_at_a_gate, held, indexed, nested_repository, paths, reasons, rel, sizes, summary_of, uri,
     version,
@@ -1912,6 +1913,7 @@ fn should_read_the_file_called_by_the_name_first_when_a_symbol_is_searched() {
         ("q/C.java", b"class C { Z z; }"),
         ("q/D.java", b"class D { Z z; }"),
         ("q/Z.kt", b"class K"),
+        ("z/E\u{301}.java", "class \u{c9} {}".as_bytes()),
         ("z/Z.java", b"class Z {}"),
     ]);
     let mut service = world.deferring(0);
@@ -1920,26 +1922,29 @@ fn should_read_the_file_called_by_the_name_first_when_a_symbol_is_searched() {
     let root = uri("/w/m");
 
     // when: the name is searched for, and one file is read
+    let accented = service.unread_called(&root, "\u{c9}");
     let before = service.unread_called(&root, "Z");
     block_on(service.settle(1)).unwrap();
     let after = service.unread_called(&root, "Z");
     let answer = ask(&mut service, "/w/m/p/A.java");
 
-    // then: that one, before those that only write the name
-    assert_eq!((before, after), (1, 0));
+    // then: that one, before those that only write the name; and a file is called by either spelling of its name
+    assert_eq!((accented, before, after), (1, 1, 0));
     assert_ne!(summary_of(&answer, "z/Z.java"), Some(Summary::Pending));
     assert_eq!(summary_of(&answer, "q/C.java"), Some(Summary::Pending));
 }
 
 #[test]
 fn should_count_the_files_that_are_not_searched_when_they_may_write_the_name() {
-    // given: files the indexer refuses and files in Kotlin, one of each naming `A`, and the file of `LKt`
+    // given: files the indexer refuses and files in Kotlin, one of each naming `A`, and the files of `LKt` and of
+    // `ÉKt`, the last with its accent by itself
     let world = World::new(&[
         ("p/B.java", b"class B { A a; }"),
         ("p/C.java", b"BAD class C { A a; }"),
         ("p/D.java", b"BAD class D {}"),
         ("p/K.kt", b"class K(val a: A)"),
         ("p/L.kt", b"fun f() = 1"),
+        ("p/E\u{301}.kt", b"fun g() = 1"),
     ]);
     let mut service = world.service();
     let answer = ask(&mut service, "/w/m/p/B.java");
@@ -1951,11 +1956,11 @@ fn should_count_the_files_that_are_not_searched_when_they_may_write_the_name() {
 
     // when
     let second = Duration::from_secs(1);
-    let looked = ["A", "LKt", "X"].map(|name| within(name, second));
+    let looked = ["A", "LKt", "\u{c9}Kt", "X"].map(|name| within(name, second));
     let late = within("A", Duration::ZERO);
 
     // then: a file not looked at may write it
-    assert_eq!((looked, late), ([2, 1, 0], 3));
+    assert_eq!((looked, late), ([2, 1, 1, 0], 3));
 }
 
 #[test]
@@ -3320,10 +3325,10 @@ fn should_compare_names_as_git_does_when_its_setting_changes_under_an_open_view(
 
     // when: the configuration changes in what does not matter, then the setting does, both ways
     let (before, again) = twice(&mut service);
-    let asked_at_first = world.probe.name_case_asked();
+    let asked_at_first = world.probe.name_rules_asked();
     set("branch.main.remote", "origin");
     let (other, _) = twice(&mut service);
-    let asked_then = world.probe.name_case_asked();
+    let asked_then = world.probe.name_rules_asked();
     set("core.ignoreCase", "true");
     let ignored = ask_view(&mut service);
     set("core.ignoreCase", "false");
@@ -3331,7 +3336,7 @@ fn should_compare_names_as_git_does_when_its_setting_changes_under_an_open_view(
 
     // then: asked for once and once for each change, and only the setting makes a new generation
     assert_eq!((asked_at_first, asked_then), (1, 2));
-    assert_eq!(world.probe.name_case_asked(), 4);
+    assert_eq!(world.probe.name_rules_asked(), 4);
     assert_eq!(before.generation.generation, again.generation.generation);
     assert_eq!(before.generation.generation, other.generation.generation);
     for (answer, want) in [
@@ -3349,12 +3354,12 @@ fn should_compare_names_as_git_does_when_its_setting_changes_under_an_open_view(
 fn should_never_claim_complete_when_git_does_not_say_how_it_compares_names() {
     // given
     let world = World::new(&[("A.java", b"class A {}")]);
-    world.probe.refuse_name_case(true);
+    world.probe.refuse_name_rules(true);
     let mut service = world.service();
 
     // when
     let (first, second) = twice(&mut service);
-    world.probe.refuse_name_case(false);
+    world.probe.refuse_name_rules(false);
     let said = ask_view(&mut service);
 
     // then
@@ -3419,13 +3424,13 @@ fn should_compare_names_as_git_does_when_the_configuration_changes_within_a_cloc
 fn should_ask_once_in_each_request_when_git_does_not_say_how_it_compares_names() {
     // given: each request looks at Git more than once, and a `git config` may hang to its deadline
     let world = World::new(&[("A.java", b"class A {}")]);
-    world.probe.refuse_name_case(true);
+    world.probe.refuse_name_rules(true);
     let mut service = world.service();
 
     // when
     let asked = [(); 3].map(|()| {
         ask_view(&mut service);
-        world.probe.name_case_asked()
+        world.probe.name_rules_asked()
     });
 
     // then
@@ -3475,7 +3480,7 @@ fn should_hold_a_file_once_when_the_index_spells_it_in_another_case() {
     let world = World::new(&[("A.java", b"class A {}"), ("Foo.java", b"class Foo {}")]);
     world.tree.remove("m/Foo.java").unwrap();
     world.tree.write("m/foo.java", b"class Foo {}").unwrap();
-    let mut service = world.service_over(IgnoresCase(world.tree.clone()));
+    let mut service = world.service_over(MacsDisk(world.tree.clone()));
 
     // when
     let exact = ask_view(&mut service);
@@ -3499,6 +3504,123 @@ fn should_hold_a_file_once_when_the_index_spells_it_in_another_case() {
         summary_of(&written, "foo.java"),
         summary_of(&ignored, "foo.java")
     );
+}
+
+#[test]
+fn should_hold_a_file_once_when_the_index_has_its_name_composed() {
+    // given: made with the accent by itself, and staged by a Mac's Git
+    let world = World::new(&[("A.java", b"class A {}"), ("\u{c9}.java", b"class E {}")]);
+    let on_disk = "E\u{301}.java";
+    let write = |text: &[u8]| world.tree.write(&format!("m/{on_disk}"), text).unwrap();
+    world.tree.remove("m/\u{c9}.java").unwrap();
+    write(b"class E {}");
+    let mut service = world.service_over(MacsDisk(world.tree.clone()));
+
+    // when
+    let as_is = ask_view(&mut service);
+    let on = world
+        .probe
+        .set_config(&uri(MAIN), "core.precomposeUnicode", "true");
+    on.unwrap();
+    let composed = ask_view(&mut service);
+    write(b"BAD");
+    let written = ask_view(&mut service);
+
+    // then: under the disk's spelling
+    assert_eq!(paths(&as_is), ["A.java", on_disk, "\u{c9}.java"]);
+    assert_eq!(paths(&composed), ["A.java", on_disk]);
+    assert!(
+        composed.completeness.is_complete(),
+        "{:?}",
+        reasons(&composed)
+    );
+    assert_ne!(
+        summary_of(&written, on_disk),
+        summary_of(&composed, on_disk)
+    );
+}
+
+#[test]
+fn should_hold_what_git_shows_when_it_composes_a_name_before_the_rules() {
+    // given: a rule with the accent by itself, as the disk has it, and one with the letter
+    let world = World::new(&[("A.java", b"class A {}")]);
+    let rules = "E\u{301}.java\nO\u{301}.java\n\u{d3}.java";
+    world.tree.write("m/.gitignore", rules.as_bytes()).unwrap();
+    for name in ["E\u{301}.java", "O\u{301}.java"] {
+        world
+            .tree
+            .write(&format!("m/{name}"), b"class X {}")
+            .unwrap();
+    }
+    let mut service = world.service();
+    let set = |value: &str| {
+        let set = world
+            .probe
+            .set_config(&uri(MAIN), "core.precomposeUnicode", value);
+        set.unwrap();
+    };
+
+    // when
+    let as_is = ask_view(&mut service);
+    set("true");
+    let composed = ask_view(&mut service);
+    // The ohm sign: what Git's rules see in its place is not known.
+    world.tree.write("m/\u{2126}.java", b"class Y {}").unwrap();
+    let unsure = ask_view(&mut service);
+    set("false");
+    let as_is_again = ask_view(&mut service);
+
+    // then
+    for (answer, want, complete) in [
+        (&as_is, &["A.java"][..], true),
+        (&composed, &["A.java", "E\u{301}.java"], true),
+        (
+            &unsure,
+            &["A.java", "E\u{301}.java", "\u{2126}.java"],
+            false,
+        ),
+        (&as_is_again, &["A.java", "\u{2126}.java"], true),
+    ] {
+        assert_eq!(paths(answer), want);
+        let reasons = reasons(answer);
+        assert_eq!(answer.completeness.is_complete(), complete, "{reasons:?}");
+    }
+}
+
+#[test]
+fn should_list_no_more_when_a_name_stays_unsure_and_again_when_a_file_joins() {
+    // given: a file named by the ohm sign, of which it is not known what Git's rules see
+    let world = World::new(&[("A.java", b"class A {}")]);
+    let set = world
+        .probe
+        .set_config(&uri(MAIN), "core.precomposeUnicode", "true");
+    set.unwrap();
+    world.tree.write("m/\u{2126}.java", b"class Y {}").unwrap();
+    let mut service = world.service();
+    ask_view(&mut service);
+    let opened = world.tree.listings();
+
+    // when
+    let twice = [ask_view(&mut service), ask_view(&mut service)];
+    let after_two = world.tree.listings();
+    world.tree.write("m/B.java", b"class B {}").unwrap();
+    let joined = ask_view(&mut service);
+    let after_joining = world.tree.listings();
+    // The angstrom sign, as unsure: the view then has one such gap more than when it opened.
+    world.tree.write("m/\u{212b}.java", b"class Z {}").unwrap();
+    ask_view(&mut service);
+    let with_another = world.tree.listings();
+    ask_view(&mut service);
+
+    // then: never complete, and listed again for the new files alone
+    assert_eq!(after_two, opened);
+    for answer in &twice {
+        assert!(!answer.completeness.is_complete());
+    }
+    assert!(after_joining > after_two && with_another > after_joining);
+    assert_eq!(world.tree.listings(), with_another);
+    assert_eq!(paths(&joined), ["A.java", "B.java", "\u{2126}.java"]);
+    assert!(!joined.completeness.is_complete());
 }
 
 #[test]

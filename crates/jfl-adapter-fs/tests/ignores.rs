@@ -9,7 +9,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use jfl_adapter_fs::walk::list_on;
 use jfl_adapter_fs::{FsConfig, FsSourceTree};
+use jfl_application::names::nfc;
 use jfl_application::source_tree::{ListMode, NameCase};
+use jfl_application::{NameForm, NameRules};
 use jfl_testkit::exec::InlinePool;
 use jfl_testkit::fixtures::{fifo, git::Repo};
 
@@ -74,7 +76,7 @@ fn lists_matching(root: &Path, case: NameCase) -> Result<(Vec<String>, Vec<Strin
         .map(str::to_owned)
         .collect();
     git.sort_unstable();
-    Ok((git, walked_matching(root, case)?))
+    Ok((git, walked_matching(root, case.into())?))
 }
 
 #[test]
@@ -113,14 +115,14 @@ fn should_list_what_git_lists_when_a_gitignore_is_a_link() {
 
 /// The `.java` files the walk lists below `root`.
 fn walked(root: &Path) -> Result<Vec<String>, String> {
-    walked_matching(root, NameCase::Exact)
+    walked_matching(root, NameRules::BYTES)
 }
 
-/// [`walked`], names compared as `case` says.
-fn walked_matching(root: &Path, case: NameCase) -> Result<Vec<String>, String> {
+/// [`walked`], names compared as `names` says.
+fn walked_matching(root: &Path, names: NameRules) -> Result<Vec<String>, String> {
     let tree = FsSourceTree::new(InlinePool, FsConfig::default());
     let listing = tree
-        .list_matching_blocking(&uri(root), ListMode::Paths, case)
+        .list_matching_blocking(&uri(root), ListMode::Paths, names)
         .map_err(|e| e.to_string())?;
     let files = listing.files.iter();
     Ok(files.map(|file| file.path.as_str().to_owned()).collect())
@@ -269,7 +271,7 @@ fn should_apply_the_rules_of_two_directories_when_threads_hold_both_at_once() {
     let listing = list_on(
         scratch.path(),
         ListMode::Paths,
-        NameCase::Exact,
+        NameRules::BYTES,
         &config,
         meet,
     );
@@ -623,6 +625,171 @@ fn should_list_what_git_lists_when_the_repository_ignores_case() {
     assert_eq!(differs("Build/B.java"), [false, true]);
     assert_eq!(differs("own/Keep.java"), [true, false]);
     assert_eq!(differs("own/Other.java"), [false, false]);
+}
+
+/// Files whose names have each accent by itself, as a Mac's disk may keep them.
+const NAMES_IN_PARTS: [&str; 8] = [
+    "E\u{301}.java",
+    "e\u{301}.java",
+    "A.java",
+    "de\u{301}/A.java",
+    "de\u{301}/E\u{301}.java",
+    "de\u{301}/e\u{301}/e\u{302}\u{301}.java",
+    "d/e\u{301}/B.java",
+    "d/B.java",
+];
+
+/// Lines in either spelling, and some that both match.
+const LINES_IN_EITHER_FORM: [&str; 18] = [
+    "\u{c9}.java",
+    "E\u{301}.java",
+    "\u{e9}/",
+    "e\u{301}/",
+    "d\u{e9}/A.java",
+    "de\u{301}/A.java",
+    "/d\u{e9}/\u{c9}.java",
+    "**/\u{e9}/B.java",
+    "**/e\u{301}/B.java",
+    "d\u{e9}/\u{e9}/\u{1ebf}.java",
+    "\u{e9}*",
+    "e*",
+    "d?/",
+    "d??/",
+    "?.java",
+    "??.java",
+    "*\u{e9}.java",
+    "d*/A.java",
+];
+
+#[test]
+fn should_list_what_git_lists_of_the_composed_names_when_a_mac_s_git_composes_them() {
+    // given: the same files twice, with each name in parts, and composed as that Git would read it. The Git
+    // here reads names as they are, so it is asked about the second tree.
+    let scratch = Scratch::new("two-forms");
+    let own = "own/de\u{301}";
+    let made = |dir: &str, form: fn(&str) -> String| {
+        let repo = Repo::init(&scratch.path().join(dir), &[("README", b"")]).unwrap();
+        let names = NAMES_IN_PARTS.map(form);
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let lines = LINES_IN_EITHER_FORM.iter().map(|line| line.as_bytes());
+        try_lines_over(repo.root(), lines, &names).unwrap();
+        let own = form(own);
+        let rules = "*.java\n!\u{c9}.java\n!o\u{301}.java\n".as_bytes();
+        write(repo.root(), &format!("{own}/.gitignore"), rules).unwrap();
+        for name in ["E\u{301}.java", "o\u{301}.java", "in/E\u{301}.java"] {
+            write(repo.root(), &format!("{own}/{}", form(name)), b"").unwrap();
+        }
+        repo
+    };
+    let parts = made("parts", str::to_owned);
+    let composed = made("composed", |name| nfc(name).into_owned());
+
+    for case in [NameCase::Exact, NameCase::Ignored] {
+        // when
+        let (git, walked_composed) = lists_matching(composed.root(), case).unwrap();
+        let of = |form| walked_matching(parts.root(), NameRules { case, form }).unwrap();
+        let (walked, as_is) = (of(NameForm::Composed), of(NameForm::AsIs));
+
+        // then: the same files, each as its disk has it
+        let mut seen: Vec<String> = walked.iter().map(|path| nfc(path).into_owned()).collect();
+        seen.sort_unstable();
+        assert_eq!(seen, git, "{case:?}");
+        assert_eq!(walked_composed, git, "{case:?}");
+        let on_disk = |path: &String| parts.root().join(path).is_file() && *path != nfc(path);
+        assert!(walked.iter().any(on_disk));
+        assert_ne!(walked, as_is, "{case:?}");
+        let kept = |files: &[String]| files.contains(&format!("{own}/E\u{301}.java"));
+        assert_eq!((kept(&walked), kept(&as_is)), (true, false), "{case:?}");
+    }
+}
+
+#[test]
+fn should_be_sure_of_a_name_when_its_language_is_one_the_composing_is_known_for() {
+    // given: a name in each language, as the disk may have it, and whether what Git makes of it is known
+    let names = [
+        ("Vietnamese", "Tie\u{302}\u{301}ngVie\u{323}\u{302}t", true),
+        ("Vietnamese, composed", "Ti\u{1ebf}ngVi\u{1ec7}t", true),
+        (
+            "Korean",
+            "\u{1112}\u{1161}\u{11ab}\u{1100}\u{116e}\u{11a8}\u{110b}\u{1165}",
+            true,
+        ),
+        ("Korean, composed", "\u{d55c}\u{ad6d}\u{c5b4}", true),
+        ("Japanese", "\u{30c6}\u{3099}\u{30fc}\u{30bf}", true),
+        ("Japanese, composed", "\u{30c7}\u{30fc}\u{30bf}", true),
+        (
+            "Greek",
+            "\u{395}\u{3bb}\u{3bb}\u{3b7}\u{3bd}\u{3b9}\u{3ba}\u{3b1}\u{301}",
+            true,
+        ),
+        (
+            "Greek, composed",
+            "\u{395}\u{3bb}\u{3bb}\u{3b7}\u{3bd}\u{3b9}\u{3ba}\u{3ac}",
+            true,
+        ),
+        ("Arabic, composed", "\u{623}\u{62d}\u{645}\u{62f}", true),
+        ("Arabic", "\u{627}\u{654}\u{62d}\u{645}\u{62f}", false),
+        ("Hindi", "\u{939}\u{93f}\u{928}\u{94d}\u{926}\u{940}", false),
+    ];
+    let scratch = Scratch::new("languages");
+    let rules = NameRules {
+        case: NameCase::Exact,
+        form: NameForm::Composed,
+    };
+    for (n, (language, name, known)) in names.into_iter().enumerate() {
+        let root = scratch.path().join(n.to_string());
+        write(&root, &format!("shown/{name}.java"), b"").unwrap();
+        write(&root, &format!("hidden/{name}.java"), b"").unwrap();
+        let line = format!("{}.java\n", nfc(name));
+        write(&root, "hidden/.gitignore", line.as_bytes()).unwrap();
+
+        // when
+        let listing = FsSourceTree::new(InlinePool, FsConfig::default())
+            .list_matching_blocking(&uri(&root), ListMode::Paths, rules)
+            .unwrap();
+
+        // then: a known one is hidden by its line and no gap, any other is listed and one
+        let want = if known { (1, 0) } else { (2, 2) };
+        let got = (listing.files.len(), listing.unlisted_count);
+        assert_eq!(got, want, "{language}: {:?}", listing.unlisted);
+    }
+}
+
+#[test]
+fn should_hide_nothing_below_a_directory_when_what_git_makes_of_its_name_is_not_known() {
+    // given: a directory whose marks are in the other order, and one named as a Mac's Git sees that one: the
+    // first mark composed, the second left. A rule shows a file in it again by that name.
+    let scratch = Scratch::new("unsure-directory");
+    let made = |dir: &str| {
+        let repo = Repo::init(&scratch.path().join(dir), &[("README", b"")]).unwrap();
+        let rules = "*.java\n!/\u{e2}\u{323}/A.java\n!/\u{e2}\u{323}/in/A.java\n";
+        write(repo.root(), ".gitignore", rules.as_bytes()).unwrap();
+        for file in ["A.java", "in/A.java", "in/B.java"] {
+            write(repo.root(), &format!("{dir}/{file}"), b"").unwrap();
+        }
+        // No source below it, so it is no gap.
+        write(repo.root(), &format!("docs/{dir}/notes.txt"), b"").unwrap();
+        repo
+    };
+    let on_disk = made("a\u{302}\u{323}");
+    let as_seen = made("\u{e2}\u{323}");
+    let rules = NameRules {
+        case: NameCase::Exact,
+        form: NameForm::Composed,
+    };
+
+    // when
+    let (git, _) = lists(as_seen.root()).unwrap();
+    let listing = FsSourceTree::new(InlinePool, FsConfig::default())
+        .list_matching_blocking(&uri(on_disk.root()), ListMode::Paths, rules)
+        .unwrap();
+
+    // then: all that Git shows is listed, here with one file it hides, and each is a gap
+    assert_eq!(git, ["\u{e2}\u{323}/A.java", "\u{e2}\u{323}/in/A.java"]);
+    let listed: Vec<&str> = listing.files.iter().map(|f| f.path.as_str()).collect();
+    let below = ["A.java", "in/A.java", "in/B.java"].map(|f| format!("a\u{302}\u{323}/{f}"));
+    assert_eq!(listed, below);
+    assert_eq!((listing.unlisted_count, listing.unsure_count), (3, 3));
 }
 
 #[test]

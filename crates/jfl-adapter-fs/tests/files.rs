@@ -6,9 +6,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use jfl_adapter_fs::walk::list_on;
 use jfl_adapter_fs::{FsConfig, FsSourceTree};
-use jfl_application::source_tree::{
-    ListMode, MTime, NameCase, SourceTree, SourceTreeError, UnlistedReason,
-};
+use jfl_application::NameRules;
+use jfl_application::source_tree::{ListMode, MTime, SourceTree, SourceTreeError, UnlistedReason};
 use jfl_domain::RelPath;
 use jfl_testkit::exec::{InlinePool, block_on};
 use jfl_testkit::fixtures::fifo;
@@ -201,7 +200,7 @@ fn should_report_a_gap_and_not_walk_it_when_a_directory_is_another_filesystem() 
     let listing = list_on(
         &root,
         ListMode::Paths,
-        NameCase::Exact,
+        NameRules::BYTES,
         &FsConfig::default(),
         given::mounted,
     );
@@ -238,7 +237,7 @@ fn should_name_the_ignore_files_whose_change_may_go_unheard_when_a_tree_is_liste
     let listing = jfl_adapter_fs::walk::list(
         &root,
         ListMode::Paths,
-        NameCase::Exact,
+        NameRules::BYTES,
         &FsConfig::default(),
     );
 

@@ -16,7 +16,8 @@ use core::time::Duration;
 
 use jfl_domain::{FileUri, RelPath};
 
-use crate::source_tree::{MTime, NameCase};
+use crate::names::NameRules;
+use crate::source_tree::MTime;
 
 /// A Git object id: 40 (SHA-1) or 64 (SHA-256) lower-case hexadecimal digits, as Git prints it.
 ///
@@ -93,7 +94,7 @@ pub enum GitFile {
     /// worktree hears change (LSP-10).
     Exclude,
     /// The common directory's `config` or this worktree's own `config.worktree`: where
-    /// [`RepoProbe::name_case`] may change. One changes for many other reasons (a branch gets an
+    /// [`RepoProbe::name_rules`] may change. One changes for many other reasons (a branch gets an
     /// upstream), so what a view compares is that answer, asked for again.
     Config,
     /// `$GIT_DIR/index`: moves on staging, checkout, stash and a hard reset.
@@ -402,16 +403,16 @@ pub trait RepoProbe: Send + Sync {
         core::future::ready(Ok(true))
     }
 
-    /// How this repository's Git compares names with ignore patterns: `core.ignoreCase`, wherever Git
-    /// takes it from (the system, the user, the repository or the worktree), and [`NameCase::Exact`]
-    /// where it is set nowhere, as Git has it. The default cannot tell: a view is then never complete,
-    /// since each way of comparing can hide a file the other shows.
+    /// How this repository's Git compares names with ignore patterns: `core.ignoreCase` and, for a Mac's
+    /// Git, `core.precomposeUnicode`, wherever Git takes them from (the system, the user, the repository
+    /// or the worktree), and off where they are set nowhere, as Git has it. The default cannot tell: a view is
+    /// then never complete, since each way of comparing can hide a file the other shows.
     ///
     /// Pinned by the `repo_probe` contract suite (`says_how_names_are_compared`).
-    fn name_case(
+    fn name_rules(
         &self,
         worktree: &Worktree,
-    ) -> impl Future<Output = Result<NameCase, RepoProbeError>> + Send {
+    ) -> impl Future<Output = Result<NameRules, RepoProbeError>> + Send {
         let _ = worktree;
         core::future::ready(Err(RepoProbeError::Io(std::io::ErrorKind::Unsupported)))
     }

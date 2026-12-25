@@ -16,17 +16,19 @@
 //!
 //! Pinned by the `source_tree` contract suite (`contracts::source_tree::tests`).
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use jfl_application::hints::{HintQueue, HintSink, hint_queue};
+use jfl_application::names::composed;
 use jfl_application::source_tree::{
     BUILD_FILES, Exclusion, FileStat, FsKind, GitEntry, HintSubject, Links, ListMode, ListedFile,
     Listing, MTime, NameCase, ReadBytes, RescanReason, RootsSeen, Skipped, SourceTree,
     SourceTreeError, Unlisted, UnlistedReason, WatchErrorKind, exclusion, hint_excluded,
     hinted_path, is_cookie_name, is_git_metadata, is_indexed_file_name, is_other_source_name,
 };
-use jfl_application::{DirId, RootSeen};
+use jfl_application::{DirId, NameForm, NameRules, RootSeen};
 use jfl_domain::{FileUri, RelPath};
 
 #[derive(Debug, Clone)]
@@ -117,11 +119,11 @@ fn rel(path: &str) -> Option<RelPath> {
 /// The `.gitignore` patterns in force: each file's lines, and how names are compared with them.
 struct Ignores {
     lines: Vec<Vec<String>>,
-    case: NameCase,
+    names: NameRules,
 }
 
 fn ignored(ignores: &Ignores, name: &str, is_dir: bool) -> bool {
-    let is_name = |pattern: &str| match ignores.case {
+    let is_name = |pattern: &str| match ignores.names.case {
         NameCase::Exact => pattern == name,
         NameCase::Ignored => pattern.eq_ignore_ascii_case(name),
     };
@@ -644,7 +646,7 @@ impl FakeSourceTree {
         &self,
         root: &FileUri,
         mode: ListMode,
-        case: NameCase,
+        names: NameRules,
     ) -> Result<Listing, SourceTreeError> {
         let base = self.base(root)?;
         let mut state = self.lock();
@@ -652,9 +654,17 @@ impl FakeSourceTree {
         let mut listing = Listing::default();
         let mut ignores = Ignores {
             lines: Vec::new(),
-            case,
+            names,
         };
-        walk(&state, &base, &base, &mut ignores, mode, &mut listing);
+        walk(
+            &state,
+            &base,
+            &base,
+            &mut ignores,
+            mode,
+            &mut listing,
+            false,
+        );
         listing.sort();
         Ok(listing)
     }
@@ -750,6 +760,7 @@ fn walk(
     ignores: &mut Ignores,
     mode: ListMode,
     listing: &mut Listing,
+    unsure: bool,
 ) {
     let ignore = join(dir, ".gitignore");
     match state.entries.get(&ignore) {
@@ -765,8 +776,29 @@ fn walk(
     let pushed = gitignore_lines(state, dir).map(|lines| ignores.lines.push(lines));
     for (key, entry) in children(state, dir) {
         let name = name_of(key);
-        if is_git_metadata(name) || ignored(ignores, name, matches!(entry, Entry::Dir { .. })) {
+        if is_git_metadata(name) {
             continue;
+        }
+        let is_dir = matches!(entry, Entry::Dir { .. });
+        // What the rules see: the name composed, where that is asked for and known, here and above.
+        let seen = match ignores.names.form {
+            NameForm::AsIs => Some(Cow::Borrowed(name)),
+            NameForm::Composed if unsure => None,
+            NameForm::Composed => composed(name),
+        };
+        let unsure = seen.is_none();
+        let is_source = matches!(entry, Entry::File { .. })
+            && (is_indexed_file_name(name) || is_other_source_name(name));
+        match seen {
+            Some(seen) if ignored(ignores, &seen, is_dir) => continue,
+            Some(_) => {}
+            None if is_source => {
+                listing.record_unlisted(Unlisted {
+                    path: under(base, key),
+                    why: UnlistedReason::UnsureSpelling,
+                });
+            }
+            None => {}
         }
         match entry {
             Entry::File { stat, .. } => {
@@ -808,7 +840,7 @@ fn walk(
                         path,
                         why: UnlistedReason::Unreadable,
                     }),
-                    (None, _) => walk(state, base, key, ignores, mode, listing),
+                    (None, _) => walk(state, base, key, ignores, mode, listing, unsure),
                 }
             }
         }
@@ -857,16 +889,16 @@ impl SourceTree for FakeSourceTree {
     type Watch = FakeWatch;
 
     async fn list(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
-        self.list_now(root, mode, NameCase::Exact)
+        self.list_now(root, mode, NameRules::BYTES)
     }
 
     async fn list_matching(
         &self,
         root: &FileUri,
         mode: ListMode,
-        case: NameCase,
+        names: NameRules,
     ) -> Result<Listing, SourceTreeError> {
-        self.list_now(root, mode, case)
+        self.list_now(root, mode, names)
     }
 
     async fn read(

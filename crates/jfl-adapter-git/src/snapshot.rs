@@ -12,8 +12,8 @@
 //!    `git pack-refs` moves it there;
 //! 4. the common directory's `info/exclude`: a listing applies its patterns, so an edit changes
 //!    which files a view holds, and no watch covers it (LSP-10);
-//! 5. the common directory's `config` and `$GIT_DIR/config.worktree`: where `core.ignoreCase`, which
-//!    decides how those patterns are compared, may change (IDX-43). Not the files they include, nor the
+//! 5. the common directory's `config` and `$GIT_DIR/config.worktree`: where `core.ignoreCase` and
+//!    `core.precomposeUnicode`, which decide how those patterns are compared, may change (IDX-43, IDX-46). Not the files they include, nor the
 //!    user's and the system's: jfl does not know where Git finds them;
 //! 6. `$GIT_DIR/index`: staging, checkout, stash and a hard reset rewrite it.
 //!

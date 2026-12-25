@@ -14,13 +14,15 @@
 //! - The rules are read and applied here ([`crate::rules`]), not by `ignore`: a `.gitignore` that is a
 //!   symbolic link holds none, as Git from 2.32 has it (IDX-41), and is named
 //!   ([`Listing::linked_ignores`]). `$GIT_DIR/info/exclude` is followed, as every Git follows it.
+//! - A Mac's Git composes the names it reads before its rules see them ([`jfl_application::names`], IDX-46). So
+//!   do the rules here, and the listing keeps the disk's spelling.
 //! - Hidden directories are walked: Git tracks them.
 //! - `jfl_application::source_tree::exclusion`'s rules, and `.git` itself.
 //! - Symbolic links are never followed; one to a directory or to a `.java` file is reported as
 //!   skipped (plan §11).
 //!
 //! Gaps (an unreadable directory, a `.java` name that is not UTF-8 or too long, a stat that fails,
-//! the file cap) are recorded in [`Listing::unlisted`], never dropped. Other JVM languages' sources
+//! the file cap, a file on whose path a name is of which it is not known what Git's rules see) are recorded in [`Listing::unlisted`], never dropped. Other JVM languages' sources
 //! and build scripts are recorded in [`Listing::other`], stat'ed as `.java` files are (IDX-16,
 //! IDX-34), under a cap of their own and never against the file cap.
 
@@ -34,6 +36,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use ignore::{DirEntry, ParallelVisitor, ParallelVisitorBuilder, WalkBuilder, WalkState};
+use jfl_application::NameRules;
 use jfl_application::languages::indexed_language_of_bytes;
 use jfl_application::source_tree::{
     BUILD_FILES, Exclusion, GitEntry, GitMarker, ListMode, ListedFile, Listing, NameCase, Skipped,
@@ -43,16 +46,17 @@ use jfl_domain::RelPath;
 
 use crate::FsConfig;
 use crate::file::file_stat;
-use crate::rules::{IgnoreFile, Rules};
+use crate::rules::{IgnoreFile, Rules, Verdict};
 
 /// Lists the `.java` files under `root`, a directory, and counts the other JVM languages' sources
-/// and build scripts beside them; `case` is how names are compared with ignore patterns.
+/// and build scripts beside them; `names` is how names are compared with ignore patterns.
+/// Whichever spelling of a name that takes, the one listed is the disk's.
 ///
 /// Pinned by the `source_tree` contract suite (`tests/contract.rs`), `tests/worktrees.rs` and
 /// `tests/symlinks.rs`.
 #[must_use]
-pub fn list(root: &Path, mode: ListMode, case: NameCase, config: &FsConfig) -> Listing {
-    list_on(root, mode, case, config, device_of)
+pub fn list(root: &Path, mode: ListMode, names: NameRules, config: &FsConfig) -> Listing {
+    list_on(root, mode, names, config, device_of)
 }
 
 /// The device `path` lives on, links not followed.
@@ -70,15 +74,15 @@ fn device_of(path: &Path) -> Option<u64> {
 pub fn list_on(
     root: &Path,
     mode: ListMode,
-    case: NameCase,
+    names: NameRules,
     config: &FsConfig,
     device: fn(&Path) -> Option<u64>,
 ) -> Listing {
-    let (mut listing, crowded) = walk(root, mode, case, config, config.walk_threads, device);
+    let (mut listing, crowded) = walk(root, mode, names, config, config.walk_threads, device);
     if crowded {
         // What the threads held together decided some of it. One thread's listing follows from the tree, so it
         // is made once more and no more.
-        (listing, _) = walk(root, mode, case, config, 1, device);
+        (listing, _) = walk(root, mode, names, config, 1, device);
     }
     #[cfg(target_os = "linux")]
     mounted_files(root, device(root), &mut listing);
@@ -91,14 +95,14 @@ pub fn list_on(
 fn walk(
     root: &Path,
     mode: ListMode,
-    case: NameCase,
+    names: NameRules,
     config: &FsConfig,
     threads: usize,
     device: fn(&Path) -> Option<u64>,
 ) -> (Listing, bool) {
-    let rules = Arc::new(Rules::new(root, case));
+    let rules = Arc::new(Rules::new(root, names));
     let skipped: Arc<Mutex<Vec<Skipped>>> = Arc::default();
-    let crossed: Arc<Mutex<Vec<Option<RelPath>>>> = Arc::default();
+    let gaps: Arc<Mutex<Listing>> = Arc::default();
     let root_device = device(root);
     let shared = Mutex::new(Listing::default());
     let files = AtomicUsize::new(0);
@@ -110,24 +114,37 @@ fn walk(
         .threads(threads);
     let filter_root = root.to_path_buf();
     let filter_skipped = Arc::clone(&skipped);
-    let filter_crossed = Arc::clone(&crossed);
+    let filter_gaps = Arc::clone(&gaps);
     let filter_rules = Arc::clone(&rules);
     builder.filter_entry(move |entry| {
         let is_dir = entry.file_type().is_some_and(|t| t.is_dir());
-        if entry.depth() > 0
-            && (is_dir || is_reported(entry))
-            && filter_rules.ignore(entry.path(), is_dir)
-        {
-            return false;
+        if entry.depth() > 0 && (is_dir || is_reported(entry)) {
+            match filter_rules.verdict(entry.path(), is_dir) {
+                Verdict::Hidden => return false,
+                Verdict::Shown => {}
+                // Kept, and so is what is below a directory: no file that Git shows is then missing for its
+                // spelling. The gap says that Git may hide this one.
+                Verdict::Unsure if entry.file_type().is_some_and(|t| t.is_file()) => filter_gaps
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .record_unlisted(Unlisted {
+                        path: relative(&filter_root, entry.path()).ok(),
+                        why: UnlistedReason::UnsureSpelling,
+                    }),
+                Verdict::Unsure => {}
+            }
         }
         if entry.depth() > 0 && is_dir && device(entry.path()) != root_device {
-            filter_crossed
+            filter_gaps
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .push(relative(&filter_root, entry.path()).ok());
+                .record_unlisted(Unlisted {
+                    path: relative(&filter_root, entry.path()).ok(),
+                    why: UnlistedReason::OtherFilesystem,
+                });
             return false;
         }
-        let keep = keep(entry, &filter_root, case, &filter_skipped);
+        let keep = keep(entry, &filter_root, names.case, &filter_skipped);
         if keep && is_dir {
             filter_rules.queue(entry.path());
         }
@@ -148,12 +165,7 @@ fn walk(
     let skipped = mem::take(&mut *skipped.lock().unwrap_or_else(PoisonError::into_inner));
     listing.skipped = skipped;
     listing.unknown_ignores = rules.unknown();
-    for path in mem::take(&mut *crossed.lock().unwrap_or_else(PoisonError::into_inner)) {
-        listing.record_unlisted(Unlisted {
-            path,
-            why: UnlistedReason::OtherFilesystem,
-        });
-    }
+    listing.take_unlisted(&mut gaps.lock().unwrap_or_else(PoisonError::into_inner));
     (listing, rules.crowded())
 }
 
@@ -526,21 +538,16 @@ impl ParallelVisitor for Visitor<'_> {
 
 impl Drop for Visitor<'_> {
     fn drop(&mut self) {
-        let local = mem::take(&mut self.local);
+        let mut local = mem::take(&mut self.local);
         let mut shared = self.shared.lock().unwrap_or_else(PoisonError::into_inner);
+        shared.take_unlisted(&mut local);
         shared.files.extend(local.files);
         shared.dirs.extend(local.dirs);
         shared.indirect_ignores.extend(local.indirect_ignores);
         shared.linked_ignores.extend(local.linked_ignores);
-        shared.unlisted_count = shared.unlisted_count.saturating_add(local.unlisted_count);
         shared.other_count = shared.other_count.saturating_add(local.other_count);
         let room =
             jfl_application::source_tree::MAX_LISTED_OTHER.saturating_sub(shared.other.len());
         shared.other.extend(local.other.into_iter().take(room));
-        for gap in local.unlisted {
-            if shared.unlisted.len() < jfl_application::source_tree::MAX_REPORTED_UNLISTED {
-                shared.unlisted.push(gap);
-            }
-        }
     }
 }

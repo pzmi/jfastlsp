@@ -130,7 +130,8 @@ CLI carrier), **SEM-07** (M4),
 | IDX-41 | A `.gitignore` that is a symbolic link hides nothing Git shows (blocks LSP-06; IDX-39's review) | IDX-39 | deep | S |  | any |
 | IDX-42 | A line of a `.gitignore` means what it means to Git: braces, `***`, odd classes (blocks LSP-06; IDX-41's review) | IDX-41 | deep | S |  | any |
 | IDX-43 | Ignore rules compare names as `core.ignoreCase` says, macOS's default (blocks LSP-06; IDX-42's review) | IDX-42 | deep | S |  | any |
-| IDX-46 | Names whose Unicode form differs between disk, index and ignore rules, on macOS (after M1; IDX-43's review) | IDX-43, LSP-06 | deep | S |  | any |
+| IDX-46 | Names whose Unicode form differs between disk, index and ignore rules, on macOS (seen in the first field test) | IDX-43 | deep | S |  | any |
+| IDX-65 | A request that spells its file otherwise than the disk is answered, on macOS (IDX-43, IDX-46) | IDX-46 | standard | S |  | any |
 | IDX-47 | One take of a hint ends while directories keep appearing (after M1; IDX-45's review) | IDX-28, IDX-45, LSP-06 | deep | S |  | any |
 | IDX-34 | `complete` in a repository that also has other JVM languages (straight after M1, before the CLI) | IDX-16, LSP-06 | deep | L |  | IDX-23, IDX-36 |
 | IDX-49 | A directory in the place of a file of its name is read (IDX-34's review) | IDX-39, LSP-06 | deep | S |  | any |
@@ -4913,7 +4914,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Impact:** `complete=true` no longer leaves out a file Git shows where Git ignores case, macOS's default.
 
 #### IDX-46: Names whose Unicode form differs between disk, index and ignore rules
-- **Depends on:** IDX-43, LSP-06 (after M1). **Model:** deep. **Size:** S. **Parallel with:** any.
+- **Depends on:** IDX-43. **Model:** deep. **Size:** S. **Parallel with:** any.
 - **Cites:** plan §2.1, §4.2, §4.3; ADR 0014; IDX-43's review, finding 3.
 - **Why:** `É` is one character (composed, NFC) or `E` and an accent (decomposed, NFD). APFS keeps the form a file was
   made with and finds it by either. Git on macOS is built with `PRECOMPOSE_UNICODE`, sets
@@ -4926,16 +4927,80 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Step 1, on a Mac:** section 4 of `tools/field-test/SCENARIOS.md`, its part 5, which makes a file in each form under
   such rules and compares jfl with `git ls-files`, before and after `git add`. Then the same with
   `git -c core.precomposeUnicode=false ls-files -co --exclude-standard`, which says what an unset one means.
-- **Step 2, by what it shows:** where the setting is on, compose a name before it is matched and before it is compared
-  with the index; or, smaller, count a gap for each listed name that is not composed. The path in an answer stays
-  the disk's. The setting is asked as `core.ignoreCase` is (`RepoProbe::name_case`), and its default is Git's.
-- **Not on Linux:** Git there compares bytes whatever the setting, as jfl does.
-- **Reuse considered:** `unicode-normalization` or `icu_normalizer` for composing: a new dependency, weighed against the gap.
+- **Step 2, done before step 1** (the first field test had shown the miss): where the setting is on, a name is composed before it is
+  matched and before it is compared with the index. The path in an answer stays the disk's.
+- **What Git does**, by the sources of 2.52.0:
+  - Unset is off: `precomposed_unicode` starts at -1 (`environment.c`) and only 1 composes (`compat/precompose_utf8.c`). `git init` tries
+    the disk and writes `true` or `false`, so nearly every repository made or cloned on a Mac has it.
+  - It composes each name it reads from a directory, a file's and a directory's, and what comes from the command line, the prefix and the
+    worktree's path (`git.c`, `parse-options.c`, `setup.c`). **Not** the patterns of ignore files (`dir.c` has no call), and not what
+    is in the index already, which `ls-files` prints as it is. So a decomposed pattern hides nothing there.
+  - Only macOS's build has it (`config.mak.uname`, `meson.build`; `Documentation/config/core.adoc`). A Git on Linux compares bytes
+    whatever the setting, as jfl does there.
+- **Where a composed name is not known:** Git composes by macOS's `iconv`, which is not Unicode's composed form everywhere (Apple's libiconv-61,
+  `utf8mac.h`; Q&A QA1173): `Â` and a dot below stay two there, and become `Ậ` in Unicode. A name is composed only where both agree: Latin,
+  Greek, Cyrillic, Japanese and Korean letters with the accents they take, in Unicode's order, and any name with nothing to
+  compose. Any other is listed, no rule hides anything below it, and each file so listed, of a language jfl reads, is a gap: the view is not
+  complete, on a Mac with the setting on and nowhere else. A directory with such a name and no such file below it is no gap. The gap is not
+  mended by listing again, so a request on the whole view does not (`request_on_view`); an event still makes it.
+- **Which languages that is**, one name of each in `tests/ignores.rs::should_be_sure_of_a_name_when_its_language_is_one_the_composing_is_known_for`:
+  - Known, composed and in parts, so no gap: Vietnamese, Korean, Japanese with a dakuten, Greek; Cyrillic and other Latin in `names.rs`'s test.
+    Chinese has nothing to compose. By the script, every letter of these that Unicode composes is known in both forms: 11,172 Korean
+    syllables, 58 kana, 232 Greek letters, 497 Latin with the Vietnamese, and 52 Cyrillic.
+  - Known when composed, a gap when in parts: Arabic letters with a hamza or a madda (`أ`).
+  - **A gap in either form:** a name with a sign that stays by itself after composing, which is most names in Hindi, Tamil and other
+    Indic scripts, Thai with a vowel or a tone mark above or below, pointed Hebrew and vocalised Arabic. One source file with such a name on its path, its own or a
+    directory's, keeps `complete` off for its view on a Mac.
+- **Held against Apple's table on 2026-12-25:** `libiconv/lib/utf8mac.h` of the tag `libiconv-61`, from
+  `raw.githubusercontent.com/apple-oss-distributions/libiconv` (SHA-256 `5ef6e5e335bdbaaf…`); the six newer tags tried have no such file there. A script followed its
+  `unicode_combine` over 6,425,630 short names (up to four characters): 441,280 are known, and **none of them differs**. The other 5,984,350 are
+  gaps, nearly all of them letters beside marks they never take; for 78 the two agree and the rule refuses all the same.
+  The script and the table are not kept (the table is Apple's).
+- **What it costs** (`just bench jfl-instructions small`, before and after): `open` 8,031,629,509 instructions and 8,031,931,574, `walk`
+  40,314,250 and 40,384,627 (+0.2 %), with the setting off as on Linux. With it on, by a build that always composes, not kept: `walk`
+  42,506,116 (+5.4 %) and `open` 8,033,886,232 (+0.03 %).
+- **Two spellings of one file:** a tracked path that the listing lacks and a listed one with the same composed form are one file when the
+  disk gives the same inode and one name, as for case (IDX-43). Such a file was in the view twice.
+- **Other places that compare the names of files, by reading:**
+  - The watch's events: safe. An event under a spelling the view does not hold asks for a rescan, as any unknown path does.
+  - `HEAD`, the index and ignore files' changes: safe. They are known by stats, never by a name.
+  - A worktree's root: safe. Both Git's answer and the path asked about are canonicalised before they are compared (`resolve.rs`).
+  - Kotlin, Groovy and other languages' files: the same listing and the same rules. **Fixed:** a search for `ÉKt`, the class of `É.kt`'s
+    functions, missed that file when its name is decomposed, and so did the look for the file called by a name.
+  - A request's URI in the other spelling: never a wrong answer, but no answer (`NotInGeneration`) and a rescan each time: IDX-65.
+- **Reuse considered:** `unicode-normalization` 0.1.26, taken: one crate more, no build script, and its one dependency (`tinyvec`) was in the
+  lock file. `icu_normalizer` 2.4.0 not: it brings `icu_collections`, `icu_normalizer_data`, `icu_provider`, `zerovec` and what those need, for the same
+  tables. Nothing in the lock file composes.
+- **Left:**
+  - Nothing of this has run on a Mac.
+  - **Newer macOS may use another table** than libiconv-61's, the newest found: its `iconv` may be another program since about macOS 14
+    (from memory, not checked). The rule knows only names on which tables should agree, so it is expected to hold; step 5 of the kit's scenario tries it.
+  - The languages above that are a gap: a source file with a Hindi or Thai name on its path keeps its whole view from `complete` on a Mac.
+  - A file that is ignored, tracked under two spellings at once and on the disk once is in the view twice, as with case.
 - **Accept:**
   - [ ] step 1's lists, by count, in this card, with the macOS and Git versions
   - [ ] on that Mac no file that Git shows is missing from a complete answer, and none is there twice
-  - [ ] the matching's test runs on Linux too, over names given in both forms; one on APFS in `macos.yml`
+  - [x] the matching's tests run on Linux too, over names in both forms with the setting as a parameter
+  - [ ] one on APFS in `macos.yml`: written (`m1_gate.rs::should_answer_with_what_git_shows_when_names_have_their_accents_by_themselves`,
+    which on Linux expects the bytes compared), **not run on a Mac**, since that workflow is switched off
 - **Impact:** `complete=true` holds on macOS for accented file and directory names.
+
+#### IDX-65: A request that spells its file otherwise than the disk is answered
+- **Depends on:** IDX-46. **Model:** standard. **Size:** S. **Parallel with:** any that leaves `view_service.rs` alone.
+- **Cites:** plan §2.3, §4.1; ADR 0014; IDX-43, IDX-46.
+- **Why:** a Mac's disk finds `plain.java` under `Plain.java`, and a name in either Unicode spelling under the other. A view holds the disk's
+  spelling, so a request with another is refused (`NotInGeneration`), and costs a rescan each time, since its path is one
+  no listing has. Nothing wrong comes of it. By reading: an unsaved document opened under the other spelling is likely
+  not matched with its file either; to be checked first.
+- **Do:** where the view has no file at the request's path and one with the same key (`NameRules::key`), the same inode and one name, answer for
+  that file, under the disk's spelling. The same for an open document.
+- **Not on Linux:** there the two are two files, and the setting is off.
+- **Reuse considered:** `drop_other_spellings` compares the same way.
+- **Accept:**
+  - [ ] a request in another case or spelling is answered as one in the disk's, over a fake disk that finds both (`tests/view_service.rs`)
+  - [ ] no listing for a second such request with nothing changed
+  - [ ] a case or a spelling that is another file on the disk is never answered for
+- **Impact:** an agent that types an accented path on a Mac gets an answer.
 
 #### IDX-47: One take of a hint ends while directories keep appearing
 - **Depends on:** IDX-28, IDX-45, LSP-06 (after M1). **Model:** deep. **Size:** S. **Parallel with:** any that leaves the fs adapter's

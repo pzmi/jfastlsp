@@ -17,8 +17,8 @@
 //!   no longer apply either: a repository owned by another user, which the user had allowed
 //!   globally, is refused (`NotAWorktree`). The repository's own configuration (and what it
 //!   includes) is still read. One command reads both all the same ([`Call::users_too`]): `git config
-//!   --get core.ignoreCase`, since a user may set it for every repository and Git then hides and shows
-//!   other files (IDX-43). `git config` runs nothing that a configuration names.
+//!   --get-regexp` for `core.ignoreCase` and `core.precomposeUnicode`, since a user may set them for every repository
+//!   and Git then hides and shows other files (IDX-43, IDX-46). `git config` runs nothing that a configuration names.
 //! - **Nothing the configuration names is run:**
 //!   - `core.fsmonitor=false`: a `status` would run the configured monitor;
 //!   - `core.hooksPath=/dev/null`: no hook;

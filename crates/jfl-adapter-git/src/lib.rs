@@ -25,8 +25,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use jfl_application::{
-    BlockingPool, ChangedFiles, GitSnapshot, GitStep, NameCase, ObjectId, RepoProbe,
-    RepoProbeError, TrackedFiles, Worktree,
+    BlockingPool, ChangedFiles, GitSnapshot, GitStep, NameCase, NameForm, NameRules, ObjectId,
+    RepoProbe, RepoProbeError, TrackedFiles, Worktree,
 };
 use jfl_domain::FileUri;
 use jfl_process::{EnvSource, ProcessEnv, Runner};
@@ -97,7 +97,18 @@ pub struct GitConfig {
     pub confirm_deadline: Duration,
     /// Each reconcile command's output limit.
     pub max_output: usize,
+    /// Whether `core.precomposeUnicode` means anything to that Git ([`GIT_COMPOSES_NAMES`]).
+    pub composes_names: bool,
 }
+
+/// Only macOS's Git composes the names it reads (`PRECOMPOSE_UNICODE`, set for Darwin alone in
+/// `config.mak.uname`); any other compares bytes whatever `core.precomposeUnicode` says (IDX-46).
+#[cfg(target_os = "macos")]
+pub const GIT_COMPOSES_NAMES: bool = true;
+/// Only macOS's Git composes the names it reads (`PRECOMPOSE_UNICODE`, set for Darwin alone in
+/// `config.mak.uname`); any other compares bytes whatever `core.precomposeUnicode` says (IDX-46).
+#[cfg(not(target_os = "macos"))]
+pub const GIT_COMPOSES_NAMES: bool = false;
 
 impl Default for GitConfig {
     fn default() -> Self {
@@ -107,6 +118,7 @@ impl Default for GitConfig {
             deadline: DEFAULT_DEADLINE,
             confirm_deadline: DEFAULT_CONFIRM_DEADLINE,
             max_output: DEFAULT_MAX_OUTPUT,
+            composes_names: GIT_COMPOSES_NAMES,
         }
     }
 }
@@ -211,11 +223,11 @@ impl<P: BlockingPool, E: EnvSource> GitRepoProbe<P, E> {
         Ok(self.inner.version(worktree)? < IGNORES_NOT_FOLLOWED)
     }
 
-    /// [`RepoProbe::name_case`], on the calling thread.
+    /// [`RepoProbe::name_rules`], on the calling thread.
     ///
     /// Pinned by: `tests/hardening.rs::should_say_how_names_are_compared_when_any_configuration_git_reads_sets_it`.
-    pub fn name_case_blocking(&self, worktree: &Worktree) -> Result<NameCase, RepoProbeError> {
-        self.inner.name_case(worktree)
+    pub fn name_rules_blocking(&self, worktree: &Worktree) -> Result<NameRules, RepoProbeError> {
+        self.inner.name_rules(worktree)
     }
 }
 
@@ -256,9 +268,10 @@ impl<E: EnvSource> Inner<E> {
         )
     }
 
-    /// `config --type=bool --get core.ignoreCase`: exit 1 with nothing printed is "set nowhere", which
-    /// Git takes for `false`.
-    fn name_case(&self, worktree: &Worktree) -> Result<NameCase, RepoProbeError> {
+    /// `config --type=bool --get-regexp` for `core.ignoreCase` and `core.precomposeUnicode`, in one spawn: a line
+    /// for each place that sets one, the last of a key deciding, and exit 1 with nothing printed where
+    /// none does. Set nowhere is off, as Git has it.
+    fn name_rules(&self, worktree: &Worktree) -> Result<NameRules, RepoProbeError> {
         let printed = self.git.call(
             Path::new(worktree.root.path()),
             &cli::Call {
@@ -267,8 +280,8 @@ impl<E: EnvSource> Inner<E> {
                     "config",
                     "--includes",
                     "--type=bool",
-                    "--get",
-                    "core.ignoreCase",
+                    "--get-regexp",
+                    "^core\\.(ignorecase|precomposeunicode)$",
                 ],
                 stdout_limit: self.config.max_output,
                 deadline: self.config.deadline,
@@ -277,12 +290,20 @@ impl<E: EnvSource> Inner<E> {
                 users_too: true,
             },
         )?;
-        let set = printed.exit == jfl_process::Exit::Code(0);
-        match (set, printed.stdout.as_slice()) {
-            (true, b"true\n") => Ok(NameCase::Ignored),
-            (true, b"false\n") | (false, b"") => Ok(NameCase::Exact),
-            _ => Err(RepoProbeError::Malformed(GitStep::Config)),
+        let mut rules = NameRules::BYTES;
+        for line in printed.stdout.split_inclusive(|byte| *byte == b'\n') {
+            match line {
+                b"core.ignorecase true\n" => rules.case = NameCase::Ignored,
+                b"core.ignorecase false\n" => rules.case = NameCase::Exact,
+                b"core.precomposeunicode true\n" => rules.form = NameForm::Composed,
+                b"core.precomposeunicode false\n" => rules.form = NameForm::AsIs,
+                _ => return Err(RepoProbeError::Malformed(GitStep::Config)),
+            }
         }
+        if !self.config.composes_names {
+            rules.form = NameForm::AsIs;
+        }
+        Ok(rules)
     }
 
     /// Every filter driver the repository's configuration defines, turned off: empty `clean`,
@@ -491,9 +512,9 @@ where
         Ok(version < IGNORES_NOT_FOLLOWED)
     }
 
-    async fn name_case(&self, worktree: &Worktree) -> Result<NameCase, RepoProbeError> {
+    async fn name_rules(&self, worktree: &Worktree) -> Result<NameRules, RepoProbeError> {
         let (inner, worktree) = (Arc::clone(&self.inner), worktree.clone());
-        self.pool.run(move || inner.name_case(&worktree)).await?
+        self.pool.run(move || inner.name_rules(&worktree)).await?
     }
 }
 

@@ -367,7 +367,7 @@ the testkit's fakes, and `tests/views_machine.rs` runs the registry against a re
     complete, each pin stats the next 4,096 in turn, and a view back under the cap is whole again
     within a turn.
   - **The common directory's `info/exclude`** is one of the Git files (`observe_git`), on the `head`
-    side. So is what Git says of `core.ignoreCase`, asked again when the configuration's stat moved (IDX-43):
+    side. So is what Git says of `core.ignoreCase` and `core.precomposeUnicode`, asked again when the configuration's stat moved (IDX-43, IDX-46):
     a value of `head` more, no new transition.
 
   Pinned on a real disk by `crates/jfl-composition/tests/m1_gate.rs`'s two
@@ -375,7 +375,8 @@ the testkit's fakes, and `tests/views_machine.rs` runs the registry against a re
   `tests/view_service.rs`. The limits are one list, under "Not modelled yet".
 - **A request that names no file** (LSP-10): `ViewService::request_on_view`. A listing's gap asks
   for a rescan too, the shell's own `deliver` of a git event: nothing else would list again
-  (`should_rescan_when_a_view_with_a_gap_is_asked_without_a_file`).
+  (`should_rescan_when_a_view_with_a_gap_is_asked_without_a_file`). Not one that another listing would have too, a
+  name of which Git's spelling is not known (IDX-46).
 - **A view closed** (IDX-30, item 13): `ViewService::close_gone` on the daemon's tick, and
   `ViewService::enter` before each request and `sync`.
   - **What is `current`** is `RootSeen::fate` (`crates/jfl-application/src/root.rs`) over

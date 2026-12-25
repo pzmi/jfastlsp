@@ -91,7 +91,7 @@
 //! - **The Git stat set.** `HEAD`, the ref it names, `packed-refs` and `info/exclude` stand for the
 //!   registry's `HEAD`, the index for its index ([`GitObserved`]), so a commit on the checked-out branch,
 //!   which leaves `HEAD` itself untouched, is seen at the pin. So is how names are compared with ignore
-//!   patterns ([`RepoProbe::name_case`]): asked for once and then only when the repository's
+//!   patterns ([`RepoProbe::name_rules`]): asked for once and then only when the repository's
 //!   configuration or `HEAD` moves, and a change of it alone is a change of the view's `HEAD` side.
 //! - **Summaries live in the generation.** Each entry carries its summary ([`Summary`]); the
 //!   summary store is the cache a view is reopened from. So the store's cap evicting an entry
@@ -121,6 +121,7 @@ use core::pin::pin;
 use core::task::Poll;
 use core::task::Waker;
 use core::time::Duration;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -131,6 +132,7 @@ use jfl_domain::{
 
 use crate::clock::{WallClock, elapsed};
 use crate::languages::{Reading, indexed_language, reading};
+use crate::names::{NameRules, alike};
 use crate::other_names::{OtherNames, names_key, read_names};
 use crate::queries::{FileText, OtherText, Sources};
 use crate::repo_probe::{
@@ -140,9 +142,9 @@ use crate::root::{RootFate, RootSeen};
 use crate::scope_facts::SiteSyntax;
 use crate::shared_summaries::SharedSummaries;
 use crate::source_tree::{
-    BUILD_FILES, Exclusion, FileStat, FsKind, Hint, Hints, Links, ListMode, MTime, NameCase,
-    OtherSources, Rescan, RescanReason, RescanReasons, RootsSeen, Skipped, SourceTree,
-    SourceTreeError, WatchErrorKind, cookie_name, cookie_stamp, is_cookie,
+    BUILD_FILES, Exclusion, FileStat, FsKind, Hint, Hints, Links, ListMode, MTime, OtherSources,
+    Rescan, RescanReason, RescanReasons, RootsSeen, Skipped, SourceTree, SourceTreeError,
+    WatchErrorKind, cookie_name, cookie_stamp, is_cookie,
 };
 use crate::summary_store::SummaryStore;
 use crate::syntax_indexer::{MAX_SOURCE_BYTES, SyntaxIndexers, strip_bom};
@@ -225,7 +227,7 @@ pub struct GitObserved {
     settled: bool,
     /// How names are compared with ignore patterns (the `head` side only); `None` when Git did not
     /// say.
-    names: Option<NameCase>,
+    names: Option<NameRules>,
 }
 
 impl Observed for GitObserved {
@@ -242,7 +244,7 @@ struct NamesSeen {
     settled: bool,
     /// `None` when Git did not say: that stands until the next request, so that a `git config` which
     /// hangs is waited for once in each.
-    names: Option<NameCase>,
+    names: Option<NameRules>,
 }
 
 /// The registry's view of the stat set: `HEAD`, the ref `HEAD` names and `packed-refs` as its
@@ -255,7 +257,7 @@ pub fn observe_git(
     snapshot: Result<GitSnapshot, RepoProbeError>,
     observed_at: MTime,
     granularity: Duration,
-    names: Option<NameCase>,
+    names: Option<NameRules>,
 ) -> GitSeen<GitObserved> {
     let Ok(snapshot) = snapshot else {
         let unknown = GitObserved {
@@ -437,6 +439,8 @@ struct Opened<W> {
     watch: Option<W>,
     /// What the last scan could not see.
     scan_gaps: u64,
+    /// How many of those no other scan would mend ([`Listing::unsure_count`](crate::source_tree::Listing::unsure_count)).
+    lasting_gaps: u64,
     /// The last scan's [`Listing::unknown_ignores`](crate::source_tree::Listing::unknown_ignores).
     unknown_ignores: u64,
     /// How many files of other JVM languages the last scan counted and has no entry for.
@@ -507,7 +511,7 @@ fn is_other(path: &RelPath) -> bool {
 
 /// Whether `path` is the file a type called `name` is declared in, going by the file's name alone.
 fn is_file_of(path: &RelPath, name: &str) -> bool {
-    stem(path) == name && !is_other(path)
+    alike(stem(path), name) && !is_other(path)
 }
 
 /// The file's name without its extension.
@@ -678,6 +682,7 @@ struct Scan {
     paths: BTreeSet<RelPath>,
     stats: BTreeMap<RelPath, FileStat>,
     gaps: u64,
+    lasting_gaps: u64,
     unknown_ignores: u64,
     nested: Vec<RelPath>,
     unlisted_others: u32,
@@ -1402,7 +1407,7 @@ where
         let at = self.clock.now();
         let snapshot = self.probe.snapshot(worktree).await;
         let names = match &snapshot {
-            Ok(snapshot) => self.name_case(worktree, snapshot, at).await,
+            Ok(snapshot) => self.name_rules(worktree, snapshot, at).await,
             Err(_) => None,
         };
         observe_git(snapshot, at, self.config.granularity, names)
@@ -1416,12 +1421,12 @@ where
     /// `..._when_a_checkout_changes_what_the_configuration_includes`,
     /// `..._when_the_configuration_changes_within_a_clock_tick`, and
     /// `should_ask_once_in_each_request_when_git_does_not_say_how_it_compares_names`.
-    async fn name_case(
+    async fn name_rules(
         &mut self,
         worktree: &Worktree,
         snapshot: &GitSnapshot,
         at: MTime,
-    ) -> Option<NameCase> {
+    ) -> Option<NameRules> {
         let files = snapshot.files.iter();
         let files: Vec<GitStat> = files
             .filter(|f| matches!(f.file, GitFile::Config | GitFile::Head))
@@ -1433,7 +1438,7 @@ where
         {
             return seen.names;
         }
-        let names = self.probe.name_case(worktree).await.ok();
+        let names = self.probe.name_rules(worktree).await.ok();
         let settled = files.iter().all(|f| {
             f.stat
                 .is_none_or(|s| s.settled_before(at, self.config.granularity))
@@ -1476,11 +1481,11 @@ where
     /// `at` is the clock, read before the call: what the ignore files' stats are held against. `names`
     /// is how names are compared with ignore patterns. Where Git did not say, no one way hides only
     /// what it hides, so the view has a gap and Git is asked again.
-    async fn scan(&self, worktree: &Worktree, at: MTime, names: Option<NameCase>) -> Option<Scan> {
-        let case = names.unwrap_or(NameCase::Exact);
+    async fn scan(&self, worktree: &Worktree, at: MTime, names: Option<NameRules>) -> Option<Scan> {
+        let rules = names.unwrap_or(NameRules::BYTES);
         let listing = self
             .tree
-            .list_matching(&worktree.root, ListMode::PathsAndStat, case)
+            .list_matching(&worktree.root, ListMode::PathsAndStat, rules)
             .await
             .ok()?;
         let mut gaps = listing
@@ -1537,8 +1542,8 @@ where
                     .chain(tracked.other)
                     .filter(|p| !paths.contains(p) && !nested.iter().any(|o| under(p, o)))
                     .collect();
-                if case == NameCase::Ignored {
-                    self.drop_other_spellings(&worktree.root, &stats, &mut left_out)
+                if rules != NameRules::BYTES {
+                    self.drop_other_spellings(&worktree.root, rules, &stats, &mut left_out)
                         .await;
                 }
                 // The walk never entered an ignored directory, so it could not say that one below
@@ -1574,6 +1579,7 @@ where
             paths,
             stats,
             gaps,
+            lasting_gaps: listing.unsure_count,
             unknown_ignores: listing.unknown_ignores,
             // A link is left out of the tracked files above and stays out of here: one replaced by
             // a real file or directory is the view's, and its hint has to be heard.
@@ -1597,29 +1603,33 @@ where
 
     /// Drops from `left_out`, tracked paths the listing has not, each that is a listed file under
     /// another spelling: where the filesystem ignores case, `Foo.java` renamed to `foo.java` keeps its
-    /// old name in the index, and every declaration in it would be found twice. The same file is one
-    /// with the same inode and no second name.
+    /// old name in the index, and where it finds a name in either Unicode form, Git's index has the composed
+    /// one of a file made with the other (IDX-46). Every declaration in it would be found twice. The same file
+    /// is one with the same inode and no second name.
     ///
-    /// Pinned by: `tests/view_service.rs::should_hold_a_file_once_when_the_index_spells_it_in_another_case`
+    /// Pinned by: `tests/view_service.rs::should_hold_a_file_once_when_the_index_spells_it_in_another_case`,
+    /// `..._when_the_index_has_its_name_composed`
     /// and `..._hold_both_files_when_two_that_differ_in_case_alone_are_tracked`.
     async fn drop_other_spellings(
         &self,
         root: &FileUri,
+        rules: NameRules,
         listed: &BTreeMap<RelPath, FileStat>,
         left_out: &mut Vec<RelPath>,
     ) {
         if left_out.is_empty() {
             return;
         }
-        let folded = |path: &RelPath| path.as_str().to_ascii_lowercase();
-        let listed: BTreeMap<String, &FileStat> =
-            listed.iter().map(|(p, stat)| (folded(p), stat)).collect();
+        let listed: BTreeMap<Cow<'_, str>, &FileStat> = listed
+            .iter()
+            .map(|(path, stat)| (rules.key(path.as_str()), stat))
+            .collect();
         let (alike, mut kept): (Vec<_>, Vec<_>) = core::mem::take(left_out)
             .into_iter()
-            .partition(|path| listed.contains_key(&folded(path)));
+            .partition(|path| listed.contains_key(&rules.key(path.as_str())));
         let found = self.stat_batches(root, &alike, Links::Refuse).await;
         for (path, stat) in alike.into_iter().zip(found) {
-            let same = match (stat, listed.get(&folded(&path))) {
+            let same = match (stat, listed.get(&rules.key(path.as_str()))) {
                 (Ok(Some(stat)), Some(of)) => stat.links == 1 && stat.inode == of.inode,
                 _ => false,
             };
@@ -1919,6 +1929,7 @@ where
                 kind,
                 watch,
                 scan_gaps: scan.gaps,
+                lasting_gaps: scan.lasting_gaps,
                 unknown_ignores: scan.unknown_ignores,
                 unlisted_others: scan.unlisted_others,
                 nested: scan.nested,
@@ -2467,6 +2478,7 @@ where
             listed = Some(scan.paths);
             if let Some(opened) = self.views.get_mut(root) {
                 opened.scan_gaps = scan.gaps;
+                opened.lasting_gaps = scan.lasting_gaps;
                 opened.unknown_ignores = scan.unknown_ignores;
                 opened.unlisted_others = scan.unlisted_others;
                 opened.nested = scan.nested;
@@ -2729,11 +2741,13 @@ where
     /// exist. As [`ViewService::request`], but for the file's stat: a change is known by its
     /// event before the cookie, by `HEAD`'s and the index's stat, or by `ViewService::untold`, so
     /// an unchanged view is answered from the generation it has, with no listing and no build.
-    /// A view that is unwatched or uncertain (the registry's rule), or whose last scan left gaps,
-    /// rescans first, as `sync` does.
+    /// A view that is unwatched or uncertain (the registry's rule), or whose last scan left gaps that
+    /// another may not have, rescans first, as `sync` does. A name of which Git's spelling is not known is no
+    /// such gap: a change of it, or of a rule, is known as any other is.
     ///
     /// Pinned by: `tests/view_service.rs::should_publish_nothing_when_an_unchanged_view_is_asked_without_a_file`
-    /// and `tests/view_service.rs::should_hold_each_change_when_a_view_is_asked_without_a_file_right_after_it`.
+    /// and `tests/view_service.rs::should_hold_each_change_when_a_view_is_asked_without_a_file_right_after_it`
+    /// and `tests/view_service.rs::should_list_no_more_when_a_name_stays_unsure_and_again_when_a_file_joins`.
     ///
     /// Cancellation: as [`ViewService::request`]'s.
     pub async fn request_on_view(&mut self, within: &FileUri) -> Result<Answer, ServiceError> {
@@ -2775,7 +2789,7 @@ where
             if self
                 .views
                 .get(&root)
-                .is_some_and(|o| o.scan_gaps > 0 || o.unheard.len() > UNHEARD_CAP)
+                .is_some_and(|o| o.scan_gaps > o.lasting_gaps || o.unheard.len() > UNHEARD_CAP)
             {
                 self.registry.deliver(Event::Git { view: root.clone() })?;
             }
@@ -3084,7 +3098,9 @@ where
                 Some(Summary::Other { names, .. }) => {
                     // The class of `Ledger.kt`'s functions is `LedgerKt`, which the file does not write.
                     let facade = names.reading() == Reading::Kotlin
-                        && name.strip_suffix("Kt") == Some(stem(path));
+                        && name
+                            .strip_suffix("Kt")
+                            .is_some_and(|file| alike(file, stem(path)));
                     if facade || names.has(name) {
                         holding = holding.saturating_add(1);
                     }
@@ -3357,7 +3373,7 @@ mod tests {
             nanos: 0,
         };
         let granularity = Duration::from_millis(10);
-        let names = Some(NameCase::Exact);
+        let names = Some(NameRules::BYTES);
         let before = observe_git(snapshot(2), at, granularity, names);
 
         // when
@@ -3369,7 +3385,12 @@ mod tests {
             granularity,
             names,
         );
-        let renamed = observe_git(snapshot(2), at, granularity, Some(NameCase::Ignored));
+        let renamed = observe_git(
+            snapshot(2),
+            at,
+            granularity,
+            Some(crate::NameCase::Ignored.into()),
+        );
 
         // then
         assert!(!before.head.proves_unchanged(&renamed.head));

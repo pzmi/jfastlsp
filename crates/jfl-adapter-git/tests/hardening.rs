@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use jfl_adapter_git::{GitConfig, GitRepoProbe};
-use jfl_application::{GitStep, NameCase, RepoProbeError, Worktree};
+use jfl_application::{GitStep, NameCase, NameForm, NameRules, RepoProbeError, Worktree};
 use jfl_process::{Command, Runner};
 use jfl_testkit::exec::InlinePool;
 use jfl_testkit::fixtures::{executable, git::Repo};
@@ -177,7 +177,7 @@ fn should_say_how_names_are_compared_when_any_configuration_git_reads_sets_it() 
         ..GitConfig::default()
     };
     let probe = GitRepoProbe::with_runner(InlinePool, Runner::with_env(env), config);
-    let ask = || probe.name_case_blocking(&worktree);
+    let ask = || probe.name_rules_blocking(&worktree).map(|rules| rules.case);
     let set = |file: PathBuf, value: &str| {
         fs::write(file, format!("[core]\n\tignoreCase{value}\n")).unwrap();
     };
@@ -207,6 +207,51 @@ fn should_say_how_names_are_compared_when_any_configuration_git_reads_sets_it() 
     assert_eq!(in_the_worktree, Ok(NameCase::Exact));
     assert_eq!(without_a_value, Ok(NameCase::Ignored));
     assert!(nonsense.is_err(), "{nonsense:?}");
+}
+
+#[test]
+fn should_say_names_are_composed_when_a_mac_s_git_is_set_so() {
+    // given: a Git that composes, and one that does not whatever is set
+    let scratch = Scratch::new("name-form");
+    let (repo, worktree) = setup(&scratch);
+    let _ = repo.git(&["config", "--unset-all", "core.precomposeUnicode"]);
+    repo.git(&["config", "core.ignoreCase", "true"]).unwrap();
+    let probe = |composes_names| {
+        let config = GitConfig {
+            ceiling: Some(scratch.path().to_path_buf()),
+            composes_names,
+            ..GitConfig::default()
+        };
+        GitRepoProbe::new(InlinePool, config)
+    };
+    let (mac, other) = (probe(true), probe(false));
+    let set = |value: &str| {
+        repo.git(&["config", "core.precomposeUnicode", value])
+            .unwrap();
+        mac.name_rules_blocking(&worktree).unwrap()
+    };
+
+    // when
+    let unset = mac.name_rules_blocking(&worktree).unwrap();
+    let said = ["true", "false", "true"].map(set);
+    let elsewhere = other.name_rules_blocking(&worktree).unwrap();
+    // As where a user's configuration says yes and the repository's own no.
+    repo.git(&["config", "--add", "core.precomposeUnicode", "false"])
+        .unwrap();
+    let last_no = mac.name_rules_blocking(&worktree).unwrap();
+
+    // then: off when unset, as Git has it, and the case setting is read beside it
+    let of = |form| NameRules {
+        case: NameCase::Ignored,
+        form,
+    };
+    assert_eq!(unset, of(NameForm::AsIs));
+    assert_eq!(
+        said,
+        [NameForm::Composed, NameForm::AsIs, NameForm::Composed].map(of)
+    );
+    assert_eq!(elsewhere, of(NameForm::AsIs));
+    assert_eq!(last_no, of(NameForm::AsIs));
 }
 
 #[test]

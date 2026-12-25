@@ -13,11 +13,13 @@
 use core::future::Future;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::mem;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use jfl_domain::{FileUri, RelPath, SyntaxKey};
 
 use crate::languages::{Reading, reading};
+use crate::names::NameRules;
 use crate::other_names::{Mention, NamedTarget, OtherNames, TypeNames};
 use crate::root::RootSeen;
 
@@ -672,8 +674,8 @@ pub enum Exclusion {
     Symlink,
 }
 
-/// How a listing compares names with the patterns of ignore files: what Git's `core.ignoreCase` says
-/// (`RepoProbe::name_case`), which `git init` turns on where the filesystem finds `a` under `A`.
+/// Whether case counts when names are compared with the patterns of ignore files: what Git's `core.ignoreCase` says
+/// (`RepoProbe::name_rules`), which `git init` turns on where the filesystem finds `a` under `A`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum NameCase {
     /// Byte for byte.
@@ -707,6 +709,10 @@ pub enum UnlistedReason {
     /// A directory on another filesystem than the root's (a mount point): not walked, since
     /// the root's filesystem type says nothing about whether a watch sees its changes.
     OtherFilesystem,
+    /// A listed file that Git may ignore: on its path is a name outside ASCII that Git composes before its rules
+    /// see it, into what is not known ([`crate::names::composed`]), so no rule was asked. Listing again does not
+    /// mend it ([`Listing::unsure_count`]).
+    UnsureSpelling,
 }
 
 /// A gap in a listing.
@@ -729,6 +735,8 @@ pub struct Listing {
     pub unlisted: Vec<Unlisted>,
     /// How many gaps there were in all.
     pub unlisted_count: u64,
+    /// How many of those are [`UnlistedReason::UnsureSpelling`]: another listing of the same tree has them too.
+    pub unsure_count: u64,
     /// Other JVM languages' sources and Gradle build scripts ([`is_other_source_name`]), under
     /// the same exclusion rules as `.java` files and stat'ed as they are: never among `files`,
     /// sorted by path, at most [`MAX_LISTED_OTHER`] (IDX-16, IDX-34).
@@ -764,9 +772,25 @@ impl Listing {
     /// Records a gap, keeping at most [`MAX_REPORTED_UNLISTED`] of them.
     pub fn record_unlisted(&mut self, gap: Unlisted) {
         self.unlisted_count = self.unlisted_count.saturating_add(1);
+        if gap.why == UnlistedReason::UnsureSpelling {
+            self.unsure_count = self.unsure_count.saturating_add(1);
+        }
         if self.unlisted.len() < MAX_REPORTED_UNLISTED {
             self.unlisted.push(gap);
         }
+    }
+
+    /// Moves `other`'s gaps here, keeping at most [`MAX_REPORTED_UNLISTED`] in all and counting every one.
+    pub fn take_unlisted(&mut self, other: &mut Self) {
+        self.unlisted_count = self
+            .unlisted_count
+            .saturating_add(mem::take(&mut other.unlisted_count));
+        self.unsure_count = self
+            .unsure_count
+            .saturating_add(mem::take(&mut other.unsure_count));
+        let room = MAX_REPORTED_UNLISTED.saturating_sub(self.unlisted.len());
+        let gaps = mem::take(&mut other.unlisted);
+        self.unlisted.extend(gaps.into_iter().take(room));
     }
 
     /// Counts a file [`is_other_source_name`] names, keeping its path while fewer than
@@ -1200,20 +1224,24 @@ pub trait SourceTree: Send + Sync {
         mode: ListMode,
     ) -> impl Future<Output = Result<Listing, SourceTreeError>> + Send;
 
-    /// [`SourceTree::list`] with ignore patterns compared as `case` says. The default knows only
-    /// [`NameCase::Exact`]: for the other its listing has a gap, since `!keep.java` would show
+    /// [`SourceTree::list`] with names compared with ignore patterns as `names` says; the paths listed are the
+    /// disk's either way. Where Git compares another spelling of a name, and it is not known which
+    /// ([`crate::names::composed`]), no rule hides it or anything below it, and each file so listed is a gap
+    /// ([`UnlistedReason::UnsureSpelling`]). The default knows only
+    /// [`NameRules::BYTES`]: for any other its listing has a gap, since `!keep.java` would show
     /// `Keep.java` again. Cancel-safe.
     ///
-    /// Pinned by the `source_tree` contract suite (`honours_gitignore_without_case`).
+    /// Pinned by the `source_tree` contract suite (`honours_gitignore_without_case`,
+    /// `honours_gitignore_by_the_composed_name`).
     fn list_matching(
         &self,
         root: &FileUri,
         mode: ListMode,
-        case: NameCase,
+        names: NameRules,
     ) -> impl Future<Output = Result<Listing, SourceTreeError>> + Send {
         async move {
             let mut listing = self.list(root, mode).await?;
-            if case == NameCase::Ignored {
+            if names != NameRules::BYTES {
                 listing.record_unlisted(Unlisted {
                     path: None,
                     why: UnlistedReason::Unreadable,
@@ -2156,5 +2184,19 @@ mod tests {
         assert_eq!(listing.unlisted.len(), MAX_REPORTED_UNLISTED);
         assert_eq!(listing.unlisted_count, 1029);
         assert!(!listing.is_complete());
+
+        // and: as many of another listing's, of another kind
+        let mut whole = listing.clone();
+        let mut unsure = Listing::default();
+        for _ in 0..MAX_REPORTED_UNLISTED + 5 {
+            unsure.record_unlisted(Unlisted {
+                path: None,
+                why: UnlistedReason::UnsureSpelling,
+            });
+        }
+        whole.take_unlisted(&mut unsure);
+        assert_eq!(whole.unlisted.len(), MAX_REPORTED_UNLISTED);
+        assert_eq!((whole.unlisted_count, whole.unsure_count), (2058, 1029));
+        assert_eq!(unsure, Listing::default());
     }
 }

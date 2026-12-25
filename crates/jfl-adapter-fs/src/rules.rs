@@ -19,6 +19,11 @@
 //! is known for) could show what the files above it hide, so below it nothing those say counts: the listing holds more, never less, and says how many there were
 //! ([`Listing::unknown_ignores`](jfl_application::Listing::unknown_ignores)).
 //!
+//! A Mac's Git composes the names it reads (`core.precomposeUnicode`; [`jfl_application::names`], IDX-46) and not the
+//! patterns. So with [`NameForm::Composed`] a path is matched with everything below the root composed, and
+//! a name of which that is not known is [`Verdict::Unsure`], as is everything below a directory with one: a
+//! pattern with a slash may name that directory.
+//!
 //! Each rule file is read once per walk; one that changes meanwhile raises an event the watch hears.
 //!
 //! Pinned by: `tests/ignores.rs`, against the installed Git; that threads change nothing, by
@@ -26,7 +31,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::Read as _;
 use std::os::unix::ffi::OsStrExt as _;
@@ -37,7 +42,9 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use ignore::Match;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
+use jfl_application::names::composed;
 use jfl_application::source_tree::NameCase;
+use jfl_application::{NameForm, NameRules};
 use rustix::fs::{Mode, OFlags};
 use rustix::io::Errno;
 
@@ -63,7 +70,9 @@ const MAX_HELD: u64 = 2 * MAX_BYTES;
 #[derive(Debug)]
 pub(crate) struct Rules {
     /// How every pattern is compared.
-    case: NameCase,
+    names: NameRules,
+    /// The worktree's root.
+    root_dir: PathBuf,
     /// `info/exclude`'s, which decide last.
     outermost: Arc<Layer>,
     /// What decides in the root, the first directory entered.
@@ -110,11 +119,32 @@ struct Current {
     outermost: Arc<Layer>,
     /// The directory's path, without a slash at its end.
     dir: Vec<u8>,
+    seen: Seen,
     layer: Arc<Layer>,
 }
 
 thread_local! {
     static CURRENT: RefCell<Option<Current>> = const { RefCell::new(None) };
+}
+
+/// A directory's path as Git's rules see it ([`Rules::seen`]).
+enum Seen {
+    /// The disk's.
+    AsIs,
+    Composed(PathBuf),
+    /// A name in it is composed into what is not known.
+    Unsure,
+}
+
+/// What the rules say of a path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Verdict {
+    /// Git ignores it.
+    Hidden,
+    /// Git does not.
+    Shown,
+    /// Git compares another spelling of its path, and which is not known.
+    Unsure,
 }
 
 /// What a directory's `.gitignore` is.
@@ -138,14 +168,15 @@ enum Found {
 }
 
 impl Rules {
-    pub(crate) fn new(root: &Path, case: NameCase) -> Self {
+    pub(crate) fn new(root: &Path, names: NameRules) -> Self {
         let exclude = common_dir(root).map(|dir| read(&dir.join("info/exclude"), OFlags::empty()));
         let found = match exclude {
             Some(read) => found(read),
             None => Found::Nothing,
         };
         let mut rules = Self {
-            case,
+            names,
+            root_dir: root.to_path_buf(),
             outermost: Layer::unknown(0),
             root: OnceLock::new(),
             queued: Mutex::default(),
@@ -181,38 +212,86 @@ impl Rules {
             }
         };
         let outer = self.outer(dir);
-        let layer = self.layer(dir, found, Some(outer));
+        let seen = self.seen(dir);
+        let seen_dir: &Path = match &seen {
+            Seen::Composed(seen) => seen,
+            Seen::AsIs | Seen::Unsure => dir,
+        };
+        let layer = self.layer(seen_dir, found, Some(outer));
         // Set once, by the root.
         self.root.get_or_init(|| Arc::clone(&layer));
         let dir = dir.as_os_str().as_bytes();
         let current = Current {
             outermost: Arc::clone(&self.outermost),
             dir: dir.strip_suffix(b"/").unwrap_or(dir).to_vec(),
+            seen,
             layer,
         };
         CURRENT.with(|at| at.replace(Some(current)));
         kind
     }
 
-    /// Whether `path`, in the directory this thread is in, is ignored.
-    pub(crate) fn ignore(&self, path: &Path, is_dir: bool) -> bool {
-        self.around(path, |innermost| {
-            let mut layer = Some(innermost);
+    /// What the rules say of `path`, in the directory this thread is in.
+    pub(crate) fn verdict(&self, path: &Path, is_dir: bool) -> Verdict {
+        self.around(path, |at, name| {
+            let seen = match (self.names.form, &at.seen) {
+                (NameForm::AsIs, _) => None,
+                (NameForm::Composed, Seen::Unsure) => return Verdict::Unsure,
+                (NameForm::Composed, Seen::AsIs) if name.is_ascii() => None,
+                (NameForm::Composed, dir) => {
+                    // A name that is not UTF-8 stays as it is: Git keeps one its `iconv` refuses.
+                    let name = match std::str::from_utf8(name).map(composed) {
+                        Ok(Some(name)) => PathBuf::from(&*name),
+                        Ok(None) => return Verdict::Unsure,
+                        Err(_) => PathBuf::from(OsStr::from_bytes(name)),
+                    };
+                    let dir: &Path = match dir {
+                        Seen::Composed(dir) => dir,
+                        Seen::AsIs | Seen::Unsure => Path::new(OsStr::from_bytes(&at.dir)),
+                    };
+                    Some(dir.join(name))
+                }
+            };
+            let path = seen.as_deref().unwrap_or(path);
+            let mut layer = Some(&at.layer);
             while let Some(at) = layer {
                 match at.patterns.matched(path, is_dir) {
-                    Match::Ignore(_) => return true,
-                    Match::Whitelist(_) => return false,
+                    Match::Ignore(_) => return Verdict::Hidden,
+                    Match::Whitelist(_) => return Verdict::Shown,
                     Match::None => layer = at.outer.as_ref(),
                 }
             }
-            false
+            Verdict::Shown
         })
-        .unwrap_or(false)
+        .unwrap_or(Verdict::Shown)
+    }
+
+    /// The path of the directory `dir` with each name below the root as Git's rules see it.
+    fn seen(&self, dir: &Path) -> Seen {
+        if self.names.form == NameForm::AsIs {
+            return Seen::AsIs;
+        }
+        let Ok(below) = dir.strip_prefix(&self.root_dir) else {
+            return Seen::AsIs;
+        };
+        if below.as_os_str().is_ascii() {
+            return Seen::AsIs;
+        }
+        let mut seen = self.root_dir.clone();
+        for name in below {
+            match name.to_str().map(composed) {
+                Some(Some(made)) => seen.push(&*made),
+                Some(None) => return Seen::Unsure,
+                // Not UTF-8: Git keeps it.
+                None => seen.push(name),
+            }
+        }
+        Seen::Composed(seen)
     }
 
     /// Notes that the walk will enter `dir`, which is in the directory this thread is in.
     pub(crate) fn queue(&self, dir: &Path) {
-        let around = self.around(dir, Arc::clone);
+        let around = self.around(dir, |at, _| Arc::clone(&at.layer));
         let around = around.unwrap_or_else(|| Layer::unknown(0));
         if !self
             .root
@@ -251,26 +330,25 @@ impl Rules {
         self.crowded.load(Ordering::Relaxed)
     }
 
-    /// `ask` about what decides for `path`; `None` when this thread is not in its directory.
-    fn around<T>(&self, path: &Path, ask: impl FnOnce(&Arc<Layer>) -> T) -> Option<T> {
+    /// `ask` in the directory that `path` is in, with its name there; `None` when this thread is not in it.
+    fn around<T>(&self, path: &Path, ask: impl FnOnce(&Current, &[u8]) -> T) -> Option<T> {
         CURRENT.with_borrow(|at| {
             let at = at.as_ref()?;
             let name = path.as_os_str().as_bytes().strip_prefix(&*at.dir)?;
-            let within = name
-                .strip_prefix(b"/")
-                .is_some_and(|name| !name.contains(&b'/'));
-            (within && Arc::ptr_eq(&at.outermost, &self.outermost)).then(|| ask(&at.layer))
+            let name = name.strip_prefix(b"/")?;
+            let within = !name.contains(&b'/');
+            (within && Arc::ptr_eq(&at.outermost, &self.outermost)).then(|| ask(at, name))
         })
     }
 
-    /// What decides in `dir`, whose rule file gave `found`, inside what `outer` decides.
+    /// What decides in `dir`, as Git's rules see its path, whose rule file gave `found`, inside what `outer` decides.
     fn layer(&self, dir: &Path, found: Found, outer: Option<Arc<Layer>>) -> Arc<Layer> {
         let above = outer.as_ref().map_or(0, |outer| outer.above);
         let known = match found {
             Found::Nothing => Some((Gitignore::empty(), None)),
             Found::Text(bytes) => self
                 .hold(above, bytes.len())
-                .and_then(|held| Some((patterns(dir, &bytes, self.case)?, Some(held)))),
+                .and_then(|held| Some((patterns(dir, &bytes, self.names.case)?, Some(held)))),
             Found::Unknown => None,
         };
         let Some((patterns, held)) = known else {
@@ -411,7 +489,7 @@ mod tests {
             .map(|dir| {
                 rules.queue(dir);
                 rules.enter(dir);
-                rules.ignore(&dir.join("X.java"), false)
+                rules.verdict(&dir.join("X.java"), false) == Verdict::Hidden
             })
             .collect()
     }
@@ -434,13 +512,13 @@ mod tests {
 
         // when: one walk goes all the way; in the other a thread stays in the second directory, which means that
         // its rules are held, while the third and the fourth are read
-        let one = Rules::new(root, NameCase::Exact);
+        let one = Rules::new(root, NameRules::BYTES);
         one.enter(root);
         let by_one = down(&one, &dirs);
-        let two = Rules::new(root, NameCase::Exact);
+        let two = Rules::new(root, NameRules::BYTES);
         two.enter(root);
         let mut by_two = down(&two, &dirs[..2]);
-        let still_there = two.around(&dirs[2], Arc::clone);
+        let still_there = two.around(&dirs[2], |at, _| Arc::clone(&at.layer));
         by_two.extend(down(&two, &dirs[2..]));
 
         // then

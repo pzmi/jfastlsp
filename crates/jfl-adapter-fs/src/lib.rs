@@ -24,10 +24,10 @@
 use std::path::{Path, PathBuf};
 
 use jfl_application::source_tree::{
-    FileStat, FsKind, Links, ListMode, Listing, MTime, NameCase, ReadBytes, RootsSeen, SourceTree,
+    FileStat, FsKind, Links, ListMode, Listing, MTime, ReadBytes, RootsSeen, SourceTree,
     SourceTreeError, is_cookie, is_cookie_name,
 };
-use jfl_application::{BlockingPool, DEFAULT_HINT_CAPACITY, RootSeen};
+use jfl_application::{BlockingPool, DEFAULT_HINT_CAPACITY, NameRules, RootSeen};
 use jfl_domain::{FileUri, RelPath};
 
 pub mod beneath;
@@ -94,7 +94,7 @@ impl<P: BlockingPool> FsSourceTree<P> {
         root: &FileUri,
         mode: ListMode,
     ) -> Result<Listing, SourceTreeError> {
-        self.list_matching_blocking(root, mode, NameCase::Exact)
+        self.list_matching_blocking(root, mode, NameRules::BYTES)
     }
 
     /// [`SourceTree::list_matching`], on the calling thread.
@@ -102,10 +102,10 @@ impl<P: BlockingPool> FsSourceTree<P> {
         &self,
         root: &FileUri,
         mode: ListMode,
-        case: NameCase,
+        names: NameRules,
     ) -> Result<Listing, SourceTreeError> {
         let root = root_dir(root)?;
-        Ok(walk::list(&root, mode, case, &self.config))
+        Ok(walk::list(&root, mode, names, &self.config))
     }
 
     /// [`SourceTree::read`], on the calling thread.
@@ -145,21 +145,21 @@ impl<P: BlockingPool + Clone> SourceTree for FsSourceTree<P> {
     type Watch = FsWatch<P>;
 
     async fn list(&self, root: &FileUri, mode: ListMode) -> Result<Listing, SourceTreeError> {
-        self.list_matching(root, mode, NameCase::Exact).await
+        self.list_matching(root, mode, NameRules::BYTES).await
     }
 
     async fn list_matching(
         &self,
         root: &FileUri,
         mode: ListMode,
-        case: NameCase,
+        names: NameRules,
     ) -> Result<Listing, SourceTreeError> {
         let root = root.clone();
         let config = self.config;
         self.pool
             .run(move || {
                 let root = root_dir(&root)?;
-                Ok(walk::list(&root, mode, case, &config))
+                Ok(walk::list(&root, mode, names, &config))
             })
             .await?
     }

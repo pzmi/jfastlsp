@@ -251,7 +251,7 @@ fn says_how_names_are_compared<X: Fixture>(fx: &X) -> Result<(), String> {
     fx.config("main", "core.ignoreCase", "false")?;
     let said = |want: NameCase| {
         for tree in [&main, &agent] {
-            let said = block_on(fx.probe().name_case(tree));
+            let said = block_on(fx.probe().name_rules(tree)).map(|rules| rules.case);
             ensure(said == Ok(want), || format!("{want:?}: {said:?}"))?;
         }
         Ok(())
@@ -573,7 +573,7 @@ fn tracked_lists_other_jvm_sources<X: Fixture>(fx: &X) -> Result<(), String> {
 mod tests {
     use std::marker::PhantomData;
 
-    use jfl_application::{GitFile, TrackedFiles};
+    use jfl_application::{GitFile, NameRules, TrackedFiles};
 
     use super::*;
     use crate::fakes::repo_probe::FakeRepoProbe;
@@ -656,8 +656,8 @@ mod tests {
             self.fake.head_tree(worktree).await
         }
 
-        async fn name_case(&self, worktree: &Worktree) -> Result<NameCase, RepoProbeError> {
-            self.fake.name_case(worktree).await
+        async fn name_rules(&self, worktree: &Worktree) -> Result<NameRules, RepoProbeError> {
+            self.fake.name_rules(worktree).await
         }
 
         async fn changed_since(

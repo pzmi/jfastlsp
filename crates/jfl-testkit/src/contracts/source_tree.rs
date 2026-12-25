@@ -16,11 +16,11 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use jfl_application::RootFate;
 use jfl_application::source_tree::{
     Exclusion, FileStat, FsKind, Hint, Hints, Links, ListMode, Listing, NameCase, RescanReason,
     Skipped, SourceTree, SourceTreeError, UnlistedReason, cookie_name,
 };
+use jfl_application::{NameForm, NameRules, RootFate};
 use jfl_domain::{FileUri, RelPath};
 
 use crate::contracts::{NonUtf8Name, non_utf8_names};
@@ -131,7 +131,7 @@ fn check_waiting<F: Factory>(
     after_a_failure: Duration,
 ) -> Vec<Violation> {
     let whole_deadline = hint_deadline;
-    let cases: [(&'static str, Run<F>); 35] = [
+    let cases: [(&'static str, Run<F>); 36] = [
         ("lists_java_files_once", Run::Plain(lists_java_files_once)),
         (
             "counts_other_jvm_sources",
@@ -149,6 +149,10 @@ fn check_waiting<F: Factory>(
         (
             "honours_gitignore_without_case",
             Run::Plain(honours_gitignore_without_case),
+        ),
+        (
+            "honours_gitignore_by_the_composed_name",
+            Run::Plain(honours_gitignore_by_the_composed_name),
         ),
         ("never_follows_a_link", Run::Plain(never_follows_a_link)),
         (
@@ -472,12 +476,82 @@ fn honours_gitignore_without_case<F: Factory>(factory: &F, _: Duration) -> Resul
         ),
         (NameCase::Ignored, &["a/Keep.java"]),
     ] {
-        let listing = block_on(fx.tree().list_matching(fx.root(), ListMode::Paths, case));
+        let listing = block_on(
+            fx.tree()
+                .list_matching(fx.root(), ListMode::Paths, case.into()),
+        );
         let listing = listing.map_err(|e| format!("list failed: {e}"))?;
         expect_files(&listing, want).map_err(|e| format!("{case:?}: {e}"))?;
         if listing.unlisted_count != 0 {
             return Err(format!("{case:?}: a gap: {:?}", listing.unlisted));
         }
+    }
+    Ok(())
+}
+
+/// A Mac's Git composes each name before a rule sees it, and no rule (IDX-46). The files are listed as the
+/// disk has them. Where a composed name is not known, no rule hides it or what is below it, and each file so
+/// listed is a gap: a directory without one is none.
+fn honours_gitignore_by_the_composed_name<F: Factory>(
+    factory: &F,
+    _: Duration,
+) -> Result<(), String> {
+    let fx = factory.fixture(ROOMY)?;
+    fx.write(
+        ".gitignore",
+        "\u{e9}t\u{e9}/\n\u{c9}.java\nA\u{301}.java\n".as_bytes(),
+    )?;
+    fx.write("e\u{301}te\u{301}/B.java", b"class B {}")?;
+    fx.write("a/E\u{301}.java", b"class E {}")?;
+    fx.write("a/A\u{301}.java", b"class A {}")?;
+    fx.write("a/Keep.java", b"class Keep {}")?;
+    let compared = |form| {
+        let names = NameRules {
+            form,
+            ..NameRules::BYTES
+        };
+        let listing = block_on(fx.tree().list_matching(fx.root(), ListMode::Paths, names));
+        listing.map_err(|e| format!("list failed: {e}"))
+    };
+    let shown = |listing: &Listing, want: &[&str], gaps: u64| {
+        let got = paths(listing);
+        if got != want || listing.unlisted_count != gaps {
+            let found = &listing.unlisted;
+            return Err(format!(
+                "listed {got:?} with {found:?}, want {want:?} and {gaps} gaps"
+            ));
+        }
+        Ok(())
+    };
+    let as_is = ["a/E\u{301}.java", "a/Keep.java", "e\u{301}te\u{301}/B.java"];
+    shown(&compared(NameForm::AsIs)?, &as_is, 0)?;
+    let composed = ["a/A\u{301}.java", "a/Keep.java"];
+    shown(&compared(NameForm::Composed)?, &composed, 0)?;
+    // The ohm sign: Unicode's composed form has a Greek letter in its place, macOS's leaves it.
+    fx.write("a/\u{2126}.java", b"class Ohm {}")?;
+    fx.write("b/.gitignore", b"*.java\n")?;
+    fx.write("b/\u{2126}.java", b"class Ohm {}")?;
+    fx.write("b/\u{2126}/c/C.java", b"class C {}")?;
+    fx.write("b/\u{2126}/c/.gitignore", b"C.java\n")?;
+    fx.write("d/\u{2126}/c/notes.txt", b"")?;
+    let unsure = compared(NameForm::Composed)?;
+    let with_both = [
+        "a/A\u{301}.java",
+        "a/Keep.java",
+        "a/\u{2126}.java",
+        "b/\u{2126}.java",
+        "b/\u{2126}/c/C.java",
+    ];
+    shown(&unsure, &with_both, 3)?;
+    if unsure.unsure_count != 3 {
+        return Err(format!("{} of 3 gaps last", unsure.unsure_count));
+    }
+    if unsure
+        .unlisted
+        .iter()
+        .any(|gap| gap.why != UnlistedReason::UnsureSpelling)
+    {
+        return Err(format!("another gap: {:?}", unsure.unlisted));
     }
     Ok(())
 }
@@ -1514,9 +1588,9 @@ mod tests {
                 &self,
                 root: &FileUri,
                 mode: ListMode,
-                case: NameCase,
+                names: NameRules,
             ) -> Result<Listing, SourceTreeError> {
-                self.0.list_matching(root, mode, case).await
+                self.0.list_matching(root, mode, names).await
             }
         };
         // `list`, for one whose `list_matching` is its own.
@@ -1526,7 +1600,7 @@ mod tests {
                 root: &FileUri,
                 mode: ListMode,
             ) -> Result<Listing, SourceTreeError> {
-                self.list_matching(root, mode, NameCase::Exact).await
+                self.list_matching(root, mode, NameRules::BYTES).await
             }
         };
         (read) => {
@@ -1588,12 +1662,12 @@ mod tests {
         delegate!(stat);
         delegate!(watch);
         delegate!(exact);
-        async fn list_matching(&self, root: &FileUri, mode: ListMode, case: NameCase)
+        async fn list_matching(&self, root: &FileUri, mode: ListMode, names: NameRules)
             -> Result<Listing, SourceTreeError> {
-            let mut listing = self.0.list_matching(root, mode, case).await?;
+            let mut listing = self.0.list_matching(root, mode, names).await?;
             for skip in core::mem::take(&mut listing.skipped) {
                 let Ok(sub) = root.join(&skip.path) else { continue };
-                if let Ok(inner) = self.0.list_matching(&sub, mode, case).await {
+                if let Ok(inner) = self.0.list_matching(&sub, mode, names).await {
                     for mut file in inner.files {
                         if let Ok(path) = skip.path.join(&file.path) {
                             file.path = path;
@@ -1613,11 +1687,12 @@ mod tests {
         delegate!(stat);
         delegate!(watch);
         delegate!(exact);
-        async fn list_matching(&self, root: &FileUri, mode: ListMode, case: NameCase)
+        async fn list_matching(&self, root: &FileUri, mode: ListMode, names: NameRules)
             -> Result<Listing, SourceTreeError> {
-            let mut listing = self.0.list_matching(root, mode, case).await?;
+            let mut listing = self.0.list_matching(root, mode, names).await?;
             listing.unlisted.clear();
             listing.unlisted_count = 0;
+            listing.unsure_count = 0;
             Ok(listing)
         }
     });
@@ -1628,9 +1703,9 @@ mod tests {
         delegate!(stat);
         delegate!(watch);
         delegate!(exact);
-        async fn list_matching(&self, root: &FileUri, mode: ListMode, case: NameCase)
+        async fn list_matching(&self, root: &FileUri, mode: ListMode, names: NameRules)
             -> Result<Listing, SourceTreeError> {
-            let mut listing = self.0.list_matching(root, mode, case).await?;
+            let mut listing = self.0.list_matching(root, mode, names).await?;
             listing.linked_ignores.clear();
             Ok(listing)
         }
@@ -1642,9 +1717,21 @@ mod tests {
         delegate!(stat);
         delegate!(watch);
         delegate!(exact);
-        async fn list_matching(&self, root: &FileUri, mode: ListMode, _: NameCase)
+        async fn list_matching(&self, root: &FileUri, mode: ListMode, names: NameRules)
             -> Result<Listing, SourceTreeError> {
-            self.0.list_matching(root, mode, NameCase::Exact).await
+            self.0.list_matching(root, mode, NameRules { case: NameCase::Exact, ..names }).await
+        }
+    });
+
+    // Compares the disk's spelling whatever is asked, without saying so.
+    broken!(NeverComposes {
+        delegate!(read);
+        delegate!(stat);
+        delegate!(watch);
+        delegate!(exact);
+        async fn list_matching(&self, root: &FileUri, mode: ListMode, names: NameRules)
+            -> Result<Listing, SourceTreeError> {
+            self.0.list_matching(root, mode, names.case.into()).await
         }
     });
 
@@ -1654,9 +1741,9 @@ mod tests {
         delegate!(stat);
         delegate!(watch);
         delegate!(exact);
-        async fn list_matching(&self, root: &FileUri, mode: ListMode, case: NameCase)
+        async fn list_matching(&self, root: &FileUri, mode: ListMode, names: NameRules)
             -> Result<Listing, SourceTreeError> {
-            let mut listing = self.0.list_matching(root, mode, case).await?;
+            let mut listing = self.0.list_matching(root, mode, names).await?;
             listing.other.clear();
             listing.other_count = 0;
             Ok(listing)
@@ -1669,9 +1756,9 @@ mod tests {
         delegate!(stat);
         delegate!(watch);
         delegate!(exact);
-        async fn list_matching(&self, root: &FileUri, mode: ListMode, case: NameCase)
+        async fn list_matching(&self, root: &FileUri, mode: ListMode, names: NameRules)
             -> Result<Listing, SourceTreeError> {
-            let mut listing = self.0.list_matching(root, mode, case).await?;
+            let mut listing = self.0.list_matching(root, mode, names).await?;
             for file in &mut listing.other {
                 file.stat = None;
             }
@@ -1968,9 +2055,9 @@ mod tests {
             &self,
             root: &FileUri,
             mode: ListMode,
-            case: NameCase,
+            names: NameRules,
         ) -> Result<Listing, SourceTreeError> {
-            self.0.list_matching(root, mode, case).await
+            self.0.list_matching(root, mode, names).await
         }
         async fn read(
             &self,
@@ -2227,9 +2314,9 @@ mod tests {
             &self,
             root: &FileUri,
             mode: ListMode,
-            case: NameCase,
+            names: NameRules,
         ) -> Result<Listing, SourceTreeError> {
-            self.fake.list_matching(root, mode, case).await
+            self.fake.list_matching(root, mode, names).await
         }
         async fn read(
             &self,
@@ -2563,7 +2650,11 @@ mod tests {
         // then
         assert_eq!(
             failed,
-            ["reports_a_non_utf8_name", "reports_an_unreadable_directory"]
+            [
+                "honours_gitignore_by_the_composed_name",
+                "reports_a_non_utf8_name",
+                "reports_an_unreadable_directory"
+            ]
         );
     }
 
@@ -2613,6 +2704,18 @@ mod tests {
 
         // then
         assert_eq!(failed, ["honours_gitignore_without_case"]);
+    }
+
+    #[test]
+    fn should_fail_the_composed_name_case_when_the_disk_s_spelling_is_compared() {
+        // given
+        let suite_on_broken = || run::<NeverComposes>();
+
+        // when
+        let failed = suite_on_broken();
+
+        // then
+        assert_eq!(failed, ["honours_gitignore_by_the_composed_name"]);
     }
 
     #[test]

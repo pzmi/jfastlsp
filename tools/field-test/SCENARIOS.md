@@ -140,7 +140,7 @@ count a Gradle daemon. `null` means no right answer within 15 minutes.
 ## 4. On a Mac (optional)
 
 A Mac's disk takes `Foo.java` and `foo.java` for one file, and keeps an accented letter in either of two
-spellings. The first round saw jfl leave out a file with an accented name (task IDX-46, step 5 below); neither has been
+spellings. The first round saw jfl leave out a file with an accented name (step 5 below); it is fixed, and neither has been
 checked on a Mac since (tasks IDX-43 and IDX-46). One subagent, about ten minutes, in one
 new worktree made as the rules above say; all the files below go in it, in a new directory `jflmac/`, and
 leave with it. **Do not run `git config` to set anything**: every worktree shares that file.
@@ -178,12 +178,30 @@ leave with it. **Do not run `git config` to set anything**: every worktree share
        open(f"{d}/{name}.java", "w").write(f"package jflmac; class JflMac{form} {{ JflMacTarget t; }}\n")
        rule = unicodedata.normalize("NFC", "!\u00c9t\u00e9.java")
        open(f"{d}/.gitignore", "w").write(f"*.java\n{rule}\n")
+   # A Vietnamese name, in parts on the disk and composed in the rule.
+   word = "Ti\u1ebfngVi\u1ec7t"
+   os.makedirs("jflmac/viet")
+   name = unicodedata.normalize("NFD", word)
+   open(f"jflmac/viet/{name}.java", "w").write("package jflmac; class JflMacViet { JflMacTarget t; }\n")
+   open("jflmac/viet/.gitignore", "w").write(f"*.java\n!{word}.java\n")
    PY
    ```
 
-   Compare the two lists again, by directory. Then `git add -f jflmac/accentsNFC jflmac/accentsNFD` and compare once
-   more. Record for each of the two directories and each time: in both lists, only in Git's, only in jfl's, or twice
-   in jfl's. Only in Git's while `hover` on `JflMacTarget` says `complete` is the finding that matters most.
+   Compare the two lists again, by directory. Then `git add -f jflmac/accentsNFC jflmac/accentsNFD jflmac/viet`
+   and compare once more. Record for each of the three directories and each time: in both lists, only in Git's, only in
+   jfl's, or twice in jfl's. Only in Git's while `hover` on `JflMacTarget` says `complete` is the finding that matters most.
+
+   Last, a Hindi name, of which jfl does not know how Git spells it:
+
+   ```bash
+   python3 - <<'PY'
+   name = "\u0939\u093f\u0928\u094d\u0926\u0940"
+   open(f"jflmac/{name}.java", "w").write("package jflmac; class JflMacHindi { JflMacTarget t; }\n")
+   PY
+   ```
+
+   It should be in both lists, and `hover` on `JflMacTarget` should not say `complete` while it is there. Record both,
+   and what `hover` says after you delete that file.
 
 Remove the worktree with `git worktree remove --force`, as the rules say. Nothing was committed.
 

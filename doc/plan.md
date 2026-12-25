@@ -598,10 +598,12 @@ mounted filesystem is a gap of the listing (IDX-22).
 A request that names no file (`workspace/symbol`) has no file to stat. It lists nothing either: it
 rests on the rest of the evidence a complete answer needs (the cookie back, the watch up and the
 view certain, `HEAD` and the index unchanged), and asks for a full rescan only when the watch cannot
-be relied on or the last listing left gaps (LSP-10). The Git stat includes the common directory's
+be relied on or the last listing left gaps that another may not have (LSP-10; one that stays: a name of which
+Git's spelling is not known, IDX-46). The Git stat includes the common directory's
 `info/exclude`, whose patterns a listing applies, and the repository's configuration: when that moved, Git is
-asked again whether those patterns ignore case (`core.ignoreCase`, on by default on macOS), and another
-answer is a change of the view (IDX-43).
+asked again whether those patterns ignore case (`core.ignoreCase`, on by default on macOS) and, for macOS's Git, whether it
+composes names before they are compared (`core.precomposeUnicode`, likewise), and another answer is a change of the view (IDX-43,
+IDX-46). A listed path is always spelled as the disk has it.
 
 What `complete=true` covers is every change made through the view's own paths (ADR 0041).
 That the watch hears them is checked, not assumed: each directory a listing admits has to be covered
@@ -1524,6 +1526,7 @@ share a language server (§9.2), which makes the shared daemon the part to build
 | `ristretto_jimage` | =0.35.0 | Apache-2.0 OR MIT | `jfl-adapter-classfile` | `lib/modules`; needs Rust 1.99.1 (FND-10) |
 | `notify`, `ignore` | 9.0.0 (DEP-07), 0.4.35 | CC0-1.0 (its Linux backend `inotify`: ISC, and its `xxhash-rust`: BSL-1.0, per-crate exceptions), Unlicense OR MIT | `jfl-adapter-fs` | `notify` 9 asked for `notify` 8's event kinds; on macOS it caps a process's FSEvents roots (one per view) at a twelfth of the soft `RLIMIT_NOFILE`; `notify-debouncer-mini` not taken (IDX-06, 2026-11-18): its path-keyed map drops the backend's overflow event, its channel is unbounded and it carries `tempfile`; a bounded, coalescing hint queue in `jfl-application` (`hints.rs`) replaces it |
 | `memchr` | 2.8.3 | Unlicense OR MIT | `jfl-adapter-fs` | already in the lock file through `ignore`; finds the unread files that write a name (LSP-09). `grep-searcher` and `grep-regex` (`rg`'s own) not taken: they are not in the tree, and a word's bytes in a buffer already read need neither lines nor a pattern |
+| `unicode-normalization` | 0.1.26 | (MIT OR Apache-2.0) AND Unicode-3.0 | `jfl-application` | a file's name composed as macOS's Git composes it, where names are compared (IDX-46); its one dependency, `tinyvec`, was in the lock file. `icu_normalizer` not taken: at least four more crates for the same tables |
 | `mimalloc` | 0.1.52 (libmimalloc-sys 0.1.49, mimalloc v3) | MIT | `jfl-composition`, Linux only | the global allocator, `override` (tree-sitter's C allocates through it) and `no_thp`, no default features; IDX-19 measured it: a cold full index of medium 0.2–0.3 s faster for about 25 MiB more RSS (`doc/bench/README.md`). Linux only: every measurement was made there, and on macOS `override` would replace the default malloc zone untested; macOS opts in after a `macos.yml` run. It stays the allocator on Linux (the owner, 2026-12-21, on IDX-19's numbers) |
 | `rusqlite` (bundled), `fst`, `postcard`, `blake3` | 0.43.0, 0.4.7, 1.2.0, 1.8.9 | MIT, Unlicense OR MIT, MIT OR Apache-2.0, CC0-1.0 OR Apache-2.0 | `jfl-adapter-store` | tier by DEC-03 |
 | `scip` | 0.10.0 | Apache-2.0 | `jfl-oracle`, SEM-08 | pins `protobuf` =3.7.2 exactly |
@@ -1533,7 +1536,7 @@ share a language server (§9.2), which makes the shared daemon the part to build
 | `proptest-state-machine` | checked by the first task that adds it | MIT OR Apache-2.0 | tests only | state-machine tests beside the Quint models (ADR 0007, ver §6.4) |
 
 `deny.toml` therefore allows MIT, Apache-2.0, Apache-2.0 WITH LLVM-exception, 0BSD, CC0-1.0,
-Unlicense, BSD-3-Clause and Unicode-3.0 (transitive); anything else needs a recorded reason
+Unlicense, BSD-3-Clause and Unicode-3.0 (Unicode's data tables); anything else needs a recorded reason
 (fnd §7.4). jfastlsp itself is MIT only (ADR 0033). Runtime-optional JVM pieces (run, not linked
 or bundled): our own javac worker (MIT), scip-java's plugin (Apache-2.0), build-server-for-gradle
 (MIT), and jdtls (EPL-2.0, a separate process only, started by `jfl-bench`'s comparison arm, for

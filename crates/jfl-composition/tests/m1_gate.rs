@@ -841,6 +841,8 @@ use checks::{
     repository, ringer, settle, settle_lsp, verdict, visitor,
 };
 use given::{BOUND, Place, World, at, place, places, set, uri, words};
+use jfl_adapter_git::GIT_COMPOSES_NAMES;
+use jfl_application::names::nfc;
 use jfl_domain::PositionEncoding;
 use jfl_protocol::DocumentUri;
 use jfl_protocol::messages::{PositionParams, SymbolsResult};
@@ -1455,6 +1457,62 @@ fn should_answer_complete_without_it_when_a_tracked_file_is_a_link() {
     after.check("a listed file made a link", &listed);
     links.real(&open, "src/S.java", "src/S.java");
     after.check("the listed file real again", &LINKABLE);
+}
+
+#[test]
+fn should_answer_with_what_git_shows_when_names_have_their_accents_by_themselves() {
+    // given: names in parts on the disk, and a rule that shows one of them again by its composed name. What
+    // counts is what this Git shows: a Mac's composes a name before its rules see it (IDX-46), another does not.
+    const OWN: &str = "own/E\u{301}.java";
+    const LATE: &str = "de\u{301}/O\u{301}.java";
+    let files = ["src/A.java", OWN, "de\u{301}/E\u{301}.java"];
+    let world = World::new();
+    let first: [(&str, &[u8]); 2] = [
+        (BELL, BELL_TEXT.as_bytes()),
+        ("own/.gitignore", "*.java\n!\u{c9}.java\n".as_bytes()),
+    ];
+    let repo = Repo::init(&world.path("repo"), &first).unwrap();
+    let write = |path: &str, mute: bool| {
+        let class = format!("C{}", path.len());
+        repo.write(path, ringer(&class, mute).as_bytes()).unwrap();
+    };
+    for path in files {
+        write(path, false);
+    }
+    // Those of `paths` that Git shows, spelled as the disk has them.
+    let shown = |paths: &[&'static str]| -> Vec<&'static str> {
+        let list = [
+            "ls-files",
+            "-z",
+            "-co",
+            "--exclude-standard",
+            "--",
+            "*.java",
+        ];
+        let printed = repo.git(&list).unwrap();
+        let git: BTreeSet<_> = printed.split('\0').map(|path| nfc(path.trim())).collect();
+        let paths = paths.iter().copied();
+        paths.filter(|path| git.contains(&nfc(path))).collect()
+    };
+    let mut protocol = world.protocol("forms");
+    let mut after = RightAfter::new("forms", repo.root(), &mut protocol);
+
+    // when
+    let at_first = shown(&files);
+    after.check("the open", &at_first);
+
+    // then
+    assert_eq!(at_first.contains(&OWN), GIT_COMPOSES_NAMES);
+
+    // and: each file once when the index has it, composed or not, and after a change of it
+    repo.git(&["add", "--all", "--force"]).unwrap();
+    after.check("staged", &files);
+    write(LATE, false);
+    after.check("a new one", &[files[0], files[1], files[2], LATE]);
+    write(files[2], true);
+    after.check("an edit", &[files[0], files[1], LATE]);
+    std::fs::remove_file(repo.root().join(LATE)).unwrap();
+    after.check("one gone", &[files[0], files[1]]);
 }
 
 #[test]

@@ -3,6 +3,7 @@
 //!
 //! - [`languages`] (IDX-17): the language registry: which language a file is, by name, and the
 //!   other JVM languages counted beside the indexed ones (IDX-16).
+//! - [`names`] (IDX-43, IDX-46): how Git compares the names of files, and Unicode's two spellings of one.
 //! - [`source_tree`] (IDX-06): the `SourceTree` port, its value types and the exclusion rules of
 //!   plan §4.2 that every implementation applies.
 //! - [`hints`] (IDX-06): the bounded, coalescing queue a watch delivers its hints through.
@@ -36,6 +37,7 @@ pub mod diagnostics;
 pub mod hints;
 mod kotlin_comments;
 pub mod languages;
+pub mod names;
 pub mod other_names;
 pub mod queries;
 pub mod repo_probe;
@@ -55,6 +57,7 @@ pub use blocking::{BlockingPool, Interrupted};
 pub use clock::WallClock;
 pub use hints::{DEFAULT_HINT_CAPACITY, HintQueue, HintSink, hint_queue};
 pub use languages::{INDEXED_LANGUAGES, IndexedLanguage, Reading, indexed_language};
+pub use names::{NameForm, NameRules};
 pub use other_names::{Mention, NamedTarget, OtherNames, TypeNames};
 pub use queries::{
     ClockDeadline, CountsReason, Deadline, DocumentSymbol, DocumentSymbols, FileText, Hover,
