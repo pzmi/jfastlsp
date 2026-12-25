@@ -184,7 +184,8 @@ Every navigation query returns one envelope (ADR 0014):
   "exact":    [ { "uri": "...", "range": [41, 17, 41, 23] } ],
   "possible": [ { "uri": "...", "range": [ … ], "why": "receiver type unknown (var in lambda)" } ],
   "complete": false,
-  "incomplete_because": ["module :payments not indexed", "generated sources missing in :api"],
+  "incomplete_because": ["module :payments not indexed", "deadline"],
+  "not_covered": ["generated code is not searched (12 files use annotation processors): none found does not mean unused"],
   "freshness": { "synced_at": "…", "pending_events": 0 }
 }
 ```
@@ -200,9 +201,17 @@ Every navigation query returns one envelope (ADR 0014):
   strings, each with the reason it could not be proved. A method reference (`Foo::bar`) matches
   by name whatever the arity.
 - **`complete`**: `true` only when every module that can see the target's module is indexed and
-  fresh at the pinned generation (§4.5). Then `exact ∪ possible` contains every reference. Before
+  fresh at the pinned generation (§4.5). Then `exact ∪ possible` contains every reference in the view's
+  files. Before
   the project model exists (M3), "module" means the whole worktree's source set, and `complete`
-  requires every source file under it indexed and fresh and no generated-source root missing.
+  requires every source file under it indexed and fresh.
+  **Code a build generates is outside it** (ADR 0043). When a file of the view uses an annotation
+  processor jfl knows (`processors::PROCESSOR_PACKAGES`) whose code goes beyond that file, references and
+  implementations say so beside the answer, in `not_covered`, left out when there is nothing to say. `complete`
+  stays `false` for a target that such code may use while no file shows it: one whose file uses a processor, a
+  member of a type that such a file names or of its supertypes, a method called through one of those, one that
+  Lombok calls with neither name nor type written, a type such code may extend. What is not shown to be
+  harmless counts. The rules, and what they leave as a premise, are IDX-52's card (`doc/tasks.md`).
   **Other JVM languages are sources too** (IDX-16): the listing classifies files by name through
   one allowlist (`jfl_application::source_tree::OTHER_JVM_EXTENSIONS`: Kotlin, Groovy, Scala,
   Clojure, Xtend, JSP and tag files, AspectJ, BeanShell, GSP, jte; each with its reason) and
@@ -1082,7 +1091,9 @@ Enforced by `#![no_std]` and the `nostd` stage on the pure crates, per-crate cli
 - **A minor never adds a member that `complete` covers** (hits, or anything that changes what
   `complete=true` asserts): a reader of an older minor drops unknown members and would pass
   `complete=true` on over a union it no longer holds, which would be wrong for it (ADR 0014).
-  Such a change is a new major (IDX-03 review; pinned by `jfl-protocol`'s
+  Such a change is a new major, unless the daemon withholds `complete` from such a reader:
+  `not_covered` (1.7) is sent to an older proxy as a reason, with `complete: false` (IDX-52).
+  (IDX-03 review; pinned by `jfl-protocol`'s
   `tests/compat.rs::should_keep_the_members_complete_covers_when_a_minor_is_made`).
 - Frozen across majors, so any proxy can refuse and stop any daemon: `jfl/handshake` with its
   `protocol` member, the version-mismatch error (-32010) and its `data`, and `jfl/stop` (params

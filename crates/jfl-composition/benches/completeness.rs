@@ -96,6 +96,8 @@ struct Share {
     refused: usize,
     complete: usize,
     only_others: usize,
+    /// Complete, with generated code said not to be covered (ADR 0043); not counted for hover.
+    beside: Option<usize>,
     reasons: BTreeMap<String, usize>,
 }
 
@@ -128,11 +130,17 @@ impl Share {
     fn envelope(&mut self, envelope: &Envelope) {
         let reasons: Vec<&IncompleteReason> = envelope.incomplete_because().iter().collect();
         self.add(envelope.complete(), &reasons);
+        let beside = envelope.complete() && !envelope.not_covered().is_empty();
+        let before = self.beside.unwrap_or_default();
+        self.beside = Some(before.saturating_add(usize::from(beside)));
     }
 
     fn line(&self, label: &str) -> String {
+        let beside = self.beside.map_or_else(String::new, |n| {
+            format!(", {n} of them with generated code beside")
+        });
         format!(
-            "complete, {label}: {} of {} ({:.1} %); only other languages' files withhold {} ({:.1} %); {} refused; reasons {:?}",
+            "complete, {label}: {} of {} ({:.1} %){beside}; only other languages' files withhold {} ({:.1} %); {} refused; reasons {:?}",
             self.complete,
             self.asked,
             percent(self.complete, self.asked),

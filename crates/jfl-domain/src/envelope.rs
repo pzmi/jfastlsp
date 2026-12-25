@@ -4,7 +4,7 @@
 //! `possible` hits (a sound superset of the rest, each with its [`Why`]), and a completeness
 //! statement. **`complete=true` is never wrong**: it means every module that can see the target's
 //! module is indexed and fresh at the pinned generation, so `exact ∪ possible` holds every
-//! reference.
+//! reference in the view's files.
 //!
 //! The type makes the promise structural:
 //!
@@ -20,6 +20,9 @@
 //!   when the view pinned another generation or changes are pending (`pending_events > 0`).
 //! - A module not yet listed has no [`ModuleIndex`]; an empty one is [`ModuleIndex::empty`], so
 //!   "not listed" never passes for "empty".
+//!
+//! What `complete` does not cover (code a build generates, ADR 0043) is said beside it
+//! ([`NotCovered`]), never as a reason.
 //!
 //! Ordering (the card's rule, plan §2.1): `exact` and `possible` are each sorted by URI then
 //! range, duplicates removed, and a location in `exact` is removed from `possible` (evidence
@@ -428,8 +431,10 @@ pub enum IncompleteReason {
     /// called implicitly (by a subclass's constructor, an enum constant), an annotation's
     /// `value` element.
     ImplicitUses,
-    /// Annotation processors may generate sources here (`files` files use a known one) and no
-    /// project model names their roots yet (before M3), so what they generate is not indexed.
+    /// Annotation processors may generate code that uses the target itself (its file uses a known
+    /// one, or a file that does names its type), and generated code is not indexed; `files` files of
+    /// the view use one. Where only other targets are in reach it is [`NotCovered::GeneratedCode`]
+    /// (ADR 0043).
     GeneratedSourcesUnknown {
         /// How many files use one.
         files: u32,
@@ -483,6 +488,35 @@ pub enum IncompleteReason {
         /// How many files.
         files: u32,
     },
+}
+
+/// What an answer does not cover even when it is `complete`, so it is said beside it (ADR 0043):
+/// `complete` is about the view's files. Never a reason: an answer that gives the same thing as a
+/// reason ([`IncompleteReason::GeneratedSourcesUnknown`]) does not repeat it here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum NotCovered {
+    /// Code that annotation processors write in a build, which may use the target.
+    GeneratedCode {
+        /// How many files of the view use a known processor.
+        files: u32,
+    },
+}
+
+/// For a reader about to conclude "unused, so delete it".
+///
+/// Pinned by: `envelope::tests::should_warn_against_calling_the_target_unused_when_generated_code_is_not_covered`.
+impl fmt::Display for NotCovered {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::GeneratedCode { files } => write!(
+                f,
+                "generated code is not searched ({} {} annotation processors): none found does \
+                 not mean unused",
+                Counted(*files, "file"),
+                if *files == 1 { "uses" } else { "use" }
+            ),
+        }
+    }
 }
 
 /// What a view can still catch up with, which its reasons do not say
@@ -1073,6 +1107,7 @@ pub struct Envelope {
     by_layout: Vec<Location>,
     possible: Vec<PossibleHit>,
     completeness: Completeness,
+    not_covered: Vec<NotCovered>,
     freshness: Freshness,
     position_encoding: PositionEncoding,
 }
@@ -1140,9 +1175,21 @@ impl Envelope {
             by_layout,
             possible,
             completeness,
+            not_covered: Vec::new(),
             freshness,
             position_encoding,
         }
+    }
+
+    /// The envelope, saying that it does not cover `what`; its completeness is unchanged.
+    ///
+    /// Pinned by: `envelope::tests::should_stay_complete_when_what_it_does_not_cover_is_said`.
+    #[must_use]
+    pub fn not_covering(mut self, what: impl IntoIterator<Item = NotCovered>) -> Self {
+        self.not_covered.extend(what);
+        self.not_covered.sort_unstable();
+        self.not_covered.dedup();
+        self
     }
 
     /// The envelope with every URI at or below `from` (the view's worktree, every hit) spelled
@@ -1202,6 +1249,7 @@ impl Envelope {
             by_layout,
             possible,
             completeness: self.completeness.clone(),
+            not_covered: self.not_covered.clone(),
             freshness: self.freshness,
             position_encoding: self.position_encoding,
         })
@@ -1255,6 +1303,12 @@ impl Envelope {
         self.completeness.reasons()
     }
 
+    /// What the answer does not cover, whether `complete` or not ([`NotCovered`]); usually empty.
+    #[must_use]
+    pub fn not_covered(&self) -> &[NotCovered] {
+        &self.not_covered
+    }
+
     /// How current the view was.
     #[must_use]
     pub const fn freshness(&self) -> Freshness {
@@ -1288,6 +1342,61 @@ mod tests {
 
     fn module(name: &str) -> ModuleName {
         ModuleName::new(name).unwrap()
+    }
+
+    #[test]
+    fn should_warn_against_calling_the_target_unused_when_generated_code_is_not_covered() {
+        // given
+        let what = [1, 12].map(|files| NotCovered::GeneratedCode { files });
+        // when
+        let said = what.map(|w| w.to_string());
+        // then
+        assert_eq!(
+            said,
+            [
+                "generated code is not searched (1 file uses annotation processors): none found \
+                 does not mean unused",
+                "generated code is not searched (12 files use annotation processors): none found \
+                 does not mean unused",
+            ]
+        );
+    }
+
+    #[test]
+    fn should_stay_complete_when_what_it_does_not_cover_is_said() {
+        // given
+        let index = IndexState::new(Generation(1), vec![state(":", 1, 5, 5, 0, 0)]).unwrap();
+        let root = FileUri::from_path("/w").unwrap();
+        let built = Envelope::new(EnvelopeParts {
+            view: View {
+                worktree: root.clone(),
+                head: None,
+                generation: Generation(1),
+            },
+            target: None,
+            by_layout: Vec::new(),
+            exact: vec![],
+            possible: vec![],
+            completeness: completeness(&[ModuleName::worktree()], &index),
+            freshness: Freshness {
+                synced_at: None,
+                pending_events: 0,
+            },
+            position_encoding: PositionEncoding::Utf16,
+        });
+        let what = NotCovered::GeneratedCode { files: 2 };
+        // when: said twice, and the answer then respelled
+        let said = built.clone().not_covering([what, what]);
+        let respelled = said
+            .respelled(&root, &FileUri::from_path("/x").unwrap())
+            .unwrap();
+        // then
+        assert_eq!(built.not_covered(), []);
+        for envelope in [said, respelled] {
+            assert!(envelope.complete());
+            assert_eq!(envelope.incomplete_because(), []);
+            assert_eq!(envelope.not_covered(), [what]);
+        }
     }
 
     fn state(

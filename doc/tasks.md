@@ -138,8 +138,12 @@ CLI carrier), **SEM-07** (M4),
 | IDX-51 | Many hits on one long line of non-ASCII text (after M1; IDX-34's review) | IDX-34 | standard | S |  | any |
 | IDX-56 | Views are indexed while questions keep coming, the one asked about first (the first field test, 2026-12-23) | LSP-06 | deep | S |  | any |
 | IDX-60 | Files another process only reads send the watch no event (BENCH-09) | DEP-07 | standard | S |  | any |
+| IDX-52 | Generated code is said beside the answer, and withholds `complete` only where it may use the target (ADR 0043) | IDX-34, LSP-06 | deep | M |  | any |
 | IDX-53 | A method a type below lends to another supertype (IDX-52's review) | IDX-11, LSP-03 | deep | M |  | any |
 | IDX-55 | The same, lent by a class of another JVM language: every file that names the type counts (IDX-53) | IDX-34, IDX-53 | deep | S |  | any |
+| IDX-58 | **A wrong `complete`, before any new feature:** a view that itself declares a type Lombok's code names (IDX-52) | IDX-52 | deep | S |  | any |
+| IDX-62 | One word in a Groovy comment costs a whole codebase its methods (IDX-55, measured for IDX-52) | IDX-52, LSP-06 | deep | M |  | any |
+| IDX-61 | A narrower guard for `javax.inject` and for benchmarks (IDX-52) | IDX-52 | deep | S |  | any |
 | IDX-54 | A narrower rule for it: only a file that may extend the type counts (IDX-55) | IDX-55 | deep | M |  | any |
 | IDX-57 | Implementations past the deadline in a file of many types (after M1; IDX-53) | IDX-53 | deep | S |  | any |
 | IDX-48 | Narrower rules for AspectJ files and for constructors beside Groovy (after M1; IDX-34's plan) | IDX-34 | deep | M |  | any |
@@ -2877,7 +2881,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   method is overridden only by a same-signature method of a proper subtype on the same branch of
   the walk (JLS 8.4.8.1); same-signature methods from two branches both stay, so the call is not
   exact (javac chooses by JLS 15.12.2.5, which the summary cannot prove; the third review). A file that uses
-  Lombok counts as having members outside the index (`resolve::generates_members`). The round-1
+  Lombok counts as having members outside the index (`processors::generates_members`). The round-1
   inheritance rules stand. One scoping order everywhere, the JLS one (the second review's N4 and
   N5): three slice-1 goldens that pinned a candidate javac does not bind were corrected
   (`def.probe2.inherited-member-type-over-own-name` now lists `SelfBase.Self`;
@@ -2997,7 +3001,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   pending change) and is withdrawn with a reason for: an unresolved target; `ImplicitUses` (a
   method or record component whose type's hierarchy leaves the index or has `Object`'s name, a
   parameterless or enum constructor, an annotation's `value`); `GeneratedSourcesUnknown` (a file
-  uses a known annotation processor, `resolve::PROCESSOR_PACKAGES`); `TargetDeclaredTwice` (the
+  uses a known annotation processor, `processors::PROCESSOR_PACKAGES`); `TargetDeclaredTwice` (the
   top-level type's qualified name declared twice: source sets not told apart; `exact` demoted);
   deadline, `ModuleStale`, `ResultsCapped` (20,000) and `PossibleLeftOut` (`exact_only`); and,
   for references and definitions alike, `SyntaxErrors` when a file of the view had a syntax error
@@ -3027,9 +3031,10 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   component or its accessor (record patterns, JLS 14.30.2) now say `ImplicitUses`; a syntax error
   in the view withdraws `complete` (above). These implicit uses have no positioned tree, so no
   oracle sees them: `references::implicit`'s documentation names the component test of each rule.
-- **Decided (orchestrator, 2026-11-24):** `resolve::PROCESSOR_PACKAGES` stays as built,
+- **Decided (orchestrator, 2026-11-24):** `processors::PROCESSOR_PACKAGES` stays as built,
   `jakarta.persistence` and `javax.inject` included: conservative and honest until PROJ knows the
-  processor path (every medium answer is then incomplete).
+  processor path (every medium answer is then incomplete). *Replaced by IDX-52 (ADR 0043, the owner,
+  2026-12-23): a processor withholds `complete` for the targets it may use, not for the view.*
 - **Decided (IDX-11, 2026-11-24):** the IDX-08 limit (`decode_declarations` trusts the head's
   name list) is accounted for, not resolved: references read each summary's own sites, and at the
   small and medium tier the generation holds whole summaries (`SummaryStore::get`); the large
@@ -3043,10 +3048,8 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Left after IDX-11:**
   - the large tier (DEC-03): reference sites from the store through the name postings (plan
     §5.5), with the name list checked or not used;
-  - the known-processor list is a heuristic towards `complete=false`; PROJ's processor path and
-    generated roots replace it (on medium every answer is incomplete for `jakarta.persistence` and
-    `javax.inject` imports: a decision for the owner whether those stay on the list; put to the owner at the M1
-    checkpoint with the processors it does not know, `doc/eval/m1.md`);
+  - the known-processor list: decided by the owner at the M1 checkpoint (ADR 0043) and built by
+    IDX-52;
   - a bytecode oracle for implicit uses: compile the fixtures, read each class file's
     `invokespecial`, `invokevirtual` and `invokeinterface` targets, and require each call in
     `exact ∪ possible` of its target or the answer incomplete with a reason covering it (implicit
@@ -5171,6 +5174,133 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [ ] no position changes: the property of the sweep holds, and every golden
 - **Impact:** hostile and generated files; nothing measurable on the bench corpus.
 
+#### IDX-52: Generated code is said beside the answer, and withholds `complete` only where it may use the target
+- **Depends on:** IDX-34, LSP-06. **Model:** deep. **Size:** M. **Parallel with:** any that leaves the queries' completeness and the envelope alone.
+- **Cites:** plan §2.1, §2.2, §6.6; ADR 0014, ADR 0043; IDX-11.
+- **Why:** one file that imports from a known annotation processor made every references and implementations answer of the view incomplete. The owner decided
+  that `complete` covers the view's files (ADR 0043). What generated code may do is said beside the answer, and must not read as "unused, so delete it".
+- **The statement** (`not_covered`, a new optional member of the envelope and of hover's counts, protocol 1.7): `generated code is not searched (N files use annotation
+  processors): none found does not mean unused`. It is on every references and implementations answer of a view with such a file, whether complete or not, unless the
+  answer already gives generated code as a reason, or generated code cannot reach the target (below). A benchmark's harness is no such file: its code uses only what that file declares, so it is
+  counted for the guard and says nothing beside another file's target.
+  - **An older proxy** would drop the member and still pass `complete: true` on. So the daemon gives a peer below 1.7 the statement as a reason, with `complete: false`, which is
+    what it said before. **An older daemon** sends no member and withholds `complete` itself.
+- **The guard:** whatever is not shown to be harmless counts as able to use the target. `complete` stays false, with the reason it had (`GeneratedSourcesUnknown`), when
+  1. **the target's file uses a known processor**: an import from one of its packages, an annotation named qualified anywhere in it, any annotation in a file of the processor's own package, or an
+     annotation type of the project that itself carries one of these, through however many such types (a `@Service` that is a `@Singleton`; by simple name, and not every annotation type of a file with a
+     processor, which would take 3,228 files of spring-framework instead of 5). The file is the wide reading of "the target or a type around it is annotated",
+     and needs nothing new. **So does a type below one with an annotation that may be `@Inherited`**, by name and however far, itself included: Micronaut writes a definition for a class
+     below a composed one, JMH a harness for each class below an abstract benchmark. Every annotation on the list passes itself on but those of five packages that were read (`processors::PASS_ON_NONE`), and an annotation of the project's own when it is
+     `@Inherited` or carries one that may be passed on. **It holds for a private member too**: Lombok writes no file of its own, it rewrites this one. **Lombok is not narrowed** to fields, constructors and annotated methods, though most of what it writes uses only those: the `equals`, `hashCode` and `toString` it
+     writes call a getter written by hand (unless `doNotUseGetters`), and `@Builder.ObtainVia(method = "…")` names a method in a string, which a summary does not hold. So an
+     ordinary method of such a class can have a hidden use, and no rule on what a summary holds tells which;
+  2. **the target is a member of a type such a file names**, or of a supertype of one by name, however far up: a constructor
+     parameter's type, a mapper's bean, `Vehicle.getWheels` when a mapper names `Car`. **The types nested in one of these are reached too:** `@SuperBuilder` extends the
+     superclass's `BaseBuilder` and calls its members, though the file names the superclass alone (compiled and read back). MapStruct goes on from a bean to every type the bean's file names (its members' types, the type arguments
+     of its supertype, a type parameter's bound), since it maps a bean inside a bean with no word of it in the source; Room does so too, for a row's own type (run); so does Immutables, whose builders call an attribute's own builder (from its documentation, not run). For every processor that would guard 99 of 400 methods of spring-framework instead of 31 (before rule 3), for code that Jakarta Persistence and
+     `javax.inject` do not generate;
+  3. the target is **a method called through one of those**: a supertype of its type, or of any type below its type, declares a method of its name, and 1 or 2 holds for that supertype. The second is a
+     type below that lends the method (IDX-53's shape). By name: a type below that declares the method again counts all the same;
+  4. **code put into a file calls it with neither its name nor its type written there**: `@Cleanup var r = open()` closes whatever `open` returns, and `@Cleanup("free")` calls `free()`, so while a
+     file uses it every method that can be called with no argument counts; `@Locked.Read("rw")` calls `lock()` on whatever the field's `readLock()` returns, so it counts the same; `@CustomLog` calls the
+     static method that `lombok.config` names, so every static method and every type does. `processors::LOMBOK_FEATURES` lists every public type of **Lombok 1.18.38** (compared with its published jar on
+     2026-12-24; `ConfigurationKeys`, which no source uses, is left out and so counts as anything) with what its code may call; one that is not on it may call anything;
+  5. the target is a constant of **an enum that a benchmark names**: a `@Param` with no value runs each;
+  6. for implementations, **the target or a type found below it is in a file that uses one, or 2 holds for it**: a processor may write a subclass (a mapper's, `@AutoFactory(implementing = X.class)`).
+     **So does a method that Lombok may write into a class above a found type,** which the found type then has as its own (`class Q extends P implements Shape {}`, `@Getter` on `P`'s field): an accessor named for one
+     of that class's fields, with any prefix that a setting gives it and in any case (a field whose name is not all ASCII counts for every method), `equals`, `hashCode` and `toString`; any method where the class's file uses `@Delegate` or a builder; and **a supertype above a found type that no file of the view declares**, whatever its
+     name and however it is reached (`extends P.PBuilder`, `extends PImpl`), unless it is proved to come from the JDK. Such programs were compiled and run. A `final` type, an enum, a record and a `final`, `static` or `private` method have neither the reason nor the statement; a private nested type only has the reason, for its own file.
+- **A Kotlin, Groovy or other JVM language's file** counts by its words: it uses a processor when it writes every segment of its package's name, or the name of an annotation type that carries
+  one. A build script does not: it names a processor as a dependency. Of a Kotlin file only the words outside its comments count (`kotlin_comments.rs`: its lexer's rules, and where the text leaves a doubt every word counts); strings,
+  templates, infix calls and quoted names all do. **What lies behind a type such a file declares** is in no table, so when generated code comes to a name, each of these files that may declare a type of it
+  is followed: to every name in its headers (IDX-54's bit), and for a processor that goes on from bean to bean to every word. A file declares a name where it stands behind `class` or a word like it, or is the file's own (a
+  Groovy script's class); of a language without a list, and of a Groovy file with a `\u`, every word is taken for one. **A `typealias`** is a processor's annotation too when a Kotlin file with that word uses one: each name the file declares counts in the other files, and so on. **A name with a character that is no ASCII letter, digit or `_`**
+  (`Höhe`, `A$B`) is in such a file only in parts, so a file that holds every part, and a character of the kind between them, may name or declare it: generated code that comes to one goes on into each of these files, and each of them
+  comes to such a Java type. (Followed without looking for the parts, junit-framework's two test classes named `$` took 6 points of `references_complete`.) The words cannot tell a package from two unrelated words: a Kotlin file that imports from `jakarta` and declares a `data class` counts for `jakarta.data`.
+- **Not guarded, since the source shows a use anyway:** a type that such a file names. The file itself is a hit.
+- **Not touched by generated code:** a private member whose file uses no processor (JLS 6.6.1: a generated file cannot use it, and Lombok writes only into files that use it). It has neither the reason nor the statement.
+- **An annotation type that a Kotlin or Groovy file declares** carries a processor's annotation as one in Java does, and carriers of every language and aliases are followed together to the end: Java's `@k.Svc @interface Two`, used by `@Two class Life`. So with `Inherited` under another name: `typealias Inh = java.lang.annotation.Inherited` in one file, `@Inh annotation class Svc` in another.
+- **A method whose class extends a type that generated code may declare** needs no rule here: `class Q extends P.PBuilder<P, Q>` overrides `self()`, which only the generated `P$PBuilder.area` calls (Lombok 1.18.38, compiled and run), and the
+  answer is not `complete`, because a type above that no table has gives `ImplicitUses`.
+- **Premises that can give a wrong `complete`, some with no statement beside it.** ADR 0043 names two, a generator that jfl does not know and a processor's own configuration, which jfl does not read ("Left" below); the others are this card's:
+  - **a library's annotation type that carries a processor's**, and a library's annotated class above one of the view's. The source shows neither, so if nothing else in the view uses a processor **no statement appears** (H7 of the third review; jfl was asked, nothing was run);
+  - a processor that treats an annotation of `PASS_ON_NONE` as inherited though it is not marked so. Micronaut 4.7.0 (`jakarta.inject`) and hibernate-jpamodelgen 5.6.15 (`javax.persistence`) do not, run with javac; Hibernate with `jakarta.persistence` did not run, and no other processor was tried;
+  - a target named only in an annotation's string (`expression = "java(…)"`), a generator jfl does not know or that reads no Java (protobuf, ANTLR, OpenAPI, jOOQ), code Git ignores.
+- **The list.** A package now costs the targets it reaches, not the view, so it grows where the generated code calls what the source declares:
+  - `org.openjdk.jmh.annotations` and `org.openjdk.jcstress.annotations`: the harness calls the annotated methods, and nothing in the source does: the trap exactly. Their code uses only what the
+    annotated file declares, so rule 2 is off for them; a benchmark names half the product.
+  - `org.jboss.logging.annotations`, `jakarta.data`, `androidx.room`, `org.seasar.doma`: each writes the implementation of an annotated interface.
+  - Not added: processors that write only metadata (Spring's configuration processor, Log4j's plugins, picocli). No generated Java uses anything.
+- **Files no resolver reads** keep withholding `complete` from every answer: what they import is not known. That is a fact of its own now, apart from "uses a processor".
+- **Freshness:** both facts are per file in the generation's name tables, made again for the files an update reads; the set of named types is made from those tables on the first question that needs it, and
+  dropped by the update. No view, generation or freshness rule changes, so no model does.
+- **Reuse considered:** the facts and the tables of IDX-11 and IDX-17; `ReferenceSummary::reasons`' way onto the wire (LSP-11).
+- **As built (2026-12-23):** `queries/generators.rs` (the guard, the statement), `FileFacts::generator` (none, own, named, beans, unknown), `unwritten` and `composed`, `NotCovered` in the domain, `not_covered` on the wire
+  (protocol 1.7). The hover text gives the statement a line of its own under the counts: after a `;` it would read as one more reason.
+- **Calls on inherited members,** looked at for each feature that generates calls (Lombok 1.18.38, each compiled and read with `javap`): `@Delegate`, by a field's type or by `types`, calls what the type
+  inherits from a class or an interface the file does not name. That was guarded, since every supertype of a named type is reached, and through a Kotlin class between them too. Constructors and builders
+  call the superclass's, which the file names; the superclass's builder was a hole, closed (rule 2). `@Locked` was one too (rule 4). `@Synchronized` and `@Locked` refuse a field of a superclass.
+- **No name is the JDK's by its look** (IDX-53's review found that premise). An annotation of the project's in a package named `java.…` is followed like any other. `@Target` and the four beside it are
+  the JDK's only where `java.lang.annotation` is imported; under a processor's on-demand import alone they count as the processor's.
+- **One place for a processor's facts:** `jfl-lang-java`'s `processors` module holds the packages, and for each annotation of Lombok's what its code may call. A card that works out the members
+  Lombok adds has that table to extend.
+- **Accept:**
+  - [x] a target generated code may use is never `complete`, each rule in turn, and no other loses it: `tests/definitions/generated.rs`; thirteen faults planted by hand, each fails a named test
+  - [x] the statement follows the pinned generation when a file starts or stops using a processor, and when a type's supertype goes: `should_follow_the_pinned_generation_when_a_file_starts_or_stops_using_a_processor`
+  - [x] goldens for the member on references and hover, and a proxy of 1.6 is never sent `complete: true` without the statement: `tests/compat.rs`, `tests/daemon.rs::should_say_generated_code_is_not_covered_or_withhold_complete_when_the_proxy_is_older`
+  - [x] hover and the plugin's skill say it, the skill in the words hover uses: `tests/plugin.rs`
+  - [x] the share of `complete` before and after on small and medium, and what medium gives without its AspectJ files, large as it is and without its Groovy (`doc/bench/README.md`)
+  - [x] the change fuzzer finds no wrong `complete`, in both modes; the gating metrics' instructions, before and after
+  - [x] the independent review's holes, each a named test in `tests/definitions/generated.rs` and `processors::tests`: Lombok's `@Cleanup` and `@CustomLog`, a private field of a `@Getter` class, type
+    arguments and bounds, a harness's enums, a type below that lends the method, a type named for a factory, the project's own composed annotations, a processor in another language's file
+  - [x] a file of another language, each way it may declare the name and each way it only uses one: `tests/definitions/generated.rs::should_follow_a_file_of_another_language_when_it_may_declare_what_generated_code_names`,
+    `…::should_count_each_name_outside_the_comments_when_a_kotlin_file_uses_a_processor`; the comments: `kotlin_comments::tests`
+  - [x] a `complete` that a compiler contradicts, wrong before this card: `…::should_withhold_complete_when_only_a_benchmark_s_harness_uses_the_target`
+  - [x] the second independent review's (2026-12-24), each wrong before its fix: a method that code in a class above writes, `…::should_withhold_complete_when_generated_code_in_a_class_above_may_implement_the_method`; an annotation's
+    alias, `…::should_count_a_kotlin_file_when_it_names_a_processor_by_an_alias`; a name that is not ASCII, `…::should_follow_a_type_when_its_name_is_not_one_that_other_languages_files_hold_whole`; Room,
+    `…::should_reach_what_a_row_s_type_holds_when_a_dao_returns_it`
+  - [x] the third independent review's (2026-12-24, H1 to H6), each wrong before its fix, all in `tests/definitions/generated.rs`, each with faults planted by hand: `…::should_withhold_complete_when_a_type_above_uses_a_processor` and its limit
+    `…::should_say_generated_code_beside_when_a_type_above_passes_no_annotation_on`; `…::should_withhold_complete_when_a_class_above_is_none_the_view_declares`; `…::should_withhold_complete_when_an_accessor_s_field_is_not_ascii`;
+    `…::should_see_an_annotation_when_its_qualified_name_has_blanks_or_comments_in_it`; `…::should_follow_a_kotlin_type_when_its_name_has_no_ascii_letter`; `…::should_count_an_annotation_when_a_file_of_another_language_declares_it`
+  - [x] the fourth independent review's (2026-12-25): a Kotlin alias of `Inherited` in another file, `…::should_withhold_complete_when_a_kotlin_alias_of_inherited_passes_an_annotation_on`; a method that only a generated class above
+    calls is not `complete`, with no rule for it, `…::should_not_be_complete_when_only_a_generated_class_above_calls_the_method`; and the tests' helper tells an answer that generated code alone withholds from one that is incomplete anyway
+  - [x] a new `NotCovered` does not compile until `crates/jfl-composition/src/daemon/lsp/losses.rs` says what a client of `jfl lsp` sees of it
+  - [x] the share of `complete` on small, the gating metrics' instructions and memory again (below, `doc/bench/README.md`). Before it, the review measured on medium `rss_base_peak` and `rss_base` 111.1 to 113.1 MiB and per
+    worktree 23.6 to 23.1 MiB, one run each
+- **Left:** **a known wrong `complete`**, in a view that itself declares the logging library or the lock and collection classes Lombok calls (`org.slf4j.LoggerFactory` by `@Slf4j`): IDX-58. Types that
+  `lombok.config` names for its other keys (a null annotation of the project's own), wrong in the same way; a feature of Lombok that is not listed, under
+  an on-demand import. The premises above are wrong `complete`s of the same kind where they do not hold.
+- **What it costs** (2026-12-25, `just precision small`): `references_complete` **86.35 to 85.64**, its pin moved with it; no other figure moves, `wrong_proofs` and `false_complete` stay 0. The base is PREC-04's.
+  - **The first version's rules took 0.31** (85.33 to 85.02 before PREC-04), 36 answers, listed below; 35 were right.
+  - **The third review's took 0.40,** all of it by names that are not ASCII, or in backquotes, kept whole. **49 answers of the 12,336 asked, 47 targets, all in fact right**: javac finds no use that one of them lacks, the build logic's
+    Kotlin files generate nothing, and the two benchmarks' harnesses use none of them. 13 are members of the enum `OS`, 10 of the annotations `EnabledForJreRange` and `DisabledForJreRange`. The other rules of that review cost 0.
+  - **Together 84 of the 85 withdrawn answers were right.** IDX-61 names what gives most of them back.
+  - **A rule taken out again** (the fourth review): a method whose class extends a type that generated code may declare had the reason for that too, 0.67 points. It prevented no wrong `complete`: such a type is in no table, so the answer has
+    `ImplicitUses` already. For implementations the rule stays, where nothing else withholds.
+  - **Two parts of rule 3 are not needed for references either, and cost 0:** a supertype of a type below, where IDX-53's rule withholds a lent method for itself, and a method that Lombok writes into a class above, whose file already leaves the
+    members unknown. Their tests say `WithheldAnyway`. In every other test of a withheld answer here generated code is the only reason.
+  - **The plain rule for a type below an annotated one,** any processor's annotation passed on, was tried and left: of 400 on medium without AspectJ, references of types 354 for 384 and of fields 321 for 336, implementations of types
+    273 and of methods 281 for about 335; on large 359 for 390, 313 and 336. So an annotation passes itself on only where it may be `@Inherited`.
+  - **Seen by a compiler:** nothing in the view uses a benchmark's method `measure`, and before this card the answer was `complete`, with no use: JMH was not on the list. The harness that JMH's own generator (1.37) writes, as its annotation
+    processor does, calls it ten times. The constants of a Java enum that a benchmark in Kotlin has for its `@Param` were `complete` too; those the harness reaches at run time, by `Mode.valueOf` with each constant's name, and the
+    `@Param` field by reflection, so no compiler binds them.
+    A method whose one call Lombok writes behind a Kotlin and a Groovy class (`@Delegate k.Mid`, compiled and run) is the case for following such a file; the class below withholds that method's `complete` by itself too, and not a field's, which a mapper
+    reads.
+  - **And for a Kotlin file,** through kapt (the second review): `class Old : Life3()` with `javax.inject.Singleton` alone makes Micronaut 4.7 call `Life3`'s package-private `@PostConstruct` method, and Dagger 2.52 calls the method of a component's
+    dependency. Each was `complete` with no use before this card. KSP was not run.
+  - **The 36 answers the first version withdrew, of 11,696; 35 were in fact right.** Five by junit-framework's two benchmarks: `ParameterizedInvocationNameFormatterBenchmarks#numberOfParameters`, a `@Param` that the harness does set, by reflection, so **the one that was wrong**, though no compiler says so; its
+    `argumentsList` and `TestCase`; `ManagedResource.Scope`'s `GLOBAL` and `PER_CONTEXT`, by the word `Scope`. The other 31 by the words of 11 Kotlin files of its build logic, which import `javax.inject.Inject` for Gradle, whose injection generates no source:
+    ten accessors of `ConfigurationParameter.Value`; ten members of `NamespacedHierarchicalStore.StoredValue` and the types in it; three constants of `Defaults`; two of `ResourceLocksProvider.Lock`; `DEFAULT_ORDER_PROPERTY_NAME` of `ClassOrderer` and of
+    `MethodOrderer`, and `MethodOrderer.Random#RANDOM_SEED_PROPERTY_NAME`; `DefaultArgumentsAccessor#create`; `ConsoleLauncher#run`; `ExtensionContextExecutionTests.Parent#counter`. **IDX-61** narrows both.
+  - **`name_tables`** first rose 21 %: every import and annotation name was looked up by string comparisons. A mask of the packages' first six bytes, made when it is compiled, now turns most away. Pinned by:
+    `processors::tests::should_find_what_a_search_of_the_whole_list_finds_when_a_name_is_looked_up`.
+  - **The comments' lexer** (130 lines of code) agrees with Kotlin 2.0.21's on 1,200,000 generated texts, by a harness outside the repository, or says that it does not know; of the 629 Kotlin files of the bench repositories it does not know one.
+- **Random programs, a sketch** (not built): IDX-53's generator can ask the guard about `@Delegate` with no expansion written out. `LentMethods.java` would also record, for each public class of a
+  program, every public method it has and the class that declares it (`Class.getMethods`), which is what Lombok forwards. The test adds to the view alone, never to javac's program, one
+  `class User { @lombok.experimental.Delegate private p.E.N held; }`, and every method recorded for `p.E.N` must not be `complete`: superclasses, defaults and member types found by any name Java has.
+  `@SuperBuilder` and `@Locked` need shapes the generator does not write, and stay with their named tests.
+- **Impact:** `complete` in every view that uses an annotation processor; one member more on the wire.
+
 #### IDX-53: A method a type below lends to another supertype
 - **Depends on:** IDX-11, LSP-03. **Model:** deep. **Size:** M. **Parallel with:** any that leaves the references and implementations queries alone.
 - **Cites:** plan §2.1; ADR 0014; IDX-52's review.
@@ -5287,6 +5417,99 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   took 168 ms and take 1.1 ms; 1,000 beside 100 files of 600 numbers each 525 ms and 18 ms (release build, the function alone, in the sandbox). A deadline that passes there says so and keeps the list.
 - **Left:** it is blunt: a file that only uses the type counts as well. IDX-54 has narrowed it.
 - **Impact:** the completeness of references and hover for methods, beside other JVM languages.
+
+#### IDX-58: A type of the view's own that Lombok's code names
+- **Depends on:** IDX-52. **Model:** deep. **Size:** S. **Parallel with:** any that leaves `jfl-lang-java`'s `processors` and `queries/generators.rs` alone.
+- **Cites:** plan §2.1; ADR 0014, ADR 0043; IDX-52. **A wrong `complete=true`, so it goes before new features.**
+- **Why:** `@Slf4j class User {}` makes Lombok write `private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(User.class);` into `User`. No file writes `LoggerFactory` or `getLogger`. In a
+  view that declares `org.slf4j.LoggerFactory` itself (the logging library's own repository, a copy or a stub of it), references to either are therefore `complete` with no use. IDX-52's table says of the loggers
+  that they use nothing beyond what the file names, which holds only where the view does not declare the library. Read from the code, not yet run.
+- **The case, first** (in `tests/definitions/generated.rs`, seen to fail before the rule is written): `org/slf4j/LoggerFactory.java` with `public static Logger getLogger(Class<?> type)`, `org/slf4j/Logger.java`, and
+  `u/User.java` with `import lombok.extern.slf4j.Slf4j;` and `@Slf4j public class User {}`. References to `getLogger`, to `LoggerFactory` and to `Logger` must be withheld for generated code; today each is expected to come
+  back `complete`, with the statement beside it. Beside it, two that must stay `complete`: the same `LoggerFactory` in another package, and a method `getLogger` of an unrelated type.
+- **Rule:** when a file uses a feature and the view declares a type that the feature's code names, that type and its members count as reached, those of its supertypes too, as if the file had named it (IDX-52's rules 2
+  and 3). **The type itself counts as well**, which it does not for a name the file writes: there the file is a hit, here it shows none.
+- **The names, a fourth column of `processors::LOMBOK_FEATURES`,** qualified, each feature with its own. Read in the published jar of 1.18.38 (2026-12-24):
+  - the loggers: `Slf4j` `org.slf4j.Logger`, `org.slf4j.LoggerFactory`; `XSlf4j` `org.slf4j.ext.XLogger`, `org.slf4j.ext.XLoggerFactory`; `Log4j` `org.apache.log4j.Logger`; `Log4j2` `org.apache.logging.log4j.Logger`,
+    `org.apache.logging.log4j.LogManager`; `CommonsLog` `org.apache.commons.logging.Log`, `org.apache.commons.logging.LogFactory`; `JBossLog` `org.jboss.logging.Logger`; `Flogger` `com.google.common.flogger.FluentLogger`; `Log`
+    `java.util.logging.Logger`;
+  - `Singular`: `java.util` collections and `java.util.Collections`, and `com.google.common.collect`'s immutable ones; `Getter` (`lazy`): `java.util.concurrent.atomic.AtomicReference`; `Cleanup`: `java.util.Collections`;
+    `Jacksonized`: `com.fasterxml.jackson.databind.annotation.JsonDeserialize`;
+  - **not finished:** `Locked`'s lock classes, what a builder copies of Jackson's annotations, `SneakyThrows`, `NonNull`, `ToString`, `EqualsAndHashCode`, `StandardException` and the rest are to be read too, each compiled and read with `javap`. A name of
+    `java.*` is listed like any other: a view may declare it, and no name is the JDK's by its look.
+- **The hook:** a file keeps which features it uses, not their names (46 rows fit one word), in `FileFacts`; `NameResolver` gains one method that gives the qualified names of such a set, empty for a language with no
+  generator, with its case in the `name_resolver` contract suite and the fake. `queries/generators.rs` looks each up once with `Snapshot::types_qualified` when it makes the reached types. A feature that is not listed counts as anything already.
+- **Reuse considered:** `LOMBOK_FEATURES` and the reached types of IDX-52; `Snapshot::types_qualified`. A card that works out the members Lombok adds extends the same table.
+- **Accept:**
+  - [ ] the case above fails before the rule and passes after it, and one case for each feature that has names; the two beside it stay `complete`
+  - [ ] each row's names checked against what Lombok 1.18.38 writes, compiled and read back
+  - [ ] a view that declares none of these types gives the same answers as before; the share of `complete` on small unchanged, `name_tables` within 10 %
+- **Impact:** `complete` in a view that declares a library Lombok calls; none elsewhere.
+
+#### IDX-62: Words of a Groovy file that cost a whole codebase
+- **Depends on:** IDX-52, LSP-06; before IDX-61. **Model:** deep. **Size:** M. **Parallel with:** any that leaves `other_names.rs` and `languages.rs` alone.
+- **Cites:** plan §2.1; ADR 0014, ADR 0031; IDX-34, IDX-55; `doc/bench/README.md`, "When `precision` is red".
+- **Why:** a Groovy file that holds the word `as`, `asType`, `withTraits` or `ProxyGenerator` anywhere may put an interface on an object, so it withholds `complete` from **every method** it can see (IDX-55); one that holds a word of a
+  transform (`extensions`, `Lazy`, 50 more) from **every method and field** (IDX-34). One such file is enough. Small has none, and small is all that the pin holds.
+- **Measured (2026-12-24, `just bench-complete`, references of 400 methods and 400 fields; the corpora's files as `read_names` reads them):**
+
+  | | small | medium without its AspectJ files | large |
+  |:--|--:|--:|--:|
+  | methods withheld for other languages' files before IDX-55, and since | 11 → 16 (23 at IDX-55) | **20 → 400** | 400 → 400 |
+  | Groovy sources, and those with a coercion word | 4, 0 | 17, **1** | 123, 50 |
+  | those with a transform's word | 0 | 0 | 7 |
+  | build scripts below a `src/`, which count as sources; with either word | 27, 0 | 0, 0 | 35, 6 |
+  | methods and fields `complete` today | 331, 354 | **0**, 336 | 0, 0 |
+  | the same when point 1 holds | 331, 354 | **216, 348** | 0, 0 |
+  | and point 3 | the same | the same | 0, **349** |
+  | and no coercion counts at all, the most that point 2 can give | the same | the same | **127**, 349 |
+
+  - **Medium's one file** is a test resource (`spring-test/…/DefaultScriptDetectionXmlSupersedesGroovySpringContextTestsContext.groovy`), and its word is in a comment: "picked up as the default".
+  - **Large's** are all in its build tools. In 22 of the 55 files with a coercion word it stands only in a comment, an import or a string. Most real coercions are to `Set`, `String` and arrays. Of the nine files with a transform's word,
+    eight hold `extensions` (most likely Gradle's `project.extensions`) and one the word `Lazy` in a comment.
+  - The figures of points 1 to 3 are of scratch builds with a rough reading of Groovy's comments and strings: what the rules may give, not what they prove.
+- **The rules, each held to groovyc 2.5, 3, 4 and 5** by programs that run, the counterexample first:
+  1. **A word in a comment, in an import (`import a.B as C`) or in a string without an interpolation does not count.** A file with a `\u` counts wholly, as in IDX-54. Slashy and dollar-slashy strings fall on the side of doubt: where a `/`
+     may start one, the rest of the file counts. A lexer of its own, compared with Groovy's as `kotlin_comments.rs` was with Kotlin's; that one's answer for a doubt (nothing is a comment) is this one's too.
+  2. **A coercion to a type that cannot take the method lends nothing:** a primitive, an array, and a short list of JDK classes that are no interface (`String`, `File`, …), where no import, alias or type of the view gives the name another meaning.
+     `as Set` or `as Runnable` is an interface: the proxy has that interface's methods and no other, so only a target of one of those names is lent. **What a list of a JDK interface's methods is held to:** the names read from the class files of
+     JDK 8, 11, 17, 21 and 25, all together, by a test that reads the running JDK and fails for a name the list lacks; and a program for each Groovy version that shows which methods the proxy forwards. An interface of the view gives its methods and its
+     supertypes'; one that is neither counts for every method. So do `asType` with anything but a literal type, `withTraits` and `ProxyGenerator`.
+  3. **`extensions` counts only as the attribute of `@CompileStatic` or `@TypeChecked`** (or of an annotation collector that may carry one): inside an annotation's parentheses, before `=`. `project.extensions` does not. Any doubt about where a
+     parenthesis opens counts.
+  4. **A file that cannot see the target's module: left alone.** Large's Groovy files are in an included build and do not see the server's classes, but no source text proves it: a composite build substitutes modules in either direction, and only
+     Gradle's model says which classes are on whose path. That is M3's (PROJ-01). `buildSrc` and scripts outside a `src/` are told apart already.
+- **A pin on a larger codebase, proposed here:** `references of methods` and `of fields` `complete` on **medium without its AspectJ files**, 400 of each by the fixed seed, in `bench.yml`'s `precision` job, whose summary would show large's four kinds beside them
+  without a pin (large answers near its deadline, so its figure moves by a few). Medium answers none past its deadline. It costs one build of the bench and about 1.5 minutes on the 4 vCPU sandbox (large 7) here after it, and the fetch of medium, which `bench-gate`
+  makes already. Today that pin would hold 0 methods and 336 fields: IDX-62 is what makes the first worth holding, so it lands with it.
+- **Reuse considered:** `kotlin_comments.rs`' shape and its harness; IDX-54's `Header` for Groovy, which leaves comments in.
+- **Accept:**
+  - [ ] the cases of IDX-34 and IDX-55 stay as they are, and each rule has the program that breaks the rule one step narrower, run on the four versions
+  - [ ] the lexer against Groovy's own, on generated texts and on the corpora's files: no place taken for a comment or a string that is none
+  - [ ] the three tiers before and after, and the pin
+- **Impact:** a larger share of `complete` for methods beside Groovy files; none elsewhere.
+
+#### IDX-61: A narrower guard for `javax.inject` and for benchmarks
+- **Depends on:** IDX-52; after IDX-58 and IDX-62. **Model:** deep. **Size:** S. **Parallel with:** any that leaves `jfl-lang-java`'s `processors` and `queries/generators.rs` alone.
+- **Cites:** plan §2.1; ADR 0014, ADR 0043; IDX-52.
+- **Why:** 84 of the 85 answers that IDX-52 withdrew on small were right (its card), 0.71 points of `references_complete`. **What would give back the largest part, measured in a scratch copy:** with the Kotlin build logic counted for no
+  processor 85.64 becomes 86.30, of the 86.35 before (83 answers).
+  Of the first version's 36, 35 were right. 31 are lost to Kotlin build logic that imports `javax.inject.Inject`, by which Gradle injects at run time and generates no source.
+- **What limits it:** a file that names `javax.inject` alone, with no processor's name in any source, does feed a generator (Micronaut 4.7 through kapt, IDX-52's second review:
+  `…::should_count_a_kotlin_file_when_it_names_a_processor_by_an_alias` has the program). So the absence of a processor's name in the sources proves nothing.
+- **Candidates:**
+  - **Kotlin build logic counts for no processor,** within bounds (the fourth review, by reading): only for a target outside build logic, and only for the files under a root `buildSrc`, or of a build that is included solely inside `pluginManagement { }`.
+    Any other included build may be a library that the main build depends on, with kapt of its own; "below another settings file" would open the Micronaut hole again. It also needs the premise the code has already, that such a build
+    does not compile the main sources (`srcDir("../src/main/java")`). On small the files are in `gradle/base` and `gradle/plugins`, which are included builds: what the bounded rule gives there is to be measured.
+  - **`javax.inject` and `jakarta.inject` are an API that several processors read** (Dagger, Micronaut), not a processor. They could count only in a view where one of those is used. What shows that is open: Dagger can read a class that
+    names `javax.inject` alone, and a build plugin can add the processor, so a build script without its name proves nothing. The project model knows a module's processor path; without it the guard stays.
+  - **A benchmark's harness uses only** the methods that carry JMH's annotations, `@Param` fields and the constants of their types, the state classes with their constructors, and what `@AuxCounters` covers. The guard could take these
+    instead of all that the file declares, and an enum only where a `@Param` field has it for a type. That gives four of the five others back.
+- **Reuse considered:** `FileFacts` and the reached types of IDX-52; the harness that JMH's own generator writes, to check each kind against.
+- **Accept:**
+  - [ ] each kind the narrower rule leaves out shown unused in a harness that JMH's generator writes, and IDX-52's cases unchanged
+  - [ ] for `javax.inject`, a rule that no build setup breaks, or the reason why there is none
+- **Impact:** a share of `complete` where build logic is written in Kotlin; none elsewhere.
 
 #### IDX-54: A narrower rule for a method lent by another JVM language
 - **Depends on:** IDX-55. **Model:** deep. **Size:** M. **Parallel with:** any that leaves `other_names` alone.

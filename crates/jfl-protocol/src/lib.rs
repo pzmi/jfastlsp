@@ -34,4 +34,4 @@ pub use frame::{DEFAULT_MAX_FRAME_LEN, FrameDecoder, FrameError, Oversized, Prog
 pub use messages::{Method, Notify, Payload};
 pub use rpc::{ErrorCode, ErrorObject, Notification, Outcome, Request, RequestId, Response};
 pub use uri::DocumentUri;
-pub use version::{MajorMismatch, PROTOCOL_VERSION, SCHEMA_VERSION, Version};
+pub use version::{MajorMismatch, NOT_COVERED_SINCE, PROTOCOL_VERSION, SCHEMA_VERSION, Version};

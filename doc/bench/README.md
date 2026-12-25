@@ -956,7 +956,7 @@ Before IDX-34's rule, 2026-12-23, the commit that adds the bench. The numbers ar
 | implementations of methods | 0 | 400 | 346 | 54 | **346** | 54 | 0 | 0 |
 | definitions at uses | 66 | 0 | 66 | 0 | 66 | 0 | 0 | 63 |
 
-On small the rest is `ImplicitUses` (62 methods, 156 constructors, 42 fields and other members) and `TargetDeclaredTwice` (3 types). On medium `GeneratedSourcesUnknown` is on every references and implementations answer, so no rule about other languages alone can show there; and its 13 AspectJ files count for every target (IDX-48).
+On small the rest is `ImplicitUses` (62 methods, 156 constructors, 42 fields and other members) and `TargetDeclaredTwice` (3 types). On medium `GeneratedSourcesUnknown` was on every references and implementations answer until IDX-52 (below), so no rule about other languages alone could show there; and its 13 AspectJ files count for every target (IDX-48).
 
 **Against `rg`.** The recipe lists every token of every tracked file of another JVM language and of every Gradle script with ripgrep, taking nothing from our listing or our reading. Each such file that holds the target's name must be in a references answer, or the answer must be incomplete; anything else is a miss.
 
@@ -1103,7 +1103,7 @@ The other five operations are within 0.1 %. The tables are asked once a file for
 deadline: asked again for each site, 2,265 uses of `setState` on large took 2.3 to 3.3 s in the look-up alone, under a 2 s deadline, and take 4.5 ms;
 5,000 calls in a made file of 300 nested types 3.0 to 5.4 s, and 1.3 ms (one session of a release `jfl lsp`, three or four requests each, other lanes building).
 
-- **IDX-55 and IDX-54**: `references_complete` on small is 85.33, for wrong `complete` answers now withheld ("When `precision` is red", the table).
+- **IDX-52, IDX-54 and IDX-55**: `references_complete` on small is 85.64, for wrong `complete` answers now withheld ("When `precision` is red", the table).
 - **Right** is the declaration javac binds, among at most five; or its class, where the arguments leave more than one constructor.
 - **What "0 wrong proofs" covers.** A proved definition is wrong unless every place it has is right. A proved reference is
   wrong at a use of any other declaration, of the JDK, or of a variable, a type variable or a package: a variable that shadows a field
@@ -1124,6 +1124,29 @@ deadline: asked again for each site, 2,265 uses of `setState` on large took 2.3 
 - **Beside `bench-complete`**, whose groups have as many draws of each kind: here a share is of the declarations as they are, and only used ones.
 
 `just precision small plant` spoils an answer of each kind: six wrong proofs and two false `complete` are listed, and it fails. The six: a definition with a wrong place beside the right one, a definition at a variable, and in each of two references lists a use of the JDK's and one of a package (a row like a variable's).
+
+#### Generated code beside the answer (IDX-52)
+
+2026-12-25, `just bench-complete`; counts by a fixed seed, so the machine does not matter. On `main` before it, one file that imports a known processor's package withheld every references and implementations answer of the view. Now it withholds those whose target generated code may use (`GeneratedSourcesUnknown`), and the rest say it beside the answer.
+
+| asked, of 400: complete, and in brackets withheld for generated code | small | medium | large | medium without its 13 AspectJ files | large without its 123 Groovy files |
+|:--|--:|--:|--:|--:|--:|
+| references of types | 395 (0) | 0 (16) | **389** (2) | **384** (16) | 390 (1) |
+| references of methods | 358 (9) | 0 (99) | 0 (48) | 0 (86) | 0 (45) |
+| references of constructors | 0 (11) | 0 (74) | 0 (68) | 0 (69) | 0 (68) |
+| references of fields and other members | 350 (10) | 0 (40) | 0 (22) | **336** (40) | 0 (21) |
+| implementations of types | 360 (7) | 0 (55) | **369** (25) | **334** (47) | 374 (21) |
+| implementations of methods | 360 (9) | 0 (52) | **381** (16) | **336** (46) | 384 (12) |
+
+The last column is the first version's (2026-12-24) and was not measured again.
+
+- **Small falls** (`references_complete` 86.35 to 85.64): its two JMH benchmarks were not on the list, and no processor was looked for in its Kotlin build logic, whose names count whole, those with other letters or in backquotes too. IDX-52's card has what each rule costs. The statement now stands beside most of its complete answers.
+- **Medium stays at 0**, on its AspectJ files alone (IDX-48). The two right columns are scratch copies with those files deleted, to show what each lock holds; they are not the corpus. Even so no method is complete there: a file of another language may lend any of them to another type (IDX-55).
+- **Large gives most types, and no method or field,** with its Groovy files or without: other languages' files that are not safe to read by name count for every member. A few answers more or fewer hit the deadline in each run.
+- No answer of any of the five contradicted `rg` (0 missed).
+- **Instructions** (`just bench jfl-instructions small`, against c2ccaf9): `name_tables` 34.02 to 35.80 million, +5.2 % (every import and annotation name is looked up among the processors); `open` +1.2 %, `definition` +2.2 %, `hover` +3.7 %, `references` +1.5 %, `symbols` +2.2 %.
+- **Memory** (`just bench jfl-memory medium`, on the 4-CPU sandbox with other work beside it): `rss_peak` 115.1 to 118.0 MiB in four runs, 112.9 to 115.8 in three of the commit before. The ranges overlap; the means differ by 1.5 %.
+- **Fuzzer:** `just fuzz-changes 1 50 150` and `just fuzz-changes 1 30 150 churn`: no wrong answer (its tree has no annotation processor, so this says that nothing else broke).
 
 ### The daemon's IPC (IDX-12, `just bench-daemon`)
 
@@ -1701,6 +1724,11 @@ answers got less useful, or that one is wrong**, and is fixed at once, like red 
    | 2026-12-24 | IDX-53, before there was a pin | `references_complete` | 86.86 | 86.09 | 0.77 |
    | 2026-12-24 | IDX-55 | `references_complete` | 86.09 | 84.17 | 2.69 |
    | 2026-12-24 | IDX-54, a gain: it narrows IDX-55's rule | `references_complete` | 84.17 | 85.33 | 1.53 |
+   | 2026-12-24 | PREC-04, a gain of another kind: it moves the pin and not the sum | `references_complete` | 85.33 | 86.35 | 1.53 |
+   | 2026-12-25 | IDX-52 | `references_complete` | 86.35 | 85.64 | 2.24 |
+
+   **This pin is measured on small alone,** and a rule that one file of another language can trip may cost a whole larger codebase: IDX-55 took 0.8 points net on small and every method on medium without its AspectJ files. So a card
+   with a new rule for `complete` gives `just bench-complete` on the three tiers, medium with and without those files (IDX-62 proposes a pin there).
 
 3. **`asked` or `uses_judged` changed**: what is measured changed (the corpus pin, the JDK, the oracle, the sample). The orchestrator moves
    all the pins in a commit that says so and brings no product change.

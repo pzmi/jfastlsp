@@ -1270,7 +1270,7 @@ impl File<'_> {
         walker: &mut TreeCursor<'t>,
     ) -> Result<Shared, SyntaxIndexError> {
         let node = decl.node;
-        let (modifiers, annotations) = self.modifiers(node, walker);
+        let (modifiers, annotations) = self.modifiers(node, comments, walker);
         let javadoc = self
             .javadoc(node.start_byte(), comments)
             .map(|(s, e)| self.range(s, e))
@@ -1378,6 +1378,7 @@ impl File<'_> {
     fn modifiers<'t>(
         &self,
         node: Node<'t>,
+        comments: &[(usize, usize)],
         walker: &mut TreeCursor<'t>,
     ) -> (Modifiers, Vec<String>) {
         let k = &self.grammar.kinds;
@@ -1392,8 +1393,7 @@ impl File<'_> {
             let kind = child.kind_id();
             if kind == k.marker_annotation || kind == k.annotation {
                 if let Some(name) = child.child_by_field_id(self.grammar.fields.name) {
-                    let text: String = self.node_text(name).split_whitespace().collect();
-                    annotations.push(java_name(&text).into_owned());
+                    annotations.push(self.dotted(name, comments));
                 }
                 continue;
             }

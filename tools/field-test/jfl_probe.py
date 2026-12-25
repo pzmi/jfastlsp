@@ -85,8 +85,8 @@ def read(path):
 
 # What decides whether an answer can be `complete`, counted by the public names below and nothing of the
 # project's. The first two are jfl's own lists: `OTHER_JVM_EXTENSIONS`
-# (crates/jfl-application/src/languages.rs) and `PROCESSOR_PACKAGES` (crates/jfl-lang-java/src/resolve.rs);
-# the self-test compares them. JMH writes callers too and is not on jfl's list.
+# (crates/jfl-application/src/languages.rs) and `PROCESSOR_PACKAGES` (crates/jfl-lang-java/src/processors.rs);
+# the self-test compares them.
 OTHER_EXTENSIONS = (
     *(".kt", ".kts", ".groovy", ".gvy", ".gy", ".gsh", ".scala", ".sc", ".clj", ".cljc", ".xtend"),
     *(".jsp", ".jspf", ".jspx", ".tag", ".tagx", ".aj", ".bsh", ".gsp", ".jte", ".kte"),
@@ -95,9 +95,9 @@ PROCESSORS = (
     *("lombok", "org.mapstruct", "org.immutables", "com.google.auto", "dagger", "javax.inject"),
     *("jakarta.inject", "io.micronaut", "javax.persistence", "jakarta.persistence"),
     *("org.hibernate.annotations", "com.querydsl", "io.soabase.recordbuilder"),
-    "org.inferred.freebuilder",
+    *("org.inferred.freebuilder", "org.openjdk.jmh.annotations", "org.openjdk.jcstress.annotations"),
+    *("org.jboss.logging.annotations", "jakarta.data", "androidx.room", "org.seasar.doma"),
 )
-UNLISTED = ("org.openjdk.jmh",)
 IMPORT = re.compile(r"^\s*import\s+(?:static\s+)?([\w.]+)", re.M)
 BUILD_WORDS = {
     "annotationProcessor": re.compile(r"annotationProcessor", re.I),
@@ -112,7 +112,7 @@ def census(root):
     names = sorted({name for name in out.split("\0") if name})
     build = [n for n in names if n.lower().endswith((".gradle", ".gradle.kts"))]
     other = [Path(n).suffix.lower() for n in names if n not in set(build)]
-    using = dict.fromkeys((*PROCESSORS, *UNLISTED), 0)
+    using = dict.fromkeys(PROCESSORS, 0)
     for name in names:
         if name.endswith(".java"):
             imports = IMPORT.findall(read(root / name) or "")

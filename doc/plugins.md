@@ -130,6 +130,7 @@ E0's to show (LSP-06's rerun).
 | `incomplete` says why, and which reasons pass (`for now`) | `translate::tests::should_tell_a_lasting_reason_from_a_passing_one_when_hover_s_counts_are_incomplete`; `fixtures/lsp/hover-other-languages.jsonl` |
 | an error in place of a list says whether to ask again or to search the text | `crates/jfl-composition/tests/lsp.rs::should_say_to_search_the_text_at_once_when_asking_again_would_not_help`; `lsp::tests::should_answer_server_cancelled_saying_why_when_no_time_is_left_to_ask_again` |
 | `partly indexed` that lasts: files no list has | plan §2.5, "What a list still leaves unsaid" (LSP-09) |
+| `generated code is not searched` below the counts does not mean unused | `crates/jfl-composition/tests/plugin.rs::should_quote_the_statement_on_generated_code_when_the_lsp_plugin_s_skill_guides_an_agent`; `translate::tests::should_say_what_complete_counts_do_not_cover_when_hover_is_translated` (ADR 0043) |
 | a list shorter than the counts is not whole | plan §2.5, "A limit of the carrier" (LSP-09) |
 | implementations: proven first, and nothing the agent reads says that the list was cut | `fixtures/lsp/implementation.jsonl`; `translate::implementation_message` is a `window/showMessage` (LSP-08, LSP-21) |
 | a symbol search: an error is not "none", a hit in a new worktree may have a namesake not found yet, 100 at most | `views::tests::should_never_send_an_empty_search_of_a_view_not_wholly_read_when_whole_is_asked`, `::should_refuse_an_empty_search_only_when_a_file_not_searched_writes_the_name` (LSP-21) |

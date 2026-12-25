@@ -1,9 +1,9 @@
-//! What a client of `jfl lsp` sees of each reason an answer may be short (LSP-19): one row for each
-//! [`IncompleteReason`], one column for each method served, and one row for each way a list can miss hits it
+//! What a client of `jfl lsp` sees of each reason an answer may be short (LSP-19), and of what a complete one
+//! does not cover (IDX-52): one row for each [`IncompleteReason`] and each [`NotCovered`], one column for each method served, and one row for each way a list can miss hits it
 //! knows of ([`Missed`]). The first field test (2026-12-23) found reasons that the daemon knew and that no
 //! client was told; no test asked about them, since each looked at one method and one reason.
 //!
-//! **A choice has to be made**: a new reason, a new [`Missed`] or a new [`Navigation`] does not compile
+//! **A choice has to be made**: a new reason, a new [`NotCovered`], a new [`Missed`] or a new [`Navigation`] does not compile
 //! here until it has its row or column (no match below has a wildcard), and a served method that
 //! `initialize` offers without being a [`Navigation`] fails the test. A cell in which the client sees nothing says why
 //! that is right ([`Seen::Unsaid`]), or that it is not ([`Seen::Gap`], with the card that is to close it).
@@ -19,7 +19,8 @@ use jfl_application::queries::{CountsReason, HoverDeclaration, Missed, Reference
 use jfl_application::{DocumentSymbol, DocumentSymbols, Hover as Found, Symbols, WorkspaceSymbol};
 use jfl_domain::{
     Completeness, DeclKind, Envelope, EnvelopeParts, Freshness, Generation, IncompleteReason,
-    Location, ModuleName, Position, Range, SymbolId, Target, TargetStatus, UnheardKind, View,
+    IndexState, Location, ModuleIndex, ModuleName, NotCovered, Position, Range, SymbolId, Target,
+    TargetStatus, UnheardKind, View,
 };
 use jfl_protocol::frame::FrameDecoder;
 use serde_json::{Value, json};
@@ -167,6 +168,43 @@ enum End {
 }
 
 #[rustfmt::skip]
+rows! { beside: NotCovered => Row;
+    // as above, of an answer that is complete
+    NotCovered::GeneratedCode { .. } => NotCovered::GeneratedCode { files: 6 },
+        [NEVER, COUNTS, COUNTS, NEVER, HOVER, NEVER, NEVER];
+}
+
+/// What the answer says of itself.
+#[derive(Clone)]
+enum Told {
+    /// It may be short.
+    Short(IncompleteReason),
+    /// It is complete, and this is outside it.
+    Beside(NotCovered),
+}
+
+impl Told {
+    fn completeness(&self) -> Completeness {
+        match self {
+            Self::Short(why) => Completeness::because(why.clone()),
+            Self::Beside(_) => {
+                let (module, at) = (ModuleName::worktree(), Generation(1));
+                let whole = ModuleIndex::new(module.clone(), at, 9, 9, 0, 0).unwrap();
+                let index = IndexState::new(at, vec![whole]).unwrap();
+                jfl_domain::completeness(&[module], &index)
+            }
+        }
+    }
+
+    fn not_covered(&self) -> Vec<NotCovered> {
+        match self {
+            Self::Short(_) => Vec::new(),
+            Self::Beside(what) => vec![*what],
+        }
+    }
+}
+
+#[rustfmt::skip]
 rows! { misses: Missed => [End; 2];
     // with files of the worktree still unread, and with none
     Missed::Nothing => Missed::Nothing, [End::Sent, End::Sent];
@@ -204,8 +242,8 @@ fn hit() -> Location {
     }
 }
 
-/// An answer with one proved hit, incomplete because of `why` alone.
-fn envelope(why: &IncompleteReason) -> Envelope {
+/// An answer with one proved hit, and `told` alone.
+fn envelope(told: &Told) -> Envelope {
     Envelope::new(EnvelopeParts {
         view: view(),
         target: Some(Target {
@@ -215,35 +253,36 @@ fn envelope(why: &IncompleteReason) -> Envelope {
         exact: vec![hit()],
         by_layout: Vec::new(),
         possible: Vec::new(),
-        completeness: Completeness::because(why.clone()),
+        completeness: told.completeness(),
         freshness: Freshness {
             synced_at: None,
             pending_events: 0,
         },
         position_encoding: PositionEncoding::Utf16,
     })
+    .not_covering(told.not_covered())
 }
 
-/// A daemon each of whose answers is incomplete because of the reason, and hover's counts instead when `counted`.
-struct Partial(Arc<Mutex<(IncompleteReason, bool)>>);
+/// A daemon each of whose answers says what it is told to, and hover's counts instead when the second is set.
+struct Partial(Arc<Mutex<(Told, bool)>>);
 
 impl Daemon for Partial {
     fn open(&mut self, _: DocumentUri, _: Said) {}
     fn change(&mut self, _: DocumentUri, _: Said) {}
     fn close(&mut self, _: &DocumentUri) {}
     fn ask(&mut self, ask: Ask, _: Duration) -> Result<Answer, Failure> {
-        let (why, counted) = self.0.lock().unwrap().clone();
-        let completeness = Completeness::because(why.clone());
+        let (told, counted) = self.0.lock().unwrap().clone();
+        let completeness = told.completeness();
         let position_encoding = PositionEncoding::Utf16;
         let answer = match ask {
             Ask::Definition(_) | Ask::References(_) | Ask::Implementations(_) => {
-                Answer::Envelope(WireEnvelope::from_domain(&envelope(&why), None))
+                Answer::Envelope(WireEnvelope::from_domain(&envelope(&told), None))
             }
             Ask::Hover(_) => Answer::Hover(hover_result(&Found {
                 envelope: envelope(if counted {
-                    &IncompleteReason::SyntaxErrors { files: 77 }
+                    &Told::Short(IncompleteReason::SyntaxErrors { files: 77 })
                 } else {
-                    &why
+                    &told
                 }),
                 range: Some(at()),
                 declarations: vec![HoverDeclaration {
@@ -256,11 +295,15 @@ impl Daemon for Partial {
                 references: counted.then(|| ReferenceCounts {
                     exact: 1,
                     possible: 0,
-                    complete: false,
-                    reasons: vec![CountsReason {
-                        reason: why,
-                        passing: false,
-                    }],
+                    complete: matches!(told, Told::Beside(_)),
+                    reasons: match &told {
+                        Told::Short(why) => vec![CountsReason {
+                            reason: why.clone(),
+                            passing: false,
+                        }],
+                        Told::Beside(_) => Vec::new(),
+                    },
+                    not_covered: told.not_covered(),
                 }),
             })),
             Ask::DocumentSymbols(p) => {
@@ -341,7 +384,7 @@ impl Client {
 #[test]
 fn should_show_the_client_each_reason_or_say_why_not_when_an_answer_is_incomplete() {
     // given: a session whose daemon answers with one hit and one reason
-    let said = Arc::new(Mutex::new((IncompleteReason::Deadline, false)));
+    let said = Arc::new(Mutex::new((Told::Short(IncompleteReason::Deadline), false)));
     let mut daemon = Partial(Arc::clone(&said));
     let (to_server, server_in) = pipe();
     let (server_out, from_server) = pipe();
@@ -353,13 +396,16 @@ fn should_show_the_client_each_reason_or_say_why_not_when_an_answer_is_incomplet
     let mut client = Client(to_server, from_server, decoder, Vec::new());
     let (initialized, _) = client.ask("initialize");
 
-    // when: every method is asked for every reason
+    // when: every method is asked for every reason, and for what is not covered
     let mut wrong = Vec::new();
-    for (reason, row) in reasons() {
-        let words = reason.to_string();
+    let short = reasons().into_iter();
+    let short = short.map(|(why, row)| (why.to_string(), Told::Short(why), row));
+    let beside = beside().into_iter();
+    let beside = beside.map(|(what, row)| (what.to_string(), Told::Beside(what), row));
+    for (words, told, row) in short.chain(beside) {
         for (method, name) in Navigation::ALL {
             for &column in columns(method) {
-                *said.lock().unwrap() = (reason.clone(), column == COUNTED);
+                *said.lock().unwrap() = (told.clone(), column == COUNTED);
                 let (answer, before) = client.ask(name);
                 let answered = answer["result"].to_string();
                 assert!(answered.len() > 4, "{name}: no answer: {answer}");
@@ -408,7 +454,7 @@ impl Daemon for Refusing {
         match refused(self.0, self.1) {
             Some((code, message)) => Err(Failure::new(code, message)),
             None => Ok(Answer::Envelope(WireEnvelope::from_domain(
-                &envelope(&IncompleteReason::ImplicitUses),
+                &envelope(&Told::Short(IncompleteReason::ImplicitUses)),
                 None,
             ))),
         }

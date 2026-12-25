@@ -8,8 +8,10 @@ there, with one subagent per scenario where it says so, and end with the report.
 nothing it has not read could use the target. It reads the files of other JVM languages (Kotlin, Groovy, JSP and others)
 as text: each place that holds the target's name is in `findReferences` as a possible use, and `complete` covers those places.
 
-**`incomplete` is not a failure by itself; its reason says why.** While Java files import a package whose annotation processor
-generates code (Lombok, Dagger, `javax.inject` and others), expect `incomplete` everywhere, for `generated sources not checked`.
+**`incomplete` is not a failure by itself; its reason says why.** Where Java files import a package whose annotation processor
+generates code (Lombok, Dagger, `javax.inject` and others), expect `annotation processors may generate sources` for what that code
+may use: what is declared in such a file, and the members of the types such a file names. Everything else is judged without it, and says
+below the counts `generated code is not searched`: with no use found, that does not mean unused.
 A file in another language can still be a reason too: one that may use the target without its name in sight, such as an operator in Kotlin,
 a Groovy file for a constructor, an import that renames the target, a file that names a method's class (a class of its own may extend it),
 or any AspectJ file, for every target.

@@ -423,9 +423,16 @@ impl Views {
                     }),
                     Asked::DocumentSymbols(_) | Asked::Symbols(_) => None,
                 };
-                result_body(id, &WireEnvelope::from_domain(&envelope, query))
+                result_body(
+                    id,
+                    &WireEnvelope::from_domain(&envelope, query).for_peer(context.peer),
+                )
             }
-            (Ok(Found::Hover(found)), _) => result_body(id, &hover_result(&found)),
+            (Ok(Found::Hover(found)), _) => {
+                let mut result = hover_result(&found);
+                result.references = result.references.map(|r| r.for_peer(context.peer));
+                result_body(id, &result)
+            }
             (Ok(Found::DocumentSymbols(symbols, view)), Asked::DocumentSymbols(p)) => {
                 result_body(id, &document_symbols_result(&symbols, &view, &p.uri))
             }
@@ -1040,6 +1047,7 @@ pub(super) fn hover_result(found: &Hover) -> HoverResult {
                     passing: r.passing,
                 })
                 .collect(),
+            not_covered: r.not_covered.iter().map(ToString::to_string).collect(),
         }),
         unresolved: found.unresolved(),
         target,
@@ -1184,6 +1192,7 @@ mod tests {
         let context = Context {
             server: &server,
             overlays: &overlays,
+            peer: jfl_protocol::PROTOCOL_VERSION,
         };
         for root in [root.as_path(), agent.root()] {
             let uri = format!("file://{}/a/Main.java", root.display());
@@ -1288,6 +1297,7 @@ mod tests {
         let context = Context {
             server: &server,
             overlays: &overlays,
+            peer: jfl_protocol::PROTOCOL_VERSION,
         };
         let answer = runtime.block_on(views.answer(&call, &context));
         serde_json::from_slice(&answer).unwrap()

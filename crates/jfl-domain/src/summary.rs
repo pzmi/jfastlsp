@@ -37,6 +37,7 @@ use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::cmp::Reverse;
 use core::mem::size_of;
 
 use crate::digest::{Digest, Encoder, KeyHasher};
@@ -788,6 +789,39 @@ impl FileSummary {
         self.parts.declarations.get(usize::try_from(id.0).ok()?)
     }
 
+    /// The declared types that hold one of `places`, sorted, each innermost (a type's annotations are inside it);
+    /// every type of the file when one of the places is in none.
+    ///
+    /// Pinned by: `summary::tests::should_find_the_innermost_type_when_places_are_in_types`.
+    #[must_use]
+    pub fn types_holding(&self, places: &[ByteOffset]) -> Vec<DeclId> {
+        let mut types: Vec<(DeclId, ByteRange)> = self
+            .declarations()
+            .filter(|(_, d)| d.kind.is_type())
+            .map(|(id, d)| (id, d.range))
+            .collect();
+        types.sort_unstable_by_key(|(_, range)| (range.start(), Reverse(range.end())));
+        let mut places = places.to_vec();
+        places.sort_unstable();
+        let mut held = Vec::new();
+        let mut around: Vec<(DeclId, ByteRange)> = Vec::new();
+        let mut next = types.iter().copied().peekable();
+        for place in places {
+            while let Some(ty) = next.next_if(|(_, range)| range.start() <= place) {
+                around.retain(|(_, range)| range.end() > ty.1.start());
+                around.push(ty);
+            }
+            around.retain(|(_, range)| range.end() > place);
+            match around.last() {
+                Some((id, _)) => held.push(*id),
+                None => return types.into_iter().map(|(id, _)| id).collect(),
+            }
+        }
+        held.sort_unstable();
+        held.dedup();
+        held
+    }
+
     /// The types the declarations leave out that may lend a method, in source order.
     #[must_use]
     pub fn local_types(&self) -> &[LocalType] {
@@ -1508,5 +1542,42 @@ mod tests {
         assert!(!kept(grown, blocks(built.parts())));
         assert!(!kept(decoded, blocks(read.parts())));
         assert_eq!(built, read);
+    }
+
+    #[test]
+    fn should_find_the_innermost_type_when_places_are_in_types() {
+        // given: `Outer` at 10..50 with a method and `In` at 20..30, `Next` at 60..70
+        let at = |n: u32| ByteOffset::new(n);
+        let mut builder = SummaryBuilder::new(Language::Java);
+        let mut declare = |kind, parent, name, start, end| {
+            let input = DeclarationInput {
+                range: range(start, end),
+                ..input(kind, parent, name)
+            };
+            builder.declaration(&input).unwrap()
+        };
+        let outer = declare(DeclKind::Class, None, "Outer", 10, 50);
+        let inner = declare(DeclKind::Class, Some(outer), "In", 20, 30);
+        declare(DeclKind::Method, Some(outer), "run", 32, 40);
+        let next = declare(DeclKind::Class, None, "Next", 60, 70);
+        let summary = builder.finish();
+        // when
+        let asked: [&[u32]; 6] = [&[], &[65, 10], &[20], &[30, 35], &[25, 49, 26], &[12, 55]];
+        let held = asked.map(|places| {
+            let places: Vec<ByteOffset> = places.iter().map(|&n| at(n)).collect();
+            summary.types_holding(&places)
+        });
+        // then: a place in no type is all of them
+        assert_eq!(
+            held,
+            [
+                Vec::new(),
+                alloc::vec![outer, next],
+                alloc::vec![inner],
+                alloc::vec![outer],
+                alloc::vec![outer, inner],
+                alloc::vec![outer, inner, next],
+            ]
+        );
     }
 }

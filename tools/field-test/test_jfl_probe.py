@@ -195,10 +195,11 @@ class Probe(unittest.TestCase):
                 "build_files_naming": {"annotationProcessor": 1, "kapt": 0, "ksp": 0},
             },
         )
-        # The rule for generated code, until IDX-52 changes it.
+        # The file with the processor is judged incomplete for it, and nothing else is (ADR 0043).
         self.assertEqual(
             summary["worktrees"][0]["still_incomplete_because"], ["generated sources"]
         )
+        self.assertGreater(summary["shares"]["answers marked complete"]["yes"], 0)
 
     def test_should_remove_what_it_made_when_it_is_stopped_in_the_edits(self):
         # given
@@ -330,11 +331,11 @@ class Lists(unittest.TestCase):
         # given
         crates = PROBE.parents[2] / "crates"
         languages = (crates / "jfl-application/src/languages.rs").read_text()
-        resolve = (crates / "jfl-lang-java/src/resolve.rs").read_text()
+        processors = (crates / "jfl-lang-java/src/processors.rs").read_text()
 
         # when
         extensions = re.search(r"OTHER_JVM_EXTENSIONS: [^=]*= \[(.*?)\n\];", languages, re.S)
-        packages = re.search(r"PROCESSOR_PACKAGES: [^=]*= \[(.*?)\n\];", resolve, re.S)
+        packages = re.search(r"PROCESSOR_PACKAGES: [^=]*= \[(.*?)\n\];", processors, re.S)
 
         # then
         self.assertEqual(set(re.findall(r'"([^"]+)"', extensions[1])), set(OTHER_EXTENSIONS))

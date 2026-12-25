@@ -11,7 +11,7 @@
 
 use jfl_adapter_lsp::translate::DEFAULT_REFERENCES_LIMIT;
 use jfl_application::INDEXED_LANGUAGES;
-use jfl_domain::Language;
+use jfl_domain::{Language, NotCovered};
 use serde_json::{Map, Value};
 
 const LSP_JSON: &str = include_str!("../../../plugin/lsp/.lsp.json");
@@ -350,6 +350,19 @@ fn should_state_the_server_s_default_limit_when_the_lsp_plugin_s_skill_guides_an
         stated,
         "the skill does not say `at most the {limit} nearest`"
     );
+}
+
+#[test]
+fn should_quote_the_statement_on_generated_code_when_the_lsp_plugin_s_skill_guides_an_agent() {
+    // given: what hover writes after the counts, up to its number
+    let statement = NotCovered::GeneratedCode { files: 1 }.to_string();
+    let (words, _) = statement.split_once(" (").unwrap();
+
+    // when
+    let quoted = SKILL.contains(&format!("**`{words}`**"));
+
+    // then
+    assert!(quoted, "the skill does not quote `{words}`");
 }
 
 #[test]

@@ -40,7 +40,8 @@
 //! or anything else that changes what `complete=true` asserts (in the envelope, `symbols`,
 //! `diagnostics` or a view's status). An older reader drops an unknown member silently and would
 //! go on forwarding `complete=true` over a union it no longer holds, so such a change is a new
-//! major ([`crate::version`]; `tests/compat.rs::should_keep_the_members_complete_covers_when_a_minor_is_made`
+//! major, unless the daemon withholds `complete` from that reader itself, as it does for
+//! `not_covered` ([`WireEnvelope::for_peer`]; [`crate::version`]; `tests/compat.rs::should_keep_the_members_complete_covers_when_a_minor_is_made`
 //! pins the covered members of today).
 //!
 //! **Frozen across majors** (so a proxy of major N+1 can always reach a daemon of major N, and
@@ -67,7 +68,7 @@ use crate::envelope::{
 };
 use crate::rpc::{ErrorCode, ErrorObject, RequestId};
 use crate::uri::DocumentUri;
-use crate::version::{PROTOCOL_VERSION, SCHEMA_VERSION, Version};
+use crate::version::{NOT_COVERED_SINCE, PROTOCOL_VERSION, SCHEMA_VERSION, Version};
 
 /// A payload: params or a result. A versioned one names the member that holds its version and
 /// the version this build writes there; a reader refuses another major
@@ -406,6 +407,36 @@ pub struct ReferenceSummary {
     /// `tests/compat.rs::should_read_the_counts_without_reasons_when_a_daemon_of_1_1_answers`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reasons: Vec<WireCountsReason>,
+    /// What the counts do not cover even when `complete`, as an envelope's
+    /// [`not_covered`](crate::WireEnvelope::not_covered). Additive (protocol 1.7): left out when
+    /// empty, and never sent with `complete: true` to a peer that would drop it
+    /// ([`ReferenceSummary::for_peer`]).
+    ///
+    /// Pinned by: `tests/golden.rs` (`jfl.hover.response.not-covered`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_covered: Vec<String>,
+}
+
+impl ReferenceSummary {
+    /// The summary as a peer that speaks protocol `peer` is sent it
+    /// ([`WireEnvelope::for_peer`](crate::WireEnvelope::for_peer)'s rule).
+    ///
+    /// Pinned by: `tests/compat.rs::should_withhold_complete_when_a_proxy_of_1_6_would_drop_what_is_not_covered`.
+    #[must_use]
+    pub fn for_peer(mut self, peer: Version) -> Self {
+        if peer < NOT_COVERED_SINCE && !self.not_covered.is_empty() {
+            self.complete = false;
+            self.reasons.extend(
+                core::mem::take(&mut self.not_covered)
+                    .into_iter()
+                    .map(|why| WireCountsReason {
+                        why,
+                        passing: false,
+                    }),
+            );
+        }
+        self
+    }
 }
 
 /// One reason a declaration's reference counts are incomplete.

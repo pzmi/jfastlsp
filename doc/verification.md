@@ -268,7 +268,8 @@ steps.
 `jfl-oracle` reads a SCIP index (produced by `scip-java`, an independent indexer) and the `--json`
 answers of the built `jfl`, and reports, per construct: precision of `exact` (agrees with SCIP),
 coverage (share of SCIP references `jfl` answers `exact`), and envelope recall (every SCIP
-reference is in `exact ∪ possible` whenever `complete=true`). On the golden corpus it runs in the
+reference is in `exact ∪ possible` whenever `complete=true`; one in generated code is outside the
+claim, ADR 0043). On the golden corpus it runs in the
 gate (expected answers are committed); on the target repository it is owner-run (SEM-06) and only
 aggregates are committed.
 

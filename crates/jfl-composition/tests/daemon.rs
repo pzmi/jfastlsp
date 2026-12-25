@@ -1917,6 +1917,71 @@ fn should_carry_the_protocol_s_status_line_when_hover_is_asked_over_lsp() {
 }
 
 #[test]
+fn should_say_generated_code_is_not_covered_or_withhold_complete_when_the_proxy_is_older() {
+    // given: a constructor only generated code calls, a method nothing uses, and a proxy of the
+    // protocol before `not_covered` beside one of today's
+    use jfl_protocol::messages::{Hover, PositionParams, References, ReferencesParams};
+    let daemons = Daemons::new();
+    let root = daemons.root().join("wt");
+    let files: [(&str, &[u8]); 2] = [
+        (
+            "a/Service.java",
+            b"package a;\nimport javax.inject.Inject;\nclass Service {\n  @Inject Service(int size) {}\n}\n",
+        ),
+        ("b/Lone.java", b"package b;\nclass Lone {\n  void idle() {}\n}\n"),
+    ];
+    jfl_testkit::fixtures::git::Repo::init(&root, &files).unwrap();
+    let at = |file: &str, line, col| PositionParams {
+        uri: DocumentUri::from(
+            jfl_domain::FileUri::from_path(&root.join(file).to_string_lossy()).unwrap(),
+        ),
+        line,
+        col,
+        position_encoding: jfl_domain::PositionEncoding::Utf16,
+        clamp: false,
+        whole: false,
+    };
+    let mut today = daemons.proxy("today", None);
+    let mut older = daemons
+        .proxy("older", None)
+        .with_protocol(jfl_protocol::Version { major: 1, minor: 6 });
+    let ask = |proxy: &mut jfl_composition::daemon::proxy::Proxy<_>, at: PositionParams| {
+        let hover = proxy.call::<Hover>(at.clone(), BUDGET).unwrap().outcome;
+        let refs = ReferencesParams {
+            at,
+            exact_only: false,
+            include_declaration: false,
+            proximity: false,
+        };
+        let refs = proxy.call::<References>(refs, BUDGET).unwrap().outcome;
+        let (Outcome::Result(hover), Outcome::Result(refs)) = (hover, refs) else {
+            panic!("not answered");
+        };
+        let counts = hover.references.unwrap();
+        assert_eq!(counts.complete, refs.completeness.complete());
+        assert_eq!(counts.not_covered, refs.not_covered);
+        (counts.complete, counts.not_covered, counts.reasons.len())
+    };
+    // The view settles first: a pending change would be a reason of its own.
+    let settled = jfl_testkit::poll::wait_until(BUDGET, "a complete answer", || {
+        ask(&mut today, at("b/Lone.java", 2, 7)).0
+    });
+    settled.unwrap();
+
+    // when
+    let idle = ask(&mut today, at("b/Lone.java", 2, 7));
+    let injected = ask(&mut today, at("a/Service.java", 3, 10));
+    let idle_to_older = ask(&mut older, at("b/Lone.java", 2, 7));
+
+    // then
+    let words = "generated code is not searched (1 file uses annotation processors): none found \
+                 does not mean unused";
+    assert_eq!(idle, (true, vec![words.to_owned()], 0));
+    assert_eq!(injected, (false, vec![], 1));
+    assert_eq!(idle_to_older, (false, vec![], 1));
+}
+
+#[test]
 fn should_warn_once_and_answer_when_a_gitignore_is_too_long() {
     // given: rules past what a listing reads, in one directory
     use jfl_protocol::messages::{Symbols, SymbolsParams};

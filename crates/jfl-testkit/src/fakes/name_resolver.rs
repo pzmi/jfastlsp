@@ -2,7 +2,7 @@
 //! receiver of unknown type, so its candidates are every declaration of its name in the tables
 //! (capped), never one proved; it proves nothing, filters no site out of a references scan, and
 //! says every target may be used without its name, and every file's facts are
-//! [`FileFacts::UNKNOWN`] (members it may lack, a generator it may run). It reads no text's
+//! [`FileFacts::UNKNOWN`] (members it may lack, a generator it may run), so it knows none by name. It reads no text's
 //! syntax: every type use is unsure, no file's declared names are plain, no creation is known to
 //! open no class body and no two methods are proved to take the same parameters, and no site is
 //! placed in a type's header. It reads imports by their names alone, whatever kind they are: an
@@ -12,8 +12,10 @@
 //!
 //! Pinned by the `name_resolver` contract suite (`contracts::name_resolver::tests`).
 
-use jfl_application::queries::snapshot::{Hit, Lookup, Outcome};
-use jfl_application::resolver::{Clause, FileFacts, NameResolver, Proof, Reach, TypeUses};
+use jfl_application::queries::snapshot::{Hit, Lookup, Outcome, Subtype};
+use jfl_application::resolver::{
+    Clause, FileFacts, Generator, NameResolver, Proof, Reach, TypeUses,
+};
 use jfl_application::scope_facts::SiteSyntax;
 use jfl_domain::{ByteOffset, ByteRange, FileSummary, Language, RefShape, ReferenceSite};
 
@@ -43,6 +45,14 @@ impl NameResolver for ByNameResolver {
 
     fn facts(&self, _: &FileSummary) -> FileFacts {
         FileFacts::UNKNOWN
+    }
+
+    fn pass_on_none(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    fn generators(&self) -> &'static [(&'static str, Generator)] {
+        &[]
     }
 
     fn provable(&self, _: &Lookup<'_>, _: u32, sites: &[ReferenceSite], _: &str) -> Vec<bool> {
@@ -89,6 +99,10 @@ impl NameResolver for ByNameResolver {
 
     fn heirs(&self, _: &Lookup<'_>, _: Hit) -> Option<jfl_application::resolver::Heirs> {
         None
+    }
+
+    fn names_a_known_type(&self, _: &Lookup<'_>, _: Subtype, _: &str) -> bool {
+        false
     }
 
     fn receiver_is_this(&self, _: &str, _: usize) -> bool {

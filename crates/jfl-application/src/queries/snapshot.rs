@@ -21,7 +21,8 @@ use jfl_domain::{
 };
 
 use super::Deadline;
-use crate::resolver::FileFacts;
+use super::generators::Reached;
+use crate::resolver::{Added, FileFacts, Generator, KnownGenerator, Unwritten};
 use crate::source_tree::OtherSources;
 
 /// The most links followed up a declaration's parents: a chain longer than any a summary holds
@@ -67,21 +68,32 @@ pub struct Snapshot {
     /// Per file, `(parent, child)` for every declaration with a parent, by parent: a type's
     /// members are a binary search away, so a lookup's cost does not grow with its file.
     children: Vec<Vec<(DeclId, DeclId)>>,
-    /// Per file, whether its types may hold members its summary lacks ([`FileFacts::generated`]).
-    generated: Vec<bool>,
-    /// Per file, whether it uses a known source generator ([`FileFacts::processor`]).
-    processor: Vec<bool>,
-    /// How many files use a known source generator ([`FileFacts::processor`]).
-    processors: u32,
+    /// Per file, the members its types may hold that its summary lacks ([`FileFacts::adds`]).
+    adds: Vec<Added>,
+    /// Per file, the source generator it uses ([`FileFacts::generator`]) and what the code put into it
+    /// may call unwritten ([`FileFacts::unwritten`]).
+    generators: Vec<(Generator, Unwritten)>,
+    /// The annotation types that carry a generator's annotation ([`FileFacts::composed`]), in no order.
+    composed: Vec<Hit>,
+    /// The types that may pass a generator's annotation on ([`FileFacts::passes_on`]), in no order.
+    passes_on: Vec<Hit>,
+    /// How many files no resolver reads.
+    unread: u32,
     /// Every type by the types its clause names, in order, made on the first answer that looks down
     /// a hierarchy and kept by an update ([`Snapshot::update_below`]).
     below: OnceLock<BelowTable>,
     /// The first segments of the files' packages; made when first asked for.
     roots: OnceLock<BTreeSet<Box<str>>>,
+    /// What generated code may use, made on the first answer that asks and from this generation's
+    /// tables and other files alone: an update starts without it.
+    reached: OnceLock<Reached>,
     /// How many files had a syntax error when summarised ([`FileSummary::syntax_errors`]).
     broken: u32,
     /// The generation's files of other languages, which no table here holds (IDX-34).
     others: OtherSources,
+    /// The generators known by name ([`crate::resolver::NameResolver::generators`]), which one of those
+    /// files may use.
+    known: Vec<KnownGenerator>,
 }
 
 /// Every type by the names of the view its clause writes.
@@ -399,11 +411,15 @@ impl Snapshot {
     /// about it ([`crate::resolver::NameResolvers::facts`]).
     pub fn new(files: Vec<FileEntry>, facts: &dyn Fn(&FileSummary) -> FileFacts) -> Self {
         let children = files.iter().map(parent_pairs).collect();
-        let (generated, processor) = files
-            .iter()
-            .map(|f| {
+        let mut composed = Vec::new();
+        let mut passes_on = Vec::new();
+        let (adds, generators) = (0_u32..)
+            .zip(&files)
+            .map(|(file, f)| {
                 let facts = facts(&f.summary);
-                (facts.generated, facts.processor)
+                composed.extend(facts.composed.iter().map(|&decl| Hit { file, decl }));
+                passes_on.extend(facts.passes_on.iter().map(|&decl| Hit { file, decl }));
+                (facts.adds, (facts.generator, facts.unwritten))
             })
             .unzip();
         let mut snapshot = Self {
@@ -411,13 +427,17 @@ impl Snapshot {
             names: HashMap::new(),
             table: NameTable::default(),
             children,
-            generated,
-            processor,
-            processors: 0,
+            adds,
+            generators,
+            composed,
+            passes_on,
+            unread: 0,
             below: OnceLock::new(),
             roots: OnceLock::new(),
+            reached: OnceLock::new(),
             broken: 0,
             others: OtherSources::default(),
+            known: Vec::new(),
         };
         let every: Vec<u32> = (0_u32..).take(snapshot.files.len()).collect();
         snapshot.insert(&every);
@@ -485,6 +505,8 @@ impl Snapshot {
             return (Self::new(files, facts), false);
         }
         self.remove(&gone, kept.len());
+        renumber(&mut self.composed, &kept);
+        renumber(&mut self.passes_on, &kept);
         // Whether a kept file moved: then every hit and per-file entry is renumbered, else only
         // the changed files' entries are made again in place (an edit's common case).
         let moved = kept.len() != files.len()
@@ -498,8 +520,8 @@ impl Snapshot {
                 renumber(&mut slot.types, &kept);
             }
             let mut children: Vec<Vec<(DeclId, DeclId)>> = vec![Vec::new(); files.len()];
-            let mut generated = vec![false; files.len()];
-            let mut processor = vec![false; files.len()];
+            let mut adds = vec![Added::Any; files.len()];
+            let mut generators = vec![(Generator::Unknown, Unwritten::default()); files.len()];
             let mut old_children = core::mem::take(&mut self.children).into_iter();
             for (old, new) in kept.iter().enumerate() {
                 let pairs = old_children.next().unwrap_or_default();
@@ -509,21 +531,21 @@ impl Snapshot {
                 if let Some(slot) = children.get_mut(at) {
                     *slot = pairs;
                 }
-                if let (Some(slot), Some(&flag)) = (generated.get_mut(at), self.generated.get(old))
-                {
+                if let (Some(slot), Some(&flag)) = (adds.get_mut(at), self.adds.get(old)) {
                     *slot = flag;
                 }
-                if let (Some(slot), Some(&flag)) = (processor.get_mut(at), self.processor.get(old))
+                if let (Some(slot), Some(&uses)) =
+                    (generators.get_mut(at), self.generators.get(old))
                 {
-                    *slot = flag;
+                    *slot = uses;
                 }
             }
             self.children = children;
-            self.generated = generated;
-            self.processor = processor;
+            self.adds = adds;
+            self.generators = generators;
         }
-        for &at in &added {
-            let at = usize::try_from(at).unwrap_or(usize::MAX);
+        for &file in &added {
+            let at = usize::try_from(file).unwrap_or(usize::MAX);
             let Some(f) = files.get(at) else {
                 continue;
             };
@@ -531,12 +553,18 @@ impl Snapshot {
                 *slot = parent_pairs(f);
             }
             let facts = facts(&f.summary);
-            if let Some(slot) = self.generated.get_mut(at) {
-                *slot = facts.generated;
+            if let Some(slot) = self.adds.get_mut(at) {
+                *slot = facts.adds;
             }
-            if let Some(slot) = self.processor.get_mut(at) {
-                *slot = facts.processor;
+            if let Some(slot) = self.generators.get_mut(at) {
+                *slot = (facts.generator, facts.unwritten);
             }
+            let composed = facts.composed.iter();
+            self.composed
+                .extend(composed.map(|&decl| Hit { file, decl }));
+            let passes_on = facts.passes_on.iter();
+            self.passes_on
+                .extend(passes_on.map(|&decl| Hit { file, decl }));
         }
         // Files with a syntax error, counted from the changed ones (a summary is a cache miss).
         let lost = gone
@@ -552,8 +580,8 @@ impl Snapshot {
         self.insert(&added);
         self.update_below(&kept, &added);
         self.roots = OnceLock::new();
-        let processors = self.processor.iter().filter(|&&p| p).count();
-        self.processors = u32::try_from(processors).unwrap_or(u32::MAX);
+        self.count_unread();
+        self.reached = OnceLock::new();
         self.broken = self
             .broken
             .saturating_sub(u32::try_from(lost).unwrap_or(u32::MAX))
@@ -561,15 +589,24 @@ impl Snapshot {
         (self, true)
     }
 
-    /// Recounts the files that use a processor and those with a syntax error.
+    /// Recounts the files no resolver reads.
+    fn count_unread(&mut self) {
+        let unread = self
+            .generators
+            .iter()
+            .filter(|(uses, _)| *uses == Generator::Unknown)
+            .count();
+        self.unread = u32::try_from(unread).unwrap_or(u32::MAX);
+    }
+
+    /// Recounts the files no resolver reads and those with a syntax error.
     fn count(&mut self) {
-        let processors = self.processor.iter().filter(|&&p| p).count();
+        self.count_unread();
         let broken = self
             .files
             .iter()
             .filter(|f| f.summary.syntax_errors())
             .count();
-        self.processors = u32::try_from(processors).unwrap_or(u32::MAX);
         self.broken = u32::try_from(broken).unwrap_or(u32::MAX);
     }
 
@@ -704,10 +741,21 @@ impl Snapshot {
         self.broken
     }
 
-    /// This snapshot with its generation's files of other languages.
+    /// This snapshot with its generation's files of other languages, and the generators `known` by
+    /// name, which one of them may use. What generated code may use is worked out again.
     #[must_use]
-    pub fn with_others(self, others: OtherSources) -> Self {
-        Self { others, ..self }
+    pub fn with_others(self, others: OtherSources, known: Vec<KnownGenerator>) -> Self {
+        Self {
+            others,
+            known,
+            reached: OnceLock::new(),
+            ..self
+        }
+    }
+
+    /// The generators known by name.
+    pub(super) fn known(&self) -> &[KnownGenerator] {
+        &self.known
     }
 
     /// The files of other languages of the view.
@@ -720,9 +768,53 @@ impl Snapshot {
         &self.files
     }
 
-    /// How many files use a known source generator ([`FileFacts::processor`]).
-    pub const fn processor_files(&self) -> u32 {
-        self.processors
+    /// How many files use a known source generator, those of other languages with them.
+    pub fn processor_files(&self) -> u32 {
+        self.reached().files()
+    }
+
+    /// How many files no resolver reads ([`Generator::Unknown`]).
+    pub const fn unread_files(&self) -> u32 {
+        self.unread
+    }
+
+    /// The source generator `file` itself says it uses, and what the code put into it may call
+    /// unwritten; [`Generator::Unknown`] for no file of the view.
+    pub(super) fn generator(&self, file: u32) -> (Generator, Unwritten) {
+        usize::try_from(file)
+            .ok()
+            .and_then(|f| self.generators.get(f))
+            .copied()
+            .unwrap_or((Generator::Unknown, Unwritten::default()))
+    }
+
+    /// The annotation types that carry a generator's annotation.
+    pub(super) fn composed(&self) -> &[Hit] {
+        &self.composed
+    }
+
+    /// The types of the view that may pass a generator's annotation on to one below ([`FileFacts::passes_on`]).
+    pub(super) fn passes_on(&self) -> &[Hit] {
+        &self.passes_on
+    }
+
+    /// What generated code may use, made on the first call.
+    pub(super) fn reached(&self) -> &Reached {
+        self.reached.get_or_init(|| Reached::of(self))
+    }
+
+    /// The slot of the name `name`, if a type of the view has it.
+    pub(super) fn type_slot(&self, name: &str) -> Option<u32> {
+        let slot = *self.names.get(name)?;
+        (!self.types_at(slot).is_empty()).then_some(slot)
+    }
+
+    /// The type declarations whose name is at `slot`.
+    pub(super) fn types_at(&self, slot: u32) -> &[Hit] {
+        usize::try_from(slot)
+            .ok()
+            .and_then(|at| self.table.slots.get(at))
+            .map_or(&[], |s| s.types.as_slice())
     }
 
     /// Whether the top-level type around `hit` has a qualified name another type declaration of
@@ -852,13 +944,18 @@ impl Snapshot {
             })
     }
 
-    /// Whether `file`'s types may hold members its summary lacks ([`FileFacts::generated`]).
+    /// Whether `file`'s types may hold members its summary lacks ([`FileFacts::adds`]).
     pub fn generated(&self, file: u32) -> bool {
+        self.adds(file) != Added::None
+    }
+
+    /// The members `file`'s types may hold that its summary lacks ([`FileFacts::adds`]).
+    pub(super) fn adds(&self, file: u32) -> Added {
         usize::try_from(file)
             .ok()
-            .and_then(|f| self.generated.get(f))
+            .and_then(|f| self.adds.get(f))
             .copied()
-            .unwrap_or(true)
+            .unwrap_or(Added::Any)
     }
 
     /// The package of `file` (`""` for the default package).
@@ -1028,8 +1125,8 @@ mod tests {
     }
 
     /// Facts as a language decides them, for the tables' bookkeeping only: a file that imports a
-    /// `lombok` name may hold members it lacks, and one that imports from `lombok` or
-    /// `org.mapstruct` uses a generator.
+    /// `lombok` name may hold members it lacks and calls unwritten, and one that imports from `lombok`
+    /// or `org.mapstruct` uses a generator, which its first declaration carries.
     fn facts(summary: &FileSummary) -> FileFacts {
         let imports = |prefix: &str| {
             summary
@@ -1038,8 +1135,30 @@ mod tests {
                 .any(|i| summary.str(i.name).starts_with(prefix))
         };
         FileFacts {
-            generated: imports("lombok"),
-            processor: imports("lombok") || imports("org.mapstruct"),
+            adds: if imports("lombok") {
+                Added::Any
+            } else {
+                Added::None
+            },
+            generator: match (imports("lombok"), imports("org.mapstruct")) {
+                (_, true) => Generator::Beans,
+                (true, false) => Generator::Named,
+                (false, false) => Generator::None,
+            },
+            unwritten: Unwritten {
+                no_arguments: imports("lombok"),
+                ..Unwritten::default()
+            },
+            composed: if imports("org.mapstruct") {
+                vec![DeclId(0)]
+            } else {
+                Vec::new()
+            },
+            passes_on: if imports("org.mapstruct") {
+                vec![DeclId(0)]
+            } else {
+                Vec::new()
+            },
         }
     }
 
@@ -1256,6 +1375,10 @@ mod tests {
         names: BTreeMap<String, (Vec<Hit>, Vec<Hit>)>,
         children: Vec<Vec<(DeclId, DeclId)>>,
         generated: Vec<bool>,
+        generators: Vec<(Generator, Unwritten)>,
+        composed: Vec<Hit>,
+        passes_on: Vec<Hit>,
+        reached: Vec<&'static str>,
         counts: (u32, u32),
         below: Vec<Vec<Subtype>>,
         roots: [bool; 3],
@@ -1285,11 +1408,25 @@ mod tests {
             .take(snapshot.files().len())
             .map(|file| snapshot.generated(file))
             .collect();
+        let mut composed = snapshot.composed.clone();
+        composed.sort_unstable();
+        let mut passes_on = snapshot.passes_on.clone();
+        passes_on.sort_unstable();
         Observed {
             files,
             names,
             children: snapshot.children.clone(),
             generated,
+            generators: snapshot.generators.clone(),
+            composed,
+            passes_on,
+            reached: POOL
+                .into_iter()
+                .filter(|name| {
+                    let slot = snapshot.type_slot(name);
+                    slot.is_some_and(|slot| snapshot.reached().holds(slot))
+                })
+                .collect(),
             counts: (snapshot.processor_files(), snapshot.syntax_error_files()),
             below: POOL
                 .map(|name| snapshot.subtypes_named(name).collect())

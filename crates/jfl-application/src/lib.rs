@@ -34,6 +34,7 @@ pub mod blocking;
 pub mod clock;
 pub mod diagnostics;
 pub mod hints;
+mod kotlin_comments;
 pub mod languages;
 pub mod other_names;
 pub mod queries;
@@ -64,7 +65,7 @@ pub use repo_probe::{
     ChangedFiles, GitFile, GitSnapshot, GitStat, GitStep, HeadState, ObjectId, RepoId, RepoProbe,
     RepoProbeError, StatRecord, TrackedFiles, Worktree, WorktreeKind,
 };
-pub use resolver::{FileFacts, NameResolver, NameResolvers, Reach};
+pub use resolver::{FileFacts, Generator, NameResolver, NameResolvers, Reach, Unwritten};
 pub use root::{DirId, RootFate, RootSeen};
 pub use scope_facts::SiteSyntax;
 pub use shared_index::SharedIndex;

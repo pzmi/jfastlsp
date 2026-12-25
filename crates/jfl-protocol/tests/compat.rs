@@ -4,8 +4,8 @@
 
 use jfl_protocol::codec::{self, DecodeError, decode_payload, decode_request, decode_response};
 use jfl_protocol::messages::{
-    ClientKind, Definition, DiagnosticSource, Handshake, HandshakeParams, Hover, References,
-    Status, Stop, SymbolFilter, SymbolKind, Symbols, VersionMismatchData,
+    ClientKind, Definition, DiagnosticSource, Handshake, HandshakeParams, Hover, ReferenceSummary,
+    References, Status, Stop, SymbolFilter, SymbolKind, Symbols, VersionMismatchData,
 };
 use jfl_protocol::{
     ErrorCode, MajorMismatch, Outcome, PROTOCOL_VERSION, SCHEMA_VERSION, Version, WireEnvelope,
@@ -258,7 +258,8 @@ fn should_keep_the_members_complete_covers_when_a_minor_is_made() {
     // `exact` and `possible` are what `complete` covers. A member added to this list by a minor
     // must not carry hits or change what `complete=true` asserts: an older reader drops it and
     // would forward the claim over less than it covers. That change is a new major
-    // (src/messages.rs, plan §6.6).
+    // (src/messages.rs, plan §6.6), or the daemon withholds `complete` from such a reader, as it
+    // does for `not_covered`, left out here since there is nothing to say (the next test).
     let mut expected = [
         "complete",
         "exact",
@@ -273,6 +274,45 @@ fn should_keep_the_members_complete_covers_when_a_minor_is_made() {
     ];
     expected.sort_unstable();
     assert_eq!(members, expected);
+}
+
+#[test]
+fn should_withhold_complete_when_a_proxy_of_1_6_would_drop_what_is_not_covered() {
+    // given: an answer and a hover's counts, complete, with generated code not covered
+    let said = include_str!("fixtures/v1/jfl.references.response.not-covered.json");
+    let answer: WireEnvelope = serde_json::from_value(result(said)).unwrap();
+    let hovered = include_str!("fixtures/v1/jfl.hover.response.not-covered.json");
+    let counts: ReferenceSummary =
+        serde_json::from_value(result(hovered).get("references").cloned().unwrap()).unwrap();
+    let whole = envelope_of(DEFINITION);
+    let [older, same, newer] = [6, 7, 8].map(|minor| Version { major: 1, minor });
+
+    // when
+    let to_older = answer.clone().for_peer(older);
+    let counts_to_older = counts.clone().for_peer(older);
+
+    // then: the older one reads an incomplete answer that says why, as before 1.7
+    assert!(answer.completeness.complete() && counts.complete);
+    assert!(!to_older.completeness.complete());
+    assert_eq!(
+        to_older.completeness.incomplete_because(),
+        answer.not_covered
+    );
+    assert!(to_older.not_covered.is_empty());
+    assert!(!counts_to_older.complete && counts_to_older.not_covered.is_empty());
+    let [reason] = counts_to_older.reasons.as_slice() else {
+        panic!("{:?}", counts_to_older.reasons);
+    };
+    assert_eq!(
+        (&reason.why, reason.passing),
+        (&counts.not_covered[0], false)
+    );
+    // and one that knows the member is sent it, and an answer with nothing to say is the same to all
+    for peer in [same, newer] {
+        assert_eq!(answer.clone().for_peer(peer), answer);
+        assert_eq!(counts.clone().for_peer(peer), counts);
+    }
+    assert_eq!(whole.clone().for_peer(older), whole);
 }
 
 #[test]

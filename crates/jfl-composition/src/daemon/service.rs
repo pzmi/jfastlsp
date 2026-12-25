@@ -29,7 +29,7 @@ use jfl_protocol::messages::{
     DaemonStatus, Method, REQUEST_METHODS, ServerInfo, Status, StatusParams, StatusResult,
 };
 use jfl_protocol::rpc::{ErrorCode, ErrorObject, Outcome, RequestId, Response};
-use jfl_protocol::{DocumentUri, PROTOCOL_VERSION, SCHEMA_VERSION};
+use jfl_protocol::{DocumentUri, PROTOCOL_VERSION, SCHEMA_VERSION, Version};
 use serde::Serialize;
 
 /// An open document's overlay, as the client last sent it.
@@ -51,6 +51,9 @@ pub struct Context<'a> {
     pub server: &'a ServerInfo,
     /// The connection's open documents.
     pub overlays: &'a BTreeMap<DocumentUri, Overlay>,
+    /// The protocol the connection's peer speaks: what an older minor would drop is not sent to
+    /// it as if it were read (`WireEnvelope::for_peer`).
+    pub peer: Version,
 }
 
 /// A service's work in progress: an answer's serialized response, or a background step.
@@ -169,6 +172,7 @@ mod tests {
         let context = Context {
             server: &server,
             overlays: &overlays,
+            peer: jfl_protocol::PROTOCOL_VERSION,
         };
 
         // when

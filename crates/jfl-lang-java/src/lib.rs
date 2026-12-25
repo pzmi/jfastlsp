@@ -13,6 +13,7 @@
 //!   identifiers, Javadoc's words);
 //! - `references`: a references query's rules (shapes, arities, access, implicit uses);
 //! - `lent`: whether a type below a method's own lends it to another supertype;
+//! - `processors`: which annotation processor a file uses, and what the code it writes may use;
 //! - [`JavaResolver`]: the port's implementation over them, and `JavaCode`, its reading of a
 //!   file's type uses for the implementations query (`scan::Code`).
 //!
@@ -22,8 +23,10 @@
 
 use std::collections::BTreeMap;
 
-use jfl_application::queries::snapshot::{Hit, Lookup, Outcome};
-use jfl_application::resolver::{Clause, FileFacts, Heirs, NameResolver, Proof, Reach, TypeUses};
+use jfl_application::queries::snapshot::{Hit, Lookup, Outcome, Subtype};
+use jfl_application::resolver::{
+    Clause, FileFacts, Generator, Heirs, NameResolver, Proof, Reach, TypeUses,
+};
 use jfl_application::scope_facts::SiteSyntax;
 use jfl_application::scope_facts::java::Around;
 use jfl_domain::{
@@ -32,6 +35,7 @@ use jfl_domain::{
 
 mod denoted;
 mod lent;
+mod processors;
 mod references;
 mod resolve;
 mod scan;
@@ -168,7 +172,15 @@ impl NameResolver for JavaResolver {
     }
 
     fn facts(&self, summary: &FileSummary) -> FileFacts {
-        resolve::facts(summary)
+        processors::facts(summary)
+    }
+
+    fn pass_on_none(&self) -> &'static [&'static str] {
+        &processors::PASS_ON_NONE
+    }
+
+    fn generators(&self) -> &'static [(&'static str, Generator)] {
+        &processors::PROCESSOR_PACKAGES
     }
 
     fn provable(
@@ -227,6 +239,10 @@ impl NameResolver for JavaResolver {
 
     fn heirs(&self, lookup: &Lookup<'_>, target: Hit) -> Option<Heirs> {
         references::heirs(&Resolver(lookup), target, lookup.decl(target)?)
+    }
+
+    fn names_a_known_type(&self, lookup: &Lookup<'_>, below: Subtype, written: &str) -> bool {
+        Resolver(lookup).knows(below, written)
     }
 
     fn receiver_is_this(&self, text: &str, start: usize) -> bool {

@@ -438,10 +438,12 @@ pub fn implementation(envelope: &WireEnvelope, echo: &Echo<'_>) -> Vec<Location>
 /// since hover's count includes candidates the references query reads and can drop, so hover
 /// cannot know the cut; in `exact` mode references sends no `possible`, so nothing is said. The
 /// summary's `complete` is about the counted sites, so it stands beside the note, and `incomplete`
-/// is followed by why ([`incomplete_counts`]).
+/// is followed by why ([`incomplete_counts`]). What the counts do not cover is the next line,
+/// complete or not (ADR 0043: generated code).
 ///
 /// Pinned by: `translate::tests::should_carry_the_daemon_s_status_line_when_hover_is_translated`,
-/// `translate::tests::should_say_the_list_may_be_cut_when_hover_s_counts_are_complete`
+/// `translate::tests::should_say_the_list_may_be_cut_when_hover_s_counts_are_complete`,
+/// `translate::tests::should_say_what_complete_counts_do_not_cover_when_hover_is_translated`
 /// and `crates/jfl-composition/tests/daemon.rs::should_carry_the_protocol_s_status_line_when_hover_is_asked_over_lsp`.
 #[must_use]
 pub fn hover(result: &HoverResult, mode: ReferencesMode, limit: Option<NonZeroUsize>) -> Value {
@@ -486,6 +488,9 @@ pub fn hover(result: &HoverResult, mode: ReferencesMode, limit: Option<NonZeroUs
             ));
         }
         parts.push(line);
+        // What `complete` leaves out stands right below it, or the word would be read as "unused";
+        // a line of its own, so that it is not taken for one more reason of the counts.
+        parts.extend(counts.not_covered.iter().cloned());
     }
     if let Some(module) = &result.module {
         parts.push(format!("module `{module}`"));
@@ -1390,6 +1395,26 @@ mod tests {
                 "incomplete: 5000 paths can change with no event; 154 files in other languages not indexed; for now: module : partly indexed (10 of 900 files)",
                 "incomplete",
             ]
+        );
+    }
+
+    #[test]
+    fn should_say_what_complete_counts_do_not_cover_when_hover_is_translated() {
+        // given: a declaration nothing in the view uses, and generated code beside it
+        let json = format!(
+            r#"{{"schema_version":{{"major":1,"minor":0}},"position_encoding":"utf-16",{VIEW},"range":[40,16,40,22],"target":null,"signature":null,"documentation":null,"module":null,"references":{{"exact":0,"possible":0,"complete":true,"not_covered":["generated code is not searched"]}},"unresolved":null,"status":"exact"}}"#
+        );
+        let found: HoverResult = serde_json::from_str(&json).unwrap();
+
+        // when
+        let shown = hover(&found, ReferencesMode::Superset, None);
+
+        // then
+        assert_eq!(
+            shown.pointer("/contents/value").and_then(Value::as_str),
+            Some(
+                "`exact`\n\nreferences: 0 exact, 0 possible, complete\n\ngenerated code is not searched"
+            )
         );
     }
 

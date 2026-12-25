@@ -29,12 +29,13 @@ use std::collections::HashMap;
 
 use jfl_domain::{ByteOffset, ByteRange, DeclKind, Digest, KeyHasher, SyntaxInputs, SyntaxKey};
 
+use crate::kotlin_comments::comments;
 use crate::languages::Reading;
 use crate::supertypes::Header;
 use crate::syntax_indexer::{MAX_SOURCE_BYTES, strip_bom};
 
 /// The version of what [`read_names`] makes of the same bytes, an input of [`names_key`].
-const NAMES_VERSION: u32 = 4;
+const NAMES_VERSION: u32 = 6;
 
 /// The bit of a name's count that says one of its places gives it another name ([`Renames`]).
 const RENAMED: u32 = 1 << 31;
@@ -42,6 +43,12 @@ const RENAMED: u32 = 1 << 31;
 /// The bit that says one of its places may be in a type's header, for a supertype or for the type's own name
 /// ([`Header`]): a file that declares `Mid` gives a Java class below it `Mid`'s methods.
 const HEADER: u32 = 1 << 30;
+
+/// The bit that says one of its places may be where the file declares a type of that name ([`Header`]).
+const DECLARED: u32 = 1 << 29;
+
+/// The bit that says one of its places may be outside the file's comments, told in Kotlin alone ([`comments`]).
+const IN_CODE: u32 = 1 << 28;
 
 /// Whether a file could name a target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -79,11 +86,20 @@ pub struct OtherNames {
     /// Whether the file may put an interface on an object at run time, whose calls then reach the object's
     /// methods of the same names ([`FORWARDERS`]).
     forwards: bool,
+    /// Whether a `$` that ends a name is there, and whether any character is not ASCII: a name of such alone (`$`,
+    /// `高`) is no name here.
+    dollar: bool,
+    beyond_ascii: bool,
+    /// Whether an escape or a reference (`\u00f6`, `&#246;`) may spell a character of a name: then no part of one
+    /// need be there.
+    spelled: bool,
+    /// The names with other characters, whole and sorted ([`odd_names`]).
+    odd: Box<[Box<str>]>,
     /// The names, end to end.
     text: Box<str>,
     /// Where each name ends in `text`.
     ends: Box<[u32]>,
-    /// How many places hold each name, with [`RENAMED`] and [`HEADER`].
+    /// How many places hold each name, with [`RENAMED`], [`HEADER`], [`DECLARED`] and [`IN_CODE`].
     counts: Box<[u32]>,
 }
 
@@ -376,8 +392,83 @@ const GRAILS_GENERATORS: [&str; 8] = [
 ];
 
 /// The bytes a name is made of.
-const fn is_name_byte(byte: u8) -> bool {
+pub(crate) const fn is_name_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
+}
+
+/// Every name of `text` that has another character than [`each_name`]'s, whole: a run of letters of any language,
+/// of any character beyond ASCII, and what stands between two backquotes of a line. Many are no name: the most that a
+/// name could be there counts, since a backquote in a literal may turn inside and outside about. What starts in a
+/// comment does not.
+///
+/// Pinned by: `other_names::tests::should_keep_a_name_whole_when_it_has_another_character`.
+fn odd_names<'t>(
+    reading: Reading,
+    text: &'t str,
+    commented: impl Fn(usize) -> bool,
+) -> Box<[Box<str>]> {
+    let mut odd: Vec<&'t str> = Vec::new();
+    let mut add = |name: &'t str, at: usize| {
+        if !name.bytes().all(is_name_byte) && !commented(at) {
+            // A digit starts no name, `$` a template's and a letter after `\\` may be of an escape.
+            let bare = name.trim_start_matches(|c: char| c.is_ascii_digit() || c == '$');
+            let after_escape = name.get(1..).filter(|_| {
+                let before = at.checked_sub(1).and_then(|at| text.as_bytes().get(at));
+                before == Some(&b'\\')
+            });
+            [Some(name), Some(bare), after_escape]
+        } else {
+            [None; 3]
+        }
+        .into_iter()
+        .flatten()
+        .filter(|name| !name.is_empty() && !name.bytes().all(is_name_byte))
+        .for_each(|name| odd.push(name));
+    };
+    let mark = |c: char| c == '_' || c == '$';
+    let runs: [&dyn Fn(char) -> bool; 2] = [&|c| c.is_alphanumeric() || mark(c), &|c| {
+        c.is_ascii_alphanumeric() || !c.is_ascii() || mark(c)
+    }];
+    for is_part in runs {
+        let mut at = 0_usize;
+        for run in text.split_inclusive(|c: char| !is_part(c)) {
+            let name = run.trim_end_matches(|c: char| !is_part(c));
+            // `"a${b}"` holds no name `a$`.
+            let name = if run.ends_with('{') {
+                name.trim_end_matches('$')
+            } else {
+                name
+            };
+            // Kotlin has a `$` in a name only between backquotes.
+            if reading != Reading::Kotlin || !name.is_ascii() {
+                add(name, at);
+            }
+            at = at.saturating_add(run.len());
+        }
+    }
+    let mut start = 0_usize;
+    for line in text.split_inclusive('\n') {
+        let mut at = start;
+        let mut parts = line.split('`').enumerate().peekable();
+        while let Some((nth, part)) = parts.next() {
+            // The JVM lets no class have the others in its name.
+            let forbidden = |c: char| ".;[]/<>:\\".contains(c);
+            if nth > 0 && parts.peek().is_some() && !part.contains(forbidden) {
+                add(part, at);
+            }
+            at = at.saturating_add(part.len()).saturating_add(1);
+        }
+        start = start.saturating_add(line.len());
+    }
+    odd.sort_unstable();
+    odd.dedup();
+    odd.into_iter().map(Box::from).collect()
+}
+
+/// Whether the `$` at `at` starts neither `$name` nor `${`.
+fn ends_a_name(text: &str, at: usize) -> bool {
+    let next = at.checked_add(1).and_then(|next| text.as_bytes().get(next));
+    next.is_none_or(|&byte| !is_name_byte(byte) && byte != b'{')
 }
 
 /// The order of the names: without regard to ASCII case, then by byte. Digits come before letters.
@@ -426,6 +517,17 @@ pub fn read_names(reading: Reading, bytes: &[u8]) -> OtherNames {
     let mut names: Vec<(Cow<'_, str>, u32)> = Vec::new();
     let header = Header::new(reading, text);
     let mut delegates = false;
+    let comments = if reading == Reading::Kotlin {
+        comments(text).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let commented = |at: usize| {
+        let next = comments.partition_point(|comment| comment.end <= at);
+        comments
+            .get(next)
+            .is_some_and(|comment| comment.contains(&at))
+    };
     let mut renames = Renames::new(reading, text);
     each_name(reading, text, |at, name| {
         delegates |= name == "by" && header.may_delegate(at);
@@ -433,8 +535,14 @@ pub fn read_names(reading: Reading, bytes: &[u8]) -> OtherNames {
         if renames.after(at.saturating_add(name.len())) {
             bits |= RENAMED | HEADER;
         }
-        if header.may_name(at) || header.may_declare(at, &name) {
+        if header.may_name(at) {
             bits |= HEADER;
+        }
+        if header.may_declare(at, &name) {
+            bits |= HEADER | DECLARED;
+        }
+        if !commented(at) {
+            bits |= IN_CODE;
         }
         names.push((name, bits));
     });
@@ -460,6 +568,14 @@ pub fn read_names(reading: Reading, bytes: &[u8]) -> OtherNames {
         sets_any: false,
         uses_any: false,
         forwards: false,
+        dollar: text.match_indices('$').any(|(at, _)| ends_a_name(text, at)),
+        beyond_ascii: !text.is_ascii()
+            && text
+                .char_indices()
+                .any(|(at, c)| !c.is_ascii() && !commented(at)),
+        odd: odd_names(reading, text, commented),
+        // Kotlin has no escape outside its literals.
+        spelled: reading != Reading::Kotlin && (text.contains("\\u") || text.contains('&')),
         text: kept.into_boxed_str(),
         ends: ends.into_boxed_slice(),
         counts: counts.into_boxed_slice(),
@@ -904,6 +1020,10 @@ impl OtherNames {
             sets_any: false,
             uses_any: false,
             forwards: false,
+            dollar: true,
+            beyond_ascii: true,
+            odd: Box::default(),
+            spelled: true,
             text: Box::default(),
             ends: Box::default(),
             counts: Box::default(),
@@ -953,6 +1073,61 @@ impl OtherNames {
             .take_while(|name| name.as_bytes().first().is_some_and(u8::is_ascii_digit))
     }
 
+    /// The names with a character that is no name's here (`Höhe`, `高`, `` `-` ``, `A$B`), whole, once each; not all of
+    /// them when it [`hides`](Self::hides) some.
+    pub(crate) fn odd(&self) -> impl Iterator<Item = &str> {
+        self.odd.iter().map(|name| &**name)
+    }
+
+    /// Whether the file may hold such a name that is not among them.
+    pub(crate) const fn hides(&self) -> bool {
+        self.hidden || self.spelled
+    }
+
+    /// Whether the file may declare an annotation type, or another name for one: by the word that a language has
+    /// for it (`annotation class`, `@interface`, `typealias`).
+    pub(crate) fn may_declare_an_annotation(&self) -> bool {
+        self.has("annotation")
+            || self.has("typealias")
+            // Kotlin's `interface` is no annotation type.
+            || (self.reading != Reading::Kotlin && self.has("interface"))
+    }
+
+    /// Whether the file may hold `name` whole: a name with other characters (`Höhe`, `A$B`) is here in
+    /// parts, so one with all of them may, and with a character of the kind that parts them.
+    pub(crate) fn may_hold(&self, name: &str) -> bool {
+        let mut parts = name
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .filter(|part| !part.is_empty())
+            .peekable();
+        self.hidden
+            || (self.spelled && name.bytes().any(|byte| !is_name_byte(byte)))
+            || ((self.beyond_ascii || name.is_ascii())
+                && (self.dollar || parts.peek().is_some() || !name.contains('$'))
+                && parts.all(|part| self.has(part)))
+    }
+
+    /// Every name the file holds that may be outside its comments, once each.
+    pub(crate) fn words(&self) -> impl Iterator<Item = &str> {
+        self.words_with(IN_CODE)
+    }
+
+    fn words_with(&self, bit: u32) -> impl Iterator<Item = &str> {
+        let held = self.counts.iter().enumerate();
+        held.filter(move |(_, count)| *count & bit != 0)
+            .filter_map(|(at, _)| self.name(at))
+    }
+
+    /// Each of them that may be in a type's header.
+    pub(crate) fn in_headers(&self) -> impl Iterator<Item = &str> {
+        self.words_with(HEADER)
+    }
+
+    /// Each of them by which the file may declare a type; a Groovy script's class has its file's name instead.
+    pub(crate) fn declared(&self) -> impl Iterator<Item = &str> {
+        self.words_with(DECLARED)
+    }
+
     /// Whether the file holds `name`, on its own or at the end of a run that starts with a digit.
     pub(crate) fn has(&self, name: &str) -> bool {
         self.name(self.first_not(|n| order(n, name).is_lt())) == Some(name)
@@ -994,7 +1169,7 @@ impl OtherNames {
             .into_iter()
             .filter_map(|at| self.counts.get(at))
             .fold(0, |sum, count| {
-                sum.saturating_add(count & !(RENAMED | HEADER))
+                sum.saturating_add(count & !(RENAMED | HEADER | DECLARED | IN_CODE))
             })
     }
 
@@ -1661,5 +1836,25 @@ mod tests {
             let is = |name| names.mention(&method(name)) == Mention::Named;
             assert!(is("getFOO") && is("getAA") && !is("getB"), "{text}");
         }
+    }
+
+    #[test]
+    fn should_keep_a_name_whole_when_it_has_another_character() {
+        // given
+        let odd = |reading, text: &str| {
+            let names = read_names(reading, text.as_bytes());
+            names.odd().map(str::to_owned).collect::<Vec<_>>()
+        };
+        // when
+        let kotlin = odd(
+            Reading::Kotlin,
+            "class Höhe(val a: 高, b: `a b`) // ö\n/* `x y` */ val c = \"$a${b}\" + `-`\n",
+        );
+        let groovy = odd(Reading::Groovy, "class A$ { String s = \"a${b}\\nÖl\" }\n");
+        let forbidden = odd(Reading::Kotlin, "`a.b` `a/b` `a:b` `ab`\n");
+        // then: what is between two names in backquotes counts as well
+        assert_eq!(kotlin, ["-", "Höhe", "a b", "高"]);
+        assert_eq!(groovy, ["A$", "nÖl", "Öl"]);
+        assert_eq!(forbidden, [" "]);
     }
 }

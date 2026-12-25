@@ -51,7 +51,7 @@ use jfl_protocol::messages::{
     WatchDiagnostics, WatchDiagnosticsParams, version_mismatch,
 };
 use jfl_protocol::rpc::{ErrorCode, ErrorObject, Outcome, RequestId, Response};
-use jfl_protocol::{DocumentUri, PROTOCOL_VERSION};
+use jfl_protocol::{DocumentUri, PROTOCOL_VERSION, Version};
 use tokio::sync::mpsc;
 
 use super::diagnostics::{
@@ -161,6 +161,8 @@ impl Outbox {
 pub struct Conn {
     reader: Option<Box<ConnReader>>,
     out: Outbox,
+    /// The protocol its handshake announced.
+    protocol: Version,
     /// Its handshake announced another protocol major: only `jfl/stop` is served (ADR 0021).
     mismatched: bool,
     peer_closed: bool,
@@ -513,6 +515,7 @@ impl Host {
             Conn {
                 reader,
                 out,
+                protocol: theirs,
                 mismatched,
                 peer_closed: false,
                 overlays: BTreeMap::new(),
@@ -712,6 +715,7 @@ impl Host {
             let context = Context {
                 server: &self.server,
                 overlays: &state.overlays,
+                peer: state.protocol,
             };
             service.answer(&call, &context).await
         };

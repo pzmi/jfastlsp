@@ -52,7 +52,7 @@
 
 use std::collections::BTreeSet;
 
-use jfl_application::queries::snapshot::Hit;
+use jfl_application::queries::snapshot::{Hit, Subtype};
 use jfl_domain::{DeclId, Import, last_segment};
 
 use crate::resolve::{Member, Resolver};
@@ -101,6 +101,21 @@ impl Resolver<'_, '_> {
         qualified.split('.').next() == Some("java")
             && self.types_named("java").is_empty()
             && !JDK_ROOTS.iter().any(|root| self.declares_packages_in(root))
+    }
+
+    /// Whether `written`, a name in the clause of `below`, is proved to denote a type of the view or of the JDK.
+    pub(crate) fn knows(&self, below: Subtype, written: &str) -> bool {
+        let denoted = match below {
+            Subtype::Declared(hit) => {
+                let scope = self
+                    .decl(hit)
+                    .and_then(|d| d.parent)
+                    .map_or_else(Vec::new, |decl| self.enclosing_of(Hit { decl, ..hit }));
+                self.denoted(hit.file, Some(&scope), written)
+            }
+            Subtype::Local { file, .. } => self.denoted(file, None, written),
+        };
+        denoted.proved || denoted.jdk
     }
 
     /// What `written`, a name in a supertype clause of `file`, may denote. `scope`: the declarations

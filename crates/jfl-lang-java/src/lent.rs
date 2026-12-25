@@ -485,7 +485,7 @@ mod tests {
                 key,
                 summary: Arc::new(builder.finish()),
             }],
-            &crate::resolve::facts,
+            &crate::processors::facts,
         )
     }
 

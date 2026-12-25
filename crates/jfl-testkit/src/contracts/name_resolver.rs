@@ -60,7 +60,7 @@
 use std::sync::Arc;
 
 use jfl_application::INDEXED_LANGUAGES;
-use jfl_application::queries::snapshot::{FileEntry, Hit, Lookup, Outcome, Snapshot};
+use jfl_application::queries::snapshot::{FileEntry, Hit, Lookup, Outcome, Snapshot, Subtype};
 use jfl_application::resolver::{Clause, NameResolver, Reach};
 use jfl_application::scope_facts::SiteSyntax;
 use jfl_application::scope_facts::java::{Around, JavaSiteSyntax, SiteForm};
@@ -100,7 +100,7 @@ pub fn check(resolver: &dyn NameResolver) -> Vec<Violation> {
             }];
         }
     };
-    let cases: [(&'static str, Case); 19] = [
+    let cases: [(&'static str, Case); 20] = [
         ("names_an_indexed_language", names_an_indexed_language),
         (
             "binds_only_declarations_of_the_name",
@@ -127,6 +127,10 @@ pub fn check(resolver: &dyn NameResolver) -> Vec<Violation> {
         (
             "assumes_implicit_uses_it_cannot_rule_out",
             assumes_implicit_uses_it_cannot_rule_out,
+        ),
+        (
+            "knows_no_type_that_nothing_declares",
+            knows_no_type_that_nothing_declares,
         ),
         (
             "decides_facts_from_the_summary_alone",
@@ -543,6 +547,24 @@ fn assumes_implicit_uses_it_cannot_rule_out(
     }
 }
 
+fn knows_no_type_that_nothing_declares(
+    resolver: &dyn NameResolver,
+    snapshot: &Snapshot,
+) -> Result<(), String> {
+    const NOWHERE: &str = "DeclaredByNoFileImpl";
+    let lookup = Lookup::new(snapshot, None);
+    let mut problems = Vec::new();
+    for (file, f) in (0_u32..).zip(snapshot.files()) {
+        for (decl, _) in f.summary.declarations().filter(|(_, d)| d.kind.is_type()) {
+            let below = Subtype::Declared(Hit { file, decl });
+            if resolver.names_a_known_type(&lookup, below, NOWHERE) {
+                problems.push(format!("{NOWHERE} above {below:?} is a known type"));
+            }
+        }
+    }
+    report(problems)
+}
+
 fn decides_facts_from_the_summary_alone(
     resolver: &dyn NameResolver,
     snapshot: &Snapshot,
@@ -944,7 +966,7 @@ mod tests {
 
     use super::*;
     use crate::fakes::name_resolver::ByNameResolver;
-    use jfl_application::resolver::{FileFacts, Proof, TypeUses};
+    use jfl_application::resolver::{Added, FileFacts, Generator, Proof, TypeUses, Unwritten};
     use jfl_domain::{Evidence, FileSummary};
 
     /// The fake with one thing broken; everything else is the fake's.
@@ -968,6 +990,8 @@ mod tests {
         DeniesImplicitUses,
         /// Says no target, seen or not, is inherited by a type.
         DeniesHeirs,
+        /// Knows the type every name denotes.
+        KnowsEveryType,
         /// Gives a summary different facts each time.
         FactsWaver(AtomicU32),
         /// Reads every type use as in no supertype clause.
@@ -1095,11 +1119,22 @@ mod tests {
         fn facts(&self, summary: &FileSummary) -> FileFacts {
             match self {
                 Self::FactsWaver(n) if n.fetch_add(1, Ordering::Relaxed) % 2 == 1 => FileFacts {
-                    generated: false,
-                    processor: false,
+                    adds: Added::None,
+                    generator: Generator::None,
+                    unwritten: Unwritten::default(),
+                    composed: Vec::new(),
+                    passes_on: Vec::new(),
                 },
                 _ => FAKE.facts(summary),
             }
+        }
+
+        fn generators(&self) -> &'static [(&'static str, Generator)] {
+            FAKE.generators()
+        }
+
+        fn pass_on_none(&self) -> &'static [&'static str] {
+            FAKE.pass_on_none()
         }
 
         fn provable(
@@ -1189,6 +1224,10 @@ mod tests {
                 return Some(jfl_application::resolver::Heirs::default());
             }
             FAKE.heirs(lookup, target)
+        }
+
+        fn names_a_known_type(&self, lookup: &Lookup<'_>, below: Subtype, written: &str) -> bool {
+            matches!(self, Self::KnowsEveryType) || FAKE.names_a_known_type(lookup, below, written)
         }
 
         fn receiver_is_this(&self, text: &str, start: usize) -> bool {
@@ -1322,6 +1361,10 @@ mod tests {
             (
                 Broken::DeniesHeirs,
                 "assumes_implicit_uses_it_cannot_rule_out",
+            ),
+            (
+                Broken::KnowsEveryType,
+                "knows_no_type_that_nothing_declares",
             ),
             (
                 Broken::FactsWaver(AtomicU32::new(0)),

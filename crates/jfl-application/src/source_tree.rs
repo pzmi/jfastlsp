@@ -11,6 +11,7 @@
 //! ([`Listing::other`]), so an answer they may contradict says so (IDX-16).
 
 use core::future::Future;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -151,13 +152,24 @@ impl OtherFile {
     /// no type inherits from it. The names a file holds are shared by content, so its path's cannot be among
     /// them.
     fn may_declare(&self, types: &TypeNames<'_>) -> bool {
+        types.has(&self.own_name(), self.names.reading()) || self.names.mention_any(types)
+    }
+
+    /// The name of its file as a class's.
+    fn own_name(&self) -> Cow<'_, str> {
         let file = self.path.file_name();
-        let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
-        let name: String = stem
-            .chars()
-            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
-            .collect();
-        types.has(&name, self.names.reading()) || self.names.mention_any(types)
+        own_name(file.rsplit_once('.').map_or(file, |(stem, _)| stem))
+    }
+}
+
+/// The name that Groovy gives the class of a script whose file's stem is `stem` ([`OtherFile::may_declare`]).
+pub(crate) fn own_name(stem: &str) -> Cow<'_, str> {
+    let plain = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    if stem.chars().all(plain) {
+        Cow::Borrowed(stem)
+    } else {
+        let made = stem.chars().map(|c| if plain(c) { c } else { '_' });
+        Cow::Owned(made.collect())
     }
 }
 
@@ -173,7 +185,30 @@ pub struct Lenders<'a> {
     pub closed: bool,
 }
 
+/// A file of another language that a compiler reads ([`OtherSources::compiled`]).
+#[derive(Debug, Clone)]
+pub(crate) struct Compiled<'a> {
+    /// The name its file gives a class ([`OtherFile::may_declare`]).
+    pub(crate) own_name: Cow<'a, str>,
+    pub(crate) names: &'a OtherNames,
+}
+
 impl OtherSources {
+    /// What each of these files holds, but for the build scripts, which no processor reads: a script names a
+    /// processor as a dependency.
+    pub(crate) fn compiled(&self) -> impl Iterator<Item = Compiled<'_>> {
+        let script = |file: &OtherFile| {
+            file.build_logic && source_kind(file.path.file_name()) == Some(SourceKind::BuildScript)
+        };
+        self.files
+            .iter()
+            .filter(move |file| !script(file))
+            .map(|file| Compiled {
+                own_name: file.own_name(),
+                names: &file.names,
+            })
+    }
+
     /// From the view's files of these languages in path order, each with the names it holds
     /// (`None`: not read yet, so it may name anything), and how many more the listing counted
     /// without an entry. A path no listing counts is left out.

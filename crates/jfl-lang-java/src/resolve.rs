@@ -61,10 +61,7 @@ use core::ops::Deref;
 use std::collections::BTreeSet;
 
 use jfl_application::queries::snapshot::{FileEntry, Hit, Lookup, Outcome, Unproved};
-use jfl_application::resolver::FileFacts;
-use jfl_domain::{
-    DeclId, DeclKind, FileSummary, Import, Modifiers, RefShape, ReferenceSite, last_segment,
-};
+use jfl_domain::{DeclId, DeclKind, Import, Modifiers, RefShape, ReferenceSite, last_segment};
 
 use crate::scan::{self, Before, Scope};
 
@@ -118,74 +115,6 @@ struct Walk {
     /// The types walked from the lookup's owner down to here, this one left out: each is a proper
     /// subtype of this one along the walk's own edges.
     below: Vec<Hit>,
-}
-
-/// The packages of the annotation processors references know of (IDX-11, the card's Decided
-/// rule): a file that imports from one, or names one of its annotations qualified, may have
-/// sources generated beside it (a mapper's implementation, a builder, a JPA metamodel, a
-/// dependency-injection factory) that use its declarations and are not in the view before the
-/// project model names the generated roots (M3). A heuristic towards incompleteness: a
-/// processor it does not know is not seen, which PROJ's processor path closes.
-pub(crate) const PROCESSOR_PACKAGES: [&str; 14] = [
-    "lombok",
-    "org.mapstruct",
-    "org.immutables",
-    "com.google.auto",
-    "dagger",
-    "javax.inject",
-    "jakarta.inject",
-    "io.micronaut",
-    "javax.persistence",
-    "jakarta.persistence",
-    "org.hibernate.annotations",
-    "com.querydsl",
-    "io.soabase.recordbuilder",
-    "org.inferred.freebuilder",
-];
-
-/// Whether `summary` uses a known annotation processor ([`PROCESSOR_PACKAGES`]): an import from
-/// one of its packages, or an annotation named qualified in one.
-///
-/// Pinned by: `resolve::tests::should_see_a_processor_when_a_file_imports_or_names_one`.
-pub(crate) fn uses_processor(summary: &FileSummary) -> bool {
-    let known = |name: &str| {
-        PROCESSOR_PACKAGES.iter().any(|p| {
-            name.strip_prefix(p)
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
-        })
-    };
-    summary.imports().iter().any(|i| known(summary.str(i.name)))
-        || summary
-            .declarations()
-            .any(|(_, d)| summary.list(d.annotations).any(known))
-}
-
-/// Whether the types of a file may hold members its source does not declare: Lombok rewrites the
-/// classes it annotates inside javac (accessors, constructors, a `log` field, a `Fields` type),
-/// so a file that imports it or names one of its annotations qualified is treated as having
-/// members outside the index. Other annotation processors write new files, which are not in the
-/// view and so are outside anyway.
-///
-/// Pinned by: `resolve::tests::should_count_members_outside_when_a_file_uses_lombok`.
-fn generates_members(summary: &FileSummary) -> bool {
-    let lombok = |name: &str| name == "lombok" || name.starts_with("lombok.");
-    summary
-        .imports()
-        .iter()
-        .any(|i| lombok(summary.str(i.name)))
-        || summary
-            .declarations()
-            .any(|(_, d)| summary.list(d.annotations).any(lombok))
-}
-
-/// What Java decides about a file when the name tables are built: Lombok may add members to its
-/// types ([`generates_members`]), and a known annotation processor may generate sources beside it
-/// ([`uses_processor`]).
-pub(crate) fn facts(summary: &FileSummary) -> FileFacts {
-    FileFacts {
-        generated: generates_members(summary),
-        processor: uses_processor(summary),
-    }
 }
 
 /// One query's Java resolution over a [`Lookup`]: its lookups spend the lookup's budget, so a
@@ -1353,8 +1282,9 @@ pub(crate) fn implicit(kind: DeclKind, name: &str, member: Member) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use crate::processors::facts;
     use jfl_application::queries::Deadline;
     use jfl_application::queries::snapshot::{STEP_BUDGET, Snapshot};
     use jfl_domain::{
@@ -1374,7 +1304,7 @@ mod tests {
         }
     }
 
-    fn range(start: u32, end: u32) -> ByteRange {
+    pub(crate) fn range(start: u32, end: u32) -> ByteRange {
         ByteRange::new(ByteOffset::new(start), ByteOffset::new(end)).unwrap()
     }
 
@@ -1624,7 +1554,12 @@ mod tests {
 
     /// A file at `path` of `package` (`None`: the default package) with these single-type
     /// imports, declaring each class; `Outer$Inner` declares `Inner` inside `Outer`.
-    fn file(path: &str, package: Option<&str>, imports: &[&str], classes: &[&str]) -> FileEntry {
+    pub(crate) fn file(
+        path: &str,
+        package: Option<&str>,
+        imports: &[&str],
+        classes: &[&str],
+    ) -> FileEntry {
         let mut builder = SummaryBuilder::new(Language::Java);
         if let Some(package) = package {
             builder.package(package).unwrap();
@@ -1776,23 +1711,5 @@ mod tests {
             constructors,
             Outcome::Unproved(vec![logged], Unproved::Supertype)
         );
-    }
-
-    #[test]
-    fn should_see_a_processor_when_a_file_imports_or_names_one() {
-        // given: an import of a known processor's package, one of a package that only starts
-        // like one, and an on-demand import of a known package
-        let files = [
-            file("p/A.java", Some("p"), &["org.mapstruct.Mapper"], &["A"]),
-            file("p/B.java", Some("p"), &["lombokish.Thing"], &["B"]),
-            file("p/C.java", Some("p"), &["jakarta.persistence"], &["C"]),
-            file("p/D.java", Some("p"), &[], &["D"]),
-        ];
-        // when
-        let seen: Vec<bool> = files.iter().map(|f| uses_processor(&f.summary)).collect();
-        let snapshot = Snapshot::new(files.to_vec(), &facts);
-        // then
-        assert_eq!(seen, [true, false, true, false]);
-        assert_eq!(snapshot.processor_files(), 2);
     }
 }

@@ -25,7 +25,13 @@ For Java symbols, use the `LSP` tool before grep when it is available; otherwise
 - **`incomplete` says why:** what follows `for now` passes, so hover again shortly; any other reason lasts.
 - **What `complete` covers:** every change made through the project's own paths, unsaved ones aside.
   A file edited in place through a hard link made elsewhere (a `cp -al` copy) can be missed: grep then.
-- **Not in any answer, `complete` or not:** Java files reachable only through a symbolic link.
+- **Not in any answer, `complete` or not:** code that a build generates, files Git ignores, and Java files
+  reachable only through a symbolic link.
+- **`generated code is not searched`** below the counts: annotation processors write code here that may
+  use the declaration. `0 exact, 0 possible, complete` then does not mean unused, so do not delete it for
+  that alone: look first at what is annotated around it and at what builds, injects or maps its type.
+- **A field in a file that uses Lombok** is also used through the accessors Lombok writes, which no answer
+  for the field lists: grep for `getX`, `isX`, `setX`, `withX` and `x(` too before changing it.
 - **Before changing or deleting a signature**, hover on its declaration. If the counts say
   `incomplete`, or that references may cut the list, or the list is shorter than they are, also
   grep for the name.

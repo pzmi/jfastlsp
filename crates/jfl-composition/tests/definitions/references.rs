@@ -675,7 +675,8 @@ fn tally_post_with(extra: &[(&str, &str)]) -> Envelope {
 }
 
 #[test]
-fn should_say_generated_sources_unknown_when_a_file_uses_a_known_annotation_processor() {
+fn should_stay_complete_and_say_generated_code_is_not_covered_when_a_file_uses_a_known_annotation_processor()
+ {
     // given: a file of the view that imports Lombok
     let lombok = (
         "src/main/java/com/acme/refs/Mapped.java",
@@ -686,9 +687,11 @@ fn should_say_generated_sources_unknown_when_a_file_uses_a_known_annotation_proc
     let processed = tally_post_with(&[lombok]);
     // then
     assert!(plain.complete(), "{:?}", plain.incomplete_because());
+    assert!(processed.complete(), "{:?}", processed.incomplete_because());
+    assert_eq!(plain.not_covered(), []);
     assert_eq!(
-        processed.incomplete_because(),
-        [jfl_domain::IncompleteReason::GeneratedSourcesUnknown { files: 1 }]
+        processed.not_covered(),
+        [jfl_domain::NotCovered::GeneratedCode { files: 1 }]
     );
 }
 

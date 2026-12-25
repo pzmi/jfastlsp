@@ -7,7 +7,8 @@
 //! two peers of one major always understand each other. **A minor never adds a member that
 //! `complete` covers** (hits, or anything else that changes what `complete=true` asserts): an older
 //! reader would drop it unseen and still pass `complete=true` on, which would then be wrong for it
-//! (ADR 0014). Such a change is a new major (`crate::messages` documents the rule and the test that
+//! (ADR 0014), unless the daemon withholds `complete` from such a reader, as for `not_covered`
+//! ([`NOT_COVERED_SINCE`]). Such a change is otherwise a new major (`crate::messages` documents the rule and the test that
 //! pins today's covered members). A different major is refused loudly ([`Version::check`]), never
 //! misread: the handshake refuses it on connect, and every versioned result is checked before it is
 //! used ([`crate::codec::decode_versioned`]).
@@ -39,9 +40,15 @@ pub struct Version {
 ///   [`DocumentSymbolsParams::whole`](crate::messages::DocumentSymbolsParams::whole).
 /// - 1.6 (PREC-04): [`WireExact::evidence`](crate::envelope::WireExact::evidence) and its `why`. An older proxy
 ///   drops both and reads such a hit as plain `exact`; `complete` does not rest on them.
+/// - 1.7 (IDX-52): `not_covered` ([`NOT_COVERED_SINCE`]).
 ///
 /// Pinned by: `tests/compat.rs::should_decode_the_messages_of_protocol_1_0_when_this_build_speaks_a_newer_minor`.
-pub const PROTOCOL_VERSION: Version = Version { major: 1, minor: 6 };
+pub const PROTOCOL_VERSION: Version = Version { major: 1, minor: 7 };
+
+/// The first protocol whose peers read `not_covered`
+/// ([`WireEnvelope::not_covered`](crate::WireEnvelope::not_covered)); an older one is sent
+/// `complete: false` instead ([`WireEnvelope::for_peer`](crate::WireEnvelope::for_peer)).
+pub const NOT_COVERED_SINCE: Version = Version { major: 1, minor: 7 };
 
 /// The `schema_version` of every result a carrier prints (`--json`, plan §2.4): the envelope,
 /// hover, symbols, diagnostics, status and sync. A reason's words (`why`, `incomplete_because`)

@@ -458,7 +458,7 @@ fn shapes_plus(extra: &[(&str, &str)]) -> World {
 #[test]
 fn should_say_why_when_the_implementations_of_a_type_are_not_whole() {
     // given: the same view with, in turn, a second `a.Shape`, a Kotlin file, a file using an
-    // annotation processor
+    // annotation processor, and one that does so and implements it
     let shape = "package a;\n\npublic interface Shape {\n    double area();\n}\n";
     let plain = shape_with(&[]);
 
@@ -468,6 +468,10 @@ fn should_say_why_when_the_implementations_of_a_type_are_not_whole() {
     let lombok = shape_with(&[(
         "b/Mapped.java",
         "package b;\n\nimport lombok.Getter;\n\n@Getter\nclass Mapped {\n    int weight;\n}\n",
+    )]);
+    let lombok_below = shape_with(&[(
+        "b/Dot.java",
+        "package b;\n\nimport a.Shape;\nimport lombok.Getter;\n\n@Getter\nclass Dot implements Shape {\n    double area;\n}\n",
     )]);
 
     let broken = shape_with(&[(
@@ -490,8 +494,9 @@ fn should_say_why_when_the_implementations_of_a_type_are_not_whole() {
         broken.incomplete_because(),
         [jfl_domain::IncompleteReason::SyntaxErrors { files: 1 }]
     );
+    assert!(lombok.complete(), "{:?}", lombok.incomplete_because());
     assert_eq!(
-        lombok.incomplete_because(),
+        lombok_below.incomplete_because(),
         [jfl_domain::IncompleteReason::GeneratedSourcesUnknown { files: 1 }]
     );
 }

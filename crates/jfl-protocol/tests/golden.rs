@@ -6,9 +6,9 @@
 
 use jfl_domain::{
     Completeness, DeclKind, Envelope, EnvelopeParts, FileUri, Freshness, Generation,
-    IncompleteReason, IndexState, Location, ModuleIndex, ModuleName, ObjectId, Position,
-    PositionEncoding, PossibleHit, Proximity, Range, Reason, SymbolId, Target, TargetStatus,
-    UnheardKind, UnixMillis, View, Why, completeness,
+    IncompleteReason, IndexState, Location, ModuleIndex, ModuleName, NotCovered, ObjectId,
+    Position, PositionEncoding, PossibleHit, Proximity, Range, Reason, SymbolId, Target,
+    TargetStatus, UnheardKind, UnixMillis, View, Why, completeness,
 };
 use jfl_protocol::codec::{
     self, decode_notification, decode_request, decode_response, notification, request,
@@ -73,6 +73,8 @@ mod support {
         golden!("jfl.references.response.other-languages"),
         golden!("jfl.references.response.unheard"),
         golden!("jfl.references.response.layout"),
+        golden!("jfl.references.response.not-covered"),
+        golden!("jfl.hover.response.not-covered"),
         golden!("jfl.references.request.proximity"),
         golden!("jfl.references.response.proximity"),
         golden!("jfl.hover.request"),
@@ -264,6 +266,29 @@ mod support {
             freshness: fresh(),
             position_encoding: PositionEncoding::Utf16,
         });
+        let query = Query {
+            op: Operation::Refs,
+            uri: uri(SHOP),
+            line: 12,
+            col: 18,
+        };
+        WireEnvelope::from_domain(&envelope, Some(query))
+    }
+
+    /// References with none found, complete, from a view that uses annotation processors (IDX-52):
+    /// what they generate is said not to be covered.
+    pub(super) fn not_covered_references_envelope() -> WireEnvelope {
+        let envelope = Envelope::new(EnvelopeParts {
+            view: view(118, Some(HEAD)),
+            target: Some(exact_target()),
+            by_layout: Vec::new(),
+            exact: vec![],
+            possible: vec![],
+            completeness: complete_at(118),
+            freshness: fresh(),
+            position_encoding: PositionEncoding::Utf16,
+        })
+        .not_covering([NotCovered::GeneratedCode { files: 12 }]);
         let query = Query {
             op: Operation::Refs,
             uri: uri(SHOP),
@@ -646,6 +671,10 @@ fn should_match_the_golden_when_every_envelope_query_is_encoded() {
             "jfl.references.response.layout",
             ok(2, layout_references_envelope()),
         ),
+        response_case::<References>(
+            "jfl.references.response.not-covered",
+            ok(41, not_covered_references_envelope()),
+        ),
         request_case::<References>(
             "jfl.references.request.proximity",
             12,
@@ -697,6 +726,7 @@ fn should_match_the_golden_when_hover_and_symbols_are_encoded() {
             possible: 3,
             complete: false,
             reasons: vec![],
+            not_covered: vec![],
         }),
         unresolved: None,
         status: None,
@@ -720,6 +750,19 @@ fn should_match_the_golden_when_hover_and_symbols_are_encoded() {
                 reason(IncompleteReason::PendingChanges { events: 2 }, true),
                 reason(IncompleteReason::OtherLanguageSources { files: 154 }, false),
             ],
+            not_covered: vec![],
+        }),
+        status: Some("exact".into()),
+        ..hover.clone()
+    };
+    let hover_not_covering = HoverResult {
+        target: Some(WireTarget::from(&exact_target())),
+        references: Some(ReferenceSummary {
+            exact: 0,
+            possible: 0,
+            complete: true,
+            reasons: vec![],
+            not_covered: vec![NotCovered::GeneratedCode { files: 1 }.to_string()],
         }),
         status: Some("exact".into()),
         ..hover.clone()
@@ -785,6 +828,10 @@ fn should_match_the_golden_when_hover_and_symbols_are_encoded() {
         response_case::<Hover>("jfl.hover.response", ok("h-1", hover)),
         response_case::<Hover>("jfl.hover.response.status", ok("h-2", hover_with_status)),
         response_case::<Hover>("jfl.hover.response.counts", ok("h-3", hover_with_counts)),
+        response_case::<Hover>(
+            "jfl.hover.response.not-covered",
+            ok("h-4", hover_not_covering),
+        ),
         request_case::<Symbols>("jfl.symbols.request", 4, symbols_params),
         response_case::<Symbols>("jfl.symbols.response", ok(4, symbols)),
         request_case::<DocumentSymbols>(

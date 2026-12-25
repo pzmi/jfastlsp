@@ -48,7 +48,8 @@
 //! **`complete`** starts from the pin and is withdrawn, each with its reason, when the target is
 //! not one proved declaration (`TargetUnresolved`) or known only by the standard source layout (`TargetByLayout`), a file had a syntax error (`SyntaxErrors`),
 //! files of other JVM languages can see the target and could name its type or one found below it
-//! (`OtherLanguageSources`: a Kotlin class may extend it), an annotation processor is used in the view (`GeneratedSourcesUnknown`), the target
+//! (`OtherLanguageSources`: a Kotlin class may extend it), the file of the target or of a type found below it uses a known annotation processor,
+//! which may write one more (`GeneratedSourcesUnknown`; in other files it is only said beside the answer), the target
 //! type is declared twice (`TargetDeclaredTwice`, its subtypes left `possible`), a scan, a read or
 //! the local-class pass passed the deadline (`deadline`), a file moved on since the pin
 //! (`ModuleStale`), a file with a use not plain has a Unicode escape that may spell a local
@@ -70,6 +71,7 @@ use jfl_domain::{
     Reason, RefShape, ReferenceSite, Target, TargetStatus, Why, last_segment,
 };
 
+use super::generators::{self, Open};
 use super::references::{Listed, Missed, parts};
 use super::snapshot::{Cursor, Hit, Lookup, Outcome, Snapshot, Subtype};
 use super::{
@@ -161,6 +163,8 @@ struct Lent<'s> {
     /// Every name above the types of the hierarchy: a class of the name in another language's file may
     /// be the lender, and no summary holds it (IDX-55).
     above: BTreeSet<&'s str>,
+    /// Code put into one of the classes may give it the method ([`generators::may_write`]).
+    written: bool,
     /// More methods matched than were wanted.
     capped: bool,
 }
@@ -212,6 +216,7 @@ fn lent_to<'s>(
     found: &BTreeMap<Hit, Found>,
     locals: &BTreeSet<(u32, u32)>,
     limit: usize,
+    unsettled: generators::Unsettled<'_>,
 ) -> Lent<'s> {
     let mut out = Lent::default();
     let Some((m, f)) = snapshot.decl(method).zip(snapshot.file(method.file)) else {
@@ -234,8 +239,13 @@ fn lent_to<'s>(
     }
     let name = f.summary.str(m.name);
     let mut queue: Vec<&str> = Vec::new();
+    // Of a class that generated code declares, no file says whether it has the method.
+    let generates = snapshot.reached().files() > 0;
     for &hit in found.keys() {
-        queue.extend(supertypes_of(snapshot, hit).map(last_segment));
+        for written in supertypes_of(snapshot, hit) {
+            out.written |= generates && unsettled(Subtype::Declared(hit), written);
+            queue.push(last_segment(written));
+        }
     }
     // Up from the local types: a name above one is a local type's of its file, or the view's.
     let mut above_locals: Vec<(u32, u32)> = locals.iter().copied().collect();
@@ -259,6 +269,7 @@ fn lent_to<'s>(
             named
         });
         for written in f.summary.list(l.supertypes) {
+            out.written |= generates && unsettled(Subtype::Local { file, at }, written);
             let above = last_segment(written);
             queue.push(above);
             if out.locals.entry(file).or_default().insert(above) {
@@ -271,7 +282,8 @@ fn lent_to<'s>(
         if !out.above.insert(above) {
             continue;
         }
-        for &class in snapshot.types_named(above) {
+        let declared = snapshot.types_named(above);
+        for &class in declared {
             if roots.contains(&class)
                 || found.contains_key(&class)
                 || snapshot
@@ -280,7 +292,11 @@ fn lent_to<'s>(
             {
                 continue;
             }
-            queue.extend(supertypes_of(snapshot, class).map(last_segment));
+            for written in supertypes_of(snapshot, class) {
+                out.written |= generates && unsettled(Subtype::Declared(class), written);
+                queue.push(last_segment(written));
+            }
+            out.written |= generators::may_write(snapshot, class, name, m.params.len);
             for own in snapshot.children(class) {
                 let Some((d, f)) = snapshot.decl(own).zip(snapshot.file(own.file)) else {
                     continue;
@@ -502,14 +518,34 @@ async fn collect<S: Sources, D: Deadline>(
     let mut inherited: BTreeSet<Hit> = BTreeSet::new();
     let mut lenders: BTreeMap<u32, BTreeSet<&str>> = BTreeMap::new();
     let mut above: BTreeSet<&str> = BTreeSet::new();
+    let mut written = false;
     if !methods.is_empty() {
         with_locals_below(snapshot, &mut local_types);
     }
+    let lookup = super::snapshot::Lookup::new(snapshot, Some(deadline));
+    let unsettled = |below: Subtype, written: &str| {
+        let file = match below {
+            Subtype::Declared(hit) => hit.file,
+            Subtype::Local { file, .. } => file,
+        };
+        let language = snapshot.file(file).map(|f| f.summary.language());
+        let rules = language.and_then(|language| bound.resolvers.resolver(language));
+        rules.is_none_or(|rules| !rules.names_a_known_type(&lookup, below, written))
+    };
     for &method in &methods {
         let room = config.references_limit.saturating_sub(inherited.len());
-        let lent = lent_to(snapshot, method, &roots, &found, &local_types, room);
+        let lent = lent_to(
+            snapshot,
+            method,
+            &roots,
+            &found,
+            &local_types,
+            room,
+            &unsettled,
+        );
         inherited.extend(lent.methods);
         capped |= lent.capped;
+        written |= lent.written;
         above.extend(lent.above);
         for (file, names) in lent.locals {
             lenders.entry(file).or_default().extend(names);
@@ -1013,11 +1049,26 @@ async fn collect<S: Sources, D: Deadline>(
     } else {
         super::other_languages(completeness, snapshot.others(), subject)
     };
-    if snapshot.processor_files() > 0 {
-        completeness = completeness.and(IncompleteReason::GeneratedSourcesUnknown {
-            files: snapshot.processor_files(),
-        });
-    }
+    // A generated subclass is written from a file that declares or names the type or one below it. The
+    // question is as open as the most open of its targets, a method's no more than its type.
+    let open = targets
+        .iter()
+        .map(|&hit| {
+            let owner = snapshot.decl(hit).and_then(|d| d.parent);
+            let around = owner
+                .filter(|_| methods.contains(&hit))
+                .map_or(Open::View, |decl| {
+                    generators::open(snapshot, Hit { decl, ..hit })
+                });
+            generators::open(snapshot, hit).min(around)
+        })
+        .max()
+        .unwrap_or(Open::View);
+    let known = roots.iter().chain(found.keys()).copied();
+    // A local class below needs no look at its file: the file names the type above it, which is reached.
+    let may_use = written || generators::may_extend(snapshot, open, known);
+    let (completeness_now, beside) = generators::account(snapshot, completeness, may_use);
+    completeness = completeness_now;
     if hits_missing || files_unknown {
         completeness = completeness.deadline();
     }
@@ -1044,7 +1095,8 @@ async fn collect<S: Sources, D: Deadline>(
             exact,
             possible,
             ..parts(pinned, encoding, completeness)
-        }),
+        })
+        .not_covering(beside.filter(|_| open == Open::View)),
         missed,
     }
 }

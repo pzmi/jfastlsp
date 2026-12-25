@@ -14,7 +14,7 @@
 //!
 //! **What the queries check, and what they trust (ADR 0014).** What
 //! [`NameResolver::resolve_site`] binds is never `exact` by itself: `queries::admit` demotes its
-//! `Exact` and `Overloads` to `possible`. Eleven methods are trusted, since the queries cannot
+//! `Exact` and `Overloads` to `possible`. Twelve methods are trusted, since the queries cannot
 //! re-derive a language's rules, so `exact` and `complete=true` are exactly as sound as these:
 //! - [`NameResolver::prove`]: its hit is admitted as `exact` (in a definition, in a references
 //!   scan, and as a chain edge of an implementations answer). The queries check only that it is
@@ -24,7 +24,9 @@
 //!   a wrong one drops a real use from an answer that may then say `complete`.
 //! - [`NameResolver::implicit_uses`]: whether `complete` is withdrawn for uses without the name.
 //! - [`NameResolver::heirs`]: which files of other languages withdraw it for the same.
-//! - [`NameResolver::facts`]: whether `complete` is withdrawn for members a generator adds.
+//! - [`NameResolver::facts`]: whether `complete` is withdrawn for members a generator adds, or for
+//!   a target that generated code may use (`queries::generators`).
+//! - [`NameResolver::generators`]: which files of other languages count as using a generator.
 //! - [`NameResolver::same_parameters`]: an override the implementations query (LSP-03) admits as
 //!   `exact` when its type is.
 //! - [`NameResolver::opens_class_body`] and [`NameResolver::type_uses`] (its
@@ -37,9 +39,9 @@
 //!   implementations answer (and so may make a type `exact`).
 //! - [`NameResolver::imports_naming`]: what a references scan for a type reads in imports, so a
 //!   wrong one drops a real use. A file of a language with no resolver has no import read, which
-//!   is sound only because its facts are [`FileFacts::UNKNOWN`]: it uses a generator, so no
-//!   references answer says `complete` (pinned by
-//!   `queries::tests::should_count_a_file_as_using_a_generator_when_its_language_has_no_resolver`).
+//!   is sound only because its facts are [`FileFacts::UNKNOWN`]: its [`Generator::Unknown`]
+//!   withholds `complete` from every references and implementations answer of the view (pinned by
+//!   `queries::tests::should_withhold_complete_from_every_answer_when_a_file_s_language_has_no_resolver`).
 //!
 //! [`NameResolver::imports_type`] is not trusted: it only orders `possible`.
 //!
@@ -71,29 +73,105 @@
 
 use core::fmt;
 
-use jfl_domain::{ByteRange, Evidence, FileSummary, Language, ReferenceSite};
+use jfl_domain::{ByteRange, DeclId, Evidence, FileSummary, Language, ReferenceSite};
 
-use crate::queries::snapshot::{Hit, Lookup, Outcome};
+use crate::queries::snapshot::{Hit, Lookup, Outcome, Subtype};
 use crate::scope_facts::SiteSyntax;
 
 /// What a file's language decides about it when the name tables are built: kept per file, so a
 /// generation's update asks again only for the files that changed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileFacts {
-    /// Its types may hold members its summary lacks (Java: Lombok rewrites the classes it
-    /// annotates), so a member lookup through them also says "outside the index".
-    pub generated: bool,
-    /// It uses a known source generator (Java: an annotation processor), whose output is not in
-    /// the view: references are then incomplete (`GeneratedSourcesUnknown`).
-    pub processor: bool,
+    /// The members its types may hold that its summary lacks (Java: Lombok rewrites the classes it
+    /// annotates): with any, a member lookup through them also says "outside the index".
+    pub adds: Added,
+    /// The source generator it uses, whose output is not in the view.
+    pub generator: Generator,
+    /// What code put into this file may call though the file writes neither its name nor its type's.
+    pub unwritten: Unwritten,
+    /// The annotation types it declares that themselves carry a generator's annotation (Java: a
+    /// `@Service` that is a `@Singleton`): a file that uses one uses the generator.
+    pub composed: Vec<DeclId>,
+    /// The types it declares that may pass a generator's annotation on to a type below them, which the generator then
+    /// takes for annotated itself (Java: `@Inherited`): every one of those with a generator's annotation on or in
+    /// them, but for what is known to pass on none.
+    pub passes_on: Vec<DeclId>,
+}
+
+/// What a generator's code may call of a type it was not told of by name, since the source has the
+/// type inferred or a setting outside it names one (Java: Lombok's `@Cleanup var r = open()` closes
+/// whatever `open` returns).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Unwritten {
+    /// Any method that can be called with no argument.
+    pub no_arguments: bool,
+    /// Any static method, and the type it is in.
+    pub statics: bool,
+    /// Anything: a feature of the generator that the language does not know.
+    pub anything: bool,
+}
+
+/// The members that a generator may add to a file's own types, which no summary holds. In order, so of several
+/// the greatest stands for all.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Added {
+    /// None.
+    #[default]
+    None,
+    /// Some, but no method that is called on an object (Java: a constructor, a `log` field).
+    Others,
+    /// Those a class has for each of its fields, with at most one argument, and `equals`, `hashCode` and
+    /// `toString`.
+    Accessors,
+    /// Any method.
+    Any,
+}
+
+/// What a file says about the code a build generates from it (Java: by annotation processors).
+///
+/// In the order of how far that code goes, so of several the greatest stands for all.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Generator {
+    /// It uses no generator its language knows.
+    #[default]
+    None,
+    /// The code generated from it uses only what this file declares (a benchmark harness calls the
+    /// annotated methods), and the constants of the enums it names (a harness runs each of them).
+    Own,
+    /// The code generated from it may also use the members of the types it names (an injected
+    /// constructor's parameters, a builder's supertype).
+    Named,
+    /// And those of the types their members write, and so on: a mapper maps a bean's beans.
+    Beans,
+    /// No resolver reads its language, so what it uses is not known: no references or
+    /// implementations answer of the view is `complete`.
+    Unknown,
+}
+
+/// A generator a language knows by name ([`NameResolver::generators`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KnownGenerator {
+    /// The dotted name.
+    pub name: &'static str,
+    /// What its code may use.
+    pub uses: Generator,
+    /// Whether an annotation of it on a type may count for one below ([`NameResolver::pass_on_none`]).
+    pub passes_on: bool,
 }
 
 impl FileFacts {
-    /// What a file of a language with no resolver is taken to be: both, so that every answer
-    /// that reads it is less complete, never more.
+    /// What a file of a language with no resolver is taken to be, so that every answer of its
+    /// view is less complete, never more.
     pub const UNKNOWN: Self = Self {
-        generated: true,
-        processor: true,
+        adds: Added::Any,
+        generator: Generator::Unknown,
+        unwritten: Unwritten {
+            no_arguments: true,
+            statics: true,
+            anything: true,
+        },
+        composed: Vec::new(),
+        passes_on: Vec::new(),
     };
 }
 
@@ -164,6 +242,15 @@ pub trait NameResolver: Send + Sync + fmt::Debug {
     /// What the language decides about the file `summary` summarises ([`FileFacts`]).
     fn facts(&self, summary: &FileSummary) -> FileFacts;
 
+    /// The dotted names (Java: packages) by which a file uses each generator the language knows, with
+    /// what its code may use. A file of another language that writes every segment of one may run it
+    /// too, on declarations that no summary holds.
+    fn generators(&self) -> &'static [(&'static str, Generator)];
+
+    /// Those of [`NameResolver::generators`] by whose annotations a type says nothing of one below it
+    /// ([`FileFacts::passes_on`]).
+    fn pass_on_none(&self) -> &'static [&'static str];
+
     /// Whether [`NameResolver::prove`] could prove each of `sites`, which are in `file`, whose text is `text`, by
     /// its shape and the tables: a filter before the indexer's parse, never evidence. One answer a site, in their order.
     /// `lookup`'s budget and deadline are for all of them together: the sites left when it is spent are said to be
@@ -213,6 +300,10 @@ pub trait NameResolver: Send + Sync + fmt::Debug {
     /// without its name (Java: a method called through another supertype of a Kotlin class): the file
     /// that declares such a type names one of these. Empty when nothing can; `None` when not all are known.
     fn heirs(&self, lookup: &Lookup<'_>, target: Hit) -> Option<Heirs>;
+
+    /// Whether `written`, a name in the supertype clause of `below`, is proved to name a type that no generator of
+    /// the view writes: one of the view, or one of the platform (Java: the JDK's). `false` for every doubt.
+    fn names_a_known_type(&self, lookup: &Lookup<'_>, below: Subtype, written: &str) -> bool;
 
     /// Whether the qualified name or call starting at byte `start` of `text` has `this` as its
     /// receiver.
@@ -267,6 +358,21 @@ pub trait NameResolvers: Send + Sync + fmt::Debug {
         self.resolver(summary.language())
             .map_or(FileFacts::UNKNOWN, |r| r.facts(summary))
     }
+
+    /// [`NameResolver::generators`] of every language that has a resolver.
+    fn generators(&self) -> Vec<KnownGenerator> {
+        let rules = Language::ALL.into_iter().filter_map(|l| self.resolver(l));
+        rules
+            .flat_map(|rules| {
+                let known = rules.generators().iter();
+                known.map(|&(name, uses)| KnownGenerator {
+                    name,
+                    uses,
+                    passes_on: !rules.pass_on_none().contains(&name),
+                })
+            })
+            .collect()
+    }
 }
 
 /// One resolver is the set of its one language.
@@ -294,13 +400,28 @@ mod tests {
 
         fn facts(&self, _: &FileSummary) -> FileFacts {
             FileFacts {
-                generated: false,
-                processor: true,
+                adds: Added::None,
+                generator: Generator::Own,
+                unwritten: Unwritten::default(),
+                composed: Vec::new(),
+                passes_on: Vec::new(),
             }
+        }
+
+        fn generators(&self) -> &'static [(&'static str, Generator)] {
+            &[("bench", Generator::Own)]
+        }
+
+        fn pass_on_none(&self) -> &'static [&'static str] {
+            &["bench"]
         }
 
         fn provable(&self, _: &Lookup<'_>, _: u32, sites: &[ReferenceSite], _: &str) -> Vec<bool> {
             vec![false; sites.len()]
+        }
+
+        fn names_a_known_type(&self, _: &Lookup<'_>, _: Subtype, _: &str) -> bool {
+            false
         }
 
         fn resolve_site(
@@ -405,10 +526,19 @@ mod tests {
         assert_eq!(
             facts,
             FileFacts {
-                generated: false,
-                processor: true,
+                adds: Added::None,
+                generator: Generator::Own,
+                unwritten: Unwritten::default(),
+                composed: Vec::new(),
+                passes_on: Vec::new(),
             }
         );
+        let known = KnownGenerator {
+            name: "bench",
+            uses: Generator::Own,
+            passes_on: false,
+        };
+        assert_eq!(NameResolvers::generators(&set), [known]);
         assert!(Language::ALL.iter().all(|language| {
             set.resolver(*language)
                 .is_some_and(|r| r.language() == *language)

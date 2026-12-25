@@ -37,6 +37,7 @@
 //! owner the rules found, never a same-name member of another type. A target is named only with
 //! its location.
 
+mod generators;
 mod implementations;
 mod others;
 mod references;
@@ -405,7 +406,8 @@ impl QueryCache {
                 false,
             ),
         };
-        let snapshot = Arc::new(snapshot.with_others(answer.other_sources()));
+        let snapshot =
+            Arc::new(snapshot.with_others(answer.other_sources(), self.resolvers.generators()));
         self.builds.fetch_add(1, Ordering::Relaxed);
         if updated {
             self.updates.fetch_add(1, Ordering::Relaxed);
@@ -1243,7 +1245,9 @@ fn describe(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::resolver::{Clause, FileFacts, NameResolver, NameResolvers, Proof, Reach, TypeUses};
+    use crate::resolver::{
+        Clause, FileFacts, Generator, NameResolver, NameResolvers, Proof, Reach, TypeUses,
+    };
     use jfl_domain::{
         Arity, ByteOffset, DeclId, DeclarationInput, Digest, KeyHasher, Modifiers, RefShape,
         ReferenceSite, SummaryBuilder, SyntaxInputs,
@@ -1279,6 +1283,14 @@ mod tests {
 
         fn facts(&self, _: &FileSummary) -> FileFacts {
             FileFacts::UNKNOWN
+        }
+
+        fn generators(&self) -> &'static [(&'static str, Generator)] {
+            &[]
+        }
+
+        fn pass_on_none(&self) -> &'static [&'static str] {
+            &[]
         }
 
         fn provable(&self, _: &Lookup<'_>, _: u32, sites: &[ReferenceSite], _: &str) -> Vec<bool> {
@@ -1331,6 +1343,10 @@ mod tests {
 
         fn heirs(&self, _: &Lookup<'_>, _: Hit) -> Option<crate::resolver::Heirs> {
             None
+        }
+
+        fn names_a_known_type(&self, _: &Lookup<'_>, _: snapshot::Subtype, _: &str) -> bool {
+            false
         }
 
         fn receiver_is_this(&self, _: &str, _: usize) -> bool {
@@ -1527,7 +1543,7 @@ mod tests {
     }
 
     #[test]
-    fn should_count_a_file_as_using_a_generator_when_its_language_has_no_resolver() {
+    fn should_withhold_complete_from_every_answer_when_a_file_s_language_has_no_resolver() {
         // given: a file whose language no resolver is wired for (the references scan then reads
         // none of its imports)
         let (tables, _) = tables();
@@ -1535,10 +1551,26 @@ mod tests {
         // when
         let facts = NameResolvers::facts(&NoResolvers, &files[0].summary);
         let snapshot = Snapshot::new(files, &|summary| NoResolvers.facts(summary));
-        // then: its facts are unknown, so every references answer says generated sources are
-        // unknown and never `complete`
+        let whole = jfl_domain::completeness(
+            &[jfl_domain::ModuleName::worktree()],
+            &jfl_domain::IndexState::new(
+                jfl_domain::Generation(1),
+                vec![jfl_domain::ModuleIndex::empty(
+                    jfl_domain::ModuleName::worktree(),
+                    jfl_domain::Generation(1),
+                    0,
+                )],
+            )
+            .unwrap(),
+        );
+        let (answer, beside) = generators::account(&snapshot, whole.clone(), false);
+        // then: its facts are unknown, so an answer that generated code would leave alone is
+        // incomplete all the same
+        assert!(whole.is_complete());
         assert_eq!(facts, FileFacts::UNKNOWN);
-        assert_eq!(snapshot.processor_files(), 1);
+        assert_eq!(snapshot.unread_files(), 1);
+        assert!(!answer.is_complete());
+        assert_eq!(beside, None);
     }
 
     #[test]

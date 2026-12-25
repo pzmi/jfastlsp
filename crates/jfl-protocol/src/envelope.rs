@@ -30,6 +30,10 @@
 //! new major (`crate::messages`, plan §6.6;
 //! `tests/compat.rs::should_keep_the_members_complete_covers_when_a_minor_is_made`).
 //!
+//! `not_covered` is the one member that says less than `complete: true` did before it: what the answer
+//! does not cover (ADR 0043). It could be a minor because the daemon never sends it with
+//! `complete: true` to a peer that does not know it ([`WireEnvelope::for_peer`]).
+//!
 //! The view carries the worktree root as well as `HEAD` and the generation, so a reader can tell
 //! which worktree a claim is about (IDX-09). Ranges are `[start line, start column, end line, end
 //! column]`, 0-based, in `position_encoding`.
@@ -46,7 +50,7 @@ use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::uri::DocumentUri;
-use crate::version::{SCHEMA_VERSION, Version};
+use crate::version::{NOT_COVERED_SINCE, SCHEMA_VERSION, Version};
 
 /// A [`Range`] as `[start line, start column, end line, end column]`; a reversed one is refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -489,6 +493,14 @@ pub struct WireEnvelope {
     /// `complete` and `incomplete_because`.
     #[serde(flatten)]
     pub completeness: ClaimedCompleteness,
+    /// What the answer does not cover even when `complete`, in words (`jfl_domain::NotCovered`):
+    /// code a build generates (ADR 0043). Additive (protocol 1.7): left out when empty. It narrows
+    /// what `complete: true` says, so a reader that would drop it is never sent both
+    /// ([`WireEnvelope::for_peer`]).
+    ///
+    /// Pinned by: `tests/golden.rs` (`jfl.references.response.not-covered`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_covered: Vec<String>,
     /// How current the view was.
     pub freshness: WireFreshness,
 }
@@ -544,11 +556,32 @@ impl WireEnvelope {
                     .map(ToString::to_string)
                     .collect(),
             },
+            not_covered: envelope
+                .not_covered()
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
             freshness: WireFreshness {
                 synced_at: freshness.synced_at.map(|at| at.0),
                 pending_events: freshness.pending_events,
             },
         }
+    }
+
+    /// The envelope as a peer that speaks protocol `peer` is sent it. One below
+    /// [`NOT_COVERED_SINCE`] drops `not_covered` and would pass `complete: true` on alone, as if
+    /// it covered generated code: it gets those words as reasons, with `complete: false`.
+    ///
+    /// Pinned by: `tests/compat.rs::should_withhold_complete_when_a_proxy_of_1_6_would_drop_what_is_not_covered`.
+    #[must_use]
+    pub fn for_peer(mut self, peer: Version) -> Self {
+        if peer < NOT_COVERED_SINCE && !self.not_covered.is_empty() {
+            self.completeness.complete = false;
+            self.completeness
+                .incomplete_because
+                .append(&mut self.not_covered);
+        }
+        self
     }
 }
 

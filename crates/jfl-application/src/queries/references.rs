@@ -48,8 +48,10 @@
 //!   in neither list. A use a Kotlin, Groovy or Scala file does name is `possible`, at each place of the
 //!   name (`others.rs`); [`crate::other_names`] says which files are which, and build scripts and
 //!   `buildSrc`'s sources count only for a target in build logic;
-//! - a known annotation processor is used in the view (`GeneratedSourcesUnknown`): what it
-//!   generates is not indexed before the project model names the roots (the card's Decided rule);
+//! - code that a known annotation processor generates may use the target itself, which no file of
+//!   the view would show (`GeneratedSourcesUnknown`; `generators.rs` says when). Any other
+//!   target of a view with such a processor has it said beside the answer
+//!   ([`jfl_domain::NotCovered`]), since `complete` covers the view's files (ADR 0043);
 //! - the target's top-level type is declared twice in the view (`TargetDeclaredTwice`): source
 //!   sets are not told apart, so its `exact` sites are left `possible` too;
 //! - the scan, the reads or the search for uses without a name passed the deadline (`deadline`; the last leaves
@@ -76,11 +78,12 @@ use std::sync::Arc;
 
 use jfl_domain::{
     ALLOWANCE_CUT_PROOF, ByteRange, Completeness, DEADLINE_CUT_PROOF, Declaration, Envelope,
-    EnvelopeParts, Evidence, IncompleteReason, Language, Location, ModuleName, Position,
-    PositionEncoding, PossibleHit, Progress, Proximity, Reason, RefShape, ReferenceSite, Target,
-    TargetStatus, Why,
+    EnvelopeParts, Evidence, IncompleteReason, Language, Location, ModuleName, NotCovered,
+    Position, PositionEncoding, PossibleHit, Progress, Proximity, Reason, RefShape, ReferenceSite,
+    Target, TargetStatus, Why,
 };
 
+use super::generators;
 use super::others::Look;
 use super::snapshot::{Cursor, Hit, Lookup, Outcome, Snapshot};
 use super::{
@@ -119,6 +122,8 @@ pub struct ReferenceCounts {
     /// Why not, when not: the counts' own reasons, which the definition's (hover's status line) may
     /// lack. A module they name is the hover's own, since before the project model a view is one.
     pub reasons: Vec<CountsReason>,
+    /// What the counts do not cover, whether `complete` or not.
+    pub not_covered: Vec<NotCovered>,
 }
 
 /// One reason a declaration's counts are incomplete.
@@ -151,6 +156,7 @@ impl ReferenceCounts {
                     reason: reason.clone(),
                 })
                 .collect(),
+            not_covered: envelope.not_covered().to_vec(),
         }
     }
 }
@@ -480,7 +486,7 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
         }
         // A type is also named in imports, as the file's language reads them (Java: by their
         // qualifiers, which javac binds). A file with no resolver has no import read: its facts
-        // are unknown, so the answer is incomplete anyway (`GeneratedSourcesUnknown`).
+        // are unknown, so the answer is incomplete anyway (`Generator::Unknown`).
         let reader = if declaration.is_none_or(|d| d.kind.is_type()) {
             let language = f.summary.language();
             match readers {
@@ -760,11 +766,12 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
         // have to write.
         _ => super::other_languages(completeness, others, subject),
     };
-    if snapshot.processor_files() > 0 {
-        completeness = completeness.and(IncompleteReason::GeneratedSourcesUnknown {
-            files: snapshot.processor_files(),
-        });
-    }
+    // What only the target's own file can use (JLS 6.6.1), code generated beside it cannot: only code put
+    // into that file can, as Lombok's is.
+    let own_file_only = reach == Reach::File;
+    let may_use = target.is_some_and(|hit| generators::may_use(snapshot, hit, own_file_only));
+    let (completeness_now, beside) = generators::account(snapshot, completeness, may_use);
+    completeness = completeness_now;
     if hits_missing || unnamed_unknown {
         completeness = completeness.deadline();
     }
@@ -792,7 +799,8 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
             by_layout,
             possible,
             ..parts(pinned, encoding, completeness)
-        }),
+        })
+        .not_covering(beside.filter(|_| !own_file_only)),
         missed: Missed::of(hits_missing, stale),
         unread: u32::try_from(unread).unwrap_or(u32::MAX),
     }
