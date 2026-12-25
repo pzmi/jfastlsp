@@ -132,7 +132,10 @@ impl World {
                     include_declaration: false,
                     proximity: false,
                 })?;
-                let exact = answer.exact.into_iter().map(|l| (l.uri, l.range));
+                let exact = answer
+                    .exact
+                    .into_iter()
+                    .map(|l| (l.location.uri, l.location.range));
                 let possible = answer.possible.into_iter().map(|p| (p.uri, p.range));
                 (exact.chain(possible).collect(), answer.completeness)
             }

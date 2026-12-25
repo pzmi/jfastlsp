@@ -132,7 +132,10 @@ pub fn location(location: &WireLocation, echo: &Echo<'_>) -> Location {
 /// Pinned by: `translate::tests::should_put_exact_hits_first_when_an_envelope_is_translated`.
 #[must_use]
 pub fn locations(envelope: &WireEnvelope, echo: &Echo<'_>) -> Vec<Location> {
-    let exact = envelope.exact.iter().map(|hit| location(hit, echo));
+    let exact = envelope
+        .exact
+        .iter()
+        .map(|hit| location(&hit.location, echo));
     let possible = envelope
         .possible
         .iter()
@@ -157,7 +160,7 @@ pub fn definition(envelope: &WireEnvelope, echo: &Echo<'_>) -> Vec<Location> {
         return envelope
             .exact
             .iter()
-            .map(|hit| location(hit, echo))
+            .map(|hit| location(&hit.location, echo))
             .collect();
     }
     let overloads = envelope
@@ -292,7 +295,10 @@ pub fn references(
     limit: Option<NonZeroUsize>,
     echo: &Echo<'_>,
 ) -> References {
-    let exact = envelope.exact.iter().map(|hit| location(hit, echo));
+    let exact = envelope
+        .exact
+        .iter()
+        .map(|hit| location(&hit.location, echo));
     if mode == ReferencesMode::Exact {
         return References {
             locations: exact.collect(),

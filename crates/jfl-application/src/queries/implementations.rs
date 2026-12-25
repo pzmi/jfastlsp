@@ -46,7 +46,7 @@
 //! proves nothing, keeps every creation and use, and leaves its local classes unfollowed.
 //!
 //! **`complete`** starts from the pin and is withdrawn, each with its reason, when the target is
-//! not one proved declaration (`TargetUnresolved`), a file had a syntax error (`SyntaxErrors`),
+//! not one proved declaration (`TargetUnresolved`) or known only by the standard source layout (`TargetByLayout`), a file had a syntax error (`SyntaxErrors`),
 //! files of other JVM languages can see the target and could name its type or one found below it
 //! (`OtherLanguageSources`: a Kotlin class may extend it), an annotation processor is used in the view (`GeneratedSourcesUnknown`), the target
 //! type is declared twice (`TargetDeclaredTwice`, its subtypes left `possible`), a scan, a read or
@@ -65,7 +65,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use jfl_domain::{
-    ByteRange, DEADLINE_CUT_PROOF, DeclKind, Declaration, Envelope, EnvelopeParts,
+    ByteRange, DEADLINE_CUT_PROOF, DeclKind, Declaration, Envelope, EnvelopeParts, Evidence,
     IncompleteReason, Location, Modifiers, ModuleName, Position, PositionEncoding, PossibleHit,
     Reason, RefShape, ReferenceSite, Target, TargetStatus, Why, last_segment,
 };
@@ -322,7 +322,8 @@ async fn collect<S: Sources, D: Deadline>(
     bound: &Bound,
 ) -> Listed {
     let snapshot = &*bound.snapshot;
-    let mut completeness = super::syntax_errors(pinned.answer.completeness.clone(), snapshot);
+    let completeness = super::syntax_errors(pinned.answer.completeness.clone(), snapshot);
+    let mut completeness = bound.of_a_list(completeness);
     let (targets, resolved) = match (bound.cursor, &bound.outcome) {
         (Cursor::Declaration(decl), _) => (
             vec![Hit {
@@ -1050,7 +1051,8 @@ async fn collect<S: Sources, D: Deadline>(
 
 /// What a header site of `file` is proved bound to: the resolver's proof, admitted only when it
 /// is a declaration of the site's name (the check `admit` makes for a definition), since a chain
-/// edge proved to a type of another name would make a wrong `exact`.
+/// edge proved to a type of another name would make a wrong `exact`. A proof that rests on the standard
+/// source layout is none here: a chain has no word for it.
 ///
 /// Pinned by: `queries::tests::should_drop_a_header_proof_when_it_names_a_declaration_of_another_name`.
 pub(super) fn header_proof(
@@ -1062,6 +1064,8 @@ pub(super) fn header_proof(
 ) -> Option<Hit> {
     rules
         .prove(lookup, file, site, syntax)
+        .filter(|proof| proof.evidence == Evidence::Language)
+        .map(|proof| proof.hit)
         .filter(|&hit| super::names_the_site(lookup, file, site, hit))
 }
 

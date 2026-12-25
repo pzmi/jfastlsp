@@ -178,6 +178,7 @@ fn envelope_parts(candidates: usize) -> Result<EnvelopeParts, String> {
         },
         target: None,
         exact,
+        by_layout: Vec::new(),
         possible,
         completeness: Completeness::because(IncompleteReason::IndexLoading),
         freshness: Freshness {

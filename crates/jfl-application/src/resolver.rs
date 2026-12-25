@@ -71,7 +71,7 @@
 
 use core::fmt;
 
-use jfl_domain::{ByteRange, FileSummary, Language, ReferenceSite};
+use jfl_domain::{ByteRange, Evidence, FileSummary, Language, ReferenceSite};
 
 use crate::queries::snapshot::{Hit, Lookup, Outcome};
 use crate::scope_facts::SiteSyntax;
@@ -136,6 +136,15 @@ pub trait TypeUses: Send {
     fn opens_brace(&self, from: usize, to: usize) -> bool;
 }
 
+/// What [`NameResolver::prove`] finds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Proof {
+    /// The declaration.
+    pub hit: Hit,
+    /// What the proof rests on.
+    pub evidence: Evidence,
+}
+
 /// What [`NameResolver::heirs`] finds.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Heirs {
@@ -187,7 +196,7 @@ pub trait NameResolver: Send + Sync + fmt::Debug {
         file: u32,
         site: &ReferenceSite,
         syntax: &SiteSyntax,
-    ) -> Option<Hit>;
+    ) -> Option<Proof>;
 
     /// Where the uses of `target` can be ([`Reach`]).
     fn reach(&self, lookup: &Lookup<'_>, target: Hit) -> Reach;
@@ -305,7 +314,13 @@ mod tests {
             Outcome::Unknown
         }
 
-        fn prove(&self, _: &Lookup<'_>, _: u32, _: &ReferenceSite, _: &SiteSyntax) -> Option<Hit> {
+        fn prove(
+            &self,
+            _: &Lookup<'_>,
+            _: u32,
+            _: &ReferenceSite,
+            _: &SiteSyntax,
+        ) -> Option<Proof> {
             None
         }
 

@@ -23,11 +23,11 @@
 use std::collections::BTreeMap;
 
 use jfl_application::queries::snapshot::{Hit, Lookup, Outcome};
-use jfl_application::resolver::{Clause, FileFacts, Heirs, NameResolver, Reach, TypeUses};
+use jfl_application::resolver::{Clause, FileFacts, Heirs, NameResolver, Proof, Reach, TypeUses};
 use jfl_application::scope_facts::SiteSyntax;
 use jfl_application::scope_facts::java::Around;
 use jfl_domain::{
-    ByteOffset, ByteRange, FileSummary, Language, Modifiers, RefShape, ReferenceSite,
+    ByteOffset, ByteRange, DeclId, FileSummary, Language, Modifiers, RefShape, ReferenceSite,
 };
 
 mod denoted;
@@ -64,7 +64,11 @@ enum Question<'a> {
         this: bool,
     },
     /// [`Resolver::may_be_type`].
-    Type(&'a str),
+    Type {
+        name: &'a str,
+        /// The top-level type whose body the site is in.
+        within: Option<DeclId>,
+    },
 }
 
 /// Whether each of `sites` has a shape the syntax-tree resolver's allowlist can prove, and the tables something it
@@ -84,11 +88,12 @@ fn provable(
     sites: &[ReferenceSite],
     text: &str,
 ) -> Vec<bool> {
+    let bodies = resolver.bodies(file, text);
     let mut known = BTreeMap::new();
     let mut answers = Vec::with_capacity(sites.len());
     for site in sites {
         let provable = resolver.step()
-            && match question(resolver, file, site, text) {
+            && match question(resolver, file, site, text, &bodies) {
                 Err(provable) => provable,
                 Ok(question) => *known.entry(question).or_insert_with(|| match question {
                     Question::Member {
@@ -97,7 +102,7 @@ fn provable(
                         arity,
                         this,
                     } => resolver.may_be_member(file, name, member, arity, this),
-                    Question::Type(name) => resolver.may_be_type(file, name),
+                    Question::Type { name, within } => resolver.may_be_type(file, name, within),
                 }),
             };
         // An answer the budget or the deadline cut is none.
@@ -106,14 +111,26 @@ fn provable(
     answers
 }
 
+/// The top-level type of [`Resolver::bodies`] that has `site` in its body.
+fn body_around(bodies: &[(ByteRange, DeclId)], site: &ReferenceSite) -> Option<DeclId> {
+    let after = bodies.partition_point(|(body, _)| body.start() <= site.range.start());
+    let (body, decl) = bodies.get(after.checked_sub(1)?)?;
+    (site.range.end() <= body.end()).then_some(*decl)
+}
+
 /// What decides whether `site` is [`provable`], or the answer where no question of the file does.
 fn question<'a>(
     resolver: &'a Resolver<'_, '_>,
     file: u32,
     site: &ReferenceSite,
     text: &'a str,
+    bodies: &[(ByteRange, DeclId)],
 ) -> Result<Question<'a>, bool> {
     let name = resolver.file(file).ok_or(false)?.summary.str(site.name);
+    let of_type = |name| Question::Type {
+        name,
+        within: body_around(bodies, site),
+    };
     let member = |this| Question::Member {
         name,
         member: match site.shape {
@@ -125,7 +142,7 @@ fn question<'a>(
     };
     match site.shape {
         RefShape::Name | RefShape::Call => Ok(member(false)),
-        RefShape::TypeUse | RefShape::Annotation | RefShape::New => Ok(Question::Type(name)),
+        RefShape::TypeUse | RefShape::Annotation | RefShape::New => Ok(of_type(name)),
         RefShape::QualifiedName | RefShape::QualifiedCall => {
             if let Some(imported) = resolver.in_import(file, site) {
                 return Err(imported);
@@ -136,7 +153,7 @@ fn question<'a>(
                 scan::Before::Ident { start, end }
                     if scan::before(text, start) == scan::Before::Nothing =>
                 {
-                    text.get(start..end).map(Question::Type).ok_or(false)
+                    text.get(start..end).map(of_type).ok_or(false)
                 }
                 _ => Err(false),
             }
@@ -181,7 +198,7 @@ impl NameResolver for JavaResolver {
         file: u32,
         site: &ReferenceSite,
         syntax: &SiteSyntax,
-    ) -> Option<Hit> {
+    ) -> Option<Proof> {
         let SiteSyntax::Java(syntax) = syntax else {
             return None;
         };

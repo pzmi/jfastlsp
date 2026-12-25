@@ -129,7 +129,10 @@ mod given {
 
     /// `exact`, then `possible`.
     pub(crate) fn places(envelope: &WireEnvelope) -> Vec<Place> {
-        let exact = envelope.exact.iter().map(|l| place(&l.uri, l.range));
+        let exact = envelope
+            .exact
+            .iter()
+            .map(|l| place(&l.location.uri, l.location.range));
         let possible = envelope.possible.iter().map(|p| place(&p.uri, p.range));
         exact.chain(possible).collect()
     }
@@ -541,7 +544,7 @@ mod checks {
             return envelope
                 .exact
                 .iter()
-                .map(|l| place(&l.uri, l.range))
+                .map(|l| place(&l.location.uri, l.location.range))
                 .collect();
         }
         places(&envelope)

@@ -6536,8 +6536,8 @@ Measured at e0a58e7 on 2026-12-23, in the sandbox under load, on uses that javac
 - **Depends on:** PREC-03. **Model:** deep. **Size:** M. **Parallel with:** IDX-36.
 - **Cites:** plan §2.1, §5.6; ver §7; ADR 0014, ADR 0044. JLS 6.4.1, 7.3, 7.4.
 - **Scope, two commits:** **1.** a type declared in the same directory; **2.** a type of a test's package in `src/main` of
-  the same module. The second rests on Gradle's layout, not on the language, so its review decides whether that is evidence; if
-  not, it stays likely until PROJ-02.
+  the same module. The second rests on Gradle's layout, not on the language; whether that is evidence was
+  referred by the owner to the advisor, 2026-12-24; accepted on its recommendation (ADR 0046).
 - **Refused:** a member type of that name that an enclosing type declares, or may inherit from outside the view; a type
   parameter or a local type; a single-type import of the name; a package's type declared twice; another module's directory.
 - **Accept:**
@@ -6549,8 +6549,22 @@ Measured at e0a58e7 on 2026-12-23, in the sandbox under load, on uses that javac
   name once, wherever. Also refused: a file of another language beside it that may declare the name (`OtherSources::may_declare_beside`), or that cannot be read as names; and a static
   import of the name. The premise, which `denoted` states: the files of one directory are compiled together.
 - **It proves supertypes too**, so a class whose supertypes are beside it has a known hierarchy: more methods are proved, and more reference lists `complete`.
-- **Left:** a type of the package in another directory (the second commit, and PROJ-02 for the rest); a directory below no directory of its package's names.
-- **Impact:** more `exact`; more `complete` references of methods.
+- **Done, the second commit:** the main type a test names is proved for the exact pair `X/src/main/java` and `X/src/test/java`, each file in its package's directory, and the
+  qualified name declared once in the whole view, by package and name (`Resolver::laid_out`). Its evidence is of its own kind, `standard source layout`, in the envelope and its
+  `why`, in hover (`exact by standard source layout`) and in `just precision`, which counts it apart. The premise is one sentence of plan §2.1.
+  - Refused, each a view of `tests/definitions/layout.rs`: another module's main, main that names a test's type, `java21` alone, and a second declaration in `java21`, `main22`, `testFixtures`
+    or a sample project; a file of another language anywhere that may declare the name, and any file below `X/src`, Java or not, that is unread or cannot be read. One elsewhere refuses
+    nothing: medium has 13 of other languages, and would have no proof.
+  - `just proof-programs` asks its programs a second time laid out as main and test sources, and holds them to javac.
+  - **A definition proved so says `complete` too:** definitions `complete` on small 31.48 % before and 31.50 % after, on large 16.56 % and 16.58 %; medium 0 and 0.
+  - **References' `complete` does not move:** a list of uses or implementations asked at a use that the layout alone proves says `target known only by the standard source layout`, and
+    no hierarchy is closed by the layout.
+  - **It gains on medium and next to nothing elsewhere:** definitions proved 49.0 to 52.1 % on medium (3.1 points by the layout), but 47.51 to 47.54 % on small and 22.62 to 22.65 % on large.
+    On large 10,730 of the 11,132 files below `src/test/java` have a class that extends another, 5,247 of them the one test base class, which extends a library's. Such a class may
+    inherit a member type of any name, so none of its package's types is proved until libraries are read (PROJ-03, PROJ-04). Small keeps its tests in modules of their own.
+- **Left:** implementations do not use a layout proof, so an edge from a test to a main type stays `possible`; other source sets of a module; a directory below no directory of
+  its package's names. PROJ-02 checks each layout proof against the build's own source sets and replaces the premise.
+- **Impact:** more `exact`; more `complete` references of methods; the envelope: `evidence` and `why` on a hit proved by the layout (additive, protocol 1.6).
 
 #### PREC-05: Prove members behind a receiver whose type is written
 - **Depends on:** PREC-04. **Model:** deep. **Size:** M. **Parallel with:** IDX-37.
@@ -6758,6 +6772,10 @@ so citations stay valid; IDX-15 is M2's gate.
   which; main never sees test), `complete` over the modules that can see the target's module,
   `incomplete_because` naming unindexed modules and missing generated-source roots,
   `EnvironmentKey` per module. The completeness oracle extended to module visibility.
+- **Replaces a premise:** what PREC-04 proves by the standard source layout (ADR 0046, `Evidence::StandardLayout`) is checked against the build's source sets here, each
+  one, and then rests on them.
+- **One rule for a type beside the file** (the review of PREC-04): `Resolver::beside` refuses a type of the directory when the view declares its qualified name twice, since a build may leave this
+  one out; `denoted` takes it all the same, on the premise that no other is compiled in its place. With source sets, both ask them.
 - **Decided (orchestrator, IDX-02 review):** `lombok.config` (for example `accessors.fluent`, which
   renames generated members) and `module-info.java` (cross-module visibility) are inputs no key
   covers yet: add their content digests to `EnvironmentKey`'s inputs here (or to the key of the

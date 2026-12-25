@@ -6,6 +6,9 @@ For Java symbols, use the `LSP` tool before grep when it is available; otherwise
 
 - **A definition can be a likely one, not proved:** nothing in the answer says so, but hover on the same use does
   (`likely, not proved`, not `exact`). Before you rely on it, read the declaration it gives.
+  `exact by standard source layout`: proved for a test on the assumption that `src/test/java` is compiled against the same module's `src/main/java`.
+  It can be wrong where the build does otherwise (a main file left out, tests against a published JAR, another class of the
+  name generated or first on the class path).
 - **References** lists the proven hits first, every one however many (over a thousand is no mistake), then by
   default at most the 50 nearest unproven candidates (matched by name; the list does not mark
   where they start).

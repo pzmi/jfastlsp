@@ -721,6 +721,10 @@ impl Resolver<'_, '_> {
     /// - no file of another language in the directory may declare it
     ///   ([`jfl_application::source_tree::OtherSources::may_declare_beside`]).
     ///
+    /// A Java file without a summary refuses nothing here: in the directory it cannot declare the name again, or
+    /// what is compiled together would not compile, and one elsewhere is not compiled in this one's place, by the premise. Pinned by:
+    /// `tests/definitions/layout.rs::should_prove_the_type_beside_when_another_of_its_name_cannot_be_read`.
+    ///
     /// Pinned by: `jfl-composition`'s `tests/definitions/proofs.rs` (each, and the project's lines against javac).
     pub(crate) fn beside(&self, file: u32, name: &str) -> Option<Hit> {
         let f = self.file(file)?;
@@ -743,6 +747,44 @@ impl Resolver<'_, '_> {
         };
         let others = self.others();
         (near(&hit) && !others.may_declare_beside(&f.path, name, || !self.step())).then_some(hit)
+    }
+
+    /// The top-level type `name` of `file`'s package in the main sources of its module, for a file in the
+    /// module's tests: `X/src/main/java` and `X/src/test/java`, by those names alone, are taken to be compiled
+    /// one against the other. That is a build's convention and no rule of the language, so what is proved
+    /// so says it ([`Evidence::StandardLayout`](jfl_domain::Evidence)), and only a name's own proof asks for it
+    /// (`prove`): no hierarchy is closed by it, on which `complete` rests.
+    ///
+    /// Taken only where:
+    /// - both directories are the package's, right below the two roots of one `X`;
+    /// - no other type of the view has the qualified name, wherever it is: a copy for another release of
+    ///   Java, in the test fixtures or in a sample project may be the one compiled against;
+    /// - no file of another language is seen to declare a type of the name anywhere, and each below `X/src`, Java or
+    ///   not, has been read: the test's own type of the name may be in one that has not, and would be meant ([`jfl_application::source_tree::OtherSources::may_declare_in`]).
+    ///
+    /// Pinned by: `jfl-composition`'s `tests/definitions/layout.rs`.
+    pub(crate) fn laid_out(&self, file: u32, name: &str) -> Option<Hit> {
+        let f = self.file(file)?;
+        let package = f.summary.package()?;
+        let module = module_of(f.path.directory(), TEST_SOURCES, package)?;
+        let main = |hit: &Hit| {
+            self.file(hit.file).is_some_and(|g| {
+                module_of(g.path.directory(), MAIN_SOURCES, package) == Some(module)
+            }) && self.decl(*hit).is_some_and(|d| d.parent.is_none())
+        };
+        // Most names have none, and no text is made for them.
+        if !self.types_named(name).iter().any(main) {
+            return None;
+        }
+        let &[hit] = self
+            .types_qualified(&format!("{package}.{name}"))
+            .as_slice()
+        else {
+            return None;
+        };
+        let within = format!("{module}src/");
+        let others = self.others();
+        (main(&hit) && !others.may_declare_in(&within, name, || !self.step())).then_some(hit)
     }
 
     /// Whether a static import in `file` that names the member at `hit` imports it: a static one that is
@@ -1269,6 +1311,23 @@ fn same_outside(a: &FileEntry, b: &FileEntry, written: &str) -> bool {
             && on_demand(a) == on_demand(b))
 }
 
+/// Where a module's main and test sources are, below its own directory.
+const MAIN_SOURCES: &str = "src/main/java";
+const TEST_SOURCES: &str = "src/test/java";
+
+/// The directory `X/` (empty at the root) of the module whose `sources` hold `package` in `directory`: exactly
+/// `X/<sources>/a/b` for `a.b`.
+///
+/// Pinned by: `resolve::tests::should_know_a_module_only_by_the_whole_layout_when_a_directory_is_read`.
+fn module_of<'p>(directory: &'p str, sources: &str, package: &str) -> Option<&'p str> {
+    let mut rest = directory;
+    for segment in package.rsplit('.') {
+        rest = rest.strip_suffix(segment)?.strip_suffix('/')?;
+    }
+    let module = rest.strip_suffix(sources)?;
+    (module.is_empty() || module.ends_with('/')).then_some(module)
+}
+
 /// Whether the files of `package` are to be in `directory`: its last components are the package's segments.
 ///
 /// Pinned by: `resolve::tests::should_take_a_directory_for_a_package_s_only_when_it_ends_in_all_its_segments`.
@@ -1299,8 +1358,8 @@ mod tests {
     use jfl_application::queries::Deadline;
     use jfl_application::queries::snapshot::{STEP_BUDGET, Snapshot};
     use jfl_domain::{
-        Arity, ByteOffset, ByteRange, DeclarationInput, Digest, Language, RelPath, SummaryBuilder,
-        SyntaxInputs, SyntaxKey,
+        Arity, ByteOffset, ByteRange, DeclarationInput, Digest, Language, RelPath, StrId,
+        SummaryBuilder, SyntaxInputs, SyntaxKey,
     };
     use std::sync::Arc;
     use std::sync::atomic::Ordering;
@@ -1317,6 +1376,32 @@ mod tests {
 
     fn range(start: u32, end: u32) -> ByteRange {
         ByteRange::new(ByteOffset::new(start), ByteOffset::new(end)).unwrap()
+    }
+
+    #[test]
+    fn should_know_a_module_only_by_the_whole_layout_when_a_directory_is_read() {
+        // given
+        let directories = [
+            ("src/test/java/a/b", Some("")),
+            ("m/n/src/test/java/a/b", Some("m/n/")),
+            (
+                "m/src/test/java/src/test/java/a/b",
+                Some("m/src/test/java/"),
+            ),
+            ("msrc/test/java/a/b", None),
+            ("m/src/test/java/xa/b", None),
+            ("m/src/test/java/c/a/b", None),
+            ("m/src/test/java/a", None),
+            ("m/src/test/java21/a/b", None),
+            ("m/src/testFixtures/java/a/b", None),
+            ("a/b", None),
+        ];
+        for (directory, want) in directories {
+            // when
+            let module = module_of(directory, TEST_SOURCES, "a.b");
+            // then
+            assert_eq!(module, want, "{directory}");
+        }
     }
 
     #[test]
@@ -1589,6 +1674,33 @@ mod tests {
             key,
             summary: Arc::new(builder.finish()),
         }
+    }
+
+    #[test]
+    fn should_not_ask_for_a_parse_when_the_type_around_may_inherit_the_name() {
+        // given: `T` beside two classes, to one of which Lombok may add a type
+        let snapshot = Snapshot::new(
+            vec![
+                file("p/T.java", Some("p"), &[], &["T"]),
+                file("p/U.java", Some("p"), &[], &["U"]),
+                file("p/V.java", Some("p"), &["lombok.Data"], &["V"]),
+            ],
+            &facts,
+        );
+        let lookup = Lookup::new(&snapshot, None);
+        let resolver = Resolver(&lookup);
+        let site = |at| ReferenceSite {
+            name: StrId(0),
+            range: range(at, at + 1),
+            shape: RefShape::QualifiedName,
+            arity: Arity(0),
+        };
+        // when: `T.f` is asked before the class and in its body
+        let text = format!("{}T.f       U{{ T.f  }}", " ".repeat(90));
+        let asked = |file: u32| crate::provable(&resolver, file, &[site(92), site(105)], &text);
+        // then: the body of the second needs none
+        assert_eq!(asked(1), [true, true]);
+        assert_eq!(asked(2), [true, false]);
     }
 
     #[test]

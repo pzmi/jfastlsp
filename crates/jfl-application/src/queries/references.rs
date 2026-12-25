@@ -36,7 +36,7 @@
 //! **`complete`** (plan §2.1) starts from the pin (every file of the worktree indexed and fresh,
 //! no pending change, a watched view) and is withdrawn, each with its reason, when:
 //! - the target is not one declaration (`TargetUnresolved`: the cursor's binding is not proved;
-//!   every site of the name is then `possible`);
+//!   every site of the name is then `possible`), or known only by the standard source layout (`TargetByLayout`);
 //! - the target may be used without its name (`ImplicitUses`, [`NameResolver::implicit_uses`]): a method a type
 //!   outside the index may declare too (a library supertype's, `Object`'s: implicit calls,
 //!   callers outside the view) or that a type below lends to another supertype (IDX-53), a record component or its accessor (record patterns), a
@@ -76,8 +76,9 @@ use std::sync::Arc;
 
 use jfl_domain::{
     ALLOWANCE_CUT_PROOF, ByteRange, Completeness, DEADLINE_CUT_PROOF, Declaration, Envelope,
-    EnvelopeParts, IncompleteReason, Language, Location, ModuleName, Position, PositionEncoding,
-    PossibleHit, Progress, Proximity, Reason, RefShape, ReferenceSite, Target, TargetStatus, Why,
+    EnvelopeParts, Evidence, IncompleteReason, Language, Location, ModuleName, Position,
+    PositionEncoding, PossibleHit, Progress, Proximity, Reason, RefShape, ReferenceSite, Target,
+    TargetStatus, Why,
 };
 
 use super::others::Look;
@@ -87,7 +88,7 @@ use super::{
     Sources, Unbound, bind, convert,
 };
 use crate::other_names::TypeNames;
-use crate::resolver::{Heirs, NameResolver, NameResolvers, Reach};
+use crate::resolver::{Heirs, NameResolver, NameResolvers, Proof, Reach};
 use crate::source_tree::Lenders;
 use crate::view_service;
 
@@ -353,6 +354,7 @@ pub(super) fn parts(
         view: pinned.view(),
         target: None,
         exact: Vec::new(),
+        by_layout: Vec::new(),
         possible: Vec::new(),
         completeness,
         freshness: pinned.freshness,
@@ -386,7 +388,7 @@ enum Found {
 /// resolver proved.
 struct Proved {
     file: u32,
-    proofs: Vec<Option<Hit>>,
+    proofs: Vec<Option<Proof>>,
     /// Per candidate (in order), what kept it from being checked for a proof, as its detail says it.
     cut_proofs: Vec<Option<&'static str>>,
 }
@@ -403,7 +405,8 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
 ) -> Collected {
     let Asked { query, counts_only } = asked;
     let snapshot = &*bound.snapshot;
-    let mut completeness = super::syntax_errors(pinned.answer.completeness.clone(), snapshot);
+    let completeness = super::syntax_errors(pinned.answer.completeness.clone(), snapshot);
+    let mut completeness = bound.of_a_list(completeness);
     let (target, name) = target_name(bound);
     let declaration: Option<&Declaration> = target.and_then(|hit| snapshot.decl(hit));
     if target.is_none() {
@@ -593,7 +596,7 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
     work.sort_by_key(|work| (ranks.get(&work.file).copied(), work.file));
     within(&mut work, config.proofs_allowance);
     let proved = view_service::bounded(READS_IN_FLIGHT, work, |work| job.prove(work)).await;
-    let mut proofs: BTreeMap<u32, Vec<Option<Hit>>> = BTreeMap::new();
+    let mut proofs: BTreeMap<u32, Vec<Option<Proof>>> = BTreeMap::new();
     let mut cut_proofs: BTreeMap<u32, Vec<Option<&'static str>>> = BTreeMap::new();
     for r in proved {
         proofs.insert(r.file, r.proofs);
@@ -602,6 +605,7 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
     let twice = target.is_some_and(|hit| snapshot.declared_twice(hit));
     // The candidates, located: exact when proved bound to the target, else possible.
     let mut exact: Vec<Location> = Vec::new();
+    let mut by_layout: Vec<Location> = Vec::new();
     let mut possible: Vec<PossibleHit> = Vec::new();
     let mut seen: BTreeMap<u32, usize> = BTreeMap::new();
     let mut unlocated = false;
@@ -653,7 +657,12 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
             continue;
         };
         match (target, proof) {
-            (Some(hit), Some(proved)) if proved == hit && !twice => exact.push(location),
+            (Some(hit), Some(proved)) if proved.hit == hit && !twice => {
+                if proved.evidence == Evidence::StandardLayout {
+                    by_layout.push(location.clone());
+                }
+                exact.push(location);
+            }
             (Some(_), Some(_)) if !twice => possible.push(PossibleHit {
                 location,
                 why: Why::with_detail(
@@ -780,6 +789,7 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
         envelope: Envelope::new(EnvelopeParts {
             target: named,
             exact,
+            by_layout,
             possible,
             ..parts(pinned, encoding, completeness)
         }),

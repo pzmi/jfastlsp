@@ -39,8 +39,8 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use jfl_domain::{
-    Completeness, Envelope, LIKELY_REASONS, Location, MAX_LIKELY, ObjectId, PositionEncoding,
-    PossibleHit, Proximity, Range, Reason, Target, TargetStatus, View,
+    Completeness, Envelope, Evidence, LIKELY_REASONS, Location, MAX_LIKELY, ObjectId,
+    PositionEncoding, PossibleHit, Proximity, Range, Reason, Target, TargetStatus, View,
 };
 use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -197,6 +197,30 @@ impl From<&Location> for WireLocation {
             uri: DocumentUri::from(&location.uri),
             range: WireRange(location.range),
         }
+    }
+}
+
+/// An `exact` hit: its place and, where its proof rests on more than the sources and the language's rules
+/// (ADR 0046), the `evidence`'s stable code and the `why` in words, both absent otherwise.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireExact {
+    /// The place.
+    #[serde(flatten)]
+    pub location: WireLocation,
+    /// The code ([`evidence_code`]); one this build does not know is kept as sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<String>,
+    /// The evidence in words: `standard source layout`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+}
+
+/// The stable code of `evidence`; `None` for what is not said.
+#[must_use]
+pub const fn evidence_code(evidence: Evidence) -> Option<&'static str> {
+    match evidence {
+        Evidence::Language => None,
+        Evidence::StandardLayout => Some("standard_source_layout"),
     }
 }
 
@@ -459,7 +483,7 @@ pub struct WireEnvelope {
     /// The target; `null` when unresolved.
     pub target: Option<WireTarget>,
     /// Hits bound with evidence, by URI and range.
-    pub exact: Vec<WireLocation>,
+    pub exact: Vec<WireExact>,
     /// The other candidates, by URI and range.
     pub possible: Vec<WirePossible>,
     /// `complete` and `incomplete_because`.
@@ -499,7 +523,18 @@ impl WireEnvelope {
             query,
             view: WireView::from(envelope.view()),
             target: envelope.target().map(WireTarget::from),
-            exact: envelope.exact().iter().map(WireLocation::from).collect(),
+            exact: envelope
+                .exact()
+                .iter()
+                .map(|hit| {
+                    let evidence = envelope.evidence(hit);
+                    WireExact {
+                        location: WireLocation::from(hit),
+                        evidence: evidence_code(evidence).map(Into::into),
+                        why: evidence.text().map(Into::into),
+                    }
+                })
+                .collect(),
             possible: envelope.possible().iter().map(WirePossible::from).collect(),
             completeness: ClaimedCompleteness {
                 complete: envelope.complete(),

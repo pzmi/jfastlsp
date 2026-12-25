@@ -12,6 +12,7 @@
 use std::collections::BTreeMap;
 
 use jfl_application::QueryCache;
+use jfl_domain::Evidence;
 
 use super::given::{ROOT, World, fixtures, fnv1a64};
 use super::proof_generator::{Program, program};
@@ -79,6 +80,8 @@ struct Tally {
     /// Those proved that are written behind a type's name, and by a name alone.
     behind: usize,
     alone: usize,
+    /// Those whose proof rests on the standard source layout.
+    by_layout: usize,
     wrong: Vec<String>,
 }
 
@@ -86,8 +89,33 @@ fn count(n: &mut usize, counts: bool) {
     *n = n.saturating_add(usize::from(counts));
 }
 
-/// Asks each program of `truths` and counts.
-fn ask(truths: &BTreeMap<u64, Truth>) -> Tally {
+/// Where the view has a file of `main/`.
+type Lay = fn(u64, &str) -> String;
+
+/// As the generator wrote it.
+fn as_written(_: u64, path: &str) -> String {
+    path.to_owned()
+}
+
+/// By the standard source layout, each file in one of two modules' main or test sources, by the seed and its
+/// path. Javac has compiled all of them together, as a test is with the main sources of its own module.
+fn laid_out(seed: u64, path: &str) -> String {
+    let sources = [
+        "m/src/main/java",
+        "m/src/test/java",
+        "src/main/java",
+        "src/test/java",
+    ];
+    let draw = fnv1a64(format!("{seed} {path}").as_bytes());
+    // Mostly one module, whose tests then see something.
+    let at = usize::try_from(draw % 10).unwrap();
+    let at = [0, 1, 0, 1, 0, 1, 0, 1, 2, 3][at];
+    let rest = path.strip_prefix("main/").unwrap();
+    format!("{}/{rest}", sources[at])
+}
+
+/// Asks each program of `truths`, its files where `lay` puts them, and counts.
+fn ask(truths: &BTreeMap<u64, Truth>, lay: Lay) -> Tally {
     let mut tally = Tally::default();
     for (&seed, truth) in truths {
         let program = program(seed);
@@ -101,25 +129,36 @@ fn ask(truths: &BTreeMap<u64, Truth>) -> Tally {
         let seen = seen.map(|(path, text)| {
             let dropped = truth.dropped.get(&path).map_or(&[][..], Vec::as_slice);
             let text = without(&text, dropped);
-            (path, text.into_bytes())
+            (lay(seed, &path), text.into_bytes())
         });
         let mut world = World::new(seen.collect());
+        let put = |path: &str| match path.starts_with("main/") {
+            true => lay(seed, path),
+            false => path.to_owned(),
+        };
+        let sites: BTreeMap<(String, u32), Place> = truth
+            .sites
+            .iter()
+            .map(|((path, at), (to, line))| ((put(path), *at), (put(to), *line)))
+            .collect();
         let cache = QueryCache::new(jfl_composition::languages::resolvers());
         let paths: Vec<String> = world.files().iter().map(|(p, _)| p.clone()).collect();
         for path in paths {
             let summary = world.summary(&path);
             for site in summary.references() {
                 let at = site.range.start().get();
-                let bound = truth.sites.get(&(path.clone(), at));
+                let bound = sites.get(&(path.clone(), at));
                 count(
                     &mut tally.bound,
-                    bound.is_some_and(|(p, _)| p.starts_with("main/")),
+                    bound.is_some_and(|(p, _)| !p.starts_with("lib/")),
                 );
                 let answer = world.def(&path, at, &cache);
                 let Some(proved) = answer.exact().first() else {
                     continue;
                 };
                 count(&mut tally.proved, true);
+                let by_layout = answer.evidence(proved) == Evidence::StandardLayout;
+                count(&mut tally.by_layout, by_layout);
                 let before = usize::try_from(at).unwrap();
                 let before = &world.text(&path)[..before];
                 count(&mut tally.behind, before.ends_with('.'));
@@ -153,13 +192,25 @@ fn should_prove_what_javac_binds_when_a_random_program_shares_names() {
     // given
     let recording = std::fs::read_to_string(fixtures().join("programs.tsv")).unwrap();
     // when
-    let tally = ask(&truths(&recording));
+    let tally = ask(&truths(&recording), as_written);
     // then: no wrong proof, over programs with proofs of each sort
     assert_eq!(tally.wrong, Vec::<String>::new());
     assert!(
         tally.programs > 100 && tally.behind > 50 && tally.alone > 100,
         "{tally:?}"
     );
+    assert_eq!(tally.by_layout, 0);
+}
+
+#[test]
+fn should_prove_what_javac_binds_when_a_random_program_is_laid_out_as_main_and_test_sources() {
+    // given
+    let recording = std::fs::read_to_string(fixtures().join("programs.tsv")).unwrap();
+    // when
+    let tally = ask(&truths(&recording), laid_out);
+    // then
+    assert_eq!(tally.wrong, Vec::<String>::new());
+    assert!(tally.programs > 100 && tally.by_layout > 50, "{tally:?}");
 }
 
 /// What `just proof-programs` runs: compiled only for it, so nothing in the environment changes what the
@@ -168,7 +219,7 @@ fn should_prove_what_javac_binds_when_a_random_program_shares_names() {
 mod daemon_or_jvm {
     use std::fmt::Write as _;
 
-    use super::{ask, truths};
+    use super::{as_written, ask, laid_out, truths};
     use crate::proof_generator::{gate, program};
 
     fn given(name: &str) -> String {
@@ -201,12 +252,22 @@ mod daemon_or_jvm {
         // given
         let recording = std::fs::read_to_string(given("JFL_FUZZ_TRUTH")).unwrap();
         // when
-        let tally = ask(&truths(&recording));
+        let truths = truths(&recording);
+        let tallies = [ask(&truths, as_written), ask(&truths, laid_out)];
         // then
-        println!(
-            "{} programs; {} names bound in the view, {} proved, {} behind a name, {} alone",
-            tally.programs, tally.bound, tally.proved, tally.behind, tally.alone
-        );
-        assert!(tally.wrong.is_empty(), "{:#?}", tally.wrong);
+        for tally in &tallies {
+            println!(
+                "{} programs; {} names bound in the view, {} proved, {} behind a name, {} alone, {} by the layout",
+                tally.programs,
+                tally.bound,
+                tally.proved,
+                tally.behind,
+                tally.alone,
+                tally.by_layout
+            );
+        }
+        for tally in &tallies {
+            assert!(tally.wrong.is_empty(), "{:#?}", tally.wrong);
+        }
     }
 }

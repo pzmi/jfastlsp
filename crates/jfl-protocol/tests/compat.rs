@@ -434,6 +434,34 @@ fn should_read_proximity_as_absent_when_it_is_not_sent_and_write_it_only_when_as
 }
 
 #[test]
+fn should_read_evidence_as_absent_when_an_older_daemon_sends_none_and_keep_a_code_it_does_not_know()
+{
+    // given: a hit without evidence, ours, and a newer daemon's
+    let hits = [
+        r#"{"uri":"file:///w/B.java","range":[1,2,1,4]}"#,
+        r#"{"uri":"file:///w/B.java","range":[1,2,1,4],"evidence":"standard_source_layout","why":"standard source layout"}"#,
+        r#"{"uri":"file:///w/B.java","range":[1,2,1,4],"evidence":"a_newer_one","why":"a newer one"}"#,
+    ];
+
+    // when
+    let read =
+        hits.map(|hit| serde_json::from_str::<jfl_protocol::envelope::WireExact>(hit).unwrap());
+    // and a proxy from before reads ours as a place
+    let older: jfl_protocol::envelope::WireLocation = serde_json::from_str(hits[1]).unwrap();
+
+    // then
+    let codes = read.each_ref().map(|hit| hit.evidence.as_deref());
+    assert_eq!(
+        codes,
+        [None, Some("standard_source_layout"), Some("a_newer_one")]
+    );
+    assert_eq!(older, read[1].location);
+    for (hit, sent) in read.iter().zip(hits) {
+        assert_eq!(serde_json::to_string(hit).unwrap(), sent);
+    }
+}
+
+#[test]
 fn should_decode_the_messages_of_protocol_1_0_when_this_build_speaks_a_newer_minor() {
     // given: what a proxy and a daemon of protocol 1.0 wrote
     let request = include_bytes!("fixtures/compat/handshake.minor-0.json");

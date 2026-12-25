@@ -11,7 +11,8 @@
 //! ([`Listing::other`]), so an answer they may contradict says so (IDX-16).
 
 use core::future::Future;
-use std::sync::{Arc, OnceLock};
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use jfl_domain::{FileUri, RelPath, SyntaxKey};
 
@@ -96,6 +97,11 @@ pub struct OtherSources {
     build_roots: Vec<RelPath>,
     /// The files' indexes by directory, in the order of its text; made when first asked for.
     by_directory: OnceLock<Vec<u32>>,
+    /// Files of the indexed language that have no summary: unread still, or not to be read; in path order, and the
+    /// first alone of several in a row in one directory.
+    unread: Vec<RelPath>,
+    /// The types that [`Self::may_declare_in`] was asked for, and whether any file is seen to declare it.
+    declared: Arc<Mutex<BTreeMap<String, bool>>>,
 }
 
 /// A file as [`OtherSources::new`] takes it: its path and, once read, the key of its content (`None`:
@@ -203,7 +209,23 @@ impl OtherSources {
             unlisted,
             build_roots,
             by_directory: OnceLock::new(),
+            unread: Vec::new(),
+            declared: Arc::default(),
         }
+    }
+
+    /// These and the view's other files that have no summary, in path order, those of [`Self::new`]'s languages
+    /// left out: what one of them declares is in no table.
+    #[must_use]
+    pub fn with_unread<'a>(self, paths: impl IntoIterator<Item = &'a RelPath>) -> Self {
+        let mut unread: Vec<RelPath> = Vec::new();
+        for path in paths {
+            let known = |last: &RelPath| last.directory() == path.directory();
+            if reading(path.file_name()).is_none() && !unread.last().is_some_and(known) {
+                unread.push(path.clone());
+            }
+        }
+        Self { unread, ..self }
     }
 
     /// The files that can see `path` and have an entry, in path order.
@@ -288,6 +310,52 @@ impl OtherSources {
             .iter()
             .take_while(|at| of(at) == directory)
             .any(|at| cut() || file(at).is_none_or(|f| f.may_declare(&types)))
+    }
+
+    /// Whether a file of the view that no table holds may declare the type `name`, or name it in a header, wherever it
+    /// is; one that cannot be told apart, and one of the indexed language without a summary
+    /// ([`Self::with_unread`]), count only below the directory `within`, and each of another language that the last
+    /// listing has no entry for counts. `cut` is read before each file; once it says to stop, one may.
+    ///
+    /// What the whole view says of a name is kept: a list asks it of every file that uses the name.
+    ///
+    /// Pinned by: `source_tree::tests::should_ask_the_whole_view_when_a_type_may_be_declared_in_a_module`.
+    #[must_use]
+    pub fn may_declare_in(&self, within: &str, name: &str, cut: impl Fn() -> bool) -> bool {
+        let from = self.unread.partition_point(|f| f.as_str() < within);
+        let unread = self.unread.get(from);
+        if self.unlisted > 0 || unread.is_some_and(|f| f.as_str().starts_with(within)) {
+            return true;
+        }
+        if self.files.is_empty() {
+            return false;
+        }
+        let kept = || self.declared.lock().unwrap_or_else(PoisonError::into_inner);
+        let known = kept().get(name).copied();
+        let declared = match known {
+            Some(declared) => declared,
+            None => {
+                let types = TypeNames::new([(name, false)]);
+                for file in self.files.iter().filter(|f| !f.names.is_hidden()) {
+                    if cut() {
+                        return true;
+                    }
+                    if file.may_declare(&types) {
+                        kept().insert(name.to_owned(), true);
+                        return true;
+                    }
+                }
+                kept().insert(name.to_owned(), false);
+                false
+            }
+        };
+        let by_path = |f: &OtherFile| f.path.as_str() < within;
+        let below = self.files.partition_point(by_path);
+        let below = self.files.get(below..).unwrap_or(&[]).iter();
+        declared
+            || below
+                .take_while(|f| f.path.as_str().starts_with(within))
+                .any(|f| cut() || f.names.is_hidden())
     }
 
     /// How many of the files that can see `path` could declare or name one of `types`, declared there
@@ -1321,6 +1389,66 @@ mod tests {
         assert_eq!(aspects.aspects_seen_from(&build_src), 2);
         // the one without an entry may be an aspect
         assert_eq!(others.aspects_seen_from(&build_src), 1);
+    }
+
+    #[test]
+    fn should_ask_the_whole_view_when_a_type_may_be_declared_in_a_module() {
+        // given: a type declared in another module, and a file that cannot be read in a third
+        let read = |path: &str, text: &str| {
+            let names = crate::other_names::read_names(Reading::Kotlin, text.as_bytes());
+            (rel(path), Arc::new(names))
+        };
+        let files = [
+            read("a/src/main/kotlin/p/A.kt", "class Size"),
+            read("b/src/main/kotlin/p/B.kt", "fun f() = Weight()"),
+        ];
+        let pending = rel("c/src/main/kotlin/p/C.kt");
+        let listed = || {
+            files
+                .iter()
+                .map(|(path, names)| (path, Some((None, names))))
+        };
+        let others = OtherSources::new(listed().chain([(&pending, None)]), 0);
+        let unlisted = OtherSources::new(listed(), 1);
+        let asked = std::cell::Cell::new(0);
+        let go = || {
+            asked.set(asked.get() + 1);
+            false
+        };
+        // when
+        let cut = others.may_declare_in("b/src/", "Size", || true);
+        let named =
+            ["Size", "B", "Weight", "None"].map(|name| others.may_declare_in("b/src/", name, go));
+        asked.set(0);
+        let again = others.may_declare_in("b/src/", "Weight", go);
+        let read_again = asked.get();
+        // then: a name is asked of each file once, and only below the module's own directory again
+        assert!(cut);
+        assert_eq!(named, [true, true, false, false]);
+        assert_eq!((again, read_again), (false, 1));
+        assert!(others.may_declare_in("c/src/", "None", go));
+        assert!(unlisted.may_declare_in("b/src/", "None", go));
+    }
+
+    #[test]
+    fn should_ask_only_the_module_when_a_file_of_the_indexed_language_has_no_summary() {
+        // given: unread files of three modules, `b` with several, and one of another language, which has its own rule
+        let paths = [
+            "a/src/test/java/p/A.java",
+            "b/src/main/java/p/B.java",
+            "b/src/main/java/p/C.java",
+            "b/src/test/java/p/D.java",
+            "c/src/main/kotlin/p/C.kt",
+            "d/X.java",
+        ]
+        .map(rel);
+        // when
+        let others = OtherSources::default().with_unread(&paths);
+        let asked = ["a/src/", "b/src/", "c/src/", "d/src/", "src/", "b-c/src/"]
+            .map(|within| others.may_declare_in(within, "T", || false));
+        // then: one is kept for a directory, and none counts as a file of another language
+        assert_eq!(asked, [true, true, false, false, false, false]);
+        assert_eq!((others.unread.len(), others.total()), (4, 0));
     }
 
     #[test]

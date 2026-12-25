@@ -48,9 +48,13 @@
 //! fixture projects and the generated corpus against javac's recorded bindings) and
 //! `prove::tests` (each frame shape refused).
 
-use jfl_domain::{ByteRange, DeclId, DeclKind, Import, RefShape, ReferenceSite, last_segment};
+use jfl_domain::{
+    ByteOffset, ByteRange, DeclId, DeclKind, Declaration, Evidence, Import, RefShape,
+    ReferenceSite, last_segment,
+};
 
 use jfl_application::queries::snapshot::{Hit, Outcome};
+use jfl_application::resolver::Proof;
 use jfl_application::scope_facts::java::{Around, JavaSiteSyntax, SiteForm};
 
 use super::{Member, Members, Resolver, field_outcome};
@@ -214,7 +218,7 @@ impl Resolver<'_, '_> {
         file: u32,
         site: &ReferenceSite,
         syntax: &JavaSiteSyntax,
-    ) -> Option<Hit> {
+    ) -> Option<Proof> {
         // A name behind a type's is that type's member, whatever a variable is called.
         let behind = matches!(syntax.form, SiteForm::MemberName | SiteForm::MemberCall);
         if syntax.shadowed && !behind {
@@ -225,6 +229,7 @@ impl Resolver<'_, '_> {
         let name = summary.str(site.name);
         let arity = site.shape.has_arity().then_some(site.arity.0);
         let innermost = || placed.types.first().map(|&decl| Hit { file, decl });
+        let mut evidence = Evidence::Language;
         let hit = match placed.construct {
             Construct::NameInBody => {
                 self.proved_member(file, &placed.types, name, Member::Field, None)
@@ -241,10 +246,14 @@ impl Resolver<'_, '_> {
                 exact(self.overloads(self.members(innermost()?, name, Member::Method), arity))
             }
             Construct::TypeInMember | Construct::TypeInHeader => {
-                self.proved_type(file, &placed.types, name)
+                let proof = self.proved_type(file, &placed.types, name)?;
+                evidence = proof.evidence;
+                Some(proof.hit)
             }
             Construct::NewInBody => {
-                let owner = self.proved_type(file, &placed.types, name)?;
+                let proof = self.proved_type(file, &placed.types, name)?;
+                evidence = proof.evidence;
+                let owner = proof.hit;
                 if self.decl(owner)?.kind != DeclKind::Class {
                     return None;
                 }
@@ -255,7 +264,9 @@ impl Resolver<'_, '_> {
                     Construct::MemberCallInBody => Member::Method,
                     _ => Member::Field,
                 };
-                let owner = self.qualifying_type(file, &placed.types, syntax)?;
+                let proof = self.qualifying_type(file, &placed.types, syntax)?;
+                evidence = proof.evidence;
+                let owner = proof.hit;
                 exact(self.decide(self.members(owner, name, member), member, arity))
             }
             Construct::ImportedType => {
@@ -267,6 +278,7 @@ impl Resolver<'_, '_> {
         };
         // A lookup cut by the deadline or the budget answered "outside" somewhere: no proof.
         hit.filter(|_| !self.cut())
+            .map(|hit| Proof { hit, evidence })
     }
 
     /// The site's construct on the allowlist and the types around it, checked against the
@@ -354,19 +366,47 @@ impl Resolver<'_, '_> {
 
     /// Whether [`Resolver::proved_type`] may prove the simple name `name` a type's somewhere in `file`: a type
     /// of the file or a member type of any has the name, an import names the one type of it, or the package has it
-    /// beside the file. Asked before the file is parsed, which it spares for a variable's member and for a type
-    /// outside the view.
+    /// beside the file or in the main sources a test sees. Asked before the file is parsed, which it spares for a
+    /// variable's member and for a type outside the view.
     ///
-    /// Pinned by: `jfl-composition`'s `tests/definitions/proofs.rs` (each proof there passes it).
-    pub(crate) fn may_be_type(&self, file: u32, name: &str) -> bool {
+    /// In the body of a top-level type (`within`) that may inherit a member type of the name from outside the view,
+    /// none but a type of the file or a member type is proved. Tests whose framework is a library are most often so.
+    ///
+    /// Pinned by: `jfl-composition`'s `tests/definitions/proofs.rs` (each proof there passes it) and
+    /// `resolve::tests::should_not_ask_for_a_parse_when_the_type_around_may_inherit_the_name`.
+    pub(crate) fn may_be_type(&self, file: u32, name: &str, within: Option<DeclId>) -> bool {
         let near =
             |hit: &Hit| hit.file == file || self.decl(*hit).is_some_and(|d| d.parent.is_some());
-        self.types_named(name).iter().any(near)
-            || self.file(file).is_some_and(|f| {
-                let mut imports = f.summary.imports().iter();
-                imports.any(|import| self.imported_type(file, import, name).is_some())
-            })
-            || self.beside(file, name).is_some()
+        if self.types_named(name).iter().any(near) {
+            return true;
+        }
+        if within.is_some_and(|decl| self.members(Hit { file, decl }, name, Member::Type).outside) {
+            return false;
+        }
+        self.file(file).is_some_and(|f| {
+            let mut imports = f.summary.imports().iter();
+            imports.any(|import| self.imported_type(file, import, name).is_some())
+        }) || self.beside(file, name).is_some()
+            || self.laid_out(file, name).is_some()
+    }
+
+    /// The body of each top-level type of `file`, in their order: from the first brace after its name. A brace in an
+    /// annotation of its header is misread, and a site after it is at most left unproved.
+    pub(crate) fn bodies(&self, file: u32, text: &str) -> Vec<(ByteRange, DeclId)> {
+        let body = |d: &Declaration| {
+            let from = usize::try_from(d.name_range.end().get()).ok()?;
+            let to = usize::try_from(d.range.end().get()).ok()?;
+            let brace = u32::try_from(text.get(from..to)?.find('{')?).ok()?;
+            let start = d.name_range.end().get().checked_add(brace)?;
+            ByteRange::new(ByteOffset::new(start), d.range.end()).ok()
+        };
+        self.file(file).map_or_else(Vec::new, |f| {
+            let declared = f.summary.declarations();
+            let types = declared.filter(|(_, d)| d.parent.is_none());
+            types
+                .filter_map(|(decl, d)| body(d).map(|body| (body, decl)))
+                .collect()
+        })
     }
 
     /// Whether a bare name or call `name` (`this`: one behind `this`) may be proved somewhere in `file`: a type of the
@@ -398,7 +438,12 @@ impl Resolver<'_, '_> {
     /// The type that the simple name before a member's is proved to be: no variable of that name is in
     /// scope, which would be meant before a type (JLS 6.4.2), a field that a type around the site
     /// may inherit or a static import may name among them, and the name is a type's.
-    fn qualifying_type(&self, file: u32, types: &[DeclId], syntax: &JavaSiteSyntax) -> Option<Hit> {
+    fn qualifying_type(
+        &self,
+        file: u32,
+        types: &[DeclId],
+        syntax: &JavaSiteSyntax,
+    ) -> Option<Proof> {
         let qualifier = syntax.qualifier.as_ref().filter(|q| !q.shadowed)?;
         let name = &*qualifier.name;
         let no_field = |owner: Hit| {
@@ -481,8 +526,11 @@ impl Resolver<'_, '_> {
     }
 
     /// A simple type name seen from inside `types` (innermost first): each one's member types,
-    /// then its own name; the file's top-level types; its single-type imports; the type of its package beside it.
-    fn proved_type(&self, file: u32, types: &[DeclId], name: &str) -> Option<Hit> {
+    /// then its own name; the file's top-level types; its single-type imports; the type of its package beside it; and,
+    /// for a test, the one in its module's main sources ([`Resolver::laid_out`]).
+    fn proved_type(&self, file: u32, types: &[DeclId], name: &str) -> Option<Proof> {
+        let by = |evidence| move |hit| Proof { hit, evidence };
+        let known = by(Evidence::Language);
         let summary = &self.file(file)?.summary;
         for &decl in types {
             let hit = Hit { file, decl };
@@ -490,7 +538,7 @@ impl Resolver<'_, '_> {
             if members.own > 0 {
                 // A declared member type hides every inherited one.
                 return match members.hits.first() {
-                    Some(&own) if members.own == 1 => Some(own),
+                    Some(&own) if members.own == 1 => Some(known(own)),
                     _ => None,
                 };
             }
@@ -499,11 +547,11 @@ impl Resolver<'_, '_> {
             }
             match members.hits.as_slice() {
                 [] => {}
-                [one] => return Some(*one),
+                [one] => return Some(known(*one)),
                 _ => return None,
             }
             if summary.declaration(decl).map(|d| summary.str(d.name)) == Some(name) {
-                return Some(hit);
+                return Some(known(hit));
             }
         }
         let own: Vec<Hit> = self
@@ -513,7 +561,7 @@ impl Resolver<'_, '_> {
             .filter(|h| h.file == file && self.decl(*h).is_some_and(|d| d.parent.is_none()))
             .collect();
         if let [one] = own.as_slice() {
-            return Some(*one);
+            return Some(known(*one));
         }
         if !own.is_empty() {
             return None;
@@ -524,9 +572,12 @@ impl Resolver<'_, '_> {
             .filter(|i| !i.on_demand && !i.module && last_segment(summary.str(i.name)) == name);
         // An import of the name shadows the package's type (6.4.1), and a static one may import a type.
         if single.clone().next().is_some() {
-            return single.find_map(|import| self.imported_type(file, import, name));
+            let imported = single.find_map(|import| self.imported_type(file, import, name));
+            return imported.map(known);
         }
         self.beside(file, name)
+            .map(known)
+            .or_else(|| self.laid_out(file, name).map(by(Evidence::StandardLayout)))
     }
 
     /// The type `name` that `import` of `file` imports, if it is a single-type import of it: the one
@@ -685,7 +736,7 @@ mod tests {
             shadowed: false,
             qualifier: None,
         };
-        let hit = resolver.prove(0, &site(snapshot, at), &syntax)?;
+        let hit = resolver.prove(0, &site(snapshot, at), &syntax)?.hit;
         Some(snapshot.qualified(hit))
     }
 

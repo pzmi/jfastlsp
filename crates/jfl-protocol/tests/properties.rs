@@ -229,6 +229,7 @@ mod support {
                             },
                             target: target.clone(),
                             exact: exact.clone(),
+                            by_layout: exact.iter().step_by(2).cloned().collect(),
                             possible: possible.clone(),
                             completeness,
                             freshness: Freshness {

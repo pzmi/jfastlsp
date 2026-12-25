@@ -189,7 +189,12 @@ Every navigation query returns one envelope (ADR 0014):
 }
 ```
 
-- **`exact`**: bound to the target with evidence (the resolver or the compiler).
+- **`exact`**: bound to the target with evidence (the resolver or the compiler). A proof that rests on the
+  standard source layout and not on the sources alone says so in the hit: `"evidence": "standard_source_layout"` and a `why`
+  (ADR 0046, PREC-04). Its premise: the view's files are compiled as they are laid out, and a module's tests
+  (`X/src/test/java`) see its main sources (`X/src/main/java`); what stays unseen, each of which can make such a hit wrong: a main
+  file excluded from compilation; tests run against a published JAR of the module; a type of the same name that the test compilation generates or takes
+  from a source directory outside the view; and a library's class of that name placed before main's output.
 - **`possible`**: a **sound superset** of the remaining candidates: syntax-aware matches by
   simple name and arity in every file that can see the declaring module, excluding comments and
   strings, each with the reason it could not be proved. A method reference (`Foo::bar`) matches
@@ -264,7 +269,7 @@ The envelope is a `jfl-domain` type; its JSON form is a `jfl-protocol` golden (�
 |---|---|---|
 | definition | `exact` when proved | **Bounded ambiguity**: when the owner type is proved but the overload is not, all overloads of that name in that type. Never a candidate that shares only the name. LSP may send a likely one where none is proved (ADR 0045, §2.5) |
 | references | `exact` plus the `possible` superset | Recall matters most: agents use references for impact analysis before changing a signature |
-| hover | Signature, Javadoc, declaring type and module, and a status line: `exact`, `ambiguous (3 overloads)`, `likely, not proved: <why>` or `unresolved: <reason>`; for a declaration also the reference summary `12 exact, 3 possible, complete`, or `incomplete` with its own reasons, those that pass marked `for now` (§2.5) | Replaces a file read and gives the LSP carrier its only completeness channel |
+| hover | Signature, Javadoc, declaring type and module, and a status line: `exact`, `exact by standard source layout`, `ambiguous (3 overloads)`, `likely, not proved: <why>` or `unresolved: <reason>`; for a declaration also the reference summary `12 exact, 3 possible, complete`, or `incomplete` with its own reasons, those that pass marked `for now` (§2.5) | Replaces a file read and gives the LSP carrier its only completeness channel |
 | documentSymbol / workspaceSymbol | Declarations from the syntax index; candidates are fine because this is search | n/a |
 | implementation | Proved subtype edges in `exact`; same-name types that extend an unresolved supertype in `possible` | n/a |
 | call hierarchy | As references, from call sites; virtual-dispatch targets listed and marked | n/a |

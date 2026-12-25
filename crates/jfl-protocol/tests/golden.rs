@@ -45,6 +45,9 @@ mod support {
         "file:///repo/.claude/worktrees/a/src/main/java/com/acme/Shop.java";
     pub(super) const CART: &str =
         "file:///repo/.claude/worktrees/a/src/main/java/com/acme/Cart.java";
+    /// A test beside `CART` by the standard source layout.
+    pub(super) const CART_TEST: &str =
+        "file:///repo/.claude/worktrees/a/src/test/java/com/acme/CartTest.java";
     pub(super) const REFS_URI: &str =
         "file:///repo/.claude/worktrees/a/src/main/java/com/acme/a+b/Billing.java";
     pub(super) const HEAD: &str = "3f2c9a1b4d5e6f708192a3b4c5d6e7f8091a2b3c";
@@ -64,10 +67,12 @@ mod support {
         golden!("jfl.definition.request"),
         golden!("jfl.definition.response"),
         golden!("jfl.definition.response.unwatched"),
+        golden!("jfl.definition.response.layout"),
         golden!("jfl.references.request"),
         golden!("jfl.references.response"),
         golden!("jfl.references.response.other-languages"),
         golden!("jfl.references.response.unheard"),
+        golden!("jfl.references.response.layout"),
         golden!("jfl.references.request.proximity"),
         golden!("jfl.references.response.proximity"),
         golden!("jfl.hover.request"),
@@ -180,6 +185,7 @@ mod support {
             view: view(118, Some(HEAD)),
             target: Some(exact_target()),
             exact: vec![location(BILL, range(40, 16, 40, 22))],
+            by_layout: Vec::new(),
             possible: vec![],
             completeness: complete_at(118),
             freshness: fresh(),
@@ -194,6 +200,28 @@ mod support {
         WireEnvelope::from_domain(&envelope, Some(query))
     }
 
+    /// A definition proved by the standard source layout (PREC-04): the hit says what its proof rests on.
+    pub(super) fn layout_definition_envelope() -> WireEnvelope {
+        let hit = location(BILL, range(40, 16, 40, 22));
+        let envelope = Envelope::new(EnvelopeParts {
+            view: view(118, Some(HEAD)),
+            target: Some(exact_target()),
+            exact: vec![hit.clone()],
+            by_layout: vec![hit],
+            possible: vec![],
+            completeness: complete_at(118),
+            freshness: fresh(),
+            position_encoding: PositionEncoding::Utf16,
+        });
+        let query = Query {
+            op: Operation::Def,
+            uri: uri(&SHOP.replace("/main/", "/test/")),
+            line: 12,
+            col: 18,
+        };
+        WireEnvelope::from_domain(&envelope, Some(query))
+    }
+
     /// A definition answered from a view that is not watched and lost events (IDX-09: a view on
     /// a filesystem a watch cannot trust, after an overflow): ADR 0037's two reasons, worded.
     pub(super) fn unwatched_definition_envelope() -> WireEnvelope {
@@ -201,6 +229,7 @@ mod support {
             view: view(118, Some(HEAD)),
             target: Some(exact_target()),
             exact: vec![location(BILL, range(40, 16, 40, 22))],
+            by_layout: Vec::new(),
             possible: vec![],
             completeness: complete_at(118)
                 .and(IncompleteReason::NotWatched)
@@ -224,6 +253,7 @@ mod support {
             view: view(118, Some(HEAD)),
             target: Some(exact_target()),
             exact: vec![location(BILL, range(40, 16, 40, 22))],
+            by_layout: Vec::new(),
             possible: vec![],
             completeness: complete_at(118).and(IncompleteReason::UnheardPathsOverLimit {
                 paths: 5210,
@@ -250,6 +280,7 @@ mod support {
             view: view(118, Some(HEAD)),
             target: Some(exact_target()),
             exact: vec![location(BILL, range(40, 16, 40, 22))],
+            by_layout: Vec::new(),
             possible: vec![],
             completeness: complete_at(118)
                 .and(IncompleteReason::OtherLanguageSources { files: 396 }),
@@ -281,6 +312,7 @@ mod support {
                 location(SHOP, range(12, 16, 12, 22)),
                 location(CART, range(7, 9, 7, 15)),
             ],
+            by_layout: Vec::new(),
             possible: vec![
                 PossibleHit {
                     location: location(SHOP, range(30, 20, 30, 26)),
@@ -311,6 +343,28 @@ mod support {
         WireEnvelope::from_domain(&envelope, Some(query))
     }
 
+    /// References asked at a test's use of a main type, which only the layout names (PREC-04): why the list is not whole.
+    pub(super) fn layout_references_envelope() -> WireEnvelope {
+        let hit = location(CART_TEST, range(7, 9, 7, 15));
+        let envelope = Envelope::new(EnvelopeParts {
+            view: view(118, Some(HEAD)),
+            target: Some(exact_target()),
+            exact: vec![hit.clone()],
+            by_layout: vec![hit],
+            possible: vec![],
+            completeness: complete_at(118).and(IncompleteReason::TargetByLayout),
+            freshness: fresh(),
+            position_encoding: PositionEncoding::Utf16,
+        });
+        let query = Query {
+            op: Operation::Refs,
+            uri: uri(CART_TEST),
+            line: 7,
+            col: 10,
+        };
+        WireEnvelope::from_domain(&envelope, Some(query))
+    }
+
     /// References asked with `proximity` (LSP-07): each `possible` hit says how near its file is to
     /// the asked one, in the envelope's own order (by URI and range).
     pub(super) fn proximity_references_envelope() -> WireEnvelope {
@@ -318,6 +372,7 @@ mod support {
             view: view(118, Some(HEAD)),
             target: Some(exact_target()),
             exact: vec![location(CART, range(7, 9, 7, 15))],
+            by_layout: Vec::new(),
             possible: vec![
                 PossibleHit {
                     location: location(REFS_URI, range(3, 8, 3, 14)),
@@ -355,6 +410,7 @@ mod support {
             view: view(118, Some(HEAD)),
             target: None,
             exact: vec![],
+            by_layout: Vec::new(),
             possible: vec![PossibleHit {
                 location: location(CART, range(2, 13, 2, 17)),
                 why: Why::new(Reason::NameAndArity),
@@ -381,6 +437,7 @@ mod support {
             view: view(1, None),
             target: Some(exact_target()),
             exact: vec![location(SHOP, range(12, 16, 12, 22))],
+            by_layout: Vec::new(),
             possible: vec![],
             completeness: complete_at(1).deadline(),
             freshness: fresh(),
@@ -571,6 +628,10 @@ fn should_match_the_golden_when_every_envelope_query_is_encoded() {
             "jfl.definition.response.unwatched",
             ok(10, unwatched_definition_envelope()),
         ),
+        response_case::<messages::Definition>(
+            "jfl.definition.response.layout",
+            ok(1, layout_definition_envelope()),
+        ),
         request_case::<References>("jfl.references.request", 2, references),
         response_case::<References>("jfl.references.response", ok(2, references_envelope())),
         response_case::<References>(
@@ -580,6 +641,10 @@ fn should_match_the_golden_when_every_envelope_query_is_encoded() {
         response_case::<References>(
             "jfl.references.response.unheard",
             ok(40, unheard_references_envelope()),
+        ),
+        response_case::<References>(
+            "jfl.references.response.layout",
+            ok(2, layout_references_envelope()),
         ),
         request_case::<References>(
             "jfl.references.request.proximity",

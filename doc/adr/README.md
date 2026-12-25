@@ -113,3 +113,4 @@ for the owner's decisions.
 | [0042](0042-after-m1-the-cli-incoming-calls-then-the-project-model-and-the-resolver.md) | After M1: the CLI, incoming calls, then the project model and the resolver | Accepted (owner, 2026-12-22); superseded in part by 0044 (the order after M1) |
 | [0044](0044-precision-from-source-alone-comes-before-the-cli.md) | Precision from source alone comes before the CLI | Accepted (owner, 2026-12-23) |
 | [0045](0045-lsp-may-send-a-likely-definition-the-envelope-keeps-the-difference.md) | LSP may send a likely definition; the envelope keeps the difference | Accepted (owner, 2026-12-23) |
+| [0046](0046-the-standard-source-layout-is-evidence-of-its-own-kind.md) | The standard source layout is evidence of its own kind | Proposed |

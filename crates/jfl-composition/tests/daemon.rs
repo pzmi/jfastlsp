@@ -1130,7 +1130,7 @@ fn should_answer_a_definition_from_the_views_with_an_honest_envelope_when_a_clie
     assert_eq!(
         own.exact
             .iter()
-            .map(|l| (&l.uri, l.range))
+            .map(|l| (&l.location.uri, l.location.range))
             .collect::<Vec<_>>(),
         [(&uri("src/demo/greet/Greeter.java"), wave)]
     );
@@ -1268,7 +1268,10 @@ fn should_answer_in_the_request_s_spelling_when_the_worktree_is_reached_through_
         [&greeter]
     );
     assert_eq!(
-        own.exact.iter().map(|l| &l.uri).collect::<Vec<_>>(),
+        own.exact
+            .iter()
+            .map(|l| &l.location.uri)
+            .collect::<Vec<_>>(),
         [&greeter]
     );
     assert!(matches!(

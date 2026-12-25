@@ -13,7 +13,7 @@
 //! Pinned by the `name_resolver` contract suite (`contracts::name_resolver::tests`).
 
 use jfl_application::queries::snapshot::{Hit, Lookup, Outcome};
-use jfl_application::resolver::{Clause, FileFacts, NameResolver, Reach, TypeUses};
+use jfl_application::resolver::{Clause, FileFacts, NameResolver, Proof, Reach, TypeUses};
 use jfl_application::scope_facts::SiteSyntax;
 use jfl_domain::{ByteOffset, ByteRange, FileSummary, Language, RefShape, ReferenceSite};
 
@@ -71,7 +71,7 @@ impl NameResolver for ByNameResolver {
         }
     }
 
-    fn prove(&self, _: &Lookup<'_>, _: u32, _: &ReferenceSite, _: &SiteSyntax) -> Option<Hit> {
+    fn prove(&self, _: &Lookup<'_>, _: u32, _: &ReferenceSite, _: &SiteSyntax) -> Option<Proof> {
         None
     }
 

@@ -37,9 +37,11 @@ pub struct Version {
 ///   [`ErrorCode::NoList`](crate::rpc::ErrorCode::NoList), which only its answers have.
 /// - 1.5 (LSP-21): [`SymbolsParams::whole`](crate::messages::SymbolsParams::whole) and
 ///   [`DocumentSymbolsParams::whole`](crate::messages::DocumentSymbolsParams::whole).
+/// - 1.6 (PREC-04): [`WireExact::evidence`](crate::envelope::WireExact::evidence) and its `why`. An older proxy
+///   drops both and reads such a hit as plain `exact`; `complete` does not rest on them.
 ///
 /// Pinned by: `tests/compat.rs::should_decode_the_messages_of_protocol_1_0_when_this_build_speaks_a_newer_minor`.
-pub const PROTOCOL_VERSION: Version = Version { major: 1, minor: 5 };
+pub const PROTOCOL_VERSION: Version = Version { major: 1, minor: 6 };
 
 /// The `schema_version` of every result a carrier prints (`--json`, plan §2.4): the envelope,
 /// hover, symbols, diagnostics, status and sync. A reason's words (`why`, `incomplete_because`)

@@ -454,8 +454,8 @@ fn proofs(
         }
         for syntax in canned(resolver.language(), snapshot, file, &site) {
             let lookup = Lookup::new(snapshot, None);
-            if let Some(hit) = resolver.prove(&lookup, file, &site, &syntax) {
-                out.push((file, site, syntax, hit));
+            if let Some(proof) = resolver.prove(&lookup, file, &site, &syntax) {
+                out.push((file, site, syntax, proof.hit));
             }
         }
     }
@@ -487,7 +487,7 @@ fn proves_only_declarations_of_the_name(
             continue;
         }
         let again = resolver.prove(&Lookup::new(snapshot, None), file, &site, &syntax);
-        if again != Some(hit) {
+        if again.map(|proof| proof.hit) != Some(hit) {
             problems.push(format!(
                 "file {file} at {at}: proved {hit:?}, then {again:?}"
             ));
@@ -944,8 +944,8 @@ mod tests {
 
     use super::*;
     use crate::fakes::name_resolver::ByNameResolver;
-    use jfl_application::resolver::{FileFacts, TypeUses};
-    use jfl_domain::FileSummary;
+    use jfl_application::resolver::{FileFacts, Proof, TypeUses};
+    use jfl_domain::{Evidence, FileSummary};
 
     /// The fake with one thing broken; everything else is the fake's.
     #[derive(Debug)]
@@ -1158,9 +1158,12 @@ mod tests {
             file: u32,
             site: &ReferenceSite,
             syntax: &SiteSyntax,
-        ) -> Option<Hit> {
+        ) -> Option<Proof> {
             match self {
-                Self::ProvesAcrossNames => Some(FIRST),
+                Self::ProvesAcrossNames => Some(Proof {
+                    hit: FIRST,
+                    evidence: Evidence::Language,
+                }),
                 _ => FAKE.prove(lookup, file, site, syntax),
             }
         }

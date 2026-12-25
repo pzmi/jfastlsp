@@ -50,10 +50,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use jfl_domain::{
-    ByteRange, Completeness, DeclKind, Declaration, Envelope, EnvelopeParts, FileSummary, FileUri,
-    Freshness, IncompleteReason, Language, LineIndex, Location, Modifiers, ModuleName, ObjectId,
-    Position, PositionEncoding, PositionError, PossibleHit, Range, Reason, ReferenceSite, RelPath,
-    SymbolId, SyntaxKey, Target, TargetStatus, View, Why,
+    ByteRange, Completeness, DeclKind, Declaration, Envelope, EnvelopeParts, Evidence, FileSummary,
+    FileUri, Freshness, IncompleteReason, Language, LineIndex, Location, Modifiers, ModuleName,
+    ObjectId, Position, PositionEncoding, PositionError, PossibleHit, Range, Reason, ReferenceSite,
+    RelPath, SymbolId, SyntaxKey, Target, TargetStatus, View, Why,
 };
 
 use crate::clock::{WallClock, elapsed};
@@ -626,6 +626,23 @@ struct Bound {
     hovered: Option<Range>,
     /// What it binds to, as [`admit`] lets it through.
     outcome: Outcome,
+    /// What the proof of an [`Outcome::Exact`] rests on.
+    evidence: Evidence,
+}
+
+impl Bound {
+    /// `completeness` for a list of what uses or implements the target: never whole where the target itself
+    /// is known only by the standard source layout. A definition there may be complete, a list is not made so
+    /// by it (PREC-04).
+    ///
+    /// Pinned by: `jfl-composition`'s
+    /// `tests/definitions/layout.rs::should_leave_a_list_incomplete_when_the_layout_alone_names_its_target`.
+    fn of_a_list(&self, completeness: Completeness) -> Completeness {
+        match self.evidence {
+            Evidence::Language => completeness,
+            Evidence::StandardLayout => completeness.and(IncompleteReason::TargetByLayout),
+        }
+    }
 }
 
 /// [`bind`]'s answer: the binding, or no binding, how complete that is and why, with the hovered range
@@ -748,7 +765,17 @@ async fn bind<S: Sources, D: Deadline>(
         // Every lookup after the deadline answered "outside": the outcome is no answer.
         return late(completeness);
     }
-    let outcome = admit(&snapshot, request_file, cursor, outcome, proved);
+    let outcome = admit(
+        &snapshot,
+        request_file,
+        cursor,
+        outcome,
+        proved.map(|proof| proof.hit),
+    );
+    let evidence = match (&outcome, proved) {
+        (Outcome::Exact(hit), Some(proof)) if proof.hit == *hit => proof.evidence,
+        _ => Evidence::Language,
+    };
     Ok(Bind::Bound(Bound {
         resolvers: Arc::clone(&cache.resolvers),
         snapshot,
@@ -757,6 +784,7 @@ async fn bind<S: Sources, D: Deadline>(
         cursor,
         hovered,
         outcome,
+        evidence,
     }))
 }
 
@@ -788,6 +816,7 @@ async fn found<S: Sources, D: Deadline>(
         view: pinned.view(),
         target: None,
         exact: Vec::new(),
+        by_layout: Vec::new(),
         possible: Vec::new(),
         completeness,
         freshness: pinned.freshness,
@@ -801,6 +830,7 @@ async fn found<S: Sources, D: Deadline>(
         cursor: _,
         hovered,
         outcome,
+        evidence,
     } = match bound {
         Bind::Bound(bound) => bound,
         Bind::Early(completeness, range, _) => {
@@ -932,6 +962,10 @@ async fn found<S: Sources, D: Deadline>(
         })
     };
     let exact: Vec<Location> = exact.into_iter().filter_map(locate).collect();
+    let by_layout = match evidence {
+        Evidence::Language => Vec::new(),
+        Evidence::StandardLayout => exact.clone(),
+    };
     let possible: Vec<PossibleHit> = possible
         .into_iter()
         .filter_map(|(h, why)| {
@@ -957,6 +991,7 @@ async fn found<S: Sources, D: Deadline>(
         envelope: Envelope::new(EnvelopeParts {
             target,
             exact,
+            by_layout,
             possible,
             ..parts(completeness)
         }),
@@ -1078,7 +1113,8 @@ impl Hover {
             .join("; ")
     }
 
-    /// The status line (plan §2.2): `exact`, `ambiguous (3 overloads)`, `likely, not proved: <why>`
+    /// The status line (plan §2.2): `exact`, `exact by standard source layout` where the proof rests on it
+    /// ([`Evidence`]), `ambiguous (3 overloads)`, `likely, not proved: <why>`
     /// where the definition has a likely one ([`Envelope::likely_definition`], ADR 0045: what `jfl lsp`
     /// sends then) or `unresolved: <reasons>`; ` (incomplete: …)` follows when the answer is not
     /// complete for a reason not said yet.
@@ -1103,7 +1139,13 @@ impl Hover {
             },
             Some(status) => {
                 let head = match status {
-                    TargetStatus::Exact => "exact".to_owned(),
+                    TargetStatus::Exact => {
+                        let mut hits = self.envelope.exact().iter();
+                        match hits.find_map(|hit| self.envelope.evidence(hit).text()) {
+                            Some(layout) => format!("exact by {layout}"),
+                            None => "exact".to_owned(),
+                        }
+                    }
                     TargetStatus::Ambiguous { overloads } => {
                         format!("ambiguous ({overloads} overloads)")
                     }
@@ -1201,7 +1243,7 @@ fn describe(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::resolver::{Clause, FileFacts, NameResolver, NameResolvers, Reach, TypeUses};
+    use crate::resolver::{Clause, FileFacts, NameResolver, NameResolvers, Proof, Reach, TypeUses};
     use jfl_domain::{
         Arity, ByteOffset, DeclId, DeclarationInput, Digest, KeyHasher, Modifiers, RefShape,
         ReferenceSite, SummaryBuilder, SyntaxInputs,
@@ -1262,8 +1304,17 @@ mod tests {
             }
         }
 
-        fn prove(&self, _: &Lookup<'_>, _: u32, _: &ReferenceSite, _: &SiteSyntax) -> Option<Hit> {
-            Some(self.claim)
+        fn prove(
+            &self,
+            _: &Lookup<'_>,
+            _: u32,
+            _: &ReferenceSite,
+            _: &SiteSyntax,
+        ) -> Option<Proof> {
+            Some(Proof {
+                hit: self.claim,
+                evidence: Evidence::Language,
+            })
         }
 
         fn reach(&self, _: &Lookup<'_>, _: Hit) -> Reach {
@@ -1406,6 +1457,7 @@ mod tests {
             let outcome = lying.resolve_site(&lookup, 0, "", &site, 64);
             let proved = lying.prove(&lookup, 0, &site, &syntax);
             // when
+            let proved = proved.map(|proof| proof.hit);
             let admitted = admit(&snapshot, 0, Cursor::Site(site), outcome, proved);
             // then
             assert!(

@@ -322,7 +322,8 @@ imported in every way or named within the package; javac's
 attribution says what each name is bound to (`tools/javac-bindings/ProofSites.java`). An `exact` definition that is another
 declaration, or of a name bound to a variable or outside the view, is wrong. Each import, member and use has a line of its own, and those javac
 refuses are left out by line, so the generator need not know what compiles.
-A program whose rest javac still refuses is left out whole: of the gate's 600 seeds 131 programs remain, and about one in five of any others. `just proof-programs` asks others
+A program whose rest javac still refuses is left out whole: of the gate's 600 seeds 131 programs remain, and about one in five of any others. The same programs are asked again with their files
+laid out as the main and test sources of two modules, where a proof may rest on that layout (ADR 0046). `just proof-programs` asks others
 and prints how many it kept.
 
 ### 7.7 Sessions as Claude Code has them

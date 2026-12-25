@@ -243,6 +243,7 @@ fn response_body(count: usize) -> Result<Vec<u8>, String> {
             status: TargetStatus::Exact,
         }),
         exact,
+        by_layout: Vec::new(),
         possible,
         completeness: Completeness::because(IncompleteReason::IndexLoading),
         freshness: Freshness {

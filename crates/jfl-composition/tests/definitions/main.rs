@@ -20,6 +20,8 @@ mod generator;
 #[cfg(test)]
 mod implementations;
 #[cfg(test)]
+mod layout;
+#[cfg(test)]
 mod lent;
 #[cfg(test)]
 mod lent_generator;
@@ -189,6 +191,11 @@ mod given {
         pub(crate) fn settle(&mut self, path: &str) {
             let _ = self.ask(path);
             while block_on(self.service.settle(usize::MAX)).unwrap() {}
+        }
+
+        /// Reads one of the files its open deferred; `false` once there is none.
+        pub(crate) fn settle_one(&mut self) -> bool {
+            block_on(self.service.settle(1)).unwrap()
         }
 
         /// The references at byte `offset` of `path`.
