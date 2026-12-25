@@ -1,17 +1,17 @@
 //! What jfl knows of annotation processors, in one place (IDX-11, IDX-52): the packages by which a file uses
 //! one, what the code each writes may use ([`PROCESSOR_PACKAGES`]), and what each annotation of Lombok's, which
 //! rewrites the class that it stands on, may call beyond what the file writes ([`LOMBOK_FEATURES`]) or add to
-//! it ([`generates_members`]). [`facts`] puts them together for one file; the queries decide what an answer says
+//! it ([`generates_members`], [`added_members`]). [`facts`] puts them together for one file; the queries decide what an answer says
 //! of them (`jfl_application`'s `queries::generators`).
 //!
 //! A processor's package is known by its name whoever declares it. That a name is *not* a processor's is never
 //! taken from how it looks: `javax.*` is a processor's, an API's and the JDK's.
 
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use jfl_application::other_names::{is_proxy_word, makes_a_proxy};
-use jfl_application::resolver::{Added, FileFacts, Generator, Unwritten};
+use jfl_application::resolver::{Added, AddedMembers, AddedTo, FileFacts, Generator, Unwritten};
 use jfl_domain::{
     ByteOffset, DeclId, DeclKind, FileSummary, RefShape, ReferenceSite, last_segment,
 };
@@ -682,11 +682,11 @@ const META_ANNOTATIONS: [&str; 5] = [
 
 /// Whether the types of a file may hold members its source does not declare: Lombok rewrites the
 /// classes it annotates inside javac (accessors, constructors, a `log` field, a `Fields` type),
-/// so a file that imports it or names one of its annotations qualified is treated as having
-/// members outside the index. Other annotation processors write new files, which are not in the
+/// so a file that imports it or names one of its annotations qualified may have members that no
+/// file shows; [`added_members`] says which types may, and of what kind. Other annotation processors write new files, which are not in the
 /// view and so are outside anyway.
 ///
-/// Pinned by: `resolve::tests::should_count_members_outside_when_a_file_uses_lombok`.
+/// Pinned by: `resolve::tests::should_count_members_outside_when_lombok_may_have_added_one_of_the_name`.
 fn generates_members(summary: &FileSummary) -> bool {
     summary
         .imports()
@@ -697,9 +697,284 @@ fn generates_members(summary: &FileSummary) -> bool {
             .any(|(_, d)| summary.list(d.annotations).any(of_lombok))
 }
 
+/// What a feature of Lombok's may put into the type it stands on, or on a member of, for a lookup of one name there
+/// (PROJ-06). In order, so of several that a name may be the greatest stands for all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Puts {
+    /// Nothing.
+    Nothing,
+    /// Nothing where it belongs, on a local variable.
+    NothingInCode,
+    /// A field, named `log` or as a `lombok.config` says.
+    Logger,
+    /// A constructor; with `staticName` a static method too.
+    Constructor,
+    /// It is not worked out: any member, in the type and in the types nested in it. `@Builder`, `@SuperBuilder` and
+    /// `@FieldNameConstants` write into a nested type that the file declares with no annotation of its own.
+    Anything,
+    /// It changes what calls in the file mean: `@ExtensionMethod`, and `@Helper`, which stands on a local class and
+    /// sends the calls after it to the class's methods.
+    Calls,
+}
+
+/// What `feature`, one of [`LOMBOK_FEATURES`] or a newer one, may put into its type.
+///
+/// Run with Lombok 1.18.38: a logger adds one field, also beside a method `log()`, a field `LOG` or an inherited
+/// `log`; a constructor annotation adds one constructor, also beside written ones. **A premise:** no version gives one of these another member name. The changelog
+/// has none that does.
+fn puts(feature: &str) -> Puts {
+    match feature {
+        "AccessLevel" | "NonNull" | "SneakyThrows" | "val" | "var" => Puts::Nothing,
+        "Cleanup" => Puts::NothingInCode,
+        "CommonsLog" | "CustomLog" | "Flogger" | "JBossLog" | "Log" | "Log4j" | "Log4j2"
+        | "Slf4j" | "XSlf4j" => Puts::Logger,
+        "AllArgsConstructor" | "NoArgsConstructor" | "RequiredArgsConstructor" => Puts::Constructor,
+        "ExtensionMethod" | "Helper" => Puts::Calls,
+        _ => Puts::Anything,
+    }
+}
+
+/// What the feature that `name`, dotted and of Lombok's, is or is inside may put.
+fn feature_of(name: &str) -> Puts {
+    lombok_feature(name).map_or(Puts::Anything, puts)
+}
+
+/// The annotations of `java.lang`, which every file sees: javac refuses the name where another on-demand import has it too.
+const JAVA_LANG_ANNOTATIONS: [&str; 5] = [
+    "Deprecated",
+    "FunctionalInterface",
+    "Override",
+    "SafeVarargs",
+    "SuppressWarnings",
+];
+
+/// What the names of a file that uses Lombok may mean.
+struct LombokNames<'s> {
+    /// What the features may put that its single imports from Lombok name, by the last segment.
+    single: BTreeMap<&'s str, Puts>,
+    /// With an on-demand import from Lombok, the names that its other single imports settle.
+    on_demand: Option<BTreeSet<&'s str>>,
+}
+
+impl<'s> LombokNames<'s> {
+    fn of(summary: &'s FileSummary) -> Self {
+        let mut single = BTreeMap::new();
+        let mut others = BTreeSet::new();
+        let mut on_demand = false;
+        for import in summary.imports() {
+            let name = summary.str(import.name);
+            if import.on_demand || import.module {
+                // `import static lombok.AccessLevel.*` names no annotation.
+                on_demand |= of_lombok(name) && name != "lombok.AccessLevel";
+            } else if of_lombok(name) {
+                let puts = feature_of(name);
+                let most = single.entry(last_segment(name)).or_insert(puts);
+                *most = puts.max(*most);
+            } else {
+                others.insert(last_segment(name));
+            }
+        }
+        Self {
+            single,
+            on_demand: on_demand.then_some(others),
+        }
+    }
+
+    /// The most that the annotation `written` may put, in whatever way the file means it; `None` where nothing tells: an
+    /// on-demand import of Lombok's may have a feature of the name that is not in the table.
+    ///
+    /// Another library's annotation counts as Lombok's when it has the name of one, which is too wide and so safe.
+    fn puts(&self, written: &str) -> Option<Puts> {
+        // `@Locked.Read`: the feature may be any segment.
+        let listed = |segment: &&str| {
+            LOMBOK_FEATURES
+                .binary_search_by(|(name, ..)| (*name).cmp(segment))
+                .is_ok()
+        };
+        let known = written.split('.').filter(listed).map(puts).max();
+        let qualified = of_lombok(written).then(|| feature_of(written));
+        let first = written.split('.').next().unwrap_or(written);
+        let imported = self.single.get(first).copied();
+        let found = known.max(qualified).max(imported);
+        if found.is_some() {
+            return found;
+        }
+        let settled = |others: &BTreeSet<&str>| {
+            // A package's segment before a dot: no import names it.
+            let qualified = first != written && first.starts_with(|c: char| c.is_ascii_lowercase());
+            qualified || others.contains(first) || JAVA_LANG_ANNOTATIONS.contains(&written)
+        };
+        self.on_demand
+            .as_ref()
+            .is_none_or(settled)
+            .then_some(Puts::Nothing)
+    }
+}
+
+/// What the annotations on one declaration put into its type.
+#[derive(Debug, Clone, Copy, Default)]
+struct Given {
+    logger: bool,
+    constructors: bool,
+    anything: bool,
+}
+
+/// The members that Lombok may have added to the types of `summary`, whose file uses it ([`generates_members`],
+/// [`unwritten`]): the most that each of its features may add to the type it stands on, by [`puts`], never what it leaves
+/// out.
+///
+/// **Not known for the whole file:** a feature that changes calls; an annotation that may be of Lombok's and stands on no
+/// declaration of the summary (on a local class), but for those that add nothing; one that an on-demand import may
+/// bring and the table lacks; one whose name is written in parts, or with a Unicode escape; a file of Lombok's own package; one with a syntax
+/// error, which may have lost an annotation.
+///
+/// Pinned by: `processors::tests::should_tell_what_each_type_may_have_been_given_when_a_file_uses_lombok` and
+/// `jfl-composition`'s `tests/definitions/lombok_members.rs`.
+fn added_members(summary: &FileSummary) -> AddedMembers {
+    if summary.syntax_errors() || summary.package().is_some_and(of_lombok) {
+        return AddedMembers::Unknown;
+    }
+    let names = LombokNames::of(summary);
+    let mut given: BTreeMap<DeclId, Given> = BTreeMap::new();
+    let mut give = |decl: DeclId, puts: Puts| {
+        if puts != Puts::Nothing {
+            let given = given.entry(decl).or_default();
+            given.logger |= puts == Puts::Logger;
+            given.constructors |= puts == Puts::Constructor;
+            given.anything |= matches!(puts, Puts::NothingInCode | Puts::Anything);
+        }
+    };
+    for (id, d) in summary.declarations() {
+        for name in summary.list(d.annotations) {
+            match names.puts(name) {
+                None | Some(Puts::Calls) => return AddedMembers::Unknown,
+                Some(puts) => give(id, puts),
+            }
+        }
+    }
+    let heads = heads_of(summary);
+    let sites = summary.references().iter().enumerate();
+    for (at, site) in sites.filter(|(_, site)| site.shape == RefShape::Annotation) {
+        if is_respelled(summary, at, site) {
+            return AddedMembers::Unknown;
+        }
+        let name = written(summary, at, site);
+        if !of_lombok(&name) && apart(summary, at, site).is_some_and(|name| of_lombok(&name)) {
+            return AddedMembers::Unknown;
+        }
+        match (names.puts(&name), head_around(&heads, site.range.start())) {
+            (Some(Puts::Nothing), _) | (Some(Puts::NothingInCode), None) => {}
+            (None | Some(Puts::Calls), _) | (Some(_), None) => return AddedMembers::Unknown,
+            (Some(puts), Some(decl)) => give(decl, puts),
+        }
+    }
+    by_type(summary, &given)
+}
+
+/// Whether the file spells the annotation at `site`, the `at`th, or a segment right before it, otherwise than its name is:
+/// with a Unicode escape or an ignorable character. The summary has the name as Java reads it, and the place as it is written.
+///
+/// Pinned by: `processors::tests::should_not_know_a_file_when_an_annotation_is_written_with_an_escape` and
+/// `jfl-adapter-java`'s `tests/goldens.rs::should_keep_an_annotation_s_place_as_written_when_its_name_has_an_escape`.
+fn is_respelled(summary: &FileSummary, at: usize, site: &ReferenceSite) -> bool {
+    let respelled = |site: &ReferenceSite| {
+        usize::try_from(site.range.len()).ok() != Some(summary.str(site.name).len())
+    };
+    let before = summary.references().get(..at).unwrap_or(&[]);
+    let mut first = site;
+    respelled(site)
+        || before
+            .iter()
+            .rev()
+            .take_while(|before| {
+                let qualifies = qualifies(before, first);
+                first = before;
+                qualifies
+            })
+            .any(respelled)
+}
+
+/// The start of a declaration and of its name, which its annotations are between.
+type Head = (ByteOffset, ByteOffset, DeclId);
+
+/// The heads of `summary`'s declarations, by their start. Of the fields that one declaration has, the first alone: an
+/// initializer may be before the name of the next.
+fn heads_of(summary: &FileSummary) -> Vec<Head> {
+    let declarations = summary.declarations();
+    let mut heads: Vec<Head> = declarations
+        .map(|(id, d)| (d.range.start(), d.name_range.start(), id))
+        .collect();
+    heads.sort_unstable();
+    heads.dedup_by_key(|(start, ..)| *start);
+    heads
+}
+
+/// The declaration whose head holds `place`. No head holds another, so it is the last that starts before it.
+fn head_around(heads: &[Head], place: ByteOffset) -> Option<DeclId> {
+    let after = heads.partition_point(|(start, ..)| *start <= place);
+    let (_, name, decl) = heads.get(after.checked_sub(1)?)?;
+    (place < *name).then_some(*decl)
+}
+
+/// What each type may have been given, from what the declarations' own annotations give.
+fn by_type(summary: &FileSummary, given: &BTreeMap<DeclId, Given>) -> AddedMembers {
+    let mut to: BTreeMap<DeclId, AddedTo> = BTreeMap::new();
+    for (&id, given) in given {
+        let Some(d) = summary.declaration(id) else {
+            continue;
+        };
+        // A member's parent is a type.
+        let owner = if d.kind.is_type() { Some(id) } else { d.parent };
+        // The header keeps the annotations' arguments. The name of the method may be put together from constants, and an
+        // argument's own name be written with an escape.
+        let header = summary.str(d.signature);
+        let named = given.constructors && (header.contains("staticName") || header.contains('\\'));
+        let kinds = AddedTo::Kinds {
+            logger: given.logger,
+            constructors: given.constructors,
+            methods: named,
+        };
+        let adds = if given.anything { AddedTo::Any } else { kinds };
+        let before = to.entry(owner.unwrap_or(id)).or_insert(adds);
+        *before = both(*before, adds);
+    }
+    // A declaration is after its parent, so one pass goes down to any depth.
+    for (id, d) in summary.declarations().filter(|(_, d)| d.kind.is_type()) {
+        if d.parent
+            .is_some_and(|parent| to.get(&parent) == Some(&AddedTo::Any))
+        {
+            to.insert(id, AddedTo::Any);
+        }
+    }
+    AddedMembers::To(to.into_iter().collect())
+}
+
+/// What two annotations give together.
+const fn both(one: AddedTo, other: AddedTo) -> AddedTo {
+    match (one, other) {
+        (
+            AddedTo::Kinds {
+                logger,
+                constructors,
+                methods,
+            },
+            AddedTo::Kinds {
+                logger: also_logger,
+                constructors: also_constructors,
+                methods: also_methods,
+            },
+        ) => AddedTo::Kinds {
+            logger: logger || also_logger,
+            constructors: constructors || also_constructors,
+            methods: methods || also_methods,
+        },
+        _ => AddedTo::Any,
+    }
+}
+
 /// What Java decides about a file when the name tables are built: Lombok may add members to its
-/// types ([`generates_members`]) and call what the file does not write ([`unwritten`]), a known annotation
-/// processor may generate sources from it ([`generator`]), and its own annotation types may carry one's
+/// types ([`generates_members`], and to which of them [`added_members`]) and call what the file does not write
+/// ([`unwritten`]), a known annotation processor may generate sources from it ([`generator`]), and its own annotation types may carry one's
 /// ([`composed`]), which of its types may pass one's on ([`passes_on`]), and whether the file may put an interface on an
 /// object ([`makes_proxies`]).
 pub(crate) fn facts(summary: &FileSummary) -> FileFacts {
@@ -715,8 +990,16 @@ pub(crate) fn facts(summary: &FileSummary) -> FileFacts {
     } else {
         Added::None
     };
+    let adds = adds.max(some);
+    // A file of Lombok's own package uses it with no import.
+    let own = generator != Generator::None && summary.package().is_some_and(of_lombok);
     FileFacts {
-        adds: adds.max(some),
+        adds,
+        members: if adds == Added::None && !own {
+            AddedMembers::None
+        } else {
+            added_members(summary)
+        },
         generator,
         unwritten,
         writes,
@@ -979,6 +1262,431 @@ mod tests {
             at = at.saturating_add(10);
         }
         builder.finish()
+    }
+
+    /// A declaration of [`typed`]: its kind, its parent's index, its name, its header, its annotations.
+    type Declared<'a> = (DeclKind, Option<u32>, &'a str, &'a str, &'a [&'a str]);
+
+    /// A summary of `package` with `imports` (`p.*`: on demand) and `declarations`, each with its annotations' sites in
+    /// its head, and the annotations `loose` on none of them. A name with a space is written in parts.
+    fn typed(
+        package: Option<&str>,
+        imports: &[&str],
+        declarations: &[Declared<'_>],
+        loose: &[&str],
+    ) -> FileSummary {
+        fn site(builder: &mut SummaryBuilder, name: &str, from: u32) {
+            let mut at = from;
+            let segments: Vec<&str> = name.split('.').collect();
+            for (i, segment) in segments.iter().enumerate() {
+                let word = segment.trim();
+                let length = |text: &str| u32::try_from(text.len()).unwrap();
+                let before = length(segment).saturating_sub(length(segment.trim_start()));
+                let after = length(segment).saturating_sub(length(segment.trim_end()));
+                at = at.saturating_add(before);
+                let end = at.saturating_add(u32::try_from(word.len()).unwrap());
+                let last = i.saturating_add(1) == segments.len();
+                let shape = if last {
+                    RefShape::Annotation
+                } else {
+                    RefShape::Name
+                };
+                builder
+                    .reference(word, range(at, end), shape, Arity(0))
+                    .unwrap();
+                at = end.saturating_add(1).saturating_add(after);
+            }
+        }
+        let mut builder = SummaryBuilder::new(Language::Java);
+        if let Some(package) = package {
+            builder.package(package).unwrap();
+        }
+        for import in imports {
+            let on_demand = import.strip_suffix(".*");
+            let name = on_demand.unwrap_or(import);
+            builder
+                .import(name, false, on_demand.is_some(), range(0, 1))
+                .unwrap();
+        }
+        let mut at = 1000_u32;
+        for &(kind, parent, name, header, annotations) in declarations {
+            let start = at;
+            for annotation in annotations {
+                site(&mut builder, annotation, at);
+                at = at.saturating_add(100);
+            }
+            builder
+                .declaration(&DeclarationInput {
+                    kind,
+                    modifiers: Modifiers::PUBLIC,
+                    parent: parent.map(DeclId),
+                    name,
+                    name_range: range(at, at.saturating_add(1)),
+                    range: range(start, 1_000_000),
+                    signature: header,
+                    params: &[],
+                    supertypes: &[],
+                    permits: &[],
+                    annotations,
+                    javadoc: None,
+                })
+                .unwrap();
+            at = at.saturating_add(100);
+        }
+        for annotation in loose {
+            site(&mut builder, annotation, at);
+            at = at.saturating_add(100);
+        }
+        builder.finish()
+    }
+
+    /// A class `A` with these annotations.
+    const fn class_with<'a>(annotations: &'a [&'a str]) -> [Declared<'a>; 1] {
+        [(DeclKind::Class, None, "A", "class A", annotations)]
+    }
+
+    /// What [`typed`]'s types may have been given.
+    const fn kinds(logger: bool, constructors: bool, methods: bool) -> AddedTo {
+        AddedTo::Kinds {
+            logger,
+            constructors,
+            methods,
+        }
+    }
+
+    /// Alone on a class `A`, and what the class may then have been given.
+    const FEATURES: [(&str, Puts); 20] = [
+        ("lombok.AccessLevel", Puts::Nothing),
+        ("lombok.NonNull", Puts::Nothing),
+        ("lombok.SneakyThrows", Puts::Nothing),
+        ("lombok.CustomLog", Puts::Logger),
+        ("lombok.extern.apachecommons.CommonsLog", Puts::Logger),
+        ("lombok.extern.flogger.Flogger", Puts::Logger),
+        ("lombok.extern.java.Log", Puts::Logger),
+        ("lombok.extern.jbosslog.JBossLog", Puts::Logger),
+        ("lombok.extern.log4j.Log4j", Puts::Logger),
+        ("lombok.extern.log4j.Log4j2", Puts::Logger),
+        ("lombok.extern.slf4j.Slf4j", Puts::Logger),
+        ("lombok.extern.slf4j.XSlf4j", Puts::Logger),
+        ("lombok.AllArgsConstructor", Puts::Constructor),
+        ("lombok.NoArgsConstructor", Puts::Constructor),
+        ("lombok.RequiredArgsConstructor", Puts::Constructor),
+        ("lombok.Builder", Puts::Anything),
+        ("lombok.Data", Puts::Anything),
+        ("lombok.experimental.Fresh", Puts::Anything),
+        ("lombok.experimental.ExtensionMethod", Puts::Calls),
+        ("lombok.experimental.Helper", Puts::Calls),
+    ];
+
+    #[test]
+    fn should_give_a_class_the_most_a_feature_adds_when_it_is_written_in_any_way() {
+        for (feature, puts) in FEATURES {
+            // given: imported, qualified, and on demand
+            let simple = last_segment(feature);
+            let mut files = vec![
+                typed(None, &[feature], &class_with(&[simple]), &[]),
+                typed(None, &[], &class_with(&[feature]), &[]),
+            ];
+            // an on-demand import does not tell a feature that is not in the table from another's annotation
+            if simple != "Fresh" {
+                files.push(typed(None, &["lombok.*"], &class_with(&[simple]), &[]));
+            }
+            let expected = match puts {
+                Puts::Nothing | Puts::NothingInCode => AddedMembers::To(Vec::new()),
+                Puts::Logger => AddedMembers::To(vec![(DeclId(0), kinds(true, false, false))]),
+                Puts::Constructor => AddedMembers::To(vec![(DeclId(0), kinds(false, true, false))]),
+                Puts::Anything => AddedMembers::To(vec![(DeclId(0), AddedTo::Any)]),
+                Puts::Calls => AddedMembers::Unknown,
+            };
+            for file in files {
+                // when
+                let members = facts(&file).members;
+                // then
+                assert_eq!(members, expected, "{feature}");
+            }
+        }
+    }
+
+    #[test]
+    fn should_say_something_of_every_feature_when_the_table_has_it() {
+        // given: those of which it is known what they add
+        let known: Vec<&str> = LOMBOK_FEATURES
+            .iter()
+            .map(|(name, ..)| *name)
+            .filter(|name| puts(name) != Puts::Anything)
+            .collect();
+        // when
+        let named = FEATURES
+            .iter()
+            .filter(|(_, puts)| *puts != Puts::Anything)
+            .map(|(name, _)| last_segment(name));
+        let mut named: Vec<&str> = named.chain(["Cleanup", "val", "var"]).collect();
+        named.sort_unstable();
+        // then: each is spelled as the table has it
+        assert_eq!(known, named);
+    }
+
+    #[test]
+    fn should_tell_what_each_type_may_have_been_given_when_a_file_uses_lombok() {
+        use DeclKind::{Class, Constructor, Enum, Field, Method};
+        // given: what the file shows, its imports, its declarations, and what each type may hold
+        type Case<'a> = (
+            &'a str,
+            &'a [&'a str],
+            &'a [Declared<'a>],
+            &'a [(u32, AddedTo)],
+        );
+        const OF: &str = "@NoArgsConstructor(staticName = \"of\") class A";
+        const ESCAPED: &str = r"@NoArgsConstructor(st\u0061ticName = N) class A";
+        let any = AddedTo::Any;
+        let cases: [Case<'_>; 11] = [
+            (
+                "one that adds nothing to a local, where it may not stand",
+                &["lombok.Cleanup"],
+                &[
+                    (Class, None, "A", "class A", &[]),
+                    (Field, Some(0), "f", "int f", &["Cleanup"]),
+                ],
+                &[(0, any)],
+            ),
+            (
+                "an annotation inside a feature, on demand: its type alone",
+                &["lombok.*"],
+                &[
+                    (Class, None, "A", "class A", &[]),
+                    (Method, Some(0), "m", "void m()", &["Locked.Read"]),
+                    (Class, None, "B", "class B", &[]),
+                ],
+                &[(0, any)],
+            ),
+            (
+                "nothing of Lombok's",
+                &["p.Slf4j"],
+                &[(Class, None, "A", "class A", &["Slf4j"])],
+                &[],
+            ),
+            (
+                "a logger on a nested type alone",
+                &["lombok.extern.slf4j.Slf4j"],
+                &[
+                    (Class, None, "A", "class A", &[]),
+                    (Class, Some(0), "S", "class S", &["Slf4j"]),
+                    (Class, Some(1), "D", "class D", &[]),
+                ],
+                &[(1, kinds(true, false, false))],
+            ),
+            (
+                "two features on one type",
+                &["lombok.extern.slf4j.Slf4j", "lombok.NoArgsConstructor"],
+                &[(Class, None, "A", OF, &["Slf4j", "NoArgsConstructor"])],
+                &[(0, kinds(true, true, true))],
+            ),
+            (
+                "an escape in the header",
+                &["lombok.NoArgsConstructor"],
+                &[(Class, None, "A", ESCAPED, &["NoArgsConstructor"])],
+                &[(0, kinds(false, true, true))],
+            ),
+            (
+                "a staticName that is no constructor annotation's",
+                &["lombok.extern.slf4j.Slf4j"],
+                &[(Class, None, "A", "@Slf4j class staticName", &["Slf4j"])],
+                &[(0, kinds(true, false, false))],
+            ),
+            (
+                "a feature that is not worked out, with what is nested at any depth, and a type beside",
+                &["lombok.Builder"],
+                &[
+                    (Class, None, "A", "class A", &["Builder"]),
+                    (Class, Some(0), "ABuilder", "class ABuilder", &[]),
+                    (Enum, Some(1), "Deep", "enum Deep", &[]),
+                    (Class, None, "B", "class B", &[]),
+                    (Class, Some(3), "In", "class In", &[]),
+                ],
+                &[(0, any), (1, any), (2, any)],
+            ),
+            (
+                "the same on a constructor, a method and a field",
+                &["lombok.Builder", "lombok.Getter"],
+                &[
+                    (Class, None, "A", "class A", &[]),
+                    (Constructor, Some(0), "A", "A()", &["Builder"]),
+                    (Class, Some(0), "N", "class N", &[]),
+                    (Class, None, "B", "class B", &[]),
+                    (Method, Some(3), "make", "B make()", &["Builder"]),
+                    (Class, None, "C", "class C", &[]),
+                    (Field, Some(5), "x", "int x", &["Getter"]),
+                    (Class, None, "D", "class D", &[]),
+                ],
+                &[(0, any), (2, any), (3, any), (5, any)],
+            ),
+            (
+                "an annotation nested in a feature",
+                &["lombok.Builder.Default"],
+                &[
+                    (Class, None, "A", "class A", &[]),
+                    (Field, Some(0), "x", "int x", &["Default"]),
+                ],
+                &[(0, any)],
+            ),
+            (
+                "another library's annotation of a feature's name",
+                &["lombok.NonNull", "p.Value"],
+                &[
+                    (Class, None, "A", "class A", &[]),
+                    (Field, Some(0), "x", "int x", &["Value"]),
+                ],
+                &[(0, any)],
+            ),
+        ];
+        for (shows, imports, declarations, given) in cases {
+            // when
+            let members = facts(&typed(None, imports, declarations, &[])).members;
+            // then
+            let expected = if imports.iter().any(|name| of_lombok(name)) {
+                let types = given.iter().map(|&(decl, added)| (DeclId(decl), added));
+                AddedMembers::To(types.collect())
+            } else {
+                AddedMembers::None
+            };
+            assert_eq!(members, expected, "{shows}");
+        }
+    }
+
+    #[test]
+    fn should_not_know_a_file_when_a_use_of_lombok_cannot_be_placed() {
+        // given: annotations on no declaration of the summary, by what the file imports; and whether it stays known
+        let class = class_with(&[]);
+        let cases: [(&[&str], &str, bool); 15] = [
+            (&["lombok.NonNull"], "NonNull", true),
+            (&["lombok.Cleanup"], "Cleanup", true),
+            (&["lombok.NonNull"], "Test", true),
+            (&["lombok.extern.slf4j.Slf4j"], "Slf4j", false),
+            (&["lombok.NonNull"], "lombok.extern.slf4j.Slf4j", false),
+            (&["lombok.NonNull"], "lombok. extern.slf4j.Slf4j", false),
+            (&["lombok.NonNull"], "lombok .Fresh", false),
+            (&["lombok.experimental.Helper"], "Helper", false),
+            (&["lombok.experimental.Fresh"], "Fresh", false),
+            // on demand: `Test` may be a feature that the table lacks
+            (&["lombok.*"], "Test", false),
+            (&["lombok.*"], "NonNull", true),
+            (&["lombok.*"], "Override", true),
+            (&["lombok.*"], "org.junit.Test", true),
+            (&["lombok.*", "org.junit.Test"], "Test", true),
+            (&["lombok.AccessLevel.*"], "Test", true),
+        ];
+        for (imports, written, stays) in cases {
+            // when
+            let members = facts(&typed(None, imports, &class, &[written])).members;
+            // then
+            let expected = if stays {
+                AddedMembers::To(Vec::new())
+            } else {
+                AddedMembers::Unknown
+            };
+            assert_eq!(members, expected, "{written} with {imports:?}");
+        }
+    }
+
+    #[test]
+    fn should_not_know_a_file_when_it_is_lombok_s_own_or_does_not_parse() {
+        // given
+        let class = class_with(&["NonNull"]);
+        let used = |package: &str, imports: &[&str]| typed(Some(package), imports, &class, &[]);
+        let files = [
+            used("p", &["lombok.NonNull"]),
+            used("lombok", &[]),
+            used("lombok.extern.slf4j", &[]),
+            used("p", &["lombok.NonNull"]).with_syntax_errors(true),
+            used("p", &[]).with_syntax_errors(true),
+        ];
+        // when
+        let members = files.map(|file| facts(&file).members);
+        // then: one that does not name Lombok is none of its business
+        let unknown = || AddedMembers::Unknown;
+        let known = AddedMembers::To(Vec::new());
+        assert_eq!(
+            members,
+            [known, unknown(), unknown(), unknown(), AddedMembers::None]
+        );
+    }
+
+    #[test]
+    fn should_not_know_a_file_when_an_annotation_is_written_with_an_escape() {
+        // given: `@Slf4j`, `@lombok.NonNull` and `@Test`, each with the bytes that its segments take in the file
+        let cases: [(&[(&str, u32)], bool); 6] = [
+            (&[("NonNull", 7)], true),
+            (&[("NonNull", 12)], false),
+            (&[("lombok", 6), ("NonNull", 7)], true),
+            (&[("lombok", 11), ("NonNull", 7)], false),
+            (&[("Test", 4)], true),
+            (&[("Test", 9)], false),
+        ];
+        for (segments, stays) in cases {
+            let mut builder = SummaryBuilder::new(Language::Java);
+            builder
+                .import("lombok.NonNull", false, false, range(0, 1))
+                .unwrap();
+            let mut at = 50_u32;
+            for (i, (name, length)) in segments.iter().enumerate() {
+                let last = i.saturating_add(1) == segments.len();
+                let shape = if last {
+                    RefShape::Annotation
+                } else {
+                    RefShape::Name
+                };
+                let end = at.saturating_add(*length);
+                builder
+                    .reference(name, range(at, end), shape, Arity(0))
+                    .unwrap();
+                at = end.saturating_add(1);
+            }
+            // when
+            let members = facts(&builder.finish()).members;
+            // then
+            let expected = if stays {
+                AddedMembers::To(Vec::new())
+            } else {
+                AddedMembers::Unknown
+            };
+            assert_eq!(members, expected, "{segments:?}");
+        }
+    }
+
+    #[test]
+    fn should_not_place_an_annotation_on_a_later_field_when_it_is_in_an_initializer() {
+        // given: `@NonNull Object a = new Object() { … @Slf4j class L … }, b;`: both fields start at one place
+        let mut builder = SummaryBuilder::new(Language::Java);
+        builder
+            .import("lombok.extern.slf4j.Slf4j", false, false, range(0, 1))
+            .unwrap();
+        let mut declare = |kind, parent, name, at: u32, from: u32| {
+            let input = DeclarationInput {
+                kind,
+                modifiers: Modifiers::PUBLIC,
+                parent,
+                name,
+                name_range: range(at, at.saturating_add(1)),
+                range: range(from, 900),
+                signature: name,
+                params: &[],
+                supertypes: &[],
+                permits: &[],
+                annotations: &[],
+                javadoc: None,
+            };
+            builder.declaration(&input).unwrap()
+        };
+        let class = declare(DeclKind::Class, None, "A", 10, 5);
+        declare(DeclKind::Field, Some(class), "a", 30, 20);
+        declare(DeclKind::Field, Some(class), "b", 80, 20);
+        builder
+            .reference("Slf4j", range(50, 55), RefShape::Annotation, Arity(0))
+            .unwrap();
+        // when
+        let members = facts(&builder.finish()).members;
+        // then
+        assert_eq!(members, AddedMembers::Unknown);
     }
 
     #[test]

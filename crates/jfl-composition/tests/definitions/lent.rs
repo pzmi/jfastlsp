@@ -15,7 +15,7 @@ use super::given::World;
 use super::implementations::After;
 
 /// A view: its files, one string, each after a line `=== <path>`.
-fn view(text: &str) -> World {
+pub(super) fn view(text: &str) -> World {
     let mut files: Vec<(String, Vec<u8>)> = text
         .split("=== ")
         .filter(|part| !part.trim().is_empty())
@@ -559,13 +559,22 @@ const OTHERS: &[(&str, &str, &str, &str, bool)] = &[
         true,
     ),
     (
-        "a quiet interface, of a file whose types may have more members",
+        "a quiet interface, which Lombok may give a method",
         "=== a/Base2.java\npackage a;\npublic class Base2 { public void run() {} }\n\
-         === m/Near.java\npackage m;\nimport lombok.Getter;\ninterface Near {}\n\
+         === m/Near.java\npackage m;\nimport lombok.Builder;\ninterface Near { @Builder static String make(int size) { return \"\"; } }\n\
          === m/Main.java\npackage m;\nclass Sub extends a.Base2 implements Near {}\n",
         "a/Base2.java",
         "run",
         true,
+    ),
+    (
+        "a quiet interface that uses Lombok, which gives it no method",
+        "=== a/Base2.java\npackage a;\npublic class Base2 { public void run() {} }\n\
+         === m/Near.java\npackage m;\nimport lombok.NonNull;\ninterface Near { static void check(@NonNull String name) {} }\n\
+         === m/Main.java\npackage m;\nclass Sub extends a.Base2 implements Near {}\n",
+        "a/Base2.java",
+        "run",
+        false,
     ),
     (
         "an override whose parameter is the JDK's, qualified, in another package",

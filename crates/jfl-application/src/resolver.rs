@@ -83,8 +83,10 @@ use crate::scope_facts::SiteSyntax;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileFacts {
     /// The members its types may hold that its summary lacks (Java: Lombok rewrites the classes it
-    /// annotates): with any, a member lookup through them also says "outside the index".
+    /// annotates), of the whole file: what code outside the view may call on one below them.
     pub adds: Added,
+    /// The same by type and by kind of member, for a lookup of one name in one type (Java: Lombok).
+    pub members: AddedMembers,
     /// The source generator it uses, whose output is not in the view.
     pub generator: Generator,
     /// What code put into this file may call though the file writes neither its name nor its type's.
@@ -135,6 +137,35 @@ pub enum Added {
     Any,
 }
 
+/// The members that code put into a file may have added to its own types, which no summary holds, type by type: the most
+/// that may be there, whether the generator runs or not. A lookup of a member that may be one says "outside the index".
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum AddedMembers {
+    /// None: the file uses no generator that adds one.
+    #[default]
+    None,
+    /// To these types alone, sorted, each once. As far as the generator's settings say no more.
+    To(Vec<(DeclId, AddedTo)>),
+    /// Any, to any type of the file.
+    Unknown,
+}
+
+/// What a type may have been given ([`AddedMembers::To`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AddedTo {
+    /// No member of a kind that is not here.
+    Kinds {
+        /// A logger: a field of one of the names that the generator's settings give it.
+        logger: bool,
+        /// Constructors.
+        constructors: bool,
+        /// Methods, of any name.
+        methods: bool,
+    },
+    /// Any member.
+    Any,
+}
+
 /// What a file says about the code a build generates from it (Java: by annotation processors).
 ///
 /// In the order of how far that code goes, so of several the greatest stands for all.
@@ -172,6 +203,7 @@ impl FileFacts {
     /// view is less complete, never more.
     pub const UNKNOWN: Self = Self {
         adds: Added::Any,
+        members: AddedMembers::Unknown,
         generator: Generator::Unknown,
         unwritten: Unwritten {
             no_arguments: true,
@@ -411,6 +443,7 @@ mod tests {
         fn facts(&self, _: &FileSummary) -> FileFacts {
             FileFacts {
                 adds: Added::None,
+                members: AddedMembers::None,
                 generator: Generator::Own,
                 unwritten: Unwritten::default(),
                 writes: Vec::new(),
@@ -539,6 +572,7 @@ mod tests {
             facts,
             FileFacts {
                 adds: Added::None,
+                members: AddedMembers::None,
                 generator: Generator::Own,
                 unwritten: Unwritten::default(),
                 writes: Vec::new(),

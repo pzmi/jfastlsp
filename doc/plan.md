@@ -79,8 +79,8 @@ its files can use a Java declaration, or declare what a Java name binds to, so a
 them answers incomplete for what they can see and could name (§2.1). Whether Kotlin becomes an indexed language
 is a DEC-02 question.
 
-Nor is what a build's own settings do to a file. `lombok.config` is read (IDX-68, IDX-64): one key makes package-private
-fields private in files that never name Lombok, one names annotations that Lombok writes. A field it may change is neither
+Nor is what a build's own settings do to a file. `lombok.config` is read (IDX-68, IDX-64, PROJ-06): one key makes package-private
+fields private in files that never name Lombok, one names annotations that Lombok writes, one the field of a logger. A field it may change is neither
 `exact` nor left out, and a file that cannot be read for certain counts as one that may say anything.
 
 ### 1.5 Guardrails

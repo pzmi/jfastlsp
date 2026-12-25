@@ -40,7 +40,7 @@ const STOP: &str = "config.stopBubbling = true\n";
 
 /// What is said of a use among the references of a field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Use {
+pub(super) enum Use {
     Exact,
     Possible,
     /// Possible, and said to be another declaration's.
@@ -48,7 +48,7 @@ enum Use {
     Missing,
 }
 
-fn on_line(answer: &Envelope, file: &str, line: u32) -> Use {
+pub(super) fn on_line(answer: &Envelope, file: &str, line: u32) -> Use {
     let here = |at: &Location| at.uri.path().ends_with(file) && at.range.start().line() == line;
     if answer.exact().iter().any(here) {
         return Use::Exact;

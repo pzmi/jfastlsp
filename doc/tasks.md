@@ -5683,12 +5683,15 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Cites:** plan §4.3; ADR 0014; IDX-68, LSP-10.
 - **Why:** beside each tracked file in an ignored directory a pin stats the file and, for each directory above it that the listing did not read, a place for a `.git` and since IDX-68 one for a `lombok.config`. At most 4,096 paths (`UNHEARD_CAP`), past which no answer is `complete`.
   - **The limit comes sooner, without Lombok too.** With one tracked file in each ignored directory it is reached at about 1,365 directories, before at about 2,047 (run on the fake: 1,400 of them were 2,801 paths and `complete`, and are 4,202 now). The benchmark corpora have none of this, so their shares do not show it.
+  - **A link whose name differs in case never settles** (IDX-68's second review): a tracked link `gen/Lombok.Config` in a directory that the listing did not read makes every request list again, and no answer is `complete`: `is_settings_name` ignores case and `unlisted_settings` looks for the exact name.
+    Sound, only slow. The fix: compare exactly where names are exact, and drop the link under its own spelling where they are not.
   - **The reason names the wrong thing:** it says "nested repository markers" of paths of which half are places for a config (`UnheardKind::GitEntries`, its text and its doc comment, and `UNHEARD_CAP`'s).
 - **Candidates:** (a) one stat of the directory for both, since its `mtime` moves when an entry is made or removed, with a look inside only when it moved; to be checked against the racy rule and against file systems that keep no such time; (b) no place for a config where no file of the view
   uses Lombok, which IDX-68 cannot take as it is: the key acts on files that never name Lombok; (c) a limit of their own. Each with its cost for a pin (`doc/bench/README.md`, "What a pin's stats cost").
 - **Reuse considered:** `Unheard`'s classes and `stat_batches`; no crate.
 - **Accept:**
   - [ ] 2,000 ignored directories with a tracked file each are `complete`, and a config made, linked or removed in one of them changes the next answer
+  - [ ] a tracked link `gen/Lombok.Config` in a directory that the listing did not read settles, where names are exact and where they are not (tests)
   - [ ] the reason says what there is too much of; the golden first
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** `complete` in views with many tracked files in ignored directories; the text of one reason.
@@ -7532,6 +7535,10 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **`@ExtensionMethod` and `@Helper`** anywhere in a file refuse the whole file: both send a plain call elsewhere.
 - **Before step 2, open:** whether the calls of a generated getter are listed as `possible` references of its field, last and with a reason that says Lombok writes the method from it. They are no uses of the field for javac, and who renames it wants them. The proposal is to list them; it needs
   a reason of a new kind in the protocol, goldens first.
+- **Not known for the whole file too:** an annotation of Lombok's on no declaration of the summary (a logger on a local class), but for those that add nothing; a file with a syntax error, which may have lost an annotation; with an on-demand import of
+  Lombok's, an annotation that no single import names and the table lacks, but for `java.lang`'s; a name written in parts (`@lombok . Data`) or with a Unicode escape (`@Slf\u0034j`).
+- **An annotation of another library's with a feature's name** (`@Value`) counts as Lombok's in a file that uses Lombok, also where a single import says whose it is: too wide, so safe. To narrow it takes a run of each Lombok version read: a class with a single import of another library's
+  `Value`, `Log` or `NoArgsConstructor` beside an import from Lombok, single and on demand, is given nothing.
 - **The constructor question is asked wherever a constructor call is proved.** Today that is `new T(…)` alone; the card that proves `super(5)`, `this(5)`, `new A(5) {}` or an enum constant's arguments asks it there too.
 - **Whose annotation it is** is decided by the import rules, never by its look; a view that declares `lombok` itself is refused.
 - **`lombok.config`** is read by IDX-68's reader (`jfl_application::lombok_config`): the most that any file of the view, or above it, may say. This card adds `lombok.log.fieldName` to the keys it acts on, so a comment that holds it makes the file not known as well.
@@ -7543,14 +7550,30 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
   is unknown; a written member of the generated one's name, unless the rule that Lombok skips it is in the table.
 - **A use of a generated member** (38,260 on fineract, 7.5 % on top of the uses counted: two thirds getters) has no declaration in the text. It never counts as a reference to the
   field. That a definition there may lead to the field or the annotation, said to be generated, is decided with the goldens at intake.
+- **What the oracle judges by half.** An `exact` has to agree with javac with Lombok and without it (`doc/bench/README.md`, "When `precision` is red", item 4). Where javac without it lacks the type of a generated member (`DateUtils.isAfter(day, period.getDueDate())`, `period.getNext().mark()`), it cannot judge, and the reading with Lombok alone does.
+  An unknown type says nothing against a proof, so these are not wrong; `exact_judged_with_lombok_only` counts them and is pinned, `exact_at_unbound_uses` those where a library is missing, and the new ones are read by hand with each step. A difference that is only javac's pick among overloads, for want of a type, counts here too, by `CorpusBindings.isOverload`.
 - **Reuse considered:** `LOMBOK_FEATURES`; Lombok itself needs a JVM (ADR 0015) and is the oracle, not the product.
 - **Accept:**
   - [ ] the differential against javac with Lombok's processor, for each feature, argument and configuration key in the table, and each refusal
   - [ ] each row held against more than one Lombok version, which are named; an unknown feature, argument or key refuses (tests)
   - [ ] no wrong `exact` under `just precision` on the `lombok` size, which it learns here: javac with Lombok's processor; the shares before and after each step
+  - [x] the new proofs that javac judges by half or not at all read by hand, the result given (step 1: all 39, right); an `isOverload` that excuses everything fails `just precision lombok`
   - [ ] a changed `lombok.config` changes the next answer (test)
   - [ ] planted faults, each caught by a named test: a nested type not refused, `staticName` or the configured name ignored, the outer type not asked
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Step 1's result** (2026-12-25, `just precision lombok`, every use asked: no wrong proof, no false `complete`):
+
+  | | before | after |
+  |:--|--:|--:|
+  | definitions proved; answered right; `complete` | 19.49; 64.82; 12.1 % | 22.67; 67.23; 14.06 % |
+  | uses that references prove; `complete` | 19.08; 20.72 % | 22.18; 20.72 % |
+  | the same of the common methods | 0.52 % | 11.44 % |
+  | proofs that only the reading with Lombok judges; at uses that javac cannot bind | 39; 21 | 49; 50 |
+
+  The 39 new ones of the last row were read by hand, all of them right: one written method or constructor of the class takes that number of arguments, and none is inherited. Far from 19 points yet: those were counted on top of PREC-05 and PREC-06, whose
+  proofs go through the type of a receiver.
+- **Its cost** (`just bench jfl-instructions`, before and after, an Intel Xeon at 2.10 GHz, one run each): `name_tables` on small 36.68 to 36.84 M instructions (+0.4 %), on lombok 331.8 to 412.4 M (+24 %), once per open, which
+  takes 48,000 M there and did not move (-0.04 %). On lombok definition +0.09 %, hover +0.04 %, references +0.15 %, symbols +0.6 %; on small definition, hover and references less than +0.03 %, symbols +0.3 %.
 - **Impact:** more `exact`; `lombok.config` a new input of the view.
 
 #### PROJ-07: A proof goes on through a supertype of the JDK

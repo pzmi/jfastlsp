@@ -189,6 +189,46 @@ fn should_intern_one_spelling_when_names_use_escapes_or_ignorable_characters() {
     assert_eq!(count.name_range.len(), 10, "`\\u0063ount` as written");
 }
 
+/// An annotation written with an escape has its name as Java reads it, at its site and on its declaration, and an import
+/// too; only the length of its place tells that it was written otherwise, by which
+/// `jfl_lang_java::processors` refuses it.
+#[test]
+fn should_keep_an_annotation_s_place_as_written_when_its_name_has_an_escape() {
+    // given
+    let text = br"import lombok.\u0053lf4j;
+@Slf\u0034j class A { @l\u006fmbok.NonNull Object a; @Slf4j Object b; }";
+    // when
+    let indexed = orchard().unwrap().index_blocking(text).unwrap();
+    // then
+    let summary = &indexed.summary;
+    assert_eq!(summary.str(summary.imports()[0].name), "lombok.Slf4j");
+    let declared: Vec<Vec<&str>> = summary
+        .declarations()
+        .map(|(_, d)| summary.list(d.annotations).collect())
+        .collect();
+    assert_eq!(
+        declared,
+        [vec!["Slf4j"], vec!["lombok.NonNull"], vec!["Slf4j"]]
+    );
+    let sites: Vec<(&str, u32)> = summary
+        .references()
+        .iter()
+        .map(|r| (summary.str(r.name), r.range.len()))
+        .filter(|(name, _)| ["Slf4j", "lombok", "NonNull"].contains(name))
+        .collect();
+    assert_eq!(
+        sites,
+        [
+            ("Slf4j", 10),
+            ("Slf4j", 10),
+            ("lombok", 11),
+            ("NonNull", 7),
+            ("Slf4j", 5)
+        ],
+        "the import's first"
+    );
+}
+
 /// A file read with a byte-order mark summarises as the file without it, at the same offsets
 /// (IDX-01's decision: editors drop the mark from document text).
 #[test]

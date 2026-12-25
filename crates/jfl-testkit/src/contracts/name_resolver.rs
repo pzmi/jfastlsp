@@ -966,7 +966,9 @@ mod tests {
 
     use super::*;
     use crate::fakes::name_resolver::ByNameResolver;
-    use jfl_application::resolver::{Added, FileFacts, Generator, Proof, TypeUses, Unwritten};
+    use jfl_application::resolver::{
+        Added, AddedMembers, FileFacts, Generator, Proof, TypeUses, Unwritten,
+    };
     use jfl_domain::{Evidence, FileSummary};
 
     /// The fake with one thing broken; everything else is the fake's.
@@ -1120,6 +1122,7 @@ mod tests {
             match self {
                 Self::FactsWaver(n) if n.fetch_add(1, Ordering::Relaxed) % 2 == 1 => FileFacts {
                     adds: Added::None,
+                    members: AddedMembers::None,
                     generator: Generator::None,
                     unwritten: Unwritten::default(),
                     writes: Vec::new(),

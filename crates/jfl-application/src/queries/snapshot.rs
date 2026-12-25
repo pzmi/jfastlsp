@@ -23,7 +23,7 @@ use jfl_domain::{
 use super::Deadline;
 use super::generators::Reached;
 use crate::lombok_config::Settings;
-use crate::resolver::{Added, FileFacts, Generator, KnownGenerator, Unwritten};
+use crate::resolver::{Added, AddedMembers, FileFacts, Generator, KnownGenerator, Unwritten};
 use crate::source_tree::OtherSources;
 
 /// The most links followed up a declaration's parents: a chain longer than any a summary holds
@@ -71,6 +71,8 @@ pub struct Snapshot {
     children: Vec<Vec<(DeclId, DeclId)>>,
     /// Per file, the members its types may hold that its summary lacks ([`FileFacts::adds`]).
     adds: Vec<Added>,
+    /// Per file, the same by type ([`FileFacts::members`]).
+    members: Vec<AddedMembers>,
     /// Per file, the source generator it uses ([`FileFacts::generator`]) and what the code put into it
     /// may call unwritten ([`FileFacts::unwritten`]).
     generators: Vec<(Generator, Unwritten)>,
@@ -423,6 +425,7 @@ impl Snapshot {
         let mut passes_on = Vec::new();
         let mut writes = Vec::new();
         let mut makes_proxies = Vec::new();
+        let mut members = Vec::with_capacity(files.len());
         let (adds, generators) = (0_u32..)
             .zip(&files)
             .map(|(file, f)| {
@@ -431,6 +434,7 @@ impl Snapshot {
                 passes_on.extend(facts.passes_on.iter().map(|&decl| Hit { file, decl }));
                 writes.extend(facts.writes.iter().map(|&names| (file, names)));
                 makes_proxies.extend(facts.makes_proxies.then_some(file));
+                members.push(facts.members);
                 (facts.adds, (facts.generator, facts.unwritten))
             })
             .unzip();
@@ -440,6 +444,7 @@ impl Snapshot {
             table: NameTable::default(),
             children,
             adds,
+            members,
             generators,
             writes,
             composed,
@@ -540,15 +545,21 @@ impl Snapshot {
             }
             let mut children: Vec<Vec<(DeclId, DeclId)>> = vec![Vec::new(); files.len()];
             let mut adds = vec![Added::Any; files.len()];
+            let mut members = vec![AddedMembers::Unknown; files.len()];
             let mut generators = vec![(Generator::Unknown, Unwritten::default()); files.len()];
             let mut old_children = core::mem::take(&mut self.children).into_iter();
+            let mut old_members = core::mem::take(&mut self.members).into_iter();
             for (old, new) in kept.iter().enumerate() {
                 let pairs = old_children.next().unwrap_or_default();
+                let put = old_members.next().unwrap_or(AddedMembers::Unknown);
                 let Some(at) = new.and_then(|n| usize::try_from(n).ok()) else {
                     continue;
                 };
                 if let Some(slot) = children.get_mut(at) {
                     *slot = pairs;
+                }
+                if let Some(slot) = members.get_mut(at) {
+                    *slot = put;
                 }
                 if let (Some(slot), Some(&flag)) = (adds.get_mut(at), self.adds.get(old)) {
                     *slot = flag;
@@ -561,6 +572,7 @@ impl Snapshot {
             }
             self.children = children;
             self.adds = adds;
+            self.members = members;
             self.generators = generators;
         }
         for &file in &added {
@@ -574,6 +586,9 @@ impl Snapshot {
             let facts = facts(&f.summary);
             if let Some(slot) = self.adds.get_mut(at) {
                 *slot = facts.adds;
+            }
+            if let Some(slot) = self.members.get_mut(at) {
+                *slot = facts.members;
             }
             if let Some(slot) = self.generators.get_mut(at) {
                 *slot = (facts.generator, facts.unwritten);
@@ -799,6 +814,16 @@ impl Snapshot {
             .is_none_or(|f| self.settings.may_be_private(&f.path))
     }
 
+    /// Whether the view's `lombok.config`s may say anything at all ([`Settings::may_write_any`]).
+    pub const fn settings_unknown(&self) -> bool {
+        self.settings.may_write_any()
+    }
+
+    /// Whether a `lombok.config` may have Lombok name a logger `name` ([`Settings::may_name_a_logger`]).
+    pub fn may_name_a_logger(&self, name: &str) -> bool {
+        self.settings.may_name_a_logger(name)
+    }
+
     /// The generators known by name.
     pub(super) fn known(&self) -> &[KnownGenerator] {
         &self.known
@@ -1001,9 +1026,12 @@ impl Snapshot {
             })
     }
 
-    /// Whether `file`'s types may hold members its summary lacks ([`FileFacts::adds`]).
-    pub fn generated(&self, file: u32) -> bool {
-        self.adds(file) != Added::None
+    /// The members `file`'s types may hold that its summary lacks, by type ([`FileFacts::members`]).
+    pub fn added_members(&self, file: u32) -> &AddedMembers {
+        usize::try_from(file)
+            .ok()
+            .and_then(|f| self.members.get(f))
+            .unwrap_or(&AddedMembers::Unknown)
     }
 
     /// The members `file`'s types may hold that its summary lacks ([`FileFacts::adds`]).
@@ -1161,6 +1189,7 @@ impl Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::resolver::AddedTo;
     use jfl_domain::{
         ByteOffset, DeclKind, DeclarationInput, Digest, Language, Modifiers, SummaryBuilder,
         SyntaxInputs,
@@ -1196,6 +1225,11 @@ mod tests {
                 Added::Any
             } else {
                 Added::None
+            },
+            members: if imports("lombok") {
+                AddedMembers::To(vec![(DeclId(0), AddedTo::Any)])
+            } else {
+                AddedMembers::None
             },
             generator: match (imports("lombok"), imports("org.mapstruct")) {
                 (_, true) => Generator::Beans,
@@ -1437,7 +1471,8 @@ mod tests {
         files: Vec<(String, SyntaxKey)>,
         names: BTreeMap<String, (Vec<Hit>, Vec<Hit>)>,
         children: Vec<Vec<(DeclId, DeclId)>>,
-        generated: Vec<bool>,
+        adds: Vec<Added>,
+        members: Vec<AddedMembers>,
         generators: Vec<(Generator, Unwritten)>,
         writes: Vec<(u32, &'static [&'static str])>,
         composed: Vec<Hit>,
@@ -1469,9 +1504,10 @@ mod tests {
                 names.get(name).map_or(&[][..], |(hits, _)| hits.as_slice()),
             );
         }
-        let generated = (0_u32..)
-            .take(snapshot.files().len())
-            .map(|file| snapshot.generated(file))
+        let every = || (0_u32..).take(snapshot.files().len());
+        let adds = every().map(|file| snapshot.adds(file)).collect();
+        let members = every()
+            .map(|file| snapshot.added_members(file).clone())
             .collect();
         let mut writes = snapshot.writes.clone();
         writes.sort_unstable();
@@ -1485,7 +1521,8 @@ mod tests {
             files,
             names,
             children: snapshot.children.clone(),
-            generated,
+            adds,
+            members,
             generators: snapshot.generators.clone(),
             writes,
             composed,

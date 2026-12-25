@@ -61,6 +61,7 @@ use core::ops::Deref;
 use std::collections::BTreeSet;
 
 use jfl_application::queries::snapshot::{FileEntry, Hit, Lookup, Outcome, Unproved};
+use jfl_application::resolver::{AddedMembers, AddedTo};
 use jfl_domain::{DeclId, DeclKind, Import, Modifiers, RefShape, ReferenceSite, last_segment};
 
 use crate::scan::{self, Before, Scope};
@@ -142,6 +143,15 @@ pub(crate) enum Member {
 }
 
 impl Member {
+    /// A kind that stands for its members where one is asked for ([`Resolver::may_add`]).
+    const fn kind(self) -> DeclKind {
+        match self {
+            Self::Method => DeclKind::Method,
+            Self::Field => DeclKind::Field,
+            Self::Type => DeclKind::Class,
+        }
+    }
+
     fn accepts(self, kind: DeclKind) -> bool {
         match self {
             Self::Method => matches!(
@@ -260,7 +270,7 @@ impl Resolver<'_, '_> {
             out.outside = true;
             return;
         };
-        if self.generated(owner.file) {
+        if self.may_add(owner, member.kind(), name) {
             out.outside = true;
         }
         let interface = matches!(d.kind, DeclKind::Interface | DeclKind::Annotation);
@@ -363,6 +373,50 @@ impl Resolver<'_, '_> {
                 below,
             };
             self.walk_members(up, name, member, &next, seen, out);
+        }
+    }
+
+    /// Whether Lombok may have put a member of `kind` named `name` into the type at `owner`, whatever a constructor is
+    /// called ([`crate::processors`] says which feature adds what). It is the most that may be there, never what Lombok
+    /// leaves out, so it holds whether Lombok runs or not. A type nested in `owner` sees what `owner` was given: a lookup
+    /// that goes out asks for each type on its way.
+    ///
+    /// A setting that is not known may name a member, and a view with a package `lombok` of its own may mean another
+    /// annotation by a name of Lombok's: a file that uses Lombok then says no more than that it does.
+    ///
+    /// Pinned by: `resolve::tests::should_count_members_outside_when_lombok_may_have_added_one_of_the_name` and
+    /// `jfl-composition`'s `tests/definitions/lombok_members.rs`.
+    pub(crate) fn may_add(&self, owner: Hit, kind: DeclKind, name: &str) -> bool {
+        let to = match self.added_members(owner.file) {
+            AddedMembers::None => return false,
+            AddedMembers::Unknown => return true,
+            AddedMembers::To(types) => types,
+        };
+        if self.settings_unknown() || self.declares_packages_in("lombok") {
+            return true;
+        }
+        let at = to.binary_search_by_key(&owner.decl, |(decl, _)| *decl);
+        let Some((_, added)) = at.ok().and_then(|at| to.get(at)) else {
+            return false;
+        };
+        match *added {
+            AddedTo::Any => true,
+            AddedTo::Kinds {
+                logger,
+                constructors,
+                methods,
+            } => match kind {
+                DeclKind::Field | DeclKind::EnumConstant | DeclKind::RecordComponent => {
+                    logger && self.may_name_a_logger(name)
+                }
+                DeclKind::Constructor => constructors,
+                DeclKind::Method | DeclKind::AnnotationElement => methods,
+                DeclKind::Class
+                | DeclKind::Interface
+                | DeclKind::Enum
+                | DeclKind::Record
+                | DeclKind::Annotation => false,
+            },
         }
     }
 
@@ -964,7 +1018,7 @@ impl Resolver<'_, '_> {
                     .is_some_and(|d| d.kind == DeclKind::Constructor)
             })
             .collect();
-        let generated = self.generated(owner.file);
+        let generated = self.may_add(owner, DeclKind::Constructor, "");
         if all.is_empty() {
             return if generated {
                 Outcome::Unproved(vec![owner], Unproved::Supertype)
@@ -1393,6 +1447,7 @@ pub(crate) fn implicit(kind: DeclKind, name: &str, member: Member) -> bool {
 pub(crate) mod tests {
     use super::*;
     use crate::processors::facts;
+    use jfl_application::lombok_config::{LombokConfig, Settings};
     use jfl_application::queries::Deadline;
     use jfl_application::queries::snapshot::{STEP_BUDGET, Snapshot};
     use jfl_domain::{
@@ -1719,6 +1774,36 @@ pub(crate) mod tests {
         }
     }
 
+    /// A file of package `p` that imports `import` and has it as an annotation on its first class, whose header is `signature`.
+    fn annotated(path: &str, import: &str, classes: &[&str], signature: &str) -> FileEntry {
+        let mut entry = file(path, Some("p"), &[import], classes);
+        let mut builder = SummaryBuilder::new(Language::Java);
+        builder.package("p").unwrap();
+        builder.import(import, false, false, range(0, 1)).unwrap();
+        let own = [last_segment(import)];
+        for (id, d) in entry.summary.declarations() {
+            let top = id == DeclId(0);
+            let name = entry.summary.str(d.name);
+            let input = DeclarationInput {
+                kind: d.kind,
+                modifiers: d.modifiers,
+                parent: d.parent,
+                name,
+                name_range: d.name_range,
+                range: d.range,
+                signature: if top { signature } else { name },
+                params: &[],
+                supertypes: &[],
+                permits: &[],
+                annotations: &own[..usize::from(top)],
+                javadoc: None,
+            };
+            builder.declaration(&input).unwrap();
+        }
+        entry.summary = Arc::new(builder.finish());
+        entry
+    }
+
     #[test]
     fn should_not_ask_for_a_parse_when_the_type_around_may_inherit_the_name() {
         // given: `T` beside two classes, to one of which Lombok may add a type
@@ -1726,7 +1811,7 @@ pub(crate) mod tests {
             vec![
                 file("p/T.java", Some("p"), &[], &["T"]),
                 file("p/U.java", Some("p"), &[], &["U"]),
-                file("p/V.java", Some("p"), &["lombok.Data"], &["V"]),
+                annotated("p/V.java", "lombok.Data", &["V"], "class V"),
             ],
             &facts,
         );
@@ -1783,41 +1868,75 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn should_count_members_outside_when_a_file_uses_lombok() {
-        // given: two classes declaring no member `log`, one in a file that imports Lombok
-        let snapshot = Snapshot::new(
+    fn should_count_members_outside_when_lombok_may_have_added_one_of_the_name() {
+        // given: `Plain`; `Logged` with `@Slf4j` and a type `In` in it; `Made` with a constructor annotation, and `Named`
+        // with one that names a method
+        let constructor = "lombok.NoArgsConstructor";
+        let files = || {
             vec![
                 file("p/Plain.java", Some("p"), &[], &["Plain"]),
-                file(
+                annotated(
                     "p/Logged.java",
-                    Some("p"),
-                    &["lombok.extern.slf4j.Slf4j"],
-                    &["Logged"],
+                    "lombok.extern.slf4j.Slf4j",
+                    &["Logged", "Logged$In"],
+                    "class Logged",
                 ),
-            ],
-            &facts,
-        );
-        let lookup = Lookup::new(&snapshot, None);
-        let resolver = Resolver(&lookup);
-        let plain = Hit {
-            file: 0,
-            decl: DeclId(0),
+                annotated("p/Made.java", constructor, &["Made"], "class Made"),
+                annotated(
+                    "p/Named.java",
+                    constructor,
+                    &["Named"],
+                    "@NoArgsConstructor(staticName = \"of\") class Named",
+                ),
+            ]
         };
-        let logged = Hit {
-            file: 1,
-            decl: DeclId(0),
+        let hit = |file, decl| Hit {
+            file,
+            decl: DeclId(decl),
+        };
+        let types = [hit(0, 0), hit(1, 0), hit(1, 1), hit(2, 0), hit(3, 0)];
+        let asked = |snapshot: &Snapshot| {
+            let lookup = Lookup::new(snapshot, None);
+            let resolver = Resolver(&lookup);
+            types.map(|owner| {
+                let outside = |name, member| resolver.members(owner, name, member).outside;
+                [
+                    outside("log", Member::Field),
+                    outside("LOG", Member::Field),
+                    outside("of", Member::Method),
+                    outside("In", Member::Type),
+                    resolver.constructors(owner, Some(0)) != Outcome::Exact(owner),
+                ]
+            })
+        };
+        let settings = |text: &[u8]| {
+            let path = RelPath::new("lombok.config").unwrap();
+            let config = LombokConfig::read(text);
+            Settings::new([(&path, Some(&config))], &[], false)
         };
         // when
-        let fields = [
-            resolver.members(plain, "log", Member::Field).outside,
-            resolver.members(logged, "log", Member::Field).outside,
-        ];
-        let constructors = resolver.constructors(logged, Some(0));
-        // then: `@Slf4j` may add `log`, `@AllArgsConstructor` a constructor
-        assert_eq!(fields, [false, true]);
-        assert_eq!(
-            constructors,
-            Outcome::Unproved(vec![logged], Unproved::Supertype)
-        );
+        let plain = Snapshot::new(files(), &facts);
+        let named =
+            Snapshot::new(files(), &facts).with_settings(settings(b"lombok.log.fieldName = LOG"));
+        let unknown = Snapshot::new(files(), &facts).with_settings(settings(b"import x.config"));
+        let mut own = files();
+        own.push(file("q/Slf4j.java", Some("lombok.extern"), &[], &["Slf4j"]));
+        let own = Snapshot::new(own, &facts);
+        // then
+        let (yes, no) = (true, false);
+        let none = [no; 5];
+        let made = [no, no, no, no, yes];
+        let of = [no, no, yes, no, yes];
+        let logged = [yes, no, no, no, no];
+        assert_eq!(asked(&plain), [none, logged, none, made, of]);
+        let logged = [yes, yes, no, no, no];
+        assert_eq!(asked(&named), [none, logged, none, made, of]);
+        // a setting that is not known, and a view with a `lombok` of its own: anything, in the files that use Lombok
+        for snapshot in [&unknown, &own] {
+            assert_eq!(
+                asked(snapshot),
+                [none, [yes; 5], [yes; 5], [yes; 5], [yes; 5]]
+            );
+        }
     }
 }

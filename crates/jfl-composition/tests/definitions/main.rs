@@ -32,6 +32,8 @@ mod lent_programs;
 #[cfg(test)]
 mod lombok_config;
 #[cfg(test)]
+mod lombok_members;
+#[cfg(test)]
 mod other_languages;
 #[cfg(test)]
 mod proof_generator;

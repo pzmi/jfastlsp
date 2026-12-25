@@ -15,8 +15,8 @@
 //!   body: the innermost type around the site with a member of that name and kind is the owner
 //!   (walked through its closed hierarchy, [`Resolver::members`]: private members, an
 //!   interface's static methods and package-private members across packages not inherited);
-//!   a type further in whose hierarchy leaves the index (or whose file uses Lombok) ends the
-//!   proof. A field is the one the owner declares, or the one it inherits from a closed
+//!   a type further in whose hierarchy leaves the index (or to which Lombok may have added such a
+//!   member, [`Resolver::may_add`]) ends the proof. A field is the one the owner declares, or the one it inherits from a closed
 //!   hierarchy; a method is the one overload applicable by arity in a closed hierarchy.
 //!   With no such member in any type around the site, a name that exactly one single static import
 //!   has is the static member it imports (7.5.3), which shadows any that is imported on demand
@@ -37,8 +37,8 @@
 //!   `implements`, `permits`) the same from the type around it, since a member's scope is the
 //!   body (6.3, 8.1.6). The package's types in other directories and on-demand imports are never proved
 //!   before the project model (PROJ).
-//! - `new T(…)` without a class body: `T` proved as above, a class (not a record or enum) whose
-//!   file does not use Lombok, then its one constructor applicable by arity (or the implicit one
+//! - `new T(…)` without a class body: `T` proved as above, a class (not a record or enum) to
+//!   which Lombok adds no constructor, then its one constructor applicable by arity (or the implicit one
 //!   when it declares none).
 //! - The last name of a single-type import (7.5.1): the one type of the view by the qualified name;
 //!   none when the view has two, or a file that the tables do not hold may declare a second

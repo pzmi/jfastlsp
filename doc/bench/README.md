@@ -1060,18 +1060,21 @@ A call that Lombok sends elsewhere (`@ExtensionMethod`, `@Helper`) is held again
 wrong, so their number is pinned (`exact_at_unbound_uses`). A constructor it added counts as its class, and those uses and the proofs at them
 are counted by themselves, a definition's and a reference's.
 **Not seen:** a `@Delegate` of a type that is in no file adds nothing and Lombok does not say so; its uses are among those that javac cannot bind.
-Every use and every used declaration is asked, as on small. Measured 2026-12-25, before PROJ-06's rule, on the same machine, in 5.7 min with the build of the bench:
+Every use and every used declaration is asked, as on small. Measured 2026-12-25, before PROJ-06's rule and with it, on the same machine, in 5.7 min with the build of the bench:
 
-| | lombok |
-|:--|--:|
-| uses javac binds; those it cannot without the libraries | 224,683; 80,896 |
-| of the view's declarations; of what Lombok added; of a constructor it added | 139,413; 12,456; 699 |
-| uses bound otherwise without Lombok; that only the reading with it judges | 0; 2,236 |
-| definitions proved; answered right; `complete` | 19.5 %; 64.8 %; 12.1 % |
-| used declarations asked for references; their uses proved; `complete` | all 19,529; 19.1 %; 20.7 % |
-| `complete` definitions at uses of what Lombok added; names it took away | 0; 19, none proved |
-| proofs that only the reading with Lombok judges; at uses that javac cannot bind | 39; 21: all read by hand, all right by the number of arguments or for want of an overload |
-| **wrong proofs; `complete` lists without a use** | 0; 0 |
+| | lombok | with PROJ-06's rule, step 1 |
+|:--|--:|--:|
+| uses javac binds; those it cannot without the libraries | 224,683; 80,896 | |
+| of the view's declarations; of what Lombok added; of a constructor it added | 139,413; 12,456; 699 | |
+| uses bound otherwise without Lombok; that only the reading with it judges | 0; 2,236 | |
+| definitions proved; answered right; `complete` | 19.5 %; 64.8 %; 12.1 % | 22.7 %; 67.2 %; 14.1 % |
+| used declarations asked for references; their uses proved; `complete` | all 19,529; 19.1 %; 20.7 % | 22.2 %; 20.7 % |
+| common methods' uses proved; in the list sent | 0.5 %; 21.1 % | 11.4 %; 30.7 % |
+| `complete` definitions at uses of what Lombok added; names it took away | 0; 19, none proved | the same |
+| proofs that only the reading with Lombok judges; at uses that javac cannot bind | 39; 21 | 49; 50 |
+| **wrong proofs; `complete` lists without a use** | 0; 0 | 0; 0 |
+
+The proofs of the last row but one were all read by hand and are right: by the number of arguments, or for want of an overload.
 
 **Since then** (the same recipe and corpora; "right", "another class's" and the common methods' uses did not move unless said):
 

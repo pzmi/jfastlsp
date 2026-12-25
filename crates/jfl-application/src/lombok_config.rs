@@ -1,12 +1,14 @@
-//! What the `lombok.config` files of a view say (IDX-68, IDX-64). Lombok reads them from the directory of the
-//! file it compiles and from each one above it, and two of their keys change what an answer may claim though no
+//! What the `lombok.config` files of a view say (IDX-68, IDX-64, PROJ-06). Lombok reads them from the directory of the
+//! file it compiles and from each one above it, and three of their keys change what an answer may claim though no
 //! Java file shows it:
 //!
 //! - `lombok.fieldDefaults.defaultPrivate = true` makes each package-private instance field `private`, **in a
 //!   file that never names Lombok too**, so a class of the package no longer inherits it and a use of its name binds
 //!   further out ([`Settings::may_be_private`]);
 //! - `lombok.addNullAnnotations = CUSTOM:my.NonNull:my.Nullable` has Lombok write these annotations into the
-//!   methods it makes ([`Settings::writes`]).
+//!   methods it makes ([`Settings::writes`]);
+//! - `lombok.log.fieldName = LOG` names the field that `@Slf4j` and the like add, `log` without it
+//!   ([`Settings::may_name_a_logger`]).
 //!
 //! **No other key changes a file that never names Lombok,** but `lombok.fieldDefaults.defaultFinal`: it makes a
 //! field `final`, and so perhaps a constant, which changes no proof while overloads are chosen by the count of the
@@ -46,6 +48,8 @@ pub const MAX_CONFIG_BYTES: usize = 1 << 16;
 const PRIVATE_FIELDS: &str = "lombok.fielddefaults.defaultprivate";
 /// The key that names annotations.
 const NULL_ANNOTATIONS: &str = "lombok.addnullannotations";
+/// The key that names a logger's field.
+const LOGGER: &str = "lombok.log.fieldname";
 /// The key that ends the way up.
 const STOP: &str = "config.stopbubbling";
 
@@ -54,7 +58,7 @@ const STOP: &str = "config.stopbubbling";
 /// and [`crate::resolver::FileFacts::writes`] does not list. Sorted.
 ///
 /// Pinned by: `lombok_config::tests::should_know_each_key_once_when_the_list_is_searched`.
-const KEYS: [&str; 77] = [
+const KEYS: [&str; 76] = [
     "checkerframework",
     "lombok.accessors.capitalization",
     "lombok.accessors.chain",
@@ -99,7 +103,6 @@ const KEYS: [&str; 77] = [
     "lombok.log.custom.declaration",
     "lombok.log.custom.flagusage",
     "lombok.log.fieldisstatic",
-    "lombok.log.fieldname",
     "lombok.log.flagusage",
     "lombok.log.flogger.flagusage",
     "lombok.log.javautillogging.flagusage",
@@ -160,6 +163,9 @@ pub struct LombokConfig {
     private_fields: bool,
     /// The annotations it names, qualified.
     names: BTreeSet<Box<str>>,
+    /// The names it gives a logger's field, as written: one that Lombok 1.18.38 refuses counts too, since an earlier
+    /// version checked less.
+    loggers: BTreeSet<Box<str>>,
     /// No file above it counts.
     stops: bool,
 }
@@ -198,7 +204,7 @@ impl LombokConfig {
             }
             if line.starts_with('#') {
                 let line = line.to_ascii_lowercase();
-                found.unknown |= [PRIVATE_FIELDS, NULL_ANNOTATIONS]
+                found.unknown |= [PRIVATE_FIELDS, NULL_ANNOTATIONS, LOGGER]
                     .iter()
                     .any(|key| line.contains(key));
                 continue;
@@ -217,6 +223,7 @@ impl LombokConfig {
                     Some(None) => found.unknown = true,
                     None => {}
                 },
+                LOGGER => found.loggers.extend(value.map(Box::<str>::from)),
                 STOP => stops.push(
                     given == Given::Set
                         && value.is_some_and(|value| value.eq_ignore_ascii_case("true")),
@@ -283,6 +290,8 @@ pub struct Settings {
     private_below: BTreeSet<Box<str>>,
     /// The annotations that any of the files names.
     names: BTreeSet<Box<str>>,
+    /// The names that any of the files gives a logger's field.
+    loggers: BTreeSet<Box<str>>,
     /// Whether one may name any.
     any_name: bool,
 }
@@ -328,6 +337,7 @@ impl Settings {
         }
         self.any_name |= config.unknown;
         self.names.extend(config.names.iter().cloned());
+        self.loggers.extend(config.loggers.iter().cloned());
     }
 
     /// Whether Lombok may make the package-private instance fields of the file at `path` private.
@@ -348,7 +358,16 @@ impl Settings {
         self.names.iter().map(|name| &**name)
     }
 
-    /// Whether it may have any annotation of the view.
+    /// Whether Lombok may name the field of a logger `name`, in any file of the view.
+    ///
+    /// Pinned by: `lombok_config::tests::should_name_a_logger_as_any_config_does_when_asked`.
+    #[must_use]
+    pub fn may_name_a_logger(&self, name: &str) -> bool {
+        name == "log" || self.any_name || self.loggers.contains(name)
+    }
+
+    /// Whether one of the files is not known: Lombok's code may then have any annotation of the view, and anything else
+    /// that a setting can ask for.
     #[must_use]
     pub const fn may_write_any(&self) -> bool {
         self.any_name
@@ -378,11 +397,36 @@ mod tests {
     }
 
     #[test]
+    fn should_name_a_logger_as_any_config_does_when_asked() {
+        // given: values as written, one that Lombok 1.18.38 refuses among them, in two files and one above
+        let a = LombokConfig::read(b"lombok.log.fieldName = LOG\nLOMBOK.Log.FieldName =\tLOGGER ");
+        let b = LombokConfig::read(b"lombok.log.fieldName = my-log\nclear lombok.log.fieldName");
+        let above = [Some(b"lombok.log.fieldName = top".to_vec())];
+        let (in_a, in_b) = (rel("a/lombok.config"), rel("b/lombok.config"));
+        let comment = LombokConfig::read(b"# lombok.log.fieldName = LOG");
+        // when
+        let none = Settings::default();
+        let known = Settings::new([(&in_a, Some(&a)), (&in_b, Some(&b))], &above, false);
+        let unknown = Settings::new([(&in_a, Some(&comment))], &[], false);
+        let named = |settings: &Settings| {
+            ["log", "LOG", "LOGGER", "my-log", "top", "Log", ""]
+                .map(|name| settings.may_name_a_logger(name))
+        };
+        // then: `log` whatever is said, since a file may have no config above it
+        assert_eq!(
+            named(&none),
+            [true, false, false, false, false, false, false]
+        );
+        assert_eq!(named(&known), [true, true, true, true, true, false, false]);
+        assert_eq!(named(&unknown), [true; 7]);
+    }
+
+    #[test]
     fn should_know_each_key_once_when_the_list_is_searched() {
         // given
         let sorted = |list: &[&str]| list.windows(2).all(|w| w[0] < w[1]);
         // when
-        let acted_on = [PRIVATE_FIELDS, NULL_ANNOTATIONS, STOP];
+        let acted_on = [PRIVATE_FIELDS, NULL_ANNOTATIONS, LOGGER, STOP];
         let twice: Vec<&&str> = acted_on.iter().filter(|key| KEYS.contains(key)).collect();
         let upper: Vec<&&str> = KEYS
             .iter()

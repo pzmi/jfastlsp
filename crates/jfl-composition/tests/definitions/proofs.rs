@@ -9,6 +9,7 @@
 use jfl_application::QueryCache;
 
 use super::given::{World, assert_fresh, differential, fixtures, recording};
+use super::lent::view;
 use super::references::{assert_clean, differential as references_differential};
 use jfl_testkit::golden;
 
@@ -17,7 +18,7 @@ fn project() -> World {
 }
 
 /// Whether the definition at the last `name` of `line` in `path` is `exact`.
-fn proved(world: &mut World, path: &str, line: &str, name: &str) -> bool {
+pub(super) fn proved(world: &mut World, path: &str, line: &str, name: &str) -> bool {
     let text = world.text(path);
     let from = text.find(line).unwrap();
     let words = line.match_indices(name).filter(|(at, _)| {
@@ -165,9 +166,16 @@ const VIEWS: &[(&str, &str, [&str; 3], bool)] = &[
         false,
     ),
     (
-        "a member behind a type, in a class that Lombok may give a field",
+        "a member behind a type, in a class that Lombok gives a logger",
         "=== m/a/T.java\npackage a;\npublic class T { public static int f() { return 1; } }\n\
          === n/U.java\npackage n;\nimport a.T;\nimport lombok.extern.slf4j.Slf4j;\n@Slf4j\nclass U { int u() { return T.f(); } }\n",
+        ["n/U.java", "return T.f();", "f"],
+        true,
+    ),
+    (
+        "a member behind a type, in a class that Lombok may give any field",
+        "=== m/a/T.java\npackage a;\npublic class T { public static int f() { return 1; } }\n\
+         === n/U.java\npackage n;\nimport a.T;\nimport lombok.Builder;\n@Builder\nclass U { int u() { return T.f(); } }\n",
         ["n/U.java", "return T.f();", "f"],
         false,
     ),
@@ -332,18 +340,9 @@ const VIEWS: &[(&str, &str, [&str; 3], bool)] = &[
 
 #[test]
 fn should_prove_only_what_one_declaration_of_the_view_can_be_when_no_compilation_shows_it() {
-    // given
-    let views = VIEWS.iter().map(|&(shows, text, asked, proves)| {
-        let files = text.split("=== ").filter(|part| !part.is_empty());
-        let files = files.map(|part| {
-            let (path, body) = part.split_once('\n').unwrap();
-            (path.to_owned(), body.as_bytes().to_vec())
-        });
-        let mut files: Vec<_> = files.collect();
-        files.sort();
-        (shows, World::new(files), asked, proves)
-    });
-    for (shows, mut world, [path, line, name], proves) in views {
+    for &(shows, text, [path, line, name], proves) in VIEWS {
+        // given
+        let mut world = view(text);
         // when
         let proved = proved(&mut world, path, line, name);
         // then

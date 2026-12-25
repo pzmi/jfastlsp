@@ -388,7 +388,7 @@ impl<'a, 'l, 's> Search<'a, 'l, 's> {
         }
         // Until shown: a type above itself is proved nothing.
         self.quiet.insert(hit, false);
-        let quiet = !self.resolver.generated(hit.file)
+        let quiet = !self.resolver.may_add(hit, DeclKind::Method, self.name)
             && self
                 .resolver
                 .decl(hit)
