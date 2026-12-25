@@ -5716,18 +5716,23 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Where it goes** (callgrind, a build of IDX-66's before its last step): the table of declared names 21.3 million, what `facts` asks about each file about 7.9, the query itself 3.9, parents and children 2.0.
 - **Three parts, each a commit of its own; no answer changes:**
   - **A.** `Answer::settings` took the file name of every path of the generation to find each `lombok.config`. A file's summary tells most of them apart. A profile of main showed 0.585 million instructions there, 0.547 of them to cut the name out of its path: what IDX-68 had added. They are 0.015 now, and `name_tables` goes from 36.75 to 36.12 million, 6.2 % over the baseline; the other seven operations move by less than 0.03 %.
-  - **B.** `generator` asks a declaration's annotations by their list and again by their sites, in every file, and all the names it asks about are among the distinct strings that `makes_proxies` walks. One walk of these for all words; `generator` looks further only where one is in a processor's package or is the first segment of one.
+  - **B.** What a file that uses a processor is asked. A profile of the lombok corpus: `facts` was 310 of the 410 million instructions, and the most of it was not PROJ-06's `added_members` but `passes_on`, older than it: for every annotation it cut the last segment out of every import (460,000 times, 95 million before anything was compared).
+    - Now it does so only where an import, the file's package or the annotation's own name is of a package that passes one on. Three smaller ones of the kind: the set of what Lombok writes is given its first list once, the names that an on-demand import of Lombok's leaves open are gathered only where there is one, and an annotation
+      that puts nothing is not looked up in the declarations' heads. For every file: the sites are searched for an annotation only when the package is a processor's.
+    - `name_tables` on lombok goes from 409.7 to 256.7 million (-37 %), on small from 36.21 to 36.03. The other seven operations move by less than 0.05 %.
+    - **Tried and taken out:** one walk of a file's distinct strings to tell whether `generator` has anything to find. On small it took 36.21 to 41.16 million: there are three times as many strings as names that `generator` asks about.
   - **C.** A new name is hashed to be looked up, again to be put in, and again each time the map grows; and it is stored twice. Two forms, both measured: **C1** makes room in the map for every declaration beforehand; **C2** is a map of slots (`hashbrown`'s table, without its default hasher) with each hash beside its slot and
     the text read from the name table. **Open:** which of the two. IDX-37 replaces the same map, so it waits until that card's time is known; C2 only if it is clearly better in instructions and in memory.
-- **Not done:** what `facts` finds kept in the stored summary. It would save less than B leaves it, change the store's format, and make every change of the processor table read all sources again.
+- **Not done:** what `facts` finds kept in the stored summary. It would change the store's format, and make every change of the processor table read all sources again.
 - **Reuse considered:** `hashbrown`, the map std itself uses, in `Cargo.lock` already for the tools; std's keyed hasher stays, since names come from untrusted sources.
 - **Accept:**
   - [x] A: a profile of main before, and `name_tables` before and after; a config without a summary still counts as one that may say anything, and no other file does:
     `tests/view_service.rs::should_count_only_a_config_as_one_when_files_have_no_summary`, which passes on the code before too; eight planted faults, each caught
-  - [ ] B: the old and the new `generator` agree on generated summaries and on every file of small, medium and lombok; the share of files that it looks further into
+  - [x] B: every fact of every Java file of small, medium, lombok and large the same with the old code and the new (52,258 files, with a program that is not kept); each figure of `just precision small` and `just precision lombok` the same; which types pass an annotation on, by each way to write it:
+    `processors::tests::should_say_which_types_pass_an_annotation_on_when_it_is_written_in_any_way`; fourteen planted faults, each caught
   - [ ] C: instructions and memory of both forms beside main's; an updated snapshot answers as a fresh one; the dependency's reason in the commit, and `deny.toml` with it
-  - [ ] each (A: done): `open`, `definition`, `hover`, `references` and `symbols` not slower; `just precision small` and `just bench-complete small` unchanged
-  - [ ] (A: done, on small) runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+  - [ ] each (A and B: done): `open`, `definition`, `hover`, `references` and `symbols` not slower; `just precision small` and `just bench-complete small` unchanged
+  - [ ] (A: done, on small; B: on small and lombok) runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** speed of the first query after a change; no answer.
 
 #### IDX-66: Groovy's library puts an interface on an object, asked by any language

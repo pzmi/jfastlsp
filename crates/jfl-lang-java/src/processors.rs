@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use jfl_application::other_names::{is_proxy_word, makes_a_proxy};
 use jfl_application::resolver::{Added, AddedMembers, AddedTo, FileFacts, Generator, Unwritten};
 use jfl_domain::{
-    ByteOffset, DeclId, DeclKind, FileSummary, RefShape, ReferenceSite, last_segment,
+    ByteOffset, DeclId, DeclKind, FileSummary, Import, RefShape, ReferenceSite, last_segment,
 };
 
 /// The packages of the annotation processors jfl knows (IDX-11, IDX-52): a file that imports from
@@ -501,6 +501,7 @@ pub(crate) fn generator(summary: &FileSummary) -> Generator {
     let own = summary
         .package()
         .map(processor)
+        .filter(|uses| *uses != Generator::None)
         .filter(|_| sites.iter().any(|s| s.shape == RefShape::Annotation));
     // One written plain names no package: a qualifier's last segment, a plain name, stands before the others.
     let elsewhere = (1_usize..)
@@ -542,7 +543,10 @@ fn unwritten(summary: &FileSummary) -> (Unwritten, Added, Vec<&'static [&'static
     let mut add = |feature: &str| {
         let known = known(feature);
         adds = adds.max(known.map_or(Added::Any, |(_, _, adds, _)| *adds));
-        writes.insert(ANY_FEATURE);
+        // The first of all, so it is there when any is.
+        if writes.is_empty() {
+            writes.insert(ANY_FEATURE);
+        }
         writes.extend(
             known
                 .map(|(.., names)| *names)
@@ -647,6 +651,8 @@ pub(crate) const PASS_ON_NONE: [&str; 5] = [
 
 /// The types `summary` declares with an annotation on or in them that a type below may have too, being of a processor
 /// that is not in [`PASS_ON_NONE`].
+///
+/// Pinned by: `processors::tests::should_say_which_types_pass_an_annotation_on_when_it_is_written_in_any_way`.
 fn passes_on(summary: &FileSummary) -> Vec<DeclId> {
     let listed = |name: &str| {
         let harmless = |package: &str| {
@@ -655,11 +661,17 @@ fn passes_on(summary: &FileSummary) -> Vec<DeclId> {
         };
         processor(name) != Generator::None && !PASS_ON_NONE.iter().any(|p| harmless(p))
     };
+    // [`may_be_of`] goes by the annotation's name, an import's or the file's package's. With none of a listed package it says
+    // no, and most files are spared a look at every import for every annotation.
+    let imports = summary.imports().iter().map(|i| summary.str(i.name));
+    let named = imports.chain(summary.package()).any(listed);
     let mut places: Vec<ByteOffset> = Vec::new();
     for (at, site) in summary.references().iter().enumerate() {
-        if site.shape == RefShape::Annotation
-            && may_be_of(summary, &written(summary, at, site), listed)
-        {
+        if site.shape != RefShape::Annotation {
+            continue;
+        }
+        let name = written(summary, at, site);
+        if (named || listed(&name)) && may_be_of(summary, &name, listed) {
             places.push(site.range.start());
         }
     }
@@ -760,17 +772,19 @@ impl<'s> LombokNames<'s> {
     fn of(summary: &'s FileSummary) -> Self {
         let mut single = BTreeMap::new();
         let mut others = BTreeSet::new();
-        let mut on_demand = false;
-        for import in summary.imports() {
+        let several = |import: &Import| import.on_demand || import.module;
+        // `import static lombok.AccessLevel.*` names no annotation.
+        let on_demand = summary.imports().iter().any(|import| {
             let name = summary.str(import.name);
-            if import.on_demand || import.module {
-                // `import static lombok.AccessLevel.*` names no annotation.
-                on_demand |= of_lombok(name) && name != "lombok.AccessLevel";
-            } else if of_lombok(name) {
+            several(import) && of_lombok(name) && name != "lombok.AccessLevel"
+        });
+        for import in summary.imports().iter().filter(|import| !several(import)) {
+            let name = summary.str(import.name);
+            if of_lombok(name) {
                 let puts = feature_of(name);
                 let most = single.entry(last_segment(name)).or_insert(puts);
                 *most = puts.max(*most);
-            } else {
+            } else if on_demand {
                 others.insert(last_segment(name));
             }
         }
@@ -862,8 +876,12 @@ fn added_members(summary: &FileSummary) -> AddedMembers {
         if !of_lombok(&name) && apart(summary, at, site).is_some_and(|name| of_lombok(&name)) {
             return AddedMembers::Unknown;
         }
-        match (names.puts(&name), head_around(&heads, site.range.start())) {
-            (Some(Puts::Nothing), _) | (Some(Puts::NothingInCode), None) => {}
+        let puts = names.puts(&name);
+        if puts == Some(Puts::Nothing) {
+            continue;
+        }
+        match (puts, head_around(&heads, site.range.start())) {
+            (Some(Puts::NothingInCode), None) => {}
             (None | Some(Puts::Calls), _) | (Some(_), None) => return AddedMembers::Unknown,
             (Some(puts), Some(decl)) => give(decl, puts),
         }
@@ -1267,7 +1285,7 @@ mod tests {
     /// A declaration of [`typed`]: its kind, its parent's index, its name, its header, its annotations.
     type Declared<'a> = (DeclKind, Option<u32>, &'a str, &'a str, &'a [&'a str]);
 
-    /// A summary of `package` with `imports` (`p.*`: on demand) and `declarations`, each with its annotations' sites in
+    /// A summary of `package` with `imports` (`p.*`: on demand; `module m`) and `declarations`, each with its annotations' sites in
     /// its head, and the annotations `loose` on none of them. A name with a space is written in parts.
     fn typed(
         package: Option<&str>,
@@ -1302,6 +1320,10 @@ mod tests {
             builder.package(package).unwrap();
         }
         for import in imports {
+            if let Some(module) = import.strip_prefix("module ") {
+                builder.module_import(module, range(0, 1)).unwrap();
+                continue;
+            }
             let on_demand = import.strip_suffix(".*");
             let name = on_demand.unwrap_or(import);
             builder
@@ -1557,7 +1579,7 @@ mod tests {
     fn should_not_know_a_file_when_a_use_of_lombok_cannot_be_placed() {
         // given: annotations on no declaration of the summary, by what the file imports; and whether it stays known
         let class = class_with(&[]);
-        let cases: [(&[&str], &str, bool); 15] = [
+        let cases: [(&[&str], &str, bool); 17] = [
             (&["lombok.NonNull"], "NonNull", true),
             (&["lombok.Cleanup"], "Cleanup", true),
             (&["lombok.NonNull"], "Test", true),
@@ -1574,6 +1596,8 @@ mod tests {
             (&["lombok.*"], "org.junit.Test", true),
             (&["lombok.*", "org.junit.Test"], "Test", true),
             (&["lombok.AccessLevel.*"], "Test", true),
+            (&["lombok.NonNull", "java.util.*"], "Test", true),
+            (&["module lombok"], "Test", false),
         ];
         for (imports, written, stays) in cases {
             // when
@@ -1721,6 +1745,47 @@ mod tests {
             ]
         );
         assert!(facts(&files[0]).unwritten.no_arguments);
+    }
+
+    #[test]
+    fn should_say_which_types_pass_an_annotation_on_when_it_is_written_in_any_way() {
+        // given: an annotation on a class by a single import, an on-demand one, the file's package, qualified and in
+        // parts; and one of another package, one that is imported from another, and one whose package passes none on
+        let on_a = |package, imports: &[&str], name: &str| {
+            typed(
+                package,
+                imports,
+                &[(DeclKind::Class, None, "A", "", &[name])],
+                &[],
+            )
+        };
+        let files = [
+            (on_a(None, &["org.mapstruct.Mapper"], "Mapper"), true),
+            (on_a(None, &["org.mapstruct.*"], "Mapper"), true),
+            (on_a(Some("org.mapstruct"), &[], "Mapper"), true),
+            (on_a(None, &[], "org.mapstruct.Mapper"), true),
+            (on_a(None, &["lombok.*"], "org.mapstruct.Mapper"), true),
+            (on_a(None, &[], "org .mapstruct.Mapper"), true),
+            // more segments than are read in parts
+            (on_a(None, &[], "org.mapstruct.a.b.c.d.e.Mapper"), true),
+            (on_a(None, &["org.mapstruct.Mapper"], "Test"), false),
+            (
+                on_a(None, &["org.mapstruct.*", "q.Mapper"], "Mapper"),
+                false,
+            ),
+            (on_a(None, &["lombok.Getter"], "Getter"), false),
+            (
+                on_a(None, &["lombok.*"], "jakarta.persistence.Entity"),
+                false,
+            ),
+        ];
+        // when
+        let seen = files.each_ref().map(|(file, _)| facts(file).passes_on);
+        // then
+        let expected = files
+            .each_ref()
+            .map(|(_, passes)| if *passes { vec![DeclId(0)] } else { vec![] });
+        assert_eq!(seen, expected);
     }
 
     #[test]
