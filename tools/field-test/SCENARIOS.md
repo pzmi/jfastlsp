@@ -140,7 +140,8 @@ count a Gradle daemon. `null` means no right answer within 15 minutes.
 ## 4. On a Mac (optional)
 
 A Mac's disk takes `Foo.java` and `foo.java` for one file, and keeps an accented letter in either of two
-spellings. jfl has never been checked for either on one (tasks IDX-43 and IDX-46). One subagent, about ten minutes, in one
+spellings. The first round saw jfl leave out a file with an accented name (task IDX-46, step 5 below); neither has been
+checked on a Mac since (tasks IDX-43 and IDX-46). One subagent, about ten minutes, in one
 new worktree made as the rules above say; all the files below go in it, in a new directory `jflmac/`, and
 leave with it. **Do not run `git config` to set anything**: every worktree shares that file.
 

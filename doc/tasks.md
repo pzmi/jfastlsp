@@ -2023,6 +2023,7 @@ target repository is private, only aggregated reports under `doc/eval/` are comm
   four threads whatever the machine has, so more cores do not shorten its rows.
 - A draft ADR (Proposed) records the decision and supersedes what is left of ADR 0009's order (product lanes after DEC-02).
   Work after M1 does not wait for it: ADR 0042 orders that.
+- **Waits for the second field round, which has not been run; later lanes wait for neither** (the owner, 2026-12-25; `doc/eval/m1.md`, "Evidence so far").
 - **Accept:**
   - [ ] memo and draft ADR committed; every number traces to a committed report, aggregates only
   - [ ] (owner) go, go with changes (a rescope), or stop, and the §1.7 targets confirmed; the ADR's status says so and `doc/tasks.md` reflects it
@@ -4920,7 +4921,8 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   its ignore rules and its index see (`compat/precompose_utf8.c`). jfl compares the bytes the disk gives. So with
   `*.java` and a composed `!É.java`, and the file on disk decomposed, Git shows the file and jfl leaves it out under
   `complete=true`. And a file decomposed on disk and composed in the index is in the view under both names.
-  Found by reading, on no Mac: whether it happens, and how, is the first thing to check.
+  Found by reading, then seen on a Mac in the first field test (2026-12-23), on the kit's own made-up files: a file whose
+  name is decomposed was in Git's list and missing from jfl's until it was added with `git add -f`.
 - **Step 1, on a Mac:** section 4 of `tools/field-test/SCENARIOS.md`, its part 5, which makes a file in each form under
   such rules and compares jfl with `git ls-files`, before and after `git add`. Then the same with
   `git -c core.precomposeUnicode=false ls-files -co --exclude-standard`, which says what an unset one means.
@@ -6667,7 +6669,8 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
 - **Decided by the owner, 2026-12-23** (`doc/eval/m1.md`, "For the checkpoint", 1 to 5): ADR 0041 accepted; `complete` covers the
   view's files (ADR 0043, built by IDX-52); BENCH-05's cases move to SEM-07; E0 comes after M1 (EVAL-04) and DEC-02 is a
   one-page memo after the field test; the reference machine is the owner's Mac, idle, and the cold rows do not hold M1.
-  **M1 has not passed:** the first field test (2026-12-23) found blocking faults, and a second, short round follows.
+  **M1 has not passed:** the first field test (2026-12-23) found blocking faults, and the second, short round has not been run.
+- **Work goes on without the second round** (the owner, 2026-12-25): this card and decision 7 stay open on it, and no task that names this card waits for it (`doc/eval/m1.md`, "Evidence so far").
 - **Remains, in `doc/eval/m1.md`, "For the checkpoint":** the owner's decisions 6 and 7 and runs. For the orchestrator: the ⛳ review, and
   recording creep's first values (BENCH-07).
 - **Reuse considered:** the goldens of IDX-10, the oracle of IDX-11 and the transcript client of LSP-01,
