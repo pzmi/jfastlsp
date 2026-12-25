@@ -138,6 +138,7 @@ CLI carrier), **SEM-07** (M4),
 | IDX-51 | Many hits on one long line of non-ASCII text (after M1; IDX-34's review) | IDX-34 | standard | S |  | any |
 | IDX-56 | Views are indexed while questions keep coming, the one asked about first (the first field test, 2026-12-23) | LSP-06 | deep | S |  | any |
 | IDX-60 | Files another process only reads send the watch no event (BENCH-09) | DEP-07 | standard | S |  | any |
+| IDX-63 | What ignore files hide does not depend on which thread reads them (IDX-41; a race in its test) | IDX-41 | deep | S |  | any |
 | IDX-52 | Generated code is said beside the answer, and withholds `complete` only where it may use the target (ADR 0043) | IDX-34, LSP-06 | deep | M |  | any |
 | IDX-53 | A method a type below lends to another supertype (IDX-52's review) | IDX-11, LSP-03 | deep | M |  | any |
 | IDX-55 | The same, lent by a class of another JVM language: every file that names the type counts (IDX-53) | IDX-34, IDX-53 | deep | S |  | any |
@@ -5172,6 +5173,27 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [x] the watch contract suite, the mount tests, the views driver and the change fuzzer (40 seeds): nothing wrong
   - [x] the thread's wakes and instructions, above; of the first table only its last row was counted without opens
 - **Impact:** the daemon's CPU while agents search and build beside it. No protocol change, no model change.
+
+#### IDX-63: What ignore files hide does not depend on which thread reads them
+- **Depends on:** IDX-41. **Model:** deep. **Size:** S. **Parallel with:** any that leaves the fs adapter's walk alone.
+- **Cites:** plan §4.2, §11; IDX-41.
+- **Why:** `should_hide_nothing_below_when_nested_gitignores_are_together_more_than_is_held_at_once` failed 45 of 1,000 runs with the default threads, and none of 1,000 with one. **The product was wrong, not the test alone: one tree could give two listings.** A walk holds the rules of at most
+  512 KiB of ignore files, and that counted whatever any thread held: the directory it had just left, and directories beside. With more than that held at once, a file with room in one walk had none in the next. Then nothing was hidden below it:
+  files Git ignores were listed and indexed, and the daemon warned (`ignore_rules_unknown`), or not. Never a file too few, so no wrong `complete`. The longest ignore file of the bench corpus is 2.2 KiB, so no real tree is known to come near.
+- **What:** a directory's own rules and those above it have to fit, which the tree alone decides. A thread lets go of its last directory's rules before it reads the next one's. If rules that have to fit find no room all the same, because other
+  threads hold theirs, the listing is made again by one thread, which never holds more than one directory's and those above. The bound on memory stays 512 KiB.
+- **What changes for a tree over the bound,** by the old test's own: `d`, `d/d`, `d/d/d` and `d/d/d/d`, each with a `.gitignore` of 200 KiB. The first two make 400 KiB. The third would make 600, so it does not fit and nothing is hidden below it, as before.
+  **The fourth does not fit now either, and `d/d/d/d/X.java` is listed:** the 400 KiB above still count, since a directory beside `d/d/d` may need them. Before, they were let go when nothing happened to need them any more, and then the fourth fitted.
+  One ignored file more, never one less, and the tree alone says which.
+- **The second listing** is made at most once, by one thread, which holds only what has to fit and so cannot ask for a third. A listing has never had a deadline or been cancelled: it is one job on the blocking pool that runs to its end, and so does this
+  one, inside the same job. It costs a whole listing by one thread on top of the first: a copy of medium with 200 KiB of comments added to the ignore file of each of
+  its 22 `spring-` modules takes 112 and 123 ms on 4 threads, walked twice every time, and 35 and 42 ms without them, never walked twice (medians of 40, two runs, warm, 4 vCPU, another lane at work). Only a tree with more than 512 KiB of ignore files can pay it, since less can never be too much together; the corpus's repositories pay one relaxed load.
+- **Reuse considered:** `list_on`'s device hook as the seam that holds two threads in place; no new dependency.
+- **Accept:**
+  - [x] the cause, with the rules of a directory above held as by a thread still in it: `rules::tests::should_decide_the_same_when_another_thread_is_still_in_a_directory_above`
+  - [x] two directories side by side, by one thread and with both held at once: `tests/ignores.rs::should_apply_the_rules_of_two_directories_when_one_thread_goes_from_one_to_the_other`, `…::should_apply_the_rules_of_two_directories_when_threads_hold_both_at_once`
+  - [x] each of the three red on the old code every time; the old test, with the list above and a short fifth file that still fits, green 1,000 times, and red without the bound
+- **Impact:** none on a tree whose ignore files are of any usual size; a second walk for one past the bound.
 
 #### IDX-51: Many hits on one long line of non-ASCII text
 - **Depends on:** IDX-34 (after M1). **Model:** standard. **Size:** S. **Parallel with:** any that leaves the references query alone.

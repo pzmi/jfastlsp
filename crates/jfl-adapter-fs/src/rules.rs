@@ -12,14 +12,17 @@
 //!
 //! A rule file is untrusted input (plan §11): at most [`MAX_BYTES`] of a regular file, opened
 //! without blocking, a `.gitignore` never through a link, and no more than [`MAX_HELD`] of all of them
-//! at a time. One Git would read and this does not (too long, one too many, a read that failed, a
-//! `!` line no glob is known for) could show what the files above it hide, so below it
-//! nothing those say counts: the listing holds more, never less, and says how many there were
+//! at a time. Which files are too many follows from the tree alone: a directory's own and those above it
+//! have to fit. Threads may hold others besides, in an order that differs from walk to walk; when that is
+//! too much, the walk says so ([`Rules::crowded`]) and is made again by one thread, which never does.
+//! One Git would read and this does not (too long, one too many, a read that failed, a `!` line no glob
+//! is known for) could show what the files above it hide, so below it nothing those say counts: the listing holds more, never less, and says how many there were
 //! ([`Listing::unknown_ignores`](jfl_application::Listing::unknown_ignores)).
 //!
 //! Each rule file is read once per walk; one that changes meanwhile raises an event the watch hears.
 //!
-//! Pinned by: `tests/ignores.rs`, against the installed Git.
+//! Pinned by: `tests/ignores.rs`, against the installed Git; that threads change nothing, by
+//! `rules::tests::should_decide_the_same_when_another_thread_is_still_in_a_directory_above`.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -29,7 +32,7 @@ use std::io::Read as _;
 use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use ignore::Match;
@@ -43,8 +46,9 @@ use crate::pattern::{self, Line};
 /// The longest file read here, `.git` and `commondir` included.
 const MAX_BYTES: u64 = 256 * 1024;
 
-/// The most bytes of ignore files whose rules one walk holds at a time. A matcher takes some 500
-/// times its file's length, so many files, each short enough, could take the daemon's memory.
+/// The most bytes of ignore files whose rules one walk holds at a time, and so the most that a directory
+/// and those above it may have. A matcher takes some 500 times its file's length, so many files, each
+/// short enough, could take the daemon's memory.
 const MAX_HELD: u64 = 2 * MAX_BYTES;
 
 /// The rules of one worktree, for one walk by `ignore`'s parallel walker.
@@ -72,6 +76,8 @@ pub(crate) struct Rules {
     held: Arc<AtomicU64>,
     /// How many files have rules that are not known.
     unknown: AtomicU64,
+    /// Whether rules of other directories left no room for some that had to fit.
+    crowded: AtomicBool,
 }
 
 /// The patterns that decide for a directory's entries, and those that decide when these do not match.
@@ -79,6 +85,9 @@ pub(crate) struct Rules {
 struct Layer {
     patterns: Gitignore,
     outer: Option<Arc<Layer>>,
+    /// The bytes of the files from here up whose rules were read, those above an unknown one included:
+    /// a directory beside it may still need them.
+    above: u64,
     _held: Option<Held>,
 }
 
@@ -130,29 +139,31 @@ enum Found {
 
 impl Rules {
     pub(crate) fn new(root: &Path, case: NameCase) -> Self {
-        let held = Arc::default();
-        let unknown = AtomicU64::new(0);
         let exclude = common_dir(root).map(|dir| read(&dir.join("info/exclude"), OFlags::empty()));
         let found = match exclude {
             Some(read) => found(read),
             None => Found::Nothing,
         };
-        // Nothing decides after these, so unknown ones hide nothing.
-        let outermost = Layer::of((root, case), found, None, &held, &unknown);
-        Self {
+        let mut rules = Self {
             case,
-            outermost,
+            outermost: Layer::unknown(0),
             root: OnceLock::new(),
             queued: Mutex::default(),
             queued_count: AtomicUsize::new(0),
-            held,
-            unknown,
-        }
+            held: Arc::default(),
+            unknown: AtomicU64::new(0),
+            crowded: AtomicBool::new(false),
+        };
+        // Nothing decides after these, so unknown ones hide nothing.
+        rules.outermost = rules.layer(root, found, None);
+        rules
     }
 
     /// Reads the rules of `dir`, the root or a directory [`Rules::queue`] was told of, and makes it the
     /// one this thread is in.
     pub(crate) fn enter(&self, dir: &Path) -> IgnoreFile {
+        // This thread is done with the directory it was in, whose rules may take the room of these.
+        CURRENT.with(RefCell::take);
         let file = dir.join(".gitignore");
         // Most directories have none, and an open that finds nothing costs several times this stat. The
         // open refuses a link all the same: one can take the file's place in between.
@@ -170,13 +181,7 @@ impl Rules {
             }
         };
         let outer = self.outer(dir);
-        let layer = Layer::of(
-            (dir, self.case),
-            found,
-            Some(outer),
-            &self.held,
-            &self.unknown,
-        );
+        let layer = self.layer(dir, found, Some(outer));
         // Set once, by the root.
         self.root.get_or_init(|| Arc::clone(&layer));
         let dir = dir.as_os_str().as_bytes();
@@ -208,7 +213,7 @@ impl Rules {
     /// Notes that the walk will enter `dir`, which is in the directory this thread is in.
     pub(crate) fn queue(&self, dir: &Path) {
         let around = self.around(dir, Arc::clone);
-        let around = around.unwrap_or_else(Layer::unknown);
+        let around = around.unwrap_or_else(|| Layer::unknown(0));
         if !self
             .root
             .get()
@@ -237,6 +242,15 @@ impl Rules {
         self.unknown.load(Ordering::Relaxed)
     }
 
+    /// Whether rules that had to fit found no room, since other threads held theirs: another walk may give
+    /// another listing. Never so when one thread walks. It takes the directory queued last, so what is still
+    /// queued was found in the same directory or in one above it, and nothing else is held.
+    ///
+    /// Pinned by: `tests/ignores.rs::should_apply_the_rules_of_two_directories_when_threads_hold_both_at_once`.
+    pub(crate) fn crowded(&self) -> bool {
+        self.crowded.load(Ordering::Relaxed)
+    }
+
     /// `ask` about what decides for `path`; `None` when this thread is not in its directory.
     fn around<T>(&self, path: &Path, ask: impl FnOnce(&Arc<Layer>) -> T) -> Option<T> {
         CURRENT.with_borrow(|at| {
@@ -249,59 +263,65 @@ impl Rules {
         })
     }
 
+    /// What decides in `dir`, whose rule file gave `found`, inside what `outer` decides.
+    fn layer(&self, dir: &Path, found: Found, outer: Option<Arc<Layer>>) -> Arc<Layer> {
+        let above = outer.as_ref().map_or(0, |outer| outer.above);
+        let known = match found {
+            Found::Nothing => Some((Gitignore::empty(), None)),
+            Found::Text(bytes) => self
+                .hold(above, bytes.len())
+                .and_then(|held| Some((patterns(dir, &bytes, self.case)?, Some(held)))),
+            Found::Unknown => None,
+        };
+        let Some((patterns, held)) = known else {
+            self.unknown.fetch_add(1, Ordering::Relaxed);
+            return Layer::unknown(above);
+        };
+        match outer {
+            Some(outer) if patterns.is_empty() => outer,
+            outer => Arc::new(Layer {
+                patterns,
+                outer,
+                above: above.saturating_add(held.as_ref().map_or(0, |held| held.bytes)),
+                _held: held,
+            }),
+        }
+    }
+
+    /// `bytes` more held, unless that and the `above` bytes of the files above are past [`MAX_HELD`], or all
+    /// that is held is.
+    fn hold(&self, above: u64, bytes: usize) -> Option<Held> {
+        let bytes = u64::try_from(bytes).ok()?;
+        if above.saturating_add(bytes) > MAX_HELD {
+            return None;
+        }
+        let before = self.held.fetch_add(bytes, Ordering::Relaxed);
+        let held = Held {
+            all: Arc::clone(&self.held),
+            bytes,
+        };
+        if before.saturating_add(bytes) > MAX_HELD {
+            self.crowded.store(true, Ordering::Relaxed);
+            return None;
+        }
+        Some(held)
+    }
+
     fn queued(&self) -> MutexGuard<'_, HashMap<OsString, Arc<Layer>>> {
         self.queued.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
 impl Layer {
-    /// What decides in a directory, whose rule file gave `found`, inside what `outer` decides.
-    fn of(
-        (dir, case): (&Path, NameCase),
-        found: Found,
-        outer: Option<Arc<Self>>,
-        held: &Arc<AtomicU64>,
-        unknown: &AtomicU64,
-    ) -> Arc<Self> {
-        let known = match found {
-            Found::Nothing => Some((Gitignore::empty(), None)),
-            Found::Text(bytes) => hold(held, bytes.len())
-                .and_then(|held| Some((patterns(dir, &bytes, case)?, Some(held)))),
-            Found::Unknown => None,
-        };
-        let Some((patterns, held)) = known else {
-            unknown.fetch_add(1, Ordering::Relaxed);
-            return Self::unknown();
-        };
-        match outer {
-            Some(outer) if patterns.is_empty() => outer,
-            outer => Arc::new(Self {
-                patterns,
-                outer,
-                _held: held,
-            }),
-        }
-    }
-
-    /// Hides nothing, whatever the files above say.
-    fn unknown() -> Arc<Self> {
+    /// Hides nothing, whatever the files above say; `above` is as [`Layer::above`].
+    fn unknown(above: u64) -> Arc<Self> {
         Arc::new(Self {
             patterns: Gitignore::empty(),
             outer: None,
+            above,
             _held: None,
         })
     }
-}
-
-/// `bytes` more of `all`, unless that is past [`MAX_HELD`].
-fn hold(all: &Arc<AtomicU64>, bytes: usize) -> Option<Held> {
-    let bytes = u64::try_from(bytes).ok()?;
-    let before = all.fetch_add(bytes, Ordering::Relaxed);
-    let held = Held {
-        all: Arc::clone(all),
-        bytes,
-    };
-    (before.saturating_add(bytes) <= MAX_HELD).then_some(held)
 }
 
 /// The patterns of a rule file's `bytes`, relative to `dir`; `None` when one that could show a file
@@ -376,4 +396,58 @@ fn pointer(file: &Path) -> Option<String> {
     };
     let text = std::str::from_utf8(&bytes).ok()?;
     text.lines().next().map(str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use jfl_testkit::fixtures::ScratchDir;
+
+    use super::*;
+
+    /// Goes from the directory this thread is in down through `dirs`, each found in the one before, and
+    /// says of each whether its `X.java` is hidden.
+    fn down(rules: &Rules, dirs: &[PathBuf]) -> Vec<bool> {
+        dirs.iter()
+            .map(|dir| {
+                rules.queue(dir);
+                rules.enter(dir);
+                rules.ignore(&dir.join("X.java"), false)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn should_decide_the_same_when_another_thread_is_still_in_a_directory_above() {
+        // given: four directories, each in the one before, with rules of which two fit
+        // Under `/tmp`: the crate holds no env grant to read `TMPDIR`.
+        let scratch = ScratchDir::new(Path::new("/tmp"), "jfl-rules").unwrap();
+        let root = scratch.path();
+        let dirs: Vec<PathBuf> = ["d", "d/d", "d/d/d", "d/d/d/d"]
+            .map(|dir| root.join(dir))
+            .to_vec();
+        let mut text = b"X.java\n".to_vec();
+        text.resize(200 * 1024, b'#');
+        for dir in &dirs {
+            fs::create_dir(dir).unwrap();
+            fs::write(dir.join(".gitignore"), &text).unwrap();
+        }
+
+        // when: one walk goes all the way; in the other a thread stays in the second directory, which means that
+        // its rules are held, while the third and the fourth are read
+        let one = Rules::new(root, NameCase::Exact);
+        one.enter(root);
+        let by_one = down(&one, &dirs);
+        let two = Rules::new(root, NameCase::Exact);
+        two.enter(root);
+        let mut by_two = down(&two, &dirs[..2]);
+        let still_there = two.around(&dirs[2], Arc::clone);
+        by_two.extend(down(&two, &dirs[2..]));
+
+        // then
+        assert_eq!(by_two, by_one);
+        assert_eq!(by_one, [true, true, false, false]);
+        assert!(still_there.is_some());
+        assert_eq!((one.unknown(), two.unknown()), (2, 2));
+        assert_eq!((one.crowded(), two.crowded()), (false, false));
+    }
 }

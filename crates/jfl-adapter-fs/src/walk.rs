@@ -74,21 +74,28 @@ pub fn list_on(
     config: &FsConfig,
     device: fn(&Path) -> Option<u64>,
 ) -> Listing {
-    let mut listing = walk(root, mode, case, config, device);
+    let (mut listing, crowded) = walk(root, mode, case, config, config.walk_threads, device);
+    if crowded {
+        // What the threads held together decided some of it. One thread's listing follows from the tree, so it
+        // is made once more and no more.
+        (listing, _) = walk(root, mode, case, config, 1, device);
+    }
     #[cfg(target_os = "linux")]
     mounted_files(root, device(root), &mut listing);
     listing.sort();
     listing
 }
 
-/// The walk itself: what `ignore`'s walker comes by.
+/// The walk itself, by `threads`: what `ignore`'s walker comes by, and whether they left each other no room
+/// for the ignore rules ([`Rules::crowded`]).
 fn walk(
     root: &Path,
     mode: ListMode,
     case: NameCase,
     config: &FsConfig,
+    threads: usize,
     device: fn(&Path) -> Option<u64>,
-) -> Listing {
+) -> (Listing, bool) {
     let rules = Arc::new(Rules::new(root, case));
     let skipped: Arc<Mutex<Vec<Skipped>>> = Arc::default();
     let crossed: Arc<Mutex<Vec<Option<RelPath>>>> = Arc::default();
@@ -100,7 +107,7 @@ fn walk(
     builder
         .standard_filters(false)
         .follow_links(false)
-        .threads(config.walk_threads);
+        .threads(threads);
     let filter_root = root.to_path_buf();
     let filter_skipped = Arc::clone(&skipped);
     let filter_crossed = Arc::clone(&crossed);
@@ -147,7 +154,7 @@ fn walk(
             why: UnlistedReason::OtherFilesystem,
         });
     }
-    listing
+    (listing, rules.crowded())
 }
 
 /// Records every mount point below `root` that is no directory: in [`Listing::mounted`] on the root's

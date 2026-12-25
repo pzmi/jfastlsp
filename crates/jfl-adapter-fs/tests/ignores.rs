@@ -4,7 +4,10 @@
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::Path;
+use std::sync::Barrier;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
+use jfl_adapter_fs::walk::list_on;
 use jfl_adapter_fs::{FsConfig, FsSourceTree};
 use jfl_application::source_tree::{ListMode, NameCase};
 use jfl_testkit::exec::InlinePool;
@@ -177,7 +180,12 @@ fn should_apply_the_rules_of_every_directory_when_together_they_are_more_than_is
 
 #[test]
 fn should_hide_nothing_below_when_nested_gitignores_are_together_more_than_is_held_at_once() {
-    // given: each directory needs its own rules and those of every one above it
+    // given: each directory needs its own rules and those of every one above it that fitted. Of 512 KiB
+    //   d            200 KiB                  fits
+    //   d/d          200 + 200 = 400 KiB      fits
+    //   d/d/d        400 + 200 = 600 KiB      does not: nothing is hidden there
+    //   d/d/d/d      400 + 200 = 600 KiB      does not, whatever is still held of the two that fitted
+    //   d/d/d/d/d    400 KiB + 7 bytes        fits
     let scratch = Scratch::new("deep-ignores");
     let mut rules = b"X.java\n".to_vec();
     rules.resize(200 * 1024, b'#');
@@ -187,12 +195,90 @@ fn should_hide_nothing_below_when_nested_gitignores_are_together_more_than_is_he
         write(scratch.path(), &format!("{dir}.gitignore"), &rules).unwrap();
         write(scratch.path(), &format!("{dir}X.java"), b"").unwrap();
     }
+    write(scratch.path(), &format!("{dir}d/.gitignore"), b"X.java\n").unwrap();
+    write(scratch.path(), &format!("{dir}d/X.java"), b"").unwrap();
 
     // when
-    let files = walked(scratch.path()).unwrap();
+    let listing = FsSourceTree::new(InlinePool, FsConfig::default())
+        .list_blocking(&uri(scratch.path()), ListMode::Paths)
+        .unwrap();
 
-    // then: two of them fit; the third is not known and drops those above it, so the fourth fits
-    assert_eq!(files, ["d/d/d/X.java"]);
+    // then: listed where the sum is past 512 KiB, and nowhere else
+    let files: Vec<&str> = listing.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(files, ["d/d/d/X.java", "d/d/d/d/X.java"]);
+    assert_eq!(listing.unknown_ignores, 2);
+}
+
+/// The root and the directories `a` and `b`, each with rules of which two fit. They hide every `X.java`.
+fn two_beside(root: &Path) -> Result<(), String> {
+    let mut rules = b"X.java\n".to_vec();
+    rules.resize(200 * 1024, b'#');
+    for dir in ["", "a/", "b/"] {
+        write(root, &format!("{dir}.gitignore"), &rules)?;
+        write(root, &format!("{dir}in/A.java"), b"")?;
+        write(root, &format!("{dir}in/X.java"), b"")?;
+    }
+    Ok(())
+}
+
+#[test]
+fn should_apply_the_rules_of_two_directories_when_one_thread_goes_from_one_to_the_other() {
+    // given
+    let scratch = Scratch::new("beside-ignores");
+    two_beside(scratch.path()).unwrap();
+    let config = FsConfig {
+        walk_threads: 1,
+        ..FsConfig::default()
+    };
+
+    // when
+    let listing = FsSourceTree::new(InlinePool, config)
+        .list_blocking(&uri(scratch.path()), ListMode::Paths)
+        .unwrap();
+
+    // then: those of the first are no longer held when the second's are read
+    let files: Vec<&str> = listing.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(files, ["a/in/A.java", "b/in/A.java", "in/A.java"]);
+    assert_eq!(listing.unknown_ignores, 0);
+}
+
+/// Where the walk asks for a directory's device, the threads in `a` and in `b` wait for each other, once
+/// each, so that both hold their directory's rules.
+static BOTH: Barrier = Barrier::new(2);
+static MET: AtomicUsize = AtomicUsize::new(0);
+
+fn meet(path: &Path) -> Option<u64> {
+    let beside = path.ends_with("a/in") || path.ends_with("b/in");
+    if beside && MET.fetch_add(1, Ordering::SeqCst) < 2 {
+        BOTH.wait();
+    }
+    Some(1)
+}
+
+#[test]
+fn should_apply_the_rules_of_two_directories_when_threads_hold_both_at_once() {
+    // given
+    let scratch = Scratch::new("crowded-ignores");
+    two_beside(scratch.path()).unwrap();
+    let config = FsConfig {
+        walk_threads: 2,
+        ..FsConfig::default()
+    };
+
+    // when
+    let listing = list_on(
+        scratch.path(),
+        ListMode::Paths,
+        NameCase::Exact,
+        &config,
+        meet,
+    );
+
+    // then: what one thread finds, once, and it was walked again for that
+    let files: Vec<&str> = listing.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(files, ["a/in/A.java", "b/in/A.java", "in/A.java"]);
+    assert_eq!((listing.unknown_ignores, listing.unlisted_count), (0, 0));
+    assert_eq!(MET.load(Ordering::SeqCst), 4);
 }
 
 #[test]
