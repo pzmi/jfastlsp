@@ -90,6 +90,85 @@ site	a/Vault.java	29	38	outside	CLASS	java.util.ArrayList
 site	a/Vault.java	68	77	outside	CLASS	java.util.ArrayList
 site	a/Vault.java	78	82	decl	CLASS	Coin	a/Coin.java	45	886
 site	a/Vault.java	180	184	local	PARAMETER	door
+file	b/Creations.java	eb5f8443ba8d9fcc
+site	b/Creations.java	8	9	package	b
+site	b/Creations.java	19	23	package	java
+site	b/Creations.java	24	28	package	java.util
+site	b/Creations.java	29	37	package	java.util.function
+site	b/Creations.java	38	49	outside	INTERFACE	java.util.function.IntSupplier
+site	b/Creations.java	219	224	decl	CLASS	Outer	b/Creations.java	190	392
+site	b/Creations.java	308	309	local	TYPE_PARAMETER	T
+site	b/Creations.java	458	459	local	TYPE_PARAMETER	T
+site	b/Creations.java	530	536	outside	CLASS	java.lang.Object
+site	b/Creations.java	568	573	decl	CONSTRUCTOR	<init>	b/Creations.java	420	438
+site	b/Creations.java	606	612	outside	CLASS	java.lang.Object
+site	b/Creations.java	628	633	decl	CLASS	Outer	b/Creations.java	190	392
+site	b/Creations.java	658	663	local	PARAMETER	outer
+site	b/Creations.java	668	673	decl	CONSTRUCTOR	<init>	b/Creations.java	266	284
+site	b/Creations.java	725	731	outside	CLASS	java.lang.Object
+site	b/Creations.java	744	749	decl	CLASS	Outer	b/Creations.java	190	392
+site	b/Creations.java	774	779	local	PARAMETER	outer
+site	b/Creations.java	780	784	decl	FIELD	next	b/Creations.java	219	230
+site	b/Creations.java	789	794	decl	CONSTRUCTOR	<init>	b/Creations.java	266	284
+site	b/Creations.java	846	852	outside	CLASS	java.lang.Object
+site	b/Creations.java	891	896	decl	IMPLICIT_CONSTRUCTOR	Outer	b/Creations.java	190	392
+site	b/Creations.java	903	908	decl	CONSTRUCTOR	<init>	b/Creations.java	266	284
+site	b/Creations.java	960	966	outside	CLASS	java.lang.Object
+site	b/Creations.java	981	986	decl	CLASS	Outer	b/Creations.java	190	392
+site	b/Creations.java	1011	1016	local	PARAMETER	outer
+site	b/Creations.java	1041	1046	decl	CONSTRUCTOR	<init>	b/Creations.java	266	284
+site	b/Creations.java	1098	1104	outside	CLASS	java.lang.Object
+site	b/Creations.java	1123	1128	decl	CLASS	Outer	b/Creations.java	190	392
+site	b/Creations.java	1153	1158	local	PARAMETER	outer
+site	b/Creations.java	1164	1170	outside	CLASS	java.lang.String
+site	b/Creations.java	1171	1176	decl	CONSTRUCTOR	<init>	b/Creations.java	298	329
+site	b/Creations.java	1232	1238	outside	CLASS	java.lang.Object
+site	b/Creations.java	1249	1254	decl	CLASS	Outer	b/Creations.java	190	392
+site	b/Creations.java	1279	1284	local	PARAMETER	outer
+site	b/Creations.java	1289	1291	decl	IMPLICIT_CONSTRUCTOR	Of	b/Creations.java	349	363
+site	b/Creations.java	1292	1298	outside	CLASS	java.lang.String
+site	b/Creations.java	1347	1353	outside	CLASS	java.lang.Object
+site	b/Creations.java	1373	1378	decl	CLASS	Outer	b/Creations.java	190	392
+site	b/Creations.java	1403	1408	local	PARAMETER	outer
+site	b/Creations.java	1413	1417	decl	IMPLICIT_CONSTRUCTOR	Bare	b/Creations.java	373	386
+site	b/Creations.java	1467	1473	outside	CLASS	java.lang.Object
+site	b/Creations.java	1483	1488	decl	CLASS	Outer	b/Creations.java	190	392
+site	b/Creations.java	1513	1518	local	PARAMETER	outer
+site	b/Creations.java	1523	1528	decl	IMPLICIT_CONSTRUCTOR		b/Creations.java	1532	1534
+site	b/Creations.java	1583	1589	outside	CLASS	java.lang.Object
+site	b/Creations.java	1620	1624	outside	FIELD	b.Creations#this
+site	b/Creations.java	1629	1634	decl	CONSTRUCTOR	<init>	b/Creations.java	420	438
+site	b/Creations.java	1889	1894	decl	CLASS	Outer	b/Creations.java	190	392
+site	b/Creations.java	1895	1900	decl	CLASS	Inner	b/Creations.java	240	339
+site	b/Creations.java	1912	1918	decl	INTERFACE	Lender	b/Creations.java	1768	1853
+site	b/Creations.java	1938	1943	decl	CLASS	Outer	b/Creations.java	190	392
+site	b/Creations.java	1965	1970	local	PARAMETER	outer
+site	b/Creations.java	1971	1976	decl	CONSTRUCTOR	<init>	b/Creations.java	266	284
+site	b/Creations.java	2001	2009	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Creations.java	2057	2063	decl	INTERFACE	Lender	b/Creations.java	1768	1853
+site	b/Creations.java	2064	2069	outside	FIELD	b.Creations.Borrower#super
+site	b/Creations.java	2070	2074	decl	METHOD	lent	b/Creations.java	1795	1847
+site	b/Creations.java	2162	2173	outside	INTERFACE	java.util.function.IntSupplier
+site	b/Creations.java	2178	2184	decl	INTERFACE	Lender	b/Creations.java	1768	1853
+site	b/Creations.java	2185	2190	outside	FIELD	b.Creations.Borrower#super
+site	b/Creations.java	2192	2196	decl	METHOD	lent	b/Creations.java	1795	1847
+site	b/Creations.java	2252	2253	local	LOCAL_VARIABLE	s
+site	b/Creations.java	2254	2262	outside	METHOD	java.util.function.IntSupplier#getAsInt
+site	b/Creations.java	2384	2388	outside	FIELD	b.Creations#this
+site	b/Creations.java	2390	2396	outside	CLASS	java.lang.String
+site	b/Creations.java	2397	2404	decl	METHOD	counted	b/Creations.java	2288	2331
+site	b/Creations.java	2601	2607	decl	INTERFACE	Lender	b/Creations.java	1768	1853
+site	b/Creations.java	2618	2623	decl	CLASS	Named	b/Creations.java	2571	3010
+site	b/Creations.java	2641	2652	outside	INTERFACE	java.util.function.IntSupplier
+site	b/Creations.java	2686	2692	decl	INTERFACE	Lender	b/Creations.java	1768	1853
+site	b/Creations.java	2693	2698	outside	FIELD	b.Creations.Named#super
+site	b/Creations.java	2700	2704	decl	METHOD	lent	b/Creations.java	1795	1847
+site	b/Creations.java	2806	2812	decl	INTERFACE	Lender	b/Creations.java	1768	1853
+site	b/Creations.java	2813	2818	outside	FIELD	b.Creations.Named#super
+site	b/Creations.java	2819	2823	decl	METHOD	lent	b/Creations.java	1795	1847
+site	b/Creations.java	2889	2900	outside	INTERFACE	java.util.function.IntSupplier
+site	b/Creations.java	2932	2938	decl	FIELD	Lender	b/Creations.java	2618	2631
+site	b/Creations.java	2940	2944	decl	METHOD	lent	b/Creations.java	1795	1847
 file	b/Fields.java	1d662f855f6bbcb6
 site	b/Fields.java	8	9	package	b
 site	b/Fields.java	19	20	package	a

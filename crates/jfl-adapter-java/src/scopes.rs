@@ -585,7 +585,13 @@ fn form(path: &[Step<'_>], site: usize) -> (SiteForm, usize) {
     };
     let form = match (holder.node.kind(), place.field) {
         ("object_creation_expression", "type") => {
-            if has_child(holder.node, &["class_body"]) {
+            // `outer.new Inner()`: a member of the type of what is before `new`, which a type of the
+            // name in scope says nothing of (JLS 15.9.1).
+            let behind = holder
+                .node
+                .child(0)
+                .is_none_or(|first| first.kind() != "new");
+            if behind || has_child(holder.node, &["class_body"]) {
                 SiteForm::Other
             } else {
                 SiteForm::New
@@ -1084,6 +1090,22 @@ mod tests {
         // then: `this` as an argument is no part of the name beside it
         assert_eq!(types, [Some(SiteForm::Other); 7]);
         assert_eq!(names, [Some(SiteForm::Name), Some(SiteForm::MemberName)]);
+    }
+
+    #[test]
+    fn should_read_no_creation_in_scope_when_an_expression_stands_before_new() {
+        // given: the inner class of another object, however it is written, and one in scope
+        let text = "class Host { Object f(Host h) { return g(h.new Part(), h.new <String>Part(), \
+                    h.new Part<String>(), h.f(h).new Part(), this.new Part(), h./**/new Part(), \
+                    new Part(), new <String>Part(), new /**/ Part<String>()); } }";
+        // when
+        let forms: Vec<Option<SiteForm>> = (0..9)
+            .map(|nth| facts(text, "Part", nth).map(|f| f.form))
+            .collect();
+        // then
+        let (behind, in_scope) = forms.split_at(6);
+        assert_eq!(behind, [Some(SiteForm::Other); 6]);
+        assert_eq!(in_scope, [Some(SiteForm::New); 3]);
     }
 
     /// The units the walk from the `count` `skip` bytes into the first `needle` spends, and its

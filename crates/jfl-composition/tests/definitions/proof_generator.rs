@@ -195,6 +195,9 @@ fn members(rng: &mut Rng, interface: bool, probes: &mut usize, indent: &str, out
 /// The program of `seed`.
 pub(crate) fn program(seed: u64) -> Program {
     let mut rng = Rng(seed);
+    // Its own draws, so that what else a seed gives stays as it is.
+    let mut creations = Rng(seed ^ 0x9e37_79b9_7f4a_7c15);
+    let mut inners: Vec<String> = Vec::new();
     let mut out = Program::new();
     let mut probes = 0;
     for (at, (root, package, name)) in TYPES.iter().enumerate() {
@@ -225,6 +228,11 @@ pub(crate) fn program(seed: u64) -> Program {
         };
         let _ = writeln!(text, "public {kind} {name}{extends} {{");
         members(&mut rng, interface, &mut probes, "  ", &mut text);
+        if !interface && !inners.is_empty() && creations.chance(60) {
+            // An inner class of what is before `new`, whose name a type in scope often has too.
+            let made = creations.pick(&inners);
+            let _ = writeln!(text, "  static Object made() {{ return {made}; }}");
+        }
         if !interface && rng.chance(50) {
             let extends = if rng.chance(50) {
                 format!(" extends {}", supertype(&mut rng))
@@ -233,6 +241,9 @@ pub(crate) fn program(seed: u64) -> Program {
             };
             let inner = *rng.pick(&["A", "B", "In", "In"]);
             let is_static = if rng.chance(50) { "static " } else { "" };
+            if is_static.is_empty() {
+                inners.push(format!("new {package}.{name}().new {inner}()"));
+            }
             let _ = writeln!(text, "  {is_static}class {inner}{extends} {{");
             members(&mut rng, false, &mut probes, "    ", &mut text);
             text.push_str("  }\n");
