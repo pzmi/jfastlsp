@@ -25,17 +25,20 @@
 //! `tests/definitions/other_languages.rs::should_never_claim_complete_when_a_file_of_another_language_uses_the_target`.
 
 use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::collections::HashMap;
+use std::ops::Range;
 
 use jfl_domain::{ByteOffset, ByteRange, DeclKind, Digest, KeyHasher, SyntaxInputs, SyntaxKey};
 
+use crate::groovy_comments;
 use crate::kotlin_comments::comments;
 use crate::languages::Reading;
 use crate::supertypes::Header;
 use crate::syntax_indexer::{MAX_SOURCE_BYTES, strip_bom};
 
 /// The version of what [`read_names`] makes of the same bytes, an input of [`names_key`].
-const NAMES_VERSION: u32 = 8;
+const NAMES_VERSION: u32 = 9;
 
 /// The bit of a name's count that says one of its places gives it another name ([`Renames`]).
 const RENAMED: u32 = 1 << 31;
@@ -112,8 +115,8 @@ pub struct OtherNames {
 /// whose methods call the object's own of the same names, `private` and `static` ones too.
 /// `new Thread(Fac.make() as Runnable)` runs `Base.run()` and names neither `Base` nor `run`; a trait,
 /// also one of a library, does the same (`as T`, `asType(T)`, `withTraits(T)`). Each was run on 3.0.24,
-/// 5.0.8 and 5.1.3, where a cast and a typed variable are refused. The word `as` of an import or a comment
-/// counts too: every doubt does. So do the words of [`PROXY_MAKERS`].
+/// 5.0.8 and 5.1.3, where a cast and a typed variable are refused. The word `as` of an import or in a string
+/// counts too: every doubt does, and only a comment's does not ([`outside_comments`]). So do the words of [`PROXY_MAKERS`].
 ///
 /// Pinned by: `jfl-composition`'s
 /// `tests/definitions/lent.rs::should_count_a_groovy_file_when_it_may_put_an_interface_on_an_object`.
@@ -567,11 +570,12 @@ pub fn read_names(reading: Reading, bytes: &[u8]) -> OtherNames {
     } else {
         Vec::new()
     };
-    let commented = |at: usize| {
-        let next = comments.partition_point(|comment| comment.end <= at);
-        comments
-            .get(next)
-            .is_some_and(|comment| comment.contains(&at))
+    let commented = |at: usize| holds(&comments, at);
+    // A Groovy file's, read when a word is there whose place matters.
+    let groovy = OnceCell::new();
+    let in_groovy_s = |at: usize| {
+        reading == Reading::Groovy
+            && holds(groovy.get_or_init(|| groovy_comments::comments(text)), at)
     };
     // `@file:JvmName("T")` names the class that a Kotlin file's functions are in.
     let classes = if reading == Reading::Kotlin {
@@ -587,7 +591,7 @@ pub fn read_names(reading: Reading, bytes: &[u8]) -> OtherNames {
     each_name(reading, text, |at, name| {
         delegates |= name == "by" && header.may_delegate(at);
         let mut bits = 0;
-        if renames.after(at.saturating_add(name.len())) {
+        if renames.after(at.saturating_add(name.len())) && !in_groovy_s(at) {
             bits |= RENAMED | HEADER;
         }
         if header.may_name(at) {
@@ -643,16 +647,47 @@ pub fn read_names(reading: Reading, bytes: &[u8]) -> OtherNames {
         && (text.contains('*') || text.contains("&#"));
     names.uses_any = generators(reading).iter().any(|word| names.has(word))
         || (reading == Reading::Gsp && GRAILS_GENERATORS.iter().any(|word| names.has(word)));
+    names.forwards = makes_a_proxy(|word| names.has(word))
+        || (matches!(reading, Reading::Groovy | Reading::Gsp)
+            && FORWARDERS.iter().any(|word| names.has(word)));
+    if reading == Reading::Groovy && (names.uses_any || names.forwards) {
+        (names.uses_any, names.forwards) = outside_comments(text, in_groovy_s);
+    }
     // Another name for a type, or members generated from one, need no header that names it.
     if names.may_alias() || names.uses_any || delegates {
         for count in &mut names.counts {
             *count |= HEADER;
         }
     }
-    names.forwards = makes_a_proxy(|word| names.has(word))
-        || (matches!(reading, Reading::Groovy | Reading::Gsp)
-            && FORWARDERS.iter().any(|word| names.has(word)));
     names
+}
+
+/// Whether one of `comments`, in order, holds the place `at`.
+fn holds(comments: &[Range<usize>], at: usize) -> bool {
+    let next = comments.partition_point(|comment| comment.end <= at);
+    comments
+        .get(next)
+        .is_some_and(|comment| comment.contains(&at))
+}
+
+/// Whether `text`, a Groovy file, has code generated that uses members it does not name ([`generators`]), and whether it may
+/// put an interface on an object ([`FORWARDERS`], [`PROXY_MAKERS`]): by the words outside its comments. A word in a
+/// string counts: one may be a class's name or a method's (`o.'asType'(T)`), or code to be.
+///
+/// Pinned by: `other_names::tests::should_pass_over_a_word_only_when_it_is_in_a_comment_of_a_groovy_file`.
+fn outside_comments(text: &str, commented: impl Fn(usize) -> bool) -> (bool, bool) {
+    let (mut uses_any, mut forwards) = (false, false);
+    each_name(Reading::Groovy, text, |at, name| {
+        if commented(at) {
+            return;
+        }
+        // As [`OtherNames::has`] finds one.
+        let number = name.starts_with(|c: char| c.is_ascii_digit());
+        let is = |word: &&str| name == *word || (number && name.ends_with(word));
+        uses_any |= GROOVY_GENERATORS.iter().any(is);
+        forwards |= FORWARDERS.iter().chain(&PROXY_MAKERS).any(is);
+    });
+    (uses_any, forwards)
 }
 
 /// The places of `text`, a file of `reading` after a dropped byte-order mark, that hold a name the
@@ -2128,6 +2163,85 @@ mod tests {
                 "{word}"
             );
         }
+    }
+
+    #[test]
+    fn should_pass_over_a_word_only_when_it_is_in_a_comment_of_a_groovy_file() {
+        // given
+        use Reading::{Groovy, Gsp, Kotlin, Scala};
+        let member = |kind| NamedTarget {
+            name: "zap",
+            kind,
+            private: false,
+        };
+        // a text, and whether it may use any method, and any field
+        let cases = [
+            (Groovy, "// used as is\nb", false, false),
+            (Groovy, "/* as asType Lazy extensions */ b", false, false),
+            (Groovy, "// as\nb as C", true, false),
+            (Groovy, "// Lazy\n@Lazy b", true, true),
+            // only a comment frees one: a string may name a class or a method, or be run, and an import a coercion
+            (Groovy, "a 'x as Runnable'", true, false),
+            (Groovy, "o.'asType'(R)", true, false),
+            (Groovy, "a 'groovy.transform.ToString'", true, true),
+            (Groovy, "x.import o as R", true, false),
+            (Groovy, "p.extensions.b", true, true),
+            // nothing is a comment after a doubt
+            (Groovy, "a / b // as", true, false),
+            (Groovy, "a / b // Lazy", true, true),
+            (Groovy, "// as\na / b", false, false),
+            // a name a string's escape spells hides the whole file, before a comment is looked for
+            (Groovy, "o.'as\\124ype'(R) // b", true, true),
+            (Groovy, "o.'as\\\nType'(R) // b", true, true),
+            // a letter after a backslash is of an escape, and what is after it a name
+            (Groovy, "// \\nas\nb", false, false),
+            (Groovy, "'\\nas'", true, false),
+            (Groovy, "1as", true, false),
+            // no other language's file
+            (Gsp, "// used as is", true, false),
+            (Kotlin, "// getAsType", true, false),
+        ];
+        for (reading, text, method, field) in cases {
+            // when
+            let names = names(reading, text);
+            // then
+            let told = [DeclKind::Method, DeclKind::Field]
+                .map(|kind| names.mention(&member(kind)) != Mention::No);
+            assert_eq!(told, [method, field], "{text}");
+        }
+        // and nothing gives a comment's name another, as the text of one may seem to
+        let set_up = NamedTarget {
+            name: "setUp",
+            kind: DeclKind::Method,
+            private: false,
+        };
+        assert_eq!(
+            names(Groovy, "// picked up as is\nb").mention(&set_up),
+            Mention::Named
+        );
+        for text in ["import a.B.up /* c */ as d", "a / b // up as is"] {
+            assert_eq!(names(Groovy, text).mention(&set_up), Mention::May, "{text}");
+        }
+        // which is not told of another language's
+        let dim_type = NamedTarget {
+            name: "Dim",
+            kind: DeclKind::Class,
+            private: false,
+        };
+        let told =
+            [Groovy, Gsp, Scala].map(|reading| names(reading, "// Dim as is").mention(&dim_type));
+        assert_eq!(told, [Mention::Named, Mention::May, Mention::May]);
+        // a comment's word makes no other name one of a header, while a target of its name is there
+        let types = names(Groovy, "// Lazy as\nimport a.Dim");
+        let dim = |names: &OtherNames| names.in_headers().any(|name| name == "Dim");
+        assert!(!dim(&types));
+        assert!(dim(&names(Groovy, "@Lazy import a.Dim")));
+        let target = NamedTarget {
+            name: "as",
+            kind: DeclKind::Method,
+            private: false,
+        };
+        assert_eq!(types.mention(&target), Mention::Named);
     }
 
     #[test]

@@ -240,7 +240,8 @@ Every navigation query returns one envelope (ADR 0014):
   may lend the method to another supertype and never write it (`class K : Base(), Runnable`; IDX-55), except that Kotlin and Groovy lend no
   class's method that is not `public`; for a method, any Groovy file that may put an interface on an object at run
   time (`x as Runnable`, `asType`, `withTraits`, `ProxyGenerator`), which then calls the object's methods, and
-  any file of the view, Java's too, that has Groovy's library do so (`ProxyGenerator`, `Traits.getAsType`, `DefaultGroovyMethods.asType`; IDX-66); a file that gives the target
+  any file of the view, Java's too, that has Groovy's library do so (`ProxyGenerator`, `Traits.getAsType`, `DefaultGroovyMethods.asType`; IDX-66), in
+  both cases of a Groovy file by a word outside its comments (IDX-62); a file that gives the target
   another name (an import with `as` or `=>`, a `typealias`) or calls a constructor by `super`,
   whose places are listed and are not all; and a file that cannot be read as names (not UTF-8, too
   large, unreadable, or with a character, an escape or markup not on the allowlist, per language,
@@ -269,7 +270,7 @@ Every navigation query returns one envelope (ADR 0014):
   directory that is below no `src`; a build script's use of such a declaration is then not
   counted. **What `complete` does not promise about these languages** (IDX-34's premises): a name
   computed at run time (Groovy's `obj."$name"()`, Clojure's `bean`, reflection); an interface put on an object by
-  `java.lang.reflect.Proxy`, by a script engine (`getInterface`), by code made from strings, or inside a compiled library; a forwarder that
+  `java.lang.reflect.Proxy`, by a script engine (`getInterface`), by code made from strings (a template's text too, also in a file named `.groovy`, where the `${…}` of what reads as a comment is run; IDX-62), or inside a compiled library; a forwarder that
   names no method (Kotlin's `by`); a Groovy script's base class that only the compiler's configuration names, in a view that holds the source of `groovy.lang.Script` itself; code that an annotation, macro or compiler plugin of another
   library generates (Grails' in a Groovy file, a Scala macro annotation, an Xtend active
   annotation of one's own), or that such a library runs by reflection; a file behind a symbolic

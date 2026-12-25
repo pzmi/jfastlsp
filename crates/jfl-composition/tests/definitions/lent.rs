@@ -1487,6 +1487,18 @@ fn should_count_a_groovy_file_when_it_may_put_an_interface_on_an_object() {
             true,
         ),
         (
+            "the word in a comment",
+            &open,
+            "/* picked up as the default */ a.Fac.make() // as Runnable",
+            false,
+        ),
+        (
+            "in what only looks like one",
+            &open,
+            "def k = a.Fac.make()\ndef p(x) { [make: { new Thread(it).start() }] }\np '''make' k as Runnable // \\d '''",
+            true,
+        ),
+        (
             "a cast, which Groovy refuses",
             &open,
             "new Thread((Runnable) a.Fac.make()).start()",

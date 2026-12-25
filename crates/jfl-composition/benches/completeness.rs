@@ -21,8 +21,12 @@
 //! answers, that hover counts as many as references lists, and what they cost: the answers with the
 //! most of them, asked again and timed.
 //!
-//! `--plant` takes every answer for `complete`, so the differential has to report misses: the
-//! check that it can. Reports, never gates.
+//! `--plant` takes every answer for `complete` and its places in other languages' files for not found, so the
+//! differential has to report misses: the check that it can. Reports, never gates. What it cannot see is a use that
+//! writes no name of the target, as a coercion's (`x as Runnable`): `rg` finds none either.
+//!
+//! **`--out FILE`** (IDX-62) writes the figures that `just bench-complete medium-without-aspectj` holds to pins, and then no
+//! deadline can pass, so they do not depend on the machine.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
@@ -36,6 +40,7 @@ use jfl_domain::{
     PositionEncoding, RelPath,
 };
 
+use super::precision::UNHURRIED;
 use super::{Picker, Service, SystemClock, block_on, freshness};
 
 /// Questions of each kind.
@@ -197,7 +202,7 @@ impl Differential {
             .collect();
         for (script, path) in holders {
             let uri = root.join(path).map_err(|e| e.to_string())?;
-            let slot = if files.contains(&uri) {
+            let slot = if files.contains(&uri) && !plant {
                 &mut self.listed
             } else if !envelope.complete() && !plant {
                 &mut self.withheld
@@ -370,11 +375,15 @@ pub(super) fn report(
     first: &FileUri,
     root: &FileUri,
     checkout: &Path,
-    tokens: &Path,
+    (tokens, out): (&Path, Option<&Path>),
     plant: bool,
 ) -> Result<(), String> {
     let tokens = Tokens::read(tokens)?;
-    let config = QueryConfig::default();
+    let mut config = QueryConfig::default();
+    if out.is_some() {
+        config.definition_budget = UNHURRIED;
+        config.references_budget = UNHURRIED;
+    }
     let cache = QueryCache::new(jfl_composition::languages::resolvers());
     let answer = block_on(service.request(first)).map_err(|e| e.to_string())?;
     let (declared, uses) = places(&answer);
@@ -397,6 +406,7 @@ pub(super) fn report(
     let mut picker = Picker(0x9E37_79B9_7F4A_7C15);
     let mut differential = Differential::default();
     let mut named = Named::default();
+    let mut figures = serde_json::Map::new();
     for (label, pool) in &declared {
         let implemented = matches!(*label, "types" | "methods");
         let (mut refs, mut hovers, mut impls) =
@@ -436,6 +446,10 @@ pub(super) fn report(
             service.finish(ask.answer.id).map_err(|e| e.to_string())?;
         }
         println!("  {}", refs.line(&format!("references of {label}")));
+        if let Some(key) = held(label) {
+            figures.insert("asked_of_".to_owned() + key, refs.asked.into());
+            figures.insert("complete_of_".to_owned() + key, refs.complete.into());
+        }
         println!("  {}", hovers.line(&format!("hover's counts of {label}")));
         if implemented {
             println!("  {}", impls.line(&format!("implementations of {label}")));
@@ -457,7 +471,21 @@ pub(super) fn report(
     }
     println!("  {}", definitions.line("definitions at uses"));
     differential.print(&tokens);
+    if let Some(out) = out {
+        figures.insert("missed".to_owned(), differential.missed.len().into());
+        let figures = serde_json::Value::Object(figures);
+        std::fs::write(out, format!("{figures:#}\n")).map_err(|e| e.to_string())?;
+    }
     named.print(service, root, checkout)
+}
+
+/// The name in the figures of a group whose references are held to a pin.
+fn held(label: &str) -> Option<&'static str> {
+    match label {
+        "methods" => Some("methods"),
+        "fields and other members" => Some("fields"),
+        _ => None,
+    }
 }
 
 /// One place, pinned.

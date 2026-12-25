@@ -115,7 +115,7 @@ jobs:
         with:
           version: 2026.10.10
           sha256: 7d79972e15549b286dcf9e25ef8c4fcef3d9fd7c0332d11cdfbc7d2842c418be # linux-x64
-          install_args: --locked just java
+          install_args: --locked just java aqua:BurntSushi/ripgrep
           cache_save: ${{ github.ref == 'refs/heads/main' }}
           # mise.toml's [env] stays out of the gate's environment (ARCH-ci-lockstep).
           env: false
@@ -127,6 +127,9 @@ jobs:
           key: mise-${{ hashFiles('mise.lock') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: just precision small
+      # A larger codebase, whose methods one file of another language can cost (IDX-62). Also when small is red.
+      - if: always()
+        run: just bench-complete medium-without-aspectj
 
   store:
     name: Store the history

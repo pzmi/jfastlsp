@@ -35,6 +35,7 @@
 pub mod blocking;
 pub mod clock;
 pub mod diagnostics;
+mod groovy_comments;
 pub mod hints;
 mod kotlin_comments;
 pub mod languages;

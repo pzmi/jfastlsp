@@ -1,5 +1,5 @@
 //! The guard on usefulness (PREC-02, ADR 0044): `just precision small`'s figures against the pinned
-//! ones of `tools/jfl-bench/precision/small.json`.
+//! ones of `tools/jfl-bench/precision/small.json`, and `just bench-complete medium-without-aspectj`'s (IDX-62) against its own.
 //!
 //! The figures are the same on every machine (the sample, the corpus and the JDK are pinned, and no
 //! deadline can pass), so the pins are values and not a history, and a second run says nothing new. The
@@ -220,6 +220,14 @@ mod tests {
             assert_eq!(held.worse, Worse::Higher, "{name}");
         }
         for name in ["asked", "uses_judged"] {
+            assert_eq!(pins[name].worse, Worse::Changed, "{name}");
+        }
+        // when: the larger codebase's
+        let text = include_str!("../precision/medium-without-aspectj.json");
+        let pins: Pins = serde_json::from_str(text).unwrap();
+        // then
+        assert_eq!((pins["missed"].pin, pins["missed"].allowance), (0.0, 0.0));
+        for name in ["asked_of_methods", "asked_of_fields"] {
             assert_eq!(pins[name].worse, Worse::Changed, "{name}");
         }
     }

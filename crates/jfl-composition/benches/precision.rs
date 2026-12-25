@@ -57,7 +57,7 @@ const FIRST: usize = 50;
 /// What a wrong proof's line says when it rests on the layout.
 const BY_LAYOUT: &str = " by the standard source layout";
 /// A budget no question meets.
-const UNHURRIED: Duration = Duration::from_secs(24 * 60 * 60);
+pub(super) const UNHURRIED: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// A place: the file's number, and the line and UTF-16 column.
 type Spot = (usize, u32, u32);

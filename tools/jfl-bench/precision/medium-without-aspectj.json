@@ -1,0 +1,7 @@
+{
+  "asked_of_methods": {"pin": 400, "worse": "changed", "allowance": 0},
+  "complete_of_methods": {"pin": 258, "worse": "lower", "allowance": 1},
+  "asked_of_fields": {"pin": 400, "worse": "changed", "allowance": 0},
+  "complete_of_fields": {"pin": 348, "worse": "lower", "allowance": 1},
+  "missed": {"pin": 0, "worse": "higher", "allowance": 0}
+}

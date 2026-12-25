@@ -145,7 +145,8 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | IDX-55 | The same, lent by a class of another JVM language: every file that names the type counts (IDX-53) | IDX-34, IDX-53 | deep | S |  | any |
 | IDX-58 | **A wrong `complete`, before any new feature:** a view that itself declares a type Lombok's code names (IDX-52) | IDX-52 | deep | S |  | any |
 | IDX-66 | **A wrong `complete`:** Groovy's library puts an interface on an object by a name jfl does not know, or from a Java file (IDX-62's plan) | IDX-55 | deep | S |  | any |
-| IDX-62 | One word in a Groovy comment costs a whole codebase its methods (IDX-55, measured for IDX-52) | IDX-52, LSP-06 | deep | M |  | any |
+| IDX-62 | One word in a Groovy comment costs a whole codebase its methods (IDX-55, measured for IDX-52) | IDX-52, LSP-06, IDX-66 | deep | M |  | any |
+| IDX-67 | Fields beside large's Groovy files: words in strings, and `extensions` (IDX-62) | IDX-62 | deep | M |  | any |
 | IDX-61 | A narrower guard for `javax.inject` and for benchmarks (IDX-52) | IDX-52 | deep | S |  | any |
 | IDX-54 | A narrower rule for it: only a file that may extend the type counts (IDX-55) | IDX-55 | deep | M |  | any |
 | IDX-68 | **A wrong `exact`, before any new feature:** a `lombok.config` makes fields private in files that never name Lombok (PROJ-06's plan) | IDX-58 | deep | M |  | any |
@@ -5681,7 +5682,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Impact:** fewer wrong `complete`; no protocol change; the names of other languages' files are read again (their version is 8).
 
 #### IDX-62: Words of a Groovy file that cost a whole codebase
-- **Depends on:** IDX-52, LSP-06; before IDX-61. **Model:** deep. **Size:** M. **Parallel with:** any that leaves `other_names.rs` and `languages.rs` alone.
+- **Depends on:** IDX-52, LSP-06, IDX-66; before IDX-61. **Model:** deep. **Size:** M. **Parallel with:** any that leaves `other_names.rs` and `languages.rs` alone.
 - **Cites:** plan §2.1; ADR 0014, ADR 0031; IDX-34, IDX-55; `doc/bench/README.md`, "When `precision` is red".
 - **Why:** a Groovy file that holds the word `as`, `asType`, `withTraits` or `ProxyGenerator` anywhere may put an interface on an object, so it withholds `complete` from **every method** it can see (IDX-55); one that holds a word of a
   transform (`extensions`, `Lazy`, 50 more) from **every method and field** (IDX-34). One such file is enough. Small has none, and small is all that the pin holds.
@@ -5694,34 +5695,66 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   | those with a transform's word | 0 | 0 | 7 |
   | build scripts below a `src/`, which count as sources; with either word | 27, 0 | 0, 0 | 35, 6 |
   | methods and fields `complete` today | 331, 354 | **0**, 336 | 0, 0 |
-  | the same when point 1 holds | 331, 354 | **216, 348** | 0, 0 |
-  | and point 3 | the same | the same | 0, **349** |
-  | and no coercion counts at all, the most that point 2 can give | the same | the same | **127**, 349 |
+  | the same when no word in a comment or a string counts | 331, 354 | **216, 348** | 0, 0 |
+  | and `extensions` only as an attribute | the same | the same | 0, **349** |
+  | and no coercion counts at all, the most that any rule for them can give | the same | the same | **127**, 349 |
 
   - **Medium's one file** is a test resource (`spring-test/…/DefaultScriptDetectionXmlSupersedesGroovySpringContextTestsContext.groovy`), and its word is in a comment: "picked up as the default".
-  - **Large's** are all in its build tools. In 22 of the 55 files with a coercion word it stands only in a comment, an import or a string. Most real coercions are to `Set`, `String` and arrays. Of the nine files with a transform's word,
-    eight hold `extensions` (most likely Gradle's `project.extensions`) and one the word `Lazy` in a comment.
-  - The figures of points 1 to 3 are of scratch builds with a rough reading of Groovy's comments and strings: what the rules may give, not what they prove.
-- **The rules, each held to groovyc 2.5, 3, 4 and 5** by programs that run, the counterexample first:
-  1. **A word in a comment, in an import (`import a.B as C`) or in a string without an interpolation does not count.** A file with a `\u` counts wholly, as in IDX-54. Slashy and dollar-slashy strings fall on the side of doubt: where a `/`
-     may start one, the rest of the file counts. A lexer of its own, compared with Groovy's as `kotlin_comments.rs` was with Kotlin's; that one's answer for a doubt (nothing is a comment) is this one's too.
-  2. **A coercion to a type that cannot take the method lends nothing:** a primitive, an array, and a short list of JDK classes that are no interface (`String`, `File`, …), where no import, alias or type of the view gives the name another meaning.
-     `as Set` or `as Runnable` is an interface: the proxy has that interface's methods and no other, so only a target of one of those names is lent. **What a list of a JDK interface's methods is held to:** the names read from the class files of
-     JDK 8, 11, 17, 21 and 25, all together, by a test that reads the running JDK and fails for a name the list lacks; and a program for each Groovy version that shows which methods the proxy forwards. An interface of the view gives its methods and its
-     supertypes'; one that is neither counts for every method. So do `asType` with anything but a literal type, `withTraits` and `ProxyGenerator`.
-  3. **`extensions` counts only as the attribute of `@CompileStatic` or `@TypeChecked`** (or of an annotation collector that may carry one): inside an annotation's parentheses, before `=`. `project.extensions` does not. Any doubt about where a
-     parenthesis opens counts.
-  4. **A file that cannot see the target's module: left alone.** Large's Groovy files are in an included build and do not see the server's classes, but no source text proves it: a composite build substitutes modules in either direction, and only
-     Gradle's model says which classes are on whose path. That is M3's (PROJ-01). `buildSrc` and scripts outside a `src/` are told apart already.
-- **A pin on a larger codebase, proposed here:** `references of methods` and `of fields` `complete` on **medium without its AspectJ files**, 400 of each by the fixed seed, in `bench.yml`'s `precision` job, whose summary would show large's four kinds beside them
-  without a pin (large answers near its deadline, so its figure moves by a few). Medium answers none past its deadline. It costs one build of the bench and about 1.5 minutes on the 4 vCPU sandbox (large 7) here after it, and the fetch of medium, which `bench-gate`
-  makes already. Today that pin would hold 0 methods and 336 fields: IDX-62 is what makes the first worth holding, so it lands with it.
+  - **Large's** are all in its build tools. In 22 of the 55 files with a coercion word it stands only in a comment or a string; no import has it. Most real coercions are to `Set`, `String` and arrays. Of the nine files with a transform's word,
+    eight hold `extensions`, in code only after a `.`, and one the word `Lazy` in a string.
+  - The figures of the last three rows are of scratch builds with a rough reading of Groovy's comments and strings: what the rules may give, not what they prove.
+- **The rule: a word in a comment of a Groovy file does not count,** neither one that may put an interface on an object nor one that has code generated, and a comment's `up as the default`
+  gives `up`, by which Groovy calls `setUp`, no other name (three methods of medium's sample). A word in a string counts, as before, and so does one in an import. The
+  comments are told by a lexer of their own (`groovy_comments.rs`), certain up to its first doubt; every word after a doubt counts. The doubts, each with a program that ran a method inside what a simpler reading takes for a comment or a string, are in its
+  documentation and in its table of texts; the file's escapes that may spell a name hide it whole before that, as before. A GSP counts whole.
+- **What the review broke** (2026-12-25, Groovy 3.0.24 with its own grammar and with 2.5's, and 5.0.0), and so is a doubt: a `#!` after blanks; and `p '''make' k as Runnable // \d '''`, which Groovy reads as `p('').make(k as Runnable)`, since no
+  version has the escape. On generated texts against the lexers of 3.0.24 and 5.0.0 a prototype with both freed one `as` wrongly in 75,186 texts, in a text that cannot parse; brackets that do not match are now a doubt too.
+- **The lexer against Groovy's own** (2026-12-25; 3.0.24's, 5.0.0's, and 2.5's grammar as 3.0.24 still has it), by where each comment starts and ends:
+  - **no comment that Groovy's lexer does not have at the same place:** in the 721 Groovy files and Gradle scripts of the four corpora that hold `//` or `/*`, 3,689 comments; and in 7.2 million generated texts, of which each lexer accepts 1.3 to 1.8 million. The same
+    comparison finds comments that are none once a doubt is taken out: `#`, `/`, `$/`, a fourth quote, an unknown escape, brackets that do not match, a `\r`;
+  - **the other way round 623 of the files' comments, in 52 files, are not found:** all are after a doubt, most of them after a slashy string (`/lucene-.*/`), and count as before. So it is in the generated texts, or in a string without its end.
+- **What it gives** (2026-12-25), references `complete` of 400, 474b7b4 and this commit each by a program of its own: medium without its AspectJ files 0 → **258** methods and 336 → **348** fields, types 384 both times; small (395 types, 358 methods, 350 fields) and
+  large (389, 0, 0) as before; no place missed on any. On large each of 22 files still withholds every method, and strings and
+  `project.extensions` every field: IDX-67.
+- **Not done, with the program that breaks it:**
+  - **A coercion to a type that cannot take the method.** An array lends: `[o] as Runnable[]` coerces each element. A JDK type is not known by its name: in a class below a library's class with a nested `Set`, `as Set` means that one, even with
+    `import java.util.Set`. Only an array of a primitive is sure, and it frees no file by itself.
+  - **A coercion of a literal** (`[…] as T`, `{…} as T`): it wraps the literal, and no program tried broke it; it leaves 13 of large's 22 files, so it gives no answer back.
+  - **A file that cannot see the target's module.** Large's Groovy files are in an included build and do not see the server's classes, but no source text proves it: a composite build substitutes modules in either direction, and only
+    Gradle's model says which classes are on whose path. That is M3's (PROJ-01), and the way to large's methods. `buildSrc` and scripts outside a `src/` are told apart already.
+- **A pin on a larger codebase:** `references of methods` and `of fields` `complete` on **medium without its AspectJ files**, 400 of each by the fixed seed, in `bench.yml`'s `precision` job, with no deadline, and that ripgrep finds no missed place. It needs no second build,
+  since `just precision small` builds the same bench, but it fetches medium itself (46 MiB packed): `bench-gate` does so in another job, on another machine. The run took 62 s on the 4 vCPU sandbox; 1.5 to 2 minutes with the fetch is an estimate, not
+  timed on the runner. Large stays out: 6.5 to 7 minutes a push for a figure that moves by a few.
 - **Reuse considered:** `kotlin_comments.rs`' shape and its harness; IDX-54's `Header` for Groovy, which leaves comments in.
 - **Accept:**
-  - [ ] the cases of IDX-34 and IDX-55 stay as they are, and each rule has the program that breaks the rule one step narrower, run on the four versions
-  - [ ] the lexer against Groovy's own, on generated texts and on the corpora's files: no place taken for a comment or a string that is none
-  - [ ] the three tiers before and after, and the pin
-- **Impact:** a larger share of `complete` for methods beside Groovy files; none elsewhere.
+  - [x] the cases of IDX-34 and IDX-55 stay as they are, and each doubt has the text that breaks the rule without it. Of 30 planted faults one is left, which changes nothing: no name starts where a comment does
+  - [ ] those texts run on the four versions: **open for 2.5 and 4**, whose JARs are not on the machine yet
+  - [x] the lexer against Groovy's own, on generated texts and on the corpora's files: no place taken for a comment that is none
+  - [x] the three tiers before and after, and the pin: 258 and 348, one less allowed. `just bench-complete medium-without-aspectj plant` is red with 3,323 missed; as the plant was, it passed, since every file that names a target is listed
+- **Impact:** a larger share of `complete` for methods beside Groovy files; none elsewhere. The names of other languages' files are read again (their version is 9).
+
+#### IDX-67: Fields beside large's Groovy files: words in strings, and `extensions`
+- **Depends on:** IDX-62. **Model:** deep. **Size:** M. **Parallel with:** any that leaves `other_names.rs` and `groovy_comments.rs` alone.
+- **Cites:** plan §2.1; ADR 0014, ADR 0043; IDX-34, IDX-62.
+- **Why:** on large no reference to a field is `complete`. Freeing what follows gives 0 → **352** of 400 (words replaced in a scratch copy, 2026-12-25); the methods stay at 0. It pays only as a set: any one word left withholds every field.
+- **The words left on large after IDX-62:** ten `extensions` in code, each `.extensions.getByType`, `.getByName` or `.configure`; and four in strings: `"Lazy Configuration"` in the comment of a build file that a test writes, `project.extensions.getByName` twice in such a file, and
+  `different extensions: [asciidoc, mdx]` in a message.
+- **`extensions`, in the narrow form only:** `.extensions.` followed by `getByType`, `findByType`, `getByName`, `findByName`, `configure` or `create`, Gradle's container, which no list or map has. After a dot alone it does reach the attribute (IDX-62's review, run on 3.0.24 and 5.0.0):
+  `m.extensions = […]`, then `new ASTTransformationCustomizer(m, CompileStatic)`; so do `m?.extensions`, `[m]*.extensions`, `m.extensions << 'x'` and `m.extensions.add('x')`. Each of the six names needs a program that fails to.
+- **Strings:** a word in one may name a transform (`'groovy.transform.ToString'`, also split, joined or tokenised from longer text), or be code that is evaluated. So a string's word may only be free where nothing evaluates text or customises a compiler:
+  - **the guard over the whole view:** any file, of any language, unread ones included, that names an evaluator (`Eval`, `GroovyShell`, `GroovyClassLoader`, `GroovyScriptEngine`, `TemplateEngine` and its kinds, `parseClass`, `javax.script`) or a customiser makes every string count.
+    Large names one: `SimpleTemplateEngine`, in two Java files of its build tools, and a template with `@ToString` in it ran a getter that no file names. So under this guard large stays at 0;
+  - **an idea for a review to break: the two are different.** Text evaluated at run time, with its transforms, is plan §2.1's premise (code made from strings), so an evaluator needs only the guard of its own file. Only a compiler customiser
+    (`ASTTransformationCustomizer`, `CompilerConfiguration`, a configuration script's `withConfig`) applies a transform to the view's own classes, so only that needs the guard over the view. Large names none of the three as Groovy's: its `withConfig` (24 Java files) is a method of its own.
+    To settle first: whether the premise's words, "an interface put on an object … by code made from strings", hold for a transform in such text; if not, that is the owner's to say.
+- **Unread files:** five `build.gradle` files of large (`lang-painless`, `eql`, `esql`, `kql`, `sql`) cannot be read as names, so they would set the guard. The cause is one spelling, `'\\1'` and `'\\Q…'` in `ant.replaceregexp`:
+  each backslash is looked at alone, so the second one seems to start an octal escape or an unknown one. A lexer that knows the string's start reads the two as one, so the file could be read; before the first doubt only, and not where Groovy 2.5 reads `\u` first.
+- **Reuse considered:** `groovy_comments.rs`, which reads the strings already; IDX-62's plan and review.
+- **Accept:**
+  - [ ] each rule has the program that breaks the rule one step narrower, run on Groovy 2.5, 3, 4 and 5
+  - [ ] an edit that adds the first evaluator or customiser of the view withdraws `complete` in the next answer
+  - [ ] the three tiers before and after
+- **Impact:** a larger share of `complete` for fields beside Gradle's Groovy sources.
 
 #### IDX-61: A narrower guard for `javax.inject` and for benchmarks
 - **Depends on:** IDX-52; after IDX-58 and IDX-62. **Model:** deep. **Size:** S. **Parallel with:** any that leaves `jfl-lang-java`'s `processors` and `queries/generators.rs` alone.

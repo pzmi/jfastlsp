@@ -960,13 +960,14 @@ fn main() -> Result<(), String> {
     }
     service.finish(answer.id).map_err(|e| e.to_string())?;
     if let Some(tokens) = text_after("--complete") {
+        let out = text_after("--out");
         let plant = std::env::args().any(|a| a == "--plant");
         completeness::report(
             &mut service,
             &first,
             &root,
             Path::new(checkout),
-            Path::new(&tokens),
+            (Path::new(&tokens), out.as_deref().map(Path::new)),
             plant,
         )?;
         drop(service);

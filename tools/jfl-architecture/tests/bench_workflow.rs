@@ -206,20 +206,31 @@ fn should_fail_on_a_drop_in_usefulness_when_a_push_lands() -> TestResult {
         .get("steps")
         .and_then(Value::as_sequence)
         .ok_or("no steps")?;
-    let last = steps.last().ok_or("no last step")?;
-    // then: on every push, the recipe that holds small to its pins, and nothing that hides its failure
+    let recipes = steps.get(steps.len().saturating_sub(2)..);
+    // then: on every push, the recipes that hold small and a copy of medium to their pins, the second also when the first
+    // fails, and nothing that hides a failure
     assert_eq!(
         job.get("if").and_then(Value::as_str),
         Some("github.event_name == 'push' || inputs.job == 'precision'")
     );
     assert_eq!(
-        last,
-        &serde_norway::from_str::<Value>("run: just precision small")?
+        recipes,
+        Some(
+            &[
+                serde_norway::from_str::<Value>("run: just precision small")?,
+                serde_norway::from_str::<Value>(
+                    "{if: always(), run: just bench-complete medium-without-aspectj}"
+                )?,
+            ][..]
+        )
     );
     assert_eq!(job.get("continue-on-error"), None);
     assert!(steps.iter().all(|s| s.get("continue-on-error").is_none()));
     assert!(recipe.contains(
         "precision --pins tools/jfl-bench/precision/small.json \"$scratch/figures.json\""
+    ));
+    assert!(recipe.contains(
+        "precision --pins tools/jfl-bench/precision/medium-without-aspectj.json \"$scratch/figures.json\""
     ));
     Ok(())
 }
