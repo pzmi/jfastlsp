@@ -39,6 +39,8 @@ mod proof_programs;
 mod proofs;
 #[cfg(test)]
 mod references;
+#[cfg(test)]
+mod unread;
 
 #[cfg(test)]
 mod given {

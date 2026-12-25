@@ -41,8 +41,8 @@
 //!   file does not use Lombok, then its one constructor applicable by arity (or the implicit one
 //!   when it declares none).
 //! - The last name of a single-type import (7.5.1): the one type of the view by the qualified name;
-//!   none when the view has two. That the view's is the one compiled against is a premise
-//!   ([`crate::denoted`]).
+//!   none when the view has two, or a file that the tables do not hold may declare a second
+//!   ([`Resolver::imported`]). That the view's is the one compiled against is a premise ([`crate::denoted`]).
 //!
 //! Pinned by: `jfl-composition`'s `tests/definitions/main.rs` (each construct, and every site of the
 //! fixture projects and the generated corpus against javac's recorded bindings) and
@@ -457,7 +457,7 @@ impl Resolver<'_, '_> {
         for import in summary.imports().iter().filter(|i| i.is_static) {
             let written = summary.str(import.name);
             let none = if import.on_demand {
-                matches!(self.types_qualified(written).as_slice(), [one] if no_field(*one))
+                self.imported(file, written).is_some_and(no_field)
             } else {
                 last_segment(written) != name
             };
@@ -511,9 +511,7 @@ impl Resolver<'_, '_> {
         let ((owner, _), None) = (owners.next()?, owners.next()) else {
             return None;
         };
-        let &[owner] = self.types_qualified(owner).as_slice() else {
-            return None;
-        };
+        let owner = self.imported(file, owner)?;
         exact(self.decide(self.members(owner, name, member), member, arity))
             .filter(|&hit| self.importable(hit, file))
     }
@@ -580,17 +578,14 @@ impl Resolver<'_, '_> {
             .or_else(|| self.laid_out(file, name).map(by(Evidence::StandardLayout)))
     }
 
-    /// The type `name` that `import` of `file` imports, if it is a single-type import of it: the one
-    /// type of the view by the qualified name (JLS 7.5.1). Two may be of source sets that never meet.
+    /// The type `name` that `import` of `file` imports, if it is a single-type import of it
+    /// ([`Resolver::imported`]).
     fn imported_type(&self, file: u32, import: &Import, name: &str) -> Option<Hit> {
         let written = self.file(file)?.summary.str(import.name);
         if import.is_static || import.on_demand || import.module || last_segment(written) != name {
             return None;
         }
-        match self.types_qualified(written).as_slice() {
-            [one] => Some(*one),
-            _ => None,
-        }
+        self.imported(file, written)
     }
 }
 

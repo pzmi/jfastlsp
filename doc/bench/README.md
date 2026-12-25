@@ -1082,6 +1082,11 @@ The layout's proofs move no share of `complete` in `just bench-complete` on any 
 body of a class that may inherit a type of the name from outside the view, no type is asked for by a parse any more. Without that, the parses for proofs that fail used up the allowance on large, and
 fewer of its uses were proved than before.
 
+**PREC-04's third commit, what a type's name means when a file that no table holds may declare it too:** against adfaa83, `just precision` says the same of small and large to the last figure,
+and on medium `references_proved` 47.47 for 47.48. Its documentation has 193 samples of one qualified name in Java and in Kotlin, and no proof of an import of one is given any more.
+`just bench-complete`, small and medium: every share and reason the same, no file missed. `just bench jfl-instructions small`: `definition` 703 M (+2.0 %), `references` 1.77 G (+1.3 %),
+`hover` 413 M (+0.3 %), the rest within 0.2 %.
+
 **What the proofs' allowance costs and spares** (PREC-03, 4 MiB parsed a list; medium): 445 of the 2.5e4 places of 50 widely used types go
 unchecked, and 7,699 with 2 MiB. Without an allowance 39.2 % of the uses are proved and 78.1 % are in the list sent. Those 50 lists took 199 to 281 ms at
 p95 in four runs and at most 344 ms, common method names 100 to 136 ms at p95, all `just bench-queries medium` on the machine above, with other

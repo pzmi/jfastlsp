@@ -21,7 +21,7 @@
 //! | 8.5, 9.5: one that the enclosing type inherits | when each supertype is `Found` by [`Resolver::resolve_written`] ("a quiet interface, inherited by the enclosing type"); one that is not inherited is none ("a private type of the name, which the enclosing type does not inherit") | the hierarchy leaves the index, or may ("inherited from a class of the package that another source set has", "a member type that a class outside the view may hand down") |
 //! | 6.3, 6.4.1: the enclosing type's own name, after its members | always ("a quiet interface around the class") | |
 //! | 7.6: a top-level type of the file | always ("a quiet interface, of the file") | |
-//! | 7.5.1: a single-type import | when the view has the type: the import names nothing else ("interfaces of the view that say nothing of it") | the view has none |
+//! | 7.5.1: a single-type import | when the view has the type: the import names nothing else ("interfaces of the view that say nothing of it") | the view has none, or a file that no table holds may declare a second ([`Resolver::may_be_another`]; `tests/definitions/unread.rs`) |
 //! | 7.5.3: a single static import | when the class is known whole and every member type of the name is static and accessible in the file's package ([`Resolver::importable`]; "a quiet interface, by a static import") | otherwise the import may name a method or a field alone, and the type is from any place below ("a method by a static import", "a private type of its name beside it", "a static import of a class outside the view") |
 //! | 6.4.1, 7.3: a type of the package | when it is **in the file's own directory** ("a class of the package that is beside the file") | in another directory: the file may not see it ("that another source set has"). In no package: a file with methods outside a type is a class (JEP 512), and its types are that class's members ("beside the file in no package") |
 //! | 7.5.2, 7.5.4: an import on demand, static or not | never: the package may have a type that the view lacks ("a quiet interface, by an on-demand import") | all; what the class inherits too, if static ("by a static import of a type that inherits it") |
@@ -211,8 +211,10 @@ impl Resolver<'_, '_> {
         if let Some(import) = imports.iter().filter(single).find(|i| !i.is_static) {
             let hits = self.types_qualified(text(import));
             out.jdk = hits.is_empty() && !open && self.jdk(text(import));
+            // A second type of the name, which no table holds, would be meant as well.
+            let another = hits.iter().any(|&hit| self.may_be_another(file, hit));
             out.hits.extend(hits);
-            return out.settle(open);
+            return out.settle(open || another);
         }
         for import in imports.iter().filter(single) {
             // It may name a method or a field alone, and the type is then from elsewhere.
@@ -278,6 +280,7 @@ impl Resolver<'_, '_> {
         for owner in owners {
             let members = self.members(owner, name, Member::Type);
             whole &= !members.outside
+                && !self.may_be_another(file, owner)
                 && !members.hits.is_empty()
                 && members.hits.iter().all(|&hit| self.importable(hit, file));
             out.members |= members.outside;

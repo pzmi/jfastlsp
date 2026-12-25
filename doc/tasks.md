@@ -6848,6 +6848,34 @@ Measured at e0a58e7 on 2026-12-23, in the sandbox under load, on uses that javac
   - **It gains on medium and next to nothing elsewhere:** definitions proved 49.0 to 52.1 % on medium (3.1 points by the layout), but 47.51 to 47.54 % on small and 22.62 to 22.65 % on large.
     On large 10,730 of the 11,132 files below `src/test/java` have a class that extends another, 5,247 of them the one test base class, which extends a library's. Such a class may
     inherit a member type of any name, so none of its package's types is proved until libraries are read (PROJ-03, PROJ-04). Small keeps its tests in modules of their own.
+- **Done, the third commit, three holes of one shape:** what a name means was taken from the files that the tables hold, and from no other.
+  - **A wrong `exact`.** An import's proof is now refused when a Java file that has no summary, unreadable or still to be read, is named `T.java` for the top-level type `T` that the
+    import names or reaches into, and when a file of another language is seen to declare that type (`Resolver::imported`). The file's name is enough because javac refuses a public type
+    in a file of another name; an import of the file's own package may name a type that is not public, and any such file refuses it. One rule serves single-type and static imports,
+    the type before a member's name, and a supertype.
+  - **A wrong `complete`.** `class Sub extends Base implements Quiet`, with `Quiet` imported: Java's `p.Quiet` is empty, and a second `p.Quiet` of another source set, in Kotlin, extends
+    `Runnable`. A build that has the second lets the JDK call `Base.run`, and the references of `Base.run` said `complete`. The same by a static import of a nested type (both
+    `denoted`), and for `class Base implements Quiet` (`Resolver::resolve_type`). Each of the three was compiled and run with the second `Quiet` in Java (javac 21), in Kotlin (2.0.21)
+    and in Groovy (3.0.24), and each prints `Base.run`. Scala rests on its rules: no compiler of it was run.
+  - **Both, from a parameter's type.** `Base.accept(Date)` in main and `Sub.accept(Date)` among the tests, both with `import java.util.*`: a `q.Date` of the tests, in Kotlin or Groovy, is
+    what `Sub` means (JLS 6.4.1), so `Sub.accept` is an overload, and `List.of(new java.util.Date()).forEach(new X())`, `X` below `Sub`, runs `Base.accept` (both compiled and run). The
+    references of `Base.accept` said `complete`, and `Sub.accept` was an `exact` implementation. Two methods are now taken to have such a parameter alike only when no file of another
+    language is seen to declare the type in the package or in one imported on demand, and every Java file is read (`Resolver::same_outside`); two files of the package's one directory
+    are compiled together and ask nothing.
+  - **Seen to declare** (`OtherNames::declares`): the name stands where a type may be declared, or the file's own name makes the class, and the file's `package` names the type's package.
+    Where the package is not told (Scala, Clojure, a comment or an escape in the clause), the file must hold each word of its name; a file that was read and cannot be told apart
+    declares every type. Kotlin's names for a file's class are made as it makes them (`my-utils.kt`: `My_utilsKt`; a script `s1.kts`: `S1`), and `JvmName` with anything but one plain
+    string (a constant, a template, an escape) may name any type of the file's package.
+  - **None is taken** from a BeanShell script or a page, which no Java file is compiled against, nor from a build script. Gradle compiles `buildSrc/src/main/groovy/my.gradle` (a
+    precompiled script plugin) into the build's classes, but refuses a `package` in it, and no import names a type of no package. What a Kotlin one declares is inside its script's class.
+  - What the narrower readings were worth on small, before IDX-52: a name in any header, whatever the package, 20.55 % of definitions and 85.29 % of references `complete`, for 31.50 % and
+    86.35 %; a declared name and the words of the package 30.94 % and 86.35 %. On IDX-52, which follows the types a file declares, every word behind a quote for a name that `JvmName` gives:
+    references `complete` 83.31 %, for 85.64 %; and an aspect's names followed there, `GeneratedSourcesUnknown` on up to three times as many answers of medium. As it is, neither falls (`doc/bench/README.md`, "Since then").
+  - The cases: `tests/definitions/unread.rs`, and the unit tests of `OtherNames::declares` and `OtherSources::seen_to_declare`. **Left as premises,** of `exact` alone, since a view with an
+    unread file is never `complete`: a file of another language that is unread, or that the listing only counted (PROJ-02). **Of both:** a package with the qualified name of a type; a
+    compiler that takes a public type from a file of any name; `JvmName` by a name that another file gives it (`typealias`: IDX-52's `with_aliases` takes every name that a file with
+    the two words declares for one, too coarse for a proof); a Java file that imports the class of a precompiled Kotlin script, or the plugin's that Gradle writes beside it, by a name
+    that a type of the view has.
 - **Left:** implementations do not use a layout proof, so an edge from a test to a main type stays `possible`; other source sets of a module; a directory below no directory of
   its package's names. PROJ-02 checks each layout proof against the build's own source sets and replaces the premise.
 - **Impact:** more `exact`; more `complete` references of methods; the envelope: `evidence` and `why` on a hit proved by the layout (additive, protocol 1.6).
@@ -7060,6 +7088,10 @@ so citations stay valid; IDX-15 is M2's gate.
   `EnvironmentKey` per module. The completeness oracle extended to module visibility.
 - **Replaces a premise:** what PREC-04 proves by the standard source layout (ADR 0046, `Evidence::StandardLayout`) is checked against the build's source sets here, each
   one, and then rests on them.
+- **An import beside an unread file of another language** (PREC-04): such a file may declare the imported type a second time, and nothing but its text says so; the proof is given all the
+  same while it is unread. With source sets, only the files that the importing one is compiled with are asked.
+- **A Java file that the listing counts and has no entry for** (PREC-04): `OtherSources::has_unread` knows the files with an entry and no summary, and `unlisted` counts other languages'
+  alone. Find out whether a listing can cut a Java file off so, and if it can, have it refuse as one of an unknown name does.
 - **One rule for a type beside the file** (the review of PREC-04): `Resolver::beside` refuses a type of the directory when the view declares its qualified name twice, since a build may leave this
   one out; `denoted` takes it all the same, on the premise that no other is compiled in its place. With source sets, both ask them.
 - **Decided (orchestrator, IDX-02 review):** `lombok.config` (for example `accessors.fluent`, which

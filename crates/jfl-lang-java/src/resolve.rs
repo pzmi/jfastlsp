@@ -366,7 +366,7 @@ impl Resolver<'_, '_> {
     /// Whether methods `a` and `b` are proved to take the same parameter types, so that one
     /// overrides the other: the types as written are equal, and each one is a primitive, or binds
     /// to the same view declaration from both files, or is the same type outside the index
-    /// ([`same_outside`]). Anything less leaves both as overloads (`java.util.Date` against
+    /// ([`Resolver::same_outside`]). Anything less leaves both as overloads (`java.util.Date` against
     /// `java.sql.Date`).
     ///
     /// Pinned by: `tests/queries.rs::should_match_javac_or_stay_possible_when_the_review_s_probes_are_asked`
@@ -391,10 +391,66 @@ impl Resolver<'_, '_> {
             let rb = self.resolve_written(b.file, &scope_b, base, depth.saturating_add(1));
             match (ra, rb) {
                 (TypeBinding::Found(x), TypeBinding::Found(y)) => x == y,
-                (TypeBinding::Outside, TypeBinding::Outside) => same_outside(fa, fb, base),
+                (TypeBinding::Outside, TypeBinding::Outside) => self.same_outside(fa, fb, base),
                 _ => false,
             }
         })
+    }
+
+    /// Whether `written`, bound outside the index in both files, is proved to be the same type there: its
+    /// first segment is the same single-type import, or no such import and `java` or `javax`, or read the
+    /// same way by both files, which are then of one package and have the same other imports.
+    ///
+    /// Two such files read it the same way only while neither meets a type that the tables do not hold: a `Date` of the
+    /// package beats `import java.util.*` (JLS 6.4.1), and the tests that see one override nothing of `main`'s, which does
+    /// not. So none may be in a file of another language or in a Java file without a summary ([`Resolver::unheld`]), but
+    /// for two files of the package's one directory, which are compiled together by the premise of [`Resolver::beside`].
+    ///
+    /// Pinned by: `jfl-composition`'s `tests/definitions/lent.rs` and
+    /// `tests/definitions/unread.rs::should_not_take_two_methods_for_one_when_a_type_of_the_package_may_shadow_their_parameter_s`.
+    fn same_outside(&self, a: &FileEntry, b: &FileEntry, written: &str) -> bool {
+        let first = written.split('.').next().unwrap_or(written);
+        let imports = |f: &FileEntry, wanted: fn(&Import) -> bool, of_name: bool| {
+            f.summary
+                .imports()
+                .iter()
+                .filter(|i| wanted(i))
+                .map(|i| (i.is_static, i.module, f.summary.str(i.name).to_owned()))
+                .filter(|(_, _, name)| !of_name || last_segment(name) == first)
+                .collect::<BTreeSet<_>>()
+        };
+        let single = |f| imports(f, |i| !i.on_demand && !i.module && !i.is_static, true);
+        let (one, other) = (single(a), single(b));
+        if !one.is_empty() || !other.is_empty() {
+            return one == other;
+        }
+        // A single static import may name a method alone, and the type is then from elsewhere.
+        let statics = |f| imports(f, |i| !i.on_demand && !i.module && i.is_static, true);
+        let on_demand = |f| imports(f, |i| i.on_demand || i.module, false);
+        if first != written && matches!(first, "java" | "javax") {
+            return true;
+        }
+        let offered = on_demand(a);
+        let package = a.summary.package();
+        if package != b.summary.package() || statics(a) != statics(b) || offered != on_demand(b) {
+            return false;
+        }
+        let together = a.path.directory() == b.path.directory()
+            && package.is_some_and(|package| is_directory_of(a.path.directory(), package));
+        together || !self.unheld(package.unwrap_or(""), &offered, first)
+    }
+
+    /// Whether a file of the view that the tables do not hold may declare the type that `name` means in a file of
+    /// `package` with these `offered` imports on demand (static, of a module, name): one of the package, or one of a
+    /// package so imported, as in [`Resolver::may_be_another`]. A type of the package need not be public, so any Java
+    /// file without a summary may declare it. javac refuses a name that two such imports have, so one of theirs is
+    /// another type only where the two files are compiled with other libraries.
+    fn unheld(&self, package: &str, offered: &BTreeSet<(bool, bool, String)>, name: &str) -> bool {
+        let others = self.others();
+        let declared = |of: &str| others.seen_to_declare(of, name, || !self.step());
+        others.has_unread()
+            || (others.total() > 0
+                && (declared(package) || offered.iter().any(|(_, _, of)| declared(of))))
     }
 
     /// The declarations enclosing `hit`'s own, innermost first, `hit` included.
@@ -571,6 +627,10 @@ impl Resolver<'_, '_> {
                     continue;
                 };
                 return match self.types_qualified(owner).as_slice() {
+                    [one] if self.may_be_another(file, *one) => {
+                        let members = self.members_at(*one, name, Member::Type, depth);
+                        TypeBinding::Unproved(members.hits, Unproved::ScopeRules)
+                    }
                     [one] => {
                         let members = self.members_at(*one, name, Member::Type, depth);
                         match (members.hits.as_slice(), members.outside) {
@@ -587,6 +647,9 @@ impl Resolver<'_, '_> {
                 };
             }
             return match self.types_qualified(imported).as_slice() {
+                [one] if self.may_be_another(file, *one) => {
+                    TypeBinding::Unproved(vec![*one], Unproved::ScopeRules)
+                }
                 [one] => TypeBinding::Found(*one),
                 [] => TypeBinding::Outside,
                 many => TypeBinding::Unproved(many.to_vec(), Unproved::Ambiguous),
@@ -714,6 +777,54 @@ impl Resolver<'_, '_> {
         let within = format!("{module}src/");
         let others = self.others();
         (main(&hit) && !others.may_declare_in(&within, name, || !self.step())).then_some(hit)
+    }
+
+    /// The type that an import of `file` names by `written`: the one of the view by the qualified name (JLS 7.5.1),
+    /// when no file outside the tables may declare it too ([`Resolver::may_be_another`]). Two may be of source sets
+    /// that never meet.
+    pub(crate) fn imported(&self, file: u32, written: &str) -> Option<Hit> {
+        let &[one] = self.types_qualified(written).as_slice() else {
+            return None;
+        };
+        (!self.may_be_another(file, one)).then_some(one)
+    }
+
+    /// Whether a file of the view that the tables do not hold may declare the type that an import of `file` names,
+    /// for which `hit` is taken: a second one, which a build may compile `file` against.
+    ///
+    /// - **A Java file without a summary**, unreadable or still to be read, by its name alone. What a file of another
+    ///   package imports is a public top-level type or inside one, and javac refuses a public type `T` in a file of
+    ///   any name but `T.java`, though JLS 7.6 leaves that to the compiler. So only a file of that name counts, in
+    ///   whatever directory, and a view that is still being read keeps its other proofs. From the package itself an
+    ///   import may name a type that is not public, in a file of any name: there each such file counts.
+    /// - **A file of another language** that is seen to declare the type.
+    ///
+    /// What is left as a premise: a compiler that takes a public type from a file of any name (a tool's own file
+    /// objects), a package with the qualified name of a type, and a file of another language that is unread, whose
+    /// name says nothing of its types.
+    ///
+    /// Pinned by: `jfl-composition`'s `tests/definitions/unread.rs`.
+    pub(crate) fn may_be_another(&self, file: u32, hit: Hit) -> bool {
+        let others = self.others();
+        if !others.has_unread() && others.total() == 0 {
+            return false;
+        }
+        if others.has_unread() && self.package(hit.file) == self.package(file) {
+            return true;
+        }
+        let mut top = self.decl(hit);
+        while let Some(decl) = top.and_then(|d| d.parent) {
+            if !self.step() {
+                return true;
+            }
+            top = self.decl(Hit { decl, ..hit });
+        }
+        let Some((f, top)) = self.file(hit.file).zip(top) else {
+            return true;
+        };
+        let name = f.summary.str(top.name);
+        others.has_unread_named(&format!("{name}.java"))
+            || others.seen_to_declare(self.package(hit.file), name, || !self.step())
     }
 
     /// Whether a static import in `file` that names the member at `hit` imports it: a static one that is
@@ -1208,36 +1319,6 @@ fn binding_outcome(binding: TypeBinding) -> Outcome {
         TypeBinding::Unproved(hits, why) => Outcome::Unproved(hits, why),
         TypeBinding::Outside => Outcome::Outside,
     }
-}
-
-/// Whether `written`, bound outside the index in both files, is proved to be the same type there: its
-/// first segment is the same single-type import, or no such import and `java` or `javax`, or read the
-/// same way by both files, which are then of one package and have the same other imports.
-///
-/// Pinned by: `jfl-composition`'s `tests/definitions/lent.rs`.
-fn same_outside(a: &FileEntry, b: &FileEntry, written: &str) -> bool {
-    let first = written.split('.').next().unwrap_or(written);
-    let imports = |f: &FileEntry, wanted: fn(&Import) -> bool, of_name: bool| {
-        f.summary
-            .imports()
-            .iter()
-            .filter(|i| wanted(i))
-            .map(|i| (i.is_static, i.module, f.summary.str(i.name).to_owned()))
-            .filter(|(_, _, name)| !of_name || last_segment(name) == first)
-            .collect::<BTreeSet<_>>()
-    };
-    let single = |f| imports(f, |i| !i.on_demand && !i.module && !i.is_static, true);
-    let (one, other) = (single(a), single(b));
-    if !one.is_empty() || !other.is_empty() {
-        return one == other;
-    }
-    // A single static import may name a method alone, and the type is then from elsewhere.
-    let statics = |f| imports(f, |i| !i.on_demand && !i.module && i.is_static, true);
-    let on_demand = |f| imports(f, |i| i.on_demand || i.module, false);
-    (first != written && matches!(first, "java" | "javax"))
-        || (a.summary.package() == b.summary.package()
-            && statics(a) == statics(b)
-            && on_demand(a) == on_demand(b))
 }
 
 /// Where a module's main and test sources are, below its own directory.

@@ -98,11 +98,16 @@ pub struct OtherSources {
     build_roots: Vec<RelPath>,
     /// The files' indexes by directory, in the order of its text; made when first asked for.
     by_directory: OnceLock<Vec<u32>>,
-    /// Files of the indexed language that have no summary: unread still, or not to be read; in path order, and the
-    /// first alone of several in a row in one directory.
+    /// Files of the indexed language that have no summary: unread still, or not to be read; in path order.
     unread: Vec<RelPath>,
+    /// Their indexes by the file's name, in the order of its text; made when first asked for.
+    unread_by_name: OnceLock<Vec<u32>>,
     /// The types that [`Self::may_declare_in`] was asked for, and whether any file is seen to declare it.
     declared: Arc<Mutex<BTreeMap<String, bool>>>,
+    /// The types, by qualified name, that [`Self::seen_to_declare`] was asked for, and what it said.
+    seen: Arc<Mutex<BTreeMap<String, bool>>>,
+    /// What [`Self::compiled`] gives for an aspect's names.
+    aspect: OnceLock<OtherNames>,
 }
 
 /// A file as [`OtherSources::new`] takes it: its path and, once read, the key of its content (`None`:
@@ -117,6 +122,8 @@ pub type OtherEntry<'a> = (
 pub struct OtherFile {
     path: RelPath,
     key: Option<SyntaxKey>,
+    /// Whether no names of it are known yet.
+    unread: bool,
     /// A build script that is no source ([`BUILD_SCRIPT_SUFFIXES`]), or under a build's `buildSrc`
     /// (`in_build_src`): it sees only build logic.
     build_logic: bool,
@@ -157,9 +164,72 @@ impl OtherFile {
 
     /// The name of its file as a class's.
     fn own_name(&self) -> Cow<'_, str> {
-        let file = self.path.file_name();
-        own_name(file.rsplit_once('.').map_or(file, |(stem, _)| stem))
+        own_name(self.stem())
     }
+
+    fn stem(&self) -> &str {
+        let file = self.path.file_name();
+        file.rsplit_once('.').map_or(file, |(stem, _)| stem)
+    }
+
+    /// Whether it is a script that configures a build and is no source of one.
+    fn configures_a_build(&self) -> bool {
+        self.build_logic && source_kind(self.path.file_name()) == Some(SourceKind::BuildScript)
+    }
+
+    /// Whether it is seen to declare the top-level type `name` of `package` ([`OtherNames::declares`]), by its own name
+    /// too: a Groovy script is a class of it, and Kotlin makes one ([`kotlin_class`]). A file not read yet is passed over.
+    ///
+    /// None is taken from a BeanShell script or a page, which no Java file is compiled against, nor from a build script.
+    /// One that Gradle applies is of the build's own class loader. One among `buildSrc`'s sources is compiled with them (a
+    /// precompiled script plugin): Gradle refuses a `package` in a Groovy one, and no import names a type of no package;
+    /// what a Kotlin one declares is inside its script's class. **A premise:** that no Java file of the build imports that
+    /// class, or the plugin's that Gradle writes beside it, by a name that one of the view's own types has.
+    fn declares(&self, package: &str, name: &str) -> bool {
+        if self.unread || self.configures_a_build() {
+            return false;
+        }
+        let by_file = match self.names.reading() {
+            Reading::Groovy => self.own_name() == name,
+            Reading::Kotlin => {
+                let file = self.path.file_name();
+                let script = file
+                    .rsplit('.')
+                    .next()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("kts"));
+                let class = if script {
+                    Some(name)
+                } else {
+                    name.strip_suffix("Kt")
+                };
+                class.is_some_and(|class| kotlin_class(self.stem()).is_none_or(|own| own == class))
+            }
+            // Run or compiled by a server, after the Java it uses.
+            Reading::BeanShell | Reading::Jsp | Reading::Gsp | Reading::Jte => return false,
+            _ => false,
+        };
+        self.names.declares(package, name, by_file)
+    }
+}
+
+/// The name that Kotlin makes of a file's stem: the class of a script, and with `Kt` behind it that of a file's functions
+/// (`my-utils.kt`: `My_utilsKt`; `1st.kt`: `_1stKt`; compiled with 2.0.21). `None` for a stem with a character that is not
+/// ASCII, which may become one that is.
+///
+/// Pinned by: `source_tree::tests::should_see_a_kotlin_file_s_own_class_when_its_name_is_no_identifier`.
+fn kotlin_class(stem: &str) -> Option<String> {
+    if !stem.is_ascii() {
+        return None;
+    }
+    let mut made = own_name(stem).into_owned();
+    if made.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        if let Some(first) = made.get_mut(..1) {
+            first.make_ascii_uppercase();
+        }
+    } else if !made.starts_with('_') {
+        made.insert(0, '_');
+    }
+    Some(made)
 }
 
 /// The name that Groovy gives the class of a script whose file's stem is `stem` ([`OtherFile::may_declare`]).
@@ -196,16 +266,23 @@ pub(crate) struct Compiled<'a> {
 impl OtherSources {
     /// What each of these files holds, but for the build scripts, which no processor reads: a script names a
     /// processor as a dependency.
+    ///
+    /// An aspect gives none of its names, which are kept for [`Self::seen_to_declare`]: it may use every target, so no
+    /// answer that it can see is complete, and a processor's code that follows its names would withhold no more.
+    ///
+    /// Pinned by: `source_tree::tests::should_follow_none_of_an_aspect_s_names_when_it_is_seen_to_declare_a_type`.
     pub(crate) fn compiled(&self) -> impl Iterator<Item = Compiled<'_>> {
-        let script = |file: &OtherFile| {
-            file.build_logic && source_kind(file.path.file_name()) == Some(SourceKind::BuildScript)
-        };
         self.files
             .iter()
-            .filter(move |file| !script(file))
+            .filter(|file| !file.configures_a_build())
             .map(|file| Compiled {
                 own_name: file.own_name(),
-                names: &file.names,
+                names: match file.names.reading() {
+                    Reading::AspectJ => self
+                        .aspect
+                        .get_or_init(|| OtherNames::hidden(Reading::AspectJ)),
+                    _ => &file.names,
+                },
             })
     }
 
@@ -228,11 +305,13 @@ impl OtherSources {
             let Some(reading) = reading(name) else {
                 continue;
             };
+            let unread = read.is_none();
             let hidden = || (None, Arc::new(OtherNames::hidden(reading)));
             let (key, names) = read.map_or_else(hidden, |(key, names)| (key, Arc::clone(names)));
             files.push(OtherFile {
                 path: path.clone(),
                 key,
+                unread,
                 build_logic: in_build_src(path, &build_roots)
                     || (source_kind(name) == Some(SourceKind::BuildScript)
                         && !dirs(path).any(|dir| dir == SOURCE_DIR)),
@@ -245,7 +324,10 @@ impl OtherSources {
             build_roots,
             by_directory: OnceLock::new(),
             unread: Vec::new(),
+            unread_by_name: OnceLock::new(),
             declared: Arc::default(),
+            seen: Arc::default(),
+            aspect: OnceLock::new(),
         }
     }
 
@@ -253,14 +335,37 @@ impl OtherSources {
     /// left out: what one of them declares is in no table.
     #[must_use]
     pub fn with_unread<'a>(self, paths: impl IntoIterator<Item = &'a RelPath>) -> Self {
-        let mut unread: Vec<RelPath> = Vec::new();
-        for path in paths {
-            let known = |last: &RelPath| last.directory() == path.directory();
-            if reading(path.file_name()).is_none() && !unread.last().is_some_and(known) {
-                unread.push(path.clone());
-            }
+        let unread = paths
+            .into_iter()
+            .filter(|path| reading(path.file_name()).is_none())
+            .cloned()
+            .collect();
+        Self {
+            unread,
+            unread_by_name: OnceLock::new(),
+            ..self
         }
-        Self { unread, ..self }
+    }
+
+    /// Whether a file of the indexed language has no summary ([`Self::with_unread`]).
+    #[must_use]
+    pub fn has_unread(&self) -> bool {
+        !self.unread.is_empty()
+    }
+
+    /// Whether such a file, in whatever directory, is named `name`.
+    ///
+    /// Pinned by: `source_tree::tests::should_find_an_unread_file_by_its_whole_name_when_it_is_in_any_directory`.
+    #[must_use]
+    pub fn has_unread_named(&self, name: &str) -> bool {
+        let file = |at: &u32| usize::try_from(*at).ok().and_then(|at| self.unread.get(at));
+        let of = |at: &u32| file(at).map_or("", |path| path.file_name());
+        let by_name = self.unread_by_name.get_or_init(|| {
+            let mut every: Vec<u32> = (0_u32..).take(self.unread.len()).collect();
+            every.sort_by(|a, b| of(a).cmp(of(b)));
+            every
+        });
+        by_name.binary_search_by(|at| of(at).cmp(name)).is_ok()
     }
 
     /// The files that can see `path` and have an entry, in path order.
@@ -391,6 +496,38 @@ impl OtherSources {
             || below
                 .take_while(|f| f.path.as_str().starts_with(within))
                 .any(|f| cut() || f.names.is_hidden())
+    }
+
+    /// Whether a file of another language, wherever it is, is seen to declare the top-level type `name` of `package`
+    /// ([`OtherNames::declares`]). One that is unread is passed over. `cut` is read
+    /// before each file; once it says to stop, one is taken to.
+    ///
+    /// What the whole view says of a type is kept: a list asks it of every file that imports the type.
+    ///
+    /// Pinned by: `source_tree::tests::should_see_a_type_declared_when_a_file_of_another_language_writes_it`.
+    #[must_use]
+    pub fn seen_to_declare(&self, package: &str, name: &str, cut: impl Fn() -> bool) -> bool {
+        if self.files.is_empty() {
+            return false;
+        }
+        let kept = || self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        let qualified = format!("{package}.{name}");
+        let known = kept().get(&qualified).copied();
+        if let Some(seen) = known {
+            return seen;
+        }
+        let mut seen = false;
+        for file in &self.files {
+            if cut() {
+                return true;
+            }
+            if file.declares(package, name) {
+                seen = true;
+                break;
+            }
+        }
+        kept().insert(qualified, seen);
+        seen
     }
 
     /// How many of the files that can see `path` could declare or name one of `types`, declared there
@@ -1481,9 +1618,120 @@ mod tests {
         let others = OtherSources::default().with_unread(&paths);
         let asked = ["a/src/", "b/src/", "c/src/", "d/src/", "src/", "b-c/src/"]
             .map(|within| others.may_declare_in(within, "T", || false));
-        // then: one is kept for a directory, and none counts as a file of another language
+        // then: none counts as a file of another language
         assert_eq!(asked, [true, true, false, false, false, false]);
-        assert_eq!((others.unread.len(), others.total()), (4, 0));
+        assert_eq!((others.unread.len(), others.total()), (5, 0));
+    }
+
+    #[test]
+    fn should_find_an_unread_file_by_its_whole_name_when_it_is_in_any_directory() {
+        // given
+        let paths = ["a/Z.java", "b/c/T.java", "d/A.java", "d/K.kt"].map(rel);
+        // when
+        let others = OtherSources::default().with_unread(&paths);
+        let none = OtherSources::default();
+        let asked = [
+            "T.java", "A.java", "Z.java", "t.java", "T", "K.kt", "c/T.java",
+        ]
+        .map(|name| others.has_unread_named(name));
+        // then
+        assert_eq!(asked, [true, true, true, false, false, false, false]);
+        assert!(others.has_unread() && !none.has_unread());
+        assert!(!none.has_unread_named("T.java"));
+    }
+
+    #[test]
+    fn should_see_a_type_declared_when_a_file_of_another_language_writes_it() {
+        // given: a class, a script, a file's functions, a build script, a script that is run, and a file not read yet
+        let read = |path: &str, reading, text: &str| {
+            let names = Arc::new(crate::other_names::read_names(reading, text.as_bytes()));
+            (rel(path), Some(names))
+        };
+        let files = [
+            read("a/Any.kt", Reading::Kotlin, "package p\nclass T"),
+            read("a/some.kt", Reading::Kotlin, "package p\nfun f() = 1"),
+            read("b/Run.groovy", Reading::Groovy, "package q\nf()"),
+            read(
+                "build.gradle.kts",
+                Reading::Kotlin,
+                "package p\nclass Build",
+            ),
+            read("d/s.bsh", Reading::BeanShell, "package p; class Shell {}"),
+            (rel("c/K.kt"), None),
+        ];
+        let others = OtherSources::new(
+            files
+                .iter()
+                .map(|(path, names)| (path, names.as_ref().map(|names| (None, names)))),
+            0,
+        );
+        // when
+        let asked = |cut: bool| {
+            [
+                ("p", "T"),
+                ("q", "T"),
+                ("q", "Run"),
+                ("p", "Run"),
+                ("p", "SomeKt"),
+                ("p", "Any"),
+                ("p", "K"),
+                ("p", "Build"),
+                ("p", "Shell"),
+            ]
+            .map(|(package, name)| others.seen_to_declare(package, name, || cut))
+        };
+        // then: one cut short is taken for a yes, and is not kept
+        assert_eq!(asked(true), [true; 9]);
+        let says = [true, false, true, false, true, false, false, false, false];
+        assert_eq!(asked(false), says);
+        // and an answer that is kept needs no file
+        assert_eq!(asked(true), says);
+    }
+
+    #[test]
+    fn should_follow_none_of_an_aspect_s_names_when_it_is_seen_to_declare_a_type() {
+        // given
+        let text = "package p;\npublic aspect T { q.Bean b; }";
+        let names = crate::other_names::read_names(Reading::AspectJ, text.as_bytes());
+        let (path, names) = (rel("a/T.aj"), Arc::new(names));
+        // when
+        let others = OtherSources::new([(&path, Some((None, &names)))], 0);
+        // then
+        assert!(others.seen_to_declare("p", "T", || false));
+        let followed: Vec<_> = others.compiled().map(|file| file.names.clone()).collect();
+        assert_eq!(followed, [OtherNames::hidden(Reading::AspectJ)]);
+    }
+
+    #[test]
+    fn should_see_a_kotlin_file_s_own_class_when_its_name_is_no_identifier() {
+        let names = |text: &str| {
+            Arc::new(crate::other_names::read_names(
+                Reading::Kotlin,
+                text.as_bytes(),
+            ))
+        };
+        let kotlin = names("package p\nfun f() = 1");
+        // given: each file with the class that Kotlin 2.0.21 makes of it
+        for (file, class) in [
+            ("some.kt", "SomeKt"),
+            ("my-utils.kt", "My_utilsKt"),
+            ("a.b.kt", "A_bKt"),
+            ("1st.kt", "_1stKt"),
+            ("_x.kt", "_xKt"),
+            ("-x.kt", "_xKt"),
+            ("s1.kts", "S1"),
+            ("my-run.main.kts", "My_run_main"),
+            // the letter's capital is two, `SS`
+            ("\u{df}.kt", "SSKt"),
+        ] {
+            let path = rel(&format!("k/{file}"));
+            let others = OtherSources::new([(&path, Some((None, &kotlin)))], 0);
+            // when
+            let seen = |package, name: &str| others.seen_to_declare(package, name, || false);
+            // then
+            let says = [seen("p", class), seen("q", class), seen("p", "Other")];
+            assert_eq!(says, [true, false, false], "{file}");
+        }
     }
 
     #[test]

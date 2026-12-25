@@ -35,7 +35,7 @@ use crate::supertypes::Header;
 use crate::syntax_indexer::{MAX_SOURCE_BYTES, strip_bom};
 
 /// The version of what [`read_names`] makes of the same bytes, an input of [`names_key`].
-const NAMES_VERSION: u32 = 6;
+const NAMES_VERSION: u32 = 7;
 
 /// The bit of a name's count that says one of its places gives it another name ([`Renames`]).
 const RENAMED: u32 = 1 << 31;
@@ -44,7 +44,8 @@ const RENAMED: u32 = 1 << 31;
 /// ([`Header`]): a file that declares `Mid` gives a Java class below it `Mid`'s methods.
 const HEADER: u32 = 1 << 30;
 
-/// The bit that says one of its places may be where the file declares a type of that name ([`Header`]).
+/// The bit that says one of its places may be where the file declares a type of that name ([`Header`]) or names its own
+/// class ([`class_names`]).
 const DECLARED: u32 = 1 << 29;
 
 /// The bit that says one of its places may be outside the file's comments, told in Kotlin alone ([`comments`]).
@@ -101,6 +102,10 @@ pub struct OtherNames {
     ends: Box<[u32]>,
     /// How many places hold each name, with [`RENAMED`], [`HEADER`], [`DECLARED`] and [`IN_CODE`].
     counts: Box<[u32]>,
+    /// Whether the file may name its class where the name is not told ([`class_names`]).
+    any_class: bool,
+    /// The packages that a `package` of the file may name ([`packages_of`]), end to end with a space after each.
+    packages: Option<Box<str>>,
 }
 
 /// The words by which Groovy makes an object answer to an interface its class does not implement: a proxy
@@ -504,8 +509,7 @@ pub fn names_key<H: KeyHasher>(reading: Reading, file: Digest, hasher: H) -> Syn
 #[must_use]
 pub fn read_names(reading: Reading, bytes: &[u8]) -> OtherNames {
     let bytes = strip_bom(bytes);
-    // An aspect may use every target whatever it names: nothing to keep.
-    if reading == Reading::AspectJ || bytes.len() > MAX_SOURCE_BYTES {
+    if bytes.len() > MAX_SOURCE_BYTES {
         return OtherNames::hidden(reading);
     }
     let Ok(text) = core::str::from_utf8(bytes) else {
@@ -528,6 +532,16 @@ pub fn read_names(reading: Reading, bytes: &[u8]) -> OtherNames {
             .get(next)
             .is_some_and(|comment| comment.contains(&at))
     };
+    // `@file:JvmName("T")` names the class that a Kotlin file's functions are in.
+    let classes = if reading == Reading::Kotlin {
+        class_names(text, commented)
+    } else {
+        Some(Vec::new())
+    };
+    let names_a_class = |at: usize| {
+        let named = classes.as_deref().unwrap_or_default();
+        named.binary_search(&at).is_ok()
+    };
     let mut renames = Renames::new(reading, text);
     each_name(reading, text, |at, name| {
         delegates |= name == "by" && header.may_delegate(at);
@@ -538,7 +552,7 @@ pub fn read_names(reading: Reading, bytes: &[u8]) -> OtherNames {
         if header.may_name(at) {
             bits |= HEADER;
         }
-        if header.may_declare(at, &name) {
+        if header.may_declare(at, &name) || names_a_class(at) {
             bits |= HEADER | DECLARED;
         }
         if !commented(at) {
@@ -564,7 +578,8 @@ pub fn read_names(reading: Reading, bytes: &[u8]) -> OtherNames {
     }
     let mut names = OtherNames {
         reading,
-        hidden: false,
+        // An aspect may use every target whatever it names; its names tell what it declares.
+        hidden: reading == Reading::AspectJ,
         sets_any: false,
         uses_any: false,
         forwards: false,
@@ -579,6 +594,8 @@ pub fn read_names(reading: Reading, bytes: &[u8]) -> OtherNames {
         text: kept.into_boxed_str(),
         ends: ends.into_boxed_slice(),
         counts: counts.into_boxed_slice(),
+        any_class: classes.is_none(),
+        packages: packages_of(reading, text),
     };
     names.sets_any = reading == Reading::Jsp
         && names.has("setProperty")
@@ -669,6 +686,129 @@ fn each_name<'t>(reading: Reading, text: &'t str, mut found: impl FnMut(usize, C
             }
             seen = Some(name);
         }
+    }
+}
+
+/// The packages that the file may be of, by what stands behind each `package` of its text, a comment's too, with a
+/// space after each: its own is one of them, or it has none. `None` where that is not told: in a language whose
+/// packages may be written in parts, and behind a comment, an escape or a character that no name here has.
+///
+/// Pinned by: `other_names::tests::should_see_a_declaration_only_when_the_file_writes_the_type_and_its_package`.
+fn packages_of(reading: Reading, text: &str) -> Option<Box<str>> {
+    if !matches!(
+        reading,
+        Reading::Kotlin | Reading::Groovy | Reading::AspectJ
+    ) {
+        return None;
+    }
+    // Kotlin reads an escape only in a literal.
+    let escapes = |text: &str| reading != Reading::Kotlin && text.contains("\\u");
+    let in_name = |c: char| c == '.' || c == '`' || c == '_' || c.is_ascii_alphanumeric();
+    let doubt = |c: char| matches!(c, '/' | '\\' | '$' | '.' | '`') || !c.is_ascii();
+    let first = behind_comments(text).unwrap_or("");
+    let mut packages = String::new();
+    for (at, word) in text.match_indices("package") {
+        let rest = text.get(at.saturating_add(word.len())..)?;
+        let behind = rest.trim_start();
+        // `packages`, `package-info`
+        if rest.len() == behind.len() && !rest.starts_with(doubt) {
+            continue;
+        }
+        let end = behind.find(|c| !in_name(c)).unwrap_or(behind.len());
+        let (name, after) = behind.split_at_checked(end)?;
+        if name.is_empty() && !after.starts_with(doubt) {
+            continue;
+        }
+        let next = behind_comments(after)?;
+        if name.is_empty()
+            || name.starts_with('.')
+            || name.ends_with('.')
+            || next.starts_with(doubt)
+        {
+            return None;
+        }
+        packages.extend(name.chars().filter(|c| *c != '`'));
+        packages.push(' ');
+        // The file has one clause. With nothing but comments before it, this is the one, and what follows is
+        // another's, as Java in a test's string.
+        let clause = text.get(..text.len().checked_sub(next.len())?)?;
+        if text.len().checked_sub(first.len()) == Some(at) && !escapes(clause) {
+            return Some(packages.into_boxed_str());
+        }
+    }
+    (!escapes(text)).then(|| packages.into_boxed_str())
+}
+
+/// Where `text`, a Kotlin file's, names the class that its functions are in (`@file:JvmName("T")`), in order; `None` when
+/// it may do so by anything but a plain string beside the annotation: a constant, two strings, a template, an escape, or
+/// the annotation by another name. The annotation is read wherever it stands outside the comments, on a function too.
+/// One by a name that another file gives it (`typealias`) is not seen.
+///
+/// Pinned by: `other_names::tests::should_take_a_file_to_declare_any_name_when_its_class_s_is_not_told`.
+fn class_names(text: &str, commented: impl Fn(usize) -> bool) -> Option<Vec<usize>> {
+    const WORD: &str = "JvmName";
+    let in_name = |c: char| c == '_' || c.is_alphanumeric();
+    let mut found = Vec::new();
+    for (at, _) in text.match_indices(WORD) {
+        let before = text.get(..at)?;
+        let after = text.get(at.saturating_add(WORD.len())..)?;
+        if before.ends_with(in_name) || after.starts_with(in_name) || commented(at) {
+            continue;
+        }
+        let next = behind_comments(after.strip_prefix('`').unwrap_or(after))?;
+        if let Some(argument) = next.strip_prefix('(') {
+            found.push(text.len().checked_sub(plain_string(argument)?.len())?);
+            continue;
+        }
+        let package = before.strip_suffix("kotlin.jvm.")?;
+        let renamed = next
+            .strip_prefix("as")
+            .is_some_and(|behind| !behind.starts_with(in_name));
+        if !package.trim_end().ends_with("import") || renamed {
+            return None;
+        }
+    }
+    Some(found)
+}
+
+/// `argument`, what stands behind an annotation's `(`, from inside its string on, when up to the `)` it is one string of
+/// Kotlin with no template and no escape, by its parameter's name or not.
+fn plain_string(argument: &str) -> Option<&str> {
+    let mut rest = behind_comments(argument)?;
+    if let Some(named) = rest.strip_prefix("name") {
+        rest = behind_comments(behind_comments(named)?.strip_prefix('=')?)?;
+    }
+    let quotes = if rest.starts_with("\"\"\"") {
+        "\"\"\""
+    } else {
+        "\""
+    };
+    let inside = rest.strip_prefix(quotes)?;
+    let (string, after) = inside.split_once(quotes)?;
+    let after = behind_comments(after)?;
+    let after = after
+        .strip_prefix(',')
+        .map_or(Some(after), behind_comments)?;
+    (!string.contains(['\\', '$', '\n', '\r']) && after.starts_with(')')).then_some(inside)
+}
+
+/// `text` from the first that is neither white space nor a comment; `None` where a comment's end is not told: it holds
+/// another's start, which Kotlin nests and Groovy does not, or has none.
+fn behind_comments(text: &str) -> Option<&str> {
+    let mut rest = text.trim_start();
+    loop {
+        rest = if let Some(line) = rest.strip_prefix("//") {
+            line.split_once(['\n', '\r']).map_or("", |(_, next)| next)
+        } else if let Some(comment) = rest.strip_prefix("/*") {
+            let (inside, next) = comment.split_once("*/")?;
+            if inside.contains("/*") {
+                return None;
+            }
+            next
+        } else {
+            return Some(rest);
+        }
+        .trim_start();
     }
 }
 
@@ -1027,6 +1167,8 @@ impl OtherNames {
             text: Box::default(),
             ends: Box::default(),
             counts: Box::default(),
+            any_class: false,
+            packages: None,
         }
     }
 
@@ -1039,7 +1181,9 @@ impl OtherNames {
     /// How many distinct names it holds, and the bytes they take.
     #[must_use]
     pub fn size(&self) -> (usize, usize) {
-        let numbers = size_of_val(&*self.ends).saturating_add(size_of_val(&*self.counts));
+        let numbers = size_of_val(&*self.ends)
+            .saturating_add(size_of_val(&*self.counts))
+            .saturating_add(self.packages.as_ref().map_or(0, |packages| packages.len()));
         (self.ends.len(), self.text.len().saturating_add(numbers))
     }
 
@@ -1162,7 +1306,7 @@ impl OtherNames {
     /// them), whatever [`Self::mention`] says of the rest of it.
     #[must_use]
     pub fn places(&self, target: &NamedTarget<'_>) -> u32 {
-        if target.private && !self.reading.reaches_private() {
+        if self.hidden || (target.private && !self.reading.reaches_private()) {
             return 0;
         }
         self.found(&Forms::of(self.reading, target))
@@ -1258,6 +1402,36 @@ impl OtherNames {
                 self.name(at) == Some(name) && in_header(at)
             }
         })
+    }
+
+    /// Whether the file is seen to declare the top-level type `name` of `package`, `by_file` when its own name makes one of
+    /// that name: where the name is, there may be a declaration ([`Header::may_declare`]), and a `package` of the
+    /// file names the package or, where that is not told, the file holds each word of its name. A word that it may write
+    /// otherwise is passed over, and so is the type's name when the file may name its class elsewhere. A file that could not be read as names is taken to declare every type.
+    ///
+    /// Pinned by: `other_names::tests::should_see_a_declaration_only_when_the_file_writes_the_type_and_its_package`.
+    pub(crate) fn declares(&self, package: &str, name: &str, by_file: bool) -> bool {
+        let clojure = self.reading == Reading::Clojure;
+        let written =
+            |word: &str| word.bytes().all(is_name_byte) && !(clojure && word.contains('_'));
+        let declared = || {
+            let at = self.first_not(|n| order(n, name).is_lt());
+            self.name(at) == Some(name)
+                && self
+                    .counts
+                    .get(at)
+                    .is_some_and(|count| count & DECLARED != 0)
+        };
+        let inside = || match &self.packages {
+            Some(packages) => packages.split(' ').any(|told| told == package),
+            None => package
+                .split('.')
+                .filter(|word| written(word))
+                .all(|word| self.has(word)),
+        };
+        // With no names kept, it may hold any.
+        (self.hidden && self.ends.is_empty())
+            || (by_file || self.any_class || !written(name) || declared()) && inside()
     }
 
     /// Whether a type the file names may have another name for the view: `typealias D = Dim` lets
@@ -1370,6 +1544,219 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn should_see_a_declaration_only_when_the_file_writes_the_type_and_its_package() {
+        // given
+        for (reading, text, want) in [
+            (Reading::Kotlin, "package a.b\nclass T", true),
+            (
+                Reading::Kotlin,
+                "package a.`b`\nopen class /* c */ `T`",
+                true,
+            ),
+            (
+                Reading::Kotlin,
+                "@file:JvmName(\"T\")\npackage a.b\nfun f() = 1",
+                true,
+            ),
+            (Reading::Groovy, "package a.b\ntrait T {}", true),
+            (Reading::Scala, "package a\npackage b\nobject T", true),
+            (Reading::Clojure, "(ns a.b)\n(deftype T [])", true),
+            // another package, and a name that is a supertype, an annotation, or only used
+            (Reading::Kotlin, "package a.c\nclass T", false),
+            (Reading::Kotlin, "package a.b.c\nclass T", false),
+            (Reading::Kotlin, "package b.a\nimport a.b.X\nclass T", false),
+            (Reading::Kotlin, "import a.b.X\nclass T", false),
+            (
+                Reading::Groovy,
+                "// of a package-info, packages\npackage a.c\nclass T { a.b.X x }",
+                false,
+            ),
+            (
+                Reading::Kotlin,
+                "// the package here\npackage  a.b;\nclass T",
+                true,
+            ),
+            // Java in a string, behind the file's own package, and where that is not told to be the first
+            (
+                Reading::Groovy,
+                "/* c */\npackage a.c\nf('''package a.b; class T {}''')",
+                false,
+            ),
+            (
+                Reading::Groovy,
+                "f('package a.c')\npackage a.b\nclass T {}",
+                true,
+            ),
+            (
+                Reading::Groovy,
+                "@Grab('package a.c')\npackage a.b\nclass T {}",
+                true,
+            ),
+            // an escape counts only up to the end of the first clause
+            (
+                Reading::Groovy,
+                "package a.c\nclass T { def s = '\\u0020 a.b' }",
+                false,
+            ),
+            (
+                Reading::Groovy,
+                "/* \\u0020 */ package a.c\nclass T { def s = 'a.b' }",
+                true,
+            ),
+            (
+                Reading::Groovy,
+                "package a.c /* \\u0020 */\nclass T { def s = 'a.b' }",
+                true,
+            ),
+            (
+                Reading::Groovy,
+                "class K {}\npackage a.c\nclass T { def s = '\\u0020 a.b' }",
+                true,
+            ),
+            // a package that is not told: a comment or a space in its name
+            (Reading::Kotlin, "package /* c */ a.b\nclass T", true),
+            (Reading::Kotlin, "package a/* c */.b\nclass T", true),
+            (Reading::Kotlin, "package a // c\n/* d */ .b\nclass T", true),
+            (
+                Reading::Kotlin,
+                "package a /* c /* d */ .b */ .b\nclass T",
+                true,
+            ),
+            (
+                Reading::Kotlin,
+                "package a.c // b\n\n/** d */\nclass T",
+                false,
+            ),
+            (Reading::Groovy, "package a\n  .b\nclass T {}", true),
+            (Reading::Groovy, "package a. b\nclass T {}", true),
+            (Reading::Groovy, "package \\\na.b\nclass T {}", true),
+            (Reading::Kotlin, "package a.b\nclass K : T()", false),
+            (
+                Reading::Kotlin,
+                "package a.b\n@T class K { val t = T() }",
+                false,
+            ),
+            (Reading::Groovy, "package a.b\nclass K extends T {}", false),
+            (
+                Reading::Kotlin,
+                "package a.b\nimport c.T\n@JvmName(\"g\") fun f() = T()",
+                false,
+            ),
+            // a doubt where a declaration may be: comments, and a Groovy file with an escape
+            (Reading::Kotlin, "package a.b\nclass // of // two\nT", true),
+            (
+                Reading::Groovy,
+                "package a.b\ndef f() { \"\\u0020\" + T }",
+                true,
+            ),
+            // a word written by an escape, and a character that may hide one: not told apart
+            (Reading::Groovy, "package \\u0061.b\nclass T {}", true),
+            (Reading::Groovy, "package a.b\nclass \\u0054 {}", true),
+            (Reading::Kotlin, "package c\n// \u{202e}", true),
+            // Scala's packages, one inside another, and a package object
+            (
+                Reading::Scala,
+                "package a { package b { class `T` } }",
+                true,
+            ),
+            (
+                Reading::Scala,
+                "package a\npackage object b { class T }",
+                true,
+            ),
+            (Reading::Scala, "package a { package c { class T } }", false),
+            (Reading::AspectJ, "package a.b;\npublic aspect T {}", true),
+            (Reading::AspectJ, "package a.b;\naspect K { T t; }", false),
+        ] {
+            // when
+            let says = names(reading, text).declares("a.b", "T", false);
+            // then
+            assert_eq!(says, want, "{text}");
+        }
+        // a script's class has the name of its file, and a word with a character that no name here has is passed over
+        let script = names(Reading::Groovy, "package a.b\nf()");
+        assert!(script.declares("a.b", "T", true));
+        assert!(!script.declares("a.c", "T", true));
+        assert!(script.declares("a.b", "\u{c9}", false));
+        assert!(
+            names(Reading::Clojure, "(ns a-b.c)\n(deftype T [])").declares("a_b.c", "T", false)
+        );
+    }
+
+    #[test]
+    fn should_take_a_file_to_declare_any_name_when_its_class_s_is_not_told() {
+        // given
+        for (text, want) in [
+            // one plain string, as Kotlin lets it be written, says the name
+            ("@file:JvmName(\"X\")\npackage a.b", false),
+            ("@file:JvmName(name = \"X\")\npackage a.b", false),
+            ("@file:JvmName(\"\"\"X\"\"\",)\npackage a.b", false),
+            (
+                "@file:JvmName /* c */ ( // d\n \"X\" /* e */ )\npackage a.b",
+                false,
+            ),
+            (
+                "@file:[JvmName(\"X\") JvmMultifileClass]\npackage a.b",
+                false,
+            ),
+            ("package a.b\nimport kotlin.jvm.JvmName\nassert(1)", false),
+            (
+                "package a.b\n// JvmName(X)\n@JvmName(\"x\") fun f() = 1",
+                false,
+            ),
+            (
+                "package a.b\nclass MyJvmName(x: Int)\nclass JvmNames(x: Int)",
+                false,
+            ),
+            // a string that is not the annotation's says nothing, and an annotation's says one name
+            ("@file:JvmName(\"X\")\npackage a.b\nval t = \"T\"", false),
+            ("@file:JvmName(\"\"\"T\"\"\")\npackage a.b", true),
+            (
+                "@file:JvmName(\"X\")\npackage a.b\n@JvmName(\"T\") fun f() = 1",
+                true,
+            ),
+            // anything else does not
+            ("@file:JvmName(X)\npackage a.b", true),
+            ("@file:JvmName(name = X)\npackage a.b", true),
+            ("@file:JvmName(\"T\" + \"cat\")\npackage a.b", true),
+            ("@file:JvmName(\"T${\"z\"}\")\npackage a.b", true),
+            ("@file:JvmName(\"\\u0054u\")\npackage a.b", true),
+            ("@file:JvmName(\"\"\"${X}\"\"\")\npackage a.b", true),
+            ("@file:`JvmName`(X)\npackage a.b", true),
+            ("@file:JvmName(/* /* c */ */ \"X\")\npackage a.b", true),
+            ("package a.b\nimport kotlin.jvm.JvmName as JN", true),
+            ("package a.b\nimport kotlin.jvm.JvmName as\tJN", true),
+            ("package a.b\nimport kotlin.jvm.JvmName as/* c */JN", true),
+            ("package a.b\ntypealias JN = JvmName", true),
+            // in its own package alone
+            ("@file:JvmName(X)\npackage a.c", false),
+        ] {
+            // when
+            let says = names(Reading::Kotlin, text).declares("a.b", "T", false);
+            // then
+            assert_eq!(says, want, "{text}");
+        }
+    }
+
+    #[test]
+    fn should_count_only_places_when_a_name_has_every_bit() {
+        // given: `Big` is declared, in a header, in code and has another name, at three places
+        let text = "import a.Big as B\nclass Big : Big()";
+        let names = names(Reading::Kotlin, text);
+        let bits = names.counts.iter().fold(0, |all, count| all | count);
+        let target = NamedTarget {
+            name: "Big",
+            kind: DeclKind::Class,
+            private: false,
+        };
+        // when
+        let places = names.places(&target);
+        // then
+        assert_eq!(bits >> 28, 0b1111);
+        assert_eq!(places, 3);
     }
 
     #[test]

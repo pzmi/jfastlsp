@@ -497,8 +497,8 @@ fn named_target<'a>(summary: &'a FileSummary, d: &Declaration) -> NamedTarget<'a
 /// through the file's own and enclosing types, supertypes resolved from them, single-type
 /// imports, a single static import of a member (its owner a type of the view) or a type of the package beside the
 /// file (none, when a file of another language beside it may declare the name), and a supertype outside the
-/// index ends the proof; a Kotlin, Groovy, Scala, … type of
-/// the same qualified name as a Java one is a duplicate class, and none of them adds a member
+/// index ends the proof; no import is proved whose type a Kotlin, Groovy, Scala, … file is seen to declare
+/// too, in the directory such a type is a duplicate class, and none of them adds a member
 /// to a Java class (Kotlin's extension functions compile to static methods of another class).
 /// AspectJ does (inter-type declarations, `declare parents`), so an aspect that can see `path`
 /// withdraws `complete` from a proved binding too; every outcome that is not proved withdraws it

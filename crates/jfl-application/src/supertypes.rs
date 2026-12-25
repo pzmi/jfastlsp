@@ -36,12 +36,14 @@ pub(crate) struct Header<'t> {
     text: &'t str,
     /// `None` when each of its names may be one.
     language: Option<Language>,
+    /// `None` when each of its names may be one that the file declares.
+    declares: Option<Language>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Language {
     Kotlin,
-    /// Groovy, and the Java of a template.
+    /// Groovy, the Java of a template, and what AspectJ declares.
     Java,
 }
 
@@ -61,7 +63,14 @@ impl<'t> Header<'t> {
             | Reading::AspectJ
             | Reading::BeanShell => None,
         };
-        Self { text, language }
+        // An aspect's supertypes are not looked for, and what it declares is written as in Java.
+        let aspect = reading == Reading::AspectJ && !text.contains("\\u");
+        let declares = language.or(aspect.then_some(Language::Java));
+        Self {
+            text,
+            language,
+            declares,
+        }
     }
 
     /// Whether the name that starts at `at` may be a supertype's.
@@ -85,7 +94,7 @@ impl<'t> Header<'t> {
 
     /// Whether `name`, which starts at `at`, may be a type's that this file declares.
     pub(crate) fn may_declare(&self, at: usize, name: &str) -> bool {
-        let Some(language) = self.language else {
+        let Some(language) = self.declares else {
             return true;
         };
         let start = self.text.floor_char_boundary(at.saturating_sub(FAR));
@@ -332,7 +341,10 @@ impl Language {
                 word,
                 "class" | "enum" | "interface" | "object" | "typealias"
             ),
-            Self::Java => matches!(word, "class" | "interface" | "trait" | "enum" | "record"),
+            Self::Java => matches!(
+                word,
+                "class" | "interface" | "trait" | "enum" | "record" | "aspect"
+            ),
         }
     }
 

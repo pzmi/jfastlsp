@@ -260,13 +260,13 @@ fn world(files: &[(&str, &str)]) -> World {
 }
 
 /// Where `text` ends in the file `path`: its last character.
-fn last(world: &World, path: &str, text: &str) -> u32 {
+pub(super) fn last(world: &World, path: &str, text: &str) -> u32 {
     let at = world.text(path).rfind(text).unwrap();
     u32::try_from(at.saturating_add(text.len()).saturating_sub(1)).unwrap()
 }
 
 /// What the proof that `envelope` has rests on, if it has one.
-fn evidence(envelope: &Envelope) -> Option<Evidence> {
+pub(super) fn evidence(envelope: &Envelope) -> Option<Evidence> {
     envelope.exact().first().map(|hit| envelope.evidence(hit))
 }
 
@@ -290,7 +290,7 @@ fn should_rest_a_proof_on_the_layout_only_when_a_test_and_its_main_sources_are_l
 }
 
 /// `T` in Latin-1, which the indexer refuses: the file has no summary.
-const UNREADABLE: &[u8] = b"package p;\n/* caf\xe9 */ public class T {}\n";
+pub(super) const UNREADABLE: &[u8] = b"package p;\n/* caf\xe9 */ public class T {}\n";
 
 #[test]
 fn should_rest_no_proof_on_the_layout_when_a_java_file_of_the_module_cannot_be_read() {
