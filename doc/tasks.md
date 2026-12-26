@@ -188,6 +188,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | PREC-03 | Prove `Type.member`, single static imports and the import's own name | PREC-02 | deep | M |  | IDX-36 |
 | PREC-04 | Prove types of the same package | PREC-03 | deep | M |  | IDX-36 |
 | PREC-10 | A build script's file, or one with an escape, no longer speaks for every type | PREC-04 | deep | S |  | PREC-11 |
+| PREC-12 | The class beside its constructor where another may have been added | PREC-10 | standard | XS |  | PREC-11 |
 | PREC-05 | Prove members behind a receiver whose type is written | PREC-04 | deep | M |  | IDX-37 |
 | PREC-06 | Prove inside lambdas, `switch` and initializers | PREC-05 | deep | S |  | the memory lane |
 | PREC-07 | Uses proved to be another declaration's come last | PREC-03 | deep | S |  | the memory lane |
@@ -7317,8 +7318,20 @@ Measured at e0a58e7 on 2026-12-23, in the sandbox under load, on uses that javac
   - [x] a likely answer is never the type before the one asked for: `tests/definitions/unread.rs::should_offer_only_the_type_asked_for_when_one_before_it_in_a_name_may_hold_others`
   - [x] `just bench jfl-instructions small`, before and with it: `hover` +0.22 %, `references` +0.07 %, `definition` and `symbols` +0.02 %, the others less
 - **Left:** where a class has one written constructor for the arguments' number and Lombok or a record adds another, a proved import makes the likely answer that constructor, where it was the class, which is right: 6 uses on
-  lombok.
+  lombok (PREC-12).
 - **Impact:** more `exact`, and more of what rests on it. The names of files of other languages are read again once (`NAMES_VERSION`). `just precision` has a new pinned figure.
+
+#### PREC-12: The class beside its constructor where another may have been added
+- **Depends on:** PREC-10. **Model:** standard. **Size:** XS. **Parallel with:** PREC-11.
+- **Cites:** plan §2.1; ADR 0014, ADR 0045.
+- **Why:** a constructor that Lombok or a record adds is in no file, and its place is its class. Where a written one takes as many arguments, the likely definition was that one alone, and wrong when the added one is called.
+- **Scope:** the class and the written constructors that the number of arguments leaves are both offered, `possible` as before; the class alone where they are more than a likely definition holds. Nothing more is proved. A record adds
+  its canonical constructor only where it writes none, and only for as many arguments as it has components.
+- **Acceptance:**
+  - [x] a class with an added constructor, a record, too many written ones, and a class to which nothing is added, by a proved and by a likely import:
+    `tests/definitions/lombok_members.rs::should_offer_the_class_beside_its_constructor_when_another_may_have_been_added`
+  - [x] `just precision lombok`: likely answers of another place 10 to 1 of 37,232, uses of a constructor answered right 96.8 to 97.8 %, of all definitions 72.45 to 72.48 %; every proof and `complete` as before; small did not move
+- **Impact:** a likely definition of such a creation has two places where it had one. No proof changes.
 
 ### Lane CLI: M2, the JSON CLI carrier
 

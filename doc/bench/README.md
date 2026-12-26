@@ -1089,7 +1089,8 @@ logic alone now, and it is read.
 | proofs that only the reading with Lombok judges; at uses that javac cannot bind | 49; 50 | 72; 95 |
 | wrong proofs; `complete` lists without a use | 0; 0 | 0; 0 |
 
-Six likely answers more are of another place: the constructor written in a class, where the call is of one that Lombok or the record adds; the class was offered before, which is right. **Small and medium did not move**; of their names in imports 66.8 % and 94.5 % are proved. That share is
+Six likely answers more are of another place: the constructor written in a class, where the call is of one that Lombok or the record adds; the class was offered before, which is right.
+PREC-12 offers both: 1 of 37,232 is of another place, and 97.8 % of the uses of a constructor are answered right, where it was 96.8 %. An answer of two places counts as right when one of them is. **Small and medium did not move**; of their names in imports 66.8 % and 94.5 % are proved. That share is
 pinned by itself (`imports_proved`), since most other proofs rest on an import's: at 0 % it would have shown the file weeks before.
 
 **Since then** (the same recipe and corpora; "right", "another class's" and the common methods' uses did not move unless said):

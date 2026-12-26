@@ -62,7 +62,9 @@ use std::collections::BTreeSet;
 
 use jfl_application::queries::snapshot::{FileEntry, Hit, Lookup, Outcome, Unproved};
 use jfl_application::resolver::{AddedMembers, AddedTo};
-use jfl_domain::{DeclId, DeclKind, Import, Modifiers, RefShape, ReferenceSite, last_segment};
+use jfl_domain::{
+    DeclId, DeclKind, Import, MAX_LIKELY, Modifiers, RefShape, ReferenceSite, last_segment,
+};
 
 use crate::scan::{self, Before, Scope};
 
@@ -1065,23 +1067,84 @@ impl Resolver<'_, '_> {
     /// constructor for `arity`, or the type itself where the arguments' count leaves more than one: the
     /// overloads of a type that may not be the one meant say less than the type does.
     ///
-    /// Pinned by: `tests/queries.rs::should_offer_only_the_constructors_the_arity_leaves_when_a_bound_type_is_created`, and of a
+    /// **A constructor that no file writes** may be the one called: a record's own, or one that Lombok adds. It has no
+    /// place but its type's, so the type is offered beside the written ones that the count leaves, and by itself where
+    /// they are too many for a likely definition. `prove` does not ask here.
+    ///
+    /// Pinned by: `jfl-composition`'s
+    /// `tests/definitions/lombok_members.rs::should_offer_the_class_beside_its_constructor_when_another_may_have_been_added`,
+    /// `tests/queries.rs::should_offer_only_the_constructors_the_arity_leaves_when_a_bound_type_is_created`, and of a
     /// candidate `jfl-cli`'s `tests/lsp_transcripts.rs` (`definition-likely`).
     fn created(&self, binding: TypeBinding, arity: Option<u8>) -> Outcome {
         match binding {
-            TypeBinding::Found(owner) => self.constructors(owner, arity),
+            TypeBinding::Found(owner) => match self.beside_added(owner, arity) {
+                Some(hits) => Outcome::Unproved(hits, Unproved::Overloads),
+                None => self.constructors(owner, arity),
+            },
             TypeBinding::Unproved(types, why) => Outcome::Unproved(
                 types
                     .into_iter()
-                    .map(|owner| match self.constructors(owner, arity) {
-                        Outcome::Exact(constructor) => constructor,
-                        _ => owner,
+                    .flat_map(|owner| {
+                        self.beside_added(owner, arity).unwrap_or_else(|| {
+                            vec![match self.constructors(owner, arity) {
+                                Outcome::Exact(constructor) => constructor,
+                                _ => owner,
+                            }]
+                        })
                     })
                     .collect(),
                 why,
             ),
             TypeBinding::Outside => Outcome::Outside,
         }
+    }
+
+    /// The type `owner` and its written constructors for `arity`, where a creation may call one that no file writes;
+    /// `None` where it calls none, or where nothing is written beside it ([`Resolver::created`]).
+    fn beside_added(&self, owner: Hit, arity: Option<u8>) -> Option<Vec<Hit>> {
+        let written = match self.constructors(owner, arity) {
+            Outcome::Exact(one) if one != owner => vec![one],
+            Outcome::Overloads { applicable, .. } => applicable,
+            _ => return None,
+        };
+        if !self.may_add(owner, DeclKind::Constructor, "") && !self.adds_canonical(owner, arity) {
+            return None;
+        }
+        let mut hits = vec![owner];
+        if written.len() < MAX_LIKELY {
+            hits.extend(written);
+        }
+        Some(hits)
+    }
+
+    /// Whether `owner` is a record with a canonical constructor for `arity` that it does not write. A written one has
+    /// the text of the components as its parameters, or is compact and has none; one that writes them otherwise (an
+    /// annotation left out) is not seen here, and the type is then offered beside it.
+    fn adds_canonical(&self, owner: Hit, arity: Option<u8>) -> bool {
+        let Some(summary) = self.file(owner.file).map(|f| &f.summary) else {
+            return false;
+        };
+        if self.decl(owner).is_none_or(|d| d.kind != DeclKind::Record) {
+            return false;
+        }
+        let of = |kind: DeclKind| {
+            let children = self.children(owner).filter_map(|h| self.decl(h));
+            children.filter(move |d| d.kind == kind)
+        };
+        let components: Vec<&str> = of(DeclKind::RecordComponent)
+            .map(|d| summary.str(d.signature))
+            .collect();
+        let varargs = components.last().is_some_and(|last| last.contains("..."));
+        let takes = arity.is_none_or(|arity| {
+            let arity = usize::from(arity);
+            arity == components.len() || varargs && arity.saturating_add(1) >= components.len()
+        });
+        let parameters = format!("({})", components.join(", "));
+        takes
+            && !of(DeclKind::Constructor).any(|d| {
+                let written = summary.str(d.signature);
+                written.ends_with(&parameters) || written.ends_with(summary.str(d.name))
+            })
     }
 
     /// What the name at `site` of `file` binds to; `text` is the file's text. At most `cap`

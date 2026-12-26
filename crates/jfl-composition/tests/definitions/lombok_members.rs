@@ -10,6 +10,7 @@ use jfl_application::QueryCache;
 
 use super::generated::refs;
 use super::given::World;
+use super::layout::last;
 use super::lent::view;
 use super::lombok_config::{Use, on_line};
 use super::proofs::proved;
@@ -453,4 +454,71 @@ fn should_say_no_more_than_before_when_the_view_has_a_lombok_of_its_own() {
     );
     // then
     assert_eq!(wrong, Vec::<String>::new());
+}
+
+#[test]
+fn should_offer_the_class_beside_its_constructor_when_another_may_have_been_added() {
+    // given: a class and records with a constructor that Lombok or the record adds beside a written one of the same
+    // number of arguments, a class with six written ones, and types to which nothing is added: a class, and records
+    // that write their canonical constructor, compact or in full
+    const USER: &str = "k/src/main/java/q/U.java";
+    let a = "package p;\n@lombok.AllArgsConstructor public class A {\n  int a; String b;\n  public A(String b, int a) {}\n}\n";
+    let r = "package p;\npublic record R(int a, String b) {\n  public R(String b, int a) { this(a, b); }\n  public R(int a) { this(a, null); }\n}\n";
+    let v = "package p;\npublic record V(int a, String... b) {\n  public V(String a) { this(1, a); }\n}\n";
+    let c = "package p;\npublic record C(int a, String b) {\n  public C {}\n}\n";
+    let d = "package p;\npublic record D(int a, String b) {\n  public D(int a, String b) { this.a = a; this.b = b; }\n}\n";
+    let six: String = ["int", "long", "char", "byte", "short", "float"]
+        .iter()
+        .map(|of| format!("  public S({of} a) {{}}\n"))
+        .collect();
+    let s =
+        format!("package p;\n@lombok.AllArgsConstructor public class S {{\n  double a;\n{six}}}\n");
+    let w = "package p;\npublic class W {\n  public W(int a) {}\n}\n";
+    let single = "import p.A;\nimport p.C;\nimport p.D;\nimport p.R;\nimport p.S;\nimport p.V;\nimport p.W;\n";
+    // when: the class is proved by an import of its own, and only likely by one on demand
+    let cache = QueryCache::new(jfl_composition::languages::resolvers());
+    for import in [single, "import p.*;\n"] {
+        let u = format!(
+            "package q;\n{import}class U {{\n  Object a = new A(1, null);\n  Object b = new A(1);\n  Object c = new R(1, null);\n  Object d = new R(1);\n  Object e = new S(1);\n  Object f = new W(1);\n  Object g = new V(1);\n  Object h = new C(1, null);\n  Object i = new D(1, null);\n}}\n"
+        );
+        let mut world = World::new(vec![
+            (USER.to_owned(), u.into()),
+            ("m/src/main/java/p/A.java".to_owned(), a.into()),
+            ("m/src/main/java/p/R.java".to_owned(), r.into()),
+            ("m/src/main/java/p/V.java".to_owned(), v.into()),
+            ("m/src/main/java/p/C.java".to_owned(), c.into()),
+            ("m/src/main/java/p/D.java".to_owned(), d.into()),
+            ("m/src/main/java/p/S.java".to_owned(), s.clone().into()),
+            ("m/src/main/java/p/W.java".to_owned(), w.into()),
+        ]);
+        let mut places = |asked: &str| {
+            let at = last(&world, USER, asked);
+            let envelope = world.def(USER, at, &cache);
+            let likely = envelope.likely_definition().iter();
+            let likely: Vec<u32> = likely
+                .map(|hit| hit.location.range.start().line())
+                .collect();
+            (envelope.exact().len(), likely)
+        };
+        // then: the lines of the class and of the constructor that the number leaves
+        for (asked, want) in [
+            ("a = new A", vec![1, 3]),
+            ("b = new A", vec![1]),
+            ("c = new R", vec![1, 2]),
+            ("g = new V", vec![1, 2]),
+            // six and the class would be too many to be likely
+            ("e = new S", vec![1]),
+        ] {
+            assert_eq!(places(asked), (0, want), "{asked}, {import}");
+        }
+        // and the constructor alone where nothing is added, or nothing of that number of arguments
+        for (asked, line) in [
+            ("f = new W", 2),
+            ("d = new R", 3),
+            ("h = new C", 2),
+            ("i = new D", 2),
+        ] {
+            assert_eq!(places(asked), (0, vec![line]), "{asked}, {import}");
+        }
+    }
 }
