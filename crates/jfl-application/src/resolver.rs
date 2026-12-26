@@ -161,9 +161,25 @@ pub enum AddedTo {
         constructors: bool,
         /// Methods, of any name.
         methods: bool,
+        /// Methods that read or set its fields, and how they may be named after them.
+        accessors: Accessors,
+        /// The methods that every object has, one that they need beside them, and a field to keep a result in.
+        object: bool,
     },
     /// Any member.
     Any,
+}
+
+/// How a generator may name the methods that read or set a type's fields, the widest last.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Accessors {
+    /// It writes none.
+    #[default]
+    None,
+    /// By the language's custom (Java: `getName`, `isName`, `setName`).
+    Custom,
+    /// As the file or a setting asks for, by the field's name alone or by a part of it too.
+    Styled,
 }
 
 /// What a file says about the code a build generates from it (Java: by annotation processors).

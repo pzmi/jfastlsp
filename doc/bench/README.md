@@ -1193,6 +1193,9 @@ The 1,000 other places, each asked once, the medians of seven alternated runs un
 
 It is the parses: a place behind a value named none before, and was answered without one.
 
+**PROJ-06's second step, first slice: accessors by name** (2026-12-28; the same machine kind). On lombok: definitions proved 63.0 to 68.9 %, `complete` 39.1 to 42.8 %; used declarations' uses proved 61.0 to 66.6 %; common methods' 16.2 to 24.3 %; 0 wrong. 112 proofs are new that javac judges by half
+(159 and 888 now); all were read. `just bench jfl-instructions`: small within 0.4 %; lombok `references` 11,420 to 11,642 M (+2.0 %), `name_tables` +0.9 %, the other six within 0.6 %.
+
 **PREC-05's second step, members behind a field** (2026-12-28; Intel Xeon at 2.60 GHz, 4 CPUs, 16 GB). On lombok: definitions proved 60.2 to 63.0 %, `complete` 37.4 to 39.1 %; used declarations' uses
 proved 58.2 to 61.0 %; common methods' 14.4 to 16.2 %; 0 wrong. 701 proofs are new that the reading without Lombok does not judge, 20 that only the one with Lombok does (109 now) and 681 at uses that javac cannot
 bind (826 now); how each was read is in PREC-05's card. `just bench jfl-instructions small`: `references` 1,619 to 1,636 M (+1.0 %), the other seven within 0.4 %.

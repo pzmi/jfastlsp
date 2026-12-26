@@ -1,5 +1,5 @@
 //! What the `lombok.config` files of a view say (IDX-68, IDX-64, PROJ-06). Lombok reads them from the directory of the
-//! file it compiles and from each one above it, and three of their keys change what an answer may claim though no
+//! file it compiles and from each one above it, and five of their keys change what an answer may claim though no
 //! Java file shows it:
 //!
 //! - `lombok.fieldDefaults.defaultPrivate = true` makes each package-private instance field `private`, **in a
@@ -8,7 +8,10 @@
 //! - `lombok.addNullAnnotations = CUSTOM:my.NonNull:my.Nullable` has Lombok write these annotations into the
 //!   methods it makes ([`Settings::writes`]);
 //! - `lombok.log.fieldName = LOG` names the field that `@Slf4j` and the like add, `log` without it
-//!   ([`Settings::may_name_a_logger`]).
+//!   ([`Settings::may_name_a_logger`]);
+//! - `lombok.accessors.fluent` and `lombok.accessors.prefix` have an accessor named by its field alone, or by a part of
+//!   the field's name ([`Settings::may_style_accessors`]). `lombok.accessors.capitalization` and `lombok.getter.noIsPrefix` change
+//!   its name too, but to none that is not counted without them.
 //!
 //! **No other key changes a file that never names Lombok,** but `lombok.fieldDefaults.defaultFinal`: it makes a
 //! field `final`, and so perhaps a constant, which changes no proof while overloads are chosen by the count of the
@@ -50,6 +53,10 @@ const PRIVATE_FIELDS: &str = "lombok.fielddefaults.defaultprivate";
 const NULL_ANNOTATIONS: &str = "lombok.addnullannotations";
 /// The key that names a logger's field.
 const LOGGER: &str = "lombok.log.fieldname";
+/// The key that names accessors by their fields alone.
+const FLUENT: &str = "lombok.accessors.fluent";
+/// The key that takes a prefix from a field's name.
+const PREFIX: &str = "lombok.accessors.prefix";
 /// The key that ends the way up.
 const STOP: &str = "config.stopbubbling";
 
@@ -58,14 +65,12 @@ const STOP: &str = "config.stopbubbling";
 /// and [`crate::resolver::FileFacts::writes`] does not list. Sorted.
 ///
 /// Pinned by: `lombok_config::tests::should_know_each_key_once_when_the_list_is_searched`.
-const KEYS: [&str; 76] = [
+const KEYS: [&str; 74] = [
     "checkerframework",
     "lombok.accessors.capitalization",
     "lombok.accessors.chain",
     "lombok.accessors.flagusage",
-    "lombok.accessors.fluent",
     "lombok.accessors.makefinal",
-    "lombok.accessors.prefix",
     "lombok.addgeneratedannotation",
     "lombok.addjakartageneratedannotation",
     "lombok.addjavaxgeneratedannotation",
@@ -166,6 +171,8 @@ pub struct LombokConfig {
     /// The names it gives a logger's field, as written: one that Lombok 1.18.38 refuses counts too, since an earlier
     /// version checked less.
     loggers: BTreeSet<Box<str>>,
+    /// It gives accessors a style of their own.
+    styles: bool,
     /// No file above it counts.
     stops: bool,
 }
@@ -204,7 +211,7 @@ impl LombokConfig {
             }
             if line.starts_with('#') {
                 let line = line.to_ascii_lowercase();
-                found.unknown |= [PRIVATE_FIELDS, NULL_ANNOTATIONS, LOGGER]
+                found.unknown |= [PRIVATE_FIELDS, NULL_ANNOTATIONS, LOGGER, FLUENT, PREFIX]
                     .iter()
                     .any(|key| line.contains(key));
                 continue;
@@ -224,6 +231,10 @@ impl LombokConfig {
                     None => {}
                 },
                 LOGGER => found.loggers.extend(value.map(Box::<str>::from)),
+                FLUENT => {
+                    found.styles |= value.is_some_and(|value| !value.eq_ignore_ascii_case("false"));
+                }
+                PREFIX => found.styles |= value.is_some(),
                 STOP => stops.push(
                     given == Given::Set
                         && value.is_some_and(|value| value.eq_ignore_ascii_case("true")),
@@ -292,6 +303,8 @@ pub struct Settings {
     names: BTreeSet<Box<str>>,
     /// The names that any of the files gives a logger's field.
     loggers: BTreeSet<Box<str>>,
+    /// Whether one of the files gives accessors a style of their own.
+    styles: bool,
     /// Whether one may name any.
     any_name: bool,
 }
@@ -338,6 +351,7 @@ impl Settings {
         self.any_name |= config.unknown;
         self.names.extend(config.names.iter().cloned());
         self.loggers.extend(config.loggers.iter().cloned());
+        self.styles |= config.styles;
     }
 
     /// Whether Lombok may make the package-private instance fields of the file at `path` private.
@@ -369,6 +383,14 @@ impl Settings {
     /// The names that Lombok may give the field of a logger, while every file is known.
     pub fn loggers(&self) -> impl Iterator<Item = &str> {
         core::iter::once("log").chain(self.loggers.iter().map(|name| &**name))
+    }
+
+    /// Whether an accessor may be named by its field alone, or by a part of the field's name, in any file of the view.
+    ///
+    /// Pinned by: `lombok_config::tests::should_style_accessors_when_any_config_asks_for_it`.
+    #[must_use]
+    pub const fn may_style_accessors(&self) -> bool {
+        self.any_name || self.styles
     }
 
     /// Whether one of the files is not known: Lombok's code may then have any annotation of the view, and anything else
@@ -427,11 +449,48 @@ mod tests {
     }
 
     #[test]
+    fn should_style_accessors_when_any_config_asks_for_it() {
+        // given
+        let cases = [
+            ("", false),
+            ("lombok.accessors.fluent = true", true),
+            ("LOMBOK.Accessors.FLUENT=TRUE", true),
+            ("lombok.accessors.fluent = false", false),
+            ("clear lombok.accessors.fluent", false),
+            ("lombok.accessors.prefix += m", true),
+            ("lombok.accessors.prefix -= m", true),
+            ("clear lombok.accessors.prefix", false),
+            ("lombok.accessors.chain = true", false),
+            ("lombok.accessors.capitalization = beanspec", false),
+            // not known
+            ("# lombok.accessors.fluent = true", true),
+            ("import other.config", true),
+        ];
+        let (below, quiet) = (rel("a/lombok.config"), rel("lombok.config"));
+        let nothing = LombokConfig::default();
+        // when
+        let styles = cases.map(|(text, _)| {
+            let config = LombokConfig::read(text.as_bytes());
+            let listed = [(&quiet, Some(&nothing)), (&below, Some(&config))];
+            Settings::new(listed, &[], false).may_style_accessors()
+        });
+        // then
+        assert_eq!(styles, cases.map(|(_, styles)| styles));
+    }
+
+    #[test]
     fn should_know_each_key_once_when_the_list_is_searched() {
         // given
         let sorted = |list: &[&str]| list.windows(2).all(|w| w[0] < w[1]);
         // when
-        let acted_on = [PRIVATE_FIELDS, NULL_ANNOTATIONS, LOGGER, STOP];
+        let acted_on = [
+            PRIVATE_FIELDS,
+            NULL_ANNOTATIONS,
+            LOGGER,
+            FLUENT,
+            PREFIX,
+            STOP,
+        ];
         let twice: Vec<&&str> = acted_on.iter().filter(|key| KEYS.contains(key)).collect();
         let upper: Vec<&&str> = KEYS
             .iter()

@@ -61,11 +61,12 @@ use core::ops::Deref;
 use std::collections::BTreeSet;
 
 use jfl_application::queries::snapshot::{FileEntry, Hit, Lookup, Outcome, Unproved};
-use jfl_application::resolver::{AddedMembers, AddedTo};
+use jfl_application::resolver::{Accessors, AddedMembers, AddedTo};
 use jfl_domain::{
     DeclId, DeclKind, Import, MAX_LIKELY, Modifiers, RefShape, ReferenceSite, last_segment,
 };
 
+use crate::processors::METHODS_OF_OBJECT;
 use crate::scan::{self, Before, Scope};
 
 pub(crate) mod prove;
@@ -439,12 +440,18 @@ impl Resolver<'_, '_> {
                 logger,
                 constructors,
                 methods,
+                accessors,
+                object,
             } => match kind {
                 DeclKind::Field | DeclKind::EnumConstant | DeclKind::RecordComponent => {
-                    logger && self.may_name_a_logger(name)
+                    (logger && self.may_name_a_logger(name)) || (object && name.starts_with('$'))
                 }
                 DeclKind::Constructor => constructors,
-                DeclKind::Method | DeclKind::AnnotationElement => methods,
+                DeclKind::Method | DeclKind::AnnotationElement => {
+                    methods
+                        || (object && self.may_add_of_object(owner, name))
+                        || self.may_add_accessor(owner, name, accessors)
+                }
                 DeclKind::Class
                 | DeclKind::Interface
                 | DeclKind::Enum
@@ -452,6 +459,45 @@ impl Resolver<'_, '_> {
                 | DeclKind::Annotation => false,
             },
         }
+    }
+
+    /// Whether Lombok may have put one of the methods of every object into `owner`, or `canEqual`: it writes none that is there.
+    fn may_add_of_object(&self, owner: Hit, name: &str) -> bool {
+        let mut listed = METHODS_OF_OBJECT.iter();
+        listed.any(|&(method, count)| method == name && !self.writes_one(owner, name, count))
+    }
+
+    /// Whether Lombok may have put an accessor named `name` into `owner`: for one of the fields that are written there, or for a
+    /// logger's that is not static. It writes none beside a method of the name that takes as many arguments, in any version: before
+    /// 0.11 it wrote none beside any of the name. **A method of a type above stops none.**
+    ///
+    /// Pinned by: `jfl-composition`'s
+    /// `lombok_members::should_refuse_a_call_when_lombok_may_write_its_method_nearer_than_the_written_one` and
+    /// `should_prove_a_written_accessor_when_it_takes_what_the_generated_one_would`.
+    fn may_add_accessor(&self, owner: Hit, name: &str, by: Accessors) -> bool {
+        let styled = by == Accessors::Styled || self.may_style_accessors();
+        let custom = ["get", "is", "set", "has"];
+        if by == Accessors::None || !(styled || custom.iter().any(|verb| name.starts_with(verb))) {
+            return false;
+        }
+        if !self.may_have_accessor(owner, name, styled) {
+            return false;
+        }
+        // By its field's name alone, the same name may read it and set it.
+        let (reads, sets) = (
+            styled || !name.starts_with("set"),
+            styled || name.starts_with("set"),
+        );
+        (reads && !self.writes_one(owner, name, 0)) || (sets && !self.writes_one(owner, name, 1))
+    }
+
+    /// Whether `owner` itself writes a method `name` with `count` parameters.
+    fn writes_one(&self, owner: Hit, name: &str, count: u32) -> bool {
+        let written = self.declared(owner, name, Member::Method);
+        written.iter().any(|&hit| {
+            self.decl(hit)
+                .is_some_and(|d| d.kind == DeclKind::Method && d.params.len == count)
+        })
     }
 
     /// Whether `hit` is a field that Lombok makes `private` where a `lombok.config` asks for it, though its file
@@ -1965,7 +2011,7 @@ pub(crate) mod tests {
             vec![
                 file("p/T.java", Some("p"), &[], &["T"]),
                 file("p/U.java", Some("p"), &[], &["U"]),
-                annotated("p/V.java", "lombok.Data", &["V"], "class V"),
+                annotated("p/V.java", "lombok.Builder", &["V"], "class V"),
             ],
             &facts,
         );

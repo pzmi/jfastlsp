@@ -523,7 +523,7 @@ const VIEWS: &[(&str, &str, [&str; 3], bool)] = &[
     ),
     (
         "a method behind a parameter of a type to which Lombok may add any",
-        "=== m/a/T.java\npackage a;\n@lombok.Data\npublic class T { public int f() { return 1; } public int x; }\n\
+        "=== m/a/T.java\npackage a;\n@lombok.Builder\npublic class T { public int f() { return 1; } public int x; }\n\
          === n/U.java\npackage n;\nimport a.T;\nclass U { int u(T t) { return t.f(); } }\n",
         ["n/U.java", "return t.f();", "f"],
         false,

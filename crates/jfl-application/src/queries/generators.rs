@@ -1027,7 +1027,7 @@ pub(super) fn may_write(snapshot: &Snapshot, class: Hit, name: &str, arguments: 
             if ["canEqual", "equals", "hashCode", "toString"].contains(&name) {
                 return true;
             }
-            snapshot.may_have_accessor(class, name)
+            snapshot.may_have_accessor(class, name, true)
         }
     }
 }

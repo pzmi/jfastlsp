@@ -279,7 +279,7 @@ fn should_refuse_an_import_s_proof_when_a_file_of_the_type_s_name_is_still_to_be
 fn should_offer_only_the_type_asked_for_when_one_before_it_in_a_name_may_hold_others() {
     // given: Lombok may add to `A`, so what a name says inside it is no proof, and only a candidate
     let user = "package q;\nimport p.A;\nclass U {\n  A.B b;\n  A.B.C c;\n  A.B.C.D d;\n  A.B.C.X x;\n  A.B.Y.D y;\n}\nclass W { void put(A.B b) {} }\nclass V extends W { void put(A.B b) {} }\n";
-    let a = "package p;\n@lombok.Data public class A {\n  public static class B {\n    public static class C {\n      public static class D {}\n    }\n  }\n}\n";
+    let a = "package p;\n@lombok.Builder public class A {\n  public static class B {\n    public static class C {\n      public static class D {}\n    }\n  }\n}\n";
     let mut world = World::new(vec![
         ("k/src/main/java/q/U.java".to_owned(), user.into()),
         ("m/src/main/java/p/A.java".to_owned(), a.into()),

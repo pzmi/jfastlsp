@@ -80,7 +80,7 @@ them answers incomplete for what they can see and could name (§2.1). Whether Ko
 is a DEC-02 question.
 
 Nor is what a build's own settings do to a file. `lombok.config` is read (IDX-68, IDX-64, PROJ-06): one key makes package-private
-fields private in files that never name Lombok, one names annotations that Lombok writes, one the field of a logger. A field it may change is neither
+fields private in files that never name Lombok, one names annotations that Lombok writes, one the field of a logger, two how an accessor is named. A field it may change is neither
 `exact` nor left out, and a file that cannot be read for certain counts as one that may say anything.
 
 ### 1.5 Guardrails

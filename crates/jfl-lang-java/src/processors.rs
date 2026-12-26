@@ -11,7 +11,9 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use jfl_application::other_names::{is_proxy_word, makes_a_proxy};
-use jfl_application::resolver::{Added, AddedMembers, AddedTo, FileFacts, Generator, Unwritten};
+use jfl_application::resolver::{
+    Accessors, Added, AddedMembers, AddedTo, FileFacts, Generator, Unwritten,
+};
 use jfl_domain::{
     ByteOffset, DeclId, DeclKind, FileSummary, Import, RefShape, ReferenceSite, last_segment,
 };
@@ -721,6 +723,12 @@ enum Puts {
     Logger,
     /// A constructor; with `staticName` a static method too.
     Constructor,
+    /// The methods of every object, `canEqual`, and a field to keep a hash code in.
+    Object,
+    /// Accessors for its fields, or how they are named.
+    Accessors,
+    /// The three before it: `@Data`; with `staticConstructor` a static method too.
+    Data,
     /// It is not worked out: any member, in the type and in the types nested in it. `@Builder`, `@SuperBuilder` and
     /// `@FieldNameConstants` write into a nested type that the file declares with no annotation of its own.
     Anything,
@@ -734,6 +742,10 @@ enum Puts {
 /// Run with Lombok 1.18.38: a logger adds one field, also beside a method `log()`, a field `LOG` or an inherited
 /// `log`; a constructor annotation adds one constructor, also beside written ones. **A premise:** no version gives one of these another member name. The changelog
 /// has none that does.
+///
+/// Accessors and the methods of an object are counted by every name that a version may give them
+/// ([`jfl_application::accessors`]), so no version is asked for. `@Value` is not worked out: it makes the fields that are written
+/// `private`, so that a class below no longer has them.
 fn puts(feature: &str) -> Puts {
     match feature {
         "AccessLevel" | "NonNull" | "SneakyThrows" | "val" | "var" => Puts::Nothing,
@@ -741,6 +753,9 @@ fn puts(feature: &str) -> Puts {
         "CommonsLog" | "CustomLog" | "Flogger" | "JBossLog" | "Log" | "Log4j" | "Log4j2"
         | "Slf4j" | "XSlf4j" => Puts::Logger,
         "AllArgsConstructor" | "NoArgsConstructor" | "RequiredArgsConstructor" => Puts::Constructor,
+        "EqualsAndHashCode" | "ToString" => Puts::Object,
+        "Accessors" | "Getter" | "Setter" => Puts::Accessors,
+        "Data" => Puts::Data,
         "ExtensionMethod" | "Helper" => Puts::Calls,
         _ => Puts::Anything,
     }
@@ -825,11 +840,21 @@ impl<'s> LombokNames<'s> {
     }
 }
 
+/// The methods that [`Puts::Object`] stands for, each with the number of its arguments.
+pub(crate) const METHODS_OF_OBJECT: [(&str, u32); 4] = [
+    ("canEqual", 1),
+    ("equals", 1),
+    ("hashCode", 0),
+    ("toString", 0),
+];
+
 /// What the annotations on one declaration put into its type.
 #[derive(Debug, Clone, Copy, Default)]
 struct Given {
     logger: bool,
     constructors: bool,
+    accessors: bool,
+    object: bool,
     anything: bool,
 }
 
@@ -854,7 +879,9 @@ fn added_members(summary: &FileSummary) -> AddedMembers {
         if puts != Puts::Nothing {
             let given = given.entry(decl).or_default();
             given.logger |= puts == Puts::Logger;
-            given.constructors |= puts == Puts::Constructor;
+            given.constructors |= matches!(puts, Puts::Constructor | Puts::Data);
+            given.accessors |= matches!(puts, Puts::Accessors | Puts::Data);
+            given.object |= matches!(puts, Puts::Object | Puts::Data);
             given.anything |= matches!(puts, Puts::NothingInCode | Puts::Anything);
         }
     };
@@ -936,6 +963,20 @@ fn head_around(heads: &[Head], place: ByteOffset) -> Option<DeclId> {
 
 /// What each type may have been given, from what the declarations' own annotations give.
 fn by_type(summary: &FileSummary, given: &BTreeMap<DeclId, Given>) -> AddedMembers {
+    // `@Accessors` holds for what is nested in its type too, and where several are written they mix. So one that may say more than
+    // `chain` counts for the whole file.
+    let styled = given.iter().any(|(&id, given)| {
+        given.accessors
+            && summary.declaration(id).is_some_and(|d| {
+                let header = summary.str(d.signature);
+                header.contains("fluent") || header.contains("prefix")
+            })
+    });
+    let custom = if styled {
+        Accessors::Styled
+    } else {
+        Accessors::Custom
+    };
     let mut to: BTreeMap<DeclId, AddedTo> = BTreeMap::new();
     for (&id, given) in given {
         let Some(d) = summary.declaration(id) else {
@@ -946,13 +987,28 @@ fn by_type(summary: &FileSummary, given: &BTreeMap<DeclId, Given>) -> AddedMembe
         // The header keeps the annotations' arguments. The name of the method may be put together from constants, and an
         // argument's own name be written with an escape.
         let header = summary.str(d.signature);
-        let named = given.constructors && (header.contains("staticName") || header.contains('\\'));
+        let named = given.constructors
+            && ["staticName", "staticConstructor", "\\"]
+                .iter()
+                .any(|word| header.contains(word));
         let kinds = AddedTo::Kinds {
             logger: given.logger,
             constructors: given.constructors,
             methods: named,
+            accessors: if given.accessors {
+                custom
+            } else {
+                Accessors::None
+            },
+            object: given.object,
         };
-        let adds = if given.anything { AddedTo::Any } else { kinds };
+        // Another type for the field, or an argument that is not read.
+        let retyped = given.accessors && crate::scan::may_be_lazy(header);
+        let adds = if given.anything || retyped {
+            AddedTo::Any
+        } else {
+            kinds
+        };
         let before = to.entry(owner.unwrap_or(id)).or_insert(adds);
         *before = both(*before, adds);
     }
@@ -968,23 +1024,29 @@ fn by_type(summary: &FileSummary, given: &BTreeMap<DeclId, Given>) -> AddedMembe
 }
 
 /// What two annotations give together.
-const fn both(one: AddedTo, other: AddedTo) -> AddedTo {
+fn both(one: AddedTo, other: AddedTo) -> AddedTo {
     match (one, other) {
         (
             AddedTo::Kinds {
                 logger,
                 constructors,
                 methods,
+                accessors,
+                object,
             },
             AddedTo::Kinds {
                 logger: also_logger,
                 constructors: also_constructors,
                 methods: also_methods,
+                accessors: also_accessors,
+                object: also_object,
             },
         ) => AddedTo::Kinds {
             logger: logger || also_logger,
             constructors: constructors || also_constructors,
             methods: methods || also_methods,
+            accessors: accessors.max(also_accessors),
+            object: object || also_object,
         },
         _ => AddedTo::Any,
     }
@@ -1373,11 +1435,24 @@ mod tests {
             logger,
             constructors,
             methods,
+            accessors: Accessors::None,
+            object: false,
+        }
+    }
+
+    /// What a type with accessors may have been given, and with `data` what `@Data` gives beside them.
+    const fn accessors(accessors: Accessors, data: bool) -> AddedTo {
+        AddedTo::Kinds {
+            logger: false,
+            constructors: data,
+            methods: false,
+            accessors,
+            object: data,
         }
     }
 
     /// Alone on a class `A`, and what the class may then have been given.
-    const FEATURES: [(&str, Puts); 20] = [
+    const FEATURES: [(&str, Puts); 26] = [
         ("lombok.AccessLevel", Puts::Nothing),
         ("lombok.NonNull", Puts::Nothing),
         ("lombok.SneakyThrows", Puts::Nothing),
@@ -1394,7 +1469,13 @@ mod tests {
         ("lombok.NoArgsConstructor", Puts::Constructor),
         ("lombok.RequiredArgsConstructor", Puts::Constructor),
         ("lombok.Builder", Puts::Anything),
-        ("lombok.Data", Puts::Anything),
+        ("lombok.Value", Puts::Anything),
+        ("lombok.Getter", Puts::Accessors),
+        ("lombok.Setter", Puts::Accessors),
+        ("lombok.experimental.Accessors", Puts::Accessors),
+        ("lombok.EqualsAndHashCode", Puts::Object),
+        ("lombok.ToString", Puts::Object),
+        ("lombok.Data", Puts::Data),
         ("lombok.experimental.Fresh", Puts::Anything),
         ("lombok.experimental.ExtensionMethod", Puts::Calls),
         ("lombok.experimental.Helper", Puts::Calls),
@@ -1413,10 +1494,24 @@ mod tests {
             if simple != "Fresh" {
                 files.push(typed(None, &["lombok.*"], &class_with(&[simple]), &[]));
             }
+            let object = AddedTo::Kinds {
+                logger: false,
+                constructors: false,
+                methods: false,
+                accessors: Accessors::None,
+                object: true,
+            };
             let expected = match puts {
                 Puts::Nothing | Puts::NothingInCode => AddedMembers::To(Vec::new()),
                 Puts::Logger => AddedMembers::To(vec![(DeclId(0), kinds(true, false, false))]),
                 Puts::Constructor => AddedMembers::To(vec![(DeclId(0), kinds(false, true, false))]),
+                Puts::Object => AddedMembers::To(vec![(DeclId(0), object)]),
+                Puts::Accessors => {
+                    AddedMembers::To(vec![(DeclId(0), accessors(Accessors::Custom, false))])
+                }
+                Puts::Data => {
+                    AddedMembers::To(vec![(DeclId(0), accessors(Accessors::Custom, true))])
+                }
                 Puts::Anything => AddedMembers::To(vec![(DeclId(0), AddedTo::Any)]),
                 Puts::Calls => AddedMembers::Unknown,
             };
@@ -1460,8 +1555,71 @@ mod tests {
         );
         const OF: &str = "@NoArgsConstructor(staticName = \"of\") class A";
         const ESCAPED: &str = r"@NoArgsConstructor(st\u0061ticName = N) class A";
+        const DATA: &str = "@Data(staticConstructor = \"of\") class A";
+        const FLUENT: &str = "@Accessors(fluent = true) int x";
+        const LAZY: &str = "@Getter(lazy = true) private final int x";
+        const ESCAPED_LAZY: &str = r"@Getter(l\u0061zy = true) private final int y";
+        const CHAIN: &str = "@Getter @Accessors(chain = true) class A";
+        const RESPELLED: &str = r"@Accessors(fl\u0075ent = true) class A";
         let any = AddedTo::Any;
-        let cases: [Case<'_>; 11] = [
+        let custom = accessors(Accessors::Custom, false);
+        let styled = accessors(Accessors::Styled, false);
+        let named = AddedTo::Kinds {
+            logger: false,
+            constructors: true,
+            methods: true,
+            accessors: Accessors::Custom,
+            object: true,
+        };
+        let cases: [Case<'_>; 16] = [
+            (
+                "accessors on a field: its type, and nothing nested",
+                &["lombok.Getter"],
+                &[
+                    (Class, None, "A", "class A", &[]),
+                    (Field, Some(0), "x", "@Getter int x", &["Getter"]),
+                    (Class, Some(0), "In", "class In", &[]),
+                ],
+                &[(0, custom)],
+            ),
+            (
+                "a style on one field counts for each type of the file",
+                &["lombok.*", "lombok.experimental.Accessors"],
+                &[
+                    (Class, None, "A", "class A", &["Getter"]),
+                    (Field, Some(0), "x", FLUENT, &["Accessors"]),
+                    (Class, None, "B", CHAIN, &["Getter", "Accessors"]),
+                    (Class, None, "C", "class C", &[]),
+                ],
+                &[(0, styled), (2, styled)],
+            ),
+            (
+                "a style that no name shows, and one written with an escape",
+                &["lombok.experimental.Accessors"],
+                &[
+                    (Class, None, "A", CHAIN, &["Accessors"]),
+                    (Class, None, "B", RESPELLED, &["Accessors"]),
+                ],
+                &[(0, custom), (1, any)],
+            ),
+            (
+                "a getter that gives its field another type, with what is nested",
+                &["lombok.Getter"],
+                &[
+                    (Class, None, "A", "class A", &[]),
+                    (Field, Some(0), "x", LAZY, &["Getter"]),
+                    (Class, Some(0), "In", "class In", &[]),
+                    (Class, None, "B", "class B", &[]),
+                    (Field, Some(3), "y", ESCAPED_LAZY, &["Getter"]),
+                ],
+                &[(0, any), (2, any), (3, any)],
+            ),
+            (
+                "`@Data` with a static method",
+                &["lombok.Data"],
+                &[(Class, None, "A", DATA, &["Data"])],
+                &[(0, named)],
+            ),
             (
                 "one that adds nothing to a local, where it may not stand",
                 &["lombok.Cleanup"],
@@ -1540,7 +1698,7 @@ mod tests {
                     (Field, Some(5), "x", "int x", &["Getter"]),
                     (Class, None, "D", "class D", &[]),
                 ],
-                &[(0, any), (2, any), (3, any), (5, any)],
+                &[(0, any), (2, any), (3, any), (5, custom)],
             ),
             (
                 "an annotation nested in a feature",

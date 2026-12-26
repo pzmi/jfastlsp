@@ -201,6 +201,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | PREC-07 | Uses proved to be another declaration's come last | PREC-03 | deep | S |  | the memory lane |
 | PREC-08 | Implementations that extend another type of the name come last; the lane's last measurement | PREC-04, PREC-07 | deep | S |  | the memory lane |
 | PROJ-06 | Members Lombok adds, worked out from its annotations, in two steps (first of M3) | IDX-58, PREC-03 | deep | L |  | PROJ-03, PROJ-04 |
+| PROJ-10 | Lombok's `@Value`, `@FieldDefaults`, `@With` and builders worked out (right after PROJ-06's third slice) | PROJ-06 | deep | M |  | PROJ-03, PROJ-04 |
 | PROJ-03 | Class-file, JAR and `lib/modules` reader on cafebabe and ristretto_jimage | FND-10 | deep | L |  | PROJ-06 |
 | PROJ-04 | JDK API index from `lib/modules` and `ct.sym`, the shared library index | PROJ-03 | standard | M |  | PROJ-06 |
 | PROJ-07 | A proof goes on through a supertype of the JDK | PROJ-04, PREC-06 | deep | M |  | PROJ-06 |
@@ -7388,7 +7389,7 @@ step no longer does.
 - **The second landing, fields** (2026-12-28):
   - `x.m` where no variable of the callable is named `x`, and `this.x.m`: the field is proved as a bare name is, its type read from its declaration's `signature` and proved in the field's file, among the types around the field. After `this` a variable of
     the name is never looked at. A record's component is read as a field is.
-  - **A type with `@Getter` on any of its fields proves no member**, since it may have any method (PROJ-06); that comes before this card's own refusal of `@Getter(lazy = true)`, which stays for a rule that learns what `@Getter` adds.
+  - **A field with `@Getter(lazy = true)` proves nothing behind it**, for its type is then another. (Any `@Getter` in the type refused before PROJ-06's S1.)
   - Cases against javac: `ReceiverFields.java`, and in the view's other shapes `proofs.rs` (a field whose type means another type where it is used, one of another module, a parent outside the view, `val`, `@ExtensionMethod`, and code that does not compile yet: `this.x.m` where only the class around or a static import has an `x`);
     `lombok_members::should_refuse_a_member_behind_a_field_when_lombok_may_change_the_field_s_type`.
   - Random programs (`proof_fields.rs`): fields declared in one package and used in another where `A` and `B` are other types, in classes inside classes, with type variables by the types' names, annotated too. Of 663 names behind a dot 304 are proved, 179 without the
@@ -7817,8 +7818,29 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
   whether Lombok runs or not. A logger: the field `log` and each value of `lombok.log.fieldName`. A constructor annotation: every constructor, and every method name once `staticName` or a backslash is in its text. `@NonNull`, `@SneakyThrows`: nothing.
 - **A feature that is not listed** makes its type **and every type nested in it, at any depth,** not known. Its type is the one it stands on, or the one around the constructor, method or field it stands on (`@Builder` on a constructor or a static method). `@Builder`, `@SuperBuilder` and `@FieldNameConstants` write fields into a nested type of the source that has no annotation, and such a field hides an inherited one (run with 1.18.38).
 - **`@ExtensionMethod` and `@Helper`** anywhere in a file refuse the whole file: both send a plain call elsewhere.
-- **Before step 2, open:** whether the calls of a generated getter are listed as `possible` references of its field, last and with a reason that says Lombok writes the method from it. They are no uses of the field for javac, and who renames it wants them. The proposal is to list them; it needs
-  a reason of a new kind in the protocol, goldens first.
+- **Step 2 in three slices,** each landing alone; none changes what is stored. The builders and `@Value` are PROJ-10, right after them.
+  - **S1:** step 1's question answered by name for `@Getter`, `@Setter`, `@Data`, `@Accessors`, `@ToString`, `@EqualsAndHashCode`. Done, below.
+  - **S2:** a definition and a hover at a call of an accessor lead to its field.
+  - **S3** (after S2): a field's references list its accessor calls; `getX()` among the implementations of an interface's method. 1,197 fields of the lombok corpus have no written use and are read or set through an accessor alone.
+- **Two questions, never mixed.** *May a member of this name be there?* takes the widest reading and lets a proof of a written member go on (S1). *Which field is this accessor's?* takes the exact names and only ever gives a `possible` (S2, S3).
+- **Decided** (the orchestrator, 2026-12-26):
+  - **`getX()` is never `exact` for its field:** the call does not bind to it, and where Lombok does not run nothing is there. It is `possible` with the reason `generated_member`, which the protocol has, so likely over LSP (ADR 0045), where the receiver's type is proved, no written
+    method can be meant and one field is.
+  - **Hover never sounds certain:** "Lombok's getter of `amount`, from `@Getter`" beside the likely mark. It points at the field, for an annotation on the class too; `equals` and its like point at nothing.
+  - **A field's accessor calls are listed only where the receiver is proved,** last; the statement says that others may exist. The references of such a field are never `complete` here: its getter uses it (IDX-52's guard stays).
+- **S1's rule, the most that may be there:**
+
+  | On the type or its field | May have added |
+  |:--|:--|
+  | `@Getter`, `@Setter`, `@Accessors`, `@Data` | `get`, `is` or `set` before the name of any field written there, whole or without its own `is`, whatever its type; first letter in either case, any for one that is not ASCII; a field `hasTip`, `getTip` or `isTip` by its own name |
+  | the same, where `fluent` or `prefix` is written in the file, or a `lombok.config` sets one | also the field's name alone, and each end of it, with a verb or without |
+  | the same beside a logger | the same for `log` and each configured name: such a field that is not static has an accessor |
+  | `@Data`, `@ToString`, `@EqualsAndHashCode` | `toString`, `equals`, `hashCode`, `canEqual`; a field whose name begins with `$` (the cached hash code) |
+  | `@Data` | a constructor; with `staticConstructor` a method of any name |
+  | `@Getter(lazy = true)`, which changes the field's type; an escape in a declaration with one of these | anything, also in the types nested in it |
+
+- **What stops one:** a method that the type itself writes, of the same name and taking as many arguments (none to read, one to set). **A method of a type above never does:** in an enum with `@Getter`, `getCode()` is not the interface's. Without that, 5 wrong proofs and 2 false `complete` on the lombok corpus.
+  A written one with another number of arguments leaves both possible, and neither is proved.
 - **Not known for the whole file too:** an annotation of Lombok's on no declaration of the summary (a logger on a local class), but for those that add nothing; a file with a syntax error, which may have lost an annotation; with an on-demand import of
   Lombok's, an annotation that no single import names and the table lacks, but for `java.lang`'s; a name written in parts (`@lombok . Data`) or with a Unicode escape (`@Slf\u0034j`).
 - **An annotation of another library's with a feature's name** (`@Value`) counts as Lombok's in a file that uses Lombok, also where a single import says whose it is: too wide, so safe. To narrow it takes a run of each Lombok version read: a class with a single import of another library's
@@ -7826,10 +7848,11 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **The constructor question is asked wherever a constructor call is proved.** Today that is `new T(…)` alone; the card that proves `super(5)`, `this(5)`, `new A(5) {}` or an enum constant's arguments asks it there too.
 - **Whose annotation it is** is decided by the import rules, never by its look; a view that declares `lombok` itself is refused.
 - **`lombok.config`** is read by IDX-68's reader (`jfl_application::lombok_config`): the most that any file of the view, or above it, may say. This card adds `lombok.log.fieldName` to the keys it acts on, so a comment that holds it makes the file not known as well.
-  Each value counts as written, also one that 1.18.38 refuses, since Lombok checked it less strictly before 1.18.10. Step 2 adds the ones that name or
-  drop an accessor. Where a file is not known, a file that uses Lombok proves what it does today.
+  Each value counts as written, also one that 1.18.38 refuses, since Lombok checked it less strictly before 1.18.10. Step 2 adds `lombok.accessors.fluent` and `lombok.accessors.prefix`;
+  `capitalization` and `noIsPrefix` give only names that the table has without them, `chain` and `makeFinal` none. Where a file is not known, a file that uses Lombok proves what it does today.
 - **The version** is known only from the project model. Until then a feature is in the table only as far as every Lombok version read adds the same
-  members; where they differ, it refuses.
+  members; where they differ, it refuses. **That other versions add no more than S1 counts is a premise, not a finding:** it is read from Lombok's changelog, and only 1.18.38 was ever run here. S2's exact names need the others run.
+  **When downloads are allowed**, each side of a change: 0.9.3 and 0.10.0 (names of `is` and `has` fields, `canEqual`, enums, `lazy`), 0.10.8 and 0.11.0 (`@Accessors`; before it any written method of the name stopped one), 0.12.0, 1.14.2 (`noIsPrefix`, `@Tolerate`), 1.18.16 (the cached hash code), 1.18.20 (records), 1.18.24 (`capitalization`).
 - **Refused, each a case:** a feature, argument or key that is not in the table; `@Delegate`, `@SuperBuilder`, `@ExtensionMethod`, `@Helper`; a written `ABuilder`, a class that `builderClassName` names and a written `Fields`; a type whose supertype
   is unknown; a written member of the generated one's name, unless the rule that Lombok skips it is in the table.
 - **A use of a generated member** (38,260 on fineract, 7.5 % on top of the uses counted: two thirds getters) has no declaration in the text. It never counts as a reference to the
@@ -7841,7 +7864,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
   - [ ] the differential against javac with Lombok's processor, for each feature, argument and configuration key in the table, and each refusal
   - [ ] each row held against more than one Lombok version, which are named; an unknown feature, argument or key refuses (tests)
   - [ ] no wrong `exact` under `just precision` on the `lombok` size, which it learns here: javac with Lombok's processor; the shares before and after each step
-  - [x] the new proofs that javac judges by half or not at all read by hand, the result given (step 1: all 39, right); an `isOverload` that excuses everything fails `just precision lombok`
+  - [x] the new proofs that javac judges by half or not at all read by hand, the result given (step 1: all 39, S1: all 112, right); an `isOverload` that excuses everything fails `just precision lombok`
   - [ ] a changed `lombok.config` changes the next answer (test)
   - [ ] planted faults, each caught by a named test: a nested type not refused, `staticName` or the configured name ignored, the outer type not asked
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
@@ -7858,7 +7881,34 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
   proofs go through the type of a receiver.
 - **Its cost** (`just bench jfl-instructions`, before and after, an Intel Xeon at 2.10 GHz, one run each): `name_tables` on small 36.68 to 36.84 M instructions (+0.4 %), on lombok 331.8 to 412.4 M (+24 %), once per open, which
   takes 48,000 M there and did not move (-0.04 %). On lombok definition +0.09 %, hover +0.04 %, references +0.15 %, symbols +0.6 %; on small definition, hover and references less than +0.03 %, symbols +0.3 %.
+- **S1's result** (2026-12-28, on PREC-05's second step; `just precision`, every use asked on lombok): definitions proved 63.0 to 68.9 %, `complete` 39.1 to 42.8 %; used declarations' uses proved 61.0 to 66.6 %; common methods' 16.2 to 24.3 %. 0 wrong and no false `complete` on small, medium
+  and lombok; small and medium do not move.
+  - 112 proofs are new that javac judges by half: 50 that only the reading with Lombok judges, 62 at uses that it cannot bind for want of a library. Each was read: the receiver has a type that is written, and one method of the name takes that number of arguments.
+  - Random programs (inherited, overloaded, nested and styled accessors, lazy fields plain and escaped, six configurations; 46 runs of 60 packages), javac with Lombok 1.18.38 and without: no wrong proof, no false `complete`. Of 22,104 accessors that it wrote for names made to be hard, the rule missed none.
+  - A field made lazily is refused behind a value too, plain and escaped (`lombok_members::should_refuse_a_member_behind_a_field_when_lombok_may_change_the_field_s_type`), where any other `@Getter` no longer stops a proof.
+  - Instructions: small within 0.4 %; lombok `references` +2.0 %, `name_tables` +0.9 %, the others within 0.6 %.
 - **Impact:** more `exact`; `lombok.config` a new input of the view.
+
+#### PROJ-10: Lombok's `@Value`, `@FieldDefaults`, `@With` and builders worked out
+- **Depends on:** PROJ-06, all slices: it comes right after S3. **Model:** deep. **Size:** M, in two steps. **Parallel with:** PROJ-03, PROJ-04.
+- **Cites:** plan §2.1, §5.6; ver §7; ADR 0014, ADR 0043, ADR 0045; PROJ-06, IDX-68.
+- **Why:** today each of them has its type, and every type nested in it, count as holding anything, which ends every proof there. **The bench corpora say little of the gain:** the lombok one has no `@Value` and few builders (+0.15 points of definitions, 1,105 uses of a builder's members).
+  These annotations are widely used elsewhere, so the evidence is this card's own fixtures.
+- **Two steps, a commit each:**
+  1. **`@Value`, `@FieldDefaults`, `@With`.** The first two make a field `private` that is written without a modifier, and `final`. So a class below no longer has it, and a name there binds to another declaration: the rule is IDX-68's for a private field, for one type in place of the view. `@Value` also makes the
+     class `final`, and gives what `@Data` does without setters, and a constructor. `@With` gives `withX(v)` for each field.
+  2. **`@Builder`, `@SuperBuilder`, `@Singular`, `@Jacksonized`:** `builder()`, `toBuilder()`, a nested `ABuilder` and its methods. They write into a nested type that the source has, and a field written there hides an inherited one (PROJ-06). Every name can be changed by an argument
+     (`builderMethodName`, `builderClassName`, `setterPrefix`) or a key (`lombok.builder.className`), each of which refuses unless it is a literal.
+- **Then the exact names,** as in S2 and S3: a builder's `x(…)` and `withX(…)` lead to the field `x`, `possible`.
+- **Refused, each a case:** `@Delegate`, `@FieldNameConstants`, `@UtilityClass`; an argument that is no literal; an escape in the header; another library's annotation of the name (`@Value`) beside Lombok's, as today.
+- **Reuse considered:** PROJ-06's question and its table; IDX-68's reader and its rule for private fields.
+- **Accept:**
+  - [ ] fixtures of its own for each annotation, argument and key, on classes, records, constructors and methods, with a class below in the same package and one of another; each held against javac with Lombok and without it
+  - [ ] a case first for each wrong proof that lifting the refusal alone gives: an inherited field that `@Value` made private, a builder's field that hides an inherited one
+  - [ ] random programs with these annotations, javac with and without Lombok: no wrong proof; planted faults, each caught by a named test
+  - [ ] no wrong `exact` and no false `complete` under `just precision` on small, medium and lombok; the new proofs that javac judges by half read by hand
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** more `exact` in types with these annotations; more likely definitions.
 
 #### PROJ-07: A proof goes on through a supertype of the JDK
 - **Depends on:** PROJ-04, PREC-06. **Model:** deep. **Size:** M. **Parallel with:** PROJ-06.

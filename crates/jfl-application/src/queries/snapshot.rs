@@ -828,6 +828,11 @@ impl Snapshot {
         self.settings.may_name_a_logger(name)
     }
 
+    /// Whether a `lombok.config` may give accessors a style of their own ([`Settings::may_style_accessors`]).
+    pub const fn may_style_accessors(&self) -> bool {
+        self.settings.may_style_accessors()
+    }
+
     /// The generators known by name.
     pub(super) fn known(&self) -> &[KnownGenerator] {
         &self.known
@@ -1038,14 +1043,14 @@ impl Snapshot {
             .unwrap_or(&AddedMembers::Unknown)
     }
 
-    /// Whether an accessor of a field of `class` may be named `name` ([`may_be_accessor`]), where a generator writes accessors there.
+    /// Whether an accessor of a field of `class` may be named `name` ([`may_be_accessor`], with its `styled`), where a generator writes accessors there.
     /// The fields are those that are written, a record's components, and the logger that Lombok may write there, for such a field may
     /// have one too (`lombok.log.fieldIsStatic = false`). A setting that is not known may give the logger any name, and
     /// so its accessor.
     ///
     /// Pinned by: `jfl-composition`'s
     /// `generated::should_withhold_complete_when_a_logger_s_accessor_in_a_class_above_may_implement_the_method`.
-    pub fn may_have_accessor(&self, class: Hit, name: &str) -> bool {
+    pub fn may_have_accessor(&self, class: Hit, name: &str, styled: bool) -> bool {
         let logger = match self.added_members(class.file) {
             AddedMembers::None => false,
             AddedMembers::Unknown => true,
@@ -1054,7 +1059,7 @@ impl Snapshot {
                 logger && decl == class.decl
             }),
         };
-        let of = |field: &str| may_be_accessor(name, field);
+        let of = |field: &str| may_be_accessor(name, field, styled);
         let of_a_logger = || self.settings_unknown() || self.settings.loggers().any(of);
         (logger && of_a_logger())
             || self.children(class).any(|member| {

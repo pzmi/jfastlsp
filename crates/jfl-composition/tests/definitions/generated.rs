@@ -1251,6 +1251,7 @@ fn should_withhold_complete_when_a_logger_s_accessor_in_a_class_above_may_implem
         ("getAudit", "@Log", "import other.config\n", false),
         // no accessor, no logger, another name
         ("getLog", "@Log", own, false),
+        ("getLog", "@Getter", own, false),
         ("getAudit", "@Log @Getter", own, false),
     ];
     let mut unlike = Vec::new();

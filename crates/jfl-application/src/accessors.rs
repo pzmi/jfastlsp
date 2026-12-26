@@ -2,15 +2,28 @@
 //! method (`queries::generators`) and what a language's resolver asks of a type cannot disagree.
 
 /// Whether a method that reads, sets or changes a field `field` may be named `name`, by the most that Lombok makes of it in
-/// any version and by any setting. The name is the field's, less a prefix that a setting names (`mArea`), after `get`, `is`,
-/// `set`, `with` or nothing, and may end in `By`.
+/// any version and by any setting.
+///
+/// By custom `get`, `is` or `set` stands before the field's name, whole or without its own `is`, whatever the field's type is. Before
+/// Lombok 0.10 a field `hasTip`, `getTip` or `isTip` had its own name read it. With `styled`, where a style of naming may have
+/// been asked for, the name is the field's, less a prefix that a setting names (`mArea`), after one of the three, `with` or
+/// nothing, and may end in `By`.
 ///
 /// The first letter may be in either case, and no version changes another. The case of one that is not ASCII is not worked
 /// out: any first letter counts for it.
 ///
 /// Pinned by: `accessors::tests::should_count_every_name_of_an_accessor_when_a_field_has_one`.
 #[must_use]
-pub fn may_be_accessor(name: &str, field: &str) -> bool {
+pub fn may_be_accessor(name: &str, field: &str, styled: bool) -> bool {
+    if !styled {
+        let bare = field.strip_prefix("is");
+        let of = |rest| {
+            is_but_for_case(rest, field) || bare.is_some_and(|bare| is_but_for_case(rest, bare))
+        };
+        let starts = |verbs: [&str; 3]| verbs.map(|verb| name.strip_prefix(verb));
+        let own = name == field && starts(["get", "has", "is"]).iter().any(Option::is_some);
+        return own || starts(["get", "is", "set"]).into_iter().flatten().any(of);
+    }
     let of = |rest: &str| {
         let mut tails = field.char_indices().filter_map(|(at, _)| field.get(at..));
         tails.any(|tail| is_but_for_case(rest, tail))
@@ -37,34 +50,63 @@ mod tests {
 
     #[test]
     fn should_count_every_name_of_an_accessor_when_a_field_has_one() {
-        // given: a field, names that its accessors may have, and names that they may not
-        let cases: [(&str, &[&str], &[&str]); 5] = [
+        // given: a field, the names that it may have by custom, those that a style adds, and some that are none
+        type Case<'a> = (&'a str, &'a [&'a str], &'a [&'a str], &'a [&'a str]);
+        let cases: [Case<'_>; 9] = [
+            (
+                "code",
+                &["getCode", "isCode", "setCode", "getcode"],
+                &["code", "ode", "getOde", "setE", "withCode", "codeBy"],
+                &["get", "getCodes", "hasCode", "CodeGet", "co", "getCod"],
+            ),
             (
                 "mArea",
-                &[
-                    "getArea",
-                    "setMArea",
-                    "getmArea",
-                    "area",
-                    "withArea",
-                    "withAreaBy",
-                ],
-                &["get", "getWidth", "getAreas", "hasArea", "By"],
+                &["getMArea", "getmArea", "setMArea"],
+                &["getArea", "area", "withArea", "withAreaBy"],
+                &["getWidth", "getAreas", "hasArea", "By"],
             ),
-            ("isOpen", &["isOpen", "getOpen", "setIsOpen"], &["getOpe"]),
-            ("on", &["isOn", "on"], &["isOnly", "no"]),
+            (
+                "isOn",
+                &["isOn", "getOn", "setOn", "isIsOn", "getIsOn", "setIsOn"],
+                &["on", "n"],
+                &["getO", "hasOn"],
+            ),
+            ("on", &["isOn", "getOn"], &["on"], &["isOnly", "no"]),
+            (
+                "is",
+                &["isIs", "getIs", "setIs", "is"],
+                &["getS", "s"],
+                &["get", "set"],
+            ),
+            (
+                "hasTip",
+                &["hasTip", "getHasTip"],
+                &["tip", "getTip"],
+                &["isTi"],
+            ),
+            (
+                "getTip",
+                &["getTip", "getGetTip"],
+                &["tip", "isTip"],
+                &["setTi"],
+            ),
             (
                 "\u{1c6}x",
-                &["get\u{1c5}x", "get\u{1c4}x", "getX"],
+                &["get\u{1c5}x", "get\u{1c4}x", "getAx"],
+                &["x", "getX"],
                 &["get\u{1c5}yz"],
             ),
-            ("\u{131}d", &["getId", "getid"], &["getIt"]),
+            ("\u{131}d", &["getId", "getid"], &["d", "Id"], &["getIt"]),
         ];
-        for (field, names, others) in cases {
-            for (listed, may) in [(names, true), (others, false)] {
-                for name in listed {
+        for (field, custom, styled, none) in cases {
+            for (names, may) in [
+                (custom, [true, true]),
+                (styled, [false, true]),
+                (none, [false, false]),
+            ] {
+                for name in names {
                     // when
-                    let said = may_be_accessor(name, field);
+                    let said = [false, true].map(|styled| may_be_accessor(name, field, styled));
                     // then
                     assert_eq!(said, may, "{name} of {field}");
                 }

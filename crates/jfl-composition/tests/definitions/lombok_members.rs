@@ -599,13 +599,15 @@ fn should_offer_the_class_beside_its_constructor_when_another_may_have_been_adde
     }
 }
 
-/// A field made lazily is an `AtomicReference`, whose `get` it then is (run with Lombok 1.18.38, each form). A type
-/// with any `@Getter` is refused already, since it may have got a member; `scan::may_be_lazy` asks for the field's own.
+/// A field made lazily is an `AtomicReference`, whose `get` it then is (run with Lombok 1.18.38, each form). Any other
+/// `@Getter` leaves the field its type, and is no reason to refuse.
 #[test]
 fn should_refuse_a_member_behind_a_field_when_lombok_may_change_the_field_s_type() {
     // given
     let cases = [
         ("@Deprecated", true),
+        ("@Getter", true),
+        ("@Getter(AccessLevel.PACKAGE)", true),
         ("@Getter(lazy = true)", false),
         ("@lombok.Getter(lazy=true)", false),
         ("@Getter(value = AccessLevel.PACKAGE, lazy = true)", false),
@@ -630,4 +632,453 @@ fn should_refuse_a_member_behind_a_field_when_lombok_may_change_the_field_s_type
         // then
         assert_eq!(wrong, Vec::<String>::new(), "{annotation}");
     }
+}
+
+/// `p/A.java` with `member` in a class `A` that has `on_class` on it, and `above`, the file that it takes a method from.
+fn accessor(above: &str, on_class: &str, class: &str, code: &str) -> String {
+    format!(
+        "=== p/Above.java\npackage p;\n{above}\n=== p/A.java\npackage p;\nimport lombok.*;\nimport lombok.experimental.*;\n\
+         {on_class}\n{class} {{\n{code}\n}}\n"
+    )
+}
+
+/// **The trap:** the text binds `getCode()` to the method above, and Lombok writes one into `A` that takes its place, for a
+/// method above stops no accessor. Found on the lombok corpus, in an enum.
+#[test]
+fn should_refuse_a_call_when_lombok_may_write_its_method_nearer_than_the_written_one() {
+    const CALLS: &str = "Object f() { return getCode(); }\nObject g() { return this.getCode() ; }\n\
+                         Object h() { return other(); }";
+    // given: what is above, how `A` is below it, and what it holds
+    let one = "interface Coded { String getCode(); String other(); }";
+    let generic = "interface Coded<T> { T getCode(); T other(); }";
+    let parent = "abstract class Coded { String getCode() { return null; } String other() { return null; } }";
+    let two = "interface Coded { String getCode(); }\ninterface Named { String other(); }";
+    let diamond = "interface Root { String getCode(); String other(); }\ninterface L extends Root {}\n\
+                   interface R extends Root {}";
+    let far = "abstract class Root { String getCode() { return null; } String other() { return null; } }\n\
+               abstract class Coded extends Root {}";
+    let field = "private String code;";
+    let cases = [
+        (
+            "an interface of an enum",
+            one,
+            "enum A implements Coded",
+            "X;\nprivate String code;",
+        ),
+        (
+            "an interface",
+            one,
+            "abstract class A implements Coded",
+            field,
+        ),
+        (
+            "a generic one",
+            generic,
+            "abstract class A implements Coded<String>",
+            field,
+        ),
+        ("a class", parent, "class A extends Coded", field),
+        (
+            "two interfaces",
+            two,
+            "abstract class A implements Coded, Named",
+            field,
+        ),
+        (
+            "a diamond",
+            diamond,
+            "abstract class A implements L, R",
+            field,
+        ),
+        ("a class further up", far, "class A extends Coded", field),
+    ];
+    let mut said = Vec::new();
+    for (shows, above, class, member) in cases {
+        for on_class in ["@Getter", "@Data", "@lombok.Getter @ToString", ""] {
+            let code = format!("{member}\n{CALLS}");
+            // when
+            let wrong = wrong(
+                &accessor(above, on_class, class, &code),
+                &[
+                    (
+                        "p/A.java",
+                        "return getCode();",
+                        "getCode",
+                        on_class.is_empty(),
+                    ),
+                    (
+                        "p/A.java",
+                        "return this.getCode() ;",
+                        "getCode",
+                        on_class.is_empty(),
+                    ),
+                    ("p/A.java", "return other();", "other", true),
+                ],
+            );
+            said.extend(
+                wrong
+                    .iter()
+                    .map(|wrong| format!("{shows}, {on_class}: {wrong}")),
+            );
+        }
+    }
+    // then
+    assert_eq!(said, Vec::<String>::new());
+}
+
+/// The same where the written method is of a type around, and where `A` itself is above, in another file.
+#[test]
+fn should_refuse_a_call_when_the_accessor_is_of_a_type_on_the_way_out_or_up() {
+    // given
+    let nested = |on_class: &str| {
+        format!(
+            "=== p/O.java\npackage p;\nimport lombok.*;\nclass O {{\nint getCode() {{ return 1; }}\nint size() {{ return 1; }}\n\
+             {on_class} class A {{\nint code;\nObject f() {{ return getCode(); }}\nObject g() {{ return size(); }}\n\
+             class Deep {{ Object d() {{ return getCode() ; }} }}\n}}\nclass Beside {{ Object b() {{ return getCode()  ; }} }}\n}}\n\
+             === p/Far.java\npackage p;\nclass Far {{\nint getCode() {{ return 1; }}\nint size() {{ return 1; }}\n\
+             class B extends O.A {{\nB() {{ new O().super(); }}\nObject f() {{ return getCode(); }}\n}}\n}}\n"
+        )
+    };
+    let asked = |proves| {
+        [
+            ("p/O.java", "return getCode();", "getCode", proves),
+            ("p/O.java", "return getCode() ;", "getCode", proves),
+            ("p/O.java", "return getCode()  ;", "getCode", true),
+            ("p/O.java", "return size();", "size", true),
+            ("p/Far.java", "return getCode();", "getCode", proves),
+        ]
+    };
+    // when
+    let refused = wrong(&nested("@Getter"), &asked(false));
+    let proved = wrong(&nested(""), &asked(true));
+    // then
+    assert_eq!((refused, proved), (Vec::new(), Vec::<String>::new()));
+}
+
+/// Each name was seen with Lombok 1.18.38, but for `hasTip()`, `getTip()` and `isTip()` of a field of that name, which it
+/// wrote before 0.10 (its changelog).
+#[test]
+fn should_refuse_the_names_that_a_feature_may_write_and_no_other_when_it_is_on_the_type() {
+    // given: what is on `A`, its field, a `lombok.config`; a name that may be written, and one that may not
+    let cases = [
+        ("@Getter", "int code;", "", "getCode", "code"),
+        ("@Getter", "int code;", "", "getcode", "getCod"),
+        ("@Setter", "int code;", "", "setCode", "putCode"),
+        ("@Getter", "boolean on;", "", "isOn", "hasOn"),
+        ("@Getter", "boolean on;", "", "getOn", "isOnly"),
+        ("@Getter", "boolean isOn;", "", "isOn", "on"),
+        ("@Getter", "Boolean isOn;", "", "getIsOn", "isIsO"),
+        ("@Setter", "boolean isOn;", "", "setOn", "setO"),
+        ("@Setter", "boolean isOn;", "", "setIsOn", "setIs"),
+        ("@Getter", "int uShape;", "", "getuShape", "getShape"),
+        ("@Getter", "int uShape;", "", "getUShape", "uShape"),
+        ("@Getter", "int \u{131}d;", "", "getId", "getIde"),
+        ("@Getter", "int \u{1c6}x;", "", "get\u{1c5}x", "getx"),
+        ("@Getter", "boolean hasTip;", "", "hasTip", "tip"),
+        ("@Getter", "boolean getTip;", "", "getTip", "tip"),
+        ("", "@Getter int code;", "", "getCode", "code"),
+        ("", "@Setter int code;", "", "setCode", "code"),
+        ("@Data", "int code;", "", "canEqual", "sameAs"),
+        ("@EqualsAndHashCode", "int code;", "", "canEqual", "getCode"),
+        ("@ToString", "int code;", "", "", "getCode"),
+        (
+            "@Data(staticConstructor = \"of\")",
+            "int code;",
+            "",
+            "of",
+            "",
+        ),
+        // the style, wherever it is said
+        (
+            "@Getter @Accessors(chain = true)",
+            "int code;",
+            "",
+            "getCode",
+            "code",
+        ),
+        (
+            "@Getter @Accessors(fluent = true)",
+            "int code;",
+            "",
+            "code",
+            "cod",
+        ),
+        (
+            "@Getter @Accessors(prefix = \"m\")",
+            "int mCode;",
+            "",
+            "getCode",
+            "getOther",
+        ),
+        (
+            "@Getter @Accessors(prefix = \"m\", fluent = true)",
+            "int mCode;",
+            "",
+            "code",
+            "other",
+        ),
+        (
+            "@Getter",
+            "@Accessors(fluent = true) int code;",
+            "",
+            "code",
+            "cod",
+        ),
+        (
+            "@Getter",
+            "int code;",
+            "lombok.accessors.fluent = true",
+            "code",
+            "cod",
+        ),
+        (
+            "@Getter",
+            "int code;",
+            "LOMBOK.accessors.fluent = true",
+            "code",
+            "cod",
+        ),
+        (
+            "@Getter",
+            "int code;",
+            "lombok.accessors.fluent = false",
+            "getCode",
+            "code",
+        ),
+        (
+            "@Getter",
+            "int mCode;",
+            "lombok.accessors.prefix += m",
+            "getCode",
+            "getOther",
+        ),
+        (
+            "@Getter",
+            "int uShape;",
+            "lombok.accessors.capitalization = beanspec",
+            "getuShape",
+            "uShape",
+        ),
+        // a logger's field that is not static has an accessor like any other
+        (
+            "@Slf4j @Getter",
+            "int code;",
+            "lombok.log.fieldIsStatic = false",
+            "getLog",
+            "getLogger",
+        ),
+        (
+            "@Slf4j @Getter",
+            "int code;",
+            "lombok.log.fieldName = myLog",
+            "getMyLog",
+            "getLogger",
+        ),
+    ];
+    let mut said = Vec::new();
+    for (on_class, field, config, written, other) in cases {
+        for (name, proves) in [(written, false), (other, true)] {
+            // `toString` is the `Object`'s too, and so never proved.
+            if name.is_empty() {
+                continue;
+            }
+            let above = format!("class Above {{ Object {name}() {{ return null; }} }}");
+            let on = on_class.replace("@Slf4j", "@lombok.extern.slf4j.Slf4j");
+            let files = accessor(
+                &above,
+                &on,
+                "class A extends Above",
+                &format!("{field}\nObject f() {{ return {name}(); }}"),
+            );
+            // when: with what is on it, and with nothing
+            let plain = files
+                .replace(&on, "")
+                .replace("@Getter ", "")
+                .replace("@Setter ", "")
+                .replace("@Accessors(fluent = true) ", "");
+            for (files, proves) in [
+                (format!("{files}=== lombok.config\n{config}\n"), proves),
+                (plain, true),
+            ] {
+                let mut world = view(&files);
+                let line = format!("return {name}();");
+                if proved(&mut world, "p/A.java", &line, name) != proves {
+                    said.push(format!("{on_class} {field} {config}: {name}, not {proves}"));
+                }
+            }
+        }
+    }
+    // then
+    assert_eq!(said, Vec::<String>::new());
+}
+
+/// A method that `A` writes stops the accessor in every version when it takes as many arguments (before 0.11 any of the name did);
+/// one of another number leaves both there.
+#[test]
+fn should_prove_a_written_accessor_when_it_takes_what_the_generated_one_would() {
+    let cases = [
+        (
+            "@Data",
+            "int getCode() { return 1; }",
+            "getCode()",
+            "getCode",
+            true,
+        ),
+        (
+            "@Data",
+            "int getCode(int x) { return 1; }",
+            "getCode(1)",
+            "getCode",
+            false,
+        ),
+        (
+            "@Data",
+            "int getCode(int... x) { return 1; }",
+            "getCode()",
+            "getCode",
+            false,
+        ),
+        (
+            "@Data",
+            "int setCode(int x) { return x; }",
+            "setCode(1)",
+            "setCode",
+            true,
+        ),
+        (
+            "@Data",
+            "int setCode() { return 1; }",
+            "setCode()",
+            "setCode",
+            false,
+        ),
+        (
+            "@Data",
+            "protected boolean canEqual(Object o) { return true; }",
+            "canEqual(1)",
+            "canEqual",
+            true,
+        ),
+        (
+            "@Data",
+            "protected boolean canEqual() { return true; }",
+            "canEqual()",
+            "canEqual",
+            false,
+        ),
+        // the one that sets is written beside a fluent one that gets
+        (
+            "@Data @Accessors(fluent = true)",
+            "int code() { return 1; }",
+            "code()",
+            "code",
+            false,
+        ),
+        (
+            "@Data @Builder",
+            "int getCode() { return 1; }",
+            "getCode()",
+            "getCode",
+            false,
+        ),
+        (
+            "@Data",
+            "@Tolerate int getCode() { return 1; }",
+            "getCode()",
+            "getCode",
+            false,
+        ),
+        (
+            "",
+            "int getCode(int x) { return 1; }",
+            "getCode(1)",
+            "getCode",
+            true,
+        ),
+    ];
+    let mut said = Vec::new();
+    for (on_class, member, call, name, proves) in cases {
+        // given
+        let code = format!("int code;\n{member}\nObject f() {{ return {call}; }}");
+        let files = accessor("class Above {}", on_class, "class A", &code);
+        let mut world = view(&files);
+        // when
+        if proved(&mut world, "p/A.java", &format!("return {call};"), name) != proves {
+            said.push(format!("{on_class} {member}: not {proves}"));
+        }
+    }
+    // then
+    assert_eq!(said, Vec::<String>::new());
+}
+
+/// What is no method stays what the text says; `@Data` may write a constructor, and a cached hash code is a field.
+#[test]
+fn should_prove_fields_and_types_and_refuse_constructors_when_a_type_has_accessors() {
+    let code = "static class In {}\nint code;\nObject a() { return code; }\nObject b() { return new In(); }\n\
+                Object c() { return new A(); }\nObject d() { return $hashCodeCache; }";
+    let above = "class Above { int $hashCodeCache; }";
+    let mut said = Vec::new();
+    for (on_class, made, cached) in [
+        ("@Getter @Setter", true, true),
+        ("@Data", false, false),
+        (
+            "@EqualsAndHashCode(cacheStrategy = EqualsAndHashCode.CacheStrategy.LAZY)",
+            true,
+            false,
+        ),
+        ("@Value", false, false),
+    ] {
+        // given
+        let files = accessor(above, on_class, "class A extends Above", code);
+        let rest = on_class != "@Value";
+        // when
+        let wrong = wrong(
+            &files,
+            &[
+                ("p/A.java", "return code;", "code", true),
+                ("p/A.java", "return new In();", "In", rest),
+                ("p/A.java", "return new A();", "A", made && rest),
+                (
+                    "p/A.java",
+                    "return $hashCodeCache;",
+                    "$hashCodeCache",
+                    cached,
+                ),
+            ],
+        );
+        said.extend(wrong.iter().map(|wrong| format!("{on_class}: {wrong}")));
+    }
+    // then
+    assert_eq!(said, Vec::<String>::new());
+}
+
+/// Behind a value the lookup starts at the type written for it, which may be in a file that names no Lombok.
+#[test]
+fn should_refuse_an_accessor_behind_a_value_when_lombok_may_have_written_it() {
+    // given: a value of the type with the field, and of one below it
+    let above = "abstract class Coded { String getCode() { return null; } String other() { return null; } }";
+    let user = "=== p/User.java\npackage p;\nclass User {\nObject f(A a) { return a.getCode(); }\n\
+                Object g(Below b) { return b.getCode(); }\nObject h(Coded c) { return c.getCode(); }\n\
+                Object i(A a) { return a.other(); }\nObject j(A a) { return a.setCode(1); }\n}\n\
+                class Below extends A {}\n";
+    let code = "private String code;\nint setCode(int own) { return own; }";
+    let mut said = Vec::new();
+    for on_class in ["@Getter", "@Data", ""] {
+        let files = accessor(above, on_class, "class A extends Coded", code) + user;
+        let plain = on_class.is_empty();
+        // when
+        let wrong = wrong(
+            &files,
+            &[
+                ("p/User.java", "return a.getCode();", "getCode", plain),
+                ("p/User.java", "return b.getCode();", "getCode", plain),
+                ("p/User.java", "return c.getCode();", "getCode", true),
+                ("p/User.java", "return a.other();", "other", true),
+                ("p/User.java", "return a.setCode(1);", "setCode", true),
+            ],
+        );
+        said.extend(wrong.iter().map(|wrong| format!("{on_class}: {wrong}")));
+    }
+    // then
+    assert_eq!(said, Vec::<String>::new());
 }
