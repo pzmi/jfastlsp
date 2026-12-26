@@ -518,17 +518,26 @@ impl Resolver<'_, '_> {
         }
         let together = a.path.directory() == b.path.directory()
             && package.is_some_and(|package| is_directory_of(a.path.directory(), package));
-        together || !self.unheld(package.unwrap_or(""), &offered, first)
+        together || !self.unheld([a, b], package.unwrap_or(""), &offered, first)
     }
 
-    /// Whether a file of the view that the tables do not hold may declare the type that `name` means in a file of
-    /// `package` with these `offered` imports on demand (static, of a module, name): one of the package, or one of a
+    /// Whether a file of the view that the tables do not hold may declare the type that `name` means in one of `files`, of
+    /// `package` and with these `offered` imports on demand (static, of a module, name): one of the package, or one of a
     /// package so imported, as in [`Resolver::may_be_another`]. A type of the package need not be public, so any Java
     /// file without a summary may declare it. javac refuses a name that two such imports have, so one of theirs is
     /// another type only where the two files are compiled with other libraries.
-    fn unheld(&self, package: &str, offered: &BTreeSet<(bool, bool, String)>, name: &str) -> bool {
+    fn unheld(
+        &self,
+        files: [&FileEntry; 2],
+        package: &str,
+        offered: &BTreeSet<(bool, bool, String)>,
+        name: &str,
+    ) -> bool {
         let others = self.others();
-        let declared = |of: &str| others.seen_to_declare(of, name, || !self.step());
+        let declared = |of: &str| {
+            let seen = |f: &FileEntry| others.seen_to_declare(&f.path, of, name, || !self.step());
+            files.into_iter().any(seen)
+        };
         others.has_unread()
             || (others.total() > 0
                 && (declared(package) || offered.iter().any(|(_, _, of)| declared(of))))
@@ -562,7 +571,11 @@ impl Resolver<'_, '_> {
     }
 
     /// A type name as written in a supertype clause or a qualifier (`Base`, `java.io.Closeable`,
-    /// `Map.Entry`), resolved from `scope` of `file`.
+    /// `Map.Entry`), resolved from `scope` of `file`. Where a type before the last may have a member type from outside
+    /// the view, the rest is followed as a candidate, and what is given is a type of the last name or none.
+    ///
+    /// Pinned by: `jfl-composition`'s
+    /// `tests/definitions/unread.rs::should_offer_only_the_type_asked_for_when_one_before_it_in_a_name_may_hold_others`.
     pub(crate) fn resolve_written(
         &self,
         file: u32,
@@ -580,12 +593,23 @@ impl Resolver<'_, '_> {
         // rest its member types; only a first segment that is no type can be a package.
         match self.resolve_type(file, scope, &Scope::default(), first, depth) {
             TypeBinding::Found(mut at) => {
-                for segment in rest.split('.') {
+                let mut unsure = false;
+                let mut segments = rest.split('.').peekable();
+                while let Some(segment) = segments.next() {
                     let members = self.members_at(at, segment, Member::Type, depth);
-                    match (members.hits.as_slice(), members.outside) {
-                        ([one], false) => at = *one,
-                        _ => return TypeBinding::Unproved(members.hits, Unproved::Supertype),
+                    unsure |= members.outside;
+                    match members.hits.as_slice() {
+                        [one] => at = *one,
+                        _ => {
+                            // Two before the last are ambiguous, which javac refuses: no test has them.
+                            let last = segments.peek().is_none();
+                            let hits = if last { members.hits } else { Vec::new() };
+                            return TypeBinding::Unproved(hits, Unproved::Supertype);
+                        }
                     }
+                }
+                if unsure {
+                    return TypeBinding::Unproved(vec![at], Unproved::Supertype);
                 }
                 TypeBinding::Found(at)
             }
@@ -878,11 +902,12 @@ impl Resolver<'_, '_> {
     ///   any name but `T.java`, though JLS 7.6 leaves that to the compiler. So only a file of that name counts, in
     ///   whatever directory, and a view that is still being read keeps its other proofs. From the package itself an
     ///   import may name a type that is not public, in a file of any name: there each such file counts.
-    /// - **A file of another language** that is seen to declare the type.
+    /// - **A file of another language** that `file` can see and that is seen to declare the type.
     ///
     /// What is left as a premise: a compiler that takes a public type from a file of any name (a tool's own file
-    /// objects), a package with the qualified name of a type, and a file of another language that is unread, whose
-    /// name says nothing of its types.
+    /// objects), a package with the qualified name of a type, a file of another language that is unread, whose
+    /// name says nothing of its types, and a file of the projects that `buildSrc` compiles too (`srcDir("../shared")`),
+    /// where a type may be the one that `buildSrc` declares.
     ///
     /// Pinned by: `jfl-composition`'s `tests/definitions/unread.rs`.
     pub(crate) fn may_be_another(&self, file: u32, hit: Hit) -> bool {
@@ -900,12 +925,12 @@ impl Resolver<'_, '_> {
             }
             top = self.decl(Hit { decl, ..hit });
         }
-        let Some((f, top)) = self.file(hit.file).zip(top) else {
+        let Some(((f, top), by)) = self.file(hit.file).zip(top).zip(self.file(file)) else {
             return true;
         };
         let name = f.summary.str(top.name);
         others.has_unread_named(&format!("{name}.java"))
-            || others.seen_to_declare(self.package(hit.file), name, || !self.step())
+            || others.seen_to_declare(&by.path, self.package(hit.file), name, || !self.step())
     }
 
     /// Whether a static import in `file` that names the member at `hit` imports it: a static one that is

@@ -241,6 +241,9 @@ mod tests {
                 assert_eq!((held.pin, held.allowance), (0.0, 0.0), "{name}");
                 assert_eq!(held.worse, Worse::Higher, "{name}");
             }
+            // the names in imports, which every other proof rests on: a fall there is told by its name
+            assert!(pins["imports_proved"].pin > 0.0);
+            assert_eq!(pins["imports_proved"].worse, Worse::Lower);
             for name in of_the_measurement {
                 assert_eq!(pins[*name].worse, Worse::Changed, "{name}");
             }

@@ -2,6 +2,7 @@
   "asked": {"pin": 267565, "worse": "changed", "allowance": 0},
   "uses_judged": {"pin": 154585, "worse": "changed", "allowance": 0},
   "definitions_proved": {"pin": 47.54, "worse": "lower", "allowance": 0.3},
+  "imports_proved": {"pin": 66.76, "worse": "lower", "allowance": 0.3},
   "definitions_by_layout": {"pin": 0.03, "worse": "lower", "allowance": 0.02},
   "definitions_answered": {"pin": 74.07, "worse": "lower", "allowance": 0.3},
   "definitions_complete": {"pin": 31.5, "worse": "lower", "allowance": 0.3},

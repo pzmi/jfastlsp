@@ -40,7 +40,7 @@ use crate::supertypes::Header;
 use crate::syntax_indexer::{MAX_SOURCE_BYTES, strip_bom};
 
 /// The card that last changed what [`read_names`] makes of the same bytes, an input of [`names_key`].
-const NAMES_VERSION: RaisedBy = RaisedBy::card("LSP-22");
+const NAMES_VERSION: RaisedBy = RaisedBy::card("PREC-10");
 
 /// The bit of a name's count that says one of its places gives it another name ([`Renames`]).
 const RENAMED: u32 = 1 << 31;
@@ -1062,7 +1062,7 @@ fn number(digits: &[u8], radix: u32) -> Option<u32> {
 /// - A character is harmless unless it is a control character (another encoding), one Java identifiers
 ///   ignore, or one with an ASCII letter for its other case (`b.\u{17F}ize` calls `getSize` in
 ///   BeanShell and Xtend): [`is_kept`] and [`is_folding`].
-/// - A backslash: [`is_plain_escape`]. Kotlin has no escape outside its literals, where no name is.
+/// - A backslash: [`is_plain_escape`], and one before a letter where [`keeps_backslashes`]. Kotlin has no escape outside its literals, where no name is.
 /// - The markup of a JSP document: [`markup_hides`].
 ///
 /// Pinned by: `other_names::tests::should_name_nothing_and_every_target_when_a_name_may_be_hidden`.
@@ -1074,7 +1074,7 @@ fn hides(reading: Reading, text: &str) -> bool {
         || (reading != Reading::Kotlin
             && text
                 .match_indices('\\')
-                .any(|(at, _)| !is_plain_escape(text.as_bytes(), at)))
+                .any(|(at, _)| !is_plain_escape(reading, text.as_bytes(), at)))
         || (reading == Reading::Jsp && markup_hides(text))
 }
 
@@ -1099,12 +1099,23 @@ fn is_plain_code(code: u32) -> bool {
     })
 }
 
+/// Whether no literal of the language loses a backslash before a letter or a `_`, but for the escapes that
+/// [`is_plain_escape`] knows, so that `\p` hides no name: `"fo\oo"` is refused, or it is the text `fo\oo`, and never
+/// `foo`. Each printable character after a backslash was given to the language's own reader, in each kind of its
+/// literals: a quoted string of Groovy (3.0.24) and of BeanShell (2.0b6) refuses the others, and a slashy or a
+/// dollar-slashy string keeps them. After a placeholder Groovy 3.0.24 drops the text from there to the backslash
+/// (`"${1}fo\poo"` is `1poo`): what is left begins at the letter, a name that is found. **A premise:** other releases of Groovy, not tried, do the same. Of the other
+/// languages nothing is known here, Groovy's server pages included: such a backslash may hide a name there.
+const fn keeps_backslashes(reading: Reading) -> bool {
+    matches!(reading, Reading::Groovy | Reading::BeanShell)
+}
+
 /// Whether the backslash at `at` is known to spell no part of a name: one of the escapes that stand
 /// for no name's character, a regular expression's class or an escaped punctuation mark (in a slashy
 /// string they stand for themselves), a `\uXXXX` of a plain character that is no name's, or a line
-/// continuation after a character that is no name's. A digit (octal), any other letter and the end of
-/// the file are not known.
-fn is_plain_escape(bytes: &[u8], at: usize) -> bool {
+/// continuation after a character that is no name's; and any other letter where [`keeps_backslashes`]. A digit
+/// (octal), a letter beyond ASCII and the end of the file are not known.
+fn is_plain_escape(reading: Reading, bytes: &[u8], at: usize) -> bool {
     let rest = bytes.get(at..).unwrap_or_default();
     match rest.get(1) {
         Some(b'b' | b'f' | b'n' | b'r' | b's' | b't') => true,
@@ -1118,7 +1129,8 @@ fn is_plain_escape(bytes: &[u8], at: usize) -> bool {
                 matches!(b, b' ' | b'\t')
                     || (b.is_ascii_punctuation() && !matches!(b, b'_' | b'\\'))
             }),
-        Some(b'_') | None => false,
+        Some(b'_' | b'a'..=b'z' | b'A'..=b'Z') => keeps_backslashes(reading),
+        None => false,
         Some(b) => b.is_ascii_punctuation() || matches!(b, b' ' | b'\t'),
     }
 }
@@ -2397,7 +2409,16 @@ mod tests {
             (Groovy, "b.\"fo\\\n\\\no\"()"),
             (Gsp, "b.\"fo\\\r\n\\\r\no\"()"),
             (Groovy, "\"a \\1\""),
-            (Groovy, "\"a\\x\""),
+            (Groovy, "'\\\\u0066oo'"),
+            (Groovy, "/\\1/"),
+            (Scala, "\"\"\"\\p{Lu}\"\"\".r"),
+            (Clojure, "#\"\\p{Lu}\""),
+            (Jsp, "<a href=\"C:\\x\">y</a>"),
+            (Scala, "\"\\146oo\""),
+            (Clojure, "\"\\146oo\""),
+            (Gsp, "\"a\\x\""),
+            (Xtend, "\"a\\x\""),
+            (Jte, "\"a\\_\""),
             (Groovy, "a\\u12"),
             (Groovy, "a\\u005cu0066oo"),
             (Groovy, "a\\"),
@@ -2440,6 +2461,11 @@ mod tests {
                 Groovy,
                 "\"a\\nb \\\\ \\\n c, \\$x \\'\" + /\\d+\\.\\w/ + \\\n d",
             ),
+            (
+                Groovy,
+                "'\\\\p{Lu}' + /\\p{Lu}\\_\\x/ + $/\\Q$ \\E/$ + \"a\\x\"",
+            ),
+            (BeanShell, "\"a\\x\""),
             (Groovy, "\u{e9}t\u{e9} \\u00e9"),
             (Jsp, "it&#39;s &#233; &amp; <![CDATA[ foo ]]> &"),
             (Kotlin, "\u{feff}foo\t\r\n\u{c}"),
@@ -2469,6 +2495,10 @@ mod tests {
         }
         let foo = names(Groovy, "\\u0020foo").mention(&method("foo"));
         assert_eq!(foo, Mention::Named);
+        // what Groovy 3.0.24 calls here is `pSize`
+        let dropped = names(Groovy, "b.\"${\"\"}get\\pSize\"()");
+        assert!(!dropped.hidden);
+        assert_eq!(dropped.mention(&method("pSize")), Mention::Named);
         let unread = OtherNames::hidden(Kotlin);
         assert_eq!(unread.mention(&method("foo")), Mention::May);
         let latin = read_names(Kotlin, b"caf\xE9");

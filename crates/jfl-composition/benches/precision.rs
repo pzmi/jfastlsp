@@ -7,7 +7,8 @@
 //! to a client that sets no option:
 //!
 //! - **Definition** at [`USES`] uses. Of those of a declaration of the view: proved, answered with the right
-//!   place (proved, or likely: ADR 0045), and nothing. Of the likely answers, those of names from the JDK included: how many name
+//!   place (proved, or likely: ADR 0045), and nothing. The proved share of the names in imports by itself: every other
+//!   proof rests on them, and one file that no reader understood once took them all (PREC-10). Of the likely answers, those of names from the JDK included: how many name
 //!   another place than javac.
 //! - **References** at [`DECLARED`] used declarations, and at [`COMMON`] methods whose name is used
 //!   at [`COMMON_USES`] places or more: how many of the uses javac knows are proved; how many are in the list sent; and of
@@ -120,6 +121,8 @@ enum Bound {
 struct Oracle {
     files: Vec<RelPath>,
     numbers: HashMap<String, usize>,
+    /// The lines that begin an import, by file.
+    imports: HashSet<(usize, u32)>,
     declared: Vec<Declared>,
     /// Which declaration has its name at a place.
     named: HashMap<Spot, usize>,
@@ -162,6 +165,7 @@ impl Oracle {
         let mut out = Self {
             files: Vec::new(),
             numbers: HashMap::new(),
+            imports: HashSet::new(),
             declared: Vec::new(),
             named: HashMap::new(),
             bound: BTreeMap::new(),
@@ -184,8 +188,13 @@ impl Oracle {
                     let kept = jfl_application::syntax_indexer::strip_bom(&bytes);
                     let mark = u32::try_from(bytes.len().saturating_sub(kept.len()))
                         .map_err(|e| e.to_string())?;
-                    let index = LineIndex::new(&String::from_utf8_lossy(kept))
-                        .map_err(|e| e.to_string())?;
+                    let text = String::from_utf8_lossy(kept);
+                    let index = LineIndex::new(&text).map_err(|e| e.to_string())?;
+                    let imports = (0_u32..)
+                        .zip(text.lines())
+                        .filter(|(_, line)| line.trim_start().starts_with("import "))
+                        .map(|(line, _)| (out.files.len(), line));
+                    out.imports.extend(imports);
                     lines.push((index, mark));
                     out.files
                         .push(RelPath::new(path).map_err(|e| e.to_string())?);
@@ -388,6 +397,8 @@ struct Definitions {
     own: usize,
     proved: usize,
     answered: usize,
+    /// Of the same uses those in an import, and of these the proved ones.
+    imports: [usize; 2],
     likely: usize,
     likely_wrong: Vec<String>,
     complete: usize,
@@ -590,6 +601,11 @@ impl Run<'_> {
                     let counted = [true, proved && right, right];
                     for (n, counts) in kind.iter_mut().zip(counted) {
                         add(n, counts);
+                    }
+                    if oracle.imports.contains(&(spot.0, spot.1)) {
+                        let [uses, by_proof] = &mut out.imports;
+                        add(uses, true);
+                        add(by_proof, proved && right);
                     }
                     add(&mut out.own, true);
                     add(&mut out.proved, proved && right);
@@ -1079,6 +1095,11 @@ pub(super) fn report(
             percent(*answered, *uses)
         );
     }
+    let [in_imports, imports_proved] = definitions.imports;
+    println!(
+        "    of a name in an import: {in_imports} uses, {:.1} % proved",
+        percent(imports_proved, in_imports)
+    );
     for (label, r) in [("used declarations", &random), ("common methods", &often)] {
         println!(
             "  references of {} {label}, {} uses: {:.1} % proved ({:.1} by the standard source layout), {:.1} % in the list sent; of the first {FIRST} places another class's {:.1} % ({} of {}; {} more not judged); {:.1} % complete",
@@ -1213,6 +1234,7 @@ pub(super) fn report(
         "asked": asked,
         "uses_judged": judged.len(),
         "definitions_proved": percent(definitions.proved, definitions.own),
+        "imports_proved": percent(imports_proved, in_imports),
         "definitions_by_layout": percent(definitions.by_layout, definitions.own),
         "definitions_answered": percent(definitions.answered, definitions.own),
         "likely_wrong": percent(definitions.likely_wrong.len(), definitions.likely),

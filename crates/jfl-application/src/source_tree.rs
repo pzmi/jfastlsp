@@ -106,8 +106,9 @@ pub struct OtherSources {
     unread_by_name: OnceLock<Vec<u32>>,
     /// The types that [`Self::may_declare_in`] was asked for, and whether any file is seen to declare it.
     declared: Arc<Mutex<BTreeMap<String, bool>>>,
-    /// The types, by qualified name, that [`Self::seen_to_declare`] was asked for, and what it said.
-    seen: Arc<Mutex<BTreeMap<String, bool>>>,
+    /// The types, by qualified name, that [`Self::seen_to_declare`] was asked for, each for a file in build logic
+    /// (`true`) or for one that is not, and what it said.
+    seen: Arc<Mutex<BTreeMap<(bool, String), bool>>>,
     /// What [`Self::compiled`] gives for an aspect's names.
     aspect: OnceLock<OtherNames>,
 }
@@ -500,26 +501,35 @@ impl OtherSources {
                 .any(|f| cut() || f.names.is_hidden())
     }
 
-    /// Whether a file of another language, wherever it is, is seen to declare the top-level type `name` of `package`
-    /// ([`OtherNames::declares`]). One that is unread is passed over. `cut` is read
-    /// before each file; once it says to stop, one is taken to.
+    /// Whether a file of another language that can see `path` ([`Self::seeing`]) is seen to declare the top-level type
+    /// `name` of `package` ([`OtherNames::declares`]): a name in `path` may then mean that one. One that is unread is
+    /// passed over. `cut` is read before each file; once it says to stop, one is taken to.
     ///
-    /// What the whole view says of a type is kept: a list asks it of every file that imports the type.
+    /// What the view says of a type is kept, apart for a path in build logic, which more files see: a list asks it of
+    /// every file that imports the type.
     ///
-    /// Pinned by: `source_tree::tests::should_see_a_type_declared_when_a_file_of_another_language_writes_it`.
+    /// Pinned by: `source_tree::tests::should_see_a_type_declared_when_a_file_of_another_language_writes_it`,
+    /// `::should_keep_what_it_said_apart_when_a_path_in_build_logic_asks_for_the_same_type` and `jfl-composition`'s
+    /// `tests/definitions/unread.rs::should_ask_a_file_of_another_language_for_an_import_only_when_the_importing_file_sees_it`.
     #[must_use]
-    pub fn seen_to_declare(&self, package: &str, name: &str, cut: impl Fn() -> bool) -> bool {
+    pub fn seen_to_declare(
+        &self,
+        path: &RelPath,
+        package: &str,
+        name: &str,
+        cut: impl Fn() -> bool,
+    ) -> bool {
         if self.files.is_empty() {
             return false;
         }
         let kept = || self.seen.lock().unwrap_or_else(PoisonError::into_inner);
-        let qualified = format!("{package}.{name}");
-        let known = kept().get(&qualified).copied();
+        let asked = (self.in_build_logic(path), format!("{package}.{name}"));
+        let known = kept().get(&asked).copied();
         if let Some(seen) = known {
             return seen;
         }
         let mut seen = false;
-        for file in &self.files {
+        for file in self.seeing(path) {
             if cut() {
                 return true;
             }
@@ -528,7 +538,7 @@ impl OtherSources {
                 break;
             }
         }
-        kept().insert(qualified, seen);
+        kept().insert(asked, seen);
         seen
     }
 
@@ -1757,6 +1767,7 @@ mod tests {
                 .map(|(path, names)| (path, names.as_ref().map(|names| (None, names)))),
             0,
         );
+        let user = rel("m/src/main/java/q/U.java");
         // when
         let asked = |cut: bool| {
             [
@@ -1770,7 +1781,7 @@ mod tests {
                 ("p", "Build"),
                 ("p", "Shell"),
             ]
-            .map(|(package, name)| others.seen_to_declare(package, name, || cut))
+            .map(|(package, name)| others.seen_to_declare(&user, package, name, || cut))
         };
         // then: one cut short is taken for a yes, and is not kept
         assert_eq!(asked(true), [true; 9]);
@@ -1778,6 +1789,32 @@ mod tests {
         assert_eq!(asked(false), says);
         // and an answer that is kept needs no file
         assert_eq!(asked(true), says);
+    }
+
+    #[test]
+    fn should_keep_what_it_said_apart_when_a_path_in_build_logic_asks_for_the_same_type() {
+        // given: a type that only `buildSrc` declares, and paths that see it and do not
+        let names = crate::other_names::read_names(Reading::Groovy, b"package p\nclass T {}");
+        let (path, names) = (
+            rel("buildSrc/src/main/groovy/p/Any.groovy"),
+            Arc::new(names),
+        );
+        let paths = [
+            rel("m/src/main/java/q/U.java"),
+            rel("buildSrc/src/main/java/q/U.java"),
+        ];
+        for order in [[0, 1], [1, 0]] {
+            let others = OtherSources::new([(&path, Some((None, &names)))], 0);
+            // when: each is asked twice, the second time of what is kept
+            let mut says = [[true, false]; 2];
+            for turn in &mut says {
+                for at in order {
+                    turn[at] = others.seen_to_declare(&paths[at], "p", "T", || false);
+                }
+            }
+            // then
+            assert_eq!(says, [[false, true]; 2], "{order:?}");
+        }
     }
 
     #[test]
@@ -1789,7 +1826,7 @@ mod tests {
         // when
         let others = OtherSources::new([(&path, Some((None, &names)))], 0);
         // then
-        assert!(others.seen_to_declare("p", "T", || false));
+        assert!(others.seen_to_declare(&rel("a/U.java"), "p", "T", || false));
         let followed: Vec<_> = others.compiled().map(|file| file.names.clone()).collect();
         assert_eq!(followed, [OtherNames::hidden(Reading::AspectJ)]);
     }
@@ -1819,7 +1856,8 @@ mod tests {
             let path = rel(&format!("k/{file}"));
             let others = OtherSources::new([(&path, Some((None, &kotlin)))], 0);
             // when
-            let seen = |package, name: &str| others.seen_to_declare(package, name, || false);
+            let user = rel("k/U.java");
+            let seen = |package, name: &str| others.seen_to_declare(&user, package, name, || false);
             // then
             let says = [seen("p", class), seen("q", class), seen("p", "Other")];
             assert_eq!(says, [true, false, false], "{file}");

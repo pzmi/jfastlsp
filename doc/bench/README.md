@@ -1076,6 +1076,22 @@ Every use and every used declaration is asked, as on small. Measured 2026-12-25,
 
 The proofs of the last row but one were all read by hand and are right: by the number of arguments, or for want of an overload.
 
+**PREC-10** (2026-12-25): one Groovy file under fineract's `buildSrc`, with an escape that the reader did not know, had counted as declaring every type, so that no import was proved. It speaks for build
+logic alone now, and it is read.
+
+| lombok | before | with PREC-10 |
+|:--|--:|--:|
+| **names in imports proved** | 0 % | 89.7 % |
+| definitions proved; answered right; `complete` | 22.7 %; 67.2 %; 14.1 % | 45.8 %; 72.5 %; 28.4 % |
+| used declarations' uses proved; references `complete` | 22.2 %; 20.7 % | 44.2 %; 20.7 % |
+| common methods' uses proved; in the list sent | 11.4 %; 30.7 % | 13.1 %; 31.4 % |
+| likely answers of another place | 4 of 62,138 (0.01 %) | 10 of 37,204 (0.03 %) |
+| proofs that only the reading with Lombok judges; at uses that javac cannot bind | 49; 50 | 72; 95 |
+| wrong proofs; `complete` lists without a use | 0; 0 | 0; 0 |
+
+Six likely answers more are of another place: the constructor written in a class, where the call is of one that Lombok or the record adds; the class was offered before, which is right. **Small and medium did not move**; of their names in imports 66.8 % and 94.5 % are proved. That share is
+pinned by itself (`imports_proved`), since most other proofs rest on an import's: at 0 % it would have shown the file weeks before.
+
 **Since then** (the same recipe and corpora; "right", "another class's" and the common methods' uses did not move unless said):
 
 | | small | medium |

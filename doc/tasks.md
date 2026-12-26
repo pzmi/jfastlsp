@@ -187,6 +187,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | PREC-02 | The shares, measured against javac by one recipe | LSP-06 | standard | M |  | PREC-01 |
 | PREC-03 | Prove `Type.member`, single static imports and the import's own name | PREC-02 | deep | M |  | IDX-36 |
 | PREC-04 | Prove types of the same package | PREC-03 | deep | M |  | IDX-36 |
+| PREC-10 | A build script's file, or one with an escape, no longer speaks for every type | PREC-04 | deep | S |  | PREC-11 |
 | PREC-05 | Prove members behind a receiver whose type is written | PREC-04 | deep | M |  | IDX-37 |
 | PREC-06 | Prove inside lambdas, `switch` and initializers | PREC-05 | deep | S |  | the memory lane |
 | PREC-07 | Uses proved to be another declaration's come last | PREC-03 | deep | S |  | the memory lane |
@@ -5127,7 +5128,8 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
     them. The first form of this rule listed the spellings that hide one, and its review ran five it had not. Known are:
     - text that is UTF-8, read whole, with no control character but the white space and none that Java drops from an identifier (`fo\u00ADo`), and with no letter
       whose other case is ASCII: `b.ſize` calls `getSize` in BeanShell and Xtend *(run)*;
-    - a backslash in Kotlin, which has no escape outside literals; in the others, before one of `b f n r s t`, `d w B D S W`, a punctuation mark or a blank; `\uXXXX` of
+    - a backslash in Kotlin, which has no escape outside literals; in the others, before one of `b f n r s t`, `d w B D S W`, a punctuation mark or a blank, and before any letter but `u` in Groovy and
+      BeanShell (PREC-10); `\uXXXX` of
       a character that is no name's; and at a line's end after a blank or a punctuation mark. Not: `b.f\u006fo()`, `"\146oo"`, a continuation inside a
       name, two of them in a row, BeanShell's `b{"\143ode"}` *(each run)*;
     - in JSP, a reference to a character that is no name's, an XML declaration at the start, a CDATA section or a comment with no text beside it, the DTDs of
@@ -7279,6 +7281,44 @@ Measured at e0a58e7 on 2026-12-23, in the sandbox under load, on uses that javac
   - [ ] uses of another class among the first 50, before and after, on the three tiers
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** references' reasons and order; perhaps a protocol minor.
+
+#### PREC-10: A build script's file, or one with an escape, no longer speaks for every type
+- **Depends on:** PREC-04. **Model:** deep. **Size:** S. **Parallel with:** PREC-11.
+- **Cites:** plan §2.1; ver §7; ADR 0014.
+- **Why:** a file of another language whose names cannot be read is taken to declare every type, and an import of such a type is not proved. On fineract one Groovy file under `buildSrc`, with `\\p{Lu}` in a
+  string, ends the proof of every import: 23.3 points of all definitions. Nothing showed it for weeks.
+- **Scope:**
+  1. `OtherSources::seen_to_declare` asks only the files that can see the file that imports, as `complete` does already (`seeing`). What it said is kept apart for a path in build logic. Where two files are
+     compared, a file that either sees counts.
+  2. A backslash before a letter or a `_` hides no name, in Groovy and BeanShell, where it was tried.
+  3. `just precision` gives the share proved of the names in imports by itself (`imports_proved`), pinned.
+  4. **Found by the first three:** with the import proved, `A.B.C` of a class `A` that Lombok adds to was answered with `B` for `C` and for `D`: 16 of 22 new likely answers of another place on lombok. The
+     rest of the name is now followed as a candidate, so the likely answer is the type asked for or none.
+- **The premise of the first** is Gradle's: what `buildSrc` makes is on the class path of the build's scripts, not of its projects. It is the one that `seeing` rests on, and nothing is widened. **Only a
+  `buildSrc` falls under it**, the root's or that of a directory with a settings file. The sources of an included build, a `build-logic` directory's among them, are seen by every file, as before: such a build may
+  give a library to the projects. A build in which `buildSrc` and a project compile one directory breaks the premise, for `complete` as well.
+- **The rule of the second:** a backslash can hide a name only where a literal drops it or reads a character from what follows. That is `\u`, an octal digit, a line's end, and a character that stands
+  for itself, of which only punctuation does. Before any other letter a quoted string is refused by the compiler, and a slashy and a dollar-slashy string keep the backslash, so the
+  text is never the name without it. One exception, harmless (the review): after a placeholder Groovy 3.0.24 drops the text from there to the backslash, so `"${1}fo\poo"` is `1poo`, and `poo` is a name that the reader finds. Tried with each printable character in each kind of literal: Groovy 3.0.24 and BeanShell 2.0b6, both of the installed Gradle 8.14.3. **Every other language stays as it was**:
+  Scala, Clojure, JSP, Groovy's server pages, Xtend, JTE and AspectJ.
+- **To check when downloads are allowed, with a verified release:** Groovy 2.5, 4 and 5, which were not tried with one, though the rule is applied to every Groovy file; then Scala, Clojure and JSP, which would gain by it.
+- **Still hidden, though harmless:** a digit in a slashy string (`/(a)\1/`), as the reader does not know which kind of string it is in, and a backslash before a letter beyond ASCII.
+- **Reuse considered:** `seeing` and `in_build_logic` as they are; a lexer of Groovy's strings, which would free the digit too and is not needed for this file.
+- **Accept:**
+  - [x] a use in build logic still counts a file there, one in the sources does not: `tests/definitions/unread.rs::should_ask_a_file_of_another_language_for_an_import_only_when_the_importing_file_sees_it`,
+    with a Groovy class of a Java type's name in the sources, in `buildSrc` and in an included build, asked in both orders of one view; two overriding methods likewise, in
+    `::should_not_take_two_methods_for_one_when_a_type_of_the_package_may_shadow_their_parameter_s`
+  - [x] each escape added stands for no character of a name: `other_names::tests::should_name_nothing_and_every_target_when_a_name_may_be_hidden`. Beside it, 40,000 random Groovy files of strings and
+    backslashes, once, of which 3.0.24 compiles 16,629: in none that is read was a class that the compiler made or a method that the run called missed
+  - [x] each of these tests failed before its part; twelve planted faults are caught, three of them only after a test was added: what was said for `buildSrc` kept for all, one of
+    two compared files asked alone, and a name behind a type that may hold others taken for proved
+  - [x] no wrong `exact` and no false `complete` under `just precision` on small, medium and lombok; the shares before and after in `doc/bench/README.md`. Of the new proofs on lombok the 23 that only the reading with
+    Lombok judges and 30 of the 45 at uses that javac cannot bind were read in the source, and are right: by the number of arguments, or an import of the one type of its name
+  - [x] a likely answer is never the type before the one asked for: `tests/definitions/unread.rs::should_offer_only_the_type_asked_for_when_one_before_it_in_a_name_may_hold_others`
+  - [x] `just bench jfl-instructions small`, before and with it: `hover` +0.22 %, `references` +0.07 %, `definition` and `symbols` +0.02 %, the others less
+- **Left:** where a class has one written constructor for the arguments' number and Lombok or a record adds another, a proved import makes the likely answer that constructor, where it was the class, which is right: 6 uses on
+  lombok.
+- **Impact:** more `exact`, and more of what rests on it. The names of files of other languages are read again once (`NAMES_VERSION`). `just precision` has a new pinned figure.
 
 ### Lane CLI: M2, the JSON CLI carrier
 

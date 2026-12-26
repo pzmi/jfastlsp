@@ -120,11 +120,33 @@ fn should_refuse_an_import_s_proof_when_any_file_is_unreadable_and_the_type_is_o
 #[test]
 fn should_refuse_an_import_s_proof_when_a_file_of_another_language_declares_the_type() {
     // given: Kotlin has a public type in a file of any name, and a file that cannot be told apart may declare any
-    let cases: [(&str, &[u8], bool); 8] = [
+    let cases: [(&str, &[u8], bool); 12] = [
         ("Any.kt", b"package p\n\nclass T\n", false),
         ("Any.kt", b"package p\n\nclass T // \xe9\n", false),
         ("Any.groovy", b"package \\u0070\n\nclass T {}\n", false),
         ("T.groovy", b"package p\n\nprintln 1\n", false),
+        // a backslash before a letter spells no name in Groovy, whatever the string; an octal digit may, and what
+        // was not tried in Scala is not known
+        (
+            "Any.groovy",
+            b"package p\n\nclass T { def a = 'b'.split('(?=\\\\p{Lu})') }\n",
+            false,
+        ),
+        (
+            "Any.groovy",
+            b"package p\n\nclass X { def a = 'b'.split('(?=\\\\p{Lu})') + /\\p{Lu}\\_/ + $/\\Q$ \\E/$ }\n",
+            true,
+        ),
+        (
+            "Any.scala",
+            b"package p\n\nclass X { val a = \"\"\"\\p{Lu}\"\"\".r }\n",
+            false,
+        ),
+        (
+            "Any.groovy",
+            b"package p\n\nclass X { def a = '\\160' }\n",
+            false,
+        ),
         ("Any.kt", b"package p\n\nclass X\n", true),
         ("Any.kt", b"package p.a\n\nclass X : T()\n", true),
         ("Any.kt", b"package a\n\nclass T\n", true),
@@ -145,6 +167,74 @@ fn should_refuse_an_import_s_proof_when_a_file_of_another_language_declares_the_
             // then
             let text = String::from_utf8_lossy(text);
             assert_eq!(says, want, "{asked}, beside {name}: {text}");
+        }
+    }
+}
+
+#[test]
+fn should_ask_a_file_of_another_language_for_an_import_only_when_the_importing_file_sees_it() {
+    // given: a second `p.T` of Groovy, a Java file that imports `p.T` beside it and one in `buildSrc`. Gradle puts what
+    // `buildSrc` makes on the class path of the build's scripts alone, and what an included build makes may be a library
+    const MAIN: &str = "k/src/main/java/q/U.java";
+    const BUILD: &str = "buildSrc/src/main/java/q/U.java";
+    const NESTED: &str = "build-logic/src/main/java/q/U.java";
+    // the last three: what is said in the sources, in `buildSrc` and in the included build
+    let cases = [
+        ("k/src/main/groovy/p/Any.groovy", [false, false, false]),
+        (
+            "buildSrc/src/main/groovy/p/Any.groovy",
+            [true, false, false],
+        ),
+        (
+            "build-logic/src/main/groovy/p/Any.groovy",
+            [false, false, false],
+        ),
+        (
+            "build-logic/buildSrc/src/main/groovy/p/Any.groovy",
+            [true, false, false],
+        ),
+        // no `buildSrc` of Gradle's: a package may have the name
+        (
+            "k/src/main/groovy/buildSrc/Any.groovy",
+            [false, false, false],
+        ),
+        (
+            "k/buildSrc/src/main/groovy/p/Any.groovy",
+            [false, false, false],
+        ),
+    ];
+    let user = "package q;\nimport p.T;\nclass U { T t; }\n";
+    let texts: [(&[u8], bool); 3] = [
+        (b"package p\n\nclass T {}\n", false),
+        (b"package p\n\nclass X {}\n", true),
+        // one that cannot be told apart
+        (b"package p\n\nclass X { def a = '\\160' }\n", false),
+    ];
+    for (path, seen) in cases {
+        for (text, other) in texts {
+            let files = [
+                ("m/src/main/java/p/T.java", T.as_bytes()),
+                (MAIN, user.as_bytes()),
+                (BUILD, user.as_bytes()),
+                (NESTED, user.as_bytes()),
+                ("settings.gradle", b""),
+                ("build-logic/settings.gradle", b""),
+                (path, text),
+            ];
+            let mut files = files.map(|(path, text)| (path.to_owned(), text.to_vec()));
+            files.sort();
+            let users = [MAIN, BUILD, NESTED];
+            for order in [[0, 1, 2], [2, 1, 0]] {
+                // when: in one view, which keeps what it has said of `p.T`
+                let mut world = World::new(files.to_vec());
+                let mut says = [false; 3];
+                for at in order {
+                    says[at] = proved(&mut world, users[at], "{ T");
+                }
+                // then
+                let text = String::from_utf8_lossy(text);
+                assert_eq!(says, seen.map(|seen| seen || other), "{path}: {text}");
+            }
         }
     }
 }
@@ -183,6 +273,53 @@ fn should_refuse_an_import_s_proof_when_a_file_of_the_type_s_name_is_still_to_be
         }
     }
     assert!(between > 0);
+}
+
+#[test]
+fn should_offer_only_the_type_asked_for_when_one_before_it_in_a_name_may_hold_others() {
+    // given: Lombok may add to `A`, so what a name says inside it is no proof, and only a candidate
+    let user = "package q;\nimport p.A;\nclass U {\n  A.B b;\n  A.B.C c;\n  A.B.C.D d;\n  A.B.C.X x;\n  A.B.Y.D y;\n}\nclass W { void put(A.B b) {} }\nclass V extends W { void put(A.B b) {} }\n";
+    let a = "package p;\n@lombok.Data public class A {\n  public static class B {\n    public static class C {\n      public static class D {}\n    }\n  }\n}\n";
+    let mut world = World::new(vec![
+        ("k/src/main/java/q/U.java".to_owned(), user.into()),
+        ("m/src/main/java/p/A.java".to_owned(), a.into()),
+    ]);
+    let mut asked = |text: &str, name: &str| {
+        let line = last(&world, USER, text);
+        let within = text.rfind(name).unwrap().saturating_add(name.len());
+        let back = u32::try_from(text.len().saturating_sub(within)).unwrap();
+        let envelope = world.def(USER, line.saturating_sub(back), &cache());
+        let lines = envelope.likely_definition().iter();
+        let lines: Vec<u32> = lines.map(|hit| hit.location.range.start().line()).collect();
+        (envelope.exact().len(), lines)
+    };
+    // when
+    let says = [
+        asked("A.B b", "B"),
+        asked("A.B.C c", "C"),
+        asked("A.B.C.D d", "C"),
+        asked("A.B.C.D d", "D"),
+        asked("A.B.C.X x", "X"),
+        asked("A.B.Y.D y", "Y"),
+        asked("A.B.Y.D y", "D"),
+    ];
+    // then: each its own declaration's line, never that of the type before it
+    let none = || (0, vec![]);
+    let want = [
+        (0, vec![2]),
+        (0, vec![3]),
+        (0, vec![3]),
+        (0, vec![4]),
+        none(),
+        none(),
+        none(),
+    ];
+    assert_eq!(says, want);
+    // when: two methods have a parameter of what is only a candidate
+    let at = last(&world, USER, "class W { void put");
+    let below = world.impls(USER, at, &cache());
+    // then: the one is offered as overriding the other, and not proved to
+    assert_eq!((below.exact().len(), below.possible().len()), (0, 1));
 }
 
 /// Whether the references of `Base.run` say `complete` in a view of the `java` files and a second one.
@@ -283,10 +420,10 @@ fn should_not_take_two_methods_for_one_when_a_type_of_the_package_may_shadow_the
     // (compiled with javac 21, `q.Date` with Kotlin 2.0.21 and with Groovy 3.0.24, and run)
     const DATES: &str = "import java.util.*;\nimport a.*;\n";
     const BASE: &str = "m/src/main/java/q/Base.java";
-    let view = |tests: &str, path: &str, text: &[u8]| {
+    let view = |base: &str, tests: &str, path: &str, text: &[u8]| {
         let java = [
             (
-                BASE.to_owned(),
+                base.to_owned(),
                 format!(
                     "package q;\n{DATES}public class Base {{ public void accept(Date d) {{}} }}\n"
                 ),
@@ -322,7 +459,7 @@ fn should_not_take_two_methods_for_one_when_a_type_of_the_package_may_shadow_the
     let (main, test) = ("m/src/main/java", "m/src/test/java");
     // where `Sub` is, what the last file is, whether `Sub.accept` overrides for certain beside it, and whether the
     // references are all
-    let cases: [(&str, &str, &[u8], bool, bool); 10] = [
+    let cases: [(&str, &str, &[u8], bool, bool); 12] = [
         (
             test,
             "m/src/test/kotlin/q/D.kt",
@@ -373,6 +510,21 @@ fn should_not_take_two_methods_for_one_when_a_type_of_the_package_may_shadow_the
             true,
             true,
         ),
+        // only the build's own scripts see what `buildSrc` declares
+        (
+            test,
+            "buildSrc/src/main/groovy/q/D.groovy",
+            b"package q\nclass Date {}\n",
+            true,
+            true,
+        ),
+        (
+            "buildSrc/src/test/java",
+            "buildSrc/src/main/groovy/q/D.groovy",
+            b"package q\nclass Date {}\n",
+            false,
+            false,
+        ),
         // the files of one directory are compiled together
         (
             main,
@@ -384,7 +536,7 @@ fn should_not_take_two_methods_for_one_when_a_type_of_the_package_may_shadow_the
         (main, "m/src/test/java/q/D.java", UNREADABLE, true, false),
     ];
     for (tests, path, text, overrides, all) in cases {
-        let mut world = view(tests, path, text);
+        let mut world = view(BASE, tests, path, text);
         let at = last(&world, BASE, "void accept");
         // when
         let implementations = world.impls(BASE, at, &cache());
@@ -394,4 +546,14 @@ fn should_not_take_two_methods_for_one_when_a_type_of_the_package_may_shadow_the
         let text = String::from_utf8_lossy(text);
         assert_eq!(says, (overrides, all), "below in {tests}, {path}: {text}");
     }
+    // when: only the overridden method's file is one that sees the other `Date`
+    let base = "buildSrc/src/main/java/q/Base.java";
+    let date = "buildSrc/src/main/groovy/q/D.groovy";
+    let overrides = [b"package q\nclass Date {}\n", b"package q\nclass Data {}\n"].map(|text| {
+        let mut world = view(base, test, date, text);
+        let at = last(&world, base, "void accept");
+        !world.impls(base, at, &cache()).exact().is_empty()
+    });
+    // then
+    assert_eq!(overrides, [false, true]);
 }
