@@ -394,6 +394,66 @@ const VIEWS: &[(&str, &str, [&str; 3], bool)] = &[
         ["n/U.java", "return T.f();", "T"],
         false,
     ),
+    (
+        "a field of an interface reached twice",
+        "=== m/a/I.java\npackage a;\ninterface I { int F = 1; int m(); static int s() { return 1; } }\n\
+         === m/a/J.java\npackage a;\ninterface J extends I {}\n\
+         === m/a/K.java\npackage a;\ninterface K extends I {}\n\
+         === m/a/U.java\npackage a;\nabstract class U implements J, K { int u() { return F; } }\n",
+        ["m/a/U.java", "return F;", "F"],
+        true,
+    ),
+    (
+        "a field of two interfaces, one of them reached twice",
+        "=== m/a/I.java\npackage a;\ninterface I { int F = 1; int m(); static int s() { return 1; } }\n\
+         === m/a/J.java\npackage a;\ninterface J extends I {}\n\
+         === m/a/K.java\npackage a;\ninterface K extends I { int F = 2; }\n\
+         === m/a/U.java\npackage a;\nabstract class U implements J, K { int u() { return F; } }\n",
+        ["m/a/U.java", "return F;", "F"],
+        false,
+    ),
+    (
+        "a static method of an interface reached twice",
+        "=== m/a/I.java\npackage a;\ninterface I { int F = 1; int m(); static int s() { return 1; } }\n\
+         === m/a/J.java\npackage a;\ninterface J extends I {}\n\
+         === m/a/K.java\npackage a;\ninterface K extends I {}\n\
+         === m/a/U.java\npackage a;\nabstract class U implements J, K { int u() { return s(); } }\n",
+        ["m/a/U.java", "return s();", "s"],
+        false,
+    ),
+    (
+        "a method of an interface reached twice, one path through one that the view lacks",
+        "=== m/a/I.java\npackage a;\ninterface I { int F = 1; int m(); static int s() { return 1; } }\n\
+         === m/a/J.java\npackage a;\ninterface J extends I, X {}\n\
+         === m/a/K.java\npackage a;\ninterface K extends I {}\n\
+         === m/a/U.java\npackage a;\nabstract class U implements J, K { int u() { return m(); } }\n",
+        ["m/a/U.java", "return m();", "m"],
+        false,
+    ),
+    (
+        "a method of interfaces below each other",
+        "=== m/a/I.java\npackage a;\ninterface I extends J { int m(); }\n\
+         === m/a/J.java\npackage a;\ninterface J extends I {}\n\
+         === m/a/U.java\npackage a;\nabstract class U implements I, J { int u() { return m(); } }\n",
+        ["m/a/U.java", "return m();", "m"],
+        false,
+    ),
+    (
+        "a method of a class below itself, reached twice",
+        "=== m/a/A.java\npackage a;\nclass A extends B { int m() { return 1; } }\n\
+         === m/a/B.java\npackage a;\nclass B extends A { int u() { return m(); } }\n",
+        ["m/a/B.java", "return m();", "m"],
+        false,
+    ),
+    (
+        "a field of a class that two interfaces extend, which is no Java",
+        "=== m/a/I.java\npackage a;\nclass I { static int F = 1; }\n\
+         === m/a/J.java\npackage a;\ninterface J extends I {}\n\
+         === m/a/K.java\npackage a;\ninterface K extends I {}\n\
+         === m/a/U.java\npackage a;\nabstract class U implements J, K { int u() { return F; } }\n",
+        ["m/a/U.java", "return F;", "F"],
+        false,
+    ),
 ];
 
 #[test]

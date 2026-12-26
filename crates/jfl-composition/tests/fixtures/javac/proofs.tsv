@@ -243,6 +243,51 @@ site	b/Creations.java	2819	2823	decl	METHOD	lent	b/Creations.java	1795	1847
 site	b/Creations.java	2889	2900	outside	INTERFACE	java.util.function.IntSupplier
 site	b/Creations.java	2932	2938	decl	FIELD	Lender	b/Creations.java	2618	2631
 site	b/Creations.java	2940	2944	decl	METHOD	lent	b/Creations.java	1795	1847
+file	b/Diamonds.java	95c8e2d17ad47442
+site	b/Diamonds.java	8	9	package	b
+site	b/Diamonds.java	240	244	local	PARAMETER	seed
+site	b/Diamonds.java	312	316	local	PARAMETER	seed
+site	b/Diamonds.java	427	431	decl	INTERFACE	Root	b/Diamonds.java	113	398
+site	b/Diamonds.java	443	451	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Diamonds.java	508	512	local	PARAMETER	seed
+site	b/Diamonds.java	563	567	decl	INTERFACE	Root	b/Diamonds.java	113	398
+site	b/Diamonds.java	598	602	decl	INTERFACE	Left	b/Diamonds.java	404	533
+site	b/Diamonds.java	604	609	decl	INTERFACE	Right	b/Diamonds.java	539	570
+site	b/Diamonds.java	661	665	decl	INTERFACE	Left	b/Diamonds.java	404	533
+site	b/Diamonds.java	667	672	decl	INTERFACE	Right	b/Diamonds.java	539	570
+site	b/Diamonds.java	716	721	decl	FIELD	DEPTH	b/Diamonds.java	138	152
+site	b/Diamonds.java	791	795	decl	CLASS	Leaf	b/Diamonds.java	337	392
+site	b/Diamonds.java	796	800	decl	FIELD	SIZE	b/Diamonds.java	362	382
+site	b/Diamonds.java	869	874	decl	METHOD	plain	b/Diamonds.java	162	182
+site	b/Diamonds.java	953	957	decl	METHOD	over	b/Diamonds.java	442	527
+site	b/Diamonds.java	1033	1037	decl	INTERFACE	Root	b/Diamonds.java	113	398
+site	b/Diamonds.java	1038	1042	decl	METHOD	made	b/Diamonds.java	265	327
+site	b/Diamonds.java	1128	1133	decl	INTERFACE	Right	b/Diamonds.java	539	570
+site	b/Diamonds.java	1135	1139	decl	INTERFACE	Left	b/Diamonds.java	404	533
+site	b/Diamonds.java	1183	1188	decl	FIELD	DEPTH	b/Diamonds.java	138	152
+site	b/Diamonds.java	1268	1272	decl	METHOD	over	b/Diamonds.java	442	527
+site	b/Diamonds.java	1396	1400	decl	INTERFACE	Root	b/Diamonds.java	113	398
+site	b/Diamonds.java	1402	1405	decl	INTERFACE	Top	b/Diamonds.java	576	612
+site	b/Diamonds.java	1448	1452	outside	FIELD	b.Diamonds.Deep#this
+site	b/Diamonds.java	1453	1458	decl	METHOD	plain	b/Diamonds.java	162	182
+site	b/Diamonds.java	1539	1543	decl	INTERFACE	Root	b/Diamonds.java	113	398
+site	b/Diamonds.java	1555	1563	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Diamonds.java	1619	1623	local	PARAMETER	seed
+site	b/Diamonds.java	1685	1689	decl	CLASS	Base	b/Diamonds.java	1501	1644
+site	b/Diamonds.java	1701	1706	decl	INTERFACE	Right	b/Diamonds.java	539	570
+site	b/Diamonds.java	1755	1759	decl	METHOD	over	b/Diamonds.java	1554	1638
+site	b/Diamonds.java	1930	1934	local	PARAMETER	seed
+site	b/Diamonds.java	1996	2001	decl	CLASS	Loose	b/Diamonds.java	1854	1955
+site	b/Diamonds.java	2013	2018	decl	INTERFACE	Right	b/Diamonds.java	539	570
+site	b/Diamonds.java	2020	2024	decl	INTERFACE	Root	b/Diamonds.java	113	398
+site	b/Diamonds.java	2073	2077	decl	METHOD	over	b/Diamonds.java	1883	1949
+site	b/Diamonds.java	2219	2224	decl	INTERFACE	Right	b/Diamonds.java	539	570
+site	b/Diamonds.java	2226	2230	decl	INTERFACE	Root	b/Diamonds.java	113	398
+site	b/Diamonds.java	2232	2236	package	java
+site	b/Diamonds.java	2237	2241	package	java.util
+site	b/Diamonds.java	2242	2252	outside	INTERFACE	java.util.Collection
+site	b/Diamonds.java	2253	2259	outside	CLASS	java.lang.String
+site	b/Diamonds.java	2304	2309	decl	FIELD	DEPTH	b/Diamonds.java	138	152
 file	b/Fields.java	1d662f855f6bbcb6
 site	b/Fields.java	8	9	package	b
 site	b/Fields.java	19	20	package	a

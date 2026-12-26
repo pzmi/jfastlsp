@@ -38,10 +38,119 @@ const ACCESS: [&str; 6] = [
 const ARGUMENTS: [&str; 4] = ["1", "\"s\"", "null", "'c'"];
 const PARAMETERS: [&str; 4] = ["int", "String", "Object", "long"];
 
-/// The seeds the gate asks; javac takes the programs of 113 of them (`proof_programs`).
+/// The seeds the gate asks: programs that share names, of which javac takes 171, and lattices of interfaces.
 #[cfg(feature = "long-fuzz")]
 pub(crate) fn gate() -> Vec<u64> {
-    (1..=600).collect()
+    (1..=1000).chain(LATTICES + 1..=LATTICES + 150).collect()
+}
+
+/// From this seed on a program is a lattice of interfaces ([`lattice`]).
+pub(crate) const LATTICES: u64 = 1_000_000;
+
+/// A member of an interface of [`lattice`], or of a class.
+fn shared(rng: &mut Rng, interface: bool) -> String {
+    if rng.chance(30) {
+        let name = rng.pick(&["x", "y", "z"]);
+        return if interface {
+            format!("int {name} = 1;")
+        } else {
+            format!("static int {name} = 1;")
+        };
+    }
+    let name = rng.pick(&METHODS);
+    let parameters = rng.pick(&[
+        "",
+        "int a",
+        "int a",
+        "String a",
+        "int a, int b",
+        "int... a",
+        "int[] a",
+    ]);
+    match (interface, rng.below(10)) {
+        (true, 0..=4) => format!("int {name}({parameters});"),
+        (true, 5..=7) => format!("default int {name}({parameters}) {{ return 1; }}"),
+        (true, _) => format!("static int {name}({parameters}) {{ return 1; }}"),
+        (false, _) => format!("public int {name}({parameters}) {{ return 1; }}"),
+    }
+}
+
+/// Up to three of `above`, in any order.
+fn some_of(rng: &mut Rng, above: &[String]) -> Vec<String> {
+    let mut left = above.to_vec();
+    let mut out = Vec::new();
+    for _ in 0..rng.below(4) {
+        if !left.is_empty() {
+            let taken = rng.pick(&left).clone();
+            left.retain(|name| *name != taken);
+            out.push(taken);
+        }
+    }
+    out
+}
+
+/// The program of a seed from [`LATTICES`] on: interfaces, each below some of those before it, and two classes below
+/// some of them, with uses of what they inherit. More than one path leads to most interfaces (PREC-11).
+fn lattice(seed: u64) -> Program {
+    let mut rng = Rng(seed);
+    let mut out = Program::new();
+    let mut interfaces: Vec<String> = Vec::new();
+    let file = |name: &str, text: String| (format!("main/p/{name}.java"), text);
+    // In some, `J` overrides an `int...` of `I` with an `int[]`, or the other way round.
+    let pair = match rng.below(5) {
+        0 => ["int... a", "int[] a"],
+        1 => ["int[] a", "int... a"],
+        _ => ["", ""],
+    };
+    for (at, name) in ["I", "J", "K", "M"].into_iter().enumerate() {
+        let mut above = some_of(&mut rng, &interfaces);
+        let paired = pair.get(at).filter(|parameters| !parameters.is_empty());
+        if paired.is_some() && at == 1 {
+            above = interfaces.clone();
+        }
+        let extends = match above.is_empty() {
+            true => String::new(),
+            false => format!(" extends {}", above.join(", ")),
+        };
+        let mut text = format!("package p;\npublic interface {name}{extends} {{\n");
+        for _ in 0..rng.below(3) {
+            let _ = writeln!(text, "  {}", shared(&mut rng, true));
+        }
+        if let Some(parameters) = paired {
+            let _ = writeln!(text, "  int h({parameters});");
+        }
+        out.push(file(name, text + "}\n"));
+        interfaces.push(name.to_owned());
+    }
+    for name in ["V", "W"] {
+        let above = some_of(&mut rng, &interfaces);
+        let extends = if name == "W" && rng.chance(40) {
+            " extends V"
+        } else {
+            ""
+        };
+        let implements = match above.is_empty() {
+            true => String::new(),
+            false => format!(" implements {}", above.join(", ")),
+        };
+        let mut text =
+            format!("package p;\npublic abstract class {name}{extends}{implements} {{\n");
+        for _ in 0..rng.below(3) {
+            let _ = writeln!(text, "  {}", shared(&mut rng, false));
+        }
+        for number in 0..8 {
+            let behind = *rng.pick(&["", "", "", "this.", "this.", "K.", "M.", "V."]);
+            let used = if rng.chance(35) {
+                format!("{behind}{}", rng.pick(&["x", "y", "z"]))
+            } else {
+                let given = rng.pick(&["", "1", "1", "\"s\"", "1, 2", "new int[0]"]);
+                format!("{behind}{}({given})", rng.pick(&METHODS))
+            };
+            let _ = writeln!(text, "  Object probe{number}() {{ return {used}; }}");
+        }
+        out.push(file(name, text + "}\n"));
+    }
+    out
 }
 
 fn arguments(rng: &mut Rng) -> String {
@@ -145,7 +254,7 @@ fn probe(rng: &mut Rng, number: usize) -> String {
     // Mostly the name that the use is behind.
     let name = match used.split_once('.') {
         Some(("this", member)) if rng.chance(75) => member.split('(').next().unwrap_or(member),
-        Some((behind, _)) if rng.chance(75) => behind,
+        Some((behind, _)) if behind != "this" && rng.chance(75) => behind,
         _ => *rng.pick(&NAMES),
     };
     let kind = *rng.pick(&["A", "B", "int", "C", "D"]);
@@ -217,6 +326,9 @@ fn members(rng: &mut Rng, interface: bool, probes: &mut usize, indent: &str, out
 
 /// The program of `seed`.
 pub(crate) fn program(seed: u64) -> Program {
+    if seed >= LATTICES {
+        return lattice(seed);
+    }
     let mut rng = Rng(seed);
     // Its own draws, so that what else a seed gives stays as it is.
     let mut creations = Rng(seed ^ 0x9e37_79b9_7f4a_7c15);

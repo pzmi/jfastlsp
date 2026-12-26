@@ -256,6 +256,10 @@ impl Resolver<'_, '_> {
     /// ([`Resolver::same_parameters`]) and take the arguments of all its calls
     /// ([`Resolver::takes_more`]); otherwise both are kept. A type that
     /// declares a field or member type of that name ends its branch, the member inherited or not.
+    ///
+    /// An interface reached by a second path gives nothing more: a member inherited by several paths is
+    /// one (8.3, 8.5, 9.3), and a method that a type on one of the paths overrides is not inherited by the others either
+    /// (8.4.8, 9.4.1). One met first where nothing overrides it stays beside the override, and the two are not told apart.
     fn walk_members(
         &self,
         owner: Hit,
@@ -265,6 +269,9 @@ impl Resolver<'_, '_> {
         seen: &mut BTreeSet<Hit>,
         out: &mut Members,
     ) {
+        if seen.contains(&owner) && self.is_whole(owner, walk) {
+            return;
+        }
         if walk.depth > MAX_DEPTH || !seen.insert(owner) || !self.step() {
             out.outside = true;
             return;
@@ -390,6 +397,17 @@ impl Resolver<'_, '_> {
                 .is_some_and(|d| d.modifiers.contains(Modifiers::VARARGS))
         };
         varargs(overridden) && !varargs(by)
+    }
+
+    /// Whether a walk that has already been at `owner` has all that it gives: an interface's members are inherited
+    /// whichever way it is reached, and only an interface is reached in two ways. One below itself is no Java.
+    ///
+    /// Pinned by: `jfl-composition`'s `tests/definitions/proofs.rs` (`Diamonds.java` and the views of an interface
+    /// reached twice), and `tests::should_end_and_call_the_members_outside_when_supertypes_form_a_cycle`.
+    fn is_whole(&self, owner: Hit, walk: &Walk) -> bool {
+        let kind = self.decl(owner).map(|d| d.kind);
+        let interface = matches!(kind, Some(DeclKind::Interface | DeclKind::Annotation));
+        interface && !walk.below.contains(&owner)
     }
 
     /// Whether Lombok may have put a member of `kind` named `name` into the type at `owner`, whatever a constructor is

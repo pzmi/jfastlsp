@@ -7,7 +7,8 @@
 //! The gate asks the programs of fixed seeds of a recording (`tests/fixtures/javac/programs.tsv`) that holds
 //! each one's digest, so it needs no JDK; `just proof-programs write` records it again after the generator
 //! changes, and `just proof-programs fuzz <from> <seeds>` asks others. **It holds fewer programs than seeds**: javac
-//! still refuses most of them without the lines it named, and those are left out. The gate's 600 seeds give 131.
+//! still refuses most of them without the lines it named, and those are left out. The gate's first 1,000 seeds give
+//! 171, and 149 of its 150 lattices of interfaces are taken (`proof_generator.rs`).
 
 use std::collections::BTreeMap;
 
@@ -15,7 +16,7 @@ use jfl_application::QueryCache;
 use jfl_domain::Evidence;
 
 use super::given::{ROOT, World, fixtures, fnv1a64};
-use super::proof_generator::{Program, program};
+use super::proof_generator::{LATTICES, Program, program};
 
 /// A declaration: its file and its line, from 1.
 type Place = (String, u32);
@@ -187,12 +188,20 @@ fn ask(truths: &BTreeMap<u64, Truth>, lay: Lay) -> Tally {
     tally
 }
 
+/// The recorded programs, those that share names and the lattices of interfaces.
+fn recorded() -> (BTreeMap<u64, Truth>, BTreeMap<u64, Truth>) {
+    let recording = std::fs::read_to_string(fixtures().join("programs.tsv")).unwrap();
+    let mut programs = truths(&recording);
+    let lattices = programs.split_off(&LATTICES);
+    (programs, lattices)
+}
+
 #[test]
 fn should_prove_what_javac_binds_when_a_random_program_shares_names() {
     // given
-    let recording = std::fs::read_to_string(fixtures().join("programs.tsv")).unwrap();
+    let (programs, _) = recorded();
     // when
-    let tally = ask(&truths(&recording), as_written);
+    let tally = ask(&programs, as_written);
     // then: no wrong proof, over programs with proofs of each sort
     assert_eq!(tally.wrong, Vec::<String>::new());
     assert!(
@@ -205,12 +214,23 @@ fn should_prove_what_javac_binds_when_a_random_program_shares_names() {
 #[test]
 fn should_prove_what_javac_binds_when_a_random_program_is_laid_out_as_main_and_test_sources() {
     // given
-    let recording = std::fs::read_to_string(fixtures().join("programs.tsv")).unwrap();
+    let (programs, _) = recorded();
     // when
-    let tally = ask(&truths(&recording), laid_out);
+    let tally = ask(&programs, laid_out);
     // then
     assert_eq!(tally.wrong, Vec::<String>::new());
     assert!(tally.programs > 100 && tally.by_layout > 50, "{tally:?}");
+}
+
+#[test]
+fn should_prove_what_javac_binds_when_random_interfaces_are_reached_by_several_paths() {
+    // given
+    let (_, lattices) = recorded();
+    // when
+    let tally = ask(&lattices, as_written);
+    // then: more than the 1,245 that are proved without the rule for an interface reached twice
+    assert_eq!(tally.wrong, Vec::<String>::new());
+    assert!(tally.programs > 100 && tally.proved > 1370, "{tally:?}");
 }
 
 /// What `just proof-programs` runs: compiled only for it, so nothing in the environment changes what the
