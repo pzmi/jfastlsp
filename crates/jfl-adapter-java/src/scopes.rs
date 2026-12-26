@@ -20,6 +20,11 @@
 //! pattern variable's flow scope is not followed, so any binder of the name counts. Names are
 //! compared as Java names (identifier-ignorable characters dropped).
 //!
+//! **The variable before a dot** ([`Qualifier::written`]) is the one whose scope holds the site: the first found
+//! walking out from it ([`written`]). A variable is never declared again in another's scope but in a
+//! class there (JLS 6.4), never by a lambda's parameter, and the walk passes no class in a callable, so at most one is
+//! found in code that compiles.
+//!
 //! A file with Unicode escapes gives no facts (the offsets of the tree and of the file would
 //! differ); nor does one whose parse spends the indexer's work budget.
 //!
@@ -27,9 +32,11 @@
 //! `jfl-composition`'s `tests/definitions/main.rs` (every site of the fixture projects against javac's bindings).
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use jfl_application::scope_facts::java::{Around, JavaSiteSyntax, Qualifier, SiteForm};
+use jfl_application::scope_facts::java::{
+    Around, JavaSiteSyntax, Qualifier, SiteForm, WrittenType,
+};
 use jfl_domain::{ByteOffset, ByteRange};
 use tree_sitter::{Node, Tree};
 
@@ -510,13 +517,21 @@ fn at<'t>(
     // Only a walk that reached the unit can be proved; the binder scan is spent only then, and
     // such a walk passes at most one callable or initializer.
     let placed = around.last() == Some(&Around::Unit);
-    let shadowed_by = |name: &str| placed && shadowed(&path, name, src, bound, budget);
+    let shadowed_by =
+        |name: &str| placed && shadowed(&path, name, src, Binders::Any, bound, budget);
     let qualifier = if matches!(form, SiteForm::MemberName | SiteForm::MemberCall) {
         let parent = site.checked_sub(1).and_then(|up| path.get(up))?.node;
         let object = parent.child_by_field_name("object")?;
         let name = java_name(core::str::from_utf8(src.get(object.byte_range())?).ok()?);
+        let shadowed_name = shadowed_by(&name);
+        let written = if shadowed_name {
+            written(&path, &name, src, bound, budget)
+        } else {
+            None
+        };
         Some(Qualifier {
-            shadowed: shadowed_by(&name),
+            shadowed: shadowed_name,
+            written,
             name: name.into(),
         })
     } else {
@@ -743,6 +758,214 @@ fn deny(mut out: Vec<Around>, kind: &'static str) -> Vec<Around> {
     out
 }
 
+/// The type of the local variable or parameter `name`, a lambda's too, whose scope holds the site that `path` ends at, in
+/// a callable or an initializer.
+fn written(
+    path: &[Step<'_>],
+    name: &str,
+    src: &[u8],
+    bound: &Bound,
+    budget: &Budget,
+) -> Option<WrittenType> {
+    let spells = |node: Node<'_>| spelled(node, src).is_some_and(|text| text == name);
+    let pairs = path.iter().zip(path.iter().skip(1)).rev();
+    for (outer, inner) in pairs {
+        let binder = match role(outer.node.kind()).0 {
+            Role::Code | Role::Callable => binder(outer.node, *inner, &spells, budget),
+            _ => return None,
+        };
+        if let Some((declarator, holder)) = binder {
+            let names = type_names(declarator, holder, src)?;
+            let first = names.first()?;
+            return Some(WrittenType {
+                shadowed: shadowed(path, first, src, Binders::Types, bound, budget),
+                names,
+            });
+        }
+        if role(outer.node.kind()).0 == Role::Callable {
+            break;
+        }
+    }
+    None
+}
+
+/// The variable that `spells` accepts and `outer` declares with its scope around `inner`, the child that has the
+/// site: the node with its name and dimensions, and the one with its type (JLS 6.3, 14.4, 14.11, 14.14, 14.20, 15.27).
+/// A pattern's variable is none of them: where it is in scope depends on how the code flows.
+///
+/// Pinned by: `tests::should_read_a_variable_s_type_when_its_scope_holds_the_site`.
+fn binder<'t>(
+    outer: Node<'t>,
+    inner: Step<'t>,
+    spells: &dyn Fn(Node<'_>) -> bool,
+    budget: &Budget,
+) -> Option<(Node<'t>, Node<'t>)> {
+    let named = |node: Node<'t>| node.child_by_field_name("name").is_some_and(spells);
+    // Of the declarators of `declaration` that end before `end`; one's own initializer is in its scope.
+    let declared = |declaration: Node<'t>, end: usize| {
+        let mut cursor = declaration.walk();
+        let mut declarators = declaration.children_by_field_name("declarator", &mut cursor);
+        declarators
+            .find(|d| {
+                budget.charge(1);
+                d.start_byte() < end && named(*d)
+            })
+            .map(|d| (d, declaration))
+    };
+    let start = inner.node.start_byte();
+    // Of the statements of `list` that begin before the site's.
+    let stated = |list: Node<'t>| {
+        let mut cursor = list.walk();
+        let statements = list.named_children(&mut cursor);
+        let mut before = statements.take_while(|statement| statement.start_byte() < start);
+        before.find_map(|statement| {
+            budget.charge(1);
+            (statement.kind() == "local_variable_declaration")
+                .then(|| declared(statement, start))
+                .flatten()
+        })
+    };
+    match outer.kind() {
+        // The declarator with the site is one of those that begin before the site's end.
+        "local_variable_declaration" if inner.field == "declarator" => {
+            declared(outer, inner.node.end_byte())
+        }
+        "block" | "constructor_body" | "switch_block_statement_group" => stated(outer),
+        // A local of a group is in scope in the groups after it.
+        "switch_block" => {
+            let mut cursor = outer.walk();
+            let groups = outer.named_children(&mut cursor);
+            groups
+                .take_while(|group| group.start_byte() < start)
+                .filter(|group| group.kind() == "switch_block_statement_group")
+                .find_map(stated)
+        }
+        // Of a parameter without a written type there is no variable to find further out.
+        "lambda_expression" if inner.field == "body" => {
+            let parameters = outer.child_by_field_name("parameters")?;
+            (parameters.kind() == "formal_parameters")
+                .then(|| child_named(parameters, spells, start, budget))
+                .flatten()
+        }
+        "for_statement" if inner.field != "init" => {
+            let init = outer.child_by_field_name("init")?;
+            (init.kind() == "local_variable_declaration")
+                .then(|| declared(init, start))
+                .flatten()
+        }
+        "enhanced_for_statement" if inner.field == "body" && named(outer) => Some((outer, outer)),
+        "resource" if inner.field == "value" && named(outer) => Some((outer, outer)),
+        "resource_specification" => child_named(outer, spells, start, budget),
+        // Not its `catch` and `finally`.
+        "try_with_resources_statement" if inner.field == "body" => child_named(
+            outer.child_by_field_name("resources")?,
+            spells,
+            start,
+            budget,
+        ),
+        "catch_clause" if inner.field == "body" => child_named(outer, spells, start, budget),
+        "method_declaration" | "constructor_declaration" if inner.field == "body" => child_named(
+            outer.child_by_field_name("parameters")?,
+            spells,
+            start,
+            budget,
+        ),
+        _ => None,
+    }
+}
+
+/// The child of `holder` before `end` whose `name` field `spells` accepts, as [`binder`] gives it.
+fn child_named<'t>(
+    holder: Node<'t>,
+    spells: &dyn Fn(Node<'_>) -> bool,
+    end: usize,
+    budget: &Budget,
+) -> Option<(Node<'t>, Node<'t>)> {
+    let mut cursor = holder.walk();
+    let children = holder.named_children(&mut cursor);
+    children
+        .take_while(|child| child.start_byte() < end)
+        .find(|child| {
+            budget.charge(1);
+            child.child_by_field_name("name").is_some_and(spells)
+        })
+        .map(|child| (child, child))
+}
+
+/// The names of the class type that `holder` writes for the variable of `declarator`; `None` for an array, a
+/// primitive, and each of several types (`catch (A | B e)`).
+fn type_names(declarator: Node<'_>, holder: Node<'_>, src: &[u8]) -> Option<Vec<Box<str>>> {
+    if declarator.child_by_field_name("dimensions").is_some() {
+        return None;
+    }
+    let written = match holder.child_by_field_name("type") {
+        Some(written) => written,
+        None => {
+            let mut cursor = holder.walk();
+            let caught = holder
+                .named_children(&mut cursor)
+                .find(|child| child.kind() == "catch_type")?;
+            only_type(caught)?
+        }
+    };
+    let mut names = Vec::new();
+    let mut at = Some(written);
+    while let Some(node) = at {
+        at = match node.kind() {
+            "type_identifier" => {
+                names.push(spelled(node, src)?.into());
+                None
+            }
+            "generic_type" => Some(node.named_child(0)?),
+            "scoped_type_identifier" => {
+                let count = u32::try_from(node.named_child_count()).ok()?;
+                let last = node.named_child(count.checked_sub(1)?)?;
+                if last.kind() != "type_identifier" {
+                    return None;
+                }
+                names.push(spelled(last, src)?.into());
+                Some(node.named_child(0)?)
+            }
+            _ => return None,
+        };
+        if names.len() > MAX_SITE_DEPTH {
+            return None;
+        }
+    }
+    names.reverse();
+    Some(names)
+}
+
+/// The one type of a `catch_type`.
+fn only_type(caught: Node<'_>) -> Option<Node<'_>> {
+    let mut cursor = caught.walk();
+    let mut types = caught
+        .named_children(&mut cursor)
+        .filter(|child| !child.is_extra());
+    let one = types.next()?;
+    types.next().is_none().then_some(one)
+}
+
+/// The identifier `node` as Java reads it.
+fn spelled<'s>(node: Node<'_>, src: &'s [u8]) -> Option<std::borrow::Cow<'s, str>> {
+    let text = src.get(node.byte_range())?;
+    core::str::from_utf8(text).ok().map(java_name)
+}
+
+/// Which declarations of a name count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Binders {
+    /// Each that [`declares`] knows.
+    Any,
+    /// A local type's and a type variable's: what a name in a type's place may be (JLS 6.5.5).
+    Types,
+}
+
+/// Whether a name that a node of kind `parent` [`declares`] is a type's.
+fn declares_type(parent: &str) -> bool {
+    parent == "type_parameter" || parent.ends_with("_declaration")
+}
+
 /// Whether an identifier (or a type identifier, `type_identifier`) that fills `field` in a node
 /// of kind `parent` declares a name there: a variable, parameter, pattern or lambda parameter, a
 /// type, or a type parameter.
@@ -766,22 +989,32 @@ fn declares(parent: &str, field: &str, type_identifier: bool) -> bool {
     }
 }
 
-/// The names that the binders under a node declare, by the node, each collected at the first question: a file's sites are
-/// asked together, and a long body would else be read again for each of its names.
+/// The names that the binders under a node declare, by the node, and whether one of a name declares a type, each
+/// collected at the first question: a file's sites are asked together, and a long body would else be read again for each
+/// of its names.
 ///
 /// Pinned by: `tests::should_read_a_long_body_once_when_many_of_its_names_are_asked`.
 #[derive(Default)]
-struct Bound(RefCell<BTreeMap<usize, BTreeSet<Box<str>>>>);
+struct Bound(RefCell<BTreeMap<usize, BTreeMap<Box<str>, bool>>>);
 
 impl Bound {
-    /// Whether a binder of `name` lies anywhere under `root`.
-    fn has(&self, root: Node<'_>, name: &str, src: &[u8], budget: &Budget) -> bool {
+    /// Whether one of `binders` of `name` lies anywhere under `root`.
+    fn has(
+        &self,
+        root: Node<'_>,
+        name: &str,
+        src: &[u8],
+        binders: Binders,
+        budget: &Budget,
+    ) -> bool {
         let mut bound = self.0.borrow_mut();
         budget.charge(1);
         let names = bound
             .entry(root.id())
             .or_insert_with(|| bound_within(root, src, budget));
-        names.contains(name)
+        names
+            .get(name)
+            .is_some_and(|of_a_type| *of_a_type || binders == Binders::Any)
     }
 }
 
@@ -793,35 +1026,43 @@ impl Bound {
 /// Pinned by: `jfl-composition`'s `lombok_members::should_refuse_a_name_when_a_lazy_getter_s_local_has_it`.
 const LAZY_LOCALS: [&str; 2] = ["$value", "actualValue"];
 
-/// Whether `name` is declared by a binder in a callable or an initializer on `path` (anywhere in it) or as a type
+/// Whether `name` is declared by one of `binders` in a callable or an initializer on `path` (anywhere in it) or as a type
 /// parameter of a type on it. A field's initializer is its own value alone: the field, and one declared beside it, is a
 /// member and hides nothing.
-fn shadowed(path: &[Step<'_>], name: &str, src: &[u8], bound: &Bound, budget: &Budget) -> bool {
+fn shadowed(
+    path: &[Step<'_>],
+    name: &str,
+    src: &[u8],
+    binders: Binders,
+    bound: &Bound,
+    budget: &Budget,
+) -> bool {
+    let has = |root: Node<'_>| bound.has(root, name, src, binders, budget);
     let below = |at: usize, by: usize| at.checked_add(by).and_then(|i| path.get(i));
     path.iter()
         .enumerate()
         .any(|(at, step)| match role(step.node.kind()).0 {
-            Role::Callable | Role::Initializer => bound.has(step.node, name, src, budget),
+            Role::Callable | Role::Initializer => has(step.node),
             Role::Field if below(at, 1).is_some_and(|s| s.field == "declarator") => {
-                LAZY_LOCALS.contains(&name)
-                    || below(at, 2).is_some_and(|value| bound.has(value.node, name, src, budget))
+                (binders == Binders::Any && LAZY_LOCALS.contains(&name))
+                    || below(at, 2).is_some_and(|value| has(value.node))
             }
             Role::Body => below(at, 1)
                 .filter(|member| member.node.kind() == "block")
-                .is_some_and(|block| bound.has(block.node, name, src, budget)),
+                .is_some_and(|block| has(block.node)),
             Role::Type => step
                 .node
                 .child_by_field_name("type_parameters")
-                .is_some_and(|params| bound.has(params, name, src, budget)),
+                .is_some_and(has),
             _ => false,
         })
 }
 
-/// The names of the binders under `root`, as Java reads them: one pre-order pass, each node charged to `budget`, its
+/// The names of the binders under `root`, as Java reads them, and whether one of the name declares a type: one pre-order pass, each node charged to `budget`, its
 /// parent's kind kept on a stack (no walk back up). Cut where the budget is spent: the caller's check then refuses the
 /// facts, of this site and of all after it.
-fn bound_within(root: Node<'_>, src: &[u8], budget: &Budget) -> BTreeSet<Box<str>> {
-    let mut names = BTreeSet::new();
+fn bound_within(root: Node<'_>, src: &[u8], budget: &Budget) -> BTreeMap<Box<str>, bool> {
+    let mut names = BTreeMap::new();
     let mut walk = root.walk();
     let mut kinds: Vec<&str> = Vec::new();
     'visit: loop {
@@ -832,16 +1073,12 @@ fn bound_within(root: Node<'_>, src: &[u8], budget: &Budget) -> BTreeSet<Box<str
         }
         let kind = node.kind();
         let identifier = kind == "identifier";
+        let parent = kinds.last().copied().unwrap_or("");
         if (identifier || kind == "type_identifier")
-            && declares(
-                kinds.last().copied().unwrap_or(""),
-                walk.field_name().unwrap_or(""),
-                !identifier,
-            )
+            && declares(parent, walk.field_name().unwrap_or(""), !identifier)
+            && let Some(name) = spelled(node, src)
         {
-            let text = src.get(node.byte_range());
-            let text = text.and_then(|bytes| core::str::from_utf8(bytes).ok());
-            names.extend(text.map(|text| Box::from(java_name(text))));
+            *names.entry(Box::from(name)).or_insert(false) |= declares_type(parent);
         }
         if walk.goto_first_child() {
             kinds.push(kind);
@@ -1105,6 +1342,149 @@ mod tests {
             ("zed", "Q", false),
         ];
         assert_eq!(found, want.map(|(n, q, s)| (n, q.to_owned(), s)));
+    }
+
+    /// The type read before `x.at<n>` of `body`, and whether its first name is another thing's there.
+    fn written_at(body: &str, n: usize) -> Option<(String, bool)> {
+        let text = format!("class K<V> {{ {body} }}");
+        let found = facts(&text, &format!("at{n}"), 0).unwrap();
+        let written = found.qualifier.unwrap().written?;
+        Some((written.names.join("."), written.shadowed))
+    }
+
+    #[test]
+    fn should_read_a_variable_s_type_when_its_scope_holds_the_site() {
+        // given: each a member's text and the type of `x` at each `x.at<n>` of it
+        let cases: [(&str, &[Option<&str>]); 25] = [
+            ("void m(A x) { x.at0(); }", &[Some("A")]),
+            ("K(final @N A x) { x.at0(); }", &[Some("A")]),
+            (
+                "void m() { x.at0(); A x = x.at1(), y = x.at2(); x.at3(); }",
+                &[None, Some("A"), Some("A"), Some("A")],
+            ),
+            (
+                "void m() { A y = x.at0(), x = y; x.at1(); }",
+                &[None, Some("A")],
+            ),
+            (
+                "void m() { { A x; x.at0(); } { B x; { x.at1(); } } x.at2(); }",
+                &[Some("A"), Some("B"), None],
+            ),
+            (
+                "void m() { for (A x = a; x.at0(); x.at1()) x.at2(); x.at3(); }",
+                &[Some("A"), Some("A"), Some("A"), None],
+            ),
+            (
+                "void m() { for (A x : x.at0()) { x.at1(); } }",
+                &[None, Some("A")],
+            ),
+            (
+                "void m() { try (A x = a; B y = x.at0()) { x.at1(); } catch (E e) { x.at2(); } finally { x.at3(); } }",
+                &[Some("A"), Some("A"), None, None],
+            ),
+            // in scope in its own value too, as a local is, though it has none yet
+            ("void m() { try (A x = x.at0()) { } }", &[Some("A")]),
+            (
+                "void m() { try { } catch (E x) { x.at0(); } catch (E | F x) { x.at1(); } }",
+                &[Some("E"), None],
+            ),
+            ("void m() { do { A x; } while (x.at0()); }", &[None]),
+            ("void m() { if (o instanceof A x) { x.at0(); } }", &[None]),
+            (
+                "void m(A[] x) { x.at0(); } void n(A x[]) { x.at1(); } void o(A... x) { x.at2(); } void p(int x) { x.at3(); }",
+                &[None, None, None, None],
+            ),
+            (
+                "void m(A<B[]> x) { x.at0(); } void n(A<B>.@N C x) { x.at1(); } void o(a.b.C x) { x.at2(); }",
+                &[Some("A"), Some("A.C"), Some("a.b.C")],
+            ),
+            ("void m() { var x = a; x.at0(); }", &[Some("var")]),
+            // a lambda's parameter with a type, in its body alone; without one, and `var`
+            (
+                "void m() { f((A x) -> x.at0(), x.at1()); f((B y, A.C x) -> { g(() -> x.at2()); }); }",
+                &[Some("A"), None, Some("A.C")],
+            ),
+            (
+                "void m() { f(x -> x.at0()); f((y, x) -> x.at1()); f((var x) -> x.at2()); f((A... x) -> x.at3()); }",
+                &[None, None, Some("var"), None],
+            ),
+            (
+                "void m(A x) { f(() -> x.at0()); f(y -> { B z; { x.at1(); } }); }",
+                &[Some("A"), Some("A")],
+            ),
+            // a group's local reaches the groups after it, not those before it, the selector or a nested block's end
+            (
+                "void m() { switch (x.at0()) { case 1: x.at1(); A x; x.at2(); case 2: { x.at3(); } default: x.at4(); } x.at5(); }",
+                &[None, None, Some("A"), Some("A"), Some("A"), None],
+            ),
+            (
+                "void m() { switch (e) { case 1: { A x; } case 2: B x; default: x.at0(); } }",
+                &[Some("B")],
+            ),
+            (
+                "void m() { switch (e) { case 1 -> { A x; x.at0(); } case 2 -> x.at1(); default -> { B x; x.at2(); } } }",
+                &[Some("A"), None, Some("B")],
+            ),
+            // a pattern's variable of a label, and of one beside a local
+            (
+                "void m() { switch (e) { case A x -> x.at0(); case B y -> { A x; x.at1(); } } }",
+                &[None, Some("A")],
+            ),
+            // the parameter of a rule's own lambda, whose label was read past its arrow (IDX-75)
+            (
+                "void m(A x) { switch (e) { case K + B -> x -> x.at0(); case T t when !b -> (x) -> { x.at1(); } default -> x.at2(); } }",
+                &[None, None, Some("A")],
+            ),
+            // an initializer, static or not, and a field's
+            (
+                "{ x.at0(); A x; x.at1(); } static { B x; f(() -> x.at2()); } { x.at3(); }",
+                &[None, Some("A"), Some("B"), None],
+            ),
+            (
+                "F f = (A x) -> x.at0(), g = x.at1(), h = () -> { B x; return x.at2(); };",
+                &[Some("A"), None, Some("B")],
+            ),
+        ];
+        for (body, want) in cases {
+            // when
+            let found: Vec<_> = (0..want.len()).map(|n| written_at(body, n)).collect();
+            // then
+            let want: Vec<_> = want
+                .iter()
+                .map(|name| name.map(|name| (name.to_owned(), false)))
+                .collect();
+            assert_eq!(found, want, "{body}");
+        }
+    }
+
+    #[test]
+    fn should_say_that_a_type_s_name_is_another_s_only_when_a_type_of_the_callable_has_it() {
+        // given: a type variable of the method, of the class, a local class; a variable by the type's name
+        let bodies = [
+            "<A extends B> void m(A x) { x.at0(); }",
+            "void m(V x) { x.at0(); }",
+            "void m() { class A {} A x; x.at0(); }",
+            "void m() { A A = a; A x; x.at0(); }",
+            // in an initializer, a lambda and a `switch`
+            "static { class A {} A x; x.at0(); }",
+            "{ A x; { interface A {} } x.at0(); }",
+            "F f = (A x) -> { record A() {} return x.at0(); };",
+            "void m() { f((A x) -> { x.at0(); class A {} }); }",
+            "void m() { switch (e) { case 1: enum A {} default: A x; x.at0(); } }",
+            "{ F f = A -> 1; A x; x.at0(); }",
+            // one of another member
+            "{ class A {} } { A x; x.at0(); }",
+            "F f = () -> { class A {} }, g = (A x) -> x.at0();",
+        ];
+        // when
+        let shadowed = bodies.map(|body| written_at(body, 0).unwrap().1);
+        // then
+        let [here, elsewhere] = [true, false];
+        let of_callables = [here, here, here, elsewhere];
+        let of_places = [
+            here, here, here, here, here, elsewhere, elsewhere, elsewhere,
+        ];
+        assert_eq!(shadowed, [&of_callables[..], &of_places].concat()[..]);
     }
 
     #[test]

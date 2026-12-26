@@ -1062,6 +1062,10 @@ fn should_answer_a_definition_from_the_views_with_an_honest_envelope_when_a_clie
                 include_bytes!("../../../fixtures/lsp/worktree/src/demo/Main.java"),
             ),
             (
+                "src/demo/Chain.java",
+                include_bytes!("../../../fixtures/lsp/worktree/src/demo/Chain.java"),
+            ),
+            (
                 "src/demo/greet/Greeter.java",
                 include_bytes!("../../../fixtures/lsp/worktree/src/demo/greet/Greeter.java"),
             ),
@@ -1084,9 +1088,12 @@ fn should_answer_a_definition_from_the_views_with_an_honest_envelope_when_a_clie
     let head = jfl_testkit::fixtures::git::git(&root, &["rev-parse", "HEAD"]).unwrap();
     let mut proxy = daemons.proxy("defs", None);
 
-    // when: a call on a receiver the syntax cannot type, the cursor on a declaration's own name,
+    // when: a call on a parameter of a type nobody declares, one on a local whose type is written, the cursor on a declaration's own name,
     // whitespace, and a column past the line's end
     let call = proxy
+        .call::<Definition>(at("src/demo/Chain.java", 3, 48), BUDGET)
+        .unwrap();
+    let typed = proxy
         .call::<Definition>(at("src/demo/Main.java", 12, 68), BUDGET)
         .unwrap();
     let own = proxy
@@ -1099,10 +1106,10 @@ fn should_answer_a_definition_from_the_views_with_an_honest_envelope_when_a_clie
         .call::<Definition>(at("src/demo/Main.java", 12, 400), BUDGET)
         .unwrap();
 
-    // then: `exact` only where proved (the declaration's own name), the unproved call `possible`
+    // then: `exact` only where proved (the declaration's own name, the call on the local), the unproved call `possible`
     // with its reason and never complete, the view naming the worktree's HEAD
-    let (call, own) = match (call.outcome, own.outcome) {
-        (Outcome::Result(call), Outcome::Result(own)) => (call, own),
+    let (call, typed, own) = match (call.outcome, typed.outcome, own.outcome) {
+        (Outcome::Result(call), Outcome::Result(typed), Outcome::Result(own)) => (call, typed, own),
         refused => panic!("not answered: {refused:?}"),
     };
     let wave = jfl_protocol::envelope::WireRange(
@@ -1111,6 +1118,14 @@ fn should_answer_a_definition_from_the_views_with_an_honest_envelope_when_a_clie
             jfl_domain::Position::new(10, 32),
         )
         .unwrap(),
+    );
+    assert_eq!(
+        typed
+            .exact
+            .iter()
+            .map(|l| (&l.location.uri, l.location.range))
+            .collect::<Vec<_>>(),
+        [(&uri("src/demo/greet/Greeter.java"), wave)]
     );
     assert!(call.exact.is_empty());
     assert!(call.target.is_none());
@@ -1226,6 +1241,10 @@ fn should_answer_in_the_request_s_spelling_when_the_worktree_is_reached_through_
                 include_bytes!("../../../fixtures/lsp/worktree/src/demo/Main.java"),
             ),
             (
+                "src/demo/Chain.java",
+                include_bytes!("../../../fixtures/lsp/worktree/src/demo/Chain.java"),
+            ),
+            (
                 "src/demo/greet/Greeter.java",
                 include_bytes!("../../../fixtures/lsp/worktree/src/demo/greet/Greeter.java"),
             ),
@@ -1249,8 +1268,11 @@ fn should_answer_in_the_request_s_spelling_when_the_worktree_is_reached_through_
     };
     let mut proxy = daemons.proxy("link", None);
 
-    // when: the call the syntax cannot type, and the declaration's own name
+    // when: a call that is not proved, one that is, and the declaration's own name
     let call = proxy
+        .call::<Definition>(at("src/demo/Chain.java", 3, 48), BUDGET)
+        .unwrap();
+    let typed = proxy
         .call::<Definition>(at("src/demo/Main.java", 12, 68), BUDGET)
         .unwrap();
     let own = proxy
@@ -1258,8 +1280,8 @@ fn should_answer_in_the_request_s_spelling_when_the_worktree_is_reached_through_
         .unwrap();
 
     // then: answered, the view and every hit named as the request spelled the worktree
-    let (call, own) = match (call.outcome, own.outcome) {
-        (Outcome::Result(call), Outcome::Result(own)) => (call, own),
+    let (call, typed, own) = match (call.outcome, typed.outcome, own.outcome) {
+        (Outcome::Result(call), Outcome::Result(typed), Outcome::Result(own)) => (call, typed, own),
         refused => panic!("not answered: {refused:?}"),
     };
     let greeter = uri("src/demo/greet/Greeter.java");
@@ -1267,13 +1289,16 @@ fn should_answer_in_the_request_s_spelling_when_the_worktree_is_reached_through_
         call.possible.iter().map(|p| &p.uri).collect::<Vec<_>>(),
         [&greeter]
     );
-    assert_eq!(
-        own.exact
-            .iter()
-            .map(|l| &l.location.uri)
-            .collect::<Vec<_>>(),
-        [&greeter]
-    );
+    for proved in [&typed, &own] {
+        assert_eq!(
+            proved
+                .exact
+                .iter()
+                .map(|l| &l.location.uri)
+                .collect::<Vec<_>>(),
+            [&greeter]
+        );
+    }
     assert!(matches!(
         own.target.map(|t| t.status),
         Some(jfl_protocol::envelope::WireTargetStatus::Exact)
@@ -1848,7 +1873,7 @@ fn should_keep_the_log_when_it_is_under_its_cap() {
 
 #[test]
 fn should_carry_the_protocol_s_status_line_when_hover_is_asked_over_lsp() {
-    // given: the LSP fixture worktree with its shapes (Shape#area's three calls all possible)
+    // given: the LSP fixture worktree with its shapes (of Shape#area's three calls the one on a type nobody declares is not proved)
     use jfl_adapter_lsp::translate;
     use jfl_protocol::messages::{Hover, PositionParams};
     let daemons = Daemons::new();
@@ -1882,10 +1907,11 @@ fn should_carry_the_protocol_s_status_line_when_hover_is_asked_over_lsp() {
     };
     let mut proxy = daemons.proxy("hover", None);
 
-    // when: jfl/hover on a declaration and on a call no tree resolves, each rendered as
+    // when: jfl/hover on a declaration, on a call no tree resolves and on one that is proved, each rendered as
     // `jfl lsp` renders it
     let hovers: Vec<_> = [
         at("src/demo/shape/Shape.java", 5, 9),
+        at("src/demo/shape/Use.java", 5, 45),
         at("src/demo/shape/Use.java", 5, 18),
     ]
     .into_iter()
@@ -1907,6 +1933,7 @@ fn should_carry_the_protocol_s_status_line_when_hover_is_asked_over_lsp() {
         );
     }
     assert_eq!(hovers[0].status.as_deref(), Some("exact"));
+    assert_eq!(hovers[2].status.as_deref(), Some("exact"));
     assert!(
         hovers[1]
             .status

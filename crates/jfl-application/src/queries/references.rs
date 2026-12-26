@@ -949,11 +949,11 @@ impl<S: Sources, D: Deadline> Job<'_, S, D> {
     /// The work of `file`, whose `text` is `None` when it was not read. Only a site that the allowlist could
     /// prove is parsed for; the file's own language proves its sites.
     fn work(&self, file: u32, text: Option<&Arc<FileText>>, sites: Vec<ReferenceSite>) -> Work {
-        let provable = self.target.zip(text).and_then(|(_, text)| {
+        let provable = self.target.zip(text).and_then(|(target, text)| {
             let rules = self.bound.resolvers.resolver(text.language)?;
             // One budget and the deadline for all the file's sites; what they cut goes to `prove`, which says so.
             let lookup = Lookup::new(self.snapshot, Some(self.deadline));
-            let provable = rules.provable(&lookup, file, &sites, &text.text);
+            let provable = rules.provable(&lookup, file, &sites, &text.text, Some(target));
             let provable: Vec<usize> = (0..).zip(provable).filter(|p| p.1).map(|p| p.0).collect();
             (!provable.is_empty()).then(|| (Arc::clone(text), provable))
         });

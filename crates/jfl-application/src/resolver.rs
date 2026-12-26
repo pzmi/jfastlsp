@@ -297,12 +297,17 @@ pub trait NameResolver: Send + Sync + fmt::Debug {
     /// its shape and the tables: a filter before the indexer's parse, never evidence. One answer a site, in their order.
     /// `lookup`'s budget and deadline are for all of them together: the sites left when it is spent are said to be
     /// provable, since their proofs say what was cut and a site left out here says nothing.
+    ///
+    /// With a `target`, whose uses are asked for, a site may be left out that is proved another declaration's: that
+    /// tells the query no use of the target, and may cost a parse. So may a use of the target whose value has its type
+    /// written in another file.
     fn provable(
         &self,
         lookup: &Lookup<'_>,
         file: u32,
         sites: &[ReferenceSite],
         text: &str,
+        target: Option<Hit>,
     ) -> Vec<bool>;
 
     /// What the name at `site` of `file` binds to by the language's scope rules, which rank
@@ -461,7 +466,14 @@ mod tests {
             &["bench"]
         }
 
-        fn provable(&self, _: &Lookup<'_>, _: u32, sites: &[ReferenceSite], _: &str) -> Vec<bool> {
+        fn provable(
+            &self,
+            _: &Lookup<'_>,
+            _: u32,
+            sites: &[ReferenceSite],
+            _: &str,
+            _: Option<Hit>,
+        ) -> Vec<bool> {
             vec![false; sites.len()]
         }
 

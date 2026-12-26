@@ -1775,6 +1775,40 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn should_stop_reading_the_text_when_many_values_have_a_member_of_one_name() {
+        // given: a use of `C0` behind each of 2,000 values, in a text of 1 MiB: read for each, it would be 2 GiB
+        let snapshot = snapshot(&[("C0", &[])]);
+        let name = snapshot
+            .file(0)
+            .unwrap()
+            .summary
+            .declaration(DeclId(0))
+            .unwrap()
+            .name;
+        let mut text = String::new();
+        let mut sites = Vec::new();
+        for value in 0..2_000 {
+            text += &format!("v{value}.");
+            let start = u32::try_from(text.len()).unwrap();
+            text += "C0(); ";
+            sites.push(ReferenceSite {
+                name,
+                range: range(start, start.saturating_add(2)),
+                shape: RefShape::QualifiedCall,
+                arity: Arity(0),
+            });
+        }
+        text += &" ".repeat(1 << 20);
+        let lookup = Lookup::new(&snapshot, None);
+        // when
+        let provable = crate::provable(&Resolver(&lookup), 0, &sites, &text, None);
+        // then: the budget was spent, on more than a lookup a site, and what it left out is said to be provable
+        assert_eq!(lookup.left(), 0);
+        assert_eq!(provable.first(), Some(&false));
+        assert_eq!(provable.last(), Some(&true));
+    }
+
+    #[test]
     fn should_ask_once_for_all_sites_when_they_ask_the_same_of_a_file() {
         // given: 300 classes in chains of ten, none with a method `C0`, and calls of that name
         let names: Vec<String> = (0..300).map(|i| format!("C{i}")).collect();
@@ -1800,7 +1834,7 @@ pub(crate) mod tests {
         let asked = |sites: usize, deadline| {
             let lookup = Lookup::new(&snapshot, deadline);
             let sites = vec![site; sites];
-            let provable = crate::provable(&Resolver(&lookup), 0, &sites, "C0()");
+            let provable = crate::provable(&Resolver(&lookup), 0, &sites, "C0()", None);
             (
                 provable,
                 STEP_BUDGET.saturating_sub(lookup.left()),
@@ -1945,7 +1979,8 @@ pub(crate) mod tests {
         };
         // when: `T.f` is asked before the class and in its body
         let text = format!("{}T.f       U{{ T.f  }}", " ".repeat(90));
-        let asked = |file: u32| crate::provable(&resolver, file, &[site(92), site(105)], &text);
+        let asked =
+            |file: u32| crate::provable(&resolver, file, &[site(92), site(105)], &text, None);
         // then: the body of the second needs none
         assert_eq!(asked(1), [true, true]);
         assert_eq!(asked(2), [true, false]);
@@ -2000,7 +2035,7 @@ pub(crate) mod tests {
             // a type's name that no dot follows is asked of every type around too, whatever is imported
             let types = [0, 1].map(|within| resolver.may_be_type(0, "T", Some(DeclId(within))));
             assert_eq!(types, [true, false]);
-            crate::provable(&resolver, 0, &[5, 15, 23].map(site), text)
+            crate::provable(&resolver, 0, &[5, 15, 23].map(site), text, None)
         };
         // then: the inner type alone may have a field `T` that no table holds
         assert_eq!(asked(None), [true, false, true]);

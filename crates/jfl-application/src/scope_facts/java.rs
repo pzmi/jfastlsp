@@ -93,4 +93,17 @@ pub struct Qualifier {
     pub name: Box<str>,
     /// [`JavaSiteSyntax::shadowed`] of this name.
     pub shadowed: bool,
+    /// The type written for the local variable or parameter that the name is, when the one whose scope holds the
+    /// site (JLS 6.3) is known and has one: `None` for an array, for several types, and where a pattern or a lambda
+    /// may have declared the name. `var` is what is written.
+    pub written: Option<WrittenType>,
+}
+
+/// A class or interface type as written before a variable: `Outer.Inner` of `Outer<String>.Inner x`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct WrittenType {
+    /// Its names, outermost first, without type arguments and annotations.
+    pub names: Vec<Box<str>>,
+    /// Whether a type variable or a local type of its first name is declared in a callable or type around the site.
+    pub shadowed: bool,
 }

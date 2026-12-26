@@ -31,7 +31,7 @@ class Beside extends Mint { // proves: Mint
     }
 
     int k(Coin Side) {
-        return Side.worth; // refuses: worth (a variable)
+        return Side.worth; // proves: worth
     }
 }
 

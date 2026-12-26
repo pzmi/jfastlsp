@@ -324,7 +324,9 @@ attribution says what each name is bound to (`tools/javac-bindings/ProofSites.ja
 declaration, or of a name bound to a variable or outside the view, is wrong. Each import, member and use has a line of its own, and those javac
 refuses are left out by line, so the generator need not know what compiles.
 A program whose rest javac still refuses is left out whole: of the gate's first 1,000 seeds 171 programs remain, and about one in five of any others. The same programs are asked again with their files
-laid out as the main and test sources of two modules, where a proof may rest on that layout (ADR 0046). Twelve more programs, of
+laid out as the main and test sources of two modules, where a proof may rest on that layout (ADR 0046). Programs of `proof_receivers.rs` (PREC-05) put members behind
+variables, parameters and fields of few names, in scopes that begin after a use, end before it or lie beside it, over types that share the members' names, so a value taken for another has a wrong
+declaration and not none. Twelve more programs, of
 `local_generator.rs` (IDX-73), nest every construct that declares a variable in the others, each variable with the name of a field: every use that
 javac binds to a declaration must be among its references. `just proof-programs` asks others
 and prints how many it kept.

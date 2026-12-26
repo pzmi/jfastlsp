@@ -115,6 +115,17 @@ class Varargs {
         }
     }
 
+    /** The same of a value. */
+    static Object behindAValue(ByArray array, Many many, TurnedMany turned, Down down) {
+        array.m(); // proves: m
+        array.m(4); // refuses: m (not the one that takes an array)
+        array.two("", 2); // refuses: two (not the one that takes an array)
+        many.m(5); // proves: m
+        turned.t(6); // proves: t
+        down.s(7); // refuses: s (not the one that takes an array)
+        return null;
+    }
+
     static class Again extends Down {
         @Override
         int c(int... a) {

@@ -57,6 +57,7 @@ import java.util.stream.Stream;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.NestingKind;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.Elements;
@@ -322,9 +323,8 @@ public final class JavacBindings {
         Tree name = simple(created.getIdentifier());
         int end = (int) positions.getEndPosition(unit, name);
         String text = nameOf(name);
-        if (text != null && end >= 0) {
-          run(end - text.length(), text, constructor);
-        }
+        boolean known = text != null && end >= 0;
+        run(known ? end - text.length() : -1, known ? text : "", constructor);
       }
     }
 
@@ -349,8 +349,12 @@ public final class JavacBindings {
     private void run(int start, String name, Element constructor) {
       String declared =
           constructor == null ? null : declaration(constructor, "CONSTRUCTOR", "<init>");
-      if (declared == null || start < 0) {
+      // One of a class in a method is no declaration of the index's.
+      if (declared == null || inMethod(constructor)) {
         return;
+      }
+      if (start < 0) {
+        throw new IllegalStateException(source.path() + ": no place for a run of " + constructor);
       }
       int from = source.byteAt()[start];
       int to = source.byteAt()[start + name.length()];
@@ -359,6 +363,17 @@ public final class JavacBindings {
       lines.put(
           "~" + source.path() + "\t" + String.format("%08d\t%08d", from, to) + "\t" + place,
           "run\t" + source.path() + "\t" + from + "\t" + to + "\t" + place);
+    }
+
+    private static boolean inMethod(Element element) {
+      for (Element at = element.getEnclosingElement(); at != null; at = at.getEnclosingElement()) {
+        if (at instanceof TypeElement type
+            && (type.getNestingKind() == NestingKind.LOCAL
+                || type.getNestingKind() == NestingKind.ANONYMOUS)) {
+          return true;
+        }
+      }
+      return false;
     }
 
     /** `tree`, a type as written, without type arguments and annotations. */

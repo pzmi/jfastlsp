@@ -106,6 +106,8 @@ pub(super) struct Tally {
     exact: usize,
     /// Answers that claimed `complete`.
     complete: usize,
+    /// The constructors' runs without a name that were held against an answer.
+    runs: usize,
     /// javac's sites missing from `exact ∪ possible`.
     missing: Vec<String>,
     /// `exact` sites javac does not bind to the declaration.
@@ -143,6 +145,7 @@ impl Tally {
 
     /// A place where a constructor runs unnamed is in the answer, or the answer does not say that it is complete.
     fn check_runs(&mut self, here: &str, envelope: &Envelope, runs: &[Place]) {
+        self.runs = self.runs.saturating_add(runs.len());
         if envelope.complete() {
             let possible = envelope.possible().iter().map(|p| &p.location);
             let all = places(envelope.exact().iter().chain(possible));
@@ -178,6 +181,11 @@ pub(super) fn differential(world: &mut World, recorded: &Recording) -> Tally {
             tally.check_runs(&here, &envelope, run.map_or(&[][..], Vec::as_slice));
         }
     }
+    assert_eq!(
+        tally.runs,
+        recorded.runs.len(),
+        "a constructor that runs without its name was asked for by no declaration"
+    );
     tally
 }
 
@@ -230,12 +238,18 @@ fn constructor_runs(world: &World, recorded: &Recording) -> BTreeMap<(String, u3
     for run in &recorded.runs {
         let (declared_in, from, to) = &run.constructor;
         let summary = world.summary(declared_in);
-        // One of a class in a method is no declaration of the index's.
-        let Some(at) = declared(&summary, "CONSTRUCTOR", "<init>", *from, *to) else {
-            continue;
-        };
+        let at = declared(&summary, "CONSTRUCTOR", "<init>", *from, *to)
+            .unwrap_or_else(|| panic!("no constructor is declared at {:?}", run.constructor));
         let (path, start, end) = &run.site;
         let text = world.text(path);
+        let bytes = usize::try_from(*start).unwrap()..usize::try_from(*end).unwrap();
+        let name = text.get(bytes).unwrap_or("");
+        let word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+        assert!(
+            !name.is_empty() && name.chars().all(word),
+            "no name is at {:?}",
+            run.site
+        );
         let place = (path.clone(), position(text, *start), position(text, *end));
         out.entry((declared_in.clone(), at))
             .or_default()
@@ -1297,4 +1311,59 @@ fn should_rank_possible_references_by_proximity_when_asked() {
             ("Other.java", elsewhere),
         ])
     );
+}
+
+#[test]
+fn should_parse_only_where_a_value_may_have_the_target_when_its_uses_are_asked() {
+    // given: a use behind a value of each of four types: the target's, one below it, one that overrides it, another
+    let files = [
+        (
+            "a/T.java",
+            "package a;\npublic class T { public int f() { return 1; } }\n",
+        ),
+        (
+            "a/Heir.java",
+            "package a;\npublic class Heir extends T {}\n",
+        ),
+        (
+            "a/Over.java",
+            "package a;\npublic class Over extends T { public int f() { return 2; } }\n",
+        ),
+        (
+            "a/Other.java",
+            "package a;\npublic class Other { public int f() { return 3; } }\n",
+        ),
+    ];
+    let users = ["T", "Heir", "Over", "Other"].map(|of| {
+        let text = format!(
+            "package n;\nimport a.{of};\nclass By{of} {{ int u({of} t) {{ return t.f(); }} }}\n"
+        );
+        (format!("n/By{of}.java"), text.into_bytes())
+    });
+    let files = files.map(|(path, text)| (path.to_owned(), text.as_bytes().to_vec()));
+    let mut world = World::new([files, users].concat());
+    let offset = u32::try_from(world.text("a/T.java").find("f()").unwrap()).unwrap();
+    let config = QueryConfig {
+        proofs_allowance: 1,
+        ..QueryConfig::default()
+    };
+    // when: what an allowance for one file leaves says so of each use that asks for a parse
+    let found = world.refs_config("a/T.java", offset, &config, |_| {});
+    // then
+    let left = found.possible().iter().filter(|hit| {
+        hit.why.detail() == Some("not checked: nearer files used up the allowance for proofs")
+    });
+    let left: Vec<_> = places(left.map(|hit| &hit.location))
+        .into_iter()
+        .map(|p| p.0)
+        .collect();
+    let exact: Vec<_> = places(found.exact().iter())
+        .into_iter()
+        .map(|p| p.0)
+        .collect();
+    assert_eq!(found.possible().len(), 3, "{found:?}");
+    let mut asked = [left, exact].concat();
+    asked.retain(|path| path.starts_with("n/"));
+    asked.sort();
+    assert_eq!(asked, ["n/ByHeir.java", "n/ByT.java"]);
 }

@@ -744,7 +744,13 @@ async fn bind<S: Sources, D: Deadline>(
     // prove: the parse is most of a definition's time. The tables are asked with a budget of their own.
     let may_prove = |site: &ReferenceSite| {
         let lookup = Lookup::new(&snapshot, Some(deadline));
-        let provable = rules.provable(&lookup, request_file, std::slice::from_ref(site), &own.text);
+        let provable = rules.provable(
+            &lookup,
+            request_file,
+            std::slice::from_ref(site),
+            &own.text,
+            None,
+        );
         provable.contains(&true) && !lookup.cut()
     };
     let syntax = match cursor {
@@ -1298,7 +1304,14 @@ mod tests {
             &[]
         }
 
-        fn provable(&self, _: &Lookup<'_>, _: u32, sites: &[ReferenceSite], _: &str) -> Vec<bool> {
+        fn provable(
+            &self,
+            _: &Lookup<'_>,
+            _: u32,
+            sites: &[ReferenceSite],
+            _: &str,
+            _: Option<Hit>,
+        ) -> Vec<bool> {
             vec![true; sites.len()]
         }
 

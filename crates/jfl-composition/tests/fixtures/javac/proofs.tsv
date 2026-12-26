@@ -1,4 +1,15 @@
 # javac-bindings 1: javac's binding of every name in the project; written by `just javac-bindings`, never by hand
+file	a/Climb.java	59de95700329912f
+site	a/Climb.java	8	9	package	a
+site	a/Climb.java	19	20	package	b
+site	a/Climb.java	21	36	decl	CLASS	ReceiverMembers	b/ReceiverMembers.java	133	4584
+site	a/Climb.java	37	41	decl	CLASS	Step	b/ReceiverMembers.java	258	299
+site	a/Climb.java	150	154	decl	CLASS	Step	b/ReceiverMembers.java	258	299
+site	a/Climb.java	178	182	local	PARAMETER	step
+site	a/Climb.java	183	187	decl	METHOD	lift	a/Ground.java	134	186
+site	a/Climb.java	233	237	decl	CLASS	Step	b/ReceiverMembers.java	258	299
+site	a/Climb.java	261	265	local	PARAMETER	step
+site	a/Climb.java	266	270	decl	METHOD	hold	a/Level.java	265	319
 file	a/Coin.java	abab2b5af598b6ba
 site	a/Coin.java	8	9	package	a
 site	a/Coin.java	19	20	package	a
@@ -25,6 +36,10 @@ site	a/Coin.java	762	766	decl	CLASS	Coin	a/Coin.java	45	886
 site	a/Coin.java	776	780	decl	IMPLICIT_CONSTRUCTOR	Coin	a/Coin.java	45	886
 site	a/Coin.java	840	844	decl	CLASS	Coin	a/Coin.java	45	886
 site	a/Coin.java	845	850	decl	FIELD	SIDES	a/Coin.java	100	134
+file	a/Crate.java	5999bec09912c6a
+site	a/Crate.java	8	9	package	a
+file	a/Ground.java	5eb869dcb038463d
+site	a/Ground.java	8	9	package	a
 file	a/Kin.java	553283e297a767bc
 site	a/Kin.java	8	9	package	a
 site	a/Kin.java	26	27	package	a
@@ -36,6 +51,17 @@ site	a/Kin.java	168	172	decl	METHOD	near	a/Names.java	287	341
 file	a/Kinds.java	4ad3c2bd7e21e333
 site	a/Kinds.java	8	9	package	a
 site	a/Kinds.java	174	178	local	PARAMETER	seed
+file	a/Level.java	d7637253d5c47a0c
+site	a/Level.java	8	9	package	a
+site	a/Level.java	144	150	decl	CLASS	Ground	a/Ground.java	108	272
+site	a/Level.java	336	341	decl	CLASS	Level	a/Level.java	117	595
+site	a/Level.java	366	371	local	PARAMETER	level
+site	a/Level.java	372	376	decl	METHOD	lift	a/Level.java	157	201
+site	a/Level.java	473	474	package	b
+site	a/Level.java	475	490	decl	CLASS	ReceiverMembers	b/ReceiverMembers.java	133	4584
+site	a/Level.java	491	495	decl	CLASS	Step	b/ReceiverMembers.java	258	299
+site	a/Level.java	519	523	local	PARAMETER	step
+site	a/Level.java	524	528	decl	METHOD	lift	a/Ground.java	134	186
 file	a/Metal.java	f10775e222cd3426
 site	a/Metal.java	8	9	package	a
 site	a/Metal.java	162	167	decl	CLASS	Metal	a/Metal.java	12	367
@@ -70,6 +96,18 @@ site	a/Shape.java	169	174	decl	INTERFACE	Shape	a/Shape.java	12	220
 site	a/Shape.java	175	179	decl	METHOD	unit	a/Shape.java	61	125
 site	a/Shape.java	184	189	decl	INTERFACE	Shape	a/Shape.java	12	220
 site	a/Shape.java	190	195	decl	FIELD	EDGES	a/Shape.java	41	55
+file	a/Shelf.java	1ecb2e3efd2916aa
+site	a/Shelf.java	8	9	package	a
+site	a/Shelf.java	257	261	local	TYPE_PARAMETER	Coin
+site	a/Shelf.java	326	331	decl	CLASS	Crate	a/Crate.java	12	90
+site	a/Shelf.java	344	349	decl	IMPLICIT_CONSTRUCTOR	Crate	a/Crate.java	12	90
+site	a/Shelf.java	413	417	decl	CLASS	Slot	a/Shelf.java	533	633
+site	a/Shelf.java	429	433	decl	IMPLICIT_CONSTRUCTOR	Slot	a/Shelf.java	533	633
+site	a/Shelf.java	461	466	decl	CLASS	Crate	a/Crate.java	12	90
+site	a/Shelf.java	479	484	decl	IMPLICIT_CONSTRUCTOR	Crate	a/Crate.java	12	90
+site	a/Shelf.java	500	505	decl	CLASS	Crate	a/Crate.java	12	90
+site	a/Shelf.java	519	524	decl	IMPLICIT_CONSTRUCTOR	Crate	a/Crate.java	12	90
+site	a/Shelf.java	732	736	local	TYPE_PARAMETER	Coin
 file	a/Stand.java	dcd754324c952c71
 site	a/Stand.java	8	9	package	a
 site	a/Stand.java	51	55	decl	CLASS	Prop	a/Stand.java	80	142
@@ -447,6 +485,8 @@ site	b/Constructors.java	4795	4800	decl	CONSTRUCTOR	<init>	b/Constructors.java	4
 site	b/Constructors.java	4819	4831	decl	CLASS	Constructors	b/Constructors.java	357	4868
 site	b/Constructors.java	4832	4836	outside	FIELD	b.Constructors#this
 site	b/Constructors.java	4841	4846	decl	CONSTRUCTOR	<init>	b/Constructors.java	4654	4671
+file	b/Crate.java	876f1beff92d47ce
+site	b/Crate.java	8	9	package	b
 file	b/Creations.java	eb5f8443ba8d9fcc
 site	b/Creations.java	8	9	package	b
 site	b/Creations.java	19	23	package	java
@@ -1777,6 +1817,978 @@ site	b/Qualified.java	376	381	decl	FIELD	Inner	b/Qualified.java	154	175
 site	b/Qualified.java	462	467	decl	INTERFACE	Shape	a/Shape.java	12	220
 site	b/Qualified.java	468	473	outside	FIELD	b.Qualified#super
 site	b/Qualified.java	474	480	decl	METHOD	around	a/Shape.java	131	218
+file	b/ReceiverFields.java	c1d88365f10554ad
+site	b/ReceiverFields.java	8	9	package	b
+site	b/ReceiverFields.java	26	27	package	a
+site	b/ReceiverFields.java	28	33	decl	CLASS	Shelf	a/Shelf.java	128	751
+site	b/ReceiverFields.java	49	50	package	a
+site	b/ReceiverFields.java	51	55	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/ReceiverFields.java	64	65	package	a
+site	b/ReceiverFields.java	66	71	decl	CLASS	Shelf	a/Shelf.java	128	751
+site	b/ReceiverFields.java	80	84	package	java
+site	b/ReceiverFields.java	85	89	package	java.lang
+site	b/ReceiverFields.java	90	100	package	java.lang.annotation
+site	b/ReceiverFields.java	101	112	outside	ENUM	java.lang.annotation.ElementType
+site	b/ReceiverFields.java	121	125	package	java
+site	b/ReceiverFields.java	126	130	package	java.lang
+site	b/ReceiverFields.java	131	141	package	java.lang.annotation
+site	b/ReceiverFields.java	142	148	outside	ANNOTATION_TYPE	java.lang.annotation.Target
+site	b/ReceiverFields.java	157	161	package	java
+site	b/ReceiverFields.java	162	166	package	java.util
+site	b/ReceiverFields.java	167	176	outside	CLASS	java.util.ArrayList
+site	b/ReceiverFields.java	185	189	package	java
+site	b/ReceiverFields.java	190	194	package	java.util
+site	b/ReceiverFields.java	195	203	package	java.util.function
+site	b/ReceiverFields.java	204	215	outside	INTERFACE	java.util.function.IntSupplier
+site	b/ReceiverFields.java	408	413	decl	CLASS	Purse	b/ReceiverFields.java	356	491
+site	b/ReceiverFields.java	470	474	local	PARAMETER	seed
+site	b/ReceiverFields.java	590	594	local	PARAMETER	seed
+site	b/ReceiverFields.java	1077	1083	outside	ANNOTATION_TYPE	java.lang.annotation.Target
+site	b/ReceiverFields.java	1085	1096	outside	ENUM	java.lang.annotation.ElementType
+site	b/ReceiverFields.java	1097	1102	outside	ENUM_CONSTANT	java.lang.annotation.ElementType#FIELD
+site	b/ReceiverFields.java	1104	1115	outside	ENUM	java.lang.annotation.ElementType
+site	b/ReceiverFields.java	1116	1124	outside	ENUM_CONSTANT	java.lang.annotation.ElementType#TYPE_USE
+site	b/ReceiverFields.java	1157	1163	outside	CLASS	java.lang.String
+site	b/ReceiverFields.java	1195	1200	decl	CLASS	Purse	b/ReceiverFields.java	356	491
+site	b/ReceiverFields.java	1213	1218	decl	IMPLICIT_CONSTRUCTOR	Purse	b/ReceiverFields.java	356	491
+site	b/ReceiverFields.java	1226	1231	decl	CLASS	Purse	b/ReceiverFields.java	356	491
+site	b/ReceiverFields.java	1252	1257	decl	IMPLICIT_CONSTRUCTOR	Purse	b/ReceiverFields.java	356	491
+site	b/ReceiverFields.java	1293	1298	decl	FIELD	purse	b/ReceiverFields.java	1195	1221
+site	b/ReceiverFields.java	1299	1304	decl	METHOD	count	b/ReceiverFields.java	429	485
+site	b/ReceiverFields.java	1387	1392	decl	FIELD	purse	b/ReceiverFields.java	1195	1221
+site	b/ReceiverFields.java	1393	1398	decl	FIELD	depth	b/ReceiverFields.java	385	399
+site	b/ReceiverFields.java	1484	1488	outside	FIELD	b.ReceiverFields#this
+site	b/ReceiverFields.java	1489	1494	decl	FIELD	purse	b/ReceiverFields.java	1195	1221
+site	b/ReceiverFields.java	1495	1500	decl	METHOD	count	b/ReceiverFields.java	429	485
+site	b/ReceiverFields.java	1585	1590	decl	FIELD	first	b/ReceiverFields.java	1226	1238
+site	b/ReceiverFields.java	1591	1596	decl	METHOD	count	b/ReceiverFields.java	429	485
+site	b/ReceiverFields.java	1682	1686	outside	FIELD	b.ReceiverFields#this
+site	b/ReceiverFields.java	1687	1693	decl	FIELD	second	b/ReceiverFields.java	1226	1260
+site	b/ReceiverFields.java	1694	1699	decl	METHOD	count	b/ReceiverFields.java	429	485
+site	b/ReceiverFields.java	1771	1775	decl	CLASS	Sack	b/ReceiverFields.java	497	615
+site	b/ReceiverFields.java	1800	1804	outside	FIELD	b.ReceiverFields#this
+site	b/ReceiverFields.java	1805	1810	decl	FIELD	purse	b/ReceiverFields.java	1195	1221
+site	b/ReceiverFields.java	1811	1816	decl	METHOD	count	b/ReceiverFields.java	429	485
+site	b/ReceiverFields.java	1873	1878	local	PARAMETER	purse
+site	b/ReceiverFields.java	1879	1884	decl	METHOD	count	b/ReceiverFields.java	549	609
+site	b/ReceiverFields.java	1936	1942	outside	CLASS	java.lang.Object
+site	b/ReceiverFields.java	1966	1967	local	PARAMETER	o
+site	b/ReceiverFields.java	1979	1983	decl	CLASS	Sack	b/ReceiverFields.java	497	615
+site	b/ReceiverFields.java	1992	1997	local	BINDING_VARIABLE	purse
+site	b/ReceiverFields.java	1998	2003	decl	FIELD	depth	b/ReceiverFields.java	525	539
+site	b/ReceiverFields.java	2067	2070	local	LOCAL_VARIABLE	sum
+site	b/ReceiverFields.java	2073	2078	decl	FIELD	purse	b/ReceiverFields.java	1195	1221
+site	b/ReceiverFields.java	2079	2084	decl	METHOD	count	b/ReceiverFields.java	429	485
+site	b/ReceiverFields.java	2186	2197	outside	INTERFACE	java.util.function.IntSupplier
+site	b/ReceiverFields.java	2213	2218	decl	FIELD	purse	b/ReceiverFields.java	1195	1221
+site	b/ReceiverFields.java	2219	2224	decl	METHOD	count	b/ReceiverFields.java	429	485
+site	b/ReceiverFields.java	2276	2282	local	LOCAL_VARIABLE	inside
+site	b/ReceiverFields.java	2283	2291	outside	METHOD	java.util.function.IntSupplier#getAsInt
+site	b/ReceiverFields.java	2339	2344	decl	FIELD	purse	b/ReceiverFields.java	1195	1221
+site	b/ReceiverFields.java	2345	2349	decl	FIELD	next	b/ReceiverFields.java	408	419
+site	b/ReceiverFields.java	2350	2355	decl	METHOD	count	b/ReceiverFields.java	429	485
+site	b/ReceiverFields.java	2468	2473	decl	FIELD	purse	b/ReceiverFields.java	1195	1221
+site	b/ReceiverFields.java	2474	2479	decl	METHOD	count	b/ReceiverFields.java	429	485
+site	b/ReceiverFields.java	2582	2596	decl	CLASS	ReceiverFields	b/ReceiverFields.java	329	7981
+site	b/ReceiverFields.java	2597	2601	outside	FIELD	b.ReceiverFields#this
+site	b/ReceiverFields.java	2602	2607	decl	FIELD	purse	b/ReceiverFields.java	1195	1221
+site	b/ReceiverFields.java	2608	2613	decl	METHOD	count	b/ReceiverFields.java	429	485
+site	b/ReceiverFields.java	2713	2717	decl	CLASS	Sack	b/ReceiverFields.java	497	615
+site	b/ReceiverFields.java	2730	2734	decl	IMPLICIT_CONSTRUCTOR	Sack	b/ReceiverFields.java	497	615
+site	b/ReceiverFields.java	2782	2787	decl	FIELD	purse	b/ReceiverFields.java	2713	2737
+site	b/ReceiverFields.java	2788	2793	decl	METHOD	count	b/ReceiverFields.java	549	609
+site	b/ReceiverFields.java	2890	2899	outside	CLASS	java.util.ArrayList
+site	b/ReceiverFields.java	2900	2906	outside	CLASS	java.lang.String
+site	b/ReceiverFields.java	2918	2922	decl	CLASS	Sack	b/ReceiverFields.java	497	615
+site	b/ReceiverFields.java	2934	2938	decl	IMPLICIT_CONSTRUCTOR	Sack	b/ReceiverFields.java	497	615
+site	b/ReceiverFields.java	2985	2990	decl	FIELD	purse	b/ReceiverFields.java	1195	1221
+site	b/ReceiverFields.java	2991	2996	decl	METHOD	count	b/ReceiverFields.java	429	485
+site	b/ReceiverFields.java	3117	3121	decl	FIELD	sack	b/ReceiverFields.java	2918	2941
+site	b/ReceiverFields.java	3122	3127	decl	METHOD	count	b/ReceiverFields.java	549	609
+site	b/ReceiverFields.java	3321	3324	decl	CLASS	Box	b/ReceiverFields.java	621	928
+site	b/ReceiverFields.java	3325	3329	decl	CLASS	Sack	b/ReceiverFields.java	497	615
+site	b/ReceiverFields.java	3340	3343	decl	IMPLICIT_CONSTRUCTOR	Box	b/ReceiverFields.java	621	928
+site	b/ReceiverFields.java	3357	3360	decl	CLASS	Box	b/ReceiverFields.java	621	928
+site	b/ReceiverFields.java	3361	3367	outside	CLASS	java.lang.String
+site	b/ReceiverFields.java	3369	3372	decl	CLASS	Lid	b/ReceiverFields.java	714	809
+site	b/ReceiverFields.java	3386	3389	decl	CLASS	Box	b/ReceiverFields.java	621	928
+site	b/ReceiverFields.java	3391	3395	decl	ANNOTATION_TYPE	Note	b/ReceiverFields.java	1076	1189
+site	b/ReceiverFields.java	3401	3405	decl	CLASS	Base	b/ReceiverFields.java	819	922
+site	b/ReceiverFields.java	3417	3420	decl	CLASS	Box	b/ReceiverFields.java	621	928
+site	b/ReceiverFields.java	3421	3425	decl	IMPLICIT_CONSTRUCTOR	Base	b/ReceiverFields.java	819	922
+site	b/ReceiverFields.java	3438	3442	decl	ANNOTATION_TYPE	Note	b/ReceiverFields.java	1076	1189
+site	b/ReceiverFields.java	3477	3482	decl	CLASS	Purse	b/ReceiverFields.java	356	491
+site	b/ReceiverFields.java	3495	3500	decl	IMPLICIT_CONSTRUCTOR	Purse	b/ReceiverFields.java	356	491
+site	b/ReceiverFields.java	3513	3529	outside	ANNOTATION_TYPE	java.lang.SuppressWarnings
+site	b/ReceiverFields.java	3548	3552	decl	ANNOTATION_TYPE	Note	b/ReceiverFields.java	1076	1189
+site	b/ReceiverFields.java	3553	3558	decl	CLASS	Purse	b/ReceiverFields.java	356	491
+site	b/ReceiverFields.java	3571	3576	decl	IMPLICIT_CONSTRUCTOR	Purse	b/ReceiverFields.java	356	491
+site	b/ReceiverFields.java	3589	3593	decl	ANNOTATION_TYPE	Note	b/ReceiverFields.java	1076	1189
+site	b/ReceiverFields.java	3606	3611	decl	CLASS	Purse	b/ReceiverFields.java	356	491
+site	b/ReceiverFields.java	3626	3631	decl	IMPLICIT_CONSTRUCTOR	Purse	b/ReceiverFields.java	356	491
+site	b/ReceiverFields.java	3643	3648	decl	CLASS	Purse	b/ReceiverFields.java	356	491
+site	b/ReceiverFields.java	3650	3654	decl	ANNOTATION_TYPE	Note	b/ReceiverFields.java	1076	1189
+site	b/ReceiverFields.java	3679	3684	decl	CLASS	Purse	b/ReceiverFields.java	356	491
+site	b/ReceiverFields.java	3695	3700	decl	IMPLICIT_CONSTRUCTOR	Purse	b/ReceiverFields.java	356	491
+site	b/ReceiverFields.java	3714	3717	decl	FIELD	one	b/ReceiverFields.java	3679	3703
+site	b/ReceiverFields.java	3728	3732	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/ReceiverFields.java	3793	3795	decl	FIELD	es	b/ReceiverFields.java	3321	3348
+site	b/ReceiverFields.java	3796	3801	decl	METHOD	count	b/ReceiverFields.java	651	704
+site	b/ReceiverFields.java	3907	3910	decl	FIELD	lid	b/ReceiverFields.java	3357	3377
+site	b/ReceiverFields.java	3911	3916	decl	METHOD	count	b/ReceiverFields.java	738	799
+site	b/ReceiverFields.java	4022	4026	decl	FIELD	base	b/ReceiverFields.java	3386	3428
+site	b/ReceiverFields.java	4027	4032	decl	METHOD	count	b/ReceiverFields.java	851	912
+site	b/ReceiverFields.java	4135	4140	decl	FIELD	noted	b/ReceiverFields.java	3437	3503
+site	b/ReceiverFields.java	4141	4146	decl	METHOD	count	b/ReceiverFields.java	429	485
+site	b/ReceiverFields.java	4250	4255	decl	FIELD	twice	b/ReceiverFields.java	3512	3579
+site	b/ReceiverFields.java	4256	4261	decl	METHOD	count	b/ReceiverFields.java	429	485
+site	b/ReceiverFields.java	4370	4377	decl	FIELD	escaped	b/ReceiverFields.java	3588	3634
+site	b/ReceiverFields.java	4378	4383	decl	METHOD	count	b/ReceiverFields.java	429	485
+site	b/ReceiverFields.java	4491	4497	outside	CLASS	java.lang.Object
+site	b/ReceiverFields.java	4536	4542	decl	FIELD	before	b/ReceiverFields.java	3643	3670
+site	b/ReceiverFields.java	4543	4548	outside	METHOD	Array#clone
+site	b/ReceiverFields.java	4643	4646	decl	FIELD	one	b/ReceiverFields.java	3679	3703
+site	b/ReceiverFields.java	4647	4652	decl	METHOD	count	b/ReceiverFields.java	429	485
+site	b/ReceiverFields.java	4711	4717	outside	CLASS	java.lang.Object
+site	b/ReceiverFields.java	4759	4763	decl	FIELD	many	b/ReceiverFields.java	3679	3719
+site	b/ReceiverFields.java	4764	4769	outside	METHOD	Array#clone
+site	b/ReceiverFields.java	4856	4861	decl	FIELD	coins	b/ReceiverFields.java	3728	3746
+site	b/ReceiverFields.java	4862	4868	outside	FIELD	Array#length
+site	b/ReceiverFields.java	4998	5003	decl	CLASS	Shelf	a/Shelf.java	128	751
+site	b/ReceiverFields.java	5004	5009	decl	CLASS	Purse	b/ReceiverFields.java	356	491
+site	b/ReceiverFields.java	5133	5138	decl	CLASS	Crate	b/Crate.java	12	76
+site	b/ReceiverFields.java	5150	5155	decl	IMPLICIT_CONSTRUCTOR	Crate	b/Crate.java	12	76
+site	b/ReceiverFields.java	5208	5213	decl	FIELD	crate	a/Shelf.java	316	352
+site	b/ReceiverFields.java	5214	5218	decl	METHOD	room	a/Crate.java	37	88
+site	b/ReceiverFields.java	5317	5321	decl	FIELD	mine	b/ReceiverFields.java	5133	5158
+site	b/ReceiverFields.java	5322	5326	decl	METHOD	room	b/Crate.java	30	74
+site	b/ReceiverFields.java	5422	5426	outside	FIELD	b.ReceiverFields.Below#this
+site	b/ReceiverFields.java	5427	5431	decl	FIELD	slot	a/Shelf.java	403	436
+site	b/ReceiverFields.java	5432	5436	decl	METHOD	room	a/Shelf.java	568	627
+site	b/ReceiverFields.java	5534	5538	decl	FIELD	held	a/Shelf.java	247	267
+site	b/ReceiverFields.java	5539	5544	decl	METHOD	count	b/ReceiverFields.java	429	485
+site	b/ReceiverFields.java	5653	5659	decl	CLASS	Inside	a/Shelf.java	639	749
+site	b/ReceiverFields.java	5718	5723	decl	FIELD	given	a/Shelf.java	722	743
+site	b/ReceiverFields.java	5724	5729	decl	METHOD	count	b/ReceiverFields.java	429	485
+site	b/ReceiverFields.java	5939	5944	decl	CLASS	Shelf	a/Shelf.java	128	751
+site	b/ReceiverFields.java	5945	5949	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/ReceiverFields.java	6001	6005	decl	FIELD	held	a/Shelf.java	247	267
+site	b/ReceiverFields.java	6006	6012	decl	FIELD	weight	a/Coin.java	195	213
+site	b/ReceiverFields.java	6132	6137	decl	FIELD	SPARE	a/Shelf.java	441	487
+site	b/ReceiverFields.java	6138	6142	decl	METHOD	room	a/Crate.java	37	88
+site	b/ReceiverFields.java	6228	6233	decl	CLASS	Purse	b/ReceiverFields.java	356	491
+site	b/ReceiverFields.java	6247	6252	decl	IMPLICIT_CONSTRUCTOR	Purse	b/ReceiverFields.java	356	491
+site	b/ReceiverFields.java	6285	6290	decl	CLASS	Shelf	a/Shelf.java	128	751
+site	b/ReceiverFields.java	6291	6296	decl	CLASS	Purse	b/ReceiverFields.java	356	491
+site	b/ReceiverFields.java	6350	6356	decl	FIELD	hidden	b/ReceiverFields.java	6228	6255
+site	b/ReceiverFields.java	6357	6362	decl	METHOD	count	b/ReceiverFields.java	429	485
+site	b/ReceiverFields.java	6472	6477	decl	CLASS	Purse	b/ReceiverFields.java	356	491
+site	b/ReceiverFields.java	6489	6493	local	TYPE_PARAMETER	Sack
+site	b/ReceiverFields.java	6540	6544	decl	FIELD	sack	b/ReceiverFields.java	6489	6499
+site	b/ReceiverFields.java	6545	6550	decl	METHOD	count	b/ReceiverFields.java	429	485
+site	b/ReceiverFields.java	6642	6646	decl	CLASS	Sack	b/ReceiverFields.java	497	615
+site	b/ReceiverFields.java	6658	6662	decl	IMPLICIT_CONSTRUCTOR	Sack	b/ReceiverFields.java	497	615
+site	b/ReceiverFields.java	6710	6719	decl	INTERFACE	Constants	b/ReceiverFields.java	6612	6671
+site	b/ReceiverFields.java	6767	6771	decl	FIELD	EACH	b/ReceiverFields.java	6642	6665
+site	b/ReceiverFields.java	6772	6777	decl	METHOD	count	b/ReceiverFields.java	549	609
+site	b/ReceiverFields.java	7021	7029	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/ReceiverFields.java	7150	7154	decl	ENUM	Kind	b/ReceiverFields.java	6982	7454
+site	b/ReceiverFields.java	7162	7166	decl	ENUM_CONSTANT	BLUE	b/ReceiverFields.java	7122	7126
+site	b/ReceiverFields.java	7276	7279	decl	ENUM_CONSTANT	RED	b/ReceiverFields.java	7002	7112
+site	b/ReceiverFields.java	7280	7284	decl	METHOD	tint	b/ReceiverFields.java	7177	7230
+site	b/ReceiverFields.java	7391	7395	decl	FIELD	LAST	b/ReceiverFields.java	7137	7167
+site	b/ReceiverFields.java	7396	7400	decl	METHOD	tint	b/ReceiverFields.java	7177	7230
+site	b/ReceiverFields.java	7472	7477	decl	CLASS	Crate	b/ReceiverFields.java	7508	7612
+site	b/ReceiverFields.java	7485	7490	decl	CLASS	Purse	b/ReceiverFields.java	356	491
+site	b/ReceiverFields.java	7660	7665	decl	FIELD	crate	b/ReceiverFields.java	7472	7483
+site	b/ReceiverFields.java	7666	7670	decl	METHOD	room	b/ReceiverFields.java	7541	7602
+site	b/ReceiverFields.java	7766	7770	outside	FIELD	b.ReceiverFields.Pack#this
+site	b/ReceiverFields.java	7771	7776	decl	FIELD	purse	b/ReceiverFields.java	7485	7496
+site	b/ReceiverFields.java	7777	7782	decl	METHOD	count	b/ReceiverFields.java	429	485
+site	b/ReceiverFields.java	7856	7861	decl	CLASS	Purse	b/ReceiverFields.java	356	491
+site	b/ReceiverFields.java	7883	7889	outside	CLASS	java.lang.Object
+site	b/ReceiverFields.java	7917	7923	decl	FIELD	purses	b/ReceiverFields.java	7856	7871
+site	b/ReceiverFields.java	7924	7929	outside	METHOD	Array#clone
+file	b/ReceiverMade.java	1cf20721b74fe1f5
+site	b/ReceiverMade.java	8	9	package	b
+site	b/ReceiverMade.java	19	23	package	java
+site	b/ReceiverMade.java	24	28	package	java.util
+site	b/ReceiverMade.java	29	37	outside	INTERFACE	java.util.Iterator
+site	b/ReceiverMade.java	46	50	package	java
+site	b/ReceiverMade.java	51	55	package	java.util
+site	b/ReceiverMade.java	56	60	outside	INTERFACE	java.util.List
+site	b/ReceiverMade.java	234	239	decl	CLASS	Purse	b/ReceiverMade.java	182	317
+site	b/ReceiverMade.java	296	300	local	PARAMETER	seed
+site	b/ReceiverMade.java	783	796	outside	INTERFACE	java.lang.AutoCloseable
+site	b/ReceiverMade.java	832	840	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/ReceiverMade.java	978	986	outside	INTERFACE	java.lang.Iterable
+site	b/ReceiverMade.java	987	992	decl	CLASS	Purse	b/ReceiverMade.java	182	317
+site	b/ReceiverMade.java	1029	1037	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/ReceiverMade.java	1053	1061	outside	INTERFACE	java.util.Iterator
+site	b/ReceiverMade.java	1062	1067	decl	CLASS	Purse	b/ReceiverMade.java	182	317
+site	b/ReceiverMade.java	1101	1105	outside	INTERFACE	java.util.List
+site	b/ReceiverMade.java	1107	1112	decl	CLASS	Purse	b/ReceiverMade.java	182	317
+site	b/ReceiverMade.java	1113	1115	outside	METHOD	java.util.List#of
+site	b/ReceiverMade.java	1118	1126	outside	METHOD	java.util.List#iterator
+site	b/ReceiverMade.java	1185	1191	outside	CLASS	java.lang.Object
+site	b/ReceiverMade.java	1247	1253	outside	CLASS	java.lang.String
+site	b/ReceiverMade.java	1305	1310	decl	IMPLICIT_CONSTRUCTOR	Purse	b/ReceiverMade.java	182	317
+site	b/ReceiverMade.java	1313	1318	decl	METHOD	count	b/ReceiverMade.java	255	311
+site	b/ReceiverMade.java	1418	1423	decl	IMPLICIT_CONSTRUCTOR	Purse	b/ReceiverMade.java	182	317
+site	b/ReceiverMade.java	1426	1431	decl	FIELD	depth	b/ReceiverMade.java	211	225
+site	b/ReceiverMade.java	1538	1541	decl	IMPLICIT_CONSTRUCTOR	Box	b/ReceiverMade.java	323	631
+site	b/ReceiverMade.java	1542	1548	outside	CLASS	java.lang.String
+site	b/ReceiverMade.java	1552	1557	decl	METHOD	count	b/ReceiverMade.java	353	406
+site	b/ReceiverMade.java	1662	1665	decl	IMPLICIT_CONSTRUCTOR	Box	b/ReceiverMade.java	323	631
+site	b/ReceiverMade.java	1670	1675	decl	METHOD	count	b/ReceiverMade.java	353	406
+site	b/ReceiverMade.java	1783	1786	decl	CLASS	Box	b/ReceiverMade.java	323	631
+site	b/ReceiverMade.java	1787	1790	decl	IMPLICIT_CONSTRUCTOR	Lid	b/ReceiverMade.java	416	518
+site	b/ReceiverMade.java	1793	1798	decl	METHOD	count	b/ReceiverMade.java	447	508
+site	b/ReceiverMade.java	1902	1907	decl	IMPLICIT_CONSTRUCTOR		b/ReceiverMade.java	1910	1995
+site	b/ReceiverMade.java	1996	2001	decl	METHOD	count	b/ReceiverMade.java	1924	1985
+site	b/ReceiverMade.java	2125	2130	decl	CLASS	Purse	b/ReceiverMade.java	182	317
+site	b/ReceiverMade.java	2136	2141	decl	IMPLICIT_CONSTRUCTOR		b/ReceiverMade.java	2144	2229
+site	b/ReceiverMade.java	2231	2236	decl	METHOD	count	b/ReceiverMade.java	255	311
+site	b/ReceiverMade.java	2317	2320	decl	CLASS	Box	b/ReceiverMade.java	323	631
+site	b/ReceiverMade.java	2321	2327	outside	CLASS	java.lang.String
+site	b/ReceiverMade.java	2351	2354	local	PARAMETER	box
+site	b/ReceiverMade.java	2359	2364	decl	IMPLICIT_CONSTRUCTOR	Inner	b/ReceiverMade.java	528	625
+site	b/ReceiverMade.java	2367	2372	decl	METHOD	count	b/ReceiverMade.java	554	615
+site	b/ReceiverMade.java	2476	2481	decl	CLASS	Purse	b/ReceiverMade.java	182	317
+site	b/ReceiverMade.java	2485	2491	outside	FIELD	Array#length
+site	b/ReceiverMade.java	2545	2551	outside	CLASS	java.lang.Object
+site	b/ReceiverMade.java	2574	2579	decl	CLASS	Purse	b/ReceiverMade.java	182	317
+site	b/ReceiverMade.java	2581	2582	local	PARAMETER	o
+site	b/ReceiverMade.java	2584	2589	decl	METHOD	count	b/ReceiverMade.java	255	311
+site	b/ReceiverMade.java	2672	2678	outside	CLASS	java.lang.Object
+site	b/ReceiverMade.java	2701	2704	decl	CLASS	Box	b/ReceiverMade.java	323	631
+site	b/ReceiverMade.java	2709	2710	local	PARAMETER	o
+site	b/ReceiverMade.java	2712	2717	decl	METHOD	count	b/ReceiverMade.java	353	406
+site	b/ReceiverMade.java	2794	2800	outside	CLASS	java.lang.Object
+site	b/ReceiverMade.java	2823	2827	decl	INTERFACE	Wide	b/ReceiverMade.java	1151	1205
+site	b/ReceiverMade.java	2830	2836	decl	INTERFACE	Narrow	b/ReceiverMade.java	1211	1267
+site	b/ReceiverMade.java	2838	2839	local	PARAMETER	o
+site	b/ReceiverMade.java	2841	2845	decl	METHOD	take	b/ReceiverMade.java	1238	1261
+site	b/ReceiverMade.java	2920	2926	outside	CLASS	java.lang.Object
+site	b/ReceiverMade.java	2949	2955	decl	INTERFACE	Narrow	b/ReceiverMade.java	1211	1267
+site	b/ReceiverMade.java	2958	2962	decl	INTERFACE	Wide	b/ReceiverMade.java	1151	1205
+site	b/ReceiverMade.java	2964	2965	local	PARAMETER	o
+site	b/ReceiverMade.java	2967	2971	decl	METHOD	take	b/ReceiverMade.java	1176	1199
+site	b/ReceiverMade.java	2972	2973	local	PARAMETER	o
+site	b/ReceiverMade.java	3037	3043	outside	CLASS	java.lang.Object
+site	b/ReceiverMade.java	3066	3071	decl	CLASS	Purse	b/ReceiverMade.java	182	317
+site	b/ReceiverMade.java	3075	3076	local	PARAMETER	o
+site	b/ReceiverMade.java	3078	3084	outside	FIELD	Array#length
+site	b/ReceiverMade.java	3134	3150	outside	ANNOTATION_TYPE	java.lang.SuppressWarnings
+site	b/ReceiverMade.java	3181	3186	decl	CLASS	Purse	b/ReceiverMade.java	182	317
+site	b/ReceiverMade.java	3212	3218	outside	CLASS	java.lang.Object
+site	b/ReceiverMade.java	3241	3244	local	TYPE_PARAMETER	Box
+site	b/ReceiverMade.java	3246	3247	local	PARAMETER	o
+site	b/ReceiverMade.java	3249	3254	decl	METHOD	count	b/ReceiverMade.java	255	311
+site	b/ReceiverMade.java	3327	3332	decl	CLASS	Purse	b/ReceiverMade.java	182	317
+site	b/ReceiverMade.java	3363	3368	local	PARAMETER	purse
+site	b/ReceiverMade.java	3369	3374	decl	METHOD	count	b/ReceiverMade.java	255	311
+site	b/ReceiverMade.java	3449	3454	decl	IMPLICIT_CONSTRUCTOR	Purse	b/ReceiverMade.java	182	317
+site	b/ReceiverMade.java	3473	3478	local	LOCAL_VARIABLE	purse
+site	b/ReceiverMade.java	3479	3484	decl	METHOD	count	b/ReceiverMade.java	255	311
+site	b/ReceiverMade.java	3603	3608	decl	IMPLICIT_CONSTRUCTOR	Purse	b/ReceiverMade.java	182	317
+site	b/ReceiverMade.java	3612	3617	local	LOCAL_VARIABLE	purse
+site	b/ReceiverMade.java	3618	3623	decl	FIELD	depth	b/ReceiverMade.java	211	225
+site	b/ReceiverMade.java	3699	3704	local	LOCAL_VARIABLE	purse
+site	b/ReceiverMade.java	3705	3710	decl	METHOD	count	b/ReceiverMade.java	255	311
+site	b/ReceiverMade.java	3855	3859	decl	IMPLICIT_CONSTRUCTOR	Till	b/ReceiverMade.java	754	877
+site	b/ReceiverMade.java	3884	3888	local	RESOURCE_VARIABLE	till
+site	b/ReceiverMade.java	3889	3894	decl	FIELD	depth	b/ReceiverMade.java	807	821
+site	b/ReceiverMade.java	4014	4019	decl	IMPLICIT_CONSTRUCTOR		b/ReceiverMade.java	4022	4108
+site	b/ReceiverMade.java	4125	4130	local	LOCAL_VARIABLE	purse
+site	b/ReceiverMade.java	4131	4136	decl	METHOD	count	b/ReceiverMade.java	4036	4098
+site	b/ReceiverMade.java	4257	4261	decl	IMPLICIT_CONSTRUCTOR	Pair	b/ReceiverMade.java	5049	5179
+site	b/ReceiverMade.java	4264	4269	decl	FIELD	right	b/ReceiverMade.java	5077	5109
+site	b/ReceiverMade.java	4286	4289	local	LOCAL_VARIABLE	box
+site	b/ReceiverMade.java	4290	4295	decl	METHOD	count	b/ReceiverMade.java	353	406
+site	b/ReceiverMade.java	4375	4378	decl	CLASS	Box	b/ReceiverMade.java	323	631
+site	b/ReceiverMade.java	4379	4385	outside	CLASS	java.lang.String
+site	b/ReceiverMade.java	4416	4421	local	PARAMETER	outer
+site	b/ReceiverMade.java	4426	4431	decl	IMPLICIT_CONSTRUCTOR	Inner	b/ReceiverMade.java	528	625
+site	b/ReceiverMade.java	4450	4455	local	LOCAL_VARIABLE	inner
+site	b/ReceiverMade.java	4456	4461	decl	METHOD	count	b/ReceiverMade.java	554	615
+site	b/ReceiverMade.java	4576	4581	decl	CLASS	Purse	b/ReceiverMade.java	182	317
+site	b/ReceiverMade.java	4601	4607	local	LOCAL_VARIABLE	purses
+site	b/ReceiverMade.java	4608	4614	outside	FIELD	Array#length
+site	b/ReceiverMade.java	4718	4723	local	PARAMETER	first
+site	b/ReceiverMade.java	4730	4735	decl	IMPLICIT_CONSTRUCTOR	Purse	b/ReceiverMade.java	182	317
+site	b/ReceiverMade.java	4744	4749	decl	IMPLICIT_CONSTRUCTOR	Purse	b/ReceiverMade.java	182	317
+site	b/ReceiverMade.java	4752	4756	decl	FIELD	next	b/ReceiverMade.java	234	245
+site	b/ReceiverMade.java	4773	4778	local	LOCAL_VARIABLE	purse
+site	b/ReceiverMade.java	4779	4784	decl	METHOD	count	b/ReceiverMade.java	255	311
+site	b/ReceiverMade.java	4914	4920	decl	IMPLICIT_CONSTRUCTOR	Purses	b/ReceiverMade.java	947	1145
+site	b/ReceiverMade.java	4938	4941	local	LOCAL_VARIABLE	sum
+site	b/ReceiverMade.java	4945	4950	local	LOCAL_VARIABLE	purse
+site	b/ReceiverMade.java	4951	4956	decl	FIELD	depth	b/ReceiverMade.java	211	225
+site	b/ReceiverMade.java	5033	5036	local	LOCAL_VARIABLE	sum
+site	b/ReceiverMade.java	5077	5080	decl	CLASS	Box	b/ReceiverMade.java	323	631
+site	b/ReceiverMade.java	5081	5087	outside	CLASS	java.lang.String
+site	b/ReceiverMade.java	5101	5104	decl	IMPLICIT_CONSTRUCTOR	Box	b/ReceiverMade.java	323	631
+file	b/ReceiverMembers.java	f3fd94079202888a
+site	b/ReceiverMembers.java	8	9	package	b
+site	b/ReceiverMembers.java	19	20	package	a
+site	b/ReceiverMembers.java	21	26	decl	CLASS	Level	a/Level.java	117	595
+site	b/ReceiverMembers.java	35	36	package	a
+site	b/ReceiverMembers.java	37	42	decl	CLASS	Vault	a/Vault.java	41	193
+site	b/ReceiverMembers.java	291	296	decl	CLASS	Level	a/Level.java	117	595
+site	b/ReceiverMembers.java	325	329	decl	CLASS	Step	b/ReceiverMembers.java	258	299
+site	b/ReceiverMembers.java	353	357	local	PARAMETER	step
+site	b/ReceiverMembers.java	358	362	decl	METHOD	lift	a/Ground.java	134	186
+site	b/ReceiverMembers.java	413	417	decl	CLASS	Step	b/ReceiverMembers.java	258	299
+site	b/ReceiverMembers.java	441	445	local	PARAMETER	step
+site	b/ReceiverMembers.java	446	450	decl	METHOD	haul	a/Ground.java	192	244
+site	b/ReceiverMembers.java	495	499	decl	CLASS	Step	b/ReceiverMembers.java	258	299
+site	b/ReceiverMembers.java	523	527	local	PARAMETER	step
+site	b/ReceiverMembers.java	528	532	decl	FIELD	deep	a/Ground.java	250	270
+site	b/ReceiverMembers.java	627	631	local	PARAMETER	seed
+site	b/ReceiverMembers.java	692	696	local	PARAMETER	seed
+site	b/ReceiverMembers.java	767	771	local	PARAMETER	seed
+site	b/ReceiverMembers.java	839	843	local	PARAMETER	seed
+site	b/ReceiverMembers.java	947	949	decl	CLASS	Up	b/ReceiverMembers.java	561	913
+site	b/ReceiverMembers.java	977	983	outside	CLASS	java.lang.String
+site	b/ReceiverMembers.java	1061	1067	decl	CLASS	Middle	b/ReceiverMembers.java	919	1029
+site	b/ReceiverMembers.java	1079	1087	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/ReceiverMembers.java	1136	1140	local	PARAMETER	seed
+site	b/ReceiverMembers.java	1204	1208	decl	CLASS	Down	b/ReceiverMembers.java	1035	1184
+site	b/ReceiverMembers.java	1232	1236	local	PARAMETER	down
+site	b/ReceiverMembers.java	1237	1241	decl	METHOD	kept	b/ReceiverMembers.java	587	642
+site	b/ReceiverMembers.java	1294	1300	decl	CLASS	Middle	b/ReceiverMembers.java	919	1029
+site	b/ReceiverMembers.java	1326	1332	local	PARAMETER	middle
+site	b/ReceiverMembers.java	1333	1337	decl	METHOD	kept	b/ReceiverMembers.java	960	1023
+site	b/ReceiverMembers.java	1438	1442	decl	CLASS	Down	b/ReceiverMembers.java	1035	1184
+site	b/ReceiverMembers.java	1466	1470	local	PARAMETER	down
+site	b/ReceiverMembers.java	1471	1475	decl	METHOD	over	b/ReceiverMembers.java	1078	1155
+site	b/ReceiverMembers.java	1543	1545	decl	CLASS	Up	b/ReceiverMembers.java	561	913
+site	b/ReceiverMembers.java	1555	1559	decl	IMPLICIT_CONSTRUCTOR	Down	b/ReceiverMembers.java	1035	1184
+site	b/ReceiverMembers.java	1578	1580	local	LOCAL_VARIABLE	up
+site	b/ReceiverMembers.java	1581	1585	decl	METHOD	over	b/ReceiverMembers.java	652	707
+site	b/ReceiverMembers.java	1632	1634	decl	CLASS	Up	b/ReceiverMembers.java	561	913
+site	b/ReceiverMembers.java	1656	1658	local	PARAMETER	up
+site	b/ReceiverMembers.java	1659	1665	decl	METHOD	hidden	b/ReceiverMembers.java	717	782
+site	b/ReceiverMembers.java	1671	1673	local	PARAMETER	up
+site	b/ReceiverMembers.java	1674	1678	decl	FIELD	mine	b/ReceiverMembers.java	886	907
+site	b/ReceiverMembers.java	1724	1728	decl	CLASS	Down	b/ReceiverMembers.java	1035	1184
+site	b/ReceiverMembers.java	1752	1756	local	PARAMETER	down
+site	b/ReceiverMembers.java	1757	1761	decl	METHOD	made	b/ReceiverMembers.java	792	854
+site	b/ReceiverMembers.java	1804	1808	decl	CLASS	Down	b/ReceiverMembers.java	1035	1184
+site	b/ReceiverMembers.java	1832	1836	local	PARAMETER	down
+site	b/ReceiverMembers.java	1837	1841	decl	FIELD	size	b/ReceiverMembers.java	1165	1178
+site	b/ReceiverMembers.java	1884	1890	decl	CLASS	Middle	b/ReceiverMembers.java	919	1029
+site	b/ReceiverMembers.java	1916	1922	local	PARAMETER	middle
+site	b/ReceiverMembers.java	1923	1927	decl	FIELD	size	b/ReceiverMembers.java	864	877
+site	b/ReceiverMembers.java	2113	2119	outside	CLASS	java.lang.String
+site	b/ReceiverMembers.java	2251	2257	outside	CLASS	java.lang.String
+site	b/ReceiverMembers.java	2265	2271	outside	CLASS	java.lang.Object
+site	b/ReceiverMembers.java	2392	2396	decl	CLASS	Many	b/ReceiverMembers.java	1960	2374
+site	b/ReceiverMembers.java	2420	2424	local	PARAMETER	many
+site	b/ReceiverMembers.java	2425	2429	decl	METHOD	same	b/ReceiverMembers.java	2169	2232
+site	b/ReceiverMembers.java	2479	2483	decl	CLASS	Many	b/ReceiverMembers.java	1960	2374
+site	b/ReceiverMembers.java	2507	2511	local	PARAMETER	many
+site	b/ReceiverMembers.java	2512	2516	decl	METHOD	same	b/ReceiverMembers.java	2104	2159
+site	b/ReceiverMembers.java	2590	2594	decl	CLASS	Many	b/ReceiverMembers.java	1960	2374
+site	b/ReceiverMembers.java	2618	2622	local	PARAMETER	many
+site	b/ReceiverMembers.java	2623	2627	decl	METHOD	rest	b/ReceiverMembers.java	2242	2314
+site	b/ReceiverMembers.java	2683	2687	decl	CLASS	Many	b/ReceiverMembers.java	1960	2374
+site	b/ReceiverMembers.java	2711	2715	local	PARAMETER	many
+site	b/ReceiverMembers.java	2716	2720	decl	METHOD	rest	b/ReceiverMembers.java	2324	2368
+site	b/ReceiverMembers.java	2788	2789	local	TYPE_PARAMETER	T
+site	b/ReceiverMembers.java	2856	2860	local	PARAMETER	seed
+site	b/ReceiverMembers.java	2882	2890	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/ReceiverMembers.java	2914	2920	outside	CLASS	java.lang.Object
+site	b/ReceiverMembers.java	2987	2991	decl	INTERFACE	Root	b/ReceiverMembers.java	2751	2958
+site	b/ReceiverMembers.java	2992	2998	outside	CLASS	java.lang.String
+site	b/ReceiverMembers.java	3038	3042	decl	INTERFACE	Root	b/ReceiverMembers.java	2751	2958
+site	b/ReceiverMembers.java	3043	3049	outside	CLASS	java.lang.String
+site	b/ReceiverMembers.java	3062	3070	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/ReceiverMembers.java	3095	3101	outside	CLASS	java.lang.String
+site	b/ReceiverMembers.java	3177	3181	decl	INTERFACE	Leaf	b/ReceiverMembers.java	2964	3002
+site	b/ReceiverMembers.java	3205	3209	local	PARAMETER	leaf
+site	b/ReceiverMembers.java	3210	3215	decl	METHOD	plain	b/ReceiverMembers.java	2807	2871
+site	b/ReceiverMembers.java	3274	3278	decl	INTERFACE	Leaf	b/ReceiverMembers.java	2964	3002
+site	b/ReceiverMembers.java	3302	3306	local	PARAMETER	leaf
+site	b/ReceiverMembers.java	3307	3312	decl	FIELD	EDGES	b/ReceiverMembers.java	2938	2952
+site	b/ReceiverMembers.java	3372	3376	decl	INTERFACE	Leaf	b/ReceiverMembers.java	2964	3002
+site	b/ReceiverMembers.java	3400	3404	local	PARAMETER	leaf
+site	b/ReceiverMembers.java	3405	3409	decl	METHOD	take	b/ReceiverMembers.java	2779	2797
+site	b/ReceiverMembers.java	3475	3480	decl	CLASS	Taker	b/ReceiverMembers.java	3008	3148
+site	b/ReceiverMembers.java	3505	3510	local	PARAMETER	taker
+site	b/ReceiverMembers.java	3511	3515	decl	METHOD	take	b/ReceiverMembers.java	3061	3142
+site	b/ReceiverMembers.java	3604	3608	decl	INTERFACE	Leaf	b/ReceiverMembers.java	2964	3002
+site	b/ReceiverMembers.java	3632	3636	local	PARAMETER	leaf
+site	b/ReceiverMembers.java	3637	3645	outside	METHOD	java.lang.Object#hashCode
+site	b/ReceiverMembers.java	3722	3724	decl	CLASS	Up	b/ReceiverMembers.java	561	913
+site	b/ReceiverMembers.java	3783	3787	local	PARAMETER	seed
+site	b/ReceiverMembers.java	3824	3828	decl	RECORD	Pair	b/ReceiverMembers.java	3700	3804
+site	b/ReceiverMembers.java	3852	3856	local	PARAMETER	pair
+site	b/ReceiverMembers.java	3857	3861	decl	RECORD_COMPONENT	left	b/ReceiverMembers.java	3712	3720
+site	b/ReceiverMembers.java	3912	3916	decl	RECORD	Pair	b/ReceiverMembers.java	3700	3804
+site	b/ReceiverMembers.java	3940	3944	local	PARAMETER	pair
+site	b/ReceiverMembers.java	3945	3949	decl	FIELD	left	b/ReceiverMembers.java	3712	3720
+site	b/ReceiverMembers.java	4003	4007	decl	RECORD	Pair	b/ReceiverMembers.java	3700	3804
+site	b/ReceiverMembers.java	4031	4035	local	PARAMETER	pair
+site	b/ReceiverMembers.java	4036	4041	decl	METHOD	right	b/ReceiverMembers.java	3742	3798
+site	b/ReceiverMembers.java	4115	4123	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/ReceiverMembers.java	4296	4300	decl	ENUM	Suit	b/ReceiverMembers.java	4074	4277
+site	b/ReceiverMembers.java	4324	4328	local	PARAMETER	suit
+site	b/ReceiverMembers.java	4329	4334	decl	METHOD	worth	b/ReceiverMembers.java	4218	4271
+site	b/ReceiverMembers.java	4383	4387	decl	ENUM	Suit	b/ReceiverMembers.java	4074	4277
+site	b/ReceiverMembers.java	4411	4415	local	PARAMETER	suit
+site	b/ReceiverMembers.java	4416	4423	outside	METHOD	java.lang.Enum#ordinal
+site	b/ReceiverMembers.java	4497	4502	decl	CLASS	Vault	a/Vault.java	41	193
+site	b/ReceiverMembers.java	4527	4532	local	PARAMETER	vault
+site	b/ReceiverMembers.java	4533	4537	outside	METHOD	java.util.ArrayList#size
+file	b/ReceiverPlaces.java	50121daceaa9c452
+site	b/ReceiverPlaces.java	8	9	package	b
+site	b/ReceiverPlaces.java	19	23	package	java
+site	b/ReceiverPlaces.java	24	28	package	java.util
+site	b/ReceiverPlaces.java	29	37	package	java.util.function
+site	b/ReceiverPlaces.java	38	46	outside	INTERFACE	java.util.function.Function
+site	b/ReceiverPlaces.java	55	59	package	java
+site	b/ReceiverPlaces.java	60	64	package	java.util
+site	b/ReceiverPlaces.java	65	73	package	java.util.function
+site	b/ReceiverPlaces.java	74	85	outside	INTERFACE	java.util.function.IntSupplier
+site	b/ReceiverPlaces.java	94	98	package	java
+site	b/ReceiverPlaces.java	99	103	package	java.util
+site	b/ReceiverPlaces.java	104	112	package	java.util.function
+site	b/ReceiverPlaces.java	113	126	outside	INTERFACE	java.util.function.ToIntFunction
+site	b/ReceiverPlaces.java	381	385	decl	CLASS	Sack	b/ReceiverPlaces.java	530	648
+site	b/ReceiverPlaces.java	396	400	decl	IMPLICIT_CONSTRUCTOR	Sack	b/ReceiverPlaces.java	530	648
+site	b/ReceiverPlaces.java	503	507	local	PARAMETER	seed
+site	b/ReceiverPlaces.java	623	627	local	PARAMETER	seed
+site	b/ReceiverPlaces.java	686	699	outside	INTERFACE	java.util.function.ToIntFunction
+site	b/ReceiverPlaces.java	700	705	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	716	721	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	730	733	local	PARAMETER	bag
+site	b/ReceiverPlaces.java	734	739	decl	METHOD	count	b/ReceiverPlaces.java	462	518
+site	b/ReceiverPlaces.java	769	782	outside	INTERFACE	java.util.function.ToIntFunction
+site	b/ReceiverPlaces.java	783	788	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	805	810	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	840	843	local	PARAMETER	bag
+site	b/ReceiverPlaces.java	844	849	decl	FIELD	depth	b/ReceiverPlaces.java	438	452
+site	b/ReceiverPlaces.java	887	900	outside	INTERFACE	java.util.function.ToIntFunction
+site	b/ReceiverPlaces.java	901	906	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	922	925	local	PARAMETER	bag
+site	b/ReceiverPlaces.java	926	931	decl	METHOD	count	b/ReceiverPlaces.java	462	518
+site	b/ReceiverPlaces.java	983	996	outside	INTERFACE	java.util.function.ToIntFunction
+site	b/ReceiverPlaces.java	997	1002	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	1024	1027	local	PARAMETER	bag
+site	b/ReceiverPlaces.java	1028	1033	decl	METHOD	count	b/ReceiverPlaces.java	462	518
+site	b/ReceiverPlaces.java	1085	1098	outside	INTERFACE	java.util.function.ToIntFunction
+site	b/ReceiverPlaces.java	1099	1104	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	1130	1133	local	PARAMETER	bag
+site	b/ReceiverPlaces.java	1134	1139	decl	METHOD	count	b/ReceiverPlaces.java	462	518
+site	b/ReceiverPlaces.java	1191	1204	outside	INTERFACE	java.util.function.ToIntFunction
+site	b/ReceiverPlaces.java	1205	1210	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	1223	1228	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	1239	1242	local	PARAMETER	bag
+site	b/ReceiverPlaces.java	1243	1249	outside	FIELD	Array#length
+site	b/ReceiverPlaces.java	1298	1301	decl	FIELD	bag	b/ReceiverPlaces.java	374	403
+site	b/ReceiverPlaces.java	1302	1307	decl	METHOD	count	b/ReceiverPlaces.java	582	642
+site	b/ReceiverPlaces.java	1408	1413	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	1431	1439	outside	INTERFACE	java.util.function.Function
+site	b/ReceiverPlaces.java	1440	1445	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	1447	1458	outside	INTERFACE	java.util.function.IntSupplier
+site	b/ReceiverPlaces.java	1468	1473	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	1488	1491	local	PARAMETER	bag
+site	b/ReceiverPlaces.java	1492	1497	decl	METHOD	count	b/ReceiverPlaces.java	462	518
+site	b/ReceiverPlaces.java	1503	1508	local	PARAMETER	outer
+site	b/ReceiverPlaces.java	1509	1514	decl	METHOD	count	b/ReceiverPlaces.java	462	518
+site	b/ReceiverPlaces.java	1544	1555	outside	INTERFACE	java.util.function.IntSupplier
+site	b/ReceiverPlaces.java	1584	1589	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	1600	1605	decl	IMPLICIT_CONSTRUCTOR	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	1628	1631	local	LOCAL_VARIABLE	bag
+site	b/ReceiverPlaces.java	1632	1637	decl	METHOD	count	b/ReceiverPlaces.java	462	518
+site	b/ReceiverPlaces.java	1685	1688	decl	FIELD	bag	b/ReceiverPlaces.java	374	403
+site	b/ReceiverPlaces.java	1689	1694	decl	FIELD	depth	b/ReceiverPlaces.java	558	572
+site	b/ReceiverPlaces.java	1774	1787	outside	INTERFACE	java.util.function.ToIntFunction
+site	b/ReceiverPlaces.java	1788	1793	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	1804	1809	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	1866	1869	local	PARAMETER	bag
+site	b/ReceiverPlaces.java	1870	1875	decl	METHOD	count	b/ReceiverPlaces.java	462	518
+site	b/ReceiverPlaces.java	2024	2027	decl	FIELD	bag	b/ReceiverPlaces.java	374	403
+site	b/ReceiverPlaces.java	2028	2033	decl	METHOD	count	b/ReceiverPlaces.java	582	642
+site	b/ReceiverPlaces.java	2107	2112	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	2123	2128	decl	IMPLICIT_CONSTRUCTOR	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	2148	2153	local	PARAMETER	given
+site	b/ReceiverPlaces.java	2156	2159	local	LOCAL_VARIABLE	bag
+site	b/ReceiverPlaces.java	2160	2165	decl	METHOD	count	b/ReceiverPlaces.java	462	518
+site	b/ReceiverPlaces.java	2224	2227	local	LOCAL_VARIABLE	bag
+site	b/ReceiverPlaces.java	2234	2239	decl	IMPLICIT_CONSTRUCTOR	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	2288	2291	local	LOCAL_VARIABLE	bag
+site	b/ReceiverPlaces.java	2292	2297	decl	METHOD	count	b/ReceiverPlaces.java	462	518
+site	b/ReceiverPlaces.java	2375	2378	local	LOCAL_VARIABLE	bag
+site	b/ReceiverPlaces.java	2385	2390	decl	IMPLICIT_CONSTRUCTOR	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	2417	2420	local	LOCAL_VARIABLE	bag
+site	b/ReceiverPlaces.java	2421	2426	decl	FIELD	depth	b/ReceiverPlaces.java	438	452
+site	b/ReceiverPlaces.java	2515	2520	local	PARAMETER	given
+site	b/ReceiverPlaces.java	2567	2570	decl	FIELD	bag	b/ReceiverPlaces.java	374	403
+site	b/ReceiverPlaces.java	2571	2576	decl	METHOD	count	b/ReceiverPlaces.java	582	642
+site	b/ReceiverPlaces.java	2683	2688	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	2699	2704	decl	IMPLICIT_CONSTRUCTOR	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	2731	2734	local	LOCAL_VARIABLE	bag
+site	b/ReceiverPlaces.java	2735	2740	decl	METHOD	count	b/ReceiverPlaces.java	462	518
+site	b/ReceiverPlaces.java	2831	2836	local	PARAMETER	given
+site	b/ReceiverPlaces.java	2878	2883	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	2894	2899	decl	IMPLICIT_CONSTRUCTOR	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	2919	2924	local	PARAMETER	given
+site	b/ReceiverPlaces.java	2927	2930	local	LOCAL_VARIABLE	bag
+site	b/ReceiverPlaces.java	2931	2936	decl	METHOD	count	b/ReceiverPlaces.java	462	518
+site	b/ReceiverPlaces.java	3017	3020	decl	FIELD	bag	b/ReceiverPlaces.java	374	403
+site	b/ReceiverPlaces.java	3021	3026	decl	METHOD	count	b/ReceiverPlaces.java	582	642
+site	b/ReceiverPlaces.java	3159	3164	local	PARAMETER	given
+site	b/ReceiverPlaces.java	3208	3213	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	3224	3229	decl	IMPLICIT_CONSTRUCTOR	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	3255	3258	local	LOCAL_VARIABLE	bag
+site	b/ReceiverPlaces.java	3259	3264	decl	METHOD	count	b/ReceiverPlaces.java	462	518
+site	b/ReceiverPlaces.java	3323	3326	decl	FIELD	bag	b/ReceiverPlaces.java	374	403
+site	b/ReceiverPlaces.java	3327	3332	decl	METHOD	count	b/ReceiverPlaces.java	582	642
+site	b/ReceiverPlaces.java	3442	3446	decl	CLASS	Sack	b/ReceiverPlaces.java	530	648
+site	b/ReceiverPlaces.java	3457	3461	decl	IMPLICIT_CONSTRUCTOR	Sack	b/ReceiverPlaces.java	530	648
+site	b/ReceiverPlaces.java	3487	3490	local	LOCAL_VARIABLE	bag
+site	b/ReceiverPlaces.java	3491	3496	decl	METHOD	count	b/ReceiverPlaces.java	582	642
+site	b/ReceiverPlaces.java	3568	3574	outside	CLASS	java.lang.Object
+site	b/ReceiverPlaces.java	3607	3612	local	PARAMETER	given
+site	b/ReceiverPlaces.java	3633	3638	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	3646	3649	local	BINDING_VARIABLE	bag
+site	b/ReceiverPlaces.java	3650	3655	decl	METHOD	count	b/ReceiverPlaces.java	462	518
+site	b/ReceiverPlaces.java	3719	3723	decl	CLASS	Sack	b/ReceiverPlaces.java	530	648
+site	b/ReceiverPlaces.java	3734	3738	local	BINDING_VARIABLE	sack
+site	b/ReceiverPlaces.java	3739	3744	decl	FIELD	depth	b/ReceiverPlaces.java	558	572
+site	b/ReceiverPlaces.java	3811	3814	decl	FIELD	bag	b/ReceiverPlaces.java	374	403
+site	b/ReceiverPlaces.java	3815	3820	decl	METHOD	count	b/ReceiverPlaces.java	582	642
+site	b/ReceiverPlaces.java	3997	4010	outside	INTERFACE	java.util.function.ToIntFunction
+site	b/ReceiverPlaces.java	4011	4016	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	4056	4061	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	4079	4092	outside	INTERFACE	java.util.function.ToIntFunction
+site	b/ReceiverPlaces.java	4093	4098	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	4131	4136	local	PARAMETER	given
+site	b/ReceiverPlaces.java	4170	4174	decl	FIELD	STEP	b/ReceiverPlaces.java	266	292
+site	b/ReceiverPlaces.java	4185	4188	local	PARAMETER	bag
+site	b/ReceiverPlaces.java	4189	4194	decl	METHOD	count	b/ReceiverPlaces.java	462	518
+site	b/ReceiverPlaces.java	4273	4277	decl	FIELD	STEP	b/ReceiverPlaces.java	266	292
+site	b/ReceiverPlaces.java	4282	4287	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	4296	4299	local	PARAMETER	bag
+site	b/ReceiverPlaces.java	4300	4305	decl	METHOD	count	b/ReceiverPlaces.java	462	518
+site	b/ReceiverPlaces.java	4358	4362	decl	FIELD	STEP	b/ReceiverPlaces.java	266	292
+site	b/ReceiverPlaces.java	4373	4378	local	PARAMETER	outer
+site	b/ReceiverPlaces.java	4379	4384	decl	METHOD	count	b/ReceiverPlaces.java	462	518
+site	b/ReceiverPlaces.java	4462	4467	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	4476	4479	local	PARAMETER	bag
+site	b/ReceiverPlaces.java	4480	4485	decl	METHOD	count	b/ReceiverPlaces.java	462	518
+site	b/ReceiverPlaces.java	4551	4557	outside	CLASS	java.lang.Object
+site	b/ReceiverPlaces.java	4559	4564	local	PARAMETER	given
+site	b/ReceiverPlaces.java	4585	4592	outside	CLASS	java.lang.Integer
+site	b/ReceiverPlaces.java	4601	4605	local	PARAMETER	open
+site	b/ReceiverPlaces.java	4616	4619	local	PARAMETER	bag
+site	b/ReceiverPlaces.java	4620	4625	decl	METHOD	count	b/ReceiverPlaces.java	462	518
+site	b/ReceiverPlaces.java	4697	4701	local	LOCAL_VARIABLE	made
+site	b/ReceiverPlaces.java	4735	4740	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	4751	4756	decl	IMPLICIT_CONSTRUCTOR	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	4779	4782	local	LOCAL_VARIABLE	bag
+site	b/ReceiverPlaces.java	4783	4788	decl	METHOD	count	b/ReceiverPlaces.java	462	518
+site	b/ReceiverPlaces.java	4843	4846	decl	FIELD	bag	b/ReceiverPlaces.java	374	403
+site	b/ReceiverPlaces.java	4847	4852	decl	METHOD	count	b/ReceiverPlaces.java	582	642
+site	b/ReceiverPlaces.java	4935	4940	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	4951	4956	decl	IMPLICIT_CONSTRUCTOR	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	4993	4998	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	5009	5014	decl	IMPLICIT_CONSTRUCTOR	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	5047	5050	local	LOCAL_VARIABLE	bag
+site	b/ReceiverPlaces.java	5051	5056	decl	METHOD	count	b/ReceiverPlaces.java	462	518
+site	b/ReceiverPlaces.java	5116	5127	outside	INTERFACE	java.util.function.IntSupplier
+site	b/ReceiverPlaces.java	5142	5145	decl	FIELD	bag	b/ReceiverPlaces.java	374	403
+site	b/ReceiverPlaces.java	5146	5151	decl	METHOD	count	b/ReceiverPlaces.java	582	642
+site	b/ReceiverPlaces.java	5355	5359	local	PARAMETER	seed
+site	b/ReceiverPlaces.java	5397	5402	decl	CLASS	Purse	b/ReceiverPlaces.java	5284	5388
+site	b/ReceiverPlaces.java	5413	5418	decl	IMPLICIT_CONSTRUCTOR	Purse	b/ReceiverPlaces.java	5284	5388
+site	b/ReceiverPlaces.java	5441	5444	local	LOCAL_VARIABLE	bag
+site	b/ReceiverPlaces.java	5445	5450	decl	METHOD	count	b/ReceiverPlaces.java	5310	5378
+site	b/ReceiverPlaces.java	5503	5516	outside	INTERFACE	java.util.function.ToIntFunction
+site	b/ReceiverPlaces.java	5517	5522	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	5533	5538	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	5547	5550	local	PARAMETER	bag
+site	b/ReceiverPlaces.java	5551	5556	decl	METHOD	count	b/ReceiverPlaces.java	462	518
+site	b/ReceiverPlaces.java	5583	5596	outside	INTERFACE	java.util.function.ToIntFunction
+site	b/ReceiverPlaces.java	5597	5602	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	5631	5636	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	5647	5652	decl	IMPLICIT_CONSTRUCTOR	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	5671	5674	local	LOCAL_VARIABLE	bag
+site	b/ReceiverPlaces.java	5675	5680	decl	METHOD	count	b/ReceiverPlaces.java	462	518
+site	b/ReceiverPlaces.java	5714	5727	outside	INTERFACE	java.util.function.ToIntFunction
+site	b/ReceiverPlaces.java	5728	5733	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	5746	5751	decl	CLASS	Purse	b/ReceiverPlaces.java	409	524
+site	b/ReceiverPlaces.java	5804	5807	local	PARAMETER	bag
+site	b/ReceiverPlaces.java	5808	5813	decl	METHOD	count	b/ReceiverPlaces.java	462	518
+site	b/ReceiverPlaces.java	5902	5905	decl	FIELD	bag	b/ReceiverPlaces.java	374	403
+site	b/ReceiverPlaces.java	5906	5911	decl	METHOD	count	b/ReceiverPlaces.java	582	642
+file	b/Receivers.java	cb57fad8b518ea4d
+site	b/Receivers.java	8	9	package	b
+site	b/Receivers.java	19	20	package	a
+site	b/Receivers.java	21	25	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Receivers.java	34	38	package	java
+site	b/Receivers.java	39	43	package	java.util
+site	b/Receivers.java	44	48	outside	INTERFACE	java.util.List
+site	b/Receivers.java	57	61	package	java
+site	b/Receivers.java	62	66	package	java.util
+site	b/Receivers.java	67	75	package	java.util.function
+site	b/Receivers.java	76	84	outside	INTERFACE	java.util.function.Function
+site	b/Receivers.java	93	97	package	java
+site	b/Receivers.java	98	102	package	java.util
+site	b/Receivers.java	103	111	package	java.util.function
+site	b/Receivers.java	112	123	outside	INTERFACE	java.util.function.IntSupplier
+site	b/Receivers.java	310	315	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	372	376	local	PARAMETER	seed
+site	b/Receivers.java	397	401	outside	INTERFACE	java.util.List
+site	b/Receivers.java	402	407	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	436	440	outside	INTERFACE	java.util.List
+site	b/Receivers.java	441	443	outside	METHOD	java.util.List#of
+site	b/Receivers.java	606	619	outside	INTERFACE	java.lang.AutoCloseable
+site	b/Receivers.java	653	657	decl	CLASS	Till	b/Receivers.java	577	719
+site	b/Receivers.java	674	682	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Receivers.java	818	822	local	PARAMETER	seed
+site	b/Receivers.java	875	891	outside	CLASS	java.lang.RuntimeException
+site	b/Receivers.java	1066	1070	decl	CLASS	Rent	b/Receivers.java	849	922
+site	b/Receivers.java	1138	1142	decl	CLASS	Rent	b/Receivers.java	849	922
+site	b/Receivers.java	1205	1221	outside	CLASS	java.lang.RuntimeException
+site	b/Receivers.java	1296	1300	local	PARAMETER	seed
+site	b/Receivers.java	1349	1365	outside	CLASS	java.lang.RuntimeException
+site	b/Receivers.java	1440	1444	local	PARAMETER	seed
+site	b/Receivers.java	1497	1498	local	TYPE_PARAMETER	E
+site	b/Receivers.java	1554	1558	local	PARAMETER	seed
+site	b/Receivers.java	1654	1658	local	PARAMETER	seed
+site	b/Receivers.java	1709	1714	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	1739	1744	local	PARAMETER	purse
+site	b/Receivers.java	1745	1750	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	1793	1798	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	1823	1828	local	PARAMETER	purse
+site	b/Receivers.java	1829	1834	decl	FIELD	depth	b/Receivers.java	287	301
+site	b/Receivers.java	1881	1886	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	1904	1909	local	PARAMETER	purse
+site	b/Receivers.java	1910	1915	decl	FIELD	depth	b/Receivers.java	287	301
+site	b/Receivers.java	1990	2006	outside	ANNOTATION_TYPE	java.lang.SuppressWarnings
+site	b/Receivers.java	2023	2028	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	2053	2058	local	PARAMETER	purse
+site	b/Receivers.java	2059	2064	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	2107	2112	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	2130	2135	local	PARAMETER	purse
+site	b/Receivers.java	2136	2141	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	2196	2201	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	2214	2219	decl	IMPLICIT_CONSTRUCTOR	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	2238	2243	local	LOCAL_VARIABLE	purse
+site	b/Receivers.java	2244	2249	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	2305	2310	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	2337	2342	decl	IMPLICIT_CONSTRUCTOR	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	2361	2366	local	LOCAL_VARIABLE	purse
+site	b/Receivers.java	2367	2372	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	2427	2432	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	2448	2453	local	LOCAL_VARIABLE	purse
+site	b/Receivers.java	2460	2465	decl	IMPLICIT_CONSTRUCTOR	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	2484	2489	local	LOCAL_VARIABLE	purse
+site	b/Receivers.java	2490	2495	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	2564	2569	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	2579	2584	local	LOCAL_VARIABLE	purse
+site	b/Receivers.java	2591	2596	decl	IMPLICIT_CONSTRUCTOR	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	2600	2605	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	2615	2620	local	LOCAL_VARIABLE	purse
+site	b/Receivers.java	2621	2625	decl	FIELD	next	b/Receivers.java	310	321
+site	b/Receivers.java	2691	2696	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	2721	2726	local	PARAMETER	purse
+site	b/Receivers.java	2727	2731	decl	FIELD	next	b/Receivers.java	310	321
+site	b/Receivers.java	2732	2737	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	2836	2841	local	PARAMETER	first
+site	b/Receivers.java	2857	2862	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	2873	2878	decl	IMPLICIT_CONSTRUCTOR	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	2901	2904	local	LOCAL_VARIABLE	bag
+site	b/Receivers.java	2905	2910	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	2961	2965	decl	CLASS	Sack	b/Receivers.java	725	843
+site	b/Receivers.java	2976	2980	decl	IMPLICIT_CONSTRUCTOR	Sack	b/Receivers.java	725	843
+site	b/Receivers.java	3003	3006	local	LOCAL_VARIABLE	bag
+site	b/Receivers.java	3007	3012	decl	METHOD	count	b/Receivers.java	777	837
+site	b/Receivers.java	3079	3084	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	3097	3102	decl	IMPLICIT_CONSTRUCTOR	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	3128	3132	decl	CLASS	Sack	b/Receivers.java	725	843
+site	b/Receivers.java	3144	3148	decl	IMPLICIT_CONSTRUCTOR	Sack	b/Receivers.java	725	843
+site	b/Receivers.java	3171	3175	local	LOCAL_VARIABLE	sack
+site	b/Receivers.java	3176	3181	decl	FIELD	depth	b/Receivers.java	753	767
+site	b/Receivers.java	3229	3234	local	LOCAL_VARIABLE	purse
+site	b/Receivers.java	3235	3240	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	3368	3373	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	3382	3387	decl	IMPLICIT_CONSTRUCTOR	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	3391	3392	local	LOCAL_VARIABLE	p
+site	b/Receivers.java	3393	3398	decl	FIELD	depth	b/Receivers.java	287	301
+site	b/Receivers.java	3404	3405	local	LOCAL_VARIABLE	p
+site	b/Receivers.java	3408	3409	local	LOCAL_VARIABLE	p
+site	b/Receivers.java	3410	3414	decl	FIELD	next	b/Receivers.java	310	321
+site	b/Receivers.java	3446	3449	local	LOCAL_VARIABLE	sum
+site	b/Receivers.java	3453	3454	local	LOCAL_VARIABLE	p
+site	b/Receivers.java	3455	3460	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	3506	3510	decl	CLASS	Sack	b/Receivers.java	725	843
+site	b/Receivers.java	3519	3523	decl	IMPLICIT_CONSTRUCTOR	Sack	b/Receivers.java	725	843
+site	b/Receivers.java	3527	3528	local	LOCAL_VARIABLE	p
+site	b/Receivers.java	3529	3534	decl	FIELD	depth	b/Receivers.java	753	767
+site	b/Receivers.java	3573	3576	local	LOCAL_VARIABLE	sum
+site	b/Receivers.java	3580	3581	local	LOCAL_VARIABLE	p
+site	b/Receivers.java	3582	3587	decl	METHOD	count	b/Receivers.java	777	837
+site	b/Receivers.java	3635	3638	local	LOCAL_VARIABLE	sum
+site	b/Receivers.java	3660	3664	outside	INTERFACE	java.util.List
+site	b/Receivers.java	3665	3670	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	3716	3721	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	3730	3736	local	PARAMETER	purses
+site	b/Receivers.java	3752	3755	local	LOCAL_VARIABLE	sum
+site	b/Receivers.java	3759	3764	local	LOCAL_VARIABLE	purse
+site	b/Receivers.java	3765	3770	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	3822	3827	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	3836	3842	local	PARAMETER	purses
+site	b/Receivers.java	3844	3847	local	LOCAL_VARIABLE	sum
+site	b/Receivers.java	3851	3856	local	LOCAL_VARIABLE	purse
+site	b/Receivers.java	3857	3862	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	3900	3903	local	LOCAL_VARIABLE	sum
+site	b/Receivers.java	3946	3950	decl	CLASS	Till	b/Receivers.java	577	719
+site	b/Receivers.java	3962	3966	decl	IMPLICIT_CONSTRUCTOR	Till	b/Receivers.java	577	719
+site	b/Receivers.java	3970	3974	decl	CLASS	Till	b/Receivers.java	577	719
+site	b/Receivers.java	3983	3987	local	RESOURCE_VARIABLE	open
+site	b/Receivers.java	3988	3992	decl	FIELD	next	b/Receivers.java	653	663
+site	b/Receivers.java	4031	4036	local	RESOURCE_VARIABLE	other
+site	b/Receivers.java	4037	4042	decl	FIELD	depth	b/Receivers.java	630	644
+site	b/Receivers.java	4150	4154	decl	CLASS	Torn	b/Receivers.java	1179	1317
+site	b/Receivers.java	4182	4186	local	EXCEPTION_PARAMETER	torn
+site	b/Receivers.java	4187	4192	decl	FIELD	depth	b/Receivers.java	1232	1246
+site	b/Receivers.java	4252	4256	decl	CLASS	Torn	b/Receivers.java	1179	1317
+site	b/Receivers.java	4280	4284	local	PARAMETER	torn
+site	b/Receivers.java	4285	4289	decl	METHOD	part	b/Receivers.java	1256	1311
+site	b/Receivers.java	4446	4450	decl	CLASS	Torn	b/Receivers.java	1179	1317
+site	b/Receivers.java	4453	4457	decl	CLASS	Worn	b/Receivers.java	1323	1461
+site	b/Receivers.java	4485	4489	local	EXCEPTION_PARAMETER	torn
+site	b/Receivers.java	4490	4498	outside	METHOD	java.lang.Object#hashCode
+site	b/Receivers.java	4640	4648	decl	CLASS	RentOnce	b/Receivers.java	1036	1101
+site	b/Receivers.java	4651	4660	decl	CLASS	RentTwice	b/Receivers.java	1107	1173
+site	b/Receivers.java	4688	4692	local	EXCEPTION_PARAMETER	rent
+site	b/Receivers.java	4693	4698	decl	FIELD	width	b/Receivers.java	902	916
+site	b/Receivers.java	4827	4836	decl	CLASS	RentTwice	b/Receivers.java	1107	1173
+site	b/Receivers.java	4864	4868	local	EXCEPTION_PARAMETER	rent
+site	b/Receivers.java	4869	4874	decl	FIELD	width	b/Receivers.java	1153	1167
+site	b/Receivers.java	4939	4942	decl	CLASS	Box	b/Receivers.java	1467	1689
+site	b/Receivers.java	4943	4947	decl	CLASS	Sack	b/Receivers.java	725	843
+site	b/Receivers.java	4971	4974	local	PARAMETER	box
+site	b/Receivers.java	4975	4979	decl	METHOD	size	b/Receivers.java	1514	1569
+site	b/Receivers.java	5012	5028	outside	ANNOTATION_TYPE	java.lang.SuppressWarnings
+site	b/Receivers.java	5053	5056	decl	CLASS	Box	b/Receivers.java	1467	1689
+site	b/Receivers.java	5079	5082	local	PARAMETER	box
+site	b/Receivers.java	5083	5087	decl	METHOD	size	b/Receivers.java	1514	1569
+site	b/Receivers.java	5134	5137	decl	CLASS	Box	b/Receivers.java	1467	1689
+site	b/Receivers.java	5138	5141	decl	CLASS	Lid	b/Receivers.java	1579	1683
+site	b/Receivers.java	5164	5167	local	PARAMETER	lid
+site	b/Receivers.java	5168	5172	decl	METHOD	turn	b/Receivers.java	1610	1673
+site	b/Receivers.java	5222	5226	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Receivers.java	5250	5254	local	PARAMETER	coin
+site	b/Receivers.java	5255	5261	decl	FIELD	weight	a/Coin.java	195	213
+site	b/Receivers.java	5306	5307	package	a
+site	b/Receivers.java	5308	5312	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Receivers.java	5336	5340	local	PARAMETER	coin
+site	b/Receivers.java	5341	5347	decl	FIELD	weight	a/Coin.java	195	213
+site	b/Receivers.java	5431	5436	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	5464	5470	local	PARAMETER	purses
+site	b/Receivers.java	5471	5477	outside	FIELD	Array#length
+site	b/Receivers.java	5522	5528	outside	CLASS	java.lang.Object
+site	b/Receivers.java	5547	5552	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	5580	5586	local	PARAMETER	purses
+site	b/Receivers.java	5587	5592	outside	METHOD	Array#clone
+site	b/Receivers.java	5651	5656	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	5685	5691	local	PARAMETER	purses
+site	b/Receivers.java	5692	5698	outside	FIELD	Array#length
+site	b/Receivers.java	5747	5753	outside	CLASS	java.lang.Object
+site	b/Receivers.java	5777	5782	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	5793	5798	decl	IMPLICIT_CONSTRUCTOR	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	5812	5815	local	LOCAL_VARIABLE	one
+site	b/Receivers.java	5826	5829	local	LOCAL_VARIABLE	one
+site	b/Receivers.java	5830	5835	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	5873	5877	local	LOCAL_VARIABLE	many
+site	b/Receivers.java	5878	5883	outside	METHOD	Array#clone
+site	b/Receivers.java	5940	5945	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	5964	5965	local	TYPE_PARAMETER	T
+site	b/Receivers.java	5990	5995	local	PARAMETER	purse
+site	b/Receivers.java	5996	6001	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	6077	6081	decl	CLASS	Sack	b/Receivers.java	725	843
+site	b/Receivers.java	6112	6117	local	TYPE_PARAMETER	Purse
+site	b/Receivers.java	6142	6147	local	PARAMETER	purse
+site	b/Receivers.java	6148	6153	decl	METHOD	count	b/Receivers.java	777	837
+site	b/Receivers.java	6318	6322	local	PARAMETER	seed
+site	b/Receivers.java	6360	6364	decl	CLASS	Sack	b/Receivers.java	6248	6351
+site	b/Receivers.java	6376	6380	decl	IMPLICIT_CONSTRUCTOR	Sack	b/Receivers.java	6248	6351
+site	b/Receivers.java	6399	6403	local	LOCAL_VARIABLE	sack
+site	b/Receivers.java	6404	6409	decl	METHOD	count	b/Receivers.java	6273	6341
+site	b/Receivers.java	6475	6480	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	6509	6514	local	PARAMETER	purse
+site	b/Receivers.java	6515	6519	decl	FIELD	next	b/Receivers.java	310	321
+site	b/Receivers.java	6552	6556	local	LOCAL_VARIABLE	next
+site	b/Receivers.java	6557	6562	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	6635	6639	outside	INTERFACE	java.util.List
+site	b/Receivers.java	6640	6645	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	6703	6709	local	PARAMETER	purses
+site	b/Receivers.java	6725	6728	local	LOCAL_VARIABLE	sum
+site	b/Receivers.java	6732	6737	local	LOCAL_VARIABLE	purse
+site	b/Receivers.java	6738	6743	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	6813	6816	local	LOCAL_VARIABLE	sum
+site	b/Receivers.java	6841	6845	outside	INTERFACE	java.util.List
+site	b/Receivers.java	6846	6851	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	6878	6884	local	PARAMETER	purses
+site	b/Receivers.java	6885	6889	outside	METHOD	java.util.List#size
+site	b/Receivers.java	6952	6958	outside	CLASS	java.lang.Object
+site	b/Receivers.java	6976	6977	local	PARAMETER	o
+site	b/Receivers.java	6989	6994	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	7023	7028	local	BINDING_VARIABLE	purse
+site	b/Receivers.java	7029	7034	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	7140	7146	outside	CLASS	java.lang.Object
+site	b/Receivers.java	7166	7167	local	PARAMETER	o
+site	b/Receivers.java	7179	7184	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	7242	7247	local	BINDING_VARIABLE	purse
+site	b/Receivers.java	7248	7253	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	7333	7339	outside	CLASS	java.lang.Object
+site	b/Receivers.java	7357	7358	local	PARAMETER	o
+site	b/Receivers.java	7370	7374	decl	CLASS	Sack	b/Receivers.java	725	843
+site	b/Receivers.java	7401	7404	local	BINDING_VARIABLE	bag
+site	b/Receivers.java	7405	7410	decl	FIELD	depth	b/Receivers.java	753	767
+site	b/Receivers.java	7473	7478	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	7489	7494	decl	IMPLICIT_CONSTRUCTOR	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	7513	7516	local	LOCAL_VARIABLE	bag
+site	b/Receivers.java	7517	7522	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	7567	7572	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	7580	7588	outside	INTERFACE	java.util.function.Function
+site	b/Receivers.java	7589	7593	decl	CLASS	Sack	b/Receivers.java	725	843
+site	b/Receivers.java	7595	7602	outside	CLASS	java.lang.Integer
+site	b/Receivers.java	7621	7632	outside	INTERFACE	java.util.function.IntSupplier
+site	b/Receivers.java	7648	7653	local	PARAMETER	purse
+site	b/Receivers.java	7654	7659	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	7690	7698	outside	INTERFACE	java.util.function.Function
+site	b/Receivers.java	7699	7703	decl	CLASS	Sack	b/Receivers.java	725	843
+site	b/Receivers.java	7705	7712	outside	CLASS	java.lang.Integer
+site	b/Receivers.java	7727	7730	local	PARAMETER	bag
+site	b/Receivers.java	7731	7736	decl	METHOD	count	b/Receivers.java	777	837
+site	b/Receivers.java	7791	7799	outside	INTERFACE	java.util.function.Function
+site	b/Receivers.java	7800	7804	decl	CLASS	Sack	b/Receivers.java	725	843
+site	b/Receivers.java	7806	7813	outside	CLASS	java.lang.Integer
+site	b/Receivers.java	7824	7828	decl	CLASS	Sack	b/Receivers.java	725	843
+site	b/Receivers.java	7837	7840	local	PARAMETER	bag
+site	b/Receivers.java	7841	7846	decl	METHOD	count	b/Receivers.java	777	837
+site	b/Receivers.java	7877	7882	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	7889	7894	local	PARAMETER	purse
+site	b/Receivers.java	7911	7914	local	LOCAL_VARIABLE	bag
+site	b/Receivers.java	7915	7920	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	7968	7973	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	8002	8008	decl	IMPLICIT_CONSTRUCTOR		b/Receivers.java	8011	8140
+site	b/Receivers.java	8058	8063	local	PARAMETER	purse
+site	b/Receivers.java	8064	8069	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	8141	8142	decl	METHOD	f	b/Receivers.java	8025	8130
+site	b/Receivers.java	8178	8183	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	8201	8207	outside	CLASS	java.lang.Object
+site	b/Receivers.java	8219	8225	decl	IMPLICIT_CONSTRUCTOR		b/Receivers.java	8228	8276
+site	b/Receivers.java	8242	8246	decl	CLASS	Sack	b/Receivers.java	725	843
+site	b/Receivers.java	8259	8263	decl	IMPLICIT_CONSTRUCTOR	Sack	b/Receivers.java	725	843
+site	b/Receivers.java	8293	8298	local	PARAMETER	purse
+site	b/Receivers.java	8299	8304	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	8352	8357	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	8375	8380	local	PARAMETER	purse
+site	b/Receivers.java	8381	8386	decl	METHOD	close	b/Receivers.java	466	481
+site	b/Receivers.java	8429	8434	local	PARAMETER	purse
+site	b/Receivers.java	8435	8439	decl	FIELD	next	b/Receivers.java	310	321
+site	b/Receivers.java	8520	8525	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	8551	8556	local	PARAMETER	purse
+site	b/Receivers.java	8558	8563	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	8633	8638	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	8656	8664	outside	INTERFACE	java.util.function.Function
+site	b/Receivers.java	8665	8672	outside	CLASS	java.lang.Integer
+site	b/Receivers.java	8674	8681	outside	CLASS	java.lang.Integer
+site	b/Receivers.java	8687	8692	local	PARAMETER	purse
+site	b/Receivers.java	8694	8699	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	8755	8756	local	LOCAL_VARIABLE	f
+site	b/Receivers.java	8757	8762	outside	METHOD	java.util.function.Function#apply
+site	b/Receivers.java	8887	8893	decl	CLASS	Hidden	b/Receivers.java	8923	9138
+site	b/Receivers.java	8904	8910	decl	IMPLICIT_CONSTRUCTOR	Hidden	b/Receivers.java	8923	9138
+site	b/Receivers.java	8984	8989	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	9008	9012	outside	INTERFACE	java.util.List
+site	b/Receivers.java	9013	9018	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	9186	9189	decl	FIELD	bag	b/Receivers.java	8887	8913
+site	b/Receivers.java	9190	9195	decl	METHOD	count	b/Receivers.java	9039	9101
+site	b/Receivers.java	9285	9290	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	9301	9306	decl	IMPLICIT_CONSTRUCTOR	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	9329	9333	local	LOCAL_VARIABLE	held
+site	b/Receivers.java	9336	9339	local	LOCAL_VARIABLE	bag
+site	b/Receivers.java	9340	9345	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	9448	9453	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	9460	9463	decl	FIELD	bag	b/Receivers.java	8887	8913
+site	b/Receivers.java	9464	9468	decl	FIELD	each	b/Receivers.java	9008	9025
+site	b/Receivers.java	9542	9545	local	LOCAL_VARIABLE	sum
+site	b/Receivers.java	9549	9552	local	LOCAL_VARIABLE	bag
+site	b/Receivers.java	9553	9558	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	9614	9617	local	LOCAL_VARIABLE	sum
+site	b/Receivers.java	9678	9682	decl	CLASS	Till	b/Receivers.java	577	719
+site	b/Receivers.java	9693	9697	decl	IMPLICIT_CONSTRUCTOR	Till	b/Receivers.java	577	719
+site	b/Receivers.java	9726	9729	local	RESOURCE_VARIABLE	bag
+site	b/Receivers.java	9730	9735	decl	FIELD	depth	b/Receivers.java	630	644
+site	b/Receivers.java	9780	9801	outside	CLASS	java.lang.IllegalStateException
+site	b/Receivers.java	9830	9833	decl	FIELD	bag	b/Receivers.java	8887	8913
+site	b/Receivers.java	9834	9839	decl	METHOD	count	b/Receivers.java	9039	9101
+site	b/Receivers.java	9948	9951	decl	FIELD	bag	b/Receivers.java	8887	8913
+site	b/Receivers.java	9952	9955	decl	METHOD	end	b/Receivers.java	9115	9128
+site	b/Receivers.java	10103	10108	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	10119	10124	decl	IMPLICIT_CONSTRUCTOR	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	10144	10147	local	LOCAL_VARIABLE	bag
+site	b/Receivers.java	10148	10153	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	10209	10212	decl	FIELD	bag	b/Receivers.java	8887	8913
+site	b/Receivers.java	10213	10218	decl	FIELD	depth	b/Receivers.java	8957	8971
+site	b/Receivers.java	10368	10373	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	10384	10389	decl	IMPLICIT_CONSTRUCTOR	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	10409	10412	local	LOCAL_VARIABLE	bag
+site	b/Receivers.java	10413	10418	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	10462	10465	decl	FIELD	bag	b/Receivers.java	8887	8913
+site	b/Receivers.java	10466	10471	decl	FIELD	depth	b/Receivers.java	8957	8971
+site	b/Receivers.java	10616	10622	outside	CLASS	java.lang.Object
+site	b/Receivers.java	10649	10650	local	PARAMETER	o
+site	b/Receivers.java	10662	10667	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	10692	10693	local	PARAMETER	o
+site	b/Receivers.java	10700	10705	decl	IMPLICIT_CONSTRUCTOR	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	10742	10745	local	BINDING_VARIABLE	bag
+site	b/Receivers.java	10746	10751	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	10851	10856	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	10865	10868	decl	FIELD	bag	b/Receivers.java	8887	8913
+site	b/Receivers.java	10869	10873	decl	FIELD	next	b/Receivers.java	8984	8995
+site	b/Receivers.java	10885	10890	decl	IMPLICIT_CONSTRUCTOR	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	10968	10971	local	LOCAL_VARIABLE	bag
+site	b/Receivers.java	10972	10977	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	11019	11025	outside	CLASS	java.lang.Object
+site	b/Receivers.java	11039	11043	outside	INTERFACE	java.util.List
+site	b/Receivers.java	11044	11049	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	11078	11083	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	11092	11096	local	PARAMETER	many
+site	b/Receivers.java	11123	11126	local	LOCAL_VARIABLE	bag
+site	b/Receivers.java	11127	11132	outside	METHOD	Array#clone
+site	b/Receivers.java	11239	11244	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	11271	11274	local	PARAMETER	bag
+site	b/Receivers.java	11275	11280	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	11337	11342	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	11369	11373	outside	FIELD	b.Receivers.Hiding#this
+site	b/Receivers.java	11374	11377	decl	FIELD	bag	b/Receivers.java	8887	8913
+site	b/Receivers.java	11378	11383	decl	METHOD	count	b/Receivers.java	9039	9101
+site	b/Receivers.java	11550	11554	local	TYPE_PARAMETER	Sack
+site	b/Receivers.java	11561	11566	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	11588	11592	local	PARAMETER	sack
+site	b/Receivers.java	11593	11601	outside	METHOD	java.lang.Object#hashCode
+site	b/Receivers.java	11663	11668	local	PARAMETER	purse
+site	b/Receivers.java	11669	11674	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	11759	11764	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	11793	11798	local	PARAMETER	purse
+site	b/Receivers.java	11799	11804	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	11860	11865	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	11889	11894	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	11923	11928	local	PARAMETER	purse
+site	b/Receivers.java	11929	11934	decl	METHOD	count	b/Receivers.java	331	387
+site	b/Receivers.java	12019	12024	decl	CLASS	Purse	b/Receivers.java	258	487
+site	b/Receivers.java	12053	12058	local	PARAMETER	purse
+site	b/Receivers.java	12059	12064	decl	METHOD	count	b/Receivers.java	331	387
 file	b/Statics.java	39d333c39784d504
 site	b/Statics.java	8	9	package	b
 site	b/Statics.java	26	27	package	a
@@ -1954,7 +2966,7 @@ site	b/Twice.java	77	82	decl	CLASS	Names	a/Names.java	12	558
 site	b/Twice.java	128	132	decl	METHOD	flip	a/Coin.java	290	384
 site	b/Twice.java	221	226	decl	CLASS	Names	a/Names.java	12	558
 site	b/Twice.java	227	231	decl	METHOD	flip	a/Names.java	153	214
-file	b/Varargs.java	b5f19a370095f496
+file	b/Varargs.java	800f9f116b83c97c
 site	b/Varargs.java	8	9	package	b
 site	b/Varargs.java	254	260	outside	CLASS	java.lang.String
 site	b/Varargs.java	310	314	decl	INTERFACE	Many	b/Varargs.java	195	280
@@ -2001,11 +3013,28 @@ site	b/Varargs.java	2412	2413	decl	METHOD	s	b/Varargs.java	1916	1972
 site	b/Varargs.java	2485	2491	outside	CLASS	java.lang.Object
 site	b/Varargs.java	2526	2530	decl	CLASS	Down	b/Varargs.java	2043	2600
 site	b/Varargs.java	2531	2532	decl	METHOD	s	b/Varargs.java	1916	1972
-site	b/Varargs.java	2633	2637	decl	CLASS	Down	b/Varargs.java	2043	2600
-site	b/Varargs.java	2649	2657	outside	ANNOTATION_TYPE	java.lang.Override
-site	b/Varargs.java	2725	2731	outside	CLASS	java.lang.Object
-site	b/Varargs.java	2763	2764	decl	METHOD	c	b/Varargs.java	2648	2715
-file	b/Variables.java	78a735afc8a03fdc
+site	b/Varargs.java	2645	2651	outside	CLASS	java.lang.Object
+site	b/Varargs.java	2665	2672	decl	CLASS	ByArray	b/Varargs.java	389	1058
+site	b/Varargs.java	2680	2684	decl	INTERFACE	Many	b/Varargs.java	195	280
+site	b/Varargs.java	2691	2701	decl	INTERFACE	TurnedMany	b/Varargs.java	1444	1512
+site	b/Varargs.java	2710	2714	decl	CLASS	Down	b/Varargs.java	2043	2600
+site	b/Varargs.java	2731	2736	local	PARAMETER	array
+site	b/Varargs.java	2737	2738	decl	METHOD	m	b/Varargs.java	220	236
+site	b/Varargs.java	2763	2768	local	PARAMETER	array
+site	b/Varargs.java	2769	2770	decl	METHOD	m	b/Varargs.java	220	236
+site	b/Varargs.java	2831	2836	local	PARAMETER	array
+site	b/Varargs.java	2837	2840	decl	METHOD	two	b/Varargs.java	246	274
+site	b/Varargs.java	2907	2911	local	PARAMETER	many
+site	b/Varargs.java	2912	2913	decl	METHOD	m	b/Varargs.java	220	236
+site	b/Varargs.java	2939	2945	local	PARAMETER	turned
+site	b/Varargs.java	2946	2947	decl	METHOD	t	b/Varargs.java	1490	1506
+site	b/Varargs.java	2973	2977	local	PARAMETER	down
+site	b/Varargs.java	2978	2979	decl	METHOD	s	b/Varargs.java	1916	1972
+site	b/Varargs.java	3091	3095	decl	CLASS	Down	b/Varargs.java	2043	2600
+site	b/Varargs.java	3107	3115	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Varargs.java	3183	3189	outside	CLASS	java.lang.Object
+site	b/Varargs.java	3221	3222	decl	METHOD	c	b/Varargs.java	3106	3173
+file	b/Variables.java	4ff0bccf32d2fe5c
 site	b/Variables.java	8	9	package	b
 site	b/Variables.java	19	20	package	a
 site	b/Variables.java	21	25	decl	CLASS	Coin	a/Coin.java	45	886
@@ -2025,67 +3054,67 @@ site	b/Variables.java	386	391	decl	CLASS	Purse	b/Variables.java	219	358
 site	b/Variables.java	403	408	decl	IMPLICIT_CONSTRUCTOR	Purse	b/Variables.java	219	358
 site	b/Variables.java	427	431	local	LOCAL_VARIABLE	Coin
 site	b/Variables.java	432	437	decl	FIELD	SIDES	b/Variables.java	248	262
-site	b/Variables.java	501	506	decl	CLASS	Purse	b/Variables.java	219	358
-site	b/Variables.java	530	534	local	PARAMETER	Coin
-site	b/Variables.java	535	539	decl	METHOD	flip	b/Variables.java	297	352
-site	b/Variables.java	598	604	outside	CLASS	java.lang.Object
-site	b/Variables.java	622	623	local	PARAMETER	o
-site	b/Variables.java	635	640	decl	CLASS	Purse	b/Variables.java	219	358
-site	b/Variables.java	668	672	local	BINDING_VARIABLE	Coin
-site	b/Variables.java	673	677	decl	METHOD	flip	b/Variables.java	297	352
-site	b/Variables.java	781	787	outside	CLASS	java.lang.Object
-site	b/Variables.java	807	808	local	PARAMETER	o
-site	b/Variables.java	820	825	decl	CLASS	Purse	b/Variables.java	219	358
-site	b/Variables.java	854	858	decl	CLASS	Coin	a/Coin.java	45	886
-site	b/Variables.java	859	863	decl	METHOD	flip	a/Coin.java	219	284
-site	b/Variables.java	1008	1013	decl	CLASS	Metal	a/Metal.java	12	367
-site	b/Variables.java	1014	1021	decl	FIELD	DENSITY	a/Metal.java	37	73
-site	b/Variables.java	1082	1103	outside	CLASS	java.lang.IllegalStateException
-site	b/Variables.java	1165	1169	outside	INTERFACE	java.util.List
-site	b/Variables.java	1170	1175	decl	CLASS	Purse	b/Variables.java	219	358
-site	b/Variables.java	1221	1226	decl	CLASS	Purse	b/Variables.java	219	358
-site	b/Variables.java	1235	1241	local	PARAMETER	purses
-site	b/Variables.java	1257	1260	local	LOCAL_VARIABLE	sum
-site	b/Variables.java	1264	1269	local	LOCAL_VARIABLE	Metal
-site	b/Variables.java	1270	1277	decl	FIELD	DENSITY	b/Variables.java	271	287
-site	b/Variables.java	1348	1351	local	LOCAL_VARIABLE	sum
-site	b/Variables.java	1387	1395	outside	INTERFACE	java.util.function.Function
-site	b/Variables.java	1396	1401	decl	CLASS	Purse	b/Variables.java	219	358
-site	b/Variables.java	1403	1410	outside	CLASS	java.lang.Integer
-site	b/Variables.java	1424	1428	local	PARAMETER	Coin
-site	b/Variables.java	1429	1433	decl	METHOD	flip	b/Variables.java	297	352
-site	b/Variables.java	1493	1494	local	LOCAL_VARIABLE	f
-site	b/Variables.java	1495	1500	outside	METHOD	java.util.function.Function#apply
-site	b/Variables.java	1505	1510	decl	IMPLICIT_CONSTRUCTOR	Purse	b/Variables.java	219	358
-site	b/Variables.java	1516	1520	decl	CLASS	Coin	a/Coin.java	45	886
-site	b/Variables.java	1521	1525	decl	METHOD	flip	a/Coin.java	219	284
-site	b/Variables.java	1697	1701	local	PARAMETER	seed
-site	b/Variables.java	1742	1746	decl	CLASS	Coin	b/Variables.java	1621	1726
-site	b/Variables.java	1747	1751	decl	METHOD	flip	b/Variables.java	1646	1716
-site	b/Variables.java	1814	1819	decl	CLASS	Purse	b/Variables.java	219	358
-site	b/Variables.java	1839	1843	local	TYPE_PARAMETER	Suit
-site	b/Variables.java	1864	1865	package	a
-site	b/Variables.java	1866	1870	decl	ENUM	Suit	a/Suit.java	12	134
-site	b/Variables.java	1871	1876	decl	METHOD	first	a/Suit.java	59	132
-site	b/Variables.java	1879	1886	outside	METHOD	java.lang.Enum#ordinal
-site	b/Variables.java	2104	2110	outside	CLASS	java.lang.Object
-site	b/Variables.java	2132	2133	local	PARAMETER	o
-site	b/Variables.java	2145	2150	decl	CLASS	Purse	b/Variables.java	219	358
-site	b/Variables.java	2182	2186	local	BINDING_VARIABLE	plan
-site	b/Variables.java	2187	2192	decl	FIELD	SIDES	b/Variables.java	248	262
-site	b/Variables.java	2227	2231	decl	FIELD	plan	b/Variables.java	2067	2080
-site	b/Variables.java	2335	2340	decl	CLASS	Purse	b/Variables.java	219	358
-site	b/Variables.java	2373	2378	decl	IMPLICIT_CONSTRUCTOR		b/Variables.java	2381	2642
-site	b/Variables.java	2447	2455	outside	ANNOTATION_TYPE	java.lang.Override
-site	b/Variables.java	2536	2540	decl	FIELD	plan	b/Variables.java	2407	2420
-site	b/Variables.java	2663	2668	local	LOCAL_VARIABLE	purse
-site	b/Variables.java	2669	2673	decl	METHOD	flip	b/Variables.java	297	352
-site	b/Variables.java	2745	2751	outside	CLASS	java.lang.Object
-site	b/Variables.java	2783	2789	decl	IMPLICIT_CONSTRUCTOR		b/Variables.java	2792	2985
-site	b/Variables.java	2871	2875	local	PARAMETER	plan
-site	b/Variables.java	3006	3010	local	LOCAL_VARIABLE	made
-site	b/Variables.java	3011	3019	outside	METHOD	java.lang.Object#hashCode
-site	b/Variables.java	3024	3028	local	PARAMETER	seed
+site	b/Variables.java	481	486	decl	CLASS	Purse	b/Variables.java	219	358
+site	b/Variables.java	510	514	local	PARAMETER	Coin
+site	b/Variables.java	515	519	decl	METHOD	flip	b/Variables.java	297	352
+site	b/Variables.java	563	569	outside	CLASS	java.lang.Object
+site	b/Variables.java	587	588	local	PARAMETER	o
+site	b/Variables.java	600	605	decl	CLASS	Purse	b/Variables.java	219	358
+site	b/Variables.java	633	637	local	BINDING_VARIABLE	Coin
+site	b/Variables.java	638	642	decl	METHOD	flip	b/Variables.java	297	352
+site	b/Variables.java	746	752	outside	CLASS	java.lang.Object
+site	b/Variables.java	772	773	local	PARAMETER	o
+site	b/Variables.java	785	790	decl	CLASS	Purse	b/Variables.java	219	358
+site	b/Variables.java	819	823	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Variables.java	824	828	decl	METHOD	flip	a/Coin.java	219	284
+site	b/Variables.java	973	978	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/Variables.java	979	986	decl	FIELD	DENSITY	a/Metal.java	37	73
+site	b/Variables.java	1047	1068	outside	CLASS	java.lang.IllegalStateException
+site	b/Variables.java	1130	1134	outside	INTERFACE	java.util.List
+site	b/Variables.java	1135	1140	decl	CLASS	Purse	b/Variables.java	219	358
+site	b/Variables.java	1186	1191	decl	CLASS	Purse	b/Variables.java	219	358
+site	b/Variables.java	1200	1206	local	PARAMETER	purses
+site	b/Variables.java	1222	1225	local	LOCAL_VARIABLE	sum
+site	b/Variables.java	1229	1234	local	LOCAL_VARIABLE	Metal
+site	b/Variables.java	1235	1242	decl	FIELD	DENSITY	b/Variables.java	271	287
+site	b/Variables.java	1292	1295	local	LOCAL_VARIABLE	sum
+site	b/Variables.java	1331	1339	outside	INTERFACE	java.util.function.Function
+site	b/Variables.java	1340	1345	decl	CLASS	Purse	b/Variables.java	219	358
+site	b/Variables.java	1347	1354	outside	CLASS	java.lang.Integer
+site	b/Variables.java	1368	1372	local	PARAMETER	Coin
+site	b/Variables.java	1373	1377	decl	METHOD	flip	b/Variables.java	297	352
+site	b/Variables.java	1437	1438	local	LOCAL_VARIABLE	f
+site	b/Variables.java	1439	1444	outside	METHOD	java.util.function.Function#apply
+site	b/Variables.java	1449	1454	decl	IMPLICIT_CONSTRUCTOR	Purse	b/Variables.java	219	358
+site	b/Variables.java	1460	1464	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Variables.java	1465	1469	decl	METHOD	flip	a/Coin.java	219	284
+site	b/Variables.java	1641	1645	local	PARAMETER	seed
+site	b/Variables.java	1686	1690	decl	CLASS	Coin	b/Variables.java	1565	1670
+site	b/Variables.java	1691	1695	decl	METHOD	flip	b/Variables.java	1590	1660
+site	b/Variables.java	1758	1763	decl	CLASS	Purse	b/Variables.java	219	358
+site	b/Variables.java	1783	1787	local	TYPE_PARAMETER	Suit
+site	b/Variables.java	1808	1809	package	a
+site	b/Variables.java	1810	1814	decl	ENUM	Suit	a/Suit.java	12	134
+site	b/Variables.java	1815	1820	decl	METHOD	first	a/Suit.java	59	132
+site	b/Variables.java	1823	1830	outside	METHOD	java.lang.Enum#ordinal
+site	b/Variables.java	2048	2054	outside	CLASS	java.lang.Object
+site	b/Variables.java	2076	2077	local	PARAMETER	o
+site	b/Variables.java	2089	2094	decl	CLASS	Purse	b/Variables.java	219	358
+site	b/Variables.java	2126	2130	local	BINDING_VARIABLE	plan
+site	b/Variables.java	2131	2136	decl	FIELD	SIDES	b/Variables.java	248	262
+site	b/Variables.java	2171	2175	decl	FIELD	plan	b/Variables.java	2011	2024
+site	b/Variables.java	2279	2284	decl	CLASS	Purse	b/Variables.java	219	358
+site	b/Variables.java	2317	2322	decl	IMPLICIT_CONSTRUCTOR		b/Variables.java	2325	2586
+site	b/Variables.java	2391	2399	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Variables.java	2480	2484	decl	FIELD	plan	b/Variables.java	2351	2364
+site	b/Variables.java	2607	2612	local	LOCAL_VARIABLE	purse
+site	b/Variables.java	2613	2617	decl	METHOD	flip	b/Variables.java	297	352
+site	b/Variables.java	2689	2695	outside	CLASS	java.lang.Object
+site	b/Variables.java	2727	2733	decl	IMPLICIT_CONSTRUCTOR		b/Variables.java	2736	2929
+site	b/Variables.java	2815	2819	local	PARAMETER	plan
+site	b/Variables.java	2950	2954	local	LOCAL_VARIABLE	made
+site	b/Variables.java	2955	2963	outside	METHOD	java.lang.Object#hashCode
+site	b/Variables.java	2968	2972	local	PARAMETER	seed
 file	b/Within.java	c13d8667ac79e70b
 site	b/Within.java	8	9	package	b
 site	b/Within.java	130	136	decl	CLASS	Within	b/Within.java	104	621
@@ -2121,7 +3150,7 @@ site	b/Within.java	1095	1099	outside	FIELD	b.Around.Middle.Inner.Least#this
 site	b/Within.java	1179	1185	outside	CLASS	java.lang.Object
 site	b/Within.java	1219	1225	decl	CLASS	Around	b/Within.java	723	1301
 site	b/Within.java	1226	1232	decl	FIELD	Middle	b/Within.java	742	763
-file	d/Beside.java	54e2d717bc265a81
+file	d/Beside.java	500ae93c7d8cbcd5
 site	d/Beside.java	8	9	package	d
 site	d/Beside.java	19	23	package	java
 site	d/Beside.java	24	28	package	java.util
@@ -2147,22 +3176,22 @@ site	d/Beside.java	711	714	local	LOCAL_VARIABLE	own
 site	d/Beside.java	733	737	decl	CLASS	Coin	d/Coin.java	12	72
 site	d/Beside.java	761	765	local	PARAMETER	Side
 site	d/Beside.java	766	771	decl	FIELD	worth	d/Coin.java	56	70
-site	d/Beside.java	924	929	decl	CLASS	Purse	d/Purse.java	81	221
-site	d/Beside.java	953	957	decl	CLASS	Coin	d/Purse.java	99	154
-site	d/Beside.java	1010	1014	decl	CLASS	Coin	d/Purse.java	99	154
-site	d/Beside.java	1015	1020	decl	FIELD	SIDES	d/Purse.java	127	148
-site	d/Beside.java	1145	1154	outside	CLASS	java.util.ArrayList
-site	d/Beside.java	1155	1159	decl	CLASS	Coin	d/Coin.java	12	72
-site	d/Beside.java	1183	1187	decl	CLASS	Side	d/Side.java	62	102
-site	d/Beside.java	1272	1276	decl	CLASS	Coin	d/Coin.java	12	72
-site	d/Beside.java	1277	1282	decl	FIELD	SIDES	d/Coin.java	29	50
-site	d/Beside.java	1384	1389	decl	CLASS	Shelf	d/Beside.java	1125	1324
-site	d/Beside.java	1413	1417	decl	CLASS	Side	d/Side.java	62	102
-site	d/Beside.java	1576	1580	local	TYPE_PARAMETER	Coin
-site	d/Beside.java	1638	1644	outside	CLASS	java.lang.Object
-site	d/Beside.java	1647	1651	local	TYPE_PARAMETER	Coin
-site	d/Beside.java	1704	1708	decl	CLASS	Side	d/Side.java	62	102
-site	d/Beside.java	1709	1714	decl	FIELD	depth	d/Side.java	79	100
+site	d/Beside.java	910	915	decl	CLASS	Purse	d/Purse.java	81	221
+site	d/Beside.java	939	943	decl	CLASS	Coin	d/Purse.java	99	154
+site	d/Beside.java	996	1000	decl	CLASS	Coin	d/Purse.java	99	154
+site	d/Beside.java	1001	1006	decl	FIELD	SIDES	d/Purse.java	127	148
+site	d/Beside.java	1131	1140	outside	CLASS	java.util.ArrayList
+site	d/Beside.java	1141	1145	decl	CLASS	Coin	d/Coin.java	12	72
+site	d/Beside.java	1169	1173	decl	CLASS	Side	d/Side.java	62	102
+site	d/Beside.java	1258	1262	decl	CLASS	Coin	d/Coin.java	12	72
+site	d/Beside.java	1263	1268	decl	FIELD	SIDES	d/Coin.java	29	50
+site	d/Beside.java	1370	1375	decl	CLASS	Shelf	d/Beside.java	1111	1310
+site	d/Beside.java	1399	1403	decl	CLASS	Side	d/Side.java	62	102
+site	d/Beside.java	1562	1566	local	TYPE_PARAMETER	Coin
+site	d/Beside.java	1624	1630	outside	CLASS	java.lang.Object
+site	d/Beside.java	1633	1637	local	TYPE_PARAMETER	Coin
+site	d/Beside.java	1690	1694	decl	CLASS	Side	d/Side.java	62	102
+site	d/Beside.java	1695	1700	decl	FIELD	depth	d/Side.java	79	100
 file	d/Coin.java	9df5c1aeccd6f1c4
 site	d/Coin.java	8	9	package	d
 site	d/Coin.java	157	161	decl	CLASS	Coin	d/Coin.java	12	72
@@ -2214,6 +3243,4 @@ run	b/Creations.java	1523	1528	b/Creations.java	266	284
 run	b/Initializers.java	2057	2062	b/Initializers.java	2306	2420
 run	b/OutOfScope.java	10888	10893	b/OutOfScope.java	9908	9929
 run	b/OutOfScope.java	11676	11681	b/OutOfScope.java	9908	9929
-run	b/OutOfScope.java	11914	11917	b/OutOfScope.java	12012	12038
-run	b/OutOfScope.java	11938	11941	b/OutOfScope.java	12012	12038
 run	b/OutOfScope.java	12235	12239	b/OutOfScope.java	9908	9929

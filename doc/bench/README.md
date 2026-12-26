@@ -1136,6 +1136,10 @@ pinned by itself (`imports_proved`), since most other proofs rest on an import's
 | used declarations' uses proved | 54.3 % | 57.1 % |
 | common methods' uses proved | 25.4 % | 10.8 % |
 | wrong proofs; `complete` lists without a use | 0; 0 | 0; 0 |
+| PREC-05, a member behind a local variable or a parameter: definitions proved; `complete` | 59.1 %; 39.2 % | 68.8 %; 0 |
+| used declarations' uses proved; in the list sent | 56.9 %; 85.5 % | 62.8 %; 84.5 % |
+| common methods' uses proved; in the list sent | 29.8 %; 50.6 % | 21.1 %; 51.5 % |
+| wrong proofs; `complete` lists without a use | 0; 0 | 0; 0 |
 
 On lombok PREC-11 as a whole: definitions proved 45.8 to 53.6 %, `complete` 28.4 to 33.3 %; used declarations' uses proved 44.2 to 51.7 %; common methods' 13.1 % as before; likely answers of another place 1
 of 26,459; 0 wrong. No proof is new among those that only the reading with Lombok judges (72), nor at uses that javac cannot bind (95).
@@ -1169,6 +1173,21 @@ kept. So the cold cost was taken by itself: 1,000 other random places of small, 
 | the 1,000 definitions together | 796 ms | 871 ms | 749 ms |
 
 After them the process holds 59.5 MiB with 64 trees and 47.0 with 16; at most 1 MiB of text is kept in trees as before, about 14 MiB of them.
+
+**PREC-05's first step, members behind a local variable or a parameter** (2026-12-26, the same machine). On lombok: definitions proved 58.1 to 60.2 %, `complete` 36.0 to 37.4 %; used declarations' uses
+proved 56.1 to 58.2 %; common methods' 13.2 to 14.4 %; 0 wrong. 29 proofs are new at uses that javac cannot bind; all were read and are right.
+`just bench jfl-instructions small`: `references` 1,605 to 1,619 M (+0.9 %), the other seven within 0.2 %.
+The 1,000 other places, each asked once, the medians of seven alternated runs under load 6 to 8, taken without PREC-06, which parses no other file:
+
+| | before | with the step |
+|:--|--:|--:|
+| places that parse their file; that are proved | 368; 320 | 395; 337 |
+| `definition`, p50 / p95 | 0.23 / 3.76 ms | 0.25 / 4.04 ms |
+| `hover`, p50 / p95 | 0.21 / 3.80 ms | 0.24 / 4.18 ms |
+| the 1,000 definitions together | 787 ms | 839 ms (+6.6 %) |
+| the 1,000 hovers together | 776 ms | 851 ms (+9.7 %) |
+
+It is the parses: a place behind a value named none before, and was answered without one.
 
 On large, after both and with variables looked at: definitions proved 18.5 %, `complete` 13.5 %; uses proved 15.5 %, in the list sent 53.4 %; common
 methods' uses proved 0.5 %; likely answers of another place 0.17 %, and 30 at variables; no wrong proof and no `complete` list without a use.

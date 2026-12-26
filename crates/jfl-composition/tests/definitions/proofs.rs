@@ -1,5 +1,5 @@
 //! What the resolver proves of the constructs of lane PREC, and what it refuses, each case against
-//! javac (PREC-03, PREC-04).
+//! javac (PREC-03, PREC-04, PREC-05).
 //!
 //! The project `tests/fixtures/javac/proofs` compiles, and its lines say what must become of the names
 //! on them: `// proves: NAME` has the last `NAME` of the line answered `exact`, `// refuses: NAME (why)`
@@ -8,8 +8,10 @@
 
 use jfl_application::QueryCache;
 
+use super::generated::refs;
 use super::given::{World, assert_fresh, differential, fixtures, recording};
 use super::lent::view;
+use super::lombok_config::{Use, on_line};
 use super::references::{assert_clean, differential as references_differential};
 use jfl_testkit::golden;
 
@@ -454,6 +456,139 @@ const VIEWS: &[(&str, &str, [&str; 3], bool)] = &[
         ["m/a/U.java", "return F;", "F"],
         false,
     ),
+    (
+        "a member behind a parameter",
+        "=== m/a/T.java\npackage a;\npublic class T { public int f() { return 1; } public int x; }\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U { int u(T t) { return t.f(); } }\n",
+        ["n/U.java", "return t.f();", "f"],
+        true,
+    ),
+    (
+        "a member behind a local variable",
+        "=== m/a/T.java\npackage a;\npublic class T { public int f() { return 1; } public int x; }\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U { int u() { T t = new T(); return t.f(); } }\n",
+        ["n/U.java", "return t.f();", "f"],
+        true,
+    ),
+    (
+        "a member behind a parameter of a type declared twice",
+        "=== m/a/T.java\npackage a;\npublic class T { public int f() { return 1; } public int x; }\n\
+         === k/a/T.java\npackage a;\npublic class T { public int f() { return 1; } public int x; }\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U { int u(T t) { return t.f(); } }\n",
+        ["n/U.java", "return t.f();", "f"],
+        false,
+    ),
+    (
+        "a member behind a parameter of a type that the view lacks",
+        "=== n/U.java\npackage n;\nimport a.T;\nclass U { int u(T t) { return t.f(); } }\n",
+        ["n/U.java", "return t.f();", "f"],
+        false,
+    ),
+    (
+        "a method behind a parameter of a type below one that the view lacks",
+        "=== m/a/T.java\npackage a;\npublic class T extends g.G { public int f() { return 1; } public int x; }\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U { int u(T t) { return t.f(); } }\n",
+        ["n/U.java", "return t.f();", "f"],
+        false,
+    ),
+    (
+        "a field behind a parameter of a type below one that the view lacks",
+        "=== m/a/T.java\npackage a;\npublic class T extends g.G { public int f() { return 1; } public int x; }\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U { int u(T t) { return t.x; } }\n",
+        ["n/U.java", "return t.x;", "x"],
+        true,
+    ),
+    (
+        "a member behind a parameter of a member type that is inherited",
+        "=== m/a/A.java\npackage a;\npublic class A { public static class In { public int f() { return 1; } } }\n\
+         === m/a/T.java\npackage a;\npublic class T extends A {}\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U { int u(T.In t) { return t.f(); } }\n",
+        ["n/U.java", "return t.f();", "f"],
+        true,
+    ),
+    (
+        "the same where a parent that the view lacks may have a member type of the name",
+        "=== m/a/A.java\npackage a;\npublic class A { public static class In { public int f() { return 1; } } }\n\
+         === m/a/T.java\npackage a;\npublic class T extends A implements g.H {}\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U { int u(T.In t) { return t.f(); } }\n",
+        ["n/U.java", "return t.f();", "f"],
+        false,
+    ),
+    (
+        "a member behind a parameter, in a class that may inherit another type of its name",
+        "=== m/a/T.java\npackage a;\npublic class T { public int f() { return 1; } public int x; }\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U extends g.G { int u(T t) { return t.f(); } }\n",
+        ["n/U.java", "return t.f();", "f"],
+        false,
+    ),
+    (
+        "a method behind a parameter of a type to which Lombok may add any",
+        "=== m/a/T.java\npackage a;\n@lombok.Data\npublic class T { public int f() { return 1; } public int x; }\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U { int u(T t) { return t.f(); } }\n",
+        ["n/U.java", "return t.f();", "f"],
+        false,
+    ),
+    (
+        "a method behind a parameter of a type to which Lombok adds a logger",
+        "=== m/a/T.java\npackage a;\n@lombok.extern.slf4j.Slf4j\npublic class T { public int f() { return 1; } public int x; }\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U { int u(T t) { return t.f(); } }\n",
+        ["n/U.java", "return t.f();", "f"],
+        true,
+    ),
+    (
+        "a call behind a parameter, where Lombok sends calls to another class",
+        "=== m/a/T.java\npackage a;\npublic class T { public int f() { return 1; } public int x; }\n\
+         === n/U.java\npackage n;\nimport a.T;\nimport lombok.experimental.ExtensionMethod;\n@ExtensionMethod(E.class)\nclass U { int u(T t) { return t.f(); } }\n",
+        ["n/U.java", "return t.f();", "f"],
+        false,
+    ),
+    (
+        "a call behind a parameter in a class inside one where Lombok sends calls to another class",
+        "=== m/a/T.java\npackage a;\npublic class T { public int f() { return 1; } public int x; }\n\
+         === n/U.java\npackage n;\nimport a.T;\nimport lombok.experimental.ExtensionMethod;\n@ExtensionMethod(E.class)\nclass U { static class In { int u(T t) { return t.f(); } } }\n",
+        ["n/U.java", "return t.f();", "f"],
+        false,
+    ),
+    (
+        "a call behind Lombok's `val`, a type of the name beside it",
+        "=== m/a/T.java\npackage a;\npublic class T { public int f() { return 1; } public int x; }\n\
+         === n/val.java\npackage n;\nclass val { int f() { return 2; } }\n\
+         === n/U.java\npackage n;\nimport a.T;\nimport lombok.*;\nclass U { int u() { val t = new T(); return t.f(); } }\n",
+        ["n/U.java", "return t.f();", "f"],
+        false,
+    ),
+    (
+        "a member behind a parameter whose type a Kotlin file beside it declares too",
+        "=== m/a/T.java\npackage a;\npublic class T { public int f() { return 1; } public int x; }\n\
+         === m/a/K.kt\npackage a\nclass T\n\
+         === m/a/U.java\npackage a;\nclass U { int u(T t) { return t.f(); } }\n",
+        ["m/a/U.java", "return t.f();", "f"],
+        false,
+    ),
+    (
+        "a member behind a parameter whose type a Groovy source may declare too",
+        "=== m/src/main/java/p/T.java\npackage p;\npublic class T { public int f() { return 1; } }\n\
+         === k/src/main/groovy/p/Any.groovy\npackage p\n\nclass T {}\n\
+         === k/src/main/java/q/U.java\npackage q;\nimport p.T;\nclass U { int u(T t) { return t.f(); } }\n",
+        ["k/src/main/java/q/U.java", "return t.f();", "f"],
+        false,
+    ),
+    (
+        "the same where the Groovy source is in `buildSrc`, which only the build's scripts see",
+        "=== m/src/main/java/p/T.java\npackage p;\npublic class T { public int f() { return 1; } }\n\
+         === buildSrc/src/main/groovy/p/Any.groovy\npackage p\n\nclass T {}\n\
+         === k/src/main/java/q/U.java\npackage q;\nimport p.T;\nclass U { int u(T t) { return t.f(); } }\n",
+        ["k/src/main/java/q/U.java", "return t.f();", "f"],
+        true,
+    ),
+    (
+        "a member behind a parameter, a Kotlin file beside it declaring another type",
+        "=== m/a/T.java\npackage a;\npublic class T { public int f() { return 1; } public int x; }\n\
+         === m/a/K.kt\npackage a\nclass K\n\
+         === m/a/U.java\npackage a;\nclass U { int u(T t) { return t.f(); } }\n",
+        ["m/a/U.java", "return t.f();", "f"],
+        true,
+    ),
 ];
 
 #[test]
@@ -466,4 +601,37 @@ fn should_prove_only_what_one_declaration_of_the_view_can_be_when_no_compilation
         // then
         assert_eq!(proved, proves, "{shows}");
     }
+}
+
+/// A method, a type that inherits it, one that overrides it, and one that has only its name: each used behind a
+/// parameter in a file of its own, on its fourth line, where nothing else asks for a parse.
+const BEHIND: &str = "=== a/T.java\npackage a;\npublic class T { public int f() { return 1; } }\n\
+    === a/Heir.java\npackage a;\npublic class Heir extends T {}\n\
+    === a/Over.java\npackage a;\npublic class Over extends T { @Override public int f() { return 2; } }\n\
+    === a/Other.java\npackage a;\npublic class Other { public int f() { return 3; } }\n\
+    === n/ByT.java\npackage n;\nimport a.T;\nclass ByT {\nint u(T t) { return t.f(); }\n}\n\
+    === n/ByHeir.java\npackage n;\nimport a.Heir;\nclass ByHeir {\nint u(Heir t) { return t.f(); }\n}\n\
+    === n/ByOver.java\npackage n;\nimport a.Over;\nclass ByOver {\nint u(Over t) { return t.f(); }\n}\n\
+    === n/ByOther.java\npackage n;\nimport a.Other;\nclass ByOther {\nint u(Other t) { return t.f(); }\n}\n";
+
+#[test]
+fn should_prove_each_use_of_the_target_behind_a_value_when_its_references_are_asked() {
+    // given
+    let mut world = view(BEHIND);
+    // when
+    let answers = ["a/T.java", "a/Over.java", "a/Other.java"].map(|of| refs(&mut world, of, "f()"));
+    // then: no use is left out, whether another's is said to be so or not
+    let uses = ["ByT", "ByHeir", "ByOver", "ByOther"].map(|user| {
+        let file = format!("n/{user}.java");
+        answers.each_ref().map(|answer| on_line(answer, &file, 3))
+    });
+    let exact = uses.map(|each| each.map(|found| found == Use::Exact));
+    let want = [
+        [true, false, false],
+        [true, false, false],
+        [false, true, false],
+        [false, false, true],
+    ];
+    assert_eq!(exact, want, "{uses:?}");
+    assert!(!uses.concat().contains(&Use::Missing), "{uses:?}");
 }

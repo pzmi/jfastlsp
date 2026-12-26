@@ -453,7 +453,7 @@ fn proofs(
     let mut out = Vec::new();
     for (file, text, site) in sites(snapshot)? {
         let lookup = Lookup::new(snapshot, None);
-        if resolver.provable(&lookup, file, &[site], &text) != [true] {
+        if resolver.provable(&lookup, file, &[site], &text, None) != [true] {
             continue;
         }
         for syntax in canned(resolver.language(), snapshot, file, &site) {
@@ -1148,11 +1148,12 @@ mod tests {
             file: u32,
             sites: &[ReferenceSite],
             text: &str,
+            target: Option<Hit>,
         ) -> Vec<bool> {
             if matches!(self, Self::ProvesAcrossNames) {
                 return vec![true; sites.len()];
             }
-            FAKE.provable(lookup, file, sites, text)
+            FAKE.provable(lookup, file, sites, text, target)
         }
 
         fn resolve_site(

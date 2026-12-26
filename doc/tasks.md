@@ -195,6 +195,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | PREC-12 | The class beside its constructor where another may have been added | PREC-10 | standard | XS |  | PREC-11 |
 | PREC-11 | Prove the type before a dot, `this.x` beside a variable `x`, and through an interface reached twice | PREC-04 | deep | M |  | PREC-10 |
 | PREC-05 | Prove members behind a receiver whose type is written | PREC-04, PREC-11 | deep | M |  | IDX-37 |
+| PREC-13 | A value's type is known and its member is not: the type's own are likely | PREC-05, PREC-01 | deep | S |  | IDX-37 |
 | PREC-06 | Prove inside lambdas, `switch` and initializers | PREC-05 | deep | S |  | the memory lane |
 | PREC-07 | Uses proved to be another declaration's come last | PREC-03 | deep | S |  | the memory lane |
 | PREC-08 | Implementations that extend another type of the name come last; the lane's last measurement | PREC-04, PREC-07 | deep | S |  | the memory lane |
@@ -7136,7 +7137,7 @@ Measured at e0a58e7 on 2026-12-23, in the sandbox under load, on uses that javac
 | the same, 100 methods whose name is used 200 times or more | 12 % | 5 % | 0.1 % |
 | of their first lists, uses of another class of the view | 45 % | 55 % | 33 % |
 
-**The order from 2026-12-25** (the orchestrator, by the measurement below): PREC-10 and PREC-11, then PREC-05, PREC-06, PROJ-06's second step, PROJ-03, PROJ-04
+**The order from 2026-12-25** (the orchestrator, by the measurement below): PREC-10 and PREC-11, then PREC-05, PREC-13, PREC-06, PROJ-06's second step, PROJ-03, PROJ-04
 and PROJ-07, then **a new measurement** before anything else is chosen among libraries' supertypes (PROJ-08), overloads told apart by their arguments' types and
 receivers that are calls. The last two have no card. PREC-07 and PREC-08 order what is not proved and are not in it.
 
@@ -7323,11 +7324,29 @@ step no longer does.
 - **Depends on:** PREC-04, PREC-11. **Model:** deep. **Size:** M. **Parallel with:** IDX-37.
 - **Cites:** plan §2.1, §5.6; ver §7; ADR 0014, ADR 0044. JLS 4.4, 6.3, 6.4, 8.2, 8.4.8, 14.4, 14.30.
 - **Scope:** receivers that are a local, a parameter or a field with its type written, `var` with `new T(...)`, and
-  `new T(...)` or a cast itself. `JavaSiteSyntax` gains the receiver and the declaration that binds it. A field of another
-  file has its type in that file's tree, read through the trees' cache.
+  `new T(...)` or a cast itself. `JavaSiteSyntax` gains the receiver and the declaration that binds it: the one whose scope holds the
+  use, found in the tree that the query parses anyway. A field's type is in its declaration's `signature`, for every file, and is resolved
+  where the field is declared. **The summary keeps no type of a local or a parameter**: that would spare no parse, and take 17 to 27 MiB on large.
+- **In three landings:** locals and parameters; fields; `new`, a cast and `var` with `new`.
+- **`provable` is told the target** (the orchestrator, 2026-12-25): a file is parsed for a use behind a value only where the written type may have it. Asked by the member's
+  name alone, a query for references reads up to 2.7 times the text on medium. It reads the type beside the value's name in the file, or what follows `= new` for a `var`.
+  **What is lost, in a file parsed for nothing else:** a proof that a use is another's (PREC-07 weighs it), and a proof of a use of the target behind a field that this file does not
+  declare, inherited or imported statically (at most 0.2 % of the bound uses on medium). Such a use stays `possible`: `exact` is lost and never `complete`'s truth.
 - **Refused:** a lambda's untyped parameter, a pattern variable, `var` with any other initializer; an array; a type parameter
-  (its bound is not the type of a member); a type whose hierarchy leaves the view, even where a member of the name is found in it.
-- Where the receiver's type is known but the member is not proved, its candidates are likely (PREC-01), in place of the name's.
+  (its bound is not the type of a member), also one of the file that declares the field; an enum constant, for which no type is written; a type whose hierarchy leaves the view, even where a method of the name is found in it. A field that
+  the type itself declares hides any above (JLS 8.3) and is proved.
+- **Each a wrong `exact` if it is missed** (the review of the plan, each run with javac 21):
+  - `@Getter(lazy = true)` makes the field an `AtomicReference`, so `x.get()` is that one's. A field is refused whose signature has both words, `Getter` and `lazy`, or a `\` before
+    the type: Java reads `@G\u0065tter(l\u0061zy = true)` as the same. It is the one feature of Lombok 1.18.38 that changes the type of a written field or parameter (its handlers' code
+    sets a variable's type there and for `val` and `var` alone, and no key of a `lombok.config` does); `val` is refused by name.
+  - `new T(…) { … }.m()` may be the body's own `m`, as a direct receiver and behind a `var`. A cast of one, `((T) new T(…) { … }).m()`, is `T`'s.
+  - `((A & B) o).m()` and `catch (A | B e)`: the grammar has a `type` field for each bound, so they are counted; the first alone looks like a plain type.
+  - `for (var x : new T())` has a `value` as a declarator and a resource have, and `x` is not a `T`: `var` of a declarator or a resource only.
+  - `outer.new T()` names a member of what is before `new`; behind `.` and as a `var`'s initializer it is refused.
+  - A field's name comes off its signature before the type is read: `Box<T> es` read whole is `Boxes`.
+- **What a type does not inherit is passed by, for a method:** a private one, and a package's own seen from another package (JLS 8.2, 8.4.8). A field that is not
+  inherited ends the lookup all the same: javac reports it and goes no further.
+- Where the receiver's type is known but the member is not proved, its candidates are PREC-13's.
 - **Left by PREC-03:** a comment or type arguments close before a qualified name (`/* … */ this.cache`, `Type.<T>of()`) make the text scanner (`scan::before`) miss its
   receiver, so 7 names of 43,919 on small that could be proved stay `possible`, 142 of 264,527 on medium.
 - **What Lombok does to a call that this card would prove** (found for PROJ-06, run with 1.18.38): in a type with `@ExtensionMethod`, the types nested in it included, a call `t.say()` goes to the extension's static method **even where the type of `t`
@@ -7335,12 +7354,40 @@ step no longer does.
 - **`lombok.fieldDefaults.defaultFinal = true`** makes a field with a constant initializer a constant, in files that never name Lombok too, and `f(b ? x : 'a')` then takes `f(char)` where it took `f(int)`. It matters once an overload is chosen by the types of the
   arguments: that proof has to ask `jfl_application::lombok_config` for this key first (IDX-68).
 - **`f(T::new)` with one overload for a `Supplier` and one for a `Function`** binds without Lombok and is ambiguous with a constructor that Lombok adds to `T`. A proof by the type of an argument has to ask whether `T` may have more constructors (PROJ-06).
+- **The first landing, locals and parameters** (2026-12-26):
+  - The variable is the one whose scope holds the use, found walking out in the tree; the type is the one written for it. `types_of` reads the text once for each value's name, and pays for it from the lookup's budget
+    (`resolve::tests::should_stop_reading_the_text_when_many_values_have_a_member_of_one_name`).
+  - Cases against javac: `tests/fixtures/javac/proofs/b/Receivers.java`, `ReceiverMembers.java`, `Varargs.java`; `ReceiverFields.java` and `ReceiverMade.java` hold what the next two landings are to prove, refused for now.
+  - Random programs (`proof_receivers.rs`): of 868 members behind a dot 405 are proved, 1 without the rule. `just proof-programs fuzz` over 1,138 others: no wrong proof.
+  - In the places of PREC-06 (`ReceiverPlaces.java`): proved behind a local of a lambda, a `switch`'s group or rule, or an initializer, in a group after its own too, and behind a lambda's parameter whose type is written. Refused behind one without a type,
+    a pattern's variable, in a rule read past its arrow, and where a type of the initializer or the callable has the type's name.
+  - Thirty-three planted faults: thirty caught, and three that change no answer, since a second check refuses the same places.
+  - Definitions proved: small 56.5 to 59.1 %, medium 63.2 to 68.8 %, lombok 58.1 to 60.2 %; no wrong proof and no wrong `complete`. The 29 new proofs on lombok that javac cannot judge were read, and all are right: each value's type
+    is written, is the view's only one of its name and has no parent, and one method of the name takes that number of arguments. `just bench-complete small` finds no place missed.
+  - Instructions on small: `references` +0.9 %, the others within 0.2 %. Places asked for the first time: +6.6 % for `definition` and +9.7 % for `hover`, for 27 more files parsed in 1,000 (`doc/bench/README.md`).
+  - The differential of references counts the `run` lines of a recording that it holds against an answer: one whose place or constructor is not found fails.
+  - Goldens of LSP that change by what is proved: the call on a local in both `position-encoding` transcripts, and two of `Shape#area`'s calls in `references-mode-exact`. Beside each stays a case that is not proved
+    (`worktree/src/demo/Chain.java`, `m.area()` in `shape/Use.java`), and an empty list.
 - **Accept:**
   - [ ] the differential by kind of receiver, with each refusal, a shadowed field and two locals of one name in sibling blocks among them
   - [ ] no wrong `exact` under `just precision` on the three tiers; the shares before and after
-  - [ ] the cost of the field's file measured on medium; if it breaks a row, the span of a field's type goes to the memory lane's next format, not into this card
+  - [ ] a use of the target that is proved by definition is proved among its references too where this file writes the value's type, and is `possible` there behind an inherited field (test)
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** more `exact`; definitions behind a receiver.
+
+#### PREC-13: A value's type is known and its member is not: the type's own are likely
+- **Depends on:** PREC-05, PREC-01. **Model:** deep. **Size:** S. **Parallel with:** IDX-37.
+- **Cites:** plan §2.2, §2.5; ver §7; ADR 0014, ADR 0045.
+- **Why:** behind a value whose type is proved, a definition names no place at all today when the member is not: Lombok or a parent outside the view may add
+  one, or two overloads take the arguments' number.
+- **Scope:** the members of that type by the name, those that take the number of arguments first, are `possible` in place of every member of the view by the name, and likely
+  over LSP by PREC-01's rule. The resolver's `prove` answers "proved" or "of this type, not proved". Nothing becomes `exact`, and `complete` stays as it is.
+- **Reuse considered:** `Outcome::Overloads` and `Unproved`, the likely definition of PREC-01; nothing new.
+- **Accept:**
+  - [ ] golden first: `other.tip(1)` of `fixtures/lsp/definition-likely.jsonl`, `[]` today, and hover's words
+  - [ ] wrong ones among the likely at most 4 % on small, medium and lombok, as PREC-01 has it; the shares answered before and after
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** LSP capabilities (definition); hover's status line; `jfl/definition`'s candidates behind a value.
 
 #### PREC-06: Prove inside lambdas, `switch` and initializers
 - **Depends on:** PREC-05. **Model:** deep. **Size:** S. **Parallel with:** any of the memory lane.

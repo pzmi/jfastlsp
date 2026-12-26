@@ -17,10 +17,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use jfl_application::QueryCache;
-use jfl_domain::Evidence;
+use jfl_domain::{Evidence, RefShape};
 
 use super::given::{ROOT, World, fixtures, fnv1a64};
-use super::proof_generator::{LATTICES, LOCALS, Program, program};
+use super::proof_generator::{LATTICES, LOCALS, Program, RECEIVERS, program};
 
 /// A declaration: its file and its line, from 1.
 type Place = (String, u32);
@@ -88,6 +88,10 @@ struct Tally {
     /// Those whose proof rests on the standard source layout.
     by_layout: usize,
     wrong: Vec<String>,
+    /// Names behind a dot outside the imports that javac binds in the view: members behind a value, `this` or a type.
+    members: usize,
+    /// Those of them that are proved.
+    members_proved: usize,
 }
 
 fn count(n: &mut usize, counts: bool) {
@@ -268,11 +272,19 @@ fn ask(truths: &BTreeMap<u64, Truth>, lay: Lay) -> Tally {
                     &mut tally.bound,
                     bound.is_some_and(|(p, _)| !p.starts_with("lib/")),
                 );
+                let member = bound.is_some_and(|(p, _)| !p.starts_with("lib/"))
+                    && matches!(
+                        site.shape,
+                        RefShape::QualifiedName | RefShape::QualifiedCall
+                    )
+                    && !in_import(world.text(&path), at);
+                count(&mut tally.members, member);
                 let answer = world.def(&path, at, &cache);
                 let Some(proved) = answer.exact().first() else {
                     continue;
                 };
                 count(&mut tally.proved, true);
+                count(&mut tally.members_proved, member);
                 let by_layout = answer.evidence(proved) == Evidence::StandardLayout;
                 count(&mut tally.by_layout, by_layout);
                 let before = usize::try_from(at).unwrap();
@@ -303,14 +315,22 @@ fn ask(truths: &BTreeMap<u64, Truth>, lay: Lay) -> Tally {
     tally
 }
 
-/// The recorded programs: those that share names, the lattices of interfaces, and those of variables with the fields'
-/// names.
-fn recorded() -> [BTreeMap<u64, Truth>; 3] {
+/// Whether the line of the byte `at` is an import.
+fn in_import(text: &str, at: u32) -> bool {
+    let before = text.get(..usize::try_from(at).unwrap()).unwrap();
+    let line = before.rsplit('\n').next().unwrap();
+    line.trim_start().starts_with("import ")
+}
+
+/// The recorded programs: those that share names, the lattices of interfaces, the members behind values, and those of
+/// variables with the fields' names.
+fn recorded() -> [BTreeMap<u64, Truth>; 4] {
     let recording = std::fs::read_to_string(fixtures().join("programs.tsv")).unwrap();
     let mut shared = truths(&recording);
     let mut lattices = shared.split_off(&LATTICES);
-    let locals = lattices.split_off(&LOCALS);
-    [shared, lattices, locals]
+    let mut receivers = lattices.split_off(&RECEIVERS);
+    let locals = receivers.split_off(&LOCALS);
+    [shared, lattices, receivers, locals]
 }
 
 #[test]
@@ -342,12 +362,33 @@ fn should_prove_what_javac_binds_when_a_random_program_is_laid_out_as_main_and_t
 #[test]
 fn should_prove_what_javac_binds_when_random_interfaces_are_reached_by_several_paths() {
     // given
-    let [_, lattices, _] = recorded();
+    let [_, lattices, ..] = recorded();
     // when
     let tally = ask(&lattices, as_written);
     // then: more than the 1,245 that are proved without the rule for an interface reached twice
     assert_eq!(tally.wrong, Vec::<String>::new());
     assert!(tally.programs > 100 && tally.proved > 1370, "{tally:?}");
+}
+
+#[test]
+fn should_prove_what_javac_binds_when_a_random_member_is_behind_a_value() {
+    // given
+    let [_, _, receivers, _] = recorded();
+    // when
+    let written = ask(&receivers, as_written);
+    let laid_out = ask(&receivers, laid_out);
+    // then: of 868 members 405 are proved, and 351 of them in the layout; without the rule for a variable, 1
+    assert_eq!(written.wrong, Vec::<String>::new());
+    assert_eq!(laid_out.wrong, Vec::<String>::new());
+    assert!(
+        written.programs > 100 && written.members_proved > 390,
+        "{written:?}"
+    );
+    // By the layout 40 names are proved, 25 of them behind no variable.
+    assert!(
+        laid_out.members_proved > 335 && laid_out.by_layout > 35,
+        "{laid_out:?}"
+    );
 }
 
 /// What `just proof-programs` runs: compiled only for it, so nothing in the environment changes what the

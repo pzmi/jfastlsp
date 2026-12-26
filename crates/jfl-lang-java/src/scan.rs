@@ -126,6 +126,70 @@ pub(crate) fn before(text: &str, start: usize) -> Before {
     }
 }
 
+/// The last names of the types that `text` writes right before a variable `name` anywhere in it: `Inner` of
+/// `final Outer.Inner<T> name =`, and that of `Inner first, name;`. A filter's reading: a comment, a string or a keyword
+/// there is taken for what it looks like, or missed.
+///
+/// Pinned by: `scan::tests::should_read_the_type_before_a_variable_when_it_is_declared_anywhere`.
+pub(crate) fn types_of<'t>(text: &'t str, name: &str) -> Vec<&'t str> {
+    let bytes = text.as_bytes();
+    let mut types: Vec<&str> = Vec::new();
+    for (at, _) in text.match_indices(name) {
+        let touches =
+            |at: Option<usize>| at.and_then(|at| byte(bytes, at)).is_some_and(is_ident_byte);
+        if touches(at.checked_sub(1)) || touches(at.checked_add(name.len())) {
+            continue;
+        }
+        let before = skip_space_back(bytes, at);
+        let Some(last) = before.checked_sub(1) else {
+            continue;
+        };
+        let end = match byte(bytes, last) {
+            Some(b',') => first_type_end(text, last),
+            Some(b'>') => group_back(bytes, before, b'<', b'>'),
+            _ => Some(before),
+        };
+        let end = end.map(|end| skip_space_back(bytes, end));
+        let found = end.and_then(|end| text.get(ident_back(bytes, end)?..end));
+        if let Some(found) = found
+            && !types.contains(&found)
+        {
+            types.push(found);
+        }
+    }
+    types
+}
+
+/// How far back the first declarator of a declaration is looked for.
+const DECLARATION: usize = 512;
+
+/// The end of the type's name in the declaration that has a comma at `comma`: of `T` in `final T a = f(1, 2), b`.
+fn first_type_end(text: &str, comma: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut start = comma;
+    let mut depth = 0_usize;
+    while let Some(before) = start.checked_sub(1)
+        && comma.saturating_sub(start) < DECLARATION
+    {
+        match byte(bytes, before)? {
+            b')' => depth = depth.saturating_add(1),
+            b'(' if depth > 0 => depth = depth.saturating_sub(1),
+            b'(' | b';' | b'{' | b'}' => break,
+            _ => {}
+        }
+        start = before;
+    }
+    let mut at = start.checked_add(past_modifiers(text.get(start..comma)?)?)?;
+    loop {
+        let end = ident_end(bytes, at);
+        let next = skip_space(bytes, end);
+        if byte(bytes, next) != Some(b'.') {
+            return Some(end);
+        }
+        at = skip_space(bytes, next.checked_add(1)?);
+    }
+}
+
 /// Whether `::` follows the name ending at `end` (`Type::new`, `Type::method`).
 pub(crate) fn followed_by_method_ref(text: &str, end: usize) -> bool {
     let bytes = text.as_bytes();
@@ -1590,6 +1654,29 @@ mod tests {
         // then
         assert_eq!(words, "Charges {@code amount} once.\n\nTwice is wrong.");
         assert_eq!(javadoc_words("/** One line. */"), "One line.");
+    }
+
+    #[test]
+    fn should_read_the_type_before_a_variable_when_it_is_declared_anywhere() {
+        // given
+        let cases: [(&str, &[&str]); 9] = [
+            ("void m(final A x, B y) {}", &["A"]),
+            ("a.b.C<D, E<F>> x = 1; G\n  x;", &["C", "G"]),
+            ("; A y = f(1, 2), x = y;", &["A"]),
+            ("} @N(\")\") final a.B<C> y, z = null, x;", &["B"]),
+            // nothing that a type's name can be: no name, or a word that no type has
+            ("x.f(); (x); !x; f(a, x); y = x;", &["a"]),
+            ("return x; A xx; A yx;", &["return"]),
+            ("A[] x; int x;", &["int"]),
+            (", x", &[]),
+            ("x", &[]),
+        ];
+        for (text, want) in cases {
+            // when
+            let found = types_of(text, "x");
+            // then
+            assert_eq!(found, want, "{text}");
+        }
     }
 
     #[test]

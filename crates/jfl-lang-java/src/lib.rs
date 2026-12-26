@@ -79,27 +79,40 @@ enum Question<'a> {
         /// The innermost type whose body the site is in.
         within: Option<DeclId>,
     },
+    /// [`Resolver::may_have`] of a type that the file writes before the variable `value`.
+    Behind {
+        value: &'a str,
+        name: &'a str,
+        member: Member,
+        arity: Option<u8>,
+    },
 }
+
+/// The text that is read for a value's type at the price of one lookup, in bytes.
+const TEXT_A_STEP: usize = 16 * 1024;
 
 /// Whether each of `sites` has a shape the syntax-tree resolver's allowlist can prove, and the tables something it
 /// may be proved to be: a bare name or call, or one behind `this`, of a member that a type of the file has or an
 /// import names; one before a dot that may be a type's instead; a type, an annotation or an instance creation of a name that may be a type's; a qualified name or call
-/// whose receiver is such a name; a type that an import names. A filter before the parse, never evidence: when the
+/// whose receiver is such a name, or a variable of a type that has the member, which is `target` where one is asked for; a type that an import names. A filter before the parse, never evidence: when the
 /// text scanner misreads a receiver (a comment between `this` and the dot) the site is only left unproved.
 ///
 /// Each question is asked of the tables once, and each site is one lookup more, so a file costs one budget at most and
 /// reads the deadline on the way.
 ///
-/// Pinned by: `resolve::tests::should_ask_once_for_all_sites_when_they_ask_the_same_of_a_file`, and
+/// Pinned by: `resolve::tests::should_ask_once_for_all_sites_when_they_ask_the_same_of_a_file`,
+/// `resolve::tests::should_stop_reading_the_text_when_many_values_have_a_member_of_one_name`, and
 /// `jfl-composition`'s `tests/definitions/main.rs` (the floors of proved sites).
 fn provable(
     resolver: &Resolver<'_, '_>,
     file: u32,
     sites: &[ReferenceSite],
     text: &str,
+    target: Option<Hit>,
 ) -> Vec<bool> {
     let bodies = resolver.bodies(file, text);
     let mut known = BTreeMap::new();
+    let mut types: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     let mut answers = Vec::with_capacity(sites.len());
     for site in sites {
         let mut ask = |question| {
@@ -114,6 +127,24 @@ fn provable(
                 Question::BeforeDot { name, within } => {
                     resolver.may_be_type_before_dot(file, name, within)
                 }
+                Question::Behind {
+                    value,
+                    name,
+                    member,
+                    arity,
+                } => {
+                    let types = types.entry(value).or_insert_with(|| {
+                        // Each value reads the text again, so the text is paid for: none is read once the budget is spent.
+                        let paid = (0..=text.len() / TEXT_A_STEP).all(|_| resolver.step());
+                        if paid {
+                            scan::types_of(text, value)
+                        } else {
+                            Vec::new()
+                        }
+                    });
+                    let mut types = types.iter();
+                    types.any(|written| resolver.may_have(written, name, member, arity, target))
+                }
             })
         };
         let provable = resolver.step()
@@ -122,6 +153,21 @@ fn provable(
                 Ok(question @ Question::Member { name, .. }) if before_dot(site, text) => {
                     let within = body_around(resolver, file, &bodies, site);
                     ask(question) || ask(Question::BeforeDot { name, within })
+                }
+                Ok(question @ Question::BeforeDot { name: value, .. })
+                    if matches!(
+                        site.shape,
+                        RefShape::QualifiedName | RefShape::QualifiedCall
+                    ) =>
+                {
+                    let name = resolver.file(file).map_or("", |f| f.summary.str(site.name));
+                    ask(question)
+                        || ask(Question::Behind {
+                            value,
+                            name,
+                            member: kind_of(site),
+                            arity: arity_of(site),
+                        })
                 }
                 Ok(question) => ask(question),
             };
@@ -155,6 +201,19 @@ fn before_dot(site: &ReferenceSite, text: &str) -> bool {
     site.shape == RefShape::Name && after.trim_start().starts_with('.')
 }
 
+/// The kind of member that `site` names, if any.
+const fn kind_of(site: &ReferenceSite) -> Member {
+    match site.shape {
+        RefShape::Call | RefShape::QualifiedCall => Member::Method,
+        _ => Member::Field,
+    }
+}
+
+/// How many arguments `site` gives, if it calls.
+fn arity_of(site: &ReferenceSite) -> Option<u8> {
+    site.shape.has_arity().then_some(site.arity.0)
+}
+
 /// What decides whether `site` is [`provable`], or the answer where no question of the file does.
 fn question<'a>(
     resolver: &'a Resolver<'_, '_>,
@@ -167,11 +226,8 @@ fn question<'a>(
     let within = || body_around(resolver, file, bodies, site);
     let member = |this| Question::Member {
         name,
-        member: match site.shape {
-            RefShape::Call | RefShape::QualifiedCall => Member::Method,
-            _ => Member::Field,
-        },
-        arity: site.shape.has_arity().then_some(site.arity.0),
+        member: kind_of(site),
+        arity: arity_of(site),
         this,
     };
     match site.shape {
@@ -226,8 +282,9 @@ impl NameResolver for JavaResolver {
         file: u32,
         sites: &[ReferenceSite],
         text: &str,
+        target: Option<Hit>,
     ) -> Vec<bool> {
-        provable(&Resolver(lookup), file, sites, text)
+        provable(&Resolver(lookup), file, sites, text, target)
     }
 
     fn resolve_site(

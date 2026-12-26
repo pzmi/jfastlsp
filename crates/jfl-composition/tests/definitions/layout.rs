@@ -417,6 +417,19 @@ fn should_say_the_layout_of_all_that_it_proves_when_a_type_is_behind_a_member_or
 }
 
 #[test]
+fn should_say_the_layout_of_a_member_when_the_type_of_the_value_before_it_rests_on_it() {
+    // given
+    let test = "m/src/test/java/p/U.java";
+    let used = "package p;\nclass U { Object u(T t) { return t.f(); } }\n";
+    let mut world = world(&[(MODULE[0].0, T), (test, used)]);
+    let called = last(&world, test, "t.f");
+    // when
+    let called = world.def(test, called, &cache());
+    // then
+    assert_eq!(evidence(&called), Some(Evidence::StandardLayout));
+}
+
+#[test]
 fn should_leave_a_list_incomplete_when_the_layout_alone_names_its_target() {
     // given
     let mut world = world(&MODULE);

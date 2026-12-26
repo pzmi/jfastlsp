@@ -37,6 +37,11 @@
 //!   looked up through that type's closed hierarchy. "In scope" counts any binder of the callable, a
 //!   field a type around the site has or may inherit from outside the index, and one a static
 //!   import may name (any single one of the name; one on demand of a type not known whole).
+//! - `x.name` and `x.name(…)`: when the name before the dot is a local variable or a parameter (it is meant before a
+//!   field and a type, 6.4.1, 6.4.2), the member is looked up through the closed hierarchy of the type written for it,
+//!   proved as a simple name is, and each further name of `Outer.Inner` a member type of a closed hierarchy. Refused: a type variable and a
+//!   local type, an array, one of several types, `var` and Lombok's `val`, a type behind a package's name.
+//!   `exact` is the declaration that javac binds, not the override that may run (15.12.3).
 //! - A simple type name or annotation name (6.5.5.1): in the body or a member's header, each
 //!   type around the site from the innermost: its member types (declared ones hide inherited
 //!   ones; an inherited one shadows the type's own name, 6.4.1; a hierarchy that leaves the index
@@ -64,7 +69,7 @@ use jfl_domain::{
 
 use jfl_application::queries::snapshot::{Hit, Outcome};
 use jfl_application::resolver::Proof;
-use jfl_application::scope_facts::java::{Around, JavaSiteSyntax, SiteForm};
+use jfl_application::scope_facts::java::{Around, JavaSiteSyntax, SiteForm, WrittenType};
 
 use super::{Member, Members, Resolver, field_outcome};
 
@@ -88,9 +93,9 @@ pub(crate) enum Construct {
     TypeInHeader,
     /// `new T(…)` without a class body, in a method's or constructor's body.
     NewInBody,
-    /// `Type.name` in a method's or constructor's body.
+    /// `Type.name` or `variable.name` in a method's or constructor's body.
     MemberNameInBody,
-    /// `Type.name(…)` in a method's or constructor's body.
+    /// `Type.name(…)` or `variable.name(…)` in a method's or constructor's body.
     MemberCallInBody,
     /// The last name of a single-type import.
     ImportedType,
@@ -197,6 +202,9 @@ const ALLOWLIST: [(SiteForm, Frame, RefShape, Construct); 16] = [
     ),
 ];
 
+/// What is written for a variable whose type is that of its value: Java's, and Lombok's two.
+pub(crate) const INFERRED: [&str; 2] = ["val", "var"];
+
 /// The innermost frame around a site that is not code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Frame {
@@ -294,8 +302,12 @@ impl Resolver<'_, '_> {
                     Construct::MemberCallInBody => Member::Method,
                     _ => Member::Field,
                 };
-                let qualifier = syntax.qualifier.as_ref().filter(|q| !q.shadowed)?;
-                let proof = self.type_before_dot(file, &placed.types, &qualifier.name)?;
+                let qualifier = syntax.qualifier.as_ref()?;
+                let proof = match &qualifier.written {
+                    Some(written) => self.type_written(file, &placed.types, written)?,
+                    None if qualifier.shadowed => return None,
+                    None => self.type_before_dot(file, &placed.types, &qualifier.name)?,
+                };
                 evidence = proof.evidence;
                 let owner = proof.hit;
                 exact(self.decide(self.members(owner, name, member), member, arity))
@@ -492,6 +504,25 @@ impl Resolver<'_, '_> {
                 .is_some())
     }
 
+    /// Whether a type of the last name `written` may prove `name` behind a value of it to be `target`, or any
+    /// declaration without one: a type of the view by that name has the one member. Asked before the file is parsed.
+    ///
+    /// Pinned by: `jfl-composition`'s `tests/definitions/proofs.rs` (each proof there passes it), and
+    /// `tests/definitions/references.rs::should_parse_only_where_a_value_may_have_the_target_when_its_uses_are_asked`.
+    pub(crate) fn may_have(
+        &self,
+        written: &str,
+        name: &str,
+        member: Member,
+        arity: Option<u8>,
+        target: Option<Hit>,
+    ) -> bool {
+        self.types_named(written).iter().any(|&owner| {
+            let found = exact(self.decide(self.members(owner, name, member), member, arity));
+            found.is_some_and(|hit| target.is_none_or(|target| target == hit))
+        })
+    }
+
     /// The type that `name`, the first before a dot and no name that the callable around declares, is proved to be:
     /// no other variable of that name is in scope, which would be meant before a type (JLS 6.4.2), a field that a
     /// type around the site may inherit or a static import may name among them, and the name is a type's. A package
@@ -525,6 +556,26 @@ impl Resolver<'_, '_> {
                 last_segment(written) != name
             }
         })
+    }
+
+    /// The type that `written` before a variable is proved to be, seen from inside `types`.
+    fn type_written(&self, file: u32, types: &[DeclId], written: &WrittenType) -> Option<Proof> {
+        let (first, inner) = written.names.split_first()?;
+        // `var` and Lombok's `val` say no type, though the view may have one of the name.
+        let last = inner.last().unwrap_or(first);
+        if written.shadowed || INFERRED.contains(&&**last) {
+            return None;
+        }
+        let mut proof = self.proved_type(file, types, first)?;
+        for name in inner {
+            let members = self.members(proof.hit, name, Member::Type);
+            // A declared member type hides every inherited one.
+            proof.hit = match (members.own, members.outside, members.hits.as_slice()) {
+                (1, _, [one, ..]) | (0, false, [one]) => *one,
+                _ => return None,
+            };
+        }
+        Some(proof)
     }
 
     /// A bare field name or unqualified call: the innermost of `types` with a member of `name`

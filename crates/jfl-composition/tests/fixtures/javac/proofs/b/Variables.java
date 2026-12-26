@@ -19,11 +19,11 @@ class Variables {
 
     int local() {
         Purse Coin = new Purse();
-        return Coin.SIDES; // refuses: SIDES (a local variable)
+        return Coin.SIDES; // proves: SIDES
     }
 
     int parameter(Purse Coin) {
-        return Coin.flip(1); // refuses: flip (a parameter)
+        return Coin.flip(1); // proves: flip
     }
 
     int pattern(Object o) {
@@ -51,7 +51,7 @@ class Variables {
     int loop(List<Purse> purses) {
         int sum = 0;
         for (Purse Metal : purses) {
-            sum += Metal.DENSITY + 0; // refuses: DENSITY (a loop's variable)
+            sum += Metal.DENSITY + 0; // proves: DENSITY
         }
         return sum;
     }
