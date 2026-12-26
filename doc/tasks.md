@@ -189,7 +189,8 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | PREC-04 | Prove types of the same package | PREC-03 | deep | M |  | IDX-36 |
 | PREC-10 | A build script's file, or one with an escape, no longer speaks for every type | PREC-04 | deep | S |  | PREC-11 |
 | PREC-12 | The class beside its constructor where another may have been added | PREC-10 | standard | XS |  | PREC-11 |
-| PREC-05 | Prove members behind a receiver whose type is written | PREC-04 | deep | M |  | IDX-37 |
+| PREC-11 | Prove the type before a dot, `this.x` beside a variable `x`, and through an interface reached twice | PREC-04 | deep | M |  | PREC-10 |
+| PREC-05 | Prove members behind a receiver whose type is written | PREC-04, PREC-11 | deep | M |  | IDX-37 |
 | PREC-06 | Prove inside lambdas, `switch` and initializers | PREC-05 | deep | S |  | the memory lane |
 | PREC-07 | Uses proved to be another declaration's come last | PREC-03 | deep | S |  | the memory lane |
 | PREC-08 | Implementations that extend another type of the name come last; the lane's last measurement | PREC-04, PREC-07 | deep | S |  | the memory lane |
@@ -7023,7 +7024,7 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
 ### Lane PREC: precision from source alone, before the CLI
 
 What the resolver there is (`jfl-lang-java`) can prove, and offer, without a project model (ADR 0044, the owner,
-2026-12-23). It runs after M1 and before lane PROJ (ADR 0047), one card at a time and in the order below, PREC-09 left for after the CLI; the memory lane is the
+2026-12-23). It runs after M1 and before lane PROJ (ADR 0047), one card at a time and in the order given below the rules, PREC-09 left for after the CLI; the memory lane is the
 other lane. One exception: PROJ-06, lane PROJ's first card, needs nothing after PREC-03 and may start before the rest. Rules for every card:
 
 - **`exact` only with evidence, and nothing leaves the superset.** A new proof is a row of `prove.rs`'s `ALLOWLIST`, with
@@ -7044,6 +7045,27 @@ Measured at e0a58e7 on 2026-12-23, in the sandbox under load, on uses that javac
 | references proved, of all uses of 400 random declarations | 15 % | 21 % | 12 % |
 | the same, 100 methods whose name is used 200 times or more | 12 % | 5 % | 0.1 % |
 | of their first lists, uses of another class of the view | 45 % | 55 % | 33 % |
+
+**The order from 2026-12-25** (the orchestrator, by the measurement below): PREC-10 and PREC-11, then PREC-05, PREC-06, PROJ-06's second step, PROJ-03, PROJ-04
+and PROJ-07, then **a new measurement** before anything else is chosen among libraries' supertypes (PROJ-08), overloads told apart by their arguments' types and
+receivers that are calls. The last two have no card. PREC-07 and PREC-08 order what is not proved and are not in it.
+
+What stops a proof was counted at 75c8de5: 60,000 uses drawn evenly from all files of each repository, of which javac binds 37,202 (fineract), 39,773 (small) and 40,914 (medium) to a
+declaration of the view. Per cent of those proved by definition, each row on top of the one above, and the points it adds:
+
+| | fineract | small | medium |
+|:--|--:|--:|--:|
+| at 75c8de5 | 22.3 | 47.6 | 52.1 |
+| PREC-10 and PREC-11 | 53.5 (+31.2) | 53.1 (+5.5) | 59.8 (+7.8) |
+| PREC-05 | 60.9 (+7.4) | 57.5 (+4.4) | 68.6 (+8.8) |
+| PREC-06 | 66.3 (+5.4) | 61.6 (+4.0) | 72.6 (+4.1) |
+| PROJ-06, step 2 | 73.3 (+6.9) | 61.6 | 72.6 |
+| the JDK's supertypes | 76.7 (+3.5) | 63.8 (+2.2) | 78.3 (+5.7) |
+
+**From PREC-05 on the figures are upper bounds**: the refusal was switched off, and the rule that replaces it will refuse some. PREC-05's took the receiver's type from javac, PREC-06's took a lambda and a `switch` for
+plain code, PROJ-06's took Lombok to add nothing, the JDK's took its types to be empty (which gave 3 wrong proofs on medium). Of the first row, 23.3 points on fineract are PREC-10's, for one
+file of that repository's build. **Not to be mixed with lane PROJ's older table:** that is a prototype's, over other uses, and its first row refuses every file that names Lombok, which PROJ-06's first
+step no longer does.
 
 #### PREC-01: A likely definition over LSP
 - **Depends on:** LSP-06. **Model:** deep. **Size:** S. **Parallel with:** PREC-02, IDX-23.
@@ -7208,7 +7230,7 @@ Measured at e0a58e7 on 2026-12-23, in the sandbox under load, on uses that javac
 - **Impact:** more `exact`; more `complete` references of methods; the envelope: `evidence` and `why` on a hit proved by the layout (additive, protocol 1.6).
 
 #### PREC-05: Prove members behind a receiver whose type is written
-- **Depends on:** PREC-04. **Model:** deep. **Size:** M. **Parallel with:** IDX-37.
+- **Depends on:** PREC-04, PREC-11. **Model:** deep. **Size:** M. **Parallel with:** IDX-37.
 - **Cites:** plan §2.1, §5.6; ver §7; ADR 0014, ADR 0044. JLS 4.4, 6.3, 6.4, 8.2, 8.4.8, 14.4, 14.30.
 - **Scope:** receivers that are a local, a parameter or a field with its type written, `var` with `new T(...)`, and
   `new T(...)` or a cast itself. `JavaSiteSyntax` gains the receiver and the declaration that binds it. A field of another
@@ -7334,6 +7356,23 @@ Measured at e0a58e7 on 2026-12-23, in the sandbox under load, on uses that javac
   - [x] `just precision lombok`: likely answers of another place 10 to 1 of 37,232, uses of a constructor answered right 96.8 to 97.8 %, of all definitions 72.45 to 72.48 %; every proof and `complete` as before; small did not move
 - **Impact:** a likely definition of such a creation has two places where it had one. No proof changes.
 
+#### PREC-11: Prove the type before a dot, `this.x` beside a variable `x`, and through an interface reached twice
+- **Depends on:** PREC-04. **Model:** deep. **Size:** M. **Parallel with:** PREC-10.
+- **Cites:** plan §2.1, §5.6; ver §7; ADR 0014, ADR 0044. JLS 6.4.2, 6.5.1, 6.5.2, 8.3, 8.4.8, 8.5, 9.4.1, 15.11.1, 15.12.1.
+- **Scope, a commit each:**
+  1. **`Money` of `Money.of(…)`** (6.5.2): a field of the name, else the type that is proved already to prove `of`. **Refused:** a variable of the name anywhere in the callable; a field that a type around may
+     inherit from outside the view, that Lombok may add (a logger, by the name a `lombok.config` gives it) or that a static import may name. A package of the name is meant after the type (6.4.2). In `Money.this` and
+     `Money.super` only a type is meant, however long the name is (6.5.1): refused. `outer.new Inner()` names no type in scope (15.9.1):
+     refused, `this.new Inner()` with it.
+  2. **`this.x`** is a member whatever a variable is called (15.11.1), and so is `this.x()`. **Refused:** in a lambda, an anonymous or a local class; a member that may come from outside the view.
+  3. **An interface reached by two paths** gives its members once (8.3, 8.4.8, 8.5, 9.4.1). **Refused:** a method that one path overrides where the overridden one was met first; a method of
+     a class beside an interface's that it does not override; fields of two interfaces; a type below itself.
+- **Accept:**
+  - [ ] the differential for each rule and refusal; random programs against javac with all three (`just proof-programs`); planted faults caught
+  - [ ] no wrong `exact` under `just precision` on small, medium and lombok; the shares before and after
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** more `exact`.
+
 ### Lane CLI: M2, the JSON CLI carrier
 
 The second carrier (ADR 0034), after lanes PREC and PROJ (ADR 0044, ADR 0047): the `jfl` subcommands with the full envelope, the CLI plugin with
@@ -7456,6 +7495,8 @@ of the rules against javac 21 with the libraries on its classpath:
 | + Lombok's members | no Lombok | no Lombok | no Lombok | 76.5 / 58.9 |
 | + the JDK's `java.*` | 68.9 / 48.1 | 78.3 / 54.4 | 37.5 / 15.1 | 77.9 / 60.5 |
 | + third-party JARs | 69.1 / 48.3 | 80.4 / 58.4 | 74.7 / 57.5 | 83.3 / 68.6 |
+
+**Not to be mixed with lane PREC's table of 2026-12-25**, which is of other uses and of the resolver itself, and gives the order.
 
 **They are upper bounds:** a prototype, not the resolver; every JAR visible to every module; one JDK release, not the union; Lombok's
 guard ignored; no time allowance; `src/main` taken as seen from a test. On large almost all of the third-party step is one chain, Lucene's test base and JUnit 4 below it. What stays

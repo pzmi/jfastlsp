@@ -77,7 +77,7 @@ enum Question<'a> {
 
 /// Whether each of `sites` has a shape the syntax-tree resolver's allowlist can prove, and the tables something it
 /// may be proved to be: a bare name or call, or one behind `this`, of a member that a type of the file has or an
-/// import names; a type, an annotation or an instance creation of a name that may be a type's; a qualified name or call
+/// import names; one before a dot that may be a type's instead; a type, an annotation or an instance creation of a name that may be a type's; a qualified name or call
 /// whose receiver is such a name; a type that an import names. A filter before the parse, never evidence: when the
 /// text scanner misreads a receiver (a comment between `this` and the dot) the site is only left unproved.
 ///
@@ -96,18 +96,25 @@ fn provable(
     let mut known = BTreeMap::new();
     let mut answers = Vec::with_capacity(sites.len());
     for site in sites {
+        let mut ask = |question| {
+            *known.entry(question).or_insert_with(|| match question {
+                Question::Member {
+                    name,
+                    member,
+                    arity,
+                    this,
+                } => resolver.may_be_member(file, name, member, arity, this),
+                Question::Type { name, within } => resolver.may_be_type(file, name, within),
+            })
+        };
         let provable = resolver.step()
             && match question(resolver, file, site, text, &bodies) {
                 Err(provable) => provable,
-                Ok(question) => *known.entry(question).or_insert_with(|| match question {
-                    Question::Member {
-                        name,
-                        member,
-                        arity,
-                        this,
-                    } => resolver.may_be_member(file, name, member, arity, this),
-                    Question::Type { name, within } => resolver.may_be_type(file, name, within),
-                }),
+                Ok(question @ Question::Member { name, .. }) if before_dot(site, text) => {
+                    let within = body_around(&bodies, site);
+                    ask(question) || ask(Question::Type { name, within })
+                }
+                Ok(question) => ask(question),
             };
         // An answer the budget or the deadline cut is none.
         answers.push(provable || resolver.left() == 0);
@@ -120,6 +127,13 @@ fn body_around(bodies: &[(ByteRange, DeclId)], site: &ReferenceSite) -> Option<D
     let after = bodies.partition_point(|(body, _)| body.start() <= site.range.start());
     let (body, decl) = bodies.get(after.checked_sub(1)?)?;
     (site.range.end() <= body.end()).then_some(*decl)
+}
+
+/// Whether `site` is a bare name before a dot. A comment between them hides it: the site is then only asked less.
+fn before_dot(site: &ReferenceSite, text: &str) -> bool {
+    let end = usize::try_from(site.range.end().get()).ok();
+    let after = end.and_then(|end| text.get(end..)).unwrap_or("");
+    site.shape == RefShape::Name && after.trim_start().starts_with('.')
 }
 
 /// What decides whether `site` is [`provable`], or the answer where no question of the file does.

@@ -1112,6 +1112,10 @@ pinned by itself (`imports_proved`), since most other proofs rest on an import's
 | used declarations' uses proved, of them by the layout; in the list sent | 45.6 %, 0.03 %; 82.2 % | 47.5 %, 2.7 %; 79.6 % |
 | common methods' uses proved; in the list sent | 24.2 %; 46.9 % | 6.5 %; 44.3 % |
 | wrong proofs; `complete` lists without a use | 0; 0 | 0; 0 |
+| PREC-11, the type before a dot: definitions proved; `complete` | 51.2 %; 33.9 % | 56.7 %; 0 |
+| used declarations' uses proved; in the list sent | 49.1 %; 84.1 % | 51.1 %; 82.1 % |
+| common methods' uses proved; in the list sent | 24.2 %; 46.9 % | 6.5 %; 44.3 % |
+| wrong proofs; `complete` lists without a use | 0; 0 | 0; 0 |
 
 On large, after both and with variables looked at: definitions proved 18.5 %, `complete` 13.5 %; uses proved 15.5 %, in the list sent 53.4 %; common
 methods' uses proved 0.5 %; likely answers of another place 0.17 %, and 30 at variables; no wrong proof and no `complete` list without a use.

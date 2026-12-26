@@ -336,6 +336,64 @@ const VIEWS: &[(&str, &str, [&str; 3], bool)] = &[
         ["m/a/U.java", "class U { T t; }", "T"],
         true,
     ),
+    (
+        "a type before a dot",
+        "=== m/a/T.java\npackage a;\npublic class T { public static int f() { return 1; } }\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U { int u() { return T.f(); } }\n",
+        ["n/U.java", "return T.f();", "T"],
+        true,
+    ),
+    (
+        "a type before a dot, declared twice",
+        "=== m/a/T.java\npackage a;\npublic class T { public static int f() { return 1; } }\n\
+         === k/a/T.java\npackage a;\npublic class T { public static int f() { return 1; } }\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U { int u() { return T.f(); } }\n",
+        ["n/U.java", "return T.f();", "T"],
+        false,
+    ),
+    (
+        "a type before a dot, in a class below one that the view lacks",
+        "=== m/a/T.java\npackage a;\npublic class T { public static int f() { return 1; } }\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U extends S { int u() { return T.f(); } }\n",
+        ["n/U.java", "return T.f();", "T"],
+        false,
+    ),
+    (
+        "a type before a dot, a static import of its name from outside the view",
+        "=== m/a/T.java\npackage a;\npublic class T { public static int f() { return 1; } }\n\
+         === n/U.java\npackage n;\nimport a.T;\nimport static g.G.T;\nclass U { int u() { return T.f(); } }\n",
+        ["n/U.java", "return T.f();", "T"],
+        false,
+    ),
+    (
+        "a type before a dot, in a class that Lombok may give any field",
+        "=== m/a/T.java\npackage a;\npublic class T { public static int f() { return 1; } }\n\
+         === n/U.java\npackage n;\nimport a.T;\nimport lombok.Builder;\n@Builder\nclass U { int u() { return T.f(); } }\n",
+        ["n/U.java", "return T.f();", "T"],
+        false,
+    ),
+    (
+        "a type by the name of a logger before a dot",
+        "=== m/a/log.java\npackage a;\nclass log { static int f() { return 1; } }\n\
+         === m/a/U.java\npackage a;\nclass U { int u() { return log.f(); } }\n",
+        ["m/a/U.java", "return log.f();", "log"],
+        true,
+    ),
+    (
+        "a type by the name of a logger before a dot, in a class that Lombok gives one",
+        "=== m/a/log.java\npackage a;\nclass log { static int f() { return 1; } }\n\
+         === m/a/U.java\npackage a;\nimport lombok.extern.slf4j.Slf4j;\n@Slf4j\nclass U { int u() { return log.f(); } }\n",
+        ["m/a/U.java", "return log.f();", "log"],
+        false,
+    ),
+    (
+        "a type before a dot, by the name that a lombok.config gives a logger",
+        "=== lombok.config\nlombok.log.fieldName = T\n\
+         === m/a/T.java\npackage a;\npublic class T { public static int f() { return 1; } }\n\
+         === n/U.java\npackage n;\nimport a.T;\nimport lombok.extern.slf4j.Slf4j;\n@Slf4j\nclass U { int u() { return T.f(); } }\n",
+        ["n/U.java", "return T.f();", "T"],
+        false,
+    ),
 ];
 
 #[test]

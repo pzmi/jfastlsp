@@ -8,9 +8,11 @@ use jfl_domain::ByteRange;
 /// What a reference site's name is, read from the syntax tree at the site.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SiteForm {
-    /// A bare name in an expression (`total`, the `total` of `total.add(x)`): a variable, or a
-    /// type or package when no variable of that name is in scope (JLS 6.5.2).
+    /// A bare name in an expression (`total`): a variable.
     Name,
+    /// The first name before a dot (`total` of `total.add(x)`, `Money` of `Money.of(…)`): a variable, or a
+    /// type or package when no variable of that name is in scope (JLS 6.5.2).
+    BeforeDot,
     /// The name of an unqualified call: `charge(…)`.
     Call,
     /// `this.name`.

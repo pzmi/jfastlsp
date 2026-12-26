@@ -397,14 +397,17 @@ fn should_say_the_layout_of_all_that_it_proves_when_a_type_is_behind_a_member_or
     let mut world = world(&MODULE);
     let (main, test) = (MODULE[0].0, MODULE[1].0);
     let created = last(&world, test, "new T");
+    let before_dot = last(&world, test, "return T");
     let called = last(&world, test, "T.f");
     let f = last(&world, main, "f");
     // when
     let created = world.hover_config(test, created, &QueryConfig::default());
+    let before_dot = world.def(test, before_dot, &cache());
     let called = world.def(test, called, &cache());
     let uses = world.refs(main, f, &cache());
     // then
     assert_eq!(created.status_line(), "exact by standard source layout");
+    assert_eq!(evidence(&before_dot), Some(Evidence::StandardLayout));
     assert_eq!(evidence(&called), Some(Evidence::StandardLayout));
     let [used] = uses.exact() else {
         panic!("{uses:?}")

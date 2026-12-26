@@ -224,7 +224,7 @@ pub(crate) fn role(kind: &str) -> (Role, &'static str) {
 
 /// Where a bare identifier is a name in an expression ([`SiteForm::Name`]): its parent's kind and
 /// the field it fills there (`""`: no field).
-pub(crate) const NAME_PLACES: [(&str, &str); 26] = [
+pub(crate) const NAME_PLACES: [(&str, &str); 24] = [
     ("argument_list", ""),
     ("array_access", "array"),
     ("array_access", "index"),
@@ -237,11 +237,9 @@ pub(crate) const NAME_PLACES: [(&str, &str); 26] = [
     ("cast_expression", "value"),
     ("dimensions_expr", ""),
     ("enhanced_for_statement", "value"),
-    ("field_access", "object"),
     ("for_statement", "condition"),
     ("for_statement", "update"),
     ("instanceof_expression", "left"),
-    ("method_invocation", "object"),
     ("parenthesized_expression", ""),
     ("return_statement", ""),
     ("ternary_expression", "alternative"),
@@ -565,6 +563,7 @@ fn form(path: &[Step<'_>], site: usize) -> (SiteForm, usize) {
                 }
                 SiteForm::Other
             }
+            ("field_access" | "method_invocation", "object") => SiteForm::BeforeDot,
             (kind, field) if NAME_PLACES.contains(&(kind, field)) => SiteForm::Name,
             _ => SiteForm::Other,
         };
@@ -922,7 +921,7 @@ mod tests {
                 SiteForm::New,
                 SiteForm::Other,
                 SiteForm::Other,
-                SiteForm::Name,
+                SiteForm::BeforeDot,
                 SiteForm::MemberCall,
                 SiteForm::Other,
                 SiteForm::Type,
@@ -1055,7 +1054,7 @@ mod tests {
                 SiteForm::Other,
                 SiteForm::Other,
                 SiteForm::Other,
-                SiteForm::Name
+                SiteForm::BeforeDot
             ]
         );
     }
@@ -1089,7 +1088,10 @@ mod tests {
         let names = [("Aa", 3), ("Bb", 3)].map(|(name, nth)| form(name, nth));
         // then: `this` as an argument is no part of the name beside it
         assert_eq!(types, [Some(SiteForm::Other); 7]);
-        assert_eq!(names, [Some(SiteForm::Name), Some(SiteForm::MemberName)]);
+        assert_eq!(
+            names,
+            [Some(SiteForm::BeforeDot), Some(SiteForm::MemberName)]
+        );
     }
 
     #[test]

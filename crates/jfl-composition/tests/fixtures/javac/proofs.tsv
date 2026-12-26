@@ -90,6 +90,80 @@ site	a/Vault.java	29	38	outside	CLASS	java.util.ArrayList
 site	a/Vault.java	68	77	outside	CLASS	java.util.ArrayList
 site	a/Vault.java	78	82	decl	CLASS	Coin	a/Coin.java	45	886
 site	a/Vault.java	180	184	local	PARAMETER	door
+file	b/BeforeDot.java	303094b9071e3f42
+site	b/BeforeDot.java	8	9	package	b
+site	b/BeforeDot.java	26	27	package	a
+site	b/BeforeDot.java	28	33	decl	CLASS	Stand	a/Stand.java	12	144
+site	b/BeforeDot.java	45	46	package	a
+site	b/BeforeDot.java	47	51	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/BeforeDot.java	60	61	package	a
+site	b/BeforeDot.java	62	67	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/BeforeDot.java	76	80	package	java
+site	b/BeforeDot.java	81	85	package	java.util
+site	b/BeforeDot.java	86	94	package	java.util.function
+site	b/BeforeDot.java	95	106	outside	INTERFACE	java.util.function.IntSupplier
+site	b/BeforeDot.java	455	460	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/BeforeDot.java	461	468	decl	FIELD	DENSITY	a/Metal.java	37	73
+site	b/BeforeDot.java	526	531	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/BeforeDot.java	532	536	decl	METHOD	cast	a/Metal.java	205	270
+site	b/BeforeDot.java	569	575	outside	CLASS	java.lang.Object
+site	b/BeforeDot.java	602	607	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/BeforeDot.java	608	613	outside	FIELD	a.Metal#class
+site	b/BeforeDot.java	614	621	outside	METHOD	java.lang.Class#getName
+site	b/BeforeDot.java	626	635	decl	CLASS	BeforeDot	b/BeforeDot.java	205	2762
+site	b/BeforeDot.java	636	641	decl	CLASS	Purse	b/BeforeDot.java	227	301
+site	b/BeforeDot.java	642	647	outside	FIELD	b.BeforeDot.Purse#class
+site	b/BeforeDot.java	740	741	decl	CLASS	a	b/BeforeDot.java	369	421
+site	b/BeforeDot.java	742	747	decl	FIELD	depth	b/BeforeDot.java	394	415
+site	b/BeforeDot.java	808	812	package	java
+site	b/BeforeDot.java	813	817	package	java.lang
+site	b/BeforeDot.java	818	822	outside	CLASS	java.lang.Math
+site	b/BeforeDot.java	823	826	outside	METHOD	java.lang.Math#abs
+site	b/BeforeDot.java	893	898	decl	CLASS	Purse	b/BeforeDot.java	227	301
+site	b/BeforeDot.java	911	916	decl	IMPLICIT_CONSTRUCTOR	Purse	b/BeforeDot.java	227	301
+site	b/BeforeDot.java	935	940	local	LOCAL_VARIABLE	Metal
+site	b/BeforeDot.java	941	948	decl	FIELD	DENSITY	b/BeforeDot.java	279	295
+site	b/BeforeDot.java	1016	1021	decl	CLASS	Purse	b/BeforeDot.java	227	301
+site	b/BeforeDot.java	1046	1051	local	PARAMETER	Metal
+site	b/BeforeDot.java	1052	1059	decl	FIELD	DENSITY	b/BeforeDot.java	279	295
+site	b/BeforeDot.java	1130	1136	outside	CLASS	java.lang.Object
+site	b/BeforeDot.java	1156	1157	local	PARAMETER	o
+site	b/BeforeDot.java	1169	1174	decl	CLASS	Purse	b/BeforeDot.java	227	301
+site	b/BeforeDot.java	1204	1205	decl	CLASS	a	b/BeforeDot.java	369	421
+site	b/BeforeDot.java	1206	1211	decl	FIELD	depth	b/BeforeDot.java	394	415
+site	b/BeforeDot.java	1214	1219	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/BeforeDot.java	1220	1227	decl	FIELD	DENSITY	a/Metal.java	37	73
+site	b/BeforeDot.java	1427	1432	decl	CLASS	Metal	b/BeforeDot.java	1352	1411
+site	b/BeforeDot.java	1433	1440	decl	FIELD	DENSITY	b/BeforeDot.java	1378	1401
+site	b/BeforeDot.java	1514	1525	outside	INTERFACE	java.util.function.IntSupplier
+site	b/BeforeDot.java	1536	1541	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/BeforeDot.java	1542	1549	decl	FIELD	DENSITY	a/Metal.java	37	73
+site	b/BeforeDot.java	1602	1603	local	LOCAL_VARIABLE	s
+site	b/BeforeDot.java	1604	1612	outside	METHOD	java.util.function.IntSupplier#getAsInt
+site	b/BeforeDot.java	1659	1664	decl	CLASS	Purse	b/BeforeDot.java	227	301
+site	b/BeforeDot.java	1677	1682	decl	IMPLICIT_CONSTRUCTOR	Purse	b/BeforeDot.java	227	301
+site	b/BeforeDot.java	1724	1729	decl	FIELD	Metal	b/BeforeDot.java	1659	1685
+site	b/BeforeDot.java	1730	1737	decl	FIELD	DENSITY	b/BeforeDot.java	279	295
+site	b/BeforeDot.java	1839	1844	decl	FIELD	Metal	b/BeforeDot.java	1659	1685
+site	b/BeforeDot.java	1845	1852	decl	FIELD	DENSITY	b/BeforeDot.java	279	295
+site	b/BeforeDot.java	1936	1944	decl	CLASS	Declared	b/BeforeDot.java	1627	1904
+site	b/BeforeDot.java	1984	1989	decl	FIELD	Metal	b/BeforeDot.java	1659	1685
+site	b/BeforeDot.java	1990	1997	decl	FIELD	DENSITY	b/BeforeDot.java	279	295
+site	b/BeforeDot.java	2070	2074	package	java
+site	b/BeforeDot.java	2075	2079	package	java.util
+site	b/BeforeDot.java	2080	2089	outside	CLASS	java.util.ArrayList
+site	b/BeforeDot.java	2090	2096	outside	CLASS	java.lang.String
+site	b/BeforeDot.java	2137	2142	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/BeforeDot.java	2143	2150	decl	FIELD	DENSITY	a/Metal.java	37	73
+site	b/BeforeDot.java	2279	2284	decl	CLASS	Purse	b/BeforeDot.java	227	301
+site	b/BeforeDot.java	2297	2302	decl	IMPLICIT_CONSTRUCTOR	Purse	b/BeforeDot.java	227	301
+site	b/BeforeDot.java	2345	2351	decl	CLASS	Hiding	b/BeforeDot.java	2241	2311
+site	b/BeforeDot.java	2391	2396	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/BeforeDot.java	2397	2404	decl	FIELD	DENSITY	a/Metal.java	37	73
+site	b/BeforeDot.java	2514	2519	decl	ENUM_CONSTANT	Metal	b/BeforeDot.java	2469	2474
+site	b/BeforeDot.java	2520	2527	outside	METHOD	java.lang.Enum#ordinal
+site	b/BeforeDot.java	2674	2678	decl	FIELD	Coin	a/Stand.java	37	74
+site	b/BeforeDot.java	2679	2684	decl	FIELD	SIDES	a/Stand.java	115	136
 file	b/Creations.java	eb5f8443ba8d9fcc
 site	b/Creations.java	8	9	package	b
 site	b/Creations.java	19	23	package	java

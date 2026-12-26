@@ -408,7 +408,7 @@ mod checks {
     );
 
     #[rustfmt::skip]
-    const PROVED: [Proof; 19] = [
+    const PROVED: [Proof; 20] = [
         ("def.inherited-method.json", &[("billing/Billing.java", 32, 26)],
             Some("com.acme.billing.Billing#standard()"), true),
         ("def.probe.field-beside-patterns.json", &[("probe/Patterns.java", 6, 8)],
@@ -437,6 +437,7 @@ mod checks {
         ("refs.gate.enum-constant.json", &[("refs/Entry.java", 9, 30)], None, true),
         ("refs.gate.private-field.json",
             &[("refs/Tally.java", 19, 8), ("refs/Tally.java", 34, 15)], None, true),
+        ("refs.gate.enum.json", &[("refs/Entry.java", 9, 25)], None, true),
         ("refs.gate.private-method.json", &[("billing/Billing.java", 13, 8)], None, true),
         ("refs.gate.record-component.json", &[("refs/Entry.java", 5, 27)], None, false),
         ("refs.gate.static-method.json",

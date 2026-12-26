@@ -21,6 +21,8 @@
 //!   With no such member in any type around the site, a name that exactly one single static import
 //!   has is the static member it imports (7.5.3), which shadows any that is imported on demand
 //!   (6.4.1); on-demand imports are not followed (not proved).
+//! - The `Type` of `Type.name` itself (6.5.2): a field of the name, as above, else the type that the
+//!   rules below prove it to be. A name before `.this` or `.super` is never asked so: there only a type can be meant (6.5.1).
 //! - `this.name` and `this.name(…)`: the same lookup in the innermost type alone (15.11.1,
 //!   15.12.1).
 //! - `Type.name` and `Type.name(…)` (6.5.2, 15.11, 15.12.1): the simple name before the dot is a type's
@@ -64,6 +66,8 @@ use super::{Member, Members, Resolver, field_outcome};
 pub(crate) enum Construct {
     /// A bare name (a field) in a method's or constructor's body.
     NameInBody,
+    /// The first name before a dot in a method's or constructor's body: a field, or else a type.
+    BeforeDotInBody,
     /// An unqualified call in a method's or constructor's body.
     CallInBody,
     /// `this.name` in a method's or constructor's body.
@@ -87,7 +91,13 @@ pub(crate) enum Construct {
 
 /// What a site's form and its innermost frame make of it, with the summary's shape it must have:
 /// the allowlist. Anything not listed is not proved.
-const ALLOWLIST: [(SiteForm, Frame, RefShape, Construct); 15] = [
+const ALLOWLIST: [(SiteForm, Frame, RefShape, Construct); 16] = [
+    (
+        SiteForm::BeforeDot,
+        Frame::Body,
+        RefShape::Name,
+        Construct::BeforeDotInBody,
+    ),
     (
         SiteForm::Name,
         Frame::Body,
@@ -234,6 +244,16 @@ impl Resolver<'_, '_> {
             Construct::NameInBody => {
                 self.proved_member(file, &placed.types, name, Member::Field, None)
             }
+            Construct::BeforeDotInBody => {
+                let field = self.proved_member(file, &placed.types, name, Member::Field, None);
+                if field.is_some() {
+                    field
+                } else {
+                    let proof = self.type_before_dot(file, &placed.types, name)?;
+                    evidence = proof.evidence;
+                    Some(proof.hit)
+                }
+            }
             Construct::CallInBody => {
                 self.proved_member(file, &placed.types, name, Member::Method, arity)
             }
@@ -264,7 +284,8 @@ impl Resolver<'_, '_> {
                     Construct::MemberCallInBody => Member::Method,
                     _ => Member::Field,
                 };
-                let proof = self.qualifying_type(file, &placed.types, syntax)?;
+                let qualifier = syntax.qualifier.as_ref().filter(|q| !q.shadowed)?;
+                let proof = self.type_before_dot(file, &placed.types, &qualifier.name)?;
                 evidence = proof.evidence;
                 let owner = proof.hit;
                 exact(self.decide(self.members(owner, name, member), member, arity))
@@ -435,17 +456,11 @@ impl Resolver<'_, '_> {
                 .is_some())
     }
 
-    /// The type that the simple name before a member's is proved to be: no variable of that name is in
-    /// scope, which would be meant before a type (JLS 6.4.2), a field that a type around the site
-    /// may inherit or a static import may name among them, and the name is a type's.
-    fn qualifying_type(
-        &self,
-        file: u32,
-        types: &[DeclId],
-        syntax: &JavaSiteSyntax,
-    ) -> Option<Proof> {
-        let qualifier = syntax.qualifier.as_ref().filter(|q| !q.shadowed)?;
-        let name = &*qualifier.name;
+    /// The type that `name`, the first before a dot and no name that the callable around declares, is proved to be:
+    /// no other variable of that name is in scope, which would be meant before a type (JLS 6.4.2), a field that a
+    /// type around the site may inherit or a static import may name among them, and the name is a type's. A package
+    /// of the name is meant after both.
+    fn type_before_dot(&self, file: u32, types: &[DeclId], name: &str) -> Option<Proof> {
         let no_field = |owner: Hit| {
             let fields = self.members(owner, name, Member::Field);
             fields.hits.is_empty() && !fields.outside
