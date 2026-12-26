@@ -140,12 +140,26 @@ impl Tally {
                 .push(format!("{here}: exact {e:?} is not javac's"));
         }
     }
+
+    /// A place where a constructor runs unnamed is in the answer, or the answer does not say that it is complete.
+    fn check_runs(&mut self, here: &str, envelope: &Envelope, runs: &[Place]) {
+        if envelope.complete() {
+            let possible = envelope.possible().iter().map(|p| &p.location);
+            let all = places(envelope.exact().iter().chain(possible));
+            for run in runs.iter().filter(|r| !all.contains(r)) {
+                self.missing.push(format!(
+                    "{here}: it runs at {run:?}, and the answer says complete"
+                ));
+            }
+        }
+    }
 }
 
 /// Asks the references of every declaration of `world` and checks each answer against javac.
 pub(super) fn differential(world: &mut World, recorded: &Recording) -> Tally {
     let bound = bound_sites(world, recorded);
     let cache = QueryCache::new(jfl_composition::languages::resolvers());
+    let runs = constructor_runs(world, recorded);
     let mut tally = Tally::default();
     let paths: Vec<String> = world.files().iter().map(|(p, _)| p.clone()).collect();
     for path in &paths {
@@ -160,6 +174,8 @@ pub(super) fn differential(world: &mut World, recorded: &Recording) -> Tally {
             tally.javac = tally.javac.saturating_add(want.len());
             let here = format!("{path}:{start} `{}` {:?}", summary.str(d.name), d.kind);
             tally.check(&here, &envelope, want);
+            let run = runs.get(&(path.clone(), start));
+            tally.check_runs(&here, &envelope, run.map_or(&[][..], Vec::as_slice));
         }
     }
     tally
@@ -206,6 +222,26 @@ fn differential_at_uses(world: &mut World, recorded: &Recording) -> Tally {
         tally.check(&format!("{path}:{start} `{name}`"), &envelope, want);
     }
     tally
+}
+
+/// Where each constructor runs without its name, by its declaration's file and place.
+fn constructor_runs(world: &World, recorded: &Recording) -> BTreeMap<(String, u32), Vec<Place>> {
+    let mut out: BTreeMap<(String, u32), Vec<Place>> = BTreeMap::new();
+    for run in &recorded.runs {
+        let (declared_in, from, to) = &run.constructor;
+        let summary = world.summary(declared_in);
+        // One of a class in a method is no declaration of the index's.
+        let Some(at) = declared(&summary, "CONSTRUCTOR", "<init>", *from, *to) else {
+            continue;
+        };
+        let (path, start, end) = &run.site;
+        let text = world.text(path);
+        let place = (path.clone(), position(text, *start), position(text, *end));
+        out.entry((declared_in.clone(), at))
+            .or_default()
+            .push(place);
+    }
+    out
 }
 
 pub(super) fn assert_clean(tally: &Tally) {

@@ -938,7 +938,7 @@ fn is_constructor_owner(grammar: &Grammar, kind: u16) -> bool {
 }
 
 /// The simple name of a type as written: `C` of `a.b.C<T>` and of `@A C` (an annotated type,
-/// as in `extends @A C`: a `super(…)` there names `C`, IDX-11's review).
+/// as in `extends @A C`: a `super(…)` there names `C`, IDX-11's review), and of `a.b.C` before `::new`.
 ///
 /// Pinned by: `extract::tests::should_name_the_superclass_when_super_is_called_on_an_annotated_type`.
 fn rightmost_type_name<'t>(grammar: &Grammar, mut node: Node<'t>) -> Option<Node<'t>> {
@@ -960,6 +960,9 @@ fn rightmost_type_name<'t>(grammar: &Grammar, mut node: Node<'t>) -> Option<Node
                 .find(|n| !is_comment(grammar, *n))?
         } else if kind == k.scoped_type_identifier || kind == k.scoped_identifier {
             node.named_child(u32::try_from(node.named_child_count().checked_sub(1)?).ok()?)?
+        } else if kind == k.field_access {
+            // `X.Y::new`: the grammar has the type for an expression.
+            node.child_by_field_id(grammar.fields.field)?
         } else {
             return None;
         };
@@ -2174,6 +2177,34 @@ mod tests {
             "{creations:?}"
         );
         assert!(creations.contains(&("B", at("B(2)"), 1)), "{creations:?}");
+    }
+
+    #[test]
+    fn should_name_the_type_when_a_qualified_name_is_before_new() {
+        // given: the grammar reads `X.Y` before `::new` as a field of `X`, as a value before a method's name is one
+        let text = "class S { Object[] all = { X.Y::new, a.b.X.Z::new, X.V::<T>new, X.W<T>::new, \
+                    X.A[]::new, X.B::made, new X.C(1), x.new D(1) }; }";
+        // when
+        let sites = sites(text);
+        // then: an array's creation runs no constructor, and `B` is an owner, not what is referred to
+        let of = |name: &str| -> Vec<RefShape> {
+            let named = sites.iter().filter(|(n, ..)| n == name);
+            named.map(|(_, _, shape, _)| *shape).collect()
+        };
+        for name in ["Y", "Z", "V", "W"] {
+            assert_eq!(of(name), [RefShape::MethodRef], "{name}: {sites:?}");
+        }
+        for name in ["C", "D"] {
+            assert_eq!(of(name), [RefShape::New], "{name}: {sites:?}");
+        }
+        assert_eq!(of("made"), [RefShape::MethodRef], "{sites:?}");
+        for name in ["A", "B"] {
+            assert!(
+                !of(name).contains(&RefShape::MethodRef),
+                "{name}: {sites:?}"
+            );
+            assert_eq!(of(name).len(), 1, "{name}: {sites:?}");
+        }
     }
 
     /// The reference sites of `text`: name, start, shape and arity.

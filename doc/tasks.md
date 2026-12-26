@@ -157,6 +157,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | IDX-71 | A look above the root may ask an automounter for a mount, and wait (IDX-68's review) | IDX-68 | deep | S |  | any |
 | IDX-72 | A generation's first query looks at each file's names once (`name_tables` stands 7.8 % over its baseline) | IDX-68 | deep | M |  | any |
 | IDX-73 | A field's use beside a variable of its name was in no answer, and the answer said `complete` | IDX-07 | deep | S |  | any that leaves `extract.rs` alone |
+| IDX-74 | `X.Y::new` was in no constructor's references, and the answer said `complete` | IDX-73 | deep | S |  | any that leaves `extract.rs` alone |
 | IDX-57 | Implementations past the deadline in a file of many types (after M1; IDX-53) | IDX-53 | deep | S |  | any |
 | IDX-48 | Narrower rules for AspectJ files and for constructors beside Groovy (after M1; IDX-34's plan) | IDX-34 | deep | M |  | any |
 | IDX-36 | Compact summaries in memory, one block each (the memory lane, with IDX-23) | IDX-23 | deep | M |  | lane PREC, IDX-13 |
@@ -5737,6 +5738,28 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [x] runs on the bench corpus (small, `just bench`) and reports the metrics it affects: instructions of `index` 7.604 to 7.647 G (+0.6 %) and of `open` 8.053 to 8.096 G (+0.5 %), the other six within 0.1 %; a summary's bytes the same (mean 5,233; small has none of these uses);
     `just precision small` no figure worse than its pin; `just bench-complete small` finds no place missed
 - **Impact:** fewer wrong `complete`; every worktree's sources are read once more (`SUMMARISER_VERSION`); no protocol change.
+
+#### IDX-74: A creation by a qualified name is among the constructor's references
+- **Depends on:** IDX-73. **Model:** deep. **Size:** S. **Parallel with:** any that leaves `extract.rs` alone.
+- **Cites:** plan §2.1, §5.5; ver §7; ADR 0014; JLS 8.8.7, 8.9.1, 15.9, 15.13; IDX-10, IDX-11, IDX-73. **A wrong `complete=true`.**
+- **Why:** the grammar reads `X.Y` before `::new` as a field of `X`, and the index took no type's name from one. The place stayed a use of a value `Y`: the type's references had it, the constructor's did not and said `complete`, and `definition` there had no answer, without `complete`. No local is needed for it. The review of IDX-73 found it.
+- **Do:** the name of a type is read from that form too. Then hold **every** way to have a constructor run to javac, so that the next gap of the kind shows by itself.
+- **What each form gets:**
+  - `new X.Y(…)`, `outer.new Y(…)`, `new Y(…) {}`, `this(…)`, `super(…)`, `outer.super(…)`, a record's constructors and `::new` of a simple, qualified, generic or annotated type: a place in the answer;
+  - an enum constant and a `super()` that nobody wrote: no place. The answer for such a constructor says that it is not complete (`ImplicitUses`), as before;
+  - `X.Y[]::new`: none, since it runs no constructor.
+- **A guard for later raises:** a query alone can change what is stored of the same bytes, and nothing asked for a raise of `SUMMARISER_VERSION` then. A test pins a digest of the two queries, comments left out.
+- **What it does not see:** a change of `extract.rs`, which the goldens and review catch as before.
+- **Reuse considered:** the one function that reads a type's simple name; the javac recordings and their differential.
+- **Accept:**
+  - [x] `tests/fixtures/javac/proofs/b/Constructors.java` has each form, and the recording now also says where a constructor runs without a name bound to it (`run` lines; `tools/javac-bindings/JavacBindings.java`): `proofs::should_match_javac_when_any_name_or_declaration_of_the_project_is_asked` refuses an answer that says `complete` and leaves such a place out. Before the fix 12 places were missing, 11 of them with `complete`; now none, there or in the `shop` and `generated` projects
+  - [x] `extract::tests::should_name_the_type_when_a_qualified_name_is_before_new`
+  - [x] `indexer::tests::should_ask_for_a_raise_when_a_query_changes`, `should_tell_queries_apart_only_when_a_pattern_differs`
+  - [x] every Java file of the corpus (52,258) with and without the fix: 1,351 creations were in no constructor's list: 2 in small, 1 in medium, 2 in lombok and 1,346 in large (of 40,538 method references there, in 722 files). No other site changes. A sample of 20 was read: each creates the type named
+  - [x] five planted faults, each caught: without the new form, the owner's name for the type's, an enum's constructor or a `super()` said to be complete, a query changed without a raise
+  - [x] runs on the bench corpus (small, `just bench`) and reports the metrics it affects: against IDX-73 no operation moves by more than 0.1 %; both commits together, against `main`: `index` 7.604 to 7.647 G and `open` 8.053 to 8.096 G (+0.6 and +0.5 %), the other six within 0.1 %
+  - [x] `just precision small` and `just precision lombok`: no figure worse than its pin, no wrong proof, no wrong `complete`; `just bench-complete small` finds no place missed
+- **Impact:** fewer wrong `complete`; `definition` and `hover` at such a place name the constructor; every worktree's sources are read once more (`SUMMARISER_VERSION`), one time for IDX-73 and this together; no protocol change.
 
 #### IDX-72: A generation's first query looks at each file's names once
 - **Depends on:** IDX-68; part B also on PROJ-06's rule, whose code it shares. **Model:** deep. **Size:** M. **Parallel with:** any that leaves the part's file alone.

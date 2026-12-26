@@ -1188,3 +1188,39 @@ site	src/main/java/gen/other/PBase1.java	48	54	decl	CLASS	PBase2	src/main/java/g
 file	src/main/java/gen/other/PBase2.java	ee755fb03b7c6cfc
 site	src/main/java/gen/other/PBase2.java	8	11	package	gen
 site	src/main/java/gen/other/PBase2.java	12	17	package	gen.other
+run	src/main/java/gen/Case00.java	27	33	src/main/java/gen/Base.java	75	96
+run	src/main/java/gen/Case01.java	51	57	src/main/java/gen/Base.java	75	96
+run	src/main/java/gen/Case02.java	630	633	src/main/java/gen/Item.java	38	59
+run	src/main/java/gen/Case03.java	389	392	src/main/java/gen/Item.java	38	59
+run	src/main/java/gen/Case03.java	811	814	src/main/java/gen/Item.java	38	59
+run	src/main/java/gen/Case06.java	642	646	src/main/java/gen/Base.java	75	96
+run	src/main/java/gen/Case06.java	807	811	src/main/java/gen/Base.java	137	168
+run	src/main/java/gen/Case08.java	51	57	src/main/java/gen/Base.java	75	96
+run	src/main/java/gen/Case09.java	1452	1455	src/main/java/gen/Base.java	75	96
+run	src/main/java/gen/Case09.java	1681	1685	src/main/java/gen/Base.java	137	168
+run	src/main/java/gen/Case10.java	27	33	src/main/java/gen/Base.java	75	96
+run	src/main/java/gen/Case14.java	51	57	src/main/java/gen/Base.java	75	96
+run	src/main/java/gen/Case14.java	1110	1114	src/main/java/gen/Base.java	75	96
+run	src/main/java/gen/Case15.java	537	541	src/main/java/gen/Base.java	75	96
+run	src/main/java/gen/Case15.java	1408	1412	src/main/java/gen/Base.java	102	131
+run	src/main/java/gen/Case17.java	392	395	src/main/java/gen/Item.java	38	59
+run	src/main/java/gen/Case17.java	917	921	src/main/java/gen/Base.java	102	131
+run	src/main/java/gen/Case18.java	51	57	src/main/java/gen/Base.java	75	96
+run	src/main/java/gen/Case18.java	871	874	src/main/java/gen/Base.java	75	96
+run	src/main/java/gen/Case19.java	486	490	src/main/java/gen/Base.java	75	96
+run	src/main/java/gen/Case19.java	940	943	src/main/java/gen/other/Item.java	44	65
+run	src/main/java/gen/Case19.java	1355	1358	src/main/java/gen/Base.java	75	96
+run	src/main/java/gen/Case19.java	1623	1627	src/main/java/gen/Base.java	102	131
+run	src/main/java/gen/Case21.java	51	57	src/main/java/gen/Base.java	75	96
+run	src/main/java/gen/Case22.java	27	33	src/main/java/gen/Base.java	75	96
+run	src/main/java/gen/Case23.java	451	455	src/main/java/gen/Base.java	75	96
+run	src/main/java/gen/Case24.java	27	33	src/main/java/gen/Base.java	75	96
+run	src/main/java/gen/Case25.java	687	690	src/main/java/gen/Item.java	38	59
+run	src/main/java/gen/Case26.java	585	589	src/main/java/gen/Base.java	75	96
+run	src/main/java/gen/Case26.java	1812	1816	src/main/java/gen/Base.java	75	96
+run	src/main/java/gen/Case28.java	434	437	src/main/java/gen/Base.java	75	96
+run	src/main/java/gen/Case28.java	650	654	src/main/java/gen/Base.java	75	96
+run	src/main/java/gen/Case31.java	51	57	src/main/java/gen/Base.java	75	96
+run	src/main/java/gen/Case31.java	727	731	src/main/java/gen/Base.java	75	96
+run	src/main/java/gen/Case31.java	1565	1568	src/main/java/gen/Base.java	75	96
+run	src/main/java/gen/Case31.java	1804	1808	src/main/java/gen/Base.java	75	96

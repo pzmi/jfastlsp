@@ -2,7 +2,7 @@
 # every file under fixtures/ and under each crate's tests/fixtures/, sorted. A golden is
 # never rewritten to get green: a deliberate change moves its line here in the same commit
 # (just fixtures-lock), and review reads the line as a change of the promise.
-00472be3f43197a1d517299a2ef63b2fa9f3ac534463b1cb9b8b77973b59d461  crates/jfl-composition/tests/fixtures/javac/generated.tsv
+1ad6b088c06fd7823f410df7800e27bd7f0a83d2de39164a2ca381838f7f5085  crates/jfl-composition/tests/fixtures/javac/generated.tsv
 ad2cd44938d5b6279d4b550fe19ff433819c901af246bf84b0d5cea951bce189  crates/jfl-composition/tests/fixtures/javac/generated/src/main/java/gen/Base.java
 ed55d61cc1bec98ca1a485d212339fb09702a08633e1b7dcf1c55db443830dda  crates/jfl-composition/tests/fixtures/javac/generated/src/main/java/gen/Case00.java
 25eba47747e966cf02747dc1586f957db9478460fbe791fffd5f345a73feb0d9  crates/jfl-composition/tests/fixtures/javac/generated/src/main/java/gen/Case01.java
@@ -43,7 +43,7 @@ f4bcdfd6c1ed0a72ea41356faf35effe9eb4a88e371d358918a342d0b6944d66  crates/jfl-com
 067c5084f50a749cdd1ff1fe6a399e6b8b13052eb7c1089747aaf099cc63b207  crates/jfl-composition/tests/fixtures/javac/generated/src/main/java/gen/other/PBase2.java
 fa64df4f70481ae138d357aa449455b6f91ac7c4192050655ac18eafc4e46319  crates/jfl-composition/tests/fixtures/javac/lent.tsv
 afc7b5fa35bc0351b7751d234f72af849a5cfea8e016ca549ccd084b7c24f358  crates/jfl-composition/tests/fixtures/javac/programs.tsv
-c438e08d31cd707d96f546b025625f5b07cbbac163e30ede1b498d8e896adeca  crates/jfl-composition/tests/fixtures/javac/proofs.tsv
+02352f873cc08eed257d830d191e34ba573fd9787a5402c69ec95cec31bf30d2  crates/jfl-composition/tests/fixtures/javac/proofs.tsv
 64dd271167c04ba23c614a0292f870d3d3d2d4426675741e142d9b4ccc375532  crates/jfl-composition/tests/fixtures/javac/proofs/a/Coin.java
 b946d1daee91e865731b36bb0510b99247c066c599e3487059d6be7d4bf7654c  crates/jfl-composition/tests/fixtures/javac/proofs/a/Kin.java
 88c1521ab755a890fcfee6d6eac7775c5323313cfee1c476407dd5701023a270  crates/jfl-composition/tests/fixtures/javac/proofs/a/Kinds.java
@@ -57,6 +57,7 @@ db1c8362c77e91ceaafdebaa23feb9b833f74e8e51bfa459332a941a494a25f1  crates/jfl-com
 f0c91eaf7d56c861f12d18b46537952fe21e79a179030fd41972fc6e2f21a30e  crates/jfl-composition/tests/fixtures/javac/proofs/a/Token.java
 ce7b615913180d854779d3d0a4f8f28411162d6b2efa0783e4199892903957cc  crates/jfl-composition/tests/fixtures/javac/proofs/a/Vault.java
 632b2554e30dcb9fb4d738088fa3c88db0f0b7a10bcfbf5bee5f3c875885b4e6  crates/jfl-composition/tests/fixtures/javac/proofs/b/BeforeDot.java
+a81152129d5b0914acf95afbf4509cad2a28f3bc30a4542e54a35c1ac6dd7302  crates/jfl-composition/tests/fixtures/javac/proofs/b/Constructors.java
 673b83854fe9a012a0af191edc6701cf5e9412d2495d0a8e5cfd5706da196e08  crates/jfl-composition/tests/fixtures/javac/proofs/b/Creations.java
 dc014fb40771d6b048404bd48caf296255751489ac7c821920f5779dc9d864d2  crates/jfl-composition/tests/fixtures/javac/proofs/b/Diamonds.java
 7bbd1b484ad5ef9e4f4504c1f633ed8f98d465c1aea5554895a9f0478b95bd6c  crates/jfl-composition/tests/fixtures/javac/proofs/b/Fields.java
@@ -86,7 +87,7 @@ cc250e40c1ba79ffcf162606bc15f6511d93bdeb6326b142d76c845585cfc0e3  crates/jfl-com
 cc39efe7d4452834ec6844797fdc1270c6ba733ebbe9dbbfa431dcb19bd01a1e  crates/jfl-composition/tests/fixtures/javac/proofs/d/Process.java
 b8b184178730ae0937f7f42996c8ab0e529582f84ef602e596591d87a9142621  crates/jfl-composition/tests/fixtures/javac/proofs/d/Purse.java
 d7e628796f88b5263d29c44f95677d45e040f6c962405f05682dccab9a83601d  crates/jfl-composition/tests/fixtures/javac/proofs/d/Side.java
-deedbc7367ed642766ebbb1da84f502a569a274661ae6c0eff5e1327270f80b2  crates/jfl-composition/tests/fixtures/javac/shop.tsv
+91fbb04a6e27f5e8d0e230bc2c5bbb6d037a9ac99b8bd50f20b1622cdebcbeba  crates/jfl-composition/tests/fixtures/javac/shop.tsv
 94984ca657a2dd7b1d6b090c9332f38f327ed44935dc5e45e275bcaa0f4c7abc  crates/jfl-composition/tests/fixtures/plugin/lsp-unknown-key.json
 ed7484b12740529877c4295ccd0b594f31432869aa07361c1f9e61d1181fb116  crates/jfl-composition/tests/fixtures/plugin/manifest-unknown-field.json
 9c951569ba7294a18b25fe4c6831302dec89e9ec70602f03bae02d102cabc154  crates/jfl-lang-java/tests/fixtures/queries/def.anonymous-class.json

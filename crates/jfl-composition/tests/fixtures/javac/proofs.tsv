@@ -164,6 +164,289 @@ site	b/BeforeDot.java	2514	2519	decl	ENUM_CONSTANT	Metal	b/BeforeDot.java	2469	2
 site	b/BeforeDot.java	2520	2527	outside	METHOD	java.lang.Enum#ordinal
 site	b/BeforeDot.java	2674	2678	decl	FIELD	Coin	a/Stand.java	37	74
 site	b/BeforeDot.java	2679	2684	decl	FIELD	SIDES	a/Stand.java	115	136
+file	b/Constructors.java	865cfcffc8eaa61
+site	b/Constructors.java	8	9	package	b
+site	b/Constructors.java	19	23	package	java
+site	b/Constructors.java	24	28	package	java.lang
+site	b/Constructors.java	29	39	package	java.lang.annotation
+site	b/Constructors.java	40	51	outside	ENUM	java.lang.annotation.ElementType
+site	b/Constructors.java	60	64	package	java
+site	b/Constructors.java	65	69	package	java.lang
+site	b/Constructors.java	70	80	package	java.lang.annotation
+site	b/Constructors.java	81	87	outside	ANNOTATION_TYPE	java.lang.annotation.Target
+site	b/Constructors.java	96	100	package	java
+site	b/Constructors.java	101	105	package	java.util
+site	b/Constructors.java	106	114	package	java.util.function
+site	b/Constructors.java	115	125	outside	INTERFACE	java.util.function.BiFunction
+site	b/Constructors.java	134	138	package	java
+site	b/Constructors.java	139	143	package	java.util
+site	b/Constructors.java	144	152	package	java.util.function
+site	b/Constructors.java	153	161	outside	INTERFACE	java.util.function.Function
+site	b/Constructors.java	170	174	package	java
+site	b/Constructors.java	175	179	package	java.util
+site	b/Constructors.java	180	188	package	java.util.function
+site	b/Constructors.java	189	200	outside	INTERFACE	java.util.function.IntFunction
+site	b/Constructors.java	209	213	package	java
+site	b/Constructors.java	214	218	package	java.util
+site	b/Constructors.java	219	227	package	java.util.function
+site	b/Constructors.java	228	236	outside	INTERFACE	java.util.function.Supplier
+site	b/Constructors.java	383	389	outside	ANNOTATION_TYPE	java.lang.annotation.Target
+site	b/Constructors.java	390	401	outside	ENUM	java.lang.annotation.ElementType
+site	b/Constructors.java	402	410	outside	ENUM_CONSTANT	java.lang.annotation.ElementType#TYPE_USE
+site	b/Constructors.java	498	499	local	TYPE_PARAMETER	T
+site	b/Constructors.java	530	536	outside	CLASS	java.lang.String
+site	b/Constructors.java	556	560	decl	CONSTRUCTOR	<init>	b/Constructors.java	465	480
+site	b/Constructors.java	651	654	decl	CLASS	Mid	b/Constructors.java	584	983
+site	b/Constructors.java	698	701	decl	CONSTRUCTOR	<init>	b/Constructors.java	615	630
+site	b/Constructors.java	702	705	local	PARAMETER	one
+site	b/Constructors.java	857	858	local	TYPE_PARAMETER	T
+site	b/Constructors.java	932	933	local	TYPE_PARAMETER	T
+site	b/Constructors.java	1201	1205	decl	IMPLICIT_CONSTRUCTOR	Two	b/Constructors.java	1135	1232
+site	b/Constructors.java	1206	1209	local	PARAMETER	one
+site	b/Constructors.java	1211	1214	local	PARAMETER	one
+site	b/Constructors.java	1535	1539	decl	CONSTRUCTOR	<init>	b/Constructors.java	1488	1504
+site	b/Constructors.java	1592	1595	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	1596	1599	decl	CLASS	Mid	b/Constructors.java	584	983
+site	b/Constructors.java	1600	1603	decl	CLASS	Low	b/Constructors.java	735	799
+site	b/Constructors.java	1643	1648	decl	CONSTRUCTOR	<init>	b/Constructors.java	770	785
+site	b/Constructors.java	1649	1652	local	PARAMETER	one
+site	b/Constructors.java	1712	1713	package	b
+site	b/Constructors.java	1714	1726	decl	CLASS	Constructors	b/Constructors.java	357	4868
+site	b/Constructors.java	1727	1730	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	1731	1734	decl	CLASS	Mid	b/Constructors.java	584	983
+site	b/Constructors.java	1735	1739	decl	CLASS	Held	b/Constructors.java	813	973
+site	b/Constructors.java	1740	1746	outside	CLASS	java.lang.String
+site	b/Constructors.java	1789	1794	decl	CONSTRUCTOR	<init>	b/Constructors.java	852	866
+site	b/Constructors.java	1853	1856	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	1857	1862	decl	CLASS	Inner	b/Constructors.java	993	1123
+site	b/Constructors.java	1884	1887	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	1907	1910	local	PARAMETER	top
+site	b/Constructors.java	1911	1916	decl	CONSTRUCTOR	<init>	b/Constructors.java	1019	1036
+site	b/Constructors.java	1982	1985	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	1986	1991	decl	CLASS	Inner	b/Constructors.java	993	1123
+site	b/Constructors.java	1992	1998	decl	CLASS	Within	b/Constructors.java	1050	1113
+site	b/Constructors.java	2009	2012	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	2013	2018	decl	CLASS	Inner	b/Constructors.java	993	1123
+site	b/Constructors.java	2054	2072	decl	CLASS	BelowInnerOfAField	b/Constructors.java	1942	2131
+site	b/Constructors.java	2094	2099	local	PARAMETER	other
+site	b/Constructors.java	2100	2105	decl	FIELD	inner	b/Constructors.java	2009	2025
+site	b/Constructors.java	2106	2111	decl	CONSTRUCTOR	<init>	b/Constructors.java	1081	1099
+site	b/Constructors.java	2172	2177	decl	CLASS	Empty	b/Constructors.java	1350	1395
+site	b/Constructors.java	2259	2264	decl	CLASS	Empty	b/Constructors.java	1350	1395
+site	b/Constructors.java	2286	2289	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	2295	2298	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	2299	2304	decl	CLASS	Inner	b/Constructors.java	993	1123
+site	b/Constructors.java	2326	2329	decl	CONSTRUCTOR	<init>	b/Constructors.java	465	480
+site	b/Constructors.java	2346	2349	decl	CONSTRUCTOR	<init>	b/Constructors.java	526	574
+site	b/Constructors.java	2368	2374	outside	CLASS	java.lang.String
+site	b/Constructors.java	2375	2378	decl	CONSTRUCTOR	<init>	b/Constructors.java	490	516
+site	b/Constructors.java	2400	2402	decl	ANNOTATION_TYPE	Of	b/Constructors.java	382	432
+site	b/Constructors.java	2403	2406	decl	CONSTRUCTOR	<init>	b/Constructors.java	465	480
+site	b/Constructors.java	2423	2426	decl	IMPLICIT_CONSTRUCTOR		b/Constructors.java	2430	2432
+site	b/Constructors.java	2446	2449	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	2450	2453	decl	CONSTRUCTOR	<init>	b/Constructors.java	615	630
+site	b/Constructors.java	2470	2473	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	2475	2477	decl	ANNOTATION_TYPE	Of	b/Constructors.java	382	432
+site	b/Constructors.java	2478	2481	decl	CONSTRUCTOR	<init>	b/Constructors.java	615	630
+site	b/Constructors.java	2498	2501	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	2502	2505	decl	CLASS	Mid	b/Constructors.java	584	983
+site	b/Constructors.java	2506	2509	decl	CONSTRUCTOR	<init>	b/Constructors.java	770	785
+site	b/Constructors.java	2526	2538	decl	CLASS	Constructors	b/Constructors.java	357	4868
+site	b/Constructors.java	2539	2542	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	2543	2546	decl	CLASS	Mid	b/Constructors.java	584	983
+site	b/Constructors.java	2547	2550	decl	CONSTRUCTOR	<init>	b/Constructors.java	770	785
+site	b/Constructors.java	2567	2568	package	b
+site	b/Constructors.java	2569	2581	decl	CLASS	Constructors	b/Constructors.java	357	4868
+site	b/Constructors.java	2582	2585	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	2586	2589	decl	CLASS	Mid	b/Constructors.java	584	983
+site	b/Constructors.java	2590	2593	decl	CONSTRUCTOR	<init>	b/Constructors.java	770	785
+site	b/Constructors.java	2610	2611	package	b
+site	b/Constructors.java	2612	2624	decl	CLASS	Constructors	b/Constructors.java	357	4868
+site	b/Constructors.java	2625	2628	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	2629	2632	decl	CLASS	Mid	b/Constructors.java	584	983
+site	b/Constructors.java	2633	2636	decl	IMPLICIT_CONSTRUCTOR		b/Constructors.java	2640	2642
+site	b/Constructors.java	2656	2659	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	2660	2663	decl	CLASS	Mid	b/Constructors.java	584	983
+site	b/Constructors.java	2664	2668	decl	CONSTRUCTOR	<init>	b/Constructors.java	852	866
+site	b/Constructors.java	2669	2675	outside	CLASS	java.lang.String
+site	b/Constructors.java	2694	2697	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	2698	2701	decl	CLASS	Mid	b/Constructors.java	584	983
+site	b/Constructors.java	2702	2706	decl	CONSTRUCTOR	<init>	b/Constructors.java	852	866
+site	b/Constructors.java	2726	2729	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	2730	2733	decl	CLASS	Mid	b/Constructors.java	584	983
+site	b/Constructors.java	2734	2738	decl	CLASS	Held	b/Constructors.java	813	973
+site	b/Constructors.java	2739	2743	decl	CONSTRUCTOR	<init>	b/Constructors.java	927	941
+site	b/Constructors.java	2744	2750	outside	CLASS	java.lang.String
+site	b/Constructors.java	2769	2772	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	2773	2776	decl	CLASS	Mid	b/Constructors.java	584	983
+site	b/Constructors.java	2777	2781	decl	CLASS	Held	b/Constructors.java	813	973
+site	b/Constructors.java	2782	2786	decl	IMPLICIT_CONSTRUCTOR		b/Constructors.java	2793	2795
+site	b/Constructors.java	2805	2808	local	PARAMETER	top
+site	b/Constructors.java	2813	2818	decl	CONSTRUCTOR	<init>	b/Constructors.java	1019	1036
+site	b/Constructors.java	2831	2834	local	PARAMETER	top
+site	b/Constructors.java	2839	2844	decl	IMPLICIT_CONSTRUCTOR		b/Constructors.java	2848	2850
+site	b/Constructors.java	2864	2867	decl	CONSTRUCTOR	<init>	b/Constructors.java	465	480
+site	b/Constructors.java	2875	2880	decl	CONSTRUCTOR	<init>	b/Constructors.java	1019	1036
+site	b/Constructors.java	2893	2898	local	PARAMETER	inner
+site	b/Constructors.java	2903	2909	decl	CONSTRUCTOR	<init>	b/Constructors.java	1081	1099
+site	b/Constructors.java	2922	2925	local	PARAMETER	top
+site	b/Constructors.java	2930	2935	decl	CONSTRUCTOR	<init>	b/Constructors.java	1019	1036
+site	b/Constructors.java	2943	2949	decl	CONSTRUCTOR	<init>	b/Constructors.java	1081	1099
+site	b/Constructors.java	2966	2969	decl	CONSTRUCTOR	<init>	b/Constructors.java	1174	1226
+site	b/Constructors.java	2986	2989	decl	IMPLICIT_CONSTRUCTOR	Two	b/Constructors.java	1135	1232
+site	b/Constructors.java	3009	3016	decl	CONSTRUCTOR	<init>	b/Constructors.java	1272	1282
+site	b/Constructors.java	3033	3038	decl	IMPLICIT_CONSTRUCTOR	Plain	b/Constructors.java	1294	1318
+site	b/Constructors.java	3055	3059	decl	IMPLICIT_CONSTRUCTOR	None	b/Constructors.java	1324	1344
+site	b/Constructors.java	3075	3080	decl	CONSTRUCTOR	<init>	b/Constructors.java	1379	1389
+site	b/Constructors.java	3092	3095	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	3096	3099	decl	CLASS	Mid	b/Constructors.java	584	983
+site	b/Constructors.java	3100	3104	decl	METHOD	made	b/Constructors.java	644	721
+site	b/Constructors.java	3143	3154	outside	INTERFACE	java.util.function.IntFunction
+site	b/Constructors.java	3155	3161	outside	CLASS	java.lang.Object
+site	b/Constructors.java	3167	3170	decl	CONSTRUCTOR	<init>	b/Constructors.java	465	480
+site	b/Constructors.java	3185	3196	outside	INTERFACE	java.util.function.IntFunction
+site	b/Constructors.java	3197	3203	outside	CLASS	java.lang.Object
+site	b/Constructors.java	3209	3212	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	3213	3216	decl	CONSTRUCTOR	<init>	b/Constructors.java	615	630
+site	b/Constructors.java	3231	3242	outside	INTERFACE	java.util.function.IntFunction
+site	b/Constructors.java	3243	3249	outside	CLASS	java.lang.Object
+site	b/Constructors.java	3255	3258	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	3259	3262	decl	CLASS	Mid	b/Constructors.java	584	983
+site	b/Constructors.java	3263	3266	decl	CONSTRUCTOR	<init>	b/Constructors.java	770	785
+site	b/Constructors.java	3281	3292	outside	INTERFACE	java.util.function.IntFunction
+site	b/Constructors.java	3293	3299	outside	CLASS	java.lang.Object
+site	b/Constructors.java	3305	3317	decl	CLASS	Constructors	b/Constructors.java	357	4868
+site	b/Constructors.java	3318	3321	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	3322	3325	decl	CLASS	Mid	b/Constructors.java	584	983
+site	b/Constructors.java	3326	3329	decl	CONSTRUCTOR	<init>	b/Constructors.java	770	785
+site	b/Constructors.java	3344	3355	outside	INTERFACE	java.util.function.IntFunction
+site	b/Constructors.java	3356	3362	outside	CLASS	java.lang.Object
+site	b/Constructors.java	3368	3369	package	b
+site	b/Constructors.java	3370	3382	decl	CLASS	Constructors	b/Constructors.java	357	4868
+site	b/Constructors.java	3383	3386	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	3387	3390	decl	CLASS	Mid	b/Constructors.java	584	983
+site	b/Constructors.java	3391	3394	decl	CONSTRUCTOR	<init>	b/Constructors.java	770	785
+site	b/Constructors.java	3409	3420	outside	INTERFACE	java.util.function.IntFunction
+site	b/Constructors.java	3421	3427	outside	CLASS	java.lang.Object
+site	b/Constructors.java	3433	3434	package	b
+site	b/Constructors.java	3435	3447	decl	CLASS	Constructors	b/Constructors.java	357	4868
+site	b/Constructors.java	3448	3451	decl	CONSTRUCTOR	<init>	b/Constructors.java	465	480
+site	b/Constructors.java	3466	3477	outside	INTERFACE	java.util.function.IntFunction
+site	b/Constructors.java	3478	3484	outside	CLASS	java.lang.Object
+site	b/Constructors.java	3490	3493	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	3510	3513	decl	CLASS	Mid	b/Constructors.java	584	983
+site	b/Constructors.java	3516	3519	decl	CONSTRUCTOR	<init>	b/Constructors.java	770	785
+site	b/Constructors.java	3546	3557	outside	INTERFACE	java.util.function.IntFunction
+site	b/Constructors.java	3558	3564	outside	CLASS	java.lang.Object
+site	b/Constructors.java	3571	3573	decl	ANNOTATION_TYPE	Of	b/Constructors.java	382	432
+site	b/Constructors.java	3574	3577	decl	CONSTRUCTOR	<init>	b/Constructors.java	465	480
+site	b/Constructors.java	3592	3600	outside	INTERFACE	java.util.function.Function
+site	b/Constructors.java	3601	3607	outside	CLASS	java.lang.String
+site	b/Constructors.java	3609	3615	outside	CLASS	java.lang.Object
+site	b/Constructors.java	3621	3624	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	3625	3628	decl	CLASS	Mid	b/Constructors.java	584	983
+site	b/Constructors.java	3629	3633	decl	CONSTRUCTOR	<init>	b/Constructors.java	852	866
+site	b/Constructors.java	3634	3640	outside	CLASS	java.lang.String
+site	b/Constructors.java	3656	3664	outside	INTERFACE	java.util.function.Function
+site	b/Constructors.java	3665	3671	outside	CLASS	java.lang.String
+site	b/Constructors.java	3673	3679	outside	CLASS	java.lang.Object
+site	b/Constructors.java	3685	3688	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	3689	3692	decl	CLASS	Mid	b/Constructors.java	584	983
+site	b/Constructors.java	3693	3697	decl	CONSTRUCTOR	<init>	b/Constructors.java	852	866
+site	b/Constructors.java	3712	3720	outside	INTERFACE	java.util.function.Function
+site	b/Constructors.java	3721	3727	outside	CLASS	java.lang.String
+site	b/Constructors.java	3729	3735	outside	CLASS	java.lang.Object
+site	b/Constructors.java	3741	3744	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	3745	3748	decl	CLASS	Mid	b/Constructors.java	584	983
+site	b/Constructors.java	3749	3753	decl	CLASS	Held	b/Constructors.java	813	973
+site	b/Constructors.java	3754	3758	decl	CONSTRUCTOR	<init>	b/Constructors.java	927	941
+site	b/Constructors.java	3759	3765	outside	CLASS	java.lang.String
+site	b/Constructors.java	3781	3789	outside	INTERFACE	java.util.function.Function
+site	b/Constructors.java	3790	3796	outside	CLASS	java.lang.String
+site	b/Constructors.java	3798	3804	outside	CLASS	java.lang.Object
+site	b/Constructors.java	3810	3813	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	3814	3817	decl	CLASS	Mid	b/Constructors.java	584	983
+site	b/Constructors.java	3818	3822	decl	CLASS	Held	b/Constructors.java	813	973
+site	b/Constructors.java	3823	3827	decl	CONSTRUCTOR	<init>	b/Constructors.java	927	941
+site	b/Constructors.java	3842	3850	outside	INTERFACE	java.util.function.Function
+site	b/Constructors.java	3851	3857	outside	CLASS	java.lang.String
+site	b/Constructors.java	3859	3865	outside	CLASS	java.lang.Object
+site	b/Constructors.java	3871	3872	package	b
+site	b/Constructors.java	3873	3885	decl	CLASS	Constructors	b/Constructors.java	357	4868
+site	b/Constructors.java	3886	3889	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	3890	3893	decl	CLASS	Mid	b/Constructors.java	584	983
+site	b/Constructors.java	3894	3898	decl	CONSTRUCTOR	<init>	b/Constructors.java	852	866
+site	b/Constructors.java	3899	3905	outside	CLASS	java.lang.String
+site	b/Constructors.java	3921	3931	outside	INTERFACE	java.util.function.BiFunction
+site	b/Constructors.java	3932	3938	outside	CLASS	java.lang.String
+site	b/Constructors.java	3940	3947	outside	CLASS	java.lang.Integer
+site	b/Constructors.java	3949	3955	outside	CLASS	java.lang.Object
+site	b/Constructors.java	3961	3964	decl	CONSTRUCTOR	<init>	b/Constructors.java	490	516
+site	b/Constructors.java	3967	3973	outside	CLASS	java.lang.String
+site	b/Constructors.java	3987	3997	outside	INTERFACE	java.util.function.BiFunction
+site	b/Constructors.java	3998	4004	outside	CLASS	java.lang.String
+site	b/Constructors.java	4006	4013	outside	CLASS	java.lang.Integer
+site	b/Constructors.java	4015	4021	outside	CLASS	java.lang.Object
+site	b/Constructors.java	4027	4039	decl	CLASS	Constructors	b/Constructors.java	357	4868
+site	b/Constructors.java	4040	4043	decl	CONSTRUCTOR	<init>	b/Constructors.java	490	516
+site	b/Constructors.java	4046	4052	outside	CLASS	java.lang.String
+site	b/Constructors.java	4066	4076	outside	INTERFACE	java.util.function.BiFunction
+site	b/Constructors.java	4077	4084	outside	CLASS	java.lang.Integer
+site	b/Constructors.java	4086	4093	outside	CLASS	java.lang.Integer
+site	b/Constructors.java	4095	4101	outside	CLASS	java.lang.Object
+site	b/Constructors.java	4107	4110	decl	IMPLICIT_CONSTRUCTOR	Two	b/Constructors.java	1135	1232
+site	b/Constructors.java	4125	4135	outside	INTERFACE	java.util.function.BiFunction
+site	b/Constructors.java	4136	4143	outside	CLASS	java.lang.Integer
+site	b/Constructors.java	4145	4152	outside	CLASS	java.lang.Integer
+site	b/Constructors.java	4154	4160	outside	CLASS	java.lang.Object
+site	b/Constructors.java	4166	4178	decl	CLASS	Constructors	b/Constructors.java	357	4868
+site	b/Constructors.java	4179	4182	decl	IMPLICIT_CONSTRUCTOR	Two	b/Constructors.java	1135	1232
+site	b/Constructors.java	4197	4208	outside	INTERFACE	java.util.function.IntFunction
+site	b/Constructors.java	4209	4215	outside	CLASS	java.lang.Object
+site	b/Constructors.java	4221	4233	decl	CLASS	Constructors	b/Constructors.java	357	4868
+site	b/Constructors.java	4234	4241	decl	CONSTRUCTOR	<init>	b/Constructors.java	1272	1282
+site	b/Constructors.java	4256	4267	outside	INTERFACE	java.util.function.IntFunction
+site	b/Constructors.java	4268	4274	outside	CLASS	java.lang.Object
+site	b/Constructors.java	4280	4292	decl	CLASS	Constructors	b/Constructors.java	357	4868
+site	b/Constructors.java	4293	4298	decl	IMPLICIT_CONSTRUCTOR	Plain	b/Constructors.java	1294	1318
+site	b/Constructors.java	4313	4321	outside	INTERFACE	java.util.function.Supplier
+site	b/Constructors.java	4322	4328	outside	CLASS	java.lang.Object
+site	b/Constructors.java	4334	4346	decl	CLASS	Constructors	b/Constructors.java	357	4868
+site	b/Constructors.java	4347	4352	decl	CONSTRUCTOR	<init>	b/Constructors.java	1379	1389
+site	b/Constructors.java	4367	4375	outside	INTERFACE	java.util.function.Supplier
+site	b/Constructors.java	4376	4382	outside	CLASS	java.lang.Object
+site	b/Constructors.java	4388	4400	decl	CLASS	Constructors	b/Constructors.java	357	4868
+site	b/Constructors.java	4401	4405	decl	IMPLICIT_CONSTRUCTOR	None	b/Constructors.java	1324	1344
+site	b/Constructors.java	4420	4431	outside	INTERFACE	java.util.function.IntFunction
+site	b/Constructors.java	4432	4438	outside	CLASS	java.lang.Object
+site	b/Constructors.java	4444	4447	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	4448	4451	decl	CLASS	Mid	b/Constructors.java	584	983
+site	b/Constructors.java	4468	4479	outside	INTERFACE	java.util.function.IntFunction
+site	b/Constructors.java	4480	4486	outside	CLASS	java.lang.Object
+site	b/Constructors.java	4492	4495	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	4496	4499	decl	CLASS	Mid	b/Constructors.java	584	983
+site	b/Constructors.java	4500	4503	decl	CLASS	Low	b/Constructors.java	735	799
+site	b/Constructors.java	4522	4533	outside	INTERFACE	java.util.function.IntFunction
+site	b/Constructors.java	4534	4540	outside	CLASS	java.lang.Object
+site	b/Constructors.java	4546	4549	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	4550	4553	decl	CLASS	Mid	b/Constructors.java	584	983
+site	b/Constructors.java	4555	4559	decl	METHOD	made	b/Constructors.java	644	721
+site	b/Constructors.java	4569	4580	outside	INTERFACE	java.util.function.IntFunction
+site	b/Constructors.java	4581	4587	outside	CLASS	java.lang.Object
+site	b/Constructors.java	4593	4605	decl	CLASS	Constructors	b/Constructors.java	357	4868
+site	b/Constructors.java	4606	4609	decl	CLASS	Top	b/Constructors.java	438	1129
+site	b/Constructors.java	4610	4613	decl	CLASS	Mid	b/Constructors.java	584	983
+site	b/Constructors.java	4615	4619	decl	METHOD	made	b/Constructors.java	644	721
+site	b/Constructors.java	4710	4721	outside	INTERFACE	java.util.function.IntFunction
+site	b/Constructors.java	4722	4728	outside	CLASS	java.lang.Object
+site	b/Constructors.java	4734	4739	decl	CONSTRUCTOR	<init>	b/Constructors.java	4654	4671
+site	b/Constructors.java	4758	4769	outside	INTERFACE	java.util.function.IntFunction
+site	b/Constructors.java	4770	4776	outside	CLASS	java.lang.Object
+site	b/Constructors.java	4782	4794	decl	CLASS	Constructors	b/Constructors.java	357	4868
+site	b/Constructors.java	4795	4800	decl	CONSTRUCTOR	<init>	b/Constructors.java	4654	4671
+site	b/Constructors.java	4819	4831	decl	CLASS	Constructors	b/Constructors.java	357	4868
+site	b/Constructors.java	4832	4836	outside	FIELD	b.Constructors#this
+site	b/Constructors.java	4841	4846	decl	CONSTRUCTOR	<init>	b/Constructors.java	4654	4671
 file	b/Creations.java	eb5f8443ba8d9fcc
 site	b/Creations.java	8	9	package	b
 site	b/Creations.java	19	23	package	java
@@ -1534,3 +1817,19 @@ site	d/Purse.java	185	189	decl	CLASS	Coin	d/Purse.java	99	154
 site	d/Purse.java	190	195	decl	FIELD	SIDES	d/Purse.java	127	148
 file	d/Side.java	b7dfd57a34f51f3
 site	d/Side.java	8	9	package	d
+run	b/Constructors.java	1421	1424	b/Constructors.java	1488	1504
+run	b/Constructors.java	1437	1440	b/Constructors.java	1488	1504
+run	b/Constructors.java	1456	1461	b/Constructors.java	1514	1553
+run	b/Constructors.java	1471	1475	b/Constructors.java	1514	1553
+run	b/Constructors.java	2150	2163	b/Constructors.java	1379	1389
+run	b/Constructors.java	2231	2250	b/Constructors.java	1379	1389
+run	b/Constructors.java	2423	2426	b/Constructors.java	465	480
+run	b/Constructors.java	2633	2636	b/Constructors.java	770	785
+run	b/Constructors.java	2782	2786	b/Constructors.java	927	941
+run	b/Constructors.java	2839	2844	b/Constructors.java	1019	1036
+run	b/Creations.java	1523	1528	b/Creations.java	266	284
+run	b/OutOfScope.java	10888	10893	b/OutOfScope.java	9908	9929
+run	b/OutOfScope.java	11676	11681	b/OutOfScope.java	9908	9929
+run	b/OutOfScope.java	11914	11917	b/OutOfScope.java	12012	12038
+run	b/OutOfScope.java	11938	11941	b/OutOfScope.java	12012	12038
+run	b/OutOfScope.java	12235	12239	b/OutOfScope.java	9908	9929

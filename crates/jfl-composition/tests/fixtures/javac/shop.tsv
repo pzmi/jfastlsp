@@ -613,3 +613,11 @@ site	src/main/java/com/acme/shop/Shop.java	756	764	decl	IMPLICIT_CONSTRUCTOR		sr
 site	src/main/java/com/acme/shop/Shop.java	782	790	outside	ANNOTATION_TYPE	java.lang.Override
 site	src/main/java/com/acme/shop/Shop.java	839	843	decl	METHOD	size	src/main/java/com/acme/shop/Shop.java	663	713
 site	src/main/java/com/acme/shop/Shop.java	989	994	decl	FIELD	count	src/main/java/com/acme/shop/Shop.java	943	953
+run	src/main/java/com/acme/probe2/AnonNested.java	235	243	src/main/java/com/acme/probe2/AnonBase.java	152	173
+run	src/main/java/com/acme/probe2/AnonNested.java	492	500	src/main/java/com/acme/probe2/AnonBase.java	179	197
+run	src/main/java/com/acme/probe2/AnonNested.java	733	741	src/main/java/com/acme/probe2/AnonBase.java	203	226
+run	src/main/java/com/acme/refs/Audit.java	211	215	src/main/java/com/acme/refs/Tally.java	205	222
+run	src/main/java/com/acme/refs/Implicit.java	719	728	src/main/java/com/acme/refs/Implicit.java	674	694
+run	src/main/java/com/acme/refs/Implicit.java	914	923	src/main/java/com/acme/refs/Implicit.java	870	889
+run	src/main/java/com/acme/refs/Kind.java	117	122	src/main/java/com/acme/refs/Kind.java	169	217
+run	src/main/java/com/acme/refs/Kind.java	131	137	src/main/java/com/acme/refs/Kind.java	169	217

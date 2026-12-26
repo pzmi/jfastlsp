@@ -18,7 +18,10 @@ use crate::scopes;
 use crate::trees::{TREE_CACHE_BYTES, TREE_CACHE_FILES, Trees};
 
 /// The card that last changed how the same bytes are summarised (a `SyntaxKey` input).
-pub const SUMMARISER_VERSION: RaisedBy = RaisedBy::card("IDX-73");
+///
+/// A change of the queries is one of these, and looks like none: pinned by
+/// `indexer::tests::should_ask_for_a_raise_when_a_query_changes`.
+pub const SUMMARISER_VERSION: RaisedBy = RaisedBy::card("IDX-74");
 
 thread_local! {
     /// This thread's parser. A parser holds a few kilobytes of tables and its parse stack; making
@@ -202,5 +205,59 @@ impl<P: BlockingPool> SyntaxIndexer for JavaIndexer<P> {
     {
         let job = self.pool.run(job);
         async move { job.await.ok() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SUMMARISER_VERSION;
+    use crate::grammar::{ORCHARD_LOCALS, ORCHARD_TAGS};
+
+    /// FNV-1a over a query's lines, without its comments and blank lines.
+    fn digest(query: &str) -> u64 {
+        query
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with(';'))
+            .flat_map(|line| line.bytes().chain(*b"\n"))
+            .fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+                (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+            })
+    }
+
+    #[test]
+    fn should_ask_for_a_raise_when_a_query_changes() {
+        // given: the queries as they were at the last raise. Those of the switch-back grammar are read by no build.
+        let pinned = [
+            ("tags.scm", 0x7d28_fc34_3ed0_fcb3_u64),
+            ("locals.scm", 0x3ae3_38da_fef4_0b63),
+        ];
+        // when
+        let now = [
+            ("tags.scm", digest(ORCHARD_TAGS)),
+            ("locals.scm", digest(ORCHARD_LOCALS)),
+        ];
+        // then
+        assert_eq!(
+            now,
+            pinned,
+            "a query changed: what is stored of the same bytes may be another. Raise SUMMARISER_VERSION (now {}) to your \
+             card and move the pin; move the pin alone only when no summary can differ, and say why in the commit",
+            SUMMARISER_VERSION.as_str()
+        );
+    }
+
+    #[test]
+    fn should_tell_queries_apart_only_when_a_pattern_differs() {
+        // given
+        let query = "; a comment\n(identifier) @a\n\n(block) @b\n";
+        // when
+        let same = digest("(identifier) @a\n  ; another\n(block) @b");
+        let other = digest("(identifier) @a\n(block) @c");
+        let turned = digest("(block) @b\n(identifier) @a");
+        // then
+        assert_eq!(digest(query), same);
+        assert_ne!(digest(query), other);
+        assert_ne!(digest(query), turned);
     }
 }

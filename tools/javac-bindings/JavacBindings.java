@@ -20,16 +20,24 @@
 //                                              bound to a declaration javac read from elsewhere
 //   site  PATH  START  END  local  KIND  NAME   a local, parameter, pattern or type variable
 //   site  PATH  START  END  package  NAME      a package
+//   run   PATH  START  END  DPATH  DSTART  DEND
+//                                              a constructor of the compiled files (its tree) that runs
+//                                              without a name bound to it: the superclass's, of `new T(…) {}`
+//                                              (T's name) and of a class or constructor that calls none (the
+//                                              class's name), and an enum constant's (the constant's name)
 // `check` compares with OUT.tsv and fails on any difference.
 
 import com.sun.source.tree.AnnotatedTypeTree;
+import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MemberSelectTree;
+import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.NewClassTree;
 import com.sun.source.tree.ParameterizedTypeTree;
 import com.sun.source.tree.Tree;
+import com.sun.source.tree.VariableTree;
 import com.sun.source.util.JavacTask;
 import com.sun.source.util.SourcePositions;
 import com.sun.source.util.TreePath;
@@ -263,6 +271,113 @@ public final class JavacBindings {
         }
       }
       return result;
+    }
+
+    /** `super()` that nobody wrote: the constructor runs all the same. */
+    @Override
+    public Void visitMethodInvocation(MethodInvocationTree tree, Void unused) {
+      // Also `outer.super()`, of an anonymous class of an inner one.
+      Tree called = tree.getMethodSelect();
+      if ("super".equals(nameOf(called))) {
+        int end = (int) positions.getEndPosition(unit, called);
+        if (end < 5 || !source.text().startsWith("super", end - 5)) {
+          runs(trees.getElement(new TreePath(getCurrentPath(), called)));
+        }
+      }
+      return super.visitMethodInvocation(tree, unused);
+    }
+
+    /** An enum constant: javac's creation of it is at the constant's own name. */
+    @Override
+    public Void visitVariable(VariableTree tree, Void unused) {
+      Element constant = trees.getElement(getCurrentPath());
+      if (constant != null
+          && constant.getKind() == ElementKind.ENUM_CONSTANT
+          && tree.getInitializer() instanceof NewClassTree created
+          && created.getClassBody() == null) {
+        TreePath path = new TreePath(getCurrentPath(), created);
+        run(named(getCurrentPath()), tree.getName().toString(), trees.getElement(path));
+      }
+      return super.visitVariable(tree, unused);
+    }
+
+    /** `constructor` runs by a call that is not written, at the class around it. */
+    private void runs(Element constructor) {
+      TreePath path = getCurrentPath();
+      while (!(path.getLeaf() instanceof ClassTree)) {
+        path = path.getParentPath();
+      }
+      ClassTree type = (ClassTree) path.getLeaf();
+      if (!type.getSimpleName().isEmpty()) {
+        run(named(path), type.getSimpleName().toString(), constructor);
+        return;
+      }
+      // An anonymous class: at the name of the type created, or at the enum constant.
+      Tree of = path.getParentPath().getLeaf();
+      TreePath around = path.getParentPath().getParentPath();
+      if (around.getLeaf() instanceof VariableTree constant
+          && trees.getElement(around).getKind() == ElementKind.ENUM_CONSTANT) {
+        run(named(around), constant.getName().toString(), constructor);
+      } else if (of instanceof NewClassTree created) {
+        Tree name = simple(created.getIdentifier());
+        int end = (int) positions.getEndPosition(unit, name);
+        String text = nameOf(name);
+        if (text != null && end >= 0) {
+          run(end - text.length(), text, constructor);
+        }
+      }
+    }
+
+    /** Where the name of the class or variable at `path` is, after its modifiers. */
+    private int named(TreePath path) {
+      Tree tree = path.getLeaf();
+      Tree modifiers =
+          tree instanceof ClassTree type ? type.getModifiers() : ((VariableTree) tree).getModifiers();
+      String name =
+          tree instanceof ClassTree type
+              ? type.getSimpleName().toString()
+              : ((VariableTree) tree).getName().toString();
+      int from =
+          Math.max(
+              (int) positions.getStartPosition(unit, tree),
+              (int) positions.getEndPosition(unit, modifiers));
+      java.util.regex.Matcher word =
+          java.util.regex.Pattern.compile("\\b" + name + "\\b").matcher(source.text());
+      return word.find(from) ? word.start() : -1;
+    }
+
+    private void run(int start, String name, Element constructor) {
+      String declared =
+          constructor == null ? null : declaration(constructor, "CONSTRUCTOR", "<init>");
+      if (declared == null || start < 0) {
+        return;
+      }
+      int from = source.byteAt()[start];
+      int to = source.byteAt()[start + name.length()];
+      String place = declared.substring("decl\tCONSTRUCTOR\t<init>\t".length());
+      // After every site, so that a site at the same place stays.
+      lines.put(
+          "~" + source.path() + "\t" + String.format("%08d\t%08d", from, to) + "\t" + place,
+          "run\t" + source.path() + "\t" + from + "\t" + to + "\t" + place);
+    }
+
+    /** `tree`, a type as written, without type arguments and annotations. */
+    private static Tree simple(Tree tree) {
+      while (true) {
+        if (tree instanceof ParameterizedTypeTree p) {
+          tree = p.getType();
+        } else if (tree instanceof AnnotatedTypeTree a) {
+          tree = a.getUnderlyingType();
+        } else {
+          return tree;
+        }
+      }
+    }
+
+    private static String nameOf(Tree tree) {
+      return tree instanceof IdentifierTree i
+          ? i.getName().toString()
+          : tree instanceof MemberSelectTree m ? m.getIdentifier().toString() : null;
     }
 
     /** The binding of `name` written at char `start`; a tree javac made up (an implicit

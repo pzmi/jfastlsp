@@ -528,7 +528,20 @@ mod given {
     /// A project's recording: each file's digest, and each site's binding by `(path, start, end)`.
     pub(crate) struct Recording {
         digests: Vec<(String, u64)>,
-        pub(crate) sites: std::collections::BTreeMap<(String, u32, u32), Binding>,
+        pub(crate) sites: std::collections::BTreeMap<Bytes, Binding>,
+        pub(crate) runs: Vec<Run>,
+    }
+
+    /// Bytes of a file: its path, a start and an end.
+    pub(crate) type Bytes = (String, u32, u32);
+
+    /// A constructor that runs where no name is bound to it: an enum constant's, `new T(…) {}`'s, a `super()`
+    /// that nobody wrote.
+    pub(crate) struct Run {
+        /// The name at which it does.
+        pub(crate) site: Bytes,
+        /// Its declaration's tree.
+        pub(crate) constructor: Bytes,
     }
 
     pub(crate) fn recording(project: &str) -> Recording {
@@ -546,6 +559,7 @@ mod given {
             });
         let mut digests = Vec::new();
         let mut sites = std::collections::BTreeMap::new();
+        let mut runs = Vec::new();
         for line in text.lines().filter(|l| !l.starts_with('#')) {
             let fields: Vec<&str> = line.split('\t').collect();
             match fields.as_slice() {
@@ -579,6 +593,20 @@ mod given {
                         },
                     );
                 }
+                ["run", path, start, end, dpath, dstart, dend] => {
+                    runs.push(Run {
+                        site: (
+                            (*path).to_owned(),
+                            start.parse().unwrap(),
+                            end.parse().unwrap(),
+                        ),
+                        constructor: (
+                            (*dpath).to_owned(),
+                            dstart.parse().unwrap(),
+                            dend.parse().unwrap(),
+                        ),
+                    });
+                }
                 ["site", path, start, end, rest @ ..] => {
                     sites.insert(
                         (
@@ -592,7 +620,11 @@ mod given {
                 other => panic!("{project}.tsv: an unknown line {other:?}"),
             }
         }
-        Recording { digests, sites }
+        Recording {
+            digests,
+            sites,
+            runs,
+        }
     }
 
     /// The recording is of exactly these files' bytes: a changed fixture needs a new recording.
