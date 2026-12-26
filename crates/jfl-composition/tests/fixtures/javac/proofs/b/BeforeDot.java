@@ -62,7 +62,7 @@ class BeforeDot {
     }
 
     int lambda() {
-        IntSupplier s = () -> Metal.DENSITY + 5; // refuses: Metal (in a lambda)
+        IntSupplier s = () -> Metal.DENSITY + 5; // proves: Metal
         return s.getAsInt();
     }
 

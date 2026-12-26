@@ -135,7 +135,7 @@ pub(crate) const KINDS: [(&str, Role); 146] = [
     ("interface_body", Role::Body),
     ("interface_declaration", Role::Type),
     ("labeled_statement", Role::Code),
-    ("lambda_expression", Role::Deny),
+    ("lambda_expression", Role::Code),
     ("line_comment", Role::Deny),
     ("local_variable_declaration", Role::Code),
     ("marker_annotation", Role::Deny),
@@ -227,7 +227,7 @@ pub(crate) fn role(kind: &str) -> (Role, &'static str) {
 
 /// Where a bare identifier is a name in an expression ([`SiteForm::Name`]): its parent's kind and
 /// the field it fills there (`""`: no field).
-pub(crate) const NAME_PLACES: [(&str, &str); 24] = [
+pub(crate) const NAME_PLACES: [(&str, &str); 25] = [
     ("argument_list", ""),
     ("array_access", "array"),
     ("array_access", "index"),
@@ -243,6 +243,7 @@ pub(crate) const NAME_PLACES: [(&str, &str); 24] = [
     ("for_statement", "condition"),
     ("for_statement", "update"),
     ("instanceof_expression", "left"),
+    ("lambda_expression", "body"),
     ("parenthesized_expression", ""),
     ("return_statement", ""),
     ("ternary_expression", "alternative"),
@@ -1086,12 +1087,12 @@ mod tests {
 
     #[test]
     fn should_deny_the_site_when_a_construct_around_it_is_not_handled() {
-        // given: an anonymous class, a lambda, a local class, an enum constant body, a switch,
+        // given: an anonymous class, one in a lambda, a local class, an enum constant body, a switch,
         // an annotation's argument, a field initializer, an instance initializer, a static one
         let text = "class A { int x; enum E { K { int g() { return x; } } } \
                     @T(v = x) int y = x; { int z = x; } static { int w = x; } \
                     void f() { new Object() { int g() { return x; } }; \
-                    Runnable r = () -> { int q = x; }; class L { int g() { return x; } } \
+                    Runnable r = () -> new Object() { int q() { return x; } }; class L { int g() { return x; } } \
                     switch (x) { case 1 -> x++; } } }";
         // when
         let denied: Vec<Option<&'static str>> = (1..=9)
@@ -1112,7 +1113,7 @@ mod tests {
                 Some("initializer or enum constant"),
                 Some("static_initializer"),
                 Some("anonymous or enum constant body"),
-                Some("lambda_expression"),
+                Some("anonymous or enum constant body"),
                 Some("local type"),
                 Some("switch_expression"),
             ]
@@ -1143,6 +1144,30 @@ mod tests {
         // variable; `eps` is declared only in another method
         assert_eq!(shadowed, [true, false, false, true, false]);
         assert!(by_pattern);
+    }
+
+    #[test]
+    fn should_shadow_the_name_when_a_lambda_s_parameter_has_it_in_any_form() {
+        for (binder, hides) in [
+            ("size -> 1", true),
+            ("(size) -> 1", true),
+            ("(a, size) -> 1", true),
+            ("(int size) -> 1", true),
+            ("(var a, var size) -> 1", true),
+            // a Java name without its ignorable characters
+            ("(si\u{ad}ze) -> 1", true),
+            ("(a) -> size", false),
+        ] {
+            // given
+            let text =
+                format!("class A {{ int size; Object f() {{ g({binder}); return size; }} }}");
+            let last = text.matches("size").count().saturating_sub(1);
+            // when
+            let site = facts(&text, "size", last).unwrap();
+            // then
+            assert_eq!(site.shadowed, hides, "{binder}");
+            assert_eq!(site.around.last(), Some(&Around::Unit), "{binder}");
+        }
     }
 
     #[test]

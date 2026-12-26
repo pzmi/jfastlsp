@@ -303,6 +303,91 @@ fn probe(rng: &mut Rng, number: usize) -> String {
     }
 }
 
+/// A use in a lambda, a `switch` or an initializer, on a line, with a variable of a name that it may be of in the
+/// places where one hides it and where it does not (PREC-06).
+fn placed(rng: &mut Rng, number: usize, interface: bool) -> String {
+    let used = used(rng);
+    let own = used.trim_start_matches("this.");
+    let first = own.split(['.', '(']).next().unwrap_or(own);
+    let name = if rng.chance(65) && !first.starts_with("new ") {
+        first
+    } else {
+        *rng.pick(&NAMES)
+    };
+    let kind = *rng.pick(&["A", "B", "int", "C", "D"]);
+    let supplier = "java.util.function.Supplier<Object>";
+    let function = format!("java.util.function.Function<{kind}, Object>");
+    let is_static = if rng.chance(40) { "static " } else { "" };
+    if interface || rng.chance(45) {
+        let field = format!(
+            "{}Object place{number}",
+            if interface { "" } else { is_static }
+        );
+        return match rng.below(9) {
+            0 => format!("{supplier} place{number} = () -> {used};"),
+            1 => format!("{function} place{number} = {name} -> {used};"),
+            2 => format!("{function} place{number} = ({kind} {name}) -> {{ return {used}; }};"),
+            3 => {
+                format!("Object other{number} = ({function}) {name} -> 1, place{number} = {used};")
+            }
+            4 => format!("{field} = switch (1) {{ case 1 -> {used}; default -> 2; }};"),
+            5 => format!("{field} = new Object() {{ int {name} = 3; {{ Object o = {used}; }} }};"),
+            _ => format!("{field} = {used};"),
+        };
+    }
+    let block = if is_static.is_empty() { "" } else { "static " };
+    let head = format!("{is_static}Object place{number}");
+    match rng.below(21) {
+        0 | 1 => format!("{block}{{ Object o = {used}; }}"),
+        2 => format!("{block}{{ {kind} {name}; Object o = {used}; }}"),
+        3 => format!("{block}{{ {{ {kind} {name}; }} {supplier} s = () -> {used}; }}"),
+        4 => format!("{head}() {{ {function} s = {name} -> {used}; return s; }}"),
+        5 => format!("{head}() {{ {function} s = ({kind} {name}) -> {used}; return s; }}"),
+        6 => format!(
+            "{head}() {{ {supplier} s = () -> {{ {kind} {name}; return {used}; }}; return s; }}"
+        ),
+        7 => format!(
+            "{head}() {{ {supplier} s = () -> {{ {supplier} t = () -> {used}; return t; }}; return s; }}"
+        ),
+        8 => format!(
+            "{head}() {{ {supplier} s = () -> new Object() {{ int {name} = 3; Object in() {{ return {used}; }} }}; return s; }}"
+        ),
+        9 => format!(
+            "{head}(int n) {{ switch (n) {{ case 1: {kind} {name}; default: return {used}; }} }}"
+        ),
+        10 => format!(
+            "{head}(int n) {{ switch (n) {{ case 1: return {used}; default: return 2; }} }}"
+        ),
+        11 => format!(
+            "{head}(int n) {{ switch (n) {{ case {name}: return {used}; default: return 2; }} }}"
+        ),
+        12 => format!(
+            "{head}(int n) {{ return switch (n) {{ case 1 -> {{ yield {used}; }} default -> 2; }}; }}"
+        ),
+        13 => format!(
+            "{head}(Object n) {{ return switch (n) {{ case {kind} {name} -> {used}; default -> 2; }}; }}"
+        ),
+        14 => format!(
+            "{head}(Object n) {{ return switch (n) {{ case String {name} -> 1; default -> {used}; }}; }}"
+        ),
+        15 => format!("{head}() {{ switch (String.valueOf({used})) {{ default: return 2; }} }}"),
+        16 => format!(
+            "{head}() {{ {supplier} s = () -> {{ class {name} {{ static int x = 4; }} return {used}; }}; return s; }}"
+        ),
+        // A label or guard that ends in an operand, before a lambda (IDX-75).
+        17 => format!(
+            "{head}(Object n, boolean g) {{ {function} s = switch (n) {{ case String t when !g -> {name} -> {used}; default -> ({name}) -> {used}; }}; return s; }}"
+        ),
+        18 => format!(
+            "{head}(int n) {{ final int k = 1; {function} s = switch (n) {{ case 2 + k -> {name} -> {used}; case 4, 5 * (k) -> {name} -> ({kind}) {used}; default -> null; }}; return s; }}"
+        ),
+        19 => format!(
+            "{head}(Object n, boolean g) {{ {supplier} s = switch (n) {{ case String t when g && n.equals({used}) == g -> () -> {used}; case Integer t when (Boolean) g -> () -> {used}; default -> null; }}; return s; }}"
+        ),
+        _ => format!("{head}() {{ {supplier} s = () -> {used}; return s; }}"),
+    }
+}
+
 fn import(rng: &mut Rng) -> String {
     let (_, package, name) = *rng.pick(&TYPES);
     let member = match rng.below(3) {
@@ -319,7 +404,15 @@ fn import(rng: &mut Rng) -> String {
     }
 }
 
-fn members(rng: &mut Rng, interface: bool, probes: &mut usize, indent: &str, out: &mut String) {
+/// The members of a type; `places` draws the uses of [`placed`], so that what else a seed gives stays as it is.
+fn members(
+    rng: &mut Rng,
+    places: &mut Rng,
+    interface: bool,
+    probes: &mut usize,
+    indent: &str,
+    out: &mut String,
+) {
     for _ in 0..rng.below(5).saturating_add(1) {
         let _ = writeln!(out, "{indent}{}", member(rng, interface));
     }
@@ -328,6 +421,10 @@ fn members(rng: &mut Rng, interface: bool, probes: &mut usize, indent: &str, out
             *probes = probes.saturating_add(1);
             let _ = writeln!(out, "{indent}{}", probe(rng, *probes));
         }
+    }
+    for _ in 0..places.below(4) {
+        *probes = probes.saturating_add(1);
+        let _ = writeln!(out, "{indent}{}", placed(places, *probes, interface));
     }
 }
 
@@ -342,6 +439,7 @@ pub(crate) fn program(seed: u64) -> Program {
     let mut rng = Rng(seed);
     // Its own draws, so that what else a seed gives stays as it is.
     let mut creations = Rng(seed ^ 0x9e37_79b9_7f4a_7c15);
+    let mut places = Rng(seed ^ 0xc2b2_ae3d_27d4_eb4f);
     let mut inners: Vec<String> = Vec::new();
     let mut out = Program::new();
     let mut probes = 0;
@@ -372,7 +470,14 @@ pub(crate) fn program(seed: u64) -> Program {
             extends
         };
         let _ = writeln!(text, "public {kind} {name}{extends} {{");
-        members(&mut rng, interface, &mut probes, "  ", &mut text);
+        members(
+            &mut rng,
+            &mut places,
+            interface,
+            &mut probes,
+            "  ",
+            &mut text,
+        );
         if !interface && !inners.is_empty() && creations.chance(60) {
             // An inner class of what is before `new`, whose name a type in scope often has too.
             let made = creations.pick(&inners);
@@ -390,7 +495,7 @@ pub(crate) fn program(seed: u64) -> Program {
                 inners.push(format!("new {package}.{name}().new {inner}()"));
             }
             let _ = writeln!(text, "  {is_static}class {inner}{extends} {{");
-            members(&mut rng, false, &mut probes, "    ", &mut text);
+            members(&mut rng, &mut places, false, &mut probes, "    ", &mut text);
             text.push_str("  }\n");
         }
         text.push_str("}\n");

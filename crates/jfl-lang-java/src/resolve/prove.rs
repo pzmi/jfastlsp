@@ -24,7 +24,9 @@
 //! - The `Type` of `Type.name` itself (6.5.2): a field of the name, as above, else the type that the
 //!   rules below prove it to be. A name before `.this` or `.super` is never asked so: there only a type can be meant (6.5.1).
 //! - `this.name` and `this.name(…)`: the same lookup in the innermost type alone (15.11.1,
-//!   15.12.1), whatever a variable around is called. In a lambda, an anonymous or a local class it is refused like all else.
+//!   15.12.1), whatever a variable around is called. A lambda's `this` is that of around it (15.27.2).
+//! - All of these in a lambda's body too: a name means there what it means around it (15.27.2), and a parameter of the name,
+//!   its type written or not, counts among the callable's variables. In an anonymous or a local class nothing is proved.
 //! - `Type.name` and `Type.name(…)` (6.5.2, 15.11, 15.12.1): the simple name before the dot is a type's
 //!   when no variable of the name is in scope (6.4.2), then proved as below; the member is then
 //!   looked up through that type's closed hierarchy. "In scope" counts any binder of the callable, a

@@ -90,7 +90,7 @@ site	a/Vault.java	29	38	outside	CLASS	java.util.ArrayList
 site	a/Vault.java	68	77	outside	CLASS	java.util.ArrayList
 site	a/Vault.java	78	82	decl	CLASS	Coin	a/Coin.java	45	886
 site	a/Vault.java	180	184	local	PARAMETER	door
-file	b/BeforeDot.java	303094b9071e3f42
+file	b/BeforeDot.java	d402974d2e7b1584
 site	b/BeforeDot.java	8	9	package	b
 site	b/BeforeDot.java	26	27	package	a
 site	b/BeforeDot.java	28	33	decl	CLASS	Stand	a/Stand.java	12	144
@@ -110,7 +110,7 @@ site	b/BeforeDot.java	569	575	outside	CLASS	java.lang.Object
 site	b/BeforeDot.java	602	607	decl	CLASS	Metal	a/Metal.java	12	367
 site	b/BeforeDot.java	608	613	outside	FIELD	a.Metal#class
 site	b/BeforeDot.java	614	621	outside	METHOD	java.lang.Class#getName
-site	b/BeforeDot.java	626	635	decl	CLASS	BeforeDot	b/BeforeDot.java	205	2762
+site	b/BeforeDot.java	626	635	decl	CLASS	BeforeDot	b/BeforeDot.java	205	2747
 site	b/BeforeDot.java	636	641	decl	CLASS	Purse	b/BeforeDot.java	227	301
 site	b/BeforeDot.java	642	647	outside	FIELD	b.BeforeDot.Purse#class
 site	b/BeforeDot.java	740	741	decl	CLASS	a	b/BeforeDot.java	369	421
@@ -138,32 +138,32 @@ site	b/BeforeDot.java	1433	1440	decl	FIELD	DENSITY	b/BeforeDot.java	1378	1401
 site	b/BeforeDot.java	1514	1525	outside	INTERFACE	java.util.function.IntSupplier
 site	b/BeforeDot.java	1536	1541	decl	CLASS	Metal	a/Metal.java	12	367
 site	b/BeforeDot.java	1542	1549	decl	FIELD	DENSITY	a/Metal.java	37	73
-site	b/BeforeDot.java	1602	1603	local	LOCAL_VARIABLE	s
-site	b/BeforeDot.java	1604	1612	outside	METHOD	java.util.function.IntSupplier#getAsInt
-site	b/BeforeDot.java	1659	1664	decl	CLASS	Purse	b/BeforeDot.java	227	301
-site	b/BeforeDot.java	1677	1682	decl	IMPLICIT_CONSTRUCTOR	Purse	b/BeforeDot.java	227	301
-site	b/BeforeDot.java	1724	1729	decl	FIELD	Metal	b/BeforeDot.java	1659	1685
-site	b/BeforeDot.java	1730	1737	decl	FIELD	DENSITY	b/BeforeDot.java	279	295
-site	b/BeforeDot.java	1839	1844	decl	FIELD	Metal	b/BeforeDot.java	1659	1685
-site	b/BeforeDot.java	1845	1852	decl	FIELD	DENSITY	b/BeforeDot.java	279	295
-site	b/BeforeDot.java	1936	1944	decl	CLASS	Declared	b/BeforeDot.java	1627	1904
-site	b/BeforeDot.java	1984	1989	decl	FIELD	Metal	b/BeforeDot.java	1659	1685
-site	b/BeforeDot.java	1990	1997	decl	FIELD	DENSITY	b/BeforeDot.java	279	295
-site	b/BeforeDot.java	2070	2074	package	java
-site	b/BeforeDot.java	2075	2079	package	java.util
-site	b/BeforeDot.java	2080	2089	outside	CLASS	java.util.ArrayList
-site	b/BeforeDot.java	2090	2096	outside	CLASS	java.lang.String
-site	b/BeforeDot.java	2137	2142	decl	CLASS	Metal	a/Metal.java	12	367
-site	b/BeforeDot.java	2143	2150	decl	FIELD	DENSITY	a/Metal.java	37	73
-site	b/BeforeDot.java	2279	2284	decl	CLASS	Purse	b/BeforeDot.java	227	301
-site	b/BeforeDot.java	2297	2302	decl	IMPLICIT_CONSTRUCTOR	Purse	b/BeforeDot.java	227	301
-site	b/BeforeDot.java	2345	2351	decl	CLASS	Hiding	b/BeforeDot.java	2241	2311
-site	b/BeforeDot.java	2391	2396	decl	CLASS	Metal	a/Metal.java	12	367
-site	b/BeforeDot.java	2397	2404	decl	FIELD	DENSITY	a/Metal.java	37	73
-site	b/BeforeDot.java	2514	2519	decl	ENUM_CONSTANT	Metal	b/BeforeDot.java	2469	2474
-site	b/BeforeDot.java	2520	2527	outside	METHOD	java.lang.Enum#ordinal
-site	b/BeforeDot.java	2674	2678	decl	FIELD	Coin	a/Stand.java	37	74
-site	b/BeforeDot.java	2679	2684	decl	FIELD	SIDES	a/Stand.java	115	136
+site	b/BeforeDot.java	1587	1588	local	LOCAL_VARIABLE	s
+site	b/BeforeDot.java	1589	1597	outside	METHOD	java.util.function.IntSupplier#getAsInt
+site	b/BeforeDot.java	1644	1649	decl	CLASS	Purse	b/BeforeDot.java	227	301
+site	b/BeforeDot.java	1662	1667	decl	IMPLICIT_CONSTRUCTOR	Purse	b/BeforeDot.java	227	301
+site	b/BeforeDot.java	1709	1714	decl	FIELD	Metal	b/BeforeDot.java	1644	1670
+site	b/BeforeDot.java	1715	1722	decl	FIELD	DENSITY	b/BeforeDot.java	279	295
+site	b/BeforeDot.java	1824	1829	decl	FIELD	Metal	b/BeforeDot.java	1644	1670
+site	b/BeforeDot.java	1830	1837	decl	FIELD	DENSITY	b/BeforeDot.java	279	295
+site	b/BeforeDot.java	1921	1929	decl	CLASS	Declared	b/BeforeDot.java	1612	1889
+site	b/BeforeDot.java	1969	1974	decl	FIELD	Metal	b/BeforeDot.java	1644	1670
+site	b/BeforeDot.java	1975	1982	decl	FIELD	DENSITY	b/BeforeDot.java	279	295
+site	b/BeforeDot.java	2055	2059	package	java
+site	b/BeforeDot.java	2060	2064	package	java.util
+site	b/BeforeDot.java	2065	2074	outside	CLASS	java.util.ArrayList
+site	b/BeforeDot.java	2075	2081	outside	CLASS	java.lang.String
+site	b/BeforeDot.java	2122	2127	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/BeforeDot.java	2128	2135	decl	FIELD	DENSITY	a/Metal.java	37	73
+site	b/BeforeDot.java	2264	2269	decl	CLASS	Purse	b/BeforeDot.java	227	301
+site	b/BeforeDot.java	2282	2287	decl	IMPLICIT_CONSTRUCTOR	Purse	b/BeforeDot.java	227	301
+site	b/BeforeDot.java	2330	2336	decl	CLASS	Hiding	b/BeforeDot.java	2226	2296
+site	b/BeforeDot.java	2376	2381	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/BeforeDot.java	2382	2389	decl	FIELD	DENSITY	a/Metal.java	37	73
+site	b/BeforeDot.java	2499	2504	decl	ENUM_CONSTANT	Metal	b/BeforeDot.java	2454	2459
+site	b/BeforeDot.java	2505	2512	outside	METHOD	java.lang.Enum#ordinal
+site	b/BeforeDot.java	2659	2663	decl	FIELD	Coin	a/Stand.java	37	74
+site	b/BeforeDot.java	2664	2669	decl	FIELD	SIDES	a/Stand.java	115	136
 file	b/Constructors.java	865cfcffc8eaa61
 site	b/Constructors.java	8	9	package	b
 site	b/Constructors.java	19	23	package	java
@@ -756,6 +756,94 @@ site	b/Labels.java	4124	4130	outside	CLASS	java.lang.String
 site	b/Labels.java	4139	4143	local	LOCAL_VARIABLE	open
 site	b/Labels.java	4153	4158	decl	FIELD	ready	b/Labels.java	624	645
 site	b/Labels.java	4189	4193	local	LOCAL_VARIABLE	open
+file	b/Lambdas.java	d1cf1af559cb1586
+site	b/Lambdas.java	8	9	package	b
+site	b/Lambdas.java	19	20	package	a
+site	b/Lambdas.java	21	26	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/Lambdas.java	35	39	package	java
+site	b/Lambdas.java	40	44	package	java.util
+site	b/Lambdas.java	45	53	package	java.util.function
+site	b/Lambdas.java	54	62	outside	INTERFACE	java.util.function.Function
+site	b/Lambdas.java	71	75	package	java
+site	b/Lambdas.java	76	80	package	java.util
+site	b/Lambdas.java	81	89	package	java.util.function
+site	b/Lambdas.java	90	101	outside	INTERFACE	java.util.function.IntSupplier
+site	b/Lambdas.java	110	114	package	java
+site	b/Lambdas.java	115	119	package	java.util
+site	b/Lambdas.java	120	128	package	java.util.function
+site	b/Lambdas.java	129	145	outside	INTERFACE	java.util.function.IntUnaryOperator
+site	b/Lambdas.java	247	253	decl	CLASS	Places	b/Places.java	84	362
+site	b/Lambdas.java	260	271	outside	INTERFACE	java.util.function.IntSupplier
+site	b/Lambdas.java	308	313	decl	FIELD	LIMIT	b/Places.java	183	211
+site	b/Lambdas.java	343	354	outside	INTERFACE	java.util.function.IntSupplier
+site	b/Lambdas.java	414	419	decl	METHOD	spend	b/Places.java	235	292
+site	b/Lambdas.java	464	469	local	LOCAL_VARIABLE	twice
+site	b/Lambdas.java	472	477	decl	FIELD	LIMIT	b/Places.java	183	211
+site	b/Lambdas.java	522	533	outside	INTERFACE	java.util.function.IntSupplier
+site	b/Lambdas.java	555	571	outside	INTERFACE	java.util.function.IntUnaryOperator
+site	b/Lambdas.java	603	614	outside	INTERFACE	java.util.function.IntSupplier
+site	b/Lambdas.java	629	634	decl	METHOD	saved	b/Places.java	298	360
+site	b/Lambdas.java	639	644	local	PARAMETER	given
+site	b/Lambdas.java	682	687	local	LOCAL_VARIABLE	inner
+site	b/Lambdas.java	688	696	outside	METHOD	java.util.function.IntSupplier#getAsInt
+site	b/Lambdas.java	732	737	local	LOCAL_VARIABLE	outer
+site	b/Lambdas.java	738	748	outside	METHOD	java.util.function.IntUnaryOperator#applyAsInt
+site	b/Lambdas.java	764	775	outside	INTERFACE	java.util.function.IntSupplier
+site	b/Lambdas.java	815	820	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/Lambdas.java	821	825	decl	METHOD	cast	a/Metal.java	205	270
+site	b/Lambdas.java	858	869	outside	INTERFACE	java.util.function.IntSupplier
+site	b/Lambdas.java	908	913	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/Lambdas.java	914	918	decl	METHOD	cast	a/Metal.java	205	270
+site	b/Lambdas.java	950	956	outside	CLASS	java.lang.Object
+site	b/Lambdas.java	978	986	outside	INTERFACE	java.util.function.Function
+site	b/Lambdas.java	987	993	outside	CLASS	java.lang.Object
+site	b/Lambdas.java	995	1001	outside	CLASS	java.lang.Object
+site	b/Lambdas.java	1020	1025	decl	IMPLICIT_CONSTRUCTOR	Purse	b/Places.java	103	177
+site	b/Lambdas.java	1061	1062	local	LOCAL_VARIABLE	f
+site	b/Lambdas.java	1075	1081	outside	CLASS	java.lang.Object
+site	b/Lambdas.java	1109	1117	outside	INTERFACE	java.util.function.Function
+site	b/Lambdas.java	1118	1123	decl	CLASS	Purse	b/Places.java	103	177
+site	b/Lambdas.java	1125	1131	outside	CLASS	java.lang.Object
+site	b/Lambdas.java	1138	1143	decl	CLASS	Purse	b/Places.java	103	177
+site	b/Lambdas.java	1154	1159	local	PARAMETER	given
+site	b/Lambdas.java	1160	1165	decl	FIELD	SIDES	b/Places.java	132	146
+site	b/Lambdas.java	1199	1200	local	LOCAL_VARIABLE	f
+site	b/Lambdas.java	1213	1229	outside	INTERFACE	java.util.function.IntUnaryOperator
+site	b/Lambdas.java	1267	1272	local	PARAMETER	LIMIT
+site	b/Lambdas.java	1332	1348	outside	INTERFACE	java.util.function.IntUnaryOperator
+site	b/Lambdas.java	1401	1406	local	PARAMETER	LIMIT
+site	b/Lambdas.java	1466	1482	outside	INTERFACE	java.util.function.IntUnaryOperator
+site	b/Lambdas.java	1523	1528	local	PARAMETER	LIMIT
+site	b/Lambdas.java	1588	1596	outside	INTERFACE	java.util.function.Function
+site	b/Lambdas.java	1597	1602	decl	CLASS	Purse	b/Places.java	103	177
+site	b/Lambdas.java	1604	1611	outside	CLASS	java.lang.Integer
+site	b/Lambdas.java	1650	1655	local	PARAMETER	Metal
+site	b/Lambdas.java	1656	1663	decl	FIELD	DENSITY	b/Places.java	155	171
+site	b/Lambdas.java	1723	1731	outside	INTERFACE	java.util.function.Function
+site	b/Lambdas.java	1732	1737	decl	CLASS	Purse	b/Places.java	103	177
+site	b/Lambdas.java	1739	1746	outside	CLASS	java.lang.Integer
+site	b/Lambdas.java	1800	1805	local	PARAMETER	Metal
+site	b/Lambdas.java	1806	1813	decl	FIELD	DENSITY	b/Places.java	155	171
+site	b/Lambdas.java	1874	1882	outside	INTERFACE	java.util.function.Function
+site	b/Lambdas.java	1883	1888	decl	CLASS	Purse	b/Places.java	103	177
+site	b/Lambdas.java	1890	1897	outside	CLASS	java.lang.Integer
+site	b/Lambdas.java	1944	1949	local	PARAMETER	Metal
+site	b/Lambdas.java	1950	1957	decl	FIELD	DENSITY	b/Places.java	155	171
+site	b/Lambdas.java	2032	2048	outside	INTERFACE	java.util.function.IntUnaryOperator
+site	b/Lambdas.java	2096	2100	outside	FIELD	b.Lambdas#this
+site	b/Lambdas.java	2101	2105	decl	FIELD	size	b/Places.java	216	229
+site	b/Lambdas.java	2138	2154	outside	INTERFACE	java.util.function.IntUnaryOperator
+site	b/Lambdas.java	2207	2211	outside	FIELD	b.Lambdas#this
+site	b/Lambdas.java	2212	2217	decl	METHOD	saved	b/Places.java	298	360
+site	b/Lambdas.java	2253	2264	outside	INTERFACE	java.util.function.IntSupplier
+site	b/Lambdas.java	2351	2355	local	LOCAL_VARIABLE	size
+site	b/Lambdas.java	2447	2463	outside	INTERFACE	java.util.function.IntUnaryOperator
+site	b/Lambdas.java	2494	2498	decl	FIELD	size	b/Places.java	216	229
+site	b/Lambdas.java	2569	2575	outside	CLASS	java.lang.Object
+site	b/Lambdas.java	2614	2625	outside	INTERFACE	java.util.function.IntSupplier
+site	b/Lambdas.java	2637	2642	decl	IMPLICIT_CONSTRUCTOR		b/Lambdas.java	2645	2789
+site	b/Lambdas.java	2719	2723	decl	FIELD	size	b/Lambdas.java	2659	2672
+site	b/Lambdas.java	2790	2791	decl	METHOD	f	b/Lambdas.java	2686	2779
 file	b/Members.java	30514d42acc218e0
 site	b/Members.java	8	9	package	b
 site	b/Members.java	19	20	package	a
@@ -1562,6 +1650,10 @@ site	b/OutOfScope.java	13240	13245	local	PARAMETER	count
 site	b/OutOfScope.java	13248	13253	decl	FIELD	limit	b/OutOfScope.java	812	839
 site	b/OutOfScope.java	13255	13265	outside	METHOD	java.util.function.IntUnaryOperator#applyAsInt
 site	b/OutOfScope.java	13266	13271	decl	FIELD	count	b/OutOfScope.java	844	858
+file	b/Places.java	daeaf24f379565d6
+site	b/Places.java	8	9	package	b
+site	b/Places.java	280	285	local	PARAMETER	coins
+site	b/Places.java	327	331	decl	FIELD	size	b/Places.java	216	229
 file	b/Qualified.java	efa3d67176a5f9b
 site	b/Qualified.java	8	9	package	b
 site	b/Qualified.java	19	20	package	a
@@ -1636,7 +1728,7 @@ site	b/Statics.java	2091	2095	decl	METHOD	flip	a/Coin.java	219	284
 site	b/Statics.java	2200	2205	decl	FIELD	SIDES	a/Coin.java	100	134
 site	b/Statics.java	2380	2386	decl	CLASS	Hiding	b/Statics.java	2281	2346
 site	b/Statics.java	2426	2431	decl	FIELD	SIDES	a/Coin.java	100	134
-file	b/ThisNames.java	c48cdce8b815e024
+file	b/ThisNames.java	27387da981d02468
 site	b/ThisNames.java	8	9	package	b
 site	b/ThisNames.java	19	23	package	java
 site	b/ThisNames.java	24	28	package	java.util
@@ -1667,27 +1759,27 @@ site	b/ThisNames.java	1036	1040	decl	FIELD	size	b/ThisNames.java	282	291
 site	b/ThisNames.java	1081	1092	outside	INTERFACE	java.util.function.IntSupplier
 site	b/ThisNames.java	1137	1141	outside	FIELD	b.ThisNames.Plain#this
 site	b/ThisNames.java	1142	1146	decl	FIELD	size	b/ThisNames.java	282	291
-site	b/ThisNames.java	1202	1208	outside	CLASS	java.lang.Object
-site	b/ThisNames.java	1254	1260	decl	IMPLICIT_CONSTRUCTOR		b/ThisNames.java	1263	1431
-site	b/ThisNames.java	1349	1353	outside	FIELD	#this
-site	b/ThisNames.java	1354	1358	decl	FIELD	size	b/ThisNames.java	1281	1294
-site	b/ThisNames.java	1589	1593	outside	FIELD	Local#this
-site	b/ThisNames.java	1594	1598	decl	FIELD	size	b/ThisNames.java	1521	1534
-site	b/ThisNames.java	1695	1700	decl	IMPLICIT_CONSTRUCTOR	Local	b/ThisNames.java	1491	1671
-site	b/ThisNames.java	1703	1704	decl	METHOD	f	b/ThisNames.java	1552	1657
-site	b/ThisNames.java	1758	1762	package	java
-site	b/ThisNames.java	1763	1767	package	java.util
-site	b/ThisNames.java	1768	1780	outside	CLASS	java.util.AbstractList
-site	b/ThisNames.java	1781	1787	outside	CLASS	java.lang.String
-site	b/ThisNames.java	1819	1827	outside	ANNOTATION_TYPE	java.lang.Override
-site	b/ThisNames.java	1843	1849	outside	CLASS	java.lang.String
-site	b/ThisNames.java	1882	1886	outside	FIELD	b.ThisNames.Library#this
-site	b/ThisNames.java	1887	1895	outside	FIELD	java.util.AbstractList#modCount
-site	b/ThisNames.java	2014	2018	outside	FIELD	b.ThisNames.Library#this
-site	b/ThisNames.java	2019	2023	decl	FIELD	size	b/ThisNames.java	1799	1808
-site	b/ThisNames.java	2063	2071	outside	ANNOTATION_TYPE	java.lang.Override
-site	b/ThisNames.java	2182	2186	outside	FIELD	b.ThisNames.Library#this
-site	b/ThisNames.java	2187	2191	decl	METHOD	size	b/ThisNames.java	2062	2131
+site	b/ThisNames.java	1187	1193	outside	CLASS	java.lang.Object
+site	b/ThisNames.java	1239	1245	decl	IMPLICIT_CONSTRUCTOR		b/ThisNames.java	1248	1416
+site	b/ThisNames.java	1334	1338	outside	FIELD	#this
+site	b/ThisNames.java	1339	1343	decl	FIELD	size	b/ThisNames.java	1266	1279
+site	b/ThisNames.java	1574	1578	outside	FIELD	Local#this
+site	b/ThisNames.java	1579	1583	decl	FIELD	size	b/ThisNames.java	1506	1519
+site	b/ThisNames.java	1680	1685	decl	IMPLICIT_CONSTRUCTOR	Local	b/ThisNames.java	1476	1656
+site	b/ThisNames.java	1688	1689	decl	METHOD	f	b/ThisNames.java	1537	1642
+site	b/ThisNames.java	1743	1747	package	java
+site	b/ThisNames.java	1748	1752	package	java.util
+site	b/ThisNames.java	1753	1765	outside	CLASS	java.util.AbstractList
+site	b/ThisNames.java	1766	1772	outside	CLASS	java.lang.String
+site	b/ThisNames.java	1804	1812	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/ThisNames.java	1828	1834	outside	CLASS	java.lang.String
+site	b/ThisNames.java	1867	1871	outside	FIELD	b.ThisNames.Library#this
+site	b/ThisNames.java	1872	1880	outside	FIELD	java.util.AbstractList#modCount
+site	b/ThisNames.java	1999	2003	outside	FIELD	b.ThisNames.Library#this
+site	b/ThisNames.java	2004	2008	decl	FIELD	size	b/ThisNames.java	1784	1793
+site	b/ThisNames.java	2048	2056	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/ThisNames.java	2167	2171	outside	FIELD	b.ThisNames.Library#this
+site	b/ThisNames.java	2172	2176	decl	METHOD	size	b/ThisNames.java	2047	2116
 file	b/Twice.java	927fee2209377448
 site	b/Twice.java	8	9	package	b
 site	b/Twice.java	26	27	package	a

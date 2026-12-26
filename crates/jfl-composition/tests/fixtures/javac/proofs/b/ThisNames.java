@@ -45,7 +45,7 @@ class ThisNames {
         }
 
         IntSupplier lambda(int size) {
-            return () -> this.size + 2; // refuses: size (in a lambda)
+            return () -> this.size + 2; // proves: size
         }
 
         Object anonymous(int size) {
