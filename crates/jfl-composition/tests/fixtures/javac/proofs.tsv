@@ -523,6 +523,58 @@ site	b/Statics.java	2091	2095	decl	METHOD	flip	a/Coin.java	219	284
 site	b/Statics.java	2200	2205	decl	FIELD	SIDES	a/Coin.java	100	134
 site	b/Statics.java	2380	2386	decl	CLASS	Hiding	b/Statics.java	2281	2346
 site	b/Statics.java	2426	2431	decl	FIELD	SIDES	a/Coin.java	100	134
+file	b/ThisNames.java	c48cdce8b815e024
+site	b/ThisNames.java	8	9	package	b
+site	b/ThisNames.java	19	23	package	java
+site	b/ThisNames.java	24	28	package	java.util
+site	b/ThisNames.java	29	37	package	java.util.function
+site	b/ThisNames.java	38	49	outside	INTERFACE	java.util.function.IntSupplier
+site	b/ThisNames.java	269	271	decl	CLASS	Up	b/ThisNames.java	158	236
+site	b/ThisNames.java	351	355	outside	FIELD	b.ThisNames.Plain#this
+site	b/ThisNames.java	356	360	decl	FIELD	size	b/ThisNames.java	282	291
+site	b/ThisNames.java	399	403	local	PARAMETER	size
+site	b/ThisNames.java	417	421	local	PARAMETER	size
+site	b/ThisNames.java	511	515	outside	FIELD	b.ThisNames.Plain#this
+site	b/ThisNames.java	516	521	decl	FIELD	above	b/ThisNames.java	184	198
+site	b/ThisNames.java	524	529	local	PARAMETER	above
+site	b/ThisNames.java	638	642	outside	FIELD	b.ThisNames.Plain#this
+site	b/ThisNames.java	643	648	decl	FIELD	above	b/ThisNames.java	184	198
+site	b/ThisNames.java	723	727	outside	FIELD	b.ThisNames.Plain#this
+site	b/ThisNames.java	728	734	decl	FIELD	hidden	b/ThisNames.java	300	311
+site	b/ThisNames.java	873	877	local	PARAMETER	size
+site	b/ThisNames.java	898	902	local	LOCAL_VARIABLE	call
+site	b/ThisNames.java	905	909	outside	FIELD	b.ThisNames.Plain#this
+site	b/ThisNames.java	910	914	decl	METHOD	size	b/ThisNames.java	775	819
+site	b/ThisNames.java	965	971	outside	CLASS	java.lang.Object
+site	b/ThisNames.java	996	997	local	PARAMETER	o
+site	b/ThisNames.java	1009	1016	outside	CLASS	java.lang.Integer
+site	b/ThisNames.java	1024	1028	local	BINDING_VARIABLE	size
+site	b/ThisNames.java	1031	1035	outside	FIELD	b.ThisNames.Plain#this
+site	b/ThisNames.java	1036	1040	decl	FIELD	size	b/ThisNames.java	282	291
+site	b/ThisNames.java	1081	1092	outside	INTERFACE	java.util.function.IntSupplier
+site	b/ThisNames.java	1137	1141	outside	FIELD	b.ThisNames.Plain#this
+site	b/ThisNames.java	1142	1146	decl	FIELD	size	b/ThisNames.java	282	291
+site	b/ThisNames.java	1202	1208	outside	CLASS	java.lang.Object
+site	b/ThisNames.java	1254	1260	decl	IMPLICIT_CONSTRUCTOR		b/ThisNames.java	1263	1431
+site	b/ThisNames.java	1349	1353	outside	FIELD	#this
+site	b/ThisNames.java	1354	1358	decl	FIELD	size	b/ThisNames.java	1281	1294
+site	b/ThisNames.java	1589	1593	outside	FIELD	Local#this
+site	b/ThisNames.java	1594	1598	decl	FIELD	size	b/ThisNames.java	1521	1534
+site	b/ThisNames.java	1695	1700	decl	IMPLICIT_CONSTRUCTOR	Local	b/ThisNames.java	1491	1671
+site	b/ThisNames.java	1703	1704	decl	METHOD	f	b/ThisNames.java	1552	1657
+site	b/ThisNames.java	1758	1762	package	java
+site	b/ThisNames.java	1763	1767	package	java.util
+site	b/ThisNames.java	1768	1780	outside	CLASS	java.util.AbstractList
+site	b/ThisNames.java	1781	1787	outside	CLASS	java.lang.String
+site	b/ThisNames.java	1819	1827	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/ThisNames.java	1843	1849	outside	CLASS	java.lang.String
+site	b/ThisNames.java	1882	1886	outside	FIELD	b.ThisNames.Library#this
+site	b/ThisNames.java	1887	1895	outside	FIELD	java.util.AbstractList#modCount
+site	b/ThisNames.java	2014	2018	outside	FIELD	b.ThisNames.Library#this
+site	b/ThisNames.java	2019	2023	decl	FIELD	size	b/ThisNames.java	1799	1808
+site	b/ThisNames.java	2063	2071	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/ThisNames.java	2182	2186	outside	FIELD	b.ThisNames.Library#this
+site	b/ThisNames.java	2187	2191	decl	METHOD	size	b/ThisNames.java	2062	2131
 file	b/Twice.java	927fee2209377448
 site	b/Twice.java	8	9	package	b
 site	b/Twice.java	26	27	package	a

@@ -38,7 +38,7 @@ const ACCESS: [&str; 6] = [
 const ARGUMENTS: [&str; 4] = ["1", "\"s\"", "null", "'c'"];
 const PARAMETERS: [&str; 4] = ["int", "String", "Object", "long"];
 
-/// The seeds the gate asks; javac takes the programs of 131 of them (`proof_programs`).
+/// The seeds the gate asks; javac takes the programs of 113 of them (`proof_programs`).
 #[cfg(feature = "long-fuzz")]
 pub(crate) fn gate() -> Vec<u64> {
     (1..=600).collect()
@@ -70,7 +70,7 @@ fn member(rng: &mut Rng, interface: bool) -> String {
     };
     match rng.below(10) {
         0..=3 => {
-            let name = if rng.chance(45) {
+            let name = if rng.chance(60) {
                 *rng.pick(&NAMES)
             } else {
                 *rng.pick(&["x", "y"])
@@ -117,6 +117,13 @@ fn used(rng: &mut Rng) -> String {
     if rng.chance(10) {
         return format!("new {}()", rng.pick(&["A", "B", "C", "D", "E"]));
     }
+    if rng.chance(15) {
+        return if rng.chance(40) {
+            format!("this.{}({})", rng.pick(&METHODS), arguments(rng))
+        } else {
+            format!("this.{}", rng.pick(&["A", "B", "x", "y", "x", "y"]))
+        };
+    }
     let behind = if rng.chance(60) {
         format!("{}.", rng.pick(&["A", "B", "C", "D", "E", "L"]))
     } else {
@@ -137,12 +144,13 @@ fn probe(rng: &mut Rng, number: usize) -> String {
     let is_static = if rng.chance(40) { "static " } else { "" };
     // Mostly the name that the use is behind.
     let name = match used.split_once('.') {
+        Some(("this", member)) if rng.chance(75) => member.split('(').next().unwrap_or(member),
         Some((behind, _)) if rng.chance(75) => behind,
         _ => *rng.pick(&NAMES),
     };
     let kind = *rng.pick(&["A", "B", "int", "C", "D"]);
     let head = format!("{is_static}Object probe{number}");
-    match rng.below(14) {
+    match rng.below(23) {
         0 => format!("{head}({kind} {name}) {{ return {used}; }}"),
         1 => format!("{head}() {{ {kind} {name}; {name} = null; return {used}; }}"),
         2 => format!("{head}() {{ {{ {kind} {name}; }} return {used}; }}"),
@@ -160,6 +168,21 @@ fn probe(rng: &mut Rng, number: usize) -> String {
         ),
         7 => format!("{head}() {{ class {name} {{ static int x = 4; }} return {used}; }}"),
         8 => format!("{is_static}<{name}> Object probe{number}() {{ return {used}; }}"),
+        9 => format!(
+            "{head}({kind}[] all) {{ for ({kind} {name} : all) {{ return {used}; }} return 1; }}"
+        ),
+        10 => format!("{head}({kind}[] all) {{ for ({kind} {name} : all) {{ }} return {used}; }}"),
+        11 => format!("{head}() {{ for (int {name} = 0; ; ) {{ return {used}; }} }}"),
+        12 => format!(
+            "{head}() {{ java.util.function.Function<{kind}, Object> s = {name} -> 1; return {used}; }}"
+        ),
+        13 => format!(
+            "{head}() {{ try {{ return {used}; }} catch (RuntimeException {name}) {{ return 1; }} }}"
+        ),
+        14 => format!(
+            "{head}(java.io.StringReader in) throws Exception {{ try (var {name} = in) {{ }} return {used}; }}"
+        ),
+        15 => format!("{head}() {{ Object o = {used}; {kind} {name}; return o; }}"),
         _ => format!("{head}() {{ return {used}; }}"),
     }
 }

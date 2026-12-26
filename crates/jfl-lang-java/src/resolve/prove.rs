@@ -4,8 +4,8 @@
 //!
 //! **The allowlist, in one place** ([`Construct`]). A site is proved only when its form and the
 //! nodes around it match one construct below exactly, every type around it is a top-level or
-//! member type the summary holds, and no local, parameter, pattern or type parameter of its name
-//! is declared in the callables and types around it ([`JavaSiteSyntax::shadowed`]). The indexer
+//! member type the summary holds, and, unless the name is behind a dot, no local, parameter, pattern or type parameter
+//! of it is declared in the callables and types around it ([`JavaSiteSyntax::shadowed`]). The indexer
 //! classifies every node kind of its grammar (`jfl-adapter-java`'s `scopes.rs`); a kind it does
 //! not place, or a node in a position it does not know, makes the site [`Around::Denied`].
 //!
@@ -24,7 +24,7 @@
 //! - The `Type` of `Type.name` itself (6.5.2): a field of the name, as above, else the type that the
 //!   rules below prove it to be. A name before `.this` or `.super` is never asked so: there only a type can be meant (6.5.1).
 //! - `this.name` and `this.name(…)`: the same lookup in the innermost type alone (15.11.1,
-//!   15.12.1).
+//!   15.12.1), whatever a variable around is called. In a lambda, an anonymous or a local class it is refused like all else.
 //! - `Type.name` and `Type.name(…)` (6.5.2, 15.11, 15.12.1): the simple name before the dot is a type's
 //!   when no variable of the name is in scope (6.4.2), then proved as below; the member is then
 //!   looked up through that type's closed hierarchy. "In scope" counts any binder of the callable, a
@@ -229,8 +229,11 @@ impl Resolver<'_, '_> {
         site: &ReferenceSite,
         syntax: &JavaSiteSyntax,
     ) -> Option<Proof> {
-        // A name behind a type's is that type's member, whatever a variable is called.
-        let behind = matches!(syntax.form, SiteForm::MemberName | SiteForm::MemberCall);
+        // A name behind a type's or behind `this` is a member, whatever a variable is called.
+        let behind = matches!(
+            syntax.form,
+            SiteForm::MemberName | SiteForm::MemberCall | SiteForm::ThisName | SiteForm::ThisCall
+        );
         if syntax.shadowed && !behind {
             return None;
         }

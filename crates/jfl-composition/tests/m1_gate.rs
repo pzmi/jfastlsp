@@ -459,6 +459,21 @@ mod checks {
         ("def.probe2.header-extends.json", "probe2/HBase.java", [3, 6, 3, 11], "com.acme.probe2.HBase"),
     ];
 
+    /// Candidates of a golden that the daemon proves to be another declaration's, and says so: the golden, the file
+    /// under `com/acme/`, and the 0-based line and column of the start. `this.cents` is the field, not the method.
+    #[rustfmt::skip]
+    const ANOTHERS: [(&str, &str, u32, u32); 1] = [
+        ("refs.kotlin-caller-of-final.json", "money/Money.java", 8, 13),
+    ];
+
+    /// Whether `hit` starts there, in the file under `com/acme/`.
+    fn starts_at(hit: &Value, file: &str, line: u32, column: u32) -> bool {
+        let uri = hit["uri"].as_str().unwrap();
+        uri.ends_with(&format!("/com/acme/{file}"))
+            && hit["range"][0] == line
+            && hit["range"][1] == column
+    }
+
     /// The parts of an answer that are its own, not its run's (`view`, `freshness`, `query`).
     pub(crate) fn promised(answer: &Value) -> Value {
         [
@@ -475,7 +490,7 @@ mod checks {
     }
 
     /// The answer a real daemon owes for the golden `name`: the golden itself, but for the
-    /// [`PROVED`] and [`CORRECTED`] locations.
+    /// [`PROVED`], [`CORRECTED`] and [`ANOTHERS`] locations.
     pub(crate) fn owed(name: &str, golden: &Value) -> Value {
         let mut owed = golden.clone();
         if let Some((_, file, range, symbol)) = CORRECTED.iter().find(|c| c.0 == name) {
@@ -488,6 +503,12 @@ mod checks {
             owed["complete"] = json!(true);
             return owed;
         }
+        for (_, file, line, column) in ANOTHERS.iter().filter(|a| a.0 == name) {
+            let hits = owed["possible"].as_array_mut().unwrap();
+            let hit = hits.iter_mut().find(|h| starts_at(h, file, *line, *column));
+            hit.unwrap()["why"] =
+                json!("matched by name (the syntax-tree resolver binds it to another declaration)");
+        }
         let Some((_, proved, target, complete)) = PROVED.iter().find(|p| p.0 == name) else {
             return owed;
         };
@@ -497,12 +518,9 @@ mod checks {
             .iter()
             .cloned()
             .partition(|hit| {
-                proved.iter().any(|(file, line, column)| {
-                    let uri = hit["uri"].as_str().unwrap();
-                    uri.ends_with(&format!("/com/acme/{file}"))
-                        && hit["range"][0] == *line
-                        && hit["range"][1] == *column
-                })
+                proved
+                    .iter()
+                    .any(|(file, line, column)| starts_at(hit, file, *line, *column))
             });
         assert_eq!(
             moved.len(),

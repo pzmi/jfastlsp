@@ -352,6 +352,36 @@ fn whole_file(import: &str, on_class: &str, code: &str) -> String {
 }
 
 #[test]
+fn should_refuse_a_call_behind_this_when_the_file_has_extension_methods() {
+    // given: Lombok 1.18.38 makes `user.go()` a call of `Ext.go` and leaves `this.go()`,
+    // so that refusing the second costs a right answer and prevents no wrong one: the calls of such a file are not
+    // told apart
+    let user = |import: &str, on_class: &str| {
+        format!(
+            "=== p/User.java\npackage p;\n{import}\n{on_class}\nclass User {{\nint go;\nint go() {{ return 1; }}\n\
+             int f(int go) {{ return this.go(); }}\nint g(int go) {{ return this.go; }}\n}}\n\
+             class Ext {{\npublic static int go(User user) {{ return 2; }}\n}}\n"
+        )
+    };
+    let extended = user(
+        "import lombok.experimental.ExtensionMethod;",
+        "@ExtensionMethod(Ext.class)",
+    );
+    let asked = |proves: bool| {
+        [
+            ("p/User.java", "return this.go(); }", "go", proves),
+            ("p/User.java", "return this.go; }", "go", true),
+        ]
+    };
+    // when
+    let extended = wrong(&extended, &asked(false));
+    let plain = wrong(&user("", ""), &asked(true));
+    // then: a field that the class declares is its own, whatever Lombok adds
+    assert_eq!(extended, Vec::<String>::new());
+    assert_eq!(plain, Vec::<String>::new());
+}
+
+#[test]
 fn should_refuse_the_whole_file_when_a_feature_changes_calls_or_cannot_be_placed() {
     // given: with `@Helper`, `say()` after the class is `H`'s
     let helper = "class H { int say() { return 2; } }";
