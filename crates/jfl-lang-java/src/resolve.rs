@@ -1952,6 +1952,65 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn should_not_ask_for_a_parse_when_a_name_before_a_dot_may_be_a_field_s() {
+        // given: `T`, and files beside it with a type in another that implements one from outside the view, one of them
+        // with a static import
+        let with = |import: Option<(&str, bool)>| {
+            let mut builder = SummaryBuilder::new(Language::Java);
+            builder.package("p").unwrap();
+            if let Some((name, on_demand)) = import {
+                builder.import(name, true, on_demand, range(0, 1)).unwrap();
+            }
+            let mut declared = |parent, name: &str, at, to, supertypes: &[&str]| {
+                let input = DeclarationInput {
+                    kind: DeclKind::Class,
+                    modifiers: Modifiers::STATIC,
+                    parent,
+                    name,
+                    name_range: range(at, at + 1),
+                    range: range(at, to),
+                    signature: name,
+                    params: &[],
+                    supertypes,
+                    permits: &[],
+                    annotations: &[],
+                    javadoc: None,
+                };
+                builder.declaration(&input).unwrap()
+            };
+            let outer = declared(None, "O", 0, 40, &[]);
+            declared(Some(outer), "I", 10, 20, &["Elsewhere"]);
+            let mut entry = file("p/O.java", Some("p"), &[], &[]);
+            entry.summary = Arc::new(builder.finish());
+            entry
+        };
+        let text = "O{ T.f    I{ T.f  }  T.f               }";
+        // when: `f` behind `T` is asked before the inner body, in it and after it
+        let asked = |import| {
+            let files = vec![with(import), file("p/T.java", Some("p"), &[], &["T"])];
+            let snapshot = Snapshot::new(files, &facts);
+            let lookup = Lookup::new(&snapshot, None);
+            let site = |at| ReferenceSite {
+                name: StrId(0),
+                range: range(at, at + 1),
+                shape: RefShape::QualifiedName,
+                arity: Arity(0),
+            };
+            let resolver = Resolver(&lookup);
+            // a type's name that no dot follows is asked of every type around too, whatever is imported
+            let types = [0, 1].map(|within| resolver.may_be_type(0, "T", Some(DeclId(within))));
+            assert_eq!(types, [true, false]);
+            crate::provable(&resolver, 0, &[5, 15, 23].map(site), text)
+        };
+        // then: the inner type alone may have a field `T` that no table holds
+        assert_eq!(asked(None), [true, false, true]);
+        assert_eq!(asked(Some(("p.T.other", false))), [true, false, true]);
+        // and a static import may name one in the whole file
+        assert_eq!(asked(Some(("a.Elsewhere.T", false))), [false; 3]);
+        assert_eq!(asked(Some(("a.Elsewhere", true))), [false; 3]);
+    }
+
+    #[test]
     fn should_never_offer_a_default_package_type_when_a_name_is_qualified() {
         // given: a default-package Map with Entry, and a file of package q importing nothing
         let snapshot = Snapshot::new(

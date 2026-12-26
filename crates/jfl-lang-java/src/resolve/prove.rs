@@ -393,8 +393,8 @@ impl Resolver<'_, '_> {
     /// beside the file or in the main sources a test sees. Asked before the file is parsed, which it spares for a
     /// variable's member and for a type outside the view.
     ///
-    /// In the body of a top-level type (`within`) that may inherit a member type of the name from outside the view,
-    /// none but a type of the file or a member type is proved. Tests whose framework is a library are most often so.
+    /// In the body of a type (`within`, and each around it) that may inherit a member type of the name from outside the
+    /// view, none but a type of the file or a member type is proved. Tests whose framework is a library are most often so.
     ///
     /// Pinned by: `jfl-composition`'s `tests/definitions/proofs.rs` (each proof there passes it) and
     /// `resolve::tests::should_not_ask_for_a_parse_when_the_type_around_may_inherit_the_name`.
@@ -404,7 +404,8 @@ impl Resolver<'_, '_> {
         if self.types_named(name).iter().any(near) {
             return true;
         }
-        if within.is_some_and(|decl| self.members(Hit { file, decl }, name, Member::Type).outside) {
+        let may_inherit = |decl| self.members(Hit { file, decl }, name, Member::Type).outside;
+        if self.types_around(file, within).into_iter().any(may_inherit) {
             return false;
         }
         self.file(file).is_some_and(|f| {
@@ -414,22 +415,46 @@ impl Resolver<'_, '_> {
             || self.laid_out(file, name).is_some()
     }
 
-    /// The body of each top-level type of `file`, in their order: from the first brace after its name. A brace in an
+    /// Whether `name`, the first before a dot, may be proved to be a type somewhere in the body of `within`: what
+    /// [`Resolver::type_before_dot`] refuses for a field is refused here already, before the parse.
+    ///
+    /// Pinned by: `jfl-composition`'s `tests/definitions/proofs.rs` (each proof there passes it) and
+    /// `resolve::tests::should_not_ask_for_a_parse_when_a_name_before_a_dot_may_be_a_field_s`.
+    pub(crate) fn may_be_type_before_dot(
+        &self,
+        file: u32,
+        name: &str,
+        within: Option<DeclId>,
+    ) -> bool {
+        let types = self.types_around(file, within);
+        self.no_field_named(file, &types, name) && self.may_be_type(file, name, within)
+    }
+
+    /// The type `within` of `file` and the types around it, the innermost first.
+    pub(crate) fn types_around(&self, file: u32, within: Option<DeclId>) -> Vec<DeclId> {
+        let hit = |decl| Hit { file, decl };
+        let mut around = within.map_or_else(Vec::new, |decl| self.enclosing_of(hit(decl)));
+        around.retain(|&decl| self.decl(hit(decl)).is_some_and(|d| d.kind.is_type()));
+        around
+    }
+
+    /// Where the body of each type of `file` starts, in their order: at the first brace after its name. A brace in an
     /// annotation of its header is misread, and a site after it is at most left unproved.
-    pub(crate) fn bodies(&self, file: u32, text: &str) -> Vec<(ByteRange, DeclId)> {
+    pub(crate) fn bodies(&self, file: u32, text: &str) -> Vec<(ByteOffset, DeclId)> {
         let body = |d: &Declaration| {
             let from = usize::try_from(d.name_range.end().get()).ok()?;
             let to = usize::try_from(d.range.end().get()).ok()?;
             let brace = u32::try_from(text.get(from..to)?.find('{')?).ok()?;
             let start = d.name_range.end().get().checked_add(brace)?;
-            ByteRange::new(ByteOffset::new(start), d.range.end()).ok()
+            Some(ByteOffset::new(start))
         };
         self.file(file).map_or_else(Vec::new, |f| {
-            let declared = f.summary.declarations();
-            let types = declared.filter(|(_, d)| d.parent.is_none());
-            types
-                .filter_map(|(decl, d)| body(d).map(|body| (body, decl)))
-                .collect()
+            let types = f.summary.declarations().filter(|(_, d)| d.kind.is_type());
+            let mut bodies: Vec<_> = types
+                .filter_map(|(decl, d)| body(d).map(|start| (start, decl)))
+                .collect();
+            bodies.sort_unstable();
+            bodies
         })
     }
 
@@ -464,26 +489,34 @@ impl Resolver<'_, '_> {
     /// type around the site may inherit or a static import may name among them, and the name is a type's. A package
     /// of the name is meant after both.
     fn type_before_dot(&self, file: u32, types: &[DeclId], name: &str) -> Option<Proof> {
+        if !self.no_field_named(file, types, name) {
+            return None;
+        }
+        self.proved_type(file, types, name)
+    }
+
+    /// Whether no field of `name` can be in scope in the body of `types`: none that one of them has or may inherit,
+    /// and none that a static import may name.
+    fn no_field_named(&self, file: u32, types: &[DeclId], name: &str) -> bool {
+        let Some(f) = self.file(file) else {
+            return false;
+        };
         let no_field = |owner: Hit| {
             let fields = self.members(owner, name, Member::Field);
             fields.hits.is_empty() && !fields.outside
         };
         if !types.iter().all(|&decl| no_field(Hit { file, decl })) {
-            return None;
+            return false;
         }
-        let summary = &self.file(file)?.summary;
-        for import in summary.imports().iter().filter(|i| i.is_static) {
-            let written = summary.str(import.name);
-            let none = if import.on_demand {
+        let mut imports = f.summary.imports().iter().filter(|i| i.is_static);
+        imports.all(|import| {
+            let written = f.summary.str(import.name);
+            if import.on_demand {
                 self.imported(file, written).is_some_and(no_field)
             } else {
                 last_segment(written) != name
-            };
-            if !none {
-                return None;
             }
-        }
-        self.proved_type(file, types, name)
+        })
     }
 
     /// A bare field name or unqualified call: the innermost of `types` with a member of `name`

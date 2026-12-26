@@ -1120,6 +1120,33 @@ pinned by itself (`imports_proved`), since most other proofs rest on an import's
 | used declarations' uses proved; in the list sent | 49.8 %; 84.1 % | 52.6 %; 82.1 % |
 | common methods' uses proved; in the list sent | 24.2 %; 46.9 % | 6.5 %; 44.3 % |
 | wrong proofs; `complete` lists without a use | 0; 0 | 0; 0 |
+| PREC-11, through an interface reached by two paths: definitions proved; `complete` | 53.2 %; 35.3 % | 59.9 %; 0 |
+| used declarations' uses proved; in the list sent | 51.1 %; 84.5 % | 54.1 %; 82.7 % |
+| common methods' uses proved; in the list sent | 24.4 %; 46.9 % | 9.8 %; 47.1 % |
+| wrong proofs; `complete` lists without a use | 0; 0 | 0; 0 |
+
+On lombok PREC-11 as a whole: definitions proved 45.8 to 53.6 %, `complete` 28.4 to 33.3 %; used declarations' uses proved 44.2 to 51.7 %; common methods' 13.1 % as before; likely answers of another place 1
+of 26,459; 0 wrong. No proof is new among those that only the reading with Lombok judges (72), nor at uses that javac cannot bind (95).
+
+**What PREC-11 costs** (2026-12-26; Intel Xeon at 2.10 GHz, 4 CPUs, 16 GB). A name before a dot asks for a parse at places that were answered without one. `just bench jfl-instructions small`, in millions:
+
+| | before (2327ba6) | the three rules, 16 trees kept | and no parse where a field may hide the name, 64 trees |
+|:--|--:|--:|--:|
+| `definition` | 690 | 1,812 (+162 %) | 713 (+3.3 %) |
+| `hover` | 401 | 1,770 (+342 %) | 403 (+0.6 %) |
+| `references` | 1,758 | 1,756 | 1,619 (-7.9 %) |
+
+The five rounds of `definition` and `hover` over the same 50 places measure repeats, so a cache of trees that is one file short shows as +160 %: the 50 places parsed 15 files before and 17 with the rules, where 16 were
+kept. So the cold cost was taken by itself: 1,000 other random places of small, each asked once, the median of seven alternated runs with other builds beside them (load 2 to 3):
+
+| | before | with PREC-11, 16 trees | with PREC-11, 64 trees |
+|:--|--:|--:|--:|
+| places that parse their file; that are proved | 371; 276 | 411; 320 | 368; 320 |
+| `definition`, p50 / p95 | 0.22 / 3.92 ms | 0.27 / 4.14 ms | 0.22 / 3.62 ms |
+| `hover`, p50 / p95 | 0.21 / 3.76 ms | 0.26 / 4.13 ms | 0.21 / 3.64 ms |
+| the 1,000 definitions together | 796 ms | 871 ms | 749 ms |
+
+After them the process holds 59.5 MiB with 64 trees and 47.0 with 16; at most 1 MiB of text is kept in trees as before, about 14 MiB of them.
 
 On large, after both and with variables looked at: definitions proved 18.5 %, `complete` 13.5 %; uses proved 15.5 %, in the list sent 53.4 %; common
 methods' uses proved 0.5 %; likely answers of another place 0.17 %, and 30 at variables; no wrong proof and no `complete` list without a use.

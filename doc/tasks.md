@@ -7367,11 +7367,18 @@ step no longer does.
   2. **`this.x`** is a member whatever a variable is called (15.11.1), and so is `this.x()`. **Refused:** in a lambda, an anonymous or a local class; a member that may come from outside the view.
   3. **An interface reached by two paths** gives its members once (8.3, 8.4.8, 8.5, 9.4.1). **Refused:** a method that one path overrides where the overridden one was met first; a method of
      a class beside an interface's that it does not override; fields of two interfaces; a type below itself.
+- **Found on the way, each a wrong `exact` before this card, each fixed by itself first:** `this` of `A.B.this` taken for the innermost type's; the type of `a.new Inner()` looked up in scope; an `int...` overridden by an
+  `int[]` dropped, though it alone takes the arguments of some calls. The last was found by the random programs of the third rule.
+- **Its cost** (`doc/bench/README.md`, "What PREC-11 costs"): the first rule parses at more places, and the bench's round no longer fitted the 16 trees kept: `definition` +162 %. So nothing is parsed where a field may
+  hide the name, and up to 64 trees are kept, within the same 1 MiB of text.
 - **Accept:**
-  - [ ] the differential for each rule and refusal; random programs against javac with all three (`just proof-programs`); planted faults caught
-  - [ ] no wrong `exact` under `just precision` on small, medium and lombok; the shares before and after
-  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
-- **Impact:** more `exact`.
+  - [x] the differential for each rule and refusal: `tests/definitions/proofs.rs` over `fixtures/java/definitions/proofs.tsv`, and the gate's rows. Random programs against javac with all three: the recorded ones
+    (`just proof-programs check`), and once 2,021 more (1,474 of them lattices of interfaces) with 19,977 names proved, none wrong. 27 planted faults are caught, three of them only after a test was added
+  - [x] no wrong `exact` and no false `complete` under `just precision`; definitions proved: small 47.5 to 53.2 %, medium 52.1 to 59.9 %, lombok 45.8 to 53.6 %. The other shares are in `doc/bench/README.md`
+  - [x] `just bench jfl-instructions small`, before and with it: `definition` +3.3 %, `hover` +0.6 %, `references` -7.9 %, the others within 0.3 %. The real corpora are the three of `just precision`
+  - [x] no parse where a field may hide the name: `resolve::tests::should_not_ask_for_a_parse_when_a_name_before_a_dot_may_be_a_field_s`; definition and hover at 1,050 random places of small answer the same to the last field
+    with and without it
+- **Impact:** more `exact`. Up to about 12 MiB more memory in trees kept, under the same bound.
 
 ### Lane CLI: M2, the JSON CLI carrier
 

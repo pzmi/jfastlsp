@@ -70,7 +70,13 @@ enum Question<'a> {
     /// [`Resolver::may_be_type`].
     Type {
         name: &'a str,
-        /// The top-level type whose body the site is in.
+        /// The innermost type whose body the site is in.
+        within: Option<DeclId>,
+    },
+    /// [`Resolver::may_be_type_before_dot`].
+    BeforeDot {
+        name: &'a str,
+        /// The innermost type whose body the site is in.
         within: Option<DeclId>,
     },
 }
@@ -105,14 +111,17 @@ fn provable(
                     this,
                 } => resolver.may_be_member(file, name, member, arity, this),
                 Question::Type { name, within } => resolver.may_be_type(file, name, within),
+                Question::BeforeDot { name, within } => {
+                    resolver.may_be_type_before_dot(file, name, within)
+                }
             })
         };
         let provable = resolver.step()
             && match question(resolver, file, site, text, &bodies) {
                 Err(provable) => provable,
                 Ok(question @ Question::Member { name, .. }) if before_dot(site, text) => {
-                    let within = body_around(&bodies, site);
-                    ask(question) || ask(Question::Type { name, within })
+                    let within = body_around(resolver, file, &bodies, site);
+                    ask(question) || ask(Question::BeforeDot { name, within })
                 }
                 Ok(question) => ask(question),
             };
@@ -122,11 +131,21 @@ fn provable(
     answers
 }
 
-/// The top-level type of [`Resolver::bodies`] that has `site` in its body.
-fn body_around(bodies: &[(ByteRange, DeclId)], site: &ReferenceSite) -> Option<DeclId> {
-    let after = bodies.partition_point(|(body, _)| body.start() <= site.range.start());
-    let (body, decl) = bodies.get(after.checked_sub(1)?)?;
-    (site.range.end() <= body.end()).then_some(*decl)
+/// The innermost type of [`Resolver::bodies`] that has `site` in its body: the last whose body starts before the site,
+/// or the first around that one which ends after it.
+fn body_around(
+    resolver: &Resolver<'_, '_>,
+    file: u32,
+    bodies: &[(ByteOffset, DeclId)],
+    site: &ReferenceSite,
+) -> Option<DeclId> {
+    let after = bodies.partition_point(|(start, _)| *start <= site.range.start());
+    let (_, last) = bodies.get(after.checked_sub(1)?)?;
+    let mut around = resolver.types_around(file, Some(*last)).into_iter();
+    around.find(|&decl| {
+        let declared = resolver.decl(Hit { file, decl });
+        declared.is_some_and(|d| site.range.end() <= d.range.end())
+    })
 }
 
 /// Whether `site` is a bare name before a dot. A comment between them hides it: the site is then only asked less.
@@ -142,13 +161,10 @@ fn question<'a>(
     file: u32,
     site: &ReferenceSite,
     text: &'a str,
-    bodies: &[(ByteRange, DeclId)],
+    bodies: &[(ByteOffset, DeclId)],
 ) -> Result<Question<'a>, bool> {
     let name = resolver.file(file).ok_or(false)?.summary.str(site.name);
-    let of_type = |name| Question::Type {
-        name,
-        within: body_around(bodies, site),
-    };
+    let within = || body_around(resolver, file, bodies, site);
     let member = |this| Question::Member {
         name,
         member: match site.shape {
@@ -160,7 +176,10 @@ fn question<'a>(
     };
     match site.shape {
         RefShape::Name | RefShape::Call => Ok(member(false)),
-        RefShape::TypeUse | RefShape::Annotation | RefShape::New => Ok(of_type(name)),
+        RefShape::TypeUse | RefShape::Annotation | RefShape::New => Ok(Question::Type {
+            name,
+            within: within(),
+        }),
         RefShape::QualifiedName | RefShape::QualifiedCall => {
             if let Some(imported) = resolver.in_import(file, site) {
                 return Err(imported);
@@ -171,7 +190,11 @@ fn question<'a>(
                 scan::Before::Ident { start, end }
                     if scan::before(text, start) == scan::Before::Nothing =>
                 {
-                    text.get(start..end).map(of_type).ok_or(false)
+                    let name = text.get(start..end).ok_or(false)?;
+                    Ok(Question::BeforeDot {
+                        name,
+                        within: within(),
+                    })
                 }
                 _ => Err(false),
             }
