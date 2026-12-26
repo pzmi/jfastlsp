@@ -51,6 +51,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | FND-19 | The endpoint contract hangs on macOS | IDX-12b | standard | M |  | — |
 | FND-20 | The architecture tests refuse a tree they were not built from (IDX-53's review) | FND-08 | standard | S |  | any |
 | FND-21 | A version of what is kept is a card's id, never a number (LSP-22's rebase) | IDX-08 | standard | S |  | any |
+| FND-22 | The field-test kit beside a worktree that Git is still adding | EVAL-13 | standard | S |  | any |
 | XT-01 | Scaffold `tools/xtask` and port the gate composition | FND-08, FND-09 | deep | M |  | FND-10, EVAL lane |
 | XT-02 | Tool pins: `tools/versions.toml`, `cargo xtask doctor`, `install-tools` | XT-01 | standard | M |  | EVAL lane |
 | XT-03 | Security and workflow stages into xtask | XT-02 | standard | M |  | EVAL lane |
@@ -1017,6 +1018,28 @@ foundation piece by piece (ADR 0035).
   - [x] runs on the bench corpus, against 24a3b02 on one machine: `just bench jfl-instructions small`: `index` +0.00 %, `open` +0.01 %, `walk` +0.02 %, `name_tables` -0.18 %, and the four requests 0.9 to 3.3 % fewer
     (nothing they run was changed on purpose; the other keys are the likely cause, not looked into). `just bench-store small`: entries of the same size, all 1,813 read back equal; its times differ by more than one run can tell
 - **Impact:** every daemon indexes its worktrees once more: all keys and the store's marker change. No protocol change.
+
+#### FND-22: The field-test kit beside a worktree that Git is still adding
+- **Depends on:** EVAL-13. **Model:** standard. **Size:** S. **Parallel with:** any.
+- **Cites:** ver §2; plan §4.2.
+- **Why:** `test_should_remove_what_it_made_when_it_is_stopped_in_the_edits` failed now and then: its `git worktree list` exited 128. `git worktree add` creates `.git/worktrees/<name>/commondir` and then writes it, and
+  in between whatever reads the list of worktrees dies with `fatal: failed to read .git/worktrees/<name>/commondir: Success`: `worktree list`, `add` and `remove`, and `rev-list --all` (Git 2.43).
+- **What it showed in the kit,** which runs where agents add worktrees:
+  - its first list or its `worktree add` could fail for another's half-made entry, and a failed removal and list left its own worktree there without a word;
+  - stopped while Git added its worktree, it killed Git. Killed in that moment Git leaves the empty `commondir` for good, and those commands fail in the repository until someone deletes the entry; `worktree prune` does not, as it is locked. On SIGTERM Git removes
+    what it made;
+  - a worktree still being added was taken for one to check, and the probe ended where Git could not open it yet.
+- **Decided:** the kit asks again, for ten seconds, on that message alone. It stops Git and Git's children with SIGTERM and waits. A signal that comes before `Popen` has returned waits until there is a process to stop. A list that cannot be
+  read counts as a worktree left. A worktree with Git's lock `initializing` is not checked; a Git that speaks another language writes that word in it, and such a worktree is still taken.
+- **Not covered:** a probe or a Git that is itself killed with SIGKILL.
+- **Reuse considered:** the standard library only; the kit has no dependency.
+- **Accept:** (`tools/field-test/test_jfl_probe.py`)
+  - [x] each list, add and removal meets a half-made entry once: `test_should_finish_when_each_look_at_the_worktrees_meets_one_half_added`
+  - [x] stopped in that moment, and as Git starts: `test_should_leave_no_half_added_worktree_when_it_is_stopped_while_git_adds_one`, `…_when_the_stop_comes_as_git_starts`
+  - [x] `test_should_leave_out_a_worktree_when_git_is_still_adding_it`, `test_should_say_how_to_remove_the_worktree_when_the_list_cannot_be_read`
+  - [x] by hand, with Git itself held between the creation and the write (`strace` delays the write): the old test fails; the old probe, stopped there, leaves a repository in which `git worktree list` fails, 3 of 3, and the new one none of 3
+  - [x] eight planted faults are caught; 112 runs of the whole self-test, eight at a time on four CPUs, pass
+- **Impact:** the kit only. `jfl` runs no `git worktree` command and reads no other worktree's entry.
 
 ### Lane XT: port mayfly's `xtask`, piece by piece
 

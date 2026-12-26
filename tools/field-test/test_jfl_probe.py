@@ -1,8 +1,11 @@
 """Self-test of jfl_probe.py over a generated repository: `just field-test-check [JFL]`, seconds."""
 
+import contextlib
+import io
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -16,8 +19,10 @@ sys.dont_write_bytecode = True
 from jfl_probe import (  # noqa: E402
     OTHER_EXTENSIONS,
     PROCESSORS,
+    git,
     named_elsewhere,
     other_sources,
+    remove_worktree,
     why_incomplete,
 )
 
@@ -207,7 +212,9 @@ class Probe(unittest.TestCase):
         while "throwaway" not in (line := probe.stdout.readline()):
             self.assertTrue(line, "the probe ended early")
         deadline = time.monotonic() + 30
-        while len(self.git("worktree", "list").splitlines()) < 3 and time.monotonic() < deadline:
+        # By the kit's `git`: the probe is adding a worktree now, and a plain one can fail on it.
+        while len(git(self.repo, "worktree", "list").splitlines()) < 3:
+            self.assertLess(time.monotonic(), deadline)
             time.sleep(0.01)
 
         # when
@@ -217,6 +224,143 @@ class Probe(unittest.TestCase):
         # then
         self.assertNotEqual(probe.returncode, 0)
         self.check_clean(probe.pid)
+
+    def other_git(self, script):
+        """The environment in which `git` is the shell `script`, and Git itself is `$GIT`."""
+        shim = self.scratch / "bin/git"
+        shim.parent.mkdir()
+        shim.write_text(f"#!/bin/sh\nGIT='{shutil.which('git')}'\n{script}")
+        shim.chmod(0o755)
+        return {**os.environ, "PATH": f"{shim.parent}{os.pathsep}{os.environ['PATH']}"}
+
+    def test_should_finish_when_each_look_at_the_worktrees_meets_one_half_added(self):
+        # given: every other `git worktree` command finds the entry of `secretother` as it is between the
+        # creation of `commondir` and the write
+        self.git("worktree", "add", "--quiet", "--detach", str(self.scratch / "secretother"))
+        self.mark.unlink(missing_ok=True)
+        self.before = self.state()
+        entry, met = self.repo / ".git/worktrees/secretother", self.scratch / "met"
+        env = self.other_git(
+            f"""
+case " $* " in *" worktree "*) ;; *) exec "$GIT" "$@" ;; esac
+if [ -e '{entry}/whole' ]; then
+    mv '{entry}/whole' '{entry}/commondir'
+    exec "$GIT" "$@"
+fi
+mv '{entry}/commondir' '{entry}/whole'
+: > '{entry}/commondir'
+"$GIT" "$@"
+code=$?
+echo "$code $*" >> '{met}'
+exit $code
+"""
+        )
+
+        # when
+        probe = self.start("--worktrees", "1", env=env)
+        output, _ = probe.communicate(timeout=120)
+
+        # then: Git failed once at each of the list, the add, the removal and the last list
+        self.assertEqual(probe.returncode, 0, output)
+        met = [line.split(" worktree ") for line in met.read_text().splitlines()]
+        self.assertEqual({code.split()[0] for code, _ in met}, {"128"})
+        self.assertEqual([what.split()[0] for _, what in met], ["list", "add", "remove", "list"])
+        self.check_clean(probe.pid)
+
+    def held_in_the_add(self):
+        """The entry of the probe's own worktree, and an environment whose `git worktree add` creates its
+        `commondir`, never writes it, and removes what it made on SIGTERM, as Git does."""
+        entry = self.repo / ".git/worktrees/tree"
+        return entry, self.other_git(
+            f"""
+case " $* " in *" worktree add "*) ;; *) exec "$GIT" "$@" ;; esac
+trap 'rm -r "{entry}"; exit 143' TERM
+mkdir '{entry}'
+echo '{self.scratch}/secretgone/.git' > '{entry}/gitdir'
+: > '{entry}/commondir'
+while :; do sleep 0.05; done
+"""
+        )
+
+    def test_should_leave_no_half_added_worktree_when_it_is_stopped_while_git_adds_one(self):
+        # given
+        entry, env = self.held_in_the_add()
+        probe = self.start("--worktrees", "1", env=env)
+        deadline = time.monotonic() + 60
+        while not (entry / "commondir").exists():
+            self.assertLess(time.monotonic(), deadline)
+            self.assertIsNone(probe.poll(), "the probe ended early")
+            time.sleep(0.01)
+
+        # when
+        os.kill(probe.pid, signal.SIGTERM)
+        probe.communicate(timeout=60)
+
+        # then
+        self.assertNotEqual(probe.returncode, 0)
+        self.check_clean(probe.pid)
+
+    def test_should_leave_no_half_added_worktree_when_the_stop_comes_as_git_starts(self):
+        # given: the signal comes when Git runs and its `Popen` has not returned
+        entry, env = self.held_in_the_add()
+        starts = f"""
+import os, pathlib, signal, subprocess, sys, time
+sys.dont_write_bytecode = True
+sys.path.insert(0, {str(PROBE.parent)!r})
+import jfl_probe
+class Stopped(subprocess.Popen):
+    def __init__(self, args, **more):
+        super().__init__(args, **more)
+        if "add" in args and "worktree" in args:
+            while not pathlib.Path({str(entry / "commondir")!r}).exists():
+                time.sleep(0.01)
+            os.kill(os.getpid(), signal.SIGTERM)
+subprocess.Popen = Stopped
+jfl_probe.main()
+"""
+        args = [str(self.repo), "--jfl", JFL, "--out", str(self.out), "--fresh", "--types", "1"]
+
+        # when
+        probe = subprocess.Popen(
+            [sys.executable, "-c", starts, *args, "--worktrees", "1"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            env=env,
+        )
+        output, _ = probe.communicate(timeout=60)
+
+        # then
+        self.assertEqual(probe.returncode, 128 + signal.SIGTERM, output)
+        self.check_clean(probe.pid)
+
+    def test_should_say_how_to_remove_the_worktree_when_the_list_cannot_be_read(self):
+        # given
+        no_repository = self.scratch / "secretempty"
+        no_repository.mkdir()
+        tree = no_repository / "own/tree"
+
+        # when
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            remove_worktree(no_repository, tree)
+
+        # then
+        self.assertIn(f"git worktree remove --force --force {tree}", said.getvalue())
+
+    def test_should_leave_out_a_worktree_when_git_is_still_adding_it(self):
+        # given: an entry as it is before `commondir` is there, with which no Git command works in the worktree
+        late = self.scratch / "secretlate"
+        self.git("worktree", "add", "--quiet", "--detach", str(late))
+        self.mark.unlink(missing_ok=True)
+        entry = self.repo / ".git/worktrees/secretlate"
+        (entry / "locked").write_text("initializing\n")
+        (entry / "commondir").unlink()
+
+        # when
+        summary = self.run_reading_only("--worktrees", "3")
+
+        # then
+        self.assertEqual(len(summary["worktrees"]), 2)
 
 
 class Compare(unittest.TestCase):

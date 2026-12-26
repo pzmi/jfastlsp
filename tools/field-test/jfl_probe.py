@@ -59,16 +59,70 @@ QUIET = [
 ]
 
 
+# `git worktree add` creates `.git/worktrees/<name>/commondir` and then writes it. Whatever reads the
+# list of worktrees in between, another `worktree add` or `remove` too, dies with this (Git 2.43).
+HALF_MADE = re.compile(r"failed to read .*commondir")
+
+
+class Stop:
+    """A signal to stop that came while it was held back (`git_once`)."""
+
+    held = False
+    number = 0
+
+
 def git(cwd, *args, check=True):
-    done = subprocess.run(
+    """What Git prints. While another process adds a worktree it is asked again, for ten seconds."""
+    given_up = time.monotonic() + 10
+    while True:
+        code, out, err = git_once(cwd, args)
+        if not code or not HALF_MADE.search(err) or time.monotonic() > given_up:
+            break
+        time.sleep(0.02)
+    if check and code:
+        raise RuntimeError(f"git {' '.join(args)}: {err.strip()}")
+    return out
+
+
+def git_once(cwd, args):
+    """Stopped with SIGTERM when this run is: Git then removes the worktree it was adding. Killed, as
+    `subprocess.run` does, it can leave an empty `commondir`, and no worktree can be listed, added or
+    removed in the repository until someone deletes that entry by hand."""
+    # Only the main thread takes signals. One that comes while `Popen` runs would leave a Git that
+    # nobody can stop: it waits until there is a process.
+    main_thread = threading.current_thread() is threading.main_thread()
+    if main_thread:
+        Stop.held = True
+    process = subprocess.Popen(
         ["git", "-C", str(cwd), *QUIET, *args],
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
-        env={**os.environ, "GIT_OPTIONAL_LOCKS": "0", "GIT_LFS_SKIP_SMUDGE": "1"},
+        env={
+            **os.environ,
+            "GIT_OPTIONAL_LOCKS": "0",
+            "GIT_LFS_SKIP_SMUDGE": "1",
+            "LC_ALL": "C",  # HALF_MADE is English
+        },
+        # A group of its own: Git checks the files out in a child, which must stop too.
+        start_new_session=True,
     )
-    if check and done.returncode:
-        raise RuntimeError(f"git {' '.join(args)}: {done.stderr.strip()}")
-    return done.stdout
+    with process:
+        try:
+            if main_thread:
+                Stop.held = False
+                if number := Stop.number:
+                    Stop.number = 0  # the cleanup asks Git too
+                    sys.exit(128 + number)
+            out, err = process.communicate()
+        except BaseException:
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+            except OSError:
+                pass  # it has just ended
+            process.wait()
+            raise
+    return process.returncode, out, err
 
 
 def java_files(root):
@@ -597,12 +651,17 @@ def remove_worktree(repo, scratch):
     # Twice: an interrupted `worktree add` leaves it locked.
     git(repo, "worktree", "remove", "--force", "--force", str(scratch), check=False)
     shutil.rmtree(scratch.parent, ignore_errors=True)
-    if f"worktree {scratch}\n" in git(repo, "worktree", "list", "--porcelain", check=False):
+    listed = git(repo, "worktree", "list", "--porcelain", check=False)
+    # The list always has the main worktree: an empty one could not be read.
+    if not listed or f"worktree {scratch}\n" in listed:
         print(f"run: git worktree remove --force --force {scratch}", file=sys.stderr)
 
 
 def stop_on(number, _frame):
-    sys.exit(128 + number)
+    if Stop.held:
+        Stop.number = number
+    else:
+        sys.exit(128 + number)
 
 
 def main():
@@ -636,13 +695,15 @@ def main():
         sys.exit("jfl is not on the PATH (or pass --jfl /path/to/jfl)")
     repo = args.repo.resolve()
     rows = git(repo, "worktree", "list", "--porcelain").split("\n\n")
-    trees = [
-        Path(r.splitlines()[0].split(" ", 1)[1]).resolve()
+    listed = {
+        Path(r.splitlines()[0].split(" ", 1)[1]).resolve(): r
         for r in rows
         if r.startswith("worktree ") and "\nbare" not in r and "\nprunable" not in r
-    ]
+    }
     # Answers may name no other worktree, one this run does not open included.
-    known = trees
+    known = list(listed)
+    # Git holds this lock until a new worktree has its files; before that it may not even open.
+    trees = [t for t, r in listed.items() if "\nlocked initializing" not in r]
     trees = [t for t in trees if t.is_dir() and java_files(t)][: args.worktrees]
     if not trees:
         sys.exit("no worktree with Java files")
