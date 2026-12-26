@@ -32,6 +32,7 @@
 //! - [`scope_facts`] (IDX-24): the syntax tree's facts about a reference site, in its language's
 //!   shape, carried from a language's indexer to its resolver.
 
+pub mod accessors;
 pub mod blocking;
 pub mod clock;
 pub mod diagnostics;

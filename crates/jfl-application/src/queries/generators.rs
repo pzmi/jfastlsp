@@ -1014,8 +1014,7 @@ pub(super) fn may_extend(
 
 /// Whether code put into the type at `class` may give it a method `name` of `arguments` parameters that a
 /// type below it has as its own: `class Q extends P implements Shape {}` has `Shape.getArea()` from the `@Getter`
-/// on `P`'s field `area`. An accessor's name is the field's, less a prefix that a setting names (`mArea`),
-/// after `get`, `set`, `is`, `with` or nothing, and may end in `By`; the case of the first letter is a setting too.
+/// on `P`'s field `area` ([`Snapshot::may_have_accessor`]). A logger that Lombok writes is such a field too, though no file has it.
 ///
 /// Pinned by: `jfl-composition`'s
 /// `tests/definitions/generated.rs::should_withhold_complete_when_generated_code_in_a_class_above_may_implement_the_method`.
@@ -1028,31 +1027,7 @@ pub(super) fn may_write(snapshot: &Snapshot, class: Hit, name: &str, arguments: 
             if ["canEqual", "equals", "hashCode", "toString"].contains(&name) {
                 return true;
             }
-            let ends = |field: &str, stem: &str| {
-                field
-                    .len()
-                    .checked_sub(stem.len())
-                    .and_then(|at| field.get(at..))
-                    .is_some_and(|end| end.eq_ignore_ascii_case(stem))
-            };
-            let bare = ["get", "set", "is", "with", ""].map(|prefix| name.strip_prefix(prefix));
-            let of = |field: &str| {
-                bare.iter().flatten().any(|stem| {
-                    let short = stem.strip_suffix("By");
-                    [Some(*stem), short]
-                        .into_iter()
-                        .flatten()
-                        .any(|stem| !stem.is_empty() && ends(field, stem))
-                })
-            };
-            // The other case of a letter beyond ASCII is not looked up: such a field may give any name.
-            let of = |field: &str| !field.is_ascii() || of(field);
-            snapshot.children(class).any(|member| {
-                snapshot
-                    .decl(member)
-                    .is_some_and(|d| matches!(d.kind, DeclKind::Field | DeclKind::RecordComponent))
-                    && name_of(snapshot, member).is_some_and(of)
-            })
+            snapshot.may_have_accessor(class, name)
         }
     }
 }

@@ -366,6 +366,11 @@ impl Settings {
         name == "log" || self.any_name || self.loggers.contains(name)
     }
 
+    /// The names that Lombok may give the field of a logger, while every file is known.
+    pub fn loggers(&self) -> impl Iterator<Item = &str> {
+        core::iter::once("log").chain(self.loggers.iter().map(|name| &**name))
+    }
+
     /// Whether one of the files is not known: Lombok's code may then have any annotation of the view, and anything else
     /// that a setting can ask for.
     #[must_use]

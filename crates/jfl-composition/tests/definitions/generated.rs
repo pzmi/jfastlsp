@@ -1230,6 +1230,60 @@ fn should_withhold_complete_when_generated_code_in_a_class_above_may_implement_t
     assert_eq!(unlike, Vec::<String>::new());
 }
 
+/// A logger's field that is not static has an accessor like any other, though no file writes the field (each compiled with
+/// Lombok 1.18.38): `Q` has the method of `Shape` from `P`.
+#[test]
+fn should_withhold_complete_when_a_logger_s_accessor_in_a_class_above_may_implement_the_method() {
+    // given: the method, what is on `P`, the settings, and whether `P` may have it
+    let own = "lombok.log.fieldIsStatic = false\n";
+    let named = "lombok.log.fieldIsStatic = false\nlombok.log.fieldName = audit\n";
+    let fluent = "@Log @Getter @Accessors(fluent = true)";
+    let cases = [
+        ("getLog", "@Log @Getter", own, true),
+        ("getLog", "@Log @Data", own, true),
+        ("log", fluent, own, true),
+        ("getAudit", "@Log @Getter", named, true),
+        ("audit", fluent, named, true),
+        // `P` may hold any member of a builder's too, and its logger is one more
+        ("getAudit", "@Log @Getter @Builder", named, true),
+        // the settings may name it in a file that is not read
+        ("getAudit", "@Log @Getter", "import other.config\n", true),
+        ("getAudit", "@Log", "import other.config\n", false),
+        // no accessor, no logger, another name
+        ("getLog", "@Log", own, false),
+        ("getAudit", "@Log @Getter", own, false),
+    ];
+    let mut unlike = Vec::new();
+    for (name, on, settings, withheld) in cases {
+        let shape = format!("package a;\n\npublic interface Shape {{ Object {name}(); }}\n");
+        let above = format!(
+            "package a;\n\nimport lombok.*;\nimport lombok.experimental.Accessors;\nimport lombok.extern.java.Log;\n\n\
+             {on} public abstract class P {{ int x; }}\n"
+        );
+        let files = [
+            ("a/P.java", above.as_str()),
+            (
+                "a/Q.java",
+                "package a;\n\npublic abstract class Q extends P implements Shape {}\n",
+            ),
+            ("a/Shape.java", &shape),
+            ("lombok.config", settings),
+        ];
+        // when
+        let answer = impls(&mut view(&files), "a/Shape.java", name);
+        let expected = if withheld {
+            Says::Withheld(1)
+        } else {
+            Says::Beside(1)
+        };
+        if generated(&answer) != expected {
+            unlike.push(format!("{name}, {on}: {:?}", generated(&answer)));
+        }
+    }
+    // then
+    assert_eq!(unlike, Vec::<String>::new());
+}
+
 #[test]
 fn should_count_a_kotlin_file_when_it_names_a_processor_by_an_alias() {
     // given: programs that kapt ran (Dagger 2.52, Micronaut 4.7): `DaggerC` calls `provideIt`, and Micronaut's code

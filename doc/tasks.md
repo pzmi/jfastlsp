@@ -160,6 +160,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | IDX-73 | A field's use beside a variable of its name was in no answer, and the answer said `complete` | IDX-07 | deep | S |  | any that leaves `extract.rs` alone |
 | IDX-74 | `X.Y::new` was in no constructor's references, and the answer said `complete` | IDX-73 | deep | S |  | any that leaves `extract.rs` alone |
 | IDX-75 | The last operand of a `case` label before a lambda was in no answer, and the answer said `complete` | IDX-73 | deep | S |  | any that leaves `extract.rs` alone |
+| IDX-76 | A logger's accessor implemented a method in no answer, and the answer said `complete` | IDX-68 | deep | S |  | PROJ-06 |
 | IDX-57 | Implementations past the deadline in a file of many types (after M1; IDX-53) | IDX-53 | deep | S |  | any |
 | IDX-48 | Narrower rules for AspectJ files and for constructors beside Groovy (after M1; IDX-34's plan) | IDX-34 | deep | M |  | any |
 | IDX-36 | Compact summaries in memory, one block each (the memory lane, with IDX-23) | IDX-23 | deep | M |  | lane PREC, IDX-13 |
@@ -5803,6 +5804,22 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [x] six planted faults, each caught: without the fix, for every lambda, for one label in another, without the guard, the cast or the assignment
   - [x] runs on the bench corpus (small, `just bench`) and reports the metrics it affects: instructions of `index` 7.647 G and of `open` 8.097 G, where IDX-74 has 7.647 and 8.096; since no site of a corpus differs, the figures of `just precision` cannot either
 - **Impact:** fewer wrong `complete`; every worktree's sources are read once more (`SUMMARISER_VERSION`); no protocol change.
+
+#### IDX-76: A logger's accessor counts among what may implement a method
+- **Depends on:** IDX-68. **Model:** deep. **Size:** S. **Parallel with:** PROJ-06, whose rule asks the same function.
+- **Cites:** plan §2.1; ver §7; ADR 0014, ADR 0043; IDX-52, IDX-64. **A wrong `complete=true`.**
+- **Why:** with `lombok.log.fieldIsStatic = false`, `@Log @Getter abstract class S {}` has `getLog()`, so `abstract class M extends S implements I` implements `I.getLog()`. The implementations of that method were none, and `complete`: the rule asked the fields that are written, and no file writes the logger's.
+  The same with `fluent` (`log()`), `@Data`, and `lombok.log.fieldName = audit`. Found by the review of PROJ-06.
+- **Do:** whether an accessor of a type may have a name is asked in one place, `Snapshot::may_have_accessor`: of the written fields, a record's components, and each name that a logger may have where the type may have got one; any name where a `lombok.config` is not known. PROJ-06's proofs ask it too, so the two cannot disagree again.
+  `fieldIsStatic` itself is not read: a logger counts whatever it says, which is too wide and never wrong.
+- **Also:** of a field's letters beyond ASCII only the first one's case is open, as Lombok changes no other. Before, such a field could give any name.
+- **Reuse considered:** `Settings`, which has the names since PROJ-06's first step.
+- **Accept:**
+  - [x] each form compiled with Lombok 1.18.38, with three beside them that stay `complete`: `tests/definitions/generated.rs::should_withhold_complete_when_a_logger_s_accessor_in_a_class_above_may_implement_the_method`; six of the ten failed before
+  - [x] nine planted faults, eight caught: the logger not asked, or not where the type may hold anything; the configured names or `log` left out; no name without a verb, no `By`, no part of the field's name, another letter for one beyond ASCII taken as different. The ninth, a type that has a logger and accessors
+    and nothing else, cannot come up before PROJ-06's second step, which has its own
+  - [x] runs on the bench corpus: `just precision small` and `lombok` give every pinned figure as before; `just bench jfl-instructions small`, in millions, as PREC-05 left it: `references` 1,620, `definition` 714, `hover` 404, `name_tables` 36.0
+- **Impact:** fewer wrong `complete`; no protocol change, nothing stored changes.
 
 #### IDX-72: A generation's first query looks at each file's names once
 - **Depends on:** IDX-68; part B also on PROJ-06's rule, whose code it shares. **Model:** deep. **Size:** M. **Parallel with:** any that leaves the part's file alone.

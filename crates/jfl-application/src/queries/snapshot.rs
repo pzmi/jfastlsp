@@ -17,13 +17,17 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use jfl_domain::{
-    ByteRange, DeclId, Declaration, FileSummary, ReferenceSite, RelPath, SyntaxKey, last_segment,
+    ByteRange, DeclId, DeclKind, Declaration, FileSummary, ReferenceSite, RelPath, SyntaxKey,
+    last_segment,
 };
 
 use super::Deadline;
 use super::generators::Reached;
+use crate::accessors::may_be_accessor;
 use crate::lombok_config::Settings;
-use crate::resolver::{Added, AddedMembers, FileFacts, Generator, KnownGenerator, Unwritten};
+use crate::resolver::{
+    Added, AddedMembers, AddedTo, FileFacts, Generator, KnownGenerator, Unwritten,
+};
 use crate::source_tree::OtherSources;
 
 /// The most links followed up a declaration's parents: a chain longer than any a summary holds
@@ -1032,6 +1036,35 @@ impl Snapshot {
             .ok()
             .and_then(|f| self.members.get(f))
             .unwrap_or(&AddedMembers::Unknown)
+    }
+
+    /// Whether an accessor of a field of `class` may be named `name` ([`may_be_accessor`]), where a generator writes accessors there.
+    /// The fields are those that are written, a record's components, and the logger that Lombok may write there, for such a field may
+    /// have one too (`lombok.log.fieldIsStatic = false`). A setting that is not known may give the logger any name, and
+    /// so its accessor.
+    ///
+    /// Pinned by: `jfl-composition`'s
+    /// `generated::should_withhold_complete_when_a_logger_s_accessor_in_a_class_above_may_implement_the_method`.
+    pub fn may_have_accessor(&self, class: Hit, name: &str) -> bool {
+        let logger = match self.added_members(class.file) {
+            AddedMembers::None => false,
+            AddedMembers::Unknown => true,
+            AddedMembers::To(types) => types.iter().any(|&(decl, added)| {
+                let logger = matches!(added, AddedTo::Any | AddedTo::Kinds { logger: true, .. });
+                logger && decl == class.decl
+            }),
+        };
+        let of = |field: &str| may_be_accessor(name, field);
+        let of_a_logger = || self.settings_unknown() || self.settings.loggers().any(of);
+        (logger && of_a_logger())
+            || self.children(class).any(|member| {
+                self.decl(member).is_some_and(|d| {
+                    matches!(d.kind, DeclKind::Field | DeclKind::RecordComponent)
+                        && self
+                            .file(member.file)
+                            .is_some_and(|f| of(f.summary.str(d.name)))
+                })
+            })
     }
 
     /// The members `file`'s types may hold that its summary lacks ([`FileFacts::adds`]).
