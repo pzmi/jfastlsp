@@ -253,7 +253,8 @@ impl Resolver<'_, '_> {
     /// the lookup's owner down to it is in its package. A supertype's method is left out as
     /// overridden only when its parameter types are proved the same as a method already
     /// collected from a proper subtype on the same branch of the walk
-    /// ([`Resolver::same_parameters`]); otherwise both are kept. A type that
+    /// ([`Resolver::same_parameters`]) and take the arguments of all its calls
+    /// ([`Resolver::takes_more`]); otherwise both are kept. A type that
     /// declares a field or member type of that name ends its branch, the member inherited or not.
     fn walk_members(
         &self,
@@ -327,6 +328,7 @@ impl Resolver<'_, '_> {
                         .and_then(|d| d.parent)
                         .map(|decl| Hit { file: h.file, decl });
                     owner.is_some_and(|o| walk.below.contains(&o))
+                        && !self.takes_more(hit, h)
                         && self.same_parameters(h, hit, walk.depth)
                 });
             if !overridden {
@@ -376,6 +378,18 @@ impl Resolver<'_, '_> {
             };
             self.walk_members(up, name, member, &next, seen, out);
         }
+    }
+
+    /// Whether calls may be of `overridden` that `by`, which overrides it, does not take: an `int...` that an `int[]`
+    /// overrides (JLS 8.4.2) is still what `m(1)` calls (15.12.2.4), at least where both are of interfaces or static.
+    ///
+    /// Pinned by: `jfl-composition`'s `tests/definitions/proofs.rs` (`Varargs.java`).
+    fn takes_more(&self, overridden: Hit, by: Hit) -> bool {
+        let varargs = |hit| {
+            self.decl(hit)
+                .is_some_and(|d| d.modifiers.contains(Modifiers::VARARGS))
+        };
+        varargs(overridden) && !varargs(by)
     }
 
     /// Whether Lombok may have put a member of `kind` named `name` into the type at `owner`, whatever a constructor is

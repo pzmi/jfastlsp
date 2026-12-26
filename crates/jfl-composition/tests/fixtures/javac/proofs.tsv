@@ -460,6 +460,57 @@ site	b/Twice.java	77	82	decl	CLASS	Names	a/Names.java	12	558
 site	b/Twice.java	128	132	decl	METHOD	flip	a/Coin.java	290	384
 site	b/Twice.java	221	226	decl	CLASS	Names	a/Names.java	12	558
 site	b/Twice.java	227	231	decl	METHOD	flip	a/Names.java	153	214
+file	b/Varargs.java	b5f19a370095f496
+site	b/Varargs.java	8	9	package	b
+site	b/Varargs.java	254	260	outside	CLASS	java.lang.String
+site	b/Varargs.java	310	314	decl	INTERFACE	Many	b/Varargs.java	195	280
+site	b/Varargs.java	358	364	outside	CLASS	java.lang.String
+site	b/Varargs.java	430	435	decl	INTERFACE	Array	b/Varargs.java	286	383
+site	b/Varargs.java	446	452	outside	CLASS	java.lang.Object
+site	b/Varargs.java	481	482	decl	METHOD	m	b/Varargs.java	220	236
+site	b/Varargs.java	518	524	outside	CLASS	java.lang.Object
+site	b/Varargs.java	552	553	decl	METHOD	m	b/Varargs.java	220	236
+site	b/Varargs.java	625	631	outside	CLASS	java.lang.Object
+site	b/Varargs.java	660	661	decl	METHOD	m	b/Varargs.java	220	236
+site	b/Varargs.java	701	707	outside	CLASS	java.lang.Object
+site	b/Varargs.java	748	749	decl	METHOD	m	b/Varargs.java	325	340
+site	b/Varargs.java	750	755	local	PARAMETER	given
+site	b/Varargs.java	819	825	outside	CLASS	java.lang.Object
+site	b/Varargs.java	860	864	outside	FIELD	b.Varargs.ByArray#this
+site	b/Varargs.java	865	866	decl	METHOD	m	b/Varargs.java	220	236
+site	b/Varargs.java	938	944	outside	CLASS	java.lang.Object
+site	b/Varargs.java	981	984	decl	METHOD	two	b/Varargs.java	246	274
+site	b/Varargs.java	1097	1101	decl	INTERFACE	Many	b/Varargs.java	195	280
+site	b/Varargs.java	1113	1121	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Varargs.java	1241	1255	decl	INTERFACE	ArrayByDefault	b/Varargs.java	1064	1192
+site	b/Varargs.java	1266	1272	outside	CLASS	java.lang.Object
+site	b/Varargs.java	1313	1314	decl	METHOD	m	b/Varargs.java	1112	1186
+site	b/Varargs.java	1315	1320	local	PARAMETER	given
+site	b/Varargs.java	1473	1479	decl	INTERFACE	Turned	b/Varargs.java	1390	1438
+site	b/Varargs.java	1558	1568	decl	INTERFACE	TurnedMany	b/Varargs.java	1444	1512
+site	b/Varargs.java	1579	1585	outside	CLASS	java.lang.Object
+site	b/Varargs.java	1614	1615	decl	METHOD	t	b/Varargs.java	1490	1506
+site	b/Varargs.java	1651	1657	outside	CLASS	java.lang.Object
+site	b/Varargs.java	1685	1686	decl	METHOD	t	b/Varargs.java	1490	1506
+site	b/Varargs.java	1723	1729	outside	CLASS	java.lang.Object
+site	b/Varargs.java	1758	1759	decl	METHOD	t	b/Varargs.java	1490	1506
+site	b/Varargs.java	1799	1805	outside	CLASS	java.lang.Object
+site	b/Varargs.java	1846	1847	decl	METHOD	t	b/Varargs.java	1490	1506
+site	b/Varargs.java	1848	1853	local	PARAMETER	given
+site	b/Varargs.java	2069	2071	decl	CLASS	Up	b/Varargs.java	1890	2037
+site	b/Varargs.java	2148	2156	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Varargs.java	2223	2229	outside	CLASS	java.lang.Object
+site	b/Varargs.java	2272	2273	decl	METHOD	c	b/Varargs.java	2147	2213
+site	b/Varargs.java	2274	2279	local	PARAMETER	given
+site	b/Varargs.java	2373	2379	outside	CLASS	java.lang.Object
+site	b/Varargs.java	2412	2413	decl	METHOD	s	b/Varargs.java	1916	1972
+site	b/Varargs.java	2485	2491	outside	CLASS	java.lang.Object
+site	b/Varargs.java	2526	2530	decl	CLASS	Down	b/Varargs.java	2043	2600
+site	b/Varargs.java	2531	2532	decl	METHOD	s	b/Varargs.java	1916	1972
+site	b/Varargs.java	2633	2637	decl	CLASS	Down	b/Varargs.java	2043	2600
+site	b/Varargs.java	2649	2657	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Varargs.java	2725	2731	outside	CLASS	java.lang.Object
+site	b/Varargs.java	2763	2764	decl	METHOD	c	b/Varargs.java	2648	2715
 file	b/Variables.java	78a735afc8a03fdc
 site	b/Variables.java	8	9	package	b
 site	b/Variables.java	19	20	package	a
