@@ -156,6 +156,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | IDX-70 | Places for a `lombok.config` take half of what a pin may stat, in views without Lombok too (IDX-68's review) | IDX-68 | deep | S |  | any |
 | IDX-71 | A look above the root may ask an automounter for a mount, and wait (IDX-68's review) | IDX-68 | deep | S |  | any |
 | IDX-72 | A generation's first query looks at each file's names once (`name_tables` stands 7.8 % over its baseline) | IDX-68 | deep | M |  | any |
+| IDX-73 | A field's use beside a variable of its name was in no answer, and the answer said `complete` | IDX-07 | deep | S |  | any that leaves `extract.rs` alone |
 | IDX-57 | Implementations past the deadline in a file of many types (after M1; IDX-53) | IDX-53 | deep | S |  | any |
 | IDX-48 | Narrower rules for AspectJ files and for constructors beside Groovy (after M1; IDX-34's plan) | IDX-34 | deep | M |  | any |
 | IDX-36 | Compact summaries in memory, one block each (the memory lane, with IDX-23) | IDX-23 | deep | M |  | lane PREC, IDX-13 |
@@ -5712,6 +5713,30 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [ ] what a pin costs, before and after (`doc/bench/README.md`, "The look above the root")
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** none for a project whose directories above are plain ones.
+
+#### IDX-73: A field's use beside a variable of its name is in the answer
+- **Depends on:** IDX-07. **Model:** deep. **Size:** S. **Parallel with:** any that leaves `extract.rs` alone.
+- **Cites:** plan §2.1, §5.5; ADR 0014; JLS 6.3, 6.4.1, 6.5.1; IDX-07, PREC-05. **A wrong `complete=true`.**
+- **Why:** the index leaves out each bare name bound to a variable, and took some for one that are not. Such a use is in no answer, neither exact nor possible, and the references say `complete` all the same. Found by a fixture of PREC-05:
+  - the field in `for (T x : x.each)`: the variable is in scope in the body alone;
+  - the field in `catch` and `finally` after `try (T x = …)`;
+  - a constant in an annotation: of a parameter of its name or of one after it, and in the header of a local record, where the record's own and inherited members are in scope;
+  - a type's name beside a variable of that name, where the grammar has an expression's names or plain ones: `X.this`, `X.super.m()`, `X.Y::new`, `@X.Y`, `case X(…)`.
+- **Do:** a variable's scope begins where the JLS has it begin, and a `try`'s ends with its block; a place that takes a type is no variable's; and every name inside an annotation's arguments stays. In a block below the
+  variable's own, javac 21 binds such a name to the field that the variable shadows, in annotations of a local type, of a cast's type and of a created one, against JLS 6.4.1: the rule follows neither and keeps both open. **What was looked at and holds:** a use before the declarator, earlier declarators, loops and blocks that are over, `switch` groups and rules,
+  the names of labels, methods and members, class bodies (each keeps all), pattern variables and the components in a compact constructor (never dropped).
+- **What stays wide:** a use whose variable is outside a class body, a pattern variable's and a component's are possible uses of a field of that name, as before.
+- **Reuse considered:** the scopes of PREC-05 (`scopes.rs`), which read the tree from one site up; the index reads all sites of a file in one pass.
+- **Accept:**
+  - [x] each construct against javac's bindings, `tests/fixtures/javac/proofs/b/OutOfScope.java`: with the old rules 39 uses are missing from the references of its declarations, now none; `extract::tests::should_drop_only_what_is_in_a_variable_s_scope_when_a_field_has_its_name` and
+    `extract::tests::should_keep_a_type_s_name_when_a_local_has_it`
+  - [x] random programs that nest these constructs, each variable named like a field (`tests/definitions/local_generator.rs`), some like a type, and annotations that hold constants: `proof_programs::should_hold_every_use_javac_binds_when_variables_are_named_like_the_fields_asked` in the gate, where the old rules miss 86 of 5,654 uses, each with `complete`; `just proof-programs fuzz` over 300 others, 136,671 uses, and over the older
+    generator's, 5,016 uses: none missing, no wrong proof
+  - [x] the index of every Java file of small, medium, lombok and large (52,258 files) with the old rules and the new: no name more is dropped, and 12 are kept that were not, each in the value of an enhanced `for`: 2 in lombok, the rest in large. **Each was a use that no answer had**
+  - [x] a chain of `this` or `super` stays linear (`extract::tests::should_stay_linear_when_this_or_super_is_behind_itself`); fifteen planted faults, each caught
+  - [x] runs on the bench corpus (small, `just bench`) and reports the metrics it affects: instructions of `index` 7.604 to 7.647 G (+0.6 %) and of `open` 8.053 to 8.096 G (+0.5 %), the other six within 0.1 %; a summary's bytes the same (mean 5,233; small has none of these uses);
+    `just precision small` no figure worse than its pin; `just bench-complete small` finds no place missed
+- **Impact:** fewer wrong `complete`; every worktree's sources are read once more (`SUMMARISER_VERSION`); no protocol change.
 
 #### IDX-72: A generation's first query looks at each file's names once
 - **Depends on:** IDX-68; part B also on PROJ-06's rule, whose code it shares. **Model:** deep. **Size:** M. **Parallel with:** any that leaves the part's file alone.

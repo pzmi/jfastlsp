@@ -494,6 +494,663 @@ site	b/OneStaticQualifier.java	48	49	package	a
 site	b/OneStaticQualifier.java	50	54	decl	CLASS	Coin	a/Coin.java	45	886
 site	b/OneStaticQualifier.java	184	188	decl	FIELD	Coin	a/Stand.java	37	74
 site	b/OneStaticQualifier.java	189	194	decl	FIELD	SIDES	a/Stand.java	115	136
+file	b/OutOfScope.java	7d5a645db48f7125
+site	b/OutOfScope.java	8	9	package	b
+site	b/OutOfScope.java	19	23	package	java
+site	b/OutOfScope.java	24	28	package	java.lang
+site	b/OutOfScope.java	29	39	package	java.lang.annotation
+site	b/OutOfScope.java	40	51	outside	ENUM	java.lang.annotation.ElementType
+site	b/OutOfScope.java	60	64	package	java
+site	b/OutOfScope.java	65	69	package	java.lang
+site	b/OutOfScope.java	70	80	package	java.lang.annotation
+site	b/OutOfScope.java	81	87	outside	ANNOTATION_TYPE	java.lang.annotation.Target
+site	b/OutOfScope.java	96	100	package	java
+site	b/OutOfScope.java	101	105	package	java.util
+site	b/OutOfScope.java	106	110	outside	INTERFACE	java.util.List
+site	b/OutOfScope.java	119	123	package	java
+site	b/OutOfScope.java	124	128	package	java.util
+site	b/OutOfScope.java	129	137	package	java.util.function
+site	b/OutOfScope.java	138	146	outside	INTERFACE	java.util.function.Function
+site	b/OutOfScope.java	155	159	package	java
+site	b/OutOfScope.java	160	164	package	java.util
+site	b/OutOfScope.java	165	173	package	java.util.function
+site	b/OutOfScope.java	174	185	outside	INTERFACE	java.util.function.IntSupplier
+site	b/OutOfScope.java	194	198	package	java
+site	b/OutOfScope.java	199	203	package	java.util
+site	b/OutOfScope.java	204	212	package	java.util.function
+site	b/OutOfScope.java	213	229	outside	INTERFACE	java.util.function.IntUnaryOperator
+site	b/OutOfScope.java	238	242	package	java
+site	b/OutOfScope.java	243	247	package	java.util
+site	b/OutOfScope.java	248	256	package	java.util.function
+site	b/OutOfScope.java	257	265	outside	INTERFACE	java.util.function.Supplier
+site	b/OutOfScope.java	531	544	outside	INTERFACE	java.lang.AutoCloseable
+site	b/OutOfScope.java	574	578	outside	INTERFACE	java.util.List
+site	b/OutOfScope.java	579	582	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	591	595	outside	INTERFACE	java.util.List
+site	b/OutOfScope.java	596	598	outside	METHOD	java.util.List#of
+site	b/OutOfScope.java	610	613	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	629	632	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	660	664	outside	FIELD	b.OutOfScope.Bag#this
+site	b/OutOfScope.java	686	694	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/OutOfScope.java	787	790	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	801	804	decl	IMPLICIT_CONSTRUCTOR	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	936	939	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	940	945	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	955	960	decl	FIELD	count	b/OutOfScope.java	844	858
+site	b/OutOfScope.java	970	973	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	980	984	outside	FIELD	b.OutOfScope#this
+site	b/OutOfScope.java	985	988	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	997	1000	local	LOCAL_VARIABLE	bag
+site	b/OutOfScope.java	1022	1027	local	LOCAL_VARIABLE	other
+site	b/OutOfScope.java	1040	1045	local	LOCAL_VARIABLE	count
+site	b/OutOfScope.java	1062	1067	local	LOCAL_VARIABLE	first
+site	b/OutOfScope.java	1070	1074	local	LOCAL_VARIABLE	last
+site	b/OutOfScope.java	1075	1080	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	1083	1086	local	LOCAL_VARIABLE	bag
+site	b/OutOfScope.java	1087	1092	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	1095	1099	local	LOCAL_VARIABLE	more
+site	b/OutOfScope.java	1150	1153	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	1162	1165	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	1173	1178	local	LOCAL_VARIABLE	first
+site	b/OutOfScope.java	1195	1198	local	LOCAL_VARIABLE	bag
+site	b/OutOfScope.java	1199	1204	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	1259	1262	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	1273	1276	decl	IMPLICIT_CONSTRUCTOR	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	1292	1295	local	LOCAL_VARIABLE	bag
+site	b/OutOfScope.java	1296	1301	decl	METHOD	close	b/OutOfScope.java	685	725
+site	b/OutOfScope.java	1330	1333	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	1334	1339	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	1407	1410	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	1417	1420	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	1421	1425	decl	FIELD	each	b/OutOfScope.java	574	601
+site	b/OutOfScope.java	1441	1444	local	LOCAL_VARIABLE	sum
+site	b/OutOfScope.java	1448	1451	local	LOCAL_VARIABLE	bag
+site	b/OutOfScope.java	1452	1457	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	1482	1485	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	1492	1495	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	1496	1499	decl	METHOD	get	b/OutOfScope.java	629	675
+site	b/OutOfScope.java	1502	1506	decl	FIELD	each	b/OutOfScope.java	574	601
+site	b/OutOfScope.java	1508	1511	local	LOCAL_VARIABLE	sum
+site	b/OutOfScope.java	1515	1518	local	LOCAL_VARIABLE	bag
+site	b/OutOfScope.java	1519	1524	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	1562	1567	decl	FIELD	count	b/OutOfScope.java	844	858
+site	b/OutOfScope.java	1569	1575	decl	FIELD	counts	b/OutOfScope.java	863	882
+site	b/OutOfScope.java	1576	1581	decl	FIELD	count	b/OutOfScope.java	844	858
+site	b/OutOfScope.java	1590	1593	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	1600	1603	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	1604	1608	decl	FIELD	each	b/OutOfScope.java	574	601
+site	b/OutOfScope.java	1610	1613	local	LOCAL_VARIABLE	sum
+site	b/OutOfScope.java	1617	1622	local	LOCAL_VARIABLE	count
+site	b/OutOfScope.java	1625	1628	local	LOCAL_VARIABLE	bag
+site	b/OutOfScope.java	1629	1634	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	1662	1668	decl	FIELD	counts	b/OutOfScope.java	863	882
+site	b/OutOfScope.java	1684	1687	local	LOCAL_VARIABLE	sum
+site	b/OutOfScope.java	1691	1697	local	LOCAL_VARIABLE	counts
+site	b/OutOfScope.java	1724	1727	local	LOCAL_VARIABLE	sum
+site	b/OutOfScope.java	1730	1733	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	1734	1739	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	1742	1747	decl	FIELD	count	b/OutOfScope.java	844	858
+site	b/OutOfScope.java	1750	1756	decl	FIELD	counts	b/OutOfScope.java	863	882
+site	b/OutOfScope.java	1828	1831	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	1840	1848	outside	INTERFACE	java.util.function.Supplier
+site	b/OutOfScope.java	1849	1853	outside	INTERFACE	java.util.List
+site	b/OutOfScope.java	1854	1857	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	1867	1870	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	1871	1875	decl	FIELD	each	b/OutOfScope.java	574	601
+site	b/OutOfScope.java	1877	1880	outside	METHOD	java.util.function.Supplier#get
+site	b/OutOfScope.java	1898	1901	local	LOCAL_VARIABLE	sum
+site	b/OutOfScope.java	1905	1908	local	LOCAL_VARIABLE	bag
+site	b/OutOfScope.java	1909	1914	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	1941	1944	local	LOCAL_VARIABLE	sum
+site	b/OutOfScope.java	2025	2030	local	LOCAL_VARIABLE	count
+site	b/OutOfScope.java	2036	2041	local	LOCAL_VARIABLE	count
+site	b/OutOfScope.java	2059	2062	local	LOCAL_VARIABLE	sum
+site	b/OutOfScope.java	2066	2071	local	LOCAL_VARIABLE	count
+site	b/OutOfScope.java	2118	2123	local	LOCAL_VARIABLE	count
+site	b/OutOfScope.java	2125	2129	local	LOCAL_VARIABLE	more
+site	b/OutOfScope.java	2135	2139	local	LOCAL_VARIABLE	more
+site	b/OutOfScope.java	2143	2146	local	LOCAL_VARIABLE	sum
+site	b/OutOfScope.java	2150	2155	local	LOCAL_VARIABLE	count
+site	b/OutOfScope.java	2170	2173	local	LOCAL_VARIABLE	sum
+site	b/OutOfScope.java	2176	2181	decl	FIELD	count	b/OutOfScope.java	844	858
+site	b/OutOfScope.java	2183	2186	local	LOCAL_VARIABLE	sum
+site	b/OutOfScope.java	2189	2194	decl	FIELD	count	b/OutOfScope.java	844	858
+site	b/OutOfScope.java	2196	2199	local	LOCAL_VARIABLE	sum
+site	b/OutOfScope.java	2203	2208	decl	FIELD	count	b/OutOfScope.java	844	858
+site	b/OutOfScope.java	2236	2239	local	LOCAL_VARIABLE	sum
+site	b/OutOfScope.java	2253	2256	local	LOCAL_VARIABLE	sum
+site	b/OutOfScope.java	2260	2265	local	LOCAL_VARIABLE	count
+site	b/OutOfScope.java	2292	2295	local	LOCAL_VARIABLE	sum
+site	b/OutOfScope.java	2298	2303	decl	FIELD	count	b/OutOfScope.java	844	858
+site	b/OutOfScope.java	2347	2350	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	2359	2362	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	2364	2367	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	2374	2379	local	RESOURCE_VARIABLE	first
+site	b/OutOfScope.java	2381	2384	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	2392	2395	local	RESOURCE_VARIABLE	bag
+site	b/OutOfScope.java	2418	2421	local	RESOURCE_VARIABLE	bag
+site	b/OutOfScope.java	2422	2427	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	2430	2434	local	RESOURCE_VARIABLE	last
+site	b/OutOfScope.java	2435	2440	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	2459	2475	outside	CLASS	java.lang.RuntimeException
+site	b/OutOfScope.java	2500	2503	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	2504	2509	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	2543	2546	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	2547	2552	decl	METHOD	close	b/OutOfScope.java	685	725
+site	b/OutOfScope.java	2620	2623	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	2631	2634	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	2649	2653	local	LOCAL_VARIABLE	held
+site	b/OutOfScope.java	2655	2658	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	2665	2669	local	LOCAL_VARIABLE	held
+site	b/OutOfScope.java	2670	2673	decl	METHOD	get	b/OutOfScope.java	629	675
+site	b/OutOfScope.java	2698	2701	local	RESOURCE_VARIABLE	bag
+site	b/OutOfScope.java	2702	2707	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	2726	2747	outside	CLASS	java.lang.IllegalStateException
+site	b/OutOfScope.java	2776	2779	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	2780	2785	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	2788	2793	local	EXCEPTION_PARAMETER	count
+site	b/OutOfScope.java	2794	2802	outside	METHOD	java.lang.Object#hashCode
+site	b/OutOfScope.java	2823	2839	outside	CLASS	java.lang.RuntimeException
+site	b/OutOfScope.java	2864	2869	decl	FIELD	count	b/OutOfScope.java	844	858
+site	b/OutOfScope.java	2872	2875	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	2876	2881	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	2915	2920	decl	FIELD	count	b/OutOfScope.java	844	858
+site	b/OutOfScope.java	2923	2926	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	2927	2932	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	3003	3006	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	3017	3020	decl	IMPLICIT_CONSTRUCTOR	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	3038	3043	decl	FIELD	count	b/OutOfScope.java	844	858
+site	b/OutOfScope.java	3046	3049	local	RESOURCE_VARIABLE	bag
+site	b/OutOfScope.java	3050	3055	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	3082	3085	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	3086	3091	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	3157	3160	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	3171	3174	decl	IMPLICIT_CONSTRUCTOR	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	3202	3205	local	LOCAL_VARIABLE	bag
+site	b/OutOfScope.java	3206	3211	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	3225	3229	outside	FIELD	b.OutOfScope#this
+site	b/OutOfScope.java	3230	3235	decl	FIELD	count	b/OutOfScope.java	844	858
+site	b/OutOfScope.java	3238	3243	local	LOCAL_VARIABLE	count
+site	b/OutOfScope.java	3262	3265	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	3266	3271	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	3274	3279	decl	FIELD	count	b/OutOfScope.java	844	858
+site	b/OutOfScope.java	3297	3302	decl	FIELD	count	b/OutOfScope.java	844	858
+site	b/OutOfScope.java	3328	3334	outside	CLASS	java.lang.Object
+site	b/OutOfScope.java	3354	3355	local	PARAMETER	o
+site	b/OutOfScope.java	3367	3370	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	3398	3401	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	3402	3407	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	3434	3437	local	BINDING_VARIABLE	bag
+site	b/OutOfScope.java	3438	3443	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	3481	3487	outside	CLASS	java.lang.Object
+site	b/OutOfScope.java	3511	3512	local	PARAMETER	o
+site	b/OutOfScope.java	3524	3527	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	3534	3537	local	BINDING_VARIABLE	bag
+site	b/OutOfScope.java	3538	3543	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	3546	3549	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	3550	3555	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	3565	3568	local	LOCAL_VARIABLE	sum
+site	b/OutOfScope.java	3572	3573	local	PARAMETER	o
+site	b/OutOfScope.java	3585	3588	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	3596	3599	local	BINDING_VARIABLE	bag
+site	b/OutOfScope.java	3600	3605	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	3627	3630	local	LOCAL_VARIABLE	sum
+site	b/OutOfScope.java	3636	3637	local	PARAMETER	o
+site	b/OutOfScope.java	3649	3652	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	3661	3664	local	BINDING_VARIABLE	bag
+site	b/OutOfScope.java	3665	3670	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	3677	3680	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	3681	3686	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	3709	3710	local	PARAMETER	o
+site	b/OutOfScope.java	3722	3725	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	3746	3747	local	PARAMETER	o
+site	b/OutOfScope.java	3750	3753	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	3780	3783	local	LOCAL_VARIABLE	sum
+site	b/OutOfScope.java	3786	3789	local	BINDING_VARIABLE	bag
+site	b/OutOfScope.java	3790	3795	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	3826	3832	outside	CLASS	java.lang.Object
+site	b/OutOfScope.java	3850	3851	local	PARAMETER	o
+site	b/OutOfScope.java	3863	3866	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	3886	3891	decl	FIELD	count	b/OutOfScope.java	844	858
+site	b/OutOfScope.java	3894	3897	local	BINDING_VARIABLE	bag
+site	b/OutOfScope.java	3898	3903	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	3934	3939	decl	FIELD	count	b/OutOfScope.java	844	858
+site	b/OutOfScope.java	3942	3945	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	3946	3951	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	3978	3981	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	3982	3987	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	4012	4018	outside	CLASS	java.lang.Object
+site	b/OutOfScope.java	4101	4106	local	PARAMETER	count
+site	b/OutOfScope.java	4109	4114	local	PARAMETER	count
+site	b/OutOfScope.java	4117	4122	decl	FIELD	depth	b/OutOfScope.java	4045	4072
+site	b/OutOfScope.java	4148	4153	local	PARAMETER	count
+site	b/OutOfScope.java	4167	4172	local	PARAMETER	count
+site	b/OutOfScope.java	4175	4180	local	LOCAL_VARIABLE	depth
+site	b/OutOfScope.java	4231	4235	decl	CONSTRUCTOR	<init>	b/OutOfScope.java	4082	4191
+site	b/OutOfScope.java	4242	4247	local	PARAMETER	depth
+site	b/OutOfScope.java	4250	4254	decl	RECORD	Pair	b/OutOfScope.java	4000	4365
+site	b/OutOfScope.java	4255	4260	decl	FIELD	depth	b/OutOfScope.java	4045	4072
+site	b/OutOfScope.java	4322	4327	decl	FIELD	count	b/OutOfScope.java	4024	4033
+site	b/OutOfScope.java	4330	4335	local	PARAMETER	depth
+site	b/OutOfScope.java	4338	4342	outside	FIELD	b.OutOfScope.Pair#this
+site	b/OutOfScope.java	4343	4348	decl	FIELD	count	b/OutOfScope.java	4024	4033
+site	b/OutOfScope.java	4390	4396	outside	CLASS	java.lang.Object
+site	b/OutOfScope.java	4414	4415	local	PARAMETER	o
+site	b/OutOfScope.java	4427	4431	decl	RECORD	Pair	b/OutOfScope.java	4000	4365
+site	b/OutOfScope.java	4432	4435	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	4455	4460	local	BINDING_VARIABLE	count
+site	b/OutOfScope.java	4487	4490	local	BINDING_VARIABLE	bag
+site	b/OutOfScope.java	4491	4496	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	4499	4504	local	BINDING_VARIABLE	count
+site	b/OutOfScope.java	4531	4534	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	4535	4540	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	4543	4548	decl	FIELD	count	b/OutOfScope.java	844	858
+site	b/OutOfScope.java	4571	4577	outside	CLASS	java.lang.Object
+site	b/OutOfScope.java	4606	4607	local	PARAMETER	o
+site	b/OutOfScope.java	4628	4631	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	4641	4644	local	BINDING_VARIABLE	bag
+site	b/OutOfScope.java	4645	4650	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	4653	4658	decl	FIELD	count	b/OutOfScope.java	844	858
+site	b/OutOfScope.java	4662	4665	local	BINDING_VARIABLE	bag
+site	b/OutOfScope.java	4666	4671	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	4690	4694	decl	RECORD	Pair	b/OutOfScope.java	4000	4365
+site	b/OutOfScope.java	4695	4698	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	4718	4721	local	BINDING_VARIABLE	bag
+site	b/OutOfScope.java	4722	4727	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	4730	4735	local	BINDING_VARIABLE	count
+site	b/OutOfScope.java	4754	4761	outside	CLASS	java.lang.Integer
+site	b/OutOfScope.java	4789	4792	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	4799	4803	outside	FIELD	b.OutOfScope#this
+site	b/OutOfScope.java	4804	4807	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	4831	4834	local	LOCAL_VARIABLE	bag
+site	b/OutOfScope.java	4835	4840	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	4843	4848	local	BINDING_VARIABLE	count
+site	b/OutOfScope.java	4887	4890	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	4891	4896	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	4899	4904	decl	FIELD	count	b/OutOfScope.java	844	858
+site	b/OutOfScope.java	4985	4986	local	PARAMETER	o
+site	b/OutOfScope.java	5007	5012	decl	FIELD	limit	b/OutOfScope.java	812	839
+site	b/OutOfScope.java	5030	5033	local	LOCAL_VARIABLE	sum
+site	b/OutOfScope.java	5036	5041	decl	FIELD	count	b/OutOfScope.java	844	858
+site	b/OutOfScope.java	5090	5093	local	LOCAL_VARIABLE	sum
+site	b/OutOfScope.java	5097	5102	local	LOCAL_VARIABLE	count
+site	b/OutOfScope.java	5163	5168	local	LOCAL_VARIABLE	count
+site	b/OutOfScope.java	5190	5193	local	LOCAL_VARIABLE	sum
+site	b/OutOfScope.java	5197	5202	local	LOCAL_VARIABLE	count
+site	b/OutOfScope.java	5264	5267	local	LOCAL_VARIABLE	sum
+site	b/OutOfScope.java	5270	5273	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	5274	5279	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	5306	5309	local	LOCAL_VARIABLE	sum
+site	b/OutOfScope.java	5312	5317	decl	FIELD	count	b/OutOfScope.java	844	858
+site	b/OutOfScope.java	5405	5406	local	PARAMETER	o
+site	b/OutOfScope.java	5427	5432	local	LOCAL_VARIABLE	limit
+site	b/OutOfScope.java	5457	5462	local	LOCAL_VARIABLE	limit
+site	b/OutOfScope.java	5481	5491	decl	CLASS	OutOfScope	b/OutOfScope.java	480	13275
+site	b/OutOfScope.java	5492	5497	decl	FIELD	limit	b/OutOfScope.java	812	839
+site	b/OutOfScope.java	5617	5633	outside	INTERFACE	java.util.function.IntUnaryOperator
+site	b/OutOfScope.java	5649	5654	local	PARAMETER	count
+site	b/OutOfScope.java	5668	5676	outside	INTERFACE	java.util.function.Function
+site	b/OutOfScope.java	5677	5680	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	5682	5689	outside	CLASS	java.lang.Integer
+site	b/OutOfScope.java	5698	5701	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	5710	5713	local	PARAMETER	bag
+site	b/OutOfScope.java	5714	5719	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	5722	5727	decl	FIELD	count	b/OutOfScope.java	844	858
+site	b/OutOfScope.java	5737	5748	outside	INTERFACE	java.util.function.IntSupplier
+site	b/OutOfScope.java	5811	5816	local	LOCAL_VARIABLE	count
+site	b/OutOfScope.java	5819	5822	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	5823	5828	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	5849	5857	outside	INTERFACE	java.util.function.Function
+site	b/OutOfScope.java	5858	5865	outside	CLASS	java.lang.Integer
+site	b/OutOfScope.java	5867	5883	outside	INTERFACE	java.util.function.IntUnaryOperator
+site	b/OutOfScope.java	5906	5911	local	PARAMETER	count
+site	b/OutOfScope.java	5914	5915	local	PARAMETER	o
+site	b/OutOfScope.java	5932	5935	local	LOCAL_VARIABLE	one
+site	b/OutOfScope.java	5936	5946	outside	METHOD	java.util.function.IntUnaryOperator#applyAsInt
+site	b/OutOfScope.java	5947	5952	decl	FIELD	count	b/OutOfScope.java	844	858
+site	b/OutOfScope.java	5956	5959	local	LOCAL_VARIABLE	two
+site	b/OutOfScope.java	5960	5965	outside	METHOD	java.util.function.Function#apply
+site	b/OutOfScope.java	5966	5969	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	5973	5978	local	LOCAL_VARIABLE	three
+site	b/OutOfScope.java	5979	5987	outside	METHOD	java.util.function.IntSupplier#getAsInt
+site	b/OutOfScope.java	5992	5996	local	LOCAL_VARIABLE	four
+site	b/OutOfScope.java	5997	6002	outside	METHOD	java.util.function.Function#apply
+site	b/OutOfScope.java	6003	6008	decl	FIELD	count	b/OutOfScope.java	844	858
+site	b/OutOfScope.java	6010	6020	outside	METHOD	java.util.function.IntUnaryOperator#applyAsInt
+site	b/OutOfScope.java	6021	6026	decl	FIELD	count	b/OutOfScope.java	844	858
+site	b/OutOfScope.java	6101	6105	decl	ANNOTATION_TYPE	Size	b/OutOfScope.java	737	781
+site	b/OutOfScope.java	6106	6111	local	LOCAL_VARIABLE	limit
+site	b/OutOfScope.java	6135	6139	decl	ANNOTATION_TYPE	Size	b/OutOfScope.java	737	781
+site	b/OutOfScope.java	6140	6145	local	LOCAL_VARIABLE	limit
+site	b/OutOfScope.java	6185	6188	local	LOCAL_VARIABLE	one
+site	b/OutOfScope.java	6195	6200	decl	IMPLICIT_CONSTRUCTOR	Local	b/OutOfScope.java	6134	6169
+site	b/OutOfScope.java	6203	6211	outside	METHOD	java.lang.Object#hashCode
+site	b/OutOfScope.java	6254	6257	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	6268	6271	decl	IMPLICIT_CONSTRUCTOR	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	6321	6324	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	6351	6357	outside	CLASS	java.lang.Object
+site	b/OutOfScope.java	6369	6373	decl	IMPLICIT_CONSTRUCTOR		b/OutOfScope.java	6376	6541
+site	b/OutOfScope.java	6402	6405	decl	FIELD	bag	b/OutOfScope.java	6254	6274
+site	b/OutOfScope.java	6406	6411	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	6414	6419	decl	FIELD	count	b/OutOfScope.java	6283	6297
+site	b/OutOfScope.java	6499	6502	decl	FIELD	bag	b/OutOfScope.java	6254	6274
+site	b/OutOfScope.java	6503	6508	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	6511	6516	local	LOCAL_VARIABLE	count
+site	b/OutOfScope.java	6574	6578	decl	CLASS	Base	b/OutOfScope.java	6226	6303
+site	b/OutOfScope.java	6627	6630	decl	FIELD	bag	b/OutOfScope.java	6254	6274
+site	b/OutOfScope.java	6631	6636	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	6639	6644	decl	FIELD	count	b/OutOfScope.java	6283	6297
+site	b/OutOfScope.java	6707	6710	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	6721	6724	decl	IMPLICIT_CONSTRUCTOR	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	6775	6778	decl	FIELD	bag	b/OutOfScope.java	6707	6727
+site	b/OutOfScope.java	6779	6784	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	6787	6792	local	PARAMETER	count
+site	b/OutOfScope.java	6837	6845	decl	IMPLICIT_CONSTRUCTOR	Inherits	b/OutOfScope.java	6551	6669
+site	b/OutOfScope.java	6848	6850	decl	METHOD	in	b/OutOfScope.java	6593	6659
+site	b/OutOfScope.java	6859	6867	decl	IMPLICIT_CONSTRUCTOR	Declares	b/OutOfScope.java	6678	6817
+site	b/OutOfScope.java	6870	6872	decl	METHOD	in	b/OutOfScope.java	6741	6807
+site	b/OutOfScope.java	6877	6881	local	LOCAL_VARIABLE	made
+site	b/OutOfScope.java	6882	6890	outside	METHOD	java.lang.Object#hashCode
+site	b/OutOfScope.java	6895	6898	local	PARAMETER	bag
+site	b/OutOfScope.java	6899	6904	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	6907	6912	local	PARAMETER	count
+site	b/OutOfScope.java	6989	6995	decl	IMPLICIT_CONSTRUCTOR		b/OutOfScope.java	6998	7119
+site	b/OutOfScope.java	7082	7087	decl	FIELD	count	b/OutOfScope.java	7012	7026
+site	b/OutOfScope.java	7090	7094	local	PARAMETER	more
+site	b/OutOfScope.java	7120	7122	decl	METHOD	in	b/OutOfScope.java	7040	7109
+site	b/OutOfScope.java	7123	7128	local	PARAMETER	count
+site	b/OutOfScope.java	7185	7190	local	PARAMETER	given
+site	b/OutOfScope.java	7252	7256	decl	ANNOTATION_TYPE	Size	b/OutOfScope.java	737	781
+site	b/OutOfScope.java	7257	7262	decl	FIELD	limit	b/OutOfScope.java	812	839
+site	b/OutOfScope.java	7318	7323	decl	FIELD	limit	b/OutOfScope.java	812	839
+site	b/OutOfScope.java	7376	7381	decl	FIELD	count	b/OutOfScope.java	7251	7273
+site	b/OutOfScope.java	7384	7388	decl	FIELD	more	b/OutOfScope.java	7275	7283
+site	b/OutOfScope.java	7483	7488	decl	FIELD	limit	b/OutOfScope.java	812	839
+site	b/OutOfScope.java	7537	7542	decl	FIELD	count	b/OutOfScope.java	7464	7489
+site	b/OutOfScope.java	7617	7622	decl	FIELD	limit	b/OutOfScope.java	812	839
+site	b/OutOfScope.java	7679	7684	decl	FIELD	count	b/OutOfScope.java	7605	7623
+site	b/OutOfScope.java	7729	7733	decl	IMPLICIT_CONSTRUCTOR	Held	b/OutOfScope.java	7239	7413
+site	b/OutOfScope.java	7734	7739	local	PARAMETER	count
+site	b/OutOfScope.java	7741	7746	decl	FIELD	limit	b/OutOfScope.java	812	839
+site	b/OutOfScope.java	7748	7750	decl	METHOD	in	b/OutOfScope.java	7342	7403
+site	b/OutOfScope.java	7755	7759	decl	ENUM	Kind	b/OutOfScope.java	7422	7567
+site	b/OutOfScope.java	7760	7763	decl	ENUM_CONSTANT	ONE	b/OutOfScope.java	7446	7449
+site	b/OutOfScope.java	7764	7766	decl	METHOD	in	b/OutOfScope.java	7503	7557
+site	b/OutOfScope.java	7771	7776	local	PARAMETER	count
+site	b/OutOfScope.java	7779	7783	decl	INTERFACE	Made	b/OutOfScope.java	7576	7709
+site	b/OutOfScope.java	7784	7789	decl	FIELD	count	b/OutOfScope.java	7605	7623
+site	b/OutOfScope.java	7792	7796	decl	RECORD	Held	b/OutOfScope.java	7239	7413
+site	b/OutOfScope.java	7797	7802	decl	FIELD	depth	b/OutOfScope.java	7299	7328
+site	b/OutOfScope.java	8013	8018	decl	CLASS	Count	b/OutOfScope.java	7815	8158
+site	b/OutOfScope.java	8026	8031	decl	CLASS	Inner	b/OutOfScope.java	7868	8152
+site	b/OutOfScope.java	8064	8069	decl	CLASS	Count	b/OutOfScope.java	7815	8158
+site	b/OutOfScope.java	8070	8074	outside	FIELD	b.OutOfScope.Count#this
+site	b/OutOfScope.java	8075	8080	decl	FIELD	depth	b/OutOfScope.java	7844	7858
+site	b/OutOfScope.java	8083	8088	local	PARAMETER	Count
+site	b/OutOfScope.java	8089	8094	decl	FIELD	depth	b/OutOfScope.java	7844	7858
+site	b/OutOfScope.java	8097	8102	decl	CLASS	Inner	b/OutOfScope.java	7868	8152
+site	b/OutOfScope.java	8103	8107	outside	FIELD	b.OutOfScope.Count.Inner#this
+site	b/OutOfScope.java	8108	8113	decl	FIELD	depth	b/OutOfScope.java	7894	7908
+site	b/OutOfScope.java	8116	8121	local	PARAMETER	Inner
+site	b/OutOfScope.java	8122	8127	decl	FIELD	depth	b/OutOfScope.java	7894	7908
+site	b/OutOfScope.java	8285	8290	decl	INTERFACE	Named	b/OutOfScope.java	8164	8249
+site	b/OutOfScope.java	8302	8310	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/OutOfScope.java	8390	8401	outside	INTERFACE	java.util.function.IntSupplier
+site	b/OutOfScope.java	8407	8412	decl	INTERFACE	Named	b/OutOfScope.java	8164	8249
+site	b/OutOfScope.java	8413	8418	outside	FIELD	b.OutOfScope.Names#super
+site	b/OutOfScope.java	8420	8425	decl	METHOD	named	b/OutOfScope.java	8190	8243
+site	b/OutOfScope.java	8439	8447	outside	INTERFACE	java.util.function.Supplier
+site	b/OutOfScope.java	8448	8453	decl	CLASS	Names	b/OutOfScope.java	8255	8651
+site	b/OutOfScope.java	8462	8467	decl	IMPLICIT_CONSTRUCTOR	Names	b/OutOfScope.java	8255	8651
+site	b/OutOfScope.java	8486	8494	outside	INTERFACE	java.util.function.Supplier
+site	b/OutOfScope.java	8495	8501	outside	CLASS	java.lang.Object
+site	b/OutOfScope.java	8516	8521	decl	CLASS	Names	b/OutOfScope.java	8255	8651
+site	b/OutOfScope.java	8522	8526	outside	FIELD	b.OutOfScope.Names#this
+site	b/OutOfScope.java	8547	8552	decl	INTERFACE	Named	b/OutOfScope.java	8164	8249
+site	b/OutOfScope.java	8553	8558	outside	FIELD	b.OutOfScope.Names#super
+site	b/OutOfScope.java	8559	8564	decl	METHOD	named	b/OutOfScope.java	8190	8243
+site	b/OutOfScope.java	8569	8574	local	LOCAL_VARIABLE	Named
+site	b/OutOfScope.java	8577	8582	local	LOCAL_VARIABLE	Names
+site	b/OutOfScope.java	8585	8587	local	LOCAL_VARIABLE	up
+site	b/OutOfScope.java	8588	8596	outside	METHOD	java.util.function.IntSupplier#getAsInt
+site	b/OutOfScope.java	8601	8605	local	LOCAL_VARIABLE	made
+site	b/OutOfScope.java	8606	8614	outside	METHOD	java.lang.Object#hashCode
+site	b/OutOfScope.java	8619	8623	local	LOCAL_VARIABLE	self
+site	b/OutOfScope.java	8624	8632	outside	METHOD	java.lang.Object#hashCode
+site	b/OutOfScope.java	8970	8976	outside	CLASS	java.lang.Object
+site	b/OutOfScope.java	9040	9048	outside	INTERFACE	java.util.function.Supplier
+site	b/OutOfScope.java	9049	9054	decl	CLASS	Outer	b/OutOfScope.java	8657	8851
+site	b/OutOfScope.java	9055	9057	decl	CLASS	In	b/OutOfScope.java	8755	8845
+site	b/OutOfScope.java	9066	9071	decl	CLASS	Outer	b/OutOfScope.java	8657	8851
+site	b/OutOfScope.java	9072	9074	decl	IMPLICIT_CONSTRUCTOR	In	b/OutOfScope.java	8755	8845
+site	b/OutOfScope.java	9089	9097	outside	INTERFACE	java.util.function.Supplier
+site	b/OutOfScope.java	9098	9103	decl	CLASS	Outer	b/OutOfScope.java	8657	8851
+site	b/OutOfScope.java	9104	9106	decl	CLASS	In	b/OutOfScope.java	8755	8845
+site	b/OutOfScope.java	9117	9127	decl	CLASS	OutOfScope	b/OutOfScope.java	480	13275
+site	b/OutOfScope.java	9128	9133	decl	CLASS	Outer	b/OutOfScope.java	8657	8851
+site	b/OutOfScope.java	9134	9136	decl	IMPLICIT_CONSTRUCTOR	In	b/OutOfScope.java	8755	8845
+site	b/OutOfScope.java	9152	9157	decl	CLASS	Outer	b/OutOfScope.java	8657	8851
+site	b/OutOfScope.java	9158	9162	decl	ANNOTATION_TYPE	Mark	b/OutOfScope.java	8727	8745
+site	b/OutOfScope.java	9176	9181	local	LOCAL_VARIABLE	Outer
+site	b/OutOfScope.java	9192	9202	decl	CLASS	OutOfScope	b/OutOfScope.java	480	13275
+site	b/OutOfScope.java	9203	9208	decl	CLASS	Outer	b/OutOfScope.java	8657	8851
+site	b/OutOfScope.java	9209	9213	decl	ANNOTATION_TYPE	Mark	b/OutOfScope.java	8727	8745
+site	b/OutOfScope.java	9225	9235	local	LOCAL_VARIABLE	OutOfScope
+site	b/OutOfScope.java	9249	9250	local	PARAMETER	o
+site	b/OutOfScope.java	9262	9267	decl	RECORD	Three	b/OutOfScope.java	8857	8881
+site	b/OutOfScope.java	9299	9302	local	BINDING_VARIABLE	one
+site	b/OutOfScope.java	9305	9310	local	LOCAL_VARIABLE	Three
+site	b/OutOfScope.java	9330	9335	outside	CLASS	java.lang.Class
+site	b/OutOfScope.java	9349	9354	decl	CLASS	Outer	b/OutOfScope.java	8657	8851
+site	b/OutOfScope.java	9355	9357	decl	CLASS	In	b/OutOfScope.java	8755	8845
+site	b/OutOfScope.java	9358	9363	outside	FIELD	b.OutOfScope.Outer.In#class
+site	b/OutOfScope.java	9388	9389	local	PARAMETER	o
+site	b/OutOfScope.java	9410	9415	decl	CLASS	Outer	b/OutOfScope.java	8657	8851
+site	b/OutOfScope.java	9416	9419	decl	RECORD	Two	b/OutOfScope.java	8686	8717
+site	b/OutOfScope.java	9441	9444	local	BINDING_VARIABLE	one
+site	b/OutOfScope.java	9447	9450	local	BINDING_VARIABLE	two
+site	b/OutOfScope.java	9453	9459	local	LOCAL_VARIABLE	marked
+site	b/OutOfScope.java	9462	9466	local	LOCAL_VARIABLE	more
+site	b/OutOfScope.java	9485	9490	decl	RECORD	Three	b/OutOfScope.java	8857	8881
+site	b/OutOfScope.java	9503	9506	local	BINDING_VARIABLE	one
+site	b/OutOfScope.java	9525	9530	decl	CLASS	Outer	b/OutOfScope.java	8657	8851
+site	b/OutOfScope.java	9531	9533	decl	CLASS	In	b/OutOfScope.java	8755	8845
+site	b/OutOfScope.java	9540	9542	local	BINDING_VARIABLE	in
+site	b/OutOfScope.java	9543	9545	decl	METHOD	in	b/OutOfScope.java	8785	8835
+site	b/OutOfScope.java	9572	9576	local	LOCAL_VARIABLE	made
+site	b/OutOfScope.java	9577	9580	outside	METHOD	java.util.function.Supplier#get
+site	b/OutOfScope.java	9583	9585	decl	METHOD	in	b/OutOfScope.java	8785	8835
+site	b/OutOfScope.java	9590	9596	local	LOCAL_VARIABLE	deeper
+site	b/OutOfScope.java	9597	9600	outside	METHOD	java.util.function.Supplier#get
+site	b/OutOfScope.java	9603	9605	decl	METHOD	in	b/OutOfScope.java	8785	8835
+site	b/OutOfScope.java	9610	9617	local	LOCAL_VARIABLE	literal
+site	b/OutOfScope.java	9618	9626	outside	METHOD	java.lang.Object#hashCode
+site	b/OutOfScope.java	9653	9659	outside	ANNOTATION_TYPE	java.lang.annotation.Target
+site	b/OutOfScope.java	9661	9672	outside	ENUM	java.lang.annotation.ElementType
+site	b/OutOfScope.java	9673	9677	outside	ENUM_CONSTANT	java.lang.annotation.ElementType#TYPE
+site	b/OutOfScope.java	9679	9690	outside	ENUM	java.lang.annotation.ElementType
+site	b/OutOfScope.java	9691	9699	outside	ENUM_CONSTANT	java.lang.annotation.ElementType#TYPE_USE
+site	b/OutOfScope.java	9701	9712	outside	ENUM	java.lang.annotation.ElementType
+site	b/OutOfScope.java	9713	9727	outside	ENUM_CONSTANT	java.lang.annotation.ElementType#TYPE_PARAMETER
+site	b/OutOfScope.java	9891	9897	decl	INTERFACE	Limits	b/OutOfScope.java	9782	9829
+site	b/OutOfScope.java	9942	9948	outside	ANNOTATION_TYPE	java.lang.annotation.Target
+site	b/OutOfScope.java	9949	9960	outside	ENUM	java.lang.annotation.ElementType
+site	b/OutOfScope.java	9961	9970	outside	ENUM_CONSTANT	java.lang.annotation.ElementType#PARAMETER
+site	b/OutOfScope.java	10192	10196	decl	ANNOTATION_TYPE	Many	b/OutOfScope.java	9941	10022
+site	b/OutOfScope.java	10201	10206	decl	FIELD	limit	b/OutOfScope.java	9809	9823
+site	b/OutOfScope.java	10240	10246	decl	INTERFACE	Limits	b/OutOfScope.java	9782	9829
+site	b/OutOfScope.java	10287	10292	local	PARAMETER	count
+site	b/OutOfScope.java	10295	10298	local	PARAMETER	one
+site	b/OutOfScope.java	10301	10306	decl	FIELD	limit	b/OutOfScope.java	9809	9823
+site	b/OutOfScope.java	10351	10358	decl	CONSTRUCTOR	<init>	b/OutOfScope.java	10261	10321
+site	b/OutOfScope.java	10359	10364	local	PARAMETER	limit
+site	b/OutOfScope.java	10366	10371	local	PARAMETER	limit
+site	b/OutOfScope.java	10373	10376	decl	RECORD_COMPONENT	one	b/OutOfScope.java	10191	10216
+site	b/OutOfScope.java	10646	10652	outside	CLASS	java.lang.Object
+site	b/OutOfScope.java	10700	10702	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	10703	10708	local	LOCAL_VARIABLE	limit
+site	b/OutOfScope.java	10723	10725	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	10726	10731	decl	FIELD	limit	b/OutOfScope.java	812	839
+site	b/OutOfScope.java	10753	10758	local	PARAMETER	given
+site	b/OutOfScope.java	10783	10785	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	10786	10791	decl	FIELD	limit	b/OutOfScope.java	812	839
+site	b/OutOfScope.java	10819	10821	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	10822	10827	decl	FIELD	limit	b/OutOfScope.java	9809	9823
+site	b/OutOfScope.java	10850	10852	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	10853	10858	decl	FIELD	limit	b/OutOfScope.java	812	839
+site	b/OutOfScope.java	10860	10866	decl	INTERFACE	Limits	b/OutOfScope.java	9782	9829
+site	b/OutOfScope.java	10895	10897	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	10898	10903	decl	FIELD	limit	b/OutOfScope.java	812	839
+site	b/OutOfScope.java	10916	10918	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	10919	10924	decl	FIELD	limit	b/OutOfScope.java	812	839
+site	b/OutOfScope.java	10926	10932	outside	CLASS	java.lang.Object
+site	b/OutOfScope.java	10943	10945	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	10946	10951	decl	FIELD	limit	b/OutOfScope.java	812	839
+site	b/OutOfScope.java	10953	10957	decl	CLASS	Made	b/OutOfScope.java	9862	9935
+site	b/OutOfScope.java	10974	10976	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	10977	10982	decl	FIELD	limit	b/OutOfScope.java	812	839
+site	b/OutOfScope.java	11044	11049	decl	INTERFACE	Holds	b/OutOfScope.java	9835	9856
+site	b/OutOfScope.java	11051	11053	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	11054	11059	decl	FIELD	limit	b/OutOfScope.java	812	839
+site	b/OutOfScope.java	11061	11067	outside	CLASS	java.lang.String
+site	b/OutOfScope.java	11085	11087	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	11088	11093	local	LOCAL_VARIABLE	limit
+site	b/OutOfScope.java	11109	11111	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	11112	11117	decl	FIELD	limit	b/OutOfScope.java	812	839
+site	b/OutOfScope.java	11139	11145	outside	CLASS	java.lang.Object
+site	b/OutOfScope.java	11158	11160	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	11161	11166	decl	FIELD	limit	b/OutOfScope.java	812	839
+site	b/OutOfScope.java	11168	11172	decl	CONSTRUCTOR	<init>	b/OutOfScope.java	9908	9929
+site	b/OutOfScope.java	11173	11178	local	LOCAL_VARIABLE	limit
+site	b/OutOfScope.java	11193	11209	outside	INTERFACE	java.util.function.IntUnaryOperator
+site	b/OutOfScope.java	11216	11218	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	11219	11224	local	LOCAL_VARIABLE	limit
+site	b/OutOfScope.java	11238	11243	local	LOCAL_VARIABLE	limit
+site	b/OutOfScope.java	11264	11266	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	11267	11272	local	LOCAL_VARIABLE	limit
+site	b/OutOfScope.java	11316	11318	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	11319	11324	local	LOCAL_VARIABLE	limit
+site	b/OutOfScope.java	11326	11332	decl	INTERFACE	Limits	b/OutOfScope.java	9782	9829
+site	b/OutOfScope.java	11359	11361	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	11362	11367	decl	FIELD	limit	b/OutOfScope.java	9809	9823
+site	b/OutOfScope.java	11378	11382	outside	INTERFACE	java.util.List
+site	b/OutOfScope.java	11384	11386	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	11387	11392	decl	FIELD	limit	b/OutOfScope.java	9809	9823
+site	b/OutOfScope.java	11394	11400	outside	CLASS	java.lang.String
+site	b/OutOfScope.java	11408	11410	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	11411	11416	decl	FIELD	limit	b/OutOfScope.java	9809	9823
+site	b/OutOfScope.java	11442	11448	decl	INTERFACE	Limits	b/OutOfScope.java	9782	9829
+site	b/OutOfScope.java	11474	11476	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	11477	11482	local	LOCAL_VARIABLE	limit
+site	b/OutOfScope.java	11495	11497	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	11498	11503	local	LOCAL_VARIABLE	limit
+site	b/OutOfScope.java	11505	11511	outside	CLASS	java.lang.Object
+site	b/OutOfScope.java	11514	11516	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	11517	11522	decl	FIELD	limit	b/OutOfScope.java	9809	9823
+site	b/OutOfScope.java	11524	11525	local	TYPE_PARAMETER	T
+site	b/OutOfScope.java	11542	11548	decl	INTERFACE	Limits	b/OutOfScope.java	9782	9829
+site	b/OutOfScope.java	11572	11574	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	11575	11580	decl	FIELD	limit	b/OutOfScope.java	11605	11632
+site	b/OutOfScope.java	11652	11654	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	11655	11660	local	LOCAL_VARIABLE	limit
+site	b/OutOfScope.java	11683	11685	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	11686	11691	local	LOCAL_VARIABLE	limit
+site	b/OutOfScope.java	11704	11706	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	11707	11712	local	LOCAL_VARIABLE	limit
+site	b/OutOfScope.java	11714	11720	outside	CLASS	java.lang.Object
+site	b/OutOfScope.java	11731	11733	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	11734	11739	local	LOCAL_VARIABLE	limit
+site	b/OutOfScope.java	11741	11745	decl	CLASS	Made	b/OutOfScope.java	9862	9935
+site	b/OutOfScope.java	11757	11762	decl	INTERFACE	Holds	b/OutOfScope.java	9835	9856
+site	b/OutOfScope.java	11764	11766	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	11767	11772	local	LOCAL_VARIABLE	limit
+site	b/OutOfScope.java	11774	11780	outside	CLASS	java.lang.String
+site	b/OutOfScope.java	11797	11799	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	11800	11805	decl	FIELD	limit	b/OutOfScope.java	9809	9823
+site	b/OutOfScope.java	11817	11822	decl	FIELD	limit	b/OutOfScope.java	9809	9823
+site	b/OutOfScope.java	11843	11845	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	11846	11851	local	LOCAL_VARIABLE	limit
+site	b/OutOfScope.java	11883	11885	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	11886	11891	local	LOCAL_VARIABLE	limit
+site	b/OutOfScope.java	11893	11899	decl	INTERFACE	Limits	b/OutOfScope.java	9782	9829
+site	b/OutOfScope.java	11918	11923	decl	FIELD	limit	b/OutOfScope.java	9809	9823
+site	b/OutOfScope.java	11942	11947	decl	FIELD	limit	b/OutOfScope.java	9809	9823
+site	b/OutOfScope.java	11977	11982	decl	FIELD	limit	b/OutOfScope.java	9809	9823
+site	b/OutOfScope.java	12018	12020	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	12021	12026	decl	FIELD	limit	b/OutOfScope.java	9809	9823
+site	b/OutOfScope.java	12058	12060	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	12061	12066	local	LOCAL_VARIABLE	limit
+site	b/OutOfScope.java	12092	12094	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	12095	12100	local	LOCAL_VARIABLE	limit
+site	b/OutOfScope.java	12113	12115	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	12116	12121	local	LOCAL_VARIABLE	limit
+site	b/OutOfScope.java	12123	12129	outside	CLASS	java.lang.Object
+site	b/OutOfScope.java	12140	12142	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	12143	12148	local	LOCAL_VARIABLE	limit
+site	b/OutOfScope.java	12150	12156	decl	INTERFACE	Limits	b/OutOfScope.java	9782	9829
+site	b/OutOfScope.java	12181	12186	decl	FIELD	limit	b/OutOfScope.java	9809	9823
+site	b/OutOfScope.java	12206	12212	outside	CLASS	java.lang.Object
+site	b/OutOfScope.java	12225	12227	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	12228	12233	local	LOCAL_VARIABLE	limit
+site	b/OutOfScope.java	12235	12239	decl	IMPLICIT_CONSTRUCTOR		b/OutOfScope.java	12247	12287
+site	b/OutOfScope.java	12240	12245	local	LOCAL_VARIABLE	limit
+site	b/OutOfScope.java	12271	12276	decl	FIELD	limit	b/OutOfScope.java	9809	9823
+site	b/OutOfScope.java	12297	12303	outside	CLASS	java.lang.Object
+site	b/OutOfScope.java	12315	12320	decl	IMPLICIT_CONSTRUCTOR		b/OutOfScope.java	12342	12344
+site	b/OutOfScope.java	12322	12324	decl	ANNOTATION_TYPE	Of	b/OutOfScope.java	9652	9776
+site	b/OutOfScope.java	12325	12330	local	LOCAL_VARIABLE	limit
+site	b/OutOfScope.java	12332	12338	outside	CLASS	java.lang.String
+site	b/OutOfScope.java	12361	12366	local	LOCAL_VARIABLE	limit
+site	b/OutOfScope.java	12369	12373	local	LOCAL_VARIABLE	made
+site	b/OutOfScope.java	12374	12382	outside	METHOD	java.lang.Object#hashCode
+site	b/OutOfScope.java	12387	12391	local	LOCAL_VARIABLE	held
+site	b/OutOfScope.java	12392	12400	outside	METHOD	java.lang.Object#hashCode
+site	b/OutOfScope.java	12552	12555	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	12571	12574	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	12581	12584	local	PARAMETER	Bag
+site	b/OutOfScope.java	12606	12609	decl	METHOD	bag	b/OutOfScope.java	7142	7197
+site	b/OutOfScope.java	12610	12613	local	LOCAL_VARIABLE	bag
+site	b/OutOfScope.java	12614	12619	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	12665	12670	local	LOCAL_VARIABLE	count
+site	b/OutOfScope.java	12676	12681	local	LOCAL_VARIABLE	count
+site	b/OutOfScope.java	12703	12708	local	LOCAL_VARIABLE	count
+site	b/OutOfScope.java	12806	12811	decl	CLASS	count	b/OutOfScope.java	12415	12471
+site	b/OutOfScope.java	12824	12829	decl	IMPLICIT_CONSTRUCTOR	count	b/OutOfScope.java	12415	12471
+site	b/OutOfScope.java	12841	12857	outside	INTERFACE	java.util.function.IntUnaryOperator
+site	b/OutOfScope.java	12862	12872	decl	CLASS	OutOfScope	b/OutOfScope.java	480	13275
+site	b/OutOfScope.java	12874	12877	decl	METHOD	bag	b/OutOfScope.java	7142	7197
+site	b/OutOfScope.java	12887	12895	outside	INTERFACE	java.util.function.Supplier
+site	b/OutOfScope.java	12896	12899	decl	CLASS	Bag	b/OutOfScope.java	503	731
+site	b/OutOfScope.java	12905	12908	local	LOCAL_VARIABLE	bag
+site	b/OutOfScope.java	12910	12913	decl	METHOD	get	b/OutOfScope.java	629	675
+site	b/OutOfScope.java	12930	12935	local	LOCAL_VARIABLE	depth
+site	b/OutOfScope.java	12938	12943	local	LOCAL_VARIABLE	other
+site	b/OutOfScope.java	12944	12952	outside	METHOD	java.lang.Object#hashCode
+site	b/OutOfScope.java	12957	12962	decl	FIELD	count	b/OutOfScope.java	844	858
+site	b/OutOfScope.java	12965	12969	outside	FIELD	b.OutOfScope#this
+site	b/OutOfScope.java	12970	12973	decl	FIELD	bag	b/OutOfScope.java	787	807
+site	b/OutOfScope.java	12974	12978	decl	FIELD	next	b/OutOfScope.java	610	619
+site	b/OutOfScope.java	12979	12984	decl	FIELD	depth	b/OutOfScope.java	555	565
+site	b/OutOfScope.java	12987	12988	local	LOCAL_VARIABLE	f
+site	b/OutOfScope.java	12989	12997	outside	METHOD	java.lang.Object#hashCode
+site	b/OutOfScope.java	13002	13003	local	LOCAL_VARIABLE	g
+site	b/OutOfScope.java	13004	13012	outside	METHOD	java.lang.Object#hashCode
+site	b/OutOfScope.java	13049	13053	outside	FIELD	b.OutOfScope#this
+site	b/OutOfScope.java	13054	13059	decl	FIELD	count	b/OutOfScope.java	844	858
+site	b/OutOfScope.java	13069	13073	outside	FIELD	b.OutOfScope#this
+site	b/OutOfScope.java	13074	13079	decl	FIELD	count	b/OutOfScope.java	844	858
+site	b/OutOfScope.java	13082	13087	local	LOCAL_VARIABLE	count
+site	b/OutOfScope.java	13090	13095	decl	FIELD	limit	b/OutOfScope.java	812	839
+site	b/OutOfScope.java	13148	13152	decl	RECORD	Pair	b/OutOfScope.java	4000	4365
+site	b/OutOfScope.java	13153	13158	outside	FIELD	b.OutOfScope.Pair#class
+site	b/OutOfScope.java	13159	13163	outside	METHOD	java.lang.Class#cast
+site	b/OutOfScope.java	13168	13172	decl	CONSTRUCTOR	<init>	b/OutOfScope.java	4201	4272
+site	b/OutOfScope.java	13173	13178	local	LOCAL_VARIABLE	limit
+site	b/OutOfScope.java	13213	13229	outside	INTERFACE	java.util.function.IntUnaryOperator
+site	b/OutOfScope.java	13240	13245	local	PARAMETER	count
+site	b/OutOfScope.java	13248	13253	decl	FIELD	limit	b/OutOfScope.java	812	839
+site	b/OutOfScope.java	13255	13265	outside	METHOD	java.util.function.IntUnaryOperator#applyAsInt
+site	b/OutOfScope.java	13266	13271	decl	FIELD	count	b/OutOfScope.java	844	858
 file	b/Qualified.java	efa3d67176a5f9b
 site	b/Qualified.java	8	9	package	b
 site	b/Qualified.java	19	20	package	a

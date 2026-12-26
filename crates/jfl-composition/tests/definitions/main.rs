@@ -30,12 +30,13 @@ mod lent_generator;
 #[cfg(test)]
 mod lent_programs;
 #[cfg(test)]
+mod local_generator;
+#[cfg(test)]
 mod lombok_config;
 #[cfg(test)]
 mod lombok_members;
 #[cfg(test)]
 mod other_languages;
-#[cfg(test)]
 mod proof_generator;
 #[cfg(test)]
 mod proof_programs;

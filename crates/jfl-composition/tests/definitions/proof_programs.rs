@@ -9,14 +9,18 @@
 //! changes, and `just proof-programs fuzz <from> <seeds>` asks others. **It holds fewer programs than seeds**: javac
 //! still refuses most of them without the lines it named, and those are left out. The gate's first 1,000 seeds give
 //! 171, and 149 of its 150 lattices of interfaces are taken (`proof_generator.rs`).
+//!
+//! **The other property (IDX-73), over programs whose variables have the fields' names (`local_generator.rs`):** a use
+//! that javac binds to a declaration is among that declaration's references, exact or possible. The index leaves
+//! a use of a variable out, and an answer that lacks one that was a field's says that it is complete all the same.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use jfl_application::QueryCache;
 use jfl_domain::Evidence;
 
 use super::given::{ROOT, World, fixtures, fnv1a64};
-use super::proof_generator::{LATTICES, Program, program};
+use super::proof_generator::{LATTICES, LOCALS, Program, program};
 
 /// A declaration: its file and its line, from 1.
 type Place = (String, u32);
@@ -115,24 +119,135 @@ fn laid_out(seed: u64, path: &str) -> String {
     format!("{}/{rest}", sources[at])
 }
 
+/// The view of the program of `seed`, its files where `lay` puts them, without the lines that javac refuses.
+fn view(seed: u64, truth: &Truth, lay: Lay) -> World {
+    let program = program(seed);
+    assert_eq!(
+        digest(&program),
+        truth.digest,
+        "program {seed} is not the one recorded: run `just proof-programs write`"
+    );
+    let seen = program.into_iter().filter(|(p, _)| p.starts_with("main/"));
+    let seen = seen.map(|(path, text)| {
+        let dropped = truth.dropped.get(&path).map_or(&[][..], Vec::as_slice);
+        let text = without(&text, dropped);
+        (lay(seed, &path), text.into_bytes())
+    });
+    World::new(seen.collect())
+}
+
+/// The uses that javac binds to the declarations of each program's lines, how many there are, how many of them
+/// are not among the references of the declaration, and how many answers were complete.
+#[derive(Debug, Default)]
+struct Uses {
+    programs: usize,
+    bound: usize,
+    complete: usize,
+    missing: Vec<String>,
+}
+
+/// Where each line of `text` starts.
+fn line_starts(text: &[u8]) -> Vec<usize> {
+    let after = text.iter().zip(1_usize..).filter(|(b, _)| **b == b'\n');
+    [0].into_iter().chain(after.map(|(_, at)| at)).collect()
+}
+
+/// The line and the column of `at` in a text of ASCII, both from 0, as an answer has them.
+fn position(lines: &[usize], at: u32) -> (u32, u32) {
+    let at = usize::try_from(at).unwrap();
+    let after = lines.partition_point(|&start| start <= at);
+    let line = after.checked_sub(1).unwrap();
+    let column = at.checked_sub(lines[line]).unwrap();
+    (u32::try_from(line).unwrap(), u32::try_from(column).unwrap())
+}
+
+/// Asks the references of each declaration of the programs of `truths`.
+fn uses(truths: &BTreeMap<u64, Truth>) -> Uses {
+    let mut uses = Uses::default();
+    for (&seed, truth) in truths {
+        count(&mut uses.programs, true);
+        let mut world = view(seed, truth, as_written);
+        let cache = QueryCache::new(jfl_composition::languages::resolvers());
+        let files = world.files().iter();
+        let lines: BTreeMap<String, Vec<usize>> = files
+            .map(|(path, text)| (path.clone(), line_starts(text)))
+            .collect();
+        let mut of: BTreeMap<&Place, Vec<(&str, u32)>> = BTreeMap::new();
+        let sites = truth.sites.iter();
+        for ((path, at), to) in sites.filter(|((p, _), _)| p.starts_with("main/")) {
+            of.entry(to).or_default().push((path, *at));
+        }
+        for ((path, line), sites) in of.into_iter().filter(|((p, _), _)| p.starts_with("main/")) {
+            // A line may declare several: each site is of the one with its name.
+            let summary = world.summary(path);
+            for (_, d) in summary.declarations() {
+                let at = d.name_range.start().get();
+                if position(&lines[path], at).0.saturating_add(1) != *line {
+                    continue;
+                }
+                let name = summary.str(d.name);
+                let named = |&&(path, at): &&(&str, u32)| {
+                    let after = &world.text(path)[usize::try_from(at).unwrap()..];
+                    after.split(|c: char| !c.is_alphanumeric()).next() == Some(name)
+                };
+                let sites: Vec<(&str, u32)> = sites.iter().filter(named).copied().collect();
+                let answer = world.refs(path, at, &cache);
+                count(&mut uses.complete, answer.complete());
+                let possible = answer.possible().iter().map(|p| &p.location);
+                let found: BTreeSet<(&str, (u32, u32))> = answer
+                    .exact()
+                    .iter()
+                    .chain(possible)
+                    .map(|l| {
+                        let path = l.uri.path().strip_prefix(&format!("{ROOT}/")).unwrap();
+                        (path, (l.range.start().line(), l.range.start().column()))
+                    })
+                    .collect();
+                for (path, at) in sites {
+                    count(&mut uses.bound, true);
+                    if !found.contains(&(path, position(&lines[path], at))) {
+                        let complete = answer.complete();
+                        let missing = format!("{seed} {path}:{at} `{name}` (complete={complete})");
+                        uses.missing.push(missing);
+                    }
+                }
+            }
+        }
+    }
+    uses
+}
+
+#[test]
+fn should_hold_every_use_javac_binds_when_variables_are_named_like_the_fields_asked() {
+    // given
+    let [.., locals] = recorded();
+    // when
+    let uses = uses(&locals);
+    // then: none is missing, over answers of which many say that they are complete
+    assert_eq!(uses.missing, Vec::<String>::new());
+    assert!(
+        uses.programs == 12 && uses.bound > 5_000 && uses.complete > 100,
+        "{uses:?}"
+    );
+}
+
+#[test]
+fn should_prove_what_javac_binds_when_a_random_program_has_variables_named_like_fields() {
+    // given
+    let [.., locals] = recorded();
+    // when
+    let tally = ask(&locals, as_written);
+    // then
+    assert_eq!(tally.wrong, Vec::<String>::new());
+    assert!(tally.programs == 12 && tally.proved > 80, "{tally:?}");
+}
+
 /// Asks each program of `truths`, its files where `lay` puts them, and counts.
 fn ask(truths: &BTreeMap<u64, Truth>, lay: Lay) -> Tally {
     let mut tally = Tally::default();
     for (&seed, truth) in truths {
-        let program = program(seed);
-        assert_eq!(
-            digest(&program),
-            truth.digest,
-            "program {seed} is not the one recorded: run `just proof-programs write`"
-        );
         count(&mut tally.programs, true);
-        let seen = program.into_iter().filter(|(p, _)| p.starts_with("main/"));
-        let seen = seen.map(|(path, text)| {
-            let dropped = truth.dropped.get(&path).map_or(&[][..], Vec::as_slice);
-            let text = without(&text, dropped);
-            (lay(seed, &path), text.into_bytes())
-        });
-        let mut world = World::new(seen.collect());
+        let mut world = view(seed, truth, lay);
         let put = |path: &str| match path.starts_with("main/") {
             true => lay(seed, path),
             false => path.to_owned(),
@@ -188,20 +303,22 @@ fn ask(truths: &BTreeMap<u64, Truth>, lay: Lay) -> Tally {
     tally
 }
 
-/// The recorded programs, those that share names and the lattices of interfaces.
-fn recorded() -> (BTreeMap<u64, Truth>, BTreeMap<u64, Truth>) {
+/// The recorded programs: those that share names, the lattices of interfaces, and those of variables with the fields'
+/// names.
+fn recorded() -> [BTreeMap<u64, Truth>; 3] {
     let recording = std::fs::read_to_string(fixtures().join("programs.tsv")).unwrap();
-    let mut programs = truths(&recording);
-    let lattices = programs.split_off(&LATTICES);
-    (programs, lattices)
+    let mut shared = truths(&recording);
+    let mut lattices = shared.split_off(&LATTICES);
+    let locals = lattices.split_off(&LOCALS);
+    [shared, lattices, locals]
 }
 
 #[test]
 fn should_prove_what_javac_binds_when_a_random_program_shares_names() {
     // given
-    let (programs, _) = recorded();
+    let [shared, ..] = recorded();
     // when
-    let tally = ask(&programs, as_written);
+    let tally = ask(&shared, as_written);
     // then: no wrong proof, over programs with proofs of each sort
     assert_eq!(tally.wrong, Vec::<String>::new());
     assert!(
@@ -214,9 +331,9 @@ fn should_prove_what_javac_binds_when_a_random_program_shares_names() {
 #[test]
 fn should_prove_what_javac_binds_when_a_random_program_is_laid_out_as_main_and_test_sources() {
     // given
-    let (programs, _) = recorded();
+    let [shared, ..] = recorded();
     // when
-    let tally = ask(&programs, laid_out);
+    let tally = ask(&shared, laid_out);
     // then
     assert_eq!(tally.wrong, Vec::<String>::new());
     assert!(tally.programs > 100 && tally.by_layout > 50, "{tally:?}");
@@ -225,7 +342,7 @@ fn should_prove_what_javac_binds_when_a_random_program_is_laid_out_as_main_and_t
 #[test]
 fn should_prove_what_javac_binds_when_random_interfaces_are_reached_by_several_paths() {
     // given
-    let (_, lattices) = recorded();
+    let [_, lattices, _] = recorded();
     // when
     let tally = ask(&lattices, as_written);
     // then: more than the 1,245 that are proved without the rule for an interface reached twice
@@ -239,7 +356,7 @@ fn should_prove_what_javac_binds_when_random_interfaces_are_reached_by_several_p
 mod daemon_or_jvm {
     use std::fmt::Write as _;
 
-    use super::{as_written, ask, laid_out, truths};
+    use super::{as_written, ask, laid_out, truths, uses};
     use crate::proof_generator::{gate, program};
 
     fn given(name: &str) -> String {
@@ -274,6 +391,7 @@ mod daemon_or_jvm {
         // when
         let truths = truths(&recording);
         let tallies = [ask(&truths, as_written), ask(&truths, laid_out)];
+        let uses = uses(&truths);
         // then
         for tally in &tallies {
             println!(
@@ -289,5 +407,7 @@ mod daemon_or_jvm {
         for tally in &tallies {
             assert!(tally.wrong.is_empty(), "{:#?}", tally.wrong);
         }
+        println!("{} uses bound in the view", uses.bound);
+        assert!(uses.missing.is_empty(), "{:#?}", uses.missing);
     }
 }

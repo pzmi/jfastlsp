@@ -91,7 +91,7 @@ impl Worker {
 enum ScopeKind {
     /// A block, a callable, a lambda, a loop: locals declared in it bind uses in it.
     Local,
-    /// A named type's body: a field there may shadow an outer local.
+    /// A named type's body: a field there may shadow an outer local. Or what an annotation holds.
     Type,
     /// An anonymous class's body: a barrier, and its members have no symbol identity.
     Anonymous,
@@ -108,15 +108,23 @@ struct Scope {
 struct LocalDef {
     start: usize,
     end: usize,
-    binds: bool,
+    /// Where its scope begins (JLS 6.3); `None` for one that binds no use: a pattern variable, whose scope follows
+    /// flow, and a parameter of a method without a body.
+    from: Option<usize>,
 }
 
 impl LocalDef {
-    fn new(name: Node<'_>, binds: bool) -> Self {
+    /// In scope from its own declarator on, its initializer included.
+    fn new(name: Node<'_>) -> Self {
+        Self::within(name, Some(name))
+    }
+
+    /// In scope from the start of `body` on.
+    fn within(name: Node<'_>, body: Option<Node<'_>>) -> Self {
         Self {
             start: name.start_byte(),
             end: name.end_byte(),
-            binds,
+            from: body.map(|body| body.start_byte()),
         }
     }
 }
@@ -512,16 +520,23 @@ fn capture_node<'t>(
         } else {
             ScopeKind::Local
         };
+        // A resource is in scope in the block, and in neither `catch` nor `finally` (14.20.3).
+        let last = match node.child_by_field_id(f.resources) {
+            Some(_) => node.child_by_field_id(f.body).unwrap_or(node),
+            None => node,
+        };
         out.scopes.push(Scope {
             start: node.start_byte(),
-            end: node.end_byte(),
+            end: last.end_byte(),
             kind,
         });
         if at == c.scope_callable
             && let Some(params) = node.child_by_field_id(f.parameters)
         {
+            // From the body on: a lambda's only parameter begins where the lambda does.
+            let body = node.child_by_field_id(f.body);
             parameter_names(grammar, params, walker, budget, |_, name| {
-                out.locals.push(LocalDef::new(name, true));
+                out.locals.push(LocalDef::within(name, body));
             });
         }
     } else if at == c.def_var {
@@ -532,17 +547,19 @@ fn capture_node<'t>(
         if declarators.is_empty()
             && let Some(name) = node.child_by_field_id(f.name)
         {
-            out.locals.push(LocalDef::new(name, true));
+            // An enhanced `for`'s variable is in scope in its body (14.14.2), a resource from here on.
+            let body = node.child_by_field_id(f.body).unwrap_or(name);
+            out.locals.push(LocalDef::within(name, Some(body)));
         }
         for declarator in declarators {
             budget.scan(declarator);
             if let Some(name) = declarator.child_by_field_id(f.name) {
-                out.locals.push(LocalDef::new(name, true));
+                out.locals.push(LocalDef::new(name));
             }
         }
     } else if at == c.def_parameter {
         if let Some(name) = node.child_by_field_id(f.name) {
-            out.locals.push(LocalDef::new(name, true));
+            out.locals.push(LocalDef::new(name));
         }
     } else if at == c.def_pattern {
         let name = node.child_by_field_id(f.name).or_else(|| {
@@ -550,7 +567,7 @@ fn capture_node<'t>(
             node.named_child(count.checked_sub(1)?)
         });
         if let Some(name) = name.filter(|n| n.kind_id() == k.identifier) {
-            out.locals.push(LocalDef::new(name, false));
+            out.locals.push(LocalDef::within(name, None));
         }
     } else {
         if at == c.ref_new
@@ -588,8 +605,13 @@ fn capture_node<'t>(
             if src.get(node.byte_range()) != Some(&b"var"[..]) {
                 out.leaf(candidate(node, RANK_TYPE, RefShape::TypeUse, Arity(0)));
             }
-        } else if let Some(candidate) = reference(grammar, at, site, walker, budget) {
-            out.refs.push(candidate);
+        } else {
+            if let Some(of) = type_in_an_expression(grammar, at, node, src) {
+                never_locals(grammar, of, src, &mut out.refs, budget);
+            }
+            if let Some(candidate) = reference(grammar, at, site, walker, budget) {
+                out.refs.push(candidate);
+            }
         }
     }
 }
@@ -724,6 +746,92 @@ fn candidate(node: Node<'_>, rank: u8, shape: RefShape, arity: Arity) -> RefCand
         shape,
         arity,
         never_local: false,
+    }
+}
+
+/// Whether `node` is `X.super.name` or `X.super.name(…)`: it has five children at least, and `x.name` three, so most
+/// are told by their number.
+fn after_super(grammar: &Grammar, node: Node<'_>) -> bool {
+    let is = |n: Node<'_>| n.kind_id() == grammar.kinds.super_;
+    node.child_count() >= 5 && node.children(&mut node.walk()).skip(1).any(is)
+}
+
+/// Whether `node`, a field access, is `X.this`. Its text is looked at first.
+fn ends_in_this(grammar: &Grammar, node: Node<'_>, src: &[u8]) -> bool {
+    let text = src.get(..node.end_byte());
+    text.is_some_and(|text| text.ends_with(b"this"))
+        && node
+            .child_by_field_id(grammar.fields.field)
+            .is_some_and(|field| field.kind_id() == grammar.kinds.this)
+}
+
+/// A place that takes a type (or its package), where the grammar has an expression's names or plain
+/// ones: the `X` of `X.this`, `X.super.name`, `X.super.name(…)`, `X.Y::new`, `@X.Y`, `case X(…)`. It is no
+/// local's, whatever a local in scope is called (JLS 6.5.1, 15.8.4, 15.11.2, 15.12.1, 15.13, 9.7, 14.30.1).
+///
+/// Pinned by: `extract::tests::should_keep_a_type_s_name_when_a_local_has_it`.
+fn type_in_an_expression<'t>(
+    grammar: &Grammar,
+    at: u32,
+    node: Node<'t>,
+    src: &[u8],
+) -> Option<Node<'t>> {
+    let c = &grammar.captures;
+    let f = &grammar.fields;
+    let k = &grammar.kinds;
+    if at == c.ref_call || at == c.ref_field {
+        let is =
+            after_super(grammar, node) || at == c.ref_field && ends_in_this(grammar, node, src);
+        is.then(|| node.child_by_field_id(f.object))?
+    } else if at == c.ref_method_ref {
+        let of = node.child(0)?;
+        let last = node.child(node.child_count().checked_sub(1)?)?;
+        (last.kind_id() == k.new_kw).then_some(of)
+    } else if at == c.ref_annotation {
+        // One of a single name is a site of its own shape.
+        let name = node.child_by_field_id(f.name)?;
+        (name.kind_id() == k.scoped_identifier).then_some(name)
+    } else if at == c.ref_record_pattern {
+        node.named_child(0)
+    } else {
+        None
+    }
+}
+
+/// Marks the plain names of `of`, a type's written form: the first, and each of an annotation's (`@X.Y.Z`), whose
+/// names are all plain. The others of `x.Y` are a field access's, which no local is taken for.
+fn never_locals(
+    grammar: &Grammar,
+    of: Node<'_>,
+    src: &[u8],
+    refs: &mut Vec<RefCandidate>,
+    budget: &Budget,
+) {
+    let k = &grammar.kinds;
+    let f = &grammar.fields;
+    let mut keep = |name: Node<'_>| {
+        if name.kind_id() == k.identifier {
+            let mut site = candidate(name, RANK_FIELD, RefShape::Name, Arity(0));
+            site.never_local = true;
+            refs.push(site);
+        }
+    };
+    let mut before = Some(of);
+    while let Some(of) = before {
+        budget.charge(1);
+        let kind = of.kind_id();
+        before = if kind == k.scoped_identifier {
+            of.child_by_field_id(f.name).map(&mut keep);
+            of.child(0)
+        } else if kind != k.field_access {
+            keep(of);
+            None
+        } else if after_super(grammar, of) || ends_in_this(grammar, of, src) {
+            // No type, and its own access goes down from there: once for each name, whatever the chain's length.
+            None
+        } else {
+            of.child_by_field_id(f.object)
+        };
     }
 }
 
@@ -1643,19 +1751,20 @@ impl File<'_> {
     /// Drops the bare names bound to a local variable or a parameter (plan §5.5): a use binds to
     /// the nearest enclosing scope that declares its name before it, unless a type body lies
     /// between them (a field there may shadow the local), and a use whose binding is unclear
-    /// stays. A site no local can be bound at (`never_local`) always stays.
+    /// stays. A site no local can be bound at (`never_local`) always stays. **Only what is bound for
+    /// certain is dropped**: no answer has what is dropped, and one says `complete` all the same
+    /// (IDX-73). In a file with a syntax error, which withdraws `complete`, the scopes are the
+    /// parser's guess.
+    ///
+    /// Pinned by: `extract::tests::should_drop_only_what_is_in_a_variable_s_scope_when_a_field_has_its_name`.
     ///
     /// Each name maps to the stack depths that declare it, so a use is one lookup, whatever the
     /// number of locals (a scan of every scope's names was quadratic on a hostile file).
     fn drop_locals(&self, refs: Vec<RefCandidate>, captured: &Captured<'_>) -> Vec<RefCandidate> {
         let scopes = &captured.scopes;
-        let mut defs: Vec<LocalDef> = captured
-            .locals
-            .iter()
-            .copied()
-            .filter(|d| d.binds)
-            .collect();
-        defs.sort_by_key(|d| d.start);
+        let locals = captured.locals.iter();
+        let mut defs: Vec<(usize, LocalDef)> = locals.filter_map(|d| Some((d.from?, *d))).collect();
+        defs.sort_by_key(|&(from, d)| (from, d.start));
         let mut locals = Locals::default();
         let mut next_scope = 0_usize;
         let mut next_def = 0_usize;
@@ -1665,14 +1774,15 @@ impl File<'_> {
             self.budget.charge(1);
             loop {
                 let scope = scopes.get(next_scope).copied().filter(|s| s.start <= at);
-                let def = defs.get(next_def).copied().filter(|d| d.start < at);
+                let def = defs.get(next_def).copied().filter(|d| d.0 <= at);
                 match (scope, def) {
-                    (Some(scope), Some(def)) if scope.start <= def.start => {
+                    // A scope that begins where the variable's does is inside the variable's.
+                    (Some(scope), Some((from, _))) if scope.start < from => {
                         locals.enter(scope);
                         next_scope = next_scope.saturating_add(1);
                     }
-                    (_, Some(def)) => {
-                        locals.leave_ended(def.start);
+                    (_, Some((from, def))) => {
+                        locals.leave_ended(from);
                         locals.declare(self.text(def.start, def.end));
                         next_def = next_def.saturating_add(1);
                     }
@@ -2078,6 +2188,146 @@ mod tests {
                 (summary.str(r.name).to_owned(), start, r.shape, r.arity.0)
             })
             .collect()
+    }
+
+    /// The places of the names `name` that `text`'s summary keeps, bare ones and types'.
+    fn kept(text: &str, name: &str) -> Vec<usize> {
+        let sites = sites(text).into_iter();
+        let named = sites.filter(|(n, _, shape, _)| {
+            n == name && matches!(shape, RefShape::Name | RefShape::TypeUse)
+        });
+        named.map(|(_, at, _, _)| at).collect()
+    }
+
+    /// The places of `«name»` in `marked`, and it without the marks.
+    fn marked(marked: &str) -> (String, Vec<usize>) {
+        let mut text = String::new();
+        let mut at = Vec::new();
+        for (n, part) in marked.split(['«', '»']).enumerate() {
+            if n % 2 == 1 {
+                at.push(text.len());
+            }
+            text.push_str(part);
+        }
+        (text, at)
+    }
+
+    #[test]
+    fn should_drop_only_what_is_in_a_variable_s_scope_when_a_field_has_its_name() {
+        for (case, body) in [
+            (
+                "an enhanced for",
+                "void m() { for (T x : «x».in(() -> «x»)) x.y(); «x».y(); }",
+            ),
+            (
+                "one in another",
+                "void m() { for (T x : «x») for (T z : x) x.y(); }",
+            ),
+            (
+                "a resource",
+                "void m() { try (T a = «x»; T x = x; T b = x) { x.y(); } catch (E e) { «x».y(); } finally { «x».y(); } «x».y(); }",
+            ),
+            (
+                "a caught one",
+                "void m() { try { «x».y(); } catch (E x) { x.y(); } finally { «x».y(); } }",
+            ),
+            (
+                "a loop's body with a scope of its own",
+                "void m() { for (T x : «x») try (T a = x) { x.y(); } finally { x.z(); } }",
+            ),
+            (
+                "a parameter",
+                "void m(@A(«x») T x, @A(«x») T... z) { x.y(); }",
+            ),
+            ("one of no body", "abstract void m(@A(«x») T x);"),
+            ("a constructor's", "C(@A(«x») T x, @A(«x») T z) { x.y(); }"),
+            (
+                "a lambda's",
+                "Object o = f((@A(«x») T x, @A(«x») T z) -> x, x -> x, «x»);",
+            ),
+            (
+                "a declarator",
+                "void m() { T a = «x», x = a, b = x; { T z = x; } }",
+            ),
+            (
+                "a for",
+                "void m() { for (T a = «x», x = a; x.y(); x.z()) x.y(); «x».y(); }",
+            ),
+            (
+                "a pattern",
+                "void m() { if (!(o instanceof T x)) return; «x».y(); }",
+            ),
+            (
+                "a record's header",
+                "void m(int x) { @A(«x») record R<@A(«x») T extends @A(«x») B>(@A(«x») int y, @A(many = {1, «x»}) int... z) \
+                 implements @A(«x») I { R { int q = «x»; } } x++; }",
+            ),
+            (
+                "what is before another type's body",
+                "void m() { int x = 1; @A(«x») class L<@A(«x») T> extends @A(«x») B { int y = «x»; } \
+                 @A(«x») enum E { Y(«x»), @A(«x») Z } @A(«x») interface J<@A(«x») T> extends @A(«x») I {} \
+                 new @A(«x») B<@A(«x») T>(x) { int y = «x»; }; }",
+            ),
+            (
+                "any annotation",
+                "void m() { int x = 1; @A(«x» + 1) int y = x; y = (@B(v = {«x», C.x}) int) x; f(@A(«x») int.class); }",
+            ),
+            (
+                "a type's body",
+                "void m(T x) { new T(x) { T n = «x»; }; class L { T n = «x»; } x.y(); }",
+            ),
+        ] {
+            // given
+            let (text, want) = marked(&format!("class C {{ {body} }}"));
+            // when
+            let kept = kept(&text, "x");
+            // then
+            assert_eq!(kept, want, "{case}: {text}");
+        }
+    }
+
+    #[test]
+    fn should_keep_a_type_s_name_when_a_local_has_it() {
+        for expression in [
+            "«X».this",
+            "«X» /* this */ . /* super */ this",
+            "«X».Y.this.z",
+            "«X».super.z",
+            "«X».super.z()",
+            "«X» . super /* z */ . <T>z()",
+            "«X».super::z",
+            "«X».Y::new",
+            "o instanceof «X»(int a)",
+            "o instanceof Z(«X»(int a), «X» b)",
+            "new @«X».«X».Y Z()",
+            "new @«X».Y(1) Z()",
+            "X.y() + X.y + X.<T>y()",
+            "X.<T<? super T>>y()",
+            "f(X::y, X.y::z)",
+        ] {
+            // given
+            let (text, want) = marked(&format!(
+                "class C {{ void m(int X) {{ f({expression}); }} }}"
+            ));
+            // when
+            let kept = kept(&text, "X");
+            // then
+            assert_eq!(kept, want, "{text}");
+        }
+    }
+
+    #[test]
+    fn should_stay_linear_when_this_or_super_is_behind_itself() {
+        // given: no Java, but the grammar takes it
+        for link in [".this", ".super.x", ".x"] {
+            let chain = link.repeat(3_000);
+            let text = format!("class A {{ Object o = x{chain}.this; }}");
+            // when
+            let (result, per_byte) = steps_per_byte(&text);
+            // then
+            result.unwrap();
+            assert!(per_byte <= LINEAR, "{link}: {per_byte} steps per byte");
+        }
     }
 
     #[test]

@@ -38,14 +38,21 @@ const ACCESS: [&str; 6] = [
 const ARGUMENTS: [&str; 4] = ["1", "\"s\"", "null", "'c'"];
 const PARAMETERS: [&str; 4] = ["int", "String", "Object", "long"];
 
-/// The seeds the gate asks: programs that share names, of which javac takes 171, and lattices of interfaces.
+/// The seeds the gate asks: programs that share names, of which javac takes 171, lattices of interfaces,
+/// and programs of variables with the fields' names.
 #[cfg(feature = "long-fuzz")]
 pub(crate) fn gate() -> Vec<u64> {
-    (1..=1000).chain(LATTICES + 1..=LATTICES + 150).collect()
+    (1..=1000)
+        .chain(LATTICES + 1..=LATTICES + 150)
+        .chain(LOCALS + 1..=LOCALS + 12)
+        .collect()
 }
 
 /// From this seed on a program is a lattice of interfaces ([`lattice`]).
 pub(crate) const LATTICES: u64 = 1_000_000;
+
+/// From this seed on a program is of variables with the fields' names (`local_generator.rs`).
+pub(crate) const LOCALS: u64 = 3_000_000;
 
 /// A member of an interface of [`lattice`], or of a class.
 fn shared(rng: &mut Rng, interface: bool) -> String {
@@ -326,6 +333,9 @@ fn members(rng: &mut Rng, interface: bool, probes: &mut usize, indent: &str, out
 
 /// The program of `seed`.
 pub(crate) fn program(seed: u64) -> Program {
+    if seed >= LOCALS {
+        return super::local_generator::program(seed);
+    }
     if seed >= LATTICES {
         return lattice(seed);
     }

@@ -39,7 +39,14 @@
 (interface_body) @local.scope.type
 (enum_body) @local.scope.type
 (annotation_type_body) @local.scope.type
+; What an annotation holds: a record's members are in scope in its header (JLS 6.3), and in a block below the
+; local's own, javac 21 takes a name in an annotation of a local type, of a cast's type or of a created one for
+; the field that the local shadows, against JLS 6.4.1. So either may be meant, and the name stays.
+(annotation_argument_list) @local.scope.type
 
+; Where in its scope a definition begins, and that a resource's ends with the block of the `try`, is
+; the Rust side's.
+;
 ; DEFINITIONS: each declarator's name, the loop variable's, the resource's, the caught
 ; exception's.
 (local_variable_declaration) @local.definition.var

@@ -47,6 +47,8 @@
 ; (`@A(value = 2)`, a use of `A.value()`) and a bare `case` label (`case RED:`, an enum constant).
 (element_value_pair) @reference.element_key
 (switch_label) @reference.case_label
+; A record pattern's type, which the grammar writes as a plain name.
+(record_pattern) @reference.record_pattern
 (type_identifier) @reference.type
 (identifier) @reference.name
 

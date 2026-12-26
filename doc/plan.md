@@ -822,7 +822,8 @@ measured once declarations kept `permits` and annotations apart), past §1.7's 2
 memory holds a name → file postings index (about 60 distinct names per file); a `refs` query
 loads only the files its name's postings list. Uses bound to locals and parameters are dropped at
 extraction (IDX-07's `locals.scm`): no cross-file target is ever a local, so this is sound and
-cuts the sites further. EVAL-05 measures the RSS. **Not built yet** (found by IDX-29): IDX-08 has the
+cuts the sites further. Only what is in a local's scope for certain is dropped (IDX-73): a field's use left out would be in no answer, and
+the answer would say that it is complete. EVAL-05 measures the RSS. **Not built yet** (found by IDX-29): IDX-08 has the
 store's side of it, but the view service holds whole summaries for every view, whatever its size, and
 the large tier's RSS is over the budget (IDX-29's card says what each step towards it saves; IDX-38
 builds this one if the steps before it are not enough).

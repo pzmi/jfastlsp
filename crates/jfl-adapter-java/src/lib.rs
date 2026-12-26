@@ -44,9 +44,11 @@
 //!   by the enclosing class and its superclass), a method reference (matched by name whatever the
 //!   arity; `T::new` by the type), a field access, an annotation, a type use and a bare name.
 //! - **Locals** (plan §5.5): a bare name bound to a local variable or a parameter in an
-//!   enclosing block, callable, lambda, loop, catch clause or resource is dropped. A type body
-//!   between the use and the local (a field there may shadow it), a pattern variable (flow
-//!   scoping) or no declaration before the use keeps the site: an unclear binding stays.
+//!   enclosing block, callable, lambda, loop, catch clause or resource is dropped where that is in
+//!   scope (JLS 6.3: an enhanced `for`'s variable in its body, a resource not in `catch` or
+//!   `finally`). A type body between the use and the local (a field there may shadow it), an
+//!   annotation around the use, a pattern variable (flow scoping), no declaration before the use
+//!   or a place that takes a type (`X.this`) keeps the site: an unclear binding stays.
 //! - **Syntax errors** are diagnostics with ranges (an `ERROR` node's extent, or the empty range
 //!   where a `MISSING` token belongs), at most `MAX_DIAGNOSTICS`, and a string template is one.
 //!   No range ends between the `\r` and `\n` of a line terminator.

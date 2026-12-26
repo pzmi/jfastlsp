@@ -18,7 +18,7 @@ use crate::scopes;
 use crate::trees::{TREE_CACHE_BYTES, TREE_CACHE_FILES, Trees};
 
 /// The card that last changed how the same bytes are summarised (a `SyntaxKey` input).
-pub const SUMMARISER_VERSION: RaisedBy = RaisedBy::card("IDX-52");
+pub const SUMMARISER_VERSION: RaisedBy = RaisedBy::card("IDX-73");
 
 thread_local! {
     /// This thread's parser. A parser holds a few kilobytes of tables and its parse stack; making

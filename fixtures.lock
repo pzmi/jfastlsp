@@ -42,8 +42,8 @@ f4bcdfd6c1ed0a72ea41356faf35effe9eb4a88e371d358918a342d0b6944d66  crates/jfl-com
 4066f111bfba12f73e6afe610438483888ec95bd7db8d14d23e9f34fff2f1f7f  crates/jfl-composition/tests/fixtures/javac/generated/src/main/java/gen/other/PBase1.java
 067c5084f50a749cdd1ff1fe6a399e6b8b13052eb7c1089747aaf099cc63b207  crates/jfl-composition/tests/fixtures/javac/generated/src/main/java/gen/other/PBase2.java
 fa64df4f70481ae138d357aa449455b6f91ac7c4192050655ac18eafc4e46319  crates/jfl-composition/tests/fixtures/javac/lent.tsv
-1088fb354c1d56b5073aca4fa58d5272f0e6f2e45f693583b3b19e83814c5f24  crates/jfl-composition/tests/fixtures/javac/programs.tsv
-88945a7b3df64d708a4243f038eb94a107b49d151c7197d40804e86aa4c8700d  crates/jfl-composition/tests/fixtures/javac/proofs.tsv
+afc7b5fa35bc0351b7751d234f72af849a5cfea8e016ca549ccd084b7c24f358  crates/jfl-composition/tests/fixtures/javac/programs.tsv
+c438e08d31cd707d96f546b025625f5b07cbbac163e30ede1b498d8e896adeca  crates/jfl-composition/tests/fixtures/javac/proofs.tsv
 64dd271167c04ba23c614a0292f870d3d3d2d4426675741e142d9b4ccc375532  crates/jfl-composition/tests/fixtures/javac/proofs/a/Coin.java
 b946d1daee91e865731b36bb0510b99247c066c599e3487059d6be7d4bf7654c  crates/jfl-composition/tests/fixtures/javac/proofs/a/Kin.java
 88c1521ab755a890fcfee6d6eac7775c5323313cfee1c476407dd5701023a270  crates/jfl-composition/tests/fixtures/javac/proofs/a/Kinds.java
@@ -70,6 +70,7 @@ c36cc7c5fef1912a6e8f30ddaacc990ce1852edb62ad757adc8342610364cac9  crates/jfl-com
 55b8384947a6e4a3126713fdc38ec315b258b77e6707532cb7cbb9b97f8a0bc6  crates/jfl-composition/tests/fixtures/javac/proofs/b/OnDemandOutside.java
 1d0bc3761030c9357623bbe2f56c4ce79cba334d4c6e11703006b55b7389a481  crates/jfl-composition/tests/fixtures/javac/proofs/b/OneStatic.java
 d3bce7f3c8a0a997b7633477f55601f503cd7bcdd225b7c84e12becdd0b22822  crates/jfl-composition/tests/fixtures/javac/proofs/b/OneStaticQualifier.java
+ae343461c9a168422efee177db6729168e7fd21f080ab1543c695bf98649fc7e  crates/jfl-composition/tests/fixtures/javac/proofs/b/OutOfScope.java
 a58ad905d5bea41b35a96396ca6cdfdf4f1982c87588b386dc3b7bafdd8dba16  crates/jfl-composition/tests/fixtures/javac/proofs/b/Qualified.java
 09a235e8220c775994d32290714678f42a433fc88b392dee6d024c6c237f2e56  crates/jfl-composition/tests/fixtures/javac/proofs/b/Statics.java
 de1618333870a94c57dbe80a4795fd733c6117fbea3e6c41d3f6c6bc59aa7981  crates/jfl-composition/tests/fixtures/javac/proofs/b/ThisNames.java

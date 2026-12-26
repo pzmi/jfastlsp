@@ -156,6 +156,8 @@ names!(
         import_declaration = "import_declaration", true;
         string_literal = "string_literal", true;
         character_literal = "character_literal", true;
+        field_access = "field_access", true;
+        this = "this", true;
     }
 );
 
@@ -177,6 +179,7 @@ names!(
         declarator = "declarator", true;
         field = "field", true;
         key = "key", true;
+        resources = "resources", true;
     }
 );
 
@@ -207,6 +210,7 @@ names!(
         ref_name = "reference.name", true;
         ref_element_key = "reference.element_key", true;
         ref_case_label = "reference.case_label", true;
+        ref_record_pattern = "reference.record_pattern", true;
         skip_label = "skip.label", true;
         skip_type_parameter = "skip.type_parameter", true;
         cast = "cast", true;
@@ -400,7 +404,7 @@ mod tests {
             kinds.err(),
             fields.err()
         );
-        assert_eq!(KIND_NAMES.len(), 31);
+        assert_eq!(KIND_NAMES.len(), 33);
         assert!(!FIELD_NAMES.is_empty() && !CAPTURE_NAMES.is_empty());
     }
 
