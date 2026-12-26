@@ -1124,9 +1124,31 @@ pinned by itself (`imports_proved`), since most other proofs rest on an import's
 | used declarations' uses proved; in the list sent | 51.1 %; 84.5 % | 54.1 %; 82.7 % |
 | common methods' uses proved; in the list sent | 24.4 %; 46.9 % | 9.8 %; 47.1 % |
 | wrong proofs; `complete` lists without a use | 0; 0 | 0; 0 |
+| PREC-06, a lambda's body: definitions proved; `complete` | 55.6 %; 36.9 % | 62.0 %; 0 |
+| used declarations' uses proved | 53.5 % | 56.0 % |
+| common methods' uses proved | 25.2 % | 10.6 % |
+| wrong proofs; `complete` lists without a use | 0; 0 | 0; 0 |
+| PREC-06, a `switch`: definitions proved; `complete` | 55.7 %; 36.9 % | 62.2 %; 0 |
+| used declarations' uses proved | 53.6 % | 56.2 % |
+| common methods' uses proved | 25.2 % | 10.6 % |
+| wrong proofs; `complete` lists without a use | 0; 0 | 0; 0 |
+| PREC-06, initializers: definitions proved; `complete` | 56.5 %; 37.4 % | 63.2 %; 0 |
+| used declarations' uses proved | 54.3 % | 57.1 % |
+| common methods' uses proved | 25.4 % | 10.8 % |
+| wrong proofs; `complete` lists without a use | 0; 0 | 0; 0 |
 
 On lombok PREC-11 as a whole: definitions proved 45.8 to 53.6 %, `complete` 28.4 to 33.3 %; used declarations' uses proved 44.2 to 51.7 %; common methods' 13.1 % as before; likely answers of another place 1
 of 26,459; 0 wrong. No proof is new among those that only the reading with Lombok judges (72), nor at uses that javac cannot bind (95).
+
+After PREC-06 the lists sent hold 84.7 % of the used declarations' uses on small and 83.1 % on medium, and 47.0 % and 47.4 % of the common methods'.
+On lombok PREC-06 as a whole: definitions proved 53.6 to 58.1 %, `complete` 33.3 to 36.0 %; used declarations' uses proved 51.7 to 56.1 %; common methods' 13.1 to 13.2 %; 0 wrong. 38 proofs are new among
+those the reading without Lombok does not judge: 17 that only the one with Lombok does (89 now), 21 at uses that javac cannot bind (116 now). Each of the 38 was read in its source, and each is right: a type or a
+constant by its single import, or a method of the class itself, the only one of the name with that number of arguments.
+
+**What PREC-06 costs** (2026-12-26, the same machine): nothing that shows. `just bench jfl-instructions small`, in millions: `definition` 713, `hover` 403, `references` 1,605 (1,619 before), `index` 7,647 as before.
+Of the 1,000 cold places below, the same 368 parse their file and 343 are proved for 320; `definition` stays at 0.22 / 3.6 ms, p50 / p95 (taken before two rare refusals were added, a label read past its arrow and
+Lombok's locals). The variables of a callable are collected once a file: looked for again at each
+use, a class whose initializers have 16,000 names took 0.9 s and had 176 of them proved before the deadline (`scopes::tests::should_read_a_long_body_once_when_many_of_its_names_are_asked`).
 
 **What PREC-11 costs** (2026-12-26; Intel Xeon at 2.10 GHz, 4 CPUs, 16 GB). A name before a dot asks for a parse at places that were answered without one. `just bench jfl-instructions small`, in millions:
 

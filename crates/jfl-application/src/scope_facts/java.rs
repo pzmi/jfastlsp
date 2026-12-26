@@ -55,6 +55,8 @@ pub enum Around {
     CallableHeader(ByteRange),
     /// A field declaration's modifiers or type (never its initializer).
     FieldHeader,
+    /// A field's initializer, or a static or instance initializer of a type.
+    Initializer,
     /// The body of a top-level or member type, by the type's name.
     TypeBody(ByteRange),
     /// A top-level or member type's header (modifiers, type parameters, `extends`, `implements`,

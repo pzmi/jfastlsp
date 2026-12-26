@@ -30,6 +30,8 @@
 //! - And in a `switch`: its selector, and the rules and groups, whose variables count as the callable's (6.3). Nothing in a
 //!   `case` label, where an enum's constant is one of the selector's type, whatever is in scope (14.11.1),
 //!   and nothing in a rule whose label the grammar read past its arrow (`case A + B -> y -> y`, IDX-75).
+//! - And in the initializer of a field or a type (8.3.2, 8.6, 8.7), as in a body: a field that is used before its declaration
+//!   where Java forbids it (8.3.3) is still the one meant. The arguments of an enum's constant are not among them.
 //! - `Type.name` and `Type.name(…)` (6.5.2, 15.11, 15.12.1): the simple name before the dot is a type's
 //!   when no variable of the name is in scope (6.4.2), then proved as below; the member is then
 //!   looked up through that type's closed hierarchy. "In scope" counts any binder of the callable, a
@@ -198,7 +200,7 @@ const ALLOWLIST: [(SiteForm, Frame, RefShape, Construct); 16] = [
 /// The innermost frame around a site that is not code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Frame {
-    /// A method's or constructor's body.
+    /// A method's or constructor's body, or an initializer.
     Body,
     /// A method's or constructor's header.
     CallableHeader,
@@ -319,6 +321,7 @@ impl Resolver<'_, '_> {
             Around::CallableBody(name) => (Frame::Body, Some(name), None),
             Around::CallableHeader(name) => (Frame::CallableHeader, Some(name), None),
             Around::FieldHeader => (Frame::FieldHeader, None, None),
+            Around::Initializer => (Frame::Body, None, None),
             Around::TypeHeader(name) => (Frame::TypeHeader, None, Some(name)),
             Around::Unit => (Frame::Unit, None, None),
             _ => return None,

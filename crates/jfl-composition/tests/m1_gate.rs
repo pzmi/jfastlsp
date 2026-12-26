@@ -408,7 +408,7 @@ mod checks {
     );
 
     #[rustfmt::skip]
-    const PROVED: [Proof; 20] = [
+    const PROVED: [Proof; 22] = [
         ("def.inherited-method.json", &[("billing/Billing.java", 32, 26)],
             Some("com.acme.billing.Billing#standard()"), true),
         ("def.probe.field-beside-patterns.json", &[("probe/Patterns.java", 6, 8)],
@@ -425,6 +425,8 @@ mod checks {
             Some("com.acme.probe2.SelfBase$Self"), true),
         ("def.same-package-supertype.json", &[("billing/Billing.java", 36, 8)],
             Some("com.acme.billing.Billing#retries()"), true),
+        ("def.static-call.json", &[("billing/Billing.java", 32, 26)],
+            Some("com.acme.billing.Billing#standard()"), true),
         ("impls.gate.class-across-packages.json",
             &[("billing/PremiumBilling.java", 5, 13), ("shop/Discount.java", 5, 6), ("shop/Retry.java", 10, 10)],
             None, true),
@@ -434,6 +436,7 @@ mod checks {
         ("refs.gate.class.json",
             &[("refs/Audit.java", 3, 20), ("refs/Audit.java", 10, 19), ("refs/Audit.java", 14, 13),
                 ("refs/Clerk.java", 9, 18), ("refs/Clerk.java", 24, 17)], None, true),
+        ("refs.gate.constructor.json", &[("refs/Clerk.java", 9, 36)], None, true),
         ("refs.gate.enum-constant.json", &[("refs/Entry.java", 9, 30)], None, true),
         ("refs.gate.private-field.json",
             &[("refs/Tally.java", 19, 8), ("refs/Tally.java", 34, 15)], None, true),
@@ -441,7 +444,7 @@ mod checks {
         ("refs.gate.private-method.json", &[("billing/Billing.java", 13, 8)], None, true),
         ("refs.gate.record-component.json", &[("refs/Entry.java", 5, 27)], None, false),
         ("refs.gate.static-method.json",
-            &[("shop/Checkout.java", 11, 15), ("shop/Discount.java", 7, 15)], None, true),
+            &[("shop/Checkout.java", 11, 15), ("shop/Discount.java", 7, 15), ("shop/Shop.java", 10, 44)], None, true),
         ("refs.kotlin-caller.json",
             &[("refs/Tally.java", 24, 8), ("refs/Tally.java", 25, 13), ("refs/Tally.java", 40, 12)],
             None, false),
@@ -460,9 +463,11 @@ mod checks {
     ];
 
     /// Candidates of a golden that the daemon proves to be another declaration's, and says so: the golden, the file
-    /// under `com/acme/`, and the 0-based line and column of the start. `this.cents` is the field, not the method.
+    /// under `com/acme/`, and the 0-based line and column of the start. `this.cents` is the field, not the
+    /// method; `new Tally(1)` is of the constructor, not of the class.
     #[rustfmt::skip]
-    const ANOTHERS: [(&str, &str, u32, u32); 1] = [
+    const ANOTHERS: [(&str, &str, u32, u32); 2] = [
+        ("refs.gate.class.json", "refs/Clerk.java", 9, 36),
         ("refs.kotlin-caller-of-final.json", "money/Money.java", 8, 13),
     ];
 
@@ -512,7 +517,7 @@ mod checks {
         let Some((_, proved, target, complete)) = PROVED.iter().find(|p| p.0 == name) else {
             return owed;
         };
-        let (moved, left): (Vec<Value>, Vec<Value>) = golden["possible"]
+        let (moved, left): (Vec<Value>, Vec<Value>) = owed["possible"]
             .as_array()
             .unwrap()
             .iter()

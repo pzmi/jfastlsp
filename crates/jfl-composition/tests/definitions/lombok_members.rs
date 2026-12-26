@@ -487,6 +487,44 @@ fn should_say_no_more_than_before_when_the_view_has_a_lombok_of_its_own() {
 }
 
 #[test]
+fn should_refuse_a_name_when_a_lazy_getter_s_local_has_it() {
+    // given: Lombok 1.18.38 moves the initializer below `Object $value = this.f.get();` and into
+    // `final Object actualValue = …;`, and javac binds the two names to those
+    let files = "=== p/L.java
+package p;
+class L {
+    static Object $value = 1;
+    static Object actualValue = 3;
+    static Object other = 2;
+    @lombok.Getter(lazy = true) private final Object k = false ? actualValue : 1;
+    @lombok.Getter(lazy = true) private final Object l = this.actualValue;
+    @lombok.Getter(lazy = true) private final Object f = $value;
+    @lombok.Getter(lazy = true) private final Object g = String.valueOf($value.hashCode());
+    @lombok.Getter(lazy = true) private final java.util.function.Supplier<Object> h = () -> $value ;
+    @lombok.Getter(lazy = true) private final Object i = other;
+    @lombok.Getter(lazy = true) private final Object j = this.$value;
+    Object m() { return $value  ; }
+}
+";
+    // when
+    let wrong = wrong(
+        files,
+        &[
+            ("p/L.java", "f = $value;", "$value", false),
+            ("p/L.java", "$value.hashCode()", "$value", false),
+            ("p/L.java", "() -> $value ;", "$value", false),
+            ("p/L.java", "false ? actualValue", "actualValue", false),
+            ("p/L.java", "l = this.actualValue;", "actualValue", true),
+            ("p/L.java", "i = other;", "other", true),
+            ("p/L.java", "j = this.$value;", "$value", true),
+            ("p/L.java", "return $value  ;", "$value", true),
+        ],
+    );
+    // then
+    assert_eq!(wrong, Vec::<String>::new());
+}
+
+#[test]
 fn should_offer_the_class_beside_its_constructor_when_another_may_have_been_added() {
     // given: a class and records with a constructor that Lombok or the record adds beside a written one of the same
     // number of arguments, a class with six written ones, and types to which nothing is added: a class, and records
@@ -528,7 +566,9 @@ fn should_offer_the_class_beside_its_constructor_when_another_may_have_been_adde
             let likely: Vec<u32> = likely
                 .map(|hit| hit.location.range.start().line())
                 .collect();
-            (envelope.exact().len(), likely)
+            let proved = envelope.exact().iter();
+            let proved: Vec<u32> = proved.map(|l| l.range.start().line()).collect();
+            (proved, likely)
         };
         // then: the lines of the class and of the constructor that the number leaves
         for (asked, want) in [
@@ -539,16 +579,22 @@ fn should_offer_the_class_beside_its_constructor_when_another_may_have_been_adde
             // six and the class would be too many to be likely
             ("e = new S", vec![1]),
         ] {
-            assert_eq!(places(asked), (0, want), "{asked}, {import}");
+            assert_eq!(places(asked), (vec![], want), "{asked}, {import}");
         }
-        // and the constructor alone where nothing is added, or nothing of that number of arguments
-        for (asked, line) in [
-            ("f = new W", 2),
-            ("d = new R", 3),
-            ("h = new C", 2),
-            ("i = new D", 2),
+        // and the constructor alone where nothing is added, or nothing of that number of arguments: proved for a
+        // class that is, never for a record
+        for (asked, line, class) in [
+            ("f = new W", 2, true),
+            ("d = new R", 3, false),
+            ("h = new C", 2, false),
+            ("i = new D", 2, false),
         ] {
-            assert_eq!(places(asked), (0, vec![line]), "{asked}, {import}");
+            let want = if class && import == single {
+                (vec![line], vec![])
+            } else {
+                (vec![], vec![line])
+            };
+            assert_eq!(places(asked), want, "{asked}, {import}");
         }
     }
 }

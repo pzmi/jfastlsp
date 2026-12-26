@@ -7325,10 +7325,15 @@ step no longer does.
 - **Scope:** the places `scopes::KINDS` refuses today, for the constructs already proved: a lambda's body, a `switch`'s rules
   and groups, field and static initializers. Anonymous and local classes stay refused.
 - **Refused:** a `case` label's name, which is a constant of the selector's enum (14.11.1) and not what the scope says; a
-  lambda's parameter of the name; a pattern's variable.
+  lambda's parameter of the name; a pattern's variable; every name in a `switch` rule whose label the grammar read past its arrow (IDX-75); an enum constant's arguments; `$value` and `actualValue` in a field's
+  initializer, which Lombok's lazy getter puts among its own locals of those names. javac refuses most uses of the second, but not one where a constant makes the place unreachable (`false ? actualValue : 1`).
+- **Done before PREC-05** (it needs nothing of it).
 - **Accept:**
-  - [ ] the differential for each place and refusal; no wrong `exact` under `just precision`; the shares before and after
-  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+  - [x] the differential for each place and refusal: `Lambdas.java`, `Switches.java`, `Labels.java`, `Initializers.java` and `Places.java` in `fixtures/javac/proofs/b`, `lombok_members.rs`, and the random programs, with
+    composed labels and guards before lambdas (once 1,489 more: 10,773 names proved, none wrong). No wrong `exact` and no false `complete` under `just precision`; definitions proved: small 53.2 to 56.5 %,
+    medium 59.9 to 63.2 %, lombok 53.6 to 58.1 %. The other shares, each place's own and the cost are in `doc/bench/README.md`. 21 planted
+    faults are caught, two of them only after a test was added
+  - [x] `just bench jfl-instructions small`: `references` -0.9 %, the others as before. The real corpora are the three of `just precision`
 - **Impact:** more `exact`.
 
 #### PREC-07: Uses proved to be another declaration's come last

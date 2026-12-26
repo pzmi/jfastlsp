@@ -12,5 +12,5 @@ class Imports {
     Coin coin;
     Side side;
     List<Coin> coins;
-    int flipped = flip(1); // refuses: flip (an initializer)
+    int flipped = flip(1); // proves: flip
 }

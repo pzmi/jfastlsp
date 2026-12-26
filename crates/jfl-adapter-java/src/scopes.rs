@@ -6,8 +6,7 @@
 //! the compilation unit is plain code the lookup passes through, a callable, a field, a type
 //! declaration, a part of a type's body, the unit, or denied. A kind the table does not list, a
 //! listed kind in a position the walk does not know (a class body under `new` or an enum
-//! constant, a type declared in a block, a member's initializer, a block directly in a class
-//! body), or a syntax error anywhere in the file, makes the site [`Around::Denied`] or gives no
+//! constant, a type declared in a block), or a syntax error anywhere in the file, makes the site [`Around::Denied`] or gives no
 //! facts at all. `scopes::tests` fails when the grammar's named kinds and the table differ, so a
 //! grammar update cannot add a scope the resolver silently walks through.
 //!
@@ -17,7 +16,7 @@
 //!
 //! **Shadowing** ([`JavaSiteSyntax::shadowed`]): whether the site's name is declared as a variable,
 //! parameter, pattern, lambda parameter, local type or type parameter anywhere in a callable
-//! around it, or as a type parameter of a type around it. Anywhere, not only before the site: a
+//! or an initializer around it, or as a type parameter of a type around it. Anywhere, not only before the site: a
 //! pattern variable's flow scope is not followed, so any binder of the name counts. Names are
 //! compared as Java names (identifier-ignorable characters dropped).
 //!
@@ -46,9 +45,10 @@ pub(crate) enum Role {
     Code,
     /// A method or constructor: its `body` field is the callable's body, the rest its header.
     Callable,
-    /// A field or interface constant: its type and modifiers are the header; an initializer is
-    /// denied (not handled yet).
+    /// A field or interface constant: its type and modifiers are the header, the rest an initializer.
     Field,
+    /// A static initializer. An instance initializer is a `block` directly in a type's body.
+    Initializer,
     /// A class, interface, enum or record declaration: its `body` field is the type's body, the
     /// rest its header (a record's components are denied).
     Type,
@@ -169,7 +169,7 @@ pub(crate) const KINDS: [(&str, Role); 146] = [
     ("scoped_identifier", Role::Deny),
     ("scoped_type_identifier", Role::Code),
     ("spread_parameter", Role::Code),
-    ("static_initializer", Role::Deny),
+    ("static_initializer", Role::Initializer),
     ("string_literal", Role::Deny),
     ("string_template_begin", Role::Deny),
     ("string_template_end", Role::Deny),
@@ -283,8 +283,9 @@ pub(crate) const TYPE_PLACES: [(&str, &str); 21] = [
     ("wildcard", ""),
 ];
 
-/// The member declarations a type body may hold between it and a site.
-const MEMBERS: [&str; 9] = [
+/// What a type body may hold between it and a site: member declarations and initializers.
+const MEMBERS: [&str; 11] = [
+    "block",
     "class_declaration",
     "constant_declaration",
     "constructor_declaration",
@@ -294,6 +295,7 @@ const MEMBERS: [&str; 9] = [
     "interface_declaration",
     "method_declaration",
     "record_declaration",
+    "static_initializer",
 ];
 
 /// The type bodies a member may be declared in.
@@ -506,7 +508,7 @@ fn at<'t>(
     let (form, from) = form(&path, site);
     let around = around(&path, from, budget);
     // Only a walk that reached the unit can be proved; the binder scan is spent only then, and
-    // such a walk passes at most one callable.
+    // such a walk passes at most one callable or initializer.
     let placed = around.last() == Some(&Around::Unit);
     let shadowed_by = |name: &str| placed && shadowed(&path, name, src, bound, budget);
     let qualifier = if matches!(form, SiteForm::MemberName | SiteForm::MemberCall) {
@@ -684,10 +686,12 @@ fn around(path: &[Step<'_>], from: usize, budget: &Budget) -> Vec<Around> {
             }
             Role::Field => {
                 if field == "declarator" {
-                    return deny(out, "field initializer");
+                    Around::Initializer
+                } else {
+                    Around::FieldHeader
                 }
-                Around::FieldHeader
             }
+            Role::Initializer => Around::Initializer,
             Role::Type => {
                 let Some(name) = name_range(node) else {
                     return deny(out, kind);
@@ -703,7 +707,7 @@ fn around(path: &[Step<'_>], from: usize, budget: &Budget) -> Vec<Around> {
             }
             Role::Body => {
                 if !MEMBERS.contains(&child.node.kind()) {
-                    return deny(out, "initializer or enum constant");
+                    return deny(out, "enum constant");
                 }
                 let placed = match kind {
                     "class_body" => matches!(above, "class_declaration" | "record_declaration"),
@@ -714,6 +718,9 @@ fn around(path: &[Step<'_>], from: usize, budget: &Budget) -> Vec<Around> {
                 };
                 if !placed {
                     return deny(out, "anonymous or enum constant body");
+                }
+                if child.node.kind() == "block" {
+                    push(&mut out, Around::Initializer);
                 }
                 at = i;
                 continue;
@@ -778,17 +785,36 @@ impl Bound {
     }
 }
 
-/// Whether `name` is declared by a binder in a callable on `path` (anywhere in it) or as a type
-/// parameter of a type on it.
+/// The locals that Lombok declares around a field's initializer, in the method that `@Getter(lazy = true)` makes of it.
+/// They are refused in every field's, the annotation not looked at. The second is declared by the initializer itself, so
+/// javac refuses most uses of it there, but not one in a place that a constant makes unreachable (`false ? actualValue : 1`,
+/// JLS 16.1).
+///
+/// Pinned by: `jfl-composition`'s `lombok_members::should_refuse_a_name_when_a_lazy_getter_s_local_has_it`.
+const LAZY_LOCALS: [&str; 2] = ["$value", "actualValue"];
+
+/// Whether `name` is declared by a binder in a callable or an initializer on `path` (anywhere in it) or as a type
+/// parameter of a type on it. A field's initializer is its own value alone: the field, and one declared beside it, is a
+/// member and hides nothing.
 fn shadowed(path: &[Step<'_>], name: &str, src: &[u8], bound: &Bound, budget: &Budget) -> bool {
-    path.iter().any(|step| match role(step.node.kind()).0 {
-        Role::Callable => bound.has(step.node, name, src, budget),
-        Role::Type => step
-            .node
-            .child_by_field_name("type_parameters")
-            .is_some_and(|params| bound.has(params, name, src, budget)),
-        _ => false,
-    })
+    let below = |at: usize, by: usize| at.checked_add(by).and_then(|i| path.get(i));
+    path.iter()
+        .enumerate()
+        .any(|(at, step)| match role(step.node.kind()).0 {
+            Role::Callable | Role::Initializer => bound.has(step.node, name, src, budget),
+            Role::Field if below(at, 1).is_some_and(|s| s.field == "declarator") => {
+                LAZY_LOCALS.contains(&name)
+                    || below(at, 2).is_some_and(|value| bound.has(value.node, name, src, budget))
+            }
+            Role::Body => below(at, 1)
+                .filter(|member| member.node.kind() == "block")
+                .is_some_and(|block| bound.has(block.node, name, src, budget)),
+            Role::Type => step
+                .node
+                .child_by_field_name("type_parameters")
+                .is_some_and(|params| bound.has(params, name, src, budget)),
+            _ => false,
+        })
 }
 
 /// The names of the binders under `root`, as Java reads them: one pre-order pass, each node charged to `budget`, its
@@ -1102,14 +1128,14 @@ mod tests {
     #[test]
     fn should_deny_the_site_when_a_construct_around_it_is_not_handled() {
         // given: an anonymous class, one in a lambda, a local class, an enum constant body, a label,
-        // an annotation's argument, a field initializer, an instance initializer, a static one
-        let text = "class A { int x; enum E { K { int g() { return x; } } } \
-                    @T(v = x) int y = x; { int z = x; } static { int w = x; } \
+        // an annotation's argument, an enum constant's argument, and a type's own initializer in an anonymous class
+        let text = "class A { int x; enum E { K { int g() { return x; } }, L(x) } \
+                    @T(v = x) int y; Object z = new Object() { { x++; } }; \
                     void f() { new Object() { int g() { return x; } }; \
                     Runnable r = () -> new Object() { int q() { return x; } }; class L { int g() { return x; } } \
                     switch (1) { case x -> { } } } }";
         // when
-        let denied: Vec<Option<&'static str>> = (1..=9)
+        let denied: Vec<Option<&'static str>> = (1..=8)
             .map(|nth| {
                 facts(text, "x", nth).and_then(|f| match f.around.last() {
                     Some(Around::Denied(kind)) => Some(*kind),
@@ -1122,16 +1148,36 @@ mod tests {
             denied,
             [
                 Some("anonymous or enum constant body"),
+                Some("enum_constant"),
                 Some("element_value_pair"),
-                Some("field initializer"),
-                Some("initializer or enum constant"),
-                Some("static_initializer"),
+                Some("anonymous or enum constant body"),
                 Some("anonymous or enum constant body"),
                 Some("anonymous or enum constant body"),
                 Some("local type"),
                 Some("switch_label"),
             ]
         );
+    }
+
+    #[test]
+    fn should_place_a_name_in_an_initializer_and_find_only_its_own_variables_when_a_member_is_initialized()
+     {
+        // given: `x` in the initializer of a field, beside one, in one with a lambda, in an instance and in a static one
+        let text = "class A { int x = 0, a = x; F b = x -> x; F c = () -> x; { int d = x; } static { int e = x; } \
+                    { int x = 1; e = x; } static { F x = null; g(x); } }";
+        // when
+        let found: Vec<(Option<Around>, bool)> = [1, 3, 4, 5, 6, 8, 10]
+            .into_iter()
+            .map(|nth| {
+                let facts = facts(text, "x", nth).unwrap();
+                assert_eq!(facts.around.last(), Some(&Around::Unit), "{nth}");
+                let frame = facts.around.iter().copied().find(|a| *a != Around::Code);
+                (frame, facts.shadowed)
+            })
+            .collect();
+        // then
+        let hidden = [false, true, false, false, false, true, true];
+        assert_eq!(found, hidden.map(|h| (Some(Around::Initializer), h)));
     }
 
     #[test]

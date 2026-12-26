@@ -606,7 +606,7 @@ site	b/Heirs.java	261	265	outside	FIELD	b.Heirs#this
 site	b/Heirs.java	266	272	decl	FIELD	fields	a/Names.java	112	147
 site	b/Heirs.java	328	332	outside	FIELD	b.Heirs#this
 site	b/Heirs.java	333	341	decl	METHOD	instance	a/Names.java	416	474
-file	b/Imports.java	7938d674fe5e24e6
+file	b/Imports.java	dd87274cd4d8d50a
 site	b/Imports.java	8	9	package	b
 site	b/Imports.java	19	20	package	a
 site	b/Imports.java	21	25	decl	CLASS	Coin	a/Coin.java	45	886
@@ -628,6 +628,91 @@ site	b/Imports.java	384	388	decl	CLASS	Side	a/Coin.java	707	884
 site	b/Imports.java	399	403	outside	INTERFACE	java.util.List
 site	b/Imports.java	404	408	decl	CLASS	Coin	a/Coin.java	45	886
 site	b/Imports.java	435	439	decl	METHOD	flip	a/Coin.java	219	284
+file	b/Initializers.java	460db5ad8431f96e
+site	b/Initializers.java	8	9	package	b
+site	b/Initializers.java	26	27	package	a
+site	b/Initializers.java	28	32	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Initializers.java	47	48	package	a
+site	b/Initializers.java	49	53	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Initializers.java	62	63	package	a
+site	b/Initializers.java	64	69	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/Initializers.java	78	82	package	java
+site	b/Initializers.java	83	87	package	java.util
+site	b/Initializers.java	88	96	package	java.util.function
+site	b/Initializers.java	97	108	outside	INTERFACE	java.util.function.IntSupplier
+site	b/Initializers.java	117	121	package	java
+site	b/Initializers.java	122	126	package	java.util
+site	b/Initializers.java	127	135	package	java.util.function
+site	b/Initializers.java	136	152	outside	INTERFACE	java.util.function.IntUnaryOperator
+site	b/Initializers.java	261	267	decl	CLASS	Places	b/Places.java	84	362
+site	b/Initializers.java	286	291	decl	FIELD	LIMIT	b/Places.java	183	211
+site	b/Initializers.java	327	332	decl	FIELD	first	b/Initializers.java	274	292
+site	b/Initializers.java	347	353	decl	FIELD	second	b/Initializers.java	314	338
+site	b/Initializers.java	390	395	decl	METHOD	spend	b/Places.java	235	292
+site	b/Initializers.java	434	439	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/Initializers.java	440	444	decl	METHOD	cast	a/Metal.java	205	270
+site	b/Initializers.java	482	486	outside	FIELD	b.Initializers#this
+site	b/Initializers.java	487	491	decl	FIELD	size	b/Places.java	216	229
+site	b/Initializers.java	527	531	decl	FIELD	size	b/Places.java	216	229
+site	b/Initializers.java	558	564	outside	CLASS	java.lang.Object
+site	b/Initializers.java	576	581	decl	IMPLICIT_CONSTRUCTOR	Purse	b/Places.java	103	177
+site	b/Initializers.java	606	612	outside	CLASS	java.lang.Object
+site	b/Initializers.java	621	625	decl	CLASS	Coin	a/Coin.java	45	886
+site	b/Initializers.java	653	664	outside	INTERFACE	java.util.function.IntSupplier
+site	b/Initializers.java	679	684	decl	FIELD	LIMIT	b/Places.java	183	211
+site	b/Initializers.java	712	728	outside	INTERFACE	java.util.function.IntUnaryOperator
+site	b/Initializers.java	746	750	local	PARAMETER	size
+site	b/Initializers.java	803	819	outside	INTERFACE	java.util.function.IntUnaryOperator
+site	b/Initializers.java	841	845	outside	FIELD	b.Initializers#this
+site	b/Initializers.java	846	850	decl	FIELD	size	b/Places.java	216	229
+site	b/Initializers.java	898	903	decl	FIELD	first	b/Initializers.java	274	292
+site	b/Initializers.java	917	921	decl	FIELD	size	b/Places.java	216	229
+site	b/Initializers.java	978	982	decl	FIELD	made	b/Initializers.java	558	584
+site	b/Initializers.java	994	999	decl	CLASS	Purse	b/Places.java	103	177
+site	b/Initializers.java	1008	1012	local	BINDING_VARIABLE	size
+site	b/Initializers.java	1013	1018	decl	FIELD	SIDES	b/Places.java	132	146
+site	b/Initializers.java	1092	1096	decl	METHOD	flip	a/Coin.java	219	284
+site	b/Initializers.java	1180	1185	decl	METHOD	spend	b/Places.java	235	292
+site	b/Initializers.java	1216	1221	decl	FIELD	EARLY	b/Initializers.java	1123	1146
+site	b/Initializers.java	1224	1229	local	LOCAL_VARIABLE	local
+site	b/Initializers.java	1299	1304	decl	METHOD	spend	b/Places.java	235	292
+site	b/Initializers.java	1305	1310	local	LOCAL_VARIABLE	LIMIT
+site	b/Initializers.java	1376	1381	decl	FIELD	first	b/Initializers.java	274	292
+site	b/Initializers.java	1384	1388	decl	FIELD	size	b/Places.java	216	229
+site	b/Initializers.java	1419	1423	outside	FIELD	b.Initializers#this
+site	b/Initializers.java	1424	1429	decl	FIELD	third	b/Initializers.java	314	354
+site	b/Initializers.java	1496	1500	outside	FIELD	b.Initializers#this
+site	b/Initializers.java	1501	1505	decl	FIELD	size	b/Places.java	216	229
+site	b/Initializers.java	1508	1512	local	LOCAL_VARIABLE	size
+site	b/Initializers.java	1571	1579	outside	INTERFACE	java.lang.Runnable
+site	b/Initializers.java	1590	1595	decl	METHOD	spend	b/Places.java	235	292
+site	b/Initializers.java	1596	1600	decl	FIELD	size	b/Places.java	216	229
+site	b/Initializers.java	1635	1641	outside	CLASS	java.lang.Object
+site	b/Initializers.java	1660	1665	decl	IMPLICIT_CONSTRUCTOR		b/Initializers.java	1668	1855
+site	b/Initializers.java	1715	1720	decl	FIELD	SIDES	b/Places.java	132	146
+site	b/Initializers.java	1723	1727	decl	FIELD	size	b/Initializers.java	1678	1691
+site	b/Initializers.java	1803	1807	decl	FIELD	size	b/Initializers.java	1678	1691
+site	b/Initializers.java	1928	1933	decl	FIELD	FIRST	b/Initializers.java	1892	1906
+site	b/Initializers.java	1965	1976	outside	INTERFACE	java.util.function.IntSupplier
+site	b/Initializers.java	1991	1996	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/Initializers.java	1997	2004	decl	FIELD	DENSITY	a/Metal.java	37	73
+site	b/Initializers.java	2063	2068	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/Initializers.java	2069	2076	decl	FIELD	DENSITY	a/Metal.java	37	73
+site	b/Initializers.java	2171	2176	decl	FIELD	LIMIT	b/Places.java	183	211
+site	b/Initializers.java	2256	2261	decl	METHOD	spend	b/Places.java	235	292
+site	b/Initializers.java	2262	2267	decl	FIELD	COUNT	b/Initializers.java	2146	2182
+site	b/Initializers.java	2338	2342	outside	FIELD	b.Initializers.Money#this
+site	b/Initializers.java	2343	2349	decl	FIELD	weight	b/Initializers.java	2208	2225
+site	b/Initializers.java	2352	2358	local	PARAMETER	weight
+site	b/Initializers.java	2461	2465	package	java
+site	b/Initializers.java	2466	2470	package	java.util
+site	b/Initializers.java	2471	2480	outside	CLASS	java.util.ArrayList
+site	b/Initializers.java	2481	2487	outside	CLASS	java.lang.String
+site	b/Initializers.java	2511	2516	decl	FIELD	LIMIT	b/Places.java	183	211
+site	b/Initializers.java	2580	2591	outside	INTERFACE	java.util.function.IntSupplier
+site	b/Initializers.java	2609	2614	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/Initializers.java	2615	2622	decl	FIELD	DENSITY	a/Metal.java	37	73
+site	b/Initializers.java	2716	2721	decl	METHOD	spend	b/Places.java	235	292
 file	b/Labels.java	ac1d7d2f81b550e1
 site	b/Labels.java	8	9	package	b
 site	b/Labels.java	19	23	package	java
@@ -2126,6 +2211,7 @@ run	b/Constructors.java	2633	2636	b/Constructors.java	770	785
 run	b/Constructors.java	2782	2786	b/Constructors.java	927	941
 run	b/Constructors.java	2839	2844	b/Constructors.java	1019	1036
 run	b/Creations.java	1523	1528	b/Creations.java	266	284
+run	b/Initializers.java	2057	2062	b/Initializers.java	2306	2420
 run	b/OutOfScope.java	10888	10893	b/OutOfScope.java	9908	9929
 run	b/OutOfScope.java	11676	11681	b/OutOfScope.java	9908	9929
 run	b/OutOfScope.java	11914	11917	b/OutOfScope.java	12012	12038
