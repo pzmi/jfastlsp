@@ -27,6 +27,9 @@
 //! Pinned by: `scopes::tests` (the table against the grammar, each form and frame) and
 //! `jfl-composition`'s `tests/definitions/main.rs` (every site of the fixture projects against javac's bindings).
 
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+
 use jfl_application::scope_facts::java::{Around, JavaSiteSyntax, Qualifier, SiteForm};
 use jfl_domain::{ByteOffset, ByteRange};
 use tree_sitter::{Node, Tree};
@@ -439,10 +442,11 @@ pub(crate) fn facts_of(
     let budget = Budget::new(text.len());
     budget.charge(parsed.parsed);
     let root = tree.root_node();
+    let bound = Bound::default();
     let found = names
         .iter()
         .map(|&name| {
-            let facts = at(root, src, name, &budget);
+            let facts = at(root, src, name, &bound, &budget);
             // A walk that spent the file's budget proves nothing.
             facts.filter(|_| budget.check().is_ok())
         })
@@ -484,7 +488,13 @@ fn path<'t>(root: Node<'t>, start: usize, end: usize, budget: &Budget) -> Option
 }
 
 /// The facts about the identifier at `name` under `root`.
-fn at<'t>(root: Node<'t>, src: &[u8], name: ByteRange, budget: &Budget) -> Option<JavaSiteSyntax> {
+fn at<'t>(
+    root: Node<'t>,
+    src: &[u8],
+    name: ByteRange,
+    bound: &Bound,
+    budget: &Budget,
+) -> Option<JavaSiteSyntax> {
     let start = usize::try_from(name.start().get()).ok()?;
     let end = usize::try_from(name.end().get()).ok()?;
     let path = path(root, start, end, budget)?;
@@ -495,7 +505,7 @@ fn at<'t>(root: Node<'t>, src: &[u8], name: ByteRange, budget: &Budget) -> Optio
     // Only a walk that reached the unit can be proved; the binder scan is spent only then, and
     // such a walk passes at most one callable.
     let placed = around.last() == Some(&Around::Unit);
-    let shadowed_by = |name: &str| placed && shadowed(&path, name, src, budget);
+    let shadowed_by = |name: &str| placed && shadowed(&path, name, src, bound, budget);
     let qualifier = if matches!(form, SiteForm::MemberName | SiteForm::MemberCall) {
         let parent = site.checked_sub(1).and_then(|up| path.get(up))?.node;
         let object = parent.child_by_field_name("object")?;
@@ -742,35 +752,50 @@ fn declares(parent: &str, field: &str, type_identifier: bool) -> bool {
     }
 }
 
+/// The names that the binders under a node declare, by the node, each collected at the first question: a file's sites are
+/// asked together, and a long body would else be read again for each of its names.
+///
+/// Pinned by: `tests::should_read_a_long_body_once_when_many_of_its_names_are_asked`.
+#[derive(Default)]
+struct Bound(RefCell<BTreeMap<usize, BTreeSet<Box<str>>>>);
+
+impl Bound {
+    /// Whether a binder of `name` lies anywhere under `root`.
+    fn has(&self, root: Node<'_>, name: &str, src: &[u8], budget: &Budget) -> bool {
+        let mut bound = self.0.borrow_mut();
+        budget.charge(1);
+        let names = bound
+            .entry(root.id())
+            .or_insert_with(|| bound_within(root, src, budget));
+        names.contains(name)
+    }
+}
+
 /// Whether `name` is declared by a binder in a callable on `path` (anywhere in it) or as a type
 /// parameter of a type on it.
-fn shadowed(path: &[Step<'_>], name: &str, src: &[u8], budget: &Budget) -> bool {
-    let named = |node: Node<'_>| {
-        src.get(node.byte_range())
-            .and_then(|b| core::str::from_utf8(b).ok())
-            .is_some_and(|text| java_name(text) == name)
-    };
+fn shadowed(path: &[Step<'_>], name: &str, src: &[u8], bound: &Bound, budget: &Budget) -> bool {
     path.iter().any(|step| match role(step.node.kind()).0 {
-        Role::Callable => binds_within(step.node, &named, budget),
+        Role::Callable => bound.has(step.node, name, src, budget),
         Role::Type => step
             .node
             .child_by_field_name("type_parameters")
-            .is_some_and(|params| binds_within(params, &named, budget)),
+            .is_some_and(|params| bound.has(params, name, src, budget)),
         _ => false,
     })
 }
 
-/// Whether a binder spelled as `named` accepts lies anywhere under `root`: one pre-order pass,
-/// each node charged to `budget`, its parent's kind kept on a stack (no walk back up).
-fn binds_within(root: Node<'_>, named: &dyn Fn(Node<'_>) -> bool, budget: &Budget) -> bool {
+/// The names of the binders under `root`, as Java reads them: one pre-order pass, each node charged to `budget`, its
+/// parent's kind kept on a stack (no walk back up). Cut where the budget is spent: the caller's check then refuses the
+/// facts, of this site and of all after it.
+fn bound_within(root: Node<'_>, src: &[u8], budget: &Budget) -> BTreeSet<Box<str>> {
+    let mut names = BTreeSet::new();
     let mut walk = root.walk();
     let mut kinds: Vec<&str> = Vec::new();
     'visit: loop {
         let node = walk.node();
         budget.charge(1);
         if budget.check().is_err() {
-            // Spent: the caller's check refuses the facts.
-            return true;
+            return names;
         }
         let kind = node.kind();
         let identifier = kind == "identifier";
@@ -780,9 +805,10 @@ fn binds_within(root: Node<'_>, named: &dyn Fn(Node<'_>) -> bool, budget: &Budge
                 walk.field_name().unwrap_or(""),
                 !identifier,
             )
-            && named(node)
         {
-            return true;
+            let text = src.get(node.byte_range());
+            let text = text.and_then(|bytes| core::str::from_utf8(bytes).ok());
+            names.extend(text.map(|text| Box::from(java_name(text))));
         }
         if walk.goto_first_child() {
             kinds.push(kind);
@@ -793,7 +819,7 @@ fn binds_within(root: Node<'_>, named: &dyn Fn(Node<'_>) -> bool, budget: &Budge
                 continue 'visit;
             }
             if !walk.goto_parent() {
-                return false;
+                return names;
             }
             kinds.pop();
         }
@@ -1249,6 +1275,28 @@ mod tests {
             flat.1,
             long.len()
         );
+    }
+
+    #[test]
+    fn should_read_a_long_body_once_when_many_of_its_names_are_asked() {
+        // given: a method with a variable and a call of 4,000 names, and a method after it
+        let text = format!(
+            "class A {{ int x; void g() {{ int y; h(x{}); }} int f() {{ return x; }} }}",
+            ", x".repeat(3_999)
+        );
+        let grammar = Grammar::new(&GrammarSpec::orchard()).unwrap();
+        let sites: Vec<ByteRange> = (1..=4_001).map(|nth| range_of(&text, "x", nth)).collect();
+        // when
+        let (found, units) = super::facts(&grammar, &mut Worker::new(), &text, &sites);
+        // then: each is placed, the last too, for a few steps each beside the one scan
+        assert!(
+            found
+                .iter()
+                .flatten()
+                .all(|f| f.around.last() == Some(&Around::Unit))
+        );
+        assert_eq!(found.iter().flatten().count(), 4_001);
+        assert!(units < 30 * sites.len(), "{units} units");
     }
 
     #[test]
