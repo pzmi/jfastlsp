@@ -37,6 +37,7 @@ mod lombok_config;
 mod lombok_members;
 #[cfg(test)]
 mod other_languages;
+mod proof_fields;
 mod proof_generator;
 #[cfg(test)]
 mod proof_programs;

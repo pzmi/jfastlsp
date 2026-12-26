@@ -27,10 +27,10 @@ pub enum SiteForm {
     /// The simple type name of an instance creation without a class body: `Money` of
     /// `new Money(…)`.
     New,
-    /// `Money.ZERO`: a name behind one simple name, which is a type or a variable
-    /// ([`JavaSiteSyntax::qualifier`]).
+    /// `Money.ZERO`: a name behind one simple name, which is a type or a variable, or `this.total.x`: behind a
+    /// field ([`JavaSiteSyntax::qualifier`]).
     MemberName,
-    /// `Money.of(…)`: a call behind one simple name.
+    /// `Money.of(…)`, `this.total.add(…)`: a call behind the same.
     MemberCall,
     /// The last name of a single-type import: `Money` of `import com.acme.Money;`.
     Import,
@@ -86,12 +86,14 @@ pub struct JavaSiteSyntax {
     pub qualifier: Option<Qualifier>,
 }
 
-/// The simple name that a site's name is behind: `Money` of `Money.of(…)`.
+/// The simple name that a site's name is behind: `Money` of `Money.of(…)`, `total` of `this.total.add(…)`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Qualifier {
     /// The name.
     pub name: Box<str>,
-    /// [`JavaSiteSyntax::shadowed`] of this name.
+    /// Whether it stands after `this`: a field of the innermost type, whatever a variable is called (JLS 15.11.1).
+    pub this: bool,
+    /// [`JavaSiteSyntax::shadowed`] of this name; never after `this`.
     pub shadowed: bool,
     /// The type written for the local variable or parameter that the name is, when the one whose scope holds the
     /// site (JLS 6.3) is known and has one: `None` for an array, for several types, and where a pattern or a lambda

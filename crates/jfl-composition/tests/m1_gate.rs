@@ -408,7 +408,7 @@ mod checks {
     );
 
     #[rustfmt::skip]
-    const PROVED: [Proof; 22] = [
+    const PROVED: [Proof; 23] = [
         ("def.inherited-method.json", &[("billing/Billing.java", 32, 26)],
             Some("com.acme.billing.Billing#standard()"), true),
         ("def.probe.field-beside-patterns.json", &[("probe/Patterns.java", 6, 8)],
@@ -432,7 +432,7 @@ mod checks {
             None, true),
         ("impls.gate.class.json", &[("refs/Audit.java", 3, 6), ("refs/Audit.java", 10, 6)], None, true),
         ("refs.field.text-block-and-comment.json",
-            &[("refs/Tally.java", 12, 8), ("refs/Tally.java", 18, 8)], None, true),
+            &[("refs/Clerk.java", 26, 14), ("refs/Tally.java", 12, 8), ("refs/Tally.java", 18, 8)], None, true),
         ("refs.gate.class.json",
             &[("refs/Audit.java", 3, 20), ("refs/Audit.java", 10, 19), ("refs/Audit.java", 14, 13),
                 ("refs/Clerk.java", 9, 18), ("refs/Clerk.java", 24, 17)], None, true),
@@ -446,11 +446,18 @@ mod checks {
         ("refs.gate.static-method.json",
             &[("shop/Checkout.java", 11, 15), ("shop/Discount.java", 7, 15), ("shop/Shop.java", 10, 44)], None, true),
         ("refs.kotlin-caller.json",
-            &[("refs/Tally.java", 24, 8), ("refs/Tally.java", 25, 13), ("refs/Tally.java", 40, 12)],
+            &[("refs/Clerk.java", 13, 14), ("refs/Tally.java", 24, 8), ("refs/Tally.java", 25, 13),
+                ("refs/Tally.java", 40, 12)],
             None, false),
         ("refs.method.comments-and-strings.json",
-            &[("refs/Tally.java", 24, 8), ("refs/Tally.java", 25, 13), ("refs/Tally.java", 40, 12)],
+            &[("refs/Clerk.java", 13, 14), ("refs/Tally.java", 24, 8), ("refs/Tally.java", 25, 13),
+                ("refs/Tally.java", 40, 12)],
             None, true),
+        // Asked at a call behind a field, which names its method once the field's type is proved.
+        ("refs.gate.unproved-use.json",
+            &[("refs/Clerk.java", 13, 14), ("refs/Tally.java", 24, 8), ("refs/Tally.java", 25, 13),
+                ("refs/Tally.java", 40, 12)],
+            Some("com.acme.refs.Tally#post(int)"), true),
     ];
 
     /// Definitions the daemon proves to be none of the golden's candidates: a name in a type's header, which the
@@ -494,8 +501,13 @@ mod checks {
         .collect()
     }
 
+    /// Candidates of a golden that go when its target is proved, as in [`ANOTHERS`]: `tally.post(amount, amount)` is
+    /// never a call of `post(int)`.
+    #[rustfmt::skip]
+    const GONE: [(&str, &str, u32, u32); 1] = [("refs.gate.unproved-use.json", "refs/Clerk.java", 14, 14)];
+
     /// The answer a real daemon owes for the golden `name`: the golden itself, but for the
-    /// [`PROVED`], [`CORRECTED`] and [`ANOTHERS`] locations.
+    /// [`PROVED`], [`CORRECTED`], [`ANOTHERS`] and [`GONE`] locations.
     pub(crate) fn owed(name: &str, golden: &Value) -> Value {
         let mut owed = golden.clone();
         if let Some((_, file, range, symbol)) = CORRECTED.iter().find(|c| c.0 == name) {
@@ -517,6 +529,11 @@ mod checks {
         let Some((_, proved, target, complete)) = PROVED.iter().find(|p| p.0 == name) else {
             return owed;
         };
+        for (_, file, line, column) in GONE.iter().filter(|a| a.0 == name) {
+            let hits = owed["possible"].as_array_mut().unwrap();
+            let at = hits.iter().position(|h| starts_at(h, file, *line, *column));
+            hits.remove(at.unwrap());
+        }
         let (moved, left): (Vec<Value>, Vec<Value>) = owed["possible"]
             .as_array()
             .unwrap()

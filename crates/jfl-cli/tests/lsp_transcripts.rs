@@ -67,6 +67,7 @@ fn should_pass_every_transcript_when_run_against_jfl_lsp() {
         "document-sync",
         "uri-echo-worktree",
         "definition-likely",
+        "definition-behind-a-value",
         "malformed-header-unknown-field",
         "oversized-frame",
         "unknown-request",

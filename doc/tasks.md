@@ -7330,8 +7330,8 @@ step no longer does.
 - **In three landings:** locals and parameters; fields; `new`, a cast and `var` with `new`.
 - **`provable` is told the target** (the orchestrator, 2026-12-25): a file is parsed for a use behind a value only where the written type may have it. Asked by the member's
   name alone, a query for references reads up to 2.7 times the text on medium. It reads the type beside the value's name in the file, or what follows `= new` for a `var`.
-  **What is lost, in a file parsed for nothing else:** a proof that a use is another's (PREC-07 weighs it), and a proof of a use of the target behind a field that this file does not
-  declare, inherited or imported statically (at most 0.2 % of the bound uses on medium). Such a use stays `possible`: `exact` is lost and never `complete`'s truth.
+  **What is lost, in a file parsed for nothing else:** a proof that a use is another's (PREC-07 weighs it). Such a use stays `possible`: `exact` is lost and never `complete`'s truth. Of a field the filter
+  asks the tables, not the text, so a use behind one that is inherited or imported statically is proved among the references too.
 - **Refused:** a lambda's untyped parameter, a pattern variable, `var` with any other initializer; an array; a type parameter
   (its bound is not the type of a member), also one of the file that declares the field; an enum constant, for which no type is written; a type whose hierarchy leaves the view, even where a method of the name is found in it. A field that
   the type itself declares hides any above (JLS 8.3) and is proved.
@@ -7357,7 +7357,7 @@ step no longer does.
 - **The first landing, locals and parameters** (2026-12-26):
   - The variable is the one whose scope holds the use, found walking out in the tree; the type is the one written for it. `types_of` reads the text once for each value's name, and pays for it from the lookup's budget
     (`resolve::tests::should_stop_reading_the_text_when_many_values_have_a_member_of_one_name`).
-  - Cases against javac: `tests/fixtures/javac/proofs/b/Receivers.java`, `ReceiverMembers.java`, `Varargs.java`; `ReceiverFields.java` and `ReceiverMade.java` hold what the next two landings are to prove, refused for now.
+  - Cases against javac: `tests/fixtures/javac/proofs/b/Receivers.java`, `ReceiverMembers.java`, `Varargs.java`; `ReceiverFields.java` and `ReceiverMade.java` hold what the next two landings are to prove.
   - Random programs (`proof_receivers.rs`): of 868 members behind a dot 405 are proved, 1 without the rule. `just proof-programs fuzz` over 1,138 others: no wrong proof.
   - In the places of PREC-06 (`ReceiverPlaces.java`): proved behind a local of a lambda, a `switch`'s group or rule, or an initializer, in a group after its own too, and behind a lambda's parameter whose type is written. Refused behind one without a type,
     a pattern's variable, in a rule read past its arrow, and where a type of the initializer or the callable has the type's name.
@@ -7368,10 +7368,28 @@ step no longer does.
   - The differential of references counts the `run` lines of a recording that it holds against an answer: one whose place or constructor is not found fails.
   - Goldens of LSP that change by what is proved: the call on a local in both `position-encoding` transcripts, and two of `Shape#area`'s calls in `references-mode-exact`. Beside each stays a case that is not proved
     (`worktree/src/demo/Chain.java`, `m.area()` in `shape/Use.java`), and an empty list.
+- **The second landing, fields** (2026-12-28):
+  - `x.m` where no variable of the callable is named `x`, and `this.x.m`: the field is proved as a bare name is, its type read from its declaration's `signature` and proved in the field's file, among the types around the field. After `this` a variable of
+    the name is never looked at. A record's component is read as a field is.
+  - **A type with `@Getter` on any of its fields proves no member**, since it may have any method (PROJ-06); that comes before this card's own refusal of `@Getter(lazy = true)`, which stays for a rule that learns what `@Getter` adds.
+  - Cases against javac: `ReceiverFields.java`, and in the view's other shapes `proofs.rs` (a field whose type means another type where it is used, one of another module, a parent outside the view, `val`, `@ExtensionMethod`, and code that does not compile yet: `this.x.m` where only the class around or a static import has an `x`);
+    `lombok_members::should_refuse_a_member_behind_a_field_when_lombok_may_change_the_field_s_type`.
+  - Random programs (`proof_fields.rs`): fields declared in one package and used in another where `A` and `B` are other types, in classes inside classes, with type variables by the types' names, annotated too. Of 663 names behind a dot 304 are proved, 179 without the
+    rule, nearly all of those the `x` of `this.x`. `just proof-programs fuzz` over 1,264 others: no wrong proof, no use missing.
+  - **A type variable with an annotation** (`class H<@N T extends B>`) was read by the annotation's name, and `T x` taken for a class `T` (the review). The clause is read past annotations and their strings now, and one that
+    cannot be followed counts as declaring the name (`scan::tests::should_find_a_type_parameter_when_annotations_stand_in_the_clause`).
+  - Twenty-seven planted faults: twenty-three caught. Three change no answer, since a second check refuses the same places: a constant's type read (its signature has none), a type looked for before the field or after `this`
+    (`provable` and `type_before_dot` ask for the field first). One, the filter without its target, only has more files parsed.
+  - Definitions proved: small 59.1 to 59.9 %, medium 68.8 to 71.0 %, lombok 60.2 to 63.0 %; no wrong proof and no wrong `complete`. 701 proofs are new on lombok that javac without Lombok does not judge. A script that shares no code with the product
+    confirmed 688 of them from the sources (the field's written type, one type of the name, one method that takes that number of arguments; four have a parent that was looked at too), and the other 13 were read; all are right.
+  - Instructions on small: `references` +1.0 %, the others within 0.4 %. Asked for the first time, with everything since PREC-11: +6.4 % for `definition` and +7.7 % for `hover` (`doc/bench/README.md`).
+  - Golden first: `fixtures/lsp/definition-behind-a-value.jsonl`, whose other four places are the third landing's and what stays unproved. In the gate of M1 three answers prove more: `refs.field.text-block-and-comment`, `refs.method.comments-and-strings` and
+    `refs.gate.unproved-use`, which asks at a call behind a field and now names its method.
 - **Accept:**
   - [ ] the differential by kind of receiver, with each refusal, a shadowed field and two locals of one name in sibling blocks among them
   - [ ] no wrong `exact` under `just precision` on the three tiers; the shares before and after
-  - [ ] a use of the target that is proved by definition is proved among its references too where this file writes the value's type, and is `possible` there behind an inherited field (test)
+  - [x] a use of the target that is proved by definition is proved among its references too, behind an inherited field as well
+    (`proofs::should_prove_a_use_in_both_directions_when_the_field_before_it_is_inherited`)
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** more `exact`; definitions behind a receiver.
 

@@ -550,6 +550,88 @@ const VIEWS: &[(&str, &str, [&str; 3], bool)] = &[
         false,
     ),
     (
+        "a call behind a field",
+        "=== m/a/T.java\npackage a;\npublic class T { public int f() { return 1; } public int x; }\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U { T t; int u() { return t.f(); } }\n",
+        ["n/U.java", "return t.f();", "f"],
+        true,
+    ),
+    (
+        "a call behind a field, where Lombok sends calls to another class",
+        "=== m/a/T.java\npackage a;\npublic class T { public int f() { return 1; } public int x; }\n\
+         === n/U.java\npackage n;\nimport a.T;\nimport lombok.experimental.ExtensionMethod;\n@ExtensionMethod(E.class)\nclass U { T t; int u() { return t.f(); } }\n",
+        ["n/U.java", "return t.f();", "f"],
+        false,
+    ),
+    (
+        "a call behind a field after `this`, where Lombok sends calls to another class",
+        "=== m/a/T.java\npackage a;\npublic class T { public int f() { return 1; } public int x; }\n\
+         === n/U.java\npackage n;\nimport a.T;\nimport lombok.experimental.ExtensionMethod;\n@ExtensionMethod(E.class)\nclass U { T t; int u() { return this.t.f(); } }\n",
+        ["n/U.java", "return this.t.f();", "f"],
+        false,
+    ),
+    (
+        "a call behind an inherited field, where Lombok sends calls to another class",
+        "=== m/a/T.java\npackage a;\npublic class T { public int f() { return 1; } public int x; }\n\
+         === n/P.java\npackage n;\nimport a.T;\nclass P { T t; }\n\
+         === n/U.java\npackage n;\nimport lombok.experimental.ExtensionMethod;\n@ExtensionMethod(E.class)\nclass U extends P { int u() { return t.f(); } }\n",
+        ["n/U.java", "return t.f();", "f"],
+        false,
+    ),
+    (
+        "a call behind a field of a type outside the view",
+        "=== m/a/T.java\npackage a;\npublic class T { public int f() { return 1; } public int x; }\n\
+         === n/P.java\npackage n;\nclass P extends Library { T t; }\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U extends P { int u() { return t.f(); } }\n",
+        ["n/U.java", "return t.f();", "f"],
+        false,
+    ),
+    (
+        "a call behind a field whose type its own file imports, another imported here",
+        "=== m/a/T.java\npackage a;\npublic class T { public int f() { return 1; } public int x; }\n\
+         === c/T.java\npackage c;\npublic class T { public int f() { return 2; } }\n\
+         === n/P.java\npackage n;\nimport a.T;\nclass P { T t; }\n\
+         === n/U.java\npackage n;\nimport c.T;\nclass U extends P { int u() { return t.f(); } }\n",
+        ["n/U.java", "return t.f();", "f"],
+        true,
+    ),
+    (
+        "a call behind `this` and a field that only the class around has, while the code is written",
+        "=== m/a/T.java\npackage a;\npublic class T { public int f() { return 1; } public int x; }\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U { T t; class In { int u() { return this.t.f(); } } }\n",
+        ["n/U.java", "return this.t.f();", "f"],
+        false,
+    ),
+    (
+        "a call behind `this` and a field that a static import names, while the code is written",
+        "=== m/a/T.java\npackage a;\npublic class T { public int f() { return 1; } public int x; public static T t; }\n\
+         === n/U.java\npackage n;\nimport static a.T.t;\nclass U { int u() { return this.t.f(); } }\n",
+        ["n/U.java", "return this.t.f();", "f"],
+        false,
+    ),
+    (
+        "a call behind a field that a static import names",
+        "=== m/a/T.java\npackage a;\npublic class T { public int f() { return 1; } public int x; public static T t; }\n\
+         === n/U.java\npackage n;\nimport static a.T.t;\nclass U { int u() { return t.f(); } }\n",
+        ["n/U.java", "return t.f();", "f"],
+        true,
+    ),
+    (
+        "a call behind `this` and a type's name, while the code is written",
+        "=== m/a/T.java\npackage a;\npublic class T { public static int f() { return 1; } public int x; }\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U { int u() { return this.T.f(); } }\n",
+        ["n/U.java", "return this.T.f();", "f"],
+        false,
+    ),
+    (
+        "a call behind a field of Lombok's `val`, a type of the name beside it",
+        "=== m/a/T.java\npackage a;\npublic class T { public int f() { return 1; } public int x; }\n\
+         === n/val.java\npackage n;\nclass val { int f() { return 2; } }\n\
+         === n/U.java\npackage n;\nclass U { val t; int u() { return t.f(); } }\n",
+        ["n/U.java", "return t.f();", "f"],
+        false,
+    ),
+    (
         "a call behind Lombok's `val`, a type of the name beside it",
         "=== m/a/T.java\npackage a;\npublic class T { public int f() { return 1; } public int x; }\n\
          === n/val.java\npackage n;\nclass val { int f() { return 2; } }\n\
@@ -634,4 +716,22 @@ fn should_prove_each_use_of_the_target_behind_a_value_when_its_references_are_as
     ];
     assert_eq!(exact, want, "{uses:?}");
     assert!(!uses.concat().contains(&Use::Missing), "{uses:?}");
+}
+
+/// The filter before the parse knows the type of a field that another file declares.
+#[test]
+fn should_prove_a_use_in_both_directions_when_the_field_before_it_is_inherited() {
+    // given: a field of the file, and one of the class above
+    let mut world = view(
+        "=== a/T.java\npackage a;\npublic class T { public int f() { return 1; } }\n\
+         === n/Up.java\npackage n;\nimport a.T;\nclass Up { T t; }\n\
+         === n/Own.java\npackage n;\nimport a.T;\nclass Own { T t;\nint u() { return t.f(); }\n}\n\
+         === n/Heir.java\npackage n;\nclass Heir extends Up {\nint u() { return t.f(); }\n}\n",
+    );
+    // when
+    let answer = refs(&mut world, "a/T.java", "f()");
+    // then
+    assert_eq!(on_line(&answer, "n/Own.java", 3), Use::Exact);
+    assert_eq!(on_line(&answer, "n/Heir.java", 2), Use::Exact);
+    assert!(proved(&mut world, "n/Heir.java", "return t.f();", "f"));
 }

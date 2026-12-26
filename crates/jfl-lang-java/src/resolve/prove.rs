@@ -42,6 +42,10 @@
 //!   proved as a simple name is, and each further name of `Outer.Inner` a member type of a closed hierarchy. Refused: a type variable and a
 //!   local type, an array, one of several types, `var` and Lombok's `val`, a type behind a package's name.
 //!   `exact` is the declaration that javac binds, not the override that may run (15.12.3).
+//! - `x.name` and `x.name(…)` where the callable declares no `x`, and `this.x.name`: when the name before the dot is a
+//!   field, as a bare name or one behind `this` is proved to be, the member is looked up as behind a local variable. The
+//!   field's type is read off its declaration's signature and is what its names mean there, in its file and type
+//!   ([`Resolver::type_of_field`]). Refused besides: an enum constant, whose type is not written, and a field that Lombok may make lazily.
 //! - A simple type name or annotation name (6.5.5.1): in the body or a member's header, each
 //!   type around the site from the innermost: its member types (declared ones hide inherited
 //!   ones; an inherited one shadows the type's own name, 6.4.1; a hierarchy that leaves the index
@@ -72,6 +76,7 @@ use jfl_application::resolver::Proof;
 use jfl_application::scope_facts::java::{Around, JavaSiteSyntax, SiteForm, WrittenType};
 
 use super::{Member, Members, Resolver, field_outcome};
+use crate::scan;
 
 /// A construct the resolver proves: the allowlist of `exact` beyond a declaration's own name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -306,7 +311,14 @@ impl Resolver<'_, '_> {
                 let proof = match &qualifier.written {
                     Some(written) => self.type_written(file, &placed.types, written)?,
                     None if qualifier.shadowed => return None,
-                    None => self.type_before_dot(file, &placed.types, &qualifier.name)?,
+                    None => {
+                        let (types, name) = (&placed.types, &qualifier.name);
+                        match self.type_of_value(file, types, name, qualifier.this) {
+                            Some(proof) => proof,
+                            None if qualifier.this => return None,
+                            None => self.type_before_dot(file, types, name)?,
+                        }
+                    }
                 };
                 evidence = proof.evidence;
                 let owner = proof.hit;
@@ -521,6 +533,68 @@ impl Resolver<'_, '_> {
             let found = exact(self.decide(self.members(owner, name, member), member, arity));
             found.is_some_and(|hit| target.is_none_or(|target| target == hit))
         })
+    }
+
+    /// Whether the member `name` behind the field `value` (`this`: behind `this.value`) may be proved to be `target`, or
+    /// any declaration without one, in the body of `within`. Asked before the file is parsed.
+    ///
+    /// Pinned by: `jfl-composition`'s `tests/definitions/proofs.rs` (each proof there passes it), and
+    /// `should_prove_a_use_in_both_directions_when_the_field_before_it_is_inherited` there.
+    pub(crate) fn may_have_behind_field(
+        &self,
+        file: u32,
+        within: Option<DeclId>,
+        (value, this): (&str, bool),
+        (name, member, arity): (&str, Member, Option<u8>),
+        target: Option<Hit>,
+    ) -> bool {
+        let types = self.types_around(file, within);
+        let owner = self.type_of_value(file, &types, value, this);
+        let members = owner.map(|owner| self.members(owner.hit, name, member));
+        let found = members.and_then(|members| exact(self.decide(members, member, arity)));
+        found.is_some_and(|hit| target.is_none_or(|target| target == hit))
+    }
+
+    /// The type of the field `name`, seen from inside `types` as a bare name or, with `this`, behind `this`.
+    fn type_of_value(&self, file: u32, types: &[DeclId], name: &str, this: bool) -> Option<Proof> {
+        let field = if this {
+            let decl = *types.first()?;
+            exact(field_outcome(self.members(
+                Hit { file, decl },
+                name,
+                Member::Field,
+            )))
+        } else {
+            self.proved_member(file, types, name, Member::Field, None)
+        };
+        self.type_of_field(field?)
+    }
+
+    /// The type that is written for `field`, proved where it is declared (JLS 6.4.1, 8.3).
+    fn type_of_field(&self, field: Hit) -> Option<Proof> {
+        let summary = &self.file(field.file)?.summary;
+        let declared = self.decl(field)?;
+        if !matches!(declared.kind, DeclKind::Field | DeclKind::RecordComponent) {
+            return None;
+        }
+        let signature = summary.str(declared.signature);
+        if scan::may_be_lazy(signature) {
+            return None;
+        }
+        let names = scan::type_of_field(signature, summary.str(declared.name))?;
+        let first = *names.first()?;
+        let types = self.types_around(field.file, declared.parent);
+        let shadowed = types.iter().any(|&decl| {
+            summary.declaration(decl).is_none_or(|d| {
+                let signature = summary.str(d.signature);
+                scan::declares_type_parameter(signature, summary.str(d.name), d.kind, first)
+            })
+        });
+        let written = WrittenType {
+            names: names.into_iter().map(Into::into).collect(),
+            shadowed,
+        };
+        self.type_written(field.file, &types, &written)
     }
 
     /// The type that `name`, the first before a dot and no name that the callable around declares, is proved to be:

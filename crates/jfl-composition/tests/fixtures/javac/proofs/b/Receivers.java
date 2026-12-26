@@ -426,7 +426,7 @@ class Receivers {
         }
 
         int behindThis(Purse bag) {
-            return this.bag.count(40); // refuses: count (a field)
+            return this.bag.count(40); // proves: count
         }
     }
 

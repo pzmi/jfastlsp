@@ -1140,6 +1140,10 @@ pinned by itself (`imports_proved`), since most other proofs rest on an import's
 | used declarations' uses proved; in the list sent | 56.9 %; 85.5 % | 62.8 %; 84.5 % |
 | common methods' uses proved; in the list sent | 29.8 %; 50.6 % | 21.1 %; 51.5 % |
 | wrong proofs; `complete` lists without a use | 0; 0 | 0; 0 |
+| PREC-05, a member behind a field: definitions proved; `complete` | 59.9 %; 39.7 % | 71.0 %; 0 |
+| used declarations' uses proved; in the list sent | 57.7 %; 85.6 % | 64.6 %; 84.9 % |
+| common methods' uses proved; in the list sent | 30.4 %; 51.0 % | 25.7 %; 53.0 % |
+| wrong proofs; `complete` lists without a use | 0; 0 | 0; 0 |
 
 On lombok PREC-11 as a whole: definitions proved 45.8 to 53.6 %, `complete` 28.4 to 33.3 %; used declarations' uses proved 44.2 to 51.7 %; common methods' 13.1 % as before; likely answers of another place 1
 of 26,459; 0 wrong. No proof is new among those that only the reading with Lombok judges (72), nor at uses that javac cannot bind (95).
@@ -1188,6 +1192,18 @@ The 1,000 other places, each asked once, the medians of seven alternated runs un
 | the 1,000 hovers together | 776 ms | 851 ms (+9.7 %) |
 
 It is the parses: a place behind a value named none before, and was answered without one.
+
+**PREC-05's second step, members behind a field** (2026-12-28; Intel Xeon at 2.60 GHz, 4 CPUs, 16 GB). On lombok: definitions proved 60.2 to 63.0 %, `complete` 37.4 to 39.1 %; used declarations' uses
+proved 58.2 to 61.0 %; common methods' 14.4 to 16.2 %; 0 wrong. 701 proofs are new that the reading without Lombok does not judge, 20 that only the one with Lombok does (109 now) and 681 at uses that javac cannot
+bind (826 now); how each was read is in PREC-05's card. `just bench jfl-instructions small`: `references` 1,619 to 1,636 M (+1.0 %), the other seven within 0.4 %.
+The same 1,000 places against the commit before PREC-06 (71cfc49), so that the steps add up in one table. The machine was loaded and single runs differed by up to half, so each place counts by the best of its seven
+runs:
+
+| | before | with PREC-06 and both steps |
+|:--|--:|--:|
+| places that parse their file; that are proved | 368; 320 | 398; 365 |
+| the 1,000 definitions together | 742 ms | 790 ms (+6.4 %) |
+| the 1,000 hovers together | 735 ms | 791 ms (+7.7 %) |
 
 On large, after both and with variables looked at: definitions proved 18.5 %, `complete` 13.5 %; uses proved 15.5 %, in the list sent 53.4 %; common
 methods' uses proved 0.5 %; likely answers of another place 0.17 %, and 30 at variables; no wrong proof and no `complete` list without a use.

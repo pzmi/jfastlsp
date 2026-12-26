@@ -598,3 +598,36 @@ fn should_offer_the_class_beside_its_constructor_when_another_may_have_been_adde
         }
     }
 }
+
+/// A field made lazily is an `AtomicReference`, whose `get` it then is (run with Lombok 1.18.38, each form). A type
+/// with any `@Getter` is refused already, since it may have got a member; `scan::may_be_lazy` asks for the field's own.
+#[test]
+fn should_refuse_a_member_behind_a_field_when_lombok_may_change_the_field_s_type() {
+    // given
+    let cases = [
+        ("@Deprecated", true),
+        ("@Getter(lazy = true)", false),
+        ("@lombok.Getter(lazy=true)", false),
+        ("@Getter(value = AccessLevel.PACKAGE, lazy = true)", false),
+        ("@Deprecated @Getter(lazy = true)", false),
+        ("@Getter(l\\u0061zy = true)", false),
+        ("@G\\u0065tter(lazy = true)", false),
+        ("@G\\u0065tter(l\\u0061zy = true)", false),
+    ];
+    for (annotation, proves) in cases {
+        let files = format!(
+            "=== p/Holder.java\npackage p;\nclass Holder {{ Object get() {{ return null; }} }}\n\
+             === p/A.java\npackage p;\nimport lombok.AccessLevel;\nimport lombok.Getter;\nclass A {{\n\
+             {annotation} private final Holder x = new Holder();\n\
+             Object f() {{ return x.get(); }}\nObject g() {{ return this.x.get(); }}\n}}\n"
+        );
+        // when
+        let asked = [
+            ("p/A.java", "return x.get();", "get", proves),
+            ("p/A.java", "return this.x.get();", "get", proves),
+        ];
+        let wrong = wrong(&files, &asked);
+        // then
+        assert_eq!(wrong, Vec::<String>::new(), "{annotation}");
+    }
+}

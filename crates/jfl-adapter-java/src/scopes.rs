@@ -511,7 +511,7 @@ fn at<'t>(
     let end = usize::try_from(name.end().get()).ok()?;
     let path = path(root, start, end, budget)?;
     let site = path.len().checked_sub(1)?;
-    let spelled = java_name(core::str::from_utf8(src.get(start..end)?).ok()?).into_owned();
+    let site_name = java_name(core::str::from_utf8(src.get(start..end)?).ok()?).into_owned();
     let (form, from) = form(&path, site);
     let around = around(&path, from, budget);
     // Only a walk that reached the unit can be proved; the binder scan is spent only then, and
@@ -522,14 +522,17 @@ fn at<'t>(
     let qualifier = if matches!(form, SiteForm::MemberName | SiteForm::MemberCall) {
         let parent = site.checked_sub(1).and_then(|up| path.get(up))?.node;
         let object = parent.child_by_field_name("object")?;
-        let name = java_name(core::str::from_utf8(src.get(object.byte_range())?).ok()?);
-        let shadowed_name = shadowed_by(&name);
+        let field = of_this(object);
+        let name = spelled(field.unwrap_or(object), src)?;
+        // A name after `this` is a field's, whatever a variable is called.
+        let shadowed_name = field.is_none() && shadowed_by(&name);
         let written = if shadowed_name {
             written(&path, &name, src, bound, budget)
         } else {
             None
         };
         Some(Qualifier {
+            this: field.is_some(),
             shadowed: shadowed_name,
             written,
             name: name.into(),
@@ -540,7 +543,7 @@ fn at<'t>(
     Some(JavaSiteSyntax {
         form,
         around,
-        shadowed: shadowed_by(&spelled),
+        shadowed: shadowed_by(&site_name),
         qualifier,
     })
 }
@@ -564,6 +567,19 @@ fn before_this(path: &[Step<'_>], site: usize) -> bool {
         .any(|(outer, _)| has_child(outer.node, &["this", "super"]))
 }
 
+/// The field that `object` names after `this`: `total` of `this.total`.
+fn of_this(object: Node<'_>) -> Option<Node<'_>> {
+    let field = object.child_by_field_name("field")?;
+    let of = object.child_by_field_name("object")?;
+    (object.kind() == "field_access" && of.kind() == "this" && field.kind() == "identifier")
+        .then_some(field)
+}
+
+/// Whether `object` is a simple name, or one after `this`.
+fn is_simple(object: Node<'_>) -> bool {
+    object.kind() == "identifier" || of_this(object).is_some()
+}
+
 /// What the identifier at `path[site]` is, and the index of the node the walk outward starts
 /// from (the site's own place: the identifier, its `generic_type`, or its annotation).
 fn form(path: &[Step<'_>], site: usize) -> (SiteForm, usize) {
@@ -583,7 +599,7 @@ fn form(path: &[Step<'_>], site: usize) -> (SiteForm, usize) {
                 None if !has_child(parent, &["super"]) => SiteForm::Call,
                 Some(object) if object.kind() == "this" => SiteForm::ThisCall,
                 // Not `X.super.name(…)`.
-                Some(object) if object.kind() == "identifier" && !has_child(parent, &["super"]) => {
+                Some(object) if is_simple(object) && !has_child(parent, &["super"]) => {
                     SiteForm::MemberCall
                 }
                 _ => SiteForm::Other,
@@ -593,7 +609,7 @@ fn form(path: &[Step<'_>], site: usize) -> (SiteForm, usize) {
                 // Neither `X.super.name`, nor the `X.name` of `X.name.this` and `X.name.super`,
                 // which is a type's.
                 Some(object)
-                    if object.kind() == "identifier"
+                    if is_simple(object)
                         && !has_child(parent, &["super"])
                         && !before_this(path, site) =>
                 {
@@ -1350,6 +1366,37 @@ mod tests {
         let found = facts(&text, &format!("at{n}"), 0).unwrap();
         let written = found.qualifier.unwrap().written?;
         Some((written.names.join("."), written.shadowed))
+    }
+
+    #[test]
+    fn should_read_the_field_before_a_member_when_this_is_before_it() {
+        // given: behind `this`, with comments too, and the type around; a longer name, `super`, a call
+        let text = "class A { P par; int f(P par) { return this.par.one + this.par.two() + \
+                    this /* a */ . par /* b */ . three + A.this.par.four + this.par.next.five + \
+                    super.par.six + this.par().seven; } }";
+        // when
+        let names = ["one", "two", "three", "four", "five", "six", "seven"];
+        let found = names.map(|name| {
+            let facts = facts(text, name, 0).unwrap_or_else(|| panic!("{name}"));
+            facts
+                .qualifier
+                .map(|q| (facts.form, q.name.into_string(), q.this))
+        });
+        // then
+        let behind = |form| Some((form, "par".to_owned(), true));
+        let (name, call) = (SiteForm::MemberName, SiteForm::MemberCall);
+        assert_eq!(
+            found,
+            [
+                behind(name),
+                behind(call),
+                behind(name),
+                None,
+                None,
+                None,
+                None
+            ]
+        );
     }
 
     #[test]

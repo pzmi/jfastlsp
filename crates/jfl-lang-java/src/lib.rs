@@ -79,6 +79,17 @@ enum Question<'a> {
         /// The innermost type whose body the site is in.
         within: Option<DeclId>,
     },
+    /// [`Resolver::may_have_behind_field`].
+    BehindField {
+        /// The innermost type whose body the site is in.
+        within: Option<DeclId>,
+        value: &'a str,
+        /// Whether the site has `this` before the value.
+        this: bool,
+        name: &'a str,
+        member: Member,
+        arity: Option<u8>,
+    },
     /// [`Resolver::may_have`] of a type that the file writes before the variable `value`.
     Behind {
         value: &'a str,
@@ -94,7 +105,7 @@ const TEXT_A_STEP: usize = 16 * 1024;
 /// Whether each of `sites` has a shape the syntax-tree resolver's allowlist can prove, and the tables something it
 /// may be proved to be: a bare name or call, or one behind `this`, of a member that a type of the file has or an
 /// import names; one before a dot that may be a type's instead; a type, an annotation or an instance creation of a name that may be a type's; a qualified name or call
-/// whose receiver is such a name, or a variable of a type that has the member, which is `target` where one is asked for; a type that an import names. A filter before the parse, never evidence: when the
+/// whose receiver is such a name, or a field or another variable of a type that has the member, which is `target` where one is asked for; a type that an import names. A filter before the parse, never evidence: when the
 /// text scanner misreads a receiver (a comment between `this` and the dot) the site is only left unproved.
 ///
 /// Each question is asked of the tables once, and each site is one lookup more, so a file costs one budget at most and
@@ -127,6 +138,17 @@ fn provable(
                 Question::BeforeDot { name, within } => {
                     resolver.may_be_type_before_dot(file, name, within)
                 }
+                Question::BehindField {
+                    within,
+                    value,
+                    this,
+                    name,
+                    member,
+                    arity,
+                } => {
+                    let (value, member) = ((value, this), (name, member, arity));
+                    resolver.may_have_behind_field(file, within, value, member, target)
+                }
                 Question::Behind {
                     value,
                     name,
@@ -154,19 +176,32 @@ fn provable(
                     let within = body_around(resolver, file, &bodies, site);
                     ask(question) || ask(Question::BeforeDot { name, within })
                 }
-                Ok(question @ Question::BeforeDot { name: value, .. })
-                    if matches!(
-                        site.shape,
-                        RefShape::QualifiedName | RefShape::QualifiedCall
-                    ) =>
+                Ok(
+                    question @ Question::BeforeDot {
+                        name: value,
+                        within,
+                    },
+                ) if matches!(
+                    site.shape,
+                    RefShape::QualifiedName | RefShape::QualifiedCall
+                ) =>
                 {
                     let name = resolver.file(file).map_or("", |f| f.summary.str(site.name));
+                    let (member, arity) = (kind_of(site), arity_of(site));
                     ask(question)
+                        || ask(Question::BehindField {
+                            within,
+                            value,
+                            this: false,
+                            name,
+                            member,
+                            arity,
+                        })
                         || ask(Question::Behind {
                             value,
                             name,
-                            member: kind_of(site),
-                            arity: arity_of(site),
+                            member,
+                            arity,
                         })
                 }
                 Ok(question) => ask(question),
@@ -250,6 +285,18 @@ fn question<'a>(
                     Ok(Question::BeforeDot {
                         name,
                         within: within(),
+                    })
+                }
+                scan::Before::Ident { start, end }
+                    if scan::before(text, start) == scan::Before::This =>
+                {
+                    Ok(Question::BehindField {
+                        within: within(),
+                        value: text.get(start..end).ok_or(false)?,
+                        this: true,
+                        name,
+                        member: kind_of(site),
+                        arity: arity_of(site),
                     })
                 }
                 _ => Err(false),

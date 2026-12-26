@@ -20,7 +20,7 @@ use jfl_application::QueryCache;
 use jfl_domain::{Evidence, RefShape};
 
 use super::given::{ROOT, World, fixtures, fnv1a64};
-use super::proof_generator::{LATTICES, LOCALS, Program, RECEIVERS, program};
+use super::proof_generator::{FIELDS, LATTICES, LOCALS, Program, RECEIVERS, program};
 
 /// A declaration: its file and its line, from 1.
 type Place = (String, u32);
@@ -322,15 +322,16 @@ fn in_import(text: &str, at: u32) -> bool {
     line.trim_start().starts_with("import ")
 }
 
-/// The recorded programs: those that share names, the lattices of interfaces, the members behind values, and those of
+/// The recorded programs: those that share names, the lattices of interfaces, the members behind values and behind fields, and those of
 /// variables with the fields' names.
-fn recorded() -> [BTreeMap<u64, Truth>; 4] {
+fn recorded() -> [BTreeMap<u64, Truth>; 5] {
     let recording = std::fs::read_to_string(fixtures().join("programs.tsv")).unwrap();
     let mut shared = truths(&recording);
     let mut lattices = shared.split_off(&LATTICES);
     let mut receivers = lattices.split_off(&RECEIVERS);
-    let locals = receivers.split_off(&LOCALS);
-    [shared, lattices, receivers, locals]
+    let mut fields = receivers.split_off(&FIELDS);
+    let locals = fields.split_off(&LOCALS);
+    [shared, lattices, receivers, fields, locals]
 }
 
 #[test]
@@ -373,21 +374,56 @@ fn should_prove_what_javac_binds_when_random_interfaces_are_reached_by_several_p
 #[test]
 fn should_prove_what_javac_binds_when_a_random_member_is_behind_a_value() {
     // given
-    let [_, _, receivers, _] = recorded();
+    let [_, _, receivers, ..] = recorded();
     // when
-    let written = ask(&receivers, as_written);
-    let laid_out = ask(&receivers, laid_out);
-    // then: of 868 members 405 are proved, and 351 of them in the layout; without the rule for a variable, 1
-    assert_eq!(written.wrong, Vec::<String>::new());
-    assert_eq!(laid_out.wrong, Vec::<String>::new());
+    let tally = ask(&receivers, as_written);
+    // then: of 868 members 413 are proved; without the rule for a variable, 1
+    assert_eq!(tally.wrong, Vec::<String>::new());
     assert!(
-        written.programs > 100 && written.members_proved > 390,
-        "{written:?}"
+        tally.programs > 100 && tally.members_proved > 400,
+        "{tally:?}"
     );
-    // By the layout 40 names are proved, 25 of them behind no variable.
+}
+
+#[test]
+fn should_prove_what_javac_binds_when_a_random_member_behind_a_value_is_laid_out() {
+    // given
+    let [_, _, receivers, ..] = recorded();
+    // when
+    let tally = ask(&receivers, laid_out);
+    // then: 358 are proved; by the layout 40 names are, 25 of them behind no variable
+    assert_eq!(tally.wrong, Vec::<String>::new());
     assert!(
-        laid_out.members_proved > 335 && laid_out.by_layout > 35,
-        "{laid_out:?}"
+        tally.members_proved > 345 && tally.by_layout > 35,
+        "{tally:?}"
+    );
+}
+
+#[test]
+fn should_prove_what_javac_binds_when_a_random_member_is_behind_a_field() {
+    // given
+    let [_, _, _, fields, _] = recorded();
+    // when
+    let tally = ask(&fields, as_written);
+    // then: of 701 names behind a dot 324 are proved; without the rule for a field 186, nearly all behind `this`
+    assert_eq!(tally.wrong, Vec::<String>::new());
+    assert!(
+        tally.programs > 130 && tally.members_proved > 295,
+        "{tally:?}"
+    );
+}
+
+#[test]
+fn should_prove_what_javac_binds_when_a_random_member_behind_a_field_is_laid_out() {
+    // given
+    let [_, _, _, fields, _] = recorded();
+    // when
+    let tally = ask(&fields, laid_out);
+    // then: 307 are proved; by the layout 107 names are, 93 without the rule for a field
+    assert_eq!(tally.wrong, Vec::<String>::new());
+    assert!(
+        tally.members_proved > 285 && tally.by_layout > 100,
+        "{tally:?}"
     );
 }
 

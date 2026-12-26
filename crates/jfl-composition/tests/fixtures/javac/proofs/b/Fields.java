@@ -12,19 +12,19 @@ class Fields {
         Purse Coin = new Purse();
 
         int f() {
-            return Coin.SIDES; // refuses: SIDES (a field)
+            return Coin.SIDES; // proves: SIDES
         }
 
         class Within {
             int g() {
-                return Coin.SIDES + 1; // refuses: SIDES (a field of the type around)
+                return Coin.SIDES + 1; // proves: SIDES
             }
         }
     }
 
     static class Heir extends Declared {
         int h() {
-            return Coin.SIDES + 2; // refuses: SIDES (an inherited field)
+            return Coin.SIDES + 2; // proves: SIDES
         }
     }
 

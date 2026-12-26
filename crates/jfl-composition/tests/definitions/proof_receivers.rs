@@ -15,7 +15,7 @@ const KINDS: [&str; 9] = ["A", "B", "C", "D", "A", "B", "A.In", "B.In", "G<Strin
 const TYPES: [(&str, &str); 5] = [("p", "A"), ("p", "B"), ("p", "C"), ("q", "D"), ("p", "G")];
 
 /// A member of a type, on a line.
-fn member(rng: &mut Rng, interface: bool) -> String {
+pub(crate) fn member(rng: &mut Rng, interface: bool) -> String {
     let access = if interface {
         ""
     } else {
@@ -42,7 +42,7 @@ fn member(rng: &mut Rng, interface: bool) -> String {
 }
 
 /// What is used behind a value.
-fn used(rng: &mut Rng) -> &'static str {
+pub(crate) fn used(rng: &mut Rng) -> &'static str {
     rng.pick(&[
         "f(1)", "f(1)", "f(1)", "g(1)", "g()", "f(\"s\")", "f(1, 2)", "x", "x", "y",
     ])

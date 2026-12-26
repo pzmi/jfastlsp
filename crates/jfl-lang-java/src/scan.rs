@@ -607,8 +607,8 @@ fn skip_quoted(bytes: &[u8], at: usize, quote: u8) -> Option<usize> {
     }
 }
 
-/// The modifiers that may precede a type's keyword or a callable's type-parameter clause.
-const MODIFIERS: [&str; 12] = [
+/// The modifiers that may precede a type's keyword, a field's type or a callable's type-parameter clause.
+const MODIFIERS: [&str; 14] = [
     "public",
     "protected",
     "private",
@@ -619,6 +619,8 @@ const MODIFIERS: [&str; 12] = [
     "synchronized",
     "native",
     "strictfp",
+    "transient",
+    "volatile",
     "sealed",
     "non",
 ];
@@ -630,7 +632,8 @@ const MODIFIERS: [&str; 12] = [
 /// annotation's arguments that do not end), the answer is yes, which is conservative. A type's
 /// name is matched only after its annotations, modifiers and keyword (the second review's N5).
 ///
-/// Pinned by: `scan::tests::should_find_a_type_parameter_when_a_signature_declares_one`.
+/// Pinned by: `scan::tests::should_find_a_type_parameter_when_a_signature_declares_one` and
+/// `scan::tests::should_find_a_type_parameter_when_annotations_stand_in_the_clause`.
 pub(crate) fn declares_type_parameter(
     signature: &str,
     declared: &str,
@@ -667,38 +670,50 @@ pub(crate) fn declares_type_parameter(
     if byte(bytes, clause) != Some(b'<') {
         return false;
     }
-    let mut depth = 0_usize;
-    let mut expect_param = false;
-    let mut i = clause;
-    while let Some(b) = byte(bytes, i) {
-        match b {
-            b'<' => {
-                depth = depth.saturating_add(1);
-                expect_param = depth == 1;
-            }
-            b'>' => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    return false;
-                }
-            }
-            b',' if depth == 1 => expect_param = true,
-            _ if is_ident_byte(b) => {
-                let start = i;
-                i = ident_end(bytes, i);
-                if expect_param && signature.get(start..i) == Some(name) {
-                    return true;
-                }
-                expect_param = false;
-                continue;
-            }
-            b'@' => {}
-            _ if b.is_ascii_whitespace() => {}
-            _ => expect_param = false,
+    has_parameter(signature, clause.saturating_add(1), name).unwrap_or(true)
+}
+
+/// Whether the clause whose first parameter begins at `at` has one named `name`: annotations stand before a parameter
+/// and in its bounds, and their arguments may hold any character. `None` when it is not `T`, `T extends …` and commas.
+fn has_parameter(text: &str, mut at: usize, name: &str) -> Option<bool> {
+    let bytes = text.as_bytes();
+    loop {
+        at = past_modifiers(text.get(at..)?)?.checked_add(at)?;
+        let end = ident_end(bytes, at);
+        let parameter = text.get(at..end).filter(|name| !name.is_empty())?;
+        if same_name(parameter, name) {
+            return Some(true);
         }
-        i = i.saturating_add(1);
+        at = skip_space(bytes, end);
+        let bounded = text.get(at..ident_end(bytes, at)) == Some("extends");
+        // To the comma or the end of the clause.
+        let mut depth = 0_usize;
+        loop {
+            match byte(bytes, at)? {
+                b'(' => {
+                    at = skip_parens(text, at)?;
+                    continue;
+                }
+                b'<' => depth = depth.checked_add(1)?,
+                b'>' if depth == 0 => return Some(false),
+                b'>' => depth = depth.checked_sub(1)?,
+                b',' if depth == 0 => break,
+                _ if !bounded => return None,
+                _ => {}
+            }
+            at = at.checked_add(1)?;
+        }
+        at = at.checked_add(1)?;
     }
-    false
+}
+
+/// Whether two names may be one to Java, which drops the characters of a name that are neither letters nor digits but
+/// format it (JLS 3.8): any beside letters, digits, `_` and `$` counts as one.
+fn same_name(one: &str, other: &str) -> bool {
+    let kept = |c: &char| c.is_alphanumeric() || matches!(c, '_' | '$');
+    one == other
+        || (!(one.is_ascii() && other.is_ascii())
+            && one.chars().filter(kept).eq(other.chars().filter(kept)))
 }
 
 /// Where a declaration's signature goes on past its annotations (their arguments skipped, strings
@@ -737,6 +752,67 @@ fn past_modifiers(signature: &str) -> Option<usize> {
             _ => return Some(at),
         }
     }
+}
+
+/// The names of the class type that a field's `signature` writes before its name `declared`, outermost first and without
+/// type arguments and annotations; `None` for an array, a primitive's too, and for what cannot be followed. A primitive
+/// is given as a name, which no type has.
+///
+/// Pinned by: `scan::tests::should_read_a_field_s_type_when_its_signature_writes_one`.
+pub(crate) fn type_of_field<'s>(signature: &'s str, declared: &str) -> Option<Vec<&'s str>> {
+    let bytes = signature.as_bytes();
+    let mut names = Vec::new();
+    let mut at = past_modifiers(signature)?;
+    loop {
+        let end = ident_end(bytes, at);
+        names.push(signature.get(at..end).filter(|name| !name.is_empty())?);
+        at = skip_space(bytes, end);
+        if byte(bytes, at) == Some(b'<') {
+            at = skip_space(bytes, skip_arguments(signature, at)?);
+        }
+        if byte(bytes, at) != Some(b'.') {
+            break;
+        }
+        // Annotations may stand before each name, and no modifier.
+        at = past_modifiers(signature.get(at.checked_add(1)?..)?)?
+            .checked_add(at)?
+            .checked_add(1)?;
+    }
+    // Dimensions stand between the type and the name or after the name.
+    (signature.get(at..) == Some(declared)).then_some(names)
+}
+
+/// Past the type arguments opened at `at`, the arguments of their annotations skipped.
+fn skip_arguments(text: &str, at: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut depth = 0_usize;
+    let mut i = at;
+    loop {
+        match byte(bytes, i)? {
+            b'<' => depth = depth.saturating_add(1),
+            b'>' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(i.saturating_add(1));
+                }
+            }
+            b'(' => {
+                i = skip_parens(text, i)?;
+                continue;
+            }
+            _ => {}
+        }
+        i = i.saturating_add(1);
+    }
+}
+
+/// Whether Lombok may make the field of `signature` lazily, `@Getter(lazy = true)`, which makes it an `AtomicReference`:
+/// both words are in it, or an escape that may spell one. No other feature changes the type of a written field.
+///
+/// Pinned by: `scan::tests::should_say_that_a_field_may_be_lazy_when_its_signature_may_say_so`, and `jfl-composition`'s
+/// `tests/definitions/lombok_members.rs::should_refuse_a_member_behind_a_field_when_lombok_may_change_the_field_s_type`.
+pub(crate) fn may_be_lazy(signature: &str) -> bool {
+    signature.contains('\\') || (signature.contains("Getter") && signature.contains("lazy"))
 }
 
 /// Past the parenthesised group opened at `at`, string and character literals skipped.
@@ -1645,6 +1721,42 @@ mod tests {
     }
 
     #[test]
+    fn should_find_a_type_parameter_when_annotations_stand_in_the_clause() {
+        for (clause, want) in [
+            ("<@N T>", true),
+            ("<@N(\"<\") @a.b.M(x = { 1, 2 }) T extends B>", true),
+            ("<U extends @N(\"<\") B, T>", true),
+            ("<U extends @N(\">\") B, T>", true),
+            (
+                "<U extends @N(\"T,\") C<@M(',') D, E<T[]>> & F, @N T>",
+                true,
+            ),
+            // a format character is no part of the name
+            ("<T\u{ad}>", true),
+            // what cannot be followed
+            ("<@ N U>", true),
+            ("<U V>", true),
+            ("<U extends B", true),
+            ("<@N(\"U>", true),
+            ("<@T U>", false),
+            ("<@N(T.class) U extends @T C<T>, V>", false),
+            ("<\u{c4}>", false),
+            ("", false),
+        ] {
+            // given
+            let class = format!("@N(\"<T>\") class H{clause} extends D<T>");
+            let method = format!("public {clause} D<T> m(T a)");
+            // when
+            let found = [
+                declares_type_parameter(&class, "H", DeclKind::Class, "T"),
+                declares_type_parameter(&method, "m", DeclKind::Method, "T"),
+            ];
+            // then
+            assert_eq!(found, [want; 2], "{clause}");
+        }
+    }
+
+    #[test]
     fn should_strip_the_comment_markers_when_javadoc_is_read() {
         // given
         let comment =
@@ -1676,6 +1788,57 @@ mod tests {
             let found = types_of(text, "x");
             // then
             assert_eq!(found, want, "{text}");
+        }
+    }
+
+    #[test]
+    fn should_read_a_field_s_type_when_its_signature_writes_one() {
+        // given
+        let cases: [(&str, Option<&[&str]>); 17] = [
+            ("A x", Some(&["A"])),
+            ("private static final A x", Some(&["A"])),
+            ("transient volatile A x", Some(&["A"])),
+            ("@N(\")\") @a.b.M final A x", Some(&["A"])),
+            ("A<B, C<D[]>> x", Some(&["A"])),
+            ("A<@N(\">\") B> x", Some(&["A"])),
+            ("A<B>.C x", Some(&["A", "C"])),
+            ("a . b.@N(1) C x", Some(&["a", "b", "C"])),
+            // a type by the variable's name, and a name that begins with it
+            ("x x", Some(&["x"])),
+            ("A xx", None),
+            ("A[] x", None),
+            ("A x[]", None),
+            ("A @N [] x", None),
+            ("A... x", None),
+            ("A<B x", None),
+            ("@N(\"A x", None),
+            ("x", None),
+        ];
+        for (signature, want) in cases {
+            // when
+            let found = type_of_field(signature, "x");
+            // then
+            assert_eq!(found.as_deref(), want, "{signature}");
+        }
+    }
+
+    #[test]
+    fn should_say_that_a_field_may_be_lazy_when_its_signature_may_say_so() {
+        // given
+        let cases = [
+            ("@Getter(lazy = true) private final A x", true),
+            ("@lombok.Getter(value = PACKAGE, lazy=true) A x", true),
+            ("@Getter(l\\u0061zy = true) A x", true),
+            ("@G\\u0065tter(lazy = true) A x", true),
+            ("@Getter A x", false),
+            ("@N(lazy = true) A x", false),
+            ("A x", false),
+        ];
+        for (signature, want) in cases {
+            // when
+            let lazy = may_be_lazy(signature);
+            // then
+            assert_eq!(lazy, want, "{signature}");
         }
     }
 

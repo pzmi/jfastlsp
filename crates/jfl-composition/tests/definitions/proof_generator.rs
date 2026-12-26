@@ -8,6 +8,7 @@
 use std::fmt::Write as _;
 
 use super::generator::Rng;
+use super::proof_fields::fields;
 use super::proof_receivers::receivers;
 
 /// Files by path: under `main/` the view's, under `lib/` a library's, which the view does not have.
@@ -40,12 +41,13 @@ const ARGUMENTS: [&str; 4] = ["1", "\"s\"", "null", "'c'"];
 const PARAMETERS: [&str; 4] = ["int", "String", "Object", "long"];
 
 /// The seeds the gate asks: programs that share names, of which javac takes 171, lattices of interfaces, members behind
-/// values, and programs of variables with the fields' names.
+/// values and behind fields, and programs of variables with the fields' names.
 #[cfg(feature = "long-fuzz")]
 pub(crate) fn gate() -> Vec<u64> {
     (1..=1000)
         .chain(LATTICES + 1..=LATTICES + 150)
         .chain(RECEIVERS + 1..=RECEIVERS + 150)
+        .chain(FIELDS + 1..=FIELDS + 150)
         .chain(LOCALS + 1..=LOCALS + 12)
         .collect()
 }
@@ -54,6 +56,8 @@ pub(crate) fn gate() -> Vec<u64> {
 pub(crate) const LATTICES: u64 = 1_000_000;
 /// And from this one on it is of members behind values ([`receivers`]).
 pub(crate) const RECEIVERS: u64 = 2_000_000;
+/// And from this one on it is of members behind fields ([`fields`]).
+pub(crate) const FIELDS: u64 = 2_500_000;
 
 /// From this seed on a program is of variables with the fields' names (`local_generator.rs`).
 pub(crate) const LOCALS: u64 = 3_000_000;
@@ -436,6 +440,9 @@ fn members(
 pub(crate) fn program(seed: u64) -> Program {
     if seed >= LOCALS {
         return super::local_generator::program(seed);
+    }
+    if seed >= FIELDS {
+        return fields(seed);
     }
     if seed >= RECEIVERS {
         return receivers(seed);

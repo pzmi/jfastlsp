@@ -53,7 +53,7 @@ class ReceiverFields {
         }
     }
 
-    @Target({ElementType.FIELD, ElementType.TYPE_USE})
+    @Target({ElementType.FIELD, ElementType.TYPE_PARAMETER, ElementType.TYPE_USE})
     @interface Note {
         String value() default "";
     }
@@ -62,27 +62,27 @@ class ReceiverFields {
     Purse first, second = new Purse();
 
     int own() {
-        return purse.count(1); // refuses: count (a field, later)
+        return purse.count(1); // proves: count
     }
 
     int ownField() {
-        return purse.depth + 1; // refuses: depth (a field, later)
+        return purse.depth + 1; // proves: depth
     }
 
     int behindThis() {
-        return this.purse.count(2); // refuses: count (a field, later)
+        return this.purse.count(2); // proves: count
     }
 
     int firstOfTwo() {
-        return first.count(3); // refuses: count (a field, later)
+        return first.count(3); // proves: count
     }
 
     int secondOfTwo() {
-        return this.second.count(4); // refuses: count (a field, later)
+        return this.second.count(4); // proves: count
     }
 
     int besideAParameter(Sack purse) {
-        return this.purse.count(5) // refuses: count (a field, later)
+        return this.purse.count(5) // proves: count
                 + purse.count(6); // proves: count
     }
 
@@ -92,7 +92,7 @@ class ReceiverFields {
     }
 
     int inALambda() {
-        IntSupplier inside = () -> purse.count(8); // refuses: count (in a lambda)
+        IntSupplier inside = () -> purse.count(8); // proves: count
         return inside.getAsInt();
     }
 
@@ -102,7 +102,7 @@ class ReceiverFields {
 
     class Inner {
         int around() {
-            return purse.count(10); // refuses: count (a field, later)
+            return purse.count(10); // proves: count
         }
 
         int aroundByItsType() {
@@ -114,7 +114,7 @@ class ReceiverFields {
         Sack purse = new Sack();
 
         int nearest() {
-            return purse.count(12); // refuses: count (a field, later)
+            return purse.count(12); // proves: count
         }
     }
 
@@ -143,23 +143,23 @@ class ReceiverFields {
         Coin[] coins = {};
 
         int arguments() {
-            return es.count(1); // refuses: count (a field, later)
+            return es.count(1); // proves: count
         }
 
         int argumentsBeforeADot() {
-            return lid.count(2); // refuses: count (a field, later)
+            return lid.count(2); // proves: count
         }
 
         int annotationInTheName() {
-            return base.count(3); // refuses: count (a field, later)
+            return base.count(3); // proves: count
         }
 
         int annotationBefore() {
-            return noted.count(4); // refuses: count (a field, later)
+            return noted.count(4); // proves: count
         }
 
         int annotationsBefore() {
-            return twice.count(5); // refuses: count (a field, later)
+            return twice.count(5); // proves: count
         }
 
         int annotationWithAnEscape() {
@@ -171,7 +171,7 @@ class ReceiverFields {
         }
 
         int besideAnArray() {
-            return one.count(6); // refuses: count (a field, later)
+            return one.count(6); // proves: count
         }
 
         Object arrayAfterTheName() {
@@ -194,15 +194,15 @@ class ReceiverFields {
         Crate mine = new Crate();
 
         int ofItsPackage() {
-            return crate.room(1); // refuses: room (a field, later)
+            return crate.room(1); // proves: room
         }
 
         int ofThisPackage() {
-            return mine.room(2); // refuses: room (a field, later)
+            return mine.room(2); // proves: room
         }
 
         int ofItsClass() {
-            return this.slot.room(3); // refuses: room (a field, later)
+            return this.slot.room(3); // proves: room
         }
 
         int typeVariable() {
@@ -224,7 +224,7 @@ class ReceiverFields {
     }
 
     int imported() {
-        return SPARE.room(6); // refuses: room (a field, later)
+        return SPARE.room(6); // proves: room
     }
 
     static class PrivateAbove {
@@ -232,7 +232,7 @@ class ReceiverFields {
 
         class Under extends Shelf<Purse> {
             int around() {
-                return hidden.count(7); // refuses: count (a field, later)
+                return hidden.count(7); // proves: count
             }
         }
     }
@@ -245,13 +245,37 @@ class ReceiverFields {
         }
     }
 
+    static class AnnotatedVariable<@Note Sack extends Purse> {
+        Sack sack;
+
+        int own() {
+            return sack.count(10); // refuses: count (a type variable)
+        }
+
+        int behindThis() {
+            return this.sack.count(11); // refuses: count (a type variable)
+        }
+    }
+
+    static class VariableAfterAnnotations<@Note(">") E extends @Note("<") Purse, @b.ReceiverFields.Note("a") Sack extends E> {
+        Sack sack;
+        E first;
+        Box<String> box;
+
+        int own() {
+            return sack.count(12) // refuses: count (a type variable)
+                    + first.count(13) // refuses: count (a type variable)
+                    + box.count(14); // proves: count
+        }
+    }
+
     interface Constants {
         Sack EACH = new Sack();
     }
 
     static class Constant implements Constants {
         int inherited() {
-            return EACH.count(9); // refuses: count (a field, later)
+            return EACH.count(9); // proves: count
         }
     }
 
@@ -282,7 +306,7 @@ class ReceiverFields {
         }
 
         int field() {
-            return LAST.tint(2); // refuses: tint (a field, later)
+            return LAST.tint(2); // proves: tint
         }
     }
 
@@ -294,11 +318,11 @@ class ReceiverFields {
         }
 
         int nestedType() {
-            return crate.room(3); // refuses: room (a field, later)
+            return crate.room(3); // proves: room
         }
 
         int behindThis() {
-            return this.purse.count(4); // refuses: count (a field, later)
+            return this.purse.count(4); // proves: count
         }
     }
 

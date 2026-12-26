@@ -168,5 +168,5 @@ class ReceiverPlaces {
         interface Purse {}
         return bag.count(34); // refuses: count (a type of the initializer has the name)
     };
-    int beside = bag.count(35); // refuses: count (the field)
+    int beside = bag.count(35); // proves: count
 }
