@@ -628,6 +628,134 @@ site	b/Imports.java	384	388	decl	CLASS	Side	a/Coin.java	707	884
 site	b/Imports.java	399	403	outside	INTERFACE	java.util.List
 site	b/Imports.java	404	408	decl	CLASS	Coin	a/Coin.java	45	886
 site	b/Imports.java	435	439	decl	METHOD	flip	a/Coin.java	219	284
+file	b/Labels.java	536a1928c791dce7
+site	b/Labels.java	8	9	package	b
+site	b/Labels.java	19	23	package	java
+site	b/Labels.java	24	28	package	java.util
+site	b/Labels.java	29	37	package	java.util.function
+site	b/Labels.java	38	53	outside	INTERFACE	java.util.function.BooleanSupplier
+site	b/Labels.java	62	66	package	java
+site	b/Labels.java	67	71	package	java.util
+site	b/Labels.java	72	80	package	java.util.function
+site	b/Labels.java	81	93	outside	INTERFACE	java.util.function.IntPredicate
+site	b/Labels.java	102	106	package	java
+site	b/Labels.java	107	111	package	java.util
+site	b/Labels.java	112	120	package	java.util.function
+site	b/Labels.java	121	137	outside	INTERFACE	java.util.function.IntUnaryOperator
+site	b/Labels.java	640	644	decl	FIELD	SURE	b/Labels.java	586	619
+site	b/Labels.java	665	669	decl	FIELD	SURE	b/Labels.java	586	619
+site	b/Labels.java	716	728	outside	INTERFACE	java.util.function.IntPredicate
+site	b/Labels.java	749	750	local	PARAMETER	p
+site	b/Labels.java	751	755	outside	METHOD	java.util.function.IntPredicate#test
+site	b/Labels.java	756	759	decl	FIELD	ONE	b/Labels.java	494	519
+site	b/Labels.java	773	789	outside	INTERFACE	java.util.function.IntUnaryOperator
+site	b/Labels.java	836	841	local	PARAMETER	given
+site	b/Labels.java	862	865	decl	FIELD	ONE	b/Labels.java	494	519
+site	b/Labels.java	868	871	decl	FIELD	TWO	b/Labels.java	524	549
+site	b/Labels.java	884	889	local	PARAMETER	count
+site	b/Labels.java	960	963	decl	FIELD	ONE	b/Labels.java	494	519
+site	b/Labels.java	976	981	local	PARAMETER	count
+site	b/Labels.java	1048	1051	decl	FIELD	TWO	b/Labels.java	524	549
+site	b/Labels.java	1066	1071	local	PARAMETER	count
+site	b/Labels.java	1143	1146	decl	FIELD	TWO	b/Labels.java	524	549
+site	b/Labels.java	1160	1165	local	PARAMETER	count
+site	b/Labels.java	1231	1234	decl	FIELD	ONE	b/Labels.java	494	519
+site	b/Labels.java	1237	1242	decl	FIELD	THREE	b/Labels.java	554	581
+site	b/Labels.java	1255	1260	local	PARAMETER	count
+site	b/Labels.java	1267	1272	local	PARAMETER	count
+site	b/Labels.java	1343	1346	decl	FIELD	ONE	b/Labels.java	494	519
+site	b/Labels.java	1365	1370	local	PARAMETER	count
+site	b/Labels.java	1441	1444	decl	FIELD	ONE	b/Labels.java	494	519
+site	b/Labels.java	1457	1462	local	PARAMETER	other
+site	b/Labels.java	1465	1470	decl	FIELD	count	b/Labels.java	675	689
+site	b/Labels.java	1536	1539	decl	FIELD	TWO	b/Labels.java	524	549
+site	b/Labels.java	1552	1557	local	PARAMETER	count
+site	b/Labels.java	1657	1673	outside	INTERFACE	java.util.function.IntUnaryOperator
+site	b/Labels.java	1715	1720	local	PARAMETER	given
+site	b/Labels.java	1741	1745	decl	FIELD	SURE	b/Labels.java	586	619
+site	b/Labels.java	1748	1751	decl	FIELD	ONE	b/Labels.java	494	519
+site	b/Labels.java	1754	1757	decl	FIELD	TWO	b/Labels.java	524	549
+site	b/Labels.java	1770	1775	local	PARAMETER	count
+site	b/Labels.java	1841	1846	decl	FIELD	THREE	b/Labels.java	554	581
+site	b/Labels.java	1855	1858	decl	FIELD	TWO	b/Labels.java	524	549
+site	b/Labels.java	1871	1876	local	PARAMETER	count
+site	b/Labels.java	1976	1992	outside	INTERFACE	java.util.function.IntUnaryOperator
+site	b/Labels.java	2000	2006	outside	CLASS	java.lang.Object
+site	b/Labels.java	2039	2044	local	PARAMETER	given
+site	b/Labels.java	2065	2071	outside	CLASS	java.lang.String
+site	b/Labels.java	2080	2085	decl	FIELD	ready	b/Labels.java	624	645
+site	b/Labels.java	2098	2103	local	PARAMETER	count
+site	b/Labels.java	2170	2176	outside	CLASS	java.lang.String
+site	b/Labels.java	2184	2189	decl	FIELD	ready	b/Labels.java	624	645
+site	b/Labels.java	2193	2197	decl	FIELD	open	b/Labels.java	650	670
+site	b/Labels.java	2210	2215	local	PARAMETER	count
+site	b/Labels.java	2282	2289	outside	CLASS	java.lang.Integer
+site	b/Labels.java	2298	2305	outside	CLASS	java.lang.Boolean
+site	b/Labels.java	2307	2311	decl	FIELD	open	b/Labels.java	650	670
+site	b/Labels.java	2324	2329	local	PARAMETER	count
+site	b/Labels.java	2396	2403	outside	CLASS	java.lang.Integer
+site	b/Labels.java	2411	2412	local	BINDING_VARIABLE	i
+site	b/Labels.java	2416	2421	decl	FIELD	count	b/Labels.java	675	689
+site	b/Labels.java	2434	2439	local	PARAMETER	count
+site	b/Labels.java	2506	2510	outside	CLASS	java.lang.Long
+site	b/Labels.java	2518	2523	decl	METHOD	holds	b/Labels.java	695	767
+site	b/Labels.java	2533	2538	local	PARAMETER	count
+site	b/Labels.java	2547	2552	decl	FIELD	ready	b/Labels.java	624	645
+site	b/Labels.java	2565	2570	local	PARAMETER	count
+site	b/Labels.java	2637	2641	outside	CLASS	java.lang.Long
+site	b/Labels.java	2649	2654	decl	METHOD	holds	b/Labels.java	695	767
+site	b/Labels.java	2664	2669	local	PARAMETER	count
+site	b/Labels.java	2687	2692	local	PARAMETER	count
+site	b/Labels.java	2774	2779	local	PARAMETER	count
+site	b/Labels.java	2851	2867	outside	INTERFACE	java.util.function.IntUnaryOperator
+site	b/Labels.java	2875	2881	outside	CLASS	java.lang.Object
+site	b/Labels.java	2914	2919	local	PARAMETER	given
+site	b/Labels.java	2940	2946	outside	CLASS	java.lang.String
+site	b/Labels.java	2955	2960	decl	FIELD	ready	b/Labels.java	624	645
+site	b/Labels.java	2973	2978	decl	METHOD	holds	b/Labels.java	695	767
+site	b/Labels.java	2984	2985	local	PARAMETER	n
+site	b/Labels.java	2988	2993	local	PARAMETER	count
+site	b/Labels.java	3066	3072	outside	CLASS	java.lang.String
+site	b/Labels.java	3081	3085	decl	FIELD	open	b/Labels.java	650	670
+site	b/Labels.java	3106	3111	local	PARAMETER	count
+site	b/Labels.java	3120	3123	decl	FIELD	ONE	b/Labels.java	494	519
+site	b/Labels.java	3126	3129	decl	FIELD	TWO	b/Labels.java	524	549
+site	b/Labels.java	3133	3138	local	PARAMETER	count
+site	b/Labels.java	3218	3225	outside	CLASS	java.lang.Integer
+site	b/Labels.java	3233	3238	decl	FIELD	ready	b/Labels.java	624	645
+site	b/Labels.java	3241	3245	decl	FIELD	open	b/Labels.java	650	670
+site	b/Labels.java	3267	3272	local	PARAMETER	count
+site	b/Labels.java	3342	3349	outside	CLASS	java.lang.Integer
+site	b/Labels.java	3358	3363	decl	FIELD	ready	b/Labels.java	624	645
+site	b/Labels.java	3368	3384	outside	INTERFACE	java.util.function.IntUnaryOperator
+site	b/Labels.java	3395	3400	local	PARAMETER	count
+site	b/Labels.java	3467	3471	outside	CLASS	java.lang.Long
+site	b/Labels.java	3480	3485	decl	FIELD	ready	b/Labels.java	624	645
+site	b/Labels.java	3489	3493	decl	FIELD	open	b/Labels.java	650	670
+site	b/Labels.java	3505	3510	local	PARAMETER	count
+site	b/Labels.java	3618	3622	package	java
+site	b/Labels.java	3623	3627	package	java.util
+site	b/Labels.java	3628	3636	package	java.util.function
+site	b/Labels.java	3637	3648	outside	INTERFACE	java.util.function.IntFunction
+site	b/Labels.java	3649	3665	outside	INTERFACE	java.util.function.IntUnaryOperator
+site	b/Labels.java	3671	3677	outside	CLASS	java.lang.Object
+site	b/Labels.java	3710	3715	local	PARAMETER	given
+site	b/Labels.java	3736	3742	outside	CLASS	java.lang.String
+site	b/Labels.java	3751	3756	decl	FIELD	ready	b/Labels.java	624	645
+site	b/Labels.java	3778	3783	local	PARAMETER	count
+site	b/Labels.java	3786	3791	local	PARAMETER	other
+site	b/Labels.java	3853	3859	outside	CLASS	java.lang.String
+site	b/Labels.java	3868	3872	decl	FIELD	open	b/Labels.java	650	670
+site	b/Labels.java	3894	3899	local	PARAMETER	count
+site	b/Labels.java	3902	3907	local	PARAMETER	other
+site	b/Labels.java	4007	4022	outside	INTERFACE	java.util.function.BooleanSupplier
+site	b/Labels.java	4029	4035	outside	CLASS	java.lang.Object
+site	b/Labels.java	4068	4073	decl	FIELD	ready	b/Labels.java	624	645
+site	b/Labels.java	4098	4103	local	PARAMETER	given
+site	b/Labels.java	4124	4130	outside	CLASS	java.lang.String
+site	b/Labels.java	4139	4143	local	LOCAL_VARIABLE	open
+site	b/Labels.java	4153	4158	decl	FIELD	ready	b/Labels.java	624	645
+site	b/Labels.java	4189	4193	local	LOCAL_VARIABLE	open
 file	b/Members.java	30514d42acc218e0
 site	b/Members.java	8	9	package	b
 site	b/Members.java	19	20	package	a

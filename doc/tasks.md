@@ -158,6 +158,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | IDX-72 | A generation's first query looks at each file's names once (`name_tables` stands 7.8 % over its baseline) | IDX-68 | deep | M |  | any |
 | IDX-73 | A field's use beside a variable of its name was in no answer, and the answer said `complete` | IDX-07 | deep | S |  | any that leaves `extract.rs` alone |
 | IDX-74 | `X.Y::new` was in no constructor's references, and the answer said `complete` | IDX-73 | deep | S |  | any that leaves `extract.rs` alone |
+| IDX-75 | The last operand of a `case` label before a lambda was in no answer, and the answer said `complete` | IDX-73 | deep | S |  | any that leaves `extract.rs` alone |
 | IDX-57 | Implementations past the deadline in a file of many types (after M1; IDX-53) | IDX-53 | deep | S |  | any |
 | IDX-48 | Narrower rules for AspectJ files and for constructors beside Groovy (after M1; IDX-34's plan) | IDX-34 | deep | M |  | any |
 | IDX-36 | Compact summaries in memory, one block each (the memory lane, with IDX-23) | IDX-23 | deep | M |  | lane PREC, IDX-13 |
@@ -5760,6 +5761,24 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [x] runs on the bench corpus (small, `just bench`) and reports the metrics it affects: against IDX-73 no operation moves by more than 0.1 %; both commits together, against `main`: `index` 7.604 to 7.647 G and `open` 8.053 to 8.096 G (+0.6 and +0.5 %), the other six within 0.1 %
   - [x] `just precision small` and `just precision lombok`: no figure worse than its pin, no wrong proof, no wrong `complete`; `just bench-complete small` finds no place missed
 - **Impact:** fewer wrong `complete`; `definition` and `hover` at such a place name the constructor; every worktree's sources are read once more (`SUMMARISER_VERSION`), one time for IDX-73 and this together; no protocol change.
+
+#### IDX-75: The last operand of a `case` label before a lambda is in the answer
+- **Depends on:** IDX-73. **Model:** deep. **Size:** S. **Parallel with:** any that leaves `extract.rs` alone.
+- **Cites:** plan §2.1, §5.5; ver §7; ADR 0014; JLS 14.11.1, 15.27; IDX-07, IDX-73. **A wrong `complete=true`.**
+- **Why:** `case A + B -> y -> y;` is the label `A + B` and the lambda `y -> y`. The grammar (tree-sitter-java-orchard 0.5.25) reads the label `A + (B -> y)` and the rule's value `y`, and the tree has no error. So `B` was a lambda's parameter to the index,
+  which leaves those out: no answer had the use, and the references said `complete`. The same where a guard ends so: `when !b`, `when a && b`, `when i == b`, `when (Boolean) b`, `c ? d : B`, and `(b)` for `b`. Found by the review of PREC-06.
+- **Do:** a lambda that a label or its guard ends in, outside parentheses and arguments, is none (what stands there is a constant or a `boolean`). Its parameter is a use like any other. The rule's real lambda has a parameter that the tree has for a value,
+  so the names in its body stay possible uses of a field of that name. A guard's own lambda (`when p.test(x -> y)`) is one as before.
+- **What was looked at and holds:** a label that ends in one name, a literal, a call, a cast to a primitive type or a pattern; a rule whose lambda has a block, several parameters or a written type; the groups after `:`. No other construct of the language has an expression before an arrow.
+- **Not done:** a change of the grammar. Its rule for a label would have to leave lambdas out of the operands; the version in use says nothing about it.
+- **Reuse considered:** the grammar's tree as it is, with one look down the right edge of each label.
+- **Accept:**
+  - [x] each form against javac's bindings, `tests/fixtures/javac/proofs/b/Labels.java`; `scopes::tests::should_find_only_the_lambda_past_the_arrow_when_a_label_is_read`; `extract::tests::should_keep_a_label_s_last_name_when_its_rule_gives_a_lambda`
+  - [x] random programs with composed labels and guards before lambdas (`tests/definitions/local_generator.rs`), in the gate, and in 300 others: 149,441 uses that javac binds, none missing, no wrong proof
+  - [x] every Java file of the corpus (52,258), indexed with the fix and without: **no label is read so, and no site differs**. No use was lost there; the form is legal and rare
+  - [x] six planted faults, each caught: without the fix, for every lambda, for one label in another, without the guard, the cast or the assignment
+  - [x] runs on the bench corpus (small, `just bench`) and reports the metrics it affects: instructions of `index` 7.647 G and of `open` 8.097 G, where IDX-74 has 7.647 and 8.096; since no site of a corpus differs, the figures of `just precision` cannot either
+- **Impact:** fewer wrong `complete`; every worktree's sources are read once more (`SUMMARISER_VERSION`); no protocol change.
 
 #### IDX-72: A generation's first query looks at each file's names once
 - **Depends on:** IDX-68; part B also on PROJ-06's rule, whose code it shares. **Model:** deep. **Size:** M. **Parallel with:** any that leaves the part's file alone.

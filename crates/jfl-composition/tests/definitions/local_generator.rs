@@ -200,6 +200,49 @@ impl Body {
         }
     }
 
+    /// A `switch` whose rules give lambdas, each with a use for the last operand of its label (IDX-75).
+    fn lambdas(&mut self) -> String {
+        self.made = self.made.saturating_add(1);
+        let head = format!("java.util.function.UnaryOperator<T> f{}", self.made);
+        let of = self.value(0);
+        let given = |b: &mut Self| {
+            b.scope(|b| {
+                let n = b.name();
+                let value = b.value(1);
+                match b.rng.below(3) {
+                    0 => format!("({n}) -> {value};"),
+                    1 => format!("(T {n}) -> {value};"),
+                    _ => format!("{n} -> {value};"),
+                }
+            })
+        };
+        if self.rng.chance(40) {
+            let (one, two) = (*self.rng.pick(&CONSTANTS), *self.rng.pick(&CONSTANTS));
+            let (first, second) = (given(self), given(self));
+            return format!(
+                "{head} = switch ({of}.count()) {{ case 10 + {one} -> {first} case 0, -{two} -> {second} default -> null; }};"
+            );
+        }
+        let rules: Vec<String> = (0..2)
+            .map(|_| {
+                self.scope(|b| {
+                    let n = b.name();
+                    let (one, last) = (b.value(0), b.one());
+                    let test = match b.rng.below(3) {
+                        0 => format!("{one} != {last}"),
+                        1 => format!("{one}.is() && this == {last}"),
+                        _ => format!("{last}.is() || {one} == ({last})"),
+                    };
+                    format!("case T {n} when {test} -> {}", given(b))
+                })
+            })
+            .collect();
+        format!(
+            "{head} = switch ((Object) {of}) {{ {} default -> null; }};",
+            rules.join(" ")
+        )
+    }
+
     /// A rule of a `switch`, with a guard, so that another may follow.
     fn pattern(&mut self) -> String {
         self.scope(|b| {
@@ -273,7 +316,7 @@ impl Body {
 
     fn statement(&mut self, depth: u64) -> String {
         let less = depth.saturating_sub(1);
-        match self.rng.below(if depth == 0 { 6 } else { 17 }) {
+        match self.rng.below(if depth == 0 { 6 } else { 19 }) {
             0 => format!("{}.of({});", self.t(), self.value(depth)),
             1 | 2 => {
                 format!("{}T {};", self.mark(), self.declared(depth))
@@ -352,6 +395,7 @@ impl Body {
                 let (then, other) = (b.block(less), b.block(less));
                 format!("if ({of} instanceof T {n}) {then} else {other}")
             }),
+            15 | 16 => self.lambdas(),
             _ => {
                 self.made = self.made.saturating_add(1);
                 let name = format!("L{}", self.made);

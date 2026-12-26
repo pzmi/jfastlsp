@@ -4,6 +4,7 @@
 
 use core::ops::ControlFlow;
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 
 use jfl_application::syntax_indexer::{
     GrammarId, Indexed, MAX_DIAGNOSTICS, SyntaxDiagnostic, SyntaxIndexError, SyntaxProblem,
@@ -17,6 +18,7 @@ use jfl_domain::{
 use tree_sitter::{Node, ParseOptions, ParseState, Parser, Tree, TreeCursor};
 
 use crate::grammar::Grammar;
+use crate::scopes::past_its_arrow;
 use crate::source::{Translated, clamp_crlf, holds_escape, java_name};
 
 /// The work one file may cost, parse and extraction together (plan §11): `work_budget(len)`
@@ -51,7 +53,7 @@ impl Budget {
     }
 
     /// Charges a scan of `node`'s children: what every child or field lookup of a node costs.
-    fn scan(&self, node: Node<'_>) {
+    pub(crate) fn scan(&self, node: Node<'_>) {
         self.charge(
             usize::try_from(node.child_count())
                 .unwrap_or(usize::MAX)
@@ -167,6 +169,9 @@ struct Captured<'t> {
     templates: Vec<(usize, usize)>,
     scopes: Vec<Scope>,
     locals: Vec<LocalDef>,
+    /// The lambdas that are none, by their nodes: what a `case` label was read to end in, past its own arrow. A label is
+    /// met before what it holds.
+    past_an_arrow: BTreeSet<usize>,
     /// The intersections of several types, each with where it is and its types.
     intersections: Vec<(Node<'t>, Vec<Node<'t>>)>,
 }
@@ -533,6 +538,10 @@ fn capture_node<'t>(
         if at == c.scope_callable
             && let Some(params) = node.child_by_field_id(f.parameters)
         {
+            // What a label's lambda has for a parameter is the label's last operand, a use like any (IDX-75).
+            if out.past_an_arrow.contains(&node.id()) {
+                return;
+            }
             // From the body on: a lambda's only parameter begins where the lambda does.
             let body = node.child_by_field_id(f.body);
             parameter_names(grammar, params, walker, budget, |_, name| {
@@ -582,6 +591,8 @@ fn capture_node<'t>(
             });
         }
         if at == c.ref_case_label {
+            let past = past_its_arrow(node, budget);
+            out.past_an_arrow.extend(past.map(|lambda| lambda.id()));
             let labels: Vec<Node<'t>> = node
                 .named_children(walker)
                 .filter(|n| n.kind_id() == k.identifier)
@@ -2344,6 +2355,52 @@ mod tests {
             let kept = kept(&text, "X");
             // then
             assert_eq!(kept, want, "{text}");
+        }
+    }
+
+    #[test]
+    fn should_keep_a_label_s_last_name_when_its_rule_gives_a_lambda() {
+        for (case, body) in [
+            (
+                "an operand",
+                "case A + «x» -> y -> y; case -«x» -> (y) -> y; case A, 1 + «x» -> y -> y;",
+            ),
+            ("in parentheses", "case A + («x») -> y -> y;"),
+            ("the last of three", "case c ? A : «x» -> y -> y;"),
+            (
+                "a guard's",
+                "case T t when !«x» -> y -> y; case T t when A && «x» -> y -> y;",
+            ),
+            ("a cast", "case T t when (Boolean) «x» -> y -> y;"),
+            ("the lambda's own", "case A + «x» -> «x» -> «x»;"),
+            ("a lambda that gives one", "case A + «x» -> y -> z -> «x»;"),
+            (
+                "a use in the rule's own",
+                "case T t when !«x» -> «x» ? y -> 1 : z -> 2; case A + «x» -> c ? y -> f(«x») : z -> «x»;",
+            ),
+            (
+                "a rule after it",
+                "case A + «x» -> y -> y; case B -> x -> x;",
+            ),
+            (
+                "a guard's own lambda",
+                "case T t when p.test(x -> x) -> x -> x;",
+            ),
+            (
+                "one inside a label",
+                "case T t when switch (q) { case A + «x» -> y -> y; default -> x -> x; } && «x» -> y -> y;",
+            ),
+        ] {
+            // given: `x` a field, and then a variable
+            let (text, want) = marked(&format!(
+                "class C {{ int x; Object m() {{ return switch (e) {{ {body} }}; }} }}"
+            ));
+            let bound = text.replace("m()", "m(int x)");
+            // when
+            let [of_a_field, of_a_variable] = [&text, &bound].map(|text| kept(text, "x"));
+            // then
+            assert_eq!(of_a_field, want, "{case}: {text}");
+            assert_eq!(of_a_variable, Vec::<usize>::new(), "{case}: {bound}");
         }
     }
 

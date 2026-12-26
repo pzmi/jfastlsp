@@ -293,6 +293,34 @@ const MEMBERS: [&str; 9] = [
 /// The type bodies a member may be declared in.
 const MEMBER_HOLDERS: [&str; 3] = ["class_body", "enum_body_declarations", "interface_body"];
 
+/// The nodes of a `case` label and its guard whose last part an operand may be, down to a lambda in its place.
+const RIGHT_OPEN: [&str; 7] = [
+    "assignment_expression",
+    "binary_expression",
+    "cast_expression",
+    "guard",
+    "switch_label",
+    "ternary_expression",
+    "unary_expression",
+];
+
+/// The lambda that `label`, a `switch_label`, was read to end in, where the grammar went past the rule's own arrow:
+/// `case A + B -> y -> y` is the label `A + B` and the lambda `y -> y` (JLS 14.11.1: what is before the arrow is a
+/// constant or a boolean, never a lambda), and the tree has the label `A + (B -> y)` and the body `y`, without an
+/// error. So does `when !b`, `when a && b`, `when (Boolean) b` and `c ? d : B`. The lambda's parameter is then an
+/// expression; what its body and the rule's hold is the rule's own lambda, whose parameter the tree has for a value.
+/// A lambda in parentheses or among a call's arguments is one.
+///
+/// Pinned by: `tests::should_find_only_the_lambda_past_the_arrow_when_a_label_is_read`.
+pub(crate) fn past_its_arrow<'t>(label: Node<'t>, budget: &Budget) -> Option<Node<'t>> {
+    let mut node = label;
+    while RIGHT_OPEN.contains(&node.kind()) {
+        budget.scan(node);
+        node = node.child(node.child_count().checked_sub(1)?)?;
+    }
+    (node.kind() == "lambda_expression").then_some(node)
+}
+
 /// The deepest site the walk reads: a site further from the compilation unit gives no facts.
 /// Real code stays far below it; generated left-deep concatenations go past it (the slice-2
 /// review's H3), and so are left unproved rather than walked.
@@ -819,6 +847,60 @@ mod tests {
     }
 
     #[test]
+    fn should_find_only_the_lambda_past_the_arrow_when_a_label_is_read() {
+        for (rule, past) in [
+            ("case A + B -> y -> y;", Some("B -> y")),
+            ("case A, B + C -> y -> y;", Some("C -> y")),
+            ("case A + (B) -> (y) -> y;", Some("(B) -> (y)")),
+            ("case -B -> y -> y;", Some("B -> y")),
+            ("case c ? d : B -> y -> y;", Some("B -> y")),
+            ("case A + B -> y -> z -> y;", Some("B -> y -> z")),
+            ("case T t when !!b -> y -> y;", Some("b -> y")),
+            ("case T t when a && b -> (F) y -> y;", Some("b -> (F) y")),
+            ("case T t when (Boolean) b -> y -> y;", Some("b -> y")),
+            ("case T t when z = b -> y -> y;", Some("b -> y")),
+            ("case A + B -> z = y -> y;", Some("B -> z = y")),
+            (
+                "case A + B -> c ? y -> y : z -> z;",
+                Some("B -> c ? y -> y : z"),
+            ),
+            (
+                "case T t when p.test(x -> y) && b /* c */ -> y -> y;",
+                Some("b /* c */ -> y"),
+            ),
+            ("case T t when p.test(x -> y) -> y -> y;", None),
+            ("case T t when a && p.test(x -> y) -> y;", None),
+            ("case A -> y -> y;", None),
+            ("case A, (B) -> y -> y;", None),
+            ("case A + 1 -> y -> y;", None),
+            ("case A + B -> y;", None),
+            ("case A + B -> f(y -> y);", None),
+            ("case A + B -> { f(y -> y); }", None),
+            ("default -> y -> y;", None),
+        ] {
+            // given
+            let text = format!("class C {{ {{ switch (e) {{ {rule} }} }} }}");
+            let grammar = Grammar::new(&GrammarSpec::orchard()).unwrap();
+            let parsed = parse_for_facts(&grammar, &mut Worker::new(), &text);
+            let tree = parsed.tree.unwrap();
+            let mut label = tree.root_node();
+            assert!(!label.has_error(), "{rule}");
+            while label.kind() != "switch_label" {
+                let at = text.find(rule).unwrap();
+                label = label.first_child_for_byte(at).unwrap();
+            }
+            // when
+            let found = past_its_arrow(label, &Budget::new(text.len()));
+            // then
+            assert_eq!(
+                found.map(|l| text.get(l.byte_range()).unwrap()),
+                past,
+                "{rule}"
+            );
+        }
+    }
+
+    #[test]
     fn should_name_only_grammar_kinds_when_places_are_listed() {
         // given
         let grammar = grammar_kinds();
@@ -829,6 +911,7 @@ mod tests {
             .map(|(k, _)| *k)
             .chain(MEMBERS)
             .chain(MEMBER_HOLDERS)
+            .chain(RIGHT_OPEN)
             .collect();
         // then
         let unknown: Vec<_> = places
