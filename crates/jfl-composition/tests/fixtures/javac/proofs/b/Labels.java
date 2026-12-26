@@ -75,6 +75,16 @@ class Labels {
         };
     }
 
+    IntUnaryOperator besideOne(Object given) {
+        return switch (given) {
+            case String s when !ready -> other -> other + count + 30; // refuses: count (a rule read past its arrow)
+            case String s when holds(n -> n > 4) -> other -> other + count + 31; // proves: count
+            case Integer i when ready -> other -> other + count + 32; // proves: count
+            case Integer i when open == ready -> given == null ? null : other -> other + count + 33; // refuses: count (a rule read past its arrow)
+            default -> other -> other + count + 34; // proves: count
+        };
+    }
+
     BooleanSupplier local(Object given) {
         boolean open = ready;
         return switch (given) {

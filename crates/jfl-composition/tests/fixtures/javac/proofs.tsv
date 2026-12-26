@@ -628,7 +628,7 @@ site	b/Imports.java	384	388	decl	CLASS	Side	a/Coin.java	707	884
 site	b/Imports.java	399	403	outside	INTERFACE	java.util.List
 site	b/Imports.java	404	408	decl	CLASS	Coin	a/Coin.java	45	886
 site	b/Imports.java	435	439	decl	METHOD	flip	a/Coin.java	219	284
-file	b/Labels.java	536a1928c791dce7
+file	b/Labels.java	ac1d7d2f81b550e1
 site	b/Labels.java	8	9	package	b
 site	b/Labels.java	19	23	package	java
 site	b/Labels.java	24	28	package	java.util
@@ -748,14 +748,38 @@ site	b/Labels.java	3853	3859	outside	CLASS	java.lang.String
 site	b/Labels.java	3868	3872	decl	FIELD	open	b/Labels.java	650	670
 site	b/Labels.java	3894	3899	local	PARAMETER	count
 site	b/Labels.java	3902	3907	local	PARAMETER	other
-site	b/Labels.java	4007	4022	outside	INTERFACE	java.util.function.BooleanSupplier
-site	b/Labels.java	4029	4035	outside	CLASS	java.lang.Object
-site	b/Labels.java	4068	4073	decl	FIELD	ready	b/Labels.java	624	645
-site	b/Labels.java	4098	4103	local	PARAMETER	given
-site	b/Labels.java	4124	4130	outside	CLASS	java.lang.String
-site	b/Labels.java	4139	4143	local	LOCAL_VARIABLE	open
-site	b/Labels.java	4153	4158	decl	FIELD	ready	b/Labels.java	624	645
-site	b/Labels.java	4189	4193	local	LOCAL_VARIABLE	open
+site	b/Labels.java	4007	4023	outside	INTERFACE	java.util.function.IntUnaryOperator
+site	b/Labels.java	4034	4040	outside	CLASS	java.lang.Object
+site	b/Labels.java	4073	4078	local	PARAMETER	given
+site	b/Labels.java	4099	4105	outside	CLASS	java.lang.String
+site	b/Labels.java	4114	4119	decl	FIELD	ready	b/Labels.java	624	645
+site	b/Labels.java	4132	4137	local	PARAMETER	other
+site	b/Labels.java	4140	4145	decl	FIELD	count	b/Labels.java	675	689
+site	b/Labels.java	4216	4222	outside	CLASS	java.lang.String
+site	b/Labels.java	4230	4235	decl	METHOD	holds	b/Labels.java	695	767
+site	b/Labels.java	4241	4242	local	PARAMETER	n
+site	b/Labels.java	4260	4265	local	PARAMETER	other
+site	b/Labels.java	4268	4273	decl	FIELD	count	b/Labels.java	675	689
+site	b/Labels.java	4314	4321	outside	CLASS	java.lang.Integer
+site	b/Labels.java	4329	4334	decl	FIELD	ready	b/Labels.java	624	645
+site	b/Labels.java	4347	4352	local	PARAMETER	other
+site	b/Labels.java	4355	4360	decl	FIELD	count	b/Labels.java	675	689
+site	b/Labels.java	4401	4408	outside	CLASS	java.lang.Integer
+site	b/Labels.java	4416	4420	decl	FIELD	open	b/Labels.java	650	670
+site	b/Labels.java	4424	4429	decl	FIELD	ready	b/Labels.java	624	645
+site	b/Labels.java	4433	4438	local	PARAMETER	given
+site	b/Labels.java	4465	4470	local	PARAMETER	other
+site	b/Labels.java	4473	4478	decl	FIELD	count	b/Labels.java	675	689
+site	b/Labels.java	4564	4569	local	PARAMETER	other
+site	b/Labels.java	4572	4577	decl	FIELD	count	b/Labels.java	675	689
+site	b/Labels.java	4623	4638	outside	INTERFACE	java.util.function.BooleanSupplier
+site	b/Labels.java	4645	4651	outside	CLASS	java.lang.Object
+site	b/Labels.java	4684	4689	decl	FIELD	ready	b/Labels.java	624	645
+site	b/Labels.java	4714	4719	local	PARAMETER	given
+site	b/Labels.java	4740	4746	outside	CLASS	java.lang.String
+site	b/Labels.java	4755	4759	local	LOCAL_VARIABLE	open
+site	b/Labels.java	4769	4774	decl	FIELD	ready	b/Labels.java	624	645
+site	b/Labels.java	4805	4809	local	LOCAL_VARIABLE	open
 file	b/Lambdas.java	d1cf1af559cb1586
 site	b/Lambdas.java	8	9	package	b
 site	b/Lambdas.java	19	20	package	a
@@ -1728,6 +1752,60 @@ site	b/Statics.java	2091	2095	decl	METHOD	flip	a/Coin.java	219	284
 site	b/Statics.java	2200	2205	decl	FIELD	SIDES	a/Coin.java	100	134
 site	b/Statics.java	2380	2386	decl	CLASS	Hiding	b/Statics.java	2281	2346
 site	b/Statics.java	2426	2431	decl	FIELD	SIDES	a/Coin.java	100	134
+file	b/Switches.java	89ea50ef4b929c45
+site	b/Switches.java	8	9	package	b
+site	b/Switches.java	19	20	package	a
+site	b/Switches.java	21	26	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/Switches.java	35	36	package	a
+site	b/Switches.java	37	41	decl	ENUM	Suit	a/Suit.java	12	134
+site	b/Switches.java	121	127	decl	CLASS	Places	b/Places.java	84	362
+site	b/Switches.java	167	171	decl	FIELD	size	b/Places.java	216	229
+site	b/Switches.java	208	213	decl	FIELD	LIMIT	b/Places.java	183	211
+site	b/Switches.java	266	270	decl	FIELD	size	b/Places.java	216	229
+site	b/Switches.java	342	347	decl	METHOD	spend	b/Places.java	235	292
+site	b/Switches.java	393	398	local	LOCAL_VARIABLE	local
+site	b/Switches.java	437	442	local	LOCAL_VARIABLE	local
+site	b/Switches.java	445	450	decl	FIELD	LIMIT	b/Places.java	183	211
+site	b/Switches.java	497	502	local	LOCAL_VARIABLE	local
+site	b/Switches.java	535	539	decl	ENUM	Suit	a/Suit.java	12	134
+site	b/Switches.java	571	575	local	PARAMETER	suit
+site	b/Switches.java	596	602	decl	ENUM_CONSTANT	HEARTS	a/Suit.java	46	52
+site	b/Switches.java	606	611	decl	FIELD	LIMIT	b/Places.java	183	211
+site	b/Switches.java	647	652	decl	ENUM_CONSTANT	CLUBS	a/Suit.java	35	40
+site	b/Switches.java	740	745	decl	CLASS	Metal	a/Metal.java	12	367
+site	b/Switches.java	746	750	decl	METHOD	cast	a/Metal.java	205	270
+site	b/Switches.java	795	799	decl	FIELD	size	b/Places.java	216	229
+site	b/Switches.java	864	885	outside	CONSTRUCTOR	java.lang.IllegalStateException#<init>
+site	b/Switches.java	891	896	decl	METHOD	saved	b/Places.java	298	360
+site	b/Switches.java	993	998	local	PARAMETER	given
+site	b/Switches.java	1075	1079	local	LOCAL_VARIABLE	size
+site	b/Switches.java	1118	1122	local	LOCAL_VARIABLE	size
+site	b/Switches.java	1151	1155	local	LOCAL_VARIABLE	size
+site	b/Switches.java	1241	1247	outside	CLASS	java.lang.Object
+site	b/Switches.java	1280	1285	local	PARAMETER	given
+site	b/Switches.java	1306	1311	decl	CLASS	Purse	b/Places.java	103	177
+site	b/Switches.java	1320	1324	local	BINDING_VARIABLE	size
+site	b/Switches.java	1325	1330	decl	FIELD	SIDES	b/Places.java	132	146
+site	b/Switches.java	1394	1401	outside	CLASS	java.lang.Integer
+site	b/Switches.java	1409	1410	local	BINDING_VARIABLE	n
+site	b/Switches.java	1413	1418	decl	FIELD	LIMIT	b/Places.java	183	211
+site	b/Switches.java	1482	1486	outside	FIELD	b.Switches#this
+site	b/Switches.java	1487	1491	decl	FIELD	size	b/Places.java	216	229
+site	b/Switches.java	1557	1563	outside	CLASS	java.lang.Object
+site	b/Switches.java	1596	1601	local	PARAMETER	given
+site	b/Switches.java	1622	1627	decl	CLASS	Purse	b/Places.java	103	177
+site	b/Switches.java	1662	1666	decl	FIELD	size	b/Places.java	216	229
+site	b/Switches.java	1766	1772	outside	CLASS	java.lang.Object
+site	b/Switches.java	1805	1810	local	PARAMETER	given
+site	b/Switches.java	1831	1835	decl	RECORD	Pair	b/Switches.java	1985	2020
+site	b/Switches.java	1860	1864	local	BINDING_VARIABLE	size
+site	b/Switches.java	1934	1939	decl	FIELD	LIMIT	b/Places.java	183	211
+site	b/Switches.java	2171	2175	decl	ENUM	Suit	a/Suit.java	12	134
+site	b/Switches.java	2217	2221	decl	ENUM	Suit	a/Suit.java	12	134
+site	b/Switches.java	2257	2261	local	PARAMETER	suit
+site	b/Switches.java	2286	2292	decl	ENUM_CONSTANT	HEARTS	a/Suit.java	46	52
+site	b/Switches.java	2382	2388	decl	FIELD	HEARTS	b/Switches.java	2158	2190
+site	b/Switches.java	2389	2396	outside	METHOD	java.lang.Enum#ordinal
 file	b/ThisNames.java	27387da981d02468
 site	b/ThisNames.java	8	9	package	b
 site	b/ThisNames.java	19	23	package	java

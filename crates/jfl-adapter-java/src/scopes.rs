@@ -177,11 +177,11 @@ pub(crate) const KINDS: [(&str, Role); 146] = [
     ("super", Role::Deny),
     ("super_interfaces", Role::Code),
     ("superclass", Role::Code),
-    ("switch_block", Role::Deny),
-    ("switch_block_statement_group", Role::Deny),
-    ("switch_expression", Role::Deny),
+    ("switch_block", Role::Code),
+    ("switch_block_statement_group", Role::Code),
+    ("switch_expression", Role::Code),
     ("switch_label", Role::Deny),
-    ("switch_rule", Role::Deny),
+    ("switch_rule", Role::Code),
     ("synchronized_statement", Role::Code),
     ("template_expression", Role::Deny),
     ("ternary_expression", Role::Code),
@@ -210,7 +210,7 @@ pub(crate) const KINDS: [(&str, Role); 146] = [
     ("void_type", Role::Deny),
     ("while_statement", Role::Code),
     ("wildcard", Role::Code),
-    ("yield_statement", Role::Deny),
+    ("yield_statement", Role::Code),
 ];
 
 /// The role of `kind` and the table's spelling of it; a kind the table does not list is denied.
@@ -227,7 +227,7 @@ pub(crate) fn role(kind: &str) -> (Role, &'static str) {
 
 /// Where a bare identifier is a name in an expression ([`SiteForm::Name`]): its parent's kind and
 /// the field it fills there (`""`: no field).
-pub(crate) const NAME_PLACES: [(&str, &str); 25] = [
+pub(crate) const NAME_PLACES: [(&str, &str); 27] = [
     ("argument_list", ""),
     ("array_access", "array"),
     ("array_access", "index"),
@@ -240,6 +240,7 @@ pub(crate) const NAME_PLACES: [(&str, &str); 25] = [
     ("cast_expression", "value"),
     ("dimensions_expr", ""),
     ("enhanced_for_statement", "value"),
+    ("expression_statement", ""),
     ("for_statement", "condition"),
     ("for_statement", "update"),
     ("instanceof_expression", "left"),
@@ -253,6 +254,7 @@ pub(crate) const NAME_PLACES: [(&str, &str); 25] = [
     ("unary_expression", "operand"),
     ("update_expression", ""),
     ("variable_declarator", "value"),
+    ("yield_statement", ""),
 ];
 
 /// Where a simple type name is a type ([`SiteForm::Type`]): its parent's kind and the field it
@@ -662,6 +664,10 @@ fn around(path: &[Step<'_>], from: usize, budget: &Budget) -> Vec<Around> {
         let above = kind_at(i.checked_sub(1));
         let (role, kind) = role(node.kind());
         let frame = match role {
+            // Its value is the rule's own lambda without the arrow, and the parameter of that is no binder here.
+            Role::Code if kind == "switch_rule" && has_past_an_arrow(node, budget) => {
+                return deny(out, "switch_rule read past its arrow");
+            }
             Role::Code => Around::Code,
             Role::Callable => {
                 let Some(name) = name_range(node) else {
@@ -825,6 +831,14 @@ fn bound_within(root: Node<'_>, src: &[u8], budget: &Budget) -> BTreeSet<Box<str
             kinds.pop();
         }
     }
+}
+
+/// Whether the label of `rule`, a `switch_rule`, was read past its arrow ([`past_its_arrow`]).
+///
+/// Pinned by: `tests::should_deny_a_whole_rule_when_its_label_was_read_past_its_arrow`.
+fn has_past_an_arrow(rule: Node<'_>, budget: &Budget) -> bool {
+    let label = rule.child(0);
+    label.is_some_and(|label| past_its_arrow(label, budget).is_some())
 }
 
 #[cfg(test)]
@@ -1087,13 +1101,13 @@ mod tests {
 
     #[test]
     fn should_deny_the_site_when_a_construct_around_it_is_not_handled() {
-        // given: an anonymous class, one in a lambda, a local class, an enum constant body, a switch,
+        // given: an anonymous class, one in a lambda, a local class, an enum constant body, a label,
         // an annotation's argument, a field initializer, an instance initializer, a static one
         let text = "class A { int x; enum E { K { int g() { return x; } } } \
                     @T(v = x) int y = x; { int z = x; } static { int w = x; } \
                     void f() { new Object() { int g() { return x; } }; \
                     Runnable r = () -> new Object() { int q() { return x; } }; class L { int g() { return x; } } \
-                    switch (x) { case 1 -> x++; } } }";
+                    switch (1) { case x -> { } } } }";
         // when
         let denied: Vec<Option<&'static str>> = (1..=9)
             .map(|nth| {
@@ -1115,7 +1129,7 @@ mod tests {
                 Some("anonymous or enum constant body"),
                 Some("anonymous or enum constant body"),
                 Some("local type"),
-                Some("switch_expression"),
+                Some("switch_label"),
             ]
         );
     }
@@ -1144,6 +1158,35 @@ mod tests {
         // variable; `eps` is declared only in another method
         assert_eq!(shadowed, [true, false, false, true, false]);
         assert!(by_pattern);
+    }
+
+    #[test]
+    fn should_deny_a_whole_rule_when_its_label_was_read_past_its_arrow() {
+        for (rule, denied) in [
+            ("case A + B -> y -> y;", true),
+            ("case T t when a && (b) -> (y) -> f(y);", true),
+            ("case T t when a = b -> y -> y;", true),
+            ("case A, B + C -> (F) y -> y;", true),
+            ("case T t when !b -> c ? z -> 1 : y -> y;", true),
+            ("case T t when !b -> z -> f(() -> y);", true),
+            ("case T t when p.test(x -> x) -> z -> y;", false),
+            ("case A -> z -> y;", false),
+            ("case A + B -> y;", false),
+        ] {
+            // given: `y`, a field, the last time in the rule, and in the rule after it
+            let text = format!(
+                "class C {{ int y; Object m() {{ return switch (e) {{ {rule} default -> y; }}; }} }}"
+            );
+            let last = text.matches('y').count().saturating_sub(1);
+            // when
+            let [inside, after] = [last.saturating_sub(1), last].map(|nth| {
+                let site = facts(&text, "y", nth).unwrap();
+                matches!(site.around.last(), Some(Around::Denied(_)))
+            });
+            // then
+            assert_eq!(inside, denied, "{rule}");
+            assert!(!after, "{rule}");
+        }
     }
 
     #[test]
