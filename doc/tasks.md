@@ -3818,7 +3818,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
     no renumbering, no removal, a merge out of order, a changed file kept by path alone, the
     per-file parent table not made again, the syntax-error count not adjusted.
   - **A cache of parsed trees** (`jfl-adapter-java`'s `trees`): the indexer keeps the last
-    `TREE_CACHE_FILES` (16) trees of at most `TREE_CACHE_BYTES` (1 MiB) of text, least recently
+    `TREE_CACHE_FILES` (16; 64 since PREC-11) trees of at most `TREE_CACHE_BYTES` (1 MiB) of text, least recently
     asked let go first, keyed by the text itself (the port hands the indexer a text, not a key; a
     changed file is another text). A kept tree gives a fresh parse's facts, the work budget
     included: the parse's units are charged again before each walk. Definition, hover and
@@ -5956,7 +5956,8 @@ one string table for all summaries.
 - **Depends on:** IDX-37. **Model:** deep. **Size:** L (S if the measurement is within budget). **Parallel with:** lane PREC, IDX-13, IDX-14.
 - **Cites:** plan §1.7, §4, §5.5; ADR 0007, ADR 0014, ADR 0031; IDX-29's card.
 - **Measure first:** `just bench jfl-worktrees large`, part by part as IDX-29 did. Within 250 MB: record it, close
-  the waiver in plan §1.7 and stop.
+  the waiver in plan §1.7 and stop. `rss_base` does not fill the cache of parsed trees, which holds up to about 14 MiB
+  (1 MiB of text) and since PREC-11 does so after some 64 files, not only after large ones: add it.
 - **Only if still over:** plan §5.5's large tier in the view service: reference sites stay in the store,
   declarations and postings in memory, and a query reads the summaries its name's postings list.
   `complete=true` must survive an entry that is evicted or unreadable: index it again, or say so.

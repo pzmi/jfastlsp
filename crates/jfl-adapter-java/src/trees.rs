@@ -27,8 +27,9 @@ use jfl_application::FileText;
 
 use crate::scopes::Parsed;
 
-/// The most trees kept.
-pub const TREE_CACHE_FILES: usize = 16;
+/// The most trees kept. One cache serves every worktree and agent of the daemon, and files asked in turn that are one
+/// more than it holds are all parsed again each time; for files of ordinary size [`TREE_CACHE_BYTES`] is the bound.
+pub const TREE_CACHE_FILES: usize = 64;
 
 /// The most bytes of text the kept trees may have been parsed from.
 pub const TREE_CACHE_BYTES: usize = 1024 * 1024;
@@ -236,6 +237,26 @@ mod tests {
         assert!(held_after_four.1 <= 64);
         assert_eq!(parses.get(), 7);
         assert_eq!(trees.held().0, 3);
+    }
+
+    #[test]
+    fn should_let_the_oldest_go_when_the_texts_are_over_the_byte_bound_before_the_count() {
+        // given: room for many trees, and for the text of two
+        let grammar = Grammar::new(&GrammarSpec::orchard()).unwrap();
+        let texts: Vec<Arc<FileText>> = (0..4)
+            .map(|i| text(&format!("class S{i} {{}}\n")))
+            .collect();
+        let of_two = texts.iter().take(2).map(|t| t.text.len()).sum();
+        let trees = Trees::new(TREE_CACHE_FILES, of_two);
+        // when: four are asked
+        for t in &texts {
+            let _ =
+                trees.get_or_parse(t, || parse_for_facts(&grammar, &mut Worker::new(), &t.text));
+        }
+        // then: the last two are kept
+        assert_eq!(trees.held(), (2, of_two));
+        let kept = texts.iter().map(|t| trees.get(t).is_some());
+        assert_eq!(kept.collect::<Vec<_>>(), [false, false, true, true]);
     }
 
     #[test]
