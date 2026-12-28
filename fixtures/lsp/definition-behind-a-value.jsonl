@@ -1,4 +1,4 @@
-{"comment": "A member behind a value (PREC-05). Behind a field, alone or after `this`, whose type is written: the one declaration, proved. Behind a call, whose type no name says, nothing: `[]`. `new`, a cast and a `var` made by `new` are not proved yet, and answer `[]` too."}
+{"comment": "A member behind a value (PREC-05) whose type is written: a field, alone or after `this`, `new`, a cast, and a `var` made by `new`. The one declaration, proved. Behind a call, whose type no name says, nothing: `[]`."}
 {"send": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": {}}}}
 {"send": {"jsonrpc": "2.0", "method": "initialized", "params": {}}}
 {"send": {"jsonrpc": "2.0", "id": 2, "method": "textDocument/definition", "params": {"textDocument": {"uri": "file://{{root}}/src/demo/held/Held.java"}, "position": {"line": 10, "character": 15}}}}
@@ -12,9 +12,9 @@
 {"expect": {"jsonrpc": "2.0", "id": 1, "result": {"capabilities": {"positionEncoding": "utf-16", "textDocumentSync": {"openClose": true, "change": 2}, "definitionProvider": true, "referencesProvider": true, "hoverProvider": true, "documentSymbolProvider": true, "implementationProvider": true}, "serverInfo": {"name": "jfl", "version": "<any>"}}}}
 {"expect": {"jsonrpc": "2.0", "id": 2, "result": [{"uri": "file://{{root}}/src/demo/held/Held.java", "range": {"start": {"line": 4, "character": 13}, "end": {"line": 4, "character": 17}}}]}}
 {"expect": {"jsonrpc": "2.0", "id": 3, "result": [{"uri": "file://{{root}}/src/demo/held/Held.java", "range": {"start": {"line": 4, "character": 13}, "end": {"line": 4, "character": 17}}}]}}
-{"expect": {"jsonrpc": "2.0", "id": 4, "result": []}}
-{"expect": {"jsonrpc": "2.0", "id": 5, "result": []}}
-{"expect": {"jsonrpc": "2.0", "id": 6, "result": []}}
+{"expect": {"jsonrpc": "2.0", "id": 4, "result": [{"uri": "file://{{root}}/src/demo/held/Held.java", "range": {"start": {"line": 4, "character": 13}, "end": {"line": 4, "character": 17}}}]}}
+{"expect": {"jsonrpc": "2.0", "id": 5, "result": [{"uri": "file://{{root}}/src/demo/held/Held.java", "range": {"start": {"line": 4, "character": 13}, "end": {"line": 4, "character": 17}}}]}}
+{"expect": {"jsonrpc": "2.0", "id": 6, "result": [{"uri": "file://{{root}}/src/demo/held/Held.java", "range": {"start": {"line": 4, "character": 13}, "end": {"line": 4, "character": 17}}}]}}
 {"expect": {"jsonrpc": "2.0", "id": 7, "result": []}}
 {"expect": {"jsonrpc": "2.0", "id": 8, "result": null}}
 {"exit": 0}

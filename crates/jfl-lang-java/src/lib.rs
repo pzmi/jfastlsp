@@ -90,6 +90,13 @@ enum Question<'a> {
         member: Member,
         arity: Option<u8>,
     },
+    /// [`Resolver::may_have`] of the type that a value's own text says it has.
+    BehindMade {
+        written: &'a str,
+        name: &'a str,
+        member: Member,
+        arity: Option<u8>,
+    },
     /// [`Resolver::may_have`] of a type that the file writes before the variable `value`.
     Behind {
         value: &'a str,
@@ -105,7 +112,7 @@ const TEXT_A_STEP: usize = 16 * 1024;
 /// Whether each of `sites` has a shape the syntax-tree resolver's allowlist can prove, and the tables something it
 /// may be proved to be: a bare name or call, or one behind `this`, of a member that a type of the file has or an
 /// import names; one before a dot that may be a type's instead; a type, an annotation or an instance creation of a name that may be a type's; a qualified name or call
-/// whose receiver is such a name, or a field or another variable of a type that has the member, which is `target` where one is asked for; a type that an import names. A filter before the parse, never evidence: when the
+/// whose receiver is such a name, or a field or another variable of a type that has the member, or `new T(…)` or `((T) o)` of one, which is `target` where one is asked for; a type that an import names. A filter before the parse, never evidence: when the
 /// text scanner misreads a receiver (a comment between `this` and the dot) the site is only left unproved.
 ///
 /// Each question is asked of the tables once, and each site is one lookup more, so a file costs one budget at most and
@@ -149,6 +156,12 @@ fn provable(
                     let (value, member) = ((value, this), (name, member, arity));
                     resolver.may_have_behind_field(file, within, value, member, target)
                 }
+                Question::BehindMade {
+                    written,
+                    name,
+                    member,
+                    arity,
+                } => resolver.may_have(written, name, member, arity, target),
                 Question::Behind {
                     value,
                     name,
@@ -294,6 +307,15 @@ fn question<'a>(
                         within: within(),
                         value: text.get(start..end).ok_or(false)?,
                         this: true,
+                        name,
+                        member: kind_of(site),
+                        arity: arity_of(site),
+                    })
+                }
+                scan::Before::Other => {
+                    let written = scan::type_of_value(text, start).ok_or(false)?;
+                    Ok(Question::BehindMade {
+                        written,
                         name,
                         member: kind_of(site),
                         arity: arity_of(site),

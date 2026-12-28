@@ -1144,6 +1144,10 @@ pinned by itself (`imports_proved`), since most other proofs rest on an import's
 | used declarations' uses proved; in the list sent | 57.7 %; 85.6 % | 64.6 %; 84.9 % |
 | common methods' uses proved; in the list sent | 30.4 %; 51.0 % | 25.7 %; 53.0 % |
 | wrong proofs; `complete` lists without a use | 0; 0 | 0; 0 |
+| PREC-05, a member behind `new`, a cast and a `var` made by `new`: definitions proved; `complete` | 60.1 %; 39.8 % | 71.2 %; 0 |
+| used declarations' uses proved; in the list sent | 57.9 %; 85.7 % | 64.8 %; 85.0 % |
+| common methods' uses proved; in the list sent | 30.7 %; 51.3 % | 26.1 %; 53.1 % |
+| wrong proofs; `complete` lists without a use | 0; 0 | 0; 0 |
 
 On lombok PREC-11 as a whole: definitions proved 45.8 to 53.6 %, `complete` 28.4 to 33.3 %; used declarations' uses proved 44.2 to 51.7 %; common methods' 13.1 % as before; likely answers of another place 1
 of 26,459; 0 wrong. No proof is new among those that only the reading with Lombok judges (72), nor at uses that javac cannot bind (95).
@@ -1220,6 +1224,26 @@ The parses alone, with timers in the build: 1,271 ms for 809 whole files, 104 ms
 `just bench jfl-instructions small`, against the commit before: `references` 1,636 to 914 M (-44 %), `definition` 714 to 439 M (-39 %), `hover` 405 to 408 M (+0.7 %), the other five within 0.1 %.
 No share of `just precision` moves on small, medium or lombok. **The facts of a part are held against the whole file's** at every name of every file: 182,396 names of small, 1,227,651 of medium and 1,134,834 of lombok, none other and none missing.
 `just precision small` does it each time (17 s, pinned at 0) and `just precision medium` too (130 s); lombok's was asked once (250 s).
+
+**PREC-05's third step, `new`, a cast and a `var` made by `new`** (2026-12-28, the same machine, with other work beside it, load 5.7 to 8.3). On lombok, against the commit before: definitions proved 68.9 to 69.1 %, `complete` 42.8 to 42.9 %; used declarations' uses proved
+66.6 to 66.8 %; common methods' 24.3 to 25.3 %; 0 wrong, and no new proof is outside of what javac judges without Lombok. `just bench jfl-instructions small`, against the commit before: none of the eight moves by more than 0.4 %.
+The 1,000 places of PREC-14's table, each by the best of fourteen runs, alternated:
+
+| | 71cfc49 | before | with it |
+|:--|--:|--:|--:|
+| the 1,000 definitions together | 781 ms | 232 ms (-70 %) | 231 ms (-70 %) |
+| the 1,000 hovers together | 768 ms | 219 ms (-72 %) | 218 ms (-72 %) |
+
+**None of those places is proved by this step**, so its cost was asked apart, at 1,032 places of small behind `new`, a cast or a `var` made by `new` (found by a rough reading of the text; load about 9; fourteen runs, alternated):
+
+| a first definition, in the mean | places | before | with it |
+|:--|--:|--:|--:|
+| proved now | 174 | 281 us | 352 us |
+| a part parsed that proves nothing | 156 | 304 us | 574 us |
+| all of them | 1,032 | 287 us | 353 us |
+
+**The memory of kept trees** since PREC-14: over the 1,000 definitions the process grew by 16 to 17 MiB at 71cfc49 (six runs) and by less than 3 MiB in each of twelve runs since. The bounds are the old ones, 1 MiB of text and as much of what was parsed, so a full cache of whole files may still take the
+14 MiB above.
 
 On large, after both and with variables looked at: definitions proved 18.5 %, `complete` 13.5 %; uses proved 15.5 %, in the list sent 53.4 %; common
 methods' uses proved 0.5 %; likely answers of another place 0.17 %, and 30 at variables; no wrong proof and no `complete` list without a use.

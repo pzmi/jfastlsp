@@ -6,6 +6,8 @@
 //! has it not. Every `exact` answer is held to javac's binding of the site, whatever its line says.
 //! What no one compilation shows (a type declared twice, what Lombok adds) is a view of its own here.
 
+use std::fmt::Write as _;
+
 use jfl_application::QueryCache;
 
 use super::generated::refs;
@@ -640,6 +642,98 @@ const VIEWS: &[(&str, &str, [&str; 3], bool)] = &[
         false,
     ),
     (
+        "a call behind `new`",
+        "=== m/a/T.java\npackage a;\npublic class T { public int f() { return 1; } public int x; }\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U { int u(Object o) { return new T().f(); } }\n",
+        ["n/U.java", "return new T().f();", "f"],
+        true,
+    ),
+    (
+        "a call behind `new`, where Lombok sends calls to another class",
+        "=== m/a/T.java\npackage a;\npublic class T { public int f() { return 1; } public int x; }\n\
+         === n/U.java\npackage n;\nimport a.T;\nimport lombok.experimental.ExtensionMethod;\n@ExtensionMethod(E.class)\nclass U { int u(Object o) { return new T().f(); } }\n",
+        ["n/U.java", "return new T().f();", "f"],
+        false,
+    ),
+    (
+        "a call behind `new` of a type below one that the view lacks",
+        "=== m/a/T.java\npackage a;\npublic class T extends g.G { public int f() { return 1; } public int x; }\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U { int u(Object o) { return new T().f(); } }\n",
+        ["n/U.java", "return new T().f();", "f"],
+        false,
+    ),
+    (
+        "a call behind `new` of a type to which Lombok may add any",
+        "=== m/a/T.java\npackage a;\n@lombok.Builder\npublic class T { public int f() { return 1; } public int x; }\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U { int u(Object o) { return new T().f(); } }\n",
+        ["n/U.java", "return new T().f();", "f"],
+        false,
+    ),
+    (
+        "a call behind a cast",
+        "=== m/a/T.java\npackage a;\npublic class T { public int f() { return 1; } public int x; }\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U { int u(Object o) { return ((T) o).f(); } }\n",
+        ["n/U.java", "return ((T) o).f();", "f"],
+        true,
+    ),
+    (
+        "a call behind a cast, where Lombok sends calls to another class",
+        "=== m/a/T.java\npackage a;\npublic class T { public int f() { return 1; } public int x; }\n\
+         === n/U.java\npackage n;\nimport a.T;\nimport lombok.experimental.ExtensionMethod;\n@ExtensionMethod(E.class)\nclass U { int u(Object o) { return ((T) o).f(); } }\n",
+        ["n/U.java", "return ((T) o).f();", "f"],
+        false,
+    ),
+    (
+        "a call behind a cast of a type below one that the view lacks",
+        "=== m/a/T.java\npackage a;\npublic class T extends g.G { public int f() { return 1; } public int x; }\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U { int u(Object o) { return ((T) o).f(); } }\n",
+        ["n/U.java", "return ((T) o).f();", "f"],
+        false,
+    ),
+    (
+        "a call behind a cast of a type to which Lombok may add any",
+        "=== m/a/T.java\npackage a;\n@lombok.Builder\npublic class T { public int f() { return 1; } public int x; }\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U { int u(Object o) { return ((T) o).f(); } }\n",
+        ["n/U.java", "return ((T) o).f();", "f"],
+        false,
+    ),
+    (
+        "a call behind a `var` made by `new`",
+        "=== m/a/T.java\npackage a;\npublic class T { public int f() { return 1; } public int x; }\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U { int u(Object o) { var t = new T(); return t.f(); } }\n",
+        ["n/U.java", "return t.f();", "f"],
+        true,
+    ),
+    (
+        "a call behind a `var` made by `new`, where Lombok sends calls to another class",
+        "=== m/a/T.java\npackage a;\npublic class T { public int f() { return 1; } public int x; }\n\
+         === n/U.java\npackage n;\nimport a.T;\nimport lombok.experimental.ExtensionMethod;\n@ExtensionMethod(E.class)\nclass U { int u(Object o) { var t = new T(); return t.f(); } }\n",
+        ["n/U.java", "return t.f();", "f"],
+        false,
+    ),
+    (
+        "a call behind a `var` made by `new` of a type below one that the view lacks",
+        "=== m/a/T.java\npackage a;\npublic class T extends g.G { public int f() { return 1; } public int x; }\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U { int u(Object o) { var t = new T(); return t.f(); } }\n",
+        ["n/U.java", "return t.f();", "f"],
+        false,
+    ),
+    (
+        "a call behind a `var` made by `new` of a type to which Lombok may add any",
+        "=== m/a/T.java\npackage a;\n@lombok.Builder\npublic class T { public int f() { return 1; } public int x; }\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U { int u(Object o) { var t = new T(); return t.f(); } }\n",
+        ["n/U.java", "return t.f();", "f"],
+        false,
+    ),
+    (
+        "a call behind `new` of a type declared twice",
+        "=== m/a/T.java\npackage a;\npublic class T { public int f() { return 1; } public int x; }\n\
+         === k/a/T.java\npackage a;\npublic class T { public int f() { return 1; } }\n\
+         === n/U.java\npackage n;\nimport a.T;\nclass U { int u(Object o) { return new T().f(); } }\n",
+        ["n/U.java", "return new T().f();", "f"],
+        false,
+    ),
+    (
         "a member behind a parameter whose type a Kotlin file beside it declares too",
         "=== m/a/T.java\npackage a;\npublic class T { public int f() { return 1; } public int x; }\n\
          === m/a/K.kt\npackage a\nclass T\n\
@@ -716,6 +810,50 @@ fn should_prove_each_use_of_the_target_behind_a_value_when_its_references_are_as
     ];
     assert_eq!(exact, want, "{uses:?}");
     assert!(!uses.concat().contains(&Use::Missing), "{uses:?}");
+}
+
+/// The filter before the parse reads the type that a value's own text says.
+#[test]
+fn should_prove_a_use_in_both_directions_when_new_or_a_cast_says_the_type_before_it() {
+    // given: `new`, a cast and a `var` in files of their own, of the type, of another with a method of the name
+    let uses = [
+        "return new T().f();",
+        "return ((T) o).f();",
+        "var t = new T(); return t.f();",
+    ];
+    let mut text = String::from(
+        "=== a/T.java\npackage a;\npublic class T { public int f() { return 1; } }\n\
+         === b/T.java\npackage b;\npublic class T { public int f() { return 2; } }\n",
+    );
+    for (at, used) in uses.iter().enumerate() {
+        for package in ["a", "b"] {
+            let _ = write!(
+                text,
+                "=== n/{package}{at}.java\npackage n;\nimport {package}.T;\nclass {package}{at} {{\nint u(Object o) {{ {used} }}\n}}\n"
+            );
+        }
+    }
+    let mut world = view(&text);
+    // when
+    let answer = refs(&mut world, "a/T.java", "f()");
+    // then
+    for (at, used) in uses.iter().enumerate() {
+        assert_eq!(
+            on_line(&answer, &format!("n/a{at}.java"), 3),
+            Use::Exact,
+            "{used}"
+        );
+        assert_ne!(
+            on_line(&answer, &format!("n/b{at}.java"), 3),
+            Use::Exact,
+            "{used}"
+        );
+        let last = used.rsplit("; ").next().unwrap_or(used);
+        assert!(
+            proved(&mut world, &format!("n/a{at}.java"), last, "f"),
+            "{used}"
+        );
+    }
 }
 
 /// The filter before the parse knows the type of a field that another file declares.

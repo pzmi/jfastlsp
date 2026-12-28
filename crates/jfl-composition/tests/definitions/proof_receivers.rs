@@ -1,7 +1,7 @@
 //! Random Java programs for what is proved of a member behind a value (PREC-05): a few types that share the names of
 //! their methods and fields, so that a value taken for one of another type has a wrong declaration and not
 //! none, and variables, parameters and fields by few names, some of them types' names, in scopes that begin after a
-//! use, end before it, or lie beside it. As in `proof_generator.rs`, what javac refuses is left out by its line.
+//! use, end before it, or lie beside it; `new`, casts and `var` too. As in `proof_generator.rs`, what javac refuses is left out by its line.
 
 use std::fmt::Write as _;
 
@@ -163,11 +163,44 @@ fn placed(rng: &mut Rng, number: usize) -> String {
     }
 }
 
+/// A use behind `new`, a cast or a `var`, on a line.
+fn made(rng: &mut Rng, number: usize) -> String {
+    let value = *rng.pick(&VALUES);
+    let (kind, other) = (*rng.pick(&KINDS), *rng.pick(&KINDS));
+    let used = used(rng);
+    let head = format!("Object made{number}");
+    let body = "{ public int x; public int f(int a) { return 2; } }";
+    match rng.below(20) {
+        0..=2 => format!("{head}() {{ return new {kind}().{used}; }}"),
+        3 | 4 => format!("{head}(Object o) {{ return (({kind}) o).{used}; }}"),
+        5..=7 => format!("{head}() {{ var {value} = new {kind}(); return {value}.{used}; }}"),
+        8 => format!("{head}() {{ return new {kind}() {body}.{used}; }}"),
+        9 => format!("{head}() {{ return (({kind}) new {kind}() {body}).{used}; }}"),
+        10 => format!("{head}() {{ var {value} = new {kind}() {body}; return {value}.{used}; }}"),
+        11 => format!("{head}(Object o) {{ return (({kind} & java.io.Serializable) o).{used}; }}"),
+        12 => format!("{head}(Object o) {{ return ((java.io.Serializable & {kind}) o).{used}; }}"),
+        13 => format!("<A> {head}(Object o) {{ return (({kind}) o).{used}; }}"),
+        14 => format!("{head}() {{ class B {body} return new {kind}().{used}; }}"),
+        15 => format!(
+            "{head}() {{ class B {body} var {value} = new {kind}(); return {value}.{used}; }}"
+        ),
+        16 => format!(
+            "{head}() {{ {{ var {value} = new {other}(); }} for (var {value} = new {kind}(); ; ) {{ return {value}.{used}; }} }}"
+        ),
+        17 => format!(
+            "{head}() {{ for (var {value} : new {kind}[] {{ new {kind}() }}) {{ return {value}.{used}; }} return 1; }}"
+        ),
+        18 => format!("{head}() {{ var {value} = new {kind}().x; return {value}.{used}; }}"),
+        _ => format!("Object made{number} = new {kind}().{used};"),
+    }
+}
+
 /// The program of `seed`.
 pub(crate) fn receivers(seed: u64) -> Program {
     let mut rng = Rng(seed);
     // Its own draws, so that what else a seed gives stays as it is.
     let mut places = Rng(seed ^ 0xc2b2_ae3d_27d4_eb4f);
+    let mut values = Rng(seed ^ 0x1656_67b1_9e37_79f9);
     let mut out = Program::new();
     for (at, (package, name)) in TYPES.iter().enumerate() {
         let interface = rng.chance(20);
@@ -223,6 +256,9 @@ pub(crate) fn receivers(seed: u64) -> Program {
         }
         for number in 0..14 {
             let _ = writeln!(text, "  {}", placed(&mut places, number));
+        }
+        for number in 0..8 {
+            let _ = writeln!(text, "  {}", made(&mut values, number));
         }
         out.push((format!("main/{package}/{name}.java"), text + "}\n"));
     }

@@ -65,23 +65,23 @@ class ReceiverMade {
     }
 
     int made() {
-        return new Purse().count(1); // refuses: count (a type written here, later)
+        return new Purse().count(1); // proves: count
     }
 
     int madeField() {
-        return new Purse().depth + 1; // refuses: depth (a type written here, later)
+        return new Purse().depth + 1; // proves: depth
     }
 
     int madeOfArguments() {
-        return new Box<String>().count(2); // refuses: count (a type written here, later)
+        return new Box<String>().count(2); // proves: count
     }
 
     int madeByADiamond() {
-        return new Box<>().count(3); // refuses: count (a type written here, later)
+        return new Box<>().count(3); // proves: count
     }
 
     int madeOfANestedType() {
-        return new Box.Lid().count(4); // refuses: count (a type written here, later)
+        return new Box.Lid().count(4); // proves: count
     }
 
     int madeWithABody() {
@@ -97,7 +97,7 @@ class ReceiverMade {
             int count(int seed) {
                 return 9;
             }
-        }).count(6); // refuses: count (a type written here, later)
+        }).count(6); // proves: count
     }
 
     int madeInAnother(Box<String> box) {
@@ -109,11 +109,11 @@ class ReceiverMade {
     }
 
     int cast(Object o) {
-        return ((Purse) o).count(8); // refuses: count (a type written here, later)
+        return ((Purse) o).count(8); // proves: count
     }
 
     int castOfArguments(Object o) {
-        return ((Box<?>) o).count(9); // refuses: count (a type written here, later)
+        return ((Box<?>) o).count(9); // proves: count
     }
 
     int castToTwo(Object o) {
@@ -139,19 +139,19 @@ class ReceiverMade {
 
     int inferred() {
         var purse = new Purse();
-        return purse.count(12); // refuses: count (a type written here, later)
+        return purse.count(12); // proves: count
     }
 
     int inferredInAHeader() {
-        for (var purse = new Purse(); purse.depth < 3; ) { // refuses: depth (a type written here, later)
-            return purse.count(13); // refuses: count (a type written here, later)
+        for (var purse = new Purse(); purse.depth < 3; ) { // proves: depth
+            return purse.count(13); // proves: count
         }
         return 0;
     }
 
     int inferredResource() {
         try (var till = new Till()) {
-            return till.depth; // refuses: depth (a type written here, later)
+            return till.depth; // proves: depth
         }
     }
 

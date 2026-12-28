@@ -27,8 +27,8 @@ pub enum SiteForm {
     /// The simple type name of an instance creation without a class body: `Money` of
     /// `new Money(…)`.
     New,
-    /// `Money.ZERO`: a name behind one simple name, which is a type or a variable, or `this.total.x`: behind a
-    /// field ([`JavaSiteSyntax::qualifier`]).
+    /// `Money.ZERO`: a name behind one simple name, which is a type or a variable, `this.total.x`: behind a
+    /// field, or behind `new Money(…)` or `((Money) x)` ([`JavaSiteSyntax::qualifier`]).
     MemberName,
     /// `Money.of(…)`, `this.total.add(…)`: a call behind the same.
     MemberCall,
@@ -82,14 +82,16 @@ pub struct JavaSiteSyntax {
     /// local type or type parameter of the site's name is declared in a callable or type around
     /// it, wherever in that callable or type: such a name may be the one meant.
     pub shadowed: bool,
-    /// The simple name before the site's of a [`SiteForm::MemberName`] or [`SiteForm::MemberCall`].
+    /// What is before the site's name of a [`SiteForm::MemberName`] or [`SiteForm::MemberCall`]; `None` for a value
+    /// whose own text says no one class type (`((A[]) x)`).
     pub qualifier: Option<Qualifier>,
 }
 
-/// The simple name that a site's name is behind: `Money` of `Money.of(…)`, `total` of `this.total.add(…)`.
+/// What a site's name is behind: `Money` of `Money.of(…)`, `total` of `this.total.add(…)`, or a value whose text says
+/// its type, `new Money(…)` or `((Money) x)`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Qualifier {
-    /// The name.
+    /// The name; empty for `new Money(…)` and `((Money) x)`, whose type is [`Self::written`].
     pub name: Box<str>,
     /// Whether it stands after `this`: a field of the innermost type, whatever a variable is called (JLS 15.11.1).
     pub this: bool,
@@ -97,7 +99,7 @@ pub struct Qualifier {
     pub shadowed: bool,
     /// The type written for the local variable or parameter that the name is, when the one whose scope holds the
     /// site (JLS 6.3) is known and has one: `None` for an array, for several types, and where a pattern or a lambda
-    /// may have declared the name. `var` is what is written.
+    /// may have declared the name. For a `var` whose value is `new T(…)` it is `T`, for any other `var` itself.
     pub written: Option<WrittenType>,
 }
 

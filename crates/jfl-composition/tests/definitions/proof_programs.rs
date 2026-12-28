@@ -385,10 +385,10 @@ fn should_prove_what_javac_binds_when_a_random_member_is_behind_a_value() {
     let [_, _, receivers, ..] = recorded();
     // when
     let tally = ask(&receivers, as_written);
-    // then: of 868 members 413 are proved; without the rule for a variable, 1
+    // then: of 1,181 members 519 are proved; without the rule for `new`, a cast and `var`, 413
     assert_eq!(tally.wrong, Vec::<String>::new());
     assert!(
-        tally.programs > 100 && tally.members_proved > 400,
+        tally.programs > 100 && tally.members_proved > 500,
         "{tally:?}"
     );
 }
@@ -399,10 +399,10 @@ fn should_prove_what_javac_binds_when_a_random_member_behind_a_value_is_laid_out
     let [_, _, receivers, ..] = recorded();
     // when
     let tally = ask(&receivers, laid_out);
-    // then: 358 are proved; by the layout 40 names are, 25 of them behind no variable
+    // then: 455 are proved, 358 without that rule; by the layout 45 names are
     assert_eq!(tally.wrong, Vec::<String>::new());
     assert!(
-        tally.members_proved > 345 && tally.by_layout > 35,
+        tally.members_proved > 435 && tally.by_layout > 40,
         "{tally:?}"
     );
 }

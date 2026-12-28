@@ -11,8 +11,10 @@
 
 use jfl_domain::{ByteOffset, ByteRange, DeclKind};
 
-/// The byte at `i`, if any.
+/// The byte at `i`, if any. Every reading here goes by it, so that the tests count what one costs.
 fn byte(bytes: &[u8], i: usize) -> Option<u8> {
+    #[cfg(test)]
+    tests::READ.with(|read| read.set(read.get().saturating_add(1)));
     bytes.get(i).copied()
 }
 
@@ -127,7 +129,7 @@ pub(crate) fn before(text: &str, start: usize) -> Before {
 }
 
 /// The last names of the types that `text` writes right before a variable `name` anywhere in it: `Inner` of
-/// `final Outer.Inner<T> name =`, and that of `Inner first, name;`. A filter's reading: a comment, a string or a keyword
+/// `final Outer.Inner<T> name =`, and that of `Inner first, name;`; of `var name = new Outer.Inner()` what `new` makes. A filter's reading: a comment, a string or a keyword
 /// there is taken for what it looks like, or missed.
 ///
 /// Pinned by: `scan::tests::should_read_the_type_before_a_variable_when_it_is_declared_anywhere`.
@@ -151,6 +153,10 @@ pub(crate) fn types_of<'t>(text: &'t str, name: &str) -> Vec<&'t str> {
         };
         let end = end.map(|end| skip_space_back(bytes, end));
         let found = end.and_then(|end| text.get(ident_back(bytes, end)?..end));
+        let found = match found {
+            Some("var") => type_made(text, at.saturating_add(name.len())),
+            found => found,
+        };
         if let Some(found) = found
             && !types.contains(&found)
         {
@@ -160,7 +166,107 @@ pub(crate) fn types_of<'t>(text: &'t str, name: &str) -> Vec<&'t str> {
     types
 }
 
-/// How far back the first declarator of a declaration is looked for.
+/// The last name of the type in ` = new T(…)` at `at`, which is asked for each `var` of a text, so no further than
+/// [`DECLARATION`].
+///
+/// Pinned by: `scan::tests::should_read_no_more_than_a_window_when_a_token_is_repeated`.
+fn type_made(text: &str, at: usize) -> Option<&str> {
+    let text = near(text, at, at.saturating_add(DECLARATION));
+    let bytes = text.as_bytes();
+    let equals = skip_space(bytes, 0);
+    if byte(bytes, equals) != Some(b'=') {
+        return None;
+    }
+    let value = skip_space(bytes, equals.checked_add(1)?);
+    let end = ident_end(bytes, value);
+    if text.get(value..end) != Some("new") {
+        return None;
+    }
+    type_names(text, end)?.0.last().copied()
+}
+
+/// The last name of the type that the text of the value before the dot of the name at `start` says it has: `T` of
+/// `new T(…).name` and of `((T) o).name`. A filter's reading, as [`types_of`]'s.
+///
+/// Pinned by: `scan::tests::should_read_the_type_of_a_value_when_new_or_a_cast_is_before_the_dot`.
+pub(crate) fn type_of_value(text: &str, start: usize) -> Option<&str> {
+    let bytes = text.as_bytes();
+    let dot = skip_space_back(bytes, start).checked_sub(1)?;
+    let end = skip_space_back(bytes, dot);
+    let from = value_back(bytes, end)?.saturating_sub(VALUE);
+    // No reading leaves the value and what is right before it, so a long file is not read again for each of its names.
+    let text = near(text, from, end);
+    let bytes = text.as_bytes();
+    let open = value_back(bytes, bytes.len())?;
+    let inner = skip_space(bytes, open.checked_add(1)?);
+    let before = skip_space_back(bytes, open);
+    if let Some(name) = made_before(text, before) {
+        return Some(name);
+    }
+    // A cast.
+    if byte(bytes, inner) != Some(b'(') {
+        return None;
+    }
+    let (names, end) = type_names(text, inner.checked_add(1)?)?;
+    (byte(bytes, end) == Some(b')')).then(|| names.last().copied())?
+}
+
+/// The last name of the type after a `new` that ends at `end`, before the arguments.
+fn made_before(text: &str, end: usize) -> Option<&str> {
+    let bytes = text.as_bytes();
+    let mut at = end;
+    let mut last = None;
+    loop {
+        if byte(bytes, at.checked_sub(1)?) == Some(b'>') {
+            at = skip_space_back(bytes, group_back(bytes, at, b'<', b'>')?);
+        }
+        let start = ident_back(bytes, at)?;
+        let name = text.get(start..at)?;
+        let before = skip_space_back(bytes, start);
+        last = last.or(Some(name));
+        if byte(bytes, before.checked_sub(1)?) == Some(b'.') {
+            at = skip_space_back(bytes, before.checked_sub(1)?);
+            continue;
+        }
+        let word = text.get(ident_back(bytes, before)?..before);
+        return last.filter(|_| word == Some("new"));
+    }
+}
+
+/// How far back the start of a value in parentheses, of a creation's arguments or of its type's, is looked for.
+const VALUE: usize = 4096;
+
+/// The parenthesis that the one ending at `end` closes, whatever stands between them.
+fn value_back(bytes: &[u8], end: usize) -> Option<usize> {
+    let mut depth = 0_usize;
+    let mut at = end;
+    while end.saturating_sub(at) < VALUE {
+        at = at.checked_sub(1)?;
+        match byte(bytes, at)? {
+            b')' => depth = depth.saturating_add(1),
+            b'(' => depth = depth.checked_sub(1)?,
+            _ => {}
+        }
+        if depth == 0 {
+            return (byte(bytes, at) == Some(b'(')).then_some(at);
+        }
+    }
+    None
+}
+
+/// `text` from `from` to `to`, without a character that either cuts.
+fn near(text: &str, mut from: usize, to: usize) -> &str {
+    let mut to = to.min(text.len());
+    while !text.is_char_boundary(to) {
+        to = to.saturating_sub(1);
+    }
+    while from < to && !text.is_char_boundary(from) {
+        from = from.saturating_add(1);
+    }
+    text.get(from..to).unwrap_or("")
+}
+
+/// How far back the first declarator of a declaration is looked for, and how far ahead the type that a `var` is made of.
 const DECLARATION: usize = 512;
 
 /// The end of the type's name in the declaration that has a comma at `comma`: of `T` in `final T a = f(1, 2), b`.
@@ -760,26 +866,31 @@ fn past_modifiers(signature: &str) -> Option<usize> {
 ///
 /// Pinned by: `scan::tests::should_read_a_field_s_type_when_its_signature_writes_one`.
 pub(crate) fn type_of_field<'s>(signature: &'s str, declared: &str) -> Option<Vec<&'s str>> {
-    let bytes = signature.as_bytes();
+    let (names, end) = type_names(signature, 0)?;
+    // Dimensions stand between the type and the name or after the name.
+    (signature.get(end..) == Some(declared)).then_some(names)
+}
+
+/// The names of the type at `at`, outermost first, modifiers and annotations before it and type arguments passed over,
+/// and what follows it and white space.
+fn type_names(text: &str, at: usize) -> Option<(Vec<&str>, usize)> {
+    let bytes = text.as_bytes();
     let mut names = Vec::new();
-    let mut at = past_modifiers(signature)?;
+    let mut at = at;
     loop {
+        // Annotations may stand before each name.
+        at = past_modifiers(text.get(at..)?)?.checked_add(at)?;
         let end = ident_end(bytes, at);
-        names.push(signature.get(at..end).filter(|name| !name.is_empty())?);
+        names.push(text.get(at..end).filter(|name| !name.is_empty())?);
         at = skip_space(bytes, end);
         if byte(bytes, at) == Some(b'<') {
-            at = skip_space(bytes, skip_arguments(signature, at)?);
+            at = skip_space(bytes, skip_arguments(text, at)?);
         }
         if byte(bytes, at) != Some(b'.') {
-            break;
+            return Some((names, at));
         }
-        // Annotations may stand before each name, and no modifier.
-        at = past_modifiers(signature.get(at.checked_add(1)?..)?)?
-            .checked_add(at)?
-            .checked_add(1)?;
+        at = at.checked_add(1)?;
     }
-    // Dimensions stand between the type and the name or after the name.
-    (signature.get(at..) == Some(declared)).then_some(names)
 }
 
 /// Past the type arguments opened at `at`, the arguments of their annotations skipped.
@@ -1355,7 +1466,118 @@ fn clause(b: &[u8], start: usize) -> Option<Clause> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
+
+    thread_local! {
+        /// How many bytes [`byte`] was asked for.
+        pub(super) static READ: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
+    }
+
+    /// The bytes that `reading` asks for.
+    fn read(reading: impl FnOnce()) -> usize {
+        READ.with(|read| read.set(0));
+        reading();
+        READ.with(core::cell::Cell::get)
+    }
+
+    /// Tokens that open something and never close it, or close what nothing opened, each with a name `x`.
+    const REPEATED: [&str; 27] = [
+        "x<",
+        "x>",
+        "x(",
+        "x)",
+        "x[",
+        "x{",
+        "x,",
+        "x.",
+        "x\"",
+        "x'",
+        "x\"\"\"",
+        "x/*",
+        "x;",
+        "@x(",
+        "case x,",
+        ".x().",
+        "> x ",
+        "var x=new A<",
+        "var x=new @A(",
+        "var x=new A.",
+        "new x(",
+        "((x)",
+        "((x<",
+        "(x).",
+        "new x<A>.",
+        ").x",
+        ">().x",
+    ];
+
+    /// `token`, `times` over, in the code and in a comment.
+    fn repeated(token: &str, times: usize) -> [String; 2] {
+        let all = token.repeat(times);
+        [format!("/*{all}*/ x.x"), all]
+    }
+
+    /// A reading at one place of a text costs what is near it: one that goes on to the end of the file is quadratic
+    /// once it is asked for each place.
+    #[test]
+    fn should_read_no_more_than_a_window_when_a_token_is_repeated() {
+        // given: the readings that a query asks for many names of one file
+        type Reading = fn(&str, &Code, usize, usize);
+        let readings: [(&str, Reading); 5] = [
+            ("before", |text, _, start, _| _ = before(text, start)),
+            ("type_of_value", |text, _, start, _| {
+                _ = type_of_value(text, start);
+            }),
+            ("type_made", |text, _, _, end| _ = type_made(text, end)),
+            ("supertype_clause", |_, code, start, _| {
+                _ = code.supertype_clause(start);
+            }),
+            ("opens_class_body", |text, _, _, end| {
+                _ = opens_class_body(text, end);
+            }),
+        ];
+        let mut over = BTreeSet::new();
+        for token in REPEATED {
+            let name = token.find('x').unwrap();
+            for text in repeated(token, 20_000) {
+                let code = Code::new(&text);
+                let first = text.find(token).unwrap();
+                for (reading, ask) in readings {
+                    for nth in [2, 10_000, 19_999] {
+                        // when
+                        let start = first + nth * token.len() + name;
+                        let cost = read(|| ask(&text, &code, start, start + 1));
+                        if cost > 6 * VALUE {
+                            over.insert((reading, token));
+                        }
+                    }
+                }
+            }
+        }
+        // then: the arguments of an instance creation are still read to their end, IDX-77
+        let known = ["@x(", "new x(", "x(", "x<"].map(|token| ("opens_class_body", token));
+        assert_eq!(over, BTreeSet::from(known));
+    }
+
+    /// The same of the one reading that looks at each place of a text by itself.
+    #[test]
+    fn should_read_a_window_for_each_place_when_the_types_of_a_repeated_name_are_asked() {
+        let mut over = BTreeSet::new();
+        for token in REPEATED {
+            // given
+            for text in repeated(token, 3_000) {
+                // when
+                let cost = read(|| _ = types_of(&text, "x"));
+                if cost > 3_000 * 4 * DECLARATION {
+                    over.insert(token);
+                }
+            }
+        }
+        // then: type arguments before a name are still read back to where they open, IDX-77
+        assert_eq!(over, BTreeSet::from(["> x ", "x>"]));
+    }
 
     #[test]
     fn should_find_the_class_of_a_supertype_clause_only_when_the_text_is_plain() {
@@ -1771,7 +1993,7 @@ mod tests {
     #[test]
     fn should_read_the_type_before_a_variable_when_it_is_declared_anywhere() {
         // given
-        let cases: [(&str, &[&str]); 9] = [
+        let cases: [(&str, &[&str]); 11] = [
             ("void m(final A x, B y) {}", &["A"]),
             ("a.b.C<D, E<F>> x = 1; G\n  x;", &["C", "G"]),
             ("; A y = f(1, 2), x = y;", &["A"]),
@@ -1780,12 +2002,46 @@ mod tests {
             ("x.f(); (x); !x; f(a, x); y = x;", &["a"]),
             ("return x; A xx; A yx;", &["return"]),
             ("A[] x; int x;", &["int"]),
+            ("var x = new a.B<C>.D(1);", &["D"]),
+            (
+                "for (var x : new A()) x = new B(); var x = y; var x; var x == new C();",
+                &[],
+            ),
             (", x", &[]),
             ("x", &[]),
         ];
         for (text, want) in cases {
             // when
             let found = types_of(text, "x");
+            // then
+            assert_eq!(found, want, "{text}");
+        }
+    }
+
+    #[test]
+    fn should_read_the_type_of_a_value_when_new_or_a_cast_is_before_the_dot() {
+        for (value, want) in [
+            ("= new A()", Some("A")),
+            ("(new a . B<C, D>.E<>(f(1), new G()))\n ", None),
+            ("= new a . B<C, D>.E<>(f(1), new G())\n ", Some("E")),
+            ("return new A(() -> { b(); })", Some("A")),
+            ("= ((A) o)", Some("A")),
+            (
+                "= ( (@N(1) a.B<C>.D) new E() { int f() { return 1; } })",
+                Some("D"),
+            ),
+            ("= ((A & B) o)", None),
+            ("= ((A[]) o)", None),
+            ("= (o)", None),
+            ("= a(o)", None),
+            ("= renew A()", None),
+            ("= )", None),
+            ("= a", None),
+        ] {
+            // given
+            let text = format!("{value}.at");
+            // when
+            let found = type_of_value(&text, text.len() - 2);
             // then
             assert_eq!(found, want, "{text}");
         }

@@ -580,21 +580,33 @@ fn at<'t>(
     let qualifier = if matches!(form, SiteForm::MemberName | SiteForm::MemberCall) {
         let parent = site.checked_sub(1).and_then(|up| path.get(up))?.node;
         let object = parent.child_by_field_name("object")?;
-        let field = of_this(object);
-        let name = spelled(field.unwrap_or(object), src)?;
-        // A name after `this` is a field's, whatever a variable is called.
-        let shadowed_name = field.is_none() && shadowed_by(&name);
-        let written = if shadowed_name {
-            written(&path, &name, src, bound, budget)
+        if let Some(of) = type_of_value(object) {
+            let names = if placed { names_of(of, src) } else { None };
+            let written = names.and_then(|names| written_type(&path, names, src, bound, budget));
+            // Without a type there is nothing to look up: no name stands here.
+            written.map(|written| Qualifier {
+                name: "".into(),
+                this: false,
+                shadowed: false,
+                written: Some(written),
+            })
         } else {
-            None
-        };
-        Some(Qualifier {
-            this: field.is_some(),
-            shadowed: shadowed_name,
-            written,
-            name: name.into(),
-        })
+            let field = of_this(object);
+            let name = spelled(field.unwrap_or(object), src)?;
+            // A name after `this` is a field's, whatever a variable is called.
+            let shadowed_name = field.is_none() && shadowed_by(&name);
+            let written = if shadowed_name {
+                written(&path, &name, src, bound, budget)
+            } else {
+                None
+            };
+            Some(Qualifier {
+                this: field.is_some(),
+                shadowed: shadowed_name,
+                written,
+                name: name.into(),
+            })
+        }
     } else {
         None
     };
@@ -633,9 +645,36 @@ fn of_this(object: Node<'_>) -> Option<Node<'_>> {
         .then_some(field)
 }
 
-/// Whether `object` is a simple name, or one after `this`.
+/// The type that `made`, an expression, creates: `T` of `new T(…)`. `None` where a body follows, whose class has members
+/// of its own, and behind another value (`outer.new T(…)`), which says what `T` is (JLS 15.9.1).
+fn type_made(made: Node<'_>) -> Option<Node<'_>> {
+    (made.kind() == "object_creation_expression"
+        && made.child(0).is_some_and(|first| first.kind() == "new")
+        && !has_child(made, &["class_body"]))
+    .then(|| made.child_by_field_name("type"))
+    .flatten()
+}
+
+/// The type that the text of `object` says it has: `T` of `new T(…)` and of `((T) o)`. `None` for a cast to several.
+///
+/// Pinned by: `tests::should_read_the_type_of_a_value_when_new_or_a_cast_is_before_the_dot`.
+fn type_of_value(object: Node<'_>) -> Option<Node<'_>> {
+    if object.kind() != "parenthesized_expression" {
+        return type_made(object);
+    }
+    let cast = only_child(object)?;
+    if cast.kind() != "cast_expression" {
+        return None;
+    }
+    let mut cursor = cast.walk();
+    let mut types = cast.children_by_field_name("type", &mut cursor);
+    let one = types.next()?;
+    types.next().is_none().then_some(one)
+}
+
+/// Whether `object` is a simple name, one after `this`, or a value whose text says its type.
 fn is_simple(object: Node<'_>) -> bool {
-    object.kind() == "identifier" || of_this(object).is_some()
+    object.kind() == "identifier" || of_this(object).is_some() || type_of_value(object).is_some()
 }
 
 /// What the identifier at `path[site]` is, and the index of the node the walk outward starts
@@ -850,17 +889,28 @@ fn written(
         };
         if let Some((declarator, holder)) = binder {
             let names = type_names(declarator, holder, src)?;
-            let first = names.first()?;
-            return Some(WrittenType {
-                shadowed: shadowed(path, first, src, Binders::Types, bound, budget),
-                names,
-            });
+            return written_type(path, names, src, bound, budget);
         }
         if role(outer.node.kind()).0 == Role::Callable {
             break;
         }
     }
     None
+}
+
+/// `names` as the type of a value at the site that `path` ends at.
+fn written_type(
+    path: &[Step<'_>],
+    names: Vec<Box<str>>,
+    src: &[u8],
+    bound: &Bound,
+    budget: &Budget,
+) -> Option<WrittenType> {
+    let first = names.first()?;
+    Some(WrittenType {
+        shadowed: shadowed(path, first, src, Binders::Types, bound, budget),
+        names,
+    })
 }
 
 /// The variable that `spells` accepts and `outer` declares with its scope around `inner`, the child that has the
@@ -966,8 +1016,8 @@ fn child_named<'t>(
         .map(|child| (child, child))
 }
 
-/// The names of the class type that `holder` writes for the variable of `declarator`; `None` for an array, a
-/// primitive, and each of several types (`catch (A | B e)`).
+/// The names of the class type that `holder` writes for the variable of `declarator`, or that `new` makes for a `var`;
+/// `None` for an array, a primitive, and each of several types (`catch (A | B e)`).
 fn type_names(declarator: Node<'_>, holder: Node<'_>, src: &[u8]) -> Option<Vec<Box<str>>> {
     if declarator.child_by_field_name("dimensions").is_some() {
         return None;
@@ -979,9 +1029,20 @@ fn type_names(declarator: Node<'_>, holder: Node<'_>, src: &[u8]) -> Option<Vec<
             let caught = holder
                 .named_children(&mut cursor)
                 .find(|child| child.kind() == "catch_type")?;
-            only_type(caught)?
+            only_child(caught)?
         }
     };
+    let names = names_of(written, src)?;
+    // `var` is the type of the value. The one after the `:` of a loop is not the variable's.
+    let valued = matches!(declarator.kind(), "variable_declarator" | "resource");
+    let made = (valued && names.iter().map(|name| &**name).eq(["var"]))
+        .then(|| type_made(declarator.child_by_field_name("value")?))
+        .flatten();
+    made.map_or(Some(names), |made| names_of(made, src))
+}
+
+/// The names of the class type `written`, outermost first; `None` for any other type.
+fn names_of(written: Node<'_>, src: &[u8]) -> Option<Vec<Box<str>>> {
     let mut names = Vec::new();
     let mut at = Some(written);
     while let Some(node) = at {
@@ -1010,14 +1071,14 @@ fn type_names(declarator: Node<'_>, holder: Node<'_>, src: &[u8]) -> Option<Vec<
     Some(names)
 }
 
-/// The one type of a `catch_type`.
-fn only_type(caught: Node<'_>) -> Option<Node<'_>> {
-    let mut cursor = caught.walk();
-    let mut types = caught
+/// The one named child of `node` but for comments: the type of a `catch_type`, what stands in parentheses.
+fn only_child(node: Node<'_>) -> Option<Node<'_>> {
+    let mut cursor = node.walk();
+    let mut children = node
         .named_children(&mut cursor)
         .filter(|child| !child.is_extra());
-    let one = types.next()?;
-    types.next().is_none().then_some(one)
+    let one = children.next()?;
+    children.next().is_none().then_some(one)
 }
 
 /// The identifier `node` as Java reads it.
@@ -1460,7 +1521,7 @@ mod tests {
     #[test]
     fn should_read_a_variable_s_type_when_its_scope_holds_the_site() {
         // given: each a member's text and the type of `x` at each `x.at<n>` of it
-        let cases: [(&str, &[Option<&str>]); 25] = [
+        let cases: [(&str, &[Option<&str>]); 29] = [
             ("void m(A x) { x.at0(); }", &[Some("A")]),
             ("K(final @N A x) { x.at0(); }", &[Some("A")]),
             (
@@ -1504,6 +1565,22 @@ mod tests {
                 &[Some("A"), Some("A.C"), Some("a.b.C")],
             ),
             ("void m() { var x = a; x.at0(); }", &[Some("var")]),
+            // `var` with `new`, in a declarator, a loop's header and a resource
+            (
+                "void m() { var x = new A.B<C>(1); x.at0(); for (var x = new D(); x.at1(); ) { } try (var x = new @N E()) { x.at2(); } }",
+                &[Some("A.B"), Some("D"), Some("E")],
+            ),
+            // what a loop goes through, a class with a body, one of a value's, an array, and `new` in something else
+            (
+                "void m() { for (var x : new A()) { x.at0(); } { var x = new A() { }; x.at1(); } { var x = a.new B(); x.at2(); } }",
+                &[Some("var"), Some("var"), Some("var")],
+            ),
+            (
+                "void m() { { var x = new A[1]; x.at0(); } { var x = new A().b; x.at1(); } { var x = (new A()); x.at2(); } }",
+                &[Some("var"), Some("var"), Some("var")],
+            ),
+            // a type that is written is the variable's, whatever is made
+            ("void m() { A x = new B(); x.at0(); }", &[Some("A")]),
             // a lambda's parameter with a type, in its body alone; without one, and `var`
             (
                 "void m() { f((A x) -> x.at0(), x.at1()); f((B y, A.C x) -> { g(() -> x.at2()); }); }",
@@ -1559,6 +1636,55 @@ mod tests {
                 .map(|name| name.map(|name| (name.to_owned(), false)))
                 .collect();
             assert_eq!(found, want, "{body}");
+        }
+    }
+
+    #[test]
+    fn should_read_the_type_of_a_value_when_new_or_a_cast_is_before_the_dot() {
+        for (value, want) in [
+            ("new A()", Some(("A", false))),
+            ("new a.B<C>.@N D(1)", Some(("a.B.D", false))),
+            ("new <C> A<>(b)", Some(("A", false))),
+            ("((A) o)", Some(("A", false))),
+            ("((A<?>.B) /* c */ o)", Some(("A.B", false))),
+            ("(/* c */ (A) o /* d */)", Some(("A", false))),
+            ("((A) new B() { })", Some(("A", false))),
+            ("((A) (B) o)", Some(("A", false))),
+            // a type variable's name, the method's or the class's
+            ("new T()", Some(("T", true))),
+            ("((V) o)", Some(("V", true))),
+            // a class with a body, one of a value's, arrays, several types, and what is no cast
+            ("new A() { }", None),
+            ("o.new A()", None),
+            ("new A[1]", None),
+            ("((A[]) o)", None),
+            ("((A & B) o)", None),
+            ("((int) o)", None),
+            ("(o)", None),
+            ("(new A())", None),
+            ("((A) o).b", None),
+            ("f()", None),
+        ] {
+            for (used, form) in [
+                ("at", SiteForm::MemberName),
+                ("at(1)", SiteForm::MemberCall),
+            ] {
+                // given
+                let text =
+                    format!("class K<V> {{ <T> void m() {{ Object r = {value}.{used}; }} }}");
+                // when
+                let found = facts(&text, "at", 0).unwrap();
+                // then
+                assert_eq!(found.qualifier.is_some(), want.is_some(), "{text}");
+                let written = found.qualifier.and_then(|q| q.written);
+                let written = written.map(|w| (w.names.join("."), w.shadowed));
+                assert_eq!(written, want.map(|(n, s)| (n.to_owned(), s)), "{text}");
+                assert_eq!(
+                    found.form == form,
+                    want.is_some() || value == "((A[]) o)" || value == "((int) o)",
+                    "{text}"
+                );
+            }
         }
     }
 

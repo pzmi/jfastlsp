@@ -161,6 +161,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | IDX-74 | `X.Y::new` was in no constructor's references, and the answer said `complete` | IDX-73 | deep | S |  | any that leaves `extract.rs` alone |
 | IDX-75 | The last operand of a `case` label before a lambda was in no answer, and the answer said `complete` | IDX-73 | deep | S |  | any that leaves `extract.rs` alone |
 | IDX-76 | A logger's accessor implemented a method in no answer, and the answer said `complete` | IDX-68 | deep | S |  | PROJ-06 |
+| IDX-77 | Five readings of the text go on to its end for each place | PREC-05 | standard | S |  | any that leaves `scan.rs` alone |
 | IDX-57 | Implementations past the deadline in a file of many types (after M1; IDX-53) | IDX-53 | deep | S |  | any |
 | IDX-48 | Narrower rules for AspectJ files and for constructors beside Groovy (after M1; IDX-34's plan) | IDX-34 | deep | M |  | any |
 | IDX-36 | Compact summaries in memory, one block each (the memory lane, with IDX-23) | IDX-23 | deep | M |  | lane PREC, IDX-13 |
@@ -5823,6 +5824,22 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [x] runs on the bench corpus: `just precision small` and `lombok` give every pinned figure as before; `just bench jfl-instructions small`, in millions, as PREC-05 left it: `references` 1,620, `definition` 714, `hover` 404, `name_tables` 36.0
 - **Impact:** fewer wrong `complete`; no protocol change, nothing stored changes.
 
+#### IDX-77: Five readings of the text go on to its end for each place
+- **Depends on:** PREC-05. **Model:** standard. **Size:** S. **Parallel with:** any that leaves `scan.rs` alone.
+- **Cites:** plan §1.7, §11; ADR 0015, ADR 0031.
+- **Why:** the review of PREC-05 found one reading that was quadratic in a file that repeats an opening token, and it was given a window. These are older, found by reading `scan.rs`, `part.rs` and `resolve/`. None makes a wrong answer: a request is slow, or stops at its deadline.
+- **Scope,** in this order:
+  1. `types_of` reads the type arguments before a name back to where they open, at each place of the name (`> x` repeated). Any `definition` behind a value may meet it.
+  2. `may_bind_locally` reads from each `(x,` to the end of its list, so one call `f(x, x, …)` of a member is quadratic.
+  3. `declares_type_parameter` and `type_of_field` read a signature for each lookup, and the budget counts one step whatever its length.
+  4. `opens_class_body` reads the arguments of each creation to their end (`implementations`, which looks at its deadline between them).
+  5. `Code::opens_brace` reads a type's header from its start for each use in it (`implementations`).
+- **Reuse considered:** the windows that `scan.rs` has (`DECLARATION`, `VALUE`, `CLAUSE_WINDOW`), past which the answer is the unsure one.
+- **Accept:**
+  - [ ] the lists of known ones in `scan::tests::should_read_no_more_than_a_window_when_a_token_is_repeated` and `should_read_a_window_for_each_place_when_the_types_of_a_repeated_name_are_asked` are empty; the other three are counted the same way
+  - [ ] no figure of `just precision small` worse
+- **Impact:** the time of an answer in a file made to be slow.
+
 #### IDX-72: A generation's first query looks at each file's names once
 - **Depends on:** IDX-68; part B also on PROJ-06's rule, whose code it shares. **Model:** deep. **Size:** M. **Parallel with:** any that leaves the part's file alone.
 - **Cites:** plan §1.7, §5.5, §16; ADR 0031; IDX-18, IDX-37, IDX-52, IDX-66, IDX-68.
@@ -7404,12 +7421,34 @@ step no longer does.
   - Instructions on small: `references` +1.0 %, the others within 0.4 %. Asked for the first time, with everything since PREC-11: +8.0 % for `definition` and +8.9 % for `hover` (`doc/bench/README.md`, corrected on 2026-12-28).
   - Golden first: `fixtures/lsp/definition-behind-a-value.jsonl`, whose other four places are the third landing's and what stays unproved. In the gate of M1 three answers prove more: `refs.field.text-block-and-comment`, `refs.method.comments-and-strings` and
     `refs.gate.unproved-use`, which asks at a call behind a field and now names its method.
+- **The third landing, `new`, a cast and `var`** (on PREC-14):
+  - The type is read from the value itself: `T` of `new T(…).m`, of `((T) o).m`, and of `var x = new T(…)` in a declarator, a loop's header or a resource. It is then proved as one written before a variable is. A value whose text says no one class
+    type has no qualifier among the facts, so nothing is looked up for it.
+  - `provable` reads the same back from the dot, at most 4,096 bytes of the value, and 512 behind the `=` of a `var`: past a longer one the use stays `possible`. A comment in it may be misread, and then a proof is lost, or a file parsed for nothing.
+  - **What is cut of a file (PREC-14) needs nothing new**: the value, its class body and the `var` stand in the member that holds the use, which is kept whole.
+  - Cases against javac: `ReceiverMade.java`; in the view's other shapes `proofs.rs` (`@ExtensionMethod`, a parent outside the view, a type that Lombok may add to, one declared twice), and
+    `proofs::should_prove_a_use_in_both_directions_when_new_or_a_cast_says_the_type_before_it` for the references. Eight more lines in each class of `proof_receivers.rs`.
+  - Golden first: `fixtures/lsp/definition-behind-a-value.jsonl`, three of whose places are proved now.
+  - **A reading that is asked for each place of a text has a bound of its own** (the review: `var x=new A<` 20,000 times in a comment took 6.3 s). Looked at for this, in `scan.rs`, `part.rs` and `resolve/`, and held by a count of the bytes read,
+    for 27 tokens repeated in the code and in a comment (`scan::tests::should_read_no_more_than_a_window_when_a_token_is_repeated`, `should_read_a_window_for_each_place_when_the_types_of_a_repeated_name_are_asked`):
+    - *A window:* `type_made` and `first_type_end` 512 bytes, `type_of_value` 4,096 for the value and as much before it, `Code::supertype_clause` 2,048.
+    - *Linear in all, each byte belonging to one place:* `before`, `before_dot`, `bodies`, `identifiers`. *One pass over a file:* `Code::new`, `declared_names`; in `part.rs` `joined` and `apart`, and `stands_alone` looks at the bytes beside a cut.
+    - *Asked for the one name of a question:* `scope`, `dotted_ending_at`, `is_case_label`, `is_element_key`, `followed_by_method_ref`.
+    - **Five older ones have no bound: IDX-77.**
+  - `(new T()).m`, `new T().f.m` and a `var` made from either stay unproved: no name or value there says the type by itself.
+  - **Safe and not proved, for a later card** (the review), counted by a rough reading of the text on small, medium and lombok, beside 295, 1,861 and 6,132 members behind a plain `new`: `new p.T()` with a package before the type 0, 7 and 25; `o.new In()` 1, 0 and 0;
+    a cast in doubled parentheses 0, 0 and 0; `(new T()).m` 0, 6 and 0. Not worth a rule by themselves.
+  - Random programs: of 1,181 names behind a dot in the gate's 519 are proved, 413 without the rule. Of `just proof-programs fuzz` over 2,264 others 100,066 of 142,667 names are proved, none wrongly, and no use is missing. The review asked 192 more, with 27,438 proofs: none wrong.
+  - Twenty-two planted faults, all caught: the class body, `outer.new`, the first of two bounds, the `var` of a loop, a type variable, each proof lost, and each bound of the text readings.
+  - Definitions proved: small 59.9 to 60.1 %, medium 71.0 to 71.2 %, lombok 68.9 to 69.1 %; common methods' uses 30.4 to 30.7 %, 25.7 to 26.1 % and 24.3 to 25.3 %. No wrong proof and no wrong `complete`.
+  - Time (`doc/bench/README.md`): a first `definition` is 70 % and a first `hover` 72 % below the commit before PREC-06. A place that this step proves costs 0.07 ms more than before. **156 of 1,032 such places are parsed in vain**, 0.27 ms each, since `provable` does not ask whether
+    the name of the type is proved where it is used (a parent outside the view may have a type of it, or the package is another module's too). To ask it first would spare them, and the same behind a variable; not done here.
 - **Accept:**
-  - [ ] the differential by kind of receiver, with each refusal, a shadowed field and two locals of one name in sibling blocks among them
-  - [ ] no wrong `exact` under `just precision` on the three tiers; the shares before and after
+  - [x] the differential by kind of receiver, with each refusal, a shadowed field and two locals of one name in sibling blocks among them
+  - [x] no wrong `exact` under `just precision` on the three tiers; the shares before and after
   - [x] a use of the target that is proved by definition is proved among its references too, behind an inherited field as well
     (`proofs::should_prove_a_use_in_both_directions_when_the_field_before_it_is_inherited`)
-  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+  - [x] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** more `exact`; definitions behind a receiver.
 
 #### PREC-14: A name's facts from a parse of its member, not of its file
