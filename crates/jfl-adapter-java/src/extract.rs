@@ -15,7 +15,7 @@ use jfl_domain::{
     Arity, ByteOffset, ByteRange, DeclId, DeclKind, DeclarationInput, Modifiers, RefShape,
     SummaryBuilder, SummaryError, erase_parameter_type_with, last_segment, parameter_type_base,
 };
-use tree_sitter::{Node, ParseOptions, ParseState, Parser, Tree, TreeCursor};
+use tree_sitter::{Node, ParseOptions, ParseState, Parser, Range, Tree, TreeCursor};
 
 use crate::grammar::Grammar;
 use crate::scopes::past_its_arrow;
@@ -332,6 +332,25 @@ pub(crate) fn parse(
         parser.reset();
         SyntaxIndexError::TooMuchWork
     })
+}
+
+/// [`parse`] of the bytes of `src` at `kept` alone, each still where it is; no range is all of it. The parser is left
+/// for whole files again, however the parse ends.
+pub(crate) fn parse_part(
+    grammar: &Grammar,
+    worker: &mut Worker,
+    src: &[u8],
+    kept: &[Range],
+    budget: &Budget,
+) -> Result<Tree, SyntaxIndexError> {
+    let set = worker.parser.set_included_ranges(kept);
+    let tree = match set {
+        Ok(()) => parse(grammar, worker, src, budget),
+        Err(_) => Err(SyntaxIndexError::Interrupted),
+    };
+    // No range is never out of order.
+    let _ = worker.parser.set_included_ranges(&[]);
+    tree
 }
 
 /// Applies the queries' table (kind to captures, `grammar::capture_table`) to every node in one

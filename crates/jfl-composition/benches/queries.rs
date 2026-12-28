@@ -73,7 +73,7 @@ use jfl_adapter_store::{Blake3, DiskSummaryStore};
 use jfl_application::queries::{definition, hover, implementations, references, workspace_symbols};
 use jfl_application::source_tree::MTime;
 use jfl_application::{
-    Answer, BlockingPool, ClockDeadline, CountingClock, Interrupted, Pinned, QueryCache,
+    Answer, BlockingPool, ClockDeadline, CountingClock, Interrupted, Part, Pinned, QueryCache,
     QueryConfig, QueryError, ReferencesQuery, ServiceConfig, Summary, SymbolQuery, ViewService,
     WallClock,
 };
@@ -526,7 +526,7 @@ fn syntax_facts(checkout: &Path, files: &[(RelPath, Vec<ByteRange>)]) -> Result<
         let _ = indexer.site_syntax_blocking(&text, first);
         let single = started.elapsed();
         let started = Instant::now();
-        let _ = indexer.sites_syntax_blocking(&text, ranges);
+        let _ = indexer.sites_syntax_blocking(&text, ranges, &Part::default());
         let every = started.elapsed();
         parse.push(parsed);
         one.push(single);
@@ -835,6 +835,7 @@ fn memory(
             &sources,
             &Arc::new(text),
             site,
+            Part::default(),
         ));
         held = held.saturating_add(size);
         trees = trees.saturating_add(1);
@@ -989,6 +990,7 @@ fn main() -> Result<(), String> {
                 Path::new(&out),
                 known.as_deref().map(Path::new),
             ),
+            &by_file,
             plant,
         )?;
         drop(service);

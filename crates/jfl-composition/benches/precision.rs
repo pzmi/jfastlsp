@@ -40,6 +40,9 @@
 //! judges are all printed for a person to read, and [`TO_READ`] of the new ones that it does not judge at all. The hashes
 //! of this run are written beside `--out`, for the commit that moves the pins.
 //!
+//! **The facts of a part of a file** (PREC-14): every name of every file, those that javac did not read included, has the scope
+//! facts from the part parsed for it that the whole file gives (`jfl_testkit::parts`); those that differ, and those that are missing, are listed. Not with Lombok.
+//!
 //! **No deadline can pass** ([`UNHURRIED`]), so the figures are the same on a busy machine and on an idle
 //! one. An answer that a real deadline cuts short is therefore not seen here: the times are the other
 //! suites' to hold.
@@ -50,11 +53,14 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::time::Duration;
 
+use jfl_adapter_java::{Grammar, GrammarSpec, JavaIndexer};
 use jfl_adapter_lsp::translate::{self, Echo, ReferencesMode};
+use jfl_application::syntax_indexer::strip_bom;
 use jfl_application::{QueryCache, QueryConfig};
-use jfl_domain::{ByteOffset, FileUri, LineIndex, Position, PositionEncoding, RelPath};
+use jfl_domain::{ByteOffset, ByteRange, FileUri, LineIndex, Position, PositionEncoding, RelPath};
 use jfl_protocol::WireEnvelope;
 use jfl_protocol::envelope::WireLocation;
+use jfl_testkit::parts::{Compared, kept};
 
 use super::completeness::{Ask, percent};
 use super::{Picker, Service, block_on};
@@ -75,6 +81,8 @@ const COMMON_USES: usize = 200;
 const FIRST: usize = 50;
 /// Of the new proofs at uses that javac cannot bind, how many are printed to be read.
 const TO_READ: usize = 30;
+/// The bytes of all parts together are more than a share is counted from.
+const MEGABYTE: usize = 1_000_000;
 /// What is said of a name that Lombok took away.
 const TAKEN: &str = "a name that Lombok took away";
 /// What a wrong proof's line says when it rests on the layout.
@@ -979,6 +987,54 @@ fn new_ones(
         .collect()
 }
 
+/// Compares the facts of the parts of each of `files` with the whole's; `plant`: as if the first had none.
+fn parts(
+    checkout: &Path,
+    files: &[(RelPath, Vec<ByteRange>)],
+    plant: bool,
+) -> Result<Compared, String> {
+    let grammar = Grammar::new(&GrammarSpec::orchard()).map_err(|e| e.to_string())?;
+    let indexer = JavaIndexer::new(grammar, ());
+    let mut compared = Compared::default();
+    let started = std::time::Instant::now();
+    for (path, _) in files {
+        let bytes = std::fs::read(checkout.join(path.as_str())).map_err(|e| e.to_string())?;
+        // What was indexed is a text.
+        let text = std::str::from_utf8(strip_bom(&bytes)).map_err(|e| e.to_string())?;
+        let indexed = indexer
+            .index_blocking(&bytes)
+            .map_err(|e| format!("{path}: {e}"))?;
+        let summary = kept(indexed);
+        let spoilt = plant && compared.places == 0;
+        compared.file(path.as_str(), text, &summary, |names, part| {
+            if spoilt && !part.cuts().is_empty() {
+                return vec![None; names.len()];
+            }
+            indexer.sites_syntax_blocking(text, names, part)
+        });
+    }
+    let [of_parts, whole] = compared.kept;
+    println!(
+        "  facts of the part parsed for a name, at {} names of {} files: {} have a smaller part than the whole, {:.1} % of its bytes in the mean; {} differ, {} are missing ({:.1} s)",
+        compared.places,
+        files.len(),
+        compared.cut,
+        percent(of_parts / MEGABYTE, whole / MEGABYTE),
+        compared.differ.len(),
+        compared.refused.len(),
+        started.elapsed().as_secs_f64()
+    );
+    for (label, lines) in [
+        ("OTHER FACTS", &compared.differ),
+        ("no facts", &compared.refused),
+    ] {
+        for line in lines.iter().take(TO_READ) {
+            println!("    {label}: {line}");
+        }
+    }
+    Ok(compared)
+}
+
 /// Asks and reports, over the settled view of `checkout`, against `bindings`; the figures go to `out` as JSON. `known` has the
 /// hashes of the proofs that were there before, of those that javac does not judge in full.
 pub(super) fn report(
@@ -987,6 +1043,7 @@ pub(super) fn report(
     root: &FileUri,
     checkout: &Path,
     (bindings, out, known_proofs): (&Path, &Path, Option<&Path>),
+    files: &[(RelPath, Vec<ByteRange>)],
     plant: bool,
 ) -> Result<(), String> {
     let mut oracle = Oracle::read(bindings, checkout)?;
@@ -1217,6 +1274,12 @@ pub(super) fn report(
             println!("    {line}");
         }
     }
+    // Lombok's files are the largest, and it would take four minutes there.
+    let parts = if by_lombok {
+        None
+    } else {
+        Some(parts(checkout, files, plant)?)
+    };
     let asked = [
         definitions.asked,
         random.asked,
@@ -1247,6 +1310,14 @@ pub(super) fn report(
         "wrong_proofs": run.wrong_proofs.len(),
         "false_complete": run.false_complete.len(),
     });
+    if let (Some(parts), Some(figures)) = (&parts, figures.as_object_mut()) {
+        for (name, lines) in [
+            ("part_facts_differ", &parts.differ),
+            ("part_facts_missing", &parts.refused),
+        ] {
+            figures.insert(name.to_owned(), lines.len().into());
+        }
+    }
     if by_lombok && let Some(figures) = figures.as_object_mut() {
         // Each is pinned beside the others, so an oracle whose processor did not run fails on their absence.
         for (name, count) in [

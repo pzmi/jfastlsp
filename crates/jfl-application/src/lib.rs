@@ -31,6 +31,7 @@
 //!   to, and the per-language set the queries reach them through.
 //! - [`scope_facts`] (IDX-24): the syntax tree's facts about a reference site, in its language's
 //!   shape, carried from a language's indexer to its resolver.
+//! - [`part`] (PREC-14): which part of a file is parsed for them.
 
 pub mod accessors;
 pub mod blocking;
@@ -43,6 +44,7 @@ pub mod languages;
 pub mod lombok_config;
 pub mod names;
 pub mod other_names;
+pub mod part;
 pub mod queries;
 pub mod repo_probe;
 pub mod resolver;
@@ -63,6 +65,7 @@ pub use hints::{DEFAULT_HINT_CAPACITY, HintQueue, HintSink, hint_queue};
 pub use languages::{INDEXED_LANGUAGES, IndexedLanguage, Reading, indexed_language};
 pub use names::{NameForm, NameRules};
 pub use other_names::{Mention, NamedTarget, OtherNames, TypeNames};
+pub use part::Part;
 pub use queries::{
     ClockDeadline, CountsReason, Deadline, DocumentSymbol, DocumentSymbols, FileText, Hover,
     HoverDeclaration, Pinned, QueryCache, QueryConfig, QueryError, ReferenceCounts,

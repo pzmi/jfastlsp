@@ -135,6 +135,7 @@ use crate::languages::{Reading, indexed_language, is_settings_name, reading};
 use crate::lombok_config::{CONFIG_FILE, LombokConfig, MAX_CONFIG_BYTES, Settings};
 use crate::names::{NameRules, alike};
 use crate::other_names::{OtherNames, names_key, read_names};
+use crate::part::Part;
 use crate::queries::{FileText, OtherText, Sources};
 use crate::repo_probe::{
     GitFile, GitSnapshot, GitStat, HeadState, RepoProbe, RepoProbeError, Worktree,
@@ -1002,16 +1003,18 @@ where
         &self,
         text: &Arc<FileText>,
         name: ByteRange,
+        part: Part,
     ) -> impl Future<Output = Option<SiteSyntax>> + Send {
-        self.indexer.site_syntax(Arc::clone(text), name)
+        self.indexer.site_syntax(Arc::clone(text), name, part)
     }
 
     fn sites_syntax(
         &self,
         text: &Arc<FileText>,
         names: Vec<ByteRange>,
+        part: Part,
     ) -> impl Future<Output = Vec<Option<SiteSyntax>>> + Send {
-        self.indexer.sites_syntax(Arc::clone(text), names)
+        self.indexer.sites_syntax(Arc::clone(text), names, part)
     }
 }
 

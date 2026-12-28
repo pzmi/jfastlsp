@@ -334,6 +334,14 @@ fn recorded() -> [BTreeMap<u64, Truth>; 5] {
     [shared, lattices, receivers, fields, locals]
 }
 
+/// The recorded programs, as written.
+pub(crate) fn worlds() -> Vec<World> {
+    let programs = recorded().into_iter().flatten();
+    programs
+        .map(|(seed, truth)| view(seed, &truth, as_written))
+        .collect()
+}
+
 #[test]
 fn should_prove_what_javac_binds_when_a_random_program_shares_names() {
     // given

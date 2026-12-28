@@ -13,5 +13,7 @@
   "common_methods_proved": {"pin": 30.38, "worse": "lower", "allowance": 0.1},
   "common_methods_another_class": {"pin": 60.59, "worse": "higher", "allowance": 0.3},
   "wrong_proofs": {"pin": 0, "worse": "higher", "allowance": 0},
-  "false_complete": {"pin": 0, "worse": "higher", "allowance": 0}
+  "false_complete": {"pin": 0, "worse": "higher", "allowance": 0},
+  "part_facts_differ": {"pin": 0, "worse": "higher", "allowance": 0},
+  "part_facts_missing": {"pin": 0, "worse": "higher", "allowance": 0}
 }

@@ -1266,7 +1266,7 @@ impl<S: Sources, D: Deadline> Job<'_, S, D> {
             cut_proofs.extend(asked.iter().map(|(hit, ..)| *hit));
         } else if !asked.is_empty() {
             let ranges = asked.iter().map(|(_, _, site, _)| site.range).collect();
-            let facts = sources.sites_syntax(&text, ranges).await;
+            let facts = super::facts_of(sources, &f.summary, &text, ranges).await;
             for ((hit, name, site, header), syntax) in asked.into_iter().zip(facts) {
                 // Only a site of the type's own header counts: one in its body (an initializer,
                 // a member) is resolved in another scope. With no resolver no site is placed,

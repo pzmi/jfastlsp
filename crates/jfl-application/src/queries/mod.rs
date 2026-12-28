@@ -60,6 +60,7 @@ use jfl_domain::{
 use crate::clock::{WallClock, elapsed};
 use crate::languages::Reading;
 use crate::other_names::NamedTarget;
+use crate::part::Part;
 use crate::resolver::NameResolvers;
 use crate::scope_facts::SiteSyntax;
 use crate::source_tree::{MTime, OtherSources};
@@ -214,11 +215,12 @@ pub trait Sources: Sync {
 
     /// The syntax tree's facts about the reference site named at `name` of `text` (the request's
     /// file, as [`Sources::text`] read it): what [`crate::SyntaxIndexer::site_syntax`] gives.
-    /// `None` proves nothing, so every resolved name stays `possible`.
+    /// `None` proves nothing, so every resolved name stays `possible`. `part` is what [`Part::of`] gives for it.
     fn site_syntax(
         &self,
         _text: &Arc<FileText>,
         _name: ByteRange,
+        _part: Part,
     ) -> impl Future<Output = Option<SiteSyntax>> + Send {
         core::future::ready(None)
     }
@@ -229,6 +231,7 @@ pub trait Sources: Sync {
         &self,
         _text: &Arc<FileText>,
         names: Vec<ByteRange>,
+        _part: Part,
     ) -> impl Future<Output = Vec<Option<SiteSyntax>>> + Send {
         core::future::ready(vec![None; names.len()])
     }
@@ -525,6 +528,19 @@ fn definition_others(
     }
 }
 
+/// The facts of each of `names` of `text`, whose summary is `summary`, over one parse of the part that holds them.
+async fn facts_of<S: Sources>(
+    sources: &S,
+    summary: &FileSummary,
+    text: &Arc<FileText>,
+    names: Vec<ByteRange>,
+) -> Vec<Option<SiteSyntax>> {
+    match Part::of(summary, &text.text, &names) {
+        Some(part) => sources.sites_syntax(text, names, part).await,
+        None => vec![None; names.len()],
+    }
+}
+
 /// The location of `range` in a file's text, in `encoding`.
 fn convert(text: &FileText, range: ByteRange, encoding: PositionEncoding) -> Option<Range> {
     text.lines.range(range, encoding).ok()
@@ -755,7 +771,10 @@ async fn bind<S: Sources, D: Deadline>(
     };
     let syntax = match cursor {
         Cursor::Site(site) if !deadline.passed() && may_prove(&site) => {
-            sources.site_syntax(&own, site.range).await
+            match Part::of(summary, &own.text, &[site.range]) {
+                Some(part) => sources.site_syntax(&own, site.range, part).await,
+                None => None,
+            }
         }
         _ => None,
     };

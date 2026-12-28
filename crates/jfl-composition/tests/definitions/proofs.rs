@@ -15,7 +15,7 @@ use super::lombok_config::{Use, on_line};
 use super::references::{assert_clean, differential as references_differential};
 use jfl_testkit::golden;
 
-fn project() -> World {
+pub(super) fn project() -> World {
     World::new(golden::files_under(&fixtures().join("proofs"), ".java").unwrap())
 }
 

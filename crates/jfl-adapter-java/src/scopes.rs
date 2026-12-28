@@ -34,13 +34,14 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
+use jfl_application::Part;
 use jfl_application::scope_facts::java::{
     Around, JavaSiteSyntax, Qualifier, SiteForm, WrittenType,
 };
 use jfl_domain::{ByteOffset, ByteRange};
-use tree_sitter::{Node, Tree};
+use tree_sitter::{Node, Point, Range, Tree};
 
-use crate::extract::{Budget, Worker, parse};
+use crate::extract::{Budget, Worker, parse_part};
 use crate::grammar::Grammar;
 use crate::source::{Translated, java_name};
 
@@ -375,7 +376,9 @@ pub(crate) fn site_syntax(
     if text.len() > MAX_FACTS_BYTES {
         return None;
     }
-    sites_syntax(grammar, worker, text, &[name]).pop().flatten()
+    sites_syntax(grammar, worker, text, &[name], &Part::default())
+        .pop()
+        .flatten()
 }
 
 /// [`site_syntax`] for each of `names`, over one parse: what facts kept in the summary at index
@@ -385,8 +388,9 @@ pub(crate) fn sites_syntax(
     worker: &mut Worker,
     text: &str,
     names: &[ByteRange],
+    part: &Part,
 ) -> Vec<Option<JavaSiteSyntax>> {
-    facts(grammar, worker, text, names).0
+    facts(grammar, worker, text, names, part).0
 }
 
 /// [`sites_syntax`], and the units of work the walks spent after the parse: every step down the
@@ -396,8 +400,9 @@ pub(crate) fn facts(
     worker: &mut Worker,
     text: &str,
     names: &[ByteRange],
+    part: &Part,
 ) -> (Vec<Option<JavaSiteSyntax>>, usize) {
-    facts_of(&parse_for_facts(grammar, worker, text), text, names)
+    facts_of(&parse_for_facts(grammar, worker, text, part), text, names)
 }
 
 /// A file's parse as the facts read it: kept by the indexer's cache of trees ([`crate::trees`])
@@ -411,13 +416,23 @@ pub(crate) struct Parsed {
     ///
     /// Pinned by: `scopes::tests::should_prove_nothing_when_the_parse_kept_with_a_tree_spent_the_budget`.
     parsed: usize,
+    /// How many bytes of the text were parsed: what the budget is of, and what the tree's size follows.
+    pub(crate) bytes: usize,
 }
 
-/// Parses `text` with `grammar` on `worker` for [`facts_of`].
-pub(crate) fn parse_for_facts(grammar: &Grammar, worker: &mut Worker, text: &str) -> Parsed {
+/// Parses `part` of `text` with `grammar` on `worker` for [`facts_of`]. Escapes are looked for in all of the text: a
+/// range of the summary is then one of the text.
+pub(crate) fn parse_for_facts(
+    grammar: &Grammar,
+    worker: &mut Worker,
+    text: &str,
+    part: &Part,
+) -> Parsed {
+    let bytes = part.kept(text.len());
     let nothing = Parsed {
         tree: None,
         parsed: 0,
+        bytes,
     };
     if grammar.id.name != "tree-sitter-java-orchard" {
         return nothing;
@@ -426,8 +441,12 @@ pub(crate) fn parse_for_facts(grammar: &Grammar, worker: &mut Worker, text: &str
     if !translated.map.is_identity() {
         return nothing;
     }
-    let budget = Budget::new(text.len());
-    let Ok(tree) = parse(grammar, worker, translated.text.as_bytes(), &budget) else {
+    let budget = Budget::new(bytes);
+    let src = translated.text.as_bytes();
+    let Some(kept) = kept_ranges(src, part) else {
+        return nothing;
+    };
+    let Ok(tree) = parse_part(grammar, worker, src, &kept, &budget) else {
         return nothing;
     };
     if tree.root_node().has_error() {
@@ -436,7 +455,46 @@ pub(crate) fn parse_for_facts(grammar: &Grammar, worker: &mut Worker, text: &str
     Parsed {
         tree: Some(tree),
         parsed: budget.used(),
+        bytes,
     }
+}
+
+/// What `part` keeps of `src`, as the parser takes it: none for the whole. `None` for a cut that is not of `src`.
+fn kept_ranges(src: &[u8], part: &Part) -> Option<Vec<Range>> {
+    if part.cuts().is_empty() {
+        return Some(Vec::new());
+    }
+    let mut kept = Vec::with_capacity(part.cuts().len().saturating_add(1));
+    // The place reached, which each step moves over the bytes up to the next.
+    let (mut at, mut point) = (0_usize, Point::new(0, 0));
+    let mut to = |next: usize| {
+        let over = src.get(at..next)?;
+        let lines = over.iter().filter(|b| **b == b'\n').count();
+        let column = match over.iter().rposition(|b| *b == b'\n') {
+            Some(line_end) => over.len().saturating_sub(line_end).saturating_sub(1),
+            None => point.column.saturating_add(over.len()),
+        };
+        let from = (at, point);
+        (at, point) = (next, Point::new(point.row.saturating_add(lines), column));
+        Some((from, (at, point)))
+    };
+    for cut in part.cuts() {
+        kept.push(to(usize::try_from(cut.start().get()).ok()?)?);
+        to(usize::try_from(cut.end().get()).ok()?)?;
+    }
+    kept.push(to(src.len())?);
+    let ranges: Vec<Range> = kept
+        .into_iter()
+        .filter(|((start, _), (end, _))| start < end)
+        .map(|((start_byte, start_point), (end_byte, end_point))| Range {
+            start_byte,
+            end_byte,
+            start_point,
+            end_point,
+        })
+        .collect();
+    // No range would be the whole again.
+    (!ranges.is_empty()).then_some(ranges)
 }
 
 /// The facts about each of `names` of `text`, read from its `parsed` tree, and the units of work
@@ -451,7 +509,7 @@ pub(crate) fn facts_of(
     };
     // The tree was parsed from `text` itself: only a text with no escape to translate has one.
     let src = text.as_bytes();
-    let budget = Budget::new(text.len());
+    let budget = Budget::new(parsed.bytes);
     budget.charge(parsed.parsed);
     let root = tree.root_node();
     let bound = Bound::default();
@@ -1201,7 +1259,7 @@ mod tests {
             // given
             let text = format!("class C {{ {{ switch (e) {{ {rule} }} }} }}");
             let grammar = Grammar::new(&GrammarSpec::orchard()).unwrap();
-            let parsed = parse_for_facts(&grammar, &mut Worker::new(), &text);
+            let parsed = parse_for_facts(&grammar, &mut Worker::new(), &text, &Part::default());
             let tree = parsed.tree.unwrap();
             let mut label = tree.root_node();
             assert!(!label.has_error(), "{rule}");
@@ -1770,7 +1828,13 @@ mod tests {
             ByteOffset::new(start.saturating_add(5)),
         )
         .unwrap();
-        let (mut found, units) = super::facts(&grammar, &mut Worker::new(), text, &[name]);
+        let (mut found, units) = super::facts(
+            &grammar,
+            &mut Worker::new(),
+            text,
+            &[name],
+            &Part::default(),
+        );
         (found.pop().flatten(), units)
     }
 
@@ -1828,7 +1892,13 @@ mod tests {
         let grammar = Grammar::new(&GrammarSpec::orchard()).unwrap();
         let sites: Vec<ByteRange> = (1..=4_001).map(|nth| range_of(&text, "x", nth)).collect();
         // when
-        let (found, units) = super::facts(&grammar, &mut Worker::new(), &text, &sites);
+        let (found, units) = super::facts(
+            &grammar,
+            &mut Worker::new(),
+            &text,
+            &sites,
+            &Part::default(),
+        );
         // then: each is placed, the last too, for a few steps each beside the one scan
         assert!(
             found
@@ -1857,11 +1927,12 @@ mod tests {
         let grammar = Grammar::new(&GrammarSpec::orchard()).unwrap();
         let text = "class A { int count; int f() { return count; } }";
         let name = range_of(text, "count", 1);
-        let kept = parse_for_facts(&grammar, &mut Worker::new(), text);
+        let kept = parse_for_facts(&grammar, &mut Worker::new(), text, &Part::default());
         let limit = jfl_application::syntax_indexer::work_budget(text.len()).saturating_mul(100);
         let spent = Parsed {
             tree: kept.tree.clone(),
             parsed: limit,
+            bytes: kept.bytes,
         };
         // when
         let fresh = facts_of(&kept, text, &[name]).0;

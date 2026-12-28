@@ -89,7 +89,7 @@ use super::others::Look;
 use super::snapshot::{Cursor, Hit, Lookup, Outcome, Snapshot};
 use super::{
     Bind, Bound, Deadline, FileText, Pinned, QueryCache, QueryConfig, QueryError, READS_IN_FLIGHT,
-    Sources, Unbound, bind, convert,
+    Sources, Unbound, bind, convert, facts_of,
 };
 use crate::other_names::{TypeNames, is_method};
 use crate::resolver::{Heirs, NameResolver, NameResolvers, Proof, Reach};
@@ -1002,7 +1002,10 @@ impl<S: Sources, D: Deadline> Job<'_, S, D> {
             .iter()
             .filter_map(|&i| sites.get(i).map(|s| s.range))
             .collect();
-        let facts = self.sources.sites_syntax(&text, ranges).await;
+        let Some(entry) = self.snapshot.file(file) else {
+            return proved;
+        };
+        let facts = facts_of(self.sources, &entry.summary, &text, ranges).await;
         for (&i, syntax) in provable.iter().zip(facts) {
             let (Some(syntax), Some(site), Some(slot), Some(cut), Some(rules)) = (
                 syntax,

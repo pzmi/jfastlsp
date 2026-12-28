@@ -7,10 +7,12 @@
 use std::sync::OnceLock;
 
 use jfl_adapter_java::{Grammar, GrammarSpec, JavaIndexer};
+use jfl_application::Part;
 use jfl_application::syntax_indexer::{Indexed, SyntaxIndexError, source_text};
 use jfl_domain::{ByteOffset, ByteRange, LineIndex, PositionEncoding};
 use jfl_testkit::exec::InlinePool;
 use jfl_testkit::golden::{self, CorpusFile};
+use jfl_testkit::parts::{Compared, kept};
 use proptest::prelude::*;
 use proptest::test_runner::{FileFailurePersistence, RngSeed};
 
@@ -220,6 +222,27 @@ proptest! {
     }
 
     #[test]
+    fn should_give_the_whole_s_facts_from_a_part_when_a_corpus_file_is_mutated(
+        file in 0usize..64,
+        mutations in proptest::collection::vec(mutation(), 1..4),
+    ) {
+        // given
+        let corpus = corpus().unwrap();
+        let original = corpus.get(file.checked_rem(corpus.len()).unwrap()).unwrap();
+        let bytes = apply(&original.bytes, &mutations);
+        let indexer = indexer().unwrap();
+        let mut compared = Compared::default();
+        // when
+        if let (Ok(text), Ok(indexed)) = (source_text(&bytes), indexer.index_blocking(&bytes)) {
+            compared.file(&original.path, text, &kept(indexed), |names, part| {
+                indexer.sites_syntax_blocking(text, names, part)
+            });
+        }
+        // then
+        prop_assert_eq!(compared.differ, Vec::<String>::new());
+    }
+
+    #[test]
     fn should_give_site_facts_without_panicking_when_a_corpus_file_is_mutated(
         file in 0usize..64,
         mutations in proptest::collection::vec(mutation(), 1..8),
@@ -241,7 +264,7 @@ proptest! {
         );
         let text = String::from_utf8_lossy(&bytes).into_owned();
         // when
-        let facts = indexer.sites_syntax_blocking(&text, &ranges);
+        let facts = indexer.sites_syntax_blocking(&text, &ranges, &Part::default());
         // then: an answer (or none) for each range
         prop_assert_eq!(facts.len(), ranges.len());
     }

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use jfl_application::scope_facts::SiteSyntax;
 use jfl_application::scope_facts::java::JavaSiteSyntax;
 use jfl_application::syntax_indexer::{GrammarId, Indexed, SyntaxIndexError, SyntaxIndexer};
-use jfl_application::{BlockingPool, FileText};
+use jfl_application::{BlockingPool, FileText, Part};
 use jfl_domain::{ByteRange, Language, RaisedBy};
 
 use crate::extract::{self, Work, Worker};
@@ -60,7 +60,7 @@ fn tagged(facts: Vec<Option<JavaSiteSyntax>>) -> Vec<Option<SiteSyntax>> {
     facts.into_iter().map(|f| f.map(SiteSyntax::Java)).collect()
 }
 
-/// [`site_on_thread`] for each of `names`, over the tree `trees` keeps for `text` (parsed on this
+/// [`site_on_thread`] for each of `names`, over the tree `trees` keeps for `part` of `text` (parsed on this
 /// thread's worker when none is kept): the same facts, a walk instead of a parse for a text asked
 /// before; none for a file past [`scopes::MAX_FACTS_BYTES`], as for one site.
 fn sites_kept(
@@ -68,16 +68,20 @@ fn sites_kept(
     trees: &Trees,
     text: &Arc<FileText>,
     names: &[ByteRange],
+    part: &Part,
 ) -> Vec<Option<SiteSyntax>> {
     if text.text.len() > scopes::MAX_FACTS_BYTES {
         return vec![None; names.len()];
     }
-    let parsed = trees.get_or_parse(text, || {
+    let parsed = trees.get_or_parse(text, part, || {
         WORKER.with(|cell| match cell.try_borrow_mut() {
-            Ok(mut slot) => {
-                scopes::parse_for_facts(grammar, slot.get_or_insert_with(Worker::new), &text.text)
-            }
-            Err(_) => scopes::parse_for_facts(grammar, &mut Worker::new(), &text.text),
+            Ok(mut slot) => scopes::parse_for_facts(
+                grammar,
+                slot.get_or_insert_with(Worker::new),
+                &text.text,
+                part,
+            ),
+            Err(_) => scopes::parse_for_facts(grammar, &mut Worker::new(), &text.text, part),
         })
     });
     tagged(scopes::facts_of(&parsed, &text.text, names).0)
@@ -128,12 +132,13 @@ impl<P> JavaIndexer<P> {
         site_on_thread(&self.grammar, text, name)
     }
 
-    /// The same for each of `names` over one parse, on the calling thread: what keeping the facts
-    /// in the summary at index time would cost (`just bench-queries` measures it).
+    /// The same for each of `names` over one parse of `part`, on the calling thread: of the whole, what keeping
+    /// the facts in the summary at index time would cost (`just bench-queries` measures it).
     pub fn sites_syntax_blocking(
         &self,
         text: &str,
         names: &[ByteRange],
+        part: &Part,
     ) -> Vec<Option<SiteSyntax>> {
         tagged(WORKER.with(|cell| match cell.try_borrow_mut() {
             Ok(mut slot) => scopes::sites_syntax(
@@ -141,8 +146,9 @@ impl<P> JavaIndexer<P> {
                 slot.get_or_insert_with(Worker::new),
                 text,
                 names,
+                part,
             ),
-            Err(_) => scopes::sites_syntax(&self.grammar, &mut Worker::new(), text, names),
+            Err(_) => scopes::sites_syntax(&self.grammar, &mut Worker::new(), text, names, part),
         }))
     }
 }
@@ -175,12 +181,15 @@ impl<P: BlockingPool> SyntaxIndexer for JavaIndexer<P> {
         &self,
         text: Arc<FileText>,
         name: ByteRange,
+        part: Part,
     ) -> impl Future<Output = Option<SiteSyntax>> + Send {
         let grammar = Arc::clone(&self.grammar);
         let trees = Arc::clone(&self.trees);
-        let job = self
-            .pool
-            .run(move || sites_kept(&grammar, &trees, &text, &[name]).pop().flatten());
+        let job = self.pool.run(move || {
+            sites_kept(&grammar, &trees, &text, &[name], &part)
+                .pop()
+                .flatten()
+        });
         async move { job.await.ok().flatten() }
     }
 
@@ -188,13 +197,14 @@ impl<P: BlockingPool> SyntaxIndexer for JavaIndexer<P> {
         &self,
         text: Arc<FileText>,
         names: Vec<ByteRange>,
+        part: Part,
     ) -> impl Future<Output = Vec<Option<SiteSyntax>>> + Send {
         let grammar = Arc::clone(&self.grammar);
         let trees = Arc::clone(&self.trees);
         let count = names.len();
         let job = self
             .pool
-            .run(move || sites_kept(&grammar, &trees, &text, &names));
+            .run(move || sites_kept(&grammar, &trees, &text, &names, &part));
         async move { job.await.unwrap_or_else(|_| vec![None; count]) }
     }
 

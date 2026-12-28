@@ -31,6 +31,7 @@ use std::sync::Arc;
 
 use jfl_domain::{ByteRange, FileSummary, Language, RaisedBy, SummaryError};
 
+use crate::part::Part;
 use crate::queries::FileText;
 use crate::scope_facts::SiteSyntax;
 
@@ -158,10 +159,13 @@ pub trait SyntaxIndexer: Send + Sync + 'static {
     /// indexer gives none: the text does not parse cleanly, holds Unicode escapes, spends its
     /// work budget, or `name` is not one name's bytes. `None` proves nothing, so the provided
     /// implementation (a fake's) is never looser than a real one.
+    ///
+    /// Only `part` of the text is parsed ([`Part::of`]): the facts are the ones that the whole gives, or none.
     fn site_syntax(
         &self,
         _text: Arc<FileText>,
         _name: ByteRange,
+        _part: Part,
     ) -> impl Future<Output = Option<SiteSyntax>> + Send {
         core::future::ready(None)
     }
@@ -173,6 +177,7 @@ pub trait SyntaxIndexer: Send + Sync + 'static {
         &self,
         _text: Arc<FileText>,
         names: Vec<ByteRange>,
+        _part: Part,
     ) -> impl Future<Output = Vec<Option<SiteSyntax>>> + Send {
         core::future::ready(vec![None; names.len()])
     }
@@ -228,6 +233,7 @@ pub trait SyntaxIndexers: Send + Sync + 'static {
         &self,
         text: Arc<FileText>,
         name: ByteRange,
+        part: Part,
     ) -> impl Future<Output = Option<SiteSyntax>> + Send;
 
     /// [`SyntaxIndexer::sites_syntax`] by the indexer of `text`'s language; no facts when none is
@@ -236,6 +242,7 @@ pub trait SyntaxIndexers: Send + Sync + 'static {
         &self,
         text: Arc<FileText>,
         names: Vec<ByteRange>,
+        part: Part,
     ) -> impl Future<Output = Vec<Option<SiteSyntax>>> + Send;
 
     /// [`SyntaxIndexer::read_off_runtime`], of no language: the indexers share one pool.
@@ -260,22 +267,28 @@ impl<X: SyntaxIndexer> SyntaxIndexers for X {
         SyntaxIndexer::index(self, bytes).await
     }
 
-    async fn site_syntax(&self, text: Arc<FileText>, name: ByteRange) -> Option<SiteSyntax> {
+    async fn site_syntax(
+        &self,
+        text: Arc<FileText>,
+        name: ByteRange,
+        part: Part,
+    ) -> Option<SiteSyntax> {
         if text.language != self.language() {
             return None;
         }
-        SyntaxIndexer::site_syntax(self, text, name).await
+        SyntaxIndexer::site_syntax(self, text, name, part).await
     }
 
     async fn sites_syntax(
         &self,
         text: Arc<FileText>,
         names: Vec<ByteRange>,
+        part: Part,
     ) -> Vec<Option<SiteSyntax>> {
         if text.language != self.language() {
             return vec![None; names.len()];
         }
-        SyntaxIndexer::sites_syntax(self, text, names).await
+        SyntaxIndexer::sites_syntax(self, text, names, part).await
     }
 
     fn read_off_runtime<T, F>(&self, job: F) -> impl Future<Output = Option<T>> + Send
@@ -457,6 +470,7 @@ mod tests {
                 )
                 .unwrap(),
             ],
+            Part::default(),
         ));
         // then
         assert_eq!(

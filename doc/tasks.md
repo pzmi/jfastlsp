@@ -196,6 +196,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | PREC-12 | The class beside its constructor where another may have been added | PREC-10 | standard | XS |  | PREC-11 |
 | PREC-11 | Prove the type before a dot, `this.x` beside a variable `x`, and through an interface reached twice | PREC-04 | deep | M |  | PREC-10 |
 | PREC-05 | Prove members behind a receiver whose type is written | PREC-04, PREC-11 | deep | M |  | IDX-37 |
+| PREC-14 | A name's facts from a parse of its member, not of its file | PREC-05's second landing | deep | S |  | — |
 | PREC-13 | A value's type is known and its member is not: the type's own are likely | PREC-05, PREC-01 | deep | S |  | IDX-37 |
 | PREC-06 | Prove inside lambdas, `switch` and initializers | PREC-05 | deep | S |  | the memory lane |
 | PREC-07 | Uses proved to be another declaration's come last | PREC-03 | deep | S |  | the memory lane |
@@ -7400,7 +7401,7 @@ step no longer does.
     (`provable` and `type_before_dot` ask for the field first). One, the filter without its target, only has more files parsed.
   - Definitions proved: small 59.1 to 59.9 %, medium 68.8 to 71.0 %, lombok 60.2 to 63.0 %; no wrong proof and no wrong `complete`. 701 proofs are new on lombok that javac without Lombok does not judge. A script that shares no code with the product
     confirmed 688 of them from the sources (the field's written type, one type of the name, one method that takes that number of arguments; four have a parent that was looked at too), and the other 13 were read; all are right.
-  - Instructions on small: `references` +1.0 %, the others within 0.4 %. Asked for the first time, with everything since PREC-11: +6.4 % for `definition` and +7.7 % for `hover` (`doc/bench/README.md`).
+  - Instructions on small: `references` +1.0 %, the others within 0.4 %. Asked for the first time, with everything since PREC-11: +8.0 % for `definition` and +8.9 % for `hover` (`doc/bench/README.md`, corrected on 2026-12-28).
   - Golden first: `fixtures/lsp/definition-behind-a-value.jsonl`, whose other four places are the third landing's and what stays unproved. In the gate of M1 three answers prove more: `refs.field.text-block-and-comment`, `refs.method.comments-and-strings` and
     `refs.gate.unproved-use`, which asks at a call behind a field and now names its method.
 - **Accept:**
@@ -7410,6 +7411,40 @@ step no longer does.
     (`proofs::should_prove_a_use_in_both_directions_when_the_field_before_it_is_inherited`)
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** more `exact`; definitions behind a receiver.
+
+#### PREC-14: A name's facts from a parse of its member, not of its file
+- **Depends on:** PREC-05's second landing; its third lands after this. **Model:** deep. **Size:** S. **Parallel with:** nothing that changes `scopes.rs`.
+- **Cites:** plan §1.7, §2.7, §5.6; ver §7; ADR 0014, ADR 0015, ADR 0031.
+- **Why:** of a definition that parses its file, the parse is 80 % of the time (598 of 744 ms for 381 of the 1,000 cold places of small), and each rule that proves more parses more files.
+- **Scope:** tree-sitter is given the text without what holds no name asked for (`set_included_ranges`; the offsets stay the file's). What to cut is read from the summary in
+  `jfl_application::part`, and the port takes it beside the names; `references` parses once for all the members of a file that hold one.
+  1. Start with the whole file, and follow the types whose range holds a name.
+  2. Cut each other member of those types, each other type of the file and each import without a name, with its Javadoc.
+  3. Never cut an enum's constant or a record's component: commas part them.
+  4. **Cut only what ends in `}` or `;` and has white space, `{`, `}`, `;`, a comment or an end of the text on both sides.** The lexer reads on from one range into the next, and nothing else is known not to grow together. A line comment that is still open
+     before a member would take what follows, but then the member is in the comment and is none.
+  5. When more than half would be left, the whole is parsed: it answers for the file's other names too.
+- **The whole file is parsed** where the summary does not tell: a name outside of the types and imports, a method without a class, ranges that overlap or do not nest. A file with a syntax error has no facts today either, and is not parsed for them.
+- **Why a part gives the whole's facts.** The grammar has members, types and imports as plain repetitions and no external scanner, so without one of them the parser meets the rest in the same states. **A range may be wrong with no error**:
+  the grammar reads the label in `case A + B -> y -> y` past its arrow (IDX-75). The range is then still what this grammar took for one member, by the same tables (the summary's key holds the grammar's version), so whatever it took goes or
+  stays as one, and what is kept is read as in the whole, misread or not. A cut that this is not true of leaves a syntax error, and a tree with one gives no facts. So a wrong range ends in a refusal or in the same facts, never in others. This is
+  an argument; the differential decides.
+- **At most 256 cuts, the largest** (the review): the parser looks through all its ranges at each token, and no budget counts that. 100,000 members with a comment after each took 5.4 s for the whole file's 0.6 s. Of the 2.6 million names of small, medium
+  and lombok none needs more than 190 cuts (`Opcodes.java`), and the median is 3.
+- **The cache of trees** holds a tree by the text and what was parsed of it. Neither the texts, each counted once, nor the parts come over its 1 MiB. A kept tree of the whole does not answer for a part: were a part ever refused where the whole is not,
+  the answer would depend on what was asked before.
+- **Reuse considered:** the member's text parsed by itself (the types around it would have to be built a second time, from the summary); a larger cache (a first ask finds nothing in it); trees kept from the indexing (11 to 14 times the text in memory).
+- **Accept:**
+  - [x] the differential, for good: every name of a file has the facts of the whole from its part, alone and with the others of its name. In the gate over the fixtures, the recorded programs and drawn layouts (`jfl-adapter-java`'s
+    `tests/parts.rs`, `definitions/parts.rs`), a misread member first, last, cut and kept among them; over every file of the corpus in `just precision`, small held to 0 and medium by hand; lombok once, for its time.
+    No name of 2.5 million on the three tiers has other facts or none. Once more, with other seeds: 60,000 drawn layouts, 849 random programs against javac
+  - [x] no pin of `just precision` worse on the three tiers: no share moves
+  - [x] planted faults: a constant cut, a header cut, the neighbours not looked at, the syntax error ignored, two parts mixed up in the cache. Of 26, 21 are caught. Five change no answer: the byte before a member and its last one not looked at (what stands
+    before a member ends in one of the allowed bytes, and the grammar ends each so), a tree with an error taken (no part has one), no range left (only when no name is asked), and the lines of the ranges (the facts read bytes)
+  - [x] the 1,000 cold places of small: -70 % for `definition` and -71 % for `hover` against 71cfc49; `just bench jfl-instructions small`: `references` -44 % and `definition` -39 % against the commit before (`doc/bench/README.md`)
+- **Stop:** other facts anywhere, unless one general rule sends such places to the whole; after the first build, parts above 25 % of the whole files' parse time or more than 0.1 % of the places without facts that they have today; in the end, PREC-05's third landing on
+  top of this must be below 71cfc49 for `definition` and `hover`.
+- **Impact:** the time of a first `definition`, `hover` and `references` in a file; no answer.
 
 #### PREC-13: A value's type is known and its member is not: the type's own are likely
 - **Depends on:** PREC-05, PREC-01. **Model:** deep. **Size:** S. **Parallel with:** IDX-37.

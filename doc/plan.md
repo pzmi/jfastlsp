@@ -880,7 +880,7 @@ crate per language, with the adapter role and no grants, behind the `NameResolve
 `jfl-application` only and is wired by composition beside the indexer. Its JLS rules stay apart
 from the tree-sitter grammar (`jfl-adapter-java`), so nothing of the resolver builds C. The rules
 read the scope facts of a parse that the query hands them (`SiteSyntax`), so they never call the
-indexer. Those facts live in `jfl-application`'s `scope_facts` (IDX-24), where both adapters see
+indexer. That parse is of the part of the file that holds the names asked for, chosen from its summary (PREC-14). Those facts live in `jfl-application`'s `scope_facts` (IDX-24), where both adapters see
 them: a language-tagged `SiteSyntax` whose payload is the language's own (Java's frames and site
 forms), which the queries carry unopened; what a query needs of a site or of a file's imports it
 asks the resolver (`in_type_header`, `imports_naming`, `imports_type`). A javac-attributed arm, if DEC-04 takes one, answers through the same port. This

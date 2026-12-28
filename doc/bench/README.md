@@ -1199,14 +1199,27 @@ It is the parses: a place behind a value named none before, and was answered wit
 **PREC-05's second step, members behind a field** (2026-12-28; Intel Xeon at 2.60 GHz, 4 CPUs, 16 GB). On lombok: definitions proved 60.2 to 63.0 %, `complete` 37.4 to 39.1 %; used declarations' uses
 proved 58.2 to 61.0 %; common methods' 14.4 to 16.2 %; 0 wrong. 701 proofs are new that the reading without Lombok does not judge, 20 that only the one with Lombok does (109 now) and 681 at uses that javac cannot
 bind (826 now); how each was read is in PREC-05's card. `just bench jfl-instructions small`: `references` 1,619 to 1,636 M (+1.0 %), the other seven within 0.4 %.
-The same 1,000 places against the commit before PREC-06 (71cfc49), so that the steps add up in one table. The machine was loaded and single runs differed by up to half, so each place counts by the best of its seven
-runs:
+The same 1,000 places against the commit before PREC-06 (71cfc49), so that the steps add up in one table. Each place counts by the best of its fourteen
+runs, alternated, under load 2.3 to 3.7. This table was corrected later that day: the first one, by seven runs of 2026-12-26 on a more loaded machine (load 5 to 6), said +6.4 % and +7.7 %, which was too little.
 
 | | before | with PREC-06 and both steps |
 |:--|--:|--:|
 | places that parse their file; that are proved | 368; 320 | 398; 365 |
-| the 1,000 definitions together | 742 ms | 790 ms (+6.4 %) |
-| the 1,000 hovers together | 735 ms | 791 ms (+7.7 %) |
+| the 1,000 definitions together | 762 ms | 823 ms (+8.0 %) |
+| the 1,000 hovers together | 750 ms | 817 ms (+8.9 %) |
+
+**PREC-14, a name's facts from a parse of its member** (2026-12-28, the same machine). tree-sitter is given the file without the members, types and imports that hold no name asked for. The same 1,000 places against 71cfc49 and against
+e5b0817, the commit before; each place by the best of fourteen runs, alternated, the machine's load falling from 5.3 to about 3.3:
+
+| | 71cfc49 | before | with it |
+|:--|--:|--:|--:|
+| the 1,000 definitions together | 774 ms | 840 ms (+8.5 %) | 229 ms (-70 %) |
+| the 1,000 hovers together | 760 ms | 835 ms (+10 %) | 217 ms (-71 %) |
+
+The parses alone, with timers in the build: 1,271 ms for 809 whole files, 104 ms for 924 parts (8.2 %). There are more of them, since another member of a file asked before is a parse of its own.
+`just bench jfl-instructions small`, against the commit before: `references` 1,636 to 914 M (-44 %), `definition` 714 to 439 M (-39 %), `hover` 405 to 408 M (+0.7 %), the other five within 0.1 %.
+No share of `just precision` moves on small, medium or lombok. **The facts of a part are held against the whole file's** at every name of every file: 182,396 names of small, 1,227,651 of medium and 1,134,834 of lombok, none other and none missing.
+`just precision small` does it each time (17 s, pinned at 0) and `just precision medium` too (130 s); lombok's was asked once (250 s).
 
 On large, after both and with variables looked at: definitions proved 18.5 %, `complete` 13.5 %; uses proved 15.5 %, in the list sent 53.4 %; common
 methods' uses proved 0.5 %; likely answers of another place 0.17 %, and 30 at variables; no wrong proof and no `complete` list without a use.
