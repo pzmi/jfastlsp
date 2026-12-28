@@ -1046,6 +1046,16 @@ mod given {
     impl SourceTree for RefusingWatch {
         type Watch = FakeWatch;
 
+        async fn may_write(
+            &self,
+            root: &FileUri,
+            paths: Vec<RelPath>,
+            name: &str,
+            limit: usize,
+        ) -> Vec<bool> {
+            self.0.may_write(root, paths, name, limit).await
+        }
+
         async fn stat_batch(
             &self,
             root: &FileUri,
@@ -1479,6 +1489,69 @@ fn should_answer_incomplete_until_the_rewatch_and_its_rescan_publish_when_the_wa
     assert!(again.generation.generation > before.generation.generation);
     let view = service.registry().view(&uri(MAIN)).unwrap();
     assert!(view.watched && view.certain);
+}
+
+#[test]
+fn should_say_once_why_a_view_is_not_watched_when_its_watch_is_refused_or_lost() {
+    // given: a view whose every watch is refused at the system's limit, and one whose watch is up
+    let world = World::new(&[("A.java", b"class A {}")]);
+    let (root, file) = (uri("/w/m"), uri("/w/m/A.java"));
+    let mut refused = world.service_over(RefusingWatch(world.tree.clone(), Arc::default()));
+    let mut lost = world.service();
+
+    // when: two requests of the first; one of the other, and two more after its watch ended
+    let mut said = Vec::new();
+    for _ in 0..2 {
+        let answer = block_on(refused.request(&file)).unwrap();
+        refused.finish(answer.id).unwrap();
+        said.push(refused.take_unwatched(&root));
+    }
+    for ends in [false, true, true] {
+        if ends {
+            world.tree.lose_watches(WatchErrorKind::Io);
+        }
+        let answer = block_on(lost.request(&file)).unwrap();
+        lost.finish(answer.id).unwrap();
+        said.push(lost.take_unwatched(&root));
+    }
+
+    // then: each once, the second although it is watched again
+    let said: Vec<_> = said
+        .iter()
+        .map(|why| why.map(|w| (w.event, w.reason)))
+        .collect();
+    let (at_open, later) = (("watch_refused", "limit_reached"), ("watch_lost", "io"));
+    assert_eq!(said, [Some(at_open), None, None, Some(later), None]);
+    assert!(lost.registry().view(&root).unwrap().watched);
+}
+
+#[test]
+fn should_say_that_a_watch_was_lost_when_the_view_had_one_and_its_root_is_mounted_over() {
+    for (kind, want) in [
+        (FsKind::Local, Some(("watch_lost", "remounted"))),
+        (FsKind::Network, None),
+    ] {
+        // given: an open view, on a filesystem that can be watched and on one that cannot
+        let world = World::new(&[("A.java", b"class A {}")]);
+        world.tree.set_filesystem(kind);
+        let (root, file) = (uri("/w/m"), uri("/w/m/A.java"));
+        let mut service = world.service();
+        let answer = ask(&mut service, "/w/m/A.java");
+        service.finish(answer.id).unwrap();
+        let before = service.take_unwatched(&root);
+        let mut seen = block_on(world.tree.root_seen(&root)).unwrap();
+        seen.mount = 2;
+
+        // when
+        world.tree.hide_roots(Some(Ok(seen)));
+        let answer = block_on(service.request(&file)).unwrap();
+        service.finish(answer.id).unwrap();
+
+        // then
+        let said = service.take_unwatched(&root);
+        assert_eq!(before, None);
+        assert_eq!(said.map(|why| (why.event, why.reason)), want, "{kind:?}");
+    }
 }
 
 #[test]
@@ -1936,6 +2009,133 @@ fn should_read_the_file_called_by_the_name_first_when_a_symbol_is_searched() {
     assert_eq!((accented, before, after), (1, 1, 0));
     assert_ne!(summary_of(&answer, "z/Z.java"), Some(Summary::Pending));
     assert_eq!(summary_of(&answer, "q/C.java"), Some(Summary::Pending));
+}
+
+#[test]
+fn should_read_the_file_called_by_the_name_first_when_the_view_is_listed_again() {
+    // given: a view whose open deferred three files, the last called by a name that is searched for
+    let world = World::new(&[
+        ("p/A.java", b"class A {}"),
+        ("q/C.java", b"class C {}"),
+        ("q/D.java", b"class D {}"),
+        ("z/Z.java", b"class Z {}"),
+    ]);
+    let mut service = world.deferring(0);
+    let first = ask(&mut service, "/w/m/p/A.java");
+    service.finish(first.id).unwrap();
+    let root = uri("/w/m");
+    let before = service.unread_called(&root, "Z");
+
+    // when: a new file has the next request list the view again, and one file is read
+    world.tree.write("m/a/B.java", b"class B {}").unwrap();
+    let again = ask(&mut service, "/w/m/p/A.java");
+    service.finish(again.id).unwrap();
+    let listed = service.unread(&root);
+    while service.unread(&root) == listed {
+        block_on(service.settle(1)).unwrap();
+    }
+    let answer = ask(&mut service, "/w/m/p/A.java");
+
+    // then: that one, though nobody searched since
+    assert_eq!(before, 1);
+    assert!(again.generation.generation > first.generation.generation);
+    assert_ne!(summary_of(&answer, "z/Z.java"), Some(Summary::Pending));
+    assert_eq!(summary_of(&answer, "q/C.java"), Some(Summary::Pending));
+}
+
+#[test]
+fn should_keep_only_the_files_left_in_the_look_for_a_name_when_some_are_deleted_changed_and_read() {
+    // given: a view whose open deferred 203 files, more than three looks of one batch (64 files) take. The last
+    // three write `A`, which a look through all of them found; Git does not track the very last
+    let mut files = vec![("p/A.java".to_owned(), &b"class A {}"[..])];
+    files.extend((0..200).map(|n| (format!("q/C{n:03}.java"), &b"class C {}"[..])));
+    files.extend(["z/U.java", "z/V.java"].map(|p| (p.to_owned(), &b"class U { A a; }"[..])));
+    let files: Vec<(&str, &[u8])> = files.iter().map(|(p, b)| (p.as_str(), *b)).collect();
+    let world = World::new(&files);
+    world.tree.write("m/z/W.java", b"class W { A a; }").unwrap();
+    let mut config = ServiceConfig::new("t1");
+    (config.open_whole, config.parallelism) = (0, 1);
+    let mut service = world.service_with(world.tree.clone(), config);
+    let root = uri("/w/m");
+    let first = ask(&mut service, "/w/m/p/A.java");
+    service.finish(first.id).unwrap();
+    let clock = FakeWallClock::at(1_800_000_000);
+    let look = |service: &mut given::Service, budget| {
+        let deadline = jfl_application::ClockDeadline::new(&clock, budget);
+        block_on(service.unread_naming(&root, "A", &deadline))
+    };
+    let found = look(&mut service, Duration::from_secs(1));
+
+    // when: two of the three are deleted, and a new file has the view listed again; a look has time for one batch
+    world.tree.remove("m/z/V.java").unwrap();
+    world.tree.remove("m/z/W.java").unwrap();
+    world.tree.write("m/a/B.java", b"class B {}").unwrap();
+    let again = ask(&mut service, "/w/m/p/A.java");
+    service.finish(again.id).unwrap();
+    let listed = (service.unread(&root), look(&mut service, Duration::ZERO));
+    // and: one file is read; one is changed; then a hundred are read, some of them not looked at again
+    block_on(service.settle(1)).unwrap();
+    world.tree.write("m/q/C199.java", b"class C { }").unwrap();
+    let one = ask(&mut service, "/w/m/p/A.java");
+    service.finish(one.id).unwrap();
+    block_on(service.settle(100)).unwrap();
+    let rest = (service.unread(&root), look(&mut service, Duration::ZERO));
+
+    // then: a deleted one is not waited for, unless Git tracks it and so still lists it: a slice finds it
+    // gone. Found files are the first to be read, before the look comes to them again; no file that was read
+    // is looked at, and a changed one counts once, found or not
+    assert_eq!(found, 3);
+    assert_eq!(listed, (202, 2 + 200 - 64));
+    assert_ne!(summary_of(&one, "z/U.java"), Some(Summary::Pending));
+    assert_eq!(summary_of(&one, "q/C000.java"), Some(Summary::Pending));
+    assert_eq!(rest, (202 - 1 - 100, 101 - 64));
+}
+
+#[test]
+fn should_go_on_with_the_look_for_a_name_when_each_request_lists_the_view_again() {
+    // given: a view with no watch, which each request that names no file lists again. Its open deferred more
+    // files than two looks take, each of one batch (64 files): the last but one writes `A`. Git does not track the last
+    let mut files = vec![("p/A.java".to_owned(), &b"class A {}"[..])];
+    files.extend((0..130).map(|n| (format!("q/C{n:03}.java"), &b"class C {}"[..])));
+    files.push(("z/U.java".to_owned(), b"class U { A a; }"));
+    let files: Vec<(&str, &[u8])> = files.iter().map(|(p, b)| (p.as_str(), *b)).collect();
+    let world = World::new(&files);
+    world.tree.write("m/z/V.java", b"class V {}").unwrap();
+    let mut config = ServiceConfig::new("t1");
+    (config.open_whole, config.parallelism) = (0, 1);
+    let mut service = world.service_with(RefusingWatch(world.tree.clone(), Arc::default()), config);
+    let root = uri("/w/m");
+    let first = block_on(service.request(&uri("/w/m/p/A.java"))).unwrap();
+    service.finish(first.id).unwrap();
+    let clock = FakeWallClock::at(1_800_000_000);
+
+    // when: each of three requests has time for one batch, the last file is deleted after the first of them,
+    // before a look comes to it, and then one file is read
+    let mut left = Vec::new();
+    let look = |service: &mut given::Service<RefusingWatch>| {
+        let deadline = jfl_application::ClockDeadline::new(&clock, Duration::ZERO);
+        block_on(service.unread_naming(&root, "A", &deadline))
+    };
+    let mut generation = first.generation.generation;
+    for _ in 0..3 {
+        let asked = block_on(service.request_on_view(&uri("/w/m/p/A.java"))).unwrap();
+        service.finish(asked.id).unwrap();
+        assert!(asked.generation.generation > generation, "not listed again");
+        generation = asked.generation.generation;
+        left.push(look(&mut service));
+        let _ = world.tree.remove("m/z/V.java");
+    }
+    let unread = service.unread(&root);
+    while service.unread(&root) == unread {
+        block_on(service.settle(1)).unwrap();
+    }
+    let answer = block_on(service.request(&uri("/w/m/p/A.java"))).unwrap();
+
+    // then: the one that writes the name was found and read. A file looked at before the last listing may
+    // have changed, so it is still waited for, and the deleted one is not
+    assert_eq!(left, [132 - 64, 131 - 64, 131 - 63]);
+    assert_ne!(summary_of(&answer, "z/U.java"), Some(Summary::Pending));
+    assert_eq!(summary_of(&answer, "q/C000.java"), Some(Summary::Pending));
 }
 
 #[test]

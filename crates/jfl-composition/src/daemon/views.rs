@@ -468,6 +468,9 @@ impl Views {
         }
         self.warn_once_over_limit(&answer);
         self.warn_once_of_unknown_ignores(&answer.view);
+        if let Some(why) = self.engine.take_unwatched(&answer.view) {
+            warn(format_args!("{} reason={}", why.event, why.reason));
+        }
         let head = self
             .engine
             .ports()
@@ -1373,7 +1376,9 @@ mod tests {
         let mut rounds = Vec::new();
         loop {
             let answers = queries.map(|query| search(&runtime, &mut views, &root, query));
-            rounds.push((views.engine.unread(&view), answers));
+            // An unwatched view is listed again at each search: said, so a failure names it.
+            let watched = views.engine.registry().view(&view).unwrap().watched;
+            rounds.push((views.engine.unread(&view), answers, watched));
             if views.engine.unread(&view) == 0 {
                 break;
             }
@@ -1394,7 +1399,7 @@ mod tests {
         assert_eq!(last.1, settled);
         assert!(before.len() >= 3, "{rounds:?}");
         let again = i64::from(ErrorCode::Indexing.code());
-        for (unread, answers) in before {
+        for (unread, answers, _) in before {
             for (answer, query) in answers.iter().zip(queries) {
                 match answer {
                     Ok((found, left)) => {
@@ -1410,7 +1415,7 @@ mod tests {
         let found = |query: usize| {
             before
                 .iter()
-                .position(|(_, answers)| answers[query].is_ok())
+                .position(|(_, answers, _)| answers[query].is_ok())
         };
         assert!(found(1).is_some_and(|round| round <= 2), "{rounds:?}");
         assert!(found(2).is_some_and(|round| round <= 2), "{rounds:?}");

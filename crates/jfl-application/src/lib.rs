@@ -95,7 +95,8 @@ pub use syntax_indexer::{
     SyntaxIndexers, SyntaxProblem,
 };
 pub use view_service::{
-    Answer, GitObserved, ServiceConfig, ServiceError, ServiceSources, Summary, ViewService,
+    Answer, GitObserved, ServiceConfig, ServiceError, ServiceSources, Summary, Unwatched,
+    ViewService,
 };
 pub use views::{
     Build, Cookie, Entry, Event, FileObserved, FileSeen, GitSeen, Observed, Pin, Published,

@@ -476,6 +476,9 @@ struct Opened<W> {
     root: Option<RootSeen>,
     kind: FsKind,
     watch: Option<W>,
+    /// Why the view was not watched, the first time that a watch was refused or lost, and whether the caller
+    /// was told ([`ViewService::take_unwatched`]).
+    unwatched: Option<(Unwatched, bool)>,
     /// What the last scan could not see.
     scan_gaps: u64,
     /// How many of those no other scan would mend ([`Listing::unsure_count`](crate::source_tree::Listing::unsure_count)).
@@ -530,8 +533,14 @@ struct Search {
     name: String,
     /// The deferred files not looked at.
     unseen: BTreeSet<RelPath>,
+    /// Those looked at before the view was listed again. They may have changed since, so they count as not
+    /// looked at, and come after `unseen`: a view that every request lists again would else have the same
+    /// first files looked at each time.
+    before: BTreeSet<RelPath>,
     /// Those that may write the name, not indexed yet.
     found: BTreeSet<RelPath>,
+    /// Whether the view was listed again since: the sets are of the listing before.
+    relisted: bool,
 }
 
 impl Search {
@@ -543,8 +552,38 @@ impl Search {
         Self {
             name: name.to_owned(),
             unseen,
+            before: BTreeSet::new(),
             found,
+            relisted: false,
         }
+    }
+
+    /// The same look for the `deferred` files of the view's new listing, if there is one. What was found
+    /// stays found: at worst such a file is read early and does not write the name any more. A listing defers no
+    /// file that was not deferred before: it reads a new one.
+    ///
+    /// Pinned by: `tests/view_service.rs::should_read_the_file_called_by_the_name_first_when_the_view_is_listed_again`
+    /// and `..::should_go_on_with_the_look_for_a_name_when_each_request_lists_the_view_again`.
+    fn over(mut self, deferred: &BTreeSet<RelPath>) -> Self {
+        if core::mem::take(&mut self.relisted) {
+            self.found.retain(|path| deferred.contains(path));
+            self.unseen.retain(|path| deferred.contains(path));
+            let looked =
+                |path: &&RelPath| !self.found.contains(*path) && !self.unseen.contains(*path);
+            self.before = deferred.iter().filter(looked).cloned().collect();
+        }
+        self
+    }
+
+    /// The next file to look at.
+    fn pop(&mut self) -> Option<RelPath> {
+        self.unseen.pop_first().or_else(|| self.before.pop_first())
+    }
+
+    /// How many files may write the name, those not looked at included.
+    fn left(&self) -> usize {
+        let unseen = self.unseen.len().saturating_add(self.before.len());
+        unseen.saturating_add(self.found.len())
     }
 }
 
@@ -563,7 +602,55 @@ fn stem(path: &RelPath) -> &str {
     name.rsplit_once('.').map_or(name, |(stem, _)| stem)
 }
 
+/// That a view's watch was refused or lost, for the log: an event's fixed name and why.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unwatched {
+    /// `watch_refused` or `watch_lost`.
+    pub event: &'static str,
+    /// Why, in one word.
+    pub reason: &'static str,
+}
+
+impl Unwatched {
+    fn refused(error: SourceTreeError) -> Self {
+        let reason = match error {
+            SourceTreeError::WatchFailed(kind) => watch_error(kind),
+            _ => "other",
+        };
+        Self {
+            event: "watch_refused",
+            reason,
+        }
+    }
+
+    fn lost(reasons: RescanReasons) -> Self {
+        let reason = reasons.iter().find_map(|reason| match reason {
+            RescanReason::WatcherError(kind) => Some(watch_error(kind)),
+            RescanReason::WatchEnded => Some("ended"),
+            _ => None,
+        });
+        Self {
+            event: "watch_lost",
+            reason: reason.unwrap_or("other"),
+        }
+    }
+}
+
+/// `kind` in one word.
+const fn watch_error(kind: WatchErrorKind) -> &'static str {
+    match kind {
+        WatchErrorKind::LimitReached => "limit_reached",
+        WatchErrorKind::Io => "io",
+        WatchErrorKind::Other => "other",
+    }
+}
+
 impl<W> Opened<W> {
+    /// Keeps why the view is not watched, unless something was kept before.
+    fn not_watched(&mut self, why: Unwatched) {
+        self.unwatched.get_or_insert((why, false));
+    }
+
     /// The next `count` deferred files to read: those that may write a name asked about, the last one's
     /// first and of each name's first the files called by it, then the rest in order.
     fn next(&self, count: usize) -> Vec<RelPath> {
@@ -1488,6 +1575,15 @@ where
         self.views.get(root).map(|o| o.kind)
     }
 
+    /// Why the view of `root` was not watched for a time, once per open view: the first watch refused or
+    /// lost, though it was set up again since. `None` on a filesystem that cannot be watched.
+    ///
+    /// Pinned by: `tests/view_service.rs::should_say_once_why_a_view_is_not_watched_when_its_watch_is_refused_or_lost`.
+    pub fn take_unwatched(&mut self, root: &FileUri) -> Option<Unwatched> {
+        let (why, told) = self.views.get_mut(root)?.unwatched.as_mut()?;
+        (!core::mem::replace(told, true)).then_some(*why)
+    }
+
     /// How many ignore files of the view of `root` had rules the last scan did not know.
     #[must_use]
     pub fn unknown_ignores(&self, root: &FileUri) -> u64 {
@@ -1941,8 +2037,10 @@ where
             let (files, indexed) = counted(opened.tally, opened.scan_gaps);
             opened.counts = (published.generation, files, indexed);
             opened.deferred = deferred_in(published);
-            // Another listing: the files are looked at again.
-            opened.searches.clear();
+            // Another listing: the files are looked at again, and those found stay the first to be read.
+            for search in &mut opened.searches {
+                search.relisted = true;
+            }
             opened.unheard.linked = published
                 .index
                 .iter()
@@ -1988,6 +2086,7 @@ where
                     opened.deferred.remove(path);
                     for search in &mut opened.searches {
                         search.unseen.remove(path);
+                        search.before.remove(path);
                         search.found.remove(path);
                     }
                 }
@@ -2021,10 +2120,13 @@ where
         // look closes the view, rather than one recorded that the watch is not on.
         let seen = self.tree.root_seen(&root).await.ok();
         let kind = self.tree.filesystem(&root).await.unwrap_or(FsKind::Other);
-        let watch = if kind.watchable() {
-            self.tree.watch(&root).await.ok()
+        let (watch, unwatched) = if kind.watchable() {
+            match self.tree.watch(&root).await {
+                Ok(watch) => (Some(watch), None),
+                Err(error) => (None, Some((Unwatched::refused(error), false))),
+            }
         } else {
-            None
+            (None, None)
         };
         let now = self.clock.now();
         let age = i64::try_from(self.config.cookie_sweep_age.as_secs()).unwrap_or(i64::MAX);
@@ -2101,6 +2203,7 @@ where
                 reread: false,
                 kind,
                 watch,
+                unwatched,
                 scan_gaps: scan.gaps,
                 lasting_gaps: scan.lasting_gaps,
                 unknown_ignores: scan.unknown_ignores,
@@ -2170,8 +2273,13 @@ where
         if self.registry.view(root).is_some_and(|v| v.watched) {
             self.registry.watch_lost(root)?;
         }
-        if let Some(opened) = self.views.get_mut(root) {
-            opened.watch = None;
+        if let Some(opened) = self.views.get_mut(root)
+            && opened.watch.take().is_some()
+        {
+            opened.not_watched(Unwatched {
+                event: "watch_lost",
+                reason: "remounted",
+            });
         }
         Ok(())
     }
@@ -2416,11 +2524,13 @@ where
                         .view(root)
                         .is_some_and(|v| v.published.index.contains_key(&path))
                 {
-                    // What a look for a name saw in it may be gone.
+                    // What a look for a name saw in it may be gone. One found stays that, and counts once.
                     if let Some(opened) = self.views.get_mut(root)
                         && opened.deferred.contains(&path)
                     {
-                        for search in &mut opened.searches {
+                        let searches = opened.searches.iter_mut();
+                        for search in searches.filter(|s| !s.found.contains(&path)) {
+                            search.before.remove(&path);
                             search.unseen.insert(path.clone());
                         }
                     }
@@ -2445,6 +2555,7 @@ where
             }
             if let Some(opened) = self.views.get_mut(root) {
                 opened.watch = None;
+                opened.not_watched(Unwatched::lost(rescan.reasons));
             }
             self.watch_again(root).await?;
         } else {
@@ -3228,15 +3339,22 @@ where
         let at = opened.searches.iter().position(|s| s.name == name);
         let mut search = at.map_or_else(
             || Search::new(name, &opened.deferred),
-            |at| opened.searches.remove(at),
+            |at| opened.searches.remove(at).over(&opened.deferred),
         );
         let width = self.config.parallelism.max(1);
         let limit = MAX_SOURCE_BYTES.saturating_add(4);
-        while !search.unseen.is_empty() {
+        loop {
             let mut batches: Vec<Vec<RelPath>> = Vec::new();
-            while batches.len() < width && !search.unseen.is_empty() {
-                let batch = core::iter::from_fn(|| search.unseen.pop_first());
-                batches.push(batch.take(SEARCH_BATCH).collect());
+            while batches.len() < width {
+                let batch = core::iter::from_fn(|| search.pop());
+                let batch: Vec<RelPath> = batch.take(SEARCH_BATCH).collect();
+                if batch.is_empty() {
+                    break;
+                }
+                batches.push(batch);
+            }
+            if batches.is_empty() {
+                break;
             }
             let tree = &self.tree;
             let looked = bounded(width, batches, |batch| async move {
@@ -3250,7 +3368,7 @@ where
                 break;
             }
         }
-        let left = search.unseen.len().saturating_add(search.found.len());
+        let left = search.left();
         if let Some(opened) = self.views.get_mut(root) {
             opened.keep(search);
         }

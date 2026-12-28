@@ -162,6 +162,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | IDX-75 | The last operand of a `case` label before a lambda was in no answer, and the answer said `complete` | IDX-73 | deep | S |  | any that leaves `extract.rs` alone |
 | IDX-76 | A logger's accessor implemented a method in no answer, and the answer said `complete` | IDX-68 | deep | S |  | PROJ-06 |
 | IDX-77 | Five readings of the text go on to its end for each place | PREC-05 | standard | S |  | any that leaves `scan.rs` alone |
+| IDX-78 | The files a name was found in are still read first after the view is listed again | LSP-21 | standard | S |  | any that leaves `view_service.rs` alone |
 | IDX-57 | Implementations past the deadline in a file of many types (after M1; IDX-53) | IDX-53 | deep | S |  | any |
 | IDX-48 | Narrower rules for AspectJ files and for constructors beside Groovy (after M1; IDX-34's plan) | IDX-34 | deep | M |  | any |
 | IDX-36 | Compact summaries in memory, one block each (the memory lane, with IDX-23) | IDX-23 | deep | M |  | lane PREC, IDX-13 |
@@ -5842,6 +5843,29 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [ ] the lists of known ones in `scan::tests::should_read_no_more_than_a_window_when_a_token_is_repeated` and `should_read_a_window_for_each_place_when_the_types_of_a_repeated_name_are_asked` are empty; the other three are counted the same way
   - [ ] no figure of `just precision small` worse
 - **Impact:** the time of an answer in a file made to be slow.
+
+#### IDX-78: The files a name was found in are still read first after the view is listed again
+- **Depends on:** LSP-21. **Model:** standard. **Size:** S. **Parallel with:** any that leaves `view_service.rs` alone.
+- **Cites:** plan §2.1, §4.3; ver §2; LSP-09, LSP-21, IDX-09.
+- **Why:** `should_never_send_an_empty_search_of_a_view_not_wholly_read_when_whole_is_asked` failed once, on a busy machine: the file called by the name was not read within two slices. The order of events: the view opens; a search notes which files to read first; the view is
+  listed again; that dropped every note, so the slices went on in the order of the paths. A view that is not watched is listed again at each such request, so there the note never helped, and a look for a name that ran out of time looked at the same first files each time.
+- **No wrong answer:** in that failure, and in each one made since, the search was refused ("ask again"). It took longer than it should.
+- **What had the view listed again in that run is not known.** A refused watch gives the same failure every time, and the inotify instances of one user (128 here) are shared by all their programs, of which many ran then. The output does not show it. Load alone did not
+  give it: 138 runs of that test.
+- **Decided:** a new listing keeps the note. A file found stays first, though it may have changed: at worst it is read early. A deleted one is dropped; a new one is read by the listing itself. One looked at before the listing may have changed unheard, so it is waited for
+  and looked at again, after those not looked at yet.
+- **Also:** a file that was found and then changed was counted twice among those that may still write the name: one too many for each such file, never too few. It counts once now.
+- **And the log says why a view is not watched:** `watch_refused` or `watch_lost` with the reason, once per open view, with no path, so that the next such failure names its cause. It goes the way of the daemon's other warnings (its stderr), as no `tracing` subscriber is
+  installed yet. A user with no inotify instance left reads `io` there, not `limit_reached`, which is for watches. A filesystem that cannot be watched has no line: `jfl/status` says that the view is not watched, there as elsewhere.
+- **The views model stays as it is:** which file a slice takes is open in it.
+- **Reuse considered:** the sets the look already has; no dependency.
+- **Accept:** (`crates/jfl-application/tests/view_service.rs`)
+  - [x] `should_read_the_file_called_by_the_name_first_when_the_view_is_listed_again`, `should_go_on_with_the_look_for_a_name_when_each_request_lists_the_view_again`,
+    `should_keep_only_the_files_left_in_the_look_for_a_name_when_some_are_deleted_changed_and_read`
+  - [x] the test that failed, with every watch refused (by hand, in a user namespace): fails before, passes after; when it fails it now says whether the view was watched
+  - [x] `should_say_once_why_a_view_is_not_watched_when_its_watch_is_refused_or_lost`, `should_say_that_a_watch_was_lost_when_the_view_had_one_and_its_root_is_mounted_over`; the daemon's log has the line once (by hand, as above)
+  - [x] each of 18 planted faults is caught
+- **Impact:** a search or a list of references in a view that is not watched, or that Git changes while it is read, gets its files as soon as in any other. No protocol change.
 
 #### IDX-72: A generation's first query looks at each file's names once
 - **Depends on:** IDX-68; part B also on PROJ-06's rule, whose code it shares. **Model:** deep. **Size:** M. **Parallel with:** any that leaves the part's file alone.
