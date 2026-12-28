@@ -108,7 +108,7 @@ pub struct Qualifier {
 pub struct WrittenType {
     /// Its names, outermost first, without type arguments and annotations.
     pub names: Vec<Box<str>>,
-    /// How many type arguments its first name has: `None` for a raw use, and for the `<>` that leaves them out.
+    /// How many type arguments its first name has: `None` for a raw use, 0 for the `<>` that leaves them out.
     pub arguments: Option<usize>,
     /// Whether a type variable or a local type of its first name is declared in a callable or type around the site.
     pub shadowed: bool,

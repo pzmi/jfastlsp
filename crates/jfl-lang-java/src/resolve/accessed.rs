@@ -28,7 +28,7 @@
 //! **A type above that is not in the view** may hold a nested type by the name of the annotation or of the value's type, or a setter
 //! that takes another type. The first two are passed over, and so is the setter of an interface, which seldom has one; the answer then
 //! says that a type above was not read. Below a class that is not read, no setter is led to. Nor is a type passed over where the type
-//! arguments before the value are not as many as the found class takes: `Entry<K, V>` below a map. A nested type that Lombok may add
+//! arguments before the value are not as many as the found class takes: `Entry<K, V>` below a map, or `<>` where it takes none. A nested type that Lombok may add
 //! (`@Builder`) is passed over too, and the answer says that instead.
 //!
 //! Pinned by: `jfl-composition`'s `tests/definitions/accessors.rs`, each case held against javac with Lombok.

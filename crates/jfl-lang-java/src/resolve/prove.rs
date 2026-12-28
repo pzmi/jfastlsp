@@ -692,12 +692,14 @@ impl Resolver<'_, '_> {
         }
         let mut proof = self.type_named(file, types, first, above)?;
         // Where a type was passed over the name may be another's, and other type arguments than the found one takes say that it is:
-        // `Entry<K, V>` below a map.
-        if above != Above::Read && written.arguments.is_some() {
+        // `Entry<K, V>` below a map. `<>` says that it takes some.
+        if above != Above::Read
+            && let Some(count) = written.arguments
+        {
             let (summary, d) = (&self.file(proof.hit.file)?.summary, self.decl(proof.hit)?);
             let takes =
                 scan::count_of_type_parameters(summary.str(d.signature), summary.str(d.name));
-            if takes != written.arguments {
+            if takes.is_none_or(|takes| takes == 0 || (count > 0 && takes != count)) {
                 return None;
             }
         }

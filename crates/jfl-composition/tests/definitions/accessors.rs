@@ -20,7 +20,7 @@ type Asked = (
 /// What a case shows, its files (a line `=== <path>` before each), and what is asked.
 type Case = (&'static str, &'static str, &'static [Asked]);
 
-const CASES: [Case; 48] = [
+const CASES: [Case; 49] = [
     (
         "a getter and a setter on the class",
         "=== p/A.java
@@ -1661,6 +1661,43 @@ class U {
                 "setCode",
                 "setCode",
                 Some(("p/A.java", "code;")),
+            ),
+        ],
+    ),
+    (
+        "type arguments left out by `<>`, where the class of the view takes none, below what the view does not have",
+        r#"=== p/SimpleEntry.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Getter
+class SimpleEntry {
+    private String key;
+}
+=== p/U.java
+package p;
+class U extends java.util.HashMap<String, String> {
+    void u() {
+        new SimpleEntry<>("a", "b").getKey();
+        var made = new SimpleEntry<>("a", "b");
+        made.getKey();
+    }
+}
+"#,
+        &[
+            (
+                "p/U.java",
+                "getKey();
+        var",
+                "getKey",
+                None,
+            ),
+            (
+                "p/U.java",
+                "getKey();
+    }",
+                "getKey",
+                None,
             ),
         ],
     ),

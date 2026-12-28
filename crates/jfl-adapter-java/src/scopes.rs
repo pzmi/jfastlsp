@@ -1062,8 +1062,7 @@ fn names_of(written: Node<'_>, src: &[u8]) -> Option<Names> {
                     .find(|child| child.kind() == "type_arguments")?;
                 let mut cursor = list.walk();
                 let written = list.named_children(&mut cursor);
-                arguments = Some(written.filter(|child| !child.is_extra()).count())
-                    .filter(|count| *count > 0);
+                arguments = Some(written.filter(|child| !child.is_extra()).count());
                 Some(node.named_child(0)?)
             }
             "scoped_type_identifier" => {
@@ -1658,7 +1657,7 @@ mod tests {
     fn should_count_the_type_arguments_of_a_written_type_when_its_first_name_has_some() {
         for (value, want) in [
             ("new A()", None),
-            ("new A<>()", None),
+            ("new A<>()", Some(0)),
             ("new A<B>()", Some(1)),
             ("((A<B<C, D>, /* c */ ? extends E[]>) o)", Some(2)),
             ("((A<B, C, D>.E<F>) o)", Some(3)),
