@@ -2092,6 +2092,44 @@ fn should_keep_only_the_files_left_in_the_look_for_a_name_when_some_are_deleted_
 }
 
 #[test]
+fn should_publish_one_generation_per_listing_and_one_per_slice_when_the_view_is_not_watched() {
+    // given: a view whose watch is refused, so each request that names no file lists it again; its open
+    // deferred two files
+    let world = World::new(&[
+        ("p/A.java", b"class A {}"),
+        ("q/C.java", b"class C {}"),
+        ("q/D.java", b"class D {}"),
+    ]);
+    let mut config = ServiceConfig::new("t1");
+    config.open_whole = 0;
+    let mut service = world.service_with(RefusingWatch(world.tree.clone(), Arc::default()), config);
+    let root = uri("/w/m");
+    let at = uri("/w/m/p/A.java");
+    let first = block_on(service.request(&at)).unwrap();
+    service.finish(first.id).unwrap();
+    let published = |service: &given::Service<RefusingWatch>| {
+        let view = service.registry().view(&root).unwrap();
+        (
+            view.published.generation.0 - first.generation.generation.0,
+            service.unread(&root),
+        )
+    };
+
+    // when: a request, a slice of one file, and the same again
+    let mut seen = vec![published(&service)];
+    for _ in 0..2 {
+        let asked = block_on(service.request_on_view(&at)).unwrap();
+        service.finish(asked.id).unwrap();
+        seen.push(published(&service));
+        block_on(service.settle(1)).unwrap();
+        seen.push(published(&service));
+    }
+
+    // then: the listing publishes a generation that reads none of the deferred files, the slice one that reads one
+    assert_eq!(seen, [(0, 2), (1, 2), (2, 1), (3, 1), (4, 0)]);
+}
+
+#[test]
 fn should_go_on_with_the_look_for_a_name_when_each_request_lists_the_view_again() {
     // given: a view with no watch, which each request that names no file lists again. Its open deferred more
     // files than two looks take, each of one batch (64 files): the last but one writes `A`. Git does not track the last

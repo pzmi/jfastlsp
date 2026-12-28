@@ -1654,9 +1654,13 @@ fn should_index_the_view_when_a_question_is_always_waiting() {
 fn should_answer_a_request_between_the_slices_of_a_settle_when_the_view_is_large() {
     // given: a worktree of more files than an open reads whole: the request's own package (two
     // files) and 1,100 files elsewhere, which the open defers and the settle reads in slices of
-    // `SETTLE_SLICE` (512): three slices, so three generations after the open's
+    // `SETTLE_SLICE` (512): three slices, so three generations after the open's. A view whose watch was
+    // refused (the user's inotify instances are all in use) is listed again once it is watched, a
+    // generation of its own that reads none of them: the answers say whether it is watched
     use jfl_composition::daemon::views::SETTLE_SLICE;
     use jfl_protocol::messages::Definition;
+    let slice = u64::try_from(SETTLE_SLICE).unwrap();
+    let slices = 1100_u64.div_ceil(slice);
     let daemons = Daemons::new();
     let root = daemons.root().join("wt");
     let at = wide(&root);
@@ -1666,33 +1670,52 @@ fn should_answer_a_request_between_the_slices_of_a_settle_when_the_view_is_large
         .unwrap()
         .outcome
     {
-        Outcome::Result(found) => (found.view.generation, found.completeness.complete()),
+        Outcome::Result(found) => {
+            let because = found.completeness.incomplete_because();
+            let says = |what: &str| because.iter().any(|reason| reason.contains(what));
+            let read = (0..=slices).find(|n| says(&format!("({} of 1102 files)", 2 + n * slice)));
+            assert_eq!(read.is_some(), says("partly indexed"), "{because:?}");
+            let watched = !says("filesystem not watched");
+            let complete = found.completeness.complete();
+            (found.view.generation, complete, read, watched)
+        }
         Outcome::Error(e) => panic!("not answered: {e:?}"),
     };
 
     // when: the first request (on a declaration's own name: exact, so only the view can make it
-    // incomplete) opens the view; the next ones are asked until one is complete
-    let (opened, first_complete) = ask();
-    let mut seen = Vec::new();
+    // incomplete) opens the view; the next ones are asked until one is complete, or has every file
+    // in a view that is not watched and so is never complete
+    let first = ask();
+    let mut seen = vec![first];
     let waited = wait_until(Duration::from_secs(60), "a complete answer", || {
         let answer = ask();
         seen.push(answer);
-        answer.1
+        let (_, complete, read, watched) = answer;
+        complete || (read.is_none() && !watched)
     });
     seen.dedup();
     waited.map_err(|e| format!("{e:?}: {seen:?}")).unwrap();
 
-    // then: every answer before the last slice was incomplete, and the view was complete at the
-    // third generation after the open's: one per slice
-    let slices = u64::try_from(1100_usize.div_ceil(SETTLE_SLICE)).unwrap();
+    // then: each answer had whole slices, and none before the last slice was complete; the view was
+    // complete at the third generation after the open's, one per slice, and one more if it was watched only since
     assert_eq!(slices, 3);
-    assert!(!first_complete);
-    let (last, _) = seen.last().copied().unwrap();
-    assert_eq!(last, opened + slices, "{seen:?}");
-    assert!(
-        seen.iter().all(|(g, complete)| *complete == (*g == last)),
-        "{seen:?}"
-    );
+    let (opened, _, read, _) = first;
+    assert_eq!(read, Some(0));
+    let (last, ..) = seen.last().copied().unwrap();
+    let again = seen.windows(2).filter(|pair| !pair[0].3 && pair[1].3);
+    let listings = u64::try_from(again.count()).unwrap();
+    assert_eq!(last, opened + slices + listings, "{seen:?}");
+    for pair in seen.windows(2) {
+        let [(g, _, before, _), (next, _, after, _)] = pair else {
+            unreachable!()
+        };
+        let (before, after) = (before.unwrap_or(slices), after.unwrap_or(slices));
+        assert!(before <= after && next - g >= after - before, "{seen:?}");
+    }
+    for (g, complete, read, watched) in &seen {
+        assert_eq!(*complete, read.is_none() && *watched, "{seen:?}");
+        assert!(!*complete || *g == last, "{seen:?}");
+    }
 }
 
 #[test]

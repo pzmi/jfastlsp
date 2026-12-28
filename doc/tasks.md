@@ -163,6 +163,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | IDX-76 | A logger's accessor implemented a method in no answer, and the answer said `complete` | IDX-68 | deep | S |  | PROJ-06 |
 | IDX-77 | Five readings of the text go on to its end for each place | PREC-05 | standard | S |  | any that leaves `scan.rs` alone |
 | IDX-78 | The files a name was found in are still read first after the view is listed again | LSP-21 | standard | S |  | any that leaves `view_service.rs` alone |
+| IDX-79 | The slices' test in a view that is not watched | IDX-09 | standard | S |  | any |
 | IDX-57 | Implementations past the deadline in a file of many types (after M1; IDX-53) | IDX-53 | deep | S |  | any |
 | IDX-48 | Narrower rules for AspectJ files and for constructors beside Groovy (after M1; IDX-34's plan) | IDX-34 | deep | M |  | any |
 | IDX-36 | Compact summaries in memory, one block each (the memory lane, with IDX-23) | IDX-23 | deep | M |  | lane PREC, IDX-13 |
@@ -5866,6 +5867,19 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [x] `should_say_once_why_a_view_is_not_watched_when_its_watch_is_refused_or_lost`, `should_say_that_a_watch_was_lost_when_the_view_had_one_and_its_root_is_mounted_over`; the daemon's log has the line once (by hand, as above)
   - [x] each of 18 planted faults is caught
 - **Impact:** a search or a list of references in a view that is not watched, or that Git changes while it is read, gets its files as soon as in any other. No protocol change.
+
+#### IDX-79: The slices' test in a view that is not watched
+- **Depends on:** IDX-09. **Model:** standard. **Size:** S. **Parallel with:** any.
+- **Cites:** plan §4.3; ver §2; IDX-09.
+- **Why:** `should_answer_a_request_between_the_slices_of_a_settle_when_the_view_is_large` failed once, in the run of IDX-78: five generations where it expected four. The view was listed again between the open and the last slice, which publishes a generation of its own. The
+  product may do that; the test promised that only slices publish. What had it listed again is not known, as in IDX-78; a watch refused at the open and set up again before the last slice gives the same failure every time.
+- **Decided:** the test reads from each answer how many files it has and whether the view is watched. The count is exact as before: the open's generation, one per slice, and one more
+  where the view was not watched and then is, which lists it again. Each answer has whole slices. A view that is listed again although it is watched still fails, and the failure shows it.
+- **Reuse considered:** the reasons the answer already gives.
+- **Accept:**
+  - [x] the exact rule, one generation per listing and one per slice, with no daemon and no clock: `crates/jfl-application/tests/view_service.rs::should_publish_one_generation_per_listing_and_one_per_slice_when_the_view_is_not_watched`
+  - [x] the daemon's test passes watched, with the watch refused at first (set up again before the first, second and third slice), and with it refused all the time (the last two by hand, in a user namespace)
+- **Impact:** tests only.
 
 #### IDX-72: A generation's first query looks at each file's names once
 - **Depends on:** IDX-68; part B also on PROJ-06's rule, whose code it shares. **Model:** deep. **Size:** M. **Parallel with:** any that leaves the part's file alone.
