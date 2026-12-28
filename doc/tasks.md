@@ -199,6 +199,9 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | PREC-05 | Prove members behind a receiver whose type is written | PREC-04, PREC-11 | deep | M |  | IDX-37 |
 | PREC-14 | A name's facts from a parse of its member, not of its file | PREC-05's second landing | deep | S |  | — |
 | PREC-13 | A value's type is known and its member is not: the type's own are likely | PREC-05, PREC-01 | deep | S |  | IDX-37 |
+| PREC-15 | A call of the method that another overrides by its erasure was proved to be of the other | PREC-04 | deep | S |  | any that leaves `resolve.rs` alone |
+| PREC-16 | A method over a generic parent's is proved by the arguments of the `extends` clause | PREC-15 | deep | M |  | any that leaves `resolve.rs` alone |
+| PREC-17 | A method that overrides one of a generic type with the same parameters is proved | PREC-15 | deep | M |  | any that leaves `resolve.rs` alone |
 | PREC-06 | Prove inside lambdas, `switch` and initializers | PREC-05 | deep | S |  | the memory lane |
 | PREC-07 | Uses proved to be another declaration's come last | PREC-03 | deep | S |  | the memory lane |
 | PREC-08 | Implementations that extend another type of the name come last; the lane's last measurement | PREC-04, PREC-07 | deep | S |  | the memory lane |
@@ -7484,6 +7487,70 @@ step no longer does.
 - **Stop:** other facts anywhere, unless one general rule sends such places to the whole; after the first build, parts above 25 % of the whole files' parse time or more than 0.1 % of the places without facts that they have today; in the end, PREC-05's third landing on
   top of this must be below 71cfc49 for `definition` and `hover`.
 - **Impact:** the time of a first `definition`, `hover` and `references` in a file; no answer.
+
+#### PREC-15: No proof where javac takes the method that is overridden by its erasure
+- **Depends on:** PREC-04. **Model:** deep. **Size:** S. **Parallel with:** any that leaves `resolve.rs` alone.
+- **Cites:** plan §2.1; ver §7; ADR 0014; JLS 8.4.2, 8.4.8, 15.12.2.5. **A wrong `exact`, and with it a wrong `complete`.**
+- **Why:** `class B<T> { public void f(T v) {} }`, `class S<T> extends B<T> { public void f(Object v) {} }`: javac binds `p.f(1)` on an `S<Integer>` to `B.f`. The answer was `S.f`, `exact` and `complete`, and `S.f`'s references had the call as `exact`. Found by the review of PROJ-06.
+- **How:** a summary has the parameter types erased, so `f(T)` and `f(Object)` were the same there, and the method above was left out as overridden. It is overridden, and `S.f` runs. But javac asks which signature is the more specific with the receiver's type arguments in it, and that is `B.f`'s.
+- **How far it goes,** by javac 21: it leaves the method above out only where that is an instance method, a class has the one below, and the two have the same parameters on the receiver's type, or the one below has the other's erasure. Two static methods and two interfaces' methods both stay. So it may take the one above for a variable of the class, for a variable of the method with a bound, for type arguments over none, and where a raw type erases one of the two alone.
+- **Decided:** the one above is left out only where the two are certain to be the same on every receiver, which is so in two cases; otherwise both stay, neither is proved and both are possible. (A list of the dangerous shapes came first and leaked in four versions.)
+  - Both write plain types alone, the same ones: no type argument, no type variable, no inner class.
+  - No type around either has type parameters, both write the same, own type parameters and bounds included, and each name in it is the same plain type on both sides. javac changes a member's type only by the parameters of the type that has it, so a raw type on the way changes neither.
+- **Not read:** the receiver's type arguments. What is written is read from the method's signature, which the summary has; no source is read again.
+- **Left out:** the same parameters in a generic type (PREC-17), type parameters that are renamed, and a local or anonymous class, which no summary has.
+- **What was looked at and holds:** `complete` of references and of implementations: the call was among the possible references of `B.f`, and `S.f` does implement `B.f`.
+- **Why the random programs had not found it:** they had one generic type, and no method that takes its variable.
+- **What it costs:** nothing on small and lombok. On medium definitions proved fall by 0.07 points (71.04 to 70.97 %), references proved by 0.02, common methods proved by 0.26 (25.75 to 25.49 %) and definitions by layout by 0.06. No wrong proof and no false `complete`. The three have no such call that was proved wrong either, so only the fixtures and the random programs show the fault.
+- **Reuse considered:** the scan of a signature that finds type parameters and a field's type; no dependency.
+- **Accept:**
+  - [x] each form against javac's bindings: `tests/fixtures/javac/proofs/b/Erased.java`
+  - [x] random programs of such methods (`tests/definitions/erased_generator.rs`), in the gate and outside it
+  - [x] each of 33 planted faults is caught but four, which change no answer: two shortcuts before what says the same (no parameters, a primitive), a signature that cannot be read, which the next step refuses too, and a name behind type arguments, which then resolves to nothing
+  - [x] the implementations of both methods: `tests/definitions/implementations.rs::should_list_the_override_when_a_method_overrides_another_by_its_erasure`
+  - [x] what it costs in proofs on small, medium and lombok
+  - [x] the tests over the recorded programs have room again, with this card's programs among them: one grammar for all the indexers of a test, whose queries were compiled for each world and each summary (four fifths of the time), and the comparison of parts in four tests, each world in one of them
+    (`tests/definitions/parts.rs::should_ask_each_world_once_when_the_shares_are_taken_together`). The longest of `definitions` is now `proofs::should_match_javac_when_any_name_or_declaration_of_the_project_is_asked`
+- **Impact:** fewer wrong `exact` and `complete`; no protocol change, and no source is read again.
+
+#### PREC-16: Prove a method over a generic parent's by the arguments of the `extends` clause
+- **Depends on:** PREC-15. **Model:** deep. **Size:** M. **Parallel with:** any that leaves `resolve.rs` alone.
+- **Cites:** plan §2.1; ver §7; ADR 0014; JLS 8.4.2, 8.4.8.
+- **Why:** `class OrderHandler extends Handler<Order> { void handle(Order o) }` over `handle(T)`: a call on an `OrderHandler` is not proved, before PREC-15 as after it. The erased parameters are `Order` and `Object`, and nothing says that one overrides the other, so both are possible. A handler, a converter, a repository and a comparator are written this way.
+- **How:** read the type arguments that the `extends` or `implements` clause writes, put them for the parent's variables along the chain, and compare what comes out with what the child writes. The references and the implementations of both methods ask the same question.
+- **What it would add at most,** counted with javac: the uses bound to a method that overrides one of the view with other erased parameters.
+
+  | Corpus | Such uses | Of the uses judged | Of the uses of methods | Methods declared so |
+  |:--|--:|--:|--:|--:|
+  | small | 11 | 0.01 % | 0.03 % | 88 |
+  | medium | 450 | 0.05 % | 0.2 % | 488 |
+  | lombok | 38 | 0.02 % | 0.1 % | 28 |
+
+  Few of these methods are called on their own class: 4 of the 88 on small, 113 of the 488 on medium. So this comes late in the lane, by these figures; what it may bring to the implementations of the parents' methods is not counted.
+- **Accept:**
+  - [ ] each form against javac's bindings, a raw parent, a variable passed on and swapped, a bound, and two levels among them
+  - [ ] random programs of `tests/definitions/erased_generator.rs` whose child writes the argument
+  - [ ] the shares of `just precision` on small, medium and lombok
+- **Impact:** more `exact` and `complete`; no protocol change.
+
+#### PREC-17: Prove a method that overrides one of a generic type with the same parameters
+- **Depends on:** PREC-15. **Model:** deep. **Size:** M. **Parallel with:** any that leaves `resolve.rs` alone.
+- **Cites:** plan §2.1; ver §7; ADR 0014; JLS 4.8, 8.4.2, 15.12.2.5.
+- **Why:** `class Text extends Converter<String> { boolean canWrite(Class<?> type) }` over the same `canWrite` of `Converter<T>`: PREC-15 proves neither, because a raw type may erase one of the two and not the other. On most receivers no raw type is there, and `Text`'s is meant.
+- **How:** a proof that no type between the receiver and the two methods is raw, by the `extends` and `implements` clauses and the receiver's own type as written; then the same text with the variables passed on unchanged is the same method. PREC-16 needs the same clauses read.
+- **What it would add at most,** counted with javac: the uses bound to a method over one of the view with the same erased parameters, where one of the two is in a generic type and a variable or type arguments are written.
+
+  | Corpus | Such uses | Of the uses judged |
+  |:--|--:|--:|
+  | small | 3 | 0.00 % |
+  | medium | 997 | 0.11 % |
+  | lombok | 57 | 0.03 % |
+
+- **Accept:**
+  - [ ] each form against javac's bindings, a raw receiver, a raw parent at each level and two interfaces among them
+  - [ ] random programs of `tests/definitions/erased_generator.rs`, in the gate and outside it, none wrong
+  - [ ] the shares of `just precision` on small, medium and lombok
+- **Impact:** more `exact` and `complete`; no protocol change.
 
 #### PREC-13: A value's type is known and its member is not: the type's own are likely
 - **Depends on:** PREC-05, PREC-01. **Model:** deep. **Size:** S. **Parallel with:** IDX-37.

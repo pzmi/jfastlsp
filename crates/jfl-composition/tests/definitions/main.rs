@@ -17,6 +17,7 @@
 
 #[cfg(test)]
 mod accessors;
+mod erased_generator;
 #[cfg(test)]
 mod generated;
 #[cfg(test)]
@@ -57,7 +58,7 @@ mod unread;
 #[cfg(test)]
 mod given {
     use std::path::PathBuf;
-    use std::sync::Arc;
+    use std::sync::{Arc, LazyLock};
 
     use jfl_adapter_java::{Grammar, GrammarSpec, JavaIndexer};
     use jfl_application::queries::{
@@ -97,8 +98,12 @@ mod given {
         FileUri::from_path(path).unwrap()
     }
 
+    /// An indexer with no tree kept yet. The grammar never changes, and compiling its queries takes longer than
+    /// asking a small program, so all of them share one, as the daemon's do.
     pub(crate) fn indexer() -> JavaIndexer<InlinePool> {
-        JavaIndexer::new(Grammar::new(&GrammarSpec::orchard()).unwrap(), InlinePool)
+        static GRAMMAR: LazyLock<Arc<Grammar>> =
+            LazyLock::new(|| Grammar::new(&GrammarSpec::orchard()).unwrap());
+        JavaIndexer::new(Arc::clone(&GRAMMAR), InlinePool)
     }
 
     /// A project's files, by path under the project, and the view service over a copy of them.

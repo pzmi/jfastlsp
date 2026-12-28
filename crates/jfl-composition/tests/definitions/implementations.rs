@@ -156,6 +156,41 @@ fn should_prove_a_subtype_when_its_header_names_the_type_beside_it_and_not_its_o
     );
 }
 
+#[test]
+fn should_list_the_override_when_a_method_overrides_another_by_its_erasure() {
+    // given: a call of either may be of the one above (PREC-15), and what runs is the one below all the same
+    let mut world = World::new(vec![
+        file(
+            "a/B.java",
+            "package a;\n\npublic class B<T> {\n    public void f(T v) {}\n}\n",
+        ),
+        file(
+            "a/S.java",
+            "package a;\n\npublic class S<T> extends B<T> {\n    public void f(Object v) {}\n}\n",
+        ),
+    ]);
+
+    for (path, implemented) in [("a/B.java", true), ("a/S.java", false)] {
+        // when
+        let offset = u32::try_from(world.text(path).find("f(").unwrap()).unwrap();
+        let envelope = world.impls(
+            path,
+            offset,
+            &QueryCache::new(jfl_composition::languages::resolvers()),
+        );
+
+        // then
+        let below = [("a/S.java".to_owned(), 3)];
+        assert_eq!(
+            exact(&envelope),
+            if implemented { &below[..] } else { &[] },
+            "{path}"
+        );
+        assert_eq!(possible(&envelope), [], "{path}");
+        assert!(envelope.complete(), "{path}");
+    }
+}
+
 /// `Shape`, implemented only by classes the summary leaves out: a local class, a local record and
 /// a local class extending the first, in a method body.
 fn locals() -> World {

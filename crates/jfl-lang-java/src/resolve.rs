@@ -70,6 +70,7 @@ use crate::processors::METHODS_OF_OBJECT;
 use crate::scan::{self, Before, Scope};
 
 mod accessed;
+mod narrowed;
 pub(crate) mod prove;
 
 /// The deepest supertype chain followed; a deeper one (or a cycle) is treated as leaving the
@@ -256,7 +257,7 @@ impl Resolver<'_, '_> {
     /// overridden only when its parameter types are proved the same as a method already
     /// collected from a proper subtype on the same branch of the walk
     /// ([`Resolver::same_parameters`]) and take the arguments of all its calls
-    /// ([`Resolver::takes_more`]); otherwise both are kept. A type that
+    /// ([`Resolver::takes_more`], [`Resolver::same_on_every_receiver`]); otherwise both are kept. A type that
     /// declares a field or member type of that name ends its branch, the member inherited or not.
     ///
     /// An interface reached by a second path gives nothing more: a member inherited by several paths is
@@ -339,6 +340,7 @@ impl Resolver<'_, '_> {
                     owner.is_some_and(|o| walk.below.contains(&o))
                         && !self.takes_more(hit, h)
                         && self.same_parameters(h, hit, walk.depth)
+                        && self.same_on_every_receiver(hit, h, walk.depth)
                 });
             if !overridden {
                 out.hits.push(hit);

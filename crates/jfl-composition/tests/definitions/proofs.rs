@@ -765,6 +765,66 @@ const VIEWS: &[(&str, &str, [&str; 3], bool)] = &[
         ["m/a/U.java", "return t.f();", "f"],
         true,
     ),
+    (
+        "a method over one of the same type arguments",
+        "=== m/a/K.java\npackage a;\npublic class K {}\n\
+         === m/e/K.java\npackage e;\npublic class K {}\n\
+         === m/n/Up.java\npackage n;\nimport a.K;\nimport java.util.List;\nclass Up { int f(List<K> a) { return 1; } }\n\
+         === m/n/Down.java\npackage n;\nimport a.K;\nimport java.util.List;\nclass Down extends Up { int f(List<K> a) { return 2; } }\n\
+         === m/n/U.java\npackage n;\nclass U { int u(Down d) { return d.f(null); } }\n",
+        ["m/n/U.java", "return d.f(null);", "f"],
+        true,
+    ),
+    (
+        "a method over one whose type arguments have the same names by other imports",
+        "=== m/a/K.java\npackage a;\npublic class K {}\n\
+         === m/e/K.java\npackage e;\npublic class K {}\n\
+         === m/n/Up.java\npackage n;\nimport a.K;\nimport java.util.List;\nclass Up { int f(List<K> a) { return 1; } }\n\
+         === m/n/Down.java\npackage n;\nimport e.K;\nimport java.util.List;\nclass Down extends Up { int f(List<K> a) { return 2; } }\n\
+         === m/n/U.java\npackage n;\nclass U { int u(Down d) { return d.f(null); } }\n",
+        ["m/n/U.java", "return d.f(null);", "f"],
+        false,
+    ),
+    (
+        "a method with type arguments over one of a plain type",
+        "=== m/a/K.java\npackage a;\npublic class K {}\n\
+         === m/e/K.java\npackage e;\npublic class K {}\n\
+         === m/n/Up.java\npackage n;\nimport java.util.List;\nclass Up { int f(List a) { return 1; } }\n\
+         === m/n/Down.java\npackage n;\nimport java.util.List;\nclass Down extends Up { int f(List<String> a) { return 2; } }\n\
+         === m/n/U.java\npackage n;\nclass U { int u(Down d) { return d.f(null); } }\n",
+        ["m/n/U.java", "return d.f(null);", "f"],
+        false,
+    ),
+    (
+        "a method over one whose type parameter has another bound",
+        "=== m/a/K.java\npackage a;\npublic class K {}\n\
+         === m/e/K.java\npackage e;\npublic class K {}\n\
+         === m/n/Up.java\npackage n;\nimport java.util.List;\nclass Up { <T extends Number> int f(List<T> a) { return 1; } }\n\
+         === m/n/Down.java\npackage n;\nimport java.util.List;\nclass Down extends Up { <T> int f(List<T> a) { return 2; } }\n\
+         === m/n/U.java\npackage n;\nclass U { int u(Down d) { return d.f(null); } }\n",
+        ["m/n/U.java", "return d.f(null);", "f"],
+        false,
+    ),
+    (
+        "a method over one whose bound has the same name by another import",
+        "=== m/a/K.java\npackage a;\npublic class K {}\n\
+         === m/e/K.java\npackage e;\npublic class K {}\n\
+         === m/n/Up.java\npackage n;\nimport java.util.List;\nimport a.K;\nclass Up { <T extends K> int f(List<T> a) { return 1; } }\n\
+         === m/n/Down.java\npackage n;\nimport java.util.List;\nimport e.K;\nclass Down extends Up { <T extends K> int f(List<T> a) { return 2; } }\n\
+         === m/n/U.java\npackage n;\nclass U { int u(Down d) { return d.f(null); } }\n",
+        ["m/n/U.java", "return d.f(null);", "f"],
+        false,
+    ),
+    (
+        "a method over one whose type argument from outside has the same name by another import",
+        "=== m/a/K.java\npackage a;\npublic class K {}\n\
+         === m/e/K.java\npackage e;\npublic class K {}\n\
+         === m/n/Up.java\npackage n;\nimport java.util.List;\nclass Up { int f(Class<List> a) { return 1; } }\n\
+         === m/n/Down.java\npackage n;\nimport java.awt.List;\nclass Down extends Up { int f(Class<List> a) { return 2; } }\n\
+         === m/n/U.java\npackage n;\nclass U { int u(Down d) { return d.f(null); } }\n",
+        ["m/n/U.java", "return d.f(null);", "f"],
+        false,
+    ),
 ];
 
 #[test]

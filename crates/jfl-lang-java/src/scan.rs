@@ -746,27 +746,156 @@ pub(crate) fn declares_type_parameter(
     kind: DeclKind,
     name: &str,
 ) -> bool {
+    match type_parameters_at(signature, declared, kind) {
+        ParametersAt::At(at) => type_parameters(signature, at).is_none_or(|parameters| {
+            let mut parameters = parameters.iter();
+            parameters.any(|parameter| same_name(parameter, name))
+        }),
+        ParametersAt::Absent => false,
+        ParametersAt::Unknown => true,
+    }
+}
+
+/// Whether that declaration declares any type parameter; the answer is yes when its signature cannot be followed.
+///
+/// Pinned by: `scan::tests::should_say_whether_a_declaration_has_type_parameters_when_its_signature_is_read`.
+pub(crate) fn has_type_parameters(signature: &str, declared: &str, kind: DeclKind) -> bool {
+    !matches!(
+        type_parameters_at(signature, declared, kind),
+        ParametersAt::Absent
+    )
+}
+
+/// Where a declaration's type parameters are.
+enum ParametersAt {
+    /// The first of them begins here.
+    At(usize),
+    /// It has none.
+    Absent,
+    /// Its signature cannot be followed.
+    Unknown,
+}
+
+fn type_parameters_at(signature: &str, declared: &str, kind: DeclKind) -> ParametersAt {
     let clause = if kind.is_type() {
-        // Any other shape answers yes, which is conservative.
         let Some(at) = past_type_name(signature, declared) else {
-            return true;
+            return ParametersAt::Unknown;
         };
         at
     } else if matches!(kind, DeclKind::Method | DeclKind::Constructor) {
         let Some(at) = past_modifiers(signature) else {
-            return true;
+            return ParametersAt::Unknown;
         };
         at
     } else {
-        return false;
+        return ParametersAt::Absent;
     };
-    if byte(signature.as_bytes(), clause) != Some(b'<') {
-        return false;
+    if byte(signature.as_bytes(), clause) == Some(b'<') {
+        ParametersAt::At(clause.saturating_add(1))
+    } else {
+        ParametersAt::Absent
     }
-    type_parameters(signature, clause.saturating_add(1)).is_none_or(|parameters| {
-        let mut parameters = parameters.iter();
-        parameters.any(|parameter| same_name(parameter, name))
+}
+
+/// What a method's signature writes of its parameters, without annotations, `final` and the parameters' names, and with
+/// a space between two words alone: `Map<K,? extends V>[]`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct WrittenParameters {
+    /// The method's own type parameters, `T extends A&B,U`.
+    pub(crate) own: String,
+    /// Each parameter's type, dimensions and `...` included; a receiver parameter (`B this`) is left out.
+    pub(crate) types: Vec<String>,
+}
+
+/// The parameters that the `signature` of the method `declared` writes; `None` when it cannot be followed.
+///
+/// Pinned by: `scan::tests::should_read_the_parameters_when_a_method_s_signature_writes_them`.
+pub(crate) fn written_parameters(signature: &str, declared: &str) -> Option<WrittenParameters> {
+    let bytes = signature.as_bytes();
+    let own = match type_parameters_at(signature, declared, DeclKind::Method) {
+        ParametersAt::At(from) => {
+            let end = skip_arguments(signature, from.checked_sub(1)?)?;
+            normal(signature.get(from..end.checked_sub(1)?)?)?
+        }
+        ParametersAt::Absent => String::new(),
+        ParametersAt::Unknown => return None,
+    };
+    // The type parameters, the result's type and the name; annotations may stand between them.
+    let mut at = 0;
+    loop {
+        at = past_modifiers(signature.get(at..)?)?.checked_add(at)?;
+        at = match byte(bytes, at)? {
+            b'(' => break,
+            b'<' => skip_arguments(signature, at)?,
+            b'.' | b'[' | b']' => at.checked_add(1)?,
+            b if is_ident_byte(b) => ident_end(bytes, at),
+            _ => return None,
+        };
+    }
+    let end = skip_parens(signature, at)?.checked_sub(1)?;
+    let list = normal(signature.get(at.checked_add(1)?..end)?)?;
+    let mut types = Vec::new();
+    for parameter in items(&list) {
+        let mut head = parameter;
+        let mut dimensions = String::new();
+        while let Some(rest) = head.strip_suffix("[]") {
+            head = rest;
+            dimensions.push_str("[]");
+        }
+        let written = head.trim_end_matches(|c: char| u8::try_from(c).map_or(true, is_ident_byte));
+        if written.is_empty() || written.len() == head.len() {
+            return None;
+        }
+        if head.get(written.len()..) != Some("this") {
+            types.push(format!("{}{dimensions}", written.trim_end()));
+        }
+    }
+    Some(WrittenParameters { own, types })
+}
+
+/// The parts of `list`, a [`normal`] text, between the commas that are in no brackets.
+pub(crate) fn items(list: &str) -> impl Iterator<Item = &str> {
+    let mut depth = 0_usize;
+    list.split(move |c| {
+        match c {
+            '<' => depth = depth.saturating_add(1),
+            '>' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        c == ',' && depth == 0
     })
+    .filter(|item| !item.is_empty())
+}
+
+/// `text`, types and names, without annotations and `final`, and with a space between two words alone; `None` where
+/// anything else is in it, an escape too.
+fn normal(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut out = String::new();
+    let mut at = 0;
+    while let Some(b) = byte(bytes, at) {
+        at = match b {
+            b'@' => past_modifiers(text.get(at..)?)?.checked_add(at)?,
+            b'<' | b'>' | b'?' | b',' | b'.' | b'[' | b']' | b'&' => {
+                out.push(char::from(b));
+                at.checked_add(1)?
+            }
+            _ if b.is_ascii_whitespace() => at.checked_add(1)?,
+            _ if is_ident_byte(b) => {
+                let end = ident_end(bytes, at);
+                let word = text.get(at..end)?;
+                if word != "final" {
+                    if out.bytes().next_back().is_some_and(is_ident_byte) {
+                        out.push(' ');
+                    }
+                    out.push_str(word);
+                }
+                end
+            }
+            _ => return None,
+        };
+    }
+    Some(out)
 }
 
 /// How many type parameters the `signature` of the type `declared` has; `None` when it cannot be followed.
@@ -2069,6 +2198,99 @@ mod tests {
             ];
             // then
             assert_eq!(found, [want; 2], "{clause}");
+        }
+    }
+
+    #[test]
+    fn should_say_whether_a_declaration_has_type_parameters_when_its_signature_is_read() {
+        // given
+        let (class, method) = (DeclKind::Class, DeclKind::Method);
+        for (signature, declared, kind, want) in [
+            ("public class B<T> extends A<T>", "B", class, true),
+            ("class B extends A<String>", "B", class, false),
+            ("@N(\"B<T>\") class B", "B", class, false),
+            ("static <T> void f(T a)", "f", method, true),
+            (
+                "<T extends C<T>, @N(\">\") U> void f(T a)",
+                "f",
+                method,
+                true,
+            ),
+            ("List<String> f(List<T> a)", "f", method, false),
+            ("List<String> f", "f", DeclKind::Field, false),
+            // what cannot be followed
+            ("@N(\" class B", "B", class, true),
+            ("class \\u0042", "B", class, true),
+        ] {
+            // when
+            let found = has_type_parameters(signature, declared, kind);
+            // then
+            assert_eq!(found, want, "{signature}");
+        }
+    }
+
+    #[test]
+    fn should_read_the_parameters_when_a_method_s_signature_writes_them() {
+        // given: the own type parameters, and each parameter's type
+        type Want = Option<(&'static str, &'static [&'static str])>;
+        let cases: [(&str, Want); 22] = [
+            ("void f()", Some(("", &[]))),
+            ("void f( )", Some(("", &[]))),
+            ("public void f(T a)", Some(("", &["T"]))),
+            ("void f(final T a, int b)", Some(("", &["T", "int"]))),
+            (
+                "void f(T[] a, T... b, T c[], T [] d[])",
+                Some(("", &["T[]", "T...", "T[]", "T[][]"])),
+            ),
+            ("void f(List<T> a)", Some(("", &["List<T>"]))),
+            (
+                "void f(Map< K,List<V> > [] a, V b)",
+                Some(("", &["Map<K,List<V>>[]", "V"])),
+            ),
+            (
+                "void f(List<?extends  T> a, List<? super T> b)",
+                Some(("", &["List<?extends T>", "List<?super T>"])),
+            ),
+            (
+                "void f(java.util.List<T> a)",
+                Some(("", &["java.util.List<T>"])),
+            ),
+            ("void f(Outer<T>.Inner a)", Some(("", &["Outer<T>.Inner"]))),
+            (
+                "<U extends A<U> & B, V> java.util.List<U>[] f(U a)",
+                Some(("U extends A<U>&B,V", &["U"])),
+            ),
+            (
+                "@N(\"f(\") public <@M(')') U> @N(x = \"(\") List<U> f(@N(\",)\") U a, T b)",
+                Some(("U", &["U", "T"])),
+            ),
+            (
+                "void f(java.lang.@N(\")\") Object a, List<@N String> b)",
+                Some(("", &["java.lang.Object", "List<String>"])),
+            ),
+            (
+                "void f(T @N(\"),\") [] a, T @M ... b, T @M c)",
+                Some(("", &["T[]", "T...", "T"])),
+            ),
+            ("void f(B<T> this, T a)", Some(("", &["T"]))),
+            ("void f(Outer Outer.this, T a)", Some(("", &["T"]))),
+            ("int f(T a)[] throws E", Some(("", &["T"]))),
+            ("void f(Żółć ą)", Some(("", &["Żółć"]))),
+            // what cannot be followed
+            ("void f(\\u0054 a)", None),
+            ("void f(T a", None),
+            ("void f(T)", None),
+            ("void f", None),
+        ];
+        for (signature, want) in cases {
+            // when
+            let found = written_parameters(signature, "f");
+            // then
+            let want = want.map(|(own, types)| WrittenParameters {
+                own: own.to_owned(),
+                types: types.iter().map(|&of| of.to_owned()).collect(),
+            });
+            assert_eq!(found, want, "{signature}");
         }
     }
 

@@ -611,6 +611,597 @@ site	b/Diamonds.java	2237	2241	package	java.util
 site	b/Diamonds.java	2242	2252	outside	INTERFACE	java.util.Collection
 site	b/Diamonds.java	2253	2259	outside	CLASS	java.lang.String
 site	b/Diamonds.java	2304	2309	decl	FIELD	DEPTH	b/Diamonds.java	138	152
+file	b/Erased.java	5fcdae59b972f75f
+site	b/Erased.java	8	9	package	b
+site	b/Erased.java	19	23	package	java
+site	b/Erased.java	24	28	package	java.util
+site	b/Erased.java	29	33	outside	INTERFACE	java.util.List
+site	b/Erased.java	397	413	outside	ANNOTATION_TYPE	java.lang.SuppressWarnings
+site	b/Erased.java	504	505	local	TYPE_PARAMETER	T
+site	b/Erased.java	569	570	local	TYPE_PARAMETER	T
+site	b/Erased.java	644	645	local	TYPE_PARAMETER	T
+site	b/Erased.java	708	712	outside	INTERFACE	java.util.List
+site	b/Erased.java	713	714	local	TYPE_PARAMETER	T
+site	b/Erased.java	781	782	local	TYPE_PARAMETER	U
+site	b/Erased.java	845	846	local	TYPE_PARAMETER	T
+site	b/Erased.java	924	926	decl	CLASS	Up	b/Erased.java	460	889
+site	b/Erased.java	927	928	local	TYPE_PARAMETER	T
+site	b/Erased.java	941	949	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	973	979	outside	CLASS	java.lang.Object
+site	b/Erased.java	1027	1035	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	1061	1067	outside	CLASS	java.lang.Object
+site	b/Erased.java	1117	1125	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	1159	1165	outside	CLASS	java.lang.Object
+site	b/Erased.java	1213	1221	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	1246	1250	outside	INTERFACE	java.util.List
+site	b/Erased.java	1298	1306	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	1330	1336	outside	CLASS	java.lang.Object
+site	b/Erased.java	1384	1392	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	1417	1418	local	TYPE_PARAMETER	T
+site	b/Erased.java	1487	1491	decl	CLASS	Down	b/Erased.java	895	1461
+site	b/Erased.java	1492	1499	outside	CLASS	java.lang.Integer
+site	b/Erased.java	1507	1511	decl	CLASS	Down	b/Erased.java	895	1461
+site	b/Erased.java	1512	1518	outside	CLASS	java.lang.Object
+site	b/Erased.java	1529	1536	outside	CLASS	java.lang.Integer
+site	b/Erased.java	1545	1549	outside	INTERFACE	java.util.List
+site	b/Erased.java	1550	1557	outside	CLASS	java.lang.Integer
+site	b/Erased.java	1576	1580	local	PARAMETER	down
+site	b/Erased.java	1581	1584	decl	METHOD	one	b/Erased.java	489	542
+site	b/Erased.java	1641	1648	local	PARAMETER	objects
+site	b/Erased.java	1649	1652	decl	METHOD	one	b/Erased.java	940	1016
+site	b/Erased.java	1747	1751	local	PARAMETER	down
+site	b/Erased.java	1752	1757	decl	METHOD	array	b/Erased.java	552	609
+site	b/Erased.java	1758	1762	local	PARAMETER	many
+site	b/Erased.java	1819	1823	local	PARAMETER	down
+site	b/Erased.java	1824	1830	decl	METHOD	second	b/Erased.java	619	682
+site	b/Erased.java	1893	1897	local	PARAMETER	down
+site	b/Erased.java	1898	1902	decl	METHOD	list	b/Erased.java	1212	1287
+site	b/Erased.java	1903	1908	local	PARAMETER	given
+site	b/Erased.java	1981	1985	local	PARAMETER	down
+site	b/Erased.java	1986	1989	decl	METHOD	own	b/Erased.java	1297	1373
+site	b/Erased.java	2059	2063	local	PARAMETER	down
+site	b/Erased.java	2064	2068	decl	METHOD	same	b/Erased.java	1383	1455
+site	b/Erased.java	2171	2175	decl	CLASS	Down	b/Erased.java	895	1461
+site	b/Erased.java	2176	2183	outside	CLASS	java.lang.Integer
+site	b/Erased.java	2195	2201	outside	CLASS	java.lang.Object
+site	b/Erased.java	2230	2233	decl	METHOD	one	b/Erased.java	489	542
+site	b/Erased.java	2301	2307	outside	CLASS	java.lang.Object
+site	b/Erased.java	2342	2346	outside	FIELD	b.Erased.Below#this
+site	b/Erased.java	2347	2350	decl	METHOD	one	b/Erased.java	489	542
+site	b/Erased.java	2418	2424	outside	CLASS	java.lang.Object
+site	b/Erased.java	2460	2465	outside	FIELD	b.Erased.Below#super
+site	b/Erased.java	2466	2469	decl	METHOD	one	b/Erased.java	489	542
+site	b/Erased.java	2570	2576	outside	CLASS	java.lang.Number
+site	b/Erased.java	2607	2608	local	TYPE_PARAMETER	T
+site	b/Erased.java	2692	2698	outside	CLASS	java.lang.Number
+site	b/Erased.java	2708	2715	decl	CLASS	Bounded	b/Erased.java	2539	2651
+site	b/Erased.java	2716	2717	local	TYPE_PARAMETER	T
+site	b/Erased.java	2730	2738	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	2766	2772	outside	CLASS	java.lang.Number
+site	b/Erased.java	2848	2850	decl	CLASS	Up	b/Erased.java	460	889
+site	b/Erased.java	2851	2857	outside	CLASS	java.lang.Object
+site	b/Erased.java	2870	2878	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	2902	2908	outside	CLASS	java.lang.Object
+site	b/Erased.java	3011	3013	decl	CLASS	Up	b/Erased.java	460	889
+site	b/Erased.java	3014	3015	local	TYPE_PARAMETER	T
+site	b/Erased.java	3032	3040	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	3068	3074	outside	CLASS	java.lang.Object
+site	b/Erased.java	3160	3171	decl	CLASS	BoundedDown	b/Erased.java	2657	2815
+site	b/Erased.java	3172	3179	outside	CLASS	java.lang.Integer
+site	b/Erased.java	3190	3195	decl	CLASS	Fixed	b/Erased.java	2821	2951
+site	b/Erased.java	3203	3209	decl	CLASS	Around	b/Erased.java	2957	3135
+site	b/Erased.java	3210	3217	outside	CLASS	java.lang.Integer
+site	b/Erased.java	3219	3225	decl	CLASS	Within	b/Erased.java	2990	3129
+site	b/Erased.java	3244	3251	local	PARAMETER	bounded
+site	b/Erased.java	3252	3259	decl	METHOD	bounded	b/Erased.java	2588	2645
+site	b/Erased.java	3320	3325	local	PARAMETER	fixed
+site	b/Erased.java	3326	3329	decl	METHOD	one	b/Erased.java	2869	2945
+site	b/Erased.java	3399	3405	local	PARAMETER	within
+site	b/Erased.java	3406	3409	decl	METHOD	one	b/Erased.java	489	542
+site	b/Erased.java	3560	3564	outside	INTERFACE	java.util.List
+site	b/Erased.java	3565	3571	outside	CLASS	java.lang.String
+site	b/Erased.java	3638	3644	outside	CLASS	java.lang.Object
+site	b/Erased.java	3710	3711	local	TYPE_PARAMETER	U
+site	b/Erased.java	3776	3782	outside	CLASS	java.lang.Number
+site	b/Erased.java	3795	3796	local	TYPE_PARAMETER	U
+site	b/Erased.java	3861	3871	outside	INTERFACE	java.lang.Comparable
+site	b/Erased.java	3872	3873	local	TYPE_PARAMETER	U
+site	b/Erased.java	3889	3890	local	TYPE_PARAMETER	U
+site	b/Erased.java	3955	3961	outside	CLASS	java.lang.Number
+site	b/Erased.java	3964	3974	outside	INTERFACE	java.lang.Comparable
+site	b/Erased.java	3975	3976	local	TYPE_PARAMETER	U
+site	b/Erased.java	3987	3988	local	TYPE_PARAMETER	U
+site	b/Erased.java	4053	4059	outside	CLASS	java.lang.Object
+site	b/Erased.java	4062	4070	outside	INTERFACE	java.lang.Runnable
+site	b/Erased.java	4081	4082	local	TYPE_PARAMETER	U
+site	b/Erased.java	4159	4165	decl	CLASS	Hidden	b/Erased.java	3511	4125
+site	b/Erased.java	4195	4199	outside	INTERFACE	java.util.List
+site	b/Erased.java	4265	4271	outside	CLASS	java.lang.Object
+site	b/Erased.java	4333	4339	outside	CLASS	java.lang.Object
+site	b/Erased.java	4404	4410	outside	CLASS	java.lang.Number
+site	b/Erased.java	4477	4487	outside	INTERFACE	java.lang.Comparable
+site	b/Erased.java	4549	4555	outside	CLASS	java.lang.Number
+site	b/Erased.java	4618	4624	outside	CLASS	java.lang.Object
+site	b/Erased.java	4693	4697	outside	INTERFACE	java.util.List
+site	b/Erased.java	4698	4704	outside	CLASS	java.lang.String
+site	b/Erased.java	4713	4721	outside	INTERFACE	java.lang.Runnable
+site	b/Erased.java	4738	4744	decl	CLASS	Hiding	b/Erased.java	4131	4667
+site	b/Erased.java	4745	4749	decl	METHOD	runs	b/Erased.java	4035	4119
+site	b/Erased.java	4750	4754	local	PARAMETER	task
+site	b/Erased.java	4817	4823	decl	CLASS	Hiding	b/Erased.java	4131	4667
+site	b/Erased.java	4824	4831	decl	METHOD	strings	b/Erased.java	3541	3609
+site	b/Erased.java	4832	4837	local	PARAMETER	given
+site	b/Erased.java	4935	4941	decl	CLASS	Hiding	b/Erased.java	4131	4667
+site	b/Erased.java	4942	4949	decl	METHOD	objects	b/Erased.java	4246	4308
+site	b/Erased.java	4982	4988	decl	CLASS	Hiding	b/Erased.java	4131	4667
+site	b/Erased.java	4989	4992	decl	METHOD	own	b/Erased.java	4318	4376
+site	b/Erased.java	5063	5069	decl	CLASS	Hiding	b/Erased.java	4131	4667
+site	b/Erased.java	5070	5076	decl	METHOD	number	b/Erased.java	4386	4447
+site	b/Erased.java	5150	5156	decl	CLASS	Hiding	b/Erased.java	4131	4667
+site	b/Erased.java	5157	5165	decl	METHOD	compared	b/Erased.java	3843	3927
+site	b/Erased.java	5227	5233	decl	CLASS	Hiding	b/Erased.java	4131	4667
+site	b/Erased.java	5234	5237	decl	METHOD	two	b/Erased.java	3937	4025
+site	b/Erased.java	5346	5347	local	TYPE_PARAMETER	T
+site	b/Erased.java	5356	5357	local	TYPE_PARAMETER	U
+site	b/Erased.java	5422	5423	local	TYPE_PARAMETER	T
+site	b/Erased.java	5435	5436	local	TYPE_PARAMETER	U
+site	b/Erased.java	5515	5520	decl	CLASS	Owner	b/Erased.java	5296	5479
+site	b/Erased.java	5521	5522	local	TYPE_PARAMETER	T
+site	b/Erased.java	5535	5543	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	5566	5572	outside	CLASS	java.lang.Object
+site	b/Erased.java	5620	5628	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	5655	5656	local	TYPE_PARAMETER	T
+site	b/Erased.java	5668	5669	local	TYPE_PARAMETER	X
+site	b/Erased.java	5737	5742	decl	CLASS	Owned	b/Erased.java	5485	5712
+site	b/Erased.java	5743	5750	outside	CLASS	java.lang.Integer
+site	b/Erased.java	5769	5774	local	PARAMETER	owned
+site	b/Erased.java	5775	5777	decl	METHOD	of	b/Erased.java	5328	5394
+site	b/Erased.java	5873	5878	local	PARAMETER	owned
+site	b/Erased.java	5879	5884	decl	METHOD	again	b/Erased.java	5619	5706
+site	b/Erased.java	6003	6013	outside	INTERFACE	java.lang.Comparable
+site	b/Erased.java	6014	6015	local	TYPE_PARAMETER	U
+site	b/Erased.java	6031	6032	local	TYPE_PARAMETER	U
+site	b/Erased.java	6057	6063	outside	CLASS	java.lang.Number
+site	b/Erased.java	6076	6077	local	TYPE_PARAMETER	U
+site	b/Erased.java	6123	6132	decl	INTERFACE	WideBound	b/Erased.java	5962	6087
+site	b/Erased.java	6144	6152	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	6174	6184	outside	INTERFACE	java.lang.Comparable
+site	b/Erased.java	6199	6207	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	6227	6233	outside	CLASS	java.lang.Number
+site	b/Erased.java	6296	6307	decl	INTERFACE	NarrowBound	b/Erased.java	6093	6243
+site	b/Erased.java	6318	6324	outside	CLASS	java.lang.Object
+site	b/Erased.java	6359	6367	decl	METHOD	compared	b/Erased.java	5992	6036
+site	b/Erased.java	6442	6448	outside	CLASS	java.lang.Object
+site	b/Erased.java	6486	6492	decl	METHOD	number	b/Erased.java	6198	6237
+site	b/Erased.java	6618	6619	local	TYPE_PARAMETER	T
+site	b/Erased.java	6666	6673	decl	INTERFACE	WideOne	b/Erased.java	6579	6629
+site	b/Erased.java	6674	6675	local	TYPE_PARAMETER	T
+site	b/Erased.java	6688	6696	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	6713	6719	outside	CLASS	java.lang.Object
+site	b/Erased.java	6758	6767	decl	INTERFACE	NarrowOne	b/Erased.java	6635	6729
+site	b/Erased.java	6768	6775	outside	CLASS	java.lang.Integer
+site	b/Erased.java	6795	6801	local	PARAMETER	narrow
+site	b/Erased.java	6802	6805	decl	METHOD	one	b/Erased.java	6610	6623
+site	b/Erased.java	6903	6907	outside	INTERFACE	java.util.List
+site	b/Erased.java	6908	6909	local	TYPE_PARAMETER	T
+site	b/Erased.java	6936	6940	outside	INTERFACE	java.util.List
+site	b/Erased.java	6941	6947	outside	CLASS	java.lang.String
+site	b/Erased.java	6972	6976	outside	INTERFACE	java.util.List
+site	b/Erased.java	6977	6983	outside	CLASS	java.lang.String
+site	b/Erased.java	7010	7016	outside	CLASS	java.lang.Object
+site	b/Erased.java	7060	7064	decl	INTERFACE	Wide	b/Erased.java	6866	7026
+site	b/Erased.java	7065	7066	local	TYPE_PARAMETER	T
+site	b/Erased.java	7079	7087	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	7105	7109	outside	INTERFACE	java.util.List
+site	b/Erased.java	7124	7132	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	7153	7157	outside	INTERFACE	java.util.List
+site	b/Erased.java	7172	7180	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	7199	7203	outside	INTERFACE	java.util.List
+site	b/Erased.java	7204	7210	outside	CLASS	java.lang.String
+site	b/Erased.java	7226	7234	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	7255	7261	outside	CLASS	java.lang.Object
+site	b/Erased.java	7319	7325	decl	INTERFACE	Narrow	b/Erased.java	7032	7271
+site	b/Erased.java	7326	7333	outside	CLASS	java.lang.Integer
+site	b/Erased.java	7345	7351	outside	CLASS	java.lang.Object
+site	b/Erased.java	7357	7361	outside	INTERFACE	java.util.List
+site	b/Erased.java	7362	7369	outside	CLASS	java.lang.Integer
+site	b/Erased.java	7407	7411	decl	METHOD	list	b/Erased.java	6894	6914
+site	b/Erased.java	7412	7417	local	PARAMETER	given
+site	b/Erased.java	7484	7490	outside	CLASS	java.lang.Object
+site	b/Erased.java	7499	7503	outside	INTERFACE	java.util.List
+site	b/Erased.java	7504	7510	outside	CLASS	java.lang.String
+site	b/Erased.java	7548	7555	decl	METHOD	strings	b/Erased.java	6924	6952
+site	b/Erased.java	7556	7561	local	PARAMETER	given
+site	b/Erased.java	7657	7663	outside	CLASS	java.lang.Object
+site	b/Erased.java	7695	7702	decl	METHOD	objects	b/Erased.java	7225	7265
+site	b/Erased.java	7745	7751	outside	CLASS	java.lang.Object
+site	b/Erased.java	7758	7762	outside	INTERFACE	java.util.List
+site	b/Erased.java	7763	7769	outside	CLASS	java.lang.String
+site	b/Erased.java	7807	7812	decl	METHOD	equal	b/Erased.java	7171	7215
+site	b/Erased.java	7813	7818	local	PARAMETER	given
+site	b/Erased.java	7952	7959	decl	INTERFACE	WideOne	b/Erased.java	6579	6629
+site	b/Erased.java	7960	7961	local	TYPE_PARAMETER	T
+site	b/Erased.java	7964	7968	decl	INTERFACE	Wide	b/Erased.java	6866	7026
+site	b/Erased.java	7969	7970	local	TYPE_PARAMETER	T
+site	b/Erased.java	7983	7991	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	8024	8030	outside	CLASS	java.lang.Object
+site	b/Erased.java	8045	8053	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	8087	8091	outside	INTERFACE	java.util.List
+site	b/Erased.java	8143	8150	decl	INTERFACE	WideOne	b/Erased.java	6579	6629
+site	b/Erased.java	8151	8152	local	TYPE_PARAMETER	T
+site	b/Erased.java	8155	8159	decl	INTERFACE	Wide	b/Erased.java	6866	7026
+site	b/Erased.java	8160	8161	local	TYPE_PARAMETER	T
+site	b/Erased.java	8174	8182	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	8206	8212	outside	CLASS	java.lang.Object
+site	b/Erased.java	8260	8268	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	8293	8297	outside	INTERFACE	java.util.List
+site	b/Erased.java	8345	8353	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	8381	8385	outside	INTERFACE	java.util.List
+site	b/Erased.java	8433	8441	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	8467	8471	outside	INTERFACE	java.util.List
+site	b/Erased.java	8519	8527	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	8555	8561	outside	CLASS	java.lang.Object
+site	b/Erased.java	8636	8644	decl	CLASS	Abstract	b/Erased.java	7907	8101
+site	b/Erased.java	8645	8652	outside	CLASS	java.lang.Integer
+site	b/Erased.java	8660	8668	decl	CLASS	Concrete	b/Erased.java	8107	8604
+site	b/Erased.java	8669	8676	outside	CLASS	java.lang.Integer
+site	b/Erased.java	8684	8688	outside	INTERFACE	java.util.List
+site	b/Erased.java	8689	8696	outside	CLASS	java.lang.Integer
+site	b/Erased.java	8715	8719	local	PARAMETER	none
+site	b/Erased.java	8720	8723	decl	METHOD	one	b/Erased.java	6610	6623
+site	b/Erased.java	8811	8815	local	PARAMETER	none
+site	b/Erased.java	8816	8820	decl	METHOD	list	b/Erased.java	8044	8095
+site	b/Erased.java	8821	8826	local	PARAMETER	given
+site	b/Erased.java	8899	8903	local	PARAMETER	some
+site	b/Erased.java	8904	8907	decl	METHOD	one	b/Erased.java	8173	8249
+site	b/Erased.java	8977	8981	local	PARAMETER	some
+site	b/Erased.java	8982	8986	decl	METHOD	list	b/Erased.java	8259	8334
+site	b/Erased.java	8987	8992	local	PARAMETER	given
+site	b/Erased.java	9127	9128	local	TYPE_PARAMETER	T
+site	b/Erased.java	9214	9222	decl	CLASS	Shadowed	b/Erased.java	9068	9171
+site	b/Erased.java	9223	9224	local	TYPE_PARAMETER	T
+site	b/Erased.java	9237	9245	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	9274	9280	outside	CLASS	java.lang.Object
+site	b/Erased.java	9405	9406	local	TYPE_PARAMETER	T
+site	b/Erased.java	9493	9499	decl	CLASS	Within	b/Erased.java	9360	9461
+site	b/Erased.java	9515	9523	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	9554	9560	outside	CLASS	java.lang.Object
+site	b/Erased.java	9649	9661	decl	CLASS	ShadowedDown	b/Erased.java	9177	9323
+site	b/Erased.java	9662	9669	outside	CLASS	java.lang.Integer
+site	b/Erased.java	9681	9685	decl	CLASS	Both	b/Erased.java	9329	9621
+site	b/Erased.java	9686	9693	outside	CLASS	java.lang.Integer
+site	b/Erased.java	9695	9702	decl	CLASS	Beneath	b/Erased.java	9471	9615
+site	b/Erased.java	9722	9730	local	PARAMETER	shadowed
+site	b/Erased.java	9731	9739	decl	METHOD	shadowed	b/Erased.java	9236	9317
+site	b/Erased.java	9815	9822	local	PARAMETER	beneath
+site	b/Erased.java	9823	9829	decl	METHOD	within	b/Erased.java	9387	9451
+site	b/Erased.java	9945	9949	outside	INTERFACE	java.util.List
+site	b/Erased.java	9950	9956	outside	CLASS	java.lang.String
+site	b/Erased.java	9982	9992	outside	INTERFACE	java.lang.Comparable
+site	b/Erased.java	9993	9994	local	TYPE_PARAMETER	U
+site	b/Erased.java	10010	10011	local	TYPE_PARAMETER	U
+site	b/Erased.java	10037	10043	outside	CLASS	java.lang.Object
+site	b/Erased.java	10089	10094	decl	INTERFACE	Plain	b/Erased.java	9908	10053
+site	b/Erased.java	10106	10114	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	10134	10138	outside	INTERFACE	java.util.List
+site	b/Erased.java	10139	10145	outside	CLASS	java.lang.String
+site	b/Erased.java	10161	10169	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	10189	10199	outside	INTERFACE	java.lang.Comparable
+site	b/Erased.java	10200	10201	local	TYPE_PARAMETER	U
+site	b/Erased.java	10217	10218	local	TYPE_PARAMETER	U
+site	b/Erased.java	10233	10241	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	10262	10268	outside	CLASS	java.lang.Object
+site	b/Erased.java	10323	10331	decl	INTERFACE	MayBeRaw	b/Erased.java	10059	10278
+site	b/Erased.java	10342	10348	outside	CLASS	java.lang.Object
+site	b/Erased.java	10356	10360	outside	INTERFACE	java.util.List
+site	b/Erased.java	10361	10367	outside	CLASS	java.lang.String
+site	b/Erased.java	10405	10411	decl	METHOD	listed	b/Erased.java	9934	9961
+site	b/Erased.java	10412	10417	local	PARAMETER	given
+site	b/Erased.java	10511	10517	outside	CLASS	java.lang.Object
+site	b/Erased.java	10550	10558	decl	METHOD	compared	b/Erased.java	9971	10015
+site	b/Erased.java	10658	10664	outside	CLASS	java.lang.Object
+site	b/Erased.java	10696	10703	decl	METHOD	objects	b/Erased.java	10232	10272
+site	b/Erased.java	10833	10837	outside	INTERFACE	java.util.List
+site	b/Erased.java	10838	10844	outside	CLASS	java.lang.String
+site	b/Erased.java	10900	10911	decl	INTERFACE	PlainWithin	b/Erased.java	10786	10859
+site	b/Erased.java	10927	10935	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	10959	10963	outside	INTERFACE	java.util.List
+site	b/Erased.java	10964	10970	outside	CLASS	java.lang.String
+site	b/Erased.java	11046	11050	outside	INTERFACE	java.util.List
+site	b/Erased.java	11051	11057	outside	CLASS	java.lang.String
+site	b/Erased.java	11116	11129	decl	INTERFACE	GenericWithin	b/Erased.java	10995	11072
+site	b/Erased.java	11130	11131	local	TYPE_PARAMETER	T
+site	b/Erased.java	11148	11156	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	11179	11183	outside	INTERFACE	java.util.List
+site	b/Erased.java	11184	11190	outside	CLASS	java.lang.String
+site	b/Erased.java	11262	11272	decl	CLASS	AroundBoth	b/Erased.java	10749	11211
+site	b/Erased.java	11273	11282	decl	INTERFACE	RawWithin	b/Erased.java	10869	10985
+site	b/Erased.java	11284	11294	decl	CLASS	AroundBoth	b/Erased.java	10749	11211
+site	b/Erased.java	11295	11307	decl	INTERFACE	GenericBelow	b/Erased.java	11082	11205
+site	b/Erased.java	11318	11324	outside	CLASS	java.lang.Object
+site	b/Erased.java	11332	11336	outside	INTERFACE	java.util.List
+site	b/Erased.java	11337	11343	outside	CLASS	java.lang.String
+site	b/Erased.java	11381	11387	decl	METHOD	nested	b/Erased.java	10822	10849
+site	b/Erased.java	11388	11393	local	PARAMETER	given
+site	b/Erased.java	11488	11494	outside	CLASS	java.lang.Object
+site	b/Erased.java	11501	11505	outside	INTERFACE	java.util.List
+site	b/Erased.java	11506	11512	outside	CLASS	java.lang.String
+site	b/Erased.java	11550	11555	decl	METHOD	again	b/Erased.java	11147	11195
+site	b/Erased.java	11556	11561	local	PARAMETER	given
+site	b/Erased.java	11728	11732	outside	INTERFACE	java.util.List
+site	b/Erased.java	11733	11739	outside	CLASS	java.lang.String
+site	b/Erased.java	11804	11809	decl	CLASS	Inner	b/Erased.java	11685	11699
+site	b/Erased.java	11873	11879	outside	CLASS	java.lang.String
+site	b/Erased.java	11959	11967	decl	CLASS	Erasable	b/Erased.java	11650	11922
+site	b/Erased.java	11968	11974	outside	CLASS	java.lang.String
+site	b/Erased.java	11987	11995	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	12023	12027	outside	INTERFACE	java.util.List
+site	b/Erased.java	12028	12034	outside	CLASS	java.lang.String
+site	b/Erased.java	12083	12091	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	12117	12122	decl	CLASS	Inner	b/Erased.java	11685	11699
+site	b/Erased.java	12170	12178	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	12204	12210	outside	CLASS	java.lang.String
+site	b/Erased.java	12292	12301	decl	CLASS	NotErased	b/Erased.java	11928	12253
+site	b/Erased.java	12331	12339	decl	CLASS	RawBelow	b/Erased.java	12259	12304
+site	b/Erased.java	12347	12351	outside	INTERFACE	java.util.List
+site	b/Erased.java	12352	12359	outside	CLASS	java.lang.Integer
+site	b/Erased.java	12368	12376	decl	CLASS	Erasable	b/Erased.java	11650	11922
+site	b/Erased.java	12377	12384	outside	CLASS	java.lang.Integer
+site	b/Erased.java	12386	12391	decl	CLASS	Inner	b/Erased.java	11685	11699
+site	b/Erased.java	12408	12413	local	PARAMETER	below
+site	b/Erased.java	12414	12421	decl	METHOD	strings	b/Erased.java	11709	11777
+site	b/Erased.java	12422	12427	local	PARAMETER	given
+site	b/Erased.java	12507	12512	local	PARAMETER	below
+site	b/Erased.java	12513	12518	decl	METHOD	inner	b/Erased.java	11787	11846
+site	b/Erased.java	12519	12523	local	PARAMETER	made
+site	b/Erased.java	12586	12591	local	PARAMETER	below
+site	b/Erased.java	12592	12597	decl	METHOD	plain	b/Erased.java	12169	12247
+site	b/Erased.java	12678	12682	outside	INTERFACE	java.util.List
+site	b/Erased.java	12683	12689	outside	CLASS	java.lang.String
+site	b/Erased.java	12758	12764	outside	CLASS	java.lang.String
+site	b/Erased.java	12768	12773	outside	CLASS	java.lang.Class
+site	b/Erased.java	12774	12775	local	TYPE_PARAMETER	T
+site	b/Erased.java	12839	12844	outside	CLASS	java.lang.Class
+site	b/Erased.java	12915	12925	outside	INTERFACE	java.lang.Comparable
+site	b/Erased.java	12926	12927	local	TYPE_PARAMETER	T
+site	b/Erased.java	12942	12943	local	TYPE_PARAMETER	T
+site	b/Erased.java	13068	13072	outside	INTERFACE	java.util.List
+site	b/Erased.java	13073	13077	local	TYPE_PARAMETER	Down
+site	b/Erased.java	13142	13146	outside	INTERFACE	java.util.List
+site	b/Erased.java	13157	13163	outside	CLASS	java.lang.Number
+site	b/Erased.java	13234	13238	outside	INTERFACE	java.util.List
+site	b/Erased.java	13239	13240	local	TYPE_PARAMETER	T
+site	b/Erased.java	13306	13310	outside	INTERFACE	java.util.List
+site	b/Erased.java	13311	13317	outside	CLASS	java.lang.String
+site	b/Erased.java	13381	13385	package	java
+site	b/Erased.java	13386	13390	package	java.util
+site	b/Erased.java	13391	13395	outside	INTERFACE	java.util.List
+site	b/Erased.java	13396	13402	outside	CLASS	java.lang.String
+site	b/Erased.java	13468	13472	outside	INTERFACE	java.util.List
+site	b/Erased.java	13473	13477	decl	CLASS	Down	b/Erased.java	895	1461
+site	b/Erased.java	13540	13544	outside	INTERFACE	java.util.List
+site	b/Erased.java	13545	13550	decl	INTERFACE	Quick	b/Erased.java	16328	16450
+site	b/Erased.java	13616	13628	decl	CLASS	HasVariables	b/Erased.java	17077	17391
+site	b/Erased.java	13629	13635	outside	CLASS	java.lang.String
+site	b/Erased.java	13637	13641	decl	CLASS	Slow	b/Erased.java	17116	17227
+site	b/Erased.java	13718	13722	decl	CLASS	Fast	b/Erased.java	12631	13684
+site	b/Erased.java	13734	13742	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	13770	13774	outside	INTERFACE	java.util.List
+site	b/Erased.java	13775	13781	outside	CLASS	java.lang.String
+site	b/Erased.java	13830	13838	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	13868	13874	outside	CLASS	java.lang.String
+site	b/Erased.java	13878	13883	outside	CLASS	java.lang.Class
+site	b/Erased.java	13884	13885	local	TYPE_PARAMETER	T
+site	b/Erased.java	13934	13942	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	13967	13972	outside	CLASS	java.lang.Class
+site	b/Erased.java	14026	14034	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	14061	14071	outside	INTERFACE	java.lang.Comparable
+site	b/Erased.java	14072	14073	local	TYPE_PARAMETER	T
+site	b/Erased.java	14088	14089	local	TYPE_PARAMETER	T
+site	b/Erased.java	14137	14145	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	14178	14182	outside	INTERFACE	java.util.List
+site	b/Erased.java	14183	14187	local	TYPE_PARAMETER	Down
+site	b/Erased.java	14236	14244	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	14270	14274	outside	INTERFACE	java.util.List
+site	b/Erased.java	14322	14330	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	14362	14366	outside	INTERFACE	java.util.List
+site	b/Erased.java	14367	14368	local	TYPE_PARAMETER	U
+site	b/Erased.java	14434	14438	outside	INTERFACE	java.util.List
+site	b/Erased.java	14439	14445	outside	CLASS	java.lang.String
+site	b/Erased.java	14494	14502	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	14527	14531	package	java
+site	b/Erased.java	14532	14536	package	java.util
+site	b/Erased.java	14537	14541	outside	INTERFACE	java.util.List
+site	b/Erased.java	14542	14548	outside	CLASS	java.lang.String
+site	b/Erased.java	14597	14605	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	14632	14636	outside	INTERFACE	java.util.List
+site	b/Erased.java	14637	14641	decl	CLASS	Down	b/Erased.java	895	1461
+site	b/Erased.java	14690	14698	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	14722	14726	outside	INTERFACE	java.util.List
+site	b/Erased.java	14727	14732	decl	INTERFACE	Quick	b/Erased.java	16328	16450
+site	b/Erased.java	14781	14789	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	14816	14828	decl	CLASS	HasVariables	b/Erased.java	17077	17391
+site	b/Erased.java	14829	14835	outside	CLASS	java.lang.String
+site	b/Erased.java	14837	14841	decl	CLASS	Slow	b/Erased.java	17116	17227
+site	b/Erased.java	14922	14928	decl	CLASS	Faster	b/Erased.java	13690	14884
+site	b/Erased.java	14966	14972	decl	CLASS	Faster	b/Erased.java	13690	14884
+site	b/Erased.java	14981	14988	decl	CLASS	RawOver	b/Erased.java	14890	14931
+site	b/Erased.java	14994	14998	outside	INTERFACE	java.util.List
+site	b/Erased.java	14999	15005	outside	CLASS	java.lang.String
+site	b/Erased.java	15014	15018	outside	INTERFACE	java.util.List
+site	b/Erased.java	15019	15026	outside	CLASS	java.lang.Integer
+site	b/Erased.java	15047	15053	local	PARAMETER	faster
+site	b/Erased.java	15054	15061	decl	METHOD	strings	b/Erased.java	13733	13819
+site	b/Erased.java	15062	15067	local	PARAMETER	given
+site	b/Erased.java	15097	15100	local	PARAMETER	raw
+site	b/Erased.java	15101	15108	decl	METHOD	strings	b/Erased.java	13733	13819
+site	b/Erased.java	15109	15114	local	PARAMETER	given
+site	b/Erased.java	15144	15147	local	PARAMETER	raw
+site	b/Erased.java	15148	15153	decl	METHOD	typed	b/Erased.java	13829	13923
+site	b/Erased.java	15158	15164	outside	CLASS	java.lang.String
+site	b/Erased.java	15165	15170	outside	FIELD	java.lang.String#class
+site	b/Erased.java	15198	15201	local	PARAMETER	raw
+site	b/Erased.java	15202	15206	decl	METHOD	many	b/Erased.java	13933	14015
+site	b/Erased.java	15207	15213	outside	CLASS	java.lang.String
+site	b/Erased.java	15214	15219	outside	FIELD	java.lang.String#class
+site	b/Erased.java	15221	15225	outside	INTERFACE	java.util.List
+site	b/Erased.java	15226	15231	outside	FIELD	java.util.List#class
+site	b/Erased.java	15258	15261	local	PARAMETER	raw
+site	b/Erased.java	15262	15269	decl	METHOD	bounded	b/Erased.java	14025	14126
+site	b/Erased.java	15303	15306	local	PARAMETER	raw
+site	b/Erased.java	15307	15312	decl	METHOD	named	b/Erased.java	14136	14225
+site	b/Erased.java	15313	15320	local	PARAMETER	numbers
+site	b/Erased.java	15348	15351	local	PARAMETER	raw
+site	b/Erased.java	15352	15357	decl	METHOD	other	b/Erased.java	14235	14311
+site	b/Erased.java	15358	15365	local	PARAMETER	numbers
+site	b/Erased.java	15450	15453	local	PARAMETER	raw
+site	b/Erased.java	15454	15461	decl	METHOD	renamed	b/Erased.java	14321	14406
+site	b/Erased.java	15462	15469	local	PARAMETER	numbers
+site	b/Erased.java	15566	15573	decl	CLASS	RawOver	b/Erased.java	14890	14931
+site	b/Erased.java	15574	15580	decl	METHOD	hidden	b/Erased.java	14416	14483
+site	b/Erased.java	15581	15586	local	PARAMETER	given
+site	b/Erased.java	15615	15618	local	PARAMETER	raw
+site	b/Erased.java	15619	15625	decl	METHOD	hidden	b/Erased.java	14416	14483
+site	b/Erased.java	15626	15631	local	PARAMETER	given
+site	b/Erased.java	15660	15666	local	PARAMETER	faster
+site	b/Erased.java	15667	15671	decl	METHOD	full	b/Erased.java	14493	14586
+site	b/Erased.java	15759	15765	local	PARAMETER	faster
+site	b/Erased.java	15766	15772	decl	METHOD	nested	b/Erased.java	14596	14679
+site	b/Erased.java	15806	15812	local	PARAMETER	faster
+site	b/Erased.java	15813	15816	decl	METHOD	api	b/Erased.java	14689	14770
+site	b/Erased.java	15847	15853	local	PARAMETER	faster
+site	b/Erased.java	15854	15860	decl	METHOD	behind	b/Erased.java	14780	14878
+site	b/Erased.java	15999	16000	local	TYPE_PARAMETER	T
+site	b/Erased.java	16084	16087	decl	CLASS	Any	b/Erased.java	15954	16046
+site	b/Erased.java	16088	16089	local	TYPE_PARAMETER	T
+site	b/Erased.java	16102	16110	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	16134	16140	outside	CLASS	java.lang.Object
+site	b/Erased.java	16222	16229	decl	CLASS	AnyDown	b/Erased.java	16052	16186
+site	b/Erased.java	16230	16237	outside	CLASS	java.lang.Integer
+site	b/Erased.java	16255	16259	local	PARAMETER	down
+site	b/Erased.java	16260	16263	decl	METHOD	any	b/Erased.java	15984	16040
+site	b/Erased.java	16366	16370	outside	INTERFACE	java.util.List
+site	b/Erased.java	16371	16377	outside	CLASS	java.lang.String
+site	b/Erased.java	16403	16409	outside	CLASS	java.lang.Number
+site	b/Erased.java	16412	16422	outside	INTERFACE	java.lang.Comparable
+site	b/Erased.java	16423	16424	local	TYPE_PARAMETER	T
+site	b/Erased.java	16439	16440	local	TYPE_PARAMETER	T
+site	b/Erased.java	16482	16487	decl	INTERFACE	Quick	b/Erased.java	16328	16450
+site	b/Erased.java	16499	16507	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	16528	16532	outside	INTERFACE	java.util.List
+site	b/Erased.java	16533	16539	outside	CLASS	java.lang.String
+site	b/Erased.java	16555	16563	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	16583	16589	outside	CLASS	java.lang.Number
+site	b/Erased.java	16592	16602	outside	INTERFACE	java.lang.Comparable
+site	b/Erased.java	16603	16604	local	TYPE_PARAMETER	T
+site	b/Erased.java	16619	16620	local	TYPE_PARAMETER	T
+site	b/Erased.java	16682	16689	decl	INTERFACE	Quicker	b/Erased.java	16456	16630
+site	b/Erased.java	16700	16706	outside	CLASS	java.lang.Object
+site	b/Erased.java	16715	16719	outside	INTERFACE	java.util.List
+site	b/Erased.java	16720	16726	outside	CLASS	java.lang.String
+site	b/Erased.java	16764	16771	decl	METHOD	strings	b/Erased.java	16498	16544
+site	b/Erased.java	16772	16777	local	PARAMETER	words
+site	b/Erased.java	16818	16824	outside	CLASS	java.lang.Object
+site	b/Erased.java	16856	16863	decl	METHOD	bounded	b/Erased.java	16554	16624
+site	b/Erased.java	16938	16947	decl	CLASS	ByQuicker	b/Erased.java	16636	16903
+site	b/Erased.java	16953	16957	outside	INTERFACE	java.util.List
+site	b/Erased.java	16958	16964	outside	CLASS	java.lang.String
+site	b/Erased.java	16983	16986	local	PARAMETER	raw
+site	b/Erased.java	16987	16994	decl	METHOD	strings	b/Erased.java	16498	16544
+site	b/Erased.java	16995	17000	local	PARAMETER	words
+site	b/Erased.java	17030	17033	local	PARAMETER	raw
+site	b/Erased.java	17034	17041	decl	METHOD	bounded	b/Erased.java	16554	16624
+site	b/Erased.java	17160	17164	outside	INTERFACE	java.util.List
+site	b/Erased.java	17165	17171	outside	CLASS	java.lang.String
+site	b/Erased.java	17258	17262	decl	CLASS	Slow	b/Erased.java	17116	17227
+site	b/Erased.java	17278	17286	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	17318	17322	outside	INTERFACE	java.util.List
+site	b/Erased.java	17323	17329	outside	CLASS	java.lang.String
+site	b/Erased.java	17425	17437	decl	CLASS	HasVariables	b/Erased.java	17077	17391
+site	b/Erased.java	17438	17444	decl	CLASS	Slower	b/Erased.java	17237	17385
+site	b/Erased.java	17453	17457	outside	INTERFACE	java.util.List
+site	b/Erased.java	17458	17464	outside	CLASS	java.lang.String
+site	b/Erased.java	17483	17489	local	PARAMETER	slower
+site	b/Erased.java	17490	17497	decl	METHOD	strings	b/Erased.java	17277	17375
+site	b/Erased.java	17498	17503	local	PARAMETER	given
+site	b/Erased.java	17719	17723	outside	INTERFACE	java.util.List
+site	b/Erased.java	17724	17725	local	TYPE_PARAMETER	Q
+site	b/Erased.java	17732	17736	outside	INTERFACE	java.util.List
+site	b/Erased.java	17737	17743	outside	CLASS	java.lang.String
+site	b/Erased.java	17781	17785	decl	CLASS	Fast	b/Erased.java	12631	13684
+site	b/Erased.java	17814	17818	outside	INTERFACE	java.util.List
+site	b/Erased.java	17819	17820	local	TYPE_PARAMETER	Q
+site	b/Erased.java	17881	17889	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	17921	17925	outside	INTERFACE	java.util.List
+site	b/Erased.java	17926	17932	outside	CLASS	java.lang.String
+site	b/Erased.java	18018	18022	decl	CLASS	Near	b/Erased.java	17762	17988
+site	b/Erased.java	18038	18046	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	18073	18077	outside	INTERFACE	java.util.List
+site	b/Erased.java	18078	18079	local	TYPE_PARAMETER	Q
+site	b/Erased.java	18148	18154	decl	IMPLICIT_CONSTRUCTOR	Nearer	b/Erased.java	17997	18135
+site	b/Erased.java	18157	18159	decl	METHOD	of	b/Erased.java	18037	18125
+site	b/Erased.java	18160	18163	local	PARAMETER	own
+site	b/Erased.java	18231	18235	decl	IMPLICIT_CONSTRUCTOR	Near	b/Erased.java	17762	17988
+site	b/Erased.java	18238	18245	decl	METHOD	strings	b/Erased.java	17880	17978
+site	b/Erased.java	18246	18251	local	PARAMETER	given
+site	b/Erased.java	18324	18328	decl	IMPLICIT_CONSTRUCTOR		b/Erased.java	18331	18453
+site	b/Erased.java	18346	18354	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	18386	18390	outside	INTERFACE	java.util.List
+site	b/Erased.java	18391	18397	outside	CLASS	java.lang.String
+site	b/Erased.java	18454	18461	decl	METHOD	strings	b/Erased.java	18345	18443
+site	b/Erased.java	18462	18467	local	PARAMETER	given
+site	b/Erased.java	18580	18593	decl	CLASS	ErasedEscaped	b/ErasedEscaped.java	94	179
+site	b/Erased.java	18594	18595	local	TYPE_PARAMETER	T
+site	b/Erased.java	18608	18616	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	18644	18650	outside	CLASS	java.lang.Object
+site	b/Erased.java	18719	18730	decl	CLASS	EscapedDown	b/Erased.java	18544	18693
+site	b/Erased.java	18731	18738	outside	CLASS	java.lang.Integer
+site	b/Erased.java	18746	18750	decl	CLASS	Down	b/Erased.java	895	1461
+site	b/Erased.java	18761	18767	outside	CLASS	java.lang.Number
+site	b/Erased.java	18775	18779	decl	CLASS	Down	b/Erased.java	895	1461
+site	b/Erased.java	18798	18802	local	PARAMETER	down
+site	b/Erased.java	18803	18810	decl	METHOD	escaped	b/ErasedEscaped.java	123	177
+site	b/Erased.java	18905	18909	local	PARAMETER	open
+site	b/Erased.java	18910	18913	decl	METHOD	one	b/Erased.java	489	542
+site	b/Erased.java	18973	18976	local	PARAMETER	any
+site	b/Erased.java	18977	18980	decl	METHOD	one	b/Erased.java	940	1016
+site	b/Erased.java	19087	19093	outside	CLASS	java.lang.Object
+site	b/Erased.java	19140	19144	decl	CLASS	Down	b/Erased.java	895	1461
+site	b/Erased.java	19145	19152	outside	CLASS	java.lang.Integer
+site	b/Erased.java	19168	19174	outside	CLASS	java.lang.Object
+site	b/Erased.java	19207	19210	decl	METHOD	one	b/Erased.java	489	542
+site	b/Erased.java	19303	19308	decl	IMPLICIT_CONSTRUCTOR	Local	b/Erased.java	19120	19283
+site	b/Erased.java	19311	19315	decl	METHOD	bare	b/Erased.java	19168	19273
+site	b/Erased.java	19359	19367	outside	INTERFACE	java.lang.Runnable
+site	b/Erased.java	19395	19396	local	TYPE_PARAMETER	T
+site	b/Erased.java	19477	19485	outside	INTERFACE	java.lang.Runnable
+site	b/Erased.java	19495	19500	decl	CLASS	Tasks	b/Erased.java	19330	19439
+site	b/Erased.java	19501	19502	local	TYPE_PARAMETER	T
+site	b/Erased.java	19515	19523	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	19548	19556	outside	INTERFACE	java.lang.Runnable
+site	b/Erased.java	19625	19633	decl	CLASS	RunTasks	b/Erased.java	19445	19599
+site	b/Erased.java	19634	19642	outside	INTERFACE	java.lang.Runnable
+site	b/Erased.java	19661	19666	local	PARAMETER	tasks
+site	b/Erased.java	19667	19671	decl	METHOD	task	b/Erased.java	19514	19593
+site	b/Erased.java	19792	19793	local	TYPE_PARAMETER	T
+site	b/Erased.java	19811	19818	decl	INTERFACE	WideOne	b/Erased.java	6579	6629
+site	b/Erased.java	19819	19820	local	TYPE_PARAMETER	T
+site	b/Erased.java	19833	19841	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	19865	19871	outside	CLASS	java.lang.Object
+site	b/Erased.java	19941	19948	decl	INTERFACE	WideOne	b/Erased.java	6579	6629
+site	b/Erased.java	19949	19955	outside	CLASS	java.lang.Object
+site	b/Erased.java	19984	19992	outside	ANNOTATION_TYPE	java.lang.Override
+site	b/Erased.java	20016	20022	outside	CLASS	java.lang.Object
+site	b/Erased.java	20102	20106	decl	RECORD	Pair	b/Erased.java	19777	19914
+site	b/Erased.java	20107	20114	outside	CLASS	java.lang.Integer
+site	b/Erased.java	20122	20126	decl	ENUM	Kind	b/Erased.java	19920	20065
+site	b/Erased.java	20143	20147	local	PARAMETER	pair
+site	b/Erased.java	20148	20151	decl	METHOD	one	b/Erased.java	19832	19908
+site	b/Erased.java	20222	20226	local	PARAMETER	kind
+site	b/Erased.java	20227	20230	decl	METHOD	one	b/Erased.java	19983	20059
+file	b/ErasedEscaped.java	5414f80f2964914c
+site	b/ErasedEscaped.java	8	9	package	b
+site	b/ErasedEscaped.java	142	143	local	TYPE_PARAMETER	T
 file	b/Fields.java	8e83d918650fa14b
 site	b/Fields.java	8	9	package	b
 site	b/Fields.java	19	20	package	a

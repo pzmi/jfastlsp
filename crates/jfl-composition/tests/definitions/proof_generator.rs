@@ -7,6 +7,7 @@
 
 use std::fmt::Write as _;
 
+use super::erased_generator::erased;
 use super::generator::Rng;
 use super::proof_fields::fields;
 use super::proof_receivers::receivers;
@@ -41,13 +42,14 @@ const ARGUMENTS: [&str; 4] = ["1", "\"s\"", "null", "'c'"];
 const PARAMETERS: [&str; 4] = ["int", "String", "Object", "long"];
 
 /// The seeds the gate asks: programs that share names, of which javac takes 171, lattices of interfaces, members behind
-/// values and behind fields, and programs of variables with the fields' names.
+/// values and behind fields, methods written again by their erasure, and programs of variables with the fields' names.
 #[cfg(feature = "long-fuzz")]
 pub(crate) fn gate() -> Vec<u64> {
     (1..=1000)
         .chain(LATTICES + 1..=LATTICES + 150)
         .chain(RECEIVERS + 1..=RECEIVERS + 150)
         .chain(FIELDS + 1..=FIELDS + 150)
+        .chain(ERASED + 1..=ERASED + 300)
         .chain(LOCALS + 1..=LOCALS + 12)
         .collect()
 }
@@ -58,6 +60,8 @@ pub(crate) const LATTICES: u64 = 1_000_000;
 pub(crate) const RECEIVERS: u64 = 2_000_000;
 /// And from this one on it is of members behind fields ([`fields`]).
 pub(crate) const FIELDS: u64 = 2_500_000;
+/// And from this one on it is of a method written again below, by its erasure or as it is seen there ([`erased`]).
+pub(crate) const ERASED: u64 = 2_750_000;
 
 /// From this seed on a program is of variables with the fields' names (`local_generator.rs`).
 pub(crate) const LOCALS: u64 = 3_000_000;
@@ -440,6 +444,9 @@ fn members(
 pub(crate) fn program(seed: u64) -> Program {
     if seed >= LOCALS {
         return super::local_generator::program(seed);
+    }
+    if seed >= ERASED {
+        return erased(seed);
     }
     if seed >= FIELDS {
         return fields(seed);

@@ -20,7 +20,7 @@ use jfl_application::QueryCache;
 use jfl_domain::{Evidence, RefShape};
 
 use super::given::{ROOT, World, fixtures, fnv1a64};
-use super::proof_generator::{FIELDS, LATTICES, LOCALS, Program, RECEIVERS, program};
+use super::proof_generator::{ERASED, FIELDS, LATTICES, LOCALS, Program, RECEIVERS, program};
 
 /// A declaration: its file and its line, from 1.
 type Place = (String, u32);
@@ -322,24 +322,23 @@ fn in_import(text: &str, at: u32) -> bool {
     line.trim_start().starts_with("import ")
 }
 
-/// The recorded programs: those that share names, the lattices of interfaces, the members behind values and behind fields, and those of
-/// variables with the fields' names.
-fn recorded() -> [BTreeMap<u64, Truth>; 5] {
+/// The recorded programs: those that share names, the lattices of interfaces, the members behind values and behind fields, the methods
+/// written again by their erasure, and those of variables with the fields' names.
+fn recorded() -> [BTreeMap<u64, Truth>; 6] {
     let recording = std::fs::read_to_string(fixtures().join("programs.tsv")).unwrap();
     let mut shared = truths(&recording);
     let mut lattices = shared.split_off(&LATTICES);
     let mut receivers = lattices.split_off(&RECEIVERS);
     let mut fields = receivers.split_off(&FIELDS);
-    let locals = fields.split_off(&LOCALS);
-    [shared, lattices, receivers, fields, locals]
+    let mut erased = fields.split_off(&ERASED);
+    let locals = erased.split_off(&LOCALS);
+    [shared, lattices, receivers, fields, erased, locals]
 }
 
-/// The recorded programs, as written.
-pub(crate) fn worlds() -> Vec<World> {
+/// What makes the world of each recorded program, as written.
+pub(crate) fn worlds() -> impl Iterator<Item = impl Fn() -> World> {
     let programs = recorded().into_iter().flatten();
-    programs
-        .map(|(seed, truth)| view(seed, &truth, as_written))
-        .collect()
+    programs.map(|(seed, truth)| move || view(seed, &truth, as_written))
 }
 
 #[test]
@@ -410,7 +409,7 @@ fn should_prove_what_javac_binds_when_a_random_member_behind_a_value_is_laid_out
 #[test]
 fn should_prove_what_javac_binds_when_a_random_member_is_behind_a_field() {
     // given
-    let [_, _, _, fields, _] = recorded();
+    let [_, _, _, fields, ..] = recorded();
     // when
     let tally = ask(&fields, as_written);
     // then: of 701 names behind a dot 324 are proved; without the rule for a field 186, nearly all behind `this`
@@ -424,13 +423,30 @@ fn should_prove_what_javac_binds_when_a_random_member_is_behind_a_field() {
 #[test]
 fn should_prove_what_javac_binds_when_a_random_member_behind_a_field_is_laid_out() {
     // given
-    let [_, _, _, fields, _] = recorded();
+    let [_, _, _, fields, ..] = recorded();
     // when
     let tally = ask(&fields, laid_out);
     // then: 307 are proved; by the layout 107 names are, 93 without the rule for a field
     assert_eq!(tally.wrong, Vec::<String>::new());
     assert!(
         tally.members_proved > 285 && tally.by_layout > 100,
+        "{tally:?}"
+    );
+}
+
+#[test]
+fn should_prove_what_javac_binds_when_a_random_method_overrides_one_by_its_erasure() {
+    // given
+    let [_, _, _, _, erased, _] = recorded();
+    // when
+    let tally = ask(&erased, as_written);
+    // The references of each declaration take most of the time, so not of all.
+    let uses = uses(&erased.into_iter().take(40).collect());
+    // then: no wrong proof, and no use missing in an answer; the rule leaves proofs
+    assert_eq!(tally.wrong, Vec::<String>::new());
+    assert_eq!(uses.missing, Vec::<String>::new());
+    assert!(
+        tally.programs > 100 && tally.members_proved > 100,
         "{tally:?}"
     );
 }
