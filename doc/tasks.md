@@ -164,6 +164,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | IDX-77 | Five readings of the text go on to its end for each place | PREC-05 | standard | S |  | any that leaves `scan.rs` alone |
 | IDX-78 | The files a name was found in are still read first after the view is listed again | LSP-21 | standard | S |  | any that leaves `view_service.rs` alone |
 | IDX-79 | The slices' test in a view that is not watched | IDX-09 | standard | S |  | any |
+| IDX-80 | A watch refused because an instance or a descriptor ran out says that a limit was reached | IDX-78 | standard | XS |  | any that leaves `jfl-adapter-fs` alone |
 | IDX-57 | Implementations past the deadline in a file of many types (after M1; IDX-53) | IDX-53 | deep | S |  | any |
 | IDX-48 | Narrower rules for AspectJ files and for constructors beside Groovy (after M1; IDX-34's plan) | IDX-34 | deep | M |  | any |
 | IDX-36 | Compact summaries in memory, one block each (the memory lane, with IDX-23) | IDX-23 | deep | M |  | lane PREC, IDX-13 |
@@ -5857,7 +5858,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   and looked at again, after those not looked at yet.
 - **Also:** a file that was found and then changed was counted twice among those that may still write the name: one too many for each such file, never too few. It counts once now.
 - **And the log says why a view is not watched:** `watch_refused` or `watch_lost` with the reason, once per open view, with no path, so that the next such failure names its cause. It goes the way of the daemon's other warnings (its stderr), as no `tracing` subscriber is
-  installed yet. A user with no inotify instance left reads `io` there, not `limit_reached`, which is for watches. A filesystem that cannot be watched has no line: `jfl/status` says that the view is not watched, there as elsewhere.
+  installed yet. A user with no inotify instance left reads `limit_reached` there from IDX-80 on (`io` before it). A filesystem that cannot be watched has no line: `jfl/status` says that the view is not watched, there as elsewhere.
 - **The views model stays as it is:** which file a slice takes is open in it.
 - **Reuse considered:** the sets the look already has; no dependency.
 - **Accept:** (`crates/jfl-application/tests/view_service.rs`)
@@ -5880,6 +5881,19 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [x] the exact rule, one generation per listing and one per slice, with no daemon and no clock: `crates/jfl-application/tests/view_service.rs::should_publish_one_generation_per_listing_and_one_per_slice_when_the_view_is_not_watched`
   - [x] the daemon's test passes watched, with the watch refused at first (set up again before the first, second and third slice), and with it refused all the time (the last two by hand, in a user namespace)
 - **Impact:** tests only.
+
+#### IDX-80: A watch refused because an instance or a descriptor ran out says that a limit was reached
+- **Depends on:** IDX-78. **Model:** standard. **Size:** XS. **Parallel with:** any that leaves `jfl-adapter-fs` alone.
+- **Cites:** plan §4.3; ver §2; IDX-06, IDX-78.
+- **Why:** the log's reason for an unwatched view was `io` where no inotify instance was left, which sends the reader to the disk. Linux gives `EMFILE` for that and for a process with no file descriptor left; only `ENOSPC`, no watch left, was read as a limit.
+- **What the reason changes:** the word in the log, and nothing else. A refused watch leaves the view unwatched, tried again and never `complete` whatever the reason; no hint, retry or status looks at it, and no text gives advice by it.
+- **Decided:** `limit_reached` for `EMFILE` too. It is true for both causes, and one error number cannot say more; a word for either would be wrong for the other. What to look at is at `WatchErrorKind::LimitReached`: `fs.inotify.max_user_watches`,
+  `fs.inotify.max_user_instances`, `ulimit -n`. jfl changes neither of the first two, and the third only on macOS, as before (IDX-21).
+- **The mount table is opened before the first watch,** so with no descriptor left it is what fails. Its error was always `io`; it is read by the same rule now.
+- **Reuse considered:** the reason there is; no dependency.
+- **Accept:**
+  - [x] the errors of both ways to a refusal: `watch::tests::should_say_that_a_limit_was_reached_when_none_is_left_of_what_a_watch_needs`. No test uses up a real limit
+- **Impact:** a word in the daemon's log.
 
 #### IDX-72: A generation's first query looks at each file's names once
 - **Depends on:** IDX-68; part B also on PROJ-06's rule, whose code it shares. **Model:** deep. **Size:** M. **Parallel with:** any that leaves the part's file alone.

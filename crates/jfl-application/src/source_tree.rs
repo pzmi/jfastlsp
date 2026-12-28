@@ -891,8 +891,11 @@ pub struct ReadBytes {
 /// Why a watcher failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WatchErrorKind {
-    /// The system's limit on watches was reached (Linux `max_user_watches`; on macOS the
-    /// process's FSEvents root budget, about one root per twelve descriptors of `RLIMIT_NOFILE`).
+    /// None is left of something a watch needs. On Linux one of three, which the error does not
+    /// always tell apart: the user's watches (`fs.inotify.max_user_watches`), the user's inotify
+    /// instances (`fs.inotify.max_user_instances`) or the process's file descriptors (`ulimit -n`).
+    /// On macOS the descriptors too, or the process's FSEvents root budget, about one root per
+    /// twelve descriptors of `RLIMIT_NOFILE`.
     LimitReached,
     /// Any other I/O error.
     Io,

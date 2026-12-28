@@ -214,17 +214,30 @@ impl Pending {
 fn kind(error: &notify::Error) -> WatchErrorKind {
     match &error.kind {
         notify::ErrorKind::MaxFilesWatch => WatchErrorKind::LimitReached,
-        notify::ErrorKind::Io(e) if e.raw_os_error() == Some(ENOSPC) => {
-            WatchErrorKind::LimitReached
-        }
-        notify::ErrorKind::Io(_) => WatchErrorKind::Io,
+        notify::ErrorKind::Io(e) => io_kind(e),
         _ => WatchErrorKind::Other,
+    }
+}
+
+/// [`kind`] for an I/O error, the mount table's included, which is opened before the first watch and so is what
+/// meets a process with no descriptor left.
+///
+/// Pinned by: `watch::tests::should_say_that_a_limit_was_reached_when_none_is_left_of_what_a_watch_needs`.
+fn io_kind(error: &std::io::Error) -> WatchErrorKind {
+    match error.raw_os_error() {
+        Some(ENOSPC | EMFILE) => WatchErrorKind::LimitReached,
+        _ => WatchErrorKind::Io,
     }
 }
 
 /// `ENOSPC`, what `inotify_add_watch` returns at `max_user_watches` (the same number on Linux's
 /// architectures).
 const ENOSPC: i32 = 28;
+
+/// `EMFILE`, one number for two limits that nothing in the error tells apart: `inotify_init` returns it when the
+/// user has no inotify instance left (`fs.inotify.max_user_instances`, shared by all the user's programs) and,
+/// as every open does, when the process has no file descriptor left (`ulimit -n`). The same number on Linux and macOS.
+const EMFILE: i32 = 24;
 
 /// Whether a failed watch is a directory that went away: its removal is hinted by its parent.
 fn vanished(error: &notify::Error) -> bool {
@@ -735,7 +748,7 @@ pub fn watch<P>(
     // Before the first watch: a mount after this read is a change the watch reports.
     #[cfg(target_os = "linux")]
     let mounts = MountTable::open(canonical.as_deref().unwrap_or(root))
-        .map_err(|_| SourceTreeError::WatchFailed(WatchErrorKind::Io))?;
+        .map_err(|e| SourceTreeError::WatchFailed(io_kind(&e)))?;
     let handler = Handler {
         sink: sink.clone(),
         pending: Arc::clone(&pending),
@@ -928,6 +941,23 @@ mod tests {
             queue.try_next(),
             rescan(RescanReason::WatcherError(WatchErrorKind::LimitReached), 0)
         );
+    }
+
+    #[test]
+    fn should_say_that_a_limit_was_reached_when_none_is_left_of_what_a_watch_needs() {
+        // given: no watch left, no inotify instance or no descriptor left, and errors that are no limit
+        let (enospc, emfile, eacces, eio) = (28, 24, 13, 5);
+        let from_os = std::io::Error::from_raw_os_error;
+        let cases = [enospc, emfile, eacces, eio];
+
+        // when
+        let by_notify = cases.map(|errno| kind(&notify::Error::io(from_os(errno))));
+        let by_the_mount_table = cases.map(|errno| io_kind(&from_os(errno)));
+
+        // then
+        let (limit, io) = (WatchErrorKind::LimitReached, WatchErrorKind::Io);
+        assert_eq!(by_notify, [limit, limit, io, io]);
+        assert_eq!(by_the_mount_table, by_notify);
     }
 
     #[test]
