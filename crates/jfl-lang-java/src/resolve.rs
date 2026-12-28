@@ -69,6 +69,7 @@ use jfl_domain::{
 use crate::processors::METHODS_OF_OBJECT;
 use crate::scan::{self, Before, Scope};
 
+mod accessed;
 pub(crate) mod prove;
 
 /// The deepest supertype chain followed; a deeper one (or a cycle) is treated as leaving the

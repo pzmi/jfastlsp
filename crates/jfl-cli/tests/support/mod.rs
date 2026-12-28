@@ -25,7 +25,7 @@ pub(crate) fn fixtures() -> PathBuf {
 
 /// One test's world: a worktree under `a+b/c@d/` (so every answer naming a file the client never
 /// sent shows the canonical, percent-encoded form), a state directory, and its scratch directory,
-/// all removed (the daemon stopped first) when dropped. [`World::through_link`]'s client spells
+/// all removed (the daemon stopped first) when dropped. [`World::of_test`]'s client may spell
 /// the worktree through a link (`via`, to the directory `real` the worktree is in), as macOS's
 /// temporary directory is spelled (`/var` is a link to `/private/var`), so every platform asks the
 /// daemon about a file whose canonical path is not the one sent (FND-17).
@@ -37,18 +37,21 @@ pub(crate) struct World {
 impl World {
     /// The worktree spelled as it is.
     pub(crate) fn new() -> Self {
-        Self::build(false)
+        Self::build("worktree", false)
     }
 
-    /// The worktree spelled through a link above it.
-    pub(crate) fn through_link() -> Self {
-        Self::build(true)
+    /// The worktree of the test or transcript `name`, spelled as it is or through a `link` above it: `worktree-<name>` where
+    /// `fixtures/lsp/` has it, for a file that would change the answers of the others.
+    pub(crate) fn of_test(name: &str, link: bool) -> Self {
+        let own = format!("worktree-{name}");
+        let has = files_under(&fixtures().join(&own)).is_ok_and(|files| !files.is_empty());
+        Self::build(if has { &own } else { "worktree" }, link)
     }
 
-    fn build(link: bool) -> Self {
+    fn build(worktree_of: &str, link: bool) -> Self {
         let scratch = ScratchDir::new(&std::env::temp_dir(), "jfl-lsp").unwrap();
         let worktree = Path::new("a+b").join("c@d").join("wt");
-        let files = files_under(&fixtures().join("worktree")).unwrap();
+        let files = files_under(&fixtures().join(worktree_of)).unwrap();
         let borrowed: Vec<(&str, &[u8])> = files
             .iter()
             .map(|(path, bytes)| (path.as_str(), bytes.as_slice()))

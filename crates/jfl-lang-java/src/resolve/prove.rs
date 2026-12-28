@@ -227,9 +227,9 @@ enum Frame {
 
 /// A proved site's construct and the types whose scopes it is resolved in, innermost first.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Placed {
-    construct: Construct,
-    types: Vec<DeclId>,
+pub(super) struct Placed {
+    pub(super) construct: Construct,
+    pub(super) types: Vec<DeclId>,
 }
 
 /// The one declaration an outcome names, if it is exact.
@@ -238,6 +238,18 @@ fn exact(outcome: Outcome) -> Option<Hit> {
         Outcome::Exact(hit) => Some(hit),
         _ => None,
     }
+}
+
+/// What a type above that is not in the view does to a name that it may hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Above {
+    /// It leaves the name without a meaning: every proof.
+    Read,
+    /// The same, but the nested type that Lombok may add to a type of the view (`@Builder`) is passed over: only for what is no more
+    /// than likely, as the next.
+    Added,
+    /// It is passed over too.
+    PassedOver,
 }
 
 impl Resolver<'_, '_> {
@@ -307,19 +319,7 @@ impl Resolver<'_, '_> {
                     Construct::MemberCallInBody => Member::Method,
                     _ => Member::Field,
                 };
-                let qualifier = syntax.qualifier.as_ref()?;
-                let proof = match &qualifier.written {
-                    Some(written) => self.type_written(file, &placed.types, written)?,
-                    None if qualifier.shadowed => return None,
-                    None => {
-                        let (types, name) = (&placed.types, &qualifier.name);
-                        match self.type_of_value(file, types, name, qualifier.this) {
-                            Some(proof) => proof,
-                            None if qualifier.this => return None,
-                            None => self.type_before_dot(file, types, name)?,
-                        }
-                    }
-                };
+                let proof = self.type_before(file, &placed, syntax, Above::Read)?;
                 evidence = proof.evidence;
                 let owner = proof.hit;
                 exact(self.decide(self.members(owner, name, member), member, arity))
@@ -336,9 +336,37 @@ impl Resolver<'_, '_> {
             .map(|hit| Proof { hit, evidence })
     }
 
+    /// The type of the value before the site's dot, or the type that is named there.
+    pub(super) fn type_before(
+        &self,
+        file: u32,
+        placed: &Placed,
+        syntax: &JavaSiteSyntax,
+        above: Above,
+    ) -> Option<Proof> {
+        let qualifier = syntax.qualifier.as_ref()?;
+        match &qualifier.written {
+            Some(written) => self.type_written(file, &placed.types, written, above),
+            None if qualifier.shadowed => None,
+            None => {
+                let (types, name) = (&placed.types, &qualifier.name);
+                match self.type_of_value(file, types, name, qualifier.this, above) {
+                    Some(proof) => Some(proof),
+                    None if qualifier.this => None,
+                    None => self.type_before_dot(file, types, name),
+                }
+            }
+        }
+    }
+
     /// The site's construct on the allowlist and the types around it, checked against the
     /// summary: each frame's declaration is there, and each encloses the one inside it.
-    fn place(&self, file: u32, site: &ReferenceSite, syntax: &JavaSiteSyntax) -> Option<Placed> {
+    pub(super) fn place(
+        &self,
+        file: u32,
+        site: &ReferenceSite,
+        syntax: &JavaSiteSyntax,
+    ) -> Option<Placed> {
         let mut frames = syntax.around.iter().copied().peekable();
         while frames.next_if_eq(&Around::Code).is_some() {}
         let (frame, member, header) = match frames.next()? {
@@ -536,7 +564,7 @@ impl Resolver<'_, '_> {
     }
 
     /// Whether the member `name` behind the field `value` (`this`: behind `this.value`) may be proved to be `target`, or
-    /// any declaration without one, in the body of `within`. Asked before the file is parsed.
+    /// any declaration without one, in the body of `within`; or, where it `leads`, may be an accessor of a field's. Asked before the file is parsed.
     ///
     /// Pinned by: `jfl-composition`'s `tests/definitions/proofs.rs` (each proof there passes it), and
     /// `should_prove_a_use_in_both_directions_when_the_field_before_it_is_inherited` there.
@@ -547,16 +575,31 @@ impl Resolver<'_, '_> {
         (value, this): (&str, bool),
         (name, member, arity): (&str, Member, Option<u8>),
         target: Option<Hit>,
+        leads: bool,
     ) -> bool {
         let types = self.types_around(file, within);
-        let owner = self.type_of_value(file, &types, value, this);
+        let owner = self.type_of_value(file, &types, value, this, Above::Read);
+        if leads && self.may_be_of_a_field(name) {
+            let owner =
+                owner.or_else(|| self.type_of_value(file, &types, value, this, Above::PassedOver));
+            if owner.is_some_and(|owner| self.may_lead_to_a_field(owner.hit, name, member, arity)) {
+                return true;
+            }
+        }
         let members = owner.map(|owner| self.members(owner.hit, name, member));
         let found = members.and_then(|members| exact(self.decide(members, member, arity)));
         found.is_some_and(|hit| target.is_none_or(|target| target == hit))
     }
 
     /// The type of the field `name`, seen from inside `types` as a bare name or, with `this`, behind `this`.
-    fn type_of_value(&self, file: u32, types: &[DeclId], name: &str, this: bool) -> Option<Proof> {
+    fn type_of_value(
+        &self,
+        file: u32,
+        types: &[DeclId],
+        name: &str,
+        this: bool,
+        above: Above,
+    ) -> Option<Proof> {
         let field = if this {
             let decl = *types.first()?;
             exact(field_outcome(self.members(
@@ -567,11 +610,11 @@ impl Resolver<'_, '_> {
         } else {
             self.proved_member(file, types, name, Member::Field, None)
         };
-        self.type_of_field(field?)
+        self.type_of_field(field?, above)
     }
 
     /// The type that is written for `field`, proved where it is declared (JLS 6.4.1, 8.3).
-    fn type_of_field(&self, field: Hit) -> Option<Proof> {
+    fn type_of_field(&self, field: Hit, above: Above) -> Option<Proof> {
         let summary = &self.file(field.file)?.summary;
         let declared = self.decl(field)?;
         if !matches!(declared.kind, DeclKind::Field | DeclKind::RecordComponent) {
@@ -581,7 +624,7 @@ impl Resolver<'_, '_> {
         if scan::may_be_lazy(signature) {
             return None;
         }
-        let names = scan::type_of_field(signature, summary.str(declared.name))?;
+        let (names, arguments) = scan::type_of_field(signature, summary.str(declared.name))?;
         let first = *names.first()?;
         let types = self.types_around(field.file, declared.parent);
         let shadowed = types.iter().any(|&decl| {
@@ -592,9 +635,10 @@ impl Resolver<'_, '_> {
         });
         let written = WrittenType {
             names: names.into_iter().map(Into::into).collect(),
+            arguments,
             shadowed,
         };
-        self.type_written(field.file, &types, &written)
+        self.type_written(field.file, &types, &written, above)
     }
 
     /// The type that `name`, the first before a dot and no name that the callable around declares, is proved to be:
@@ -633,14 +677,30 @@ impl Resolver<'_, '_> {
     }
 
     /// The type that `written` before a variable is proved to be, seen from inside `types`.
-    fn type_written(&self, file: u32, types: &[DeclId], written: &WrittenType) -> Option<Proof> {
+    fn type_written(
+        &self,
+        file: u32,
+        types: &[DeclId],
+        written: &WrittenType,
+        above: Above,
+    ) -> Option<Proof> {
         let (first, inner) = written.names.split_first()?;
         // `var` and Lombok's `val` say no type, though the view may have one of the name.
         let last = inner.last().unwrap_or(first);
         if written.shadowed || INFERRED.contains(&&**last) {
             return None;
         }
-        let mut proof = self.proved_type(file, types, first)?;
+        let mut proof = self.type_named(file, types, first, above)?;
+        // Where a type was passed over the name may be another's, and other type arguments than the found one takes say that it is:
+        // `Entry<K, V>` below a map.
+        if above != Above::Read && written.arguments.is_some() {
+            let (summary, d) = (&self.file(proof.hit.file)?.summary, self.decl(proof.hit)?);
+            let takes =
+                scan::count_of_type_parameters(summary.str(d.signature), summary.str(d.name));
+            if takes != written.arguments {
+                return None;
+            }
+        }
         for name in inner {
             let members = self.members(proof.hit, name, Member::Type);
             // A declared member type hides every inherited one.
@@ -711,6 +771,11 @@ impl Resolver<'_, '_> {
     /// then its own name; the file's top-level types; its single-type imports; the type of its package beside it; and,
     /// for a test, the one in its module's main sources ([`Resolver::laid_out`]).
     fn proved_type(&self, file: u32, types: &[DeclId], name: &str) -> Option<Proof> {
+        self.type_named(file, types, name, Above::Read)
+    }
+
+    /// [`Resolver::proved_type`], or with another [`Above`] what is no proof: the one that the name means by what the view has.
+    fn type_named(&self, file: u32, types: &[DeclId], name: &str, above: Above) -> Option<Proof> {
         let by = |evidence| move |hit| Proof { hit, evidence };
         let known = by(Evidence::Language);
         let summary = &self.file(file)?.summary;
@@ -724,7 +789,12 @@ impl Resolver<'_, '_> {
                     _ => None,
                 };
             }
-            if members.outside {
+            let passed = match above {
+                Above::Read => !members.outside,
+                Above::Added => !members.outside || self.reads_all_above(hit),
+                Above::PassedOver => true,
+            };
+            if !passed {
                 return None;
             }
             match members.hits.as_slice() {

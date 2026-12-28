@@ -4,7 +4,8 @@
 //! `lsp_daemon.rs`.
 //!
 //! Each transcript runs twice, the worktree spelled as it is and through a link above it, each
-//! time in its own scratch directory: a git copy of `fixtures/lsp/worktree/` under
+//! time in its own scratch directory: a git copy of `fixtures/lsp/worktree/`, or of the transcript's own
+//! `fixtures/lsp/worktree-<name>/`, under
 //! `a+b/c@d/` (so every answer naming a file the client never sent shows the canonical,
 //! percent-encoded form), substituted for `{{root}}` as the client spells it and `{{root_uri}}` as
 //! the daemon writes it, and the daemon's state directory, which `jfl lsp` starts a daemon in on
@@ -45,8 +46,8 @@ fn should_pass_every_transcript_when_run_against_jfl_lsp() {
         .iter()
         .flat_map(|(name, text)| {
             [
-                ("plain", World::new()),
-                ("through a link", World::through_link()),
+                ("plain", World::of_test(name, false)),
+                ("through a link", World::of_test(name, true)),
             ]
             .into_iter()
             .filter_map(move |(spelling, world)| {
@@ -68,6 +69,7 @@ fn should_pass_every_transcript_when_run_against_jfl_lsp() {
         "uri-echo-worktree",
         "definition-likely",
         "definition-behind-a-value",
+        "definition-accessor",
         "malformed-header-unknown-field",
         "oversized-frame",
         "unknown-request",

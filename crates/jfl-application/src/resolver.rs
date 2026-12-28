@@ -281,6 +281,15 @@ pub struct Proof {
     pub evidence: Evidence,
 }
 
+/// What [`NameResolver::accessed`] finds: the declaration that generated code makes a member from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Accessed {
+    /// The declaration: Lombok's getter's field.
+    pub field: Hit,
+    /// What the member is, in words, for the answer's reason.
+    pub how: String,
+}
+
 /// What [`NameResolver::heirs`] finds.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Heirs {
@@ -313,6 +322,8 @@ pub trait NameResolver: Send + Sync + fmt::Debug {
     /// its shape and the tables: a filter before the indexer's parse, never evidence. One answer a site, in their order.
     /// `lookup`'s budget and deadline are for all of them together: the sites left when it is spent are said to be
     /// provable, since their proofs say what was cut and a site left out here says nothing.
+    ///
+    /// Without a `target`, a site that [`NameResolver::accessed`] may say something of counts too.
     ///
     /// With a `target`, whose uses are asked for, a site may be left out that is proved another declaration's: that
     /// tells the query no use of the target, and may cost a parse. So may a use of the target whose value has its type
@@ -347,6 +358,18 @@ pub trait NameResolver: Send + Sync + fmt::Debug {
         site: &ReferenceSite,
         syntax: &SiteSyntax,
     ) -> Option<Proof>;
+
+    /// What the member that `site` of `file` calls is made from, where the member itself is generated and written nowhere:
+    /// asked where [`NameResolver::prove`] proves nothing. The site does not bind to it, so it is only ever `possible`.
+    fn accessed(
+        &self,
+        _lookup: &Lookup<'_>,
+        _file: u32,
+        _site: &ReferenceSite,
+        _syntax: &SiteSyntax,
+    ) -> Option<Accessed> {
+        None
+    }
 
     /// Where the uses of `target` can be ([`Reach`]).
     fn reach(&self, lookup: &Lookup<'_>, target: Hit) -> Reach;

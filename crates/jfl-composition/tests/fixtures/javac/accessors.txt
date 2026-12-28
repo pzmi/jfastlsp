@@ -1,0 +1,9718 @@
+##### g7a-c0000
+=== p/B.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+import q.A;
+@Setter public class B extends A {
+  void q3() {
+    setSize(true);
+    this.on();
+    this.isSize();
+    isOn();
+    this.isOn(1);
+    size();
+    size(true);
+    setIsOn(1);
+    setOn(1);
+    getIsOn();
+    getOn();
+    this.on(1);
+  }
+  class InB extends A {
+
+  void q4() {
+    setSize(true);
+    on();
+    isSize();
+    isOn();
+    isOn(1);
+    size();
+    size(true);
+    setIsOn(1);
+    setOn(1);
+    getIsOn();
+    getOn();
+    on(1);
+  }
+ }
+  @Setter volatile int on;
+}
+=== p/I.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public interface I {
+  default boolean isSize(int... v) { return true; }
+  default int getIsOn(int... v) { return 1; }
+}
+=== q/A.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@Getter @Setter @Builder public class A {
+  void q1() {
+    setSize(true);
+    on();
+    isSize();
+    isOn();
+    this.isOn(1);
+    size();
+    this.size(true);
+    this.setIsOn(1);
+    this.setOn(1);
+    this.getIsOn();
+    getOn();
+    this.on(1);
+  }
+  @Setter(AccessLevel.NONE) boolean size;
+   final int isOn = 1;
+   private int on;
+  class InA extends A {
+@Getter boolean size;
+  void q2() {
+    setSize(true);
+    on();
+    isSize();
+    isOn();
+    isOn(1);
+    size();
+    size(true);
+    setIsOn(1);
+    setOn(1);
+    getIsOn();
+    getOn();
+    on(1);
+  }
+ }
+}
+=== q/U.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+import p.B;
+public class U  {
+  A fA;
+  B fB;
+  void q5(A a, B b) {
+    new A().setSize(true);
+    this.fA.on();
+    this.fB.isSize();
+    a.isOn();
+    new B().isOn(1);
+    this.fB.size();
+    ((A) b).size(true);
+    this.fA.setIsOn(1);
+    new A().setOn(1);
+    new A().getIsOn();
+    fB.getOn();
+    fA.on(1);
+  }
+  void q6(A a, B b) {
+    this.fA.setSize(true);
+    this.fB.on();
+    new A().isSize();
+    fA.isOn();
+    new B().isOn(1);
+    fB.size();
+    ((A) b).size(true);
+    this.fB.setIsOn(1);
+    b.setOn(1);
+    new A().getIsOn();
+    fB.getOn();
+    fB.on(1);
+  }
+  void q7(A a, B b) {
+    a.setSize(true);
+    a.on();
+    this.fB.isSize();
+    fA.isOn();
+    this.fB.isOn(1);
+    this.fA.size();
+    new B().size(true);
+    ((A) b).setIsOn(1);
+    fA.setOn(1);
+    b.getIsOn();
+    new A().getOn();
+    fB.on(1);
+  }
+  void q8() {
+    setSize(true);
+    on();
+    isSize();
+    isOn();
+    isOn(1);
+    size();
+    size(true);
+    setIsOn(1);
+    setOn(1);
+    getIsOn();
+    getOn();
+    on(1);
+  }
+  class In extends B {
+  void q9() {
+    this.setSize(true);
+    this.on();
+    super.isSize();
+    super.isOn();
+    super.isOn(1);
+    this.size();
+    this.size(true);
+    setIsOn(1);
+    setOn(1);
+    this.getIsOn();
+    super.getOn();
+    this.on(1);
+  }
+  }
+}
+=== javac
+p/B.java:67 -
+p/B.java:101 -
+p/B.java:162 q/A.java:349
+p/B.java:250 p/B.java:542
+p/B.java:264 q/A.java:368
+p/B.java:279 q/A.java:393
+p/B.java:328 -
+p/B.java:380 q/A.java:349
+p/B.java:463 q/A.java:393
+p/B.java:477 q/A.java:368
+p/B.java:492 q/A.java:393
+q/A.java:147 q/A.java:349
+q/A.java:250 q/A.java:393
+q/A.java:269 q/A.java:368
+q/A.java:284 q/A.java:393
+q/A.java:417 -
+q/A.java:490 q/A.java:437
+q/A.java:573 q/A.java:393
+q/A.java:587 q/A.java:368
+q/A.java:602 q/A.java:393
+q/U.java:67 -
+q/U.java:90 -
+q/U.java:98 -
+q/U.java:114 -
+q/U.java:119 -
+q/U.java:162 -
+q/U.java:180 -
+q/U.java:183 q/A.java:349
+q/U.java:215 -
+q/U.java:237 -
+q/U.java:254 -
+q/U.java:281 -
+q/U.java:345 -
+q/U.java:348 q/A.java:393
+q/U.java:361 -
+q/U.java:385 -
+q/U.java:390 -
+q/U.java:406 -
+q/U.java:433 -
+q/U.java:468 -
+q/U.java:487 -
+q/U.java:504 -
+q/U.java:521 -
+q/U.java:548 -
+q/U.java:569 p/B.java:542
+q/U.java:606 -
+q/U.java:609 q/A.java:393
+q/U.java:622 -
+q/U.java:646 -
+q/U.java:651 -
+q/U.java:700 -
+q/U.java:703 q/A.java:349
+q/U.java:717 -
+q/U.java:737 -
+q/U.java:758 -
+q/U.java:777 -
+q/U.java:799 -
+q/U.java:821 -
+q/U.java:824 q/A.java:393
+q/U.java:840 q/A.java:368
+q/U.java:876 -
+q/U.java:1092 -
+q/U.java:1159 q/A.java:349
+q/U.java:1264 p/B.java:542
+q/U.java:1283 q/A.java:368
+q/U.java:1304 q/A.java:393
+##### g7a-c0008
+=== p/B.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+import q.A;
+@Data @EqualsAndHashCode(callSuper = false) public class B extends A {
+  void q2() {
+    this.two();
+    this.setCode(1L);
+    two(1);
+    on();
+    setCode(1);
+    this.Code(1L);
+    code();
+    this.setCode("s");
+    on(Boolean.TRUE);
+    two("s");
+    this.Code("s");
+    setTwo(1);
+    code(1);
+    setTwo("s");
+  }
+   final int code = 1;
+   String Code;
+  class InB extends C {
+
+  void q3() {
+    two();
+    setCode(1L);
+    two(1);
+    on();
+    setCode(1);
+    Code(1L);
+    code();
+    setCode("s");
+    on(Boolean.TRUE);
+    two("s");
+    Code("s");
+    setTwo(1);
+    code(1);
+    setTwo("s");
+  }
+ }
+  @Getter protected int two;
+}
+=== p/C.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Getter @Setter public class C {
+   public String Code;
+  void q4() {
+    this.two();
+    setCode(1L);
+    this.two(1);
+    this.on();
+    this.setCode(1);
+    Code(1L);
+    this.code();
+    this.setCode("s");
+    on(Boolean.TRUE);
+    two("s");
+    Code("s");
+    setTwo(1);
+    code(1);
+    setTwo("s");
+  }
+  class InC  {
+@Getter int two;
+  void q5() {
+    two();
+    setCode(1L);
+    two(1);
+    on();
+    setCode(1);
+    Code(1L);
+    code();
+    setCode("s");
+    on(Boolean.TRUE);
+    two("s");
+    Code("s");
+    setTwo(1);
+    code(1);
+    setTwo("s");
+  }
+ }
+}
+=== p/I.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public interface I {
+  default int getTwo() { return 1; }
+  default Boolean getOn(int... v) { return Boolean.TRUE; }
+}
+=== q/A.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+import p.I;
+@Getter public class A implements I {
+  void q1() {
+    this.two();
+    this.setCode(1L);
+    this.two(1);
+    this.on();
+    this.setCode(1);
+    this.Code(1L);
+    this.code();
+    setCode("s");
+    this.on(Boolean.TRUE);
+    this.two("s");
+    Code("s");
+    this.setTwo(1);
+    code(1);
+    setTwo("s");
+  }
+  @Getter(AccessLevel.PACKAGE) Boolean on;
+   public String two;
+   protected long Code;
+}
+=== q/U.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+import p.B;
+import p.C;
+public class U extends C {
+  A fA;
+  B fB;
+  C fC;
+  void q6(A a, B b, C c) {
+    b.two();
+    this.fC.setCode(1L);
+    new A().two(1);
+    this.fC.on();
+    new A().setCode(1);
+    b.Code(1L);
+    fC.code();
+    a.setCode("s");
+    this.fB.on(Boolean.TRUE);
+    new A().two("s");
+    b.Code("s");
+    new C().setTwo(1);
+    ((A) c).code(1);
+    fA.setTwo("s");
+  }
+  void q7(A a, B b, C c) {
+    new C().two();
+    this.fB.setCode(1L);
+    new C().two(1);
+    fA.on();
+    this.fB.setCode(1);
+    ((A) c).Code(1L);
+    new B().code();
+    this.fA.setCode("s");
+    b.on(Boolean.TRUE);
+    fC.two("s");
+    b.Code("s");
+    new A().setTwo(1);
+    ((A) c).code(1);
+    b.setTwo("s");
+  }
+  void q8(A a, B b, C c) {
+    fC.two();
+    new A().setCode(1L);
+    ((A) c).two(1);
+    this.fC.on();
+    fA.setCode(1);
+    fC.Code(1L);
+    a.code();
+    this.fB.setCode("s");
+    this.fA.on(Boolean.TRUE);
+    fB.two("s");
+    fB.Code("s");
+    fC.setTwo(1);
+    new C().code(1);
+    fA.setTwo("s");
+  }
+  void q9() {
+    two();
+    setCode(1L);
+    two(1);
+    on();
+    setCode(1);
+    Code(1L);
+    code();
+    setCode("s");
+    on(Boolean.TRUE);
+    two("s");
+    Code("s");
+    setTwo(1);
+    code(1);
+    setTwo("s");
+  }
+  class In extends C {
+  void q10() {
+    two();
+    super.setCode(1L);
+    super.two(1);
+    this.on();
+    this.setCode(1);
+    super.Code(1L);
+    this.code();
+    super.setCode("s");
+    on(Boolean.TRUE);
+    super.two("s");
+    this.Code("s");
+    this.setTwo(1);
+    super.code(1);
+    setTwo("s");
+  }
+  }
+}
+=== javac
+p/B.java:67 -
+p/B.java:137 -
+p/B.java:271 p/B.java:423
+p/B.java:345 p/B.java:705
+p/B.java:449 -
+p/B.java:564 p/C.java:108
+p/B.java:633 p/B.java:705
+p/C.java:254 p/C.java:108
+p/C.java:510 p/C.java:108
+q/A.java:67 -
+q/A.java:104 -
+q/U.java:67 -
+q/U.java:79 -
+q/U.java:105 -
+q/U.java:111 -
+q/U.java:119 -
+q/U.java:127 -
+q/U.java:143 -
+q/U.java:148 -
+q/U.java:153 -
+q/U.java:182 -
+q/U.java:206 -
+q/U.java:227 -
+q/U.java:244 -
+q/U.java:280 -
+q/U.java:320 -
+q/U.java:349 -
+q/U.java:388 -
+q/U.java:409 -
+q/U.java:428 -
+q/U.java:458 -
+q/U.java:463 -
+q/U.java:468 -
+q/U.java:483 -
+q/U.java:503 -
+q/U.java:527 -
+q/U.java:543 -
+q/U.java:561 -
+q/U.java:582 -
+q/U.java:606 -
+q/U.java:627 -
+q/U.java:672 -
+q/U.java:710 -
+q/U.java:731 -
+q/U.java:779 -
+q/U.java:784 -
+q/U.java:789 -
+q/U.java:800 -
+q/U.java:818 -
+q/U.java:841 -
+q/U.java:864 -
+q/U.java:877 -
+q/U.java:896 -
+q/U.java:932 -
+q/U.java:935 p/B.java:423
+q/U.java:958 -
+q/U.java:983 -
+q/U.java:1000 -
+q/U.java:1018 -
+q/U.java:1040 -
+q/U.java:1057 -
+q/U.java:1187 p/C.java:108
+q/U.java:1320 -
+q/U.java:1474 p/C.java:108
+##### g7a-c0016
+=== p/A.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Getter @Setter public class A {
+  void q1() {
+    getURL();
+    this.size("s");
+    this.setAB(Boolean.TRUE);
+    setURL(Boolean.TRUE);
+    setAB(1);
+    this.set$d("s");
+    aB(Boolean.TRUE);
+    this.getSize();
+    this.size();
+    this.URL();
+    this.$d();
+    this.aB();
+    aB(1);
+    this.$d(1);
+  }
+   int aB;
+}
+=== p/B.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Getter @Data @EqualsAndHashCode(callSuper = false) public class B extends A {
+   volatile Boolean aB;
+   Boolean URL;
+  class InB  {
+@Getter int $d;
+  void q3() {
+    getURL();
+    size("s");
+    setAB(Boolean.TRUE);
+    setURL(Boolean.TRUE);
+    setAB(1);
+    set$d("s");
+    aB(Boolean.TRUE);
+    getSize();
+    size();
+    URL();
+    $d();
+    aB();
+    aB(1);
+    $d(1);
+  }
+ }
+  public Boolean URL() { return Boolean.TRUE; }
+  public void set$d(int v) {  }
+  @Getter @Setter protected String $d;
+   volatile String size;
+  void q2() {
+    getURL();
+    size("s");
+    setAB(Boolean.TRUE);
+    this.setURL(Boolean.TRUE);
+    setAB(1);
+    set$d("s");
+    aB(Boolean.TRUE);
+    this.getSize();
+    this.size();
+    this.URL();
+    this.$d();
+    this.aB();
+    this.aB(1);
+    $d(1);
+  }
+  private String getSize() { return "s"; }
+}
+=== p/C.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Getter public class C {
+  String size() { return "s"; }
+   volatile Boolean aB;
+   int $d;
+  class InC extends C {
+
+  void q5() {
+    getURL();
+    size("s");
+    setAB(Boolean.TRUE);
+    setURL(Boolean.TRUE);
+    setAB(1);
+    set$d("s");
+    aB(Boolean.TRUE);
+    getSize();
+    size();
+    URL();
+    $d();
+    aB();
+    aB(1);
+    $d(1);
+  }
+ }
+  void q4() {
+    getURL();
+    this.size("s");
+    this.setAB(Boolean.TRUE);
+    this.setURL(Boolean.TRUE);
+    this.setAB(1);
+    set$d("s");
+    this.aB(Boolean.TRUE);
+    getSize();
+    this.size();
+    URL();
+    $d();
+    aB();
+    this.aB(1);
+    $d(1);
+  }
+   public Boolean URL;
+  public int get$d() { return 1; }
+}
+=== p/I.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public interface I {
+  default Boolean getAB(int... v) { return Boolean.TRUE; }
+}
+=== p/U.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public class U  {
+  A fA;
+  B fB;
+  C fC;
+  void q6(A a, B b, C c) {
+    a.getURL();
+    fC.size("s");
+    this.fB.setAB(Boolean.TRUE);
+    this.fB.setURL(Boolean.TRUE);
+    ((A) c).setAB(1);
+    this.fB.set$d("s");
+    this.fB.aB(Boolean.TRUE);
+    fC.getSize();
+    c.size();
+    new C().URL();
+    this.fA.$d();
+    ((A) c).aB();
+    new C().aB(1);
+    ((A) c).$d(1);
+  }
+  void q7(A a, B b, C c) {
+    b.getURL();
+    fB.size("s");
+    ((A) c).setAB(Boolean.TRUE);
+    fB.setURL(Boolean.TRUE);
+    this.fB.setAB(1);
+    fC.set$d("s");
+    ((A) c).aB(Boolean.TRUE);
+    this.fC.getSize();
+    new B().size();
+    new B().URL();
+    a.$d();
+    new A().aB();
+    a.aB(1);
+    this.fC.$d(1);
+  }
+  void q8(A a, B b, C c) {
+    fA.getURL();
+    this.fA.size("s");
+    new B().setAB(Boolean.TRUE);
+    a.setURL(Boolean.TRUE);
+    fC.setAB(1);
+    new B().set$d("s");
+    new C().aB(Boolean.TRUE);
+    new A().getSize();
+    fA.size();
+    b.URL();
+    fC.$d();
+    this.fB.aB();
+    this.fB.aB(1);
+    new B().$d(1);
+  }
+  void q9() {
+    getURL();
+    size("s");
+    setAB(Boolean.TRUE);
+    setURL(Boolean.TRUE);
+    setAB(1);
+    set$d("s");
+    aB(Boolean.TRUE);
+    getSize();
+    size();
+    URL();
+    $d();
+    aB();
+    aB(1);
+    $d(1);
+  }
+  class In extends C {
+  void q10() {
+    this.getURL();
+    size("s");
+    super.setAB(Boolean.TRUE);
+    super.setURL(Boolean.TRUE);
+    this.setAB(1);
+    super.set$d("s");
+    super.aB(Boolean.TRUE);
+    getSize();
+    this.size();
+    super.URL();
+    this.$d();
+    aB();
+    this.aB(1);
+    super.$d(1);
+  }
+  }
+}
+=== javac
+p/A.java:199 p/A.java:373
+p/B.java:133 -
+p/B.java:226 p/B.java:172
+p/B.java:255 p/B.java:157
+p/B.java:280 p/B.java:172
+p/B.java:306 p/A.java:373
+p/B.java:358 -
+p/B.java:385 -
+p/B.java:603 p/B.java:172
+p/B.java:632 p/B.java:157
+p/B.java:662 p/B.java:172
+p/B.java:688 p/A.java:373
+p/B.java:745 -
+p/B.java:782 -
+p/C.java:170 -
+p/C.java:193 p/C.java:691
+p/C.java:340 -
+p/C.java:426 p/C.java:691
+p/C.java:603 -
+p/U.java:78 -
+p/U.java:86 -
+p/U.java:94 -
+p/U.java:110 -
+p/U.java:115 -
+p/U.java:120 -
+p/U.java:147 -
+p/U.java:170 -
+p/U.java:173 p/B.java:157
+p/U.java:203 -
+p/U.java:206 p/B.java:172
+p/U.java:234 -
+p/U.java:259 -
+p/U.java:283 -
+p/U.java:308 -
+p/U.java:328 -
+p/U.java:344 -
+p/U.java:364 -
+p/U.java:379 -
+p/U.java:399 -
+p/U.java:416 -
+p/U.java:443 -
+p/U.java:448 -
+p/U.java:453 -
+p/U.java:466 p/B.java:172
+p/U.java:480 -
+p/U.java:500 -
+p/U.java:531 -
+p/U.java:534 p/B.java:172
+p/U.java:565 -
+p/U.java:568 p/A.java:373
+p/U.java:582 -
+p/U.java:603 -
+p/U.java:636 -
+p/U.java:658 -
+p/U.java:678 -
+p/U.java:682 -
+p/U.java:709 -
+p/U.java:741 -
+p/U.java:765 -
+p/U.java:770 -
+p/U.java:775 -
+p/U.java:786 -
+p/U.java:808 -
+p/U.java:830 -
+p/U.java:834 p/B.java:157
+p/U.java:887 -
+p/U.java:908 -
+p/U.java:932 -
+p/U.java:962 -
+p/U.java:981 -
+p/U.java:998 -
+p/U.java:1009 -
+p/U.java:1027 -
+p/U.java:1045 -
+p/U.java:1063 -
+p/U.java:1327 -
+p/U.java:1355 p/C.java:691
+p/U.java:1536 -
+##### g7a-c0024
+=== p/A.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Getter @Data @EqualsAndHashCode(callSuper = false) public class A {
+   private String Code;
+  @Getter final Boolean on = Boolean.TRUE;
+  public Boolean getOn() { return Boolean.TRUE; }
+  void q1() {
+    this.getOn();
+    setOn(Boolean.TRUE);
+    Code("s");
+    this.Code(1L);
+    getCode();
+    Code(true);
+    setCode(true);
+    this.on();
+    this.setCode(1L);
+    on(Boolean.TRUE);
+    Code();
+    isCode();
+    this.setCode("s");
+  }
+}
+=== p/B.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Setter public class B extends A {
+  @Tolerate private String getCode() { return "s"; }
+  void q2() {
+    this.getOn();
+    setOn(Boolean.TRUE);
+    this.Code("s");
+    Code(1L);
+    getCode();
+    this.Code(true);
+    this.setCode(true);
+    on();
+    this.setCode(1L);
+    on(Boolean.TRUE);
+    this.Code();
+    isCode();
+    this.setCode("s");
+  }
+  class InB extends A {
+
+  void q3() {
+    getOn();
+    setOn(Boolean.TRUE);
+    Code("s");
+    Code(1L);
+    getCode();
+    Code(true);
+    setCode(true);
+    on();
+    setCode(1L);
+    on(Boolean.TRUE);
+    Code();
+    isCode();
+    setCode("s");
+  }
+ }
+  @Getter long Code;
+}
+=== p/C.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Data @Value @EqualsAndHashCode(callSuper = false) public class C extends B {
+  @Setter boolean Code;
+   volatile Boolean on;
+  public String getcode() { return "s"; }
+  class InC extends C {
+@Getter String Code;
+  void q5() {
+    getOn();
+    setOn(Boolean.TRUE);
+    Code("s");
+    Code(1L);
+    getCode();
+    Code(true);
+    setCode(true);
+    on();
+    setCode(1L);
+    on(Boolean.TRUE);
+    Code();
+    isCode();
+    setCode("s");
+  }
+ }
+  void q4() {
+    getOn();
+    setOn(Boolean.TRUE);
+    this.Code("s");
+    this.Code(1L);
+    getCode();
+    this.Code(true);
+    setCode(true);
+    this.on();
+    setCode(1L);
+    this.on(Boolean.TRUE);
+    this.Code();
+    isCode();
+    setCode("s");
+  }
+}
+=== p/I.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public interface I {
+  default String getCode() { return "s"; }
+}
+=== q/U.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+import p.A;
+import p.B;
+import p.C;
+public class U extends A {
+  A fA;
+  B fB;
+  C fC;
+  void q6(A a, B b, C c) {
+    new C().getOn();
+    b.setOn(Boolean.TRUE);
+    this.fB.Code("s");
+    this.fC.Code(1L);
+    new B().getCode();
+    ((A) c).Code(true);
+    new B().setCode(true);
+    this.fB.on();
+    c.setCode(1L);
+    this.fA.on(Boolean.TRUE);
+    b.Code();
+    new B().isCode();
+    ((A) c).setCode("s");
+  }
+  void q7(A a, B b, C c) {
+    this.fC.getOn();
+    b.setOn(Boolean.TRUE);
+    new C().Code("s");
+    this.fC.Code(1L);
+    fC.getCode();
+    fB.Code(true);
+    fA.setCode(true);
+    a.on();
+    new C().setCode(1L);
+    fB.on(Boolean.TRUE);
+    fB.Code();
+    c.isCode();
+    new C().setCode("s");
+  }
+  void q8(A a, B b, C c) {
+    c.getOn();
+    this.fC.setOn(Boolean.TRUE);
+    new B().Code("s");
+    this.fA.Code(1L);
+    fB.getCode();
+    new A().Code(true);
+    new B().setCode(true);
+    new A().on();
+    new B().setCode(1L);
+    this.fB.on(Boolean.TRUE);
+    fB.Code();
+    this.fB.isCode();
+    new B().setCode("s");
+  }
+  void q9() {
+    getOn();
+    setOn(Boolean.TRUE);
+    Code("s");
+    Code(1L);
+    getCode();
+    Code(true);
+    setCode(true);
+    on();
+    setCode(1L);
+    on(Boolean.TRUE);
+    Code();
+    isCode();
+    setCode("s");
+  }
+  class In extends C {
+  void q10() {
+    super.getOn();
+    setOn(Boolean.TRUE);
+    Code("s");
+    Code(1L);
+    getCode();
+    super.Code(true);
+    super.setCode(true);
+    super.on();
+    this.setCode(1L);
+    super.on(Boolean.TRUE);
+    Code();
+    isCode();
+    super.setCode("s");
+  }
+  }
+}
+=== javac
+p/A.java:267 -
+p/A.java:339 p/A.java:145
+p/A.java:479 p/A.java:145
+p/B.java:89 -
+p/B.java:169 -
+p/B.java:241 -
+p/B.java:316 p/B.java:680
+p/B.java:391 p/A.java:145
+p/B.java:429 -
+p/B.java:452 -
+p/B.java:519 p/A.java:145
+p/B.java:644 p/A.java:145
+p/C.java:132 -
+p/C.java:246 -
+p/C.java:289 p/C.java:180
+p/C.java:356 p/C.java:265
+p/C.java:416 p/B.java:680
+p/C.java:481 p/A.java:145
+p/C.java:520 p/C.java:180
+p/C.java:667 p/B.java:680
+p/C.java:742 p/A.java:145
+q/U.java:67 -
+q/U.java:79 -
+q/U.java:91 -
+q/U.java:117 -
+q/U.java:123 -
+q/U.java:131 -
+q/U.java:139 -
+q/U.java:155 -
+q/U.java:160 -
+q/U.java:165 -
+q/U.java:229 -
+q/U.java:252 -
+q/U.java:273 -
+q/U.java:277 -
+q/U.java:294 -
+q/U.java:320 -
+q/U.java:348 -
+q/U.java:363 p/B.java:680
+q/U.java:385 -
+q/U.java:428 -
+q/U.java:448 -
+q/U.java:454 p/A.java:145
+q/U.java:482 -
+q/U.java:487 -
+q/U.java:492 -
+q/U.java:508 -
+q/U.java:511 p/C.java:180
+q/U.java:579 -
+q/U.java:596 -
+q/U.java:614 -
+q/U.java:633 -
+q/U.java:692 -
+q/U.java:717 -
+q/U.java:784 -
+q/U.java:789 -
+q/U.java:794 -
+q/U.java:807 p/C.java:180
+q/U.java:825 -
+q/U.java:857 -
+q/U.java:881 -
+q/U.java:898 -
+q/U.java:901 -
+q/U.java:920 -
+q/U.java:944 -
+q/U.java:971 -
+q/U.java:989 -
+q/U.java:993 p/B.java:680
+q/U.java:1015 -
+q/U.java:1040 -
+q/U.java:1060 -
+q/U.java:1081 -
+q/U.java:1085 p/A.java:145
+q/U.java:1121 -
+q/U.java:1188 p/A.java:145
+q/U.java:1313 p/A.java:145
+q/U.java:1350 -
+q/U.java:1379 p/C.java:180
+q/U.java:1446 p/A.java:145
+q/U.java:1529 p/B.java:680
+q/U.java:1606 p/A.java:145
+##### g7a-c0032
+=== p/I.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public interface I {
+  default boolean isOn(int... v) { return true; }
+  default Boolean getIsOn() { return Boolean.TRUE; }
+}
+=== p/U.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+import q.A;
+import q.B;
+import q.C;
+public class U  {
+  A fA;
+  B fB;
+  C fC;
+  void q4(A a, B b, C c) {
+    new A().setX(1);
+    fC.isOn(Boolean.TRUE);
+    ((A) c).x(1);
+    this.fC.on();
+    ((A) c).getIsOn();
+    this.fC.setOn(Boolean.TRUE);
+    new A().getX();
+    ((A) c).code(Boolean.TRUE);
+    fB.x(Boolean.TRUE);
+    new C().getOn();
+    a.setIsOn(Boolean.TRUE);
+    ((A) c).code();
+    fC.setCode(1);
+    b.x();
+  }
+  void q5(A a, B b, C c) {
+    new B().setX(1);
+    fC.isOn(Boolean.TRUE);
+    this.fB.x(1);
+    this.fB.on();
+    new A().getIsOn();
+    fA.setOn(Boolean.TRUE);
+    this.fA.getX();
+    this.fA.code(Boolean.TRUE);
+    this.fC.x(Boolean.TRUE);
+    fC.getOn();
+    new A().setIsOn(Boolean.TRUE);
+    fC.code();
+    new B().setCode(1);
+    fC.x();
+  }
+  void q6(A a, B b, C c) {
+    a.setX(1);
+    new A().isOn(Boolean.TRUE);
+    this.fC.x(1);
+    c.on();
+    new C().getIsOn();
+    a.setOn(Boolean.TRUE);
+    new B().getX();
+    new B().code(Boolean.TRUE);
+    c.x(Boolean.TRUE);
+    fB.getOn();
+    this.fA.setIsOn(Boolean.TRUE);
+    ((A) c).code();
+    ((A) c).setCode(1);
+    ((A) c).x();
+  }
+  void q7() {
+    setX(1);
+    isOn(Boolean.TRUE);
+    x(1);
+    on();
+    getIsOn();
+    setOn(Boolean.TRUE);
+    getX();
+    code(Boolean.TRUE);
+    x(Boolean.TRUE);
+    getOn();
+    setIsOn(Boolean.TRUE);
+    code();
+    setCode(1);
+    x();
+  }
+  class In extends C {
+  void q8() {
+    this.setX(1);
+    this.isOn(Boolean.TRUE);
+    x(1);
+    on();
+    this.getIsOn();
+    super.setOn(Boolean.TRUE);
+    getX();
+    this.code(Boolean.TRUE);
+    this.x(Boolean.TRUE);
+    super.getOn();
+    setIsOn(Boolean.TRUE);
+    code();
+    super.setCode(1);
+    this.x();
+  }
+  }
+}
+=== q/A.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@Setter @Value @EqualsAndHashCode(callSuper = false) public class A {
+   Boolean isOn;
+   public Boolean code;
+   final Boolean x = Boolean.TRUE;
+  void q1() {
+    this.setX(1);
+    isOn(Boolean.TRUE);
+    x(1);
+    on();
+    this.getIsOn();
+    setOn(Boolean.TRUE);
+    getX();
+    code(Boolean.TRUE);
+    x(Boolean.TRUE);
+    this.getOn();
+    setIsOn(Boolean.TRUE);
+    this.code();
+    setCode(1);
+    x();
+  }
+  @Tolerate public void setOn(long v) {  }
+}
+=== q/B.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+import p.I;
+@Data @EqualsAndHashCode(callSuper = false) public class B extends A implements I {
+   private int code;
+   final int x = 1;
+   volatile Boolean on;
+  void q2() {
+    this.setX(1);
+    this.isOn(Boolean.TRUE);
+    this.x(1);
+    on();
+    this.getIsOn();
+    setOn(Boolean.TRUE);
+    this.getX();
+    code(Boolean.TRUE);
+    x(Boolean.TRUE);
+    this.getOn();
+    this.setIsOn(Boolean.TRUE);
+    code();
+    this.setCode(1);
+    x();
+  }
+}
+=== q/C.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@Value @EqualsAndHashCode(callSuper = false) public class C extends B {
+  public void setx(Boolean v) {  }
+   private boolean on;
+  @Getter(AccessLevel.NONE) @Setter private Boolean x;
+  void q3() {
+    setX(1);
+    isOn(Boolean.TRUE);
+    this.x(1);
+    this.on();
+    getIsOn();
+    this.setOn(Boolean.TRUE);
+    this.getX();
+    code(Boolean.TRUE);
+    this.x(Boolean.TRUE);
+    this.getOn();
+    setIsOn(Boolean.TRUE);
+    code();
+    this.setCode(1);
+    this.x();
+  }
+}
+=== javac
+p/U.java:67 -
+p/U.java:79 -
+p/U.java:91 -
+p/U.java:114 -
+p/U.java:122 -
+p/U.java:130 -
+p/U.java:146 -
+p/U.java:151 -
+p/U.java:156 -
+p/U.java:188 -
+p/U.java:217 -
+p/U.java:238 -
+p/U.java:253 -
+p/U.java:259 q/A.java:139
+p/U.java:279 -
+p/U.java:282 q/B.java:215
+p/U.java:329 -
+p/U.java:359 -
+p/U.java:435 -
+p/U.java:453 -
+p/U.java:456 q/B.java:169
+p/U.java:493 -
+p/U.java:498 -
+p/U.java:503 -
+p/U.java:518 -
+p/U.java:535 -
+p/U.java:567 -
+p/U.java:585 -
+p/U.java:621 -
+p/U.java:654 -
+p/U.java:657 q/A.java:186
+p/U.java:674 -
+p/U.java:706 -
+p/U.java:730 -
+p/U.java:733 q/B.java:215
+p/U.java:781 -
+p/U.java:800 -
+p/U.java:804 q/B.java:169
+p/U.java:820 -
+p/U.java:842 -
+p/U.java:847 -
+p/U.java:852 -
+p/U.java:915 -
+p/U.java:994 -
+p/U.java:998 q/B.java:188
+p/U.java:1014 -
+p/U.java:1065 -
+p/U.java:1068 q/B.java:215
+p/U.java:1086 -
+p/U.java:1118 -
+p/U.java:1138 -
+p/U.java:1162 -
+p/U.java:1445 -
+p/U.java:1539 q/A.java:139
+p/U.java:1560 q/B.java:215
+p/U.java:1585 q/B.java:188
+p/U.java:1658 q/B.java:215
+p/U.java:1716 q/B.java:169
+q/A.java:289 q/A.java:139
+q/A.java:329 q/A.java:186
+q/B.java:67 -
+q/B.java:137 -
+q/B.java:150 -
+q/B.java:314 q/A.java:139
+q/B.java:329 q/B.java:215
+q/B.java:359 q/B.java:188
+q/B.java:421 q/B.java:215
+q/B.java:483 q/B.java:169
+q/C.java:126 -
+q/C.java:328 q/A.java:139
+q/C.java:348 q/B.java:215
+q/C.java:378 q/B.java:188
+q/C.java:445 q/B.java:215
+q/C.java:502 q/B.java:169
+##### g7a-c0040
+=== p/A.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+ public class A {
+   String size;
+  class InA  {
+@Getter String size;
+  void q2() {
+    getSize();
+    isTwo();
+    setX("s");
+    setIsTwo(Boolean.TRUE);
+    x();
+    getX();
+    size("s");
+    x("s");
+    size();
+    setSize("s");
+    getIsTwo();
+    isTwo(Boolean.TRUE);
+  }
+ }
+  void q1() {
+    this.getSize();
+    this.isTwo();
+    setX("s");
+    this.setIsTwo(Boolean.TRUE);
+    this.x();
+    getX();
+    this.size("s");
+    x("s");
+    size();
+    setSize("s");
+    this.getIsTwo();
+    isTwo(Boolean.TRUE);
+  }
+}
+=== p/B.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Getter(AccessLevel.NONE) public class B {
+  @Setter protected String x;
+  @Setter public Boolean isTwo;
+  class InB  {
+@Getter String size;
+  void q4() {
+    getSize();
+    isTwo();
+    setX("s");
+    setIsTwo(Boolean.TRUE);
+    x();
+    getX();
+    size("s");
+    x("s");
+    size();
+    setSize("s");
+    getIsTwo();
+    isTwo(Boolean.TRUE);
+  }
+ }
+  void setSize(String v) {  }
+  void q3() {
+    getSize();
+    this.isTwo();
+    this.setX("s");
+    this.setIsTwo(Boolean.TRUE);
+    this.x();
+    getX();
+    this.size("s");
+    x("s");
+    size();
+    this.setSize("s");
+    getIsTwo();
+    isTwo(Boolean.TRUE);
+  }
+}
+=== p/C.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Setter public class C extends B implements I {
+  @Setter(AccessLevel.PROTECTED) volatile String size;
+  void q5() {
+    this.getSize();
+    this.isTwo();
+    setX("s");
+    setIsTwo(Boolean.TRUE);
+    this.x();
+    getX();
+    size("s");
+    this.x("s");
+    size();
+    setSize("s");
+    getIsTwo();
+    this.isTwo(Boolean.TRUE);
+  }
+  public Boolean isTwo() { return Boolean.TRUE; }
+   volatile Boolean isTwo;
+}
+=== p/D.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Getter @Setter @Accessors(fluent = true) public class D extends C {
+   volatile Boolean isTwo;
+  void q6() {
+    this.getSize();
+    isTwo();
+    this.setX("s");
+    setIsTwo(Boolean.TRUE);
+    this.x();
+    getX();
+    this.size("s");
+    x("s");
+    this.size();
+    this.setSize("s");
+    this.getIsTwo();
+    this.isTwo(Boolean.TRUE);
+  }
+   public String x;
+  public String x() { return "s"; }
+  @Setter final String size = "s";
+  class InD  {
+
+  void q7() {
+    getSize();
+    isTwo();
+    setX("s");
+    setIsTwo(Boolean.TRUE);
+    x();
+    getX();
+    size("s");
+    x("s");
+    size();
+    setSize("s");
+    getIsTwo();
+    isTwo(Boolean.TRUE);
+  }
+ }
+}
+=== p/I.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public interface I {
+  default String getX(int... v) { return "s"; }
+}
+=== q/U.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+import p.A;
+import p.B;
+import p.C;
+import p.D;
+public class U  {
+  A fA;
+  B fB;
+  C fC;
+  D fD;
+  void q8(A a, B b, C c, D d) {
+    this.fD.getSize();
+    this.fB.isTwo();
+    a.setX("s");
+    fA.setIsTwo(Boolean.TRUE);
+    this.fA.x();
+    new B().getX();
+    this.fB.size("s");
+    ((A) d).x("s");
+    ((A) d).size();
+    new B().setSize("s");
+    this.fD.getIsTwo();
+    c.isTwo(Boolean.TRUE);
+  }
+  void q9(A a, B b, C c, D d) {
+    a.getSize();
+    b.isTwo();
+    this.fC.setX("s");
+    fC.setIsTwo(Boolean.TRUE);
+    new D().x();
+    this.fD.getX();
+    this.fB.size("s");
+    new B().x("s");
+    new A().size();
+    new B().setSize("s");
+    a.getIsTwo();
+    d.isTwo(Boolean.TRUE);
+  }
+  void q10(A a, B b, C c, D d) {
+    fB.getSize();
+    fD.isTwo();
+    this.fC.setX("s");
+    new A().setIsTwo(Boolean.TRUE);
+    new B().x();
+    a.getX();
+    c.size("s");
+    a.x("s");
+    this.fA.size();
+    fA.setSize("s");
+    this.fB.getIsTwo();
+    new D().isTwo(Boolean.TRUE);
+  }
+  void q11() {
+    getSize();
+    isTwo();
+    setX("s");
+    setIsTwo(Boolean.TRUE);
+    x();
+    getX();
+    size("s");
+    x("s");
+    size();
+    setSize("s");
+    getIsTwo();
+    isTwo(Boolean.TRUE);
+  }
+  class In extends D {
+  void q12() {
+    super.getSize();
+    isTwo();
+    setX("s");
+    setIsTwo(Boolean.TRUE);
+    super.x();
+    super.getX();
+    this.size("s");
+    this.x("s");
+    size();
+    this.setSize("s");
+    this.getIsTwo();
+    isTwo(Boolean.TRUE);
+  }
+  }
+}
+=== javac
+p/A.java:146 p/A.java:122
+p/B.java:217 p/B.java:193
+p/B.java:245 p/B.java:128
+p/B.java:260 p/B.java:156
+p/B.java:348 -
+p/B.java:496 p/B.java:128
+p/B.java:516 p/B.java:156
+p/B.java:619 -
+p/C.java:89 -
+p/C.java:102 -
+p/C.java:204 -
+p/C.java:217 p/B.java:128
+p/C.java:232 p/C.java:464
+p/C.java:274 -
+p/C.java:330 p/C.java:155
+p/D.java:123 -
+p/D.java:210 p/B.java:128
+p/D.java:225 p/C.java:464
+p/D.java:258 -
+p/D.java:267 -
+p/D.java:299 p/D.java:419
+p/D.java:333 p/C.java:155
+p/D.java:377 p/D.java:147
+p/D.java:555 p/B.java:128
+p/D.java:570 p/C.java:464
+p/D.java:598 -
+p/D.java:607 -
+p/D.java:634 p/D.java:419
+p/D.java:658 p/C.java:155
+p/D.java:692 p/D.java:147
+q/U.java:67 -
+q/U.java:79 -
+q/U.java:91 -
+q/U.java:103 -
+q/U.java:126 -
+q/U.java:134 -
+q/U.java:142 -
+q/U.java:150 -
+q/U.java:166 -
+q/U.java:171 -
+q/U.java:176 -
+q/U.java:181 -
+q/U.java:197 -
+q/U.java:220 -
+q/U.java:253 -
+q/U.java:289 -
+q/U.java:305 -
+q/U.java:326 -
+q/U.java:346 -
+q/U.java:366 -
+q/U.java:388 -
+q/U.java:392 -
+q/U.java:415 -
+q/U.java:471 -
+q/U.java:476 -
+q/U.java:481 -
+q/U.java:486 -
+q/U.java:534 -
+q/U.java:537 p/B.java:128
+q/U.java:552 -
+q/U.java:555 p/C.java:464
+q/U.java:587 -
+q/U.java:591 -
+q/U.java:605 -
+q/U.java:608 -
+q/U.java:625 -
+q/U.java:647 -
+q/U.java:667 -
+q/U.java:687 -
+q/U.java:691 -
+q/U.java:729 p/D.java:147
+q/U.java:765 -
+q/U.java:770 -
+q/U.java:775 -
+q/U.java:780 -
+q/U.java:791 -
+q/U.java:809 -
+q/U.java:830 -
+q/U.java:833 p/B.java:128
+q/U.java:852 -
+q/U.java:888 -
+q/U.java:951 -
+q/U.java:966 -
+q/U.java:992 -
+q/U.java:1015 -
+q/U.java:1019 p/D.java:147
+q/U.java:1272 -
+q/U.java:1329 p/B.java:128
+q/U.java:1344 p/C.java:464
+q/U.java:1378 -
+q/U.java:1393 -
+q/U.java:1430 p/D.java:419
+q/U.java:1459 p/C.java:155
+q/U.java:1498 p/D.java:147
+##### g7a-c0048
+=== p/A.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Getter @Data @EqualsAndHashCode(callSuper = false) public class A {
+  @Setter static String Code;
+  void q1() {
+    this.setCode(Boolean.TRUE);
+    Code(Boolean.TRUE);
+    this.getX();
+    URL(true);
+    setX(Boolean.TRUE);
+    setCode("s");
+    Code("s");
+    x(Boolean.TRUE);
+    isURL();
+    this.getCode();
+    Code();
+    this.setURL(true);
+    this.URL();
+    x();
+  }
+  public boolean URL() { return true; }
+  public Boolean getCode(int v) { return Boolean.TRUE; }
+}
+=== p/B.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Getter @Value @EqualsAndHashCode(callSuper = false) public class B implements I {
+  void q2() {
+    setCode(Boolean.TRUE);
+    this.Code(Boolean.TRUE);
+    getX();
+    this.URL(true);
+    this.setX(Boolean.TRUE);
+    setCode("s");
+    this.Code("s");
+    this.x(Boolean.TRUE);
+    isURL();
+    getCode();
+    this.Code();
+    setURL(true);
+    URL();
+    x();
+  }
+}
+=== p/I.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public interface I {
+  default Boolean getCode() { return Boolean.TRUE; }
+}
+=== q/C.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@Builder public class C {
+  void q3() {
+    this.setCode(Boolean.TRUE);
+    this.Code(Boolean.TRUE);
+    getX();
+    URL(true);
+    setX(Boolean.TRUE);
+    this.setCode("s");
+    this.Code("s");
+    this.x(Boolean.TRUE);
+    this.isURL();
+    getCode();
+    Code();
+    this.setURL(true);
+    URL();
+    this.x();
+  }
+   static Boolean x;
+  public Boolean x() { return Boolean.TRUE; }
+  class InC extends C {
+
+  void q4() {
+    setCode(Boolean.TRUE);
+    Code(Boolean.TRUE);
+    getX();
+    URL(true);
+    setX(Boolean.TRUE);
+    setCode("s");
+    Code("s");
+    x(Boolean.TRUE);
+    isURL();
+    getCode();
+    Code();
+    setURL(true);
+    URL();
+    x();
+  }
+ }
+}
+=== q/D.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@Accessors(chain = true) public class D extends C {
+  private boolean isURL(boolean... v) { return true; }
+  void q5() {
+    this.setCode(Boolean.TRUE);
+    Code(Boolean.TRUE);
+    getX();
+    URL(true);
+    setX(Boolean.TRUE);
+    setCode("s");
+    Code("s");
+    x(Boolean.TRUE);
+    isURL();
+    this.getCode();
+    this.Code();
+    this.setURL(true);
+    URL();
+    this.x();
+  }
+  @Tolerate public void setCode(Boolean v) {  }
+  @Setter(AccessLevel.PROTECTED) volatile boolean URL;
+  class InD  {
+@Getter Boolean x;
+  void q6() {
+    setCode(Boolean.TRUE);
+    Code(Boolean.TRUE);
+    getX();
+    URL(true);
+    setX(Boolean.TRUE);
+    setCode("s");
+    Code("s");
+    x(Boolean.TRUE);
+    isURL();
+    getCode();
+    Code();
+    setURL(true);
+    URL();
+    x();
+  }
+ }
+   volatile Boolean Code;
+}
+=== r/U.java
+package r;
+import lombok.*;
+import lombok.experimental.*;
+import p.A;
+import p.B;
+import q.C;
+import q.D;
+public class U extends C {
+  A fA;
+  B fB;
+  C fC;
+  D fD;
+  void q7(A a, B b, C c, D d) {
+    new A().setCode(Boolean.TRUE);
+    this.fB.Code(Boolean.TRUE);
+    ((A) d).getX();
+    ((A) d).URL(true);
+    fA.setX(Boolean.TRUE);
+    d.setCode("s");
+    this.fA.Code("s");
+    fA.x(Boolean.TRUE);
+    fC.isURL();
+    this.fD.getCode();
+    this.fC.Code();
+    a.setURL(true);
+    new D().URL();
+    this.fB.x();
+  }
+  void q8(A a, B b, C c, D d) {
+    new B().setCode(Boolean.TRUE);
+    d.Code(Boolean.TRUE);
+    this.fB.getX();
+    this.fA.URL(true);
+    c.setX(Boolean.TRUE);
+    this.fD.setCode("s");
+    fA.Code("s");
+    fC.x(Boolean.TRUE);
+    this.fD.isURL();
+    fA.getCode();
+    fB.Code();
+    new A().setURL(true);
+    this.fC.URL();
+    fD.x();
+  }
+  void q9(A a, B b, C c, D d) {
+    b.setCode(Boolean.TRUE);
+    b.Code(Boolean.TRUE);
+    c.getX();
+    new D().URL(true);
+    a.setX(Boolean.TRUE);
+    this.fA.setCode("s");
+    new D().Code("s");
+    c.x(Boolean.TRUE);
+    new B().isURL();
+    this.fC.getCode();
+    this.fD.Code();
+    fD.setURL(true);
+    this.fA.URL();
+    this.fA.x();
+  }
+  void q10() {
+    setCode(Boolean.TRUE);
+    Code(Boolean.TRUE);
+    getX();
+    URL(true);
+    setX(Boolean.TRUE);
+    setCode("s");
+    Code("s");
+    x(Boolean.TRUE);
+    isURL();
+    getCode();
+    Code();
+    setURL(true);
+    URL();
+    x();
+  }
+  class In extends D {
+  void q11() {
+    super.setCode(Boolean.TRUE);
+    this.Code(Boolean.TRUE);
+    getX();
+    super.URL(true);
+    this.setX(Boolean.TRUE);
+    super.setCode("s");
+    this.Code("s");
+    x(Boolean.TRUE);
+    isURL();
+    this.getCode();
+    super.Code();
+    super.setURL(true);
+    super.URL();
+    x();
+  }
+  }
+}
+=== javac
+p/A.java:287 p/A.java:151
+p/A.java:414 -
+p/B.java:137 -
+p/B.java:353 -
+q/C.java:367 -
+q/C.java:463 -
+q/C.java:711 -
+q/D.java:106 -
+q/D.java:188 -
+q/D.java:344 -
+q/D.java:399 q/D.java:540
+q/D.java:433 -
+q/D.java:597 -
+q/D.java:648 q/D.java:576
+q/D.java:753 -
+q/D.java:793 q/D.java:540
+q/D.java:822 -
+r/U.java:67 -
+r/U.java:79 -
+r/U.java:91 -
+r/U.java:103 -
+r/U.java:129 -
+r/U.java:135 -
+r/U.java:143 -
+r/U.java:151 -
+r/U.java:159 -
+r/U.java:175 -
+r/U.java:180 -
+r/U.java:185 -
+r/U.java:190 -
+r/U.java:205 -
+r/U.java:241 -
+r/U.java:270 -
+r/U.java:290 -
+r/U.java:311 -
+r/U.java:363 -
+r/U.java:381 -
+r/U.java:405 -
+r/U.java:426 -
+r/U.java:449 -
+r/U.java:488 -
+r/U.java:508 -
+r/U.java:530 -
+r/U.java:535 -
+r/U.java:540 -
+r/U.java:545 -
+r/U.java:560 -
+r/U.java:622 -
+r/U.java:642 -
+r/U.java:691 -
+r/U.java:712 -
+r/U.java:730 -
+r/U.java:759 -
+r/U.java:762 -
+r/U.java:775 -
+r/U.java:793 -
+r/U.java:812 -
+r/U.java:839 -
+r/U.java:853 -
+r/U.java:856 -
+r/U.java:875 -
+r/U.java:880 -
+r/U.java:885 -
+r/U.java:890 -
+r/U.java:974 -
+r/U.java:1024 -
+r/U.java:1027 p/A.java:151
+r/U.java:1049 -
+r/U.java:1095 -
+r/U.java:1117 -
+r/U.java:1140 -
+r/U.java:1155 -
+r/U.java:1158 q/D.java:540
+r/U.java:1181 -
+r/U.java:1184 -
+r/U.java:1200 -
+r/U.java:1456 -
+r/U.java:1484 -
+r/U.java:1513 -
+r/U.java:1753 q/D.java:540
+r/U.java:1788 -
+##### g7a-c0056
+=== p/A.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Getter @Accessors(fluent = true) public class A {
+  class InA extends A {
+@Getter Boolean x;
+  void q2() {
+    setX(Boolean.TRUE);
+    two(1);
+    getX();
+    x(Boolean.TRUE);
+    isX();
+    getTwo();
+    setTwo(1);
+    two();
+    setTwo(Boolean.TRUE);
+    x();
+    x(true);
+    setX(true);
+    two(Boolean.TRUE);
+  }
+ }
+  void q1() {
+    setX(Boolean.TRUE);
+    two(1);
+    this.getX();
+    x(Boolean.TRUE);
+    this.isX();
+    getTwo();
+    setTwo(1);
+    two();
+    setTwo(Boolean.TRUE);
+    this.x();
+    x(true);
+    setX(true);
+    two(Boolean.TRUE);
+  }
+   final boolean x = true;
+   protected int two;
+}
+=== p/B.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Setter public class B extends A {
+  void q3() {
+    setX(Boolean.TRUE);
+    two(1);
+    getX();
+    this.x(Boolean.TRUE);
+    this.isX();
+    getTwo();
+    this.setTwo(1);
+    two();
+    setTwo(Boolean.TRUE);
+    this.x();
+    x(true);
+    setX(true);
+    this.two(Boolean.TRUE);
+  }
+   volatile Boolean two;
+  public int getTwo(int... v) { return 1; }
+}
+=== p/I.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public interface I {
+  default Boolean getX(int... v) { return Boolean.TRUE; }
+  default int getTwo(int... v) { return 1; }
+}
+=== p/U.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+import q.C;
+public class U  {
+  A fA;
+  B fB;
+  C fC;
+  void q6(A a, B b, C c) {
+    b.setX(Boolean.TRUE);
+    ((A) c).two(1);
+    new A().getX();
+    fC.x(Boolean.TRUE);
+    this.fA.isX();
+    this.fA.getTwo();
+    new A().setTwo(1);
+    new B().two();
+    new B().setTwo(Boolean.TRUE);
+    new B().x();
+    fA.x(true);
+    fA.setX(true);
+    this.fB.two(Boolean.TRUE);
+  }
+  void q7(A a, B b, C c) {
+    b.setX(Boolean.TRUE);
+    this.fA.two(1);
+    b.getX();
+    this.fA.x(Boolean.TRUE);
+    c.isX();
+    this.fA.getTwo();
+    fB.setTwo(1);
+    fA.two();
+    c.setTwo(Boolean.TRUE);
+    new A().x();
+    fC.x(true);
+    new C().setX(true);
+    this.fC.two(Boolean.TRUE);
+  }
+  void q8(A a, B b, C c) {
+    fC.setX(Boolean.TRUE);
+    b.two(1);
+    fA.getX();
+    new C().x(Boolean.TRUE);
+    ((A) c).isX();
+    a.getTwo();
+    new B().setTwo(1);
+    new A().two();
+    new C().setTwo(Boolean.TRUE);
+    fB.x();
+    fB.x(true);
+    new A().setX(true);
+    fA.two(Boolean.TRUE);
+  }
+  void q9() {
+    setX(Boolean.TRUE);
+    two(1);
+    getX();
+    x(Boolean.TRUE);
+    isX();
+    getTwo();
+    setTwo(1);
+    two();
+    setTwo(Boolean.TRUE);
+    x();
+    x(true);
+    setX(true);
+    two(Boolean.TRUE);
+  }
+  class In extends C {
+  void q10() {
+    super.setX(Boolean.TRUE);
+    two(1);
+    this.getX();
+    x(Boolean.TRUE);
+    isX();
+    getTwo();
+    this.setTwo(1);
+    this.two();
+    setTwo(Boolean.TRUE);
+    super.x();
+    super.x(true);
+    this.setX(true);
+    this.two(Boolean.TRUE);
+  }
+  }
+}
+=== q/C.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@Getter(AccessLevel.NONE) public class C {
+  class InC  {
+@Getter Boolean x;
+  void q5() {
+    setX(Boolean.TRUE);
+    two(1);
+    getX();
+    x(Boolean.TRUE);
+    isX();
+    getTwo();
+    setTwo(1);
+    two();
+    setTwo(Boolean.TRUE);
+    x();
+    x(true);
+    setX(true);
+    two(Boolean.TRUE);
+  }
+ }
+   final Boolean x = Boolean.TRUE;
+  void q4() {
+    this.setX(Boolean.TRUE);
+    this.two(1);
+    this.getX();
+    x(Boolean.TRUE);
+    isX();
+    getTwo();
+    this.setTwo(1);
+    this.two();
+    setTwo(Boolean.TRUE);
+    x();
+    this.x(true);
+    this.setX(true);
+    this.two(Boolean.TRUE);
+  }
+}
+=== javac
+p/A.java:129 -
+p/A.java:316 p/A.java:149
+p/B.java:89 -
+p/B.java:201 -
+p/B.java:246 p/B.java:363
+p/U.java:67 -
+p/U.java:90 -
+p/U.java:98 -
+p/U.java:106 -
+p/U.java:122 -
+p/U.java:127 -
+p/U.java:132 -
+p/U.java:171 -
+p/U.java:193 -
+p/U.java:209 -
+p/U.java:238 -
+p/U.java:257 -
+p/U.java:278 -
+p/U.java:301 -
+p/U.java:320 -
+p/U.java:324 p/B.java:363
+p/U.java:354 -
+p/U.java:367 -
+p/U.java:383 -
+p/U.java:407 -
+p/U.java:443 -
+p/U.java:448 -
+p/U.java:453 -
+p/U.java:495 -
+p/U.java:529 -
+p/U.java:571 -
+p/U.java:588 -
+p/U.java:606 -
+p/U.java:652 -
+p/U.java:665 -
+p/U.java:685 -
+p/U.java:710 -
+p/U.java:746 -
+p/U.java:751 -
+p/U.java:756 -
+p/U.java:767 -
+p/U.java:808 -
+p/U.java:827 -
+p/U.java:854 -
+p/U.java:891 -
+p/U.java:914 -
+p/U.java:933 -
+p/U.java:963 -
+p/U.java:975 -
+p/U.java:995 -
+p/U.java:1015 -
+p/U.java:1285 -
+q/C.java:189 q/C.java:132
+##### g7a-c0064
+=== p/A.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Getter public class A {
+  @Getter final int size = 1;
+  private void setX(Object v) {  }
+  void q1() {
+    x(1);
+    size(1);
+    this.getSize();
+    aB(1);
+    this.setX(1);
+    setSize(1);
+    this.aB();
+    this.x();
+    size();
+    this.getAB();
+    getX();
+    this.setAB(1);
+  }
+  public void setsize(int v) {  }
+}
+=== p/B.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+ public class B extends A implements I {
+  void q2() {
+    this.x(1);
+    this.size(1);
+    this.getSize();
+    aB(1);
+    setX(1);
+    setSize(1);
+    this.aB();
+    this.x();
+    size();
+    getAB();
+    this.getX();
+    setAB(1);
+  }
+}
+=== p/C.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+ public class C extends B {
+  void q3() {
+    x(1);
+    this.size(1);
+    getSize();
+    this.aB(1);
+    this.setX(1);
+    this.setSize(1);
+    this.aB();
+    this.x();
+    this.size();
+    getAB();
+    this.getX();
+    this.setAB(1);
+  }
+   int x;
+   static int aB;
+  @Tolerate void setsize(int v) {  }
+}
+=== p/I.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public interface I {
+  default int getAB() { return 1; }
+  default int getX(int... v) { return 1; }
+}
+=== q/U.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+import p.A;
+import p.B;
+import p.C;
+public class U extends C {
+  A fA;
+  B fB;
+  C fC;
+  void q4(A a, B b, C c) {
+    b.x(1);
+    new B().size(1);
+    this.fC.getSize();
+    new C().aB(1);
+    fA.setX(1);
+    fA.setSize(1);
+    b.aB();
+    b.x();
+    this.fB.size();
+    new B().getAB();
+    new C().getX();
+    new C().setAB(1);
+  }
+  void q5(A a, B b, C c) {
+    new A().x(1);
+    fB.size(1);
+    fA.getSize();
+    this.fC.aB(1);
+    this.fC.setX(1);
+    fB.setSize(1);
+    fA.aB();
+    this.fA.x();
+    ((A) c).size();
+    new C().getAB();
+    ((A) c).getX();
+    c.setAB(1);
+  }
+  void q6(A a, B b, C c) {
+    fA.x(1);
+    fA.size(1);
+    this.fA.getSize();
+    a.aB(1);
+    this.fA.setX(1);
+    a.setSize(1);
+    c.aB();
+    this.fB.x();
+    this.fC.size();
+    new C().getAB();
+    fA.getX();
+    fC.setAB(1);
+  }
+  void q7() {
+    x(1);
+    size(1);
+    getSize();
+    aB(1);
+    setX(1);
+    setSize(1);
+    aB();
+    x();
+    size();
+    getAB();
+    getX();
+    setAB(1);
+  }
+  class In extends C {
+  void q8() {
+    x(1);
+    size(1);
+    getSize();
+    super.aB(1);
+    super.setX(1);
+    super.setSize(1);
+    this.aB();
+    this.x();
+    super.size();
+    getAB();
+    super.getX();
+    setAB(1);
+  }
+  }
+}
+=== javac
+p/A.java:194 p/A.java:103
+p/A.java:225 -
+p/B.java:82 -
+p/B.java:95 -
+p/B.java:155 p/A.java:103
+p/B.java:251 -
+p/B.java:269 -
+p/C.java:82 -
+p/C.java:132 p/A.java:103
+p/C.java:248 -
+p/C.java:266 -
+q/U.java:67 -
+q/U.java:79 -
+q/U.java:91 -
+q/U.java:117 -
+q/U.java:123 -
+q/U.java:131 -
+q/U.java:139 -
+q/U.java:155 -
+q/U.java:160 -
+q/U.java:165 -
+q/U.java:192 -
+q/U.java:214 -
+q/U.java:217 p/A.java:103
+q/U.java:236 -
+q/U.java:251 -
+q/U.java:254 -
+q/U.java:267 -
+q/U.java:314 -
+q/U.java:333 -
+q/U.java:337 -
+q/U.java:354 -
+q/U.java:358 -
+q/U.java:374 -
+q/U.java:402 -
+q/U.java:407 -
+q/U.java:412 -
+q/U.java:427 -
+q/U.java:441 -
+q/U.java:457 -
+q/U.java:460 p/A.java:103
+q/U.java:480 -
+q/U.java:499 -
+q/U.java:515 -
+q/U.java:534 -
+q/U.java:552 -
+q/U.java:566 -
+q/U.java:588 -
+q/U.java:592 -
+q/U.java:607 -
+q/U.java:651 -
+q/U.java:656 -
+q/U.java:661 -
+q/U.java:672 -
+q/U.java:685 -
+q/U.java:706 -
+q/U.java:709 p/A.java:103
+q/U.java:742 -
+q/U.java:745 -
+q/U.java:793 -
+q/U.java:810 -
+q/U.java:829 -
+q/U.java:833 -
+q/U.java:846 -
+q/U.java:861 -
+q/U.java:919 p/A.java:103
+q/U.java:1005 -
+q/U.java:1018 -
+q/U.java:1063 -
+q/U.java:1108 p/A.java:103
+q/U.java:1228 -
+q/U.java:1247 -
+##### g7a-c0072
+=== p/A.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Getter @Setter public class A implements I {
+  public int get$d() { return 1; }
+   volatile Boolean aB;
+  void q1() {
+    two();
+    code();
+    this.code(true);
+    this.is$d();
+    this.$d();
+    this.aB(Boolean.TRUE);
+    this.getAB();
+    this.set$d(true);
+    two(Boolean.TRUE);
+    aB();
+    this.get$d();
+    setCode(true);
+    this.setAB(Boolean.TRUE);
+    $d(true);
+  }
+   private Boolean two;
+}
+=== p/D.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+import q.C;
+@Getter @Accessors(fluent = true) public class D extends C {
+  @Getter protected int $d;
+   volatile boolean code;
+  void q5() {
+    two();
+    this.code();
+    this.code(true);
+    is$d();
+    this.$d();
+    this.aB(Boolean.TRUE);
+    this.getAB();
+    set$d(true);
+    this.two(Boolean.TRUE);
+    this.aB();
+    get$d();
+    setCode(true);
+    this.setAB(Boolean.TRUE);
+    this.$d(true);
+  }
+}
+=== p/I.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public interface I {
+  default int get$d(int... v) { return 1; }
+  default Boolean getTwo() { return Boolean.TRUE; }
+  default boolean isCode() { return true; }
+}
+=== q/B.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+import p.A;
+@Data @EqualsAndHashCode(callSuper = false) public class B extends A {
+   static int $d;
+  void q2() {
+    two();
+    this.code();
+    this.code(true);
+    this.is$d();
+    $d();
+    this.aB(Boolean.TRUE);
+    getAB();
+    this.set$d(true);
+    this.two(Boolean.TRUE);
+    aB();
+    this.get$d();
+    this.setCode(true);
+    this.setAB(Boolean.TRUE);
+    this.$d(true);
+  }
+   protected boolean code;
+  class InB  {
+
+  void q3() {
+    two();
+    code();
+    code(true);
+    is$d();
+    $d();
+    aB(Boolean.TRUE);
+    getAB();
+    set$d(true);
+    two(Boolean.TRUE);
+    aB();
+    get$d();
+    setCode(true);
+    setAB(Boolean.TRUE);
+    $d(true);
+  }
+ }
+   static Boolean aB;
+}
+=== q/C.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+import p.I;
+ public class C implements I {
+  void q4() {
+    two();
+    code();
+    code(true);
+    this.is$d();
+    this.$d();
+    this.aB(Boolean.TRUE);
+    getAB();
+    this.set$d(true);
+    two(Boolean.TRUE);
+    aB();
+    get$d();
+    setCode(true);
+    this.setAB(Boolean.TRUE);
+    this.$d(true);
+  }
+  @Getter final boolean $d = true;
+}
+=== q/U.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+import p.A;
+import p.D;
+public class U extends A {
+  A fA;
+  B fB;
+  C fC;
+  D fD;
+  void q6(A a, B b, C c, D d) {
+    b.two();
+    fB.code();
+    fA.code(true);
+    new A().is$d();
+    b.$d();
+    fB.aB(Boolean.TRUE);
+    this.fC.getAB();
+    fC.set$d(true);
+    this.fC.two(Boolean.TRUE);
+    new C().aB();
+    this.fD.get$d();
+    this.fA.setCode(true);
+    fD.setAB(Boolean.TRUE);
+    new B().$d(true);
+  }
+  void q7(A a, B b, C c, D d) {
+    new A().two();
+    c.code();
+    c.code(true);
+    fA.is$d();
+    d.$d();
+    fC.aB(Boolean.TRUE);
+    c.getAB();
+    d.set$d(true);
+    b.two(Boolean.TRUE);
+    fA.aB();
+    this.fC.get$d();
+    d.setCode(true);
+    fA.setAB(Boolean.TRUE);
+    c.$d(true);
+  }
+  void q8(A a, B b, C c, D d) {
+    fA.two();
+    this.fC.code();
+    new A().code(true);
+    ((A) d).is$d();
+    fC.$d();
+    d.aB(Boolean.TRUE);
+    fC.getAB();
+    new A().set$d(true);
+    new D().two(Boolean.TRUE);
+    this.fC.aB();
+    c.get$d();
+    fC.setCode(true);
+    this.fA.setAB(Boolean.TRUE);
+    ((A) d).$d(true);
+  }
+  void q9() {
+    two();
+    code();
+    code(true);
+    is$d();
+    $d();
+    aB(Boolean.TRUE);
+    getAB();
+    set$d(true);
+    two(Boolean.TRUE);
+    aB();
+    get$d();
+    setCode(true);
+    setAB(Boolean.TRUE);
+    $d(true);
+  }
+  class In extends D {
+  void q10() {
+    super.two();
+    super.code();
+    this.code(true);
+    super.is$d();
+    this.$d();
+    this.aB(Boolean.TRUE);
+    super.getAB();
+    this.set$d(true);
+    this.two(Boolean.TRUE);
+    aB();
+    super.get$d();
+    setCode(true);
+    this.setAB(Boolean.TRUE);
+    $d(true);
+  }
+  }
+}
+=== javac
+p/A.java:100 -
+p/A.java:289 p/A.java:159
+p/A.java:362 -
+p/A.java:399 p/A.java:159
+p/D.java:67 -
+p/D.java:127 -
+p/D.java:252 q/C.java:390
+p/D.java:269 p/D.java:155
+p/D.java:384 -
+q/B.java:67 -
+q/B.java:137 -
+q/B.java:280 p/A.java:159
+q/B.java:358 -
+q/B.java:376 q/B.java:465
+q/B.java:400 p/A.java:159
+q/B.java:588 p/A.java:159
+q/B.java:651 -
+q/B.java:664 q/B.java:465
+q/B.java:683 p/A.java:159
+q/C.java:67 -
+q/C.java:97 -
+q/C.java:163 q/C.java:390
+q/C.java:285 -
+q/U.java:67 -
+q/U.java:79 -
+q/U.java:105 -
+q/U.java:111 -
+q/U.java:119 -
+q/U.java:127 -
+q/U.java:135 -
+q/U.java:151 -
+q/U.java:156 -
+q/U.java:161 -
+q/U.java:166 -
+q/U.java:190 -
+q/U.java:205 -
+q/U.java:228 -
+q/U.java:256 -
+q/U.java:286 -
+q/U.java:302 -
+q/U.java:327 -
+q/U.java:357 -
+q/U.java:376 -
+q/U.java:379 -
+q/U.java:397 -
+q/U.java:419 -
+q/U.java:451 -
+q/U.java:479 -
+q/U.java:484 -
+q/U.java:489 -
+q/U.java:494 -
+q/U.java:509 -
+q/U.java:556 -
+q/U.java:573 p/D.java:155
+q/U.java:583 -
+q/U.java:667 -
+q/U.java:685 -
+q/U.java:688 -
+q/U.java:722 -
+q/U.java:725 p/A.java:159
+q/U.java:776 -
+q/U.java:781 -
+q/U.java:786 -
+q/U.java:791 -
+q/U.java:802 -
+q/U.java:821 -
+q/U.java:840 -
+q/U.java:862 -
+q/U.java:880 -
+q/U.java:917 -
+q/U.java:937 -
+q/U.java:962 -
+q/U.java:994 -
+q/U.java:1009 -
+q/U.java:1022 -
+q/U.java:1049 -
+q/U.java:1052 p/A.java:159
+q/U.java:1079 -
+q/U.java:1200 p/A.java:159
+q/U.java:1263 -
+q/U.java:1295 p/A.java:159
+q/U.java:1353 -
+q/U.java:1438 q/C.java:390
+q/U.java:1455 p/D.java:155
+q/U.java:1577 -
+##### g8a-c0000
+=== p/Entry.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+ public class Entry<T> {
+  void q1() {
+    on();
+    this.on(1);
+    priority("s");
+    this.priority();
+    this.getOn();
+    URL(1L);
+    getURL();
+    URL();
+    this.setURL(1L);
+    this.setOn(1);
+    setPriority("s");
+    getPriority();
+  }
+  @Setter(AccessLevel.PACKAGE) int on;
+   String priority;
+}
+=== p/I.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public interface I {
+  default String getPriority() { return "s"; }
+}
+=== p/Type.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Setter @Accessors(fluent = true) public class Type {
+   transient int on;
+   String priority;
+  void q3() {
+    this.on();
+    on(1);
+    priority("s");
+    priority();
+    this.getOn();
+    this.URL(1L);
+    getURL();
+    this.URL();
+    setURL(1L);
+    setOn(1);
+    setPriority("s");
+    this.getPriority();
+  }
+}
+=== q/B.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+import p.Entry;
+@Getter @Data @EqualsAndHashCode(callSuper = false) public class B extends Entry<String> {
+  void q2() {
+    on();
+    this.on(1);
+    this.priority("s");
+    priority();
+    this.getOn();
+    this.URL(1L);
+    this.getURL();
+    this.URL();
+    this.setURL(1L);
+    this.setOn(1);
+    setPriority("s");
+    this.getPriority();
+  }
+   final long URL = 1L;
+}
+=== q/D.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+import p.I;
+@Getter(value = AccessLevel.PUBLIC) @Setter public class D {
+   private long URL;
+   final String priority = "s";
+  private String getPriority() { return "s"; }
+  @NonFinal private int on;
+  void q4() {
+    this.on();
+    on(1);
+    this.priority("s");
+    priority();
+    getOn();
+    URL(1L);
+    this.getURL();
+    URL();
+    setURL(1L);
+    this.setOn(1);
+    setPriority("s");
+    this.getPriority();
+  }
+  @Value class InD implements I {
+long URL;
+  void q5() {
+    on();
+    on(1);
+    priority("s");
+    priority();
+    getOn();
+    URL(1L);
+    getURL();
+    URL();
+    setURL(1L);
+    setOn(1);
+    setPriority("s");
+    getPriority();
+  }
+ }
+}
+=== q/U.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+import p.Entry;
+import p.Type;
+public class U extends Entry<String> implements java.io.Serializable {
+  Entry<String> fEntry;
+  B fB;
+  Type fType;
+  D fD;
+  void q6(Entry<String> entry, B b, Type type, D d, Object o) {
+    Entry<String> lEntry = entry; var vEntry = new Entry<String>();
+    B lB = b; var vB = new B();
+    Type lType = type; var vType = new Type();
+    D lD = d; var vD = new D();
+    this.fB.on();
+    b.on(1);
+    new Entry<String>().priority("s");
+    fType.priority();
+    new Type().getOn();
+    new B().URL(1L);
+    this.fType.getURL();
+    b.URL();
+    vD.setURL(1L);
+    ((Type) o).setOn(1);
+    d.setPriority("s");
+    lEntry.getPriority();
+  }
+  void q7(Entry<String> entry, B b, Type type, D d, Object o) {
+    Entry<String> lEntry = entry; var vEntry = new Entry<String>();
+    B lB = b; var vB = new B();
+    Type lType = type; var vType = new Type();
+    D lD = d; var vD = new D();
+    this.fB.on();
+    entry.on(1);
+    b.priority("s");
+    fD.priority();
+    fType.getOn();
+    vB.URL(1L);
+    ((Entry<String>) o).getURL();
+    lD.URL();
+    this.fB.setURL(1L);
+    fType.setOn(1);
+    new D().setPriority("s");
+    lEntry.getPriority();
+  }
+  void q8(Entry<String> entry, B b, Type type, D d, Object o) {
+    Entry<String> lEntry = entry; var vEntry = new Entry<String>();
+    B lB = b; var vB = new B();
+    Type lType = type; var vType = new Type();
+    D lD = d; var vD = new D();
+    d.on();
+    vB.on(1);
+    this.fEntry.priority("s");
+    type.priority();
+    fB.getOn();
+    vType.URL(1L);
+    new Type().getURL();
+    fD.URL();
+    type.setURL(1L);
+    vType.setOn(1);
+    d.setPriority("s");
+    vD.getPriority();
+  }
+  void q9() {
+    on();
+    on(1);
+    priority("s");
+    priority();
+    getOn();
+    URL(1L);
+    getURL();
+    URL();
+    setURL(1L);
+    setOn(1);
+    setPriority("s");
+    getPriority();
+  }
+  class In extends D {
+  void q10() {
+    super.on();
+    on(1);
+    super.priority("s");
+    priority();
+    this.getOn();
+    super.URL(1L);
+    this.getURL();
+    this.URL();
+    super.setURL(1L);
+    this.setOn(1);
+    setPriority("s");
+    this.getPriority();
+  }
+  }
+  class Il  {
+  void q11() {
+    fD.on();
+    fEntry.on(1);
+    priority("s");
+    fB.priority();
+    fEntry.getOn();
+    fType.URL(1L);
+    fEntry.getURL();
+    fEntry.URL();
+    setURL(1L);
+    fB.setOn(1);
+    setPriority("s");
+    fB.getPriority();
+  }
+  }
+}
+=== q/W.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+import p.Entry;
+import p.Type;
+public class W extends Thread implements java.io.Serializable {
+  Entry<String> fEntry;
+  B fB;
+  Type fType;
+  D fD;
+  void q12(Entry<String> entry, B b, Type type, D d, Object o) {
+    Entry<String> lEntry = entry; var vEntry = new Entry<String>();
+    B lB = b; var vB = new B();
+    Type lType = type; var vType = new Type();
+    D lD = d; var vD = new D();
+    ((Entry<String>) o).on();
+    vType.on(1);
+    ((Type) o).priority("s");
+    type.priority();
+    this.fEntry.getOn();
+    lEntry.URL(1L);
+    new Type().getURL();
+    new Type().URL();
+    fType.setURL(1L);
+    new D().setOn(1);
+    new Entry<String>().setPriority("s");
+    lEntry.getPriority();
+  }
+  void q13(Entry<String> entry, B b, Type type, D d, Object o) {
+    Entry<String> lEntry = entry; var vEntry = new Entry<String>();
+    B lB = b; var vB = new B();
+    Type lType = type; var vType = new Type();
+    D lD = d; var vD = new D();
+    this.fB.on();
+    fD.on(1);
+    lB.priority("s");
+    vType.priority();
+    vType.getOn();
+    lB.URL(1L);
+    fD.getURL();
+    ((D) o).URL();
+    new B().setURL(1L);
+    vType.setOn(1);
+    lB.setPriority("s");
+    b.getPriority();
+  }
+  void q14(Entry<String> entry, B b, Type type, D d, Object o) {
+    Entry<String> lEntry = entry; var vEntry = new Entry<String>();
+    B lB = b; var vB = new B();
+    Type lType = type; var vType = new Type();
+    D lD = d; var vD = new D();
+    this.fType.on();
+    new Type().on(1);
+    d.priority("s");
+    entry.priority();
+    ((Type) o).getOn();
+    ((Type) o).URL(1L);
+    this.fType.getURL();
+    ((Type) o).URL();
+    fEntry.setURL(1L);
+    new Entry<String>().setOn(1);
+    ((D) o).setPriority("s");
+    fType.getPriority();
+  }
+  void q15() {
+    on();
+    on(1);
+    priority("s");
+    priority();
+    getOn();
+    URL(1L);
+    getURL();
+    URL();
+    setURL(1L);
+    setOn(1);
+    setPriority("s");
+    getPriority();
+  }
+  class In extends D {
+  void q16() {
+    this.on();
+    on(1);
+    super.priority("s");
+    this.priority();
+    super.getOn();
+    this.URL(1L);
+    this.getURL();
+    URL();
+    this.setURL(1L);
+    this.setOn(1);
+    this.setPriority("s");
+    super.getPriority();
+  }
+  }
+  class Il  {
+  void q17() {
+    on();
+    fB.on(1);
+    priority("s");
+    fEntry.priority();
+    fB.getOn();
+    fB.URL(1L);
+    fB.getURL();
+    fEntry.URL();
+    fEntry.setURL(1L);
+    fType.setOn(1);
+    fD.setPriority("s");
+    fType.getPriority();
+  }
+  }
+}
+=== javac
+p/Entry.java:249 p/Entry.java:339
+p/Type.java:186 p/Type.java:129
+p/Type.java:197 p/Type.java:143
+q/B.java:67 -
+q/B.java:149 -
+q/B.java:290 q/B.java:420
+q/D.java:67 -
+q/D.java:343 q/D.java:255
+q/D.java:374 q/D.java:147
+q/D.java:399 q/D.java:147
+q/D.java:420 q/D.java:255
+q/D.java:461 -
+q/D.java:510 -
+q/D.java:598 q/D.java:255
+q/D.java:624 q/D.java:519
+q/D.java:649 q/D.java:147
+q/D.java:665 q/D.java:255
+q/D.java:701 -
+q/U.java:67 -
+q/U.java:83 -
+q/U.java:112 -
+q/U.java:162 -
+q/U.java:186 -
+q/U.java:194 -
+q/U.java:208 -
+q/U.java:224 -
+q/U.java:245 -
+q/U.java:250 -
+q/U.java:261 -
+q/U.java:282 -
+q/U.java:329 -
+q/U.java:350 -
+q/U.java:373 -
+q/U.java:382 -
+q/U.java:417 -
+q/U.java:429 -
+q/U.java:452 -
+q/U.java:466 -
+q/U.java:496 -
+q/U.java:531 -
+q/U.java:557 -
+q/U.java:581 -
+q/U.java:603 -
+q/U.java:639 q/D.java:147
+q/U.java:657 -
+q/U.java:740 -
+q/U.java:761 -
+q/U.java:766 -
+q/U.java:777 -
+q/U.java:798 -
+q/U.java:845 -
+q/U.java:866 -
+q/U.java:889 -
+q/U.java:898 -
+q/U.java:933 -
+q/U.java:945 -
+q/U.java:968 -
+q/U.java:982 -
+q/U.java:1033 -
+q/U.java:1052 -
+q/U.java:1089 -
+q/U.java:1140 -
+q/U.java:1159 -
+q/U.java:1183 -
+q/U.java:1245 -
+q/U.java:1266 -
+q/U.java:1271 -
+q/U.java:1282 -
+q/U.java:1303 -
+q/U.java:1350 -
+q/U.java:1371 -
+q/U.java:1394 -
+q/U.java:1403 -
+q/U.java:1438 -
+q/U.java:1450 -
+q/U.java:1473 -
+q/U.java:1513 -
+q/U.java:1560 -
+q/U.java:1599 -
+q/U.java:1620 -
+q/U.java:1702 -
+q/U.java:1936 -
+q/U.java:2032 q/D.java:255
+q/U.java:2069 q/D.java:147
+q/U.java:2105 q/D.java:147
+q/U.java:2126 q/D.java:255
+q/U.java:2223 -
+q/U.java:2236 -
+q/U.java:2273 -
+q/U.java:2292 -
+q/U.java:2312 -
+q/U.java:2331 -
+q/U.java:2352 -
+q/U.java:2386 -
+q/U.java:2425 -
+q/W.java:67 -
+q/W.java:83 -
+q/W.java:155 -
+q/W.java:179 -
+q/W.java:187 -
+q/W.java:201 -
+q/W.java:218 -
+q/W.java:239 -
+q/W.java:244 -
+q/W.java:255 -
+q/W.java:276 -
+q/W.java:323 -
+q/W.java:344 -
+q/W.java:367 -
+q/W.java:376 -
+q/W.java:411 -
+q/W.java:423 -
+q/W.java:446 -
+q/W.java:457 -
+q/W.java:491 p/Type.java:129
+q/W.java:504 -
+q/W.java:513 p/Type.java:143
+q/W.java:558 -
+q/W.java:602 -
+q/W.java:627 -
+q/W.java:645 -
+q/W.java:671 -
+q/W.java:675 q/D.java:255
+q/W.java:693 -
+q/W.java:768 -
+q/W.java:789 -
+q/W.java:794 -
+q/W.java:805 -
+q/W.java:826 -
+q/W.java:873 -
+q/W.java:894 -
+q/W.java:917 -
+q/W.java:926 -
+q/W.java:961 -
+q/W.java:973 -
+q/W.java:996 -
+q/W.java:1010 -
+q/W.java:1023 -
+q/W.java:1116 -
+q/W.java:1119 q/D.java:147
+q/W.java:1135 -
+q/W.java:1156 -
+q/W.java:1253 -
+q/W.java:1274 -
+q/W.java:1279 -
+q/W.java:1290 -
+q/W.java:1311 -
+q/W.java:1358 -
+q/W.java:1379 -
+q/W.java:1402 -
+q/W.java:1411 -
+q/W.java:1446 -
+q/W.java:1458 -
+q/W.java:1481 -
+q/W.java:1495 -
+q/W.java:1515 -
+q/W.java:1522 p/Type.java:129
+q/W.java:1578 -
+q/W.java:1602 -
+q/W.java:1629 -
+q/W.java:1651 -
+q/W.java:1671 -
+q/W.java:1698 -
+q/W.java:1714 p/Entry.java:339
+q/W.java:1730 -
+q/W.java:1758 -
+q/W.java:1999 -
+q/W.java:2100 q/D.java:255
+q/W.java:2136 q/D.java:147
+q/W.java:2166 q/D.java:147
+q/W.java:2187 q/D.java:255
+q/W.java:2234 -
+q/W.java:2300 -
+q/W.java:2333 -
+q/W.java:2356 -
+q/W.java:2372 -
+q/W.java:2388 -
+q/W.java:2391 q/B.java:420
+q/W.java:2405 -
+q/W.java:2423 -
+q/W.java:2446 -
+q/W.java:2466 -
+q/W.java:2491 -
+##### g8a-c0008
+=== p/B.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Accessors(chain = true) public class B extends Thread {
+  void q3() {
+    this.getTwo();
+    two(1);
+    this.two();
+    setTwo(new int[0]);
+    x();
+    x(1);
+    setX(1);
+    setTwo(1);
+    this.getX();
+    two(new int[0]);
+  }
+  @Data class InB  {
+int x;
+  void q4() {
+    getTwo();
+    two(1);
+    two();
+    setTwo(new int[0]);
+    x();
+    x(1);
+    setX(1);
+    setTwo(1);
+    getX();
+    two(new int[0]);
+  }
+ }
+   final int two = 1;
+}
+=== p/C.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Accessors(fluent = true) public class C extends B implements I {
+  @Getter final int[] two = new int[0];
+   class InC  {
+@Getter int[] two;
+  void q6() {
+    getTwo();
+    two(1);
+    two();
+    setTwo(new int[0]);
+    x();
+    x(1);
+    setX(1);
+    setTwo(1);
+    getX();
+    two(new int[0]);
+  }
+ }
+  @Getter protected int x;
+  void q5() {
+    getTwo();
+    this.two(1);
+    this.two();
+    this.setTwo(new int[0]);
+    this.x();
+    x(1);
+    this.setX(1);
+    this.setTwo(1);
+    this.getX();
+    this.two(new int[0]);
+  }
+}
+=== p/I.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public interface I {
+
+}
+=== p/Type.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@lombok.Getter @Accessors(chain = true) @NoArgsConstructor(force = true) public class Type extends java.util.ArrayList<String> implements I {
+  @Getter static int[] two;
+  @interface Data { }
+  @Getter class InType implements I {
+@Getter int[] two;
+  void q2() {
+    getTwo();
+    two(1);
+    two();
+    setTwo(new int[0]);
+    x();
+    x(1);
+    setX(1);
+    setTwo(1);
+    getX();
+    two(new int[0]);
+  }
+ }
+  @Getter(lombok.AccessLevel.MODULE) int x;
+  void q1() {
+    getTwo();
+    this.two(1);
+    this.two();
+    setTwo(new int[0]);
+    x();
+    x(1);
+    this.setX(1);
+    setTwo(1);
+    this.getX();
+    two(new int[0]);
+  }
+}
+=== p/W.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public class W  {
+  Type fType;
+  B fB;
+  C fC;
+  void q13(Type type, B b, C c, Object o) {
+    Type lType = type; var vType = new Type();
+    B lB = b; var vB = new B();
+    C lC = c; var vC = new C();
+    vB.getTwo();
+    ((Type) o).two(1);
+    vB.two();
+    vType.setTwo(new int[0]);
+    fC.x();
+    vType.x(1);
+    b.setX(1);
+    vC.setTwo(1);
+    type.getX();
+    c.two(new int[0]);
+  }
+  void q14(Type type, B b, C c, Object o) {
+    Type lType = type; var vType = new Type();
+    B lB = b; var vB = new B();
+    C lC = c; var vC = new C();
+    ((B) o).getTwo();
+    vB.two(1);
+    fType.two();
+    ((C) o).setTwo(new int[0]);
+    vType.x();
+    new C().x(1);
+    ((B) o).setX(1);
+    this.fType.setTwo(1);
+    this.fB.getX();
+    this.fType.two(new int[0]);
+  }
+  void q15(Type type, B b, C c, Object o) {
+    Type lType = type; var vType = new Type();
+    B lB = b; var vB = new B();
+    C lC = c; var vC = new C();
+    fB.getTwo();
+    fType.two(1);
+    fB.two();
+    new B().setTwo(new int[0]);
+    lB.x();
+    fB.x(1);
+    fType.setX(1);
+    this.fType.setTwo(1);
+    lB.getX();
+    this.fType.two(new int[0]);
+  }
+  void q16() {
+    getTwo();
+    two(1);
+    two();
+    setTwo(new int[0]);
+    x();
+    x(1);
+    setX(1);
+    setTwo(1);
+    getX();
+    two(new int[0]);
+  }
+  class In extends C {
+  void q17() {
+    this.getTwo();
+    super.two(1);
+    super.two();
+    this.setTwo(new int[0]);
+    this.x();
+    x(1);
+    this.setX(1);
+    this.setTwo(1);
+    super.getX();
+    this.two(new int[0]);
+  }
+  }
+  class Il  {
+  void q18() {
+    fType.getTwo();
+    fType.two(1);
+    fC.two();
+    fC.setTwo(new int[0]);
+    fType.x();
+    fType.x(1);
+    fC.setX(1);
+    setTwo(1);
+    fType.getX();
+    fB.two(new int[0]);
+  }
+  }
+}
+=== q/U.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+import p.B;
+import p.C;
+import p.Type;
+public class U  implements java.io.Serializable {
+  Type fType;
+  B fB;
+  C fC;
+  void q7(Type type, B b, C c, Object o) {
+    Type lType = type; var vType = new Type();
+    B lB = b; var vB = new B();
+    C lC = c; var vC = new C();
+    ((B) o).getTwo();
+    this.fC.two(1);
+    vType.two();
+    this.fType.setTwo(new int[0]);
+    fB.x();
+    ((B) o).x(1);
+    fB.setX(1);
+    this.fB.setTwo(1);
+    ((Type) o).getX();
+    b.two(new int[0]);
+  }
+  void q8(Type type, B b, C c, Object o) {
+    Type lType = type; var vType = new Type();
+    B lB = b; var vB = new B();
+    C lC = c; var vC = new C();
+    fB.getTwo();
+    lType.two(1);
+    new Type().two();
+    lB.setTwo(new int[0]);
+    vB.x();
+    fB.x(1);
+    ((B) o).setX(1);
+    new Type().setTwo(1);
+    this.fType.getX();
+    lC.two(new int[0]);
+  }
+  void q9(Type type, B b, C c, Object o) {
+    Type lType = type; var vType = new Type();
+    B lB = b; var vB = new B();
+    C lC = c; var vC = new C();
+    ((B) o).getTwo();
+    this.fB.two(1);
+    vC.two();
+    new C().setTwo(new int[0]);
+    vType.x();
+    new C().x(1);
+    c.setX(1);
+    fB.setTwo(1);
+    vC.getX();
+    b.two(new int[0]);
+  }
+  void q10() {
+    getTwo();
+    two(1);
+    two();
+    setTwo(new int[0]);
+    x();
+    x(1);
+    setX(1);
+    setTwo(1);
+    getX();
+    two(new int[0]);
+  }
+  class In extends C {
+  void q11() {
+    this.getTwo();
+    this.two(1);
+    this.two();
+    setTwo(new int[0]);
+    super.x();
+    x(1);
+    this.setX(1);
+    this.setTwo(1);
+    super.getX();
+    super.two(new int[0]);
+  }
+  }
+  class Il  {
+  void q12() {
+    fC.getTwo();
+    fType.two(1);
+    two();
+    setTwo(new int[0]);
+    fType.x();
+    fC.x(1);
+    fType.setX(1);
+    fB.setTwo(1);
+    fC.getX();
+    fType.two(new int[0]);
+  }
+  }
+}
+=== javac
+p/B.java:415 p/B.java:314
+p/B.java:443 p/B.java:314
+p/C.java:107 -
+p/C.java:120 -
+p/C.java:243 p/C.java:194
+p/C.java:278 p/C.java:385
+p/C.java:442 p/C.java:146
+p/C.java:487 p/C.java:385
+p/Type.java:196 -
+p/Type.java:284 -
+p/Type.java:325 p/Type.java:302
+p/Type.java:433 p/Type.java:510
+p/Type.java:531 p/Type.java:223
+p/Type.java:659 p/Type.java:510
+p/W.java:78 -
+p/W.java:92 -
+p/W.java:100 -
+p/W.java:117 -
+p/W.java:128 -
+p/W.java:133 -
+p/W.java:154 -
+p/W.java:189 -
+p/W.java:201 -
+p/W.java:224 -
+p/W.java:233 -
+p/W.java:256 -
+p/W.java:284 -
+p/W.java:349 -
+p/W.java:352 p/C.java:385
+p/W.java:415 p/Type.java:510
+p/W.java:461 -
+p/W.java:472 -
+p/W.java:477 -
+p/W.java:498 -
+p/W.java:533 -
+p/W.java:545 -
+p/W.java:568 -
+p/W.java:577 -
+p/W.java:600 -
+p/W.java:611 -
+p/W.java:646 -
+p/W.java:665 -
+p/W.java:714 -
+p/W.java:730 -
+p/W.java:754 -
+p/W.java:780 -
+p/W.java:800 -
+p/W.java:838 -
+p/W.java:849 -
+p/W.java:854 -
+p/W.java:875 -
+p/W.java:910 -
+p/W.java:922 -
+p/W.java:945 -
+p/W.java:954 -
+p/W.java:977 -
+p/W.java:986 -
+p/W.java:1003 -
+p/W.java:1021 -
+p/W.java:1039 -
+p/W.java:1079 -
+p/W.java:1092 -
+p/W.java:1116 -
+p/W.java:1157 -
+p/W.java:1363 -
+p/W.java:1429 p/C.java:146
+p/W.java:1474 p/C.java:385
+p/W.java:1612 -
+p/W.java:1618 p/Type.java:223
+p/W.java:1632 -
+p/W.java:1650 -
+p/W.java:1653 p/C.java:146
+p/W.java:1664 -
+p/W.java:1691 -
+p/W.java:1706 -
+p/W.java:1722 -
+p/W.java:1753 -
+p/W.java:1759 p/Type.java:510
+p/W.java:1771 -
+q/U.java:67 -
+q/U.java:79 -
+q/U.java:91 -
+q/U.java:149 -
+q/U.java:163 -
+q/U.java:171 -
+q/U.java:187 -
+q/U.java:198 -
+q/U.java:203 -
+q/U.java:224 -
+q/U.java:259 -
+q/U.java:271 -
+q/U.java:294 -
+q/U.java:303 -
+q/U.java:326 -
+q/U.java:337 -
+q/U.java:362 -
+q/U.java:399 -
+q/U.java:429 -
+q/U.java:443 -
+q/U.java:459 -
+q/U.java:480 -
+q/U.java:500 -
+q/U.java:509 p/Type.java:510
+q/U.java:554 -
+q/U.java:565 -
+q/U.java:570 -
+q/U.java:591 -
+q/U.java:626 -
+q/U.java:638 -
+q/U.java:661 -
+q/U.java:670 -
+q/U.java:693 -
+q/U.java:702 -
+q/U.java:741 -
+q/U.java:798 -
+q/U.java:813 -
+q/U.java:836 -
+q/U.java:863 -
+q/U.java:869 p/Type.java:510
+q/U.java:915 -
+q/U.java:926 -
+q/U.java:931 -
+q/U.java:952 -
+q/U.java:987 -
+q/U.java:999 -
+q/U.java:1022 -
+q/U.java:1031 -
+q/U.java:1054 -
+q/U.java:1065 -
+q/U.java:1090 -
+q/U.java:1108 p/C.java:146
+q/U.java:1123 -
+q/U.java:1170 -
+q/U.java:1199 -
+q/U.java:1434 -
+q/U.java:1498 p/C.java:146
+q/U.java:1539 p/C.java:385
+q/U.java:1678 -
+q/U.java:1695 -
+q/U.java:1748 -
+q/U.java:1763 -
+q/U.java:1776 -
+q/U.java:1795 -
+q/U.java:1813 -
+q/U.java:1828 -
+##### g8a-c0016
+=== lombok.config
+lombok.fieldDefaults.defaultFinal = true
+=== p/B.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Setter @NoArgsConstructor(force = true) public class B {
+  @Setter @NonFinal public int[] two;
+   public long value;
+  void q1() {
+    getAB();
+    this.getValue();
+    this.two(new int[0]);
+    setName(Boolean.TRUE);
+    two();
+    getName();
+    this.aB();
+    this.aB(new int[0]);
+    this.value(1L);
+    getTwo();
+    setAB(new int[0]);
+    name(Boolean.TRUE);
+    setValue(1L);
+    this.name();
+  }
+   final int[] aB = new int[0];
+  public int[] getAB0() { return new int[0]; }
+}
+=== p/I.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public interface I {
+  default boolean isPriority(int... v) { return true; }
+}
+=== p/U.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+import q.C;
+public class U extends B implements java.io.Serializable {
+  B fB;
+  C fC;
+  void q4(B b, C c, Object o) {
+    B lB = b; var vB = new B();
+    C lC = c; var vC = new C();
+    vC.getAB();
+    b.getValue();
+    new B().two(new int[0]);
+    vB.setName(Boolean.TRUE);
+    vB.two();
+    new C().getName();
+    this.fB.aB();
+    b.aB(new int[0]);
+    fB.value(1L);
+    vC.getTwo();
+    this.fC.setAB(new int[0]);
+    ((C) o).name(Boolean.TRUE);
+    vC.setValue(1L);
+    ((C) o).name();
+  }
+  void q5(B b, C c, Object o) {
+    B lB = b; var vB = new B();
+    C lC = c; var vC = new C();
+    ((B) o).getAB();
+    this.fB.getValue();
+    this.fB.two(new int[0]);
+    fB.setName(Boolean.TRUE);
+    new C().two();
+    fC.getName();
+    lC.aB();
+    ((B) o).aB(new int[0]);
+    ((C) o).value(1L);
+    new B().getTwo();
+    this.fC.setAB(new int[0]);
+    c.name(Boolean.TRUE);
+    ((B) o).setValue(1L);
+    fB.name();
+  }
+  void q6(B b, C c, Object o) {
+    B lB = b; var vB = new B();
+    C lC = c; var vC = new C();
+    this.fC.getAB();
+    fB.getValue();
+    new B().two(new int[0]);
+    fC.setName(Boolean.TRUE);
+    ((C) o).two();
+    fB.getName();
+    this.fB.aB();
+    lB.aB(new int[0]);
+    new B().value(1L);
+    b.getTwo();
+    ((B) o).setAB(new int[0]);
+    this.fB.name(Boolean.TRUE);
+    new C().setValue(1L);
+    lB.name();
+  }
+  void q7() {
+    getAB();
+    getValue();
+    two(new int[0]);
+    setName(Boolean.TRUE);
+    two();
+    getName();
+    aB();
+    aB(new int[0]);
+    value(1L);
+    getTwo();
+    setAB(new int[0]);
+    name(Boolean.TRUE);
+    setValue(1L);
+    name();
+  }
+  class In extends C {
+  void q8() {
+    this.getAB();
+    this.getValue();
+    super.two(new int[0]);
+    this.setName(Boolean.TRUE);
+    two();
+    super.getName();
+    aB();
+    this.aB(new int[0]);
+    value(1L);
+    this.getTwo();
+    setAB(new int[0]);
+    name(Boolean.TRUE);
+    this.setValue(1L);
+    name();
+  }
+  }
+  class Il extends C {
+  void q9() {
+    fC.getAB();
+    fC.getValue();
+    fB.two(new int[0]);
+    setName(Boolean.TRUE);
+    fC.two();
+    fC.getName();
+    fB.aB();
+    aB(new int[0]);
+    fB.value(1L);
+    getTwo();
+    fB.setAB(new int[0]);
+    fB.name(Boolean.TRUE);
+    fC.setValue(1L);
+    fC.name();
+  }
+  }
+}
+=== p/W.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+import q.C;
+public class W extends java.util.Date implements java.io.Serializable {
+  B fB;
+  C fC;
+  void q10(B b, C c, Object o) {
+    B lB = b; var vB = new B();
+    C lC = c; var vC = new C();
+    ((C) o).getAB();
+    fC.getValue();
+    ((B) o).two(new int[0]);
+    lC.setName(Boolean.TRUE);
+    ((B) o).two();
+    lB.getName();
+    lB.aB();
+    this.fC.aB(new int[0]);
+    this.fB.value(1L);
+    vC.getTwo();
+    ((C) o).setAB(new int[0]);
+    fB.name(Boolean.TRUE);
+    ((B) o).setValue(1L);
+    ((C) o).name();
+  }
+  void q11(B b, C c, Object o) {
+    B lB = b; var vB = new B();
+    C lC = c; var vC = new C();
+    c.getAB();
+    vC.getValue();
+    b.two(new int[0]);
+    vC.setName(Boolean.TRUE);
+    ((C) o).two();
+    new C().getName();
+    vC.aB();
+    fC.aB(new int[0]);
+    vB.value(1L);
+    this.fC.getTwo();
+    ((B) o).setAB(new int[0]);
+    b.name(Boolean.TRUE);
+    this.fB.setValue(1L);
+    ((B) o).name();
+  }
+  void q12(B b, C c, Object o) {
+    B lB = b; var vB = new B();
+    C lC = c; var vC = new C();
+    b.getAB();
+    ((B) o).getValue();
+    b.two(new int[0]);
+    c.setName(Boolean.TRUE);
+    lC.two();
+    lC.getName();
+    ((C) o).aB();
+    this.fC.aB(new int[0]);
+    this.fC.value(1L);
+    fB.getTwo();
+    this.fB.setAB(new int[0]);
+    vB.name(Boolean.TRUE);
+    this.fB.setValue(1L);
+    this.fC.name();
+  }
+  void q13() {
+    getAB();
+    getValue();
+    two(new int[0]);
+    setName(Boolean.TRUE);
+    two();
+    getName();
+    aB();
+    aB(new int[0]);
+    value(1L);
+    getTwo();
+    setAB(new int[0]);
+    name(Boolean.TRUE);
+    setValue(1L);
+    name();
+  }
+  class In extends C {
+  void q14() {
+    super.getAB();
+    super.getValue();
+    this.two(new int[0]);
+    super.setName(Boolean.TRUE);
+    super.two();
+    getName();
+    this.aB();
+    this.aB(new int[0]);
+    value(1L);
+    getTwo();
+    setAB(new int[0]);
+    super.name(Boolean.TRUE);
+    this.setValue(1L);
+    super.name();
+  }
+  }
+  class Il  {
+  void q15() {
+    getAB();
+    fC.getValue();
+    two(new int[0]);
+    fC.setName(Boolean.TRUE);
+    two();
+    getName();
+    aB();
+    fB.aB(new int[0]);
+    fB.value(1L);
+    getTwo();
+    fB.setAB(new int[0]);
+    fB.name(Boolean.TRUE);
+    fC.setValue(1L);
+    fB.name();
+  }
+  }
+}
+=== q/C.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@Getter @Setter @Value @With @NoArgsConstructor(force = true) @EqualsAndHashCode(callSuper = false) public class C {
+   protected int[] two;
+   Boolean name;
+  void q2() {
+    this.getAB();
+    this.getValue();
+    two(new int[0]);
+    this.setName(Boolean.TRUE);
+    this.two();
+    getName();
+    aB();
+    aB(new int[0]);
+    value(1L);
+    getTwo();
+    setAB(new int[0]);
+    name(Boolean.TRUE);
+    this.setValue(1L);
+    name();
+  }
+  @Setter class InC extends Thread {
+int[] two;
+  void q3() {
+    getAB();
+    getValue();
+    two(new int[0]);
+    setName(Boolean.TRUE);
+    two();
+    getName();
+    aB();
+    aB(new int[0]);
+    value(1L);
+    getTwo();
+    setAB(new int[0]);
+    name(Boolean.TRUE);
+    setValue(1L);
+    name();
+  }
+ }
+}
+=== javac
+p/U.java:67 -
+p/U.java:93 -
+p/U.java:131 -
+p/U.java:139 -
+p/U.java:155 -
+p/U.java:160 -
+p/U.java:181 -
+p/U.java:213 -
+p/U.java:360 q/C.java:210
+p/U.java:380 -
+p/U.java:415 -
+p/U.java:436 q/C.java:194
+p/U.java:455 -
+p/U.java:483 -
+p/U.java:536 -
+p/U.java:564 -
+p/U.java:569 -
+p/U.java:590 -
+p/U.java:622 -
+p/U.java:656 -
+p/U.java:680 -
+p/U.java:704 -
+p/U.java:728 -
+p/U.java:777 -
+p/U.java:780 q/C.java:210
+p/U.java:810 -
+p/U.java:838 -
+p/U.java:886 -
+p/U.java:940 -
+p/U.java:964 -
+p/U.java:989 -
+p/U.java:994 -
+p/U.java:1015 -
+p/U.java:1047 -
+p/U.java:1084 -
+p/U.java:1100 -
+p/U.java:1148 -
+p/U.java:1180 -
+p/U.java:1197 -
+p/U.java:1220 -
+p/U.java:1297 -
+p/U.java:1331 -
+p/U.java:1675 -
+p/U.java:1812 q/C.java:210
+p/U.java:1882 q/C.java:194
+p/U.java:2001 -
+p/U.java:2023 -
+p/U.java:2039 -
+p/U.java:2058 -
+p/U.java:2109 -
+p/U.java:2123 -
+p/U.java:2126 q/C.java:210
+p/U.java:2141 -
+p/U.java:2174 -
+p/U.java:2192 q/C.java:194
+p/U.java:2206 -
+p/U.java:2232 -
+p/U.java:2259 -
+p/U.java:2280 -
+p/W.java:67 -
+p/W.java:144 -
+p/W.java:152 -
+p/W.java:169 -
+p/W.java:174 -
+p/W.java:195 -
+p/W.java:227 -
+p/W.java:261 -
+p/W.java:280 -
+p/W.java:301 -
+p/W.java:360 -
+p/W.java:413 -
+p/W.java:441 -
+p/W.java:462 q/C.java:194
+p/W.java:478 -
+p/W.java:507 -
+p/W.java:536 -
+p/W.java:562 -
+p/W.java:591 -
+p/W.java:596 -
+p/W.java:617 -
+p/W.java:649 -
+p/W.java:770 -
+p/W.java:795 q/C.java:210
+p/W.java:823 -
+p/W.java:869 -
+p/W.java:872 q/C.java:194
+p/W.java:888 -
+p/W.java:948 -
+p/W.java:971 -
+p/W.java:1000 -
+p/W.java:1005 -
+p/W.java:1026 -
+p/W.java:1058 -
+p/W.java:1107 -
+p/W.java:1198 q/C.java:210
+p/W.java:1215 -
+p/W.java:1236 -
+p/W.java:1264 -
+p/W.java:1282 -
+p/W.java:1304 -
+p/W.java:1362 -
+p/W.java:1388 -
+p/W.java:1680 -
+p/W.java:1820 q/C.java:210
+p/W.java:1890 q/C.java:194
+p/W.java:2048 -
+p/W.java:2088 -
+p/W.java:2154 -
+p/W.java:2177 -
+p/W.java:2209 -
+p/W.java:2235 -
+p/W.java:2262 -
+p/W.java:2283 -
+q/C.java:342 q/C.java:210
+q/C.java:402 q/C.java:194
+q/C.java:712 q/C.java:194
+##### g8a-c0024
+=== p/C.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Getter @Value @EqualsAndHashCode(callSuper = false) public class C extends State {
+  void q2() {
+    setId(Boolean.TRUE);
+    id(Boolean.TRUE);
+    this.id();
+    getId();
+  }
+  @Getter @Setter public static class State { int iD; }
+   static Boolean id;
+}
+=== p/I.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public interface I {
+
+}
+=== p/State.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Setter @NoArgsConstructor(force = true) public class State {
+  protected void setIs(long v) {  }
+  void q1() {
+    setId(Boolean.TRUE);
+    id(Boolean.TRUE);
+    id();
+    getId();
+  }
+}
+=== p/W.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public class W  {
+  State fState;
+  C fC;
+  void q9(State state, C c, Object o) {
+    State lState = state; var vState = new State();
+    C lC = c; var vC = new C();
+    ((State) o).setId(Boolean.TRUE);
+    vC.id(Boolean.TRUE);
+    lC.id();
+    new State().getId();
+  }
+  void q10(State state, C c, Object o) {
+    State lState = state; var vState = new State();
+    C lC = c; var vC = new C();
+    ((C) o).setId(Boolean.TRUE);
+    fState.id(Boolean.TRUE);
+    this.fC.id();
+    state.getId();
+  }
+  void q11(State state, C c, Object o) {
+    State lState = state; var vState = new State();
+    C lC = c; var vC = new C();
+    lC.setId(Boolean.TRUE);
+    ((C) o).id(Boolean.TRUE);
+    ((C) o).id();
+    fC.getId();
+  }
+  void q12() {
+    setId(Boolean.TRUE);
+    id(Boolean.TRUE);
+    id();
+    getId();
+  }
+  class In extends C {
+  void q13() {
+    super.setId(Boolean.TRUE);
+    this.id(Boolean.TRUE);
+    id();
+    super.getId();
+  }
+  }
+  class Il  {
+  void q14() {
+    fState.setId(Boolean.TRUE);
+    id(Boolean.TRUE);
+    fState.id();
+    getId();
+  }
+  }
+}
+=== r/U.java
+package r;
+import lombok.*;
+import lombok.experimental.*;
+import p.C;
+import p.State;
+public class U extends Thread implements java.io.Serializable {
+  State fState;
+  C fC;
+  void q3(State state, C c, Object o) {
+    State lState = state; var vState = new State();
+    C lC = c; var vC = new C();
+    fC.setId(Boolean.TRUE);
+    fC.id(Boolean.TRUE);
+    new State().id();
+    vC.getId();
+  }
+  void q4(State state, C c, Object o) {
+    State lState = state; var vState = new State();
+    C lC = c; var vC = new C();
+    new C().setId(Boolean.TRUE);
+    lState.id(Boolean.TRUE);
+    new State().id();
+    new State().getId();
+  }
+  void q5(State state, C c, Object o) {
+    State lState = state; var vState = new State();
+    C lC = c; var vC = new C();
+    this.fC.setId(Boolean.TRUE);
+    vState.id(Boolean.TRUE);
+    new State().id();
+    new State().getId();
+  }
+  void q6() {
+    setId(Boolean.TRUE);
+    id(Boolean.TRUE);
+    id();
+    getId();
+  }
+  class In extends C {
+  void q7() {
+    this.setId(Boolean.TRUE);
+    super.id(Boolean.TRUE);
+    id();
+    getId();
+  }
+  }
+  class Il  {
+  void q8() {
+    fState.setId(Boolean.TRUE);
+    fState.id(Boolean.TRUE);
+    fC.id();
+    getId();
+  }
+  }
+}
+=== javac
+p/C.java:134 -
+p/W.java:78 -
+p/W.java:94 -
+p/W.java:110 -
+p/W.java:123 -
+p/W.java:144 -
+p/W.java:183 -
+p/W.java:196 -
+p/W.java:219 -
+p/W.java:230 -
+p/W.java:307 -
+p/W.java:339 -
+p/W.java:352 -
+p/W.java:373 -
+p/W.java:412 -
+p/W.java:425 -
+p/W.java:448 -
+p/W.java:459 -
+p/W.java:490 -
+p/W.java:524 -
+p/W.java:567 -
+p/W.java:580 -
+p/W.java:601 -
+p/W.java:640 -
+p/W.java:653 -
+p/W.java:676 -
+p/W.java:715 -
+p/W.java:745 -
+p/W.java:761 -
+p/W.java:885 -
+p/W.java:1032 -
+p/W.java:1086 -
+r/U.java:67 -
+r/U.java:79 -
+r/U.java:168 -
+r/U.java:197 -
+r/U.java:270 -
+r/U.java:293 -
+r/U.java:302 -
+r/U.java:330 -
+r/U.java:416 -
+r/U.java:489 -
+r/U.java:512 -
+r/U.java:525 -
+r/U.java:653 -
+r/U.java:726 -
+r/U.java:749 -
+r/U.java:763 -
+r/U.java:974 -
+r/U.java:1113 -
+r/U.java:1145 -
+r/U.java:1174 -
+##### g8a-c0032
+=== p/Entry.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+import q.D;
+ public class Entry<T> implements Cloneable {
+   long aB;
+   Boolean URL;
+  void q1() {
+    this.isTwo(1L);
+    this.is("s");
+    setIs("s");
+    is();
+    this.setURL(Boolean.TRUE);
+    this.isTwo(Boolean.TRUE);
+    getIsTwo();
+    this.aB(1L);
+    this.URL(Boolean.TRUE);
+    isTwo();
+    URL();
+    this.URL(new int[0]);
+    this.setAB("s");
+    this.setURL(new int[0]);
+  }
+  @Setter class InEntry extends D {
+long aB;
+  void q2() {
+    isTwo(1L);
+    is("s");
+    setIs("s");
+    is();
+    setURL(Boolean.TRUE);
+    isTwo(Boolean.TRUE);
+    getIsTwo();
+    aB(1L);
+    URL(Boolean.TRUE);
+    isTwo();
+    URL();
+    URL(new int[0]);
+    setAB("s");
+    setURL(new int[0]);
+  }
+ }
+   public long isTwo;
+}
+=== p/I.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public interface I {
+  default String getIs() { return "s"; }
+}
+=== q/C.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@Getter @NoArgsConstructor(force = true) public class C extends D {
+   Boolean URL;
+  void q4() {
+    isTwo(1L);
+    is("s");
+    this.setIs("s");
+    is();
+    setURL(Boolean.TRUE);
+    this.isTwo(Boolean.TRUE);
+    this.getIsTwo();
+    aB(1L);
+    URL(Boolean.TRUE);
+    isTwo();
+    URL();
+    URL(new int[0]);
+    setAB("s");
+    setURL(new int[0]);
+  }
+  @Getter @Setter public static class Entry0 { Boolean URL; }
+   class InC  {
+@Getter Boolean URL;
+  void q5() {
+    isTwo(1L);
+    is("s");
+    setIs("s");
+    is();
+    setURL(Boolean.TRUE);
+    isTwo(Boolean.TRUE);
+    getIsTwo();
+    aB(1L);
+    URL(Boolean.TRUE);
+    isTwo();
+    URL();
+    URL(new int[0]);
+    setAB("s");
+    setURL(new int[0]);
+  }
+ }
+  @Setter protected String aB;
+}
+=== q/D.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@Setter @With public class D extends java.util.Date {
+   transient String is;
+   private int[] URL;
+  void q3() {
+    isTwo(1L);
+    this.is("s");
+    setIs("s");
+    is();
+    this.setURL(Boolean.TRUE);
+    this.isTwo(Boolean.TRUE);
+    this.getIsTwo();
+    aB(1L);
+    this.URL(Boolean.TRUE);
+    this.isTwo();
+    this.URL();
+    URL(new int[0]);
+    setAB("s");
+    setURL(new int[0]);
+  }
+   public Boolean isTwo;
+}
+=== q/Node.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+import p.I;
+@Getter public class Node {
+   long aB;
+   class InNode implements I {
+
+  void q7() {
+    isTwo(1L);
+    is("s");
+    setIs("s");
+    is();
+    setURL(Boolean.TRUE);
+    isTwo(Boolean.TRUE);
+    getIsTwo();
+    aB(1L);
+    URL(Boolean.TRUE);
+    isTwo();
+    URL();
+    URL(new int[0]);
+    setAB("s");
+    setURL(new int[0]);
+  }
+ }
+   String is;
+  void q6() {
+    this.isTwo(1L);
+    this.is("s");
+    this.setIs("s");
+    is();
+    setURL(Boolean.TRUE);
+    this.isTwo(Boolean.TRUE);
+    this.getIsTwo();
+    aB(1L);
+    this.URL(Boolean.TRUE);
+    this.isTwo();
+    URL();
+    this.URL(new int[0]);
+    this.setAB("s");
+    setURL(new int[0]);
+  }
+}
+=== q/W.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+import p.Entry;
+import p.I;
+public class W extends Thread implements java.io.Serializable {
+  Entry<String> fEntry;
+  D fD;
+  C fC;
+  Node fNode;
+  void q14(Entry<String> entry, D d, C c, Node node, Object o) {
+    Entry<String> lEntry = entry; var vEntry = new Entry<String>();
+    D lD = d; var vD = new D();
+    C lC = c; var vC = new C();
+    Node lNode = node; var vNode = new Node();
+    new D().isTwo(1L);
+    vEntry.is("s");
+    d.setIs("s");
+    lC.is();
+    this.fC.setURL(Boolean.TRUE);
+    lNode.isTwo(Boolean.TRUE);
+    new C().getIsTwo();
+    fD.aB(1L);
+    vC.URL(Boolean.TRUE);
+    new Node().isTwo();
+    this.fEntry.URL();
+    new C().URL(new int[0]);
+    vD.setAB("s");
+    ((D) o).setURL(new int[0]);
+  }
+  void q15(Entry<String> entry, D d, C c, Node node, Object o) {
+    Entry<String> lEntry = entry; var vEntry = new Entry<String>();
+    D lD = d; var vD = new D();
+    C lC = c; var vC = new C();
+    Node lNode = node; var vNode = new Node();
+    lNode.isTwo(1L);
+    vNode.is("s");
+    d.setIs("s");
+    new Entry<String>().is();
+    this.fD.setURL(Boolean.TRUE);
+    vD.isTwo(Boolean.TRUE);
+    this.fC.getIsTwo();
+    lNode.aB(1L);
+    new Node().URL(Boolean.TRUE);
+    ((Node) o).isTwo();
+    this.fNode.URL();
+    new D().URL(new int[0]);
+    lC.setAB("s");
+    entry.setURL(new int[0]);
+  }
+  void q16(Entry<String> entry, D d, C c, Node node, Object o) {
+    Entry<String> lEntry = entry; var vEntry = new Entry<String>();
+    D lD = d; var vD = new D();
+    C lC = c; var vC = new C();
+    Node lNode = node; var vNode = new Node();
+    lD.isTwo(1L);
+    ((C) o).is("s");
+    lD.setIs("s");
+    vEntry.is();
+    new D().setURL(Boolean.TRUE);
+    lC.isTwo(Boolean.TRUE);
+    this.fNode.getIsTwo();
+    this.fNode.aB(1L);
+    lEntry.URL(Boolean.TRUE);
+    new Entry<String>().isTwo();
+    d.URL();
+    lNode.URL(new int[0]);
+    ((C) o).setAB("s");
+    entry.setURL(new int[0]);
+  }
+  void q17() {
+    isTwo(1L);
+    is("s");
+    setIs("s");
+    is();
+    setURL(Boolean.TRUE);
+    isTwo(Boolean.TRUE);
+    getIsTwo();
+    aB(1L);
+    URL(Boolean.TRUE);
+    isTwo();
+    URL();
+    URL(new int[0]);
+    setAB("s");
+    setURL(new int[0]);
+  }
+  class In extends Node {
+  void q18() {
+    this.isTwo(1L);
+    this.is("s");
+    super.setIs("s");
+    this.is();
+    setURL(Boolean.TRUE);
+    super.isTwo(Boolean.TRUE);
+    this.getIsTwo();
+    super.aB(1L);
+    super.URL(Boolean.TRUE);
+    isTwo();
+    this.URL();
+    this.URL(new int[0]);
+    setAB("s");
+    super.setURL(new int[0]);
+  }
+  }
+  class Il implements I {
+  void q19() {
+    fEntry.isTwo(1L);
+    fD.is("s");
+    fEntry.setIs("s");
+    is();
+    fD.setURL(Boolean.TRUE);
+    isTwo(Boolean.TRUE);
+    getIsTwo();
+    fC.aB(1L);
+    fEntry.URL(Boolean.TRUE);
+    fD.isTwo();
+    fD.URL();
+    fD.URL(new int[0]);
+    fD.setAB("s");
+    fNode.setURL(new int[0]);
+  }
+  }
+}
+=== r/U.java
+package r;
+import lombok.*;
+import lombok.experimental.*;
+import p.Entry;
+import q.C;
+import q.D;
+import q.Node;
+public class U extends java.util.HashMap<String,String> implements java.io.Serializable {
+  Entry<String> fEntry;
+  D fD;
+  C fC;
+  Node fNode;
+  void q8(Entry<String> entry, D d, C c, Node node, Object o) {
+    Entry<String> lEntry = entry; var vEntry = new Entry<String>();
+    D lD = d; var vD = new D();
+    C lC = c; var vC = new C();
+    Node lNode = node; var vNode = new Node();
+    new C().isTwo(1L);
+    ((Node) o).is("s");
+    d.setIs("s");
+    this.fNode.is();
+    fD.setURL(Boolean.TRUE);
+    this.fEntry.isTwo(Boolean.TRUE);
+    c.getIsTwo();
+    lEntry.aB(1L);
+    this.fC.URL(Boolean.TRUE);
+    d.isTwo();
+    fEntry.URL();
+    new D().URL(new int[0]);
+    node.setAB("s");
+    vC.setURL(new int[0]);
+  }
+  void q9(Entry<String> entry, D d, C c, Node node, Object o) {
+    Entry<String> lEntry = entry; var vEntry = new Entry<String>();
+    D lD = d; var vD = new D();
+    C lC = c; var vC = new C();
+    Node lNode = node; var vNode = new Node();
+    new D().isTwo(1L);
+    lNode.is("s");
+    lD.setIs("s");
+    node.is();
+    lNode.setURL(Boolean.TRUE);
+    new C().isTwo(Boolean.TRUE);
+    this.fEntry.getIsTwo();
+    new Node().aB(1L);
+    vNode.URL(Boolean.TRUE);
+    this.fD.isTwo();
+    new D().URL();
+    vD.URL(new int[0]);
+    lD.setAB("s");
+    vEntry.setURL(new int[0]);
+  }
+  void q10(Entry<String> entry, D d, C c, Node node, Object o) {
+    Entry<String> lEntry = entry; var vEntry = new Entry<String>();
+    D lD = d; var vD = new D();
+    C lC = c; var vC = new C();
+    Node lNode = node; var vNode = new Node();
+    ((Node) o).isTwo(1L);
+    c.is("s");
+    fNode.setIs("s");
+    lC.is();
+    fD.setURL(Boolean.TRUE);
+    new Node().isTwo(Boolean.TRUE);
+    fD.getIsTwo();
+    d.aB(1L);
+    d.URL(Boolean.TRUE);
+    new C().isTwo();
+    vD.URL();
+    ((C) o).URL(new int[0]);
+    new C().setAB("s");
+    lC.setURL(new int[0]);
+  }
+  void q11() {
+    isTwo(1L);
+    is("s");
+    setIs("s");
+    is();
+    setURL(Boolean.TRUE);
+    isTwo(Boolean.TRUE);
+    getIsTwo();
+    aB(1L);
+    URL(Boolean.TRUE);
+    isTwo();
+    URL();
+    URL(new int[0]);
+    setAB("s");
+    setURL(new int[0]);
+  }
+  class In extends Node {
+  void q12() {
+    this.isTwo(1L);
+    this.is("s");
+    setIs("s");
+    super.is();
+    super.setURL(Boolean.TRUE);
+    isTwo(Boolean.TRUE);
+    super.getIsTwo();
+    this.aB(1L);
+    this.URL(Boolean.TRUE);
+    this.isTwo();
+    this.URL();
+    this.URL(new int[0]);
+    super.setAB("s");
+    setURL(new int[0]);
+  }
+  }
+  class Il  {
+  void q13() {
+    fC.isTwo(1L);
+    fEntry.is("s");
+    fD.setIs("s");
+    fNode.is();
+    fEntry.setURL(Boolean.TRUE);
+    fEntry.isTwo(Boolean.TRUE);
+    fNode.getIsTwo();
+    fEntry.aB(1L);
+    fC.URL(Boolean.TRUE);
+    fC.isTwo();
+    fEntry.URL();
+    URL(new int[0]);
+    fD.setAB("s");
+    fEntry.setURL(new int[0]);
+  }
+  }
+}
+=== javac
+p/Entry.java:67 -
+p/Entry.java:480 -
+p/Entry.java:539 q/D.java:132
+p/Entry.java:728 q/D.java:153
+q/C.java:122 -
+q/C.java:193 q/D.java:132
+q/C.java:376 q/C.java:804
+q/C.java:392 q/D.java:153
+q/C.java:561 q/D.java:132
+q/C.java:734 q/C.java:804
+q/C.java:750 q/D.java:153
+q/D.java:209 q/D.java:132
+q/D.java:428 q/D.java:153
+q/Node.java:67 -
+q/Node.java:137 -
+q/W.java:67 -
+q/W.java:83 -
+q/W.java:152 -
+q/W.java:176 -
+q/W.java:184 -
+q/W.java:192 -
+q/W.java:215 -
+q/W.java:236 -
+q/W.java:241 -
+q/W.java:246 -
+q/W.java:273 -
+q/W.java:320 -
+q/W.java:341 -
+q/W.java:364 -
+q/W.java:373 -
+q/W.java:396 -
+q/W.java:405 -
+q/W.java:440 -
+q/W.java:456 -
+q/W.java:497 q/D.java:132
+q/W.java:531 -
+q/W.java:595 -
+q/W.java:615 -
+q/W.java:660 -
+q/W.java:685 -
+q/W.java:707 -
+q/W.java:753 -
+q/W.java:759 q/D.java:153
+q/W.java:794 -
+q/W.java:815 -
+q/W.java:820 -
+q/W.java:825 -
+q/W.java:852 -
+q/W.java:899 -
+q/W.java:920 -
+q/W.java:943 -
+q/W.java:952 -
+q/W.java:975 -
+q/W.java:984 -
+q/W.java:1019 -
+q/W.java:1073 q/D.java:132
+q/W.java:1093 -
+q/W.java:1124 -
+q/W.java:1186 -
+q/W.java:1227 -
+q/W.java:1259 -
+q/W.java:1286 -
+q/W.java:1307 -
+q/W.java:1335 q/C.java:804
+q/W.java:1392 -
+q/W.java:1413 -
+q/W.java:1418 -
+q/W.java:1423 -
+q/W.java:1450 -
+q/W.java:1497 -
+q/W.java:1518 -
+q/W.java:1541 -
+q/W.java:1550 -
+q/W.java:1573 -
+q/W.java:1582 -
+q/W.java:1617 -
+q/W.java:1649 -
+q/W.java:1671 q/D.java:132
+q/W.java:1708 -
+q/W.java:1771 -
+q/W.java:1798 -
+q/W.java:1850 -
+q/W.java:1921 -
+q/W.java:1927 q/C.java:804
+q/W.java:2252 -
+q/W.java:2605 -
+q/W.java:2628 -
+q/W.java:2650 -
+q/W.java:2666 -
+q/W.java:2699 -
+q/W.java:2769 -
+q/W.java:2784 -
+q/W.java:2814 -
+q/W.java:2830 -
+q/W.java:2844 -
+q/W.java:2868 -
+q/W.java:2887 -
+r/U.java:67 -
+r/U.java:83 -
+r/U.java:95 -
+r/U.java:107 -
+r/U.java:229 -
+r/U.java:237 -
+r/U.java:245 -
+r/U.java:288 -
+r/U.java:293 -
+r/U.java:298 -
+r/U.java:393 -
+r/U.java:416 -
+r/U.java:425 -
+r/U.java:448 -
+r/U.java:457 -
+r/U.java:492 -
+r/U.java:508 -
+r/U.java:529 -
+r/U.java:553 q/D.java:132
+r/U.java:574 -
+r/U.java:590 -
+r/U.java:624 -
+r/U.java:698 -
+r/U.java:739 -
+r/U.java:761 -
+r/U.java:810 q/D.java:153
+r/U.java:865 -
+r/U.java:870 -
+r/U.java:875 -
+r/U.java:970 -
+r/U.java:993 -
+r/U.java:1002 -
+r/U.java:1025 -
+r/U.java:1034 -
+r/U.java:1069 -
+r/U.java:1085 -
+r/U.java:1126 q/D.java:132
+r/U.java:1193 -
+r/U.java:1227 -
+r/U.java:1254 -
+r/U.java:1307 -
+r/U.java:1327 -
+r/U.java:1448 -
+r/U.java:1453 -
+r/U.java:1458 -
+r/U.java:1553 -
+r/U.java:1576 -
+r/U.java:1585 -
+r/U.java:1608 -
+r/U.java:1617 -
+r/U.java:1652 -
+r/U.java:1666 -
+r/U.java:1705 -
+r/U.java:1740 -
+r/U.java:1773 -
+r/U.java:1805 -
+r/U.java:1867 -
+r/U.java:1900 -
+r/U.java:1931 -
+r/U.java:1935 q/C.java:804
+r/U.java:1954 q/D.java:153
+r/U.java:2257 -
+r/U.java:2620 -
+r/U.java:2638 -
+r/U.java:2658 -
+r/U.java:2661 q/D.java:132
+r/U.java:2677 -
+r/U.java:2693 -
+r/U.java:2726 -
+r/U.java:2758 -
+r/U.java:2780 -
+r/U.java:2799 -
+r/U.java:2825 -
+r/U.java:2841 -
+r/U.java:2880 -
+r/U.java:2899 -
+##### g8a-c0040
+=== p/A.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Accessors(fluent = true) public class A extends D implements I {
+  @Value class InA  {
+@Getter int aB;
+  void q5() {
+    id();
+    getIs();
+    aB(1);
+    id("s");
+    is();
+    setId("s");
+    setSize(1);
+    aB();
+    getAB();
+    is(1);
+    getSize();
+    getId();
+    setAB(1);
+    size(1);
+  }
+ }
+  @Getter(lombok.AccessLevel.MODULE) String id;
+   static int aB;
+   transient int is;
+  void q4() {
+    id();
+    getIs();
+    aB(1);
+    this.id("s");
+    this.is();
+    setId("s");
+    setSize(1);
+    this.aB();
+    getAB();
+    is(1);
+    this.getSize();
+    getId();
+    setAB(1);
+    size(1);
+  }
+}
+=== p/C.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Data @Accessors(chain = true) @EqualsAndHashCode(callSuper = false) public class C extends java.util.ArrayList<String> {
+   int is;
+   private int size;
+  @Setter @Accessors(fluent = true) int aB;
+  void q1() {
+    id();
+    this.getIs();
+    this.aB(1);
+    this.id("s");
+    this.is();
+    setId("s");
+    setSize(1);
+    aB();
+    getAB();
+    this.is(1);
+    getSize();
+    getId();
+    setAB(1);
+    size(1);
+  }
+   class InC  {
+
+  void q2() {
+    id();
+    getIs();
+    aB(1);
+    id("s");
+    is();
+    setId("s");
+    setSize(1);
+    aB();
+    getAB();
+    is(1);
+    getSize();
+    getId();
+    setAB(1);
+    size(1);
+  }
+ }
+}
+=== p/D.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+ public class D extends C {
+   transient int aB;
+  @Setter(AccessLevel.NONE) final String id = "s";
+  void q3() {
+    id();
+    this.getIs();
+    aB(1);
+    this.id("s");
+    this.is();
+    setId("s");
+    setSize(1);
+    aB();
+    getAB();
+    is(1);
+    this.getSize();
+    getId();
+    setAB(1);
+    size(1);
+  }
+}
+=== p/I.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public interface I {
+  default int getAB() { return 1; }
+  default int getIs() { return 1; }
+}
+=== p/U.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public class U  implements I {
+  C fC;
+  D fD;
+  A fA;
+  void q6(C c, D d, A a, Object o) {
+    C lC = c; var vC = new C();
+    D lD = d; var vD = new D();
+    A lA = a; var vA = new A();
+    this.fA.id();
+    fC.getIs();
+    a.aB(1);
+    vD.id("s");
+    a.is();
+    d.setId("s");
+    ((C) o).setSize(1);
+    this.fD.aB();
+    new A().getAB();
+    vD.is(1);
+    new C().getSize();
+    lA.getId();
+    fA.setAB(1);
+    this.fC.size(1);
+  }
+  void q7(C c, D d, A a, Object o) {
+    C lC = c; var vC = new C();
+    D lD = d; var vD = new D();
+    A lA = a; var vA = new A();
+    this.fD.id();
+    vA.getIs();
+    lD.aB(1);
+    new A().id("s");
+    a.is();
+    new C().setId("s");
+    new A().setSize(1);
+    fD.aB();
+    c.getAB();
+    ((C) o).is(1);
+    a.getSize();
+    vA.getId();
+    new C().setAB(1);
+    fC.size(1);
+  }
+  void q8(C c, D d, A a, Object o) {
+    C lC = c; var vC = new C();
+    D lD = d; var vD = new D();
+    A lA = a; var vA = new A();
+    fC.id();
+    new C().getIs();
+    ((C) o).aB(1);
+    fD.id("s");
+    fA.is();
+    ((C) o).setId("s");
+    ((D) o).setSize(1);
+    vC.aB();
+    lD.getAB();
+    fC.is(1);
+    this.fD.getSize();
+    this.fA.getId();
+    d.setAB(1);
+    fD.size(1);
+  }
+  void q9() {
+    id();
+    getIs();
+    aB(1);
+    id("s");
+    is();
+    setId("s");
+    setSize(1);
+    aB();
+    getAB();
+    is(1);
+    getSize();
+    getId();
+    setAB(1);
+    size(1);
+  }
+  class In extends A {
+  void q10() {
+    super.id();
+    this.getIs();
+    this.aB(1);
+    id("s");
+    is();
+    setId("s");
+    setSize(1);
+    super.aB();
+    this.getAB();
+    super.is(1);
+    getSize();
+    this.getId();
+    setAB(1);
+    this.size(1);
+  }
+  }
+  class Il extends D {
+  void q11() {
+    fA.id();
+    getIs();
+    fA.aB(1);
+    id("s");
+    fD.is();
+    fD.setId("s");
+    fA.setSize(1);
+    aB();
+    fC.getAB();
+    fC.is(1);
+    fA.getSize();
+    fC.getId();
+    fD.setAB(1);
+    fA.size(1);
+  }
+  }
+}
+=== p/W.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public class W extends java.util.ArrayList<String> {
+  C fC;
+  D fD;
+  A fA;
+  void q12(C c, D d, A a, Object o) {
+    C lC = c; var vC = new C();
+    D lD = d; var vD = new D();
+    A lA = a; var vA = new A();
+    ((D) o).id();
+    c.getIs();
+    c.aB(1);
+    a.id("s");
+    ((A) o).is();
+    ((A) o).setId("s");
+    fD.setSize(1);
+    lA.aB();
+    new C().getAB();
+    lC.is(1);
+    a.getSize();
+    a.getId();
+    this.fC.setAB(1);
+    fC.size(1);
+  }
+  void q13(C c, D d, A a, Object o) {
+    C lC = c; var vC = new C();
+    D lD = d; var vD = new D();
+    A lA = a; var vA = new A();
+    new C().id();
+    ((A) o).getIs();
+    vC.aB(1);
+    new C().id("s");
+    this.fC.is();
+    this.fD.setId("s");
+    lC.setSize(1);
+    fD.aB();
+    c.getAB();
+    ((A) o).is(1);
+    this.fD.getSize();
+    d.getId();
+    vD.setAB(1);
+    new A().size(1);
+  }
+  void q14(C c, D d, A a, Object o) {
+    C lC = c; var vC = new C();
+    D lD = d; var vD = new D();
+    A lA = a; var vA = new A();
+    vD.id();
+    new A().getIs();
+    fA.aB(1);
+    lA.id("s");
+    vC.is();
+    fA.setId("s");
+    lA.setSize(1);
+    vC.aB();
+    new C().getAB();
+    d.is(1);
+    new D().getSize();
+    lA.getId();
+    ((C) o).setAB(1);
+    lC.size(1);
+  }
+  void q15() {
+    id();
+    getIs();
+    aB(1);
+    id("s");
+    is();
+    setId("s");
+    setSize(1);
+    aB();
+    getAB();
+    is(1);
+    getSize();
+    getId();
+    setAB(1);
+    size(1);
+  }
+  class In extends A {
+  void q16() {
+    id();
+    getIs();
+    super.aB(1);
+    this.id("s");
+    super.is();
+    setId("s");
+    this.setSize(1);
+    this.aB();
+    getAB();
+    is(1);
+    super.getSize();
+    this.getId();
+    this.setAB(1);
+    this.size(1);
+  }
+  }
+  class Il implements I {
+  void q17() {
+    fD.id();
+    fD.getIs();
+    fC.aB(1);
+    fD.id("s");
+    fC.is();
+    fC.setId("s");
+    fA.setSize(1);
+    fC.aB();
+    fC.getAB();
+    fC.is(1);
+    fD.getSize();
+    getId();
+    setAB(1);
+    size(1);
+  }
+  }
+}
+=== javac
+p/A.java:107 -
+p/A.java:120 -
+p/A.java:180 p/A.java:405
+p/A.java:190 p/C.java:187
+p/A.java:253 p/C.java:206
+p/A.java:269 p/A.java:158
+p/A.java:279 -
+p/A.java:303 p/C.java:206
+p/A.java:466 p/A.java:405
+p/A.java:476 p/C.java:187
+p/A.java:489 p/C.java:252
+p/A.java:549 p/C.java:206
+p/A.java:580 -
+p/A.java:609 p/C.java:206
+p/C.java:289 p/C.java:187
+p/C.java:307 p/C.java:252
+p/C.java:367 p/C.java:206
+p/C.java:422 p/C.java:206
+p/C.java:522 p/C.java:187
+p/C.java:535 p/C.java:252
+p/C.java:585 p/C.java:206
+p/C.java:635 p/C.java:206
+p/D.java:82 -
+p/D.java:191 p/C.java:187
+p/D.java:204 p/C.java:252
+p/D.java:264 p/C.java:206
+p/D.java:319 p/C.java:206
+p/U.java:85 -
+p/U.java:91 -
+p/U.java:99 -
+p/U.java:107 -
+p/U.java:123 -
+p/U.java:128 -
+p/U.java:133 -
+p/U.java:154 -
+p/U.java:177 -
+p/U.java:186 -
+p/U.java:209 -
+p/U.java:218 -
+p/U.java:241 -
+p/U.java:255 -
+p/U.java:258 p/A.java:405
+p/U.java:268 -
+p/U.java:271 p/C.java:187
+p/U.java:286 p/C.java:252
+p/U.java:345 -
+p/U.java:351 p/C.java:206
+p/U.java:372 -
+p/U.java:389 -
+p/U.java:393 -
+p/U.java:424 -
+p/U.java:428 p/C.java:206
+p/U.java:459 -
+p/U.java:481 -
+p/U.java:507 -
+p/U.java:512 -
+p/U.java:517 -
+p/U.java:538 -
+p/U.java:561 -
+p/U.java:570 -
+p/U.java:593 -
+p/U.java:602 -
+p/U.java:625 -
+p/U.java:639 -
+p/U.java:655 p/C.java:187
+p/U.java:671 p/C.java:252
+p/U.java:686 -
+p/U.java:719 -
+p/U.java:743 -
+p/U.java:747 p/C.java:206
+p/U.java:763 -
+p/U.java:793 -
+p/U.java:812 p/C.java:206
+p/U.java:847 -
+p/U.java:865 -
+p/U.java:891 -
+p/U.java:896 -
+p/U.java:901 -
+p/U.java:922 -
+p/U.java:945 -
+p/U.java:954 -
+p/U.java:977 -
+p/U.java:986 -
+p/U.java:1009 -
+p/U.java:1018 -
+p/U.java:1035 -
+p/U.java:1039 p/C.java:187
+p/U.java:1054 -
+p/U.java:1060 p/C.java:252
+p/U.java:1071 -
+p/U.java:1087 -
+p/U.java:1102 -
+p/U.java:1126 -
+p/U.java:1132 p/C.java:206
+p/U.java:1177 -
+p/U.java:1196 -
+p/U.java:1199 p/C.java:206
+p/U.java:1219 -
+p/U.java:1251 -
+p/U.java:1295 -
+p/U.java:1384 -
+p/U.java:1482 -
+p/U.java:1511 p/A.java:405
+p/U.java:1526 p/C.java:187
+p/U.java:1544 p/C.java:252
+p/U.java:1594 p/C.java:206
+p/U.java:1631 -
+p/U.java:1661 p/C.java:206
+p/U.java:1749 -
+p/U.java:1772 -
+p/U.java:1775 p/A.java:405
+p/U.java:1785 p/C.java:187
+p/U.java:1798 -
+p/U.java:1801 p/C.java:252
+p/U.java:1825 -
+p/U.java:1838 -
+p/U.java:1857 -
+p/U.java:1860 p/C.java:206
+p/U.java:1886 -
+p/U.java:1902 -
+p/U.java:1916 -
+p/U.java:1919 p/C.java:206
+p/U.java:1934 -
+p/U.java:1950 -
+p/U.java:1967 -
+p/W.java:113 -
+p/W.java:121 -
+p/W.java:129 -
+p/W.java:146 -
+p/W.java:151 -
+p/W.java:156 -
+p/W.java:177 -
+p/W.java:200 -
+p/W.java:209 -
+p/W.java:232 -
+p/W.java:241 -
+p/W.java:264 -
+p/W.java:275 -
+p/W.java:293 p/C.java:187
+p/W.java:308 p/C.java:252
+p/W.java:336 -
+p/W.java:354 -
+p/W.java:376 -
+p/W.java:379 p/C.java:206
+p/W.java:412 -
+p/W.java:445 p/C.java:206
+p/W.java:480 -
+p/W.java:497 -
+p/W.java:524 -
+p/W.java:529 -
+p/W.java:534 -
+p/W.java:555 -
+p/W.java:578 -
+p/W.java:587 -
+p/W.java:610 -
+p/W.java:619 -
+p/W.java:642 -
+p/W.java:655 -
+p/W.java:671 -
+p/W.java:677 p/C.java:187
+p/W.java:693 p/C.java:252
+p/W.java:708 -
+p/W.java:730 -
+p/W.java:748 -
+p/W.java:770 p/C.java:206
+p/W.java:786 -
+p/W.java:816 -
+p/W.java:838 -
+p/W.java:841 p/C.java:206
+p/W.java:892 -
+p/W.java:920 -
+p/W.java:925 -
+p/W.java:930 -
+p/W.java:951 -
+p/W.java:974 -
+p/W.java:983 -
+p/W.java:1006 -
+p/W.java:1015 -
+p/W.java:1038 -
+p/W.java:1064 -
+p/W.java:1068 p/C.java:187
+p/W.java:1081 -
+p/W.java:1084 p/C.java:252
+p/W.java:1124 -
+p/W.java:1146 p/C.java:206
+p/W.java:1179 -
+p/W.java:1213 -
+p/W.java:1217 p/C.java:206
+p/W.java:1250 -
+p/W.java:1502 -
+p/W.java:1525 p/A.java:405
+p/W.java:1535 p/C.java:187
+p/W.java:1554 p/C.java:252
+p/W.java:1620 p/C.java:206
+p/W.java:1651 -
+p/W.java:1681 p/C.java:206
+p/W.java:1777 -
+p/W.java:1800 -
+p/W.java:1813 -
+p/W.java:1816 p/C.java:187
+p/W.java:1829 -
+p/W.java:1832 p/C.java:252
+p/W.java:1843 -
+p/W.java:1859 -
+p/W.java:1872 -
+p/W.java:1891 -
+p/W.java:1894 p/C.java:206
+p/W.java:1910 -
+p/W.java:1923 -
+p/W.java:1939 -
+p/W.java:1953 -
+p/W.java:1956 p/C.java:206
+##### g8a-c0048
+=== p/A.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+import q.Type;
+ public class A extends Type<String> {
+   int isOn;
+   class InA extends A {
+String two;
+  void q6() {
+    URL("s");
+    setIsOn(1);
+    URL();
+    setPriority(new int[0]);
+    isOn(1);
+    setURL("s");
+    getPriority();
+    getIsOn();
+    isOn();
+    priority(new int[0]);
+    priority();
+    getURL();
+  }
+ }
+  @Getter @Setter public static class Entry { String URL; }
+  void q5() {
+    URL("s");
+    setIsOn(1);
+    URL();
+    this.setPriority(new int[0]);
+    isOn(1);
+    this.setURL("s");
+    this.getPriority();
+    getIsOn();
+    isOn();
+    this.priority(new int[0]);
+    priority();
+    getURL();
+  }
+}
+=== p/B.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Getter @Value @ToString @NoArgsConstructor(force = true) @EqualsAndHashCode(callSuper = false) public class B<T> extends D implements Cloneable {
+   int[] priority;
+   String URL;
+  void q2() {
+    URL("s");
+    setIsOn(1);
+    this.URL();
+    setPriority(new int[0]);
+    isOn(1);
+    this.setURL("s");
+    this.getPriority();
+    this.getIsOn();
+    this.isOn();
+    priority(new int[0]);
+    this.priority();
+    this.getURL();
+  }
+}
+=== p/D.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Setter public class D {
+  int isOn() { return 1; }
+  @Getter(AccessLevel.PROTECTED) @Setter(AccessLevel.PACKAGE) int isOn;
+  void q1() {
+    URL("s");
+    this.setIsOn(1);
+    this.URL();
+    this.setPriority(new int[0]);
+    this.isOn(1);
+    setURL("s");
+    getPriority();
+    getIsOn();
+    this.isOn();
+    priority(new int[0]);
+    priority();
+    this.getURL();
+  }
+}
+=== p/I.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public interface I {
+
+}
+=== q/Type.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+import p.B;
+import p.I;
+@Getter public class Type<T> extends B<String> implements Cloneable {
+  void q3() {
+    URL("s");
+    setIsOn(1);
+    this.URL();
+    this.setPriority(new int[0]);
+    isOn(1);
+    this.setURL("s");
+    getPriority();
+    this.getIsOn();
+    isOn();
+    priority(new int[0]);
+    priority();
+    this.getURL();
+  }
+  @Value class InType implements I {
+@Getter String URL;
+  void q4() {
+    URL("s");
+    setIsOn(1);
+    URL();
+    setPriority(new int[0]);
+    isOn(1);
+    setURL("s");
+    getPriority();
+    getIsOn();
+    isOn();
+    priority(new int[0]);
+    priority();
+    getURL();
+  }
+ }
+  @Setter(value = AccessLevel.PUBLIC) public int[] priority;
+  @Getter @Setter public static class B0 { String URL; }
+   final String URL = "s";
+}
+=== q/U.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+import p.A;
+import p.B;
+import p.D;
+import p.I;
+public class U extends Type<String> implements I {
+  D fD;
+  B<String> fB;
+  Type<String> fType;
+  A fA;
+  void q7(D d, B<String> b, Type<String> type, A a, Object o) {
+    D lD = d; var vD = new D();
+    B<String> lB = b; var vB = new B<String>();
+    Type<String> lType = type; var vType = new Type<String>();
+    A lA = a; var vA = new A();
+    vB.URL("s");
+    ((Type<String>) o).setIsOn(1);
+    new A().URL();
+    ((Type<String>) o).setPriority(new int[0]);
+    new A().isOn(1);
+    this.fD.setURL("s");
+    lA.getPriority();
+    vB.getIsOn();
+    fD.isOn();
+    lD.priority(new int[0]);
+    vB.priority();
+    lType.getURL();
+  }
+  void q8(D d, B<String> b, Type<String> type, A a, Object o) {
+    D lD = d; var vD = new D();
+    B<String> lB = b; var vB = new B<String>();
+    Type<String> lType = type; var vType = new Type<String>();
+    A lA = a; var vA = new A();
+    lType.URL("s");
+    ((A) o).setIsOn(1);
+    b.URL();
+    d.setPriority(new int[0]);
+    b.isOn(1);
+    lB.setURL("s");
+    new Type<String>().getPriority();
+    new A().getIsOn();
+    new B<String>().isOn();
+    this.fA.priority(new int[0]);
+    ((D) o).priority();
+    lA.getURL();
+  }
+  void q9(D d, B<String> b, Type<String> type, A a, Object o) {
+    D lD = d; var vD = new D();
+    B<String> lB = b; var vB = new B<String>();
+    Type<String> lType = type; var vType = new Type<String>();
+    A lA = a; var vA = new A();
+    lD.URL("s");
+    fD.setIsOn(1);
+    lType.URL();
+    ((Type<String>) o).setPriority(new int[0]);
+    fA.isOn(1);
+    ((A) o).setURL("s");
+    lType.getPriority();
+    b.getIsOn();
+    vD.isOn();
+    this.fB.priority(new int[0]);
+    b.priority();
+    type.getURL();
+  }
+  void q10() {
+    URL("s");
+    setIsOn(1);
+    URL();
+    setPriority(new int[0]);
+    isOn(1);
+    setURL("s");
+    getPriority();
+    getIsOn();
+    isOn();
+    priority(new int[0]);
+    priority();
+    getURL();
+  }
+  class In extends A {
+  void q11() {
+    URL("s");
+    this.setIsOn(1);
+    URL();
+    super.setPriority(new int[0]);
+    isOn(1);
+    this.setURL("s");
+    getPriority();
+    this.getIsOn();
+    super.isOn();
+    super.priority(new int[0]);
+    this.priority();
+    super.getURL();
+  }
+  }
+  class Il extends B<String> {
+  void q12() {
+    URL("s");
+    fType.setIsOn(1);
+    fType.URL();
+    fB.setPriority(new int[0]);
+    fA.isOn(1);
+    fD.setURL("s");
+    fA.getPriority();
+    fD.getIsOn();
+    fB.isOn();
+    priority(new int[0]);
+    fB.priority();
+    getURL();
+  }
+  }
+}
+=== q/W.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+import p.A;
+import p.B;
+import p.D;
+public class W  {
+  D fD;
+  B<String> fB;
+  Type<String> fType;
+  A fA;
+  void q13(D d, B<String> b, Type<String> type, A a, Object o) {
+    D lD = d; var vD = new D();
+    B<String> lB = b; var vB = new B<String>();
+    Type<String> lType = type; var vType = new Type<String>();
+    A lA = a; var vA = new A();
+    new Type<String>().URL("s");
+    lType.setIsOn(1);
+    vA.URL();
+    vB.setPriority(new int[0]);
+    ((A) o).isOn(1);
+    vA.setURL("s");
+    new B<String>().getPriority();
+    vB.getIsOn();
+    lA.isOn();
+    vType.priority(new int[0]);
+    new Type<String>().priority();
+    new D().getURL();
+  }
+  void q14(D d, B<String> b, Type<String> type, A a, Object o) {
+    D lD = d; var vD = new D();
+    B<String> lB = b; var vB = new B<String>();
+    Type<String> lType = type; var vType = new Type<String>();
+    A lA = a; var vA = new A();
+    new B<String>().URL("s");
+    this.fD.setIsOn(1);
+    vType.URL();
+    fB.setPriority(new int[0]);
+    new B<String>().isOn(1);
+    new B<String>().setURL("s");
+    b.getPriority();
+    ((D) o).getIsOn();
+    this.fType.isOn();
+    this.fB.priority(new int[0]);
+    lB.priority();
+    d.getURL();
+  }
+  void q15(D d, B<String> b, Type<String> type, A a, Object o) {
+    D lD = d; var vD = new D();
+    B<String> lB = b; var vB = new B<String>();
+    Type<String> lType = type; var vType = new Type<String>();
+    A lA = a; var vA = new A();
+    a.URL("s");
+    d.setIsOn(1);
+    lB.URL();
+    d.setPriority(new int[0]);
+    ((D) o).isOn(1);
+    new Type<String>().setURL("s");
+    vA.getPriority();
+    vType.getIsOn();
+    this.fD.isOn();
+    ((Type<String>) o).priority(new int[0]);
+    ((Type<String>) o).priority();
+    lType.getURL();
+  }
+  void q16() {
+    URL("s");
+    setIsOn(1);
+    URL();
+    setPriority(new int[0]);
+    isOn(1);
+    setURL("s");
+    getPriority();
+    getIsOn();
+    isOn();
+    priority(new int[0]);
+    priority();
+    getURL();
+  }
+  class In extends A {
+  void q17() {
+    this.URL("s");
+    super.setIsOn(1);
+    URL();
+    super.setPriority(new int[0]);
+    this.isOn(1);
+    super.setURL("s");
+    super.getPriority();
+    super.getIsOn();
+    super.isOn();
+    super.priority(new int[0]);
+    priority();
+    super.getURL();
+  }
+  }
+  class Il  {
+  void q18() {
+    fB.URL("s");
+    fType.setIsOn(1);
+    fD.URL();
+    fType.setPriority(new int[0]);
+    fType.isOn(1);
+    fB.setURL("s");
+    fType.getPriority();
+    fType.getIsOn();
+    fA.isOn();
+    fType.priority(new int[0]);
+    fA.priority();
+    fD.getURL();
+  }
+  }
+}
+=== javac
+p/A.java:67 -
+p/A.java:97 -
+p/A.java:146 -
+p/A.java:221 q/Type.java:728
+p/A.java:280 q/Type.java:728
+p/A.java:299 p/D.java:176
+p/A.java:368 q/Type.java:811
+p/A.java:509 q/Type.java:728
+p/A.java:578 q/Type.java:728
+p/A.java:597 p/D.java:176
+p/A.java:671 q/Type.java:811
+p/B.java:180 -
+p/B.java:271 p/D.java:176
+p/B.java:372 p/B.java:214
+p/B.java:396 p/D.java:176
+p/B.java:416 -
+p/B.java:480 p/B.java:234
+p/D.java:219 p/D.java:176
+p/D.java:339 p/D.java:176
+p/D.java:359 -
+q/Type.java:67 -
+q/Type.java:79 -
+q/Type.java:119 -
+q/Type.java:221 q/Type.java:728
+q/Type.java:285 q/Type.java:728
+q/Type.java:309 p/D.java:176
+q/Type.java:383 q/Type.java:811
+q/Type.java:430 -
+q/Type.java:513 q/Type.java:728
+q/Type.java:572 q/Type.java:728
+q/Type.java:591 p/D.java:176
+q/Type.java:660 q/Type.java:449
+q/U.java:67 -
+q/U.java:79 -
+q/U.java:91 -
+q/U.java:103 -
+q/U.java:129 -
+q/U.java:153 -
+q/U.java:159 -
+q/U.java:167 -
+q/U.java:183 -
+q/U.java:205 -
+q/U.java:221 -
+q/U.java:226 -
+q/U.java:239 -
+q/U.java:258 -
+q/U.java:279 -
+q/U.java:302 -
+q/U.java:311 -
+q/U.java:359 -
+q/U.java:402 -
+q/U.java:422 -
+q/U.java:445 -
+q/U.java:473 -
+q/U.java:510 -
+q/U.java:527 -
+q/U.java:544 q/Type.java:728
+q/U.java:577 -
+q/U.java:599 -
+q/U.java:622 q/Type.java:728
+q/U.java:644 p/D.java:176
+q/U.java:659 -
+q/U.java:662 -
+q/U.java:728 q/Type.java:811
+q/U.java:752 -
+q/U.java:757 -
+q/U.java:770 -
+q/U.java:789 -
+q/U.java:810 -
+q/U.java:833 -
+q/U.java:842 -
+q/U.java:890 -
+q/U.java:933 -
+q/U.java:953 -
+q/U.java:976 -
+q/U.java:1007 -
+q/U.java:1112 -
+q/U.java:1127 q/Type.java:728
+q/U.java:1150 -
+q/U.java:1154 p/D.java:176
+q/U.java:1185 -
+q/U.java:1202 -
+q/U.java:1233 -
+q/U.java:1258 q/Type.java:811
+q/U.java:1282 -
+q/U.java:1287 -
+q/U.java:1300 -
+q/U.java:1319 -
+q/U.java:1340 -
+q/U.java:1363 -
+q/U.java:1372 -
+q/U.java:1420 -
+q/U.java:1463 -
+q/U.java:1483 -
+q/U.java:1506 -
+q/U.java:1532 -
+q/U.java:1535 p/D.java:176
+q/U.java:1570 -
+q/U.java:1587 q/Type.java:728
+q/U.java:1616 -
+q/U.java:1634 -
+q/U.java:1663 q/Type.java:728
+q/U.java:1684 p/D.java:176
+q/U.java:1702 -
+q/U.java:1719 -
+q/U.java:1771 q/Type.java:811
+q/U.java:1845 q/Type.java:728
+q/U.java:1904 q/Type.java:728
+q/U.java:1923 p/D.java:176
+q/U.java:1992 q/Type.java:811
+q/U.java:2025 -
+q/U.java:2100 q/Type.java:728
+q/U.java:2164 q/Type.java:728
+q/U.java:2188 p/D.java:176
+q/U.java:2280 q/Type.java:811
+q/U.java:2317 -
+q/U.java:2362 -
+q/U.java:2384 -
+q/U.java:2401 -
+q/U.java:2433 -
+q/U.java:2449 -
+q/U.java:2469 -
+q/U.java:2472 q/Type.java:728
+q/U.java:2491 -
+q/U.java:2494 p/D.java:176
+q/U.java:2509 -
+q/U.java:2512 -
+q/U.java:2550 -
+q/U.java:2569 p/B.java:234
+q/W.java:67 -
+q/W.java:79 -
+q/W.java:91 -
+q/W.java:114 -
+q/W.java:122 -
+q/W.java:138 -
+q/W.java:160 -
+q/W.java:177 -
+q/W.java:182 -
+q/W.java:195 -
+q/W.java:214 -
+q/W.java:235 -
+q/W.java:258 -
+q/W.java:267 -
+q/W.java:315 -
+q/W.java:358 -
+q/W.java:378 -
+q/W.java:401 -
+q/W.java:414 -
+q/W.java:513 -
+q/W.java:568 p/B.java:214
+q/W.java:590 p/D.java:176
+q/W.java:656 -
+q/W.java:691 -
+q/W.java:720 -
+q/W.java:725 -
+q/W.java:738 -
+q/W.java:757 -
+q/W.java:778 -
+q/W.java:801 -
+q/W.java:810 -
+q/W.java:858 -
+q/W.java:901 -
+q/W.java:921 -
+q/W.java:944 -
+q/W.java:988 -
+q/W.java:991 p/D.java:176
+q/W.java:1024 -
+q/W.java:1120 p/B.java:214
+q/W.java:1141 -
+q/W.java:1147 p/D.java:176
+q/W.java:1167 -
+q/W.java:1190 -
+q/W.java:1265 -
+q/W.java:1270 -
+q/W.java:1283 -
+q/W.java:1302 -
+q/W.java:1323 -
+q/W.java:1346 -
+q/W.java:1355 -
+q/W.java:1403 -
+q/W.java:1446 -
+q/W.java:1466 -
+q/W.java:1489 -
+q/W.java:1516 p/D.java:176
+q/W.java:1579 -
+q/W.java:1602 -
+q/W.java:1637 q/Type.java:728
+q/W.java:1662 p/D.java:176
+q/W.java:1682 -
+q/W.java:1685 -
+q/W.java:1699 -
+q/W.java:1744 -
+q/W.java:1783 q/Type.java:811
+q/W.java:2037 -
+q/W.java:2118 q/Type.java:728
+q/W.java:2194 q/Type.java:728
+q/W.java:2219 p/D.java:176
+q/W.java:2306 q/Type.java:811
+q/W.java:2357 -
+q/W.java:2374 -
+q/W.java:2396 -
+q/W.java:2410 -
+q/W.java:2416 q/Type.java:728
+q/W.java:2445 -
+q/W.java:2464 -
+q/W.java:2484 -
+q/W.java:2490 q/Type.java:728
+q/W.java:2509 -
+q/W.java:2515 p/D.java:176
+q/W.java:2530 -
+q/W.java:2545 -
+q/W.java:2577 -
+q/W.java:2596 -
+##### g8a-c0056
+=== lombok.config
+lombok.fieldDefaults.defaultFinal = true
+=== p/A.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Getter @NoArgsConstructor(force = true) public class A extends Type {
+  @Getter boolean code;
+  @Setter(value = AccessLevel.PUBLIC) private long isTwo;
+  @Tolerate public Boolean iD() { return Boolean.TRUE; }
+  void q5() {
+    this.isKey();
+    get$d();
+    getCode();
+    setKey(true);
+    key(true);
+    this.key();
+    this.$d();
+    $d(1L);
+    this.getIsTwo();
+    setIsTwo(1L);
+    this.code();
+    setCode(true);
+    isTwo();
+    this.isCode();
+  }
+}
+=== p/D.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Setter @ToString @NoArgsConstructor(force = true) public class D implements I {
+  @Getter boolean key;
+  public Boolean iD() { return Boolean.TRUE; }
+   class InD  {
+
+  void q2() {
+    isKey();
+    get$d();
+    getCode();
+    setKey(true);
+    key(true);
+    key();
+    $d();
+    $d(1L);
+    getIsTwo();
+    setIsTwo(1L);
+    code();
+    setCode(true);
+    isTwo();
+    isCode();
+  }
+ }
+  void q1() {
+    this.isKey();
+    get$d();
+    getCode();
+    this.setKey(true);
+    this.key(true);
+    this.key();
+    this.$d();
+    this.$d(1L);
+    getIsTwo();
+    setIsTwo(1L);
+    this.code();
+    this.setCode(true);
+    isTwo();
+    this.isCode();
+  }
+  public boolean iscode() { return true; }
+}
+=== p/I.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public interface I {
+  default Boolean getID() { return Boolean.TRUE; }
+  default boolean isKey() { return true; }
+}
+=== p/State.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Value @ToString @Accessors(chain = true) @NoArgsConstructor(force = true) @EqualsAndHashCode(callSuper = false) public class State {
+  public void setIsTwo(Object v) {  }
+  public long getIsTwo(long... v) { return 1L; }
+  public void set$d(long v) {  }
+  void q6() {
+    isKey();
+    get$d();
+    this.getCode();
+    setKey(true);
+    key(true);
+    this.key();
+    this.$d();
+    this.$d(1L);
+    getIsTwo();
+    this.setIsTwo(1L);
+    code();
+    this.setCode(true);
+    isTwo();
+    this.isCode();
+  }
+   boolean code;
+  public boolean iskey() { return true; }
+   long $d;
+}
+=== p/Type.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Getter @Setter @ToString public class Type {
+  void q3() {
+    this.isKey();
+    this.get$d();
+    this.getCode();
+    setKey(true);
+    this.key(true);
+    key();
+    $d();
+    $d(1L);
+    getIsTwo();
+    setIsTwo(1L);
+    code();
+    setCode(true);
+    isTwo();
+    isCode();
+  }
+  @Tolerate public long get$d() { return 1L; }
+   static int code;
+  @Setter public long $d;
+  boolean isCode(boolean... v) { return true; }
+  @interface Setter { }
+  public long is$d() { return 1L; }
+  @Setter(value = AccessLevel.PUBLIC) transient boolean key;
+  public boolean key() { return true; }
+  @Value class InType extends java.util.ArrayList<String> {
+
+  void q4() {
+    isKey();
+    get$d();
+    getCode();
+    setKey(true);
+    key(true);
+    key();
+    $d();
+    $d(1L);
+    getIsTwo();
+    setIsTwo(1L);
+    code();
+    setCode(true);
+    isTwo();
+    isCode();
+  }
+ }
+}
+=== q/W.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+import p.A;
+import p.D;
+import p.I;
+import p.State;
+import p.Type;
+public class W extends Thread {
+  D fD;
+  Type fType;
+  A fA;
+  State fState;
+  void q13(D d, Type type, A a, State state, Object o) {
+    D lD = d; var vD = new D();
+    Type lType = type; var vType = new Type();
+    A lA = a; var vA = new A();
+    State lState = state; var vState = new State();
+    new D().isKey();
+    new D().get$d();
+    fType.getCode();
+    this.fState.setKey(true);
+    lType.key(true);
+    vD.key();
+    fA.$d();
+    ((A) o).$d(1L);
+    vType.getIsTwo();
+    lA.setIsTwo(1L);
+    vState.code();
+    lD.setCode(true);
+    type.isTwo();
+    ((Type) o).isCode();
+  }
+  void q14(D d, Type type, A a, State state, Object o) {
+    D lD = d; var vD = new D();
+    Type lType = type; var vType = new Type();
+    A lA = a; var vA = new A();
+    State lState = state; var vState = new State();
+    ((D) o).isKey();
+    ((A) o).get$d();
+    lType.getCode();
+    this.fD.setKey(true);
+    fD.key(true);
+    new Type().key();
+    state.$d();
+    this.fType.$d(1L);
+    this.fState.getIsTwo();
+    this.fA.setIsTwo(1L);
+    this.fType.code();
+    new State().setCode(true);
+    new D().isTwo();
+    vState.isCode();
+  }
+  void q15(D d, Type type, A a, State state, Object o) {
+    D lD = d; var vD = new D();
+    Type lType = type; var vType = new Type();
+    A lA = a; var vA = new A();
+    State lState = state; var vState = new State();
+    fState.isKey();
+    this.fD.get$d();
+    type.getCode();
+    fD.setKey(true);
+    a.key(true);
+    this.fD.key();
+    lType.$d();
+    this.fD.$d(1L);
+    type.getIsTwo();
+    ((D) o).setIsTwo(1L);
+    ((State) o).code();
+    this.fType.setCode(true);
+    ((D) o).isTwo();
+    state.isCode();
+  }
+  void q16() {
+    isKey();
+    get$d();
+    getCode();
+    setKey(true);
+    key(true);
+    key();
+    $d();
+    $d(1L);
+    getIsTwo();
+    setIsTwo(1L);
+    code();
+    setCode(true);
+    isTwo();
+    isCode();
+  }
+  class In extends State {
+  void q17() {
+    this.isKey();
+    super.get$d();
+    getCode();
+    this.setKey(true);
+    this.key(true);
+    key();
+    $d();
+    this.$d(1L);
+    this.getIsTwo();
+    setIsTwo(1L);
+    super.code();
+    setCode(true);
+    isTwo();
+    this.isCode();
+  }
+  }
+  class Il implements I {
+  void q18() {
+    isKey();
+    get$d();
+    getCode();
+    fA.setKey(true);
+    key(true);
+    key();
+    $d();
+    $d(1L);
+    fA.getIsTwo();
+    setIsTwo(1L);
+    fD.code();
+    fType.setCode(true);
+    fState.isTwo();
+    fD.isCode();
+  }
+  }
+}
+=== r/U.java
+package r;
+import lombok.*;
+import lombok.experimental.*;
+import p.A;
+import p.D;
+import p.State;
+import p.Type;
+public class U  {
+  D fD;
+  Type fType;
+  A fA;
+  State fState;
+  void q7(D d, Type type, A a, State state, Object o) {
+    D lD = d; var vD = new D();
+    Type lType = type; var vType = new Type();
+    A lA = a; var vA = new A();
+    State lState = state; var vState = new State();
+    new Type().isKey();
+    lA.get$d();
+    lA.getCode();
+    fType.setKey(true);
+    this.fA.key(true);
+    new Type().key();
+    type.$d();
+    ((Type) o).$d(1L);
+    vA.getIsTwo();
+    ((D) o).setIsTwo(1L);
+    fD.code();
+    fA.setCode(true);
+    state.isTwo();
+    lD.isCode();
+  }
+  void q8(D d, Type type, A a, State state, Object o) {
+    D lD = d; var vD = new D();
+    Type lType = type; var vType = new Type();
+    A lA = a; var vA = new A();
+    State lState = state; var vState = new State();
+    state.isKey();
+    lState.get$d();
+    vA.getCode();
+    this.fD.setKey(true);
+    state.key(true);
+    lState.key();
+    new State().$d();
+    lA.$d(1L);
+    vA.getIsTwo();
+    ((A) o).setIsTwo(1L);
+    fType.code();
+    ((Type) o).setCode(true);
+    ((D) o).isTwo();
+    new A().isCode();
+  }
+  void q9(D d, Type type, A a, State state, Object o) {
+    D lD = d; var vD = new D();
+    Type lType = type; var vType = new Type();
+    A lA = a; var vA = new A();
+    State lState = state; var vState = new State();
+    new A().isKey();
+    lType.get$d();
+    lA.getCode();
+    a.setKey(true);
+    lD.key(true);
+    new State().key();
+    fA.$d();
+    fA.$d(1L);
+    ((State) o).getIsTwo();
+    ((State) o).setIsTwo(1L);
+    new D().code();
+    d.setCode(true);
+    vState.isTwo();
+    this.fD.isCode();
+  }
+  void q10() {
+    isKey();
+    get$d();
+    getCode();
+    setKey(true);
+    key(true);
+    key();
+    $d();
+    $d(1L);
+    getIsTwo();
+    setIsTwo(1L);
+    code();
+    setCode(true);
+    isTwo();
+    isCode();
+  }
+  class In extends State {
+  void q11() {
+    this.isKey();
+    this.get$d();
+    this.getCode();
+    setKey(true);
+    super.key(true);
+    key();
+    $d();
+    $d(1L);
+    super.getIsTwo();
+    super.setIsTwo(1L);
+    super.code();
+    setCode(true);
+    this.isTwo();
+    isCode();
+  }
+  }
+  class Il  {
+  void q12() {
+    fType.isKey();
+    get$d();
+    fA.getCode();
+    setKey(true);
+    fType.key(true);
+    key();
+    $d();
+    fType.$d(1L);
+    getIsTwo();
+    fA.setIsTwo(1L);
+    fState.code();
+    fState.setCode(true);
+    fA.isTwo();
+    fState.isCode();
+  }
+  }
+}
+=== javac
+p/A.java:122 -
+p/A.java:156 -
+p/A.java:291 p/Type.java:598
+p/A.java:304 -
+p/A.java:370 -
+p/A.java:413 p/A.java:204
+p/A.java:501 p/A.java:147
+p/D.java:135 -
+p/D.java:244 p/D.java:157
+p/D.java:469 p/D.java:157
+p/State.java:457 -
+p/State.java:478 -
+p/State.java:550 p/State.java:575
+p/Type.java:127 p/Type.java:598
+p/Type.java:145 -
+p/Type.java:216 -
+p/Type.java:327 -
+p/Type.java:411 -
+p/Type.java:545 -
+p/Type.java:722 p/Type.java:598
+p/Type.java:735 -
+p/Type.java:796 -
+p/Type.java:907 -
+q/W.java:67 -
+q/W.java:79 -
+q/W.java:91 -
+q/W.java:103 -
+q/W.java:119 -
+q/W.java:159 -
+q/W.java:167 -
+q/W.java:181 -
+q/W.java:214 -
+q/W.java:219 -
+q/W.java:230 -
+q/W.java:264 -
+q/W.java:296 -
+q/W.java:331 -
+q/W.java:343 -
+q/W.java:435 p/D.java:157
+q/W.java:469 -
+q/W.java:495 -
+q/W.java:555 -
+q/W.java:570 -
+q/W.java:692 -
+q/W.java:701 -
+q/W.java:726 -
+q/W.java:731 -
+q/W.java:742 -
+q/W.java:776 -
+q/W.java:808 -
+q/W.java:843 -
+q/W.java:855 -
+q/W.java:941 -
+q/W.java:947 p/D.java:157
+q/W.java:962 -
+q/W.java:968 -
+q/W.java:1007 -
+q/W.java:1028 -
+q/W.java:1050 -
+q/W.java:1057 -
+q/W.java:1089 -
+q/W.java:1112 -
+q/W.java:1140 -
+q/W.java:1166 -
+q/W.java:1268 -
+q/W.java:1273 -
+q/W.java:1284 -
+q/W.java:1318 -
+q/W.java:1350 -
+q/W.java:1385 -
+q/W.java:1397 -
+q/W.java:1481 -
+q/W.java:1506 -
+q/W.java:1542 -
+q/W.java:1585 -
+q/W.java:1620 -
+q/W.java:1658 -
+q/W.java:1711 -
+q/W.java:1738 -
+q/W.java:2308 -
+q/W.java:2331 -
+q/W.java:2372 -
+q/W.java:2441 -
+q/W.java:2444 p/A.java:204
+q/W.java:2478 -
+q/W.java:2493 -
+q/W.java:2518 -
+q/W.java:2538 -
+r/U.java:67 -
+r/U.java:79 -
+r/U.java:91 -
+r/U.java:107 -
+r/U.java:133 -
+r/U.java:141 -
+r/U.java:155 -
+r/U.java:163 -
+r/U.java:187 -
+r/U.java:192 -
+r/U.java:203 -
+r/U.java:208 -
+r/U.java:237 -
+r/U.java:269 -
+r/U.java:304 -
+r/U.java:316 -
+r/U.java:348 -
+r/U.java:404 -
+r/U.java:411 p/Type.java:598
+r/U.java:427 -
+r/U.java:458 -
+r/U.java:487 -
+r/U.java:509 -
+r/U.java:516 -
+r/U.java:544 -
+r/U.java:568 p/A.java:204
+r/U.java:586 -
+r/U.java:610 -
+r/U.java:625 -
+r/U.java:693 -
+r/U.java:698 -
+r/U.java:709 -
+r/U.java:714 -
+r/U.java:743 -
+r/U.java:775 -
+r/U.java:810 -
+r/U.java:822 -
+r/U.java:854 -
+r/U.java:968 -
+r/U.java:1068 p/A.java:204
+r/U.java:1086 -
+r/U.java:1110 -
+r/U.java:1130 -
+r/U.java:1160 -
+r/U.java:1187 p/A.java:147
+r/U.java:1211 -
+r/U.java:1216 -
+r/U.java:1227 -
+r/U.java:1232 -
+r/U.java:1261 -
+r/U.java:1293 -
+r/U.java:1328 -
+r/U.java:1340 -
+r/U.java:1372 -
+r/U.java:1432 p/Type.java:598
+r/U.java:1451 -
+r/U.java:1543 -
+r/U.java:1556 -
+r/U.java:1573 -
+r/U.java:1583 -
+r/U.java:1601 -
+r/U.java:1611 -
+r/U.java:1695 -
+r/U.java:1949 -
+r/U.java:2110 -
+r/U.java:2132 -
+r/U.java:2205 p/State.java:575
+r/U.java:2256 -
+r/U.java:2262 p/Type.java:598
+r/U.java:2288 -
+r/U.java:2324 -
+r/U.java:2366 -
+r/U.java:2400 -
+r/U.java:2421 -
+r/U.java:2440 -
+r/U.java:2466 -
+r/U.java:2482 -
+r/U.java:2489 p/State.java:575
+##### g8a-c0064
+=== p/A.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Getter @Accessors(fluent = true) public class A extends java.util.HashMap<String,String> {
+  @Getter(value = AccessLevel.PUBLIC) @NonFinal Object code;
+   class InA extends B {
+@Getter int getCode;
+  void q2() {
+    URL(true);
+    code("o");
+    getCode(1);
+    setCode("o");
+    code();
+    getGetCode();
+    setURL(true);
+    is(Boolean.TRUE);
+    isKey();
+    code(Boolean.TRUE);
+    setGetCode(1);
+    getIs();
+    is();
+    key();
+  }
+ }
+  @Getter(AccessLevel.PROTECTED) Boolean is;
+   private int getCode;
+  void q1() {
+    this.URL(true);
+    this.code("o");
+    this.getCode(1);
+    setCode("o");
+    code();
+    this.getGetCode();
+    setURL(true);
+    is(Boolean.TRUE);
+    isKey();
+    this.code(Boolean.TRUE);
+    setGetCode(1);
+    getIs();
+    this.is();
+    this.key();
+  }
+   private boolean key;
+}
+=== p/B.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+import q.Entry;
+@NoArgsConstructor(force = true) public class B extends Entry implements I {
+  @Getter @Setter Boolean is;
+  void q4() {
+    URL(true);
+    this.code("o");
+    getCode(1);
+    setCode("o");
+    this.code();
+    getGetCode();
+    setURL(true);
+    this.is(Boolean.TRUE);
+    this.isKey();
+    this.code(Boolean.TRUE);
+    this.setGetCode(1);
+    this.getIs();
+    is();
+    this.key();
+  }
+   private boolean URL;
+  @Tolerate public Boolean isIs() { return Boolean.TRUE; }
+   final int getCode = 1;
+  @Setter(AccessLevel.PROTECTED) protected boolean key;
+  private boolean isKey0() { return true; }
+}
+=== p/C.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Getter public class C extends B implements I {
+  @Setter(value = AccessLevel.PUBLIC) Boolean is;
+  void q5() {
+    this.URL(true);
+    this.code("o");
+    this.getCode(1);
+    this.setCode("o");
+    this.code();
+    this.getGetCode();
+    this.setURL(true);
+    this.is(Boolean.TRUE);
+    this.isKey();
+    code(Boolean.TRUE);
+    setGetCode(1);
+    this.getIs();
+    this.is();
+    key();
+  }
+}
+=== p/I.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public interface I {
+  default Boolean getIs() { return Boolean.TRUE; }
+}
+=== p/U.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+import q.Entry;
+public class U extends C {
+  A fA;
+  Entry fEntry;
+  B fB;
+  C fC;
+  void q6(A a, Entry entry, B b, C c, Object o) {
+    A lA = a; var vA = new A();
+    Entry lEntry = entry; var vEntry = new Entry();
+    B lB = b; var vB = new B();
+    C lC = c; var vC = new C();
+    vEntry.URL(true);
+    lA.code("o");
+    new Entry().getCode(1);
+    new A().setCode("o");
+    lB.code();
+    ((Entry) o).getGetCode();
+    ((B) o).setURL(true);
+    fA.is(Boolean.TRUE);
+    new A().isKey();
+    c.code(Boolean.TRUE);
+    fC.setGetCode(1);
+    ((Entry) o).getIs();
+    new B().is();
+    ((Entry) o).key();
+  }
+  void q7(A a, Entry entry, B b, C c, Object o) {
+    A lA = a; var vA = new A();
+    Entry lEntry = entry; var vEntry = new Entry();
+    B lB = b; var vB = new B();
+    C lC = c; var vC = new C();
+    new A().URL(true);
+    vA.code("o");
+    entry.getCode(1);
+    new Entry().setCode("o");
+    fC.code();
+    fA.getGetCode();
+    vEntry.setURL(true);
+    vEntry.is(Boolean.TRUE);
+    fB.isKey();
+    ((B) o).code(Boolean.TRUE);
+    lA.setGetCode(1);
+    fC.getIs();
+    new C().is();
+    this.fC.key();
+  }
+  void q8(A a, Entry entry, B b, C c, Object o) {
+    A lA = a; var vA = new A();
+    Entry lEntry = entry; var vEntry = new Entry();
+    B lB = b; var vB = new B();
+    C lC = c; var vC = new C();
+    vEntry.URL(true);
+    c.code("o");
+    new C().getCode(1);
+    lC.setCode("o");
+    fC.code();
+    new B().getGetCode();
+    lC.setURL(true);
+    lA.is(Boolean.TRUE);
+    b.isKey();
+    new A().code(Boolean.TRUE);
+    this.fA.setGetCode(1);
+    new A().getIs();
+    this.fB.is();
+    new B().key();
+  }
+  void q9() {
+    URL(true);
+    code("o");
+    getCode(1);
+    setCode("o");
+    code();
+    getGetCode();
+    setURL(true);
+    is(Boolean.TRUE);
+    isKey();
+    code(Boolean.TRUE);
+    setGetCode(1);
+    getIs();
+    is();
+    key();
+  }
+  class In extends C {
+  void q10() {
+    super.URL(true);
+    code("o");
+    getCode(1);
+    setCode("o");
+    code();
+    super.getGetCode();
+    setURL(true);
+    is(Boolean.TRUE);
+    this.isKey();
+    code(Boolean.TRUE);
+    super.setGetCode(1);
+    getIs();
+    is();
+    key();
+  }
+  }
+  class Il implements I {
+  void q11() {
+    fEntry.URL(true);
+    fEntry.code("o");
+    fC.getCode(1);
+    fA.setCode("o");
+    fEntry.code();
+    fB.getGetCode();
+    fEntry.setURL(true);
+    fA.is(Boolean.TRUE);
+    isKey();
+    code(Boolean.TRUE);
+    setGetCode(1);
+    fC.getIs();
+    fB.is();
+    fA.key();
+  }
+  }
+}
+=== q/Entry.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+import p.A;
+@NoArgsConstructor(force = true) public class Entry extends A {
+  @Setter(AccessLevel.PROTECTED) Boolean is;
+  void q3() {
+    this.URL(true);
+    this.code("o");
+    getCode(1);
+    this.setCode("o");
+    this.code();
+    getGetCode();
+    this.setURL(true);
+    is(Boolean.TRUE);
+    isKey();
+    code(Boolean.TRUE);
+    this.setGetCode(1);
+    this.getIs();
+    is();
+    this.key();
+  }
+  @Setter @NonFinal private int getCode;
+  private void setIs(Boolean v) {  }
+  @interface Data { }
+   public boolean URL;
+   transient Boolean code;
+}
+=== q/W.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+import p.A;
+import p.B;
+import p.C;
+import p.I;
+public class W extends Entry implements I {
+  A fA;
+  Entry fEntry;
+  B fB;
+  C fC;
+  void q12(A a, Entry entry, B b, C c, Object o) {
+    A lA = a; var vA = new A();
+    Entry lEntry = entry; var vEntry = new Entry();
+    B lB = b; var vB = new B();
+    C lC = c; var vC = new C();
+    new B().URL(true);
+    vA.code("o");
+    entry.getCode(1);
+    fB.setCode("o");
+    this.fB.code();
+    vA.getGetCode();
+    entry.setURL(true);
+    this.fC.is(Boolean.TRUE);
+    this.fB.isKey();
+    vB.code(Boolean.TRUE);
+    c.setGetCode(1);
+    fA.getIs();
+    new B().is();
+    new C().key();
+  }
+  void q13(A a, Entry entry, B b, C c, Object o) {
+    A lA = a; var vA = new A();
+    Entry lEntry = entry; var vEntry = new Entry();
+    B lB = b; var vB = new B();
+    C lC = c; var vC = new C();
+    entry.URL(true);
+    new C().code("o");
+    ((C) o).getCode(1);
+    this.fC.setCode("o");
+    ((Entry) o).code();
+    new A().getGetCode();
+    this.fEntry.setURL(true);
+    new C().is(Boolean.TRUE);
+    vA.isKey();
+    new C().code(Boolean.TRUE);
+    fC.setGetCode(1);
+    entry.getIs();
+    ((C) o).is();
+    this.fA.key();
+  }
+  void q14(A a, Entry entry, B b, C c, Object o) {
+    A lA = a; var vA = new A();
+    Entry lEntry = entry; var vEntry = new Entry();
+    B lB = b; var vB = new B();
+    C lC = c; var vC = new C();
+    entry.URL(true);
+    this.fB.code("o");
+    this.fC.getCode(1);
+    this.fB.setCode("o");
+    lEntry.code();
+    lEntry.getGetCode();
+    vB.setURL(true);
+    new B().is(Boolean.TRUE);
+    fA.isKey();
+    fEntry.code(Boolean.TRUE);
+    fEntry.setGetCode(1);
+    new C().getIs();
+    lA.is();
+    fA.key();
+  }
+  void q15() {
+    URL(true);
+    code("o");
+    getCode(1);
+    setCode("o");
+    code();
+    getGetCode();
+    setURL(true);
+    is(Boolean.TRUE);
+    isKey();
+    code(Boolean.TRUE);
+    setGetCode(1);
+    getIs();
+    is();
+    key();
+  }
+  class In extends C {
+  void q16() {
+    this.URL(true);
+    super.code("o");
+    getCode(1);
+    setCode("o");
+    this.code();
+    this.getGetCode();
+    this.setURL(true);
+    super.is(Boolean.TRUE);
+    this.isKey();
+    this.code(Boolean.TRUE);
+    super.setGetCode(1);
+    getIs();
+    is();
+    this.key();
+  }
+  }
+  class Il implements I {
+  void q17() {
+    fB.URL(true);
+    fC.code("o");
+    fEntry.getCode(1);
+    fB.setCode("o");
+    fB.code();
+    fA.getGetCode();
+    setURL(true);
+    fC.is(Boolean.TRUE);
+    isKey();
+    fC.code(Boolean.TRUE);
+    fC.setGetCode(1);
+    fB.getIs();
+    fEntry.is();
+    fB.key();
+  }
+  }
+}
+=== javac
+p/A.java:232 -
+p/A.java:339 p/A.java:205
+p/A.java:446 q/Entry.java:493
+p/A.java:465 p/B.java:177
+p/A.java:478 p/A.java:543
+p/A.java:668 p/A.java:205
+p/A.java:822 p/A.java:543
+p/B.java:67 -
+p/B.java:130 -
+p/B.java:147 -
+p/B.java:273 p/A.java:205
+p/B.java:400 q/Entry.java:493
+p/B.java:424 p/B.java:177
+p/B.java:437 p/A.java:543
+p/C.java:89 -
+p/C.java:102 -
+p/C.java:263 p/A.java:205
+p/C.java:390 q/Entry.java:493
+p/C.java:414 p/C.java:152
+p/C.java:432 p/A.java:543
+p/U.java:67 -
+p/U.java:97 -
+p/U.java:103 -
+p/U.java:127 -
+p/U.java:135 -
+p/U.java:151 -
+p/U.java:169 -
+p/U.java:174 -
+p/U.java:195 -
+p/U.java:218 -
+q/Entry.java:67 -
+q/Entry.java:130 -
+q/Entry.java:281 p/A.java:205
+q/Entry.java:398 q/Entry.java:493
+q/Entry.java:435 p/A.java:543
+##### g8a-c0072
+=== p/I.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public interface I {
+  default int getID(int... v) { return 1; }
+  default int[] getSize(int... v) { return new int[0]; }
+}
+=== p/State.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@lombok.Getter @NoArgsConstructor(force = true) public class State {
+  @Setter final boolean priority = true;
+  void q2() {
+    this.getID();
+    setPriority(Integer.valueOf(1));
+    iD(1);
+    this.two(new int[0]);
+    this.priority(true);
+    this.two();
+    this.isTwo(1);
+    size();
+    isPriority();
+    size(new int[0]);
+    this.priority(Integer.valueOf(1));
+    getSize();
+    isTwo();
+    this.setID(1);
+  }
+  @Setter int iD;
+}
+=== p/Type.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+import q.Node;
+@Getter(AccessLevel.PROTECTED) @Setter @NoArgsConstructor(force = true) public class Type<T> extends Node {
+   int[] two;
+  void q4() {
+    getID();
+    setPriority(Integer.valueOf(1));
+    this.iD(1);
+    this.two(new int[0]);
+    this.priority(true);
+    this.two();
+    isTwo(1);
+    this.size();
+    this.isPriority();
+    size(new int[0]);
+    priority(Integer.valueOf(1));
+    getSize();
+    this.isTwo();
+    setID(1);
+  }
+  @Getter @Setter public static class State0 { int iD; }
+  @Getter Integer priority;
+}
+=== p/U.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+import q.B;
+import q.Node;
+public class U extends java.util.Observable {
+  B fB;
+  State fState;
+  Node fNode;
+  Type<String> fType;
+  void q5(B b, State state, Node node, Type<String> type, Object o) {
+    B lB = b; var vB = new B();
+    State lState = state; var vState = new State();
+    Node lNode = node; var vNode = new Node();
+    Type<String> lType = type; var vType = new Type<String>();
+    type.getID();
+    ((Node) o).setPriority(Integer.valueOf(1));
+    type.iD(1);
+    fNode.two(new int[0]);
+    lType.priority(true);
+    lB.two();
+    type.isTwo(1);
+    ((State) o).size();
+    vState.isPriority();
+    new State().size(new int[0]);
+    lState.priority(Integer.valueOf(1));
+    new B().getSize();
+    this.fType.isTwo();
+    this.fState.setID(1);
+  }
+  void q6(B b, State state, Node node, Type<String> type, Object o) {
+    B lB = b; var vB = new B();
+    State lState = state; var vState = new State();
+    Node lNode = node; var vNode = new Node();
+    Type<String> lType = type; var vType = new Type<String>();
+    new State().getID();
+    fState.setPriority(Integer.valueOf(1));
+    ((Type<String>) o).iD(1);
+    new State().two(new int[0]);
+    new State().priority(true);
+    vType.two();
+    type.isTwo(1);
+    type.size();
+    lNode.isPriority();
+    fType.size(new int[0]);
+    vNode.priority(Integer.valueOf(1));
+    new State().getSize();
+    fNode.isTwo();
+    lType.setID(1);
+  }
+  void q7(B b, State state, Node node, Type<String> type, Object o) {
+    B lB = b; var vB = new B();
+    State lState = state; var vState = new State();
+    Node lNode = node; var vNode = new Node();
+    Type<String> lType = type; var vType = new Type<String>();
+    vType.getID();
+    fState.setPriority(Integer.valueOf(1));
+    lState.iD(1);
+    lNode.two(new int[0]);
+    this.fB.priority(true);
+    new State().two();
+    ((State) o).isTwo(1);
+    vState.size();
+    state.isPriority();
+    this.fNode.size(new int[0]);
+    lNode.priority(Integer.valueOf(1));
+    this.fNode.getSize();
+    this.fType.isTwo();
+    b.setID(1);
+  }
+  void q8() {
+    getID();
+    setPriority(Integer.valueOf(1));
+    iD(1);
+    two(new int[0]);
+    priority(true);
+    two();
+    isTwo(1);
+    size();
+    isPriority();
+    size(new int[0]);
+    priority(Integer.valueOf(1));
+    getSize();
+    isTwo();
+    setID(1);
+  }
+  class In extends Type<String> {
+  void q9() {
+    getID();
+    super.setPriority(Integer.valueOf(1));
+    iD(1);
+    this.two(new int[0]);
+    super.priority(true);
+    super.two();
+    super.isTwo(1);
+    this.size();
+    super.isPriority();
+    super.size(new int[0]);
+    priority(Integer.valueOf(1));
+    super.getSize();
+    isTwo();
+    this.setID(1);
+  }
+  }
+  class Il extends State {
+  void q10() {
+    fNode.getID();
+    fNode.setPriority(Integer.valueOf(1));
+    fState.iD(1);
+    two(new int[0]);
+    fNode.priority(true);
+    fState.two();
+    fType.isTwo(1);
+    fNode.size();
+    fState.isPriority();
+    fB.size(new int[0]);
+    fState.priority(Integer.valueOf(1));
+    fState.getSize();
+    fState.isTwo();
+    fType.setID(1);
+  }
+  }
+}
+=== p/W.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+import q.B;
+import q.Node;
+public class W extends Node {
+  B fB;
+  State fState;
+  Node fNode;
+  Type<String> fType;
+  void q11(B b, State state, Node node, Type<String> type, Object o) {
+    B lB = b; var vB = new B();
+    State lState = state; var vState = new State();
+    Node lNode = node; var vNode = new Node();
+    Type<String> lType = type; var vType = new Type<String>();
+    new State().getID();
+    lB.setPriority(Integer.valueOf(1));
+    state.iD(1);
+    ((Node) o).two(new int[0]);
+    fType.priority(true);
+    fType.two();
+    vB.isTwo(1);
+    vType.size();
+    this.fState.isPriority();
+    new B().size(new int[0]);
+    fType.priority(Integer.valueOf(1));
+    state.getSize();
+    new Node().isTwo();
+    fNode.setID(1);
+  }
+  void q12(B b, State state, Node node, Type<String> type, Object o) {
+    B lB = b; var vB = new B();
+    State lState = state; var vState = new State();
+    Node lNode = node; var vNode = new Node();
+    Type<String> lType = type; var vType = new Type<String>();
+    fType.getID();
+    new B().setPriority(Integer.valueOf(1));
+    ((Node) o).iD(1);
+    type.two(new int[0]);
+    ((Node) o).priority(true);
+    this.fB.two();
+    state.isTwo(1);
+    new State().size();
+    lNode.isPriority();
+    ((State) o).size(new int[0]);
+    vState.priority(Integer.valueOf(1));
+    fType.getSize();
+    vB.isTwo();
+    node.setID(1);
+  }
+  void q13(B b, State state, Node node, Type<String> type, Object o) {
+    B lB = b; var vB = new B();
+    State lState = state; var vState = new State();
+    Node lNode = node; var vNode = new Node();
+    Type<String> lType = type; var vType = new Type<String>();
+    fType.getID();
+    vType.setPriority(Integer.valueOf(1));
+    state.iD(1);
+    state.two(new int[0]);
+    lState.priority(true);
+    fType.two();
+    new State().isTwo(1);
+    vNode.size();
+    this.fB.isPriority();
+    lType.size(new int[0]);
+    fState.priority(Integer.valueOf(1));
+    fType.getSize();
+    vB.isTwo();
+    ((Type<String>) o).setID(1);
+  }
+  void q14() {
+    getID();
+    setPriority(Integer.valueOf(1));
+    iD(1);
+    two(new int[0]);
+    priority(true);
+    two();
+    isTwo(1);
+    size();
+    isPriority();
+    size(new int[0]);
+    priority(Integer.valueOf(1));
+    getSize();
+    isTwo();
+    setID(1);
+  }
+  class In extends Type<String> {
+  void q15() {
+    this.getID();
+    setPriority(Integer.valueOf(1));
+    this.iD(1);
+    this.two(new int[0]);
+    super.priority(true);
+    two();
+    this.isTwo(1);
+    super.size();
+    this.isPriority();
+    super.size(new int[0]);
+    super.priority(Integer.valueOf(1));
+    super.getSize();
+    this.isTwo();
+    setID(1);
+  }
+  }
+  class Il  {
+  void q16() {
+    fType.getID();
+    setPriority(Integer.valueOf(1));
+    fType.iD(1);
+    fB.two(new int[0]);
+    fType.priority(true);
+    fNode.two();
+    fNode.isTwo(1);
+    fB.size();
+    fType.isPriority();
+    size(new int[0]);
+    fB.priority(Integer.valueOf(1));
+    fNode.getSize();
+    fState.isTwo();
+    fB.setID(1);
+  }
+  }
+}
+=== q/B.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+ public class B {
+   boolean priority;
+  @Setter int[] size;
+  @Setter(lombok.AccessLevel.MODULE) static int isTwo;
+  void q1() {
+    this.getID();
+    this.setPriority(Integer.valueOf(1));
+    this.iD(1);
+    this.two(new int[0]);
+    this.priority(true);
+    two();
+    isTwo(1);
+    size();
+    isPriority();
+    size(new int[0]);
+    priority(Integer.valueOf(1));
+    getSize();
+    this.isTwo();
+    setID(1);
+  }
+  @Getter @Setter public static class State0 { int iD; }
+   static int[] two;
+}
+=== q/Node.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+import p.State;
+@Getter(value = AccessLevel.PUBLIC) @Setter @Accessors(prefix = "is") public class Node extends State {
+   final boolean priority = true;
+  void q3() {
+    getID();
+    this.setPriority(Integer.valueOf(1));
+    iD(1);
+    two(new int[0]);
+    priority(true);
+    this.two();
+    this.isTwo(1);
+    this.size();
+    this.isPriority();
+    size(new int[0]);
+    priority(Integer.valueOf(1));
+    this.getSize();
+    this.isTwo();
+    this.setID(1);
+  }
+  @Getter @Setter public static class Entry { int iD; }
+  @Setter(AccessLevel.NONE) protected Boolean isTwo;
+}
+=== javac
+p/State.java:191 p/State.java:490
+p/State.java:350 p/State.java:151
+p/State.java:462 p/State.java:490
+p/Type.java:67 -
+p/Type.java:174 -
+p/Type.java:213 p/State.java:490
+p/Type.java:226 p/Type.java:578
+p/Type.java:382 p/State.java:151
+p/Type.java:489 p/State.java:490
+p/U.java:67 -
+p/U.java:79 -
+p/U.java:133 -
+p/U.java:141 -
+p/U.java:157 -
+p/U.java:171 -
+p/U.java:201 -
+p/U.java:206 -
+p/U.java:219 -
+p/U.java:230 -
+p/U.java:265 -
+p/U.java:288 -
+p/U.java:297 -
+p/U.java:336 -
+p/U.java:349 -
+p/U.java:384 -
+p/U.java:396 -
+p/U.java:439 -
+p/U.java:464 p/State.java:490
+p/U.java:479 -
+p/U.java:541 -
+p/U.java:629 -
+p/U.java:658 p/State.java:151
+p/U.java:680 -
+p/U.java:755 -
+p/U.java:779 -
+p/U.java:803 -
+p/U.java:810 p/State.java:490
+p/U.java:834 -
+p/U.java:839 -
+p/U.java:852 -
+p/U.java:863 -
+p/U.java:898 -
+p/U.java:921 -
+p/U.java:930 -
+p/U.java:969 -
+p/U.java:982 -
+p/U.java:1017 -
+p/U.java:1029 -
+p/U.java:1072 -
+p/U.java:1096 -
+p/U.java:1104 p/State.java:490
+p/U.java:1117 -
+p/U.java:1163 -
+p/U.java:1195 -
+p/U.java:1228 -
+p/U.java:1315 p/State.java:151
+p/U.java:1333 -
+p/U.java:1405 -
+p/U.java:1428 -
+p/U.java:1453 p/State.java:490
+p/U.java:1477 -
+p/U.java:1482 -
+p/U.java:1495 -
+p/U.java:1506 -
+p/U.java:1541 -
+p/U.java:1564 -
+p/U.java:1573 -
+p/U.java:1612 -
+p/U.java:1625 -
+p/U.java:1660 -
+p/U.java:1672 -
+p/U.java:1715 -
+p/U.java:1741 p/State.java:490
+p/U.java:1754 -
+p/U.java:1848 -
+p/U.java:1875 -
+p/U.java:1896 -
+p/U.java:1945 p/State.java:151
+p/U.java:1968 -
+p/U.java:2041 -
+p/U.java:2067 -
+p/U.java:2394 -
+p/U.java:2427 p/State.java:490
+p/U.java:2446 p/Type.java:578
+p/U.java:2606 p/State.java:151
+p/U.java:2725 p/State.java:490
+p/U.java:2762 -
+p/U.java:2789 -
+p/U.java:2795 p/State.java:490
+p/U.java:2808 -
+p/U.java:2851 -
+p/U.java:2890 -
+p/U.java:2916 -
+p/U.java:2934 -
+p/U.java:2954 -
+p/U.java:2972 -
+p/U.java:2979 p/State.java:151
+p/U.java:2997 -
+p/U.java:3022 -
+p/U.java:3063 -
+p/U.java:3085 -
+p/U.java:3105 -
+p/U.java:3111 p/State.java:490
+p/W.java:67 -
+p/W.java:79 -
+p/W.java:108 -
+p/W.java:117 -
+p/W.java:125 -
+p/W.java:141 -
+p/W.java:155 -
+p/W.java:186 -
+p/W.java:191 -
+p/W.java:204 -
+p/W.java:215 -
+p/W.java:250 -
+p/W.java:273 -
+p/W.java:282 -
+p/W.java:321 -
+p/W.java:334 -
+p/W.java:369 -
+p/W.java:381 -
+p/W.java:424 -
+p/W.java:448 -
+p/W.java:456 p/State.java:490
+p/W.java:528 -
+p/W.java:558 -
+p/W.java:584 -
+p/W.java:641 -
+p/W.java:648 p/State.java:151
+p/W.java:670 -
+p/W.java:696 -
+p/W.java:761 -
+p/W.java:781 -
+p/W.java:787 p/State.java:490
+p/W.java:812 -
+p/W.java:817 -
+p/W.java:830 -
+p/W.java:841 -
+p/W.java:876 -
+p/W.java:899 -
+p/W.java:908 -
+p/W.java:947 -
+p/W.java:960 -
+p/W.java:995 -
+p/W.java:1007 -
+p/W.java:1050 -
+p/W.java:1070 -
+p/W.java:1076 p/State.java:490
+p/W.java:1093 -
+p/W.java:1136 -
+p/W.java:1184 -
+p/W.java:1218 -
+p/W.java:1256 -
+p/W.java:1282 p/State.java:151
+p/W.java:1302 -
+p/W.java:1375 -
+p/W.java:1417 p/State.java:490
+p/W.java:1442 -
+p/W.java:1447 -
+p/W.java:1460 -
+p/W.java:1471 -
+p/W.java:1506 -
+p/W.java:1529 -
+p/W.java:1538 -
+p/W.java:1577 -
+p/W.java:1590 -
+p/W.java:1625 -
+p/W.java:1637 -
+p/W.java:1680 -
+p/W.java:1700 -
+p/W.java:1706 p/State.java:490
+p/W.java:1725 p/Type.java:578
+p/W.java:1833 -
+p/W.java:1854 -
+p/W.java:1899 -
+p/W.java:1948 -
+p/W.java:1989 -
+p/W.java:2028 -
+p/W.java:2045 p/State.java:490
+p/W.java:2078 p/State.java:490
+p/W.java:2217 p/State.java:151
+p/W.java:2319 p/State.java:490
+p/W.java:2352 -
+p/W.java:2391 p/State.java:490
+p/W.java:2404 p/Type.java:578
+p/W.java:2562 p/State.java:151
+p/W.java:2687 p/State.java:490
+p/W.java:2738 -
+p/W.java:2744 p/State.java:490
+p/W.java:2794 -
+p/W.java:2811 -
+p/W.java:2835 -
+p/W.java:2861 -
+p/W.java:2878 -
+p/W.java:2898 -
+p/W.java:2913 -
+p/W.java:2919 p/State.java:151
+p/W.java:2959 -
+p/W.java:2996 -
+p/W.java:3017 -
+p/W.java:3037 -
+q/Node.java:67 -
+q/Node.java:170 -
+q/Node.java:230 p/State.java:490
+q/Node.java:394 p/State.java:151
+q/Node.java:511 p/State.java:490
+##### g8a-c0080
+=== p/B.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Getter public class B<T> extends Thread implements I {
+  void q1() {
+    setCode(1L);
+    this.$d(1);
+    on(new int[0]);
+    this.Code();
+    this.get$d();
+    id(true);
+    getSize();
+    id();
+    getCode();
+    setOn(new int[0]);
+    this.isId();
+    this.Code(1L);
+    this.setOn("o");
+    this.setSize(Integer.valueOf(1));
+  }
+  @Getter transient int $d;
+}
+=== p/Entry.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Data @FieldDefaults(makeFinal = true) @With @EqualsAndHashCode(callSuper = false) public class Entry<T> extends B<String> implements Cloneable {
+   public int $d;
+  void q2() {
+    setCode(1L);
+    this.$d(1);
+    on(new int[0]);
+    Code();
+    this.get$d();
+    this.id(true);
+    getSize();
+    id();
+    getCode();
+    setOn(new int[0]);
+    isId();
+    Code(1L);
+    setOn("o");
+    setSize(Integer.valueOf(1));
+  }
+  @Getter(AccessLevel.PRIVATE) @Setter int[] on;
+  @Accessors(fluent = false) Integer size;
+}
+=== p/I.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public interface I {
+  default int get$d() { return 1; }
+  default int getOn() { return 1; }
+}
+=== p/Node.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+ public class Node extends Entry<String> {
+   static boolean id;
+  void q3() {
+    setCode(1L);
+    this.$d(1);
+    on(new int[0]);
+    Code();
+    get$d();
+    id(true);
+    getSize();
+    this.id();
+    this.getCode();
+    this.setOn(new int[0]);
+    isId();
+    this.Code(1L);
+    setOn("o");
+    this.setSize(Integer.valueOf(1));
+  }
+  @Setter class InNode implements I {
+
+  void q4() {
+    setCode(1L);
+    $d(1);
+    on(new int[0]);
+    Code();
+    get$d();
+    id(true);
+    getSize();
+    id();
+    getCode();
+    setOn(new int[0]);
+    isId();
+    Code(1L);
+    setOn("o");
+    setSize(Integer.valueOf(1));
+  }
+ }
+   private Object on;
+}
+=== p/W.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+import q.D;
+public class W extends java.util.Observable {
+  B<String> fB;
+  Entry<String> fEntry;
+  Node fNode;
+  D fD;
+  void q13(B<String> b, Entry<String> entry, Node node, D d, Object o) {
+    B<String> lB = b; var vB = new B<String>();
+    Entry<String> lEntry = entry; var vEntry = new Entry<String>();
+    Node lNode = node; var vNode = new Node();
+    D lD = d; var vD = new D();
+    ((D) o).setCode(1L);
+    this.fB.$d(1);
+    lEntry.on(new int[0]);
+    fNode.Code();
+    this.fEntry.get$d();
+    lNode.id(true);
+    new Node().getSize();
+    new Entry<String>().id();
+    vEntry.getCode();
+    this.fB.setOn(new int[0]);
+    lD.isId();
+    new D().Code(1L);
+    ((Node) o).setOn("o");
+    ((B<String>) o).setSize(Integer.valueOf(1));
+  }
+  void q14(B<String> b, Entry<String> entry, Node node, D d, Object o) {
+    B<String> lB = b; var vB = new B<String>();
+    Entry<String> lEntry = entry; var vEntry = new Entry<String>();
+    Node lNode = node; var vNode = new Node();
+    D lD = d; var vD = new D();
+    fD.setCode(1L);
+    this.fEntry.$d(1);
+    this.fB.on(new int[0]);
+    b.Code();
+    lB.get$d();
+    new B<String>().id(true);
+    ((Node) o).getSize();
+    b.id();
+    vEntry.getCode();
+    ((D) o).setOn(new int[0]);
+    new B<String>().isId();
+    new Node().Code(1L);
+    ((Node) o).setOn("o");
+    vD.setSize(Integer.valueOf(1));
+  }
+  void q15(B<String> b, Entry<String> entry, Node node, D d, Object o) {
+    B<String> lB = b; var vB = new B<String>();
+    Entry<String> lEntry = entry; var vEntry = new Entry<String>();
+    Node lNode = node; var vNode = new Node();
+    D lD = d; var vD = new D();
+    fEntry.setCode(1L);
+    lB.$d(1);
+    this.fB.on(new int[0]);
+    vEntry.Code();
+    fEntry.get$d();
+    fEntry.id(true);
+    fB.getSize();
+    node.id();
+    b.getCode();
+    lEntry.setOn(new int[0]);
+    vB.isId();
+    new Entry<String>().Code(1L);
+    vD.setOn("o");
+    new B<String>().setSize(Integer.valueOf(1));
+  }
+  void q16() {
+    setCode(1L);
+    $d(1);
+    on(new int[0]);
+    Code();
+    get$d();
+    id(true);
+    getSize();
+    id();
+    getCode();
+    setOn(new int[0]);
+    isId();
+    Code(1L);
+    setOn("o");
+    setSize(Integer.valueOf(1));
+  }
+  class In extends D {
+  void q17() {
+    this.setCode(1L);
+    this.$d(1);
+    super.on(new int[0]);
+    Code();
+    super.get$d();
+    super.id(true);
+    this.getSize();
+    super.id();
+    this.getCode();
+    setOn(new int[0]);
+    super.isId();
+    super.Code(1L);
+    super.setOn("o");
+    setSize(Integer.valueOf(1));
+  }
+  }
+  class Il  {
+  void q18() {
+    setCode(1L);
+    fD.$d(1);
+    fNode.on(new int[0]);
+    fB.Code();
+    get$d();
+    fEntry.id(true);
+    fEntry.getSize();
+    fB.id();
+    fD.getCode();
+    fB.setOn(new int[0]);
+    fD.isId();
+    fD.Code(1L);
+    fB.setOn("o");
+    fNode.setSize(Integer.valueOf(1));
+  }
+  }
+}
+=== q/D.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+import p.Node;
+@Setter public class D extends Node {
+  void q5() {
+    this.setCode(1L);
+    $d(1);
+    this.on(new int[0]);
+    this.Code();
+    get$d();
+    this.id(true);
+    this.getSize();
+    id();
+    getCode();
+    this.setOn(new int[0]);
+    isId();
+    this.Code(1L);
+    this.setOn("o");
+    this.setSize(Integer.valueOf(1));
+  }
+  @Data class InD extends java.util.HashMap<String,String> {
+@Getter Boolean size;
+  void q6() {
+    setCode(1L);
+    $d(1);
+    on(new int[0]);
+    Code();
+    get$d();
+    id(true);
+    getSize();
+    id();
+    getCode();
+    setOn(new int[0]);
+    isId();
+    Code(1L);
+    setOn("o");
+    setSize(Integer.valueOf(1));
+  }
+ }
+   private long Code;
+  @Getter @Setter public static class State { Boolean size; }
+}
+=== r/U.java
+package r;
+import lombok.*;
+import lombok.experimental.*;
+import p.B;
+import p.Entry;
+import p.I;
+import p.Node;
+import q.D;
+public class U extends java.util.ArrayList<String> implements I {
+  B<String> fB;
+  Entry<String> fEntry;
+  Node fNode;
+  D fD;
+  void q7(B<String> b, Entry<String> entry, Node node, D d, Object o) {
+    B<String> lB = b; var vB = new B<String>();
+    Entry<String> lEntry = entry; var vEntry = new Entry<String>();
+    Node lNode = node; var vNode = new Node();
+    D lD = d; var vD = new D();
+    entry.setCode(1L);
+    ((B<String>) o).$d(1);
+    new Entry<String>().on(new int[0]);
+    fD.Code();
+    lNode.get$d();
+    d.id(true);
+    node.getSize();
+    fB.id();
+    lNode.getCode();
+    this.fB.setOn(new int[0]);
+    fD.isId();
+    lB.Code(1L);
+    d.setOn("o");
+    this.fNode.setSize(Integer.valueOf(1));
+  }
+  void q8(B<String> b, Entry<String> entry, Node node, D d, Object o) {
+    B<String> lB = b; var vB = new B<String>();
+    Entry<String> lEntry = entry; var vEntry = new Entry<String>();
+    Node lNode = node; var vNode = new Node();
+    D lD = d; var vD = new D();
+    ((B<String>) o).setCode(1L);
+    lB.$d(1);
+    entry.on(new int[0]);
+    lD.Code();
+    fB.get$d();
+    new B<String>().id(true);
+    this.fD.getSize();
+    vB.id();
+    vNode.getCode();
+    vEntry.setOn(new int[0]);
+    fB.isId();
+    new B<String>().Code(1L);
+    vD.setOn("o");
+    fNode.setSize(Integer.valueOf(1));
+  }
+  void q9(B<String> b, Entry<String> entry, Node node, D d, Object o) {
+    B<String> lB = b; var vB = new B<String>();
+    Entry<String> lEntry = entry; var vEntry = new Entry<String>();
+    Node lNode = node; var vNode = new Node();
+    D lD = d; var vD = new D();
+    lD.setCode(1L);
+    fB.$d(1);
+    ((Entry<String>) o).on(new int[0]);
+    entry.Code();
+    node.get$d();
+    lEntry.id(true);
+    d.getSize();
+    ((B<String>) o).id();
+    new Entry<String>().getCode();
+    this.fB.setOn(new int[0]);
+    new B<String>().isId();
+    lB.Code(1L);
+    new B<String>().setOn("o");
+    vNode.setSize(Integer.valueOf(1));
+  }
+  void q10() {
+    setCode(1L);
+    $d(1);
+    on(new int[0]);
+    Code();
+    get$d();
+    id(true);
+    getSize();
+    id();
+    getCode();
+    setOn(new int[0]);
+    isId();
+    Code(1L);
+    setOn("o");
+    setSize(Integer.valueOf(1));
+  }
+  class In extends D {
+  void q11() {
+    this.setCode(1L);
+    super.$d(1);
+    this.on(new int[0]);
+    Code();
+    get$d();
+    super.id(true);
+    super.getSize();
+    super.id();
+    this.getCode();
+    this.setOn(new int[0]);
+    isId();
+    this.Code(1L);
+    super.setOn("o");
+    this.setSize(Integer.valueOf(1));
+  }
+  }
+  class Il implements I {
+  void q12() {
+    setCode(1L);
+    fB.$d(1);
+    fEntry.on(new int[0]);
+    fNode.Code();
+    get$d();
+    fD.id(true);
+    fB.getSize();
+    fNode.id();
+    fB.getCode();
+    fB.setOn(new int[0]);
+    fB.isId();
+    fD.Code(1L);
+    fNode.setOn("o");
+    setSize(Integer.valueOf(1));
+  }
+  }
+}
+=== javac
+p/B.java:110 -
+p/B.java:207 p/B.java:416
+p/Entry.java:171 -
+p/Entry.java:310 p/B.java:416
+p/Entry.java:342 p/Entry.java:566
+p/Node.java:85 -
+p/Node.java:206 p/B.java:416
+p/Node.java:233 p/Entry.java:566
+p/Node.java:430 -
+p/Node.java:513 -
+p/Node.java:540 p/Entry.java:566
+p/W.java:67 -
+p/W.java:118 -
+p/W.java:134 -
+p/W.java:158 -
+p/W.java:172 -
+p/W.java:189 -
+p/W.java:202 -
+p/W.java:223 -
+p/W.java:234 -
+p/W.java:255 -
+p/W.java:286 -
+p/W.java:303 -
+p/W.java:371 -
+p/W.java:406 -
+p/W.java:418 -
+p/W.java:441 -
+p/W.java:452 -
+p/W.java:458 q/D.java:744
+p/W.java:480 -
+p/W.java:521 -
+p/W.java:544 -
+p/W.java:551 p/B.java:416
+p/W.java:588 -
+p/W.java:595 p/Entry.java:566
+p/W.java:667 -
+p/W.java:712 -
+p/W.java:732 -
+p/W.java:759 -
+p/W.java:817 -
+p/W.java:830 -
+p/W.java:851 -
+p/W.java:862 -
+p/W.java:883 -
+p/W.java:914 -
+p/W.java:931 -
+p/W.java:999 -
+p/W.java:1034 -
+p/W.java:1046 -
+p/W.java:1069 -
+p/W.java:1078 -
+p/W.java:1081 q/D.java:744
+p/W.java:1103 -
+p/W.java:1126 -
+p/W.java:1166 p/B.java:416
+p/W.java:1183 -
+p/W.java:1211 -
+p/W.java:1220 p/Entry.java:566
+p/W.java:1271 -
+p/W.java:1304 -
+p/W.java:1332 -
+p/W.java:1355 -
+p/W.java:1427 -
+p/W.java:1440 -
+p/W.java:1461 -
+p/W.java:1472 -
+p/W.java:1493 -
+p/W.java:1524 -
+p/W.java:1541 -
+p/W.java:1609 -
+p/W.java:1644 -
+p/W.java:1656 -
+p/W.java:1679 -
+p/W.java:1688 -
+p/W.java:1731 -
+p/W.java:1773 -
+p/W.java:1780 p/B.java:416
+p/W.java:1793 -
+p/W.java:1814 -
+p/W.java:1966 -
+p/W.java:2274 -
+p/W.java:2302 q/D.java:744
+p/W.java:2379 p/B.java:416
+p/W.java:2417 p/Entry.java:566
+p/W.java:2638 -
+p/W.java:2652 -
+p/W.java:2678 -
+p/W.java:2706 -
+p/W.java:2727 -
+p/W.java:2734 p/Entry.java:566
+p/W.java:2749 -
+p/W.java:2762 -
+p/W.java:2780 -
+p/W.java:2806 -
+p/W.java:2821 -
+p/W.java:2838 -
+p/W.java:2857 -
+q/D.java:67 -
+q/D.java:104 -
+q/D.java:134 q/D.java:744
+q/D.java:204 p/B.java:416
+q/D.java:241 p/Entry.java:566
+q/D.java:500 q/D.java:744
+q/D.java:560 p/B.java:416
+q/D.java:587 q/D.java:476
+r/U.java:67 -
+r/U.java:79 -
+r/U.java:95 -
+r/U.java:107 -
+r/U.java:122 -
+r/U.java:187 -
+r/U.java:193 -
+r/U.java:209 -
+r/U.java:233 -
+r/U.java:247 -
+r/U.java:263 -
+r/U.java:276 -
+r/U.java:297 -
+r/U.java:308 -
+r/U.java:329 -
+r/U.java:360 -
+r/U.java:377 -
+r/U.java:445 -
+r/U.java:480 -
+r/U.java:492 -
+r/U.java:515 -
+r/U.java:549 -
+r/U.java:614 -
+r/U.java:635 p/B.java:416
+r/U.java:669 p/Entry.java:566
+r/U.java:684 -
+r/U.java:723 -
+r/U.java:749 -
+r/U.java:804 -
+r/U.java:853 -
+r/U.java:866 -
+r/U.java:887 -
+r/U.java:898 -
+r/U.java:919 -
+r/U.java:950 -
+r/U.java:967 -
+r/U.java:1035 -
+r/U.java:1070 -
+r/U.java:1082 -
+r/U.java:1105 -
+r/U.java:1116 -
+r/U.java:1202 -
+r/U.java:1205 p/B.java:416
+r/U.java:1222 -
+r/U.java:1253 -
+r/U.java:1256 p/Entry.java:566
+r/U.java:1335 -
+r/U.java:1354 -
+r/U.java:1399 -
+r/U.java:1448 -
+r/U.java:1461 -
+r/U.java:1482 -
+r/U.java:1493 -
+r/U.java:1514 -
+r/U.java:1545 -
+r/U.java:1562 -
+r/U.java:1630 -
+r/U.java:1665 -
+r/U.java:1677 -
+r/U.java:1700 -
+r/U.java:1712 q/D.java:744
+r/U.java:1729 -
+r/U.java:1745 -
+r/U.java:1806 p/B.java:416
+r/U.java:1842 p/Entry.java:566
+r/U.java:1859 -
+r/U.java:1923 -
+r/U.java:1953 -
+r/U.java:1998 -
+r/U.java:2144 -
+r/U.java:2328 -
+r/U.java:2356 q/D.java:744
+r/U.java:2427 p/B.java:416
+r/U.java:2466 p/Entry.java:566
+r/U.java:2662 -
+r/U.java:2702 -
+r/U.java:2716 -
+r/U.java:2743 -
+r/U.java:2761 -
+r/U.java:2774 -
+r/U.java:2791 -
+r/U.java:2809 -
+r/U.java:2825 -
+r/U.java:2843 -
+r/U.java:2869 -
+r/U.java:2884 -
+r/U.java:2901 -
+##### g8a-c0088
+=== p/A.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Getter public class A {
+   class InA extends java.util.HashMap<String,String> {
+String getCode;
+  void q3() {
+    getIsOn();
+    Code();
+    set$d(new int[0]);
+    isOn("s");
+    isOn();
+    iD(true);
+    setGetCode("s");
+    setID(true);
+    isID();
+    getCode("s");
+    getGetCode();
+    setCode(1L);
+    get$d();
+    $d();
+  }
+ }
+  void q2() {
+    this.getIsOn();
+    Code();
+    set$d(new int[0]);
+    isOn("s");
+    isOn();
+    iD(true);
+    this.setGetCode("s");
+    this.setID(true);
+    this.isID();
+    this.getCode("s");
+    this.getGetCode();
+    setCode(1L);
+    get$d();
+    this.$d();
+  }
+   String isOn;
+}
+=== p/Entry.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Setter @ToString @NoArgsConstructor(force = true) public class Entry extends A {
+  void q4() {
+    getIsOn();
+    Code();
+    set$d(new int[0]);
+    isOn("s");
+    isOn();
+    this.iD(true);
+    setGetCode("s");
+    setID(true);
+    isID();
+    this.getCode("s");
+    getGetCode();
+    setCode(1L);
+    get$d();
+    this.$d();
+  }
+   private long Code;
+  @Value class InEntry  {
+
+  void q5() {
+    getIsOn();
+    Code();
+    set$d(new int[0]);
+    isOn("s");
+    isOn();
+    iD(true);
+    setGetCode("s");
+    setID(true);
+    isID();
+    getCode("s");
+    getGetCode();
+    setCode(1L);
+    get$d();
+    $d();
+  }
+ }
+}
+=== p/I.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public interface I {
+  default boolean isID() { return true; }
+}
+=== p/State.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Getter @Setter(AccessLevel.PROTECTED) @ToString @Accessors(fluent = true) @NoArgsConstructor(force = true) public class State extends Entry {
+   private boolean iD;
+  @Getter(AccessLevel.PRIVATE) @Accessors(fluent = true) protected long Code;
+  @Setter int[] $d;
+  void q6() {
+    this.getIsOn();
+    Code();
+    this.set$d(new int[0]);
+    isOn("s");
+    isOn();
+    this.iD(true);
+    this.setGetCode("s");
+    setID(true);
+    isID();
+    getCode("s");
+    this.getGetCode();
+    this.setCode(1L);
+    get$d();
+    this.$d();
+  }
+}
+=== q/Type.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@Getter(value = AccessLevel.PUBLIC) @Setter public class Type {
+  @Getter final String getCode = "s";
+  @Getter @Setter public static class Type0 { String isOn; }
+  @Getter final String isOn = "s";
+  void q1() {
+    getIsOn();
+    Code();
+    this.set$d(new int[0]);
+    this.isOn("s");
+    isOn();
+    iD(true);
+    setGetCode("s");
+    setID(true);
+    isID();
+    this.getCode("s");
+    getGetCode();
+    this.setCode(1L);
+    this.get$d();
+    this.$d();
+  }
+   long Code;
+   final int[] $d = new int[0];
+}
+=== q/U.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+import p.A;
+import p.Entry;
+import p.State;
+public class U extends java.util.ArrayList<String> {
+  Type fType;
+  A fA;
+  Entry fEntry;
+  State fState;
+  void q7(Type type, A a, Entry entry, State state, Object o) {
+    Type lType = type; var vType = new Type();
+    A lA = a; var vA = new A();
+    Entry lEntry = entry; var vEntry = new Entry();
+    State lState = state; var vState = new State();
+    this.fState.getIsOn();
+    vA.Code();
+    lA.set$d(new int[0]);
+    lType.isOn("s");
+    type.isOn();
+    vEntry.iD(true);
+    ((State) o).setGetCode("s");
+    vEntry.setID(true);
+    vState.isID();
+    this.fState.getCode("s");
+    ((A) o).getGetCode();
+    ((A) o).setCode(1L);
+    this.fType.get$d();
+    lType.$d();
+  }
+  void q8(Type type, A a, Entry entry, State state, Object o) {
+    Type lType = type; var vType = new Type();
+    A lA = a; var vA = new A();
+    Entry lEntry = entry; var vEntry = new Entry();
+    State lState = state; var vState = new State();
+    this.fState.getIsOn();
+    new Type().Code();
+    fEntry.set$d(new int[0]);
+    ((Entry) o).isOn("s");
+    fEntry.isOn();
+    this.fEntry.iD(true);
+    lA.setGetCode("s");
+    vState.setID(true);
+    lState.isID();
+    this.fEntry.getCode("s");
+    lState.getGetCode();
+    fType.setCode(1L);
+    new Entry().get$d();
+    lType.$d();
+  }
+  void q9(Type type, A a, Entry entry, State state, Object o) {
+    Type lType = type; var vType = new Type();
+    A lA = a; var vA = new A();
+    Entry lEntry = entry; var vEntry = new Entry();
+    State lState = state; var vState = new State();
+    lEntry.getIsOn();
+    fA.Code();
+    lEntry.set$d(new int[0]);
+    this.fEntry.isOn("s");
+    entry.isOn();
+    vA.iD(true);
+    vType.setGetCode("s");
+    fA.setID(true);
+    state.isID();
+    new A().getCode("s");
+    this.fA.getGetCode();
+    lType.setCode(1L);
+    lA.get$d();
+    ((Type) o).$d();
+  }
+  void q10() {
+    getIsOn();
+    Code();
+    set$d(new int[0]);
+    isOn("s");
+    isOn();
+    iD(true);
+    setGetCode("s");
+    setID(true);
+    isID();
+    getCode("s");
+    getGetCode();
+    setCode(1L);
+    get$d();
+    $d();
+  }
+  class In extends State {
+  void q11() {
+    super.getIsOn();
+    super.Code();
+    super.set$d(new int[0]);
+    super.isOn("s");
+    super.isOn();
+    this.iD(true);
+    this.setGetCode("s");
+    setID(true);
+    isID();
+    getCode("s");
+    super.getGetCode();
+    this.setCode(1L);
+    super.get$d();
+    $d();
+  }
+  }
+  class Il  {
+  void q12() {
+    fEntry.getIsOn();
+    fType.Code();
+    fType.set$d(new int[0]);
+    fA.isOn("s");
+    isOn();
+    fType.iD(true);
+    fState.setGetCode("s");
+    fA.setID(true);
+    fType.isID();
+    getCode("s");
+    fEntry.getGetCode();
+    fState.setCode(1L);
+    fType.get$d();
+    fEntry.$d();
+  }
+  }
+}
+=== q/W.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+import p.A;
+import p.Entry;
+import p.State;
+public class W  implements java.io.Serializable {
+  Type fType;
+  A fA;
+  Entry fEntry;
+  State fState;
+  void q13(Type type, A a, Entry entry, State state, Object o) {
+    Type lType = type; var vType = new Type();
+    A lA = a; var vA = new A();
+    Entry lEntry = entry; var vEntry = new Entry();
+    State lState = state; var vState = new State();
+    state.getIsOn();
+    fA.Code();
+    lA.set$d(new int[0]);
+    this.fType.isOn("s");
+    a.isOn();
+    ((Entry) o).iD(true);
+    ((State) o).setGetCode("s");
+    type.setID(true);
+    state.isID();
+    this.fEntry.getCode("s");
+    ((A) o).getGetCode();
+    state.setCode(1L);
+    entry.get$d();
+    ((A) o).$d();
+  }
+  void q14(Type type, A a, Entry entry, State state, Object o) {
+    Type lType = type; var vType = new Type();
+    A lA = a; var vA = new A();
+    Entry lEntry = entry; var vEntry = new Entry();
+    State lState = state; var vState = new State();
+    ((State) o).getIsOn();
+    lType.Code();
+    lA.set$d(new int[0]);
+    this.fState.isOn("s");
+    vA.isOn();
+    type.iD(true);
+    vA.setGetCode("s");
+    new Entry().setID(true);
+    ((Entry) o).isID();
+    vState.getCode("s");
+    lType.getGetCode();
+    state.setCode(1L);
+    fA.get$d();
+    new Entry().$d();
+  }
+  void q15(Type type, A a, Entry entry, State state, Object o) {
+    Type lType = type; var vType = new Type();
+    A lA = a; var vA = new A();
+    Entry lEntry = entry; var vEntry = new Entry();
+    State lState = state; var vState = new State();
+    state.getIsOn();
+    ((State) o).Code();
+    ((State) o).set$d(new int[0]);
+    ((State) o).isOn("s");
+    ((Entry) o).isOn();
+    vA.iD(true);
+    this.fEntry.setGetCode("s");
+    lType.setID(true);
+    fA.isID();
+    ((A) o).getCode("s");
+    type.getGetCode();
+    fType.setCode(1L);
+    fEntry.get$d();
+    a.$d();
+  }
+  void q16() {
+    getIsOn();
+    Code();
+    set$d(new int[0]);
+    isOn("s");
+    isOn();
+    iD(true);
+    setGetCode("s");
+    setID(true);
+    isID();
+    getCode("s");
+    getGetCode();
+    setCode(1L);
+    get$d();
+    $d();
+  }
+  class In extends State {
+  void q17() {
+    this.getIsOn();
+    this.Code();
+    set$d(new int[0]);
+    this.isOn("s");
+    super.isOn();
+    super.iD(true);
+    this.setGetCode("s");
+    setID(true);
+    isID();
+    super.getCode("s");
+    getGetCode();
+    setCode(1L);
+    this.get$d();
+    $d();
+  }
+  }
+  class Il  {
+  void q18() {
+    fEntry.getIsOn();
+    fEntry.Code();
+    fType.set$d(new int[0]);
+    isOn("s");
+    fType.isOn();
+    fA.iD(true);
+    fEntry.setGetCode("s");
+    fState.setID(true);
+    fType.isID();
+    fA.getCode("s");
+    fState.getGetCode();
+    fType.setCode(1L);
+    fState.get$d();
+    fType.$d();
+  }
+  }
+}
+=== javac
+p/A.java:173 p/A.java:673
+p/A.java:416 p/A.java:673
+p/Entry.java:136 -
+p/Entry.java:158 p/A.java:673
+p/Entry.java:345 p/Entry.java:406
+p/Entry.java:457 p/A.java:673
+p/Entry.java:634 p/Entry.java:406
+p/State.java:193 -
+p/State.java:345 p/A.java:673
+p/State.java:360 p/State.java:296
+p/State.java:432 p/State.java:220
+p/State.java:547 p/Entry.java:406
+q/Type.java:274 q/Type.java:244
+q/Type.java:448 q/Type.java:145
+q/Type.java:471 q/Type.java:529
+q/U.java:67 -
+q/U.java:79 -
+q/U.java:95 -
+q/U.java:157 -
+q/U.java:171 -
+q/U.java:179 -
+q/U.java:195 -
+q/U.java:219 -
+q/U.java:230 -
+q/U.java:235 -
+q/U.java:248 -
+q/U.java:277 -
+q/U.java:312 -
+q/U.java:324 -
+q/U.java:347 -
+q/U.java:356 -
+q/U.java:395 -
+q/U.java:408 -
+q/U.java:447 -
+q/U.java:465 -
+q/U.java:472 p/A.java:673
+q/U.java:589 -
+q/U.java:668 -
+q/U.java:695 -
+q/U.java:721 -
+q/U.java:749 -
+q/U.java:794 -
+q/U.java:805 -
+q/U.java:810 -
+q/U.java:823 -
+q/U.java:852 -
+q/U.java:887 -
+q/U.java:899 -
+q/U.java:922 -
+q/U.java:931 -
+q/U.java:970 -
+q/U.java:983 -
+q/U.java:1022 -
+q/U.java:1040 -
+q/U.java:1047 p/A.java:673
+q/U.java:1066 -
+q/U.java:1085 -
+q/U.java:1117 -
+q/U.java:1142 -
+q/U.java:1166 -
+q/U.java:1259 -
+q/U.java:1309 -
+q/U.java:1315 q/Type.java:529
+q/U.java:1336 -
+q/U.java:1383 -
+q/U.java:1394 -
+q/U.java:1399 -
+q/U.java:1412 -
+q/U.java:1441 -
+q/U.java:1476 -
+q/U.java:1488 -
+q/U.java:1511 -
+q/U.java:1520 -
+q/U.java:1559 -
+q/U.java:1572 -
+q/U.java:1611 -
+q/U.java:1631 p/A.java:673
+q/U.java:1646 -
+q/U.java:1696 -
+q/U.java:1780 -
+q/U.java:1822 -
+q/U.java:1849 -
+q/U.java:1876 q/Type.java:529
+q/U.java:1911 -
+q/U.java:2185 -
+q/U.java:2218 p/A.java:673
+q/U.java:2324 p/State.java:220
+q/U.java:2440 p/Entry.java:406
+q/U.java:2523 -
+q/U.java:2530 p/A.java:673
+q/U.java:2545 -
+q/U.java:2563 -
+q/U.java:2592 -
+q/U.java:2622 -
+q/U.java:2642 -
+q/U.java:2670 -
+q/U.java:2690 -
+q/U.java:2726 -
+q/U.java:2751 -
+q/U.java:2758 p/Entry.java:406
+q/U.java:2775 -
+q/U.java:2794 -
+q/W.java:67 -
+q/W.java:79 -
+q/W.java:95 -
+q/W.java:154 -
+q/W.java:168 -
+q/W.java:176 -
+q/W.java:192 -
+q/W.java:217 -
+q/W.java:228 -
+q/W.java:233 -
+q/W.java:246 -
+q/W.java:275 -
+q/W.java:310 -
+q/W.java:322 -
+q/W.java:345 -
+q/W.java:354 -
+q/W.java:393 -
+q/W.java:406 -
+q/W.java:445 -
+q/W.java:464 p/A.java:673
+q/W.java:479 -
+q/W.java:525 -
+q/W.java:562 -
+q/W.java:588 -
+q/W.java:664 -
+q/W.java:691 -
+q/W.java:721 p/Entry.java:406
+q/W.java:759 -
+q/W.java:786 -
+q/W.java:797 -
+q/W.java:802 -
+q/W.java:815 -
+q/W.java:844 -
+q/W.java:879 -
+q/W.java:891 -
+q/W.java:914 -
+q/W.java:923 -
+q/W.java:962 -
+q/W.java:975 -
+q/W.java:1014 -
+q/W.java:1029 -
+q/W.java:1039 p/A.java:673
+q/W.java:1103 -
+q/W.java:1187 -
+q/W.java:1214 -
+q/W.java:1267 q/Type.java:145
+q/W.java:1291 p/Entry.java:406
+q/W.java:1308 -
+q/W.java:1328 -
+q/W.java:1357 -
+q/W.java:1368 -
+q/W.java:1373 -
+q/W.java:1386 -
+q/W.java:1415 -
+q/W.java:1450 -
+q/W.java:1462 -
+q/W.java:1485 -
+q/W.java:1494 -
+q/W.java:1533 -
+q/W.java:1546 -
+q/W.java:1585 -
+q/W.java:1604 p/A.java:673
+q/W.java:1621 -
+q/W.java:1645 -
+q/W.java:1680 -
+q/W.java:1707 -
+q/W.java:1751 -
+q/W.java:1802 -
+q/W.java:1819 -
+q/W.java:1848 q/Type.java:145
+q/W.java:1866 -
+q/W.java:1872 q/Type.java:529
+q/W.java:1889 -
+q/W.java:2176 -
+q/W.java:2208 p/A.java:673
+q/W.java:2307 p/State.java:220
+q/W.java:2418 p/Entry.java:406
+q/W.java:2500 -
+q/W.java:2507 p/A.java:673
+q/W.java:2522 -
+q/W.java:2541 -
+q/W.java:2585 -
+q/W.java:2603 -
+q/W.java:2620 -
+q/W.java:2648 -
+q/W.java:2672 -
+q/W.java:2690 -
+q/W.java:2711 -
+q/W.java:2736 -
+q/W.java:2742 q/Type.java:529
+q/W.java:2759 -
+q/W.java:2779 -
+##### g8a-c0096
+=== p/B.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Getter @Data @FieldDefaults(makeFinal = true) @EqualsAndHashCode(callSuper = false) public class B extends Entry implements I {
+  @Accessors(fluent = false) Boolean $d;
+   long isOn;
+   protected long value;
+  void q2() {
+    this.size();
+    this.getIsOn();
+    this.isOn();
+    size(1L);
+    this.setValue(1L);
+    this.$d();
+    this.value();
+    this.setSize(1L);
+    isOn(1L);
+    this.setIsOn(1L);
+    this.getValue();
+    set$d(Boolean.TRUE);
+    value(1L);
+    this.get$d();
+  }
+}
+=== p/Entry.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Getter @Data @EqualsAndHashCode(callSuper = false) public class Entry implements I, Cloneable {
+  void q1() {
+    this.size();
+    getIsOn();
+    this.isOn();
+    this.size(1L);
+    setValue(1L);
+    $d();
+    value();
+    this.setSize(1L);
+    this.isOn(1L);
+    setIsOn(1L);
+    getValue();
+    set$d(Boolean.TRUE);
+    this.value(1L);
+    get$d();
+  }
+  @Setter(AccessLevel.PACKAGE) protected long size;
+}
+=== p/I.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+import static q.K.*;
+public interface I {
+  default long getValue(int... v) { return 1L; }
+  default Boolean get$d() { return Boolean.TRUE; }
+}
+=== q/K.java
+package q;
+public class K { public static int getCode() { return 1; } public static int getX() { return 1; } @interface Getter { } }
+=== q/W.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+import p.B;
+import p.Entry;
+import p.I;
+public class W extends java.util.Date implements I {
+  Entry fEntry;
+  B fB;
+  void q9(Entry entry, B b, Object o) {
+    Entry lEntry = entry; var vEntry = new Entry();
+    B lB = b; var vB = new B();
+    this.fEntry.size();
+    ((Entry) o).getIsOn();
+    this.fEntry.isOn();
+    ((B) o).size(1L);
+    new Entry().setValue(1L);
+    new Entry().$d();
+    new B().value();
+    vB.setSize(1L);
+    this.fB.isOn(1L);
+    lB.setIsOn(1L);
+    fEntry.getValue();
+    vB.set$d(Boolean.TRUE);
+    vEntry.value(1L);
+    ((B) o).get$d();
+  }
+  void q10(Entry entry, B b, Object o) {
+    Entry lEntry = entry; var vEntry = new Entry();
+    B lB = b; var vB = new B();
+    ((B) o).size();
+    b.getIsOn();
+    fEntry.isOn();
+    ((B) o).size(1L);
+    vB.setValue(1L);
+    ((B) o).$d();
+    vB.value();
+    vB.setSize(1L);
+    ((Entry) o).isOn(1L);
+    ((B) o).setIsOn(1L);
+    lB.getValue();
+    this.fB.set$d(Boolean.TRUE);
+    vEntry.value(1L);
+    ((Entry) o).get$d();
+  }
+  void q11(Entry entry, B b, Object o) {
+    Entry lEntry = entry; var vEntry = new Entry();
+    B lB = b; var vB = new B();
+    this.fB.size();
+    lEntry.getIsOn();
+    ((B) o).isOn();
+    vEntry.size(1L);
+    fEntry.setValue(1L);
+    vB.$d();
+    ((B) o).value();
+    fB.setSize(1L);
+    vB.isOn(1L);
+    ((Entry) o).setIsOn(1L);
+    lB.getValue();
+    entry.set$d(Boolean.TRUE);
+    vEntry.value(1L);
+    this.fEntry.get$d();
+  }
+  void q12() {
+    size();
+    getIsOn();
+    isOn();
+    size(1L);
+    setValue(1L);
+    $d();
+    value();
+    setSize(1L);
+    isOn(1L);
+    setIsOn(1L);
+    getValue();
+    set$d(Boolean.TRUE);
+    value(1L);
+    get$d();
+  }
+  class In extends B {
+  void q13() {
+    this.size();
+    this.getIsOn();
+    this.isOn();
+    super.size(1L);
+    this.setValue(1L);
+    $d();
+    super.value();
+    super.setSize(1L);
+    isOn(1L);
+    setIsOn(1L);
+    super.getValue();
+    super.set$d(Boolean.TRUE);
+    this.value(1L);
+    get$d();
+  }
+  }
+  class Il extends java.util.Observable {
+  void q14() {
+    fB.size();
+    fEntry.getIsOn();
+    isOn();
+    size(1L);
+    fB.setValue(1L);
+    fB.$d();
+    fEntry.value();
+    fB.setSize(1L);
+    isOn(1L);
+    fEntry.setIsOn(1L);
+    fEntry.getValue();
+    fEntry.set$d(Boolean.TRUE);
+    value(1L);
+    get$d();
+  }
+  }
+}
+=== r/U.java
+package r;
+import lombok.*;
+import lombok.experimental.*;
+import p.B;
+import p.Entry;
+public class U extends java.util.Date {
+  Entry fEntry;
+  B fB;
+  void q3(Entry entry, B b, Object o) {
+    Entry lEntry = entry; var vEntry = new Entry();
+    B lB = b; var vB = new B();
+    entry.size();
+    ((Entry) o).getIsOn();
+    lEntry.isOn();
+    new B().size(1L);
+    fB.setValue(1L);
+    b.$d();
+    new Entry().value();
+    ((Entry) o).setSize(1L);
+    this.fEntry.isOn(1L);
+    new B().setIsOn(1L);
+    this.fEntry.getValue();
+    lEntry.set$d(Boolean.TRUE);
+    this.fEntry.value(1L);
+    lB.get$d();
+  }
+  void q4(Entry entry, B b, Object o) {
+    Entry lEntry = entry; var vEntry = new Entry();
+    B lB = b; var vB = new B();
+    vB.size();
+    lEntry.getIsOn();
+    b.isOn();
+    entry.size(1L);
+    this.fEntry.setValue(1L);
+    fEntry.$d();
+    fB.value();
+    this.fEntry.setSize(1L);
+    vB.isOn(1L);
+    lEntry.setIsOn(1L);
+    this.fB.getValue();
+    ((Entry) o).set$d(Boolean.TRUE);
+    fB.value(1L);
+    fB.get$d();
+  }
+  void q5(Entry entry, B b, Object o) {
+    Entry lEntry = entry; var vEntry = new Entry();
+    B lB = b; var vB = new B();
+    lEntry.size();
+    new B().getIsOn();
+    fB.isOn();
+    lB.size(1L);
+    fEntry.setValue(1L);
+    vEntry.$d();
+    this.fEntry.value();
+    lB.setSize(1L);
+    new B().isOn(1L);
+    lEntry.setIsOn(1L);
+    vB.getValue();
+    vB.set$d(Boolean.TRUE);
+    this.fEntry.value(1L);
+    fB.get$d();
+  }
+  void q6() {
+    size();
+    getIsOn();
+    isOn();
+    size(1L);
+    setValue(1L);
+    $d();
+    value();
+    setSize(1L);
+    isOn(1L);
+    setIsOn(1L);
+    getValue();
+    set$d(Boolean.TRUE);
+    value(1L);
+    get$d();
+  }
+  class In extends B {
+  void q7() {
+    super.size();
+    super.getIsOn();
+    this.isOn();
+    size(1L);
+    super.setValue(1L);
+    $d();
+    this.value();
+    setSize(1L);
+    this.isOn(1L);
+    super.setIsOn(1L);
+    super.getValue();
+    set$d(Boolean.TRUE);
+    value(1L);
+    super.get$d();
+  }
+  }
+  class Il  {
+  void q8() {
+    fEntry.size();
+    getIsOn();
+    fEntry.isOn();
+    fEntry.size(1L);
+    fB.setValue(1L);
+    fEntry.$d();
+    value();
+    setSize(1L);
+    fB.isOn(1L);
+    setIsOn(1L);
+    fEntry.getValue();
+    fEntry.set$d(Boolean.TRUE);
+    value(1L);
+    fEntry.get$d();
+  }
+  }
+}
+=== javac
+p/B.java:166 -
+p/B.java:183 -
+p/B.java:307 p/B.java:236
+p/B.java:414 p/Entry.java:460
+p/B.java:472 p/B.java:260
+p/B.java:533 -
+p/Entry.java:140 -
+p/Entry.java:287 p/Entry.java:460
+p/Entry.java:340 -
+p/Entry.java:401 -
+p/I.java:74 -
+q/W.java:67 -
+q/W.java:79 -
+q/W.java:95 -
+q/W.java:147 -
+q/W.java:153 -
+q/W.java:169 -
+q/W.java:185 -
+q/W.java:198 -
+q/W.java:219 -
+q/W.java:258 -
+q/W.java:271 -
+q/W.java:308 -
+q/W.java:329 -
+q/W.java:359 -
+q/W.java:380 -
+q/W.java:404 -
+q/W.java:434 -
+q/W.java:498 -
+q/W.java:535 -
+q/W.java:542 -
+q/W.java:610 -
+q/W.java:616 -
+q/W.java:640 -
+q/W.java:653 -
+q/W.java:674 -
+q/W.java:713 -
+q/W.java:726 -
+q/W.java:760 -
+q/W.java:780 p/B.java:236
+q/W.java:795 -
+q/W.java:816 -
+q/W.java:859 -
+q/W.java:913 -
+q/W.java:939 -
+q/W.java:965 p/B.java:260
+q/W.java:986 -
+q/W.java:1038 -
+q/W.java:1048 -
+q/W.java:1072 -
+q/W.java:1085 -
+q/W.java:1106 -
+q/W.java:1145 -
+q/W.java:1158 -
+q/W.java:1195 -
+q/W.java:1234 -
+q/W.java:1273 -
+q/W.java:1313 -
+q/W.java:1332 -
+q/W.java:1335 p/Entry.java:460
+q/W.java:1371 -
+q/W.java:1401 p/B.java:260
+q/W.java:1475 -
+q/W.java:1482 -
+q/W.java:1656 -
+q/W.java:1712 -
+q/W.java:1744 -
+q/W.java:1789 p/B.java:236
+q/W.java:1899 p/Entry.java:460
+q/W.java:1953 p/B.java:260
+q/W.java:2020 -
+q/W.java:2098 -
+q/W.java:2113 -
+q/W.java:2161 -
+q/W.java:2182 -
+q/W.java:2195 -
+q/W.java:2215 -
+q/W.java:2218 p/Entry.java:460
+q/W.java:2249 -
+q/W.java:2273 -
+q/W.java:2280 -
+q/W.java:2296 -
+q/W.java:2343 -
+r/U.java:67 -
+r/U.java:79 -
+r/U.java:128 -
+r/U.java:144 -
+r/U.java:160 -
+r/U.java:173 -
+r/U.java:194 -
+r/U.java:233 -
+r/U.java:246 -
+r/U.java:298 -
+r/U.java:364 -
+r/U.java:401 -
+r/U.java:424 -
+r/U.java:434 p/Entry.java:460
+r/U.java:456 -
+r/U.java:507 -
+r/U.java:514 -
+r/U.java:567 -
+r/U.java:592 -
+r/U.java:615 -
+r/U.java:628 -
+r/U.java:649 -
+r/U.java:688 -
+r/U.java:701 -
+r/U.java:809 -
+r/U.java:834 -
+r/U.java:851 -
+r/U.java:872 -
+r/U.java:879 p/Entry.java:460
+r/U.java:942 -
+r/U.java:945 p/B.java:260
+r/U.java:963 -
+r/U.java:998 -
+r/U.java:1016 -
+r/U.java:1019 -
+r/U.java:1042 -
+r/U.java:1055 -
+r/U.java:1076 -
+r/U.java:1115 -
+r/U.java:1128 -
+r/U.java:1202 -
+r/U.java:1234 -
+r/U.java:1281 -
+r/U.java:1304 p/Entry.java:460
+r/U.java:1419 -
+r/U.java:1441 -
+r/U.java:1444 -
+r/U.java:1705 -
+r/U.java:1751 p/B.java:236
+r/U.java:1914 p/B.java:260
+r/U.java:1976 -
+r/U.java:2025 -
+r/U.java:2059 -
+r/U.java:2078 -
+r/U.java:2099 -
+r/U.java:2120 -
+r/U.java:2167 -
+r/U.java:2201 -
+r/U.java:2208 -
+r/U.java:2224 -
+r/U.java:2271 -
+r/U.java:2278 -
+##### g8a-c0104
+=== p/B.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+ public class B implements Cloneable {
+   private int isOn;
+   transient boolean x;
+  @Setter(value = AccessLevel.PUBLIC) transient int code;
+  void q2() {
+    isOn();
+    this.isX();
+    this.x();
+    this.isOn(1);
+    this.code();
+    this.setX(true);
+    this.getCode();
+    this.setIsOn(1);
+    this.getIsOn();
+    this.code(1);
+    x(true);
+    this.setCode(1);
+  }
+}
+=== p/I.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public interface I {
+  default int[] getIsTwo() { return new int[0]; }
+  default boolean isX(int... v) { return true; }
+}
+=== p/State.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+ public class State implements Cloneable {
+  void q1() {
+    isOn();
+    this.isX();
+    this.x();
+    this.isOn(1);
+    this.code();
+    this.setX(true);
+    this.getCode();
+    this.setIsOn(1);
+    getIsOn();
+    code(1);
+    x(true);
+    this.setCode(1);
+  }
+  @Getter boolean x;
+}
+=== p/U.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+import q.C;
+public class U extends Thread implements I {
+  State fState;
+  B fB;
+  C fC;
+  void q4(State state, B b, C c, Object o) {
+    State lState = state; var vState = new State();
+    B lB = b; var vB = new B();
+    C lC = c; var vC = new C();
+    vB.isOn();
+    new C().isX();
+    fB.x();
+    lB.isOn(1);
+    ((State) o).code();
+    this.fC.setX(true);
+    ((State) o).getCode();
+    state.setIsOn(1);
+    vState.getIsOn();
+    fState.code(1);
+    new State().x(true);
+    ((State) o).setCode(1);
+  }
+  void q5(State state, B b, C c, Object o) {
+    State lState = state; var vState = new State();
+    B lB = b; var vB = new B();
+    C lC = c; var vC = new C();
+    lB.isOn();
+    this.fC.isX();
+    state.x();
+    ((C) o).isOn(1);
+    state.code();
+    vB.setX(true);
+    this.fState.getCode();
+    vB.setIsOn(1);
+    new B().getIsOn();
+    lB.code(1);
+    ((State) o).x(true);
+    state.setCode(1);
+  }
+  void q6(State state, B b, C c, Object o) {
+    State lState = state; var vState = new State();
+    B lB = b; var vB = new B();
+    C lC = c; var vC = new C();
+    lB.isOn();
+    b.isX();
+    this.fC.x();
+    vB.isOn(1);
+    b.code();
+    lB.setX(true);
+    fB.getCode();
+    this.fB.setIsOn(1);
+    ((B) o).getIsOn();
+    vB.code(1);
+    fC.x(true);
+    vState.setCode(1);
+  }
+  void q7() {
+    isOn();
+    isX();
+    x();
+    isOn(1);
+    code();
+    setX(true);
+    getCode();
+    setIsOn(1);
+    getIsOn();
+    code(1);
+    x(true);
+    setCode(1);
+  }
+  class In extends C {
+  void q8() {
+    this.isOn();
+    isX();
+    x();
+    super.isOn(1);
+    code();
+    setX(true);
+    this.getCode();
+    setIsOn(1);
+    this.getIsOn();
+    this.code(1);
+    x(true);
+    super.setCode(1);
+  }
+  }
+  class Il extends java.util.ArrayList<String> {
+  void q9() {
+    fC.isOn();
+    isX();
+    fC.x();
+    fState.isOn(1);
+    fC.code();
+    fC.setX(true);
+    fState.getCode();
+    setIsOn(1);
+    fState.getIsOn();
+    fC.code(1);
+    x(true);
+    fB.setCode(1);
+  }
+  }
+}
+=== q/C.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+import p.B;
+@Getter @NoArgsConstructor(force = true) public class C extends B {
+  void q3() {
+    this.isOn();
+    this.isX();
+    this.x();
+    this.isOn(1);
+    code();
+    this.setX(true);
+    this.getCode();
+    setIsOn(1);
+    this.getIsOn();
+    code(1);
+    x(true);
+    setCode(1);
+  }
+   static boolean x;
+}
+=== q/W.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+import p.B;
+import p.State;
+public class W  {
+  State fState;
+  B fB;
+  C fC;
+  void q10(State state, B b, C c, Object o) {
+    State lState = state; var vState = new State();
+    B lB = b; var vB = new B();
+    C lC = c; var vC = new C();
+    fC.isOn();
+    lC.isX();
+    new C().x();
+    lB.isOn(1);
+    state.code();
+    fB.setX(true);
+    fB.getCode();
+    new State().setIsOn(1);
+    state.getIsOn();
+    lState.code(1);
+    c.x(true);
+    lC.setCode(1);
+  }
+  void q11(State state, B b, C c, Object o) {
+    State lState = state; var vState = new State();
+    B lB = b; var vB = new B();
+    C lC = c; var vC = new C();
+    lC.isOn();
+    fC.isX();
+    fState.x();
+    lB.isOn(1);
+    this.fC.code();
+    fC.setX(true);
+    vState.getCode();
+    lC.setIsOn(1);
+    lC.getIsOn();
+    this.fB.code(1);
+    ((State) o).x(true);
+    fC.setCode(1);
+  }
+  void q12(State state, B b, C c, Object o) {
+    State lState = state; var vState = new State();
+    B lB = b; var vB = new B();
+    C lC = c; var vC = new C();
+    new State().isOn();
+    this.fB.isX();
+    lB.x();
+    ((State) o).isOn(1);
+    lB.code();
+    state.setX(true);
+    fC.getCode();
+    lC.setIsOn(1);
+    lB.getIsOn();
+    fC.code(1);
+    this.fState.x(true);
+    lState.setCode(1);
+  }
+  void q13() {
+    isOn();
+    isX();
+    x();
+    isOn(1);
+    code();
+    setX(true);
+    getCode();
+    setIsOn(1);
+    getIsOn();
+    code(1);
+    x(true);
+    setCode(1);
+  }
+  class In extends C {
+  void q14() {
+    isOn();
+    super.isX();
+    super.x();
+    super.isOn(1);
+    code();
+    this.setX(true);
+    super.getCode();
+    super.setIsOn(1);
+    super.getIsOn();
+    code(1);
+    x(true);
+    super.setCode(1);
+  }
+  }
+  class Il  {
+  void q15() {
+    fState.isOn();
+    isX();
+    fC.x();
+    isOn(1);
+    fC.code();
+    fB.setX(true);
+    fB.getCode();
+    setIsOn(1);
+    fC.getIsOn();
+    code(1);
+    fB.x(true);
+    setCode(1);
+  }
+  }
+}
+=== javac
+p/B.java:413 p/B.java:194
+p/State.java:136 p/State.java:338
+p/U.java:67 -
+p/U.java:111 -
+p/U.java:133 -
+p/U.java:141 -
+p/U.java:170 -
+p/U.java:175 -
+p/U.java:248 -
+p/U.java:271 -
+p/U.java:280 -
+p/U.java:303 -
+p/U.java:331 -
+p/U.java:346 -
+p/U.java:403 -
+p/U.java:493 -
+p/U.java:589 -
+p/U.java:594 -
+p/U.java:667 -
+p/U.java:690 -
+p/U.java:699 -
+p/U.java:722 -
+p/U.java:751 -
+p/U.java:782 -
+p/U.java:843 -
+p/U.java:888 -
+p/U.java:993 -
+p/U.java:998 -
+p/U.java:1071 -
+p/U.java:1094 -
+p/U.java:1103 -
+p/U.java:1126 -
+p/U.java:1168 -
+p/U.java:1229 -
+p/U.java:1252 -
+p/U.java:1273 -
+p/U.java:1310 -
+p/U.java:1379 -
+p/U.java:1547 -
+p/U.java:1586 -
+p/U.java:1746 p/B.java:194
+p/U.java:1833 -
+p/U.java:1848 -
+p/U.java:1859 -
+p/U.java:1871 -
+p/U.java:1891 -
+p/U.java:1906 -
+p/U.java:1925 -
+p/U.java:1963 -
+p/U.java:1985 -
+p/U.java:2014 -
+p/U.java:2017 p/B.java:194
+q/C.java:67 -
+q/C.java:134 -
+q/C.java:336 p/B.java:194
+q/W.java:67 -
+q/W.java:79 -
+q/W.java:106 -
+q/W.java:122 -
+q/W.java:130 -
+q/W.java:147 -
+q/W.java:160 -
+q/W.java:165 -
+q/W.java:186 -
+q/W.java:225 -
+q/W.java:238 -
+q/W.java:261 -
+q/W.java:270 -
+q/W.java:293 -
+q/W.java:302 -
+q/W.java:335 -
+q/W.java:382 -
+q/W.java:401 -
+q/W.java:423 -
+q/W.java:506 p/B.java:194
+q/W.java:533 -
+q/W.java:546 -
+q/W.java:551 -
+q/W.java:572 -
+q/W.java:611 -
+q/W.java:624 -
+q/W.java:647 -
+q/W.java:656 -
+q/W.java:679 -
+q/W.java:703 -
+q/W.java:717 -
+q/W.java:754 -
+q/W.java:769 -
+q/W.java:852 -
+q/W.java:870 -
+q/W.java:893 -
+q/W.java:896 p/B.java:194
+q/W.java:923 -
+q/W.java:936 -
+q/W.java:941 -
+q/W.java:962 -
+q/W.java:1001 -
+q/W.java:1014 -
+q/W.java:1037 -
+q/W.java:1046 -
+q/W.java:1069 -
+q/W.java:1082 -
+q/W.java:1107 -
+q/W.java:1135 -
+q/W.java:1195 -
+q/W.java:1250 -
+q/W.java:1271 -
+q/W.java:1513 -
+q/W.java:1728 p/B.java:194
+q/W.java:1781 -
+q/W.java:1811 -
+q/W.java:1836 -
+q/W.java:1851 -
+q/W.java:1870 -
+q/W.java:1904 -
+q/W.java:1935 -

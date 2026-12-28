@@ -25,7 +25,7 @@ use std::collections::BTreeMap;
 
 use jfl_application::queries::snapshot::{Hit, Lookup, Outcome, Subtype};
 use jfl_application::resolver::{
-    Clause, FileFacts, Generator, Heirs, NameResolver, Proof, Reach, TypeUses,
+    Accessed, Clause, FileFacts, Generator, Heirs, NameResolver, Proof, Reach, TypeUses,
 };
 use jfl_application::scope_facts::SiteSyntax;
 use jfl_application::scope_facts::java::Around;
@@ -128,6 +128,14 @@ fn provable(
     text: &str,
     target: Option<Hit>,
 ) -> Vec<bool> {
+    // A list of uses holds none of what a call only leads to.
+    let leads = target.is_none();
+    let behind = |written: &str, name: &str, member, arity| {
+        let mut owners = resolver.types_named(written).iter();
+        resolver.may_have(written, name, member, arity, target)
+            || (leads
+                && owners.any(|&owner| resolver.may_lead_to_a_field(owner, name, member, arity)))
+    };
     let bodies = resolver.bodies(file, text);
     let mut known = BTreeMap::new();
     let mut types: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
@@ -140,7 +148,10 @@ fn provable(
                     member,
                     arity,
                     this,
-                } => resolver.may_be_member(file, name, member, arity, this),
+                } => {
+                    resolver.may_be_member(file, name, member, arity, this)
+                        || (leads && resolver.may_lead_around(file, name, member, arity))
+                }
                 Question::Type { name, within } => resolver.may_be_type(file, name, within),
                 Question::BeforeDot { name, within } => {
                     resolver.may_be_type_before_dot(file, name, within)
@@ -154,14 +165,14 @@ fn provable(
                     arity,
                 } => {
                     let (value, member) = ((value, this), (name, member, arity));
-                    resolver.may_have_behind_field(file, within, value, member, target)
+                    resolver.may_have_behind_field(file, within, value, member, target, leads)
                 }
                 Question::BehindMade {
                     written,
                     name,
                     member,
                     arity,
-                } => resolver.may_have(written, name, member, arity, target),
+                } => behind(written, name, member, arity),
                 Question::Behind {
                     value,
                     name,
@@ -178,7 +189,7 @@ fn provable(
                         }
                     });
                     let mut types = types.iter();
-                    types.any(|written| resolver.may_have(written, name, member, arity, target))
+                    types.any(|written| behind(written, name, member, arity))
                 }
             })
         };
@@ -378,6 +389,19 @@ impl NameResolver for JavaResolver {
             return None;
         };
         Resolver(lookup).prove(file, site, syntax)
+    }
+
+    fn accessed(
+        &self,
+        lookup: &Lookup<'_>,
+        file: u32,
+        site: &ReferenceSite,
+        syntax: &SiteSyntax,
+    ) -> Option<Accessed> {
+        let SiteSyntax::Java(syntax) = syntax else {
+            return None;
+        };
+        Resolver(lookup).accessed(file, site, syntax)
     }
 
     fn reach(&self, lookup: &Lookup<'_>, target: Hit) -> Reach {

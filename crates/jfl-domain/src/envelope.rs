@@ -932,11 +932,13 @@ impl Reason {
 /// member of a receiver whose type is unknown does.
 ///
 /// Pinned by: `envelope::tests::should_offer_a_likely_definition_only_when_scope_rules_bind_every_candidate`.
-pub const LIKELY_REASONS: [Reason; 4] = [
+pub const LIKELY_REASONS: [Reason; 5] = [
     Reason::NameAndArity,
     Reason::OverloadNotProved,
     Reason::ImportUnresolved,
     Reason::SupertypeNotIndexed,
+    // What generated code's member is made from, where the member itself is written nowhere (PROJ-06).
+    Reason::GeneratedMember,
 ];
 
 /// The most candidates that still make a likely definition: a longer list says too little.

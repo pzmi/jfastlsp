@@ -746,25 +746,12 @@ pub(crate) fn declares_type_parameter(
     kind: DeclKind,
     name: &str,
 ) -> bool {
-    let bytes = signature.as_bytes();
     let clause = if kind.is_type() {
-        // After the annotations and modifiers, the keyword, then the name: an annotation's
-        // argument may spell the name (`@SuppressWarnings("Box3") class Box3<Money>`), so the
-        // name is matched only there. Any other shape answers yes, which is conservative.
-        let Some(at) = past_modifiers(signature) else {
+        // Any other shape answers yes, which is conservative.
+        let Some(at) = past_type_name(signature, declared) else {
             return true;
         };
-        let end = ident_end(bytes, at);
-        let at = match signature.get(at..end) {
-            Some("class" | "interface" | "enum" | "record") => skip_space(bytes, end),
-            // `@interface` was read as an annotation by `past_modifiers`.
-            _ => at,
-        };
-        let end = ident_end(bytes, at);
-        if signature.get(at..end) != Some(declared) {
-            return true;
-        }
-        skip_space(bytes, end)
+        at
     } else if matches!(kind, DeclKind::Method | DeclKind::Constructor) {
         let Some(at) = past_modifiers(signature) else {
             return true;
@@ -773,23 +760,71 @@ pub(crate) fn declares_type_parameter(
     } else {
         return false;
     };
-    if byte(bytes, clause) != Some(b'<') {
+    if byte(signature.as_bytes(), clause) != Some(b'<') {
         return false;
     }
-    has_parameter(signature, clause.saturating_add(1), name).unwrap_or(true)
+    type_parameters(signature, clause.saturating_add(1)).is_none_or(|parameters| {
+        let mut parameters = parameters.iter();
+        parameters.any(|parameter| same_name(parameter, name))
+    })
 }
 
-/// Whether the clause whose first parameter begins at `at` has one named `name`: annotations stand before a parameter
+/// How many type parameters the `signature` of the type `declared` has; `None` when it cannot be followed.
+///
+/// Pinned by: `scan::tests::should_count_a_type_s_parameters_when_its_signature_declares_them`.
+pub(crate) fn count_of_type_parameters(signature: &str, declared: &str) -> Option<usize> {
+    let clause = past_type_name(signature, declared)?;
+    if byte(signature.as_bytes(), clause) != Some(b'<') {
+        return Some(0);
+    }
+    type_parameters(signature, clause.checked_add(1)?).map(|parameters| parameters.len())
+}
+
+/// Where a type's `signature` goes on past its name `declared`. After the annotations and modifiers stands the keyword, then
+/// the name: an annotation's argument may spell the name (`@SuppressWarnings("Box3") class Box3<Money>`), so it is matched
+/// only there. `None` for any other shape.
+fn past_type_name(signature: &str, declared: &str) -> Option<usize> {
+    let bytes = signature.as_bytes();
+    let at = past_modifiers(signature)?;
+    let end = ident_end(bytes, at);
+    let at = match signature.get(at..end) {
+        Some("class" | "interface" | "enum" | "record") => skip_space(bytes, end),
+        // `@interface` was read as an annotation by `past_modifiers`.
+        _ => at,
+    };
+    let end = ident_end(bytes, at);
+    (signature.get(at..end) == Some(declared)).then(|| skip_space(bytes, end))
+}
+
+/// Whether the `signature` of the class `declared` extends a class; `None` when it cannot be followed.
+///
+/// Pinned by: `scan::tests::should_say_whether_a_class_extends_another_when_a_header_is_read`.
+pub(crate) fn extends(signature: &str, declared: &str) -> Option<bool> {
+    let bytes = signature.as_bytes();
+    let word = |at| {
+        let end = ident_end(bytes, at);
+        (signature.get(at..end), skip_space(bytes, end))
+    };
+    let (keyword, at) = word(past_modifiers(signature)?);
+    let (name, mut at) = word(at);
+    if keyword != Some("class") || name != Some(declared) {
+        return None;
+    }
+    if byte(bytes, at) == Some(b'<') {
+        at = skip_space(bytes, skip_arguments(signature, at)?);
+    }
+    Some(word(at).0 == Some("extends"))
+}
+
+/// The type parameters of the clause whose first one begins at `at`: annotations stand before a parameter
 /// and in its bounds, and their arguments may hold any character. `None` when it is not `T`, `T extends …` and commas.
-fn has_parameter(text: &str, mut at: usize, name: &str) -> Option<bool> {
+fn type_parameters(text: &str, mut at: usize) -> Option<Vec<&str>> {
     let bytes = text.as_bytes();
+    let mut parameters = Vec::new();
     loop {
         at = past_modifiers(text.get(at..)?)?.checked_add(at)?;
         let end = ident_end(bytes, at);
-        let parameter = text.get(at..end).filter(|name| !name.is_empty())?;
-        if same_name(parameter, name) {
-            return Some(true);
-        }
+        parameters.push(text.get(at..end).filter(|name| !name.is_empty())?);
         at = skip_space(bytes, end);
         let bounded = text.get(at..ident_end(bytes, at)) == Some("extends");
         // To the comma or the end of the clause.
@@ -801,7 +836,7 @@ fn has_parameter(text: &str, mut at: usize, name: &str) -> Option<bool> {
                     continue;
                 }
                 b'<' => depth = depth.checked_add(1)?,
-                b'>' if depth == 0 => return Some(false),
+                b'>' if depth == 0 => return Some(parameters),
                 b'>' => depth = depth.checked_sub(1)?,
                 b',' if depth == 0 => break,
                 _ if !bounded => return None,
@@ -825,6 +860,24 @@ fn same_name(one: &str, other: &str) -> bool {
 /// Where a declaration's signature goes on past its annotations (their arguments skipped, strings
 /// included) and modifiers; `None` when an annotation's arguments do not close.
 fn past_modifiers(signature: &str) -> Option<usize> {
+    past_annotations(signature, |_, _| {})
+}
+
+/// The annotations before a declaration's type or keyword in its `signature`, each with what is between its parentheses; `None`
+/// when they do not close.
+///
+/// Pinned by: `scan::tests::should_give_each_annotation_its_arguments_when_a_header_is_read`.
+pub(crate) fn annotations(signature: &str) -> Option<Vec<(&str, &str)>> {
+    let mut found = Vec::new();
+    past_annotations(signature, |name, arguments| found.push((name, arguments)))?;
+    Some(found)
+}
+
+/// [`past_modifiers`], each annotation's name and arguments given to `each` on the way.
+fn past_annotations<'s>(
+    signature: &'s str,
+    mut each: impl FnMut(&'s str, &'s str),
+) -> Option<usize> {
     let bytes = signature.as_bytes();
     let mut at = 0;
     loop {
@@ -836,11 +889,17 @@ fn past_modifiers(signature: &str) -> Option<usize> {
                     end = ident_end(bytes, end).max(end.saturating_add(1));
                 }
                 let open = skip_space(bytes, end);
+                let mut arguments = "";
+                let name = signature.get(at.saturating_add(1)..end).unwrap_or("");
                 at = if byte(bytes, open) == Some(b'(') {
-                    skip_parens(signature, open)?
+                    let close = skip_parens(signature, open)?;
+                    let within = open.saturating_add(1)..close.saturating_sub(1);
+                    arguments = signature.get(within).unwrap_or("");
+                    close
                 } else {
                     end
                 };
+                each(name, arguments);
             }
             Some(b) if is_ident_byte(b) => {
                 let end = ident_end(bytes, at);
@@ -861,14 +920,22 @@ fn past_modifiers(signature: &str) -> Option<usize> {
 }
 
 /// The names of the class type that a field's `signature` writes before its name `declared`, outermost first and without
-/// type arguments and annotations; `None` for an array, a primitive's too, and for what cannot be followed. A primitive
-/// is given as a name, which no type has.
+/// type arguments and annotations, and how many arguments the first has, if any; `None` for an array, a primitive's too, and for
+/// what cannot be followed. A primitive is given as a name, which no type has.
 ///
 /// Pinned by: `scan::tests::should_read_a_field_s_type_when_its_signature_writes_one`.
-pub(crate) fn type_of_field<'s>(signature: &'s str, declared: &str) -> Option<Vec<&'s str>> {
+pub(crate) fn type_of_field<'s>(
+    signature: &'s str,
+    declared: &str,
+) -> Option<(Vec<&'s str>, Option<usize>)> {
     let (names, end) = type_names(signature, 0)?;
+    let first = skip_space(
+        signature.as_bytes(),
+        ident_end(signature.as_bytes(), past_modifiers(signature)?),
+    );
+    let arguments = count_arguments(signature, first);
     // Dimensions stand between the type and the name or after the name.
-    (signature.get(end..) == Some(declared)).then_some(names)
+    (signature.get(end..) == Some(declared)).then_some((names, arguments))
 }
 
 /// The names of the type at `at`, outermost first, modifiers and annotations before it and type arguments passed over,
@@ -890,6 +957,33 @@ fn type_names(text: &str, at: usize) -> Option<(Vec<&str>, usize)> {
             return Some((names, at));
         }
         at = at.checked_add(1)?;
+    }
+}
+
+/// How many type arguments are opened at `at`: the commas between them are those outside every other bracket.
+fn count_arguments(text: &str, at: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    if byte(bytes, at) != Some(b'<') {
+        return None;
+    }
+    let (mut depth, mut count, mut i) = (0_usize, 1_usize, at);
+    loop {
+        match byte(bytes, i)? {
+            b'<' => depth = depth.saturating_add(1),
+            b'>' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(count);
+                }
+            }
+            b',' if depth == 1 => count = count.saturating_add(1),
+            b'(' => {
+                i = skip_parens(text, i)?;
+                continue;
+            }
+            _ => {}
+        }
+        i = i.saturating_add(1);
     }
 }
 
@@ -2048,6 +2142,28 @@ mod tests {
     }
 
     #[test]
+    fn should_say_whether_a_class_extends_another_when_a_header_is_read() {
+        // given
+        let cases = [
+            ("class A extends B", Some(true)),
+            (
+                "@Named(\"class A extends B\") public final class A implements B",
+                Some(false),
+            ),
+            ("class A<T extends B<T>> implements C", Some(false)),
+            ("class A<@N(\">\") T extends B<T>> extends C<T>", Some(true)),
+            ("class A", Some(false)),
+            ("enum A implements B", None),
+        ];
+        for (signature, extends_one) in cases {
+            // when
+            let found = extends(signature, "A");
+            // then
+            assert_eq!(found, extends_one, "{signature}");
+        }
+    }
+
+    #[test]
     fn should_read_a_field_s_type_when_its_signature_writes_one() {
         // given
         let cases: [(&str, Option<&[&str]>); 17] = [
@@ -2072,9 +2188,75 @@ mod tests {
         ];
         for (signature, want) in cases {
             // when
-            let found = type_of_field(signature, "x");
+            let found = type_of_field(signature, "x").map(|(names, _)| names);
             // then
             assert_eq!(found.as_deref(), want, "{signature}");
+        }
+    }
+
+    #[test]
+    fn should_count_the_type_arguments_of_a_field_when_its_first_name_has_some() {
+        // given
+        let cases = [
+            ("private Entry x", None),
+            ("private Entry<String> x", Some(1)),
+            (
+                "final Entry <Map<A, B>, @N(a = \"<,\", b = 1) C[]> x",
+                Some(2),
+            ),
+            ("@N({1, 2}) Map.Entry<A, B> x", None),
+            ("Outer<A, B, C>.Inner<D> x", Some(3)),
+        ];
+        for (signature, expected) in cases {
+            // when
+            let found = type_of_field(signature, "x");
+            // then
+            assert_eq!(found.map(|(_, count)| count), Some(expected), "{signature}");
+        }
+    }
+
+    #[test]
+    fn should_count_a_type_s_parameters_when_its_signature_declares_them() {
+        // given
+        let cases = [
+            ("class A", Some(0)),
+            ("public final class A extends B<C, D>", Some(0)),
+            ("@N(\"A<X>\") class A<K extends Comparable<K>, V>", Some(2)),
+            ("interface A <T>", Some(1)),
+            ("record A<T>(Map<T, T> all)", Some(1)),
+            ("class A<T", None),
+            ("class B<T>", None),
+        ];
+        for (signature, expected) in cases {
+            // when
+            let count = count_of_type_parameters(signature, "A");
+            // then
+            assert_eq!(count, expected, "{signature}");
+        }
+    }
+
+    #[test]
+    fn should_give_each_annotation_its_arguments_when_a_header_is_read() {
+        // given
+        type Annotations<'a> = &'a [(&'a str, &'a str)];
+        let cases: [(&str, Option<Annotations<'_>>); 4] = [
+            (
+                "@Getter(AccessLevel.NONE) private @lombok.Setter final @A(\")\") int x",
+                Some(&[
+                    ("Getter", "AccessLevel.NONE"),
+                    ("lombok.Setter", ""),
+                    ("A", "\")\""),
+                ]),
+            ),
+            ("@Data() public class A", Some(&[("Data", "")])),
+            ("private int x", Some(&[])),
+            ("@Getter(AccessLevel.NONE int x", None),
+        ];
+        for (signature, expected) in cases {
+            // when
+            let found = annotations(signature);
+            // then
+            assert_eq!(found.as_deref(), expected, "{signature}");
         }
     }
 

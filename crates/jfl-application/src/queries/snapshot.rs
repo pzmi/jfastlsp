@@ -833,6 +833,11 @@ impl Snapshot {
         self.settings.may_style_accessors()
     }
 
+    /// Whether a `lombok.config` may name an accessor otherwise, or leave a setter out ([`Settings::may_change_accessors`]).
+    pub const fn may_change_accessors(&self) -> bool {
+        self.settings.may_change_accessors()
+    }
+
     /// The generators known by name.
     pub(super) fn known(&self) -> &[KnownGenerator] {
         &self.known

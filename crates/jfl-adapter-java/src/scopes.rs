@@ -901,7 +901,7 @@ fn written(
 /// `names` as the type of a value at the site that `path` ends at.
 fn written_type(
     path: &[Step<'_>],
-    names: Vec<Box<str>>,
+    (names, arguments): Names,
     src: &[u8],
     bound: &Bound,
     budget: &Budget,
@@ -910,6 +910,7 @@ fn written_type(
     Some(WrittenType {
         shadowed: shadowed(path, first, src, Binders::Types, bound, budget),
         names,
+        arguments,
     })
 }
 
@@ -1016,9 +1017,12 @@ fn child_named<'t>(
         .map(|child| (child, child))
 }
 
+/// A class type as written: [`WrittenType::names`] and [`WrittenType::arguments`].
+type Names = (Vec<Box<str>>, Option<usize>);
+
 /// The names of the class type that `holder` writes for the variable of `declarator`, or that `new` makes for a `var`;
 /// `None` for an array, a primitive, and each of several types (`catch (A | B e)`).
-fn type_names(declarator: Node<'_>, holder: Node<'_>, src: &[u8]) -> Option<Vec<Box<str>>> {
+fn type_names(declarator: Node<'_>, holder: Node<'_>, src: &[u8]) -> Option<Names> {
     if declarator.child_by_field_name("dimensions").is_some() {
         return None;
     }
@@ -1035,15 +1039,15 @@ fn type_names(declarator: Node<'_>, holder: Node<'_>, src: &[u8]) -> Option<Vec<
     let names = names_of(written, src)?;
     // `var` is the type of the value. The one after the `:` of a loop is not the variable's.
     let valued = matches!(declarator.kind(), "variable_declarator" | "resource");
-    let made = (valued && names.iter().map(|name| &**name).eq(["var"]))
+    let made = (valued && names.0.iter().map(|name| &**name).eq(["var"]))
         .then(|| type_made(declarator.child_by_field_name("value")?))
         .flatten();
     made.map_or(Some(names), |made| names_of(made, src))
 }
 
 /// The names of the class type `written`, outermost first; `None` for any other type.
-fn names_of(written: Node<'_>, src: &[u8]) -> Option<Vec<Box<str>>> {
-    let mut names = Vec::new();
+fn names_of(written: Node<'_>, src: &[u8]) -> Option<Names> {
+    let (mut names, mut arguments) = (Vec::new(), None);
     let mut at = Some(written);
     while let Some(node) = at {
         at = match node.kind() {
@@ -1051,8 +1055,19 @@ fn names_of(written: Node<'_>, src: &[u8]) -> Option<Vec<Box<str>>> {
                 names.push(spelled(node, src)?.into());
                 None
             }
-            "generic_type" => Some(node.named_child(0)?),
+            "generic_type" => {
+                let mut cursor = node.walk();
+                let list = node
+                    .named_children(&mut cursor)
+                    .find(|child| child.kind() == "type_arguments")?;
+                let mut cursor = list.walk();
+                let written = list.named_children(&mut cursor);
+                arguments = Some(written.filter(|child| !child.is_extra()).count())
+                    .filter(|count| *count > 0);
+                Some(node.named_child(0)?)
+            }
             "scoped_type_identifier" => {
+                arguments = None;
                 let count = u32::try_from(node.named_child_count()).ok()?;
                 let last = node.named_child(count.checked_sub(1)?)?;
                 if last.kind() != "type_identifier" {
@@ -1068,7 +1083,7 @@ fn names_of(written: Node<'_>, src: &[u8]) -> Option<Vec<Box<str>>> {
         }
     }
     names.reverse();
-    Some(names)
+    Some((names, arguments))
 }
 
 /// The one named child of `node` but for comments: the type of a `catch_type`, what stands in parentheses.
@@ -1636,6 +1651,26 @@ mod tests {
                 .map(|name| name.map(|name| (name.to_owned(), false)))
                 .collect();
             assert_eq!(found, want, "{body}");
+        }
+    }
+
+    #[test]
+    fn should_count_the_type_arguments_of_a_written_type_when_its_first_name_has_some() {
+        for (value, want) in [
+            ("new A()", None),
+            ("new A<>()", None),
+            ("new A<B>()", Some(1)),
+            ("((A<B<C, D>, /* c */ ? extends E[]>) o)", Some(2)),
+            ("((A<B, C, D>.E<F>) o)", Some(3)),
+            ("((a.A<B>) o)", None),
+        ] {
+            // given
+            let text = format!("class K {{ void m() {{ Object r = {value}.at(); }} }}");
+            // when
+            let found = facts(&text, "at", 0).unwrap();
+            // then
+            let written = found.qualifier.unwrap().written.unwrap();
+            assert_eq!(written.arguments, want, "{text}");
         }
     }
 

@@ -7894,7 +7894,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **`@ExtensionMethod` and `@Helper`** anywhere in a file refuse the whole file: both send a plain call elsewhere.
 - **Step 2 in three slices,** each landing alone; none changes what is stored. The builders and `@Value` are PROJ-10, right after them.
   - **S1:** step 1's question answered by name for `@Getter`, `@Setter`, `@Data`, `@Accessors`, `@ToString`, `@EqualsAndHashCode`. Done, below.
-  - **S2:** a definition and a hover at a call of an accessor lead to its field.
+  - **S2:** a definition and a hover at a call of an accessor lead to its field. Done, below.
   - **S3** (after S2): a field's references list its accessor calls; `getX()` among the implementations of an interface's method. 1,197 fields of the lombok corpus have no written use and are read or set through an accessor alone.
 - **Two questions, never mixed.** *May a member of this name be there?* takes the widest reading and lets a proof of a written member go on (S1). *Which field is this accessor's?* takes the exact names and only ever gives a `possible` (S2, S3).
 - **Decided** (the orchestrator, 2026-12-26):
@@ -7961,6 +7961,18 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
   - Random programs (inherited, overloaded, nested and styled accessors, lazy fields plain and escaped, six configurations; 46 runs of 60 packages), javac with Lombok 1.18.38 and without: no wrong proof, no false `complete`. Of 22,104 accessors that it wrote for names made to be hard, the rule missed none.
   - A field made lazily is refused behind a value too, plain and escaped (`lombok_members::should_refuse_a_member_behind_a_field_when_lombok_may_change_the_field_s_type`), where any other `@Getter` no longer stops a proof.
   - Instructions: small within 0.4 %; lombok `references` +2.0 %, `name_tables` +0.9 %, the others within 0.6 %.
+- **S2's rule** (`crates/jfl-lang-java/src/resolve/accessed.rs`): the exact names of 1.18.38, and nothing where one condition is not met by what the view tells. From the type of the value up, a class leads to its one field of the name; the first class that writes such a
+  method, or may have been given one by S1's question, ends the search. Not worked out, so no lead: `prefix`, `@Value`, `noIsPrefix`, `capitalization`, a setter where a class above is not in the view.
+- **What a type above that is not read may change** is passed over, and the reason then says "a type above not read": an annotation nested in it by the name `Getter`, a type nested in it by the name of the value's type, a setter overload of an interface. Decided by the orchestrator (2026-12-28), because
+  about 1,200 right leads of the lombok corpus hang on it and no wrong one was found there. Known to be wrong, always with that label:
+  - an interface's own overload (`Map.Entry.setValue` beside a `@Setter int value`), accepted;
+  - a type of the view with the name of an inherited nested one, as `Entry` below a `HashMap`, used raw or with as many type arguments as the view's class takes. Another number of arguments refuses.
+- **For S3:** `<>` counts as raw, so `new SimpleEntry<>(…).getKey()` still leads to a class of the view without type parameters. Such a class never compiles with `<>`, so it can be refused too.
+- **S2's result** (2026-12-28, `just precision lombok`, every use asked): of 11,014 calls of a field's accessor 69.07 % lead to the field, none to another; `likely_wrong` 0.03 %, in which these calls now count. 0 wrong proofs and no false `complete` on small, medium and lombok; of the figures pinned before, only `likely_wrong` moves, within its allowance.
+  - The rest get what they got before. Most of them are calls on another call or a cast, and variables whose name a lambda or a pattern of the file has too; a few stand in the arguments of `super(…)` or in an anonymous class, which the proofs do not read either.
+  - 48 cases (114 calls) and 24 random programs (`tests/fixtures/javac/accessors.txt`) are held against javac with Lombok. More than 90,000 definitions of the programs of its review were asked: no wrong field without the label, and no place where the one right method was named before loses it.
+  - Instructions against S1's successor 23139d9 (`just bench jfl-instructions`): small definition +0.03 %, hover +0.03 %; lombok definition +0.12 %, hover +0.14 %. A name that no field of a file with Lombok fits is given up before anything is walked; without that, small paid 2.6 and 2.8 %.
+  - The first answer of a fresh daemon at a call that leads now, on lombok: definition p50 1.48 to 2.16 ms, hover 1.52 to 2.04 ms (medians of five rounds in turn, at a load of 2).
 - **Impact:** more `exact`; `lombok.config` a new input of the view.
 
 #### PROJ-10: Lombok's `@Value`, `@FieldDefaults`, `@With` and builders worked out

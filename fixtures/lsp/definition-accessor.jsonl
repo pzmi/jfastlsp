@@ -1,0 +1,16 @@
+{"comment": "A call of a method that Lombok writes (PROJ-06). `other.getTotal()` leads to the field `total`, as a likely definition: the call does not bind to it, and where Lombok does not run nothing is there. Hover shows the field and says which method of Lombok's it is, never `exact`. `getCount`, which the class writes itself, is proved."}
+{"send": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": {}}}}
+{"send": {"jsonrpc": "2.0", "method": "initialized", "params": {}}}
+{"send": {"jsonrpc": "2.0", "id": 2, "method": "textDocument/definition", "params": {"textDocument": {"uri": "file://{{root}}/src/demo/order/Order.java"}, "position": {"line": 12, "character": 21}}}}
+{"send": {"jsonrpc": "2.0", "id": 3, "method": "textDocument/hover", "params": {"textDocument": {"uri": "file://{{root}}/src/demo/order/Order.java"}, "position": {"line": 12, "character": 21}}}}
+{"send": {"jsonrpc": "2.0", "id": 4, "method": "textDocument/definition", "params": {"textDocument": {"uri": "file://{{root}}/src/demo/order/Order.java"}, "position": {"line": 12, "character": 40}}}}
+{"send": {"jsonrpc": "2.0", "id": 5, "method": "textDocument/hover", "params": {"textDocument": {"uri": "file://{{root}}/src/demo/order/Order.java"}, "position": {"line": 12, "character": 40}}}}
+{"send": {"jsonrpc": "2.0", "id": 6, "method": "shutdown"}}
+{"send": {"jsonrpc": "2.0", "method": "exit"}}
+{"expect": {"jsonrpc": "2.0", "id": 1, "result": {"capabilities": {"positionEncoding": "utf-16", "textDocumentSync": {"openClose": true, "change": 2}, "definitionProvider": true, "referencesProvider": true, "hoverProvider": true, "documentSymbolProvider": true, "implementationProvider": true}, "serverInfo": {"name": "jfl", "version": "<any>"}}}}
+{"expect": {"jsonrpc": "2.0", "id": 2, "result": [{"uri": "file://{{root}}/src/demo/order/Order.java", "range": {"start": {"line": 6, "character": 16}, "end": {"line": 6, "character": 21}}}]}}
+{"expect": {"jsonrpc": "2.0", "id": 3, "result": {"contents": {"kind": "markdown", "value": "```java\nprivate int total\n```\n\n`likely, not proved: member may be generated (Lombok's getter of 'total', from '@Getter')`\n\nmodule `:`"}, "range": {"start": {"line": 12, "character": 21}, "end": {"line": 12, "character": 29}}}}}
+{"expect": {"jsonrpc": "2.0", "id": 4, "result": [{"uri": "file://{{root}}/src/demo/order/Order.java", "range": {"start": {"line": 9, "character": 8}, "end": {"line": 9, "character": 16}}}]}}
+{"expect": {"jsonrpc": "2.0", "id": 5, "result": {"contents": {"kind": "markdown", "value": "```java\nint getCount()\n```\n\n`exact`\n\nmodule `:`"}, "range": {"start": {"line": 12, "character": 40}, "end": {"line": 12, "character": 48}}}}}
+{"expect": {"jsonrpc": "2.0", "id": 6, "result": null}}
+{"exit": 0}

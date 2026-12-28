@@ -1197,6 +1197,10 @@ The 1,000 other places, each asked once, the medians of seven alternated runs un
 
 It is the parses: a place behind a value named none before, and was answered without one.
 
+**PROJ-06's second step, second slice: a call of an accessor leads to its field** (2026-12-28; the same machine kind). `just precision lombok` learns two figures: `uses_of_accessors`, the calls of a field's accessor that javac with Lombok binds (11,014), and `accessors_led_to_their_field`, the share
+with one likely answer that is that field (69.07 %, pinned). An answer elsewhere counts in `likely_wrong` (0.03 %): 6 of these calls, each listing written methods of the name as it did before. Before, these calls were not judged; no other figure moves. `just bench jfl-instructions`: small definition +0.03 %, hover +0.03 %; lombok
+definition +0.12 %, hover +0.14 %.
+
 **PROJ-06's second step, first slice: accessors by name** (2026-12-28; the same machine kind). On lombok: definitions proved 63.0 to 68.9 %, `complete` 39.1 to 42.8 %; used declarations' uses proved 61.0 to 66.6 %; common methods' 16.2 to 24.3 %; 0 wrong. 112 proofs are new that javac judges by half
 (159 and 888 now); all were read. `just bench jfl-instructions`: small within 0.4 %; lombok `references` 11,420 to 11,642 M (+2.0 %), `name_tables` +0.9 %, the other six within 0.6 %.
 

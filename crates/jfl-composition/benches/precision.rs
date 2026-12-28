@@ -35,6 +35,10 @@
 //! Lombok took away** (`moved`) calls nothing, so an `exact` at one is wrong. These figures are given only
 //! when Lombok added something.
 //!
+//! **A call of an accessor that Lombok wrote** may lead to its field, as likely (PROJ-06). The field is found here by the accessor's
+//! name alone, among those of the class that has the accessor. How many calls lead there is counted, and one that leads elsewhere
+//! counts among the likely answers of another place.
+//!
 //! **Which of the proofs that javac does not judge in full are new** is told by `--known FILE`, with a hash of each that
 //! was there when the pins were set (no path of the corpus is committed): the new ones that only the reading with Lombok
 //! judges are all printed for a person to read, and [`TO_READ`] of the new ones that it does not judge at all. The hashes
@@ -141,6 +145,8 @@ struct Oracle {
     components: HashMap<Spot, usize>,
     /// The uses javac cannot bind.
     unbound: BTreeSet<Spot>,
+    /// The fields, by the binary name of their type and their own.
+    fields: HashMap<(String, String), Spot>,
     /// The uses of what Lombok added, which no file has.
     generated: BTreeMap<Spot, Generated>,
     /// Those of a constructor that it added, each in `bound` too, to the class.
@@ -180,6 +186,7 @@ impl Oracle {
             locals: BTreeMap::new(),
             components: HashMap::new(),
             unbound: BTreeSet::new(),
+            fields: HashMap::new(),
             generated: BTreeMap::new(),
             generated_constructors: BTreeSet::new(),
             without: BTreeMap::new(),
@@ -227,6 +234,10 @@ impl Oracle {
                         return Err(format!("a declaration out of order: {line}"));
                     }
                     out.named.entry(at).or_insert(out.declared.len());
+                    if field(&row, 2)? == "field" {
+                        let key = (field(&row, 3)?.to_owned(), field(&row, 4)?.to_owned());
+                        out.fields.insert(key, at);
+                    }
                     out.declared.push(Declared {
                         kind: field(&row, 2)?.to_owned(),
                         owner: field(&row, 3)?.to_owned(),
@@ -304,6 +315,27 @@ impl Oracle {
         self.declared
             .get(id)
             .ok_or_else(|| format!("no declaration {id}"))
+    }
+
+    /// The field of the generated accessor at `spot`, if it is one.
+    fn accessed(&self, spot: Spot) -> Option<Spot> {
+        let added = self.generated.get(&spot).filter(|g| g.kind == "method")?;
+        let of = |name: String| self.fields.get(&(added.owner.clone(), name)).copied();
+        ["get", "is", "set"]
+            .iter()
+            .filter_map(|verb| {
+                added
+                    .name
+                    .strip_prefix(verb)
+                    .filter(|rest| !rest.is_empty())
+            })
+            .find_map(|rest| {
+                let (first, tail) = rest.split_at_checked(1)?;
+                of(first.to_lowercase() + tail)
+                    .or_else(|| of(rest.to_owned()))
+                    .or_else(|| of(format!("is{rest}")))
+            })
+            .or_else(|| of(added.name.clone()))
     }
 
     fn path(&self, spot: Spot) -> &str {
@@ -422,9 +454,15 @@ struct Definitions {
 #[derive(Default)]
 struct AtNone {
     asked: usize,
-    /// The uses with a likely answer: a guess, as no place is right.
+    /// The uses with a likely answer.
     likely: usize,
     complete: usize,
+    /// The uses of an accessor of a field of the view.
+    accessors: usize,
+    /// Those that lead to that field, and nowhere else.
+    to_their_field: usize,
+    /// The likely answers of another place.
+    wrong: Vec<String>,
 }
 
 /// What the definitions answered at uses of what is no declaration of the view.
@@ -742,19 +780,32 @@ impl Run<'_> {
                 proved = true;
                 planted = true;
             }
-            add(&mut out.likely, !proved && !places.is_empty());
+            let accessed = oracle.accessed(*spot);
+            add(&mut out.accessors, accessed.is_some());
+            if !proved && !places.is_empty() {
+                add(&mut out.likely, true);
+                if accessed.is_some_and(|field| places == [field]) {
+                    add(&mut out.to_their_field, true);
+                } else {
+                    out.wrong.push(self.elsewhere(*spot, &places, &says(spot)));
+                }
+            }
             if proved {
-                let said: Vec<String> = places.iter().map(|at| oracle.place(*at)).collect();
-                self.wrong_proofs.push(format!(
-                    "definition at {}: jfl says {}, javac {}",
-                    oracle.place(*spot),
-                    said.join(" or "),
-                    says(spot)
-                ));
+                let line = self.elsewhere(*spot, &places, &says(spot));
+                self.wrong_proofs.push(line);
             }
         }
         open.close(service)?;
         Ok(out)
+    }
+
+    fn elsewhere(&self, spot: Spot, places: &[Spot], javac: &str) -> String {
+        let said: Vec<String> = places.iter().map(|at| self.oracle.place(*at)).collect();
+        format!(
+            "definition at {}: jfl says {}, javac {javac}",
+            self.oracle.place(spot),
+            said.join(" or ")
+        )
     }
 
     /// Asks the definition at `uses` that javac cannot bind, and keeps each proof: nothing here says that it is right.
@@ -1180,10 +1231,12 @@ pub(super) fn report(
     );
     if by_lombok {
         println!(
-            "  definition at {} uses of what Lombok added: {} likely answers, {} complete; {} uses bound otherwise without Lombok, where no proof of either is right; of {} uses of a constructor it added, {} proved, to its class",
+            "  definition at {} uses of what Lombok added: {} likely answers, {} complete; {} of them of a field's accessor, {:.2} % lead to the field; {} uses bound otherwise without Lombok, where no proof of either is right; of {} uses of a constructor it added, {} proved, to its class",
             generated.asked,
             generated.likely,
             generated.complete,
+            generated.accessors,
+            percent(generated.to_their_field, generated.accessors),
             oracle.without.len(),
             oracle.generated_constructors.len(),
             definitions.generated_constructors.len()
@@ -1265,6 +1318,10 @@ pub(super) fn report(
     }
     for (label, lines) in [
         ("likely, another place", &definitions.likely_wrong),
+        (
+            "likely, another place than an accessor's field",
+            &generated.wrong,
+        ),
         ("likely, where javac has no declaration", &locals.likely),
         ("WRONG PROOF", &run.wrong_proofs),
         ("FALSE COMPLETE", &run.false_complete),
@@ -1300,7 +1357,10 @@ pub(super) fn report(
         "imports_proved": percent(imports_proved, in_imports),
         "definitions_by_layout": percent(definitions.by_layout, definitions.own),
         "definitions_answered": percent(definitions.answered, definitions.own),
-        "likely_wrong": percent(definitions.likely_wrong.len(), definitions.likely),
+        "likely_wrong": percent(
+            definitions.likely_wrong.len().saturating_add(generated.wrong.len()),
+            definitions.likely.saturating_add(generated.likely)
+        ),
         "definitions_complete": percent(definitions.complete, definitions.asked),
         "references_proved": percent(random.proved, random.uses),
         "references_by_layout": percent(random.by_layout, random.uses),
@@ -1351,6 +1411,9 @@ pub(super) fn report(
         ] {
             figures.insert(name.to_owned(), count.into());
         }
+        let led = percent(generated.to_their_field, generated.accessors);
+        figures.insert("accessors_led_to_their_field".to_owned(), led.into());
+        figures.insert("uses_of_accessors".to_owned(), generated.accessors.into());
     }
     std::fs::write(out, format!("{figures:#}\n")).map_err(|e| e.to_string())
 }

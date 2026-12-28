@@ -61,7 +61,7 @@ use crate::clock::{WallClock, elapsed};
 use crate::languages::Reading;
 use crate::other_names::NamedTarget;
 use crate::part::Part;
-use crate::resolver::NameResolvers;
+use crate::resolver::{Accessed, NameResolvers};
 use crate::scope_facts::SiteSyntax;
 use crate::source_tree::{MTime, OtherSources};
 use crate::view_service::{self, Answer, GitObserved, Summary};
@@ -281,7 +281,7 @@ struct Found {
     envelope: Envelope,
     /// The hovered name's range in the request's file.
     range: Option<Range>,
-    /// The declarations hover describes: the exact one, or a proved owner's overloads.
+    /// The declarations hover describes: the exact one, a proved owner's overloads, or what a generated member is made from.
     described: Vec<HoverDeclaration>,
 }
 
@@ -649,6 +649,9 @@ struct Bound {
     outcome: Outcome,
     /// What the proof of an [`Outcome::Exact`] rests on.
     evidence: Evidence,
+    /// Where nothing is proved, what the generated member that the site calls is made from. Definition and hover alone lead
+    /// there: it is no declaration of the name, so nothing that lists the name's uses asks for it.
+    accessed: Option<Accessed>,
 }
 
 impl Bound {
@@ -793,6 +796,12 @@ async fn bind<S: Sources, D: Deadline>(
                 .and_then(|syntax| rules.prove(&lookup, request_file, &site, syntax)),
         ),
     };
+    let accessed = match (cursor, &syntax, proved) {
+        (Cursor::Site(site), Some(syntax), None) => {
+            rules.accessed(&lookup, request_file, &site, syntax)
+        }
+        _ => None,
+    };
     if lookup.cut() {
         // Every lookup after the deadline answered "outside": the outcome is no answer.
         return late(completeness);
@@ -817,6 +826,7 @@ async fn bind<S: Sources, D: Deadline>(
         hovered,
         outcome,
         evidence,
+        accessed,
     }))
 }
 
@@ -863,6 +873,7 @@ async fn found<S: Sources, D: Deadline>(
         hovered,
         outcome,
         evidence,
+        accessed,
     } = match bound {
         Bind::Bound(bound) => bound,
         Bind::Early(completeness, range, _) => {
@@ -887,17 +898,26 @@ async fn found<S: Sources, D: Deadline>(
     let mut exact: Vec<Hit> = Vec::new();
     let mut possible: Vec<(Hit, Why)> = Vec::new();
     let mut described: Vec<Hit> = Vec::new();
-    match outcome {
-        Outcome::Exact(hit) => {
+    match (outcome, accessed) {
+        // In place of what only shares the name.
+        (_, Some(Accessed { field, how })) => {
+            possible.push((field, Why::with_detail(Reason::GeneratedMember, &how)));
+            described.push(field);
+            completeness = completeness.and(IncompleteReason::TargetUnresolved);
+        }
+        (Outcome::Exact(hit), None) => {
             target = Some((hit, TargetStatus::Exact));
             exact.push(hit);
             described.push(hit);
         }
-        Outcome::Overloads {
-            all,
-            applicable,
-            outside,
-        } => {
+        (
+            Outcome::Overloads {
+                all,
+                applicable,
+                outside,
+            },
+            None,
+        ) => {
             let overloads = u32::try_from(all.len()).unwrap_or(u32::MAX);
             if let Some(&first) = applicable.first().or_else(|| all.first()) {
                 target = Some((first, TargetStatus::Ambiguous { overloads }));
@@ -916,7 +936,7 @@ async fn found<S: Sources, D: Deadline>(
                 completeness = completeness.and(IncompleteReason::TargetUnresolved);
             }
         }
-        Outcome::Unproved(hits, unproved) => {
+        (Outcome::Unproved(hits, unproved), None) => {
             let why = match unproved {
                 Unproved::Supertype => Why::new(Reason::SupertypeNotIndexed),
                 Unproved::Import => Why::with_detail(Reason::ImportUnresolved, "on-demand import"),
@@ -943,11 +963,14 @@ async fn found<S: Sources, D: Deadline>(
             possible.extend(hits.into_iter().map(|h| (h, why.clone())));
             completeness = completeness.and(IncompleteReason::TargetUnresolved);
         }
-        Outcome::Receiver {
-            hits,
-            capped,
-            method_ref,
-        } => {
+        (
+            Outcome::Receiver {
+                hits,
+                capped,
+                method_ref,
+            },
+            None,
+        ) => {
             let why = if method_ref {
                 Why::new(Reason::MethodReference)
             } else {
@@ -961,8 +984,12 @@ async fn found<S: Sources, D: Deadline>(
                 });
             }
         }
-        Outcome::Outside => completeness = completeness.and(IncompleteReason::TargetNotIndexed),
-        Outcome::Unknown => completeness = completeness.and(IncompleteReason::TargetUnresolved),
+        (Outcome::Outside, None) => {
+            completeness = completeness.and(IncompleteReason::TargetNotIndexed);
+        }
+        (Outcome::Unknown, None) => {
+            completeness = completeness.and(IncompleteReason::TargetUnresolved);
+        }
     }
     let mut all_hits: Vec<Hit> = exact.clone();
     all_hits.extend(possible.iter().map(|(h, _)| *h));
@@ -1115,7 +1142,7 @@ pub struct Hover {
     pub envelope: Envelope,
     /// The hovered name's range in the request's file.
     pub range: Option<Range>,
-    /// The declarations described: empty when the target is unresolved.
+    /// The declarations described: empty when the target is unresolved, but for what a generated member is made from.
     pub declarations: Vec<HoverDeclaration>,
     /// The module of the declarations (before M3, the worktree, `:`).
     pub module: ModuleName,

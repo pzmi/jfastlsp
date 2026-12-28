@@ -34,6 +34,121 @@ pub fn may_be_accessor(name: &str, field: &str, styled: bool) -> bool {
         .any(|rest| of(rest) || rest.strip_suffix("By").is_some_and(of))
 }
 
+/// How the accessors of a field are named.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Naming {
+    /// `get` and `set` before the field's name.
+    Custom,
+    /// The same of a primitive `boolean`: `is` in place of `get`, and the field's own `is` left out.
+    OfBoolean,
+    /// By the field's name alone.
+    Fluent,
+}
+
+/// Whether Lombok 1.18.38 names the method that reads the field `field`, or `sets` it, `name`. Unlike [`may_be_accessor`] it is exact,
+/// so it holds for that version, where no `lombok.config` says otherwise. The few letters with a title case of their own (`ǆ`)
+/// have no name here.
+///
+/// Pinned by: `accessors::tests::should_know_the_one_name_of_an_accessor_when_its_naming_is_known`.
+#[must_use]
+pub fn is_accessor_of(name: &str, field: &str, naming: Naming, sets: bool) -> bool {
+    let (verb, field) = match naming {
+        Naming::Fluent => return name == field,
+        Naming::Custom => (if sets { "set" } else { "get" }, field),
+        Naming::OfBoolean => {
+            let bare = field.strip_prefix("is");
+            let bare = bare.filter(|bare| bare.starts_with(|c: char| !c.is_lowercase()));
+            (if sets { "set" } else { "is" }, bare.unwrap_or(field))
+        }
+    };
+    let mut rest = field.chars();
+    let Some(first) = rest.next() else {
+        return false;
+    };
+    // Java's `toUpperCase` of one character leaves the ones that become two as they are.
+    let mut upper = first.to_uppercase();
+    let first = match (upper.next(), upper.next()) {
+        (Some(upper), None) => upper,
+        _ => first,
+    };
+    let named = name.strip_prefix(verb).and_then(|n| n.strip_prefix(first));
+    named == Some(rest.as_str())
+}
+
+/// The names of the fields that a method `name` may be the accessor of by [`is_accessor_of`], so that they can be looked up. A field whose first
+/// letter has no such way back from upper case (`\u{17f}`) is left out.
+///
+/// Pinned by: `accessors::tests::should_know_the_one_name_of_an_accessor_when_its_naming_is_known`.
+pub fn fields_of_accessor(name: &str) -> impl Iterator<Item = String> + '_ {
+    let after = |verb| {
+        name.strip_prefix(verb)
+            .filter(|rest: &&str| !rest.is_empty())
+    };
+    let by_custom = ["get", "is", "set"].into_iter().filter_map(after);
+    let of = |rest: &str| {
+        let mut tail = rest.chars();
+        let first: String = tail
+            .next()
+            .into_iter()
+            .flat_map(char::to_lowercase)
+            .collect();
+        [first + tail.as_str(), rest.to_owned(), format!("is{rest}")]
+    };
+    core::iter::once(name.to_owned()).chain(by_custom.flat_map(of))
+}
+
+/// Whether a method that a class writes with the name `written` keeps Lombok 1.18.38 from writing the one that reads its field
+/// `field`, or `sets` it, where both take as many arguments.
+///
+/// Lombok takes no notice of case, and for a `boolean` it looks for each name that its accessor may have: by `is` and by `get`,
+/// with and without the field's own `is`. A `fluent` field counts as one, for its naming does not say its type.
+///
+/// Pinned by: `accessors::tests::should_count_what_keeps_lombok_from_writing_an_accessor_when_a_method_is_written`.
+#[must_use]
+pub fn stops_accessor(written: &str, field: &str, naming: Naming, sets: bool) -> bool {
+    let verbs: &[&str] = match (naming, sets) {
+        (Naming::Fluent, _) => &[""],
+        (_, true) => &["set"],
+        (Naming::OfBoolean, false) => &["get", "is"],
+        (Naming::Custom, false) => &["get"],
+    };
+    verbs.iter().any(|verb| {
+        let Some((start, rest)) = written.split_at_checked(verb.len()) else {
+            return false;
+        };
+        start.eq_ignore_ascii_case(verb)
+            && match naming {
+                Naming::Custom => is_in_any_case(rest, field),
+                Naming::OfBoolean | Naming::Fluent => share_a_name(rest, field),
+            }
+    })
+}
+
+/// Whether the accessors of two fields of a class may have one name: the fields' names are the same but for case and an `is` before them.
+///
+/// Pinned by: `accessors::tests::should_count_what_keeps_lombok_from_writing_an_accessor_when_a_method_is_written`.
+#[must_use]
+pub fn share_a_name(one: &str, other: &str) -> bool {
+    [Some(one), without_is(one)]
+        .into_iter()
+        .flatten()
+        .any(|one| {
+            let mut names = [Some(other), without_is(other)].into_iter().flatten();
+            names.any(|other| is_in_any_case(one, other))
+        })
+}
+
+fn without_is(name: &str) -> Option<&str> {
+    let (is, bare) = name.split_at_checked(2)?;
+    is.eq_ignore_ascii_case("is").then_some(bare)
+}
+
+/// Whether two names are the same but for case.
+fn is_in_any_case(one: &str, other: &str) -> bool {
+    let folded = |name: &str| name.to_uppercase().to_lowercase();
+    one == other || folded(one) == folded(other)
+}
+
 /// Whether two names are the same but for the case of their letters, with any first letter for one that is not ASCII.
 fn is_but_for_case(one: &str, other: &str) -> bool {
     let (mut one, mut other) = (one.chars(), other.chars());
@@ -47,6 +162,99 @@ fn is_but_for_case(one: &str, other: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn should_know_the_one_name_of_an_accessor_when_its_naming_is_known() {
+        // given: a field, its naming, and what Lombok 1.18.38 calls the methods that read and set it
+        let cases = [
+            ("total", Naming::Custom, "getTotal", "setTotal"),
+            ("uShape", Naming::Custom, "getUShape", "setUShape"),
+            ("URL", Naming::Custom, "getURL", "setURL"),
+            ("isOld", Naming::Custom, "getIsOld", "setIsOld"),
+            ("open", Naming::OfBoolean, "isOpen", "setOpen"),
+            ("isDone", Naming::OfBoolean, "isDone", "setDone"),
+            ("island", Naming::OfBoolean, "isIsland", "setIsland"),
+            ("is", Naming::OfBoolean, "isIs", "setIs"),
+            ("isOn", Naming::Fluent, "isOn", "isOn"),
+        ];
+        for (field, naming, reads, sets) in cases {
+            // when
+            let of =
+                |name: &str| [false, true].map(|sets| is_accessor_of(name, field, naming, sets));
+            // then
+            assert_eq!(of(reads), [true, reads == sets], "{reads} of {field}");
+            assert_eq!(of(sets), [reads == sets, true], "{sets} of {field}");
+            assert_eq!(of("getTota"), [false, false], "{field}");
+            for name in [reads, sets] {
+                assert!(fields_of_accessor(name).any(|of| of == field), "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn should_count_what_keeps_lombok_from_writing_an_accessor_when_a_method_is_written() {
+        // given: a field, its naming, the methods that keep its getter or its setter from being written, and some that do not
+        type Case<'a> = (&'a str, Naming, bool, &'a [&'a str], &'a [&'a str]);
+        let cases: [Case<'_>; 6] = [
+            (
+                "code",
+                Naming::Custom,
+                false,
+                &["getCode", "getcode", "GETCODE"],
+                &["isCode", "setCode", "code", "get", "g\u{e9}"],
+            ),
+            (
+                "code",
+                Naming::Custom,
+                true,
+                &["setCode", "setCODE"],
+                &["getCode", "setCodes", "code"],
+            ),
+            (
+                "isOld",
+                Naming::Custom,
+                false,
+                &["getIsOld"],
+                &["getOld", "isOld"],
+            ),
+            (
+                "on",
+                Naming::OfBoolean,
+                false,
+                &["isOn", "getOn", "getIsOn", "ison"],
+                &["on", "setOn", "isOnly"],
+            ),
+            (
+                "isOn",
+                Naming::OfBoolean,
+                true,
+                &["setOn", "setIsOn"],
+                &["isOn", "getOn"],
+            ),
+            (
+                "tri",
+                Naming::Fluent,
+                true,
+                &["tri", "Tri"],
+                &["getTri", "tr"],
+            ),
+        ];
+        for (field, naming, sets, stop, pass) in cases {
+            // when
+            let of = |written: &str| stops_accessor(written, field, naming, sets);
+            // then
+            assert!(stop.iter().all(|name| of(name)), "{field}: {stop:?}");
+            assert!(!pass.iter().any(|name| of(name)), "{field}: {pass:?}");
+        }
+        let share = [
+            ("total", "toTal"),
+            ("isOn", "on"),
+            ("on", "IsOn"),
+            ("isOn", "isOn"),
+        ];
+        assert!(share.iter().all(|(one, other)| share_a_name(one, other)));
+        assert!(!share_a_name("total", "totals") && !share_a_name("is", "on"));
+    }
 
     #[test]
     fn should_count_every_name_of_an_accessor_when_a_field_has_one() {
