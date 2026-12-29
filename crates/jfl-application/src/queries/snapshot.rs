@@ -17,8 +17,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use jfl_domain::{
-    ByteRange, DeclId, DeclKind, Declaration, FileSummary, ReferenceSite, RelPath, SyntaxKey,
-    last_segment,
+    ByteRange, DeclId, DeclKind, Declaration, FileSummary, Modifiers, ReferenceSite, RelPath,
+    SyntaxKey, last_segment,
 };
 
 use super::Deadline;
@@ -803,6 +803,50 @@ impl Snapshot {
             settings,
             reached: OnceLock::new(),
             ..self
+        }
+    }
+
+    /// Whether what `hit` declares surely has the access that its file writes, by all that is known of its generators. A field with no
+    /// access written may be made `private`, so that a type below no longer has it, or `protected` and `public`, so that one of another
+    /// package does (Lombok's `@Value` and `@FieldDefaults`).
+    ///
+    /// **It says what must hold, so what is not known says no:** an access is written, or the field is static or an interface's, which no
+    /// version changes; or its file uses no generator that rewrites it; or its type is one that was surely given nothing that changes an
+    /// access. A feature that is not worked out, one that is not known and a file that is not known are none of these. A processor that is
+    /// no rewriter is, for it writes files of its own. What a `lombok.config` does is asked apart ([`Snapshot::may_make_private`]).
+    ///
+    /// Pinned by: `jfl-composition`'s `tests/definitions/lombok_fields.rs`.
+    pub fn keeps_access(&self, hit: Hit) -> bool {
+        let Some(d) = self.decl(hit) else {
+            return false;
+        };
+        let fixed = [
+            Modifiers::PUBLIC,
+            Modifiers::PROTECTED,
+            Modifiers::PRIVATE,
+            Modifiers::STATIC,
+        ];
+        let owner = d.parent.map(|decl| Hit { decl, ..hit });
+        let of_interface = owner
+            .and_then(|owner| self.decl(owner))
+            .is_some_and(|o| matches!(o.kind, DeclKind::Interface | DeclKind::Annotation));
+        if d.kind != DeclKind::Field
+            || of_interface
+            || fixed.iter().any(|&modifier| d.modifiers.contains(modifier))
+        {
+            return true;
+        }
+        match self.added_members(hit.file) {
+            AddedMembers::None => true,
+            AddedMembers::Unknown => false,
+            AddedMembers::To(types) => {
+                let given = owner.and_then(|owner| {
+                    let at = types.binary_search_by_key(&owner.decl, |(decl, _)| *decl);
+                    types.get(at.ok()?)
+                });
+                given.is_none_or(|(_, added)| matches!(added, AddedTo::Kinds { access: false, .. }))
+                    && !self.declares_packages_in("lombok")
+            }
         }
     }
 

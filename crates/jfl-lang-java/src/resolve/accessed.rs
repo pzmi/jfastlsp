@@ -22,7 +22,8 @@
 //! - the level that it asks for reaches the call;
 //! - for a setter, no other method of the name above takes as many arguments, for the call may mean that one. A getter needs none: it
 //!   overrides the written one, and a method that takes no arguments goes before one that may;
-//! - a field is not made `final` for a setter, by `@FieldDefaults` or `@Value` on the class;
+//! - a field is neither written `final` nor made so, by `@FieldDefaults` or `@Value` on the class, for a setter; for `@With` it is not written
+//!   so, and where it is made so it has no value, for Lombok leaves such a one out;
 //! - no `lombok.config` changes accessors or is unknown, the file's use of Lombok is worked out, and no style but `fluent` is asked for.
 //!
 //! **A type above that is not in the view** may hold a nested type by the name of the annotation or of the value's type, or a setter
@@ -169,8 +170,17 @@ impl Resolver<'_, '_> {
             },
         );
         let mut members: Vec<Accessor> = Vec::new();
-        for naming in [Naming::Custom, Naming::OfBoolean, Naming::Fluent] {
+        for naming in [
+            Naming::Custom,
+            Naming::OfBoolean,
+            Naming::Fluent,
+            Naming::With,
+            Naming::WithOfBoolean,
+        ] {
             for (sets, arity) in [(false, 0), (true, 1)] {
+                if !sets && matches!(naming, Naming::With | Naming::WithOfBoolean) {
+                    continue;
+                }
                 let name = accessor_of(named, naming, sets);
                 if members.iter().any(|m| m.name == name && m.arity == arity) {
                     continue;
@@ -200,14 +210,19 @@ impl Resolver<'_, '_> {
         let Some(f) = self.file(file) else {
             return true;
         };
-        written.into_iter().flatten().any(|id| {
-            let declared = f.summary.declaration(id);
+        // Another library's `@Value` stands on fields, and Lombok's on a class alone.
+        let on_a_field = &["Getter", "Setter", "With"][..];
+        let on_a_class = &["Getter", "Setter", "With", "Data", "Value"][..];
+        let asks = |(id, features): (Option<DeclId>, &[&str])| {
+            let declared = id.and_then(|id| f.summary.declaration(id));
             let header = declared.map_or("", |d| f.summary.str(d.signature));
             scan::annotations(header).is_none_or(|all| {
                 all.into_iter()
-                    .any(|(name, _)| ["Getter", "Setter", "Data"].contains(&last_segment(name)))
+                    .any(|(name, _)| features.contains(&last_segment(name)))
             })
-        })
+        };
+        let [field, class] = written;
+        asks((field, on_a_field)) || asks((class, on_a_class))
     }
 
     /// The simple name of `class` and of each type whose supertypes write one of these; `None` where the budget ends first.
@@ -393,9 +408,14 @@ impl Resolver<'_, '_> {
             return None;
         }
         let summary = &self.file(class.file)?.summary;
-        let mut found = self.children(class).filter_map(|field| {
-            let written = self.written_for(class, field, name, sets)?;
-            Some((field, written))
+        let features: &[Asks] = if sets {
+            &[Asks::Setter, Asks::With]
+        } else {
+            &[Asks::Getter]
+        };
+        let mut found = self.children(class).flat_map(|field| {
+            let each = features.iter();
+            each.filter_map(move |&asks| Some((field, self.written_for(class, field, name, asks)?)))
         });
         let ((field, written), None) = (found.next()?, found.next()) else {
             return None;
@@ -420,7 +440,11 @@ impl Resolver<'_, '_> {
     /// The accessor of `field` in words.
     fn how(&self, field: Hit, written: &WrittenFor, sets: bool) -> Option<String> {
         let named = self.file(field.file)?.summary.str(self.decl(field)?.name);
-        let what = if sets { "setter" } else { "getter" };
+        let what = match written.naming {
+            Naming::With | Naming::WithOfBoolean => "`with` method",
+            _ if sets => "setter",
+            _ => "getter",
+        };
         Some(format!(
             "Lombok's {what} of `{named}`, from `@{}`",
             written.by
@@ -625,13 +649,16 @@ impl Resolver<'_, '_> {
         }
     }
 
-    /// How Lombok writes the method `name` that reads the field at `field` of `class`, or `sets` it, if it does.
-    fn written_for(&self, class: Hit, field: Hit, name: &str, sets: bool) -> Option<WrittenFor> {
+    /// How Lombok writes the method `name` of the field at `field` of `class` that the feature `asks` for, if it does.
+    fn written_for(&self, class: Hit, field: Hit, name: &str, asks: Asks) -> Option<WrittenFor> {
+        let (sets, withs) = (asks != Asks::Getter, asks == Asks::With);
         let summary = &self.file(class.file)?.summary;
         let (owner, declared) = (self.decl(class)?, self.decl(field)?);
         let named = summary.str(declared.name);
         if declared.kind != DeclKind::Field
-            || !(name == named || may_be_accessor(name, named, false))
+            || !(name == named
+                || may_be_accessor(name, named, false)
+                || withs && name.starts_with("with"))
         {
             return None;
         }
@@ -640,7 +667,9 @@ impl Resolver<'_, '_> {
         {
             return None;
         }
-        let asks = if sets { "Setter" } else { "Getter" };
+        // More than `;` after the name: a value, or what is read as one here, the next name of the same declaration.
+        let name_ends = declared.name_range.end().get();
+        let has_value = declared.range.end().get() > name_ends.saturating_add(1);
         let around = self.enclosing_of(class);
         let mut unread = false;
         // The annotations of Lombok's of the field, its class and each type around that.
@@ -655,11 +684,17 @@ impl Resolver<'_, '_> {
             let mut of = Vec::new();
             for (written, arguments) in scan::annotations(header)? {
                 let last = last_segment(written);
-                // They make fields `final`, whoever's they are.
-                if sets && i == 1 && matches!(last, "FieldDefaults" | "Value") {
+                // They make fields `final`, whoever's they are. `@With` makes a new object, which only one with a value stops.
+                if (asks == Asks::Setter || withs && has_value)
+                    && i == 1
+                    && matches!(last, "FieldDefaults" | "Value")
+                {
                     return None;
                 }
-                let feature = [asks, "Data", "Accessors"].into_iter().find(|f| *f == last);
+                // Another library's `@Value` stands on fields.
+                let value = (i == 1).then_some("Value");
+                let mut features = [asks.name(), "Data", "Accessors"].into_iter().chain(value);
+                let feature = features.find(|f| *f == last);
                 if let Some(feature) = feature {
                     unread |= self.is_lomboks(class.file, scope, written, feature)?;
                     of.push((feature, arguments));
@@ -678,10 +713,12 @@ impl Resolver<'_, '_> {
         };
         let written = scan::type_of_field(summary.str(declared.signature), named);
         let boolean = written.is_some_and(|(names, _)| names == ["boolean"]);
-        let naming = match (fluent, boolean) {
-            (true, _) => Naming::Fluent,
-            (false, true) => Naming::OfBoolean,
-            (false, false) => Naming::Custom,
+        let naming = match (withs, fluent, boolean) {
+            (true, _, true) => Naming::WithOfBoolean,
+            (true, _, false) => Naming::With,
+            (false, true, _) => Naming::Fluent,
+            (false, false, true) => Naming::OfBoolean,
+            (false, false, false) => Naming::Custom,
         };
         if !is_accessor_of(name, named, naming, sets) {
             return None;
@@ -692,15 +729,26 @@ impl Resolver<'_, '_> {
                 .map(|(_, arguments)| *arguments)
         };
         let by_class = !declared.modifiers.contains(Modifiers::STATIC) && !named.starts_with('$');
-        let (by, level) = if let Some(arguments) = of(0, asks) {
-            (asks, Level::of(arguments)?)
+        if withs && !by_class {
+            return None;
+        }
+        let (by, level) = if let Some(arguments) = of(0, asks.name()) {
+            (asks.name(), Level::of(arguments)?)
         } else if !by_class {
             return None;
-        } else if let Some(arguments) = of(1, asks) {
-            (asks, Level::of(arguments)?)
+        } else if let Some(arguments) = of(1, asks.name()) {
+            (asks.name(), Level::of(arguments)?)
         } else {
-            of(1, "Data")?;
-            ("Data", Level::Public)
+            let mut others = match asks {
+                Asks::Getter => &["Data", "Value"][..],
+                Asks::Setter => &["Data"],
+                Asks::With => &[],
+            }
+            .iter();
+            (
+                *others.find(|feature| of(1, feature).is_some())?,
+                Level::Public,
+            )
         };
         Some(WrittenFor {
             by,
@@ -756,6 +804,24 @@ impl Resolver<'_, '_> {
 struct Site<'a> {
     file: u32,
     types: &'a [DeclId],
+}
+
+/// The features that ask for one accessor of a field each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Asks {
+    Getter,
+    Setter,
+    With,
+}
+
+impl Asks {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Getter => "Getter",
+            Self::Setter => "Setter",
+            Self::With => "With",
+        }
+    }
 }
 
 /// How Lombok writes an accessor.

@@ -729,6 +729,12 @@ enum Puts {
     Accessors,
     /// The three before it: `@Data`; with `staticConstructor` a static method too.
     Data,
+    /// No member, but another access for the fields of its type that are written with none: `@FieldDefaults`.
+    Access,
+    /// A method `withX` for each of its fields: `@With`.
+    With,
+    /// What `@Data` does but for the setters, and what `@FieldDefaults` does: `@Value`.
+    Value,
     /// It is not worked out: any member, in the type and in the types nested in it. `@Builder`, `@SuperBuilder` and
     /// `@FieldNameConstants` write into a nested type that the file declares with no annotation of its own.
     Anything,
@@ -744,11 +750,13 @@ enum Puts {
 /// has none that does.
 ///
 /// Accessors and the methods of an object are counted by every name that a version may give them
-/// ([`jfl_application::accessors`]), so no version is asked for. `@Value` is not worked out: it makes the fields that are written
-/// `private`, so that a class below no longer has them.
+/// ([`jfl_application::accessors`]), so no version is asked for. The fields that `@Value` and `@FieldDefaults` change are asked for in one
+/// place, [`jfl_application::queries::snapshot::Snapshot::keeps_access`]: those of the type itself alone, with no access written and not
+/// static. `@NonFinal` and `@PackagePrivate` only take back a part of it, which is not read.
 fn puts(feature: &str) -> Puts {
     match feature {
-        "AccessLevel" | "NonNull" | "SneakyThrows" | "val" | "var" => Puts::Nothing,
+        "AccessLevel" | "NonFinal" | "NonNull" | "PackagePrivate" | "SneakyThrows" | "val"
+        | "var" => Puts::Nothing,
         "Cleanup" => Puts::NothingInCode,
         "CommonsLog" | "CustomLog" | "Flogger" | "JBossLog" | "Log" | "Log4j" | "Log4j2"
         | "Slf4j" | "XSlf4j" => Puts::Logger,
@@ -756,6 +764,9 @@ fn puts(feature: &str) -> Puts {
         "EqualsAndHashCode" | "ToString" => Puts::Object,
         "Accessors" | "Getter" | "Setter" => Puts::Accessors,
         "Data" => Puts::Data,
+        "FieldDefaults" => Puts::Access,
+        "With" | "Wither" => Puts::With,
+        "Value" => Puts::Value,
         "ExtensionMethod" | "Helper" => Puts::Calls,
         _ => Puts::Anything,
     }
@@ -854,7 +865,10 @@ struct Given {
     logger: bool,
     constructors: bool,
     accessors: bool,
+    /// Accessors named `withX` among them.
+    withs: bool,
     object: bool,
+    access: bool,
     anything: bool,
 }
 
@@ -879,9 +893,14 @@ fn added_members(summary: &FileSummary) -> AddedMembers {
         if puts != Puts::Nothing {
             let given = given.entry(decl).or_default();
             given.logger |= puts == Puts::Logger;
-            given.constructors |= matches!(puts, Puts::Constructor | Puts::Data);
-            given.accessors |= matches!(puts, Puts::Accessors | Puts::Data);
-            given.object |= matches!(puts, Puts::Object | Puts::Data);
+            given.constructors |= matches!(puts, Puts::Constructor | Puts::Data | Puts::Value);
+            given.accessors |= matches!(
+                puts,
+                Puts::Accessors | Puts::Data | Puts::With | Puts::Value
+            );
+            given.withs |= puts == Puts::With;
+            given.object |= matches!(puts, Puts::Object | Puts::Data | Puts::Value);
+            given.access |= matches!(puts, Puts::Access | Puts::Value);
             given.anything |= matches!(puts, Puts::NothingInCode | Puts::Anything);
         }
     };
@@ -995,12 +1014,14 @@ fn by_type(summary: &FileSummary, given: &BTreeMap<DeclId, Given>) -> AddedMembe
             logger: given.logger,
             constructors: given.constructors,
             methods: named,
-            accessors: if given.accessors {
-                custom
-            } else {
-                Accessors::None
+            // No custom name starts with `with`: the widest reading of a style has it.
+            accessors: match (given.accessors, given.withs) {
+                (_, true) => Accessors::Styled,
+                (true, false) => custom,
+                (false, false) => Accessors::None,
             },
             object: given.object,
+            access: given.access,
         };
         // Another type for the field, or an argument that is not read.
         let retyped = given.accessors && crate::scan::may_be_lazy(header);
@@ -1033,6 +1054,7 @@ fn both(one: AddedTo, other: AddedTo) -> AddedTo {
                 methods,
                 accessors,
                 object,
+                access,
             },
             AddedTo::Kinds {
                 logger: also_logger,
@@ -1040,6 +1062,7 @@ fn both(one: AddedTo, other: AddedTo) -> AddedTo {
                 methods: also_methods,
                 accessors: also_accessors,
                 object: also_object,
+                access: also_access,
             },
         ) => AddedTo::Kinds {
             logger: logger || also_logger,
@@ -1047,6 +1070,7 @@ fn both(one: AddedTo, other: AddedTo) -> AddedTo {
             methods: methods || also_methods,
             accessors: accessors.max(also_accessors),
             object: object || also_object,
+            access: access || also_access,
         },
         _ => AddedTo::Any,
     }
@@ -1437,6 +1461,7 @@ mod tests {
             methods,
             accessors: Accessors::None,
             object: false,
+            access: false,
         }
     }
 
@@ -1448,11 +1473,34 @@ mod tests {
             methods: false,
             accessors,
             object: data,
+            access: false,
+        }
+    }
+
+    /// The same, with another access for its fields.
+    const fn with_access(added: AddedTo) -> AddedTo {
+        match added {
+            AddedTo::Kinds {
+                logger,
+                constructors,
+                methods,
+                accessors,
+                object,
+                access: _,
+            } => AddedTo::Kinds {
+                logger,
+                constructors,
+                methods,
+                accessors,
+                object,
+                access: true,
+            },
+            AddedTo::Any => AddedTo::Any,
         }
     }
 
     /// Alone on a class `A`, and what the class may then have been given.
-    const FEATURES: [(&str, Puts); 26] = [
+    const FEATURES: [(&str, Puts); 31] = [
         ("lombok.AccessLevel", Puts::Nothing),
         ("lombok.NonNull", Puts::Nothing),
         ("lombok.SneakyThrows", Puts::Nothing),
@@ -1469,7 +1517,12 @@ mod tests {
         ("lombok.NoArgsConstructor", Puts::Constructor),
         ("lombok.RequiredArgsConstructor", Puts::Constructor),
         ("lombok.Builder", Puts::Anything),
-        ("lombok.Value", Puts::Anything),
+        ("lombok.Value", Puts::Value),
+        ("lombok.With", Puts::With),
+        ("lombok.experimental.Wither", Puts::With),
+        ("lombok.experimental.FieldDefaults", Puts::Access),
+        ("lombok.experimental.NonFinal", Puts::Nothing),
+        ("lombok.experimental.PackagePrivate", Puts::Nothing),
         ("lombok.Getter", Puts::Accessors),
         ("lombok.Setter", Puts::Accessors),
         ("lombok.experimental.Accessors", Puts::Accessors),
@@ -1500,6 +1553,7 @@ mod tests {
                 methods: false,
                 accessors: Accessors::None,
                 object: true,
+                access: false,
             };
             let expected = match puts {
                 Puts::Nothing | Puts::NothingInCode => AddedMembers::To(Vec::new()),
@@ -1512,6 +1566,16 @@ mod tests {
                 Puts::Data => {
                     AddedMembers::To(vec![(DeclId(0), accessors(Accessors::Custom, true))])
                 }
+                Puts::With => {
+                    AddedMembers::To(vec![(DeclId(0), accessors(Accessors::Styled, false))])
+                }
+                Puts::Access => {
+                    AddedMembers::To(vec![(DeclId(0), with_access(kinds(false, false, false)))])
+                }
+                Puts::Value => AddedMembers::To(vec![(
+                    DeclId(0),
+                    with_access(accessors(Accessors::Custom, true)),
+                )]),
                 Puts::Anything => AddedMembers::To(vec![(DeclId(0), AddedTo::Any)]),
                 Puts::Calls => AddedMembers::Unknown,
             };
@@ -1570,6 +1634,7 @@ mod tests {
             methods: true,
             accessors: Accessors::Custom,
             object: true,
+            access: false,
         };
         let cases: [Case<'_>; 16] = [
             (
@@ -1716,7 +1781,7 @@ mod tests {
                     (Class, None, "A", "class A", &[]),
                     (Field, Some(0), "x", "int x", &["Value"]),
                 ],
-                &[(0, any)],
+                &[(0, with_access(accessors(Accessors::Custom, true)))],
             ),
         ];
         for (shows, imports, declarations, given) in cases {

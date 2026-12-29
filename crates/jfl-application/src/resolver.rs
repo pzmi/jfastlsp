@@ -166,6 +166,8 @@ pub enum AddedTo {
         accessors: Accessors,
         /// The methods that every object has, one that they need beside them, and a field to keep a result in.
         object: bool,
+        /// No member, but another access for the fields that are written with none: narrower or wider.
+        access: bool,
     },
     /// Any member.
     Any,

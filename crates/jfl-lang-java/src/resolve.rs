@@ -295,6 +295,9 @@ impl Resolver<'_, '_> {
         // hidden so: a non-inherited method of the same signature is a compile error.
         let hides = member != Member::Method && !declared.is_empty();
         if walk.inherited {
+            // Whether the field is inherited is then not known, so it is neither proved nor passed over (PROJ-10). Asked before those
+            // that are not inherited are left out: one of another package may have been made `protected`.
+            out.outside |= !declared.iter().all(|&h| self.keeps_access(h));
             declared.retain(|&h| {
                 self.decl(h).is_some_and(|m| {
                     let private = m.modifiers.contains(Modifiers::PRIVATE);
@@ -445,6 +448,7 @@ impl Resolver<'_, '_> {
                 methods,
                 accessors,
                 object,
+                access: _,
             } => match kind {
                 DeclKind::Field | DeclKind::EnumConstant | DeclKind::RecordComponent => {
                     (logger && self.may_name_a_logger(name)) || (object && name.starts_with('$'))

@@ -44,6 +44,7 @@ f4bcdfd6c1ed0a72ea41356faf35effe9eb4a88e371d358918a342d0b6944d66  crates/jfl-com
 4066f111bfba12f73e6afe610438483888ec95bd7db8d14d23e9f34fff2f1f7f  crates/jfl-composition/tests/fixtures/javac/generated/src/main/java/gen/other/PBase1.java
 067c5084f50a749cdd1ff1fe6a399e6b8b13052eb7c1089747aaf099cc63b207  crates/jfl-composition/tests/fixtures/javac/generated/src/main/java/gen/other/PBase2.java
 fa64df4f70481ae138d357aa449455b6f91ac7c4192050655ac18eafc4e46319  crates/jfl-composition/tests/fixtures/javac/lent.tsv
+f87432a710e9977722ee3d85685531d1c85f648670fa48b371d28d9e806ec8c1  crates/jfl-composition/tests/fixtures/javac/lombok-fields.txt
 cff2c5513688867e317a2405e1a9b502acd101b60e49826d4fa82e74e3673f45  crates/jfl-composition/tests/fixtures/javac/programs.tsv
 aa78924bdf6cf55a3dd50ee178df9897f387528c24c687b724f13fae7461cbf6  crates/jfl-composition/tests/fixtures/javac/proofs.tsv
 007884aa97397409f1b2a864e99de5e01a9fc9357d3bd4a479ca31ccfbe2f695  crates/jfl-composition/tests/fixtures/javac/proofs/a/Climb.java

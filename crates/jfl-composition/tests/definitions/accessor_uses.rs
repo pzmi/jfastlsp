@@ -124,7 +124,7 @@ fn should_list_the_calls_that_lead_to_a_field_and_no_other_when_its_references_a
         );
     }
     assert!(unlike.is_empty(), "{}", unlike.join("\n"));
-    assert_eq!(led, 63, "the calls that lead to a field");
+    assert_eq!(led, 72, "the calls that lead to a field");
 }
 
 #[test]
@@ -152,7 +152,7 @@ fn should_list_no_other_call_when_a_random_program_has_rivals_of_an_accessor() {
         );
     }
     assert!(unlike.is_empty(), "{}", unlike.join("\n"));
-    assert_eq!(led, 217, "the calls that lead to a field");
+    assert_eq!(led, 238, "the calls that lead to a field");
 }
 
 const ORDER: &str = "=== p/Order.java
@@ -517,4 +517,45 @@ fun not(a: Int) = a + 1
     });
     // then
     assert_eq!(asked, [vec![1], vec![]]);
+}
+
+/// A private field's list waits for the calls in other files wherever an annotation asks for an accessor, though it is not worked out
+/// which one Lombok writes.
+#[test]
+fn should_look_in_other_files_when_an_annotation_asks_for_accessors_that_are_not_worked_out() {
+    for (on_class, on_field, looks) in [
+        ("@Getter", "", true),
+        ("@Value", "", true),
+        ("@With", "", true),
+        ("", "@With", true),
+        ("@ToString", "", false),
+        ("@ToString", "@other.Value", false),
+    ] {
+        // given
+        let mut world = view(&format!(
+            "=== lombok.config
+import other.config
+=== p/A.java
+package p;
+import lombok.*;
+{on_class}
+class A {{
+    {on_field} private int total;
+}}
+"
+        ));
+        let field = at(&world, "p/A.java", "total;");
+        // when
+        let (list, ..) = world.lists("p/A.java", field, || After::new(usize::MAX));
+        // then
+        let expected = if looks {
+            ListName::Accessed {
+                field: None,
+                accessors: Vec::new(),
+            }
+        } else {
+            ListName::FileOnly
+        };
+        assert_eq!(list, expected, "{on_class} {on_field}");
+    }
 }

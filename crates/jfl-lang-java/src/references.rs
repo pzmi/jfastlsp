@@ -30,6 +30,8 @@ pub(crate) fn package_private(snapshot: &Snapshot, hit: Hit, d: &Declaration) ->
             d.kind,
             DeclKind::EnumConstant | DeclKind::RecordComponent | DeclKind::AnnotationElement
         )
+        // A field that a generator may have made `public` or `protected` (`tests/definitions/lombok_fields.rs`).
+        || !snapshot.keeps_access(hit)
     {
         return false;
     }

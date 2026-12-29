@@ -43,6 +43,10 @@ pub enum Naming {
     OfBoolean,
     /// By the field's name alone.
     Fluent,
+    /// `with` before the field's name, whatever its style is.
+    With,
+    /// The same of a primitive `boolean`: the field's own `is` left out.
+    WithOfBoolean,
 }
 
 /// Whether Lombok 1.18.38 names the method that reads the field `field`, or `sets` it, `name`. Unlike [`may_be_accessor`] it is exact,
@@ -58,14 +62,17 @@ pub fn is_accessor_of(name: &str, field: &str, naming: Naming, sets: bool) -> bo
 /// The one name of the method that reads `field`, or `sets` it.
 #[must_use]
 pub fn accessor_of(field: &str, naming: Naming, sets: bool) -> String {
+    let without_its_is = || {
+        let bare = field.strip_prefix("is");
+        let bare = bare.filter(|bare| bare.starts_with(|c: char| !c.is_lowercase()));
+        bare.unwrap_or(field)
+    };
     let (verb, field) = match naming {
         Naming::Fluent => return field.to_owned(),
         Naming::Custom => (if sets { "set" } else { "get" }, field),
-        Naming::OfBoolean => {
-            let bare = field.strip_prefix("is");
-            let bare = bare.filter(|bare| bare.starts_with(|c: char| !c.is_lowercase()));
-            (if sets { "set" } else { "is" }, bare.unwrap_or(field))
-        }
+        Naming::OfBoolean => (if sets { "set" } else { "is" }, without_its_is()),
+        Naming::With => ("with", field),
+        Naming::WithOfBoolean => ("with", without_its_is()),
     };
     let mut rest = field.chars();
     // Java's `toUpperCase` of one character leaves the ones that become two as they are.
@@ -89,7 +96,7 @@ pub fn fields_of_accessor(name: &str) -> impl Iterator<Item = String> + '_ {
         name.strip_prefix(verb)
             .filter(|rest: &&str| !rest.is_empty())
     };
-    let by_custom = ["get", "is", "set"].into_iter().filter_map(after);
+    let by_custom = ["get", "is", "set", "with"].into_iter().filter_map(after);
     let of = |rest: &str| {
         let mut tail = rest.chars();
         let first: String = tail
@@ -113,6 +120,7 @@ pub fn fields_of_accessor(name: &str) -> impl Iterator<Item = String> + '_ {
 pub fn stops_accessor(written: &str, field: &str, naming: Naming, sets: bool) -> bool {
     let verbs: &[&str] = match (naming, sets) {
         (Naming::Fluent, _) => &[""],
+        (Naming::With | Naming::WithOfBoolean, _) => &["with"],
         (_, true) => &["set"],
         (Naming::OfBoolean, false) => &["get", "is"],
         (Naming::Custom, false) => &["get"],
@@ -123,8 +131,10 @@ pub fn stops_accessor(written: &str, field: &str, naming: Naming, sets: bool) ->
         };
         start.eq_ignore_ascii_case(verb)
             && match naming {
-                Naming::Custom => is_in_any_case(rest, field),
-                Naming::OfBoolean | Naming::Fluent => share_a_name(rest, field),
+                Naming::Custom | Naming::With => is_in_any_case(rest, field),
+                Naming::OfBoolean | Naming::Fluent | Naming::WithOfBoolean => {
+                    share_a_name(rest, field)
+                }
             }
     })
 }
@@ -181,6 +191,9 @@ mod tests {
             ("island", Naming::OfBoolean, "isIsland", "setIsland"),
             ("is", Naming::OfBoolean, "isIs", "setIs"),
             ("isOn", Naming::Fluent, "isOn", "isOn"),
+            ("code", Naming::With, "withCode", "withCode"),
+            ("isOn", Naming::With, "withIsOn", "withIsOn"),
+            ("isOn", Naming::WithOfBoolean, "withOn", "withOn"),
         ];
         for (field, naming, reads, sets) in cases {
             // when

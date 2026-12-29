@@ -20,7 +20,7 @@ pub(super) type Asked = (
 /// What a case shows, its files (a line `=== <path>` before each), and what is asked.
 pub(super) type Case = (&'static str, &'static str, &'static [Asked]);
 
-pub(super) const CASES: [Case; 49] = [
+pub(super) const CASES: [Case; 51] = [
     (
         "a getter and a setter on the class",
         "=== p/A.java
@@ -1327,7 +1327,7 @@ class U {
         ],
     ),
     (
-        "one that is not worked out ends the way up and out",
+        "`@Value` has getters, and a class with what is not worked out ends the way up",
         r#"=== p/B.java
 package p;
 import lombok.*;
@@ -1338,6 +1338,7 @@ class B { private int code; }
 package p;
 import lombok.*;
 import lombok.experimental.*;
+import lombok.experimental.Delegate;
 @Value
 class A extends B { int code; }
 @Getter @Accessors(prefix = "m")
@@ -1368,7 +1369,7 @@ class U {
                 "getCode();
         c",
                 "getCode",
-                None,
+                Some(("p/A.java", "code; }")),
             ),
             (
                 "p/U.java",
@@ -1389,7 +1390,11 @@ class U {
                 "getCode(); }
 ",
                 "getCode",
-                None,
+                Some((
+                    "p/A.java",
+                    "code;
+        int f",
+                )),
             ),
         ],
     ),
@@ -1701,6 +1706,121 @@ class U extends java.util.HashMap<String, String> {
             ),
         ],
     ),
+    (
+        "`@Value`: a level of its own, none, and an annotation of the name on a field",
+        "=== p/A.java
+package p;
+import lombok.*;
+@Value
+class A {
+    int code;
+    boolean isOn;
+    static int all;
+    @Getter(AccessLevel.NONE) int none;
+}
+@Getter
+class S {
+    @other.Value int plain;
+}
+=== other/Value.java
+package other;
+public @interface Value { }
+=== p/U.java
+package p;
+class U {
+    void u(A a, S s) {
+        a.getCode();
+        a.isOn();
+        a.getAll();
+        a.getNone();
+        s.getPlain();
+    }
+}
+",
+        &[
+            (
+                "p/U.java",
+                "getCode",
+                "getCode",
+                Some(("p/A.java", "code;")),
+            ),
+            ("p/U.java", "isOn", "isOn", Some(("p/A.java", "isOn;"))),
+            ("p/U.java", "getAll", "getAll", None),
+            ("p/U.java", "getNone", "getNone", None),
+            (
+                "p/U.java",
+                "getPlain",
+                "getPlain",
+                Some(("p/A.java", "plain;")),
+            ),
+        ],
+    ),
+    (
+        "`@With`: by the field or the class, of a boolean, written, static, and of a field that may have a value",
+        "=== p/A.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@With @AllArgsConstructor
+class A {
+    int code;
+    boolean isOn;
+    static int all;
+    int own;
+    final int fixed = 1;
+    A withOwn(int own) { return this; }
+}
+@Value
+class V {
+    @With int only;
+    @With int set = 1;
+    int other;
+}
+@AllArgsConstructor
+class F {
+    @With @Accessors(fluent = true) int way;
+    @With static int some;
+}
+=== p/U.java
+package p;
+class U {
+    void u(A a, V v, F f) {
+        a.withCode(1);
+        a.withOn(true);
+        a.withAll(2);
+        a.withOwn(3);
+        a.withFixed(4);
+        v.withOnly(5);
+        v.withSet(8);
+        v.withOther(6);
+        f.withWay(7);
+        f.withSome(9);
+    }
+}
+",
+        &[
+            (
+                "p/U.java",
+                "withCode",
+                "withCode",
+                Some(("p/A.java", "code;")),
+            ),
+            ("p/U.java", "withOn(", "withOn", Some(("p/A.java", "isOn;"))),
+            ("p/U.java", "withAll", "withAll", None),
+            ("p/U.java", "withOwn", "withOwn", None),
+            ("p/U.java", "withFixed", "withFixed", None),
+            (
+                "p/U.java",
+                "withOnly",
+                "withOnly",
+                Some(("p/A.java", "only;")),
+            ),
+            ("p/U.java", "withSet", "withSet", None),
+            ("p/U.java", "withOther", "withOther", None),
+            ("p/U.java", "withSome", "withSome", None),
+            ("p/U.java", "withWay", "withWay", Some(("p/A.java", "way;"))),
+        ],
+    ),
 ];
 
 #[test]
@@ -1885,5 +2005,5 @@ fn should_lead_to_no_other_field_when_a_random_program_has_rivals_of_an_accessor
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    assert_eq!(right, 217, "the calls that lead to their field");
+    assert_eq!(right, 238, "the calls that lead to their field");
 }

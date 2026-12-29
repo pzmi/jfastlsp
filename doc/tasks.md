@@ -8160,10 +8160,15 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
      class `final`, and gives what `@Data` does without setters, and a constructor. `@With` gives `withX(v)` for each field.
   2. **`@Builder`, `@SuperBuilder`, `@Singular`, `@Jacksonized`:** `builder()`, `toBuilder()`, a nested `ABuilder` and its methods. They write into a nested type that the source has, and a field written there hides an inherited one (PROJ-06). Every name can be changed by an argument
      (`builderMethodName`, `builderClassName`, `setterPrefix`) or a key (`lombok.builder.className`), each of which refuses unless it is a literal.
+- **The rule for a field (step 1) says what must hold, not what is dangerous** (`Snapshot::keeps_access`): an inherited field with no access written is proved, or passed over for one further out, only where its type is known to have been given nothing that changes an access. A feature that is not known or not worked
+  out, and a file or a `lombok.config` that is not read, refuse by themselves. **Both ways:** `private` takes the field from a class below; `@FieldDefaults(level = PUBLIC)` or `PROTECTED` gives it to one of another package, so it is asked before the fields of another package are left out, and the field's uses are looked for in every package.
+  A processor other than Lombok's writes files of its own and changes no written field, for the API lets it do no more: the premise of PROJ-06, unchanged. **The exception is not noticed:** a tool that rewrites written classes as Lombok does, and that `jfl` does not know.
 - **Then the exact names,** as in S2 and S3: a builder's `x(…)` and `withX(…)` lead to the field `x`, `possible`.
+- **Step 1 is done.** `@Value`'s getters and `@With`'s `withX` lead to their field. **Left out by it, each `possible` or refused:** `@NonFinal` and `@PackagePrivate` are not read, so a field that keeps its access is refused under `@Value` too, as is one under `@FieldDefaults` with no level or `PACKAGE`; a supertype written with
+  its package (`extends q.P`) was followed by no proof before and is not now.
 - **Refused, each a case:** `@Delegate`, `@FieldNameConstants`, `@UtilityClass`; an argument that is no literal; an escape in the header; another library's annotation of the name (`@Value`) beside Lombok's, as today.
 - **Reuse considered:** PROJ-06's question and its table; IDX-68's reader and its rule for private fields.
-- **Accept:**
+- **Accept:** (step 1's evidence: `tests/definitions/lombok_fields.rs`, `accessors.rs`, `accessor_uses.rs`; its random programs are `tests/fixtures/javac/lombok-fields.txt`, 1,122 uses that javac binds with Lombok and without, each feature counted apart. A box is ticked when both steps have it.)
   - [ ] fixtures of its own for each annotation, argument and key, on classes, records, constructors and methods, with a class below in the same package and one of another; each held against javac with Lombok and without it
   - [ ] a case first for each wrong proof that lifting the refusal alone gives: an inherited field that `@Value` made private, a builder's field that hides an inherited one
   - [ ] random programs with these annotations, javac with and without Lombok: no wrong proof; planted faults, each caught by a named test

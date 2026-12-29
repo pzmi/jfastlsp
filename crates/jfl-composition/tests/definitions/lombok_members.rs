@@ -16,10 +16,10 @@ use super::lombok_config::{Use, on_line};
 use super::proofs::proved;
 
 /// A line of a file, the name asked at its last place there, and whether it is proved.
-type Asked = (&'static str, &'static str, &'static str, bool);
+pub(super) type Asked = (&'static str, &'static str, &'static str, bool);
 
 /// What a case shows, its files (a line `=== <path>` before each), and what is asked.
-type Case = (&'static str, &'static str, &'static [Asked]);
+pub(super) type Case = (&'static str, &'static str, &'static [Asked]);
 
 /// The names of `asked` that `files` proves and should not, or the other way round.
 fn wrong(files: &str, asked: &[Asked]) -> Vec<String> {
@@ -33,7 +33,7 @@ fn wrong(files: &str, asked: &[Asked]) -> Vec<String> {
 }
 
 /// The same of each of `cases`, with what it shows.
-fn wrong_in(cases: &[Case]) -> Vec<String> {
+pub(super) fn wrong_in(cases: &[Case]) -> Vec<String> {
     let each = cases.iter().flat_map(|(shows, files, asked)| {
         let wrong = wrong(files, asked).into_iter();
         wrong.map(move |wrong| format!("{shows}: {wrong}"))
@@ -779,6 +779,18 @@ fn should_refuse_the_names_that_a_feature_may_write_and_no_other_when_it_is_on_t
         ("", "@Getter int code;", "", "getCode", "code"),
         ("", "@Setter int code;", "", "setCode", "code"),
         ("@Data", "int code;", "", "canEqual", "sameAs"),
+        ("@Value", "int code;", "", "getCode", "code"),
+        ("@Value", "int code;", "", "canEqual", "sameAs"),
+        ("@Value", "int code;", "", "", "withCode"),
+        ("@With", "int code;", "", "withCode", "getOther"),
+        ("@With", "boolean isOn;", "", "withOn", "getOther"),
+        (
+            "@FieldDefaults(makeFinal = true)",
+            "int code;",
+            "",
+            "",
+            "getCode",
+        ),
         ("@EqualsAndHashCode", "int code;", "", "canEqual", "getCode"),
         ("@ToString", "int code;", "", "", "getCode"),
         (
@@ -1030,14 +1042,13 @@ fn should_prove_fields_and_types_and_refuse_constructors_when_a_type_has_accesso
     ] {
         // given
         let files = accessor(above, on_class, "class A extends Above", code);
-        let rest = on_class != "@Value";
         // when
         let wrong = wrong(
             &files,
             &[
                 ("p/A.java", "return code;", "code", true),
-                ("p/A.java", "return new In();", "In", rest),
-                ("p/A.java", "return new A();", "A", made && rest),
+                ("p/A.java", "return new In();", "In", true),
+                ("p/A.java", "return new A();", "A", made),
                 (
                     "p/A.java",
                     "return $hashCodeCache;",

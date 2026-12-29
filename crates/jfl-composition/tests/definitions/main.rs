@@ -41,6 +41,8 @@ mod local_generator;
 #[cfg(test)]
 mod lombok_config;
 #[cfg(test)]
+mod lombok_fields;
+#[cfg(test)]
 mod lombok_members;
 #[cfg(test)]
 mod other_languages;

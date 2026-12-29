@@ -619,9 +619,8 @@ fn should_list_no_other_field_when_a_random_program_has_rivals_of_an_accessor() 
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    // Not listed: a getter of `@Value`'s, one that a class before it may have been given too, one under a configuration that is not worked
-    // out, and a private one, for which javac refuses the class
-    assert_eq!((listed, missed), (10, 4));
+    // Not listed: one that a class before it may have been given too, one under a configuration that is not worked out, and a private one, for which javac refuses the class
+    assert_eq!((listed, missed), (11, 3));
 }
 
 /// What the answer for `method` of `p/T.java` in `files` says of each field listed.

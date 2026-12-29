@@ -1,0 +1,6011 @@
+##### 0
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PROTECTED, makeFinal = true)
+public class C0 {
+    protected int x = 4;
+    int y = 0;
+    int z = 1;
+    int r0() { return x; }
+    int r1() { return this.y; }
+}
+=== q/C1.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(makeFinal = true)
+public class C1 {
+    int x = 4;
+    final int y = 4;
+    int z = 7;
+    int r0() { return this.x; }
+    int r1() { return y; }
+}
+=== q/C2.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
+public class C2 extends C0 {
+    @PackagePrivate int x = 4;
+    @NonFinal int y = 3;
+    public int z = 7;
+    int r0() { return y; }
+    int r1() { return this.z; }
+}
+=== p/C3.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PROTECTED)
+public class C3 {
+    int z = 7;
+    int r0() { return y; }
+    int r1() { return x; }
+}
+=== q/O0.java
+package q;
+import p.C3;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    static int x = 2;
+    int y = 1;
+    public int z = 2;
+    class I0 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return y; }
+        }
+    }
+    @FieldDefaults(level = AccessLevel.PUBLIC, makeFinal = true)
+    class I1 extends C3 {
+        public int x = 2;
+        int z = 2;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return z; }
+        }
+    }
+    int v(C1 c) { return c.x; }
+}
+=== q/O1.java
+package q;
+import p.C0;
+import p.C3;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    static int x = 5;
+    public int y = 3;
+    int z = 8;
+    @FieldDefaults(level = AccessLevel.PACKAGE, makeFinal = true)
+    class I0 extends C0 {
+        int x = 7;
+        int y = 6;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return y; }
+        }
+    }
+    class I1 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    int v(C3 c) { return c.x; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C0.java:217 p/C0.java:158 p/C0.java:158
+p/C0.java:249 p/C0.java:173 p/C0.java:173
+q/C1.java:187 q/C1.java:117 q/C1.java:117
+q/C1.java:214 q/C1.java:138 q/C1.java:138
+q/C2.java:262 q/C2.java:211 q/C2.java:211
+q/C2.java:294 q/C2.java:233 q/C2.java:233
+q/O0.java:200 q/C1.java:117 q/C1.java:117
+q/O0.java:231 q/C1.java:138 q/C1.java:138
+q/O0.java:262 q/C1.java:153 q/C1.java:153
+q/O0.java:318 q/C1.java:138 q/C1.java:138
+q/O0.java:501 q/O0.java:449 q/O0.java:449
+q/O0.java:532 q/O0.java:119 q/O0.java:119
+q/O0.java:563 q/O0.java:468 q/O0.java:468
+q/O0.java:619 q/O0.java:468 q/O0.java:468
+q/O0.java:667 q/C1.java:117 q/C1.java:117
+q/O1.java:317 q/O1.java:265 q/O1.java:265
+q/O1.java:348 q/O1.java:284 q/O1.java:284
+q/O1.java:379 p/C0.java:188 q/O1.java:154
+q/O1.java:435 q/O1.java:284 q/O1.java:284
+q/O1.java:508 q/C1.java:117 q/C1.java:117
+q/O1.java:539 q/C1.java:138 q/C1.java:138
+q/O1.java:570 q/C1.java:153 q/C1.java:153
+q/O1.java:626 q/C1.java:138 q/C1.java:138
+##### 1
+=== q/C0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@Getter @Setter
+public class C0 {
+    public int x = 6;
+    int y = 8;
+    private int z = 0;
+    int r0() { return x; }
+    int r1() { return y; }
+}
+=== q/C1.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PRIVATE)
+public class C1 extends C0 {
+    @PackagePrivate int x = 7;
+    @PackagePrivate int y = 6;
+    int r0() { return this.y; }
+    int r1() { return this.z; }
+}
+=== p/C2.java
+package p;
+import q.C0;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PUBLIC)
+public class C2 extends C0 {
+    int x = 3;
+    static int y = 7;
+    int z = 4;
+    int r0() { return this.y; }
+    int r1() { return x; }
+}
+=== q/C3.java
+package q;
+import p.C2;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PRIVATE)
+public class C3 extends C2 {
+    final int y = 7;
+    static int z = 6;
+    int r0() { return x; }
+    int r1() { return y; }
+}
+=== p/O0.java
+package p;
+import q.C0;
+import q.C3;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    public int x = 3;
+    int y = 4;
+    public int z = 8;
+    class I0 extends C3 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    class I1 extends C2 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return x; }
+        }
+    }
+    int v(C0 c) { return c.x; }
+}
+=== q/O1.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    public int x = 6;
+    int y = 1;
+    public int z = 1;
+    @FieldDefaults(makeFinal = true)
+    class I0 extends C0 {
+        @NonFinal int x = 3;
+        int y = 7;
+        public int z = 7;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    class I1 extends C3 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return y; }
+    }
+    int v(C3 c) { return c.y; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C2.java:222 p/C2.java:173 p/C2.java:173
+p/C2.java:249 p/C2.java:151 p/C2.java:151
+p/O0.java:213 p/C2.java:151 p/O0.java:117
+p/O0.java:244 p/O0.java:132 p/O0.java:132
+p/O0.java:275 p/O0.java:154 p/O0.java:154
+p/O0.java:331 p/O0.java:154 p/O0.java:154
+p/O0.java:404 p/C2.java:151 p/C2.java:151
+p/O0.java:435 p/C2.java:173 p/C2.java:173
+p/O0.java:466 p/C2.java:188 p/C2.java:188
+p/O0.java:522 p/C2.java:151 p/C2.java:151
+p/O0.java:570 q/C0.java:107 q/C0.java:107
+q/C0.java:174 q/C0.java:107 q/C0.java:107
+q/C0.java:201 q/C0.java:122 q/C0.java:122
+q/C1.java:220 q/C1.java:186 q/C1.java:186
+q/C1.java:252 q/C0.java:145 q/C0.java:145
+q/C3.java:209 p/C2.java:151 p/C2.java:151
+q/C3.java:236 q/C3.java:158 q/C3.java:158
+q/O1.java:298 q/O1.java:220 q/O1.java:220
+q/O1.java:329 q/O1.java:239 q/O1.java:239
+q/O1.java:360 q/O1.java:265 q/O1.java:265
+q/O1.java:416 q/O1.java:265 q/O1.java:265
+q/O1.java:489 p/C2.java:151 q/O1.java:91
+q/O1.java:520 q/O1.java:106 q/C3.java:158
+q/O1.java:551 q/C3.java:180 q/C3.java:180
+q/O1.java:607 q/O1.java:106 q/C3.java:158
+q/O1.java:679 q/O1.java:106 q/C3.java:158
+q/O1.java:717 q/C3.java:158 q/C3.java:158
+##### 2
+=== q/C0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PROTECTED)
+public class C0 {
+    int r0() { return x; }
+    int r1() { return this.y; }
+}
+=== p/C1.java
+package p;
+import q.C0;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal @FieldDefaults(level = AccessLevel.PROTECTED)
+public class C1 extends C0 {
+    int x = 2;
+    int y = 1;
+    @PackagePrivate int z = 0;
+    int r0() { return this.x; }
+    int r1() { return z; }
+}
+=== q/C2.java
+package q;
+import p.C1;
+import lombok.*;
+import lombok.experimental.*;
+public class C2 extends C1 {
+    int x = 3;
+    @NonFinal int y = 5;
+    int r0() { return z; }
+    int r1() { return this.x; }
+}
+=== q/C3.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal @FieldDefaults(level = AccessLevel.PROTECTED)
+public class C3 {
+    final int x = 2;
+    @NonFinal int z = 5;
+    int r0() { return this.x; }
+    int r1() { return z; }
+}
+=== q/O0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    public int x = 5;
+    int y = 2;
+    public int z = 7;
+    class I0 extends C3 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return y; }
+    }
+    class I1 extends C2 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return z; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return x; }
+    }
+    int v(C0 c) { return c.y; }
+}
+=== p/O1.java
+package p;
+import q.C3;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    int x = 2;
+    int y = 6;
+    static int z = 8;
+    class I0 extends C3 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return y; }
+    }
+    @FieldDefaults(level = AccessLevel.PROTECTED)
+    class I1 extends C1 {
+        static int x = 5;
+        @PackagePrivate int z = 0;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    int v(C3 c) { return c.x; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C1.java:251 p/C1.java:171 p/C1.java:171
+p/C1.java:278 p/C1.java:217 p/C1.java:217
+p/O1.java:193 q/C3.java:153 p/O1.java:97
+p/O1.java:224 p/O1.java:112 p/O1.java:112
+p/O1.java:255 q/C3.java:178 p/O1.java:134
+p/O1.java:311 q/C3.java:178 p/O1.java:134
+p/O1.java:383 p/O1.java:112 p/O1.java:112
+p/O1.java:557 p/O1.java:489 p/O1.java:489
+p/O1.java:588 p/C1.java:186 p/C1.java:186
+p/O1.java:619 p/O1.java:524 p/O1.java:524
+p/O1.java:675 p/C1.java:186 p/C1.java:186
+p/O1.java:723 q/C3.java:153 q/C3.java:153
+q/C2.java:162 p/C1.java:217 p/C1.java:217
+q/C2.java:194 q/C2.java:108 q/C2.java:108
+q/C3.java:212 q/C3.java:153 q/C3.java:153
+q/C3.java:239 q/C3.java:178 q/C3.java:178
+q/O0.java:187 q/C3.java:153 q/C3.java:153
+q/O0.java:218 q/O0.java:106 q/O0.java:106
+q/O0.java:249 q/C3.java:178 q/C3.java:178
+q/O0.java:305 q/C3.java:178 q/C3.java:178
+q/O0.java:377 q/O0.java:106 q/O0.java:106
+q/O0.java:440 q/C2.java:108 q/C2.java:108
+q/O0.java:471 q/C2.java:133 q/C2.java:133
+q/O0.java:502 q/O0.java:128 q/O0.java:128
+q/O0.java:558 q/O0.java:128 q/O0.java:128
+q/O0.java:630 q/C2.java:108 q/C2.java:108
+##### 3
+=== q/C0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PROTECTED)
+public class C0 {
+    @NonFinal int x = 7;
+    int z = 2;
+    int r0() { return x; }
+    int r1() { return this.y; }
+}
+=== p/C1.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal @FieldDefaults(level = AccessLevel.PROTECTED)
+public class C1 {
+    int y = 6;
+    int r0() { return y; }
+    int r1() { return this.z; }
+}
+=== q/O0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    int x = 8;
+    static int y = 0;
+    int z = 6;
+    @With
+    class I0 extends C0 {
+        @PackagePrivate int x = 6;
+        int y = 5;
+        @PackagePrivate int z = 3;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    @Value @NonFinal
+    class I1 extends C0 {
+        @PackagePrivate int x = 6;
+        @PackagePrivate int y = 2;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return y; }
+    }
+    int v(C0 c) { return c.x; }
+}
+=== p/O1.java
+package p;
+import q.C0;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    int x = 4;
+    int y = 3;
+    int z = 6;
+    class I0 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return x; }
+    }
+    class I1 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return z; }
+        }
+    }
+    int v(C0 c) { return c.x; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C1.java:176 p/C1.java:147 p/C1.java:147
+p/O1.java:186 p/O1.java:97 p/O1.java:97
+p/O1.java:217 p/C1.java:147 p/C1.java:147
+p/O1.java:248 p/O1.java:127 p/O1.java:127
+p/O1.java:304 p/O1.java:97 p/O1.java:97
+p/O1.java:376 p/O1.java:97 p/O1.java:97
+p/O1.java:439 q/C0.java:140 p/O1.java:97
+p/O1.java:470 p/O1.java:112 p/O1.java:112
+p/O1.java:501 q/C0.java:155 p/O1.java:127
+p/O1.java:557 q/C0.java:155 p/O1.java:127
+p/O1.java:605 q/C0.java:140 q/C0.java:140
+q/C0.java:184 q/C0.java:140 q/C0.java:140
+q/O0.java:279 q/O0.java:192 q/O0.java:192
+q/O0.java:310 q/O0.java:211 q/O0.java:211
+q/O0.java:341 q/O0.java:246 q/O0.java:246
+q/O0.java:397 q/O0.java:246 q/O0.java:246
+q/O0.java:561 q/O0.java:493 q/O0.java:493
+q/O0.java:592 q/O0.java:528 q/O0.java:528
+q/O0.java:623 q/C0.java:155 q/C0.java:155
+q/O0.java:679 q/O0.java:528 q/O0.java:528
+q/O0.java:751 q/O0.java:528 q/O0.java:528
+q/O0.java:789 q/C0.java:140 q/C0.java:140
+##### 4
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PROTECTED)
+public class C0 {
+    @PackagePrivate int x = 0;
+    int y = 6;
+    protected int z = 5;
+    int r0() { return this.x; }
+    int r1() { return this.z; }
+}
+=== q/C1.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal
+public class C1 extends C0 {
+    int x = 2;
+    int y = 2;
+    @PackagePrivate int z = 8;
+    int r0() { return y; }
+    int r1() { return x; }
+}
+=== q/O0.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    static int x = 0;
+    static int y = 8;
+    public int z = 8;
+    class I0 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return x; }
+    }
+    class I1 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return x; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return z; }
+    }
+    int v(C1 c) { return c.x; }
+}
+=== p/O1.java
+package p;
+import q.C1;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    static int x = 8;
+    int y = 7;
+    static int z = 7;
+    @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
+    class I0 extends C1 {
+        static int x = 2;
+        @PackagePrivate int y = 2;
+        final int z = 7;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return z; }
+    }
+    @FieldDefaults(level = AccessLevel.PUBLIC, makeFinal = true)
+    class I1 extends C1 {
+        int y = 8;
+        @PackagePrivate int z = 5;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return z; }
+        }
+    }
+    int v(C0 c) { return c.x; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C0.java:220 p/C0.java:146 p/C0.java:146
+p/C0.java:252 p/C0.java:186 p/C0.java:186
+p/O1.java:352 p/O1.java:259 p/O1.java:259
+p/O1.java:383 p/O1.java:294 p/O1.java:294
+p/O1.java:414 p/O1.java:319 p/O1.java:319
+p/O1.java:470 p/O1.java:259 p/O1.java:259
+p/O1.java:542 p/O1.java:141 p/O1.java:319
+p/O1.java:724 p/O1.java:104 p/O1.java:104
+p/O1.java:755 p/O1.java:656 p/O1.java:656
+p/O1.java:786 p/O1.java:691 p/O1.java:691
+p/O1.java:842 p/O1.java:691 p/O1.java:691
+p/O1.java:890 p/C0.java:146 p/C0.java:146
+q/C1.java:200 q/C1.java:140 q/C1.java:140
+q/C1.java:227 q/C1.java:125 q/C1.java:125
+q/O0.java:207 q/O0.java:104 q/O0.java:104
+q/O0.java:238 p/C0.java:161 q/O0.java:126
+q/O0.java:269 p/C0.java:186 p/C0.java:186
+q/O0.java:325 p/C0.java:186 p/C0.java:186
+q/O0.java:397 q/O0.java:104 q/O0.java:104
+q/O0.java:460 q/O0.java:104 q/O0.java:104
+q/O0.java:491 p/C0.java:161 q/O0.java:126
+q/O0.java:522 p/C0.java:186 p/C0.java:186
+q/O0.java:578 q/O0.java:104 q/O0.java:104
+q/O0.java:650 p/C0.java:186 p/C0.java:186
+q/O0.java:688 q/C1.java:125 q/C1.java:125
+##### 5
+=== q/C0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal
+public class C0 {
+    int x = 5;
+    final int y = 7;
+    int r0() { return z; }
+    int r1() { return x; }
+}
+=== p/C1.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Getter
+public class C1 {
+    int x = 2;
+    @NonFinal int z = 8;
+    int r0() { return x; }
+    int r1() { return this.z; }
+}
+=== q/C2.java
+package q;
+import p.C1;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal @FieldDefaults(level = AccessLevel.PROTECTED)
+public class C2 extends C1 {
+    int y = 8;
+    int r0() { return x; }
+    int r1() { return this.z; }
+}
+=== p/C3.java
+package p;
+import q.C0;
+import lombok.*;
+import lombok.experimental.*;
+public class C3 extends C0 {
+    final int x = 2;
+    final int y = 3;
+    int z = 4;
+    int r0() { return this.x; }
+    int r1() { return this.z; }
+}
+=== q/O0.java
+package q;
+import p.C3;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    static int x = 0;
+    static int y = 4;
+    int z = 6;
+    class I0 extends C2 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    class I1 extends C3 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return x; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return x; }
+    }
+    int v(C0 c) { return c.y; }
+}
+=== p/O1.java
+package p;
+import q.C0;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    int x = 8;
+    static int y = 7;
+    int z = 6;
+    class I0 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return y; }
+        }
+    }
+    class I1 extends C3 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    int v(C3 c) { return c.z; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C1.java:146 p/C1.java:92 p/C1.java:92
+p/C1.java:178 p/C1.java:117 p/C1.java:117
+p/C3.java:184 p/C3.java:114 p/C3.java:114
+p/C3.java:216 p/C3.java:150 p/C3.java:150
+p/O1.java:193 p/O1.java:97 p/O1.java:97
+p/O1.java:224 p/O1.java:119 p/O1.java:119
+p/O1.java:255 p/O1.java:134 p/O1.java:134
+p/O1.java:311 p/O1.java:119 p/O1.java:119
+p/O1.java:384 p/C3.java:114 p/C3.java:114
+p/O1.java:415 p/C3.java:135 p/C3.java:135
+p/O1.java:446 p/C3.java:150 p/C3.java:150
+p/O1.java:502 p/C3.java:135 p/C3.java:135
+p/O1.java:550 p/C3.java:150 p/C3.java:150
+q/C0.java:178 q/C0.java:101 q/C0.java:101
+q/C2.java:200 p/C1.java:92 p/C1.java:92
+q/C2.java:232 p/C1.java:117 p/C1.java:117
+q/O0.java:200 q/O0.java:104 q/O0.java:104
+q/O0.java:231 q/C2.java:171 q/C2.java:171
+q/O0.java:262 q/O0.java:141 q/O0.java:141
+q/O0.java:318 q/O0.java:104 q/O0.java:104
+q/O0.java:391 q/O0.java:104 q/O0.java:104
+q/O0.java:422 q/O0.java:126 q/O0.java:126
+q/O0.java:453 q/O0.java:141 q/O0.java:141
+q/O0.java:509 q/O0.java:104 q/O0.java:104
+q/O0.java:581 q/O0.java:104 q/O0.java:104
+q/O0.java:619 q/C0.java:122 q/C0.java:122
+##### 6
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@With
+public class C0 {
+    protected int x = 6;
+    @NonFinal int y = 8;
+    int r0() { return this.z; }
+    int r1() { return this.x; }
+}
+=== q/C1.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PUBLIC)
+public class C1 extends C0 {
+    int x = 8;
+    static int z = 0;
+    int r0() { return this.x; }
+    int r1() { return this.z; }
+}
+=== p/C2.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public class C2 extends C0 {
+    int x = 0;
+    int y = 0;
+    protected int z = 7;
+    int r0() { return this.y; }
+    int r1() { return this.x; }
+}
+=== p/C3.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PUBLIC, makeFinal = true)
+public class C3 extends C0 {
+    final int x = 3;
+    @NonFinal int y = 7;
+    int r0() { return this.y; }
+    int r1() { return this.z; }
+}
+=== q/O0.java
+package q;
+import p.C3;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    static int x = 6;
+    int y = 1;
+    public int z = 5;
+    class I0 extends C3 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return y; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return x; }
+    }
+    class I1 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return x; }
+    }
+    int v(C3 c) { return c.z; }
+}
+=== p/O1.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    int x = 2;
+    public int y = 5;
+    public int z = 1;
+    @FieldDefaults(level = AccessLevel.PROTECTED, makeFinal = true)
+    class I0 extends C3 {
+        int y = 7;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    class I1 extends C2 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return z; }
+        }
+    }
+    int v(C0 c) { return c.x; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C0.java:191 p/C0.java:100 p/C0.java:100
+p/C2.java:169 p/C2.java:110 p/C2.java:110
+p/C2.java:201 p/C2.java:95 p/C2.java:95
+p/C3.java:221 p/C3.java:187 p/C3.java:187
+p/O1.java:274 p/C3.java:162 p/C3.java:162
+p/O1.java:305 p/O1.java:241 p/O1.java:241
+p/O1.java:336 p/O1.java:128 p/O1.java:128
+p/O1.java:392 p/C3.java:162 p/C3.java:162
+p/O1.java:465 p/C2.java:95 p/C2.java:95
+p/O1.java:496 p/C2.java:110 p/C2.java:110
+p/O1.java:527 p/C2.java:135 p/C2.java:135
+p/O1.java:583 p/C2.java:135 p/C2.java:135
+p/O1.java:631 p/C0.java:100 p/C0.java:100
+q/C1.java:207 q/C1.java:151 q/C1.java:151
+q/C1.java:239 q/C1.java:173 q/C1.java:173
+q/O0.java:200 p/C3.java:162 q/O0.java:104
+q/O0.java:231 p/C3.java:187 q/O0.java:119
+q/O0.java:262 q/O0.java:141 q/O0.java:141
+q/O0.java:318 p/C3.java:187 q/O0.java:119
+q/O0.java:390 p/C3.java:162 q/O0.java:104
+q/O0.java:453 q/C1.java:151 q/C1.java:151
+q/O0.java:484 q/O0.java:119 q/O0.java:119
+q/O0.java:515 q/C1.java:173 q/C1.java:173
+q/O0.java:571 q/O0.java:119 q/O0.java:119
+q/O0.java:643 q/C1.java:151 q/C1.java:151
+##### 7
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal @FieldDefaults(level = AccessLevel.PROTECTED)
+public class C0 {
+    final int y = 6;
+    int r0() { return y; }
+    int r1() { return z; }
+}
+=== q/C1.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+@With
+public class C1 extends C0 {
+    @PackagePrivate int y = 3;
+    int r0() { return z; }
+    int r1() { return x; }
+}
+=== p/O0.java
+package p;
+import q.C1;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    public int x = 8;
+    int y = 8;
+    int z = 5;
+    class I0 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    class I1 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return y; }
+    }
+    int v(C1 c) { return c.z; }
+}
+=== p/O1.java
+package p;
+import q.C1;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    public int x = 8;
+    int y = 3;
+    int z = 1;
+    @FieldDefaults(level = AccessLevel.PUBLIC, makeFinal = true)
+    class I0 extends C0 {
+        int y = 8;
+        int z = 5;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    class I1 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return x; }
+        }
+    }
+    int v(C1 c) { return c.z; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C0.java:182 p/C0.java:153 p/C0.java:153
+p/O0.java:193 p/O0.java:104 p/O0.java:104
+p/O0.java:224 p/O0.java:119 p/O0.java:119
+p/O0.java:255 p/O0.java:134 p/O0.java:134
+p/O0.java:311 p/O0.java:134 p/O0.java:134
+p/O0.java:384 p/O0.java:104 p/O0.java:104
+p/O0.java:415 p/C0.java:153 p/C0.java:153
+p/O0.java:446 p/O0.java:134 p/O0.java:134
+p/O0.java:502 p/C0.java:153 p/C0.java:153
+p/O0.java:574 p/C0.java:153 p/C0.java:153
+p/O1.java:296 p/O1.java:104 p/O1.java:104
+p/O1.java:327 p/O1.java:244 p/O1.java:244
+p/O1.java:358 p/O1.java:263 p/O1.java:263
+p/O1.java:414 p/O1.java:263 p/O1.java:263
+p/O1.java:487 p/O1.java:104 p/O1.java:104
+p/O1.java:518 p/C0.java:153 p/C0.java:153
+p/O1.java:549 p/O1.java:134 p/O1.java:134
+p/O1.java:605 p/O1.java:104 p/O1.java:104
+##### 8
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal @FieldDefaults(level = AccessLevel.PUBLIC)
+public class C0 {
+    protected int x = 1;
+    int y = 4;
+    int r0() { return this.z; }
+    int r1() { return x; }
+}
+=== p/C1.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal
+public class C1 extends C0 {
+    @PackagePrivate int x = 8;
+    public int y = 4;
+    int r0() { return this.z; }
+    int r1() { return y; }
+}
+=== p/C2.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(makeFinal = true)
+public class C2 extends C1 {
+    int x = 4;
+    @NonFinal int y = 8;
+    int z = 6;
+    int r0() { return this.y; }
+    int r1() { return this.z; }
+}
+=== p/O0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    static int x = 1;
+    int y = 8;
+    int z = 0;
+    class I0 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return y; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return y; }
+    }
+    @FieldDefaults(level = AccessLevel.PROTECTED, makeFinal = true)
+    class I1 extends C0 {
+        final int x = 2;
+        @NonFinal int y = 2;
+        @PackagePrivate int z = 8;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return x; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return y; }
+    }
+    int v(C1 c) { return c.y; }
+}
+=== q/O1.java
+package q;
+import p.C1;
+import p.C2;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    static int x = 4;
+    int y = 3;
+    static int z = 1;
+    @FieldDefaults(level = AccessLevel.PUBLIC)
+    class I0 extends C2 {
+        public int x = 3;
+        int y = 8;
+        int z = 8;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return y; }
+        }
+    }
+    class I1 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return z; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return y; }
+    }
+    int v(C1 c) { return c.y; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C0.java:230 p/C0.java:154 p/C0.java:154
+p/C1.java:211 p/C1.java:150 p/C1.java:150
+p/C2.java:202 p/C2.java:153 p/C2.java:153
+p/C2.java:234 p/C2.java:168 p/C2.java:168
+p/O0.java:180 p/C1.java:128 p/C1.java:128
+p/O0.java:211 p/C1.java:150 p/C1.java:150
+p/O0.java:242 p/O0.java:121 p/O0.java:121
+p/O0.java:298 p/C1.java:150 p/C1.java:150
+p/O0.java:370 p/C1.java:150 p/C1.java:150
+p/O0.java:590 p/O0.java:493 p/O0.java:493
+p/O0.java:621 p/O0.java:522 p/O0.java:522
+p/O0.java:652 p/O0.java:557 p/O0.java:557
+p/O0.java:708 p/O0.java:493 p/O0.java:493
+p/O0.java:780 p/O0.java:522 p/O0.java:522
+p/O0.java:818 p/C1.java:150 p/C1.java:150
+q/O1.java:324 q/O1.java:253 q/O1.java:253
+q/O1.java:355 q/O1.java:272 q/O1.java:272
+q/O1.java:386 q/O1.java:291 q/O1.java:291
+q/O1.java:442 q/O1.java:272 q/O1.java:272
+q/O1.java:515 q/O1.java:117 q/O1.java:117
+q/O1.java:546 p/C1.java:150 p/C1.java:150
+q/O1.java:577 q/O1.java:154 q/O1.java:154
+q/O1.java:633 q/O1.java:154 q/O1.java:154
+q/O1.java:705 p/C1.java:150 p/C1.java:150
+q/O1.java:743 p/C1.java:150 p/C1.java:150
+##### 9
+=== q/C0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@With
+public class C0 {
+    int r0() { return this.x; }
+    int r1() { return this.y; }
+}
+=== p/C1.java
+package p;
+import q.C0;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PACKAGE, makeFinal = true)
+public class C1 extends C0 {
+    int x = 4;
+    int y = 8;
+    int z = 0;
+    int r0() { return z; }
+    int r1() { return this.y; }
+}
+=== q/C2.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PROTECTED)
+public class C2 extends C0 {
+    int x = 7;
+    int y = 7;
+    int z = 8;
+    int r0() { return y; }
+    int r1() { return x; }
+}
+=== q/C3.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PACKAGE)
+public class C3 extends C2 {
+    private int y = 2;
+    final int z = 0;
+    int r0() { return this.y; }
+    int r1() { return z; }
+}
+=== p/O0.java
+package p;
+import q.C0;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    int x = 4;
+    public int y = 3;
+    public int z = 6;
+    @FieldDefaults(level = AccessLevel.PUBLIC)
+    class I0 extends C1 {
+        @PackagePrivate int x = 0;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    @FieldDefaults(level = AccessLevel.PUBLIC, makeFinal = true)
+    class I1 extends C0 {
+        int x = 7;
+        int y = 7;
+        int z = 3;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return x; }
+        }
+    }
+    int v(C1 c) { return c.z; }
+}
+=== q/O1.java
+package q;
+import p.C1;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    int x = 4;
+    int y = 8;
+    public int z = 6;
+    class I0 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return y; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return z; }
+    }
+    class I1 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return z; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return x; }
+    }
+    int v(C3 c) { return c.y; }
+}
+=== lombok.config
+lombok.fieldDefaults.defaultPrivate = true
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C1.java:229 p/C1.java:200 p/C1.java:200
+p/C1.java:261 p/C1.java:185 p/C1.java:185
+p/O0.java:282 p/O0.java:249 p/O0.java:249
+p/O0.java:313 p/C1.java:185 p/C1.java:185
+p/O0.java:344 p/C1.java:200 p/C1.java:200
+p/O0.java:400 p/O0.java:249 p/O0.java:249
+p/O0.java:595 p/O0.java:524 p/O0.java:524
+p/O0.java:626 p/O0.java:543 p/O0.java:543
+p/O0.java:657 p/O0.java:562 p/O0.java:562
+p/O0.java:713 p/O0.java:524 p/O0.java:524
+p/O0.java:761 p/C1.java:200 p/C1.java:200
+q/C2.java:200 q/C2.java:156 q/C2.java:156
+q/C2.java:227 q/C2.java:141 q/C2.java:141
+q/C3.java:202 q/C3.java:147 q/C3.java:147
+q/C3.java:229 q/C3.java:168 q/C3.java:168
+q/O1.java:193 q/O1.java:97 q/O1.java:97
+q/O1.java:224 q/O1.java:112 q/O1.java:112
+q/O1.java:255 q/O1.java:134 q/O1.java:134
+q/O1.java:311 q/O1.java:112 q/O1.java:112
+q/O1.java:383 q/O1.java:134 q/O1.java:134
+q/O1.java:446 q/O1.java:97 q/O1.java:97
+q/O1.java:477 q/O1.java:112 q/O1.java:112
+q/O1.java:508 q/O1.java:134 q/O1.java:134
+q/O1.java:564 q/O1.java:134 q/O1.java:134
+q/O1.java:636 q/O1.java:97 q/O1.java:97
+q/O1.java:674 q/C3.java:147 q/C3.java:147
+##### 10
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Data
+public class C0 {
+    int x = 8;
+    int r0() { return x; }
+    int r1() { return z; }
+}
+=== q/C1.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal
+public class C1 extends C0 {
+    @NonFinal int y = 0;
+    int z = 5;
+    int r0() { return this.z; }
+    int r1() { return this.y; }
+}
+=== q/O0.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    int x = 8;
+    int y = 7;
+    int z = 8;
+    class I0 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    class I1 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return x; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return z; }
+    }
+    int v(C1 c) { return c.y; }
+}
+=== q/O1.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    int x = 2;
+    static int y = 7;
+    int z = 5;
+    @FieldDefaults(level = AccessLevel.PACKAGE)
+    class I0 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return y; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return z; }
+    }
+    class I1 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return z; }
+    }
+    int v(C0 c) { return c.z; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C0.java:119 p/C0.java:90 p/C0.java:90
+q/C1.java:184 q/C1.java:150 q/C1.java:150
+q/C1.java:216 q/C1.java:135 q/C1.java:135
+q/O0.java:186 q/O0.java:97 q/O0.java:97
+q/O0.java:217 q/O0.java:112 q/O0.java:112
+q/O0.java:248 q/O0.java:127 q/O0.java:127
+q/O0.java:304 q/O0.java:127 q/O0.java:127
+q/O0.java:377 q/O0.java:97 q/O0.java:97
+q/O0.java:408 q/O0.java:112 q/C1.java:135
+q/O0.java:439 q/O0.java:127 q/C1.java:150
+q/O0.java:495 q/O0.java:97 q/O0.java:97
+q/O0.java:567 q/O0.java:127 q/C1.java:150
+q/O0.java:605 q/C1.java:135 q/C1.java:135
+q/O1.java:241 q/O1.java:97 q/O1.java:97
+q/O1.java:272 q/O1.java:119 q/O1.java:119
+q/O1.java:303 q/O1.java:134 q/O1.java:134
+q/O1.java:359 q/O1.java:119 q/O1.java:119
+q/O1.java:431 q/O1.java:134 q/O1.java:134
+q/O1.java:494 q/O1.java:97 q/O1.java:97
+q/O1.java:525 q/O1.java:119 q/C1.java:135
+q/O1.java:556 q/O1.java:134 q/C1.java:150
+q/O1.java:612 q/O1.java:119 q/C1.java:135
+q/O1.java:684 q/O1.java:134 q/C1.java:150
+##### 11
+=== q/C0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+public class C0 {
+    int y = 3;
+    int z = 8;
+    int r0() { return y; }
+    int r1() { return this.z; }
+}
+=== q/C1.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@Getter @Setter
+public class C1 extends C0 {
+    final int x = 4;
+    final int y = 6;
+    int r0() { return this.x; }
+    int r1() { return z; }
+}
+=== q/C2.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(makeFinal = true)
+public class C2 extends C0 {
+    final int x = 2;
+    static int z = 0;
+    int r0() { return z; }
+    int r1() { return this.x; }
+}
+=== q/C3.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@Getter @Setter
+public class C3 extends C0 {
+    @PackagePrivate int x = 7;
+    int y = 8;
+    @NonFinal int z = 3;
+    int r0() { return this.z; }
+    int r1() { return this.x; }
+}
+=== p/O0.java
+package p;
+import q.C1;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    static int x = 1;
+    static int y = 3;
+    int z = 7;
+    class I0 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return y; }
+        }
+    }
+    class I1 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return y; }
+    }
+    int v(C1 c) { return c.y; }
+}
+=== p/O1.java
+package p;
+import q.C0;
+import q.C3;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    static int x = 8;
+    public int y = 3;
+    public int z = 6;
+    @FieldDefaults(level = AccessLevel.PROTECTED)
+    class I0 extends C0 {
+        final int x = 1;
+        @NonFinal int y = 3;
+        int z = 0;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    class I1 extends C3 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return z; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return z; }
+    }
+    int v(C0 c) { return c.x; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/O0.java:200 p/O0.java:104 p/O0.java:104
+p/O0.java:231 p/O0.java:126 p/O0.java:126
+p/O0.java:262 p/O0.java:141 p/O0.java:141
+p/O0.java:318 p/O0.java:126 p/O0.java:126
+p/O0.java:391 p/O0.java:104 p/O0.java:104
+p/O0.java:422 p/O0.java:126 p/O0.java:126
+p/O0.java:453 p/O0.java:141 p/O0.java:141
+p/O0.java:509 p/O0.java:126 p/O0.java:126
+p/O0.java:581 p/O0.java:126 p/O0.java:126
+p/O0.java:619 q/C1.java:138 q/C1.java:138
+p/O1.java:343 p/O1.java:262 p/O1.java:262
+p/O1.java:374 p/O1.java:291 p/O1.java:291
+p/O1.java:405 p/O1.java:310 p/O1.java:310
+p/O1.java:461 p/O1.java:262 p/O1.java:262
+p/O1.java:534 p/O1.java:117 p/O1.java:117
+p/O1.java:565 p/O1.java:139 p/O1.java:139
+p/O1.java:596 p/O1.java:161 p/O1.java:161
+p/O1.java:652 p/O1.java:161 p/O1.java:161
+p/O1.java:724 p/O1.java:161 p/O1.java:161
+q/C0.java:128 q/C0.java:84 q/C0.java:84
+q/C0.java:160 q/C0.java:99 q/C0.java:99
+q/C1.java:172 q/C1.java:117 q/C1.java:117
+q/C1.java:199 q/C0.java:99 q/C0.java:99
+q/C2.java:185 q/C2.java:156 q/C2.java:156
+q/C2.java:217 q/C2.java:134 q/C2.java:134
+q/C3.java:201 q/C3.java:167 q/C3.java:167
+q/C3.java:233 q/C3.java:127 q/C3.java:127
+##### 12
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PACKAGE, makeFinal = true)
+public class C0 {
+    static int x = 8;
+    int y = 3;
+    int r0() { return z; }
+    int r1() { return x; }
+}
+=== q/C1.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PACKAGE, makeFinal = true)
+public class C1 extends C0 {
+    @PackagePrivate int y = 5;
+    int z = 8;
+    int r0() { return this.x; }
+    int r1() { return this.z; }
+}
+=== q/O0.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    public int x = 6;
+    public int y = 5;
+    public int z = 5;
+    @Value @NonFinal @FieldDefaults(level = AccessLevel.PROTECTED)
+    class I0 extends C0 {
+        @NonFinal int x = 7;
+        @PackagePrivate int y = 0;
+        int z = 0;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return y; }
+        }
+    }
+    @FieldDefaults(level = AccessLevel.PRIVATE)
+    class I1 extends C0 {
+        final int x = 2;
+        static int y = 5;
+        @NonFinal int z = 2;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return z; }
+        }
+    }
+    int v(C0 c) { return c.z; }
+}
+=== q/O1.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    int x = 2;
+    public int y = 1;
+    int z = 7;
+    @FieldDefaults(level = AccessLevel.PROTECTED)
+    class I0 extends C0 {
+        int x = 1;
+        int y = 1;
+        @NonFinal int z = 0;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return y; }
+    }
+    class I1 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return z; }
+        }
+    }
+    int v(C0 c) { return c.x; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C0.java:224 p/C0.java:153 p/C0.java:153
+q/C1.java:235 p/C0.java:153 p/C0.java:153
+q/C1.java:267 q/C1.java:201 q/C1.java:201
+q/O0.java:357 q/O0.java:270 q/O0.java:270
+q/O0.java:388 q/O0.java:305 q/O0.java:305
+q/O0.java:419 q/O0.java:324 q/O0.java:324
+q/O0.java:475 q/O0.java:305 q/O0.java:305
+q/O0.java:676 q/O0.java:588 q/O0.java:588
+q/O0.java:707 q/O0.java:614 q/O0.java:614
+q/O0.java:738 q/O0.java:643 q/O0.java:643
+q/O0.java:794 q/O0.java:643 q/O0.java:643
+q/O1.java:310 q/O1.java:229 q/O1.java:229
+q/O1.java:341 q/O1.java:248 q/O1.java:248
+q/O1.java:372 q/O1.java:277 q/O1.java:277
+q/O1.java:428 q/O1.java:229 q/O1.java:229
+q/O1.java:500 q/O1.java:248 q/O1.java:248
+q/O1.java:563 q/O1.java:97 q/O1.java:97
+q/O1.java:594 q/O1.java:119 q/O1.java:119
+q/O1.java:625 q/O1.java:134 q/O1.java:134
+q/O1.java:681 q/O1.java:134 q/O1.java:134
+q/O1.java:729 p/C0.java:153 p/C0.java:153
+##### 13
+=== q/C0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PROTECTED, makeFinal = true)
+public class C0 {
+    int x = 6;
+    protected int y = 7;
+    @NonFinal int z = 4;
+    int r0() { return z; }
+    int r1() { return this.y; }
+}
+=== p/C1.java
+package p;
+import q.C0;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PRIVATE)
+public class C1 extends C0 {
+    int y = 6;
+    int z = 5;
+    int r0() { return x; }
+    int r1() { return this.z; }
+}
+=== q/C2.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PUBLIC)
+public class C2 extends C0 {
+    @PackagePrivate int y = 4;
+    int r0() { return this.y; }
+    int r1() { return this.x; }
+}
+=== q/C3.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal @FieldDefaults(level = AccessLevel.PROTECTED)
+public class C3 {
+    int x = 4;
+    int r0() { return x; }
+    int r1() { return z; }
+}
+=== p/O0.java
+package p;
+import q.C2;
+import q.C3;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    int x = 1;
+    static int y = 4;
+    public int z = 1;
+    class I0 extends C2 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    class I1 extends C3 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return x; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return y; }
+    }
+    int v(C3 c) { return c.z; }
+}
+=== p/O1.java
+package p;
+import q.C0;
+import q.C3;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    static int x = 5;
+    int y = 8;
+    int z = 6;
+    class I0 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return x; }
+    }
+    class I1 extends C3 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    int v(C1 c) { return c.z; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C1.java:196 q/C0.java:148 q/C0.java:148
+p/C1.java:228 p/C1.java:167 p/C1.java:167
+p/O0.java:213 q/C0.java:148 p/O0.java:110
+p/O0.java:244 p/O0.java:132 p/O0.java:132
+p/O0.java:275 q/C0.java:198 p/O0.java:154
+p/O0.java:331 q/C0.java:148 p/O0.java:110
+p/O0.java:404 q/C3.java:147 p/O0.java:110
+p/O0.java:435 p/O0.java:132 p/O0.java:132
+p/O0.java:466 p/O0.java:154 p/O0.java:154
+p/O0.java:522 q/C3.java:147 p/O0.java:110
+p/O0.java:594 p/O0.java:132 p/O0.java:132
+p/O1.java:206 q/C0.java:148 p/O1.java:117
+p/O1.java:237 q/C0.java:173 q/C0.java:173
+p/O1.java:268 q/C0.java:198 p/O1.java:147
+p/O1.java:324 q/C0.java:148 p/O1.java:117
+p/O1.java:396 q/C0.java:148 p/O1.java:117
+p/O1.java:459 q/C3.java:147 p/O1.java:117
+p/O1.java:490 p/O1.java:132 p/O1.java:132
+p/O1.java:521 p/O1.java:147 p/O1.java:147
+p/O1.java:577 p/O1.java:132 p/O1.java:132
+p/O1.java:625 p/C1.java:167 p/C1.java:167
+q/C0.java:227 q/C0.java:198 q/C0.java:198
+q/C0.java:259 q/C0.java:173 q/C0.java:173
+q/C2.java:188 q/C2.java:154 q/C2.java:154
+q/C2.java:220 q/C0.java:148 q/C0.java:148
+q/C3.java:176 q/C3.java:147 q/C3.java:147
+##### 14
+=== q/C0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PRIVATE)
+public class C0 {
+    @PackagePrivate int x = 5;
+    int z = 6;
+    int r0() { return this.x; }
+    int r1() { return this.z; }
+}
+=== q/C1.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal
+public class C1 extends C0 {
+    public int x = 7;
+    @PackagePrivate int y = 6;
+    int r0() { return this.x; }
+    int r1() { return this.z; }
+}
+=== p/C2.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal
+public class C2 {
+    @PackagePrivate int y = 7;
+    int z = 7;
+    int r0() { return x; }
+    int r1() { return this.y; }
+}
+=== p/O0.java
+package p;
+import q.C0;
+import q.C1;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    int x = 8;
+    int y = 1;
+    int z = 1;
+    @Getter
+    class I0 extends C1 {
+        int x = 2;
+        int z = 8;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    @FieldDefaults(makeFinal = true)
+    class I1 extends C2 {
+        @NonFinal int x = 4;
+        int y = 7;
+        final int z = 4;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return z; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return y; }
+    }
+    int v(C0 c) { return c.x; }
+}
+=== q/O1.java
+package q;
+import p.C2;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    public int x = 7;
+    static int y = 6;
+    int z = 5;
+    @Value @NonFinal
+    class I0 extends C2 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    class I1 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return z; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return y; }
+    }
+    int v(C2 c) { return c.x; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C2.java:193 p/C2.java:117 p/C2.java:117
+p/O0.java:249 p/O0.java:197 p/O0.java:197
+p/O0.java:280 p/O0.java:125 p/O0.java:125
+p/O0.java:311 p/O0.java:216 p/O0.java:216
+p/O0.java:367 p/O0.java:216 p/O0.java:216
+p/O0.java:550 p/O0.java:473 p/O0.java:473
+p/O0.java:581 p/O0.java:492 p/O0.java:492
+p/O0.java:612 p/O0.java:517 p/O0.java:517
+p/O0.java:668 p/O0.java:517 p/O0.java:517
+p/O0.java:740 p/O0.java:492 p/O0.java:492
+p/O0.java:778 q/C0.java:144 q/C0.java:144
+q/C0.java:193 q/C0.java:144 q/C0.java:144
+q/C0.java:225 q/C0.java:159 q/C0.java:159
+q/C1.java:184 q/C1.java:119 q/C1.java:119
+q/C1.java:216 q/C0.java:159 q/C0.java:159
+q/O1.java:221 q/O1.java:104 q/O1.java:104
+q/O1.java:252 q/O1.java:126 q/O1.java:126
+q/O1.java:283 q/O1.java:141 q/O1.java:141
+q/O1.java:339 q/O1.java:104 q/O1.java:104
+q/O1.java:412 q/C0.java:144 q/C0.java:144
+q/O1.java:443 q/O1.java:126 q/O1.java:126
+q/O1.java:474 q/O1.java:141 q/C0.java:159
+q/O1.java:530 q/O1.java:141 q/C0.java:159
+q/O1.java:602 q/O1.java:126 q/O1.java:126
+##### 15
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal @FieldDefaults(level = AccessLevel.PROTECTED)
+public class C0 {
+    @NonFinal int x = 3;
+    private int y = 2;
+    @NonFinal int z = 0;
+    int r0() { return this.z; }
+    int r1() { return this.x; }
+}
+=== q/C1.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PROTECTED)
+public class C1 extends C0 {
+    @PackagePrivate int x = 1;
+    int y = 0;
+    int r0() { return this.x; }
+    int r1() { return this.y; }
+}
+=== q/O0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    static int x = 1;
+    int y = 5;
+    public int z = 7;
+    class I0 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return y; }
+    }
+    class I1 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return x; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return x; }
+    }
+    int v(C1 c) { return c.x; }
+}
+=== p/O1.java
+package p;
+import q.C1;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    int x = 2;
+    int y = 6;
+    int z = 7;
+    class I0 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    @Getter @Setter
+    class I1 extends C0 {
+        final int y = 6;
+        @NonFinal int z = 8;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return z; }
+    }
+    int v(C1 c) { return c.y; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C0.java:239 p/C0.java:205 p/C0.java:205
+p/C0.java:271 p/C0.java:157 p/C0.java:157
+p/O1.java:186 p/C0.java:157 p/C0.java:157
+p/O1.java:217 p/O1.java:112 p/O1.java:112
+p/O1.java:248 p/C0.java:205 p/C0.java:205
+p/O1.java:304 p/C0.java:205 p/C0.java:205
+p/O1.java:451 p/C0.java:157 p/C0.java:157
+p/O1.java:482 p/O1.java:389 p/O1.java:389
+p/O1.java:513 p/O1.java:418 p/O1.java:418
+p/O1.java:569 p/O1.java:389 p/O1.java:389
+p/O1.java:641 p/O1.java:418 p/O1.java:418
+p/O1.java:679 q/C1.java:185 q/C1.java:185
+q/C1.java:219 q/C1.java:170 q/C1.java:170
+q/C1.java:251 q/C1.java:185 q/C1.java:185
+q/O0.java:187 q/C1.java:170 q/C1.java:170
+q/O0.java:218 q/C1.java:185 q/C1.java:185
+q/O0.java:249 p/C0.java:205 q/O0.java:128
+q/O0.java:305 p/C0.java:205 q/O0.java:128
+q/O0.java:377 q/C1.java:185 q/C1.java:185
+q/O0.java:440 q/C1.java:170 q/C1.java:170
+q/O0.java:471 q/C1.java:185 q/C1.java:185
+q/O0.java:502 p/C0.java:205 q/O0.java:128
+q/O0.java:558 q/C1.java:170 q/C1.java:170
+q/O0.java:630 q/C1.java:170 q/C1.java:170
+q/O0.java:668 q/C1.java:170 q/C1.java:170
+##### 16
+=== q/C0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@With
+public class C0 {
+    int z = 8;
+    int r0() { return z; }
+    int r1() { return x; }
+}
+=== q/C1.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PACKAGE)
+public class C1 {
+    @PackagePrivate int y = 1;
+    int z = 6;
+    int r0() { return this.x; }
+    int r1() { return y; }
+}
+=== q/C2.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PROTECTED)
+public class C2 extends C0 {
+    final int x = 2;
+    final int y = 6;
+    int r0() { return this.y; }
+    int r1() { return this.x; }
+}
+=== q/C3.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal
+public class C3 extends C2 {
+    int x = 6;
+    final int y = 1;
+    private int z = 8;
+    int r0() { return this.x; }
+    int r1() { return z; }
+}
+=== q/O0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    int x = 7;
+    int y = 5;
+    public int z = 1;
+    @Value @NonFinal @FieldDefaults(level = AccessLevel.PROTECTED)
+    class I0 extends C3 {
+        public int x = 7;
+        int y = 3;
+        protected int z = 2;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return y; }
+    }
+    class I1 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return z; }
+    }
+    int v(C3 c) { return c.y; }
+}
+=== p/O1.java
+package p;
+import q.C1;
+import q.C2;
+import q.C3;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    static int x = 0;
+    public int y = 5;
+    int z = 4;
+    class I0 extends C3 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return y; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return z; }
+    }
+    @Getter @Setter
+    class I1 extends C1 {
+        public int x = 7;
+        int z = 8;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return z; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return z; }
+    }
+    int v(C2 c) { return c.x; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/O1.java:226 p/O1.java:130 p/O1.java:130
+p/O1.java:257 p/O1.java:152 p/O1.java:152
+p/O1.java:288 p/O1.java:167 p/O1.java:167
+p/O1.java:344 p/O1.java:152 p/O1.java:152
+p/O1.java:416 p/O1.java:167 p/O1.java:167
+p/O1.java:544 p/O1.java:492 p/O1.java:492
+p/O1.java:575 p/O1.java:152 p/O1.java:152
+p/O1.java:606 p/O1.java:511 p/O1.java:511
+p/O1.java:662 p/O1.java:511 p/O1.java:511
+p/O1.java:734 p/O1.java:511 p/O1.java:511
+p/O1.java:772 q/C2.java:147 q/C2.java:147
+q/C0.java:119 q/C0.java:90 q/C0.java:90
+q/C1.java:220 q/C1.java:144 q/C1.java:144
+q/C2.java:202 q/C2.java:168 q/C2.java:168
+q/C2.java:234 q/C2.java:147 q/C2.java:147
+q/C3.java:190 q/C3.java:112 q/C3.java:112
+q/C3.java:217 q/C3.java:156 q/C3.java:156
+q/O0.java:321 q/O0.java:240 q/O0.java:240
+q/O0.java:352 q/O0.java:259 q/O0.java:259
+q/O0.java:383 q/O0.java:288 q/O0.java:288
+q/O0.java:439 q/O0.java:288 q/O0.java:288
+q/O0.java:511 q/O0.java:259 q/O0.java:259
+q/O0.java:574 q/O0.java:84 q/O0.java:84
+q/O0.java:605 q/C1.java:144 q/C1.java:144
+q/O0.java:636 q/C1.java:159 q/C1.java:159
+q/O0.java:692 q/C1.java:144 q/C1.java:144
+q/O0.java:764 q/C1.java:159 q/C1.java:159
+q/O0.java:802 q/C3.java:133 q/C3.java:133
+##### 17
+=== q/C0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PACKAGE)
+public class C0 {
+    static int x = 8;
+    static int y = 3;
+    int r0() { return z; }
+    int r1() { return x; }
+}
+=== q/C1.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PUBLIC, makeFinal = true)
+public class C1 {
+    final int y = 0;
+    int z = 6;
+    int r0() { return y; }
+    int r1() { return x; }
+}
+=== q/C2.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@Getter @Setter
+public class C2 extends C1 {
+    public int x = 8;
+    private int y = 6;
+    static int z = 8;
+    int r0() { return z; }
+    int r1() { return x; }
+}
+=== p/C3.java
+package p;
+import q.C2;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
+public class C3 extends C2 {
+    @PackagePrivate int y = 1;
+    int z = 4;
+    int r0() { return x; }
+    int r1() { return this.y; }
+}
+=== q/O0.java
+package q;
+import p.C3;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    int x = 3;
+    int y = 8;
+    static int z = 8;
+    @With
+    class I0 extends C3 {
+        int y = 6;
+        int z = 6;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    class I1 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return x; }
+    }
+    int v(C3 c) { return c.z; }
+}
+=== q/O1.java
+package q;
+import p.C3;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    static int x = 4;
+    int y = 8;
+    static int z = 6;
+    class I0 extends C3 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return y; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return z; }
+    }
+    @FieldDefaults(level = AccessLevel.PUBLIC)
+    class I1 extends C3 {
+        int x = 3;
+        private int y = 8;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return z; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return z; }
+    }
+    int v(C2 c) { return c.y; }
+}
+=== lombok.config
+lombok.fieldDefaults.defaultPrivate = true
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C3.java:230 q/C2.java:118 q/C2.java:118
+p/C3.java:262 p/C3.java:186 p/C3.java:186
+q/C0.java:213 q/C0.java:135 q/C0.java:135
+q/C1.java:195 q/C1.java:151 q/C1.java:151
+q/C2.java:192 q/C2.java:163 q/C2.java:163
+q/C2.java:219 q/C2.java:118 q/C2.java:118
+q/O0.java:241 q/C2.java:118 q/C2.java:118
+q/O0.java:272 q/O0.java:189 q/O0.java:189
+q/O0.java:303 q/O0.java:208 q/O0.java:208
+q/O0.java:359 q/O0.java:208 q/O0.java:208
+q/O0.java:432 q/O0.java:97 q/O0.java:97
+q/O0.java:463 q/C1.java:151 q/C1.java:151
+q/O0.java:494 q/C1.java:166 q/C1.java:166
+q/O0.java:550 q/C1.java:151 q/C1.java:151
+q/O0.java:622 q/O0.java:97 q/O0.java:97
+q/O0.java:660 p/C3.java:201 p/C3.java:201
+q/O1.java:200 q/C2.java:118 q/C2.java:118
+q/O1.java:231 q/O1.java:119 q/O1.java:119
+q/O1.java:262 q/O1.java:141 q/O1.java:141
+q/O1.java:318 q/O1.java:119 q/O1.java:119
+q/O1.java:390 q/O1.java:141 q/O1.java:141
+q/O1.java:546 q/O1.java:486 q/O1.java:486
+q/O1.java:577 q/O1.java:513 q/O1.java:513
+q/O1.java:608 q/O1.java:141 q/O1.java:141
+q/O1.java:664 q/O1.java:141 q/O1.java:141
+q/O1.java:736 q/O1.java:141 q/O1.java:141
+q/O1.java:774 q/C2.java:141 q/C2.java:141
+##### 18
+=== q/C0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PACKAGE)
+public class C0 {
+    protected int x = 3;
+    int z = 4;
+    int r0() { return z; }
+    int r1() { return this.x; }
+}
+=== p/C1.java
+package p;
+import q.C0;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PUBLIC, makeFinal = true)
+public class C1 extends C0 {
+    int x = 5;
+    @NonFinal int y = 4;
+    private int z = 0;
+    int r0() { return this.y; }
+    int r1() { return z; }
+}
+=== p/O0.java
+package p;
+import q.C0;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    static int x = 4;
+    public int y = 0;
+    static int z = 4;
+    class I0 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    class I1 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return z; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return y; }
+    }
+    int v(C1 c) { return c.z; }
+}
+=== p/O1.java
+package p;
+import q.C0;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    int x = 6;
+    public int y = 8;
+    public int z = 3;
+    @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
+    class I0 extends C0 {
+        static int x = 5;
+        @PackagePrivate int y = 5;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return x; }
+    }
+    @FieldDefaults(level = AccessLevel.PUBLIC, makeFinal = true)
+    class I1 extends C1 {
+        private int x = 7;
+        int y = 2;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return y; }
+    }
+    int v(C0 c) { return c.z; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C1.java:251 p/C1.java:194 p/C1.java:194
+p/C1.java:278 p/C1.java:217 p/C1.java:217
+p/O0.java:207 q/C0.java:138 q/C0.java:138
+p/O0.java:238 p/O0.java:126 p/O0.java:126
+p/O0.java:269 p/O0.java:148 p/O0.java:148
+p/O0.java:325 p/O0.java:148 p/O0.java:148
+p/O0.java:398 q/C0.java:138 q/C0.java:138
+p/O0.java:429 p/O0.java:126 p/O0.java:126
+p/O0.java:460 p/O0.java:148 p/O0.java:148
+p/O0.java:516 p/O0.java:148 p/O0.java:148
+p/O0.java:588 p/O0.java:126 p/O0.java:126
+p/O0.java:626 p/C1.java:217 p/C1.java:217
+p/O1.java:327 p/O1.java:259 p/O1.java:259
+p/O1.java:358 p/O1.java:294 p/O1.java:294
+p/O1.java:389 p/O1.java:141 p/O1.java:141
+p/O1.java:445 p/O1.java:259 p/O1.java:259
+p/O1.java:517 p/O1.java:259 p/O1.java:259
+p/O1.java:691 p/O1.java:639 p/O1.java:639
+p/O1.java:722 p/O1.java:658 p/O1.java:658
+p/O1.java:753 p/O1.java:141 p/O1.java:141
+p/O1.java:809 p/O1.java:658 p/O1.java:658
+p/O1.java:881 p/O1.java:658 p/O1.java:658
+p/O1.java:919 q/C0.java:153 q/C0.java:153
+q/C0.java:182 q/C0.java:153 q/C0.java:153
+q/C0.java:214 q/C0.java:138 q/C0.java:138
+##### 19
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PACKAGE)
+public class C0 {
+    static int x = 1;
+    int y = 2;
+    protected int z = 8;
+    int r0() { return z; }
+    int r1() { return this.x; }
+}
+=== p/C1.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal @FieldDefaults(level = AccessLevel.PROTECTED)
+public class C1 extends C0 {
+    private int y = 4;
+    int z = 0;
+    int r0() { return this.x; }
+    int r1() { return z; }
+}
+=== q/C2.java
+package q;
+import p.C1;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PACKAGE, makeFinal = true)
+public class C2 extends C1 {
+    private int x = 5;
+    static int z = 8;
+    int r0() { return z; }
+    int r1() { return y; }
+}
+=== q/O0.java
+package q;
+import p.C1;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    static int x = 3;
+    static int y = 7;
+    int z = 2;
+    class I0 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    class I1 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return x; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return z; }
+    }
+    int v(C2 c) { return c.z; }
+}
+=== q/O1.java
+package q;
+import p.C0;
+import p.C1;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    static int x = 1;
+    public int y = 5;
+    int z = 0;
+    class I0 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return z; }
+    }
+    class I1 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return z; }
+    }
+    int v(C0 c) { return c.x; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C0.java:204 p/C0.java:175 p/C0.java:175
+p/C0.java:236 p/C0.java:135 p/C0.java:135
+p/C1.java:215 p/C0.java:135 p/C0.java:135
+p/C1.java:242 p/C1.java:181 p/C1.java:181
+q/C2.java:229 q/C2.java:200 q/C2.java:200
+q/C2.java:256 p/C1.java:166 p/C1.java:166
+q/O0.java:200 q/O0.java:104 q/O0.java:104
+q/O0.java:231 q/O0.java:126 q/O0.java:126
+q/O0.java:262 p/C1.java:181 q/O0.java:141
+q/O0.java:318 p/C1.java:181 q/O0.java:141
+q/O0.java:391 q/O0.java:104 q/O0.java:104
+q/O0.java:422 q/O0.java:126 q/O0.java:126
+q/O0.java:453 p/C1.java:181 q/O0.java:141
+q/O0.java:509 q/O0.java:104 q/O0.java:104
+q/O0.java:581 p/C1.java:181 q/O0.java:141
+q/O0.java:619 q/C2.java:200 q/C2.java:200
+q/O1.java:213 q/O1.java:117 q/O1.java:117
+q/O1.java:244 q/O1.java:139 q/O1.java:139
+q/O1.java:275 p/C0.java:175 p/C0.java:175
+q/O1.java:331 q/O1.java:117 q/O1.java:117
+q/O1.java:403 p/C0.java:175 p/C0.java:175
+q/O1.java:466 q/O1.java:117 q/O1.java:117
+q/O1.java:497 q/O1.java:139 q/O1.java:139
+q/O1.java:528 p/C1.java:181 q/O1.java:154
+q/O1.java:584 q/O1.java:139 q/O1.java:139
+q/O1.java:656 p/C1.java:181 q/O1.java:154
+q/O1.java:694 p/C0.java:135 p/C0.java:135
+##### 20
+=== q/C0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PROTECTED)
+public class C0 {
+    private int x = 4;
+    int y = 1;
+    int z = 5;
+    int r0() { return this.x; }
+    int r1() { return this.y; }
+}
+=== p/C1.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PUBLIC, makeFinal = true)
+public class C1 {
+    @NonFinal int x = 8;
+    int y = 6;
+    static int z = 2;
+    int r0() { return this.x; }
+    int r1() { return this.z; }
+}
+=== p/C2.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal @FieldDefaults(level = AccessLevel.PUBLIC)
+public class C2 {
+    int x = 6;
+    public int y = 8;
+    @PackagePrivate int z = 8;
+    int r0() { return z; }
+    int r1() { return this.y; }
+}
+=== p/C3.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal
+public class C3 {
+    @NonFinal int x = 3;
+    int y = 2;
+    int z = 1;
+    int r0() { return this.z; }
+    int r1() { return this.y; }
+}
+=== p/O0.java
+package p;
+import q.C0;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    int x = 2;
+    int y = 3;
+    int z = 0;
+    class I0 extends C3 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    class I1 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return z; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return x; }
+    }
+    int v(C2 c) { return c.x; }
+}
+=== p/O1.java
+package p;
+import q.C0;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    public int x = 6;
+    int y = 1;
+    int z = 4;
+    class I0 extends C2 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    @FieldDefaults(level = AccessLevel.PACKAGE, makeFinal = true)
+    class I1 extends C0 {
+        int x = 4;
+        @NonFinal int z = 7;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return x; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return x; }
+    }
+    int v(C0 c) { return c.x; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C1.java:226 p/C1.java:155 p/C1.java:155
+p/C1.java:258 p/C1.java:192 p/C1.java:192
+p/C2.java:226 p/C2.java:197 p/C2.java:197
+p/C2.java:258 p/C2.java:166 p/C2.java:166
+p/C3.java:175 p/C3.java:141 p/C3.java:141
+p/C3.java:207 p/C3.java:126 p/C3.java:126
+p/O0.java:186 p/O0.java:97 p/C3.java:111
+p/O0.java:217 p/O0.java:112 p/C3.java:126
+p/O0.java:248 p/O0.java:127 p/C3.java:141
+p/O0.java:304 p/O0.java:127 p/C3.java:141
+p/O0.java:377 p/O0.java:97 p/O0.java:97
+p/O0.java:408 q/C0.java:153 p/O0.java:112
+p/O0.java:439 q/C0.java:168 p/O0.java:127
+p/O0.java:495 q/C0.java:168 p/O0.java:127
+p/O0.java:567 p/O0.java:97 p/O0.java:97
+p/O0.java:605 p/C2.java:144 p/C2.java:144
+p/O1.java:193 p/C2.java:144 p/C2.java:144
+p/O1.java:224 p/C2.java:166 p/C2.java:166
+p/O1.java:255 p/C2.java:197 p/C2.java:197
+p/O1.java:311 p/C2.java:197 p/C2.java:197
+p/O1.java:498 p/O1.java:436 p/O1.java:436
+p/O1.java:529 q/C0.java:153 p/O1.java:119
+p/O1.java:560 p/O1.java:465 p/O1.java:465
+p/O1.java:616 p/O1.java:436 p/O1.java:436
+p/O1.java:688 p/O1.java:436 p/O1.java:436
+p/O1.java:726 q/C0.java:138 q/C0.java:138
+q/C0.java:202 q/C0.java:138 q/C0.java:138
+q/C0.java:234 q/C0.java:153 q/C0.java:153
+##### 21
+=== q/C0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal
+public class C0 {
+    @PackagePrivate int y = 2;
+    int r0() { return y; }
+    int r1() { return this.z; }
+}
+=== q/C1.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal @FieldDefaults(level = AccessLevel.PROTECTED)
+public class C1 extends C0 {
+    @NonFinal int x = 8;
+    @PackagePrivate int y = 2;
+    final int z = 4;
+    int r0() { return y; }
+    int r1() { return this.z; }
+}
+=== q/C2.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(makeFinal = true)
+public class C2 extends C0 {
+    @NonFinal int x = 2;
+    static int y = 0;
+    @PackagePrivate int z = 6;
+    int r0() { return z; }
+    int r1() { return this.x; }
+}
+=== p/C3.java
+package p;
+import q.C0;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PUBLIC)
+public class C3 extends C0 {
+    protected int x = 3;
+    public int z = 7;
+    int r0() { return x; }
+    int r1() { return this.z; }
+}
+=== p/O0.java
+package p;
+import q.C1;
+import q.C2;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    int x = 8;
+    static int y = 1;
+    int z = 8;
+    class I0 extends C2 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return y; }
+        }
+    }
+    class I1 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return z; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return z; }
+    }
+    int v(C1 c) { return c.z; }
+}
+=== q/O1.java
+package q;
+import p.C3;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    int x = 6;
+    public int y = 7;
+    static int z = 2;
+    class I0 extends C3 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return y; }
+        }
+    }
+    @FieldDefaults(level = AccessLevel.PUBLIC)
+    class I1 extends C0 {
+        public int x = 3;
+        public int z = 6;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return x; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return y; }
+    }
+    int v(C1 c) { return c.y; }
+}
+=== lombok.config
+lombok.fieldDefaults.defaultPrivate = true
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C3.java:212 p/C3.java:161 p/C3.java:161
+p/C3.java:244 p/C3.java:183 p/C3.java:183
+p/O0.java:206 p/O0.java:110 p/O0.java:110
+p/O0.java:237 p/O0.java:132 p/O0.java:132
+p/O0.java:268 p/O0.java:147 p/O0.java:147
+p/O0.java:324 p/O0.java:132 p/O0.java:132
+p/O0.java:397 q/C1.java:168 p/O0.java:110
+p/O0.java:428 p/O0.java:132 p/O0.java:132
+p/O0.java:459 q/C1.java:220 p/O0.java:147
+p/O0.java:515 q/C1.java:220 p/O0.java:147
+p/O0.java:587 q/C1.java:220 p/O0.java:147
+p/O0.java:625 q/C1.java:220 q/C1.java:220
+q/C0.java:146 q/C0.java:117 q/C0.java:117
+q/C1.java:249 q/C1.java:199 q/C1.java:199
+q/C1.java:281 q/C1.java:220 q/C1.java:220
+q/C2.java:220 q/C2.java:191 q/C2.java:191
+q/C2.java:252 q/C2.java:138 q/C2.java:138
+q/O1.java:200 p/C3.java:161 p/C3.java:161
+q/O1.java:231 q/O1.java:119 q/O1.java:119
+q/O1.java:262 p/C3.java:183 p/C3.java:183
+q/O1.java:318 q/O1.java:119 q/O1.java:119
+q/O1.java:490 q/O1.java:431 q/O1.java:431
+q/O1.java:521 q/C0.java:117 q/C0.java:117
+q/O1.java:552 q/O1.java:457 q/O1.java:457
+q/O1.java:608 q/O1.java:431 q/O1.java:431
+q/O1.java:680 q/C0.java:117 q/C0.java:117
+q/O1.java:718 q/C1.java:199 q/C1.java:199
+##### 22
+=== q/C0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal
+public class C0 {
+    @NonFinal int y = 3;
+    @NonFinal int z = 3;
+    int r0() { return x; }
+    int r1() { return this.z; }
+}
+=== p/C1.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Data
+public class C1 {
+    @NonFinal int y = 1;
+    int z = 0;
+    int r0() { return this.x; }
+    int r1() { return this.y; }
+}
+=== q/O0.java
+package q;
+import p.C1;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    static int x = 8;
+    int y = 1;
+    int z = 1;
+    class I0 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    class I1 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    int v(C1 c) { return c.y; }
+}
+=== q/O1.java
+package q;
+import p.C1;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    int x = 2;
+    int y = 2;
+    int z = 7;
+    class I0 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return y; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return y; }
+    }
+    class I1 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return z; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return z; }
+    }
+    int v(C0 c) { return c.z; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C1.java:181 p/C1.java:100 p/C1.java:100
+q/C0.java:197 q/C0.java:136 q/C0.java:136
+q/O0.java:193 q/O0.java:104 q/O0.java:104
+q/O0.java:224 q/O0.java:119 q/O0.java:119
+q/O0.java:255 q/O0.java:134 q/O0.java:134
+q/O0.java:311 q/O0.java:134 q/O0.java:134
+q/O0.java:384 q/O0.java:104 q/O0.java:104
+q/O0.java:415 q/O0.java:119 q/O0.java:119
+q/O0.java:446 q/O0.java:134 q/O0.java:134
+q/O0.java:502 q/O0.java:119 q/O0.java:119
+q/O0.java:550 p/C1.java:100 p/C1.java:100
+q/O1.java:186 q/O1.java:97 q/O1.java:97
+q/O1.java:217 q/O1.java:112 q/O1.java:112
+q/O1.java:248 q/O1.java:127 q/O1.java:127
+q/O1.java:304 q/O1.java:112 q/O1.java:112
+q/O1.java:376 q/O1.java:112 q/O1.java:112
+q/O1.java:439 q/O1.java:97 q/O1.java:97
+q/O1.java:470 q/O1.java:112 q/O1.java:112
+q/O1.java:501 q/O1.java:127 q/O1.java:127
+q/O1.java:557 q/O1.java:127 q/O1.java:127
+q/O1.java:629 q/O1.java:127 q/O1.java:127
+q/O1.java:667 q/C0.java:136 q/C0.java:136
+##### 23
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PACKAGE, makeFinal = true)
+public class C0 {
+    @PackagePrivate int x = 1;
+    @NonFinal int y = 6;
+    int z = 5;
+    int r0() { return y; }
+    int r1() { return x; }
+}
+=== q/C1.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PROTECTED, makeFinal = true)
+public class C1 {
+    @PackagePrivate int x = 2;
+    @NonFinal int y = 5;
+    protected int z = 5;
+    int r0() { return y; }
+    int r1() { return this.x; }
+}
+=== q/O0.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    public int x = 2;
+    public int y = 4;
+    public int z = 4;
+    class I0 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return z; }
+    }
+    @Data
+    class I1 extends C0 {
+        @PackagePrivate int x = 2;
+        int y = 1;
+        int z = 6;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return z; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return z; }
+    }
+    int v(C1 c) { return c.y; }
+}
+=== p/O1.java
+package p;
+import q.C1;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    static int x = 2;
+    int y = 7;
+    public int z = 4;
+    @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
+    class I0 extends C1 {
+        @PackagePrivate int x = 8;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    @Value @NonFinal
+    class I1 extends C0 {
+        @PackagePrivate int x = 1;
+        @NonFinal int y = 3;
+        public int z = 5;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return x; }
+        }
+    }
+    int v(C0 c) { return c.y; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C0.java:231 p/C0.java:187 p/C0.java:187
+p/C0.java:258 p/C0.java:162 p/C0.java:162
+p/O1.java:301 p/O1.java:268 p/O1.java:268
+p/O1.java:332 q/C1.java:189 p/O1.java:119
+p/O1.java:363 q/C1.java:214 q/C1.java:214
+p/O1.java:419 q/C1.java:214 q/C1.java:214
+p/O1.java:603 p/O1.java:515 p/O1.java:515
+p/O1.java:634 p/O1.java:544 p/O1.java:544
+p/O1.java:665 p/O1.java:570 p/O1.java:570
+p/O1.java:721 p/O1.java:515 p/O1.java:515
+p/O1.java:769 p/C0.java:187 p/C0.java:187
+q/C1.java:243 q/C1.java:189 q/C1.java:189
+q/C1.java:275 q/C1.java:164 q/C1.java:164
+q/O0.java:207 q/C1.java:164 q/C1.java:164
+q/O0.java:238 q/C1.java:189 q/C1.java:189
+q/O0.java:269 q/C1.java:214 q/C1.java:214
+q/O0.java:325 q/C1.java:214 q/C1.java:214
+q/O0.java:397 q/C1.java:214 q/C1.java:214
+q/O0.java:543 q/O0.java:472 q/O0.java:472
+q/O0.java:574 q/O0.java:491 q/O0.java:491
+q/O0.java:605 q/O0.java:510 q/O0.java:510
+q/O0.java:661 q/O0.java:510 q/O0.java:510
+q/O0.java:733 q/O0.java:510 q/O0.java:510
+q/O0.java:771 q/C1.java:189 q/C1.java:189
+##### 24
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Getter
+public class C0 {
+    int x = 5;
+    final int y = 2;
+    @PackagePrivate int z = 5;
+    int r0() { return this.z; }
+    int r1() { return x; }
+}
+=== q/C1.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PRIVATE)
+public class C1 extends C0 {
+    @PackagePrivate int x = 8;
+    protected int y = 4;
+    private int z = 5;
+    int r0() { return this.z; }
+    int r1() { return x; }
+}
+=== p/O0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    int x = 4;
+    int y = 4;
+    static int z = 1;
+    @FieldDefaults(level = AccessLevel.PROTECTED, makeFinal = true)
+    class I0 extends C0 {
+        @NonFinal int y = 6;
+        int z = 5;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    @Value @NonFinal @FieldDefaults(level = AccessLevel.PROTECTED)
+    class I1 extends C0 {
+        int x = 3;
+        int z = 8;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return x; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return y; }
+    }
+    int v(C0 c) { return c.z; }
+}
+=== q/O1.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    int x = 1;
+    static int y = 6;
+    int z = 4;
+    class I0 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return y; }
+    }
+    class I1 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return x; }
+        }
+    }
+    int v(C0 c) { return c.y; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C0.java:178 p/C0.java:144 p/C0.java:144
+p/C0.java:205 p/C0.java:92 p/C0.java:92
+p/O0.java:296 p/C0.java:92 p/C0.java:92
+p/O0.java:327 p/O0.java:244 p/O0.java:244
+p/O0.java:358 p/O0.java:263 p/O0.java:263
+p/O0.java:414 p/O0.java:263 p/O0.java:263
+p/O0.java:592 p/O0.java:540 p/O0.java:540
+p/O0.java:623 p/C0.java:113 p/C0.java:113
+p/O0.java:654 p/O0.java:559 p/O0.java:559
+p/O0.java:710 p/O0.java:540 p/O0.java:540
+p/O0.java:782 p/C0.java:113 p/C0.java:113
+p/O0.java:820 p/C0.java:144 p/C0.java:144
+q/C1.java:250 q/C1.java:216 q/C1.java:216
+q/C1.java:277 q/C1.java:168 q/C1.java:168
+q/O1.java:193 q/C1.java:168 q/C1.java:168
+q/O1.java:224 q/C1.java:193 q/C1.java:193
+q/O1.java:255 q/O1.java:134 q/O1.java:134
+q/O1.java:311 q/C1.java:168 q/C1.java:168
+q/O1.java:383 q/C1.java:193 q/C1.java:193
+q/O1.java:446 q/C1.java:168 q/C1.java:168
+q/O1.java:477 q/C1.java:193 q/C1.java:193
+q/O1.java:508 q/O1.java:134 q/O1.java:134
+q/O1.java:564 q/C1.java:168 q/C1.java:168
+q/O1.java:612 p/C0.java:113 p/C0.java:113
+##### 25
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal @FieldDefaults(level = AccessLevel.PROTECTED)
+public class C0 {
+    int x = 3;
+    @NonFinal int y = 4;
+    @NonFinal int z = 8;
+    int r0() { return this.z; }
+    int r1() { return y; }
+}
+=== q/C1.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PACKAGE, makeFinal = true)
+public class C1 extends C0 {
+    @PackagePrivate int x = 3;
+    @PackagePrivate int y = 0;
+    int z = 6;
+    int r0() { return this.y; }
+    int r1() { return this.x; }
+}
+=== p/C2.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
+public class C2 extends C0 {
+    @PackagePrivate int x = 6;
+    static int y = 7;
+    @NonFinal int z = 2;
+    int r0() { return this.x; }
+    int r1() { return y; }
+}
+=== p/O0.java
+package p;
+import q.C1;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    public int x = 6;
+    int y = 0;
+    int z = 8;
+    @Value @NonFinal
+    class I0 extends C0 {
+        public int x = 2;
+        int z = 7;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return y; }
+    }
+    @FieldDefaults(level = AccessLevel.PUBLIC, makeFinal = true)
+    class I1 extends C1 {
+        final int y = 8;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return y; }
+    }
+    int v(C0 c) { return c.x; }
+}
+=== p/O1.java
+package p;
+import q.C1;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    int x = 7;
+    int y = 6;
+    int z = 0;
+    class I0 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return y; }
+        }
+    }
+    @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
+    class I1 extends C1 {
+        @NonFinal int y = 5;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return x; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return x; }
+    }
+    int v(C2 c) { return c.z; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C0.java:231 p/C0.java:197 p/C0.java:197
+p/C0.java:258 p/C0.java:172 p/C0.java:172
+p/C2.java:254 p/C2.java:173 p/C2.java:173
+p/C2.java:281 p/C2.java:195 p/C2.java:195
+p/O0.java:259 p/O0.java:207 p/O0.java:207
+p/O0.java:290 p/C0.java:172 p/C0.java:172
+p/O0.java:321 p/O0.java:226 p/O0.java:226
+p/O0.java:377 p/O0.java:226 p/O0.java:226
+p/O0.java:449 p/C0.java:172 p/C0.java:172
+p/O0.java:602 p/O0.java:104 p/O0.java:104
+p/O0.java:633 p/O0.java:569 p/O0.java:569
+p/O0.java:664 p/O0.java:134 p/O0.java:134
+p/O0.java:720 p/O0.java:569 p/O0.java:569
+p/O0.java:792 p/O0.java:569 p/O0.java:569
+p/O0.java:830 p/C0.java:147 p/C0.java:147
+p/O1.java:186 p/C0.java:147 p/C0.java:147
+p/O1.java:217 p/C0.java:172 p/C0.java:172
+p/O1.java:248 p/C0.java:197 p/C0.java:197
+p/O1.java:304 p/C0.java:172 p/C0.java:172
+p/O1.java:472 p/O1.java:97 p/O1.java:97
+p/O1.java:503 p/O1.java:439 p/O1.java:439
+p/O1.java:534 p/O1.java:127 p/O1.java:127
+p/O1.java:590 p/O1.java:97 p/O1.java:97
+p/O1.java:662 p/O1.java:97 p/O1.java:97
+p/O1.java:700 p/C2.java:220 p/C2.java:220
+q/C1.java:266 q/C1.java:217 q/C1.java:217
+q/C1.java:298 q/C1.java:186 q/C1.java:186
+##### 26
+=== q/C0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PACKAGE, makeFinal = true)
+public class C0 {
+    int x = 4;
+    int y = 2;
+    public int z = 1;
+    int r0() { return this.y; }
+    int r1() { return z; }
+}
+=== p/C1.java
+package p;
+import q.C0;
+import lombok.*;
+import lombok.experimental.*;
+@Getter
+public class C1 extends C0 {
+    private int y = 2;
+    public int z = 0;
+    int r0() { return y; }
+    int r1() { return x; }
+}
+=== q/C2.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@Getter @Setter
+public class C2 extends C0 {
+    int x = 8;
+    static int y = 5;
+    int r0() { return x; }
+    int r1() { return y; }
+}
+=== q/O0.java
+package q;
+import p.C1;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    int x = 4;
+    static int y = 5;
+    int z = 6;
+    class I0 extends C2 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return x; }
+    }
+    class I1 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return x; }
+        }
+    }
+    int v(C1 c) { return c.x; }
+}
+=== q/O1.java
+package q;
+import p.C1;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    int x = 0;
+    int y = 4;
+    int z = 1;
+    @Value @NonFinal
+    class I0 extends C1 {
+        protected int x = 6;
+        int z = 2;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return z; }
+    }
+    class I1 extends C2 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return z; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return x; }
+    }
+    int v(C2 c) { return c.z; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C1.java:175 p/C1.java:124 p/C1.java:124
+p/C1.java:202 q/C0.java:146 q/C0.java:146
+q/C0.java:217 q/C0.java:161 q/C0.java:161
+q/C0.java:244 q/C0.java:183 q/C0.java:183
+q/C2.java:162 q/C2.java:111 q/C2.java:111
+q/C2.java:189 q/C2.java:133 q/C2.java:133
+q/O0.java:193 q/C2.java:111 q/C2.java:111
+q/O0.java:224 q/C2.java:133 q/C2.java:133
+q/O0.java:255 q/C0.java:183 q/C0.java:183
+q/O0.java:311 q/C2.java:111 q/C2.java:111
+q/O0.java:383 q/C2.java:111 q/C2.java:111
+q/O0.java:446 q/O0.java:97 q/O0.java:97
+q/O0.java:477 q/O0.java:119 q/O0.java:119
+q/O0.java:508 p/C1.java:146 p/C1.java:146
+q/O0.java:564 q/O0.java:97 q/O0.java:97
+q/O0.java:612 q/C0.java:146 q/C0.java:146
+q/O1.java:255 q/O1.java:203 q/O1.java:203
+q/O1.java:286 q/O1.java:112 q/O1.java:112
+q/O1.java:317 q/O1.java:222 q/O1.java:222
+q/O1.java:373 q/O1.java:203 q/O1.java:203
+q/O1.java:445 q/O1.java:127 q/O1.java:222
+q/O1.java:508 q/C2.java:111 q/C2.java:111
+q/O1.java:539 q/C2.java:133 q/C2.java:133
+q/O1.java:570 q/C0.java:183 q/C0.java:183
+q/O1.java:626 q/C0.java:183 q/C0.java:183
+q/O1.java:698 q/C2.java:111 q/C2.java:111
+q/O1.java:736 q/C0.java:183 q/C0.java:183
+##### 27
+=== q/C0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
+public class C0 {
+    int r0() { return this.z; }
+    int r1() { return this.x; }
+}
+=== q/C1.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PROTECTED)
+public class C1 extends C0 {
+    private int y = 2;
+    @PackagePrivate int z = 2;
+    int r0() { return x; }
+    int r1() { return this.z; }
+}
+=== q/C2.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(makeFinal = true)
+public class C2 extends C1 {
+    int x = 5;
+    @NonFinal int y = 0;
+    int r0() { return this.y; }
+    int r1() { return z; }
+}
+=== q/O0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    int x = 0;
+    int y = 4;
+    int z = 7;
+    @Value @NonFinal @FieldDefaults(level = AccessLevel.PUBLIC)
+    class I0 extends C0 {
+        static int x = 5;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return y; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return z; }
+    }
+    class I1 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return x; }
+    }
+    int v(C1 c) { return c.x; }
+}
+=== p/O1.java
+package p;
+import q.C0;
+import q.C2;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    int x = 1;
+    int y = 1;
+    int z = 7;
+    @Getter
+    class I0 extends C2 {
+        @NonFinal int x = 7;
+        protected int y = 4;
+        @NonFinal int z = 2;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    @FieldDefaults(level = AccessLevel.PROTECTED, makeFinal = true)
+    class I1 extends C2 {
+        int x = 6;
+        int y = 8;
+        @PackagePrivate int z = 0;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return x; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return z; }
+    }
+    int v(C0 c) { return c.x; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/O1.java:298 p/O1.java:207 p/O1.java:207
+p/O1.java:329 p/O1.java:236 p/O1.java:236
+p/O1.java:360 p/O1.java:265 p/O1.java:265
+p/O1.java:416 p/O1.java:265 p/O1.java:265
+p/O1.java:630 p/O1.java:543 p/O1.java:543
+p/O1.java:661 p/O1.java:562 p/O1.java:562
+p/O1.java:692 p/O1.java:597 p/O1.java:597
+p/O1.java:748 p/O1.java:543 p/O1.java:543
+p/O1.java:820 p/O1.java:597 p/O1.java:597
+q/C1.java:241 q/C1.java:180 q/C1.java:180
+q/C2.java:187 q/C2.java:153 q/C2.java:153
+q/C2.java:214 q/C1.java:180 q/C1.java:180
+q/O0.java:263 q/O0.java:230 q/O0.java:230
+q/O0.java:294 q/O0.java:99 q/O0.java:99
+q/O0.java:325 q/O0.java:114 q/O0.java:114
+q/O0.java:381 q/O0.java:99 q/O0.java:99
+q/O0.java:453 q/O0.java:114 q/O0.java:114
+q/O0.java:516 q/O0.java:84 q/O0.java:84
+q/O0.java:547 q/O0.java:99 q/O0.java:99
+q/O0.java:578 q/O0.java:114 q/O0.java:114
+q/O0.java:634 q/O0.java:99 q/O0.java:99
+q/O0.java:706 q/O0.java:84 q/O0.java:84
+##### 28
+=== q/C0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PACKAGE)
+public class C0 {
+    int z = 6;
+    int r0() { return y; }
+    int r1() { return z; }
+}
+=== q/C1.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+public class C1 extends C0 {
+    public int x = 6;
+    int y = 0;
+    int r0() { return z; }
+    int r1() { return this.x; }
+}
+=== q/C2.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PROTECTED, makeFinal = true)
+public class C2 extends C1 {
+    int y = 4;
+    int r0() { return z; }
+    int r1() { return x; }
+}
+=== q/O0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    static int x = 2;
+    int y = 4;
+    public int z = 7;
+    class I0 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return z; }
+    }
+    @FieldDefaults(level = AccessLevel.PACKAGE)
+    class I1 extends C0 {
+        @PackagePrivate int x = 3;
+        int y = 6;
+        final int z = 4;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return z; }
+    }
+    int v(C2 c) { return c.y; }
+}
+=== q/O1.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    public int x = 4;
+    public int y = 2;
+    public int z = 2;
+    class I0 extends C2 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    class I1 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    int v(C0 c) { return c.y; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+q/C0.java:184 q/C0.java:128 q/C0.java:128
+q/C1.java:146 q/C0.java:128 q/C0.java:128
+q/C1.java:178 q/C1.java:102 q/C1.java:102
+q/C2.java:188 q/C0.java:128 q/C0.java:128
+q/C2.java:215 q/C1.java:102 q/C1.java:102
+q/O0.java:187 q/O0.java:91 q/O0.java:91
+q/O0.java:218 q/O0.java:106 q/O0.java:106
+q/O0.java:249 q/C0.java:128 q/C0.java:128
+q/O0.java:305 q/C0.java:128 q/C0.java:128
+q/O0.java:377 q/C0.java:128 q/C0.java:128
+q/O0.java:567 q/O0.java:490 q/O0.java:490
+q/O0.java:598 q/O0.java:509 q/O0.java:509
+q/O0.java:629 q/O0.java:534 q/O0.java:534
+q/O0.java:685 q/O0.java:509 q/O0.java:509
+q/O0.java:757 q/O0.java:534 q/O0.java:534
+q/O0.java:795 q/C2.java:159 q/C2.java:159
+q/O1.java:194 q/C1.java:102 q/C1.java:102
+q/O1.java:225 q/C2.java:159 q/C2.java:159
+q/O1.java:256 q/C0.java:128 q/C0.java:128
+q/O1.java:312 q/C1.java:102 q/C1.java:102
+q/O1.java:385 q/C1.java:102 q/C1.java:102
+q/O1.java:416 q/C1.java:117 q/C1.java:117
+q/O1.java:447 q/C0.java:128 q/C0.java:128
+q/O1.java:503 q/C1.java:117 q/C1.java:117
+##### 29
+=== q/C0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal @FieldDefaults(level = AccessLevel.PROTECTED)
+public class C0 {
+    @NonFinal int x = 5;
+    int y = 6;
+    int r0() { return this.y; }
+    int r1() { return z; }
+}
+=== p/C1.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@With
+public class C1 {
+    int x = 5;
+    @PackagePrivate int z = 3;
+    int r0() { return this.y; }
+    int r1() { return x; }
+}
+=== q/C2.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PUBLIC)
+public class C2 {
+    int y = 2;
+    @NonFinal int z = 2;
+    int r0() { return this.x; }
+    int r1() { return z; }
+}
+=== q/O0.java
+package q;
+import p.C1;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    int x = 4;
+    public int y = 7;
+    static int z = 4;
+    class I0 extends C2 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return y; }
+    }
+    class I1 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return x; }
+        }
+    }
+    int v(C2 c) { return c.z; }
+}
+=== p/O1.java
+package p;
+import q.C0;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    public int x = 2;
+    public int y = 5;
+    int z = 5;
+    class I0 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return x; }
+    }
+    class I1 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return y; }
+    }
+    int v(C0 c) { return c.z; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C1.java:182 p/C1.java:90 p/C1.java:90
+p/O1.java:200 q/C0.java:157 p/O1.java:104
+p/O1.java:231 q/C0.java:172 p/O1.java:126
+p/O1.java:262 p/O1.java:141 p/O1.java:141
+p/O1.java:318 q/C0.java:157 p/O1.java:104
+p/O1.java:390 q/C0.java:157 p/O1.java:104
+p/O1.java:453 q/C0.java:157 p/O1.java:104
+p/O1.java:484 q/C0.java:172 p/O1.java:126
+p/O1.java:515 p/O1.java:141 p/O1.java:141
+p/O1.java:571 q/C0.java:172 p/O1.java:126
+p/O1.java:643 q/C0.java:172 p/O1.java:126
+q/C0.java:206 q/C0.java:172 q/C0.java:172
+q/C2.java:213 q/C2.java:152 q/C2.java:152
+q/O0.java:200 q/O0.java:97 q/O0.java:97
+q/O0.java:231 q/C2.java:127 q/C2.java:127
+q/O0.java:262 q/C2.java:152 q/C2.java:152
+q/O0.java:318 q/C2.java:152 q/C2.java:152
+q/O0.java:390 q/C2.java:127 q/C2.java:127
+q/O0.java:453 q/O0.java:97 q/O0.java:97
+q/O0.java:484 q/O0.java:119 q/O0.java:119
+q/O0.java:515 q/O0.java:141 q/O0.java:141
+q/O0.java:571 q/O0.java:97 q/O0.java:97
+q/O0.java:619 q/C2.java:152 q/C2.java:152
+##### 30
+=== q/C0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@With
+public class C0 {
+    int x = 4;
+    protected int y = 6;
+    static int z = 6;
+    int r0() { return x; }
+    int r1() { return z; }
+}
+=== p/C1.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal @FieldDefaults(level = AccessLevel.PUBLIC)
+public class C1 {
+    private int x = 3;
+    int y = 5;
+    int z = 5;
+    int r0() { return y; }
+    int r1() { return x; }
+}
+=== p/C2.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal
+public class C2 extends C1 {
+    int z = 8;
+    int r0() { return this.x; }
+    int r1() { return this.z; }
+}
+=== p/C3.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal @FieldDefaults(level = AccessLevel.PROTECTED)
+public class C3 {
+    protected int x = 8;
+    int y = 3;
+    public int z = 8;
+    int r0() { return this.z; }
+    int r1() { return this.x; }
+}
+=== q/O0.java
+package q;
+import p.C1;
+import p.C2;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    int x = 7;
+    public int y = 0;
+    int z = 1;
+    class I0 extends C2 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    class I1 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return z; }
+        }
+    }
+    int v(C1 c) { return c.y; }
+}
+=== q/O1.java
+package q;
+import p.C2;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    int x = 6;
+    static int y = 5;
+    static int z = 3;
+    @Getter
+    class I0 extends C2 {
+        int y = 6;
+        @NonFinal int z = 4;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    class I1 extends C2 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return z; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return z; }
+    }
+    int v(C0 c) { return c.y; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C1.java:211 p/C1.java:167 p/C1.java:167
+p/C1.java:238 p/C1.java:152 p/C1.java:152
+p/C2.java:146 p/C1.java:152 p/C1.java:152
+p/C2.java:178 p/C2.java:112 p/C2.java:112
+p/C3.java:228 p/C3.java:194 p/C3.java:194
+p/C3.java:260 p/C3.java:157 p/C3.java:157
+q/C0.java:166 q/C0.java:90 q/C0.java:90
+q/C0.java:193 q/C0.java:137 q/C0.java:137
+q/O0.java:206 q/O0.java:110 q/O0.java:110
+q/O0.java:237 p/C1.java:167 q/O0.java:132
+q/O0.java:268 q/O0.java:147 q/O0.java:147
+q/O0.java:324 q/O0.java:110 q/O0.java:110
+q/O0.java:397 q/O0.java:110 q/O0.java:110
+q/O0.java:428 p/C1.java:167 q/O0.java:132
+q/O0.java:459 p/C1.java:182 q/O0.java:147
+q/O0.java:515 p/C1.java:182 q/O0.java:147
+q/O0.java:563 p/C1.java:167 p/C1.java:167
+q/O1.java:260 q/O1.java:97 q/O1.java:97
+q/O1.java:291 q/O1.java:198 q/O1.java:198
+q/O1.java:322 q/O1.java:227 q/O1.java:227
+q/O1.java:378 q/O1.java:227 q/O1.java:227
+q/O1.java:451 q/O1.java:97 q/O1.java:97
+q/O1.java:482 p/C1.java:167 q/O1.java:119
+q/O1.java:513 q/O1.java:141 q/O1.java:141
+q/O1.java:569 q/O1.java:141 q/O1.java:141
+q/O1.java:641 q/O1.java:141 q/O1.java:141
+q/O1.java:679 q/C0.java:115 q/C0.java:115
+##### 31
+=== q/C0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
+public class C0 {
+    @NonFinal int x = 2;
+    @NonFinal int y = 1;
+    int r0() { return z; }
+    int r1() { return y; }
+}
+=== p/C1.java
+package p;
+import q.C0;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PUBLIC, makeFinal = true)
+public class C1 extends C0 {
+    int x = 8;
+    int r0() { return this.z; }
+    int r1() { return this.x; }
+}
+=== p/C2.java
+package p;
+import q.C0;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal @FieldDefaults(level = AccessLevel.PROTECTED)
+public class C2 extends C0 {
+    public int y = 1;
+    private int z = 0;
+    int r0() { return this.x; }
+    int r1() { return y; }
+}
+=== p/O0.java
+package p;
+import q.C0;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    static int x = 2;
+    int y = 0;
+    int z = 6;
+    class I0 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return x; }
+    }
+    class I1 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return x; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return z; }
+    }
+    int v(C2 c) { return c.z; }
+}
+=== p/O1.java
+package p;
+import q.C0;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    int x = 2;
+    int y = 8;
+    static int z = 5;
+    @Value @NonFinal @FieldDefaults(level = AccessLevel.PROTECTED)
+    class I0 extends C0 {
+        @NonFinal int x = 8;
+        int y = 8;
+        int z = 7;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return y; }
+    }
+    class I1 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return x; }
+        }
+    }
+    int v(C0 c) { return c.z; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C1.java:235 p/C1.java:169 p/C1.java:169
+p/C2.java:235 q/C0.java:156 q/C0.java:156
+p/C2.java:262 p/C2.java:178 p/C2.java:178
+p/O0.java:193 p/C1.java:169 p/C1.java:169
+p/O0.java:224 p/O0.java:119 p/O0.java:119
+p/O0.java:255 p/O0.java:134 p/O0.java:134
+p/O0.java:311 p/O0.java:134 p/O0.java:134
+p/O0.java:383 p/C1.java:169 p/C1.java:169
+p/O0.java:446 p/O0.java:104 p/O0.java:104
+p/O0.java:477 p/O0.java:119 p/O0.java:119
+p/O0.java:508 p/O0.java:134 p/O0.java:134
+p/O0.java:564 p/O0.java:104 p/O0.java:104
+p/O0.java:636 p/O0.java:134 p/O0.java:134
+p/O0.java:674 p/C2.java:201 p/C2.java:201
+p/O1.java:327 p/O1.java:256 p/O1.java:256
+p/O1.java:358 p/O1.java:275 p/O1.java:275
+p/O1.java:389 p/O1.java:294 p/O1.java:294
+p/O1.java:445 p/O1.java:256 p/O1.java:256
+p/O1.java:517 p/O1.java:275 p/O1.java:275
+p/O1.java:580 p/O1.java:97 p/O1.java:97
+p/O1.java:611 p/O1.java:112 p/O1.java:112
+p/O1.java:642 p/O1.java:134 p/O1.java:134
+p/O1.java:698 p/O1.java:97 p/O1.java:97
+q/C0.java:237 q/C0.java:181 q/C0.java:181
+##### 32
+=== q/C0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PROTECTED, makeFinal = true)
+public class C0 {
+    @PackagePrivate int x = 7;
+    int y = 5;
+    int z = 2;
+    int r0() { return this.x; }
+    int r1() { return y; }
+}
+=== q/C1.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PROTECTED, makeFinal = true)
+public class C1 extends C0 {
+    static int x = 6;
+    int y = 7;
+    int r0() { return y; }
+    int r1() { return this.x; }
+}
+=== p/O0.java
+package p;
+import q.C1;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    static int x = 3;
+    int y = 8;
+    int z = 2;
+    class I0 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return z; }
+    }
+    class I1 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return y; }
+    }
+    int v(C1 c) { return c.y; }
+}
+=== p/O1.java
+package p;
+import q.C1;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    int x = 0;
+    int y = 6;
+    int z = 1;
+    class I0 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    class I1 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return y; }
+    }
+    int v(C1 c) { return c.x; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/O0.java:193 p/O0.java:104 p/O0.java:104
+p/O0.java:224 q/C1.java:181 p/O0.java:119
+p/O0.java:255 q/C0.java:194 p/O0.java:134
+p/O0.java:311 p/O0.java:104 p/O0.java:104
+p/O0.java:383 q/C0.java:194 p/O0.java:134
+p/O0.java:446 p/O0.java:104 p/O0.java:104
+p/O0.java:477 q/C1.java:181 p/O0.java:119
+p/O0.java:508 q/C0.java:194 p/O0.java:134
+p/O0.java:564 q/C1.java:181 p/O0.java:119
+p/O0.java:636 q/C1.java:181 p/O0.java:119
+p/O0.java:674 q/C1.java:181 q/C1.java:181
+p/O1.java:186 p/O1.java:97 p/O1.java:97
+p/O1.java:217 q/C1.java:181 p/O1.java:112
+p/O1.java:248 q/C0.java:194 p/O1.java:127
+p/O1.java:304 p/O1.java:97 p/O1.java:97
+p/O1.java:377 p/O1.java:97 p/O1.java:97
+p/O1.java:408 q/C1.java:181 p/O1.java:112
+p/O1.java:439 q/C0.java:194 p/O1.java:127
+p/O1.java:495 q/C1.java:181 p/O1.java:112
+p/O1.java:567 q/C1.java:181 p/O1.java:112
+p/O1.java:605 q/C1.java:166 q/C1.java:166
+q/C0.java:228 q/C0.java:164 q/C0.java:164
+q/C0.java:255 q/C0.java:179 q/C0.java:179
+q/C1.java:210 q/C1.java:181 q/C1.java:181
+q/C1.java:242 q/C1.java:166 q/C1.java:166
+##### 33
+=== q/C0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
+public class C0 {
+    int x = 3;
+    int y = 4;
+    int r0() { return y; }
+    int r1() { return this.z; }
+}
+=== p/C1.java
+package p;
+import q.C0;
+import lombok.*;
+import lombok.experimental.*;
+public class C1 extends C0 {
+    int r0() { return x; }
+    int r1() { return z; }
+}
+=== q/C2.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal @FieldDefaults(level = AccessLevel.PUBLIC)
+public class C2 {
+    @NonFinal int x = 5;
+    int y = 1;
+    int z = 1;
+    int r0() { return this.y; }
+    int r1() { return z; }
+}
+=== q/O0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    int x = 7;
+    int y = 4;
+    int z = 4;
+    class I0 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return y; }
+    }
+    class I1 extends C2 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return y; }
+    }
+    int v(C2 c) { return c.y; }
+}
+=== q/O1.java
+package q;
+import p.C1;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    int x = 4;
+    static int y = 8;
+    static int z = 4;
+    @With
+    class I0 extends C0 {
+        @PackagePrivate int x = 6;
+        @PackagePrivate int z = 7;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    @Data
+    class I1 extends C1 {
+        int x = 4;
+        int y = 7;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return y; }
+    }
+    int v(C0 c) { return c.y; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C1.java:122 q/C0.java:146 q/C0.java:146
+q/C0.java:190 q/C0.java:161 q/C0.java:161
+q/C2.java:218 q/C2.java:169 q/C2.java:169
+q/C2.java:245 q/C2.java:184 q/C2.java:184
+q/O0.java:173 q/O0.java:84 q/C0.java:146
+q/O0.java:204 q/O0.java:99 q/C0.java:161
+q/O0.java:235 q/O0.java:114 q/O0.java:114
+q/O0.java:291 q/O0.java:84 q/C0.java:146
+q/O0.java:363 q/O0.java:99 q/C0.java:161
+q/O0.java:426 q/C2.java:154 q/C2.java:154
+q/O0.java:457 q/C2.java:169 q/C2.java:169
+q/O0.java:488 q/C2.java:184 q/C2.java:184
+q/O0.java:544 q/C2.java:169 q/C2.java:169
+q/O0.java:616 q/C2.java:169 q/C2.java:169
+q/O0.java:654 q/C2.java:169 q/C2.java:169
+q/O1.java:280 q/O1.java:212 q/O1.java:212
+q/O1.java:311 q/O1.java:119 q/C0.java:161
+q/O1.java:342 q/O1.java:247 q/O1.java:247
+q/O1.java:398 q/O1.java:247 q/O1.java:247
+q/O1.java:519 q/O1.java:467 q/O1.java:467
+q/O1.java:550 q/O1.java:486 q/O1.java:486
+q/O1.java:581 q/O1.java:141 q/O1.java:141
+q/O1.java:637 q/O1.java:486 q/O1.java:486
+q/O1.java:709 q/O1.java:486 q/O1.java:486
+q/O1.java:747 q/C0.java:161 q/C0.java:161
+##### 34
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Getter @Setter
+public class C0 {
+    public int y = 3;
+    int z = 4;
+    int r0() { return this.y; }
+    int r1() { return this.x; }
+}
+=== q/C1.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@Getter
+public class C1 {
+    protected int x = 4;
+    protected int y = 4;
+    int z = 3;
+    int r0() { return y; }
+    int r1() { return this.x; }
+}
+=== q/C2.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+@Getter @Setter
+public class C2 extends C0 {
+    int x = 4;
+    @NonFinal int y = 1;
+    @NonFinal int z = 5;
+    int r0() { return this.y; }
+    int r1() { return x; }
+}
+=== p/C3.java
+package p;
+import q.C2;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PROTECTED, makeFinal = true)
+public class C3 extends C2 {
+    int x = 3;
+    @PackagePrivate int y = 5;
+    static int z = 3;
+    int r0() { return z; }
+    int r1() { return this.y; }
+}
+=== q/O0.java
+package q;
+import p.C3;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    int x = 5;
+    static int y = 1;
+    int z = 3;
+    class I0 extends C3 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return x; }
+    }
+    @Getter
+    class I1 extends C3 {
+        @PackagePrivate int x = 3;
+        protected int z = 4;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return z; }
+        }
+    }
+    int v(C3 c) { return c.x; }
+}
+=== q/O1.java
+package q;
+import p.C3;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    static int x = 2;
+    int y = 7;
+    public int z = 3;
+    class I0 extends C3 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return y; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return y; }
+    }
+    class I1 extends C2 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return z; }
+        }
+    }
+    int v(C3 c) { return c.y; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C0.java:156 p/C0.java:107 p/C0.java:107
+p/C3.java:254 p/C3.java:225 p/C3.java:225
+p/C3.java:286 p/C3.java:203 p/C3.java:203
+q/C1.java:171 q/C1.java:127 q/C1.java:127
+q/C1.java:203 q/C1.java:102 q/C1.java:102
+q/C2.java:208 q/C2.java:149 q/C2.java:149
+q/C2.java:235 q/C2.java:124 q/C2.java:124
+q/O0.java:193 p/C3.java:172 q/O0.java:97
+q/O0.java:224 q/O0.java:119 q/O0.java:119
+q/O0.java:255 q/O0.java:134 q/O0.java:134
+q/O0.java:311 q/O0.java:134 q/O0.java:134
+q/O0.java:383 p/C3.java:172 q/O0.java:97
+q/O0.java:522 q/O0.java:460 q/O0.java:460
+q/O0.java:553 q/O0.java:119 q/O0.java:119
+q/O0.java:584 q/O0.java:489 q/O0.java:489
+q/O0.java:640 q/O0.java:489 q/O0.java:489
+q/O0.java:688 p/C3.java:172 p/C3.java:172
+q/O1.java:200 p/C3.java:172 q/O1.java:104
+q/O1.java:231 q/O1.java:119 q/O1.java:119
+q/O1.java:262 q/O1.java:141 q/O1.java:141
+q/O1.java:318 q/O1.java:119 q/O1.java:119
+q/O1.java:390 q/O1.java:119 q/O1.java:119
+q/O1.java:453 q/C2.java:124 q/C2.java:124
+q/O1.java:484 q/C2.java:149 q/C2.java:149
+q/O1.java:515 q/C2.java:174 q/C2.java:174
+q/O1.java:571 q/C2.java:174 q/C2.java:174
+q/O1.java:619 p/C3.java:203 p/C3.java:203
+##### 35
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@With
+public class C0 {
+    private int x = 2;
+    int y = 5;
+    int r0() { return this.y; }
+    int r1() { return x; }
+}
+=== q/C1.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PACKAGE)
+public class C1 extends C0 {
+    @PackagePrivate int x = 3;
+    int r0() { return this.x; }
+    int r1() { return this.z; }
+}
+=== p/C2.java
+package p;
+import q.C1;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal
+public class C2 extends C1 {
+    protected int y = 6;
+    @PackagePrivate int z = 8;
+    int r0() { return this.x; }
+    int r1() { return y; }
+}
+=== q/C3.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+public class C3 extends C0 {
+    final int y = 6;
+    int r0() { return this.z; }
+    int r1() { return this.y; }
+}
+=== p/O0.java
+package p;
+import q.C1;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    static int x = 5;
+    int y = 2;
+    public int z = 8;
+    @FieldDefaults(level = AccessLevel.PRIVATE)
+    class I0 extends C1 {
+        int x = 8;
+        int y = 5;
+        int z = 8;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return x; }
+    }
+    class I1 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return y; }
+    }
+    int v(C1 c) { return c.z; }
+}
+=== p/O1.java
+package p;
+import q.C1;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    int x = 8;
+    public int y = 3;
+    int z = 7;
+    class I0 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return y; }
+        }
+    }
+    class I1 extends C2 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return x; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return z; }
+    }
+    int v(C0 c) { return c.x; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C0.java:147 p/C0.java:113 p/C0.java:113
+p/C0.java:174 p/C0.java:98 p/C0.java:98
+p/C2.java:200 q/C1.java:168 q/C1.java:168
+p/C2.java:227 p/C2.java:135 p/C2.java:135
+p/O0.java:305 p/O0.java:234 p/O0.java:234
+p/O0.java:336 p/O0.java:253 p/O0.java:253
+p/O0.java:367 p/O0.java:272 p/O0.java:272
+p/O0.java:423 p/O0.java:272 p/O0.java:272
+p/O0.java:495 p/O0.java:104 p/O0.java:234
+p/O0.java:558 p/O0.java:104 p/O0.java:104
+p/O0.java:589 p/O0.java:119 p/O0.java:119
+p/O0.java:620 p/O0.java:141 p/O0.java:141
+p/O0.java:676 p/O0.java:119 p/O0.java:119
+p/O0.java:748 p/O0.java:119 p/O0.java:119
+p/O1.java:193 p/O1.java:97 p/O1.java:97
+p/O1.java:224 p/O1.java:119 p/O1.java:119
+p/O1.java:255 p/O1.java:134 p/O1.java:134
+p/O1.java:311 p/O1.java:119 p/O1.java:119
+p/O1.java:384 p/O1.java:97 p/O1.java:97
+p/O1.java:415 p/C2.java:135 p/C2.java:135
+p/O1.java:446 p/C2.java:166 p/C2.java:166
+p/O1.java:502 p/O1.java:97 p/O1.java:97
+p/O1.java:574 p/C2.java:166 p/C2.java:166
+p/O1.java:612 p/C0.java:98 p/C0.java:98
+q/C1.java:202 q/C1.java:168 q/C1.java:168
+q/C3.java:180 q/C3.java:114 q/C3.java:114
+##### 36
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal
+public class C0 {
+    static int x = 4;
+    @NonFinal int y = 0;
+    static int z = 0;
+    int r0() { return this.z; }
+    int r1() { return this.y; }
+}
+=== p/C1.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Getter
+public class C1 {
+    private int x = 6;
+    int r0() { return y; }
+    int r1() { return this.x; }
+}
+=== q/C2.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal
+public class C2 {
+    @PackagePrivate int x = 6;
+    int y = 0;
+    @NonFinal int z = 0;
+    int r0() { return x; }
+    int r1() { return y; }
+}
+=== q/C3.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+public class C3 extends C0 {
+    public int x = 8;
+    private int y = 6;
+    protected int z = 3;
+    int r0() { return y; }
+    int r1() { return z; }
+}
+=== p/O0.java
+package p;
+import q.C2;
+import q.C3;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    int x = 6;
+    static int y = 8;
+    public int z = 6;
+    @FieldDefaults(level = AccessLevel.PROTECTED, makeFinal = true)
+    class I0 extends C2 {
+        @PackagePrivate int y = 5;
+        @NonFinal int z = 2;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return y; }
+        }
+    }
+    class I1 extends C3 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return x; }
+        }
+    }
+    int v(C3 c) { return c.x; }
+}
+=== q/O1.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    public int x = 4;
+    static int y = 8;
+    static int z = 4;
+    class I0 extends C2 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    @FieldDefaults(level = AccessLevel.PROTECTED, makeFinal = true)
+    class I1 extends C2 {
+        @PackagePrivate int z = 7;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return z; }
+        }
+    }
+    int v(C0 c) { return c.y; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C0.java:189 p/C0.java:155 p/C0.java:155
+p/C0.java:221 p/C0.java:133 p/C0.java:133
+p/C1.java:161 p/C1.java:100 p/C1.java:100
+p/O0.java:345 p/O0.java:110 p/O0.java:110
+p/O0.java:376 p/O0.java:283 p/O0.java:283
+p/O0.java:407 p/O0.java:312 p/O0.java:312
+p/O0.java:463 p/O0.java:283 p/O0.java:283
+p/O0.java:536 q/C3.java:115 q/C3.java:115
+p/O0.java:567 p/O0.java:132 p/O0.java:132
+p/O0.java:598 q/C3.java:163 q/C3.java:163
+p/O0.java:654 q/C3.java:115 q/C3.java:115
+p/O0.java:702 q/C3.java:115 q/C3.java:115
+q/C2.java:186 q/C2.java:117 q/C2.java:117
+q/C2.java:213 q/C2.java:132 q/C2.java:132
+q/C3.java:192 q/C3.java:138 q/C3.java:138
+q/C3.java:219 q/C3.java:163 q/C3.java:163
+q/O1.java:207 q/C2.java:117 q/C2.java:117
+q/O1.java:238 q/O1.java:126 q/C2.java:132
+q/O1.java:269 q/O1.java:148 q/C2.java:157
+q/O1.java:325 q/C2.java:117 q/C2.java:117
+q/O1.java:501 q/C2.java:117 q/C2.java:117
+q/O1.java:532 q/O1.java:126 q/C2.java:132
+q/O1.java:563 q/O1.java:468 q/O1.java:468
+q/O1.java:619 q/O1.java:468 q/O1.java:468
+q/O1.java:667 p/C0.java:133 p/C0.java:133
+##### 37
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PRIVATE)
+public class C0 {
+    int x = 5;
+    protected int y = 0;
+    private int z = 8;
+    int r0() { return y; }
+    int r1() { return this.x; }
+}
+=== q/C1.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PRIVATE)
+public class C1 extends C0 {
+    int x = 2;
+    @NonFinal int z = 3;
+    int r0() { return x; }
+    int r1() { return y; }
+}
+=== p/O0.java
+package p;
+import q.C1;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    static int x = 2;
+    static int y = 3;
+    int z = 5;
+    class I0 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return y; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return z; }
+    }
+    @Getter
+    class I1 extends C1 {
+        int x = 8;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    int v(C1 c) { return c.y; }
+}
+=== p/O1.java
+package p;
+import q.C1;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    static int x = 3;
+    int y = 6;
+    public int z = 2;
+    @FieldDefaults(level = AccessLevel.PROTECTED, makeFinal = true)
+    class I0 extends C1 {
+        @NonFinal int x = 5;
+        int y = 5;
+        protected int z = 3;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return x; }
+    }
+    @FieldDefaults(level = AccessLevel.PACKAGE, makeFinal = true)
+    class I1 extends C0 {
+        int x = 8;
+        private int z = 7;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    int v(C1 c) { return c.y; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C0.java:205 p/C0.java:153 p/C0.java:153
+p/C0.java:237 p/C0.java:128 p/C0.java:128
+p/O0.java:200 p/O0.java:104 p/C0.java:128
+p/O0.java:231 p/C0.java:153 p/C0.java:153
+p/O0.java:262 p/O0.java:141 p/O0.java:141
+p/O0.java:318 p/C0.java:153 p/C0.java:153
+p/O0.java:390 p/O0.java:141 p/O0.java:141
+p/O0.java:484 p/O0.java:451 p/O0.java:451
+p/O0.java:515 p/C0.java:153 p/C0.java:153
+p/O0.java:546 p/O0.java:141 p/O0.java:141
+p/O0.java:602 p/C0.java:153 p/C0.java:153
+p/O0.java:650 p/C0.java:153 p/C0.java:153
+p/O1.java:345 p/O1.java:264 p/O1.java:264
+p/O1.java:376 p/O1.java:283 p/O1.java:283
+p/O1.java:407 p/O1.java:312 p/O1.java:312
+p/O1.java:463 p/O1.java:264 p/O1.java:264
+p/O1.java:535 p/O1.java:264 p/O1.java:264
+p/O1.java:710 p/O1.java:650 p/O1.java:650
+p/O1.java:741 p/C0.java:153 p/C0.java:153
+p/O1.java:772 p/O1.java:677 p/O1.java:677
+p/O1.java:828 p/C0.java:153 p/C0.java:153
+p/O1.java:876 p/C0.java:153 p/C0.java:153
+q/C1.java:206 q/C1.java:152 q/C1.java:152
+q/C1.java:233 p/C0.java:153 p/C0.java:153
+##### 38
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PACKAGE, makeFinal = true)
+public class C0 {
+    final int x = 0;
+    int r0() { return x; }
+    int r1() { return y; }
+}
+=== q/C1.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal
+public class C1 extends C0 {
+    int x = 6;
+    int y = 4;
+    int z = 3;
+    int r0() { return z; }
+    int r1() { return x; }
+}
+=== p/C2.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PACKAGE)
+public class C2 {
+    int x = 0;
+    @PackagePrivate int y = 6;
+    int r0() { return this.z; }
+    int r1() { return this.x; }
+}
+=== p/C3.java
+package p;
+import q.C1;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal @FieldDefaults(level = AccessLevel.PROTECTED)
+public class C3 extends C1 {
+    static int y = 2;
+    protected int z = 4;
+    int r0() { return this.z; }
+    int r1() { return x; }
+}
+=== q/O0.java
+package q;
+import p.C2;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    public int x = 1;
+    static int y = 7;
+    public int z = 3;
+    class I0 extends C2 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return y; }
+    }
+    @Value @NonFinal @FieldDefaults(level = AccessLevel.PROTECTED)
+    class I1 extends C2 {
+        public int x = 5;
+        protected int y = 2;
+        final int z = 4;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    int v(C2 c) { return c.z; }
+}
+=== q/O1.java
+package q;
+import p.C0;
+import p.C3;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    static int x = 1;
+    public int y = 4;
+    public int z = 3;
+    class I0 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    @FieldDefaults(level = AccessLevel.PACKAGE)
+    class I1 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return x; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return z; }
+    }
+    int v(C3 c) { return c.z; }
+}
+=== lombok.config
+lombok.fieldDefaults.defaultPrivate = true
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C0.java:181 p/C0.java:152 p/C0.java:152
+p/C2.java:225 p/C2.java:128 p/C2.java:128
+p/C3.java:237 p/C3.java:203 p/C3.java:203
+p/C3.java:264 q/C1.java:125 q/C1.java:125
+q/C1.java:184 q/C1.java:155 q/C1.java:155
+q/C1.java:211 q/C1.java:125 q/C1.java:125
+q/O0.java:207 q/O0.java:104 q/O0.java:104
+q/O0.java:238 q/O0.java:126 q/O0.java:126
+q/O0.java:269 q/O0.java:148 q/O0.java:148
+q/O0.java:325 q/O0.java:104 q/O0.java:104
+q/O0.java:397 q/O0.java:126 q/O0.java:126
+q/O0.java:607 q/O0.java:520 q/O0.java:520
+q/O0.java:638 q/O0.java:549 q/O0.java:549
+q/O0.java:669 q/O0.java:574 q/O0.java:574
+q/O0.java:725 q/O0.java:549 q/O0.java:549
+q/O1.java:220 q/O1.java:117 q/O1.java:117
+q/O1.java:251 q/O1.java:139 q/O1.java:139
+q/O1.java:282 q/O1.java:161 q/O1.java:161
+q/O1.java:338 q/O1.java:117 q/O1.java:117
+q/O1.java:459 q/O1.java:117 q/O1.java:117
+q/O1.java:490 q/O1.java:139 q/O1.java:139
+q/O1.java:521 q/O1.java:161 q/O1.java:161
+q/O1.java:577 q/O1.java:117 q/O1.java:117
+q/O1.java:649 q/O1.java:161 q/O1.java:161
+q/O1.java:687 p/C3.java:203 p/C3.java:203
+##### 39
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PROTECTED, makeFinal = true)
+public class C0 {
+    int y = 0;
+    @NonFinal int z = 8;
+    int r0() { return this.x; }
+    int r1() { return this.y; }
+}
+=== q/C1.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+@Getter @Setter
+public class C1 extends C0 {
+    int y = 3;
+    int z = 4;
+    int r0() { return y; }
+    int r1() { return this.z; }
+}
+=== q/O0.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    public int x = 3;
+    int y = 0;
+    static int z = 2;
+    class I0 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return y; }
+    }
+    class I1 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return x; }
+    }
+    int v(C1 c) { return c.y; }
+}
+=== p/O1.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    int x = 3;
+    int y = 3;
+    static int z = 0;
+    class I0 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return y; }
+        }
+    }
+    @FieldDefaults(makeFinal = true)
+    class I1 extends C0 {
+        @PackagePrivate int y = 4;
+        private int z = 0;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    int v(C0 c) { return c.z; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C0.java:239 p/C0.java:148 p/C0.java:148
+p/O1.java:180 p/O1.java:84 p/O1.java:84
+p/O1.java:211 p/C0.java:148 p/C0.java:148
+p/O1.java:242 p/C0.java:173 p/C0.java:173
+p/O1.java:298 p/C0.java:148 p/C0.java:148
+p/O1.java:470 p/O1.java:84 p/O1.java:84
+p/O1.java:501 p/O1.java:410 p/O1.java:410
+p/O1.java:532 p/O1.java:437 p/O1.java:437
+p/O1.java:588 p/O1.java:410 p/O1.java:410
+p/O1.java:636 p/C0.java:173 p/C0.java:173
+q/C1.java:168 q/C1.java:124 q/C1.java:124
+q/C1.java:200 q/C1.java:139 q/C1.java:139
+q/O0.java:200 q/O0.java:104 q/O0.java:104
+q/O0.java:231 p/C0.java:148 q/O0.java:119
+q/O0.java:262 p/C0.java:173 q/O0.java:141
+q/O0.java:318 q/O0.java:104 q/O0.java:104
+q/O0.java:390 p/C0.java:148 q/O0.java:119
+q/O0.java:453 q/O0.java:104 q/O0.java:104
+q/O0.java:484 q/C1.java:124 q/C1.java:124
+q/O0.java:515 q/C1.java:139 q/C1.java:139
+q/O0.java:571 q/C1.java:124 q/C1.java:124
+q/O0.java:643 q/O0.java:104 q/O0.java:104
+q/O0.java:681 q/C1.java:124 q/C1.java:124
+##### 40
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal @FieldDefaults(level = AccessLevel.PUBLIC)
+public class C0 {
+    int x = 7;
+    @NonFinal int y = 3;
+    @PackagePrivate int z = 6;
+    int r0() { return y; }
+    int r1() { return this.x; }
+}
+=== q/C1.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PROTECTED)
+public class C1 extends C0 {
+    int x = 4;
+    private int y = 4;
+    int z = 0;
+    int r0() { return this.y; }
+    int r1() { return this.z; }
+}
+=== q/C2.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PUBLIC)
+public class C2 extends C1 {
+    int x = 0;
+    int y = 7;
+    int r0() { return z; }
+    int r1() { return y; }
+}
+=== p/C3.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public class C3 {
+    @NonFinal int x = 6;
+    @PackagePrivate int y = 6;
+    int z = 0;
+    int r0() { return y; }
+    int r1() { return this.x; }
+}
+=== p/O0.java
+package p;
+import q.C1;
+import q.C2;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    public int x = 5;
+    int y = 1;
+    int z = 0;
+    @Value @NonFinal @FieldDefaults(level = AccessLevel.PROTECTED)
+    class I0 extends C0 {
+        int x = 0;
+        final int y = 5;
+        int z = 7;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return x; }
+    }
+    class I1 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return z; }
+        }
+    }
+    int v(C2 c) { return c.x; }
+}
+=== p/O1.java
+package p;
+import q.C1;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    public int x = 1;
+    int y = 5;
+    int z = 3;
+    class I0 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return z; }
+    }
+    class I1 extends C3 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return x; }
+        }
+    }
+    int v(C0 c) { return c.y; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C0.java:229 p/C0.java:169 p/C0.java:169
+p/C0.java:261 p/C0.java:144 p/C0.java:144
+p/C3.java:169 p/C3.java:125 p/C3.java:125
+p/C3.java:201 p/C3.java:94 p/C3.java:94
+p/O0.java:336 p/O0.java:259 p/O0.java:259
+p/O0.java:367 p/O0.java:284 p/O0.java:284
+p/O0.java:398 p/O0.java:303 p/O0.java:303
+p/O0.java:454 p/O0.java:259 p/O0.java:259
+p/O0.java:526 p/O0.java:259 p/O0.java:259
+p/O0.java:589 q/C1.java:154 p/O0.java:117
+p/O0.java:620 p/O0.java:132 p/O0.java:132
+p/O0.java:651 q/C1.java:192 p/O0.java:147
+p/O0.java:707 q/C1.java:192 p/O0.java:147
+p/O0.java:755 q/C2.java:138 q/C2.java:138
+p/O1.java:193 q/C1.java:154 p/O1.java:104
+p/O1.java:224 p/O1.java:119 p/O1.java:119
+p/O1.java:255 q/C1.java:192 p/O1.java:134
+p/O1.java:311 q/C1.java:192 p/O1.java:134
+p/O1.java:383 q/C1.java:192 p/O1.java:134
+p/O1.java:446 p/C3.java:94 p/C3.java:94
+p/O1.java:477 p/C3.java:125 p/C3.java:125
+p/O1.java:508 p/C3.java:140 p/C3.java:140
+p/O1.java:564 p/C3.java:94 p/C3.java:94
+p/O1.java:612 p/C0.java:169 p/C0.java:169
+q/C1.java:226 q/C1.java:177 q/C1.java:177
+q/C1.java:258 q/C1.java:192 q/C1.java:192
+q/C2.java:182 q/C1.java:192 q/C1.java:192
+q/C2.java:209 q/C2.java:153 q/C2.java:153
+##### 41
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Data
+public class C0 {
+    protected int x = 0;
+    int y = 0;
+    int r0() { return x; }
+    int r1() { return z; }
+}
+=== p/C1.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Data
+public class C1 extends C0 {
+    @PackagePrivate int x = 3;
+    int r0() { return this.y; }
+    int r1() { return x; }
+}
+=== p/C2.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal @FieldDefaults(level = AccessLevel.PROTECTED)
+public class C2 {
+    @NonFinal int x = 2;
+    @NonFinal int y = 0;
+    int z = 8;
+    int r0() { return this.z; }
+    int r1() { return y; }
+}
+=== p/O0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    static int x = 1;
+    static int y = 0;
+    static int z = 8;
+    class I0 extends C2 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return y; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return y; }
+    }
+    class I1 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return z; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return y; }
+    }
+    int v(C0 c) { return c.z; }
+}
+=== p/O1.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    int x = 4;
+    int y = 0;
+    static int z = 4;
+    class I0 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return y; }
+    }
+    class I1 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return x; }
+        }
+    }
+    int v(C2 c) { return c.x; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C0.java:144 p/C0.java:100 p/C0.java:100
+p/C1.java:151 p/C0.java:115 p/C0.java:115
+p/C1.java:178 p/C1.java:117 p/C1.java:117
+p/C2.java:231 p/C2.java:197 p/C2.java:197
+p/C2.java:258 p/C2.java:182 p/C2.java:182
+p/O0.java:194 p/C2.java:157 p/C2.java:157
+p/O0.java:225 p/C2.java:182 p/C2.java:182
+p/O0.java:256 p/C2.java:197 p/C2.java:197
+p/O0.java:312 p/C2.java:182 p/C2.java:182
+p/O0.java:384 p/C2.java:182 p/C2.java:182
+p/O0.java:447 p/C1.java:117 p/C1.java:117
+p/O0.java:478 p/C0.java:115 p/C0.java:115
+p/O0.java:509 p/O0.java:135 p/O0.java:135
+p/O0.java:565 p/O0.java:135 p/O0.java:135
+p/O0.java:637 p/C0.java:115 p/C0.java:115
+p/O1.java:180 p/C0.java:100 p/C0.java:100
+p/O1.java:211 p/C0.java:115 p/C0.java:115
+p/O1.java:242 p/O1.java:121 p/O1.java:121
+p/O1.java:298 p/O1.java:121 p/O1.java:121
+p/O1.java:370 p/C0.java:115 p/C0.java:115
+p/O1.java:433 p/C1.java:117 p/C1.java:117
+p/O1.java:464 p/C0.java:115 p/C0.java:115
+p/O1.java:495 p/O1.java:121 p/O1.java:121
+p/O1.java:551 p/C1.java:117 p/C1.java:117
+p/O1.java:599 p/C2.java:157 p/C2.java:157
+##### 42
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PACKAGE, makeFinal = true)
+public class C0 {
+    int x = 1;
+    private int y = 3;
+    int z = 1;
+    int r0() { return x; }
+    int r1() { return z; }
+}
+=== q/C1.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PUBLIC, makeFinal = true)
+public class C1 {
+    int x = 6;
+    @PackagePrivate int y = 5;
+    int z = 3;
+    int r0() { return z; }
+    int r1() { return this.y; }
+}
+=== p/O0.java
+package p;
+import q.C1;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    int x = 8;
+    public int y = 8;
+    int z = 6;
+    class I0 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return y; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return y; }
+    }
+    @FieldDefaults(level = AccessLevel.PUBLIC, makeFinal = true)
+    class I1 extends C1 {
+        int x = 0;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return z; }
+        }
+    }
+    int v(C1 c) { return c.y; }
+}
+=== q/O1.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    static int x = 1;
+    public int y = 5;
+    int z = 7;
+    @Getter @Setter
+    class I0 extends C1 {
+        protected int x = 7;
+        int y = 3;
+        int z = 7;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return y; }
+    }
+    class I1 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return z; }
+        }
+    }
+    int v(C1 c) { return c.z; }
+}
+=== lombok.config
+lombok.fieldDefaults.defaultPrivate = true
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C0.java:213 p/C0.java:146 p/C0.java:146
+p/C0.java:240 p/C0.java:184 p/C0.java:184
+p/O0.java:193 p/C0.java:146 p/C0.java:146
+p/O0.java:224 p/O0.java:119 p/O0.java:119
+p/O0.java:255 p/C0.java:184 p/C0.java:184
+p/O0.java:311 p/O0.java:119 p/O0.java:119
+p/O0.java:383 p/O0.java:119 p/O0.java:119
+p/O0.java:530 p/O0.java:497 p/O0.java:497
+p/O0.java:561 p/O0.java:119 p/O0.java:119
+p/O0.java:592 q/C1.java:191 p/O0.java:134
+p/O0.java:648 q/C1.java:191 p/O0.java:134
+p/O0.java:696 q/C1.java:176 q/C1.java:176
+q/C1.java:220 q/C1.java:191 q/C1.java:191
+q/C1.java:252 q/C1.java:176 q/C1.java:176
+q/O1.java:274 q/O1.java:203 q/O1.java:203
+q/O1.java:305 q/O1.java:222 q/O1.java:222
+q/O1.java:336 q/O1.java:241 q/O1.java:241
+q/O1.java:392 q/O1.java:203 q/O1.java:203
+q/O1.java:464 q/O1.java:113 q/O1.java:222
+q/O1.java:527 q/C1.java:145 q/C1.java:145
+q/O1.java:558 q/C1.java:176 q/C1.java:176
+q/O1.java:589 q/C1.java:191 q/C1.java:191
+q/O1.java:645 q/C1.java:191 q/C1.java:191
+q/O1.java:693 q/C1.java:191 q/C1.java:191
+##### 43
+=== q/C0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PUBLIC, makeFinal = true)
+public class C0 {
+    int z = 1;
+    int r0() { return this.y; }
+    int r1() { return this.z; }
+}
+=== q/C1.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal @FieldDefaults(level = AccessLevel.PUBLIC)
+public class C1 {
+    protected int x = 6;
+    @NonFinal int y = 8;
+    int r0() { return y; }
+    int r1() { return z; }
+}
+=== q/C2.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(makeFinal = true)
+public class C2 extends C0 {
+    public int x = 1;
+    static int y = 4;
+    int r0() { return this.y; }
+    int r1() { return z; }
+}
+=== p/C3.java
+package p;
+import q.C1;
+import lombok.*;
+import lombok.experimental.*;
+@With
+public class C3 extends C1 {
+    int r0() { return y; }
+    int r1() { return z; }
+}
+=== q/O0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    int x = 1;
+    public int y = 4;
+    static int z = 3;
+    @FieldDefaults(level = AccessLevel.PACKAGE, makeFinal = true)
+    class I0 extends C2 {
+        int x = 6;
+        int z = 4;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return y; }
+    }
+    class I1 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return y; }
+        }
+    }
+    int v(C2 c) { return c.z; }
+}
+=== q/O1.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    public int x = 5;
+    public int y = 4;
+    static int z = 5;
+    class I0 extends C2 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return y; }
+        }
+    }
+    @FieldDefaults(level = AccessLevel.PACKAGE)
+    class I1 extends C2 {
+        protected int x = 5;
+        int y = 4;
+        int z = 1;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return x; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return x; }
+    }
+    int v(C0 c) { return c.y; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C3.java:128 q/C1.java:179 q/C1.java:179
+q/C0.java:211 q/C0.java:145 q/C0.java:145
+q/C1.java:208 q/C1.java:179 q/C1.java:179
+q/C2.java:191 q/C2.java:157 q/C2.java:157
+q/C2.java:218 q/C0.java:145 q/C0.java:145
+q/O0.java:291 q/O0.java:239 q/O0.java:239
+q/O0.java:322 q/C2.java:157 q/C2.java:157
+q/O0.java:353 q/O0.java:258 q/O0.java:258
+q/O0.java:409 q/O0.java:239 q/O0.java:239
+q/O0.java:481 q/C2.java:157 q/C2.java:157
+q/O0.java:544 q/C1.java:154 q/C1.java:154
+q/O0.java:575 q/C1.java:179 q/C1.java:179
+q/O0.java:606 q/O0.java:128 q/O0.java:128
+q/O0.java:662 q/C1.java:179 q/C1.java:179
+q/O0.java:710 q/C0.java:145 q/C0.java:145
+q/O1.java:194 q/C2.java:135 q/C2.java:135
+q/O1.java:225 q/C2.java:157 q/C2.java:157
+q/O1.java:256 q/C0.java:145 q/C0.java:145
+q/O1.java:312 q/C2.java:157 q/C2.java:157
+q/O1.java:500 q/O1.java:429 q/O1.java:429
+q/O1.java:531 q/O1.java:448 q/O1.java:448
+q/O1.java:562 q/O1.java:467 q/O1.java:467
+q/O1.java:618 q/O1.java:429 q/O1.java:429
+q/O1.java:690 q/O1.java:429 q/O1.java:429
+##### 44
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@With
+public class C0 {
+    int x = 6;
+    static int y = 4;
+    static int z = 7;
+    int r0() { return z; }
+    int r1() { return this.x; }
+}
+=== p/C1.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@With
+public class C1 extends C0 {
+    final int x = 0;
+    private int y = 3;
+    int r0() { return this.x; }
+    int r1() { return y; }
+}
+=== q/C2.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+@FieldDefaults(level = AccessLevel.PROTECTED)
+public class C2 extends C0 {
+    int x = 6;
+    protected int y = 4;
+    int r0() { return z; }
+    int r1() { return this.y; }
+}
+=== p/O0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public class O0 {
+    int x = 5;
+    int y = 5;
+    int z = 6;
+    class I0 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return x; }
+        }
+    }
+    class I1 extends C0 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return z; }
+        }
+    }
+    int v(C0 c) { return c.x; }
+}
+=== p/O1.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+public class O1 {
+    static int x = 4;
+    int y = 4;
+    int z = 3;
+    class I0 extends C1 {
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep0 {
+            int g() { return z; }
+        }
+    }
+    class L0 extends I0 {
+        int h() { return y; }
+    }
+    @Value @NonFinal @FieldDefaults(level = AccessLevel.PROTECTED)
+    class I1 extends C1 {
+        @PackagePrivate int z = 3;
+        int f0() { return x; }
+        int f1() { return y; }
+        int f2() { return z; }
+        class Deep1 {
+            int g() { return x; }
+        }
+    }
+    class L1 extends I1 {
+        int h() { return y; }
+    }
+    int v(C1 c) { return c.x; }
+}
+=== g/G.java
+package g;
+@lombok.Getter
+class G {
+    int g;
+}
+=== javac
+p/C0.java:163 p/C0.java:134 p/C0.java:134
+p/C0.java:195 p/C0.java:90 p/C0.java:90
+p/C1.java:164 p/C1.java:107 p/C1.java:107
+p/C1.java:191 p/C1.java:130 p/C1.java:130
+p/O0.java:173 p/C0.java:90 p/C0.java:90
+p/O0.java:204 p/C0.java:112 p/C0.java:112
+p/O0.java:235 p/C0.java:134 p/C0.java:134
+p/O0.java:291 p/C0.java:90 p/C0.java:90
+p/O0.java:364 p/C0.java:90 p/C0.java:90
+p/O0.java:395 p/C0.java:112 p/C0.java:112
+p/O0.java:426 p/C0.java:134 p/C0.java:134
+p/O0.java:482 p/C0.java:134 p/C0.java:134
+p/O0.java:530 p/C0.java:90 p/C0.java:90
+p/O1.java:180 p/C1.java:107 p/C1.java:107
+p/O1.java:211 p/O1.java:106 p/O1.java:106
+p/O1.java:242 p/C0.java:134 p/C0.java:134
+p/O1.java:298 p/C0.java:134 p/C0.java:134
+p/O1.java:370 p/O1.java:106 p/O1.java:106
+p/O1.java:535 p/C1.java:107 p/C1.java:107
+p/O1.java:566 p/O1.java:106 p/O1.java:106
+p/O1.java:597 p/O1.java:502 p/O1.java:502
+p/O1.java:653 p/C1.java:107 p/C1.java:107
+p/O1.java:725 p/O1.java:106 p/O1.java:106
+p/O1.java:763 p/C1.java:107 p/C1.java:107
+q/C2.java:208 p/C0.java:134 p/C0.java:134
+q/C2.java:240 q/C2.java:179 q/C2.java:179
