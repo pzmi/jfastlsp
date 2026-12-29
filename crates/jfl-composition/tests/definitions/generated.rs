@@ -493,6 +493,61 @@ fn should_withhold_complete_when_lombok_calls_what_its_file_does_not_name() {
     assert_eq!(unlike, Vec::<String>::new());
 }
 
+/// An annotation's element is called as a method is. javac with Lombok 1.18.38 writes `invokeinterface p/Tag.close` for the first,
+/// `p/Tag.lock` and `p/Tag.unlock` for the other two.
+#[test]
+fn should_withhold_complete_when_lombok_calls_an_annotation_s_element() {
+    // given: `User` names neither `Tag` nor what is called on it
+    const TAG: &str = "package p;
+
+public @interface Tag {
+    int close();
+    int lock();
+    int unlock();
+}
+";
+    const TAGS: &str = "package p;
+
+public class Tags {
+    public static Tag open() { return null; }
+    public Tag readLock() { return null; }
+    public Tag writeLock() { return null; }
+}
+";
+    const CLEANUP: &str = "package u;\n\nimport p.Tags;\n\npublic class User {\n    \
+        void f() { @lombok.Cleanup var r = Tags.open(); }\n}\n";
+    const LOCKED: &str = "package u;\n\nimport p.Tags;\n\npublic class User {\n    private final Tags tags = null;\n    \
+        @lombok.Locked.Read(\"tags\") void f() {}\n}\n";
+    const GETTER: &str = "package u;\n\n@lombok.Getter\npublic class User {}\n";
+    const CLEANED: &[(&str, &str)] = &[
+        ("p/Tag.java", TAG),
+        ("p/Tags.java", TAGS),
+        ("u/User.java", CLEANUP),
+    ];
+    const LOCKS: &[(&str, &str)] = &[
+        ("p/Tag.java", TAG),
+        ("p/Tags.java", TAGS),
+        ("u/User.java", LOCKED),
+    ];
+    const PLAIN: &[(&str, &str)] = &[
+        ("p/Tag.java", TAG),
+        ("p/Tags.java", TAGS),
+        ("u/User.java", GETTER),
+    ];
+    // when
+    let unlike = unlike(
+        &[
+            (CLEANED, "p/Tag.java", "close", Says::Withheld(1)),
+            (LOCKS, "p/Tag.java", "lock", Says::Withheld(1)),
+            (LOCKS, "p/Tag.java", "unlock", Says::Withheld(1)),
+            (PLAIN, "p/Tag.java", "close", Says::Beside(1)),
+        ],
+        refs,
+    );
+    // then
+    assert_eq!(unlike, Vec::<String>::new());
+}
+
 #[test]
 fn should_withhold_complete_when_a_lombok_feature_calls_a_type_its_file_names() {
     // given: the features whose code calls another type's methods, and one whose string names the class's own

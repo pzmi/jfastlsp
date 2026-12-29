@@ -47,7 +47,7 @@ use jfl_domain::{
 };
 
 use super::snapshot::{FileEntry, Hit, Snapshot, Subtype};
-use crate::other_names::{OtherNames, is_name_byte};
+use crate::other_names::{OtherNames, is_method, is_name_byte};
 use crate::resolver::{Added, Generator, KnownGenerator, Unwritten};
 use crate::source_tree::own_name;
 
@@ -246,8 +246,8 @@ impl Reached {
             statics,
             anything,
         } = self.unwritten;
-        // A record's component stands for its accessor too.
-        let method = matches!(d.kind, DeclKind::Method | DeclKind::RecordComponent);
+        // A record's component stands for its accessor too, and an annotation's element is called as a method is.
+        let method = is_method(d.kind);
         let empty =
             d.params.len == 0 || (d.params.len == 1 && d.modifiers.contains(Modifiers::VARARGS));
         anything
