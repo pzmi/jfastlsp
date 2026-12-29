@@ -7998,12 +7998,16 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Cites:** plan §2.1, §5.7, §11; fnd §2.4; ADR 0015, ADR 0047, ADR 0048.
 - **S1, the model made by the user's own run.** An init script shipped with `jfl`, run with the project's wrapper, writes the model to `jfl`'s state directory.
   `jfl-adapter-gradle` reads it as untrusted input behind the `ProjectModelSource` port, the store keeps it by fingerprint, and `status` names it, its date, and whether it is current or why not.
-  - **Per compile task:** the class path in order, each entry a source set of the build or a JAR with its coordinates and digest; source roots and files outside them; generated roots; `--release`, or source level and JDK; arguments; processor path.
+  - **Per compile task:** the class path in order, each entry a source set of the build or a JAR with its coordinates, size and time of change; source roots and files outside them; generated roots; `--release`, or source level and JDK; arguments; processor path.
   - **What it changes:** `status`; a file's class path, for PROJ-08; the order of likely answers (ADR 0045), where one in a module that the file's class path holds comes first. **It leaves nothing out of a list:** a wrong model must not hide a use. That waits for PROJ-02.
-  - **The plugin's skill** gives the command, and says when to run it: `status` says "not current".
+  - **Not yet in the hover or in the plugin's skill.** In S1 the model proves nothing, and a line that sends an agent to run a build for no gain costs trust: both come with the first proof (PROJ-08).
+  - **Where:** the daemon writes the script to its state directory at its start, by a rename, `0600`, never through a link, for the user's Gradle runs it. The script finds the directory for the model from its own place. `status` prints the
+    command with the real state directory in it, on macOS too.
+  - **The build's root** is that of a settings file which the view lists, the innermost one for a file, at most 16; `status` says how many more were left out.
+  - **Another worktree's model** serves where the inputs are the same. What the model names inside the build's root is relative to it and is looked up in the worktree that asks; a path that leaves the root is refused.
   - **The script,** from the trial (86 lines, the same on Gradle 8.14.3 and 9.9.1, no deprecation warned of): one task per project; the compile tasks are put in the graph and disabled, which shows what a build does only when they run. One that does not
     resolve would stop the run, so it stays out of the graph and is reported. Kotlin build scripts work. **For Gradle 10:** the script reads `Task.project` while a task runs, which is to become an error there.
-  - **The command's flags,** from the trial: `--no-configuration-cache`, and a project cache directory and no problems report so that the checkout stays clean. `buildSrc/build` is written all the same; moving it is to be decided at intake.
+  - **The command has one flag,** `--no-configuration-cache`: with the cache on, the run lists hundreds of problems and its entry is thrown away. `.gradle/` and `buildSrc/build` are written as by any run of Gradle, and stay where they are: to move them would change the build and compile `buildSrc` again.
 - **S2, `jfl` runs the script itself**, in the background, for a repository that the user's own configuration allows, never a file of the repository's. One run per fingerprint, through `jfl-process`.
   Its words: "This runs the repository's own build code (its Gradle scripts and plugins) with your rights." **To settle first:** a build that needs the environment, which `jfl-process` clears; Gradle's daemon, which may outlive the process group; downloads; a branch whose build files changed since the user allowed the repository.
 - **Current** (the fingerprint), all of it unchanged, with nothing added or removed:
@@ -8011,7 +8015,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
   - all of `buildSrc` and of included builds, sources too;
   - every `module-info.java`, by its presence: build logic may ask for it;
   - **files whose name stands in a string of the build's own code**, outside the source roots, which finds most that a build reads by a fixed name. Common names (`README.md`) stay in: a needless "not current" is the cheap mistake;
-  - the user's own Gradle settings (`~/.gradle/gradle.properties`, `init.d`); the digest of each JAR.
+  - the user's own Gradle settings (`~/.gradle/gradle.properties`, `init.d`); each JAR outside the build's root by its size and time of change, for a digest of all of them (about 2 GB on large) would slow every run. PROJ-08 compares by digest those that a proof rests on.
   - Digested before and after the run: a file that changed during it makes the model not current. Compared in the reconcile, never in a request.
 - **Weighed for the fingerprint:** every file outside the source roots. On large that is about 5,700 files with documents left out, and one of them is added by nearly every change (a changelog entry), so no worktree would keep its model.
   Gradle's own record of inputs has holes (ADR 0048).
@@ -8020,16 +8024,16 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Reuse considered:** microsoft/build-server-for-gradle and the Tooling API (ADR 0026, ADR 0048); kmp-lsp's and ktlsp's Gradle-cache readers, which know no version.
 - **Accept:**
   - [ ] S1: `jfl` starts no Gradle process (test); an entry in the repository's own files allows nothing
-  - [ ] the script's model equals what a recording `javac` is started with, for each compile task of the fixtures: several modules, main and test, two versions of one JAR, an included build, a `buildSrc` plugin that reads a file, a lock file, a module path. On Gradle 8.14 and 9.9, both pinned for the tests in `mise.toml` and run offline
+  - [ ] the script's model equals what a recording `javac` is started with, for each compile task of the fixtures: several modules, main and test, two versions of one JAR, an included build, a `buildSrc` plugin that reads a file, a lock file, a module path. On Gradle 8.14 and 9.9, both pinned for the tests in `mise.toml` and run offline, in a CI job of their own inside `Required`; every gate checks the committed goldens, without Gradle
   - [ ] the known exceptions are pinned: an added action is reported; a change by another task is not seen (a test that says so)
   - [ ] each line of "current" ends the model when it changes, and each of "not current" is reported (tests); a changed source file or document does not
   - [ ] cut, oversized or hostile JSON is refused and never panics (property test); a path in it outside what it may name is refused
   - [ ] a reference list is the same, but for its order, with and without a model (test)
-  - [ ] two worktrees with the same build files share one model
+  - [ ] two worktrees with the same build files share one model, and where their source directories differ each gets its own files (test)
   - [ ] S2: without the entry no Gradle starts; a request is answered while a run hangs, and never waits for it (tests)
   - [ ] contract suite green for fake and adapter
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; the model of a corpus repository is made only in `bench.yml` or by the owner
-- **Impact:** new adapter; the state directory (model v1); `status`; the plugin's skill; S2: config (opt-in key).
+- **Impact:** new adapter; the state directory (model v1); `status`; a CI job; S2: config (opt-in key).
 
 
 #### PROJ-02: Modules, visibility and `EnvironmentKey` in the envelope
@@ -8351,6 +8355,8 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Only with the model.** A JAR found in Gradle's cache without one only decides which likely definition is withheld (PROJ-11), never `exact` or
   `complete`: nothing says which version the module compiles with, or whether it sees the JAR. **Weighed again with the figures above and left so** (2026-12-29): that the version compiled with is in the cache
   fails in ordinary moments (a fresh clone, a cloud session, right after a version was raised) with nothing to tell it, and a proof would rest on what another project downloaded.
+- **A JAR that a proof rests on is compared by digest**, with the one of the model's run: Gradle's cache names a JAR's directory by its SHA-1 (to check first), and PROJ-01's script writes the digest of a JAR that lies elsewhere.
+- **With the first proof come** the hover's line, only where the missing thing is one that the model could give, and the sentence of the plugin's skill with the command (left here by PROJ-01).
 - **Refused, each a case:** a model that is not current, or a source set for which it makes no claim (PROJ-01); a JAR that is missing, unreadable, over the caps or of another digest; a type that two entries of the
   class path hold with different members, a module of the build being an entry too; a supertype that is on no entry; a file in no compile task, or in two with different class paths; an interface of the view and a
   class of a library that declare the same method (the prototype took the library's, and was wrong).

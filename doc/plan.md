@@ -898,7 +898,7 @@ not name (§6.3). Expected weak spots: inferred receivers and generated members,
 arguments and processor path. `jfl-adapter-gradle` reads it as untrusted input, and a request only uses what is there (ADR 0015).
 
 - **First the user runs it** (PROJ-01, S1), or an agent that the plugin's skill tells to when `status` says that the model is not
-  current. `jfl` starts no Gradle.
+  current (from the first proof on it, PROJ-08). `jfl` starts no Gradle.
 - **Then `jfl` runs it too** (S2), in the background through `jfl-process`. This is opt-in per repository, because **it runs the
   build's own code**: Gradle executes the repository's build scripts and plugins, with the user's rights. `jfl` never runs Gradle
   until the user allows the repository (an entry in the user's own `jfl` configuration naming the repository's common directory,

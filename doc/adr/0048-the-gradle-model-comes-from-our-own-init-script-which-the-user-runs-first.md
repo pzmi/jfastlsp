@@ -31,7 +31,7 @@ entries in the same order, but for two tasks that were changed while the build r
   network or a file that the fingerprint leaves out; and **another task that changes a compile task while the build
   runs**, the one case of the trial that the script neither saw nor reported.
 - **What is seen not to hold refuses:** a task with actions added to it, a changing version, a module that does not
-  resolve, a JAR that is missing or has another digest.
+  resolve, a JAR that is missing or has changed: one that a proof rests on is compared by digest, the others by size and time.
 
 ## Consequences
 
