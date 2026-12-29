@@ -67,6 +67,21 @@ fn should_fail_fixtures_lock_when_a_golden_is_edited_and_the_lock_is_stale() -> 
 }
 
 #[test]
+fn should_fail_fixtures_lock_when_the_table_of_the_jdk_s_names_is_edited_by_hand() -> TestResult {
+    // given: a type that a proof may not go through, let through
+    let path = "crates/jfl-lang-java/jdk/names.tsv";
+    let table = baseline()?.read(path).ok_or("no table")?;
+    let edited = table.replacen("\n.\t", "\n+\t", 1);
+    assert_ne!(table, edited);
+    let tree = baseline()?.with(path, &edited);
+    // when
+    let findings = fixtures_lock::check(&tree);
+    // then
+    assert_reported(&findings, &format!("`{path}` changed"));
+    Ok(())
+}
+
+#[test]
 fn should_fail_fixtures_lock_when_a_fixture_is_added_or_removed_without_its_line() -> TestResult {
     // given
     let added = baseline()?.with("fixtures/java/syntax/New.java", "class New {}\n");

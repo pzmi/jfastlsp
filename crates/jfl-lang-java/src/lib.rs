@@ -14,6 +14,7 @@
 //! - `references`: a references query's rules (shapes, arities, access, implicit uses);
 //! - `lent`: whether a type below a method's own lends it to another supertype;
 //! - `processors`: which annotation processor a file uses, and what the code it writes may use;
+//! - [`jdk`]: the names of some types of the JDK, from a table that is shipped (nothing asks it yet: PROJ-07);
 //! - [`JavaResolver`]: the port's implementation over them, and `JavaCode`, its reading of a
 //!   file's type uses for the implementations query (`scan::Code`).
 //!
@@ -36,6 +37,7 @@ use jfl_domain::{
 };
 
 mod denoted;
+pub mod jdk;
 mod lent;
 mod processors;
 mod references;

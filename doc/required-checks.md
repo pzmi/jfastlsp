@@ -9,7 +9,7 @@ The CI result that must be green on `main` is the `Required` job (id `required`)
 mise-action's `install_args` names: the gate's tools, plus Node and Quint in the `formal` job,
 which also runs `doctor` since it holds every tool `doctor` requires; the toolchain of
 `rust-toolchain.toml`) and runs `just` recipes, so the same recipes run on a laptop with `just
-check`. The JDK and Apalache are installed only by `formal.yml` (FORMAL-01). `integration-tests` also needs
+check`. Apalache is installed only by `formal.yml` (FORMAL-01), a JDK also by `jdk-names.yml` (PROJ-04). `integration-tests` also needs
 `python3`, which the runner images have (fnd §8 rule 0). The `formal` job's
 `conformance-replay` stage draws a fresh seed on every run and prints it with the command that
 repeats the run (`just conformance <model> <seed> <traces> <steps>`), and builds the replay
@@ -135,6 +135,7 @@ Not in `required`:
 | `.github/dependabot.yml` | weekly | cargo and github-actions, minor and patch grouped, a 7-day cooldown |
 | `macos.yml` | nightly, dispatch; disabled since 2026-12-21 (the owner) | `just platform-tests` on `macos-15` (see "Reported checks") |
 | `formal.yml` | weekly, dispatch | `just formal-verify <model> <part>`, one job per model of `formal/models.toml` and part: `apalache` (Apalache's bounded verification; a JVM per model, so outside `check`) and `simulation` (the Quint simulations), each with the job's 60 minutes to itself (IDX-09e); `crates/jfl-conformance/tests/models.rs` keeps the matrix equal to the registry and the parts to xtask's (FORMAL-01) |
+| `jdk-names.yml` | push to `main` that touches `crates/jfl-lang-java/jdk`, `tools/jdk-names`, `scripts/jdk-names-fetch.sh` or the workflow; weekly, dispatch | `just jdk-names check pinned` (the table of the JDK's names, releases 8 to 21, by the pinned JDK 21) and `just jdk-names check table` (all of it, byte for byte, by the JDK 27 that made it, fetched by its digest and tried once) (PROJ-04) |
 | `bench.yml` | push to `main`, dispatch | `just bench-gate` on `ubuntu-24.04`, blocking since LSP-06: red there is fixed like red CI ([`sdlc.md`](sdlc.md) §5), though it is not in `Required`; when it passed, a job with `contents: write` and no code of this repository stores the results in `gh-pages`. Beside it, on every push too, the `precision` job: `just precision small` and `just precision lombok`, the answers' usefulness against javac held to pinned figures (PREC-02), red there likewise. By dispatch also `just bench-views <size> cold` and `just bench-jdtls medium`. Kept out of `ci.yml` because its history is comparable only on one runner class (fnd §9); `tools/jfl-architecture/tests/bench_workflow.rs` holds its triggers, permissions and runner (BENCH-04) |
 
 Planned: `fuzz.yml` (nightly), `mutation.yml` (weekly), `release.yml`

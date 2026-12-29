@@ -579,6 +579,22 @@ javac-bindings mode="check": _preflight
       java tools/javac-bindings/JavacBindings.java {{quote(mode)}} "$out/$project.tsv" "$out/$project"
     done
 
+# The table of the JDK's names, crates/jfl-lang-java/jdk/names.tsv (PROJ-04, plan §5.8), against a JDK: the tool's hand
+# cases, then all that the JDK knows of the releases. `pinned`, mise's JDK 21, can say so of 8 to 21; `table`, the JDK 27
+# that scripts/jdk-names-fetch.sh pins, compares the whole table byte for byte, and `just jdk-names write table` makes it.
+# Not a stage of `check`, whose jobs have no JDK: .github/workflows/jdk-names.yml runs both.
+jdk-names mode="check" jdk="pinned": _preflight
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case {{quote(mode)}} in write|check) ;; *) echo "jdk-names: mode must be write or check" >&2; exit 2;; esac
+    case {{quote(jdk)}} in
+      pinned) home="$(mise where java)" ;;
+      table) home="$(bash scripts/jdk-names-fetch.sh)" ;;
+      *) echo "jdk-names: the JDK must be pinned or table" >&2; exit 2 ;;
+    esac
+    "$home/bin/java" tools/jdk-names/JdkNames.java test
+    "$home/bin/java" tools/jdk-names/JdkNames.java {{quote(mode)}} tools/jdk-names/rules.txt crates/jfl-lang-java/jdk/names.tsv
+
 # What is proved of a name, against javac (PREC-03, ver §7): random programs of jfl-composition's
 # tests/definitions/proof_generator.rs, attributed by the pinned JDK
 # (tools/javac-bindings/ProofSites.java), each name asked for its definition. `fuzz` asks `seeds`

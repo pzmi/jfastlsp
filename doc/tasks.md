@@ -8112,21 +8112,26 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
   the project compiles for. The reader of PROJ-03 is not needed for it.
 - **The tool:** Java, beside `tools/javac-bindings`, never part of `jfl`: it reads each release's API as `javac --release` sees it and writes one table, for each type the **union** over the
   releases of its supertypes and of the names of its methods, fields and member types. A parent that is not public is walked (`LongAdder`'s has the members). A static method of an interface is left
-  out: no type inherits it. Releases 8 to 21 come from the pinned JDK 21, 22 to 27 from the JDK 27; that its `ct.sym` has them all is checked first.
+  out: no type inherits it. **One JDK 27 makes all of it** (`scripts/jdk-names-fetch.sh`): its `ct.sym` has every release from 8. An item that came after its type did carries
+  its release, so an older JDK can judge its part of the table: the pinned JDK 21 makes the same table of 8 to 21, byte for byte.
 - **The width is data:** a committed rule file says through which types a proof may go, and the table holds those and everything above them. **Now: the interfaces of `java.*`
-  with at most three member names, inherited ones counted, that gained no name since the release that brought them (8 for the older ones).** That was 278 types and about 20 KB of text through release 21, `Enumeration`, `ToolProvider` and
-  `SymbolLookup` left out. **Three is a statistical line, not a rule of Java:** of the interfaces so small in release 8, 1 of 214 gained a name by 21; of all types, 358 of 1,750. Another width is another rule file: no code changes.
-- **Format:** sorted text, a line a type (name, supertypes, methods, fields, member types), the first and the last release in its head; `include_str!` in `jfl-lang-java`, read once at the first use.
-- **The three lists of `resolve.rs` come from it too:** what an enum, a record, an annotation and every type inherit without a word (`OBJECT_METHODS`, `ENUM_METHODS`, `ENUM_TYPES`, `annotationType`), so that a
+  with at most three member names, inherited ones counted, that gained no name since the release that brought them (8 for the older ones).** That is 315 types through release 27, 320 with those only above
+  them and the four that every type has without a word, in 23 KB. A type that a later release put out has a line of its own that says which and by what name: `Enumeration`, `ToolProvider`, `SymbolLookup`, `Linker` through 21, 16 more in 22 to 27.
+  Through 21 it is 264 types, where the trial before this card counted 278: it read release 21 from the JDK's own classes, with 13 interfaces that only their package sees and no project can name; one type stays unexplained.
+  A type of another package (`javax`) that is above one of these is held for its names, and no proof goes through it from a class of the view. **Three is a statistical line, not a rule of Java:** of the interfaces so small in release 8, 1 of 214 gained a name by 21; of all types, 358 of 1,750. Another width is another rule file: no code changes.
+- **Format:** sorted text, a line a type (name, supertypes, methods, fields, member types), the first and the last release in its head; `include_str!` in `jfl-lang-java`, read once at the first use (`jdk.rs`). A table that is not as the tool writes it, its order
+  included, holds nothing, and so lends no proof. Nothing asks it before PROJ-07.
+- **The three lists of `resolve.rs` are held to it:** what an enum, a record, an annotation and every type inherit without a word (`OBJECT_METHODS`, `ENUM_METHODS`, `ENUM_TYPES`, `annotationType`), so that a
   release that adds one is noticed. `Enum` gained `describeConstable` and `EnumDesc` in 12; the lists have both, which for a project on 8 to 11 loses a proof and is never wrong.
 - **Reuse considered:** the JDK's own `ct.sym` through `javac`'s file manager; revapi and japicmp compare JARs and make no such list; reading it at run time (PROJ-03) costs a dependency and needs a JDK on the machine.
 - **Accept:**
-  - [ ] made twice from the same JDKs the table is the same, byte for byte, and a gate stage compares it with the committed one for the releases of the pinned JDK
-  - [ ] the tool's own cases: a member of one release only, a type of one release only, a parent that is not public, a static method of an interface
-  - [ ] the lists of `resolve.rs` equal the table's (test), but for `values` and `valueOf`, which the language gives an enum; a planted name is found
-  - [ ] the notice of where the names come from stands beside the table and in the release
-  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
-- **Impact:** a committed table and its tool; binary size; the gate.
+  - [x] made twice from the same JDKs the table is the same, byte for byte, and `.github/workflows/jdk-names.yml` compares the committed one with the pinned JDK 21, for 8 to 21, and with the JDK 27, whole:
+    on a push that touches the table, its rules or its tool, weekly and by hand. No stage of the gate does, for no job of `ci.yml` may install a JDK (coordinator, 2026-12-29); there `fixtures.lock` holds the table
+  - [x] the tool's own cases: a member of one release only, a type of one release only, a parent that is not public, a static method of an interface
+  - [x] the lists of `resolve.rs` equal the table's (test), but for `values` and `valueOf`, which the language gives an enum; a planted name is found
+  - [ ] the notice of where the names come from stands beside the table and in the release (beside it: `NOTICE`; in the release: REL-06)
+  - [x] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** a committed table and its tool; binary size; a workflow outside `Required`; the gate, by the fetch's self-test.
 
 #### PROJ-05: ⛳ Library types in hover and definition; M3 gate
 - **Depends on:** PROJ-02, PROJ-03's second step; PROJ-06 to PROJ-09, for the gate. **Model:** standard. **Size:** M. **Parallel with:** none.
@@ -8329,7 +8334,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
   - what shapes a list (`may_use`, `implicit_uses`, `heirs`) is always asked without it. A list can be wrongly `complete` with no wrong hit in it: a method `getFirst` in a class that extends
     `AbstractList` is one that release 21's JDK may call by itself.
 - **The first premise is not new:** a proof in any class, enum or record already rests on the fixed lists of what `Object`, `Enum` and `Record` have, and may be `complete`. PROJ-04 makes the lists.
-- **Measured 2026-12-29** (a throwaway branch, table through 21, every use of the view's own declarations against javac; no wrong proof, no false `complete`, no proof lost). In the table full names were still taken; without them small's
+- **Measured 2026-12-29, on the trial's table and not the one that ships: the figures of PROJ-04's table replace these** (a throwaway branch, table through 21, every use of the view's own declarations against javac; no wrong proof, no false `complete`, no proof lost). In the table full names were still taken; without them small's
   definitions gain the same 0.86:
 
   | proved, per cent | small, before | after | medium, before | after |
@@ -8773,6 +8778,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
   `cargo-release` the manual alternative.
 - **Profile-guided optimisation of tree-sitter and the grammar** (IDX-33): measure its wall time on the release runners, and adopt it only if it is clearly worth the pipeline.
 - **Accept:**
+  - [ ] every archive carries `crates/jfl-lang-java/jdk/NOTICE`, since the binary has the table of the JDK's names in it (PROJ-04)
   - [ ] a dry-run release on dispatch produces every artefact and passes `release-check` on each target
   - [ ] (owner) the final E0 run at 10 concurrent worktrees against both baselines; aggregates in `doc/eval/m5.md`
   - [ ] (owner) tag pushed and the draft release published

@@ -1,0 +1,20 @@
+names.tsv in this directory lists names of OpenJDK's class library: for some types of the java.*
+packages, the names of their supertypes, methods, fields and member types, and the release (8 to 27)
+in which each first appears. It holds names and type relations only: no signature, no code and no
+documentation of OpenJDK.
+
+The names were read from the API description (lib/ct.sym) of one build of OpenJDK, which covers
+the API of releases 8 to 27:
+
+  Eclipse Temurin 27.0.1.1+4, https://github.com/adoptium/temurin27-binaries
+
+  OpenJDK, https://openjdk.org/
+  Copyright (c) Oracle and/or its affiliates and the other contributors to OpenJDK
+  OpenJDK itself is licensed under the GNU General Public License, version 2, with the Classpath
+  Exception. No source code, class file or documentation of OpenJDK is distributed here.
+
+The list is made by tools/jdk-names from the rules in tools/jdk-names/rules.txt. Like the rest of
+jfastlsp it is distributed under MIT (LICENSE-MIT at the repository root).
+
+Java and OpenJDK are trademarks or registered trademarks of Oracle and/or its affiliates; Eclipse
+Temurin is a trademark of the Eclipse Foundation. Neither has a part in jfastlsp or endorses it.

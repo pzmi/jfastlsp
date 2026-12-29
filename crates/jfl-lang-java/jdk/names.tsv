@@ -1,0 +1,343 @@
+# Names and type relations of OpenJDK's API, releases 8 to 27, read from JDK 27.0.1.1+4.
+# Made by tools/jdk-names (`just jdk-names write table`), never by hand; NOTICE beside it says where it comes from.
+releases	8	27
++	8	java/applet/AudioClip		loop,play,stop		
++	8	java/awt/ActiveEvent		dispatch		
++	8	java/awt/Composite		createContext		
++	8	java/awt/CompositeContext		compose,dispose		
++	8	java/awt/ItemSelectable		addItemListener,getSelectedObjects,removeItemListener		
++	8	java/awt/KeyEventDispatcher		dispatchKeyEvent		
++	8	java/awt/KeyEventPostProcessor		postProcessKeyEvent		
++	8	java/awt/MenuContainer		getFont,postEvent,remove		
++	8	java/awt/PaintContext		dispose,getColorModel,getRaster		
++	8	java/awt/PrintGraphics		getPrintJob		
++	8	java/awt/SecondaryLoop		enter,exit		
++	8	java/awt/Stroke		createStrokedShape		
++	8	java/awt/datatransfer/ClipboardOwner		lostOwnership		
++	8	java/awt/datatransfer/FlavorListener	java/util/EventListener	flavorsChanged		
++	8	java/awt/datatransfer/FlavorMap		getFlavorsForNatives,getNativesForFlavors		
++	8	java/awt/datatransfer/Transferable		getTransferData,getTransferDataFlavors,isDataFlavorSupported		
++	9	java/awt/desktop/AboutHandler		handleAbout		
++	9	java/awt/desktop/AppForegroundListener	java/awt/desktop/SystemEventListener	appMovedToBackground,appRaisedToForeground		
++	9	java/awt/desktop/AppHiddenListener	java/awt/desktop/SystemEventListener	appHidden,appUnhidden		
++	9	java/awt/desktop/AppReopenedListener	java/awt/desktop/SystemEventListener	appReopened		
++	9	java/awt/desktop/OpenFilesHandler		openFiles		
++	9	java/awt/desktop/OpenURIHandler		openURI		
++	9	java/awt/desktop/PreferencesHandler		handlePreferences		
++	9	java/awt/desktop/PrintFilesHandler		printFiles		
++	9	java/awt/desktop/QuitHandler		handleQuitRequestWith		
++	9	java/awt/desktop/QuitResponse		cancelQuit,performQuit		
++	9	java/awt/desktop/ScreenSleepListener	java/awt/desktop/SystemEventListener	screenAboutToSleep,screenAwoke		
++	9	java/awt/desktop/SystemEventListener	java/util/EventListener			
++	9	java/awt/desktop/SystemSleepListener	java/awt/desktop/SystemEventListener	systemAboutToSleep,systemAwoke		
++	9	java/awt/desktop/UserSessionListener	java/awt/desktop/SystemEventListener	userSessionActivated,userSessionDeactivated		
++	8	java/awt/dnd/Autoscroll		autoscroll,getAutoscrollInsets		
++	8	java/awt/dnd/DragGestureListener	java/util/EventListener	dragGestureRecognized		
++	8	java/awt/dnd/DragSourceMotionListener	java/util/EventListener	dragMouseMoved		
++	8	java/awt/dnd/peer/DropTargetPeer		addDropTarget,removeDropTarget		
++	8	java/awt/event/AWTEventListener	java/util/EventListener	eventDispatched		
++	8	java/awt/event/ActionListener	java/util/EventListener	actionPerformed		
++	8	java/awt/event/AdjustmentListener	java/util/EventListener	adjustmentValueChanged		
++	8	java/awt/event/ContainerListener	java/util/EventListener	componentAdded,componentRemoved		
++	8	java/awt/event/FocusListener	java/util/EventListener	focusGained,focusLost		
++	8	java/awt/event/HierarchyBoundsListener	java/util/EventListener	ancestorMoved,ancestorResized		
++	8	java/awt/event/HierarchyListener	java/util/EventListener	hierarchyChanged		
++	8	java/awt/event/InputMethodListener	java/util/EventListener	caretPositionChanged,inputMethodTextChanged		
++	8	java/awt/event/ItemListener	java/util/EventListener	itemStateChanged		
++	8	java/awt/event/KeyListener	java/util/EventListener	keyPressed,keyReleased,keyTyped		
++	8	java/awt/event/MouseMotionListener	java/util/EventListener	mouseDragged,mouseMoved		
++	8	java/awt/event/MouseWheelListener	java/util/EventListener	mouseWheelMoved		
++	8	java/awt/event/TextListener	java/util/EventListener	textValueChanged		
++	8	java/awt/event/WindowFocusListener	java/util/EventListener	windowGainedFocus,windowLostFocus		
++	8	java/awt/event/WindowStateListener	java/util/EventListener	windowStateChanged		
++	9	java/awt/image/MultiResolutionImage		getResolutionVariant,getResolutionVariants		
++	8	java/awt/image/TileObserver		tileUpdate		
++	8	java/awt/image/renderable/RenderedImageFactory		create		
++	8	java/awt/peer/FontPeer				
++	8	java/awt/peer/MenuComponentPeer		dispose,setFont		
++	8	java/awt/peer/MouseInfoPeer		fillPointWithCoords,isWindowUnderMouse		
++	8	java/awt/peer/SystemTrayPeer		getTrayIconSize		
++	8	java/awt/print/Printable		print	NO_SUCH_PAGE,PAGE_EXISTS	
++	8	java/awt/print/PrinterGraphics		getPrinterJob		
++	8	java/beans/AppletInitializer		activate,initialize		
++	8	java/beans/Customizer		addPropertyChangeListener,removePropertyChangeListener,setObject		
++	8	java/beans/DesignMode		isDesignTime,setDesignTime	PROPERTYNAME	
++	8	java/beans/ExceptionListener		exceptionThrown		
++	8	java/beans/PropertyChangeListener	java/util/EventListener	propertyChange		
++	8	java/beans/VetoableChangeListener	java/util/EventListener	vetoableChange		
++	8	java/beans/beancontext/BeanContextChildComponentProxy		getComponent		
++	8	java/beans/beancontext/BeanContextContainerProxy		getContainer		
++	8	java/beans/beancontext/BeanContextMembershipListener	java/util/EventListener	childrenAdded,childrenRemoved		
++	8	java/beans/beancontext/BeanContextProxy		getBeanContextProxy		
++	8	java/beans/beancontext/BeanContextServiceProvider		getCurrentServiceSelectors,getService,releaseService		
++	8	java/beans/beancontext/BeanContextServiceRevokedListener	java/util/EventListener	serviceRevoked		
++	8	java/beans/beancontext/BeanContextServicesListener	java/beans/beancontext/BeanContextServiceRevokedListener	serviceAvailable		
++	8	java/io/Closeable	java/lang/AutoCloseable	close		
++	8	java/io/Externalizable	java/io/Serializable	readExternal,writeExternal		
++	8	java/io/FileFilter		accept		
++	8	java/io/FilenameFilter		accept		
++	8	java/io/Flushable		flush		
++	8	java/io/ObjectInputValidation		validateObject		
++	8	java/io/Serializable				
++	8	java/lang/Appendable		append		
++	8	java/lang/AutoCloseable		close		
++	8	java/lang/Cloneable				
++	8	java/lang/Comparable		compareTo		
+.	8	java/lang/Enum	java/io/Serializable,java/lang/Comparable,java/lang/Object,java/lang/constant/Constable@12	clone,compareTo,describeConstable@12,equals,finalize,getDeclaringClass,hashCode,name,ordinal,toString,valueOf		EnumDesc@12
++	8	java/lang/Iterable		forEach,iterator,spliterator		
+.	8	java/lang/Object		clone,equals,finalize,getClass,hashCode,notify,notifyAll,toString,wait		
++	8	java/lang/Readable		read		
+.	14	java/lang/Record	java/lang/Object	equals,hashCode,toString		
++	8	java/lang/Runnable		run		
++	23	java/lang/ScopedValue$CallableOp		call		
++	21	java/lang/StringTemplate$Processor		process		Linkage
++	21	java/lang/StringTemplate$Processor$Linkage		linkage		
++	8	java/lang/Thread$UncaughtExceptionHandler		uncaughtException		
+.	8	java/lang/annotation/Annotation		annotationType,equals,hashCode,toString		
++	22	java/lang/classfile/AnnotationElement	java/lang/classfile/WritableElement	name,value		
++	22	java/lang/classfile/Attribute	java/lang/classfile/ClassFileElement@24,java/lang/classfile/WritableElement	attributeMapper,attributeName		
++	22	java/lang/classfile/AttributedElement	java/lang/classfile/ClassFileElement	attributes,findAttribute,findAttributes		
++	22	java/lang/classfile/ClassElement	java/lang/classfile/ClassFileElement			
++	22	java/lang/classfile/ClassFile$AttributeMapperOption	java/lang/classfile/ClassFile$Option	attributeMapper		
++	22	java/lang/classfile/ClassFile$ClassHierarchyResolverOption	java/lang/classfile/ClassFile$Option	classHierarchyResolver		
++	22	java/lang/classfile/ClassFile$Option				
++	22	java/lang/classfile/ClassFileElement				
++	22	java/lang/classfile/ClassFileTransform$ResolvedTransform		consumer,endHandler,startHandler		
++	22	java/lang/classfile/ClassFileVersion	java/lang/classfile/ClassElement	majorVersion,minorVersion		
++	22	java/lang/classfile/ClassHierarchyResolver$ClassHierarchyInfo				
++	22	java/lang/classfile/CodeBuilder$CatchBuilder		catching,catchingAll,catchingMulti		
++	22	java/lang/classfile/CodeElement	java/lang/classfile/ClassFileElement			
++	22	java/lang/classfile/FieldElement	java/lang/classfile/ClassFileElement			
++	22	java/lang/classfile/Instruction	java/lang/classfile/CodeElement	opcode,sizeInBytes		
++	22	java/lang/classfile/Interfaces	java/lang/classfile/ClassElement	interfaces		
++	22	java/lang/classfile/Label				
++	22	java/lang/classfile/MethodElement	java/lang/classfile/ClassFileElement			
++	22	java/lang/classfile/PseudoInstruction	java/lang/classfile/CodeElement			
+.	22	java/lang/classfile/Signature$TypeArg		boundType,wildcardIndicator		Bounded@23,Unbounded@23,WildcardIndicator
++	23	java/lang/classfile/Signature$TypeArg$Unbounded	java/lang/classfile/Signature$TypeArg			
++	22	java/lang/classfile/Signature$TypeParam		classBound,identifier,interfaceBounds		
++	22	java/lang/classfile/Superclass	java/lang/classfile/ClassElement	superclassEntry		
++	22	java/lang/classfile/TypeAnnotation$LocalVarTargetInfo		endLabel,index,startLabel		
++	22	java/lang/classfile/WritableElement	java/lang/classfile/ClassFileElement	writeTo		
++	22	java/lang/classfile/attribute/DeprecatedAttribute	java/lang/classfile/Attribute,java/lang/classfile/ClassElement,java/lang/classfile/FieldElement,java/lang/classfile/MethodElement			
++	22	java/lang/classfile/attribute/LineNumberInfo		lineNumber,startPc		
++	22	java/lang/classfile/attribute/ModuleHashInfo		hash,moduleName		
++	22	java/lang/classfile/attribute/ModuleProvideInfo		provides,providesWith		
++	22	java/lang/classfile/attribute/SyntheticAttribute	java/lang/classfile/Attribute,java/lang/classfile/ClassElement,java/lang/classfile/FieldElement,java/lang/classfile/MethodElement			
++	22	java/lang/classfile/instruction/ArrayLoadInstruction	java/lang/classfile/Instruction	typeKind		
++	22	java/lang/classfile/instruction/ArrayStoreInstruction	java/lang/classfile/Instruction	typeKind		
++	22	java/lang/classfile/instruction/BranchInstruction	java/lang/classfile/Instruction	target		
++	22	java/lang/classfile/instruction/LabelTarget	java/lang/classfile/PseudoInstruction	label		
++	22	java/lang/classfile/instruction/LineNumber	java/lang/classfile/PseudoInstruction	line		
++	22	java/lang/classfile/instruction/MonitorInstruction	java/lang/classfile/Instruction			
++	22	java/lang/classfile/instruction/NewObjectInstruction	java/lang/classfile/Instruction	className		
++	22	java/lang/classfile/instruction/NewPrimitiveArrayInstruction	java/lang/classfile/Instruction	typeKind		
++	22	java/lang/classfile/instruction/NewReferenceArrayInstruction	java/lang/classfile/Instruction	componentType		
++	22	java/lang/classfile/instruction/NopInstruction	java/lang/classfile/Instruction			
++	22	java/lang/classfile/instruction/OperatorInstruction	java/lang/classfile/Instruction	typeKind		
++	22	java/lang/classfile/instruction/ReturnInstruction	java/lang/classfile/Instruction	typeKind		
++	22	java/lang/classfile/instruction/StackInstruction	java/lang/classfile/Instruction			
++	22	java/lang/classfile/instruction/SwitchCase		caseValue,target		
++	22	java/lang/classfile/instruction/ThrowInstruction	java/lang/classfile/Instruction			
++	22	java/lang/classfile/instruction/TypeCheckInstruction	java/lang/classfile/Instruction	type		
++	12	java/lang/constant/Constable		describeConstable		
++	12	java/lang/constant/ConstantDesc		resolveConstantDesc		
++	21	java/lang/constant/ModuleDesc		equals,name		
++	21	java/lang/constant/PackageDesc		equals,internalName,name		
++	19	java/lang/foreign/Addressable		address		
++	20	java/lang/foreign/Linker$Option				CaptureCallState
++	20	java/lang/foreign/Linker$Option$CaptureCallState	java/lang/foreign/Linker$Option	layout		
++	19	java/lang/foreign/MemoryLayout$PathElement				
++	21	java/lang/foreign/MemorySegment$Scope		equals,hashCode,isAlive		
++	20	java/lang/foreign/SegmentScope		isAccessibleBy,isAlive,whileAlive		
++	19	java/lang/foreign/VaList$Builder		addVarg		
++	8	java/lang/instrument/ClassFileTransformer		transform		
++	12	java/lang/invoke/TypeDescriptor		descriptorString		OfField,OfMethod
++	8	java/lang/management/PlatformManagedObject		getObjectName		
++	9	java/lang/module/ModuleFinder		find,findAll		
++	9	java/lang/ref/Cleaner$Cleanable		clean		
++	8	java/lang/reflect/GenericArrayType	java/lang/reflect/Type	getGenericComponentType		
++	8	java/lang/reflect/InvocationHandler		invoke		
++	8	java/lang/reflect/Type		getTypeName		
++	8	java/lang/reflect/WildcardType	java/lang/reflect/Type	getLowerBounds,getUpperBounds		
++	8	java/net/ContentHandlerFactory		createContentHandler		
++	8	java/net/DatagramSocketImplFactory		createDatagramSocketImpl		
++	8	java/net/FileNameMap		getContentTypeFor		
++	8	java/net/ProtocolFamily		name		
++	8	java/net/SocketImplFactory		createSocketImpl		
++	8	java/net/SocketOption		name,type		
++	8	java/net/URLStreamHandlerFactory		createURLStreamHandler		
++	11	java/net/http/HttpRequest$BodyPublisher	java/util/concurrent/Flow$Publisher	contentLength		
++	11	java/net/http/HttpResponse$BodyHandler		apply		
++	26	java/net/http/HttpResponse$PushPromiseHandler$PushId				Http3PushId
++	11	java/net/http/HttpResponse$ResponseInfo		headers,statusCode,version		
++	18	java/net/spi/InetAddressResolver		lookupByAddress,lookupByName		LookupPolicy
++	18	java/net/spi/InetAddressResolverProvider$Configuration		builtinResolver,lookupLocalHostName		
++	8	java/nio/channels/AsynchronousChannel	java/nio/channels/Channel	close		
++	8	java/nio/channels/Channel	java/io/Closeable	close,isOpen		
++	8	java/nio/channels/CompletionHandler		completed,failed		
++	8	java/nio/channels/GatheringByteChannel	java/nio/channels/WritableByteChannel	write		
++	8	java/nio/channels/InterruptibleChannel	java/nio/channels/Channel	close		
++	8	java/nio/channels/ReadableByteChannel	java/nio/channels/Channel	read		
++	8	java/nio/channels/ScatteringByteChannel	java/nio/channels/ReadableByteChannel	read		
++	8	java/nio/channels/WritableByteChannel	java/nio/channels/Channel	write		
++	8	java/nio/file/CopyOption				
++	8	java/nio/file/DirectoryStream$Filter		accept		
++	8	java/nio/file/OpenOption				
++	8	java/nio/file/PathMatcher		matches		
++	8	java/nio/file/WatchEvent$Kind		name,type		
++	8	java/nio/file/WatchEvent$Modifier		name		
++	8	java/nio/file/WatchService	java/io/Closeable	close,poll,take		
++	8	java/nio/file/Watchable		register		
++	8	java/nio/file/attribute/AttributeView		name		
++	8	java/nio/file/attribute/BasicFileAttributeView	java/nio/file/attribute/FileAttributeView	name,readAttributes,setTimes		
++	8	java/nio/file/attribute/FileAttribute		name,value		
++	8	java/nio/file/attribute/FileAttributeView	java/nio/file/attribute/AttributeView			
++	8	java/nio/file/attribute/FileOwnerAttributeView	java/nio/file/attribute/FileAttributeView	getOwner,name,setOwner		
++	8	java/nio/file/attribute/FileStoreAttributeView	java/nio/file/attribute/AttributeView			
++	8	java/rmi/Remote				
++	8	java/rmi/activation/ActivationInstantiator	java/rmi/Remote	newInstance		
++	8	java/rmi/activation/ActivationMonitor	java/rmi/Remote	activeObject,inactiveGroup,inactiveObject		
++	8	java/rmi/activation/Activator	java/rmi/Remote	activate		
++	8	java/rmi/dgc/DGC	java/rmi/Remote	clean,dirty		
++	8	java/rmi/registry/RegistryHandler		registryImpl,registryStub		
++	8	java/rmi/server/LoaderHandler		getSecurityContext,loadClass	packagePrefix	
++	8	java/rmi/server/RMIClientSocketFactory		createSocket		
++	8	java/rmi/server/RMIFailureHandler		failure		
++	8	java/rmi/server/RMIServerSocketFactory		createServerSocket		
++	8	java/rmi/server/Skeleton		dispatch,getOperations		
++	8	java/rmi/server/Unreferenced		unreferenced		
++	8	java/security/AlgorithmConstraints		permits		
++	27	java/security/BinaryEncodable				
++	25	java/security/DEREncodable				
++	8	java/security/DomainCombiner		combine		
++	8	java/security/Guard		checkGuard		
++	8	java/security/KeyStore$Entry		getAttributes		Attribute
++	8	java/security/KeyStore$Entry$Attribute		getName,getValue		
++	8	java/security/KeyStore$LoadStoreParameter		getProtectionParameter		
++	8	java/security/KeyStore$ProtectionParameter				
++	8	java/security/Policy$Parameters				
++	8	java/security/PrivilegedAction		run		
++	8	java/security/PrivilegedExceptionAction		run		
++	9	java/security/SecureRandomParameters				
++	8	java/security/acl/Owner		addOwner,deleteOwner,isOwner		
++	8	java/security/acl/Permission		equals,toString		
++	8	java/security/cert/CRLSelector	java/lang/Cloneable	clone,match		
++	8	java/security/cert/CertPathBuilderResult	java/lang/Cloneable	clone,getCertPath		
++	8	java/security/cert/CertPathChecker		check,init,isForwardCheckingSupported		
++	8	java/security/cert/CertPathParameters	java/lang/Cloneable	clone		
++	8	java/security/cert/CertPathValidatorException$Reason	java/io/Serializable			
++	8	java/security/cert/CertPathValidatorResult	java/lang/Cloneable	clone		
++	8	java/security/cert/CertSelector	java/lang/Cloneable	clone,match		
++	8	java/security/cert/CertStoreParameters	java/lang/Cloneable	clone		
++	8	java/security/interfaces/DSAKey		getParams		
++	8	java/security/interfaces/DSAKeyPairGenerator		initialize		
++	8	java/security/interfaces/DSAParams	java/security/spec/AlgorithmParameterSpec@22	getG,getP,getQ		
++	8	java/security/interfaces/ECKey		getParams		
++	15	java/security/interfaces/EdECKey		getParams		
++	8	java/security/interfaces/RSAKey		getModulus,getParams		
++	11	java/security/interfaces/XECKey		getParams		
++	8	java/security/spec/AlgorithmParameterSpec				
++	8	java/security/spec/ECField		getFieldSize		
++	8	java/security/spec/KeySpec				
++	8	java/sql/DriverAction		deregister		
++	8	java/sql/Ref		getBaseTypeName,getObject,setObject		
++	8	java/sql/SQLData		getSQLTypeName,readSQL,writeSQL		
++	8	java/sql/SQLType		getName,getVendor,getVendorTypeNumber		
++	8	java/sql/Savepoint		getSavepointId,getSavepointName		
++	9	java/sql/ShardingKey				
++	9	java/sql/ShardingKeyBuilder		build,subkey		
++	8	java/sql/Struct		getAttributes,getSQLTypeName		
++	8	java/sql/Wrapper		isWrapperFor,unwrap		
++	17	java/time/InstantSource		instant,millis,withZone		
++	8	java/time/temporal/TemporalAdjuster		adjustInto		
++	8	java/time/temporal/TemporalQuery		queryFrom		
++	8	java/util/EventListener				
++	8	java/util/Formattable		formatTo		
++	8	java/util/Observer		update		
++	8	java/util/RandomAccess				
++	9	java/util/ServiceLoader$Provider	java/util/function/Supplier	get,type		
++	8	java/util/concurrent/Callable		call		
++	8	java/util/concurrent/CompletableFuture$AsynchronousCompletionTask				
++	8	java/util/concurrent/CompletionService		poll,submit,take		
++	8	java/util/concurrent/Delayed	java/lang/Comparable	getDelay		
++	8	java/util/concurrent/Executor		execute		
++	9	java/util/concurrent/Flow$Publisher		subscribe		
++	9	java/util/concurrent/Flow$Subscription		cancel,request		
++	8	java/util/concurrent/ForkJoinPool$ForkJoinWorkerThreadFactory		newThread		
++	8	java/util/concurrent/ForkJoinPool$ManagedBlocker		block,isReleasable		
++	8	java/util/concurrent/RejectedExecutionHandler		rejectedExecution		
++	25	java/util/concurrent/StructuredTaskScope$Configuration		withName,withThreadFactory,withTimeout		
++	8	java/util/concurrent/ThreadFactory		newThread		
++	8	java/util/concurrent/locks/ReadWriteLock		readLock,writeLock		
++	8	java/util/function/BiConsumer		accept,andThen		
++	8	java/util/function/BiFunction		andThen,apply		
++	8	java/util/function/BinaryOperator	java/util/function/BiFunction			
++	8	java/util/function/BooleanSupplier		getAsBoolean		
++	8	java/util/function/Consumer		accept,andThen		
++	8	java/util/function/DoubleBinaryOperator		applyAsDouble		
++	8	java/util/function/DoubleConsumer		accept,andThen		
++	8	java/util/function/DoubleFunction		apply		
++	8	java/util/function/DoubleSupplier		getAsDouble		
++	8	java/util/function/DoubleToIntFunction		applyAsInt		
++	8	java/util/function/DoubleToLongFunction		applyAsLong		
++	8	java/util/function/DoubleUnaryOperator		andThen,applyAsDouble,compose		
++	8	java/util/function/Function		andThen,apply,compose		
++	8	java/util/function/IntBinaryOperator		applyAsInt		
++	8	java/util/function/IntConsumer		accept,andThen		
++	8	java/util/function/IntFunction		apply		
++	8	java/util/function/IntSupplier		getAsInt		
++	8	java/util/function/IntToDoubleFunction		applyAsDouble		
++	8	java/util/function/IntToLongFunction		applyAsLong		
++	8	java/util/function/IntUnaryOperator		andThen,applyAsInt,compose		
++	8	java/util/function/LongBinaryOperator		applyAsLong		
++	8	java/util/function/LongConsumer		accept,andThen		
++	8	java/util/function/LongFunction		apply		
++	8	java/util/function/LongSupplier		getAsLong		
++	8	java/util/function/LongToDoubleFunction		applyAsDouble		
++	8	java/util/function/LongToIntFunction		applyAsInt		
++	8	java/util/function/LongUnaryOperator		andThen,applyAsLong,compose		
++	8	java/util/function/ObjDoubleConsumer		accept		
++	8	java/util/function/ObjIntConsumer		accept		
++	8	java/util/function/ObjLongConsumer		accept		
++	8	java/util/function/Supplier		get		
++	8	java/util/function/ToDoubleBiFunction		applyAsDouble		
++	8	java/util/function/ToDoubleFunction		applyAsDouble		
++	8	java/util/function/ToIntBiFunction		applyAsInt		
++	8	java/util/function/ToIntFunction		applyAsInt		
++	8	java/util/function/ToLongBiFunction		applyAsLong		
++	8	java/util/function/ToLongFunction		applyAsLong		
++	8	java/util/function/UnaryOperator	java/util/function/Function			
++	8	java/util/logging/Filter		isLoggable		
++	8	java/util/prefs/NodeChangeListener	java/util/EventListener	childAdded,childRemoved		
++	8	java/util/prefs/PreferenceChangeListener	java/util/EventListener	preferenceChange		
++	8	java/util/prefs/PreferencesFactory		systemRoot,userRoot		
++	8	java/util/spi/ResourceBundleControlProvider		getControl		
++	9	java/util/spi/ResourceBundleProvider		getBundle		
++	16	java/util/stream/DoubleStream$DoubleMapMultiConsumer		accept		
++	22	java/util/stream/Gatherer$Downstream		isRejecting,push		
++	22	java/util/stream/Gatherer$Integrator		integrate		Greedy
++	22	java/util/stream/Gatherer$Integrator$Greedy	java/util/stream/Gatherer$Integrator			
++	16	java/util/stream/IntStream$IntMapMultiConsumer		accept		
++	16	java/util/stream/LongStream$LongMapMultiConsumer		accept		
++	8	java/util/zip/Checksum		getValue,reset,update		
+#-	java/lang/classfile/Signature$TypeArg	23	Bounded
+#-	java/lang/classfile/TypeAnnotation$CatchTarget	24	TARGET_CAST
+#-	java/lang/classfile/TypeAnnotation$EmptyTarget	24	TARGET_CAST
+#-	java/lang/classfile/TypeAnnotation$FormalParameterTarget	24	TARGET_CAST
+#-	java/lang/classfile/TypeAnnotation$LocalVarTarget	24	TARGET_CAST
+#-	java/lang/classfile/TypeAnnotation$OffsetTarget	24	TARGET_CAST
+#-	java/lang/classfile/TypeAnnotation$SupertypeTarget	24	TARGET_CAST
+#-	java/lang/classfile/TypeAnnotation$TargetInfo	24	TARGET_CAST
+#-	java/lang/classfile/TypeAnnotation$ThrowsTarget	24	TARGET_CAST
+#-	java/lang/classfile/TypeAnnotation$TypeParameterTarget	24	TARGET_CAST
+#-	java/lang/classfile/attribute/StackMapFrameInfo$ObjectVerificationTypeInfo	24	ITEM_DOUBLE
+#-	java/lang/classfile/attribute/StackMapFrameInfo$UninitializedVerificationTypeInfo	24	ITEM_DOUBLE
+#-	java/lang/classfile/attribute/StackMapFrameInfo$VerificationTypeInfo	24	ITEM_DOUBLE
+#-	java/lang/foreign/Linker	20	Option
+#-	java/lang/foreign/SegmentAllocator	22	allocateFrom
+#-	java/lang/foreign/SymbolLookup	20	find
+#-	java/net/http/HttpResponse$PushPromiseHandler	26	PushId
+#-	java/util/Enumeration	9	asIterator
+#-	java/util/concurrent/StructuredTaskScope$Joiner	26	onTimeout
+#-	java/util/spi/ToolProvider	19	description

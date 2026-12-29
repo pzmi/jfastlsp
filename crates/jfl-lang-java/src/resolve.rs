@@ -81,7 +81,7 @@ pub(crate) mod prove;
 const MAX_DEPTH: usize = 16;
 
 /// Object's methods: every class and interface has members of these names outside the index.
-const OBJECT_METHODS: [&str; 9] = [
+pub(crate) const OBJECT_METHODS: [&str; 9] = [
     "equals",
     "hashCode",
     "toString",
@@ -94,7 +94,7 @@ const OBJECT_METHODS: [&str; 9] = [
 ];
 
 /// `java.lang.Enum`'s methods and the ones every enum is given.
-const ENUM_METHODS: [&str; 7] = [
+pub(crate) const ENUM_METHODS: [&str; 7] = [
     "name",
     "ordinal",
     "compareTo",
@@ -105,7 +105,7 @@ const ENUM_METHODS: [&str; 7] = [
 ];
 
 /// `java.lang.Enum`'s member types.
-const ENUM_TYPES: [&str; 1] = ["EnumDesc"];
+pub(crate) const ENUM_TYPES: [&str; 1] = ["EnumDesc"];
 
 /// Java's primitive types and `void`.
 const PRIMITIVES: [&str; 9] = [

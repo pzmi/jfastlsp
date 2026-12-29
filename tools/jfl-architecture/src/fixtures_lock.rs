@@ -22,8 +22,9 @@ use crate::tree::Tree;
 pub const RULE: &str = "ARCH-fixtures-lock";
 /// The lock file.
 pub const LOCK: &str = "fixtures.lock";
-/// Directories whose every file is a golden fixture (besides each crate's `tests/fixtures/`).
-pub const LOCKED_DIRS: [&str; 1] = ["fixtures"];
+/// Directories whose every file is locked (besides each crate's `tests/fixtures/`): the golden fixtures, and the table of
+/// the JDK's names, which a proof may rest on and whose making no job of `ci.yml` can repeat (PROJ-04).
+pub const LOCKED_DIRS: [&str; 2] = ["fixtures", "crates/jfl-lang-java/jdk"];
 
 /// Every locked fixture of `tree`, sorted.
 pub fn locked_files(tree: &dyn Tree) -> Vec<String> {

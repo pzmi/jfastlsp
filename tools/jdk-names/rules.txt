@@ -1,0 +1,15 @@
+# Which types of the JDK the table of names holds (PROJ-04; tools/jdk-names/JdkNames.java says what each line means). The
+# table is made from this file and never by hand: another width is another line here, and no code.
+#
+# Made with the JDK that scripts/jdk-names-fetch.sh pins, whose lib/ct.sym has all these releases.
+releases 8 27
+packages java
+
+# Three is a statistical line and not a rule of Java: of the interfaces so small, few gain a name later.
+through interface 3
+
+# What every type, an enum, a record and an annotation have without a word of it.
+also java/lang/Object
+also java/lang/Enum
+also java/lang/Record
+also java/lang/annotation/Annotation
