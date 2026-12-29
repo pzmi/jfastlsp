@@ -3394,7 +3394,7 @@ where
         called
     }
 
-    /// How many files of `answer`'s generation that may write `name` cannot be indexed ([`Summary::Gap`]: not
+    /// How many files of `answer`'s generation that may write one of `names` cannot be indexed ([`Summary::Gap`]: not
     /// UTF-8, too large, unreadable), those not looked at before `deadline` included: a use in one is in no
     /// list, now or later (LSP-09).
     ///
@@ -3404,13 +3404,19 @@ where
     pub async fn unindexable_naming<D: crate::queries::Deadline>(
         &self,
         answer: &Answer,
-        name: &str,
+        names: &[String],
         deadline: &D,
     ) -> usize {
         let gaps = answer.generation.index.iter();
         let gaps = gaps.filter(|(_, e)| matches!(e.summary, Some(Summary::Gap)));
-        let gaps = gaps.map(|(path, _)| path.clone()).collect();
-        self.naming(&answer.view, gaps, name, deadline).await
+        let mut without: Vec<RelPath> = gaps.map(|(path, _)| path.clone()).collect();
+        let mut naming = 0_usize;
+        for name in names {
+            let looked = self.naming(&answer.view, without, name, deadline).await;
+            naming = naming.saturating_add(looked.0);
+            without = looked.1;
+        }
+        naming
     }
 
     /// How many files of `answer`'s generation may declare `name` though a symbol search does not list it: those
@@ -3458,26 +3464,32 @@ where
                 | None => {}
             }
         }
-        let naming = self.naming(&answer.view, unseen, name, deadline).await;
+        let (naming, _) = self.naming(&answer.view, unseen, name, deadline).await;
         holding.saturating_add(naming)
     }
 
-    /// How many of `unseen` may write `name`, those not looked at before `deadline` included.
+    /// How many of `unseen` may write `name`, those not looked at before `deadline` included, and the rest, which do not.
     async fn naming<D: crate::queries::Deadline>(
         &self,
         root: &FileUri,
         mut unseen: Vec<RelPath>,
         name: &str,
         deadline: &D,
-    ) -> usize {
+    ) -> (usize, Vec<RelPath>) {
         let limit = MAX_SOURCE_BYTES.saturating_add(4);
-        let mut naming = 0_usize;
+        let (mut naming, mut without) = (0_usize, Vec::new());
         while !unseen.is_empty() && !deadline.passed() {
             let batch = unseen.split_off(unseen.len().saturating_sub(SEARCH_BATCH));
-            let may = self.tree.may_write(root, batch, name, limit).await;
-            naming = naming.saturating_add(may.into_iter().filter(|may| *may).count());
+            let may = self.tree.may_write(root, batch.clone(), name, limit).await;
+            for (path, may) in batch.into_iter().zip(may) {
+                if may {
+                    naming = naming.saturating_add(1);
+                } else {
+                    without.push(path);
+                }
+            }
         }
-        naming.saturating_add(unseen.len())
+        (naming.saturating_add(unseen.len()), without)
     }
 
     /// How many files of `root`'s view the open left to the settle and no step has read yet.

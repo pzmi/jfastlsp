@@ -34,6 +34,7 @@
 //! The order is the same in every encoding, as conversion is monotonic within a file.
 
 use alloc::boxed::Box;
+use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
@@ -431,6 +432,14 @@ pub enum IncompleteReason {
     /// called implicitly (by a subclass's constructor, an enum constant), an annotation's
     /// `value` element.
     ImplicitUses,
+    /// The target is a field whose accessors a build generates (Lombok's), and `members` are their names. Uses of these lead to
+    /// it, and not all of them are in the answer (references, PROJ-06). The names are given so that they can be searched for.
+    AccessorUses {
+        /// The names, in the order that they were worked out.
+        members: Vec<String>,
+        /// What the answer lacks.
+        missing: AccessorUses,
+    },
     /// Annotation processors may generate code that uses the target itself (its file uses a known
     /// one, or a file that does names its type), and generated code is not indexed; `files` files of
     /// the view use one. Where only other targets are in reach it is [`NotCovered::GeneratedCode`]
@@ -487,6 +496,19 @@ pub enum IncompleteReason {
     NotSearchedYet {
         /// How many files.
         files: u32,
+    },
+}
+
+/// Which uses of a field's generated accessors an answer lacks ([`IncompleteReason::AccessorUses`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum AccessorUses {
+    /// All: they were not looked for (hover's counts, and a list of `exact` hits alone).
+    All,
+    /// Those that could not be worked out, and those in so many files that were not looked at: the time or the allowance for
+    /// proofs ended first.
+    Unclear {
+        /// How many files.
+        unread: u32,
     },
 }
 
@@ -566,6 +588,7 @@ impl IncompleteReason {
             | Self::TargetNotIndexed
             | Self::ResultsCapped { .. }
             | Self::ImplicitUses
+            | Self::AccessorUses { .. }
             | Self::GeneratedSourcesUnknown { .. }
             | Self::TargetDeclaredTwice
             | Self::PossibleLeftOut { .. }
@@ -653,6 +676,22 @@ impl fmt::Display for IncompleteReason {
             Self::TargetNotIndexed => f.write_str("target declared outside the indexed sources"),
             Self::ResultsCapped { limit } => write!(f, "{RESULTS_CAPPED} {limit}"),
             Self::ImplicitUses => f.write_str("the target may be used without its name"),
+            Self::AccessorUses { members, missing } => {
+                f.write_str("uses of ")?;
+                for (i, member) in members.iter().enumerate() {
+                    write!(f, "{}{member}", if i == 0 { "" } else { " and " })?;
+                }
+                match missing {
+                    AccessorUses::All => f.write_str(" are left out"),
+                    AccessorUses::Unclear { unread } => {
+                        f.write_str(" that could not be worked out are not listed")?;
+                        if *unread > 0 {
+                            write!(f, ", nor those in {} not checked", Counted(*unread, "file"))?;
+                        }
+                        Ok(())
+                    }
+                }
+            }
             Self::GeneratedSourcesUnknown { files } => write!(
                 f,
                 "annotation processors may generate sources ({} {} one)",
@@ -2048,12 +2087,19 @@ mod tests {
     #[test]
     fn should_word_each_query_reason_when_a_query_cannot_prove_its_answer() {
         // given
+        let accessors = |missing| IncompleteReason::AccessorUses {
+            members: ["getTotal", "setTotal"].map(String::from).to_vec(),
+            missing,
+        };
         let reasons = [
             IncompleteReason::TargetUnresolved,
             IncompleteReason::TargetByLayout,
             IncompleteReason::TargetNotIndexed,
             IncompleteReason::ResultsCapped { limit: 100 },
             IncompleteReason::ImplicitUses,
+            accessors(AccessorUses::All),
+            accessors(AccessorUses::Unclear { unread: 0 }),
+            accessors(AccessorUses::Unclear { unread: 2 }),
             IncompleteReason::GeneratedSourcesUnknown { files: 2 },
             IncompleteReason::TargetDeclaredTwice,
             IncompleteReason::PossibleLeftOut { count: 3 },
@@ -2071,6 +2117,9 @@ mod tests {
                 "target declared outside the indexed sources",
                 "results capped at 100",
                 "the target may be used without its name",
+                "uses of getTotal and setTotal are left out",
+                "uses of getTotal and setTotal that could not be worked out are not listed",
+                "uses of getTotal and setTotal that could not be worked out are not listed, nor those in 2 files not checked",
                 "annotation processors may generate sources (2 files use one)",
                 "the target's type is declared more than once in the view",
                 "3 possible references left out (exact only)",

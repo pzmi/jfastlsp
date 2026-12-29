@@ -10,7 +10,7 @@ use jfl_domain::Reason;
 use super::lent::view;
 
 /// A file, its text from the called name on, the name, and where that leads: a file and its text from the field's name on.
-type Asked = (
+pub(super) type Asked = (
     &'static str,
     &'static str,
     &'static str,
@@ -18,9 +18,9 @@ type Asked = (
 );
 
 /// What a case shows, its files (a line `=== <path>` before each), and what is asked.
-type Case = (&'static str, &'static str, &'static [Asked]);
+pub(super) type Case = (&'static str, &'static str, &'static [Asked]);
 
-const CASES: [Case; 49] = [
+pub(super) const CASES: [Case; 49] = [
     (
         "a getter and a setter on the class",
         "=== p/A.java

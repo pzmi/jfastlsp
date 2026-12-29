@@ -36,14 +36,15 @@
 use std::collections::BTreeSet;
 
 use jfl_application::accessors::{
-    Naming, fields_of_accessor, is_accessor_of, may_be_accessor, share_a_name, stops_accessor,
+    Naming, accessor_of, fields_of_accessor, is_accessor_of, may_be_accessor, share_a_name,
+    stops_accessor,
 };
-use jfl_application::queries::snapshot::Hit;
-use jfl_application::resolver::{Accessed, AddedMembers};
+use jfl_application::queries::snapshot::{Hit, Subtype};
+use jfl_application::resolver::{Accessed, Accessor, AccessorNames, AddedMembers, Reach};
 use jfl_application::scope_facts::java::{JavaSiteSyntax, SiteForm};
 use jfl_domain::{DeclId, DeclKind, Import, Modifiers, ReferenceSite, last_segment};
 
-use super::prove::{Above, Construct, Placed};
+use super::prove::{Above, Construct, Placed, Wanted};
 use super::{MAX_DEPTH, Member, Resolver, TypeBinding, Unproved};
 use crate::scan;
 
@@ -63,6 +64,7 @@ struct Found {
     /// The method and the annotation that asks for it.
     how: String,
     passed: Passed,
+    level: Level,
 }
 
 /// What was passed over that may give the call another meaning, the worst last.
@@ -142,32 +144,123 @@ impl Resolver<'_, '_> {
         })
     }
 
-    /// Whether a call `name` on a value of the type `owner` leads to a field. Asked before the file is parsed.
+    /// How the calls are written that lead to `field`: what [`Resolver::accessed`] may find it from, on a value of its class or of one
+    /// below. What stops an accessor in the class stops it below too, and nothing starts one there.
+    pub(crate) fn accessors(&self, field: Hit) -> AccessorNames {
+        let mut none = AccessorNames::default();
+        let Some(d) = self.decl(field).filter(|d| d.kind == DeclKind::Field) else {
+            return none;
+        };
+        let added = self.added_members(field.file);
+        none.possible = !matches!(added, AddedMembers::None)
+            && self.asks_for_accessors(field.file, [Some(field.decl), d.parent]);
+        let worked_out = matches!(added, AddedMembers::To(_));
+        let (Some(f), Some(parent)) = (self.file(field.file).filter(|_| worked_out), d.parent)
+        else {
+            return none;
+        };
+        let (named, class) = (
+            f.summary.str(d.name),
+            Hit {
+                file: field.file,
+                decl: parent,
+            },
+        );
+        let mut members: Vec<Accessor> = Vec::new();
+        for naming in [Naming::Custom, Naming::OfBoolean, Naming::Fluent] {
+            for (sets, arity) in [(false, 0), (true, 1)] {
+                let name = accessor_of(named, naming, sets);
+                if members.iter().any(|m| m.name == name && m.arity == arity) {
+                    continue;
+                }
+                let found = self.accessor_in(class, class, &name, arity, None);
+                if let Some(found) = found.filter(|found| found.field == field) {
+                    let reach = match found.level {
+                        Level::Public | Level::Protected => Reach::View,
+                        Level::Package => Reach::Package,
+                        Level::Private => Reach::File,
+                    };
+                    members.push(Accessor { name, arity, reach });
+                }
+            }
+        }
+        let owners = (!members.is_empty()).then(|| self.named_below(class));
+        AccessorNames {
+            possible: none.possible,
+            members,
+            owners: owners.flatten(),
+        }
+    }
+
+    /// Whether one of `written`, a field and its class, has an annotation that is called as one of Lombok's that write accessors. By
+    /// the text of its file alone: what else is read, or not yet, changes nothing.
+    fn asks_for_accessors(&self, file: u32, written: [Option<DeclId>; 2]) -> bool {
+        let Some(f) = self.file(file) else {
+            return true;
+        };
+        written.into_iter().flatten().any(|id| {
+            let declared = f.summary.declaration(id);
+            let header = declared.map_or("", |d| f.summary.str(d.signature));
+            scan::annotations(header).is_none_or(|all| {
+                all.into_iter()
+                    .any(|(name, _)| ["Getter", "Setter", "Data"].contains(&last_segment(name)))
+            })
+        })
+    }
+
+    /// The simple name of `class` and of each type whose supertypes write one of these; `None` where the budget ends first.
+    fn named_below(&self, class: Hit) -> Option<BTreeSet<String>> {
+        let name = |hit: Hit| Some(self.file(hit.file)?.summary.str(self.decl(hit)?.name));
+        let (mut names, mut next) = (BTreeSet::new(), vec![name(class)?]);
+        while let Some(at) = next.pop() {
+            if !names.insert(at.to_owned()) {
+                continue;
+            }
+            for below in self.subtypes_named(at) {
+                if !self.step() {
+                    return None;
+                }
+                // A local one is named in its own file alone, which names what it extends.
+                if let Subtype::Declared(hit) = below {
+                    next.extend(name(hit));
+                }
+            }
+        }
+        Some(names)
+    }
+
+    /// Whether a call `name` on a value of the type `owner` leads to a field that is `wanted`. Asked before the file is parsed.
     pub(crate) fn may_lead_to_a_field(
         &self,
         owner: Hit,
         name: &str,
         member: Member,
         arity: Option<u8>,
+        wanted: Wanted,
     ) -> bool {
-        member == Member::Method
+        wanted.leads()
+            && member == Member::Method
             && self.may_be_of_a_field(name)
-            && arity.is_some_and(|arity| matches!(self.led(owner, name, arity, None), Led::To(_)))
+            && arity.is_some_and(|arity| {
+                matches!(self.led(owner, name, arity, None), Led::To(found) if wanted.is_led_to(found.field))
+            })
     }
 
-    /// Whether a call `name` in one of the types of `file` leads to a field. Asked before the file is parsed.
+    /// Whether a call `name` in one of the types of `file` leads to a field that is `wanted`. Asked before the file is parsed.
     pub(crate) fn may_lead_around(
         &self,
         file: u32,
         name: &str,
         member: Member,
         arity: Option<u8>,
+        wanted: Wanted,
     ) -> bool {
-        self.may_be_of_a_field(name)
+        wanted.leads()
+            && self.may_be_of_a_field(name)
             && self.file(file).is_some_and(|f| {
                 f.summary.declarations().any(|(decl, d)| {
                     d.kind.is_type()
-                        && self.may_lead_to_a_field(Hit { file, decl }, name, member, arity)
+                        && self.may_lead_to_a_field(Hit { file, decl }, name, member, arity, wanted)
                 })
             })
     }
@@ -313,6 +406,7 @@ impl Resolver<'_, '_> {
             } else {
                 Passed::Nothing
             },
+            level: written.level,
         })
     }
 

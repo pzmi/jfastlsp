@@ -6854,7 +6854,8 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   one block, so its uses are all in the file and could be `exact` and complete. A local class's members and
   an anonymous class's overrides can be reached through a supertype elsewhere, so they need the superset
   or stay incomplete.
-- Decide how references says it over LSP when it has nothing to list (LSP-09 has the same question).
+- Decide how references says it over LSP when it has nothing to list (LSP-09 has the same question). The same for a list that is short: the calls of a
+  field's accessors that the deadline or the allowance for proofs left out are said in the envelope alone (PROJ-06's S3).
 - **Reuse considered:** `SyntaxIndexer::site_syntax`, which already parses the request's file for a site.
 - **Accept:**
   - [ ] hover on each kind above says it is local and not indexed, or describes it; on a keyword, a comment and a string it is still `null` (transcript)
@@ -8000,7 +8001,9 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Step 2 in three slices,** each landing alone; none changes what is stored. The builders and `@Value` are PROJ-10, right after them.
   - **S1:** step 1's question answered by name for `@Getter`, `@Setter`, `@Data`, `@Accessors`, `@ToString`, `@EqualsAndHashCode`. Done, below.
   - **S2:** a definition and a hover at a call of an accessor lead to its field. Done, below.
-  - **S3** (after S2): a field's references list its accessor calls; `getX()` among the implementations of an interface's method. 1,197 fields of the lombok corpus have no written use and are read or set through an accessor alone.
+  - **S3** (after S2): a field's references list its accessor calls, below; then a commit of its own, S3b, for implementations. 1,197 fields of the lombok corpus have no written use and are read or set through an accessor alone.
+  - **S3b:** the implementations of an interface's method `getArea()` list the field `area` of a class below the interface whose accessor Lombok writes, `possible` with `generated_member`, by the rule of S2 asked from that class up. The class's own written method stays what it is, and a class
+    whose accessor cannot be worked out is said to be missing, as now. A default method that the accessor overrides counts as the interface's. **Accept:** the cases held against javac with Lombok; an abstract class between; no field where a written method implements it.
 - **Two questions, never mixed.** *May a member of this name be there?* takes the widest reading and lets a proof of a written member go on (S1). *Which field is this accessor's?* takes the exact names and only ever gives a `possible` (S2, S3).
 - **Decided** (the orchestrator, 2026-12-26):
   - **`getX()` is never `exact` for its field:** the call does not bind to it, and where Lombok does not run nothing is there. It is `possible` with the reason `generated_member`, which the protocol has, so likely over LSP (ADR 0045), where the receiver's type is proved, no written
@@ -8078,6 +8081,22 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
   - 48 cases (114 calls) and 24 random programs (`tests/fixtures/javac/accessors.txt`) are held against javac with Lombok. More than 90,000 definitions of the programs of its review were asked: no wrong field without the label, and no place where the one right method was named before loses it.
   - Instructions against S1's successor 23139d9 (`just bench jfl-instructions`): small definition +0.03 %, hover +0.03 %; lombok definition +0.12 %, hover +0.14 %. A name that no field of a file with Lombok fits is given up before anything is walked; without that, small paid 2.6 and 2.8 %.
   - The first answer of a fresh daemon at a call that leads now, on lombok: definition p50 1.48 to 2.16 ms, hover 1.52 to 2.04 ms (medians of five rounds in turn, at a load of 2).
+- **S3's result** (2026-12-29, `just precision lombok`, the references of 2,159 fields): 67.97 % of the 11,014 calls of a field's accessor are in its list, and none in another field's. 0 wrong proofs and no false `complete` on small, medium and lombok.
+  - The list of a usual such field takes 9.2 ms at p50 and 23.5 ms at p95, from 1.5 and 4.5 ms: the calls have to be parsed for. The slowest takes 237 to 326 ms in a fresh daemon, from 87 to 150 ms: around the 300 ms that plan §1.7 allows a widely used method at p95. Asked again it takes 147 to 270 ms.
+  - **To lower that cold start:** about 90 ms of it is what the first list of a fresh daemon costs for any field, without this rule too; what it goes on is not looked at yet, and it could be done before the first question. The rest, about 185 ms, is every list of this field: the texts and parses of the files
+    with a call of `getId` or `setId`, until the allowance for proofs ends. Facts kept for the next list, or a smaller allowance for these calls, would lower it; the second lists fewer.
+  - No gating metric rises, and `references, rare names` of `just bench-queries small`, slower in three rounds, is 11.3 % faster over 12 pairs. Definition, hover, references and symbols take 19 to 50 % fewer instructions, by a faster line index and not by this rule (`doc/bench/README.md`).
+- **S3's rule** (`crates/jfl-application/src/queries/accessor_calls.rs`): the references of a field list each call that S2 leads to it from, and no other. They are `possible` with `generated_member`, so nothing is proved and the answer is never `complete`.
+  - **What is not listed is said:** the reason `uses of getTotal and setTotal that could not be worked out are not listed` names the accessors, to be searched for. Hover's counts have none of these calls and say so with the same names.
+  - **What is looked at:** files that write an accessor's name and name the field's class or one below it, by the tables; then only calls that the tables let lead there are parsed for. A call on a value that another file gives its type, in a file that names no such class, is missed (a test holds it).
+  - **The parses share the allowance for proofs** (4 MiB): the field's own uses first, then the calls, nearest files first. Files that it does not reach are counted in the reason.
+  - **While the worktree is still being read,** the list of a field that may have an accessor (by the annotations of it and its class) waits until every file is read, as implementations do: the type above that hides a setter, the class below and the one that gives a value its type
+    write neither the field's name nor an accessor's. A private field without one waits for nothing, and neither does a list of `exact` hits alone, which has no such call.
+  - **Over LSP** the calls come before the field's other possible uses, among those equally near. On lombok javac binds every one of the 7,486 that it judges to the field, and 228 of the 1,696 others (13.4 %). No field has a right use of the others pushed out of the first 50, in either order.
+  - **Files of other languages** that may call an accessor are counted (`N files in other languages not indexed`); their calls are not listed.
+  - **Left for later:** asked at a use whose type is not read yet, the field is not known, so the list waits only for the files that write its name and lacks the calls (S3's review, R5). A list over LSP cannot say that time or allowance left calls out (R3: LSP-12).
+    A list of `exact` hits alone may say that a file which cannot be indexed names the field, though it writes only an accessor's name. Where the deadline ends the reading of the files, they are read by path and not nearest first, so a near call can be the one that is counted and not listed.
+  - **Left out:** a method reference (`Order::getTotal`), which S2 does not lead from either. It is among what the reason says is not listed.
 - **Impact:** more `exact`; `lombok.config` a new input of the view.
 
 #### PROJ-10: Lombok's `@Value`, `@FieldDefaults`, `@With` and builders worked out

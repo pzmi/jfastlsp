@@ -1614,6 +1614,7 @@ pub(crate) fn implicit(kind: DeclKind, name: &str, member: Member) -> bool {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use super::prove::Wanted;
     use super::*;
     use crate::processors::facts;
     use jfl_application::lombok_config::{LombokConfig, Settings};
@@ -1850,7 +1851,7 @@ pub(crate) mod tests {
         text += &" ".repeat(1 << 20);
         let lookup = Lookup::new(&snapshot, None);
         // when
-        let provable = crate::provable(&Resolver(&lookup), 0, &sites, &text, None);
+        let provable = crate::provable(&Resolver(&lookup), 0, &sites, &text, Wanted::Any);
         // then: the budget was spent, on more than a lookup a site, and what it left out is said to be provable
         assert_eq!(lookup.left(), 0);
         assert_eq!(provable.first(), Some(&false));
@@ -1883,7 +1884,7 @@ pub(crate) mod tests {
         let asked = |sites: usize, deadline| {
             let lookup = Lookup::new(&snapshot, deadline);
             let sites = vec![site; sites];
-            let provable = crate::provable(&Resolver(&lookup), 0, &sites, "C0()", None);
+            let provable = crate::provable(&Resolver(&lookup), 0, &sites, "C0()", Wanted::Any);
             (
                 provable,
                 STEP_BUDGET.saturating_sub(lookup.left()),
@@ -2028,8 +2029,9 @@ pub(crate) mod tests {
         };
         // when: `T.f` is asked before the class and in its body
         let text = format!("{}T.f       U{{ T.f  }}", " ".repeat(90));
-        let asked =
-            |file: u32| crate::provable(&resolver, file, &[site(92), site(105)], &text, None);
+        let asked = |file: u32| {
+            crate::provable(&resolver, file, &[site(92), site(105)], &text, Wanted::Any)
+        };
         // then: the body of the second needs none
         assert_eq!(asked(1), [true, true]);
         assert_eq!(asked(2), [true, false]);
@@ -2084,7 +2086,7 @@ pub(crate) mod tests {
             // a type's name that no dot follows is asked of every type around too, whatever is imported
             let types = [0, 1].map(|within| resolver.may_be_type(0, "T", Some(DeclId(within))));
             assert_eq!(types, [true, false]);
-            crate::provable(&resolver, 0, &[5, 15, 23].map(site), text, None)
+            crate::provable(&resolver, 0, &[5, 15, 23].map(site), text, Wanted::Any)
         };
         // then: the inner type alone may have a field `T` that no table holds
         assert_eq!(asked(None), [true, false, true]);

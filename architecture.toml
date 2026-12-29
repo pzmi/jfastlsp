@@ -154,6 +154,9 @@ jfl-application = { thiserror = ["default"], unicode-normalization = ["std"] }
 # the feature jfl-process and jfl-adapter-ipc already use. memchr (LSP-09): a name's bytes found in a file
 # not indexed yet; Unlicense OR MIT, no build script, in the graph already (ignore).
 jfl-adapter-fs = { ignore = ["default"], memchr = ["std"], notify = ["default"], rustix = ["event", "fs", "std"] }
+# jfl-lang-java (PROJ-06): memchr finds a value's name in a file's text before the file is parsed, once per value and file
+# (references of a field with common accessors read hundreds); in the graph already (jfl-adapter-fs), no build script.
+jfl-lang-java = { memchr = ["std"] }
 # jfl-adapter-git (IDX-05, ADR 0024): no Git crate; libc only for the O_NONBLOCK flag when the hot path
 # reads HEAD and loose refs, so a FIFO planted in a Git directory never blocks a request (as
 # jfl-adapter-fs does); no default features, in the graph already, its build script reviewed in

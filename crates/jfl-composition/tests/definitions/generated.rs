@@ -549,7 +549,8 @@ public class Texts {
                 &[("u/User.java", FIELD)],
                 "u/User.java",
                 "plate",
-                Says::Withheld(1),
+                // its accessor's uses are not all known either
+                Says::WithheldAnyway(1),
             ),
         ],
         refs,

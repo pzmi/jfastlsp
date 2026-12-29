@@ -33,6 +33,10 @@
 //! `possible` too, and says so ("not checked: nearer files used up the allowance for proofs"). Pinned by
 //! `jfl-composition`'s `tests/definitions/references.rs::should_keep_a_site_possible_saying_why_when_the_deadline_cuts_its_proof`.
 //!
+//! **A field's generated accessors** (Lombok's): their calls are in no name of the field's, so they are looked for by theirs, and each that
+//! a definition leads to the field from is `possible` (`accessor_calls.rs`). LSP sends them
+//! before the field's own uses that are not proved (`jfl-adapter-lsp`'s `translate::references`).
+//!
 //! **`complete`** (plan §2.1) starts from the pin (every file of the worktree indexed and fresh,
 //! no pending change, a watched view) and is withdrawn, each with its reason, when:
 //! - the target is not one declaration (`TargetUnresolved`: the cursor's binding is not proved;
@@ -43,6 +47,7 @@
 //!   callers outside the view) or that a type below lends to another supertype (IDX-53), a record component or its accessor (record patterns), a
 //!   constructor a zero-argument call reaches (a subclass's implicit `super()`) or of an enum
 //!   (its constants), an annotation's `value` element;
+//! - the target is a field with generated accessors, whose uses are not all found (`AccessorUses`), with their names;
 //! - files of other JVM languages can see the target and may use it where no name of theirs says so
 //!   (`OtherLanguageSources`, IDX-34), among them every file that names a type a method is inherited by, since
 //!   a class of its own may lend the method to another supertype ([`NameResolver::heirs`], IDX-55): the syntax index reads only `.java` (plan §1.4), so such a use is
@@ -78,12 +83,13 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use jfl_domain::{
-    ALLOWANCE_CUT_PROOF, ByteRange, Completeness, DEADLINE_CUT_PROOF, Declaration, Envelope,
-    EnvelopeParts, Evidence, IncompleteReason, Language, Location, ModuleName, NotCovered,
-    Position, PositionEncoding, PossibleHit, Progress, Proximity, Reason, RefShape, ReferenceSite,
-    Target, TargetStatus, Why,
+    ALLOWANCE_CUT_PROOF, AccessorUses, ByteRange, Completeness, DEADLINE_CUT_PROOF, Declaration,
+    Envelope, EnvelopeParts, Evidence, IncompleteReason, Language, Location, ModuleName,
+    NotCovered, Position, PositionEncoding, PossibleHit, Progress, Proximity, Reason, RefShape,
+    ReferenceSite, Target, TargetStatus, Why,
 };
 
+use super::accessor_calls::Calls;
 use super::generators;
 use super::others::Look;
 use super::snapshot::{Cursor, Hit, Lookup, Outcome, Snapshot};
@@ -232,13 +238,36 @@ pub async fn references_listed<S: Sources, D: Deadline>(
 /// What the references of a position can be looked for by ([`references_name`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ListName {
-    /// The simple name every reference is written with: a file that does not write it holds none
+    /// The simple name that every reference is written with: a file that does not write it holds none
     /// ([`crate::ViewService::unread_naming`]).
     Name(String),
-    /// No file but the declaration's can hold one (a `private` target).
+    /// A field's that may have generated accessors: any file may hold one. A call of an accessor is a reference only where its
+    /// definition leads to the field, and what that takes (the types above the class, those below, the one that gives a value its
+    /// type) is written in files that name neither the field nor an accessor.
+    Accessed {
+        /// The field's own name, where another file can use the field itself.
+        field: Option<String>,
+        /// The names of the accessors that another file can call, once every file is read.
+        accessors: Vec<String>,
+    },
+    /// No file but the declaration's can hold one (a `private` target that has no accessor for others).
     FileOnly,
     /// Not known, and why: any file may hold one.
     Unknown(Unbound),
+}
+
+impl ListName {
+    /// What a list of `exact` hits alone is looked for by: a call of an accessor is never one, so nothing waits for those.
+    ///
+    /// Pinned by: `jfl-composition`'s
+    /// `daemon::views::tests::should_wait_for_every_file_when_the_references_of_a_field_with_accessors_are_asked`.
+    #[must_use]
+    pub fn of_exact(self) -> Self {
+        match self {
+            Self::Accessed { field, .. } => field.map_or(Self::FileOnly, Self::Name),
+            name => name,
+        }
+    }
 }
 
 /// What the references of what is at `position` are looked for by.
@@ -262,12 +291,17 @@ pub async fn references_name<S: Sources, D: Deadline>(
     let rules = target
         .and_then(|hit| snapshot.file(hit.file))
         .and_then(|f| bound.resolvers.resolver(f.summary.language()));
-    let reach = target
-        .zip(rules)
-        .map(|(hit, rules)| rules.reach(&Lookup::new(snapshot, None), hit));
-    Ok(match reach {
-        Some(Reach::File) => ListName::FileOnly,
-        _ => ListName::Name(name),
+    let lookup = Lookup::new(snapshot, None);
+    let known = target.zip(rules);
+    let only_here = known.is_some_and(|(hit, rules)| rules.reach(&lookup, hit) == Reach::File);
+    let accessors = known.map(|(hit, rules)| rules.accessors(&lookup, hit));
+    Ok(match accessors.filter(|accessors| accessors.possible) {
+        Some(accessors) => ListName::Accessed {
+            field: (!only_here).then_some(name),
+            accessors: super::accessor_calls::names_elsewhere(&accessors.members),
+        },
+        None if only_here => ListName::FileOnly,
+        None => ListName::Name(name),
     })
 }
 
@@ -457,6 +491,19 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
         ),
         _ => None,
     };
+    // The calls of the accessors that generated code gives a field, by their names; hover counts none, and none is `exact`.
+    let mut calls = match (target, declaration, rules) {
+        (Some(hit), Some(_), Some(rules)) => {
+            Calls::of(rules, &Lookup::new(snapshot, Some(deadline)), hit)
+        }
+        _ => None,
+    };
+    let accessors = calls.as_ref().map(Calls::names);
+    let called_elsewhere = calls.as_ref().map_or_else(Vec::new, Calls::names_elsewhere);
+    let left_out = counts_only || query.exact_only;
+    if left_out {
+        calls = None;
+    }
     'files: for (at, f) in snapshot.files().iter().enumerate() {
         if at % SCAN_DEADLINE_EVERY == SCAN_DEADLINE_EVERY - 1 && deadline.passed() {
             hits_missing = true;
@@ -465,6 +512,9 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
         let Ok(file) = u32::try_from(at) else {
             break;
         };
+        if let Some(looked_for) = &mut calls {
+            looked_for.scan(file, f);
+        }
         if only_file.is_some_and(|only| only != file)
             || only_package.is_some_and(|only| f.summary.package().unwrap_or("") != only)
         {
@@ -550,6 +600,7 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
         sources,
         deadline,
         bound,
+        root,
         target,
     };
     // Every text first, then the places in other languages' files, and the proofs with the time that is
@@ -604,7 +655,13 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
         .map(|(file, sites)| job.work(file, texts.get(&file), sites))
         .collect();
     work.sort_by_key(|work| (ranks.get(&work.file).copied(), work.file));
-    within(&mut work, config.proofs_allowance);
+    let sizes = work
+        .iter()
+        .map(|work| Some(work.provable.as_ref()?.0.text.len()));
+    let (reached, spent) = within(sizes, config.proofs_allowance);
+    for (work, reached) in work.iter_mut().zip(reached) {
+        work.reached = reached;
+    }
     let proved = view_service::bounded(READS_IN_FLIGHT, work, |work| job.prove(work)).await;
     let mut proofs: BTreeMap<u32, Vec<Option<Proof>>> = BTreeMap::new();
     let mut cut_proofs: BTreeMap<u32, Vec<Option<&'static str>>> = BTreeMap::new();
@@ -612,11 +669,48 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
         proofs.insert(r.file, r.proofs);
         cut_proofs.insert(r.file, r.cut_proofs);
     }
+    // The calls of a field's accessors, with what the proofs left of the time and the allowance.
+    let led = match calls {
+        Some(calls) => {
+            let allowance = config.proofs_allowance.saturating_sub(spent);
+            let near = &near;
+            let bounds = (allowance, room);
+            job.led(calls, &mut texts, |file| near.of(file), bounds)
+                .await
+        }
+        None => super::accessor_calls::Found::default(),
+    };
+    stale = stale.saturating_add(led.stale);
+    capped |= led.capped;
+    let mut files_calling = 0;
+    if let Some(members) = accessors {
+        if !left_out {
+            files_calling = snapshot.others().calling(subject, &called_elsewhere);
+        }
+        let missing = if left_out {
+            AccessorUses::All
+        } else {
+            AccessorUses::Unclear { unread: led.unread }
+        };
+        completeness = completeness.and(IncompleteReason::AccessorUses { members, missing });
+    }
+    if led.late {
+        // The field's own uses are all there, so the list is still sent.
+        completeness = completeness.deadline();
+    }
     let twice = target.is_some_and(|hit| snapshot.declared_twice(hit));
     // The candidates, located: exact when proved bound to the target, else possible.
     let mut exact: Vec<Location> = Vec::new();
     let mut by_layout: Vec<Location> = Vec::new();
     let mut possible: Vec<PossibleHit> = Vec::new();
+    for call in led.calls {
+        let at = locate(snapshot, root, &texts, call.file, call.site.range, encoding);
+        possible.extend(at.map(|location| PossibleHit {
+            location,
+            why: Why::with_detail(Reason::GeneratedMember, &call.how),
+            proximity: near.of(call.file).filter(|_| query.proximity),
+        }));
+    }
     let mut seen: BTreeMap<u32, usize> = BTreeMap::new();
     let mut unlocated = false;
     let mut imported: Option<(u32, ByteRange)> = None;
@@ -764,7 +858,8 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
             let files = others.hiding(subject, &mention, &lenders, || deadline.passed());
             // Cut short, the files have shown nothing: the list is whole.
             unnamed_unknown |= files.is_none();
-            super::with_others(completeness, files.unwrap_or_default())
+            let files = files.unwrap_or_default().max(files_calling);
+            super::with_others(completeness, files)
         }
         // What the name is bound to or who inherits it is not known, so neither is what a file would
         // have to write.
@@ -937,11 +1032,12 @@ struct Work {
 }
 
 /// What every candidate file's job shares.
-struct Job<'a, S, D> {
-    snapshot: &'a Snapshot,
-    sources: &'a S,
-    deadline: &'a D,
-    bound: &'a Bound,
+pub(super) struct Job<'a, S, D> {
+    pub(super) snapshot: &'a Snapshot,
+    pub(super) sources: &'a S,
+    pub(super) deadline: &'a D,
+    pub(super) bound: &'a Bound,
+    pub(super) root: &'a jfl_domain::FileUri,
     target: Option<Hit>,
 }
 
@@ -1029,22 +1125,23 @@ impl<S: Sources, D: Deadline> Job<'_, S, D> {
     }
 }
 
-/// Marks the `work`, nearest first, that `allowance` reaches: a file is begun while some of it is left, so
-/// the first always is. By what is parsed and not by the clock: the same answer whenever it is asked.
+/// Which files, nearest first, `allowance` reaches, by the size of each that is parsed, and what they take of it: a file is begun
+/// while some of it is left, so the first always is. By what is parsed and not by the clock: the same answer whenever it is asked.
 ///
 /// Pinned by: `jfl-composition`'s
 /// `tests/definitions/references.rs::should_prove_the_nearest_files_when_the_allowance_reaches_no_more`.
-fn within(work: &mut [Work], allowance: usize) {
+pub(super) fn within(
+    sizes: impl Iterator<Item = Option<usize>>,
+    allowance: usize,
+) -> (Vec<bool>, usize) {
     let mut spent = 0_usize;
-    for work in work {
-        let Some((text, _)) = &work.provable else {
-            continue;
-        };
-        work.reached = spent < allowance;
-        spent = spent
-            .saturating_add(text.text.len())
-            .saturating_add(super::PROOFS_FILE);
-    }
+    let reached = sizes.map(|size| {
+        let reached = spent < allowance || size.is_none();
+        let taken = size.map_or(0, |size| size.saturating_add(super::PROOFS_FILE));
+        spent = spent.saturating_add(taken);
+        reached
+    });
+    (reached.collect(), spent)
 }
 
 /// The location of `range` of `file`, when its text was read.

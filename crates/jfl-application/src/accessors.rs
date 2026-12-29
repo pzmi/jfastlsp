@@ -52,8 +52,14 @@ pub enum Naming {
 /// Pinned by: `accessors::tests::should_know_the_one_name_of_an_accessor_when_its_naming_is_known`.
 #[must_use]
 pub fn is_accessor_of(name: &str, field: &str, naming: Naming, sets: bool) -> bool {
+    !field.is_empty() && name == accessor_of(field, naming, sets)
+}
+
+/// The one name of the method that reads `field`, or `sets` it.
+#[must_use]
+pub fn accessor_of(field: &str, naming: Naming, sets: bool) -> String {
     let (verb, field) = match naming {
-        Naming::Fluent => return name == field,
+        Naming::Fluent => return field.to_owned(),
         Naming::Custom => (if sets { "set" } else { "get" }, field),
         Naming::OfBoolean => {
             let bare = field.strip_prefix("is");
@@ -62,17 +68,16 @@ pub fn is_accessor_of(name: &str, field: &str, naming: Naming, sets: bool) -> bo
         }
     };
     let mut rest = field.chars();
-    let Some(first) = rest.next() else {
-        return false;
-    };
     // Java's `toUpperCase` of one character leaves the ones that become two as they are.
-    let mut upper = first.to_uppercase();
-    let first = match (upper.next(), upper.next()) {
-        (Some(upper), None) => upper,
-        _ => first,
-    };
-    let named = name.strip_prefix(verb).and_then(|n| n.strip_prefix(first));
-    named == Some(rest.as_str())
+    let first = rest.next().map(|first| {
+        let mut upper = first.to_uppercase();
+        match (upper.next(), upper.next()) {
+            (Some(upper), None) => upper,
+            _ => first,
+        }
+    });
+    let start = verb.chars().chain(first);
+    start.chain(rest).collect()
 }
 
 /// The names of the fields that a method `name` may be the accessor of by [`is_accessor_of`], so that they can be looked up. A field whose first

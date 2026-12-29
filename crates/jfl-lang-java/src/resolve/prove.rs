@@ -252,6 +252,47 @@ pub(super) enum Above {
     PassedOver,
 }
 
+/// What the sites of a file are asked for, before it is parsed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Wanted {
+    /// Any declaration that one is proved to be, or leads to ([`Resolver::accessed`]).
+    Any,
+    /// The uses of this one. What a call only leads to is none.
+    UsesOf(Hit),
+    /// The calls that lead to this one.
+    CallsTo(Hit),
+}
+
+impl Wanted {
+    /// Whether a proof is.
+    pub(crate) const fn proves(self) -> bool {
+        !matches!(self, Self::CallsTo(_))
+    }
+
+    /// Whether what a call leads to is.
+    pub(crate) const fn leads(self) -> bool {
+        !matches!(self, Self::UsesOf(_))
+    }
+
+    /// Whether a proof that a site is `hit` is.
+    pub(super) fn is_proved(self, hit: Hit) -> bool {
+        match self {
+            Self::Any => true,
+            Self::UsesOf(target) => target == hit,
+            Self::CallsTo(_) => false,
+        }
+    }
+
+    /// Whether a call that leads to `field` is.
+    pub(super) fn is_led_to(self, field: Hit) -> bool {
+        match self {
+            Self::Any => true,
+            Self::UsesOf(_) => false,
+            Self::CallsTo(target) => target == field,
+        }
+    }
+}
+
 impl Resolver<'_, '_> {
     /// The declaration the reference `site` of `file` binds to, when `syntax` places it on the
     /// allowlist and the JLS rules of the module documentation prove it; `None` otherwise.
@@ -544,8 +585,8 @@ impl Resolver<'_, '_> {
                 .is_some())
     }
 
-    /// Whether a type of the last name `written` may prove `name` behind a value of it to be `target`, or any
-    /// declaration without one: a type of the view by that name has the one member. Asked before the file is parsed.
+    /// Whether a type of the last name `written` may have `name` behind a value of it proved to be what is `wanted`, or lead to
+    /// it: a type of the view by that name has the one member. Asked before the file is parsed.
     ///
     /// Pinned by: `jfl-composition`'s `tests/definitions/proofs.rs` (each proof there passes it), and
     /// `tests/definitions/references.rs::should_parse_only_where_a_value_may_have_the_target_when_its_uses_are_asked`.
@@ -555,16 +596,20 @@ impl Resolver<'_, '_> {
         name: &str,
         member: Member,
         arity: Option<u8>,
-        target: Option<Hit>,
+        wanted: Wanted,
     ) -> bool {
         self.types_named(written).iter().any(|&owner| {
-            let found = exact(self.decide(self.members(owner, name, member), member, arity));
-            found.is_some_and(|hit| target.is_none_or(|target| target == hit))
+            let proved = || {
+                let found = exact(self.decide(self.members(owner, name, member), member, arity));
+                found.is_some_and(|hit| wanted.is_proved(hit))
+            };
+            (wanted.proves() && proved())
+                || self.may_lead_to_a_field(owner, name, member, arity, wanted)
         })
     }
 
-    /// Whether the member `name` behind the field `value` (`this`: behind `this.value`) may be proved to be `target`, or
-    /// any declaration without one, in the body of `within`; or, where it `leads`, may be an accessor of a field's. Asked before the file is parsed.
+    /// Whether the member `name` behind the field `value` (`this`: behind `this.value`) may be proved to be what is
+    /// `wanted`, or lead to it, in the body of `within`. Asked before the file is parsed.
     ///
     /// Pinned by: `jfl-composition`'s `tests/definitions/proofs.rs` (each proof there passes it), and
     /// `should_prove_a_use_in_both_directions_when_the_field_before_it_is_inherited` there.
@@ -574,21 +619,25 @@ impl Resolver<'_, '_> {
         within: Option<DeclId>,
         (value, this): (&str, bool),
         (name, member, arity): (&str, Member, Option<u8>),
-        target: Option<Hit>,
-        leads: bool,
+        wanted: Wanted,
     ) -> bool {
         let types = self.types_around(file, within);
         let owner = self.type_of_value(file, &types, value, this, Above::Read);
-        if leads && self.may_be_of_a_field(name) {
+        if wanted.leads() && self.may_be_of_a_field(name) {
             let owner =
                 owner.or_else(|| self.type_of_value(file, &types, value, this, Above::PassedOver));
-            if owner.is_some_and(|owner| self.may_lead_to_a_field(owner.hit, name, member, arity)) {
+            if owner.is_some_and(|owner| {
+                self.may_lead_to_a_field(owner.hit, name, member, arity, wanted)
+            }) {
                 return true;
             }
         }
+        if !wanted.proves() {
+            return false;
+        }
         let members = owner.map(|owner| self.members(owner.hit, name, member));
         let found = members.and_then(|members| exact(self.decide(members, member, arity)));
-        found.is_some_and(|hit| target.is_none_or(|target| target == hit))
+        found.is_some_and(|hit| wanted.is_proved(hit))
     }
 
     /// The type of the field `name`, seen from inside `types` as a bare name or, with `this`, behind `this`.

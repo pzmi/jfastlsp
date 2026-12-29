@@ -396,10 +396,14 @@ pub struct LineIndex {
     wide: Vec<Wide>,
 }
 
+/// The bytes that [`LineIndex::new`] looks at together.
+const RUN: usize = 16;
+
 impl LineIndex {
     /// Indexes `text`; a text of more than `u32::MAX` bytes is refused.
     ///
-    /// Pinned by: `tests/properties.rs::should_agree_with_line_index_when_a_lone_cr_reads_as_a_newline`.
+    /// Pinned by: `tests/properties.rs::should_agree_with_line_index_when_a_lone_cr_reads_as_a_newline`,
+    /// `text::tests::should_index_the_same_lines_when_what_is_before_them_moves_across_a_run`.
     pub fn new(text: &str) -> Result<Self, PositionError> {
         let bytes = text.as_bytes();
         let len = u32::try_from(bytes.len())
@@ -408,34 +412,45 @@ impl LineIndex {
         let mut ends = Vec::new();
         let mut wide = Vec::new();
         let mut after_cr = false;
-        // `bytes` first: zip stops on its end without advancing the counter past `len`.
-        for (&byte, at) in bytes.iter().zip(0_u32..) {
-            if byte == b'\n' {
-                ends.push(if after_cr { at.saturating_sub(1) } else { at });
-                starts.push(at.saturating_add(1));
-                after_cr = false;
+        // A run of bytes with no line end and no lead byte says nothing, and most of a source is such runs: they are told apart
+        // several bytes at once.
+        let plain = |run: &[u8]| {
+            run.iter().fold(true, |all, &b| {
+                all & (b != b'\n') & (b != b'\r') & (b < 0xC0)
+            })
+        };
+        for (run, from) in bytes.chunks(RUN).zip((0_u32..).step_by(RUN)) {
+            if !after_cr && plain(run) {
                 continue;
             }
-            if after_cr {
-                // The previous `\r` stood alone: it ended its line.
-                let cr = at.saturating_sub(1);
-                ends.push(cr);
-                starts.push(at);
-            }
-            after_cr = byte == b'\r';
-            if byte >= 0xC0 {
-                // A lead byte of valid UTF-8: its high bits give the sequence length.
-                let width = if byte >= 0xF0 {
-                    4
-                } else if byte >= 0xE0 {
-                    3
-                } else {
-                    2
-                };
-                wide.push(Wide {
-                    offset: at,
-                    len: width,
-                });
+            for (&byte, at) in run.iter().zip(from..) {
+                if byte == b'\n' {
+                    ends.push(if after_cr { at.saturating_sub(1) } else { at });
+                    starts.push(at.saturating_add(1));
+                    after_cr = false;
+                    continue;
+                }
+                if after_cr {
+                    // The previous `\r` stood alone: it ended its line.
+                    let cr = at.saturating_sub(1);
+                    ends.push(cr);
+                    starts.push(at);
+                }
+                after_cr = byte == b'\r';
+                if byte >= 0xC0 {
+                    // A lead byte of valid UTF-8: its high bits give the sequence length.
+                    let width = if byte >= 0xF0 {
+                        4
+                    } else if byte >= 0xE0 {
+                        3
+                    } else {
+                        2
+                    };
+                    wide.push(Wide {
+                        offset: at,
+                        len: width,
+                    });
+                }
             }
         }
         if after_cr {
@@ -745,6 +760,29 @@ mod tests {
 
     fn index(text: &str) -> LineIndex {
         LineIndex::new(text).unwrap()
+    }
+
+    #[test]
+    fn should_index_the_same_lines_when_what_is_before_them_moves_across_a_run() {
+        // given: every kind of line end and wide character, as it stands behind so many plain bytes
+        const TAIL: &str = "\r\n\u{e9}\r\u{20ac}\n\u{1f600}\r";
+        let base = LineIndex::new(TAIL).unwrap();
+        for plain in 0..=u32::try_from(RUN).unwrap() * 2 {
+            // when
+            let text =
+                "x".repeat(usize::try_from(plain).unwrap()) + TAIL + "tail longer than a run";
+            let index = LineIndex::new(&text).unwrap();
+            // then: the same, moved
+            let moved = |ats: &[u32]| -> Vec<u32> { ats.iter().map(|at| at + plain).collect() };
+            assert_eq!(index.starts[1..], moved(&base.starts[1..]), "{plain}");
+            let ends = base.ends.len() - 1;
+            assert_eq!(index.ends[..ends], moved(&base.ends[..ends]), "{plain}");
+            let wide = |index: &LineIndex, by: u32| -> Vec<(u32, u32)> {
+                let wide = index.wide.iter();
+                wide.map(|w| (w.offset + by, u32::from(w.len))).collect()
+            };
+            assert_eq!(wide(&index, 0), wide(&base, plain), "{plain}");
+        }
     }
 
     #[test]

@@ -644,7 +644,8 @@ impl Views {
 impl Views {
     /// Why the list `asked` for cannot be whole yet, for [`PositionParams::whole`]; `None` when no file
     /// that may hold a hit is left to index. References wait for the files that may write the target's name,
-    /// which the settle then reads first ([`ViewService::unread_naming`]). Implementations wait for every
+    /// which the settle then reads first ([`ViewService::unread_naming`]). Those of a field that may have generated
+    /// accessors ([`ListName::Accessed`]) and implementations wait for every
     /// file: a subtype of a subtype writes neither the target's name nor one known before it is read. A
     /// symbol search waits for the files called by the name, which are read next, and what else it waits for
     /// depends on what it finds ([`Views::unfound`]).
@@ -653,6 +654,7 @@ impl Views {
     /// hold a hit.
     ///
     /// Pinned by: `tests/daemon.rs::should_refuse_a_list_as_indexing_until_every_file_that_names_the_target_is_read_when_whole_is_asked`,
+    /// `views::tests::should_wait_for_every_file_when_the_references_of_a_field_with_accessors_are_asked`,
     /// `views::tests::should_send_no_short_list_when_every_lookup_runs_out_of_time` and
     /// `views::tests::should_wait_for_each_file_called_by_the_name_when_one_of_them_was_read`.
     async fn unindexed(
@@ -666,7 +668,7 @@ impl Views {
             _ if self.engine.unread(view) == 0 => return None,
             Asked::Position(Operation::Impls, _) => self.engine.unread(view),
             Asked::Symbols(p) => self.engine.unread_called(view, &p.query),
-            Asked::References(_) => {
+            Asked::References(p) => {
                 let deadline = ClockDeadline::new(&self.clock, self.queries.definition_budget);
                 let sources = self.engine.sources();
                 let name = references_name(
@@ -678,13 +680,22 @@ impl Views {
                     &deadline,
                     &self.cache,
                 );
-                match name.await {
+                let name = name.await;
+                let name = if p.exact_only {
+                    name.map(ListName::of_exact)
+                } else {
+                    name
+                };
+                match name {
                     Ok(ListName::Name(name)) => {
                         let deadline = ClockDeadline::new(&self.clock, SEARCH_SLICE);
                         self.engine.unread_naming(view, &name, &deadline).await
                     }
                     Ok(ListName::FileOnly) => return None,
-                    Ok(ListName::Unknown(Unbound::Deadline | Unbound::Unread))
+                    Ok(
+                        ListName::Accessed { .. }
+                        | ListName::Unknown(Unbound::Deadline | Unbound::Unread),
+                    )
                     | Err(QueryError::Changed) => self.engine.unread(view),
                     // The query itself refuses these, however much is indexed.
                     Ok(ListName::Unknown(Unbound::NotIndexable | Unbound::NoResolver))
@@ -806,11 +817,15 @@ impl Views {
             pinned, &sources, position, encoding, queries, &deadline, cache,
         );
         // With no name, the view's own reason stands: some of its files are not indexed.
-        let Ok(ListName::Name(name)) = name.await else {
-            return None;
+        let names = match name.await {
+            Ok(ListName::Name(name)) => vec![name],
+            Ok(ListName::Accessed { field, accessors }) => {
+                field.into_iter().chain(accessors).collect()
+            }
+            _ => return None,
         };
         let deadline = ClockDeadline::new(&self.clock, SEARCH_SLICE);
-        let files = self.engine.unindexable_naming(answer, &name, &deadline);
+        let files = self.engine.unindexable_naming(answer, &names, &deadline);
         let files = u32::try_from(files.await).unwrap_or(u32::MAX);
         (files > 0).then_some(IncompleteReason::NamedInUnindexable { files })
     }
@@ -1419,6 +1434,89 @@ mod tests {
         };
         assert!(found(1).is_some_and(|round| round <= 2), "{rounds:?}");
         assert!(found(2).is_some_and(|round| round <= 2), "{rounds:?}");
+    }
+
+    #[test]
+    fn should_wait_for_every_file_when_the_references_of_a_field_with_accessors_are_asked() {
+        // given: a view its open reads in part. Of what the calls of `code`'s accessors take, `Top` (without it no setter is
+        // known), `Sub`, `Holder` and `Mid` name neither the field nor an accessor, and `Mid` not even the class
+        const FIELD: &str = "package p;\nimport lombok.*;\nimport z.Top;\npublic class A extends Top {\n    @Getter @Setter private int code;\n    \
+            private int none;\n    int own() { return none; }\n}\n";
+        let mut files = vec![
+            ("p/A.java".to_owned(), FIELD),
+            (
+                "p/U.java".to_owned(),
+                "package p;\nimport z.Sub;\nclass U { int a(Sub s) { return s.getCode(); } }\n",
+            ),
+            (
+                "p/V.java".to_owned(),
+                "package p;\nclass V { void a(A a) { a.setCode(1); } }\n",
+            ),
+            (
+                "p/W.java".to_owned(),
+                "package p;\nimport z.Mid;\nclass W extends Mid { A a; int a() { return held.getCode(); } }\n",
+            ),
+            (
+                "p/X.java".to_owned(),
+                "package p;\nclass X { int a(A a) { return a.getCode(); } }\n",
+            ),
+            (
+                "z/Holder.java".to_owned(),
+                "package z;\nimport p.A;\npublic class Holder { protected A held; }\n",
+            ),
+            (
+                "z/Mid.java".to_owned(),
+                "package z;\npublic class Mid extends Holder {}\n",
+            ),
+            (
+                "z/Sub.java".to_owned(),
+                "package z;\nimport p.A;\npublic class Sub extends A {}\n",
+            ),
+            ("z/Top.java".to_owned(), "package z;\npublic class Top {}\n"),
+        ];
+        files.extend((0..2000).map(|n| (format!("q/C{n}.java"), "package q;\nclass C {}\n")));
+        let files: Vec<(&str, &[u8])> = files
+            .iter()
+            .map(|(path, text)| (path.as_str(), text.as_bytes()))
+            .collect();
+        let runtime = super::super::ports::runtime().unwrap();
+        let (mut views, root, _scratch) = over(&runtime, &files);
+        let view = FileUri::from_path(root.to_str().unwrap()).unwrap();
+        let ask = |views: &mut Views, line: u32, col: u32, exact_only: bool| {
+            let params = serde_json::json!({"uri": format!("file://{}/p/A.java", root.display()), "line": line, "col": col,
+                "position_encoding": "utf-16", "whole": true, "exact_only": exact_only});
+            let answer = answered(&runtime, views, messages::References::NAME, params);
+            let count = |of: &str| answer["result"][of].as_array().map(Vec::len);
+            let because = answer["result"]["incomplete_because"].to_string();
+            let left_out = because.contains("uses of getCode") && because.contains(" are left out");
+            assert!(
+                left_out == (exact_only && count("exact").is_some()),
+                "{because}"
+            );
+            count("exact")
+                .zip(count("possible"))
+                .ok_or_else(|| answer["error"]["code"].as_i64())
+        };
+        // when: both fields are asked for before each slice, the first for its `exact` uses too, and once all are read
+        let mut early = Vec::new();
+        while early.is_empty() || views.engine.unread(&view) > 0 {
+            early.push([
+                ask(&mut views, 4, 32, false),
+                ask(&mut views, 5, 16, false),
+                ask(&mut views, 4, 32, true),
+            ]);
+            if let Some(step) = views.background() {
+                runtime.block_on(step);
+            }
+        }
+        let whole = ask(&mut views, 4, 32, false);
+        // then: no list lacks a call; a field that has no accessor waits for nothing, and no more does a list that has no call
+        let indexing = Err(Some(i64::from(ErrorCode::Indexing.code())));
+        assert!(early.len() > 1);
+        for answers in &early {
+            assert_eq!(*answers, [indexing, Ok((1, 0)), Ok((0, 0))]);
+        }
+        assert_eq!(whole, Ok((0, 4)));
     }
 
     #[test]

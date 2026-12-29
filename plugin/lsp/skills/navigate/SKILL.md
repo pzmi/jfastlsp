@@ -30,8 +30,9 @@ For Java symbols, use the `LSP` tool before grep when it is available; otherwise
 - **`generated code is not searched`** below the counts: annotation processors write code here that may
   use the declaration. `0 exact, 0 possible, complete` then does not mean unused, so do not delete it for
   that alone: look first at what is annotated around it and at what builds, injects or maps its type.
-- **A field in a file that uses Lombok** is also used through the accessors Lombok writes, which no answer
-  for the field lists: grep for `getX`, `isX`, `setX`, `withX` and `x(` too before changing it.
+- **A field in a file that uses Lombok** is also used through the accessors Lombok writes. Its references list the calls of
+  `getX`, `isX` and `setX` that could be worked out, as unproven ones; hover names these accessors and counts none of their uses.
+  Other calls, `A::getX`, `withX` and builders are in no answer for the field: grep for them too before changing it.
 - **Before changing or deleting a signature**, hover on its declaration. If the counts say
   `incomplete`, or that references may cut the list, or the list is shorter than they are, also
   grep for the name.

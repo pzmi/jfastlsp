@@ -37,6 +37,7 @@
 //! owner the rules found, never a same-name member of another type. A target is named only with
 //! its location.
 
+mod accessor_calls;
 mod generators;
 mod implementations;
 mod others;

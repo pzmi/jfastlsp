@@ -72,6 +72,7 @@
 //! `JavaResolver`.
 
 use core::fmt;
+use std::collections::BTreeSet;
 
 use jfl_domain::{ByteRange, DeclId, Evidence, FileSummary, Language, ReferenceSite};
 
@@ -290,6 +291,30 @@ pub struct Accessed {
     pub how: String,
 }
 
+/// What [`NameResolver::accessors`] finds: how the calls that only lead to a declaration are written.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AccessorNames {
+    /// Whether it may have any, by what its own file writes. Which it has, and what calls them, is known of a view that is read
+    /// whole: until then `members` may lack one.
+    pub possible: bool,
+    /// Each generated member that reads or sets it. None: no call leads to it.
+    pub members: Vec<Accessor>,
+    /// The simple names of the types that have the members, where they are known: a file that names none of them is not
+    /// looked at. It may call one all the same, on a value that another file gives its type.
+    pub owners: Option<BTreeSet<String>>,
+}
+
+/// A generated member that reads or sets a declaration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Accessor {
+    /// Its name.
+    pub name: String,
+    /// How many arguments it takes.
+    pub arity: u8,
+    /// Where it can be called.
+    pub reach: Reach,
+}
+
 /// What [`NameResolver::heirs`] finds.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Heirs {
@@ -369,6 +394,25 @@ pub trait NameResolver: Send + Sync + fmt::Debug {
         _syntax: &SiteSyntax,
     ) -> Option<Accessed> {
         None
+    }
+
+    /// How the calls are written that [`NameResolver::accessed`] may lead to `target` from.
+    fn accessors(&self, _lookup: &Lookup<'_>, _target: Hit) -> AccessorNames {
+        AccessorNames::default()
+    }
+
+    /// For each of `sites`, calls in `file`, whose text is `text`, whether [`NameResolver::accessed`] may lead from it to
+    /// `target`: asked before the file is parsed, so only `false` says anything. As in [`NameResolver::provable`], all is `true`
+    /// where `lookup` is cut.
+    fn may_lead(
+        &self,
+        _lookup: &Lookup<'_>,
+        _file: u32,
+        sites: &[ReferenceSite],
+        _text: &str,
+        _target: Hit,
+    ) -> Vec<bool> {
+        vec![false; sites.len()]
     }
 
     /// Where the uses of `target` can be ([`Reach`]).

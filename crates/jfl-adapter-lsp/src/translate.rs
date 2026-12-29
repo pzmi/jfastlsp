@@ -27,7 +27,7 @@ use jfl_domain::{
 };
 use jfl_protocol::DocumentUri;
 use jfl_protocol::envelope::{
-    WireEnvelope, WireLocation, WirePossible, WireRange, WireTargetStatus,
+    WireEnvelope, WireLocation, WirePossible, WireRange, WireTargetStatus, reason_code,
 };
 use jfl_protocol::messages::{
     self, DiagnosticSource, DocumentSymbolsResult, HoverResult, PositionParams, Severity,
@@ -280,13 +280,15 @@ pub struct ReferencesCut {
 /// `textDocument/references`' result for an envelope in `mode` with the session's `limit` (plan
 /// §2.5, LSP-07): the `exact` locations, then, in `superset` mode, the `possible` ones nearest
 /// first (by [`WirePossible::proximity`]: the asked file, its package, the files importing the
-/// declaring type, the rest, the files of other languages; each group in the envelope's order, by file, and a hit without a
+/// declaring type, the rest, the files of other languages; in each group the calls that generated
+/// code leads to the field before what only has the name, both in the envelope's order; a hit without a
 /// known rank last), at most `limit` of them. `exact` is never cut. LSP's result carries no
 /// completeness: hover's status line is its channel, and a cut is said by
 /// [`references_message`] and in hover's counts ([`hover`]).
 ///
 /// Pinned by: `translate::tests::should_send_possible_hits_only_in_superset_mode_when_references_are_translated`,
 /// `translate::tests::should_send_the_nearest_possible_hits_first_and_cut_only_them_when_a_limit_is_set`,
+/// `translate::tests::should_send_a_call_to_generated_code_before_what_only_has_the_name_when_both_are_as_near`,
 /// `fixtures/lsp/references-proximity.jsonl` and `fixtures/lsp/references-limit.jsonl`.
 #[must_use]
 pub fn references(
@@ -309,7 +311,10 @@ pub fn references(
     // Stable: each group keeps the envelope's order. Unknown ranks go last.
     possible.sort_by_key(|hit| {
         let rank = hit.proximity();
-        (rank.is_none(), rank)
+        // A call to generated code was worked out: on the lombok corpus every one that javac judges
+        // is right, and 13 % of a field's other possible uses.
+        let named = hit.reason != reason_code(jfl_domain::Reason::GeneratedMember);
+        (rank.is_none(), rank, named)
     });
     let sent = limit.map_or(possible.len(), |n| n.get().min(possible.len()));
     let cut = (sent < possible.len()).then_some(ReferencesCut {
@@ -1614,6 +1619,42 @@ mod tests {
         assert_eq!(references_message(&envelope, None), None);
     }
 
+    #[test]
+    fn should_send_a_call_to_generated_code_before_what_only_has_the_name_when_both_are_as_near() {
+        // given: by file, in one group a use of the name and then an accessor's call, and a nearer use of the name last
+        let hit = |uri: &str, reason: &str, near: &str| serde_json::json!({"uri": uri, "range": [1, 2, 1, 4], "reason": reason, "why": "w", "proximity": near});
+        let possible = Value::Array(vec![
+            hit(
+                "file:///w/a/A.java",
+                "receiver_type_unknown",
+                "same_package",
+            ),
+            hit("file:///w/a/B.java", "generated_member", "same_package"),
+            hit("file:///w/a/C.java", "generated_member", "same_package"),
+            hit("file:///w/a/D.java", "receiver_type_unknown", "same_file"),
+        ]);
+        let json = format!(
+            r#"{{"schema_version":{{"major":1,"minor":0}},"position_encoding":"utf-16","query":null,{VIEW},"target":{{"symbol":"a.E#m","status":"exact"}},"exact":[],"possible":{possible},"complete":false,"incomplete_because":["deadline"],"freshness":{{"synced_at":null,"pending_events":0}}}}"#
+        );
+        let envelope: WireEnvelope = serde_json::from_str(&json).unwrap();
+        // when
+        let answer = references(
+            &envelope,
+            ReferencesMode::Superset,
+            NonZeroUsize::new(3),
+            &Echo::default(),
+        );
+        // then: nearness first, then the calls, so the limit cuts the use that only has the name
+        let uris: Vec<&str> = answer.locations.iter().map(|l| l.uri.0.as_str()).collect();
+        assert_eq!(
+            uris,
+            [
+                "file:///w/a/D.java",
+                "file:///w/a/B.java",
+                "file:///w/a/C.java"
+            ]
+        );
+    }
     #[test]
     fn should_say_once_what_a_list_lacks_when_time_ran_out_or_a_file_cannot_be_indexed() {
         // given: a list with a proof cut short and a use not checked, and uses in files that cannot be indexed

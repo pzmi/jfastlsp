@@ -756,6 +756,23 @@ impl FileSummary {
             .unwrap_or("")
     }
 
+    /// The ids that name `value`: one where the summary has it, which a builder stores once; a summary read back from the store may
+    /// hold it more often. Far cheaper than [`FileSummary::str`] of every reference site.
+    ///
+    /// Pinned by: `summary::tests::should_give_the_ids_of_a_string_when_it_is_there_once_twice_or_not`.
+    pub fn ids_of(&self, value: &str) -> impl Iterator<Item = StrId> {
+        let text = self.parts.text.as_bytes();
+        let ids = (0_u32..).zip(&self.parts.strings);
+        ids.filter(move |(_, span)| {
+            usize::try_from(span.len) == Ok(value.len())
+                && usize::try_from(span.start).is_ok_and(|start| {
+                    text.get(start..)
+                        .is_some_and(|t| t.starts_with(value.as_bytes()))
+                })
+        })
+        .map(|(id, _)| StrId(id))
+    }
+
     /// The type names `list` holds.
     pub fn list(&self, list: ListRef) -> impl Iterator<Item = &str> {
         let start = usize::try_from(list.start).unwrap_or(usize::MAX);
@@ -1054,6 +1071,35 @@ mod tests {
                 .api_digest(DeclId(1), RecordingHasher::default())
                 .unwrap(),
         )
+    }
+
+    #[test]
+    fn should_give_the_ids_of_a_string_when_it_is_there_once_twice_or_not() {
+        // given: a name, one that starts with it and one that it starts with; and parts from a store that hold the name twice
+        let mut builder = SummaryBuilder::new(Language::Java);
+        for name in ["getTotals", "getTotal", "get", "getTotal"] {
+            builder
+                .reference(name, range(0, 1), RefShape::Call, Arity::of(0))
+                .unwrap();
+        }
+        let once = builder.finish();
+        let mut parts = once.parts().clone();
+        parts.strings = parts
+            .strings
+            .iter()
+            .copied()
+            .chain([parts.strings[1]])
+            .collect();
+        let twice = FileSummary::from_parts(parts).unwrap();
+        // when
+        let ids = |summary: &FileSummary, name: &str| -> Vec<u32> {
+            summary.ids_of(name).map(|id| id.0).collect()
+        };
+        // then
+        assert_eq!(ids(&once, "getTotal"), [1]);
+        assert_eq!(once.references()[1].name, once.references()[3].name);
+        assert_eq!(ids(&twice, "getTotal"), [1, 3]);
+        assert_eq!(ids(&once, "total"), [0_u32; 0]);
     }
 
     #[test]

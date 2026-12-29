@@ -136,7 +136,7 @@ pub(crate) fn before(text: &str, start: usize) -> Before {
 pub(crate) fn types_of<'t>(text: &'t str, name: &str) -> Vec<&'t str> {
     let bytes = text.as_bytes();
     let mut types: Vec<&str> = Vec::new();
-    for (at, _) in text.match_indices(name) {
+    for at in memchr::memmem::find_iter(bytes, name) {
         let touches =
             |at: Option<usize>| at.and_then(|at| byte(bytes, at)).is_some_and(is_ident_byte);
         if touches(at.checked_sub(1)) || touches(at.checked_add(name.len())) {

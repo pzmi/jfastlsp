@@ -20,6 +20,8 @@
   "definitions_answered": {"pin": 80.75, "worse": "lower", "allowance": 0.3},
   "definitions_complete": {"pin": 42.87, "worse": "lower", "allowance": 0.3},
   "accessors_led_to_their_field": {"pin": 69.07, "worse": "lower", "allowance": 0.3},
+  "accessor_uses_listed_at_their_field": {"pin": 67.97, "worse": "lower", "allowance": 0.3},
+  "accessor_uses_listed_elsewhere": {"pin": 0, "worse": "higher", "allowance": 0},
   "likely_wrong": {"pin": 0.0, "worse": "higher", "allowance": 0.05},
   "references_proved": {"pin": 66.79, "worse": "lower", "allowance": 0.3},
   "references_by_layout": {"pin": 2.35, "worse": "lower", "allowance": 0.02},

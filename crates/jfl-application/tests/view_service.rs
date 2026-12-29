@@ -1972,7 +1972,7 @@ fn should_count_the_files_that_cannot_be_indexed_when_they_may_write_the_name() 
     let clock = FakeWallClock::at(1_800_000_000);
     let within = |budget| {
         let deadline = jfl_application::ClockDeadline::new(&clock, budget);
-        block_on(service.unindexable_naming(&answer, "A", &deadline))
+        block_on(service.unindexable_naming(&answer, &["A".to_owned()], &deadline))
     };
 
     // when: with time to look, and with none

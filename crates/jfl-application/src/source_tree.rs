@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use std::mem;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use jfl_domain::{FileUri, RelPath, SyntaxKey};
+use jfl_domain::{DeclKind, FileUri, RelPath, SyntaxKey};
 
 use crate::languages::{Reading, reading};
 use crate::names::NameRules;
@@ -611,6 +611,28 @@ impl OtherSources {
         self.count_until(path, cut, |file| {
             file.names.mention(target) == Mention::May
                 || (!refused && file.names.mention_any(&lenders.types))
+        })
+    }
+
+    /// How many of the files that can see `path` may call one of `methods`, which no source declares (a field's generated
+    /// accessors); 0 of no method.
+    ///
+    /// Pinned by: `jfl-composition`'s
+    /// `tests/definitions/accessor_uses.rs::should_count_the_files_of_other_languages_when_they_may_call_an_accessor`.
+    #[must_use]
+    pub fn calling(&self, path: &RelPath, methods: &[String]) -> u32 {
+        if methods.is_empty() {
+            return 0;
+        }
+        self.count(path, |names| {
+            methods.iter().any(|name| {
+                let method = NamedTarget {
+                    name,
+                    kind: DeclKind::Method,
+                    private: false,
+                };
+                names.mention(&method) != Mention::No
+            })
         })
     }
 

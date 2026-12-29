@@ -1197,6 +1197,21 @@ The 1,000 other places, each asked once, the medians of seven alternated runs un
 
 It is the parses: a place behind a value named none before, and was answered without one.
 
+**PROJ-06's second step, third slice: a field's references list the calls of its accessors** (2026-12-29; 4 vCPU Xeon at 2.60 GHz). `just precision lombok` asks the references of the 2,159 fields that javac with Lombok binds a call of an accessor to, and pins two figures: `accessor_uses_listed_at_their_field`,
+67.97 % of the 11,014 calls, and `accessor_uses_listed_elsewhere`, 0. 5,568 listed calls are in files that javac did not read and are not judged. 0 wrong proofs and no false `complete` on small, medium and lombok; no other pin moves.
+
+| | before | after |
+|:--|--:|--:|
+| those 2,159 fields, `textDocument/references`, warm, p50 / p95 / p99 / max | 1.5 / 4.5 / 7.6 / 158 ms | 9.2 / 23.5 / 44.4 / 196 ms |
+| the slowest of them, the first question of a fresh daemon | 87 to 150 ms | 237 to 326 ms, median 287 (14 starts, 5 over 300) |
+| the same field, asked again | 0.5 to 1.2 ms | 147 to 270 ms, median about 185 |
+| `just bench jfl-instructions` small: definition, hover, references, symbols | 439, 408, 919, 1,238 M | 284, 252, 740, 884 M |
+| the same on lombok | 675, 662, 6,440, 2,735 M | 344, 331, 5,091, 2,183 M |
+
+Another lane was computing beside these runs; on a quieter machine the slowest took 230 to 278 ms cold. It is a field whose accessors have a common name: the allowance for proofs ends after some of the files, and the answer counts the rest as not checked. **The fall in instructions is none of the accessors' doing:** a file's line index now passes over 16 bytes at a time where they hold no line end and nothing but ASCII, and that
+change alone, on the commit before, gives -35.4 % for definition and -38.2 % for hover on small. `just bench-queries small`, 12 pairs in turn: references of common
+names 12.9 % faster at p50 (the median of the pairs), of rare names 11.3 %, of widely used types level. Three rounds before had shown the rare names' row 22 to 24 % slower; its pairs lie between -30 and +51 %, so three rounds do not judge it.
+
 **PROJ-06's second step, second slice: a call of an accessor leads to its field** (2026-12-28; the same machine kind). `just precision lombok` learns two figures: `uses_of_accessors`, the calls of a field's accessor that javac with Lombok binds (11,014), and `accessors_led_to_their_field`, the share
 with one likely answer that is that field (69.07 %, pinned). An answer elsewhere counts in `likely_wrong` (0.03 %): 6 of these calls, each listing written methods of the name as it did before. Before, these calls were not judged; no other figure moves. `just bench jfl-instructions`: small definition +0.03 %, hover +0.03 %; lombok
 definition +0.12 %, hover +0.14 %.

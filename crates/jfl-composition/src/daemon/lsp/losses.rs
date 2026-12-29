@@ -18,9 +18,9 @@ use jfl_adapter_lsp::memory::{PipeReader, PipeWriter, pipe};
 use jfl_application::queries::{CountsReason, HoverDeclaration, Missed, ReferenceCounts, Unbound};
 use jfl_application::{DocumentSymbol, DocumentSymbols, Hover as Found, Symbols, WorkspaceSymbol};
 use jfl_domain::{
-    Completeness, DeclKind, Envelope, EnvelopeParts, Freshness, Generation, IncompleteReason,
-    IndexState, Location, ModuleIndex, ModuleName, NotCovered, Position, Range, SymbolId, Target,
-    TargetStatus, UnheardKind, View,
+    AccessorUses, Completeness, DeclKind, Envelope, EnvelopeParts, Freshness, Generation,
+    IncompleteReason, IndexState, Location, ModuleIndex, ModuleName, NotCovered, Position, Range,
+    SymbolId, Target, TargetStatus, UnheardKind, View,
 };
 use jfl_protocol::frame::FrameDecoder;
 use serde_json::{Value, json};
@@ -136,6 +136,8 @@ rows! { reasons: IncompleteReason => Row;
     R::ResultsCapped { .. } => R::ResultsCapped { limit: 100 },
         [STATUS, COUNTS, MESSAGE, HOVER, HOVER, NEVER, MESSAGE];
     R::ImplicitUses => R::ImplicitUses,
+        [NEVER, COUNTS, NEVER, HOVER, HOVER, NEVER, NEVER];
+    R::AccessorUses { .. } => R::AccessorUses { members: vec!["getTotal".to_owned()], missing: AccessorUses::All },
         [NEVER, COUNTS, NEVER, HOVER, HOVER, NEVER, NEVER];
     R::GeneratedSourcesUnknown { .. } => R::GeneratedSourcesUnknown { files: 2 },
         [NEVER, COUNTS, BELOW, HOVER, HOVER, NEVER, NEVER];

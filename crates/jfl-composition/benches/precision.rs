@@ -37,7 +37,8 @@
 //!
 //! **A call of an accessor that Lombok wrote** may lead to its field, as likely (PROJ-06). The field is found here by the accessor's
 //! name alone, among those of the class that has the accessor. How many calls lead there is counted, and one that leads elsewhere
-//! counts among the likely answers of another place.
+//! counts among the likely answers of another place. The references of each such field are asked too: how many of its calls
+//! are listed, and which call is listed at a field that is not its own, which must never be.
 //!
 //! **Which of the proofs that javac does not judge in full are new** is told by `--known FILE`, with a hash of each that
 //! was there when the pins were set (no path of the corpus is committed): the new ones that only the reading with Lombok
@@ -61,7 +62,9 @@ use jfl_adapter_java::{Grammar, GrammarSpec, JavaIndexer};
 use jfl_adapter_lsp::translate::{self, Echo, ReferencesMode};
 use jfl_application::syntax_indexer::strip_bom;
 use jfl_application::{QueryCache, QueryConfig};
-use jfl_domain::{ByteOffset, ByteRange, FileUri, LineIndex, Position, PositionEncoding, RelPath};
+use jfl_domain::{
+    ByteOffset, ByteRange, FileUri, LineIndex, Position, PositionEncoding, Reason, RelPath,
+};
 use jfl_protocol::WireEnvelope;
 use jfl_protocol::envelope::WireLocation;
 use jfl_testkit::parts::{Compared, kept};
@@ -465,6 +468,22 @@ struct AtNone {
     wrong: Vec<String>,
 }
 
+/// What the references of the fields that Lombok wrote accessors for list of the calls of these.
+#[derive(Default)]
+struct AccessorCalls {
+    fields: usize,
+    calls: usize,
+    /// The calls listed at their field, and those of them that LSP sends.
+    listed: usize,
+    sent: usize,
+    /// The calls listed at another field.
+    elsewhere: Vec<String>,
+    /// The calls listed in files that javac did not read.
+    unread: usize,
+    /// The other `possible` hits of these fields in the files that javac read, and the right ones of them.
+    own: [usize; 2],
+}
+
 /// What the definitions answered at uses of what is no declaration of the view.
 #[derive(Default)]
 struct Locals {
@@ -793,6 +812,76 @@ impl Run<'_> {
             if proved {
                 let line = self.elsewhere(*spot, &places, &says(spot));
                 self.wrong_proofs.push(line);
+            }
+        }
+        open.close(service)?;
+        Ok(out)
+    }
+
+    /// The references of each field that a use of one of its accessors is known of.
+    fn accessor_calls(
+        &mut self,
+        service: &mut Service,
+        known: &HashMap<usize, BTreeSet<Spot>>,
+    ) -> Result<AccessorCalls, String> {
+        let oracle = self.oracle;
+        let (mut out, mut open) = (AccessorCalls::default(), Open::default());
+        let mut fields: BTreeMap<Spot, BTreeSet<Spot>> = BTreeMap::new();
+        for spot in oracle.generated.keys() {
+            if let Some(field) = oracle.accessed(*spot) {
+                fields.entry(field).or_default().insert(*spot);
+            }
+        }
+        let declared = oracle.declared.iter().enumerate();
+        let ids: HashMap<Spot, usize> = declared.map(|(id, d)| (d.spot, id)).collect();
+        let mut planted = !self.plant;
+        for (field, calls) in &fields {
+            let ask = open.at(service, self, *field)?;
+            let envelope = ask.references(service, &self.config, &self.cache, true);
+            add(&mut out.fields, true);
+            add(&mut out.calls, calls.len());
+            let Some(envelope) = envelope else { continue };
+            let wire = WireEnvelope::from_domain(&envelope, None);
+            let limit = translate::DEFAULT_REFERENCES_LIMIT;
+            let sent =
+                translate::references(&wire, ReferencesMode::Superset, limit, &Echo::default());
+            let mut near = BTreeSet::new();
+            for at in &sent.locations {
+                let start = at.range.start;
+                near.insert(self.spot(&at.uri.0, start.line, start.character)?);
+            }
+            let empty = BTreeSet::new();
+            let own = ids
+                .get(field)
+                .and_then(|id| known.get(id))
+                .unwrap_or(&empty);
+            for hit in envelope.possible() {
+                let start = hit.location.range.start();
+                let uri = hit.location.uri.to_string();
+                let mut at = self.spot(&uri, start.line(), start.column())?;
+                if hit.why.reason() != Reason::GeneratedMember {
+                    let [all, right] = &mut out.own;
+                    add(all, at.0 != usize::MAX);
+                    add(right, own.contains(&at));
+                    continue;
+                }
+                if !planted {
+                    at = *field;
+                    planted = true;
+                }
+                if calls.contains(&at) {
+                    add(&mut out.listed, true);
+                    add(&mut out.sent, near.contains(&at));
+                } else if at.0 == usize::MAX {
+                    add(&mut out.unread, true);
+                } else {
+                    let line = format!(
+                        "references of {}: jfl lists {}",
+                        oracle.place(*field),
+                        oracle.place(at)
+                    );
+                    out.elsewhere.push(line);
+                }
             }
         }
         open.close(service)?;
@@ -1174,6 +1263,7 @@ pub(super) fn report(
             .get(at)
             .map_or_else(String::new, Generated::says)
     })?;
+    let calls = run.accessor_calls(service, &known)?;
     let moved: Vec<Spot> = oracle.moved.keys().copied().collect();
     let moved = run.at_none(service, &moved, |_| TAKEN.to_owned())?;
     let unbound: Vec<Spot> = oracle.unbound.iter().copied().collect();
@@ -1241,6 +1331,20 @@ pub(super) fn report(
             oracle.generated_constructors.len(),
             definitions.generated_constructors.len()
         );
+        println!(
+            "  references of the {} fields of these accessors, {} uses of them: {:.2} % listed at their field, {:.2} % in the list sent; {} listed at another; {} more in files that javac did not read; of the {} other possible places {} right",
+            calls.fields,
+            calls.calls,
+            percent(calls.listed, calls.calls),
+            percent(calls.sent, calls.calls),
+            calls.elsewhere.len(),
+            calls.unread,
+            calls.own[0],
+            calls.own[1]
+        );
+        for line in calls.elsewhere.iter().take(TO_READ) {
+            println!("    ANOTHER FIELD'S: {line}");
+        }
         for line in &definitions.generated_constructors {
             println!("    {line}");
         }
@@ -1414,6 +1518,16 @@ pub(super) fn report(
         let led = percent(generated.to_their_field, generated.accessors);
         figures.insert("accessors_led_to_their_field".to_owned(), led.into());
         figures.insert("uses_of_accessors".to_owned(), generated.accessors.into());
+        let listed = percent(calls.listed, calls.calls);
+        figures.insert(
+            "accessor_uses_listed_at_their_field".to_owned(),
+            listed.into(),
+        );
+        let elsewhere = calls.elsewhere.len();
+        figures.insert(
+            "accessor_uses_listed_elsewhere".to_owned(),
+            elsewhere.into(),
+        );
     }
     std::fs::write(out, format!("{figures:#}\n")).map_err(|e| e.to_string())
 }

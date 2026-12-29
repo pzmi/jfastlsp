@@ -25,7 +25,8 @@ use std::collections::BTreeMap;
 
 use jfl_application::queries::snapshot::{Hit, Lookup, Outcome, Subtype};
 use jfl_application::resolver::{
-    Accessed, Clause, FileFacts, Generator, Heirs, NameResolver, Proof, Reach, TypeUses,
+    Accessed, AccessorNames, Clause, FileFacts, Generator, Heirs, NameResolver, Proof, Reach,
+    TypeUses,
 };
 use jfl_application::scope_facts::SiteSyntax;
 use jfl_application::scope_facts::java::Around;
@@ -40,6 +41,7 @@ mod references;
 mod resolve;
 mod scan;
 
+use resolve::prove::Wanted;
 use resolve::{Member, Resolver};
 
 /// Java's [`NameResolver`]: the rules of `resolve`, `resolve::prove`, `scan` and `references`.
@@ -112,7 +114,7 @@ const TEXT_A_STEP: usize = 16 * 1024;
 /// Whether each of `sites` has a shape the syntax-tree resolver's allowlist can prove, and the tables something it
 /// may be proved to be: a bare name or call, or one behind `this`, of a member that a type of the file has or an
 /// import names; one before a dot that may be a type's instead; a type, an annotation or an instance creation of a name that may be a type's; a qualified name or call
-/// whose receiver is such a name, or a field or another variable of a type that has the member, or `new T(…)` or `((T) o)` of one, which is `target` where one is asked for; a type that an import names. A filter before the parse, never evidence: when the
+/// whose receiver is such a name, or a field or another variable of a type that has the member, or `new T(…)` or `((T) o)` of one, which is what is `wanted`; a type that an import names. Or what may lead there ([`Resolver::accessed`]), where that is `wanted`. A filter before the parse, never evidence: when the
 /// text scanner misreads a receiver (a comment between `this` and the dot) the site is only left unproved.
 ///
 /// Each question is asked of the tables once, and each site is one lookup more, so a file costs one budget at most and
@@ -126,16 +128,8 @@ fn provable(
     file: u32,
     sites: &[ReferenceSite],
     text: &str,
-    target: Option<Hit>,
+    wanted: Wanted,
 ) -> Vec<bool> {
-    // A list of uses holds none of what a call only leads to.
-    let leads = target.is_none();
-    let behind = |written: &str, name: &str, member, arity| {
-        let mut owners = resolver.types_named(written).iter();
-        resolver.may_have(written, name, member, arity, target)
-            || (leads
-                && owners.any(|&owner| resolver.may_lead_to_a_field(owner, name, member, arity)))
-    };
     let bodies = resolver.bodies(file, text);
     let mut known = BTreeMap::new();
     let mut types: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
@@ -149,8 +143,8 @@ fn provable(
                     arity,
                     this,
                 } => {
-                    resolver.may_be_member(file, name, member, arity, this)
-                        || (leads && resolver.may_lead_around(file, name, member, arity))
+                    (wanted.proves() && resolver.may_be_member(file, name, member, arity, this))
+                        || resolver.may_lead_around(file, name, member, arity, wanted)
                 }
                 Question::Type { name, within } => resolver.may_be_type(file, name, within),
                 Question::BeforeDot { name, within } => {
@@ -165,14 +159,14 @@ fn provable(
                     arity,
                 } => {
                     let (value, member) = ((value, this), (name, member, arity));
-                    resolver.may_have_behind_field(file, within, value, member, target, leads)
+                    resolver.may_have_behind_field(file, within, value, member, wanted)
                 }
                 Question::BehindMade {
                     written,
                     name,
                     member,
                     arity,
-                } => behind(written, name, member, arity),
+                } => resolver.may_have(written, name, member, arity, wanted),
                 Question::Behind {
                     value,
                     name,
@@ -189,7 +183,7 @@ fn provable(
                         }
                     });
                     let mut types = types.iter();
-                    types.any(|written| behind(written, name, member, arity))
+                    types.any(|written| resolver.may_have(written, name, member, arity, wanted))
                 }
             })
         };
@@ -212,7 +206,18 @@ fn provable(
                 {
                     let name = resolver.file(file).map_or("", |f| f.summary.str(site.name));
                     let (member, arity) = (kind_of(site), arity_of(site));
-                    ask(question)
+                    // Of a call on a type only its accessors are asked, where nothing is proved.
+                    let on_type = if wanted.proves() {
+                        question
+                    } else {
+                        Question::BehindMade {
+                            written: value,
+                            name,
+                            member,
+                            arity,
+                        }
+                    };
+                    ask(on_type)
                         || ask(Question::BehindField {
                             within,
                             value,
@@ -364,7 +369,8 @@ impl NameResolver for JavaResolver {
         text: &str,
         target: Option<Hit>,
     ) -> Vec<bool> {
-        provable(&Resolver(lookup), file, sites, text, target)
+        let wanted = target.map_or(Wanted::Any, Wanted::UsesOf);
+        provable(&Resolver(lookup), file, sites, text, wanted)
     }
 
     fn resolve_site(
@@ -402,6 +408,27 @@ impl NameResolver for JavaResolver {
             return None;
         };
         Resolver(lookup).accessed(file, site, syntax)
+    }
+
+    fn accessors(&self, lookup: &Lookup<'_>, target: Hit) -> AccessorNames {
+        Resolver(lookup).accessors(target)
+    }
+
+    fn may_lead(
+        &self,
+        lookup: &Lookup<'_>,
+        file: u32,
+        sites: &[ReferenceSite],
+        text: &str,
+        target: Hit,
+    ) -> Vec<bool> {
+        provable(
+            &Resolver(lookup),
+            file,
+            sites,
+            text,
+            Wanted::CallsTo(target),
+        )
     }
 
     fn reach(&self, lookup: &Lookup<'_>, target: Hit) -> Reach {
