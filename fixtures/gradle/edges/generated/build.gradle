@@ -1,0 +1,3 @@
+plugins { id 'java' }
+def g = tasks.register('gen') { def o=layout.buildDirectory.dir('gensrc'); outputs.dir(o); doLast { new File(o.get().asFile,'G.java').text='class G {}' } }
+sourceSets.main.java.srcDir(g)

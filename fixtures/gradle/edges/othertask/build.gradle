@@ -1,0 +1,3 @@
+plugins { id 'java' }
+tasks.register('prep') { doLast { compileJava.classpath += files(rootProject.file('../repo/com/made/late/1.0/late-1.0.jar')) } }
+compileJava.dependsOn 'prep'

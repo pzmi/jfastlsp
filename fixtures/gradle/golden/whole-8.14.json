@@ -1,0 +1,239 @@
+{
+ "builds": [
+  "buildSrc"
+ ],
+ "changed": [],
+ "compiles": [
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    0
+   ],
+   "encoding": null,
+   "generated": "app/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "app/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "app/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":app:compileJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    1,
+    2,
+    0
+   ],
+   "encoding": null,
+   "generated": "app/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "app/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "app/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":app:compileTestJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [],
+   "encoding": null,
+   "generated": "sub/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "sub/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "sub/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":sub:compileJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    3,
+    4
+   ],
+   "encoding": null,
+   "generated": "sub/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "sub/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "sub/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":sub:compileTestJava",
+   "why": []
+  }
+ ],
+ "files": [
+  {
+   "absent": true,
+   "path": "app/none"
+  },
+  {
+   "absent": true,
+   "madeBy": ":app:compileJava",
+   "module": ":app",
+   "path": "app/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":app",
+   "path": "app/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "madeBy": ":sub:compileJava",
+   "module": ":sub",
+   "path": "sub/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":sub",
+   "path": "sub/build/resources/main",
+   "set": "main"
+  }
+ ],
+ "format": 1,
+ "gradle": "8.14.3",
+ "home": "/gradle-home",
+ "inputs": [
+  {
+   "path": ".gitignore",
+   "sha256": "d4a519948c215c40caf2766c4d8b284c875b4e8c1b7a6be535760e8ff26e228e"
+  },
+  {
+   "path": "app/build.gradle",
+   "sha256": "45826bc46ad6d840d242b5c8d6a438ccd9385d30b428e02cf654bf22e293db6c"
+  },
+  {
+   "path": "applied.gradle",
+   "sha256": "72b6493df12defae828118e17c477e2e95c32fb81ec1e111d27bf303352f5b76"
+  },
+  {
+   "path": "build.gradle",
+   "sha256": "020cc05a67d61d512aa40d495f865a13f5f7a4a84fff4559a075326264585d47"
+  },
+  {
+   "path": "buildSrc/build.gradle",
+   "sha256": "0f010f0f3b7c45a775e061624e75ff8eaa9d840f21a83bedfd03c209ac34e811"
+  },
+  {
+   "path": "gradle/wrapper/gradle-wrapper.properties",
+   "sha256": "8b157e958c0fe7080a1cb65b7b03dd87a7beaa783b33ffb17380ed5bba09e534"
+  },
+  {
+   "path": "settings.gradle",
+   "sha256": "ca465f79c9fc3976b4ff168f4fd4e7837d1eee4d61134df6749fe736c1baa5a8"
+  }
+ ],
+ "made": 0,
+ "projects": [
+  "app",
+  "buildSrc",
+  "sub"
+ ],
+ "root": "/work/whole",
+ "script": 1,
+ "user": [
+  {
+   "path": "/gradle-home/init.gradle",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "path": "/gradle-home/init.d/late.gradle",
+   "sha256": "c222657fe7b474b5040c3ba167315e614b2ec142fcfc648bfd7cd7f260a77730"
+  }
+ ],
+ "why": [
+  {
+   "of": [
+    "/gradle-home/init.gradle"
+   ],
+   "reason": "settings"
+  },
+  {
+   "of": [
+    "com.made:auto:1.+",
+    "com.made:late:[1.0,2.0)",
+    "com.made:lib:[1.0,2.0)",
+    "com.made:proc:1.+",
+    "com.made:testkit:1.+"
+   ],
+   "reason": "changing"
+  },
+  {
+   "of": [
+    "com.made:pinned:1.0"
+   ],
+   "reason": "rule"
+  },
+  {
+   "of": [
+    "gradle-1.0-bin",
+    "gradle-8.14.3"
+   ],
+   "reason": "wrapper"
+  }
+ ]
+}

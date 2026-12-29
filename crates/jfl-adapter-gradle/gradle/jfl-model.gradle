@@ -1,0 +1,423 @@
+// jfl's Gradle model (ADR 0048). `jfl` keeps this file in its state directory and shows the command:
+//
+//     ./gradlew -I <this file> --no-configuration-cache jflModel
+//
+// It reads what each Java compile task is given (class path, source roots, release, some arguments) and writes that as one
+// JSON file to `models/` beside itself. It compiles nothing of the project's but its build logic: the compile tasks are
+// put in the task graph, because some builds change them only there, and disabled. Without `jflModel` it does nothing.
+//
+// The reader is jfl-adapter-gradle; a change of the shape raises FORMAT, any other change of what is written SCRIPT.
+import groovy.json.JsonOutput
+import groovy.transform.Field
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.ConcurrentSkipListSet
+import java.util.concurrent.TimeUnit
+import org.gradle.api.artifacts.Configuration
+import org.gradle.api.artifacts.DependencyResolutionListener
+import org.gradle.api.artifacts.ResolvableDependencies
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.component.ModuleComponentSelector
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
+import org.gradle.api.artifacts.result.UnresolvedDependencyResult
+
+@Field final int FORMAT = 1
+@Field final int SCRIPT = 1
+
+class JflModel {
+    // A file over this size is listed by its size alone: no build reads its settings from one.
+    static final long DIGEST_LIMIT = 8L * 1024 * 1024, JAR_LIMIT = 1024L * 1024 * 1024
+    // The user's `init.d` scripts that are compared; `jfl` takes more for a change.
+    static final int INIT_SCRIPTS = 64
+
+    // By its kind alone: what it says may quote a property's value or an address with a password in it.
+    static String message(Throwable t) {
+        while (t.cause && !t.cause.is(t)) t = t.cause
+        t.class.simpleName
+    }
+
+    // A text to be shown: `jfl` refuses a whole model for one control character in a name.
+    static String clean(def text) {
+        def s = text?.toString()?.replaceAll(/[\p{Cc}\p{Cs}]/, ' ')
+        s?.length() > 300 ? s.substring(0, 300) : s
+    }
+
+    static String sha256(File f) {
+        def d = MessageDigest.getInstance('SHA-256')
+        f.withInputStream { s -> def b = new byte[65536]; for (int n; (n = s.read(b)) > 0;) d.update(b, 0, n) }
+        d.digest().encodeHex().toString()
+    }
+
+    static String sha256(String s) { MessageDigest.getInstance('SHA-256').digest(s.getBytes('UTF-8')).encodeHex().toString() }
+
+    // --- The files the build may have read: what Git lists in the build's root, ignored files left out, as `jfl` lists them.
+
+    // The `git` of the user's PATH, never one that the repository brings: a PATH may hold `.` or `./bin`.
+    static File git(File root) {
+        def at = root.toPath().toRealPath(), top = at
+        for (def dir = at; dir != null; dir = dir.parent) if (Files.exists(dir.resolve('.git'))) { top = dir; break }
+        def found = (System.getenv('PATH') ?: '').split(File.pathSeparator).findAll { new File(it).absolute }.collect { new File(it, 'git') }
+            .find { it.file && it.canExecute() && !it.parentFile.toPath().toRealPath().startsWith(top) && !it.toPath().toRealPath().startsWith(top) }
+        if (found == null) throw new GradleException('jfl: no `git` on the PATH, outside the repository itself')
+        found
+    }
+
+    // Tracked files and untracked ones that are not ignored.
+    static Set<String> listed(providers, File root) {
+        def program = git(root).path, run = providers.exec {
+            commandLine program, '-c', 'core.fsmonitor=false', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'
+            workingDir root
+        }
+        new String(run.standardOutput.asBytes.get(), 'UTF-8').split('\0').findAll { it } as TreeSet
+    }
+
+    // The status-change time cannot be set back, so a file written while the build ran shows, whatever its time says.
+    static List stamp(File f) {
+        try {
+            def a = Files.readAttributes(f.toPath(), 'unix:size,ctime,ino,isDirectory', LinkOption.NOFOLLOW_LINKS)
+            a.isDirectory ? null : [a.size, a.ctime.to(TimeUnit.NANOSECONDS), a.ino]
+        } catch (IOException e) { null }
+    }
+
+    static Map stamps(providers, File root) {
+        def m = [:]
+        listed(providers, root).each { def s = stamp(new File(root, it)); if (s) m[it] = s }
+        m
+    }
+
+    static Map input(File f, String name) {
+        def p = f.toPath()
+        if (Files.isSymbolicLink(p)) return [path: name, link: Files.readSymbolicLink(p).toString()]
+        f.length() > (name.endsWith('.jar') ? JAR_LIMIT : DIGEST_LIMIT) ? [path: name, size: f.length()] : [path: name, sha256: sha256(f)]
+    }
+
+    // The main build's own sources, which build logic does not read: never listed, but for a module's descriptor.
+    static boolean source(String path, List<String> builds) {
+        path ==~ /(.*\/)?src\/.*\.(java|kt|groovy|scala)/ && !path.endsWith('/module-info.java') && !builds.any { path.startsWith(it + '/') }
+    }
+
+    // --- What the whole run was given beside the files in its root.
+
+    static File settings(File home) { new File(home, 'init.d') }
+
+    // The user's own Gradle settings, and what each holds.
+    static Map userFiles(File home) {
+        def scripts = settings(home).listFiles()?.findAll { it.file }?.sort() ?: []
+        (['gradle.properties', 'init.gradle', 'init.gradle.kts'].collect { new File(home, it) }.findAll { it.file } + scripts.take(INIT_SCRIPTS)).collectEntries { [it.path, sha256(it)] }
+    }
+
+    // What the command line adds to a build. A value may be a secret, and a task's option is among the tasks: so only the
+    // names of properties, and that there is more.
+    static List command(start, File ours) {
+        def own = ['user.variant', 'user.country', 'user.language', 'user.script', 'file.encoding']   // Gradle's client passes these itself.
+        start.projectProperties.keySet().sort().collect { '-P' + it } + (start.systemPropertiesArgs.keySet() - own).sort().collect { '-D' + it } +
+            (start.initScripts.any { it.canonicalFile != ours.canonicalFile } ? ['another init script'] : []) +
+            (start.includedBuilds ? ['an included build'] : []) + (start.excludedTaskNames ? ['tasks left out'] : []) +
+            (start.taskNames.any { it != 'jflModel' && it != ':jflModel' } ? ['other tasks or options'] : [])
+    }
+
+    // The properties whose value Gradle has from elsewhere than these files as they are now, the later before the earlier:
+    // from the environment, or from a file that changed since Gradle read it, before any script runs.
+    static List properties(providers, List<File> files) {
+        def said = [:], has = providers.gradlePropertiesPrefixedBy('').get()
+        files.findAll { it.file }.each { f -> def p = new Properties(); f.withInputStream { p.load(it) }; said.putAll(p) }
+        (said.keySet() + has.keySet()).findAll { said[it] != has[it] }.sort()
+    }
+
+    // The distribution that the project's wrapper asks for, where another one runs. An address may hold a password or a token.
+    static List otherGradle(File root, gradle) {
+        def f = new File(root, 'gradle/wrapper/gradle-wrapper.properties')
+        if (!f.file) return []
+        def p = new Properties(); f.withInputStream { p.load(it) }
+        def asked = (p.distributionUrl ?: '').split(/[?#]/)[0].tokenize('/').with { it ? it.last() - '.zip' : '' }
+        def same = asked in ['bin', 'all'].collect { "gradle-${gradle.gradleVersion}-$it".toString() } || gradle.gradleHomeDir?.path?.contains("/wrapper/dists/$asked/")
+        same ? [] : [asked ==~ /gradle-[\w.+-]+/ ? asked : 'another distribution', "gradle-${gradle.gradleVersion}".toString()]
+    }
+
+    // --- One compile task.
+
+    static boolean dynamic(String v) { v && (v.contains('+') || v.startsWith('latest.') || v =~ /^[\[\](]/) }
+
+    // The versions in a resolved graph that may change without a build file changing.
+    static void floating(result, Set changing, Set ruled) {
+        result.allDependencies.each { d ->
+            def q = d.requested
+            if (q instanceof ModuleComponentSelector && [q.version, q.versionConstraint.preferredVersion].any { dynamic(it) }) changing << q.displayName
+            // A rule of the build or a forced version chose it, and may ask for a range that is seen nowhere here.
+            if (d instanceof ResolvedDependencyResult && d.selected.id instanceof ModuleComponentIdentifier &&
+                d.selected.selectionReason.with { selectedByRule || forced }) ruled << d.selected.id.displayName
+            if (d instanceof ResolvedDependencyResult && d.selected.id instanceof ModuleComponentIdentifier &&
+                d.selected.id.version.endsWith('-SNAPSHOT')) changing << d.selected.id.displayName
+        }
+    }
+
+    // Of one configuration: which component each file comes from, what may change without a build file changing, what is missing.
+    static Map origins(conf) {
+        def files = [:], changing = [] as TreeSet, ruled = [] as TreeSet, unresolved = [] as TreeSet
+        conf.incoming.artifactView { it.lenient(true) }.artifacts.each { a ->
+            def id = a.id.componentIdentifier
+            def of = id instanceof ProjectComponentIdentifier ? [module: id.buildTreePath] : id instanceof ModuleComponentIdentifier ? [library: id.displayName] : null
+            if (of) files[a.file.path] = of
+        }
+        def result = conf.incoming.resolutionResult
+        floating(result, changing, ruled)
+        result.allDependencies.each { if (it instanceof UnresolvedDependencyResult) unresolved << it.attempted.displayName }
+        conf.allDependencies.each { if (it.hasProperty('changing') && it.changing) changing << "${it.group}:${it.name}:${it.version}".toString() }
+        [files: files, changing: changing, ruled: ruled, unresolved: unresolved]
+    }
+
+    // The arguments that leave alone where `javac` finds a class. A task claims something only when each of its is one of these;
+    // so what is new or unknown is a reason, and a line here needs one of its own.
+    static final List SAFE = [
+        ~/-parameters/,                              // names of parameters, in the class files that it writes
+        ~/-g(:.*)?/,                                 // debugging tables, in the same
+        ~/-Xlint(:.*)?/, ~/-Xdoclint([:\/].*)?/, ~/-nowarn/, ~/-deprecation/, ~/-Xdiags:.*/,   // which warnings, and how they read
+        ~/-Werror/,                                  // whether a warning fails the build
+        ~/-proc:(none|full)/,                        // whether processors run; those that do are in the model
+        ~/-A.*/,                                     // read by processors alone
+        ~/-Xplugin:ErrorProne(\s[^\x00]*)?/,          // a checker, from the processor path, which is compared: it reports, or by a patching option rewrites sources, which are read again
+        ~/-XDcompilePolicy=.*/, ~/(-XD|--)should-stop[.=].*/, ~/-XDaddTypeAnnotationsToSymbol=.*/,   // what Error Prone and NullAway ask for
+    ]
+    // The same with a value of their own: how sources are decoded, how many messages are shown.
+    static final List SAFE_WITH_A_VALUE = ['-encoding', '-Xmaxerrs', '-Xmaxwarns']
+    // In the model as the task's own release and levels, which these come after on `javac`'s command line.
+    static final Map LEVELS = ['--release': 'release', '-source': 'source', '--source': 'source', '-target': 'target', '--target': 'target']
+    // Those that are written with their value, for a rule reads it.
+    static final List KEPT = ['--patch-module', '--system', '-bootclasspath', '--boot-class-path', '-processor', '-processorpath', '--processor-path']
+    // Those that a reason may name. Of another it says only that there is one: it may be a secret.
+    static final List NAMED = KEPT + ['-Xbootclasspath', '-proc:only', '-Xplugin', '-classpath', '-cp', '--class-path', '-p', '--module-path', '--module-source-path',
+        '--upgrade-module-path', '-sourcepath', '--source-path', '-extdirs', '-endorseddirs', '--add-modules', '--limit-modules', '--add-exports', '--add-reads', '--enable-preview']
+
+    static Map arguments(List<String> all) {
+        def kept = [], reasons = [] as LinkedHashSet, other = false, levels = [:]
+        for (def i = all.iterator(); i.hasNext();) {
+            def a = i.next(), option = a.startsWith('--') ? a.split('=', 2)[0] : a
+            def value = { a.contains('=') && a.startsWith('--') ? a.split('=', 2)[1] : i.hasNext() ? i.next() : '' }
+            if (SAFE.any { a ==~ it }) { other = true; if (a.startsWith('-proc:')) kept << a; continue }
+            if (a in SAFE_WITH_A_VALUE) { other = true; value(); continue }
+            if (LEVELS[option]) {
+                def v = value()
+                if (v ==~ /(1\.)?\d{1,3}/ && (option != '--release' || v.integer)) levels[LEVELS[option]] = v
+                else reasons << option
+                continue
+            }
+            reasons << (NAMED.find { it == option || (it in ['-Xbootclasspath', '-Xplugin'] && a.startsWith(it)) } ?: 'an argument that jfl does not know')
+            // A text that `jfl` would refuse, and the whole model with it, is left out.
+            def keep = { if (it.length() <= 4000 && !(it =~ /\p{Cc}/)) kept << it else other = true }
+            if (option in KEPT) { def v = value(); keep(option); keep(v) }
+            else if (a.startsWith('-Xbootclasspath') || a == '-proc:only') keep(a)
+            else if (a.startsWith('-Xplugin:')) keep(a.split(/\s/)[0])
+            else other = true
+        }
+        [kept: kept, reasons: reasons as List, other: other, levels: levels]
+    }
+
+    static String path(t) { (t.project.buildTreePath == ':' ? '' : t.project.buildTreePath) + ':' + t.name }
+
+    // Whether some file below the roots is not compiled, now or if it were added: the sources are then listed one by one.
+    static boolean filtered(project, set, t, Collection sources) {
+        if ([set.java.excludes, set.java.includes, set.java.filter.excludes, t.excludes, t.includes].any { it }) return true
+        set.java.srcDirs.any { d -> d.directory && project.fileTree(d) { include '**/*.java' }.files.any { !(it in sources) } }
+    }
+
+    static Map compile(project, t, Map known, Collection below) {
+        def why = [], sets = project.extensions.findByName('sourceSets')
+        // What cannot be read is a reason to claim nothing for this task, and no reason to lose the others.
+        def read = { String what, Closure c -> try { c() } catch (Exception | LinkageError e) { why << [reason: 'error', of: ["$what: ${message(e)}".toString()]]; null } }
+        def set = sets?.find { it.compileJavaTaskName == t.name }
+        def about = [:], changing = [] as TreeSet, ruled = [] as TreeSet, unresolved = [] as TreeSet
+        def classpath = read('classpath') { t.classpath.files*.path } ?: [], processors = read('processors') { t.options.annotationProcessorPath?.files*.path } ?: []
+        // What may change in every configuration that gave one of the files, whoever put it on the class path. But where a file
+        // outside the root comes from only the set's own configuration says: another may hold the same file, by a fixed version.
+        read('origins') {
+            def given = (classpath + processors) as Set, own = [set?.compileClasspathConfigurationName, set?.annotationProcessorConfigurationName]
+            def outputs = (sets?.collectMany { it.output.classesDirs.files + [it.output.resourcesDir] } ?: []).findAll { it }*.path as Set, foreign = [] as LinkedHashSet
+            project.configurations.toList().findAll { it.canBeResolved && (it.name in own || it.state == Configuration.State.RESOLVED) }.each { conf ->
+                def of = known.computeIfAbsent(conf.name) { origins(conf) }
+                if (conf.name in own || of.files.keySet().any { it in given }) { about.putAll(of.files.collectEntries { k, v -> [k, [:] + v] }); changing.addAll(of.changing); ruled.addAll(of.ruled); unresolved.addAll(of.unresolved) }
+            }
+            [classpath, processors].eachWithIndex { files, i ->
+                def ours = known[own[i]]?.files ?: [:]
+                foreign.addAll(files.findAll { f -> !ours[f] && !(f in outputs) && !below.any { f.startsWith(it + '/') } })
+            }
+            if (foreign) why << [reason: 'origin', of: foreign as List]
+        }
+        read('makers') { t.classpath.buildDependencies.getDependencies(t).each { m -> m.outputs.files.files.each { about.computeIfAbsent(it.path) { [:] }.madeBy = path(m) } } }
+        // Which source set a directory of classes belongs to: known here, and asked by the tasks of other modules too. A directory
+        // that the build adds to a set's output holds what no source of the set says.
+        sets?.each { s -> (s.output.classesDirs.files + [s.output.resourcesDir]).findAll { it }.each { about.computeIfAbsent(it.path) { [:] } << [module: project.buildTreePath, set: s.name] } }
+        def roots = set ? set.java.srcDirs*.path : [], sources = read('sources') { t.source.files } ?: []
+        def inRoots = { File f -> roots.any { f.path.startsWith(it + File.separator) } }
+        def args = arguments(read('args') { t.options.allCompilerArgs*.toString() } ?: [])
+        def r = [task: path(t), set: set?.name,
+            classpath: classpath, processors: processors,
+            roots: roots,
+            stray: sources.findAll { !inRoots(it) }*.path,
+            only: set && read('filters') { filtered(project, set, t, sources) } ? sources.findAll(inRoots)*.path : null,
+            generated: read('generated') { t.options.generatedSourceOutputDirectory.asFile.orNull?.path },
+            output: read('output') { t.destinationDirectory.asFile.orNull?.path },
+            release: args.levels.release?.toInteger() ?: read('release') { t.options.release.orNull },
+            source: args.levels.source ?: read('source') { t.sourceCompatibility }, target: args.levels.target ?: read('target') { t.targetCompatibility },
+            args: args.kept, otherArgs: args.other, encoding: t.options.encoding,
+            bootstrap: read('bootstrap') { t.options.bootstrapClasspath != null } ?: false,
+            modular: sources.any { it.name == 'module-info.java' },
+            jdk: read('jdk') { t.javaCompiler.orNull?.metadata?.with { [home: installationPath.asFile.path, version: javaRuntimeVersion, vendor: vendor.toString()] } }]
+        if (changing) why << [reason: 'changing', of: changing as List]
+        if (unresolved) why << [reason: 'unresolved', of: unresolved as List]
+        if (ruled) why << [reason: 'rule', of: ruled as List]
+        if (args.reasons) why << [reason: 'arguments', of: args.reasons]
+        if (t.actions.size() > 1) why << [reason: 'actions', of: []]
+        def sourcepath = read('sourcepath') { t.options.sourcepath?.files*.path }
+        if (sourcepath) why << [reason: 'sourcepath', of: sourcepath]
+        def executable = t.options.fork ? read('executable') { t.options.forkOptions.executable } : null
+        if (executable) why << [reason: 'executable', of: [executable]]
+        r + [why: why, about: about]
+    }
+
+    static Collection spellings(File root) { [root.path, root.toPath().toRealPath().toString()] as LinkedHashSet }
+
+    // --- The whole run, written at the end by the outermost build.
+
+    static void put(File root, File models, Map model) {
+        def real = root.toPath().toRealPath().toString()
+        Files.createDirectories(models.toPath())
+        def temp = Files.createTempFile(models.toPath(), '.model-', '.tmp')   // 0600
+        try {
+            temp.toFile().setText(JsonOutput.toJson(model), 'UTF-8')
+            Files.move(temp, new File(models, sha256(real) + '.json').toPath(), StandardCopyOption.ATOMIC_MOVE)
+        } finally { Files.deleteIfExists(temp) }
+        model.why.each { println "jfl: the model claims nothing: $it.reason $it.of" }
+    }
+
+    static List cleaned(why) { why.collect { [reason: it.reason, of: it.of.collect { clean(it) }] } }
+
+    // Of a run with more on its command line, or with properties that no file says. The build may have put a value of them into
+    // any path, name or version, so this is all there is: made of these members, never of the other model with some left out.
+    static void writeBare(run, File models, Map head) {
+        put(run.root, models, [format: head.format, script: head.script, gradle: head.gradle, bare: true, root: run.root.toPath().toRealPath().toString(), why: cleaned(run.bare)])
+        println 'jfl: nothing else is written of such a run; run the command as `jfl` shows it, without such properties in the environment'
+    }
+
+    static void write(providers, run, gradle, File models, Map head) {
+        File root = run.root; def real = root.toPath().toRealPath().toFile(), roots = spellings(root)
+        // Inside the build's root a path is relative, so that another worktree can use the model.
+        def rel = { String p ->
+            if (p == null) return null
+            def r = roots.find { p == it || p.startsWith(it + '/') }
+            r == null ? p : p == r ? '.' : p.substring(r.length() + 1)
+        }
+        def builds = run.builds.collect { rel(it.path) }.findAll { it != '.' }.unique().sort()
+        def after = stamps(providers, root), inputs = []
+        after.keySet().each { if (!source(it, builds)) inputs << input(new File(root, it), it) }
+        def changed = (run.before.keySet() + after.keySet()).findAll { run.before[it] != after[it] && !source(it, builds) }.sort()
+        def files = [], index = [:], about = [:]
+        run.compiles.each { c -> c.about.each { p, of -> about.computeIfAbsent(p) { [:] } << of.collectEntries { k, v -> [k, clean(v)] } } }
+        def number = { String p ->
+            index.computeIfAbsent(p) {
+                def f = new File(p), x = [path: rel(p)] + (about[p] ?: [:])
+                if (!f.exists()) x.absent = true
+                else if (f.file) {
+                    x.size = f.length(); x.mtime = Files.getLastModifiedTime(f.toPath()).to(TimeUnit.NANOSECONDS)
+                    // Gradle's cache names the directory of a JAR it downloaded by the JAR's SHA-1.
+                    if (!f.path.contains('/files-2.1/')) x.sha256 = sha256(f)
+                }
+                files << x; files.size() - 1
+            }
+        }
+        def compiles = run.compiles.sort { it.task }.collect { c ->
+            c.findAll { it.key != 'about' } + [task: clean(c.task), set: clean(c.set), why: cleaned(c.why), classpath: c.classpath.collect(number), processors: c.processors.collect(number),
+                roots: c.roots.collect(rel), stray: c.stray.collect(rel).sort(), only: c.only?.collect(rel)?.sort(), generated: rel(c.generated), output: rel(c.output)]
+        }
+        def user = userFiles(run.home), why = [], scripts = settings(run.home)
+        def late = (run.user.keySet() + user.keySet()).findAll { run.user[it] != user[it] }.sort()
+        if ((scripts.listFiles()?.length ?: 0) > INIT_SCRIPTS) late << scripts.path
+        if (late) why << [reason: 'settings', of: late]
+        if (run.logic) why << [reason: 'changing', of: run.logic as List]
+        if (run.ruled) why << [reason: 'rule', of: run.ruled as List]
+        def other = otherGradle(root, gradle)
+        if (other) why << [reason: 'wrapper', of: other]
+        // One that is there and holds no file that Git lists is a repository of its own, or behind a link.
+        def projects = run.projects.findAll { it.directory }.collect { rel(it.path) }.findAll { it != '.' }.unique().sort()
+        put(root, models, head + [root: real.path, made: System.currentTimeMillis(), home: run.home.path, builds: builds, projects: projects, why: cleaned(why), inputs: inputs, user: user.collect { p, sha -> [path: p, sha256: sha] }, changed: changed, files: files, compiles: compiles])
+        def silent = compiles.count { it.why }
+        println "jfl: read ${compiles.size()} Java compile tasks" + (silent ? "; $silent of them have a reason in the model to claim nothing, and jfl may find more" : '')
+    }
+}
+
+// Included builds and `buildSrc` are builds of their own with a run of this script each; they hand in to the outermost.
+def top = gradle
+while (top.parent != null) top = top.parent
+if (top.is(gradle)) {
+    def home = gradle.gradleUserHomeDir
+    gradle.ext.jflRun = [home: home, root: null, before: [:], user: [:], bare: [], logic: new ConcurrentSkipListSet(), ruled: new ConcurrentSkipListSet(),
+        projects: new ConcurrentLinkedQueue(), builds: new ConcurrentLinkedQueue(), compiles: new ConcurrentLinkedQueue()]
+}
+def run = top.ext.jflRun
+def models = new File(buildscript.sourceFile.parentFile, 'models')
+def head = [format: FORMAT, script: SCRIPT, gradle: gradle.gradleVersion]
+def asked = top.startParameter.taskNames.any { it == 'jflModel' || it.endsWith(':jflModel') }
+
+if (asked) {
+    if (top.is(gradle)) {
+        run.user = JflModel.userFiles(run.home)
+        def given = JflModel.command(top.startParameter, buildscript.sourceFile)
+        if (given) run.bare << [reason: 'command', of: given]
+        run.environment = System.getenv().keySet().findAll { it.startsWith('ORG_GRADLE_PROJECT_') }.collect { it - 'ORG_GRADLE_PROJECT_' }
+    }
+    // A plugin whose version may change gives every task what it likes, and no build file says so.
+    def look = { r -> try { JflModel.floating(r.resolutionResult, run.logic, run.ruled) } catch (Exception e) { run.logic << JflModel.message(e) } }
+    def watch = { it.incoming.afterResolve(look) }
+    // Those of a project's or the settings' `buildscript`, by whatever name. And by this name those of a script that is applied,
+    // which has a `buildscript` of its own that no project knows.
+    gradle.addListener(new DependencyResolutionListener() {
+        void beforeResolve(ResolvableDependencies r) {}
+        void afterResolve(ResolvableDependencies r) { if (r.name == 'classpath') look(r) }
+    })
+    gradle.beforeSettings { s ->
+        run.builds << s.settingsDir
+        s.buildscript.configurations.configureEach(watch)
+        if (top.is(gradle)) {
+            run.root = s.settingsDir
+            def odd = JflModel.properties(s.providers, [gradle.gradleHomeDir, s.settingsDir, run.home].findAll { it }.collect { new File(it, 'gradle.properties') })
+            def names = (odd + run.environment - top.startParameter.projectProperties.keySet()).unique().sort()
+            if (names) run.bare << [reason: 'properties', of: names]
+            if (!run.bare) run.before = JflModel.stamps(s.providers, s.settingsDir)
+        }
+    }
+    gradle.beforeProject { p ->
+        if (run.bare) {
+            // No other project's task: Gradle would print its name, which may be a value too.
+            if (top.is(gradle) && p == p.rootProject) p.tasks.register('jflModel') {
+                notCompatibleWithConfigurationCache('reads the build once, for jfl')
+                doLast { JflModel.writeBare(run, models, head) }
+            }
+            else if (p.projectDir == top.startParameter.currentDir) p.tasks.register('jflModel') { dependsOn(':jflModel') }
+            return
+        }
+        run.projects << p.projectDir
+        p.buildscript.configurations.configureEach(watch)
+        if (gradle.parent != null && p.rootDir.name == 'buildSrc') p.configurations.configureEach(watch)
+        def part = p.tasks.register('jflModelPart') {
+            notCompatibleWithConfigurationCache('reads the build once, for jfl')
+            outputs.upToDateWhen { false }
+            // A task whose class path does not resolve would stop the run: it stays out of the graph, and says why.
+            dependsOn(p.provider { p.tasks.withType(JavaCompile).toList().findAll { t -> try { t.classpath.buildDependencies.getDependencies(t); t.classpath.files; true } catch (Exception e) { false } } })
+            doLast { def known = [:]; p.tasks.withType(JavaCompile).toList().each { run.compiles << JflModel.compile(p, it, known, JflModel.spellings(run.root)) } }
+        }
+        if (p != p.rootProject) { p.tasks.register('jflModel') { dependsOn(':jflModel') }; return }
+        p.tasks.register('jflModel') {
+            description = 'Writes the Gradle model for jfl.'
+            notCompatibleWithConfigurationCache('reads the build once, for jfl')
+            outputs.upToDateWhen { false }
+            dependsOn(part, p.provider { p.subprojects.collect { it.path + ':jflModelPart' } }, p.provider { gradle.includedBuilds.collect { it.task(':jflModel') } })
+            if (top.is(gradle)) doLast { JflModel.write(p.providers, run, gradle, models, head) }
+        }
+    }
+    // Build logic (`buildSrc`, a build with plugins) is compiled and run in graphs of its own, which have no `jflModel`.
+    def ours = { it.name == 'jflModel' || it.name == 'jflModelPart' }
+    gradle.taskGraph.whenReady { g -> if (g.allTasks.any(ours)) g.allTasks.each { if (!ours(it)) it.enabled = false } }
+}

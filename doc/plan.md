@@ -895,8 +895,8 @@ not name (§6.3). Expected weak spots: inferred receivers and generated members,
 ### 5.7 Project model (Gradle)
 
 **An init script of ours** (ADR 0048), run by the project's own Gradle, reads every Java compile task and writes the model to
-`jfl`'s state directory: the class path in order, source and generated roots, `--release` or source level and JDK, compiler
-arguments and processor path. `jfl-adapter-gradle` reads it as untrusted input, and a request only uses what is there (ADR 0015).
+`jfl`'s state directory: the class path in order, source and generated roots, `--release` or source level and JDK, processor path,
+and those compiler arguments that a rule reads. `jfl-adapter-gradle` reads it as untrusted input, and a request only uses what is there (ADR 0015).
 
 - **First the user runs it** (PROJ-01, S1), or an agent that the plugin's skill tells to when `status` says that the model is not
   current (from the first proof on it, PROJ-08). `jfl` starts no Gradle.
@@ -907,7 +907,8 @@ arguments and processor path. `jfl-adapter-gradle` reads it as untrusted input, 
 
 **Current or not.** The model is kept by a **fingerprint** of the build files, the build logic and what its code names (the list
 is PROJ-01's), and shared across worktrees with the same one. A model that is not known to be current, or that has a changing version
-(`1.+`, a snapshot) where it is asked, says so and proves nothing.
+(`1.+`, a snapshot) where it is asked, says so and proves nothing. **A task claims something only when every entry of its class path is of
+a kind that is known and compared**; anything else is a reason to claim nothing.
 
 **What it takes for granted.** A proof on it is named as evidence of its own kind and rests on one premise: the build gives the same
 class path as when the script ran, unless a file of the fingerprint has changed. An environment variable, the network, a file that the
@@ -1428,7 +1429,7 @@ runs in the javac worker, so it is SEM-08 in M4, kept or dropped by DEC-04 (ADR 
 | Running untrusted build code | the Gradle model runs the build's own code with the user's rights, so the user runs it, or allows `jfl` to: opt-in per repository, from the user's configuration and never the repository's; never on the request path | PROJ-01 |
 | Command injection through file names | argv only through `jfl-process`, never a shell | IDX-04 |
 | Leaking source text | logs carry no source text or file contents; no telemetry | fnd §5 review |
-| Symlinks escaping a worktree | the scanner follows no link; every read and stat of a view's file refuses one at any component below the root, in the call that opens it (`openat2` with `RESOLVE_NO_SYMLINKS`, `O_NOFOLLOW_ANY` on macOS), whatever named the path. A `.gitignore` that is a link has no rules, as in Git, and is not opened. Exceptions, read from outside the view: Git's own files, `info/exclude` among them; the client's own open document; and `lombok.config` in each directory above the root, that one name alone, at most 64 KiB, never through a link at the file itself, and none of its text shown (IDX-68) | IDX-06, IDX-39, IDX-41, IDX-68 |
+| Symlinks escaping a worktree | the scanner follows no link; every read and stat of a view's file refuses one at any component below the root, in the call that opens it (`openat2` with `RESOLVE_NO_SYMLINKS`, `O_NOFOLLOW_ANY` on macOS), whatever named the path. A `.gitignore` that is a link has no rules, as in Git, and is not opened. Exceptions, read from outside the view: Git's own files, `info/exclude` among them; the client's own open document; and `lombok.config` in each directory above the root, that one name alone, at most 64 KiB, never through a link at the file itself, and none of its text shown (IDX-68); and what the Gradle model rests on (PROJ-01): the build's files that Git lists are opened by their path, so that only a link at the file itself is refused, and the JARs and the user's own Gradle settings lie outside the view, links followed as Gradle follows them. The settings are three names and at most 64 scripts below Gradle's home; of all of these only digests, sizes, times, hashes of words and paths are kept, and no text is shown | IDX-06, IDX-39, IDX-41, IDX-68, PROJ-01 |
 
 ---
 

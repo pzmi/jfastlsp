@@ -180,6 +180,12 @@ jfl-adapter-java = { tree-sitter = ["default"], tree-sitter-java-orchard = ["def
 # rusqlite, the other crates of ADR 0025, are not taken: the postings are a sorted table
 # (crates/jfl-adapter-store/src/postings.rs has the measurement) and DEC-03's tier needs no database.
 jfl-adapter-store = { blake3 = ["default"], postcard = ["alloc"], serde = ["derive", "std"], thiserror = ["default"] }
+# jfl-adapter-gradle (PROJ-01, ADR 0048): serde (derive) and serde_json read the model that our init
+# script writes; sha2 compares with the digests in it, for SHA-256 is what the JVM that runs the
+# script has in common with us (RustCrypto, MIT OR Apache-2.0, no build script); rustix (fs, process,
+# std: no default features) opens the model without following a link or waiting for a FIFO, and gives
+# the effective uid that must own it. All in the graph already.
+jfl-adapter-gradle = { rustix = ["fs", "process", "std"], serde = ["default", "derive"], serde_json = ["default"], sha2 = ["default"] }
 # jfl-adapter-ipc (IDX-12, plan §5.3, ADR 0021): tokio (net, io-util) for the daemon's listener and
 # connections, the only Unix sockets of the product with jfl-composition's runtime (plan §16.2; wrapped
 # in deny.toml); rustix (event, process, std: no default features, as jfl-process) for the
@@ -239,6 +245,9 @@ jfl-adapter-java = { proptest = ["std"], tree-sitter-java = ["default"] }
 jfl-adapter-store = { proptest = ["std"] }
 # jfl-adapter-classfile (PROJ-11): miniz_oxide `with-alloc` packs the test JARs' entries; the product opens into a slice.
 jfl-adapter-classfile = { miniz_oxide = ["with-alloc"], proptest = ["std"] }
+# jfl-adapter-gradle (PROJ-01): proptest for the reader on cut, changed and arbitrary text (ver §8),
+# with the same features as jfl-domain's, for the same reasons.
+jfl-adapter-gradle = { proptest = ["std"] }
 jfl-application = { proptest = ["std"] }
 # jfl-adapter-ipc (IDX-12): tokio's current-thread runtime (rt) to drive the daemon side in the
 # integration tests; in the graph already (the crate's own tokio). Its channels (sync, IDX-12b) hand

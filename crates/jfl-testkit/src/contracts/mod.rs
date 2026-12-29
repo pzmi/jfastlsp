@@ -6,6 +6,7 @@ pub mod library_files;
 pub mod library_indexer;
 pub mod name_resolver;
 pub mod process_runner;
+pub mod project_model;
 pub mod repo_probe;
 pub mod source_tree;
 pub mod summary_store;

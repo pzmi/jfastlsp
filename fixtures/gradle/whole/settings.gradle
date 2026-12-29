@@ -1,0 +1,8 @@
+buildscript { repositories { maven { url = uri('../repo') } }; dependencies { classpath 'com.made:late:[1.0,2.0)' } }
+rootProject.name='whole'
+include 'app'
+include 'sub'
+// Values of the command line or the environment, which become a project's name and directory, and a build.
+def name = providers.gradleProperty('name').orNull, inc = providers.gradleProperty('inc').orNull
+if (name) { include name; project(":$name").projectDir = file(providers.gradleProperty('where').get()) }
+if (inc) includeBuild(inc)

@@ -57,7 +57,7 @@ pub const MISE: &str = "mise.toml";
 /// rustup's toolchain file.
 pub const TOOLCHAIN: &str = "rust-toolchain.toml";
 /// The justfile recipes the gate starts from, besides the recipe of every stage of xtask's catalog.
-pub const ROOTS: [&str; 7] = [
+pub const ROOTS: [&str; 8] = [
     "quick",
     "check",
     "check-only",
@@ -65,6 +65,8 @@ pub const ROOTS: [&str; 7] = [
     "platform-tests",
     // ci.yml's required `mounts` job runs it (IDX-22).
     "mount-tests",
+    // And its `gradle` job this (PROJ-01).
+    "gradle-tests",
     "_preflight",
 ];
 /// mise's lockfile.
@@ -82,7 +84,7 @@ pub const MISE_LOCK: &str = "mise.lock";
 /// this checker's own sources are code under its meta-test (`tests/rules.rs`, one negative case
 /// per rule) and review; `.gitleaks.toml` is compared byte for byte with what the pinned
 /// `scripts/gitleaks-config.sh` generates.
-pub const GATE_FILES: [&str; 16] = [
+pub const GATE_FILES: [&str; 17] = [
     ".claude/hooks/session-start.sh",
     ".claude/hooks/stop-gate.sh",
     ".github/zizmor.yml",
@@ -94,6 +96,7 @@ pub const GATE_FILES: [&str; 16] = [
     "scripts/clippy-lists.sh",
     "scripts/dco-check.sh",
     "scripts/gitleaks-config.sh",
+    "scripts/gradle-fetch.sh",
     "scripts/land.sh",
     "scripts/secrets-check.sh",
     "scripts/workflows-check.sh",

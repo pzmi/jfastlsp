@@ -1,0 +1,6 @@
+plugins { id 'java' }
+repositories { maven { url = rootProject.file('../repo') } }
+configurations { other }
+dependencies { other 'com.made:lib:1.1' }
+configurations.other.files
+compileJava.classpath += configurations.detachedConfiguration(dependencies.create('com.made:lib:1.+'))

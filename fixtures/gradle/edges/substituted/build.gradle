@@ -1,0 +1,4 @@
+plugins { id 'java' }
+repositories { maven { url = rootProject.file('../repo') } }
+dependencies { implementation 'com.made:absent:1.0' }
+configurations.all { resolutionStrategy.dependencySubstitution { substitute module('com.made:absent') using module('com.made:lib:1.+') } }

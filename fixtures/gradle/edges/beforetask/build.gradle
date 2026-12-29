@@ -1,0 +1,2 @@
+plugins { id 'java' }
+gradle.taskGraph.beforeTask { t -> if (t.path==':beforetask:compileJava') t.classpath += files(rootProject.file('../repo/com/made/late/1.0/late-1.0.jar')) }

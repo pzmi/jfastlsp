@@ -1,0 +1,2 @@
+plugins { id 'java' }
+compileJava.options.compilerArgs += ['-Akey=secret', '--release', '17', '--patch-module', 'java.base=patch', '-Xplugin:Made key=secret', '--module-path', 'mods']

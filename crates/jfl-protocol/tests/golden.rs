@@ -15,16 +15,17 @@ use jfl_protocol::codec::{
 };
 use jfl_protocol::envelope::{Operation, Query, WireLocation, WireRange, WireTarget, WireView};
 use jfl_protocol::messages::{
-    self, CallDirection, CallsParams, Cancel, CancelParams, ClientInfo, ClientKind, ContentChange,
-    DaemonStatus, DiagnosticSource, Diagnostics, DiagnosticsParams, DiagnosticsResult, DidChange,
-    DidChangeParams, DidClose, DidCloseParams, DidOpen, DidOpenParams, DiskSeen, DocumentSymbols,
-    DocumentSymbolsParams, DocumentSymbolsResult, Handshake, HandshakeParams, HandshakeResult,
-    Hover, HoverResult, LibrariesStatus, NOTIFICATION_METHODS, PositionParams, PublishDiagnostics,
+    self, BuildModelStatus, CallDirection, CallsParams, Cancel, CancelParams, ClientInfo,
+    ClientKind, ContentChange, DaemonStatus, DiagnosticSource, Diagnostics, DiagnosticsParams,
+    DiagnosticsResult, DidChange, DidChangeParams, DidClose, DidCloseParams, DidOpen,
+    DidOpenParams, DiskSeen, DocumentSymbols, DocumentSymbolsParams, DocumentSymbolsResult,
+    Handshake, HandshakeParams, HandshakeResult, Hover, HoverResult, LibrariesStatus, ModelState,
+    ModelsStatus, NOTIFICATION_METHODS, PositionParams, PublishDiagnostics,
     PublishDiagnosticsParams, REQUEST_METHODS, ReferenceSummary, References, ReferencesParams,
     ServerInfo, Severity, Status, StatusParams, StatusResult, Stop, StopParams, StopResult,
     SymbolFilter, SymbolKind, Symbols, SymbolsParams, SymbolsResult, Sync, SyncParams, SyncResult,
     ViewStatus, WatchDiagnostics, WatchDiagnosticsParams, WireCountsReason, WireDiagnostic,
-    WireDocumentSymbol, WireSymbol,
+    WireDocumentSymbol, WireSymbol, WorktreeModels,
 };
 use jfl_protocol::{
     ClaimedCompleteness, DocumentUri, ErrorCode, ErrorObject, Method, Notify, Outcome,
@@ -902,6 +903,44 @@ fn should_match_the_golden_when_diagnostics_status_sync_and_stop_are_encoded() {
             unread_types: 2,
             passed_over: 3,
             cut: false,
+            failed_runs: 0,
+        }),
+        models: Some(ModelsStatus {
+            command: Some(
+                "./gradlew -I /state/jfl-model.gradle --no-configuration-cache jflModel".into(),
+            ),
+            worktrees: vec![WorktreeModels {
+                worktree: uri(WT),
+                looked_at_ms: 1_798_538_096_000,
+                builds: vec![
+                    BuildModelStatus {
+                        root: uri(WT),
+                        state: ModelState::NotCurrent,
+                        made_in: Some(uri("file:///repo")),
+                        made_at_ms: Some(1_798_530_000_000),
+                        gradle: Some("9.9.1".into()),
+                        compile_tasks: 949,
+                        without_a_claim: 3,
+                        changed_jars: 1,
+                        because: vec!["build.gradle changed".into()],
+                        more_reasons: 2,
+                    },
+                    BuildModelStatus {
+                        root: uri("file:///repo/.claude/worktrees/a/tools"),
+                        state: ModelState::Missing,
+                        made_in: None,
+                        made_at_ms: None,
+                        gradle: None,
+                        compile_tasks: 0,
+                        without_a_claim: 0,
+                        changed_jars: 0,
+                        because: vec![],
+                        more_reasons: 0,
+                    },
+                ],
+                builds_left_out: 1,
+                unread: None,
+            }],
             failed_runs: 0,
         }),
     };

@@ -88,6 +88,20 @@ pub fn names(bytes: &[u8]) -> Result<Paths, Malformed> {
     Ok(paths.finish())
 }
 
+/// `ls-files -z --cached --others`: one path per record, without the untracked directories, which it
+/// prints (`dir/`) only for a nested repository or linked worktree.
+pub fn all_names(bytes: &[u8]) -> Result<Paths, Malformed> {
+    let mut paths = Paths::default();
+    for record in records(bytes)? {
+        match record.last() {
+            None => return Err(Malformed),
+            Some(b'/') => {}
+            Some(_) => paths.push(record),
+        }
+    }
+    Ok(paths.finish())
+}
+
 /// `ls-files -z`, keeping the files of an indexed language only (`.java` today; the pathspec
 /// already asked for them; a name that only matched it some other way is dropped here, by its
 /// bytes, before it is decoded).

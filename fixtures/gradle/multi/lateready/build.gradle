@@ -1,0 +1,3 @@
+plugins { id 'java-library' }
+repositories { maven { url = rootProject.file('../repo') } }
+gradle.taskGraph.whenReady { compileJava.classpath += files(rootProject.file('../repo/com/made/late/1.0/late-1.0.jar')); compileJava.options.compilerArgs += '-Aready=1' }

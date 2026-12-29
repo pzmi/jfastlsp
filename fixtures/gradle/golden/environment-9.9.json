@@ -1,0 +1,18 @@
+{
+ "bare": true,
+ "format": 1,
+ "gradle": "9.9.1",
+ "root": "/work/whole",
+ "script": 1,
+ "why": [
+  {
+   "of": [
+    "below",
+    "inc",
+    "name",
+    "where"
+   ],
+   "reason": "properties"
+  }
+ ]
+}

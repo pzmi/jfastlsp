@@ -1,0 +1,2 @@
+plugins { id 'java' }
+compileJava.options.compilerArgumentProviders.add({ ['-Aprov=1'] } as CommandLineArgumentProvider)

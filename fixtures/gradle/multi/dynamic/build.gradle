@@ -1,0 +1,3 @@
+plugins { id 'java-library' }
+repositories { maven { url = rootProject.file('../repo') } }
+dependencies { implementation 'com.made:lib:1.+' }

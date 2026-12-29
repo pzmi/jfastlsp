@@ -1,0 +1,4 @@
+plugins { id 'java-library' }
+repositories { maven { url = rootProject.file('../repo') } }
+dependencyLocking { lockAllConfigurations() }
+dependencies { implementation 'com.made:lib:1.+' }

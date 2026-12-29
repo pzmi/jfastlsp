@@ -1,0 +1,3 @@
+plugins { id 'java-library' }
+repositories { maven { url = rootProject.file('../repo') } }
+tasks.named('compileJava') { doFirst { classpath += files(rootProject.file('../repo/com/made/late/1.0/late-1.0.jar')); options.compilerArgs += '-Afirst=1' } }

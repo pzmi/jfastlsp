@@ -1,0 +1,4 @@
+plugins { id 'java' }
+repositories { maven { url = rootProject.file('../repo') } }
+dependencies { implementation 'com.made:lib:1.0' }
+configurations.all { resolutionStrategy.force 'com.made:lib:1.+' }

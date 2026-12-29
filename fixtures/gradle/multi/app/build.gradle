@@ -1,0 +1,4 @@
+plugins { id 'java-library' }
+repositories { maven { url = rootProject.file('../repo') } }
+dependencies { implementation 'com.made:lib:2.0'; implementation project(':core'); implementation 'com.inc:inc:1'; testImplementation 'com.made:testkit:1.0'; annotationProcessor 'com.made:proc:1.0' }
+tasks.named('compileJava') { options.release=17; options.compilerArgs += ['-parameters','-Akey=v'] }

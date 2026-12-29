@@ -22,6 +22,7 @@ pub mod host;
 mod libraries;
 pub mod limits;
 pub mod lsp;
+mod models;
 pub mod ports;
 pub mod proxy;
 pub mod run;

@@ -1,0 +1,2 @@
+plugins { id 'made.conv' }
+repositories { maven { url = rootProject.file('../repo') } }

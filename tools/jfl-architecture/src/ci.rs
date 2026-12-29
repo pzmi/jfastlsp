@@ -23,8 +23,8 @@
 //! - a `uses:` outside [`ALLOWED_ACTIONS`], or an input of it outside its list (mise-action's
 //!   `mise_toml` or `env: true` could export variables the `env:` check never sees); a
 //!   mise-action `install_args` that is not `--locked` followed by distinct tools of
-//!   [`CI_TOOLS`] (FORMAL-01: each job installs what it runs, and the JVM tools only in
-//!   `formal.yml`);
+//!   [`CI_TOOLS`] (FORMAL-01: each job installs what it runs; Apalache only in `formal.yml`, and the
+//!   JDK there and in the job of [`JOB_TOOLS`]);
 //! - a `working-directory` on a step, a job's or the workflow's defaults;
 //! - a shell other than `bash`, or a workflow whose `defaults.run.shell` is not `bash` (only an
 //!   explicit `bash` runs with `-o pipefail`);
@@ -156,11 +156,27 @@ echo "required: every job succeeded ($RESULTS)"
 /// An action input a job may set, with the only value allowed (`None`: any).
 pub type Input = (&'static str, Option<&'static str>);
 
+/// What the cache of Gradle's archives holds, and its key: another digest is another key.
+const GRADLE_CACHE: [Input; 2] = [
+    ("path", Some("~/.cache/jfastlsp/gradle")),
+    (
+        "key",
+        Some("gradle-${{ hashFiles('scripts/gradle-fetch.sh') }}"),
+    ),
+];
+
+/// The action that saves a cache, the one step with an `if:`, which must be [`SAVE_IF`].
+const CACHE_SAVE: &str = "actions/cache/save@";
+
+/// Caches are saved from main only. The step gates nothing: what it would keep was checked before it.
+pub const SAVE_IF: &str =
+    "github.ref == 'refs/heads/main' && steps.gradle.outputs.cache-hit != 'true'";
+
 /// The actions a job of `ci.yml` may use, with the `with:` inputs each may set and the one value
 /// allowed (`None`: any). Anything else (another action, another input) is refused: an input such
 /// as mise-action's `mise_toml` or `env: true` could put a variable or a tool in front of the
 /// gate where the `env:` check never looks.
-pub const ALLOWED_ACTIONS: [(&str, &[Input]); 3] = [
+pub const ALLOWED_ACTIONS: [(&str, &[Input]); 5] = [
     (
         "actions/checkout@",
         &[
@@ -185,6 +201,10 @@ pub const ALLOWED_ACTIONS: [(&str, &[Input]); 3] = [
             ("save-if", Some("${{ github.ref == 'refs/heads/main' }}")),
         ],
     ),
+    // The archives of scripts/gradle-fetch.sh and nothing else (PROJ-01), which checks each against its
+    // digest however it came. Saved from main only, by the step's [`SAVE_IF`].
+    ("actions/cache/restore@", &GRADLE_CACHE),
+    (CACHE_SAVE, &GRADLE_CACHE),
 ];
 
 /// Inputs an allowed action must set: mise-action's `env` defaults to true, which would export
@@ -198,8 +218,8 @@ pub const REQUIRED_INPUTS: [(&str, &str); 3] = [
 
 /// The mise.toml tools a job of `ci.yml` may install, by name after `--locked` in mise-action's
 /// `install_args` (FORMAL-01): the gate's tools, and Node and Quint for the `formal` job. The
-/// JDK and Apalache are absent on purpose: only `formal.yml` installs them (about 400 MB a job),
-/// so a bare `--locked`, which would install every tool, is refused too.
+/// JDK and Apalache are absent on purpose: `formal.yml` installs them (about 400 MB a job), and here
+/// the one job of [`JOB_TOOLS`] the JDK; so a bare `--locked`, which would install every tool, is refused too.
 pub const CI_TOOLS: [&str; 13] = [
     "just",
     "aqua:nextest-rs/nextest/cargo-nextest",
@@ -216,9 +236,16 @@ pub const CI_TOOLS: [&str; 13] = [
     "npm:@informalsystems/quint",
 ];
 
-/// The problem with a mise-action `install_args`, if any: it must be `--locked` and then one or
-/// more distinct tools of [`CI_TOOLS`], separated by single spaces (no other flag).
-pub fn install_args_problem(value: &str) -> Option<String> {
+/// The job that runs Gradle over the fixture builds (`just gradle-tests`, PROJ-01).
+pub const GRADLE_JOB: &str = "gradle";
+
+/// Tools of mise.toml that one job alone may install beside [`CI_TOOLS`]: (job id, tool).
+pub const JOB_TOOLS: [(&str, &str); 1] = [(GRADLE_JOB, "java")];
+
+/// The problem with the mise-action `install_args` of `job`, if any: it must be `--locked` and then one or
+/// more distinct tools of [`CI_TOOLS`] and of the job's own [`JOB_TOOLS`], separated by single spaces (no
+/// other flag).
+pub fn install_args_problem(job: &str, value: &str) -> Option<String> {
     let mut words = value.split(' ');
     if words.next() != Some("--locked") {
         return Some(format!(
@@ -227,9 +254,9 @@ pub fn install_args_problem(value: &str) -> Option<String> {
     }
     let mut seen: Vec<&str> = Vec::new();
     for word in words {
-        if !CI_TOOLS.contains(&word) {
+        if !CI_TOOLS.contains(&word) && !JOB_TOOLS.contains(&(job, word)) {
             return Some(format!(
-                "input `install_args` names `{word}`, which is not a tool of ci.rs's CI_TOOLS (no flag, no JDK or Apalache in ci.yml)"
+                "input `install_args` names `{word}`, which is not a tool of ci.rs's CI_TOOLS (no flag, no Apalache in ci.yml, the JDK in the `gradle` job alone)"
             ));
         }
         if seen.contains(&word) {
@@ -600,8 +627,16 @@ fn read_job(
             |n| format!("step `{n}`"),
         );
         let at = format!("job `{id}`, {label}");
-        if step.get("if").is_some() {
-            wf(format!("{at} has an `if:`: a gating step always runs"));
+        let saves = step
+            .get("uses")
+            .is_some_and(|uses| scalar(uses).starts_with(CACHE_SAVE));
+        match step.get("if").map(scalar) {
+            Some(only) if saves && only == SAVE_IF => {}
+            None if !saves => {}
+            _ if saves => wf(format!(
+                "{at} must have the `if:` of SAVE_IF in ci.rs: {SAVE_IF}"
+            )),
+            _ => wf(format!("{at} has an `if:`: a gating step always runs")),
         }
         if step.get("continue-on-error").is_some() {
             wf(format!("{at} has `continue-on-error`"));
@@ -653,7 +688,7 @@ fn read_job(
                 Err(problem) => wf(format!("{at}: {problem}")),
             },
             (None, Some(uses)) => {
-                for problem in check_action(&scalar(uses), step.get("with")) {
+                for problem in check_action(id, &scalar(uses), step.get("with")) {
                     wf(format!("{at}: {problem}"));
                 }
             }
@@ -821,8 +856,8 @@ fn gating_command(
     just_invocations(line).into_iter().next().ok_or_else(refuse)
 }
 
-/// The problems of one `uses:` step against [`ALLOWED_ACTIONS`].
-fn check_action(uses: &str, with: Option<&Value>) -> Vec<String> {
+/// The problems of one `uses:` step of `job` against [`ALLOWED_ACTIONS`].
+fn check_action(job: &str, uses: &str, with: Option<&Value>) -> Vec<String> {
     let Some((_, inputs)) = ALLOWED_ACTIONS.iter().find(|(a, _)| uses.starts_with(a)) else {
         return vec![format!("`uses: {uses}` is not an action the gate allows")];
     };
@@ -842,7 +877,7 @@ fn check_action(uses: &str, with: Option<&Value>) -> Vec<String> {
     };
     problems.extend(entries(map).filter_map(|(key, value)| {
         if uses.starts_with("jdx/mise-action@") && key == "install_args" {
-            return install_args_problem(&value).map(|p| format!("`{uses}` {p}"));
+            return install_args_problem(job, &value).map(|p| format!("`{uses}` {p}"));
         }
         match inputs.iter().find(|(k, _)| *k == key) {
             Some((_, None)) => None,

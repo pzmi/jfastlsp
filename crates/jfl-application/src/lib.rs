@@ -32,6 +32,8 @@
 //! - [`scope_facts`] (IDX-24): the syntax tree's facts about a reference site, in its language's
 //!   shape, carried from a language's indexer to its resolver.
 //! - [`part`] (PREC-14): which part of a file is parsed for them.
+//! - [`project_model`] (PROJ-01): the `ProjectModelSource` port: what each Java compile task of a
+//!   Gradle build is given, as our init script wrote it.
 
 pub mod accessors;
 pub mod blocking;
@@ -48,6 +50,7 @@ pub mod lombok_config;
 pub mod names;
 pub mod other_names;
 pub mod part;
+pub mod project_model;
 pub mod queries;
 pub mod repo_probe;
 pub mod resolver;
@@ -69,14 +72,19 @@ pub use languages::{INDEXED_LANGUAGES, IndexedLanguage, Reading, indexed_languag
 pub use names::{NameForm, NameRules};
 pub use other_names::{Mention, NamedTarget, OtherNames, TypeNames};
 pub use part::Part;
+pub use project_model::{
+    Bound, CompileTask, Content, EntryId, Found, Input, JarStat, Jdk, ModelRefused, ModelRun,
+    NoClaim, Origin, OutsideChanges, PathEntry, Place, ProjectModel, ProjectModelSource, Reason,
+    RunInputs, Sha256,
+};
 pub use queries::{
     ClockDeadline, CountsReason, Deadline, DocumentSymbol, DocumentSymbols, FileText, Hover,
     HoverDeclaration, Pinned, QueryCache, QueryConfig, QueryError, ReferenceCounts,
     ReferencesQuery, Sources, SymbolFilter, SymbolQuery, Symbols, WorkspaceSymbol,
 };
 pub use repo_probe::{
-    ChangedFiles, GitFile, GitSnapshot, GitStat, GitStep, HeadState, ObjectId, RepoId, RepoProbe,
-    RepoProbeError, StatRecord, TrackedFiles, Worktree, WorktreeKind,
+    AllFiles, ChangedFiles, GitFile, GitSnapshot, GitStat, GitStep, HeadState, ObjectId, RepoId,
+    RepoProbe, RepoProbeError, StatRecord, TrackedFiles, Worktree, WorktreeKind,
 };
 pub use resolver::{FileFacts, Generator, NameResolver, NameResolvers, Reach, Unwritten};
 pub use root::{DirId, RootFate, RootSeen};

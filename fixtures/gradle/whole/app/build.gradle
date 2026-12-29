@@ -1,0 +1,3 @@
+// A value again, which becomes a file.
+plugins { id 'java' }
+dependencies { implementation files(providers.gradleProperty('name').getOrElse('none')) }

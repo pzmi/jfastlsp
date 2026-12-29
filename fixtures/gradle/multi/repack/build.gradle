@@ -1,0 +1,4 @@
+plugins { id 'java-library' }
+repositories { maven { url = rootProject.file('../repo') } }
+def r = tasks.register('repackJar', Jar) { archiveClassifier='re'; from zipTree(rootProject.file('../repo/com/made/testkit/1.0/testkit-1.0.jar')) }
+dependencies { api files(r) }

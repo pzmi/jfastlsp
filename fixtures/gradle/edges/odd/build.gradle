@@ -1,0 +1,2 @@
+plugins { id 'java' }
+dependencies { implementation files({ throw new GradleException('a\tb') }) }

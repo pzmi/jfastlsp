@@ -250,6 +250,22 @@ fn should_fail_lockstep_when_the_user_namespace_sysctl_runs_outside_the_mounts_j
     Ok(())
 }
 
+#[test]
+fn should_allow_the_jdk_in_the_gradle_job_alone_when_tools_are_installed() {
+    // given: the JDK in the job that runs Gradle, in another, and Apalache in that job
+    let cases = [
+        ("gradle", "--locked just java"),
+        ("tests", "--locked just java"),
+        ("gradle", "--locked just github:apalache-mc/apalache"),
+    ];
+
+    // when
+    let accepted = cases.map(|(job, tools)| ci::install_args_problem(job, tools).is_none());
+
+    // then
+    assert_eq!(accepted, [true, false, false]);
+}
+
 /// The toolchain step and the cargo cache after it, as every job of `ci.yml` writes them.
 const TOOLCHAIN_AND_CACHE: &str = "      - name: Rust toolchain of rust-toolchain.toml
         run: rustup toolchain install
@@ -424,6 +440,27 @@ fn should_fail_lockstep_when_an_action_or_its_input_is_not_allowed() -> TestResu
             "          install_args: --locked just ",
             "          install_args: --locked just just ",
             "names `just` twice",
+        ),
+        (
+            "          path: ~/.cache/jfastlsp/gradle\n",
+            "          path: target\n",
+            "input `path` must be `~/.cache/jfastlsp/gradle`",
+        ),
+        // Saved from main only, and that `if:` is no other step's.
+        (
+            "        if: github.ref == 'refs/heads/main' && steps.gradle.outputs.cache-hit != 'true'\n",
+            "",
+            "must have the `if:` of SAVE_IF",
+        ),
+        (
+            "        if: github.ref == 'refs/heads/main' && steps",
+            "        if: always() || steps",
+            "must have the `if:` of SAVE_IF",
+        ),
+        (
+            "        id: gradle\n",
+            "        id: gradle\n        if: github.ref == 'refs/heads/main' && steps.gradle.outputs.cache-hit != 'true'\n",
+            "has an `if:`: a gating step always runs",
         ),
         (
             "          persist-credentials: false\n",
@@ -1062,12 +1099,13 @@ fn should_refuse_install_args_when_it_names_no_tool_or_leaves_its_shape() {
         ("--locked just aqua:rhysd/actionlint", true),
         ("--locked just node npm:@informalsystems/quint", true),
         ("--locked github:apalache-mc/apalache", false),
+        ("--locked just java", false),
     ];
 
     // when
     let accepted: Vec<bool> = cases
         .iter()
-        .map(|(value, _)| jfl_architecture::ci::install_args_problem(value).is_none())
+        .map(|(value, _)| jfl_architecture::ci::install_args_problem("formal", value).is_none())
         .collect();
 
     // then

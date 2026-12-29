@@ -1,0 +1,221 @@
+//! Canned Gradle models for tests: a [`ProjectModelSource`] in memory.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use jfl_application::{
+    Content, EntryId, FileStat, Found, JarStat, MTime, ModelRefused, ModelRun, OutsideChanges,
+    Place, ProjectModel, ProjectModelSource, RunInputs, Sha256,
+};
+use jfl_domain::{FileUri, RelPath};
+
+#[derive(Debug, Default)]
+struct State {
+    models: BTreeMap<FileUri, Result<ModelRun, ModelRefused>>,
+    /// Counts the changes; the time of each.
+    now: i64,
+    stats: BTreeMap<FileUri, FileStat>,
+    last_put: Option<FileStat>,
+    asked: Asked,
+    jars: BTreeMap<FileUri, JarStat>,
+    settings: BTreeMap<FileUri, Sha256>,
+    files: BTreeMap<FileUri, (Content, Box<str>)>,
+}
+
+/// How much was asked of a [`FakeModels`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Asked {
+    /// Models read whole.
+    pub models: usize,
+    /// Files read.
+    pub files: usize,
+}
+
+impl State {
+    /// The stat of a file written now.
+    fn stamped(&mut self) -> FileStat {
+        self.now = self.now.saturating_add(1);
+        let time = MTime {
+            secs: self.now,
+            nanos: 0,
+        };
+        FileStat {
+            size: 1,
+            mtime: time,
+            inode: 1,
+            ctime: time,
+            links: 1,
+        }
+    }
+}
+
+/// Models by root, and the files outside the worktree that they name.
+#[derive(Debug, Clone, Default)]
+pub struct FakeModels(Arc<Mutex<State>>);
+
+impl FakeModels {
+    fn with<T>(&self, job: impl FnOnce(&mut State) -> T) -> T {
+        job(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// What a read of the build at `root` gives from now on.
+    pub fn put(&self, root: FileUri, model: Result<(ProjectModel, RunInputs), ModelRefused>) {
+        self.with(|state| {
+            let stamp = state.stamped();
+            let run = model.map(|(model, inputs)| ModelRun {
+                model: Arc::new(model),
+                inputs: Arc::new(inputs),
+                stamp,
+            });
+            state.models.insert(root.clone(), run);
+            state.last_put = Some(stamp);
+            state.stats.insert(root, stamp);
+        });
+    }
+
+    /// How much was asked of it since this was last asked.
+    #[must_use]
+    pub fn asked(&self) -> Asked {
+        self.with(|state| core::mem::take(&mut state.asked))
+    }
+
+    /// Removes the model of the build at `root`.
+    pub fn remove(&self, root: &FileUri) {
+        self.with(|state| {
+            state.models.remove(root);
+            state.stats.remove(root);
+        });
+    }
+
+    /// The JAR at `uri` is now as `stat` says, or gone.
+    pub fn set_jar(&self, uri: FileUri, stat: Option<JarStat>) {
+        self.with(|state| match stat {
+            Some(stat) => {
+                state.jars.insert(uri, stat);
+            }
+            None => {
+                state.jars.remove(&uri);
+            }
+        });
+    }
+
+    /// The user's settings file at `uri` now has this digest, or is gone.
+    pub fn set_settings(&self, uri: FileUri, digest: Option<Sha256>) {
+        self.with(|state| match digest {
+            Some(digest) => {
+                state.settings.insert(uri, digest);
+            }
+            None => {
+                state.settings.remove(&uri);
+            }
+        });
+    }
+}
+
+impl FakeModels {
+    /// The file at `uri`, below a build's root, now holds this, or is gone. The nth change of anything
+    /// here is at n seconds since the epoch.
+    pub fn set_file(&self, uri: FileUri, holds: Option<(Content, Box<str>)>) {
+        self.with(|state| match holds {
+            Some(holds) => {
+                let stat = state.stamped();
+                state.stats.insert(uri.clone(), stat);
+                state.files.insert(uri, holds);
+            }
+            None => {
+                state.stats.remove(&uri);
+                state.files.remove(&uri);
+            }
+        });
+    }
+
+    /// The file at `uri` now holds this, and its stat does not tell.
+    pub fn set_file_unseen(&self, uri: FileUri, holds: (Content, Box<str>)) {
+        self.with(|state| state.files.insert(uri, holds));
+    }
+}
+
+impl ProjectModelSource for FakeModels {
+    async fn read(&self, root: &FileUri) -> Result<Option<ModelRun>, ModelRefused> {
+        self.with(|state| {
+            state.asked.models = state.asked.models.saturating_add(1);
+            state.models.get(root).cloned().transpose()
+        })
+    }
+
+    async fn stamp(&self, root: &FileUri) -> Result<Option<FileStat>, ModelRefused> {
+        Ok(self.with(|state| state.stats.get(root).copied()))
+    }
+
+    async fn stamp_of_all(&self) -> Result<Option<FileStat>, ModelRefused> {
+        Ok(self.with(|state| state.last_put))
+    }
+
+    async fn stats(
+        &self,
+        root: &FileUri,
+        paths: Arc<[RelPath]>,
+    ) -> Result<Box<[Option<FileStat>]>, ModelRefused> {
+        let stat = |state: &State, path| state.stats.get(&root.join(path).ok()?).copied();
+        Ok(self.with(|state| paths.iter().map(|path| stat(state, path)).collect()))
+    }
+
+    async fn contents(
+        &self,
+        root: &FileUri,
+        paths: Arc<[RelPath]>,
+        text: bool,
+    ) -> Result<Box<[Found]>, ModelRefused> {
+        Ok(self.with(|state| {
+            state.asked.files = state.asked.files.saturating_add(paths.len());
+            let holds = |path: &RelPath| state.files.get(&root.join(path).ok()?);
+            paths
+                .iter()
+                .map(|path| {
+                    let holds = holds(path);
+                    Found {
+                        content: holds.map(|(content, _)| content.clone()),
+                        text: holds
+                            .filter(|(content, _)| text && matches!(content, Content::Digest(_)))
+                            .map(|(_, text)| text.clone()),
+                    }
+                })
+                .collect()
+        }))
+    }
+
+    async fn outside(&self, model: Arc<ProjectModel>) -> Result<OutsideChanges, ModelRefused> {
+        Ok(self.with(|state| {
+            let entries = (0..)
+                .zip(model.entries.iter())
+                .filter(|(_, entry)| match (&entry.place, &entry.jar) {
+                    (Place::Outside(uri), Some(was)) => state
+                        .jars
+                        .get(uri)
+                        .is_none_or(|now| (now.size, now.mtime) != (was.size, was.mtime)),
+                    _ => false,
+                })
+                .map(|(at, _)| EntryId(at))
+                .collect();
+            let was: BTreeMap<&FileUri, &Sha256> =
+                model.user.iter().map(|(uri, was)| (uri, was)).collect();
+            let mut user: Vec<FileUri> = was
+                .iter()
+                .filter(|(uri, was)| state.settings.get(**uri) != Some(**was))
+                .map(|(uri, _)| (*uri).clone())
+                .chain(
+                    state
+                        .settings
+                        .keys()
+                        .filter(|uri| !was.contains_key(uri))
+                        .cloned(),
+                )
+                .collect();
+            user.sort();
+            OutsideChanges {
+                entries,
+                user: user.into_boxed_slice(),
+            }
+        }))
+    }
+}

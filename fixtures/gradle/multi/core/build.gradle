@@ -1,0 +1,4 @@
+plugins { id 'java-library' }
+repositories { maven { url = rootProject.file('../repo') } }
+tasks.withType(JavaCompile) { options.release=17 }
+dependencies { api 'com.made:lib:1.0' }

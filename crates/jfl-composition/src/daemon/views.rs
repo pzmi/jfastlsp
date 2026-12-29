@@ -58,6 +58,7 @@
 //!   `head_commit`, no spawn): the commit the worktree names then, which the pin's stat of
 //!   `HEAD` and its ref has just checked.
 //! - **The cached JARs** ([`super::libraries`], PROJ-11) are read by one job beside the loop, once a view is settled.
+//! - **The Gradle models** ([`super::models`], PROJ-01) are looked at by another, and only `jfl/status` tells of them.
 //! - Every other method is answered as the host's [`super::service::Unwired`] would: `jfl/status`
 //!   with the daemon (its views arrive with IDX-13), the rest with an error, never a claim.
 
@@ -92,16 +93,19 @@ use jfl_protocol::envelope::{
 };
 use jfl_protocol::messages::{
     self, DocumentSymbolsParams, DocumentSymbolsResult, HoverResult, Method, PositionParams,
-    ReferenceSummary, ReferencesParams, SymbolKind, SymbolsParams, SymbolsResult, WireCountsReason,
-    WireDocumentSymbol, WireSymbol,
+    ReferenceSummary, ReferencesParams, StatusParams, SymbolKind, SymbolsParams, SymbolsResult,
+    WireCountsReason, WireDocumentSymbol, WireSymbol,
 };
 use jfl_protocol::rpc::ErrorCode;
 use jfl_protocol::{DocumentUri, SCHEMA_VERSION, WireEnvelope};
 
 use super::disk;
 use super::libraries::Libraries;
+use super::models::GradleModels;
 use super::ports::{SystemClock, TokioPool};
-use super::service::{Context, Overlay, Service, Working, error_body, result_body, unwired};
+use super::service::{
+    Beside, Context, Overlay, Service, Working, error_body, result_body, unwired,
+};
 use super::spelling::OpenDocuments;
 use crate::languages::{self, Indexers};
 
@@ -152,6 +156,7 @@ pub struct Views {
     settle: bool,
     write_back: bool,
     libraries: Libraries,
+    models: GradleModels,
 }
 
 impl std::fmt::Debug for Views {
@@ -364,6 +369,13 @@ impl Views {
             Blake3::default(),
             ServiceConfig::new(owner),
         );
+        let (models, error) = GradleModels::new(pool.clone(), state);
+        if let Some(error) = error {
+            warn(format_args!(
+                "model_script_not_written kind={:?}",
+                error.kind()
+            ));
+        }
         Ok(Self {
             engine,
             cache: QueryCache::new(languages::resolvers()),
@@ -375,14 +387,16 @@ impl Views {
             settle: false,
             write_back: false,
             libraries: Libraries::new(pool.clone(), libraries),
+            models,
         })
     }
 
     async fn answer_call(&mut self, call: &Call, context: &Context<'_>) -> Vec<u8> {
         let id = call.id.clone();
         self.libraries.take(&self.cache);
+        self.models.take();
         let asked = match Asked::read(call) {
-            None => return unwired(call, context, self.libraries.status()),
+            None => return unwired(call, context, |params| self.beside(params)),
             Some(Err(e)) => return error_body(Some(id), ErrorCode::InvalidParams, &e),
             Some(Ok(asked)) => asked,
         };
@@ -493,6 +507,7 @@ impl Views {
             .flatten()
             .and_then(|id| jfl_domain::ObjectId::parse(id.as_str()).ok());
         self.libraries.asked(&answer.view, head);
+        self.models.asked(&answer.view);
         let pending = self
             .engine
             .registry()
@@ -959,6 +974,15 @@ fn warn(event: core::fmt::Arguments<'_>) {
 }
 
 impl Views {
+    /// What `jfl/status` says beside the daemon itself. The models are looked at again after it.
+    fn beside(&mut self, asked: &StatusParams) -> Beside {
+        self.models.all_asked();
+        Beside {
+            libraries: self.libraries.status(),
+            models: Some(self.models.status(asked.worktree.as_ref())),
+        }
+    }
+
     /// Drops what is kept here for the views closed since the last call: before a view opened again
     /// at the same path is taken for one already settled.
     fn let_go(&mut self) {
@@ -968,6 +992,7 @@ impl Views {
             self.unknown_ignores.remove(&root);
             self.cache.forget(&root);
             self.libraries.forget(&root);
+            self.models.forget(&root);
         }
     }
 
@@ -1036,6 +1061,10 @@ impl Service for Views {
         let _closed = self.engine.close_gone();
         self.let_go();
         self.libraries.take(&self.cache);
+        self.models.take();
+        if !self.settle && !self.write_back {
+            self.models.start();
+        }
     }
 
     fn background(&mut self) -> Option<Working<'_, ()>> {
@@ -1055,6 +1084,7 @@ impl Service for Views {
             }));
         }
         self.libraries.start(&self.engine, self.cache.resolvers());
+        self.models.start();
         None
     }
 }
@@ -1427,6 +1457,115 @@ mod tests {
         // then
         assert_eq!(unread, (None, 1));
         assert_eq!((first, fetched, second), (1, (1, Some(1)), 0));
+    }
+
+    /// The model that the script writes for a build at `root` with these files and no task.
+    fn gradle_model(root: &Path, files: &[(&str, &str)]) -> serde_json::Value {
+        let inputs = files.iter().map(|(path, text)| {
+            let digest = jfl_adapter_gradle::digest(text.as_bytes()).0;
+            let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+            serde_json::json!({"path": path, "sha256": hex})
+        });
+        serde_json::json!({
+            "format": 1, "script": 1, "gradle": "9.9.1", "root": root, "made": 7, "home": "/none",
+            "builds": [], "projects": [], "why": [], "inputs": inputs.collect::<Vec<_>>(), "user": [],
+            "changed": [], "files": [], "compiles": [],
+        })
+    }
+
+    #[test]
+    fn should_say_how_a_model_stands_and_make_none_when_the_status_is_asked_for() {
+        // given
+        let scratch = jfl_testkit::fixtures::ScratchDir::new(&std::env::temp_dir(), "jfl-views");
+        let scratch = scratch.unwrap();
+        let base = std::fs::canonicalize(scratch.path()).unwrap();
+        let (state, root) = (base.join("it's"), base.join("wt"));
+        std::fs::create_dir(&state).unwrap();
+        let files: [(&str, &[u8]); 3] = [
+            ("A.java", b"class A {}\n"),
+            ("B.java", b"class B { A one; A two; }\n"),
+            ("settings.gradle", b""),
+        ];
+        let _repo = jfl_testkit::fixtures::git::Repo::init(&root, &files).unwrap();
+        // The wrapper that the command names, which only the user starts.
+        let wrapper = format!("#!/bin/sh\n: > '{}'\n", base.join("ran").display());
+        jfl_testkit::fixtures::executable(&root.join("gradlew"), &wrapper).unwrap();
+        let runtime = super::super::ports::runtime().unwrap();
+        let entered = runtime.enter();
+        let pool = TokioPool::current().unwrap();
+        let mut views = Views::open(&state, &pool, "t1", &[]).unwrap();
+        let kept = jfl_adapter_gradle::DiskModels::new(&state, pool.clone());
+        drop(entered);
+        let status = |views: &mut Views| {
+            let params = serde_json::json!({"worktree": null});
+            let answer = answered(&runtime, views, messages::Status::NAME, params);
+            answer["result"]["models"].clone()
+        };
+        // Until its only build stands so: a look is a task of the runtime, which only runs in a `block_on`. The rest
+        // between two looks is not waited for.
+        let until = |views: &mut Views, state: &str| {
+            jfl_testkit::poll::wait_until(LET_GO, state, || {
+                views.models.wake();
+                while let Some(step) = views.background() {
+                    runtime.block_on(step);
+                }
+                runtime.block_on(tokio::task::yield_now());
+                status(views)["worktrees"][0]["builds"][0]["state"] == state
+            })
+        };
+
+        // when
+        let before = status(&mut views);
+        let uri = format!("file://{}/A.java", root.display());
+        let params =
+            serde_json::json!({"uri": uri, "line": 0, "col": 6, "position_encoding": "utf-16"});
+        let uses = |views: &mut Views| {
+            answered(&runtime, views, messages::References::NAME, params.clone())
+        };
+        uses(&mut views);
+        until(&mut views, "missing").unwrap();
+        let without = uses(&mut views);
+        let file = kept.path_of(&FileUri::from_path(root.to_str().unwrap()).unwrap());
+        let model = gradle_model(&root, &[("gradlew", &wrapper), ("settings.gradle", "")]);
+        std::fs::create_dir(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, model.to_string()).unwrap();
+        until(&mut views, "current").unwrap();
+        let current = status(&mut views);
+        let with = uses(&mut views);
+        std::fs::write(root.join("settings.gradle"), "x").unwrap();
+        until(&mut views, "not_current").unwrap();
+        let changed = status(&mut views);
+        let other = serde_json::json!({"worktree": "file:///other"});
+        let other = answered(&runtime, &mut views, messages::Status::NAME, other);
+
+        // then: the command is a whole one, whatever the state directory is called
+        let command = before["command"].as_str().unwrap();
+        let script = format!("{}/it'\\''s/jfl-model.gradle", base.display());
+        assert_eq!(
+            command,
+            format!("./gradlew -I '{script}' --no-configuration-cache jflModel")
+        );
+        assert_eq!(before["worktrees"], serde_json::json!([]));
+        let build = &current["worktrees"][0]["builds"][0];
+        let at = format!("file://{}", root.display());
+        assert_eq!(
+            (&build["made_in"], &build["made_at_ms"]),
+            (&at.into(), &7.into())
+        );
+        // No list is another because of a model.
+        assert!(without.to_string().contains("B.java"), "{without}");
+        assert_eq!(with, without);
+        assert!(current["worktrees"][0]["looked_at_ms"].as_u64().unwrap() > 0);
+        assert!(
+            !base.join("ran").exists(),
+            "no model was made by jfl itself"
+        );
+        let because = &changed["worktrees"][0]["builds"][0]["because"];
+        assert_eq!(*because, serde_json::json!(["settings.gradle changed"]));
+        assert_eq!(
+            other["result"]["models"]["worktrees"],
+            serde_json::json!([])
+        );
     }
 
     /// What a search for `query` in `root`'s worktree is answered when a whole one is asked for: the names found

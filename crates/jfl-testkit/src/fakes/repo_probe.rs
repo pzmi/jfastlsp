@@ -17,8 +17,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use jfl_application::source_tree::{MTime, is_other_source_name};
 use jfl_application::{
-    ChangedFiles, GitFile, GitSnapshot, GitStat, GitStep, HeadState, NameCase, NameForm, NameRules,
-    ObjectId, RepoProbe, RepoProbeError, StatRecord, TrackedFiles, Worktree, WorktreeKind,
+    AllFiles, ChangedFiles, GitFile, GitSnapshot, GitStat, GitStep, HeadState, NameCase, NameForm,
+    NameRules, ObjectId, RepoProbe, RepoProbeError, StatRecord, TrackedFiles, Worktree,
+    WorktreeKind,
 };
 use jfl_domain::{FileUri, RelPath};
 
@@ -727,6 +728,17 @@ impl FakeRepoProbe {
             })
         })
     }
+
+    fn all_now(&self, worktree: &Worktree) -> Result<AllFiles, RepoProbeError> {
+        self.with_tree(worktree, |model, at| {
+            let tree = model.trees.get(at).ok_or(RepoProbeError::NotAWorktree)?;
+            let (files, unrepresentable) = convert(tree.index.keys().chain(tree.disk.keys()));
+            Ok(AllFiles {
+                files,
+                unrepresentable,
+            })
+        })
+    }
 }
 
 impl RepoProbe for FakeRepoProbe {
@@ -761,6 +773,11 @@ impl RepoProbe for FakeRepoProbe {
     async fn tracked_indexed(&self, worktree: &Worktree) -> Result<TrackedFiles, RepoProbeError> {
         self.failure()?;
         self.tracked_now(worktree)
+    }
+
+    async fn all_files(&self, worktree: &Worktree) -> Result<AllFiles, RepoProbeError> {
+        self.failure()?;
+        self.all_now(worktree)
     }
 
     async fn follows_linked_ignores(&self, _: &Worktree) -> Result<bool, RepoProbeError> {

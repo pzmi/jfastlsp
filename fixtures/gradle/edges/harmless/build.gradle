@@ -1,0 +1,3 @@
+plugins { id 'java' }
+compileJava.options.compilerArgs += ['-parameters', '-g', '-g:source,lines', '-Xlint', '-Xlint:-options', '-Xdoclint:none', '-nowarn', '-deprecation', '-Xdiags:verbose', '-proc:none', '-Akey=v',
+    '-encoding', 'UTF-8', '-Xmaxerrs', '5', '-Xmaxwarns', '6', '-XDcompilePolicy=simple', '-XDaddTypeAnnotationsToSymbol=true', '--should-stop=ifError=FLOW', '--release', '17']

@@ -25,8 +25,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use jfl_application::{
-    BlockingPool, ChangedFiles, GitSnapshot, GitStep, NameCase, NameForm, NameRules, ObjectId,
-    RepoProbe, RepoProbeError, TrackedFiles, Worktree,
+    AllFiles, BlockingPool, ChangedFiles, GitSnapshot, GitStep, NameCase, NameForm, NameRules,
+    ObjectId, RepoProbe, RepoProbeError, TrackedFiles, Worktree,
 };
 use jfl_domain::FileUri;
 use jfl_process::{EnvSource, ProcessEnv, Runner};
@@ -213,6 +213,13 @@ impl<P: BlockingPool, E: EnvSource> GitRepoProbe<P, E> {
         worktree: &Worktree,
     ) -> Result<TrackedFiles, RepoProbeError> {
         self.inner.tracked_indexed(worktree)
+    }
+
+    /// [`RepoProbe::all_files`], on the calling thread.
+    ///
+    /// Pinned by: `tests/hardening.rs::should_leave_out_what_the_user_ignores_when_every_file_is_listed`.
+    pub fn all_files_blocking(&self, worktree: &Worktree) -> Result<AllFiles, RepoProbeError> {
+        self.inner.all_files(worktree)
     }
 
     /// [`RepoProbe::follows_linked_ignores`], on the calling thread.
@@ -464,6 +471,35 @@ impl<E: EnvSource> Inner<E> {
             other_unrepresentable: other.unrepresentable,
         })
     }
+
+    /// With the user's configuration, for the user's ignore file ([`cli::Call::users_too`]).
+    fn all_files(&self, worktree: &Worktree) -> Result<AllFiles, RepoProbeError> {
+        let printed = self.git.call(
+            Path::new(worktree.root.path()),
+            &cli::Call {
+                step: GitStep::LsFiles,
+                args: &[
+                    "ls-files",
+                    "-z",
+                    "--cached",
+                    "--others",
+                    "--exclude-standard",
+                    "--full-name",
+                ],
+                stdout_limit: self.config.max_output,
+                deadline: self.config.deadline,
+                accepted: &[],
+                overrides: &[],
+                users_too: true,
+            },
+        )?;
+        let all = parse::all_names(&printed.stdout)
+            .map_err(|_| RepoProbeError::Malformed(GitStep::LsFiles))?;
+        Ok(AllFiles {
+            files: all.paths,
+            unrepresentable: all.unrepresentable,
+        })
+    }
 }
 
 impl<P, E> RepoProbe for GitRepoProbe<P, E>
@@ -517,6 +553,11 @@ where
         self.pool
             .run(move || inner.tracked_indexed(&worktree))
             .await?
+    }
+
+    async fn all_files(&self, worktree: &Worktree) -> Result<AllFiles, RepoProbeError> {
+        let (inner, worktree) = (Arc::clone(&self.inner), worktree.clone());
+        self.pool.run(move || inner.all_files(&worktree)).await?
     }
 
     async fn follows_linked_ignores(&self, worktree: &Worktree) -> Result<bool, RepoProbeError> {

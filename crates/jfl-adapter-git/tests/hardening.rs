@@ -67,6 +67,7 @@ fn should_not_run_the_repositorys_fsmonitor_when_reading_the_status() {
         .changed_since_blocking(&worktree, None)
         .unwrap();
     scratch.probe().tracked_indexed_blocking(&worktree).unwrap();
+    scratch.probe().all_files_blocking(&worktree).unwrap();
 
     // then
     assert!(!marker.exists());
@@ -150,6 +151,58 @@ fn should_not_read_the_users_global_configuration_when_running_git() {
 
     // then
     assert!(!marker.exists());
+}
+
+#[test]
+fn should_leave_out_what_the_user_ignores_when_every_file_is_listed() {
+    // given: a file ignored by the user's own default ignore file, and by one that `~/.gitconfig` names
+    let scratch = Scratch::new("users-ignores");
+    let (repo, worktree) = setup(&scratch);
+    let home = scratch.path().join("home");
+    fs::create_dir_all(home.join(".config/git")).unwrap();
+    let env: BTreeMap<OsString, OsString> = [
+        ("PATH".into(), SEARCH_PATH.into()),
+        ("HOME".into(), home.clone().into_os_string()),
+    ]
+    .into_iter()
+    .collect();
+    let config = GitConfig {
+        ceiling: Some(scratch.path().to_path_buf()),
+        ..GitConfig::default()
+    };
+    let probe = GitRepoProbe::with_runner(InlinePool, Runner::with_env(env), config);
+    for file in [".gradle/cache.properties", "local.txt", "new.txt"] {
+        repo.write(file, b"x\n").unwrap();
+    }
+    let listed = || {
+        let all = probe.all_files_blocking(&worktree).unwrap();
+        let names: Vec<String> = all.files.iter().map(|p| p.as_str().to_owned()).collect();
+        names
+    };
+
+    // when
+    let all = listed();
+    fs::write(home.join(".config/git/ignore"), ".gradle/\n").unwrap();
+    let by_default = listed();
+    fs::write(home.join("mine"), "local.txt\n").unwrap();
+    fs::write(home.join(".gitconfig"), "[core]\n\texcludesFile = ~/mine\n").unwrap();
+    let by_name = listed();
+
+    // then
+    assert_eq!(
+        all,
+        [
+            ".gradle/cache.properties",
+            "local.txt",
+            "new.txt",
+            "src/A.java"
+        ]
+    );
+    assert_eq!(by_default, ["local.txt", "new.txt", "src/A.java"]);
+    assert_eq!(
+        by_name,
+        [".gradle/cache.properties", "new.txt", "src/A.java"]
+    );
 }
 
 #[test]

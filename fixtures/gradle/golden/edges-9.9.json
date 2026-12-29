@@ -1,0 +1,2517 @@
+{
+ "builds": [],
+ "changed": [],
+ "compiles": [
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [],
+   "encoding": null,
+   "generated": "alone/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "alone/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "alone/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":alone:compileJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    0,
+    1
+   ],
+   "encoding": null,
+   "generated": "alone/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "alone/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "alone/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":alone:compileTestJava",
+   "why": []
+  },
+  {
+   "args": [
+    "-Xbootclasspath/a:x.jar"
+   ],
+   "bootstrap": false,
+   "classpath": [],
+   "encoding": null,
+   "generated": null,
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "alone/build/append",
+   "processors": [],
+   "release": null,
+   "roots": [],
+   "set": null,
+   "source": "21",
+   "stray": [
+    "alone/src/main/java/A.java"
+   ],
+   "target": "21",
+   "task": ":alone:compile_append",
+   "why": [
+    {
+     "of": [
+      "-Xbootclasspath"
+     ],
+     "reason": "arguments"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [],
+   "encoding": null,
+   "generated": null,
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": true,
+   "output": "alone/build/file",
+   "processors": [],
+   "release": null,
+   "roots": [],
+   "set": null,
+   "source": "21",
+   "stray": [
+    "alone/src/main/java/A.java"
+   ],
+   "target": "21",
+   "task": ":alone:compile_file",
+   "why": [
+    {
+     "of": [
+      "an argument that jfl does not know"
+     ],
+     "reason": "arguments"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [],
+   "encoding": null,
+   "generated": null,
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": true,
+   "output": "alone/build/hidden",
+   "processors": [],
+   "release": null,
+   "roots": [],
+   "set": null,
+   "source": "21",
+   "stray": [
+    "alone/src/main/java/A.java"
+   ],
+   "target": "21",
+   "task": ":alone:compile_hidden",
+   "why": [
+    {
+     "of": [
+      "an argument that jfl does not know"
+     ],
+     "reason": "arguments"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [],
+   "encoding": null,
+   "generated": null,
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "alone/build/level",
+   "processors": [],
+   "release": null,
+   "roots": [],
+   "set": null,
+   "source": "21",
+   "stray": [
+    "alone/src/main/java/A.java"
+   ],
+   "target": "21",
+   "task": ":alone:compile_level",
+   "why": [
+    {
+     "of": [
+      "--release"
+     ],
+     "reason": "arguments"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [],
+   "encoding": null,
+   "generated": null,
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": true,
+   "output": "alone/build/modules",
+   "processors": [],
+   "release": null,
+   "roots": [],
+   "set": null,
+   "source": "21",
+   "stray": [
+    "alone/src/main/java/A.java"
+   ],
+   "target": "21",
+   "task": ":alone:compile_modules",
+   "why": [
+    {
+     "of": [
+      "--add-modules",
+      "an argument that jfl does not know"
+     ],
+     "reason": "arguments"
+    }
+   ]
+  },
+  {
+   "args": [
+    "--patch-module",
+    "java.base=x"
+   ],
+   "bootstrap": false,
+   "classpath": [],
+   "encoding": null,
+   "generated": null,
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "alone/build/patch",
+   "processors": [],
+   "release": null,
+   "roots": [],
+   "set": null,
+   "source": "21",
+   "stray": [
+    "alone/src/main/java/A.java"
+   ],
+   "target": "21",
+   "task": ":alone:compile_patch",
+   "why": [
+    {
+     "of": [
+      "--patch-module"
+     ],
+     "reason": "arguments"
+    }
+   ]
+  },
+  {
+   "args": [
+    "--patch-module",
+    "java.base=x"
+   ],
+   "bootstrap": false,
+   "classpath": [],
+   "encoding": null,
+   "generated": null,
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "alone/build/patchjoined",
+   "processors": [],
+   "release": null,
+   "roots": [],
+   "set": null,
+   "source": "21",
+   "stray": [
+    "alone/src/main/java/A.java"
+   ],
+   "target": "21",
+   "task": ":alone:compile_patchjoined",
+   "why": [
+    {
+     "of": [
+      "--patch-module"
+     ],
+     "reason": "arguments"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [],
+   "encoding": null,
+   "generated": null,
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": true,
+   "output": "alone/build/path",
+   "processors": [],
+   "release": null,
+   "roots": [],
+   "set": null,
+   "source": "21",
+   "stray": [
+    "alone/src/main/java/A.java"
+   ],
+   "target": "21",
+   "task": ":alone:compile_path",
+   "why": [
+    {
+     "of": [
+      "--module-path",
+      "an argument that jfl does not know"
+     ],
+     "reason": "arguments"
+    }
+   ]
+  },
+  {
+   "args": [
+    "-Xplugin:Made"
+   ],
+   "bootstrap": false,
+   "classpath": [],
+   "encoding": null,
+   "generated": null,
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "alone/build/plugin",
+   "processors": [],
+   "release": null,
+   "roots": [],
+   "set": null,
+   "source": "21",
+   "stray": [
+    "alone/src/main/java/A.java"
+   ],
+   "target": "21",
+   "task": ":alone:compile_plugin",
+   "why": [
+    {
+     "of": [
+      "-Xplugin"
+     ],
+     "reason": "arguments"
+    }
+   ]
+  },
+  {
+   "args": [
+    "--system",
+    "none"
+   ],
+   "bootstrap": false,
+   "classpath": [],
+   "encoding": null,
+   "generated": null,
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "alone/build/system",
+   "processors": [],
+   "release": null,
+   "roots": [],
+   "set": null,
+   "source": "21",
+   "stray": [
+    "alone/src/main/java/A.java"
+   ],
+   "target": "21",
+   "task": ":alone:compile_system",
+   "why": [
+    {
+     "of": [
+      "--system"
+     ],
+     "reason": "arguments"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [],
+   "encoding": null,
+   "generated": null,
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": true,
+   "output": "alone/build/unknown",
+   "processors": [],
+   "release": null,
+   "roots": [],
+   "set": null,
+   "source": "21",
+   "stray": [
+    "alone/src/main/java/A.java"
+   ],
+   "target": "21",
+   "task": ":alone:compile_unknown",
+   "why": [
+    {
+     "of": [
+      "an argument that jfl does not know"
+     ],
+     "reason": "arguments"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [],
+   "encoding": null,
+   "generated": null,
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": true,
+   "output": "alone/build/value",
+   "processors": [],
+   "release": null,
+   "roots": [],
+   "set": null,
+   "source": "21",
+   "stray": [
+    "alone/src/main/java/A.java"
+   ],
+   "target": "21",
+   "task": ":alone:compile_value",
+   "why": [
+    {
+     "of": [
+      "an argument that jfl does not know"
+     ],
+     "reason": "arguments"
+    }
+   ]
+  },
+  {
+   "args": [
+    "--patch-module",
+    "java.base=patch",
+    "-Xplugin:Made"
+   ],
+   "bootstrap": false,
+   "classpath": [],
+   "encoding": null,
+   "generated": "arguments/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": true,
+   "output": "arguments/build/classes/java/main",
+   "processors": [],
+   "release": 17,
+   "roots": [
+    "arguments/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":arguments:compileJava",
+   "why": [
+    {
+     "of": [
+      "--patch-module",
+      "-Xplugin",
+      "--module-path",
+      "an argument that jfl does not know"
+     ],
+     "reason": "arguments"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    2,
+    3
+   ],
+   "encoding": null,
+   "generated": "arguments/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "arguments/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "arguments/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":arguments:compileTestJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    4
+   ],
+   "encoding": null,
+   "generated": "beforetask/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "beforetask/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "beforetask/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":beforetask:compileJava",
+   "why": [
+    {
+     "of": [
+      "/work/repo/com/made/late/1.0/late-1.0.jar"
+     ],
+     "reason": "origin"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    5,
+    6
+   ],
+   "encoding": null,
+   "generated": "beforetask/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "beforetask/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "beforetask/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":beforetask:compileTestJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": true,
+   "classpath": [],
+   "encoding": null,
+   "generated": "bootpath/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "bootpath/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "bootpath/src/main/java"
+   ],
+   "set": "main",
+   "source": "8",
+   "stray": [],
+   "target": "8",
+   "task": ":bootpath:compileJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    7,
+    8
+   ],
+   "encoding": null,
+   "generated": "bootpath/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "bootpath/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "bootpath/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":bootpath:compileTestJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    9
+   ],
+   "encoding": null,
+   "generated": null,
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "custom/build/custom",
+   "processors": [],
+   "release": null,
+   "roots": [],
+   "set": null,
+   "source": "21",
+   "stray": [
+    "custom/src/custom/java/C.java"
+   ],
+   "target": "21",
+   "task": ":custom:compileCustom",
+   "why": [
+    {
+     "of": [
+      "/work/repo/com/made/lib/1.1/lib-1.1.jar"
+     ],
+     "reason": "origin"
+    },
+    {
+     "of": [
+      "com.made:lib:1.+"
+     ],
+     "reason": "changing"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [],
+   "encoding": null,
+   "generated": "custom/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "custom/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "custom/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":custom:compileJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    10,
+    11
+   ],
+   "encoding": null,
+   "generated": "custom/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "custom/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "custom/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":custom:compileTestJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    9
+   ],
+   "encoding": null,
+   "generated": "detached/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "detached/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "detached/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":detached:compileJava",
+   "why": [
+    {
+     "of": [
+      "/work/repo/com/made/lib/1.1/lib-1.1.jar"
+     ],
+     "reason": "origin"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    12,
+    13
+   ],
+   "encoding": null,
+   "generated": "detached/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "detached/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "detached/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":detached:compileTestJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [],
+   "encoding": null,
+   "generated": "dolast/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "dolast/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "dolast/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":dolast:compileJava",
+   "why": [
+    {
+     "of": [],
+     "reason": "actions"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    14,
+    15
+   ],
+   "encoding": null,
+   "generated": "dolast/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "dolast/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "dolast/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":dolast:compileTestJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    9
+   ],
+   "encoding": null,
+   "generated": "elsewhere/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "elsewhere/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "elsewhere/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":elsewhere:compileJava",
+   "why": [
+    {
+     "of": [
+      "/work/repo/com/made/lib/1.1/lib-1.1.jar"
+     ],
+     "reason": "origin"
+    },
+    {
+     "of": [
+      "com.made:lib:1.+"
+     ],
+     "reason": "changing"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    16,
+    17
+   ],
+   "encoding": null,
+   "generated": "elsewhere/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "elsewhere/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "elsewhere/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":elsewhere:compileTestJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    9
+   ],
+   "encoding": null,
+   "generated": "explained/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "explained/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "explained/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":explained:compileJava",
+   "why": [
+    {
+     "of": [
+      "/work/repo/com/made/lib/1.1/lib-1.1.jar"
+     ],
+     "reason": "origin"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    18,
+    19
+   ],
+   "encoding": null,
+   "generated": "explained/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "explained/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "explained/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":explained:compileTestJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    9
+   ],
+   "encoding": null,
+   "generated": "fixed/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "fixed/build/classes/java/main",
+   "processors": [
+    20
+   ],
+   "release": null,
+   "roots": [
+    "fixed/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":fixed:compileJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    21,
+    22,
+    9
+   ],
+   "encoding": null,
+   "generated": "fixed/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "fixed/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "fixed/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":fixed:compileTestJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    9
+   ],
+   "encoding": null,
+   "generated": "forced/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "forced/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "forced/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":forced:compileJava",
+   "why": [
+    {
+     "of": [
+      "com.made:lib:1.1"
+     ],
+     "reason": "rule"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    23,
+    24,
+    9
+   ],
+   "encoding": null,
+   "generated": "forced/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "forced/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "forced/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":forced:compileTestJava",
+   "why": [
+    {
+     "of": [
+      "com.made:lib:1.1"
+     ],
+     "reason": "rule"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [],
+   "encoding": null,
+   "generated": "generated/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "generated/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "generated/src/main/java",
+    "generated/build/gensrc"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":generated:compileJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    25,
+    26
+   ],
+   "encoding": null,
+   "generated": "generated/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "generated/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "generated/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":generated:compileTestJava",
+   "why": []
+  },
+  {
+   "args": [
+    "-proc:none"
+   ],
+   "bootstrap": false,
+   "classpath": [],
+   "encoding": null,
+   "generated": "harmless/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": true,
+   "output": "harmless/build/classes/java/main",
+   "processors": [],
+   "release": 17,
+   "roots": [
+    "harmless/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":harmless:compileJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    27,
+    28
+   ],
+   "encoding": null,
+   "generated": "harmless/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "harmless/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "harmless/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":harmless:compileTestJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    4
+   ],
+   "encoding": null,
+   "generated": "hastask/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "hastask/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "hastask/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":hastask:compileJava",
+   "why": [
+    {
+     "of": [
+      "/work/repo/com/made/late/1.0/late-1.0.jar"
+     ],
+     "reason": "origin"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    29,
+    30
+   ],
+   "encoding": null,
+   "generated": "hastask/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "hastask/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "hastask/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":hastask:compileTestJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    31
+   ],
+   "encoding": null,
+   "generated": "later/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "later/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "later/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":later:compileJava",
+   "why": [
+    {
+     "of": [
+      "/work/later.jar"
+     ],
+     "reason": "origin"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    32,
+    33,
+    31,
+    34
+   ],
+   "encoding": null,
+   "generated": "later/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "later/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "later/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":later:compileTestJava",
+   "why": [
+    {
+     "of": [
+      "/work/later.jar"
+     ],
+     "reason": "origin"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    35
+   ],
+   "encoding": null,
+   "generated": "libs/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "libs/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "libs/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":libs:compileJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    36,
+    37,
+    35
+   ],
+   "encoding": null,
+   "generated": "libs/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "libs/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "libs/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":libs:compileTestJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [],
+   "encoding": null,
+   "generated": "odd/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "odd/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "odd/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":odd:compileJava",
+   "why": [
+    {
+     "of": [
+      "classpath: GradleException"
+     ],
+     "reason": "error"
+    },
+    {
+     "of": [
+      "makers: GradleException"
+     ],
+     "reason": "error"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [],
+   "encoding": null,
+   "generated": "odd/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "odd/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "odd/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":odd:compileTestJava",
+   "why": [
+    {
+     "of": [
+      "classpath: GradleException"
+     ],
+     "reason": "error"
+    },
+    {
+     "of": [
+      "makers: GradleException"
+     ],
+     "reason": "error"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [],
+   "encoding": null,
+   "generated": "othertask/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "othertask/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "othertask/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":othertask:compileJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    38,
+    39
+   ],
+   "encoding": null,
+   "generated": "othertask/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "othertask/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "othertask/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":othertask:compileTestJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    9
+   ],
+   "encoding": null,
+   "generated": "preferred/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "preferred/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "preferred/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":preferred:compileJava",
+   "why": [
+    {
+     "of": [
+      "com.made:lib:{prefer 1.+}"
+     ],
+     "reason": "changing"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    40,
+    41,
+    9
+   ],
+   "encoding": null,
+   "generated": "preferred/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "preferred/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "preferred/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":preferred:compileTestJava",
+   "why": [
+    {
+     "of": [
+      "com.made:lib:{prefer 1.+}"
+     ],
+     "reason": "changing"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [],
+   "encoding": null,
+   "generated": "processor/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "processor/build/classes/java/main",
+   "processors": [
+    20
+   ],
+   "release": null,
+   "roots": [
+    "processor/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":processor:compileJava",
+   "why": [
+    {
+     "of": [
+      "/work/repo/com/made/proc/1.0/proc-1.0.jar"
+     ],
+     "reason": "origin"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    42,
+    43
+   ],
+   "encoding": null,
+   "generated": "processor/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "processor/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "processor/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":processor:compileTestJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [],
+   "encoding": null,
+   "generated": "provider/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": true,
+   "output": "provider/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "provider/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":provider:compileJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    44,
+    45
+   ],
+   "encoding": null,
+   "generated": "provider/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "provider/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "provider/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":provider:compileTestJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    9
+   ],
+   "encoding": null,
+   "generated": "ruled/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "ruled/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "ruled/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":ruled:compileJava",
+   "why": [
+    {
+     "of": [
+      "com.made:lib:1.1"
+     ],
+     "reason": "rule"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    46,
+    47,
+    9
+   ],
+   "encoding": null,
+   "generated": "ruled/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "ruled/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "ruled/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":ruled:compileTestJava",
+   "why": [
+    {
+     "of": [
+      "com.made:lib:1.1"
+     ],
+     "reason": "rule"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    9
+   ],
+   "encoding": null,
+   "generated": "substituted/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "substituted/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "substituted/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":substituted:compileJava",
+   "why": [
+    {
+     "of": [
+      "com.made:lib:1.1"
+     ],
+     "reason": "rule"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    48,
+    49,
+    9
+   ],
+   "encoding": null,
+   "generated": "substituted/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "substituted/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "substituted/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":substituted:compileTestJava",
+   "why": [
+    {
+     "of": [
+      "com.made:lib:1.1"
+     ],
+     "reason": "rule"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [],
+   "encoding": "UTF-8",
+   "generated": "typed/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": true,
+   "output": "typed/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "typed/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":typed:compileJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    50,
+    51
+   ],
+   "encoding": "UTF-8",
+   "generated": "typed/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": true,
+   "output": "typed/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "typed/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":typed:compileTestJava",
+   "why": []
+  }
+ ],
+ "files": [
+  {
+   "absent": true,
+   "madeBy": ":alone:compileJava",
+   "module": ":alone",
+   "path": "alone/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":alone",
+   "path": "alone/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "madeBy": ":arguments:compileJava",
+   "module": ":arguments",
+   "path": "arguments/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":arguments",
+   "path": "arguments/build/resources/main",
+   "set": "main"
+  },
+  {
+   "mtime": 1,
+   "path": "/work/repo/com/made/late/1.0/late-1.0.jar",
+   "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+   "size": 1
+  },
+  {
+   "absent": true,
+   "madeBy": ":beforetask:compileJava",
+   "module": ":beforetask",
+   "path": "beforetask/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":beforetask",
+   "path": "beforetask/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "madeBy": ":bootpath:compileJava",
+   "module": ":bootpath",
+   "path": "bootpath/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":bootpath",
+   "path": "bootpath/build/resources/main",
+   "set": "main"
+  },
+  {
+   "library": "com.made:lib:1.1",
+   "mtime": 1,
+   "path": "/work/repo/com/made/lib/1.1/lib-1.1.jar",
+   "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+   "size": 1
+  },
+  {
+   "absent": true,
+   "madeBy": ":custom:compileJava",
+   "module": ":custom",
+   "path": "custom/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":custom",
+   "path": "custom/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "madeBy": ":detached:compileJava",
+   "module": ":detached",
+   "path": "detached/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":detached",
+   "path": "detached/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "madeBy": ":dolast:compileJava",
+   "module": ":dolast",
+   "path": "dolast/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":dolast",
+   "path": "dolast/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "madeBy": ":elsewhere:compileJava",
+   "module": ":elsewhere",
+   "path": "elsewhere/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":elsewhere",
+   "path": "elsewhere/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "madeBy": ":explained:compileJava",
+   "module": ":explained",
+   "path": "explained/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":explained",
+   "path": "explained/build/resources/main",
+   "set": "main"
+  },
+  {
+   "library": "com.made:proc:1.0",
+   "mtime": 1,
+   "path": "/work/repo/com/made/proc/1.0/proc-1.0.jar",
+   "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+   "size": 1
+  },
+  {
+   "absent": true,
+   "madeBy": ":fixed:compileJava",
+   "module": ":fixed",
+   "path": "fixed/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":fixed",
+   "path": "fixed/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "madeBy": ":forced:compileJava",
+   "module": ":forced",
+   "path": "forced/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":forced",
+   "path": "forced/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "madeBy": ":generated:compileJava",
+   "module": ":generated",
+   "path": "generated/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":generated",
+   "path": "generated/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "madeBy": ":harmless:compileJava",
+   "module": ":harmless",
+   "path": "harmless/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":harmless",
+   "path": "harmless/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "madeBy": ":hastask:compileJava",
+   "module": ":hastask",
+   "path": "hastask/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":hastask",
+   "path": "hastask/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "path": "/work/later.jar"
+  },
+  {
+   "absent": true,
+   "madeBy": ":later:compileJava",
+   "module": ":later",
+   "path": "later/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":later",
+   "path": "later/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "path": "later/later.jar"
+  },
+  {
+   "mtime": 1,
+   "path": "libs/lib/a.jar",
+   "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+   "size": 1
+  },
+  {
+   "absent": true,
+   "madeBy": ":libs:compileJava",
+   "module": ":libs",
+   "path": "libs/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":libs",
+   "path": "libs/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "madeBy": ":othertask:compileJava",
+   "module": ":othertask",
+   "path": "othertask/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":othertask",
+   "path": "othertask/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "madeBy": ":preferred:compileJava",
+   "module": ":preferred",
+   "path": "preferred/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":preferred",
+   "path": "preferred/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "madeBy": ":processor:compileJava",
+   "module": ":processor",
+   "path": "processor/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":processor",
+   "path": "processor/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "madeBy": ":provider:compileJava",
+   "module": ":provider",
+   "path": "provider/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":provider",
+   "path": "provider/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "madeBy": ":ruled:compileJava",
+   "module": ":ruled",
+   "path": "ruled/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":ruled",
+   "path": "ruled/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "madeBy": ":substituted:compileJava",
+   "module": ":substituted",
+   "path": "substituted/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":substituted",
+   "path": "substituted/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "madeBy": ":typed:compileJava",
+   "module": ":typed",
+   "path": "typed/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":typed",
+   "path": "typed/build/resources/main",
+   "set": "main"
+  }
+ ],
+ "format": 1,
+ "gradle": "9.9.1",
+ "home": "/gradle-home",
+ "inputs": [
+  {
+   "path": ".gitignore",
+   "sha256": "d4a519948c215c40caf2766c4d8b284c875b4e8c1b7a6be535760e8ff26e228e"
+  },
+  {
+   "path": "alone/build.gradle",
+   "sha256": "c557d01084800e491f399284bd4d1c55ca7a64b5dd65446434e3ffb208d56d1f"
+  },
+  {
+   "path": "arguments/build.gradle",
+   "sha256": "4e85a3568e956b9c4edf7d5d8b7a9705ae5159193c9825a4e0fbaf14f3ea9c4c"
+  },
+  {
+   "path": "beforetask/build.gradle",
+   "sha256": "72810745543854e12ec179ec0111297866619a5293019724b1098ebbc3d30a1e"
+  },
+  {
+   "path": "bootpath/build.gradle",
+   "sha256": "9616f1092299d30bd0f342ac5bb15c743abdfbee3581a745ae8ec0d1366046a9"
+  },
+  {
+   "path": "custom/build.gradle",
+   "sha256": "8030fbe1e0e255dd1ffba9876258ce6c428a06fc9d531408d89d224d975e9c97"
+  },
+  {
+   "path": "detached/build.gradle",
+   "sha256": "8aee47345390fcd18ed12a66d596655280f334724a2b1d779e42b7bd3cb9c813"
+  },
+  {
+   "path": "dolast/build.gradle",
+   "sha256": "0ff12ca012f11b5fb325bfd04b22a9af88dab3ce0160217bb4ca5d6d4440ccbe"
+  },
+  {
+   "path": "elsewhere/build.gradle",
+   "sha256": "0d239e201f2e65dba0e0543216c0f576ef013dd8785f9e6335c072b3c95de6c6"
+  },
+  {
+   "path": "explained/build.gradle",
+   "sha256": "6d36b58048d19ee8a96073e74c916632fd17816e328c0302af99308ed14ac2b2"
+  },
+  {
+   "path": "fixed/build.gradle",
+   "sha256": "bdf5edd2fdfc631ad25d796cec81179c7496c8e6934150bc4799e3501f11f523"
+  },
+  {
+   "path": "forced/build.gradle",
+   "sha256": "027b733b3bce105cb3d3762db7e88c9257700b883f1f511d9e91581fc6c7cd24"
+  },
+  {
+   "path": "generated/build.gradle",
+   "sha256": "013e84034f1f6019edc78e046f97782f78f9c7b56e7d116888d78b0b978d8691"
+  },
+  {
+   "path": "harmless/build.gradle",
+   "sha256": "3b982074f21f9c88004a0318fb553080d0239f36fc8c8c5f7bca9fb817a8385e"
+  },
+  {
+   "path": "hastask/build.gradle",
+   "sha256": "820eb2523c026e0dd89b0aa63943968164bd090c66bc6f190cdd599e9a23456a"
+  },
+  {
+   "path": "later/build.gradle",
+   "sha256": "2babe712bf046049ff4cbddc8bf689691bd67b39cfc1b5734e8f1ebcdf121f86"
+  },
+  {
+   "path": "libs/build.gradle",
+   "sha256": "89cdd8a488830893c9e2f91665caf255208289c86059a84f5c45a3276572924f"
+  },
+  {
+   "path": "libs/lib/a.jar",
+   "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "path": "odd/build.gradle",
+   "sha256": "1f49a75c4650adf520675b6f2e68536edaef3391324fb819f8f424530176182c"
+  },
+  {
+   "path": "othertask/build.gradle",
+   "sha256": "b0607bc931b0dd95884bd2d4ce2aeb860dfda21cacd4c9d850261891ab48e412"
+  },
+  {
+   "path": "preferred/build.gradle",
+   "sha256": "89ab6276ab65fa5208e82b81c0f2ca338d0b04a3d67889bf564077638087488d"
+  },
+  {
+   "path": "processor/build.gradle",
+   "sha256": "7f0a920cc63ebfac79c8a576a2fff08b07d5686c2aa8cd9b663d687a38bb527a"
+  },
+  {
+   "path": "provider/build.gradle",
+   "sha256": "d85691e41fb3791fa18c08999aa32fcf3a5b84a3396da9d4adae58dd06ed51a6"
+  },
+  {
+   "path": "ruled/build.gradle",
+   "sha256": "1a3bbf60d127f69fe16e0084d63eff0283795e84def2e7a434c9a902bb619b29"
+  },
+  {
+   "path": "settings.gradle",
+   "sha256": "101d3e34ebead7176e57136847bfd2fad697ff9afa736575e3122f856f6708e2"
+  },
+  {
+   "path": "substituted/build.gradle",
+   "sha256": "3e01d1b291bf27558166af6db4f8296756172e2dc85283de06252d5e474836bf"
+  },
+  {
+   "path": "typed/build.gradle",
+   "sha256": "c1fe42423f6706334a30f4b459415975c5d92aa016d8eff42e29df9ce90a6260"
+  }
+ ],
+ "made": 0,
+ "projects": [
+  "alone",
+  "arguments",
+  "beforetask",
+  "bootpath",
+  "custom",
+  "detached",
+  "dolast",
+  "elsewhere",
+  "explained",
+  "fixed",
+  "forced",
+  "generated",
+  "harmless",
+  "hastask",
+  "later",
+  "libs",
+  "odd",
+  "othertask",
+  "preferred",
+  "processor",
+  "provider",
+  "ruled",
+  "substituted",
+  "typed"
+ ],
+ "root": "/work/edges",
+ "script": 1,
+ "user": [],
+ "why": []
+}

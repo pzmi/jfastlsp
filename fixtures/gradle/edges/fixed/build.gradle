@@ -1,0 +1,3 @@
+plugins { id 'java' }
+repositories { maven { url = rootProject.file('../repo') } }
+dependencies { implementation 'com.made:lib:1.1'; annotationProcessor 'com.made:proc:1.0' }

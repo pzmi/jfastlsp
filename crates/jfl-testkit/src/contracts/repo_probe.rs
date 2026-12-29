@@ -95,7 +95,7 @@ type Case<F> = fn(&F) -> Result<(), String>;
 
 /// Runs every case; an empty list is a pass.
 pub fn check<F: Factory>(factory: &F) -> Vec<Violation> {
-    let cases: [(&'static str, Case<F::Fixture>); 24] = [
+    let cases: [(&'static str, Case<F::Fixture>); 25] = [
         ("resolves_the_main_worktree", resolves_the_main_worktree),
         (
             "resolves_a_nested_linked_worktree_to_itself",
@@ -150,6 +150,7 @@ pub fn check<F: Factory>(factory: &F) -> Vec<Violation> {
             "tracked_lists_other_jvm_sources",
             tracked_lists_other_jvm_sources,
         ),
+        ("lists_every_file", lists_every_file),
     ];
     cases
         .into_iter()
@@ -583,11 +584,28 @@ fn tracked_lists_other_jvm_sources<X: Fixture>(fx: &X) -> Result<(), String> {
     )
 }
 
+/// Tracked, untracked and tracked but deleted files, whatever they are, and none of a worktree
+/// within.
+fn lists_every_file<X: Fixture>(fx: &X) -> Result<(), String> {
+    fx.init("main", &[("src/A.java", A), ("README", b"r\n")])?;
+    let main = worktree(fx, "main")?;
+    fx.add_worktree("main", "main/.claude/worktrees/w", "w")?;
+    fx.write("main/notes/new.txt", b"n\n")?;
+    fx.remove("main/README")?;
+    let unrepresentable = non_utf8_names(fx.write_non_utf8_java("main/src")?)?;
+    let all = block_on(fx.probe().all_files(&main)).map_err(|e| e.to_string())?;
+    ensure(
+        all.files == rel(&["README", "notes/new.txt", "src/A.java"])
+            && all.unrepresentable == unrepresentable,
+        || format!("{all:?}"),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use std::marker::PhantomData;
 
-    use jfl_application::{GitFile, NameRules, TrackedFiles};
+    use jfl_application::{AllFiles, GitFile, NameRules, TrackedFiles};
 
     use super::*;
     use crate::fakes::repo_probe::FakeRepoProbe;
@@ -711,6 +729,19 @@ mod tests {
                 tracked.other.clear();
             }
             Ok(tracked)
+        }
+
+        async fn all_files(&self, worktree: &Worktree) -> Result<AllFiles, RepoProbeError> {
+            let mut all = self.fake.all_files(worktree).await?;
+            match K::DEFECT {
+                Defect::NoUntracked => {
+                    let changed = self.fake.changed_since(worktree, None).await?;
+                    all.files.retain(|file| !changed.untracked.contains(file));
+                }
+                Defect::DropsUnrepresentable => all.unrepresentable = 0,
+                _ => {}
+            }
+            Ok(all)
         }
     }
 
@@ -926,7 +957,11 @@ mod tests {
         // then
         assert_eq!(
             failed,
-            ["changed_after_a_stash", "changed_reports_working_states"]
+            [
+                "changed_after_a_stash",
+                "changed_reports_working_states",
+                "lists_every_file"
+            ]
         );
     }
 
@@ -955,7 +990,8 @@ mod tests {
             failed,
             [
                 "changed_reports_working_states",
-                "tracked_lists_tracked_indexed_only"
+                "tracked_lists_tracked_indexed_only",
+                "lists_every_file"
             ]
         );
     }

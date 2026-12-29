@@ -805,6 +805,74 @@ pub struct LibrariesStatus {
     pub failed_runs: u32,
 }
 
+/// How the Gradle model of a build stands (PROJ-01).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelState {
+    /// None was made: [`ModelsStatus::command`] makes one.
+    Missing,
+    /// One was made, and nothing that it rests on changed since.
+    Current,
+    /// One was made, and what it says may have changed since: [`BuildModelStatus::because`].
+    NotCurrent,
+    /// One was made and cannot be used: [`BuildModelStatus::because`].
+    Refused,
+}
+
+/// The Gradle model of one build of a worktree.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BuildModelStatus {
+    /// The build's root.
+    pub root: DocumentUri,
+    /// How its model stands.
+    pub state: ModelState,
+    /// The build that the model was made in: the same one of another worktree serves where its files
+    /// are the same.
+    pub made_in: Option<DocumentUri>,
+    /// When, in milliseconds since the Unix epoch.
+    pub made_at_ms: Option<u64>,
+    /// The version of Gradle that ran.
+    pub gradle: Option<String>,
+    /// The Java compile tasks in it.
+    pub compile_tasks: u32,
+    /// Those for which it says nothing that may be relied on.
+    pub without_a_claim: u32,
+    /// Libraries' JARs that changed since, the tasks on which are among those.
+    pub changed_jars: u32,
+    /// Why it is not current or is refused, and why none of its tasks says anything, if so: the first few reasons.
+    pub because: Vec<String>,
+    /// How many more there are.
+    pub more_reasons: u32,
+}
+
+/// The Gradle models of one worktree.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorktreeModels {
+    /// The worktree.
+    pub worktree: DocumentUri,
+    /// When it was last looked at, in milliseconds since the Unix epoch: what is said here was so then.
+    pub looked_at_ms: u64,
+    /// Its builds: a directory with a settings file each, but for those that another includes.
+    pub builds: Vec<BuildModelStatus>,
+    /// How many more builds there are, of which nothing is said.
+    pub builds_left_out: u32,
+    /// Why nothing is known of its builds; `null` when something is.
+    pub unread: Option<String>,
+}
+
+/// The Gradle models in `jfl/status` (PROJ-01). No answer is `exact` or `complete` by one, and none
+/// leaves anything out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelsStatus {
+    /// What makes a model, or makes it again, when the user runs it in the build's root: it runs the
+    /// build's own scripts. `null` when the script could not be written.
+    pub command: Option<String>,
+    /// The worktrees that were looked at.
+    pub worktrees: Vec<WorktreeModels>,
+    /// Looks that broke, since the daemon started: what the last one that ended found is kept.
+    pub failed_runs: u32,
+}
+
 /// `jfl/status` result.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StatusResult {
@@ -817,6 +885,9 @@ pub struct StatusResult {
     /// The cached JARs; absent until they were looked through, and from a daemon older than 1.8.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub libraries: Option<LibrariesStatus>,
+    /// The Gradle models; absent from a daemon that serves no views, and from one older than 1.9.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub models: Option<ModelsStatus>,
 }
 
 /// `jfl/sync` params.

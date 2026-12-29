@@ -1,0 +1,3 @@
+plugins { id 'java' }
+repositories { maven { url = uri('../../repo') } }
+dependencies { implementation 'com.made:proc:1.+' }

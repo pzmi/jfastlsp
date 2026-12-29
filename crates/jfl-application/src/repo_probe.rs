@@ -261,6 +261,16 @@ pub struct TrackedFiles {
     pub other_unrepresentable: u64,
 }
 
+/// Every file that Git has or would take (`git ls-files --cached --others --exclude-standard`): the
+/// tracked ones, on the disk or not, and the untracked ones that nothing ignores.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AllFiles {
+    /// Sorted, each once.
+    pub files: Vec<RelPath>,
+    /// Paths with no [`RelPath`], counted.
+    pub unrepresentable: u64,
+}
+
 /// Which step of the reconcile path failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum GitStep {
@@ -396,6 +406,15 @@ pub trait RepoProbe: Send + Sync {
         &self,
         worktree: &Worktree,
     ) -> impl Future<Output = Result<TrackedFiles, RepoProbeError>> + Send;
+
+    /// Every file of `worktree` that Git tracks or would add, as the user's own `git` has it: what the
+    /// user's configuration ignores is left out too, unlike in every other call here, for it is
+    /// compared with a list that such a `git` made (PROJ-01). A nested repository or worktree is not
+    /// listed, nor what is in it; a submodule is, as one path.
+    fn all_files(
+        &self,
+        worktree: &Worktree,
+    ) -> impl Future<Output = Result<AllFiles, RepoProbeError>> + Send;
 
     /// Drops what is remembered of the worktree at `root`, which is gone: memory only, since what
     /// is remembered is checked before each use anyway. Nothing to drop by default.

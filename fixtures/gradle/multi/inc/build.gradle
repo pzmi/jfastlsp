@@ -1,0 +1,5 @@
+plugins { id 'java-library' }
+repositories { maven { url = rootProject.file('../../repo') } }
+group='com.inc'
+version='1'
+compileJava { options.release=17 }

@@ -179,6 +179,48 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: just mount-tests
 
+  # The init script that the user's Gradle runs (PROJ-01, ADR 0048), under both pinned versions, over the
+  # synthetic builds of fixtures/gradle. scripts/gradle-fetch.sh checks each distribution before it is unpacked.
+  gradle:
+    name: Gradle 8 and 9 (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: mise and the tools of mise.lock
+        uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+        with:
+          version: 2026.10.10
+          sha256: 7d79972e15549b286dcf9e25ef8c4fcef3d9fd7c0332d11cdfbc7d2842c418be # linux-x64
+          install_args: --locked just java
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+          # mise.toml's [env] stays out of the gate's environment (ARCH-ci-lockstep).
+          env: false
+      - name: Rust toolchain of rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: mise-${{ hashFiles('mise.lock') }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # 260 MB that Gradle's server is asked for once, not at each push. The script holds the digests, so another
+      # version or digest is another key, and it checks what the cache gives as it checks a download.
+      - name: Gradle's archives
+        id: gradle
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/jfastlsp/gradle
+          key: gradle-${{ hashFiles('scripts/gradle-fetch.sh') }}
+      - run: just gradle-tests
+      - name: Keep Gradle's archives
+        if: github.ref == 'refs/heads/main' && steps.gradle.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/jfastlsp/gradle
+          key: gradle-${{ hashFiles('scripts/gradle-fetch.sh') }}
+
   formal:
     name: Formal models (Quint)
     runs-on: ubuntu-24.04
@@ -279,7 +321,7 @@ jobs:
   required:
     name: Required
     if: always()
-    needs: [architecture, static, tests, linux-arm, mounts, formal, security, dco]
+    needs: [architecture, static, tests, linux-arm, mounts, gradle, formal, security, dco]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

@@ -16,9 +16,11 @@
 //!   `~/.config/git/` whatever `GIT_CONFIG_GLOBAL` says. A user's global `safe.directory` entries
 //!   no longer apply either: a repository owned by another user, which the user had allowed
 //!   globally, is refused (`NotAWorktree`). The repository's own configuration (and what it
-//!   includes) is still read. One command reads both all the same ([`Call::users_too`]): `git config
+//!   includes) is still read. Two commands read both all the same ([`Call::users_too`]): `git config
 //!   --get-regexp` for `core.ignoreCase` and `core.precomposeUnicode`, since a user may set them for every repository
 //!   and Git then hides and shows other files (IDX-43, IDX-46). `git config` runs nothing that a configuration names.
+//!   And the `ls-files` of every file (PROJ-01), whose list is compared with one that the user's own `git` made and
+//!   takes the user's ignore file too; the protections below hold for it as for any other.
 //! - **Nothing the configuration names is run:**
 //!   - `core.fsmonitor=false`: a `status` would run the configured monitor;
 //!   - `core.hooksPath=/dev/null`: no hook;
@@ -49,7 +51,7 @@
 //!   whose output names paths, `--no-renames` and `--no-relative`; `GIT_TERMINAL_PROMPT=0`.
 //!
 //! Only `PATH` (to find `git`) and `HOME` (to expand a `~` in the repository's own configuration)
-//! are inherited, and by the one command that reads the user's configuration `XDG_CONFIG_HOME`, where
+//! are inherited, and by the commands that read the user's configuration `XDG_CONFIG_HOME`, where
 //! that may be. Pinned by `tests/hardening.rs`.
 
 use std::ffi::OsString;
@@ -60,7 +62,7 @@ use jfl_application::{GitStep, RepoProbeError};
 use jfl_process::{Command, Ending, EnvSource, Exit, OutputLimits, RunError, Runner};
 
 /// The configuration every invocation carries on its command line, before the subcommand.
-pub const PROTECTIONS: [&str; 16] = [
+pub const PROTECTIONS: [&str; 14] = [
     "-c",
     "core.fsmonitor=false",
     "-c",
@@ -74,10 +76,11 @@ pub const PROTECTIONS: [&str; 16] = [
     "-c",
     "safe.bareRepository=explicit",
     "-c",
-    "core.excludesFile=/dev/null",
-    "-c",
     "core.attributesFile=/dev/null",
 ];
+
+/// What leaves out the user's ignore file, wherever a configuration says that it is.
+const NOT_THE_USERS_IGNORES: [&str; 2] = ["-c", "core.excludesFile=/dev/null"];
 
 /// The variables every invocation sets.
 pub const ENVIRONMENT: [(&str, &str); 10] = [
@@ -127,8 +130,8 @@ pub struct Call<'a> {
     pub accepted: &'a [i32],
     /// Command-line configuration, passed through the environment.
     pub overrides: &'a [(OsString, OsString)],
-    /// Whether the system's and the user's configuration are read too: only for a command that runs
-    /// nothing they name.
+    /// Whether the system's and the user's configuration are read too, and the ignore file they name:
+    /// only for a command that runs nothing they name.
     pub users_too: bool,
 }
 
@@ -171,6 +174,7 @@ impl<E: EnvSource> Git<E> {
             .arg("-C")
             .arg(dir.as_os_str())
             .args(PROTECTIONS)
+            .args(NOT_THE_USERS_IGNORES.iter().filter(|_| !users_too))
             .args(args)
             .output_limits(OutputLimits {
                 stdout: stdout_limit,

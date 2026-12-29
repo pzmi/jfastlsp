@@ -1,0 +1,23 @@
+{
+ "bare": true,
+ "format": 1,
+ "gradle": "9.9.1",
+ "root": "/work/whole",
+ "script": 1,
+ "why": [
+  {
+   "of": [
+    "-Pbelow",
+    "-Pinc",
+    "-Pname",
+    "-Pwhere",
+    "-Dz",
+    "another init script",
+    "an included build",
+    "tasks left out",
+    "other tasks or options"
+   ],
+   "reason": "command"
+  }
+ ]
+}

@@ -710,6 +710,12 @@ dependencies = [
  "jfl-application",
  "jfl-domain",
  "jfl-process",
+ "jfl-testkit",
+ "proptest",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]

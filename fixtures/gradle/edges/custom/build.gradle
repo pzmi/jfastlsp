@@ -1,0 +1,5 @@
+plugins { id 'java' }
+repositories { maven { url = rootProject.file('../repo') } }
+configurations { extra }
+dependencies { extra 'com.made:lib:1.+' }
+tasks.register('compileCustom', JavaCompile) { source 'src/custom/java'; classpath = configurations.extra; destinationDirectory = layout.buildDirectory.dir('custom') }

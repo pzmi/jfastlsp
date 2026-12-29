@@ -1,0 +1,7 @@
+plugins { id 'java' }
+// Each in a task of its own, for one must not hide behind another.
+def args = [append: ['-Xbootclasspath/a:x.jar'], patch: ['--patch-module', 'java.base=x'], patchjoined: ['--patch-module=java.base=x'], system: ['--system', 'none'], unknown: ['-Zsecret=secret'],
+    modules: ['--add-modules', 'java.sql'], path: ['--module-path', 'mods'], file: ['@args.txt'], plugin: ['-Xplugin:Made key=secret'], hidden: ['-XDignore.symbol.file'], level: ['--release', 'secret'], value: ['-Xmaxerrs', '5', 'secret']]
+args.each { name, list -> tasks.register("compile_$name", JavaCompile) {
+    source 'src/main/java'; classpath = files(); destinationDirectory = layout.buildDirectory.dir(name); options.compilerArgs += list
+} }

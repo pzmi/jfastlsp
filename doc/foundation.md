@@ -454,7 +454,7 @@ reads next); the linters also run with explicit configuration (shellcheck `--nor
 `-config-file /dev/null`, zizmor `--config .github/zizmor.yml`, pinned), and no `rustfmt.toml`
 may exist. The architecture test repeats these checks
 with a real TOML parser (`ARCH-gate-config`) and pins the gate itself: the recipes of `check`,
-`quick`, `check-only`, `ci-parity`, `platform-tests`, `mount-tests` (IDX-22) and `_preflight`, every stage of xtask's
+`quick`, `check-only`, `ci-parity`, `platform-tests`, `mount-tests` (IDX-22), `gradle-tests` (PROJ-01) and `_preflight`, every stage of xtask's
 catalog and their dependencies, the justfile's top-level lines, the xtask composition (its
 manifest and every file of `tools/xtask/src`, with the launcher `scripts/xtask.sh`; XT-01), the scripts the stages run (every `scripts/test-*.sh`, which
 `script-tests` runs by glob, included), the policies a stage reads by path
@@ -643,7 +643,8 @@ There is no event store (ADR 0008). What persists:
    `just mount-tests`, which is not a stage of `check` (as `platform-tests` is not), runs them in
    a user and mount namespace after the job's one extra setup line,
    `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`, which `ARCH-ci-lockstep`
-   allows in that job only.
+   allows in that job only. **The tests that run Gradle** (PROJ-01) run in its `gradle` job, inside
+   `required` too: `just gradle-tests`, not a stage of `check`, which reads their goldens.
 6. Scheduled workflows are outside `required`; their failures are reported and fixed as tasks.
 7. A red job is fixed, never re-run to green. One re-run is allowed only when the runner died
    before a test body ran, and the reason is written down.
@@ -895,6 +896,7 @@ needs one becomes a recipe parameter (`just conformance smoke 0x2a`).
 | `just ci-parity` | the cargo stages with CI's environment: the target directory inside the checkout and `ci.yml`'s workflow `env:` (`CARGO_TERM_COLOR=always`, `NEXTEST_PROFILE=ci`); outside `check` (a second build), run before landing a change to tests that start cargo, nextest or a scratch workspace | FND-05 |
 | `just platform-tests` | the unit, integration and doctest stages; what `ci.yml`'s `linux-arm` job and `macos.yml`'s `macos` job run natively (§7.2 rule 4); not a stage of `check` | FND-05 |
 | `just mount-tests` | clippy of `jfl-composition`'s `mounts` target with the `mount-tests` feature, then its tests in a new user and mount namespace (`unshare --user --map-root-user --mount`): Linux, root or a user namespace; what `ci.yml`'s `mounts` job runs (§7.2 rule 5); not a stage of `check` | IDX-22 |
+| `just gradle-tests [mode]` | clippy of `jfl-adapter-gradle`'s `gradle` target with the `gradle-tests` feature, then our init script in the builds of `fixtures/gradle` under Gradle 8.14.3 and 9.9.1 (`scripts/gradle-fetch.sh`, digests pinned) on the pinned JDK, against the goldens: Linux; what `ci.yml`'s `gradle` job runs (§7.2 rule 5); `write` takes what was made as the goldens; not a stage of `check` | PROJ-01 |
 | `just fuzz-changes [from] [seeds] [bursts] [mode]` | clippy of the change fuzzer with the `long-fuzz` feature, then its long run (ver §7.4): by default 50 seeds of 150 bursts, `quiet`; `churn` adds a second thread; prints each seed as it ends and shrinks what fails; not a stage of `check`, which runs fixed seeds | IDX-32 |
 | `just fuzz-documents [from] [seeds] [steps]` | clippy of `open_documents` with the `long-fuzz` feature, then its long run (ver §7.5): by default 50 seeds of 200 steps, a question after each; prints each seed as it ends; not a stage of `check`, which runs fixed seeds | LSP-15 |
 | `just lent-programs [mode] [from] [seeds]` | random Java programs, compiled by the pinned JDK, against references and implementations (ver §7.6): `fuzz` asks new seeds, by default 3,000; `write` records the gate's fixed seeds again and `check` compares the recording; not a stage of `check`, which reads the recording without a JDK | IDX-53 |

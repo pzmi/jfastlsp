@@ -1,0 +1,4 @@
+plugins { id 'java-library' }
+repositories { maven { url = rootProject.file('../repo') } }
+tasks.register('compileMore', JavaCompile) { source 'src/more/java'; classpath=files(rootProject.file('../repo/com/made/late/1.0/late-1.0.jar')); destinationDirectory=layout.buildDirectory.dir('more') }
+sourceSets { main { java { srcDir 'gen/java' } } }

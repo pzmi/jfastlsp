@@ -7,12 +7,25 @@ license.workspace = true
 repository.workspace = true
 readme.workspace = true
 publish = false
-description = "`ProjectModelSource`: the opt-in Gradle model through the model helper."
+description = "`ProjectModelSource`: the Gradle model that our init script writes."
 
 [dependencies]
 jfl-domain = { path = "../jfl-domain" }
 jfl-application = { path = "../jfl-application" }
 jfl-process = { path = "../jfl-process" }
+rustix = { version = "1.1.6", default-features = false, features = ["std", "fs", "process"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+
+# The tests that run Gradle over the fixture builds (PROJ-01): `tests/gradle.rs` compiles to nothing without this
+# feature, which `just gradle-tests` gives. Not `required-features`, as in jfl-composition's Cargo.toml.
+[features]
+gradle-tests = []
+
+[dev-dependencies]
+jfl-testkit = { path = "../jfl-testkit" }
+proptest = { version = "1.12", default-features = false, features = ["std"] }
 
 [lints]
 workspace = true
