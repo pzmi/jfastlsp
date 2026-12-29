@@ -216,7 +216,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | PROJ-10 | Lombok's `@Value`, `@FieldDefaults`, `@With` and builders worked out (right after PROJ-06's third slice) | PROJ-06 | deep | M |  | PROJ-03, PROJ-04 |
 | PROJ-03 | Class-file, JAR and `lib/modules` reader on cafebabe and ristretto_jimage (its first step before PROJ-11) | FND-10 | deep | L |  | PROJ-04, PROJ-06, PROJ-07 |
 | PROJ-11 | A likely definition is withheld where a cached JAR has the name | PROJ-03, PREC-18 | deep | M |  | PROJ-01 |
-| PROJ-04 | The table of the JDK's names, made by a tool and shipped with `jfl` | the owner (premise, licence, a download) | standard | M |  | PROJ-03, PROJ-06 |
+| PROJ-04 | The table of the JDK's names, made by a tool and shipped with `jfl` | — (decided by the owner, 2026-12-29) | standard | M |  | PROJ-03, PROJ-06 |
 | PROJ-07 | A proof goes on through a supertype of the JDK | PROJ-04, PREC-06 | deep | M |  | PROJ-03, PROJ-06 |
 | PROJ-01 | The Gradle model, from an init script that the user runs, then `jfl`, in two slices | — (after PROJ-11 by the lane's order) | deep | L |  | any |
 | PROJ-02 | Modules, visibility and `EnvironmentKey` in the envelope | PROJ-01 | deep | M |  | PROJ-08 |
@@ -7971,7 +7971,7 @@ rewrites, ends a proof today; this lane lets it go on where what stands behind i
 2. **PROJ-04, PROJ-07**, the JDK, by a table shipped with `jfl` (2026-12-29): smaller, but in every repository. May run beside PROJ-06.
 3. **PREC-18, PREC-19, PROJ-03's first step, PROJ-11, PROJ-01's S1, PROJ-08, PROJ-02, PROJ-01's S2** (2026-12-29), third-party JARs: first fewer wrong likely definitions, then a judge that has the libraries, then
    the JARs of the cache for likely definitions alone, and last the Gradle model and the proofs. The largest gain, where a repository extends libraries, and the most work. **It does not wait for step 2**,
-   which waits for the owner.
+   whose table the owner approved on 2026-12-29.
 4. **PROJ-09**, generated sources on disk: more places found, nothing more proved. Then **PROJ-05**, and the gate.
 
 Uses of the view's own declarations proved, all / calls only, in per cent, each row on top of the one above. Measured 2026-12-24 with a prototype
@@ -8095,10 +8095,10 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Impact:** new adapter; cache format (library index v1).
 
 #### PROJ-04: The table of the JDK's names, made by a tool and shipped with `jfl`
-- **Depends on:** nothing but the owner's answers below. **Model:** standard. **Size:** M. **Parallel with:** PROJ-03, PROJ-06.
+- **Depends on:** nothing. **Model:** standard. **Size:** M. **Parallel with:** PROJ-03, PROJ-06.
 - **Cites:** plan §2.1, §5.8; fnd §3.6, §7.4; ver §7; ADR 0014, ADR 0033, ADR 0047. JLS 8.2, 8.4.8, 9.4.1.
-- **Waits for the owner; nothing with a table in it lands before:** the premise that an `exact` then rests on (PROJ-07); the licence of a list of names taken from the
-  JDK's API files; the download of one JDK 27, whose table goes through release 27.
+- **Decided (the owner, 2026-12-29):** an `exact` may rest on the table, under the premises that PROJ-07 names; the list of names taken from the JDK's API files is
+  published under MIT, as `jfl` is, with a notice of where it comes from; one JDK 27 may be downloaded, so that the table goes through release 27.
 - **Why a table and no JDK of the machine:** it needs no JDK where `jfl` runs, gives the same answers everywhere, and is as new as `jfl`, where the machine's may be older than what
   the project compiles for. The reader of PROJ-03 is not needed for it.
 - **The tool:** Java, beside `tools/javac-bindings`, never part of `jfl`: it reads each release's API as `javac --release` sees it and writes one table, for each type the **union** over the
@@ -8115,7 +8115,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
   - [ ] made twice from the same JDKs the table is the same, byte for byte, and a gate stage compares it with the committed one for the releases of the pinned JDK
   - [ ] the tool's own cases: a member of one release only, a type of one release only, a parent that is not public, a static method of an interface
   - [ ] the lists of `resolve.rs` equal the table's (test), but for `values` and `valueOf`, which the language gives an enum; a planted name is found
-  - [ ] the notice that the licence asks for, if any, stands beside the table and in the release
+  - [ ] the notice of where the names come from stands beside the table and in the release
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** a committed table and its tool; binary size; the gate.
 
@@ -8296,7 +8296,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
   - **a bare name** (`Comparable`, `Runnable`): a library's or a generated class of the file's own package comes before `java.lang`'s;
   - **an import on demand** (`java.util.*`): the same class comes before it;
   - **a full name** (`java.util.AbstractList`): a class called `java` in the file's package hides the package (6.5.2). `denoted.rs` takes full names today; the walk does not. It costs next to nothing (six uses on medium).
-- **Evidence of its own**, beside `StandardLayout`, and the hit says so: `exact` by the table of the JDK's names. **Its premises**, which plan §2.1 then states, the owner's to accept:
+- **Evidence of its own**, beside `StandardLayout`, and the hit says so: `exact` by the table of the JDK's names. **Its premises**, which the owner accepted on 2026-12-29 and plan §2.1 then states:
   - the project is not compiled for a JDK newer than the table;
   - the JDK's own classes are not patched (`--patch-module java.base=…`, `-Xbootclasspath/p`); large's build does the first, only to strip an annotation, and small's patches a module of its own, so the words in a build file tell little;
   - the JDK has OpenJDK's API. No other vendor's JDK and no `android.jar` was at hand to compare.
@@ -8304,7 +8304,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
   - each proof is tried without the table first, and only one that fails there is tried with it, when the table was asked at all, with a budget of its own;
   - what shapes a list (`may_use`, `implicit_uses`, `heirs`) is always asked without it. A list can be wrongly `complete` with no wrong hit in it: a method `getFirst` in a class that extends
     `AbstractList` is one that release 21's JDK may call by itself.
-- **The first premise is not new:** a proof in any class, enum or record already rests on the fixed lists of what `Object`, `Enum` and `Record` have, and may be `complete`. PROJ-04 makes the lists; the owner is told.
+- **The first premise is not new:** a proof in any class, enum or record already rests on the fixed lists of what `Object`, `Enum` and `Record` have, and may be `complete`. PROJ-04 makes the lists.
 - **Measured 2026-12-29** (a throwaway branch, table through 21, every use of the view's own declarations against javac; no wrong proof, no false `complete`, no proof lost). In the table full names were still taken; without them small's
   definitions gain the same 0.86:
 
@@ -8332,15 +8332,15 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
   - [ ] no wrong `exact` under `just precision` on the four sizes; the shares before and after
   - [ ] `status` names the table's last release; a hit's evidence in the envelope, `--json` and hover (goldens first)
   - [ ] references within plan §1.7's 300 ms p95 on medium; the table's memory, once for all views
-  - [ ] a new ADR, Proposed, for the evidence and its premises, as 0046 is for the layout's
+  - [ ] an ADR for the evidence and its premises, as 0046 is for the layout's, with the owner's decision of 2026-12-29
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** more `exact`; `--json` schema (additive: an evidence value); memory.
 
 #### PROJ-08: A proof goes on through a supertype in a third-party JAR
 - **Depends on:** PROJ-01's S1, PROJ-03's first step, PROJ-07's walk. Not on PROJ-02: it needs a file's class path, not the modules' visibility. **Model:** deep. **Size:** M. **Parallel with:** PROJ-02, PROJ-09.
 - **Of PROJ-07 it needs the walk and the evidence, not the table:** `walk_members` going on through a type outside the view whose names are known, by single-type imports alone, each proof tried without it
-  first, and an evidence value of its own with its own premises. **If the owner says no to PROJ-04's table, this card brings the walk itself,** in a commit of its own before the JARs. A JDK type above a
-  library's then refuses the proof, `Object` apart, whose names the resolver has, until the JDK that the model names is read (PROJ-03's second step). The chain that gives the gain on large ends at
+  first, and an evidence value of its own with its own premises. **If this card comes before PROJ-07, it brings the walk itself,** in a commit of its own before the JARs. A JDK type above a
+  library's then refuses the proof, `Object` apart, whose names the resolver has, until PROJ-04's table is there or the JDK that the model names is read (PROJ-03's second step). The chain that gives the gain on large ends at
   `Object` with no other JDK type in it.
 - **Cites:** plan §2.1, §5.4, §5.7, §5.8; ver §7; ADR 0014, ADR 0015, ADR 0047, ADR 0048.
 - **Scope:** PROJ-07's walk, for a type found on **the class path that a current model gives for the compile task of the file**, in its order and with its `--release`, which
