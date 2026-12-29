@@ -27,6 +27,8 @@
 //   file      PATH              a file read: a name in it without a row is one javac does not look at, with Lombok or
 //                                       without
 //   overrides ID  ID            the first method overrides or implements the second
+//   implements OWNER  NAME  ID   the method NAME that Lombok added to the class OWNER is what a class of the files, that one or
+//                                       another, has for the method ID of a type above it
 //   without   ID  PATH  AT      a use above that javac binds otherwise where the processor does not run: to ID, or
 //                                       with `-` to nothing that the files declare
 //   alone     WHY PATH  AT      a use above that javac cannot judge without the processor: an `overload` of what is
@@ -134,6 +136,8 @@ public final class CorpusBindings {
   private final Map<String, Symbol> components = new LinkedHashMap<>();
   private final List<String> read = new ArrayList<>();
   private final List<Symbol[]> overrides = new ArrayList<>();
+  /** What a class has for a method of a type above it, each pair once a class: the method, and the one above. */
+  private final List<Symbol[]> implementations = new ArrayList<>();
   private final Set<String> tops = new HashSet<>();
   /** The top-level classes that the files declare more than once. */
   private final Set<String> twice = new HashSet<>();
@@ -466,6 +470,15 @@ public final class CorpusBindings {
         out.println("overrides\t" + from + "\t" + to);
       }
     }
+    // Which methods Lombok added is known once every file was read.
+    Set<String> implemented = new LinkedHashSet<>();
+    for (Symbol[] pair : implementations) {
+      Integer to = ids.get(pair[1]);
+      if (to != null && added.contains(pair[0]) && !isTwice(pair[0]) && !isTwice(pair[1])) {
+        implemented.add(pair[0].owner.flatName() + "\t" + pair[0].name + "\t" + to);
+      }
+    }
+    implemented.forEach(row -> out.println("implements\t" + row));
   }
 
   /** Whether the files declare `symbol`'s top-level class more than once, in two modules: javac, which
@@ -651,10 +664,31 @@ public final class CorpusBindings {
       if (type.sym == null) {
         return super.visitClass(tree, unused);
       }
+      implementations(type.sym);
       around.push(type.sym);
       super.visitClass(tree, unused);
       around.pop();
       return null;
+    }
+
+    /** What `type`, a class, has for each method of the types above it. */
+    private void implementations(Symbol.ClassSymbol type) {
+      if (type.isInterface()) {
+        return;
+      }
+      for (Type above : types.closure(type.type)) {
+        if (above.tsym == type || !(above.tsym instanceof Symbol.ClassSymbol)) {
+          continue;
+        }
+        for (Symbol member : above.tsym.members().getSymbols()) {
+          if (member instanceof Symbol.MethodSymbol method && !method.isStatic() && !method.isConstructor()) {
+            Symbol.MethodSymbol by = method.implementation(type, types, false);
+            if (by != null && by != method) {
+              implementations.add(new Symbol[] {by, method});
+            }
+          }
+        }
+      }
     }
 
     @Override

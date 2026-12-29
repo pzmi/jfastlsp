@@ -22,7 +22,9 @@
 //! ([`TypeUses::declared_names`]); every constant with a brace of a target enum or of an enum
 //! found below it; for a method, every method of the name and parameter count those types declare,
 //! a record's component among them, and for an interface's, those that the classes above them and
-//! above the local classes declare (a local class above stands for its own methods).
+//! above the local classes declare (a local class above stands for its own methods). A field that a generated accessor is made
+//! from ([`NameResolver::implemented_by`]) is there too, as a member that may be generated: it is no method, but the one place in the files
+//! that says what the class answers with (PROJ-06).
 //!
 //! **`exact` only with evidence.** A type is `exact` when every edge of a chain from it to the
 //! target is proved: the supertype is written as a simple name in its clause, and the
@@ -79,7 +81,7 @@ use super::{
     Sources, bind, convert,
 };
 use crate::other_names::TypeNames;
-use crate::resolver::{Clause, NameResolver, NameResolvers, TypeUses};
+use crate::resolver::{Clause, NameResolver, NameResolvers, OVERRIDE_NOT_PROVED, TypeUses};
 use crate::scope_facts::SiteSyntax;
 use crate::view_service;
 
@@ -551,6 +553,27 @@ async fn collect<S: Sources, D: Deadline>(
             lenders.entry(file).or_default().extend(names);
         }
     }
+    // The fields whose generated accessors take the place of one of the methods in a type found below.
+    let mut accessed: BTreeMap<Hit, (String, Vec<Hit>)> = BTreeMap::new();
+    let mut accessors_cut = false;
+    'accessors: for &method in &methods {
+        let language = snapshot.file(method.file).map(|f| f.summary.language());
+        let Some(rules) = language.and_then(|language| bound.resolvers.resolver(language)) else {
+            continue;
+        };
+        for &class in found.keys() {
+            let lookup = Lookup::new(snapshot, Some(deadline));
+            let by = rules.implemented_by(&lookup, class, method);
+            if lookup.cut() {
+                accessors_cut = true;
+                break 'accessors;
+            }
+            if let Some(by) = by {
+                let (_, classes) = accessed.entry(by.field).or_insert((by.how, Vec::new()));
+                classes.push(class);
+            }
+        }
+    }
     // The candidate files, each with its found types. Every text first, then the local classes, and the
     // proofs of the found types' header sites with the time that is left: a text not read or a use not
     // followed loses hits, a proof not made only leaves one `possible` (LSP-09, the references rule).
@@ -566,6 +589,7 @@ async fn collect<S: Sources, D: Deadline>(
         .chain(&constants)
         .chain(&targets)
         .chain(&inherited)
+        .chain(accessed.keys())
     {
         by_file.entry(hit.file).or_default();
     }
@@ -980,6 +1004,18 @@ async fn collect<S: Sources, D: Deadline>(
             )),
         );
     }
+    for (&field, (how, classes)) in &mut accessed {
+        let Some(d) = snapshot.decl(field) else {
+            continue;
+        };
+        // Found below the method's type by name, as a written method is.
+        let below = classes.iter().any(|class| exact_types.contains(class));
+        if !below && !how.ends_with(OVERRIDE_NOT_PROVED) {
+            how.push_str(OVERRIDE_NOT_PROVED);
+        }
+        let why = Why::with_detail(Reason::GeneratedMember, how.as_str());
+        add(locate(field, d.name_range), Some(why));
+    }
     for &(file, site) in &creations {
         let Some(text) = texts.get(&file) else {
             continue;
@@ -1069,7 +1105,7 @@ async fn collect<S: Sources, D: Deadline>(
     let may_use = written || generators::may_extend(snapshot, open, known);
     let (completeness_now, beside) = generators::account(snapshot, completeness, may_use);
     completeness = completeness_now;
-    if hits_missing || files_unknown {
+    if hits_missing || files_unknown || accessors_cut {
         completeness = completeness.deadline();
     }
     if stale > 0 {

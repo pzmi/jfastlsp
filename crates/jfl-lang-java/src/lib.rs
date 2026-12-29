@@ -414,6 +414,10 @@ impl NameResolver for JavaResolver {
         Resolver(lookup).accessors(target)
     }
 
+    fn implemented_by(&self, lookup: &Lookup<'_>, class: Hit, method: Hit) -> Option<Accessed> {
+        Resolver(lookup).implemented_by(class, method)
+    }
+
     fn may_lead(
         &self,
         lookup: &Lookup<'_>,

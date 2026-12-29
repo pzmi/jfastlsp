@@ -16,6 +16,8 @@
 //! enough provable sites that a resolver which never proves anything fails too.
 
 #[cfg(test)]
+mod accessor_implementations;
+#[cfg(test)]
 mod accessor_uses;
 #[cfg(test)]
 mod accessors;

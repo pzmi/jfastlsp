@@ -638,7 +638,7 @@ impl Ask {
         ))
     }
 
-    fn implementations(
+    pub(super) fn implementations(
         &self,
         service: &Service,
         config: &QueryConfig,

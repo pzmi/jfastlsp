@@ -36,7 +36,8 @@ For Java symbols, use the `LSP` tool before grep when it is available; otherwise
 - **Before changing or deleting a signature**, hover on its declaration. If the counts say
   `incomplete`, or that references may cut the list, or the list is shorter than they are, also
   grep for the name.
-- **Implementations** lists proven subtypes or overrides first, then unproven ones. In a new
+- **Implementations** lists proven subtypes or overrides first, then unproven ones. A **field** in the list of a method is
+  one whose accessor, written by Lombok, may implement it: there is no method to open. In a new
   worktree it fails until every file is indexed. Subtypes that Kotlin or another language declares, or that a build
   generates (a mapper's `…Impl`), are in no list, and hover's `complete` does not speak of them: before relying on a list, grep
   for the type's or method's name and for the names of the subtypes listed.

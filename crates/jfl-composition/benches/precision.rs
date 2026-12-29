@@ -40,6 +40,10 @@
 //! counts among the likely answers of another place. The references of each such field are asked too: how many of its calls
 //! are listed, and which call is listed at a field that is not its own, which must never be.
 //!
+//! **A field may be all that the files have of an implementation:** javac says which method that Lombok added a class has for a written
+//! one above it, and the implementations of that one have to list its field, by the same rule of names. Every written method of such a
+//! name is asked, so that a field listed for one that it does not implement is seen.
+//!
 //! **Which of the proofs that javac does not judge in full are new** is told by `--known FILE`, with a hash of each that
 //! was there when the pins were set (no path of the corpus is committed): the new ones that only the reading with Lombok
 //! judges are all printed for a person to read, and [`TO_READ`] of the new ones that it does not judge at all. The hashes
@@ -162,6 +166,10 @@ struct Oracle {
     moved: BTreeMap<Spot, Bound>,
     /// Pairs of a method and one that it overrides.
     overrides: HashSet<(usize, usize)>,
+    /// The written methods that a method which Lombok added implements, each with the fields that this one is made from.
+    implemented: BTreeMap<usize, BTreeSet<Spot>>,
+    /// The added methods among those that are of no field found.
+    of_no_field: Vec<String>,
 }
 
 fn field<'t>(row: &[&'t str], at: usize) -> Result<&'t str, String> {
@@ -196,6 +204,8 @@ impl Oracle {
             alone: BTreeMap::new(),
             moved: BTreeMap::new(),
             overrides: HashSet::new(),
+            implemented: BTreeMap::new(),
+            of_no_field: Vec::new(),
         };
         let mut lines: Vec<(LineIndex, u32)> = Vec::new();
         let mut spot = |out: &mut Self, path: &str, offset: u32| -> Result<Spot, String> {
@@ -308,6 +318,17 @@ impl Oracle {
                 "overrides" => {
                     out.overrides.insert((number(&row, 1)?, number(&row, 2)?));
                 }
+                // After every declaration.
+                "implements" => {
+                    let (owner, name) = (field(&row, 1)?, field(&row, 2)?);
+                    match out.field_of(owner, name) {
+                        Some(at) => {
+                            let of = out.implemented.entry(number(&row, 3)?).or_default();
+                            of.insert(at);
+                        }
+                        None => out.of_no_field.push(format!("{owner}.{name}")),
+                    }
+                }
                 other => return Err(format!("an unknown row of the bindings: {other}")),
             }
         }
@@ -323,22 +344,22 @@ impl Oracle {
     /// The field of the generated accessor at `spot`, if it is one.
     fn accessed(&self, spot: Spot) -> Option<Spot> {
         let added = self.generated.get(&spot).filter(|g| g.kind == "method")?;
-        let of = |name: String| self.fields.get(&(added.owner.clone(), name)).copied();
+        self.field_of(&added.owner, &added.name)
+    }
+
+    /// The field that the accessor `method`, which Lombok added to `owner`, is made from.
+    fn field_of(&self, owner: &str, method: &str) -> Option<Spot> {
+        let of = |name: String| self.fields.get(&(owner.to_owned(), name)).copied();
         ["get", "is", "set"]
             .iter()
-            .filter_map(|verb| {
-                added
-                    .name
-                    .strip_prefix(verb)
-                    .filter(|rest| !rest.is_empty())
-            })
+            .filter_map(|verb| method.strip_prefix(verb).filter(|rest| !rest.is_empty()))
             .find_map(|rest| {
                 let (first, tail) = rest.split_at_checked(1)?;
                 of(first.to_lowercase() + tail)
                     .or_else(|| of(rest.to_owned()))
                     .or_else(|| of(format!("is{rest}")))
             })
-            .or_else(|| of(added.name.clone()))
+            .or_else(|| of(method.to_owned()))
     }
 
     fn path(&self, spot: Spot) -> &str {
@@ -482,6 +503,21 @@ struct AccessorCalls {
     unread: usize,
     /// The other `possible` hits of these fields in the files that javac read, and the right ones of them.
     own: [usize; 2],
+}
+
+/// What the implementations of written methods list of the fields whose accessors implement them.
+#[derive(Default)]
+struct Implemented {
+    asked: usize,
+    /// The pairs of a method and a field that javac has, and those listed.
+    pairs: usize,
+    listed: usize,
+    /// The pairs that are not.
+    missed: Vec<String>,
+    /// The fields listed for a method that they do not implement.
+    wrong: Vec<String>,
+    /// Those in files that javac did not read.
+    unread: usize,
 }
 
 /// What the definitions answered at uses of what is no declaration of the view.
@@ -888,6 +924,53 @@ impl Run<'_> {
         Ok(out)
     }
 
+    /// The implementations of each written method whose name an accessor has that implements a written one.
+    fn implemented(&mut self, service: &mut Service) -> Result<Implemented, String> {
+        let oracle = self.oracle;
+        let (mut out, mut open) = (Implemented::default(), Open::default());
+        let of = |id: &usize| oracle.declared.get(*id).map(|d| d.name.as_str());
+        let names: BTreeSet<&str> = oracle.implemented.keys().filter_map(of).collect();
+        let methods = oracle.declared.iter().enumerate();
+        let methods =
+            methods.filter(|(_, d)| d.kind == "method" && names.contains(d.name.as_str()));
+        let (none, mut planted) = (BTreeSet::new(), !self.plant);
+        for (id, method) in methods {
+            let fields = oracle.implemented.get(&id).unwrap_or(&none);
+            let ask = open.at(service, self, method.spot)?;
+            let listed = ask.implementations(service, &self.config, &self.cache);
+            add(&mut out.asked, true);
+            add(&mut out.pairs, fields.len());
+            let mut found = BTreeSet::new();
+            for hit in listed.iter().flat_map(|listed| listed.envelope.possible()) {
+                if hit.why.reason() == Reason::GeneratedMember {
+                    let start = hit.location.range.start();
+                    let uri = hit.location.uri.to_string();
+                    found.insert(self.spot(&uri, start.line(), start.column())?);
+                }
+            }
+            if !planted && !fields.is_empty() {
+                found = BTreeSet::from([method.spot]);
+                planted = true;
+            }
+            for at in &found {
+                if fields.contains(at) {
+                    add(&mut out.listed, true);
+                } else if at.0 == usize::MAX {
+                    add(&mut out.unread, true);
+                } else {
+                    let says = [oracle.place(method.spot), oracle.place(*at)];
+                    out.wrong.push(says.join(": jfl lists "));
+                }
+            }
+            for at in fields.difference(&found) {
+                let says = [oracle.place(method.spot), oracle.place(*at)];
+                out.missed.push(says.join(": jfl does not list "));
+            }
+        }
+        open.close(service)?;
+        Ok(out)
+    }
+
     fn elsewhere(&self, spot: Spot, places: &[Spot], javac: &str) -> String {
         let said: Vec<String> = places.iter().map(|at| self.oracle.place(*at)).collect();
         format!(
@@ -1264,6 +1347,7 @@ pub(super) fn report(
             .map_or_else(String::new, Generated::says)
     })?;
     let calls = run.accessor_calls(service, &known)?;
+    let implemented = run.implemented(service)?;
     let moved: Vec<Spot> = oracle.moved.keys().copied().collect();
     let moved = run.at_none(service, &moved, |_| TAKEN.to_owned())?;
     let unbound: Vec<Spot> = oracle.unbound.iter().copied().collect();
@@ -1342,6 +1426,19 @@ pub(super) fn report(
             calls.own[0],
             calls.own[1]
         );
+        println!(
+            "  implementations of {} written methods, {} fields whose accessors implement one: {:.2} % listed; {} listed that implement none; {} more in files that javac did not read; {} accessors of no field found",
+            implemented.asked,
+            implemented.pairs,
+            percent(implemented.listed, implemented.pairs),
+            implemented.wrong.len(),
+            implemented.unread,
+            oracle.of_no_field.len()
+        );
+        let lines = [&implemented.wrong, &implemented.missed, &oracle.of_no_field];
+        for line in lines.into_iter().flat_map(|all| all.iter().take(TO_READ)) {
+            println!("    {line}");
+        }
         for line in calls.elsewhere.iter().take(TO_READ) {
             println!("    ANOTHER FIELD'S: {line}");
         }
@@ -1528,6 +1625,15 @@ pub(super) fn report(
             "accessor_uses_listed_elsewhere".to_owned(),
             elsewhere.into(),
         );
+        for (name, count) in [
+            ("accessor_implementations", implemented.pairs),
+            ("accessor_implementations_wrong", implemented.wrong.len()),
+        ] {
+            figures.insert(name.to_owned(), count.into());
+        }
+        let listed = percent(implemented.listed, implemented.pairs);
+        let name = "accessor_implementations_listed";
+        figures.insert(name.to_owned(), listed.into());
     }
     std::fs::write(out, format!("{figures:#}\n")).map_err(|e| e.to_string())
 }

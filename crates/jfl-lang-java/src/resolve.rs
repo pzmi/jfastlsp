@@ -540,25 +540,28 @@ impl Resolver<'_, '_> {
         if pa != pb {
             return false;
         }
+        pa.iter()
+            .all(|written| self.same_type(a, b, written, depth))
+    }
+
+    /// Whether the type `written`, a parameter's or a field's, is proved to be the same one at the members `a` and `b`.
+    pub(crate) fn same_type(&self, a: Hit, b: Hit, written: &str, depth: usize) -> bool {
         let (Some(fa), Some(fb)) = (self.file(a.file), self.file(b.file)) else {
             return false;
         };
-        let scope_a = self.enclosing_of(a);
-        let scope_b = self.enclosing_of(b);
-        pa.iter().all(|written| {
-            let base = written.trim_end_matches("[]").trim_end_matches("...");
-            let base = base.trim_end_matches("[]");
-            if PRIMITIVES.contains(&base) {
-                return true;
-            }
-            let ra = self.resolve_written(a.file, &scope_a, base, depth.saturating_add(1));
-            let rb = self.resolve_written(b.file, &scope_b, base, depth.saturating_add(1));
-            match (ra, rb) {
-                (TypeBinding::Found(x), TypeBinding::Found(y)) => x == y,
-                (TypeBinding::Outside, TypeBinding::Outside) => self.same_outside(fa, fb, base),
-                _ => false,
-            }
-        })
+        let base = written.trim_end_matches("[]").trim_end_matches("...");
+        let base = base.trim_end_matches("[]");
+        if PRIMITIVES.contains(&base) {
+            return true;
+        }
+        let (scope_a, scope_b) = (self.enclosing_of(a), self.enclosing_of(b));
+        let ra = self.resolve_written(a.file, &scope_a, base, depth.saturating_add(1));
+        let rb = self.resolve_written(b.file, &scope_b, base, depth.saturating_add(1));
+        match (ra, rb) {
+            (TypeBinding::Found(x), TypeBinding::Found(y)) => x == y,
+            (TypeBinding::Outside, TypeBinding::Outside) => self.same_outside(fa, fb, base),
+            _ => false,
+        }
     }
 
     /// Whether `written`, bound outside the index in both files, is proved to be the same type there: its

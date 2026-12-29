@@ -40,12 +40,14 @@ use jfl_application::accessors::{
     stops_accessor,
 };
 use jfl_application::queries::snapshot::{Hit, Subtype};
-use jfl_application::resolver::{Accessed, Accessor, AccessorNames, AddedMembers, Reach};
+use jfl_application::resolver::{
+    Accessed, Accessor, AccessorNames, AddedMembers, OVERRIDE_NOT_PROVED, Reach,
+};
 use jfl_application::scope_facts::java::{JavaSiteSyntax, SiteForm};
 use jfl_domain::{DeclId, DeclKind, Import, Modifiers, ReferenceSite, last_segment};
 
 use super::prove::{Above, Construct, Placed, Wanted};
-use super::{MAX_DEPTH, Member, Resolver, TypeBinding, Unproved};
+use super::{MAX_DEPTH, Member, PRIMITIVES, Resolver, TypeBinding, Unproved};
 use crate::scan;
 
 /// Where a call of a name leads from one type up.
@@ -361,6 +363,29 @@ impl Resolver<'_, '_> {
             1 => true,
             _ => return None,
         };
+        let (field, written) = self.accessor_written_in(class, name, sets)?;
+        if from.is_some_and(|from| !self.reaches(written.level, owner, class, from)) {
+            return None;
+        }
+        let above = if sets {
+            self.another_above(owner, class, name, arity)?
+        } else {
+            false
+        };
+        Some(Found {
+            field,
+            how: self.how(field, &written, sets)?,
+            passed: if written.unread || above {
+                Passed::Unread
+            } else {
+                Passed::Nothing
+            },
+            level: written.level,
+        })
+    }
+
+    /// The one field that `class` itself writes whose getter, or setter where it `sets`, is surely named `name` where Lombok runs.
+    fn accessor_written_in(&self, class: Hit, name: &str, sets: bool) -> Option<(Hit, WrittenFor)> {
         let worked_out = matches!(self.added_members(class.file), AddedMembers::To(_))
             && !self.may_change_accessors()
             && !self.declares_packages_in("lombok");
@@ -382,32 +407,128 @@ impl Resolver<'_, '_> {
                 match d.kind {
                     DeclKind::Method => {
                         stops_accessor(other, named, written.naming, sets)
-                            && self.applicable(hit, arity)
+                            && self.applicable(hit, u8::from(sets))
                     }
                     DeclKind::Field => hit != field && share_a_name(other, named),
                     _ => false,
                 }
             })
         });
-        if beside || from.is_some_and(|from| !self.reaches(written.level, owner, class, from)) {
+        (!beside).then_some((field, written))
+    }
+
+    /// The accessor of `field` in words.
+    fn how(&self, field: Hit, written: &WrittenFor, sets: bool) -> Option<String> {
+        let named = self.file(field.file)?.summary.str(self.decl(field)?.name);
+        let what = if sets { "setter" } else { "getter" };
+        Some(format!(
+            "Lombok's {what} of `{named}`, from `@{}`",
+            written.by
+        ))
+    }
+
+    /// The field whose accessor implements or overrides `method` in the class `class`, which may inherit it from a class that has nothing
+    /// to do with the method's type. The nearest class that has the method decides, as for a call. No other method of the name above matters,
+    /// as it does for a call: what is asked is which method takes the place of this one, and a setter of another type takes none. So a
+    /// setter may be found below a class that is not in the view, and says so: that of a primitive, or where the method takes a variable of its
+    /// type's. Any other type may be a nested one of that class, so the two are not known to be the same and nothing is found.
+    ///
+    /// Pinned by: `jfl-composition`'s `tests/definitions/accessor_implementations.rs`.
+    pub(crate) fn implemented_by(&self, class: Hit, method: Hit) -> Option<Accessed> {
+        let (d, summary) = (self.decl(method)?, &self.file(method.file)?.summary);
+        let sets = match d.params.len {
+            0 => false,
+            1 => true,
+            _ => return None,
+        };
+        let name = summary.str(d.name);
+        let fixed = [Modifiers::STATIC, Modifiers::PRIVATE, Modifiers::FINAL];
+        if fixed.into_iter().any(|m| d.modifiers.contains(m)) || !self.may_be_of_a_field(name) {
             return None;
         }
-        let above = if sets {
-            self.another_above(owner, class, name, arity)?
-        } else {
-            false
+        let mut at = class;
+        for _ in 0..=MAX_DEPTH {
+            if !self.step() {
+                return None;
+            }
+            // The method itself is one too, where its class is reached.
+            let written = self.declared(at, name, Member::Method);
+            if written
+                .iter()
+                .any(|&hit| self.applicable(hit, u8::from(sets)))
+            {
+                return None;
+            }
+            if let Some((field, written)) = self.accessor_written_in(at, name, sets) {
+                let same_type = !sets || self.takes_the_type_of(method, field)?;
+                let takes_its_place = !self.decl(field)?.modifiers.contains(Modifiers::STATIC)
+                    && self.may_override(written.level, at, method);
+                if !takes_its_place || self.cut() {
+                    return None;
+                }
+                let mut how = self.how(field, &written, sets)?;
+                if written.unread {
+                    how.push_str(", a type above not read");
+                }
+                if !same_type {
+                    how.push_str(OVERRIDE_NOT_PROVED);
+                }
+                return Some(Accessed { field, how });
+            }
+            if self.may_add(at, DeclKind::Method, name) {
+                return None;
+            }
+            at = self.superclass(at)?;
+        }
+        None
+    }
+
+    /// Whether a method of `class` with `level` may take the place of `method` (JLS 8.4.8.1, 8.4.8.3).
+    fn may_override(&self, level: Level, class: Hit, method: Hit) -> bool {
+        let Some(d) = self.decl(method) else {
+            return false;
         };
-        let what = if sets { "setter" } else { "getter" };
-        Some(Found {
-            field,
-            how: format!("Lombok's {what} of `{named}`, from `@{}`", written.by),
-            passed: if written.unread || above {
-                Passed::Unread
-            } else {
-                Passed::Nothing
-            },
-            level: written.level,
-        })
+        let of = d.parent.and_then(|decl| {
+            self.decl(Hit {
+                file: method.file,
+                decl,
+            })
+        });
+        let of_interface = of.is_some_and(|of| of.kind == DeclKind::Interface);
+        if of_interface || d.modifiers.contains(Modifiers::PUBLIC) {
+            level == Level::Public
+        } else if d.modifiers.contains(Modifiers::PROTECTED) {
+            matches!(level, Level::Public | Level::Protected)
+        } else {
+            level != Level::Private && self.package(class.file) == self.package(method.file)
+        }
+    }
+
+    /// Whether the one parameter of `method` surely has the type of `field`: not where it is a type variable of the method's own type, for
+    /// which type that is below is not read. `None` where it has another, or may have.
+    fn takes_the_type_of(&self, method: Hit, field: Hit) -> Option<bool> {
+        let written = |hit: Hit| Some((&self.file(hit.file)?.summary, self.decl(hit)?));
+        let ((of_field, f), (of_method, m)) = (written(field)?, written(method)?);
+        let named = of_field.str(f.name);
+        let (names, _) = scan::type_of_field(of_field.str(f.signature), named)?;
+        let (params, names) = (self.params(method), names.join("."));
+        let ([param], Some(owner)) = (params.as_slice(), m.parent) else {
+            return None;
+        };
+        // The tables have a type variable as what bounds it.
+        let signature = of_method.str(m.signature);
+        let written = scan::written_parameters(signature, of_method.str(m.name))?;
+        let generic = of_method.declaration(owner).is_some_and(|d| {
+            let (signature, name) = (of_method.str(d.signature), of_method.str(d.name));
+            let is_variable =
+                |of: &String| scan::declares_type_parameter(signature, name, d.kind, of);
+            written.types.first().is_some_and(is_variable)
+        });
+        if generic {
+            let may_be = written.own.is_empty() && !PRIMITIVES.contains(&names.as_str());
+            return may_be.then_some(false);
+        }
+        (*param == names && self.same_type(method, field, param, 0)).then_some(true)
     }
 
     /// `None` where a value of `owner` may have a method `name` that takes `arity` arguments beside the one that Lombok writes into

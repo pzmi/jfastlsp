@@ -1197,6 +1197,13 @@ The 1,000 other places, each asked once, the medians of seven alternated runs un
 
 It is the parses: a place behind a value named none before, and was answered without one.
 
+**PROJ-06's second step, S3b: the implementations of a method list the fields whose accessors take its place** (2026-12-29; the same machine kind). `just precision lombok` asks the implementations of the 520 written methods that have the name of one that an accessor implements, by javac with
+Lombok, and pins three figures: `accessor_implementations`, the 99 pairs of a method and a field whose accessor is what a class has for it; `accessor_implementations_listed`, 100 % of them; and `accessor_implementations_wrong`, 0. With 99 pairs one is worth a whole percent, so the allowance of the share is 2.1: one or two lost by a change elsewhere do not
+fail it, three do. A field listed wrongly fails it at once. 11 more fields are listed in files that javac did not read and are not judged. No other pin moves.
+
+549 methods of the corpus's interfaces and abstract classes that are named like accessors, `jfl/implementations` through the daemon, warm, the two builds in turn: p50 27.4 to 27.9 ms, p95 114 to 118 ms, p99 142 to 144 ms, max 151 to 154 ms; 114 fields listed, none before, and the exact hits and `complete` are the same.
+`just bench-queries small`, 10 pairs in turn: implementations of methods, of types and of widely used types level (-0.4, -0.7 and -1.1 % at p50, the medians of the pairs).
+
 **PROJ-06's second step, third slice: a field's references list the calls of its accessors** (2026-12-29; 4 vCPU Xeon at 2.60 GHz). `just precision lombok` asks the references of the 2,159 fields that javac with Lombok binds a call of an accessor to, and pins two figures: `accessor_uses_listed_at_their_field`,
 67.97 % of the 11,014 calls, and `accessor_uses_listed_elsewhere`, 0. 5,568 listed calls are in files that javac did not read and are not judged. 0 wrong proofs and no false `complete` on small, medium and lombok; no other pin moves.
 

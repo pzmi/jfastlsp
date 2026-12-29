@@ -282,6 +282,9 @@ pub struct Proof {
     pub evidence: Evidence,
 }
 
+/// Ends what an answer says of a hit that is not known to override the method that was asked.
+pub const OVERRIDE_NOT_PROVED: &str = "; the override is not proved";
+
 /// What [`NameResolver::accessed`] finds: the declaration that generated code makes a member from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Accessed {
@@ -399,6 +402,12 @@ pub trait NameResolver: Send + Sync + fmt::Debug {
     /// How the calls are written that [`NameResolver::accessed`] may lead to `target` from.
     fn accessors(&self, _lookup: &Lookup<'_>, _target: Hit) -> AccessorNames {
         AccessorNames::default()
+    }
+
+    /// What the generated member is made from that implements or overrides `method` in `class`, a type below the method's: its own, or one that
+    /// it inherits. Like [`NameResolver::accessed`], only ever `possible`: the declaration found is no method.
+    fn implemented_by(&self, _lookup: &Lookup<'_>, _class: Hit, _method: Hit) -> Option<Accessed> {
+        None
     }
 
     /// For each of `sites`, calls in `file`, whose text is `text`, whether [`NameResolver::accessed`] may lead from it to
