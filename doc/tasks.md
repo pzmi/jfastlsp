@@ -7714,7 +7714,13 @@ step no longer does.
 - **Why:** where a library is missing, javac leaves a call unbound, and an answer at an unbound use counts neither right nor wrong. So the judge without the libraries saw 35 of the 2,786
   wrong likely definitions on large (PREC-18), and nothing in its report said that it had not seen the others.
 - **First, with no download: count what the judge cannot judge.** On every corpus, the likely answers at uses that javac left unbound, as a share of all likely answers, reported and pinned beside
-  `likely_wrong`. A judge that knows too little then shows itself, on medium and lombok too, whose libraries are not to be fetched now.
+  `likely_wrong`. A judge that knows too little then shows itself, on medium and lombok too, whose libraries are not to be fetched now. **Pinned for small and lombok alone:** CI does not ask medium and large, so a pin there would hold nothing; their
+  report says it.
+- **Measured 2026-12-29** (`doc/bench/README.md`): 15.4 % of small's likely answers are not judged, 4.4 of medium's, 4.1 of lombok's, and 12.3 of large's with the three JARs. **Two things this says about our figures:**
+  - **javac keeps no binding for a name in a static import,** whatever is on its class path: 2,104 of small's 3,345 and 944 of lombok's 1,071. Nineteen libraries took small from 15.4 to 15.2 only. So the test of the share is a project of its own with one library,
+    not small with one less;
+  - **one method makes up 83 % of large's:** one of its test base, whose argument is a matcher of Hamcrest.
+- **Second, still with no download: the oracle binds a static import's name** to the members that the named class has by it. It moves pins, so it is a commit of its own that names each.
 - **Then the libraries:** `just precision large` puts these on javac's class path, with `-proc:none`. They are read as data and never run:
 
   | File, from Maven Central | Bytes | SHA-256 |
@@ -7723,13 +7729,14 @@ step no longer does.
   | `lucene-core-10.5.2.jar` | 4,749,314 | `39210e1024da5c31d1ad7571d622ebb122a8c4e23ff42e9bc380124973d8c635` |
   | `junit-4.13.2.jar` | 384,581 | `8e495b634469d64fb8acfa3495a065cbacc8a0fff55ce1e31007be4c16dc57d3` |
 
+  **`hamcrest-3.0.jar`** comes with them (SHA-256 `5d66b6a4a680755cb6ed7cb104fa7835ef644667586ff0737adeb977c39ecdbc`, by large's own verification file; its size is written down once it was fetched): without it most of large's gap stays.
   `randomizedtesting-runner-2.8.2.jar` is to be added once it could be fetched (429 on 2026-12-29). Nothing of it is above the test base; without it javac leaves 264,872 uses unbound, for 566,780 with no JAR.
 - **How they get there:** a script like `scripts/lombok-fetch.sh`, with a table of files in place of one: each checked before it is moved into place and again on each call, never
   committed. In CI the same `actions/cache` steps, keyed by the script's hash, so a run downloads only after a version was moved. Maven Central refused three files asked within
   two minutes, so the script waits between files.
-- **When CI runs it:** not on every push. It clones large, and javac needs 8 GB of heap. A choice of `bench.yml`'s dispatch, for definitions alone, and before a card of lane PREC or PROJ
-  that changes what is answered lands. The references of large take about an hour more, and no JAR moved them by much: another class's places among the first 50 are 40.9 % for 40.8, and 68.8 % for 66.3 of
-  the common methods. **At intake:** whether the runner has the time and the memory.
+- **When CI runs it:** not on every push, and nothing is promised for `bench.yml` yet. It clones large, and javac needs 8 GB of heap: one dispatch finds out whether the runner has the time and the memory. If it has, a choice of the dispatch, for
+  definitions alone, before a card of lane PREC or PROJ that changes what is answered lands. The references of large take about an hour more, and no JAR moved them by much: another class's places among the first 50 are 40.9 % for 40.8, and 68.8 % for 66.3 of
+  the common methods.
 - **What the other corpora lack**, not to be chased now: uses that javac cannot bind, and what the files that hold most of them import.
 
   | | uses not bound | likely definitions with an unread type above | libraries |
@@ -7741,9 +7748,10 @@ step no longer does.
   Small with 19 of its libraries (23,500 uses still not bound) shows no wrong one more. Medium and lombok are not checked: at most the third column could be wrong.
   Their versions come from BOMs, one of medium's a snapshot, so a pin has to be found first.
 - **Accept:**
-  - [ ] the share of likely answers at unbound uses is in the report of every corpus and pinned; it rises when a library is taken from javac's class path (test)
+  - [ ] the share of likely answers at unbound uses is in the report of every corpus, and pinned for small and lombok; it rises when a library is taken from javac's class path (`just precision small`, by `tools/javac-bindings/library`)
+  - [ ] a static import's name is judged, one of several overloads too; the pins that this moves are named in its commit
   - [ ] `just precision large` has the libraries, and its first lines say which; a file that is not the pinned one is refused (the script's self-test)
-  - [ ] 1,482 wrong likely definitions on large again, or what moved them
+  - [ ] 35 wrong likely definitions on large again (1,482 before PROJ-11), or what moved them; the number is to be taken again after PREC-21
   - [ ] `doc/bench/README.md` says for each corpus which libraries javac had
 - **Impact:** none on the product.
 

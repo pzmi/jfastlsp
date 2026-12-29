@@ -1,10 +1,10 @@
 // The javac oracle of `just precision` (PREC-02): attributes many source files of a real repository
-// at once with the running JDK's javac, errors and all (its libraries are not on the classpath), and
+// at once with the running JDK's javac, errors and all (its libraries are on the classpath only where they are given), and
 // writes where each name binds. Nothing it reads is built, run or kept; the output names places of the
 // corpus, so it stays in the build directory and is never committed (doc/bench-corpus.md).
 //
-// Usage: java <EXPORTS> CorpusBindings.java ROOT OUT [LOMBOK SCRATCH] <list, the files relative to ROOT, NUL
-// after each. LOMBOK is Lombok's JAR, whose processor then runs, on the classpath too; SCRATCH a directory for what
+// Usage: java <EXPORTS> CorpusBindings.java ROOT OUT [LOMBOK SCRATCH | LIBRARIES] <list, the files relative to ROOT, NUL
+// after each. LIBRARIES is a class path that javac reads its libraries from, as data: no processor runs. LOMBOK is Lombok's JAR, whose processor then runs, on the classpath too; SCRATCH a directory for what
 // it writes. The files are then read a second time without the processor.
 // EXPORTS: --add-exports jdk.compiler/com.sun.tools.javac.{api,code,tree,util}=ALL-UNNAMED. The internal trees
 // give each declaration's name position and bind what the public API leaves out in a file with errors.
@@ -17,7 +17,7 @@
 //                                       default one, and the mark tells the two apart
 //   generated KIND  OWNER  NAME  PATH  AT   a use bound to another declaration that Lombok added, or to one inside such
 //                                       a type: no file has it, so whoever proves a place there is wrong
-//   outside   PATH  AT          one bound to a declaration of the JDK or of Lombok's JAR: not in the files
+//   outside   PATH  AT          one bound to a declaration of the JDK, of a library or of Lombok's JAR: not in the files
 //   unbound   PATH  AT          one javac cannot judge: its library is missing, or an argument's is, or two
 //                                       modules declare its class
 //   local     PATH  AT  KIND    one bound to what is no declaration above: a `variable` (a parameter too), a
@@ -170,8 +170,8 @@ public final class CorpusBindings {
   }
 
   public static void main(String[] args) throws IOException {
-    if (args.length != 2 && args.length != 4) {
-      System.err.println("usage: CorpusBindings ROOT OUT [LOMBOK SCRATCH] <list");
+    if (args.length < 2 || args.length > 4) {
+      System.err.println("usage: CorpusBindings ROOT OUT [LOMBOK SCRATCH | LIBRARIES] <list");
       System.exit(2);
     }
     Path root = Path.of(args[0]).toRealPath();
@@ -187,7 +187,8 @@ public final class CorpusBindings {
             new BufferedWriter(Files.newBufferedWriter(Path.of(args[1]), StandardCharsets.UTF_8)))) {
       if (!lombok) {
         // An empty classpath: by default javac takes the working directory's.
-        read(root, files, List.of("-classpath", "", "-proc:none"), false, out).write();
+        String libraries = args.length == 3 ? args[2] : "";
+        read(root, files, List.of("-classpath", libraries, "-proc:none"), false, out).write();
         return;
       }
       // Only the places are kept of the first reading, so that its trees are gone before the second.

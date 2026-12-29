@@ -213,7 +213,7 @@ mod tests {
         // given
         let small = (
             include_str!("../precision/small.json"),
-            &["asked", "uses_judged"][..],
+            &["asked", "uses_judged", "uses_unbound"][..],
         );
         let lombok = (
             include_str!("../precision/lombok.json"),

@@ -528,7 +528,7 @@ bench-complete corpus="small" plant="none": _preflight (_require "rg")
 # definitions proved, answered and wrong, references proved, another class's places among a list's first 50, and the
 # share of `complete`, with every wrong proof and every false `complete` listed. javac 21 attributes the corpus's sources
 # as they are (tools/javac-bindings/CorpusBindings.java): nothing of it is built, and no library is fetched, so names
-# that need one are left out and counted. No deadline can pass: a busy machine gives the same figures. `lombok` runs
+# that need one are left out and counted, and so are the likely answers there, which count neither right nor wrong. No deadline can pass: a busy machine gives the same figures. `lombok` runs
 # Lombok's processor in javac, so that what it adds is known (scripts/lombok-fetch.sh; the JAR is a tool of this recipe alone).
 # `small` and `lombok` are held to tools/jfl-bench/precision/<corpus>.json (bench.yml's `precision` job; doc/bench/README.md,
 # "When `precision` is red"); the others report. `plant` spoils one answer of each kind that must never be, and fails.
@@ -571,6 +571,27 @@ precision corpus="small" plant="none": _preflight
       grep -E '^(use|without|alone|generated|moved)' "$scratch/cases.tsv" | LC_ALL=C sort | diff "$cases/expected.tsv" - \
         || { echo "precision: the oracle's rows for $cases are not expected.tsv's" >&2; exit 1; }
       extra+=(--known "$PWD/tools/jfl-bench/precision/lombok.known")
+    fi
+    if [ "$corpus" = small ]; then
+      # First that the count of what javac cannot judge sees a missing library: none is left with it, and some without.
+      cases=tools/javac-bindings/library
+      mkdir "$scratch/library"
+      "$jdk/bin/javac" -d "$scratch/library" "$cases/lib/Task.java"
+      cp -R "$cases/view" "$scratch/view"
+      git init --quiet "$scratch/view"
+      files=(app/src/main/java/p/Checks.java app/src/main/java/p/Uses.java)
+      for libraries in "$scratch/library" ""; do
+        printf '%s\0' "${files[@]}" \
+          | "$jdk/bin/java" "${exports[@]}" tools/javac-bindings/CorpusBindings.java \
+              "$scratch/view" "$scratch/cases.tsv" "$libraries"
+        { printf '%s\n' "$scratch/view"; printf '%s\0' "${files[@]}"; } \
+          | {{cargo}} bench --locked -p jfl-composition --bench queries -- \
+              --precision "$scratch/cases.tsv" --out "$scratch/cases.json" >"$scratch/cases.log" \
+          || { cat "$scratch/cases.log" >&2; exit 1; }
+        if [ -n "$libraries" ]; then want=0.0; else want=100.0; fi
+        grep -qF "\"likely_not_judged\": $want," "$scratch/cases.json" \
+          || { echo "precision: likely_not_judged of $cases is not $want with the libraries '$libraries'" >&2; exit 1; }
+      done
     fi
     git -C "$root" ls-files -z -- "${sources[@]}" ':(exclude,glob)**/module-info.java' \
       | "$jdk/bin/java" "-Xmx$heap" "${exports[@]}" tools/javac-bindings/CorpusBindings.java \

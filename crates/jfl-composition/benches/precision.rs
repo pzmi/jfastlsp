@@ -22,8 +22,11 @@
 //!   without a use that javac knows, and a `complete` definition without the declaration that javac binds.
 //!
 //! What javac cannot judge without the corpus's libraries is left out of every share, and counted. A proof there is never
-//! called wrong, so with Lombok each such use is asked too, and the number of proofs is pinned: a rule that proves more
-//! than before may prove it there first.
+//! called wrong, so with Lombok the number of proofs there is pinned: a rule that proves more than before may prove it there first.
+//! **A likely answer there counts neither right nor wrong**, and a wrong one is most likely to be there, where the library is missing that has the
+//! right one. So [`UNBOUND`] of these uses are asked for their definition, and `likely_not_judged` says how large a part of all likely answers they give:
+//! the part of `likely_wrong` that nobody has seen. The names in static imports are counted apart, since javac leaves them without a
+//! binding whatever is on its class path (PREC-19). `just precision` first holds the share to be none on `tools/javac-bindings/library` with its library, and some without.
 //!
 //! **Members that Lombok adds** (`just precision lombok`, where javac ran its processor) are in no file, so an
 //! `exact` at a use of one is a wrong proof, for a definition and in a references list alike. A constructor it adds is
@@ -86,6 +89,8 @@ use super::{Picker, Service, block_on};
 const USES: usize = 200_000;
 /// Uses of variables, type variables and packages asked for their definition.
 const LOCALS: usize = 200_000;
+/// Uses that javac cannot bind asked for their definition: more than small has.
+const UNBOUND: usize = 200_000;
 /// Used declarations asked for their references: more than small has, so all of them there. Their shares are of
 /// their uses, most of which a few declarations have, so a sample's share is its few largest: 22 to 44 % on small
 /// by the seed, with 1,000 drawn, where all of them give 27 %.
@@ -148,6 +153,8 @@ struct Oracle {
     numbers: HashMap<String, usize>,
     /// The lines that begin an import, by file.
     imports: HashSet<(usize, u32)>,
+    /// Of these, the static ones.
+    static_imports: HashSet<(usize, u32)>,
     declared: Vec<Declared>,
     /// Which declaration has its name at a place.
     named: HashMap<Spot, usize>,
@@ -199,6 +206,7 @@ impl Oracle {
             files: Vec::new(),
             numbers: HashMap::new(),
             imports: HashSet::new(),
+            static_imports: HashSet::new(),
             declared: Vec::new(),
             named: HashMap::new(),
             bound: BTreeMap::new(),
@@ -232,6 +240,11 @@ impl Oracle {
                         .filter(|(_, line)| line.trim_start().starts_with("import "))
                         .map(|(line, _)| (out.files.len(), line));
                     out.imports.extend(imports);
+                    let imports = (0_u32..)
+                        .zip(text.lines())
+                        .filter(|(_, line)| line.trim_start().starts_with("import static "))
+                        .map(|(line, _)| (out.files.len(), line));
+                    out.static_imports.extend(imports);
                     lines.push((index, mark));
                     out.files
                         .push(RelPath::new(path).map_err(|e| e.to_string())?);
@@ -521,6 +534,36 @@ struct AtNone {
     built_wrong: Vec<String>,
     /// The likely answers of another place.
     wrong: Vec<String>,
+}
+
+/// What the definitions answered at uses that javac cannot bind.
+#[derive(Default)]
+struct AtUnbound {
+    asked: usize,
+    /// The likely answers: those at names in static imports, and the others.
+    likely: [usize; 2],
+}
+
+/// The likely answers at uses that javac cannot bind, in per cent of all likely ones: those at names in static imports, and the others.
+/// Each number is of a draw of `asked` from `all` uses, and stands for as many more.
+fn not_judged(
+    (judged, asked, all): (usize, usize, usize),
+    unbound: &AtUnbound,
+    all_unbound: usize,
+) -> [f64; 2] {
+    let of_all = |likely: usize, asked: usize, all: usize| {
+        likely
+            .saturating_mul(all)
+            .checked_div(asked)
+            .unwrap_or_default()
+    };
+    let there = unbound
+        .likely
+        .map(|likely| of_all(likely, unbound.asked, all_unbound));
+    let whole = there
+        .into_iter()
+        .fold(of_all(judged, asked, all), usize::saturating_add);
+    there.map(|likely| percent(likely, whole))
 }
 
 /// What a call on a builder leads to.
@@ -1056,14 +1099,26 @@ impl Run<'_> {
         )
     }
 
-    /// Asks the definition at `uses` that javac cannot bind, and keeps each proof: nothing here says that it is right.
-    fn unbound(&mut self, service: &mut Service, uses: &[Spot]) -> Result<usize, String> {
-        let (mut asked, mut open) = (0, Open::default());
+    /// Asks the definition at `uses` that javac cannot bind, keeps each proof and counts the likely answers: nothing here says
+    /// that one is right.
+    fn unbound(&mut self, service: &mut Service, uses: &[Spot]) -> Result<AtUnbound, String> {
+        let (mut out, mut open) = (AtUnbound::default(), Open::default());
         for spot in uses {
             let ask = open.at(service, self, *spot)?;
             let envelope = ask.definition(service, &self.config, &self.cache);
-            add(&mut asked, true);
+            add(&mut out.asked, true);
             let Some(envelope) = &envelope else { continue };
+            if envelope.exact().is_empty() {
+                let wire = WireEnvelope::from_domain(envelope, None);
+                let is_likely = !translate::definition(&wire, &Echo::default()).is_empty();
+                let [in_imports, elsewhere] = &mut out.likely;
+                let count = if self.oracle.static_imports.contains(&(spot.0, spot.1)) {
+                    in_imports
+                } else {
+                    elsewhere
+                };
+                add(count, is_likely);
+            }
             for hit in envelope.exact() {
                 let start = hit.range.start();
                 let to = self.spot(&hit.uri.to_string(), start.line(), start.column())?;
@@ -1071,7 +1126,7 @@ impl Run<'_> {
             }
         }
         open.close(service)?;
-        Ok(asked)
+        Ok(out)
     }
 
     fn references(
@@ -1431,11 +1486,11 @@ pub(super) fn report(
     let moved: Vec<Spot> = oracle.moved.keys().copied().collect();
     let moved = run.at_none(service, &moved, |_| TAKEN.to_owned())?;
     let unbound: Vec<Spot> = oracle.unbound.iter().copied().collect();
-    let unbound = if by_lombok {
-        run.unbound(service, &unbound)?
-    } else {
-        0
-    };
+    let unbound = run.unbound(service, &drawn(&mut picker, &unbound, at_most(UNBOUND)))?;
+    let likely = definitions.likely.saturating_add(generated.likely);
+    let asked = definitions.asked.saturating_add(generated.asked);
+    let uses = judged.len().saturating_add(oracle.generated.len());
+    let not_judged = not_judged((likely, asked, uses), &unbound, oracle.unbound.len());
     let (mut new_alone, mut new_unjudged) = (Vec::new(), Vec::new());
 
     println!(
@@ -1481,6 +1536,15 @@ pub(super) fn report(
             percent(r.complete, r.asked)
         );
     }
+    let [in_static_imports, others] = unbound.likely;
+    println!(
+        "  definition at {} of {} uses that javac cannot bind: {} likely answers, neither right nor wrong above, {in_static_imports} of them at names in static imports: {:.2} % of all likely answers, and {:.2} % for those names",
+        unbound.asked,
+        oracle.unbound.len(),
+        in_static_imports.saturating_add(others),
+        not_judged[1],
+        not_judged[0],
+    );
     println!(
         "  definition at {} uses of variables, type variables and packages: {} proofs of the variable itself, {} likely places",
         locals.asked,
@@ -1566,8 +1630,9 @@ pub(super) fn report(
             println!("    for want of {reason}: {uses} uses, {proved} proved");
         }
         println!(
-            "  proofs at uses that javac cannot bind: {}, at {unbound} such uses",
-            run.unjudged.len()
+            "  proofs at uses that javac cannot bind: {}, at {} such uses",
+            run.unjudged.len(),
+            unbound.asked
         );
         let known: BTreeSet<String> = match known_proofs {
             Some(path) => std::fs::read_to_string(path)
@@ -1642,12 +1707,14 @@ pub(super) fn report(
         locals.asked,
         generated.asked,
         moved.asked,
-        unbound,
+        // Without Lombok they are a draw of their own, whose size is `uses_unbound` or `UNBOUND`.
+        if by_lombok { unbound.asked } else { 0 },
     ]
     .into_iter()
     .fold(0_usize, usize::saturating_add);
     // Two decimals: what the pins say.
-    let percent = |part, whole| (percent(part, whole) * 100.0).round() / 100.0;
+    let rounded = |share: f64| (share * 100.0).round() / 100.0;
+    let percent = |part, whole| rounded(percent(part, whole));
     let mut figures = serde_json::json!({
         "asked": asked,
         "uses_judged": judged.len(),
@@ -1659,6 +1726,9 @@ pub(super) fn report(
             definitions.likely_wrong.len().saturating_add(generated.wrong.len()),
             definitions.likely.saturating_add(generated.likely)
         ),
+        "uses_unbound": oracle.unbound.len(),
+        "likely_not_judged": rounded(not_judged[1]),
+        "likely_not_judged_in_static_imports": rounded(not_judged[0]),
         "definitions_complete": percent(definitions.complete, definitions.asked),
         "references_proved": percent(random.proved, random.uses),
         "references_by_layout": percent(random.unconfirmed[1], random.uses),
@@ -1700,7 +1770,6 @@ pub(super) fn report(
                 "definitions_complete_at_generated",
                 generated.complete.saturating_add(moved.complete),
             ),
-            ("uses_unbound", oracle.unbound.len()),
             ("exact_at_unbound_uses", run.unjudged.len()),
             (
                 "exact_not_known",

@@ -1123,6 +1123,23 @@ Measured 2026-12-24 with the product of 74a17d7 (large: of 8c9afa8), in the sand
 | not held: javac cannot bind it; in a file javac did not read; no row | 21; 770; 0 | 7; 0; 0 | not counted |
 | the recipe's time, built | 1.8 to 2.4 min | 6.0 to 8.0 min | 28 min, without the variables |
 
+**What the judge cannot see** (PREC-19): where a library is missing, javac leaves a call unbound, and a likely answer there counts neither right nor wrong. So `likely_wrong` is a share of what javac can judge, and a wrong likely answer is most likely
+to be in the rest. `just precision` asks 200,000 of those uses too, and gives the likely answers there as a share of all likely ones: `likely_not_judged`, and by itself `likely_not_judged_in_static_imports`. Measured 2026-12-29, definitions, with the
+product before PROJ-11 landed (the product's own check of cached JARs was off). With PREC-21, by which more is likely, small has 15.3 % and lombok 3.7 %:
+
+| | uses javac cannot bind | likely answers there | of all likely answers, not judged | of this, names in static imports |
+|:--|--:|--:|--:|--:|
+| small, no library | 43,805 | 3,345 | 15.4 % | 9.7 |
+| small, 19 of its libraries | 23,336 | 3,315 | 15.2 % | 9.7 |
+| medium, no library | 388,176 | 3,230, from a draw | 4.4 % | 1.9 |
+| lombok, Lombok alone | 80,896 | 1,071 | 4.1 % | 3.6 |
+| large, Lucene's two JARs and JUnit 4 | 264,872 | 65,200, from a draw | 12.3 % | 1.4 |
+
+- **A name in a static import is unbound whatever is on the class path:** javac keeps no binding for it. That is a gap of this measurement and no missing library, and most of what small and lombok do not judge.
+- **On large one method makes up most of it:** 40,977 of the 49,245 likely answers drawn (83 %) name one method of the test base, whose argument is a matcher of Hamcrest, which is not among the JARs. So large's `likely_wrong` says little about the
+  method that its tests call most, and little about other repositories.
+- `just precision small` first judges `tools/javac-bindings/library` with its one library and without it: the share has to be none, and then all.
+
 **With Lombok** (PROJ-06, `just precision lombok`): javac runs Lombok's own processor (1.18.38, `scripts/lombok-fetch.sh`), over 2,942 files of fineract, its modules without the largest one, the generated clients and the end-to-end tests. What it
 added is what javac holds after the processor and its parser had not read; jfl's table of features has no part in it. An `exact` at a use of such a member is a wrong proof. javac then reads the files again without the processor, since a proof has to hold whether Lombok runs or
 not: where the two bind a use to different declarations, an `exact` of either is wrong too. Where the second cannot judge, for want of the type of a generated member, the first alone does: `exact_judged_with_lombok_only` counts those proofs. A pick among
@@ -2087,7 +2104,9 @@ answers got less useful, or that one is wrong**, and is fixed at once, like red 
 
    One that is wrong stops the change, like a `wrong_proofs` above 0. Otherwise the same commit moves the pins, takes the new `lombok.known` (the log says where it is) and says on the card how many were read and by what they are right. The reviewer reads
    ten of them again. Without a change of the product these pins do not move, and the file is never written to silence the figure.
-5. **Nothing was measured** (a fetch, an install or the job itself died; "lombok-fetch: the download failed"): re-run once, as any CI job. Lombok's JAR comes from the job's cache, and is downloaded only when there is none.
+5. **`likely_not_judged` or `likely_not_judged_in_static_imports` worse than its pin**: this is about the judge. It rises when more likely answers are given at uses that javac cannot bind, and also when more of the others are proved. The line of the log says how many
+   there are. If their number did not grow, the pin moves in the same commit with both numbers in its message, and no decision is needed. If it did, read 30 of the new ones as under 4.
+6. **Nothing was measured** (a fetch, an install or the job itself died; "lombok-fetch: the download failed"): re-run once, as any CI job. Lombok's JAR comes from the job's cache, and is downloaded only when there is none.
 
 **Better than a pin by more than the allowance** passes with a warning that holds the line to write: move the pin in the same commit, else the next
 drop back to it goes unseen. The allowance (0.3 points; 0.1 where the figure itself is small) is for a trade within a change, not for noise.

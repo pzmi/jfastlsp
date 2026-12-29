@@ -32,6 +32,8 @@
   "accessor_implementations": {"pin": 99, "worse": "changed", "allowance": 0},
   "accessor_implementations_listed": {"pin": 100.0, "worse": "lower", "allowance": 2.1},
   "accessor_implementations_wrong": {"pin": 0, "worse": "higher", "allowance": 0},
+  "likely_not_judged": {"pin": 0.49, "worse": "higher", "allowance": 0.3},
+  "likely_not_judged_in_static_imports": {"pin": 3.22, "worse": "higher", "allowance": 1.0},
   "likely_wrong": {"pin": 0.0, "worse": "higher", "allowance": 0.05},
   "references_proved": {"pin": 64.47, "worse": "lower", "allowance": 0.3},
   "references_by_layout": {"pin": 2.35, "worse": "lower", "allowance": 0.02},
