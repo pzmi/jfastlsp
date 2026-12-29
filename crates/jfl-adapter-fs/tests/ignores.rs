@@ -758,10 +758,11 @@ fn should_be_sure_of_a_name_when_its_language_is_one_the_composing_is_known_for(
 #[test]
 fn should_hide_nothing_below_a_directory_when_what_git_makes_of_its_name_is_not_known() {
     // given: a directory whose marks are in the other order, and one named as a Mac's Git sees that one: the
-    // first mark composed, the second left. A rule shows a file in it again by that name.
+    // first mark composed, the second left. A rule shows a file in it again by that name. Each has a tree of its own,
+    // with a plain name: a Mac's disk takes the two spellings for one directory.
     let scratch = Scratch::new("unsure-directory");
-    let made = |dir: &str| {
-        let repo = Repo::init(&scratch.path().join(dir), &[("README", b"")]).unwrap();
+    let made = |tree: &str, dir: &str| {
+        let repo = Repo::init(&scratch.path().join(tree), &[("README", b"")]).unwrap();
         let rules = "*.java\n!/\u{e2}\u{323}/A.java\n!/\u{e2}\u{323}/in/A.java\n";
         write(repo.root(), ".gitignore", rules.as_bytes()).unwrap();
         for file in ["A.java", "in/A.java", "in/B.java"] {
@@ -771,8 +772,8 @@ fn should_hide_nothing_below_a_directory_when_what_git_makes_of_its_name_is_not_
         write(repo.root(), &format!("docs/{dir}/notes.txt"), b"").unwrap();
         repo
     };
-    let on_disk = made("a\u{302}\u{323}");
-    let as_seen = made("\u{e2}\u{323}");
+    let on_disk = made("on-disk", "a\u{302}\u{323}");
+    let as_seen = made("as-seen", "\u{e2}\u{323}");
     let rules = NameRules {
         case: NameCase::Exact,
         form: NameForm::Composed,

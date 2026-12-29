@@ -5095,8 +5095,14 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Reuse considered:** `unicode-normalization` 0.1.26, taken: one crate more, no build script, and its one dependency (`tinyvec`) was in the
   lock file. `icu_normalizer` 2.4.0 not: it brings `icu_collections`, `icu_normalizer_data`, `icu_provider`, `zerovec` and what those need, for the same
   tables. Nothing in the lock file composes.
+- **Seen on a Mac, Apple Git 2.54.0 (2026-12-29):**
+  - A directory made as `a`, circumflex, dot below is `â`, dot below in Git's list, as Apple's table says, and not Unicode's `ậ`.
+  - In a tree where it is made as `â`, dot below, a rule that names it so shows its files again, and `ls-files` gives the list that
+    `tests/ignores.rs::should_hide_nothing_below_a_directory_when_what_git_makes_of_its_name_is_not_known` expects, with `core.precomposeUnicode` on and off and `core.ignoreCase` on and off.
+  - That test itself failed there, by its own making: it put two repositories in directories of those two spellings, which are one directory on
+    APFS, and the second `git add --all --force` tracked the first one's files. Each has a plain name of its own now; jfl's rule did not change.
 - **Left:**
-  - Nothing of this has run on a Mac.
+  - Step 1's lists, by the kit, have not been made on a Mac.
   - **Newer macOS may use another table** than libiconv-61's, the newest found: its `iconv` may be another program since about macOS 14
     (from memory, not checked). The rule knows only names on which tables should agree, so it is expected to hold; step 5 of the kit's scenario tries it.
   - The languages above that are a gap: a source file with a Hindi or Thai name on its path keeps its whole view from `complete` on a Mac.
