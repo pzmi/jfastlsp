@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798551875307,
+  "lastUpdate": 1798573326333,
   "repoUrl": "https://github.com/pzmi/jfastlsp",
   "entries": {
     "github-hosted ubuntu-24.04 x64": [
@@ -20090,6 +20090,274 @@ window.BENCHMARK_DATA = {
             "range": "± 5.8%",
             "unit": "ms",
             "extra": "median of 5 sessions (1 run); AMD EPYC 9V74 80-Core Processor; junit-framework@e5198f9b098c; commit 8934fd5a8640"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "pzmi@users.noreply.github.com",
+            "name": "Patryk Żmigrodzki",
+            "username": "pzmi"
+          },
+          "committer": {
+            "email": "noreply@anthropic.com",
+            "name": "Claude",
+            "username": "claude"
+          },
+          "distinct": true,
+          "id": "610f9e940763bf2f97f48326d322122224e6c4d6",
+          "message": "IDX-46: Give each tree of a test a plain name\n\nA test of names in two Unicode forms put its two repositories in\ndirectories of those two spellings. On APFS they are one directory: the\nsecond `git add --all --force` tracked the first one's files, and the\ntest failed on a Mac with Apple Git 2.54.0. Each repository now has a\nplain name, and the spellings stay inside it.\n\nThe card says what that Git showed: its list is the one that the test\nexpects, so jfl's rule stands. No other test of the file adapter, the\nGit adapter, the composition or the contracts makes two such names\nbelow one parent and needs them to be two.\n\nImpact: a test and its card.\n\nSigned-off-by: Patryk Żmigrodzki <pzmi@users.noreply.github.com>\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_011NYv2pmFLnAdJADNhmWWKP",
+          "timestamp": "2026-12-29T19:16:07Z",
+          "tree_id": "efdbcf731a74ff209cf5dd24bb7fae2c0eac8d3c",
+          "url": "https://github.com/pzmi/jfastlsp/commit/610f9e940763bf2f97f48326d322122224e6c4d6"
+        },
+        "date": 1798573325910,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "jfl-instructions/small/index",
+            "value": 7646856264,
+            "unit": "instructions",
+            "extra": "1 run; AMD EPYC 9V45 96-Core Processor; junit-framework@e5198f9b098c; commit 610f9e940763; gates"
+          },
+          {
+            "name": "jfl-instructions/small/walk",
+            "value": 40833197,
+            "unit": "instructions",
+            "extra": "1 run; AMD EPYC 9V45 96-Core Processor; junit-framework@e5198f9b098c; commit 610f9e940763; gates"
+          },
+          {
+            "name": "jfl-instructions/small/open",
+            "value": 8096561208,
+            "unit": "instructions",
+            "extra": "1 run; AMD EPYC 9V45 96-Core Processor; junit-framework@e5198f9b098c; commit 610f9e940763; gates"
+          },
+          {
+            "name": "jfl-instructions/small/name_tables",
+            "value": 34959875,
+            "unit": "instructions",
+            "extra": "1 run; AMD EPYC 9V45 96-Core Processor; junit-framework@e5198f9b098c; commit 610f9e940763; gates"
+          },
+          {
+            "name": "jfl-instructions/small/definition",
+            "value": 283745659,
+            "unit": "instructions",
+            "extra": "1 run; AMD EPYC 9V45 96-Core Processor; junit-framework@e5198f9b098c; commit 610f9e940763; gates"
+          },
+          {
+            "name": "jfl-instructions/small/hover",
+            "value": 252242724,
+            "unit": "instructions",
+            "extra": "1 run; AMD EPYC 9V45 96-Core Processor; junit-framework@e5198f9b098c; commit 610f9e940763; gates"
+          },
+          {
+            "name": "jfl-instructions/small/references",
+            "value": 740210838,
+            "unit": "instructions",
+            "extra": "1 run; AMD EPYC 9V45 96-Core Processor; junit-framework@e5198f9b098c; commit 610f9e940763; gates"
+          },
+          {
+            "name": "jfl-instructions/small/symbols",
+            "value": 884362127,
+            "unit": "instructions",
+            "extra": "1 run; AMD EPYC 9V45 96-Core Processor; junit-framework@e5198f9b098c; commit 610f9e940763; gates"
+          },
+          {
+            "name": "jfl-worktrees/medium/rss_base_peak",
+            "value": 119.9375,
+            "range": "± 2.0%",
+            "unit": "MiB",
+            "extra": "median of 3 sessions (1 run); AMD EPYC 9V45 96-Core Processor; spring-framework@4cb62d893e09; commit 610f9e940763; gates"
+          },
+          {
+            "name": "jfl-worktrees/medium/rss_base",
+            "value": 119.9375,
+            "range": "± 2.0%",
+            "unit": "MiB",
+            "extra": "median of 3 sessions (1 run); AMD EPYC 9V45 96-Core Processor; spring-framework@4cb62d893e09; commit 610f9e940763; gates"
+          },
+          {
+            "name": "jfl-worktrees/medium/rss_per_worktree/1",
+            "value": 40.12890625,
+            "range": "± 11.3%",
+            "unit": "MiB",
+            "extra": "median of 3 sessions (1 run); AMD EPYC 9V45 96-Core Processor; spring-framework@4cb62d893e09; commit 610f9e940763"
+          },
+          {
+            "name": "jfl-worktrees/medium/rss_per_worktree/3",
+            "value": 29.794270833333332,
+            "range": "± 7.2%",
+            "unit": "MiB",
+            "extra": "median of 3 sessions (1 run); AMD EPYC 9V45 96-Core Processor; spring-framework@4cb62d893e09; commit 610f9e940763"
+          },
+          {
+            "name": "jfl-worktrees/medium/rss_per_worktree/10",
+            "value": 24.88203125,
+            "range": "± 2.2%",
+            "unit": "MiB",
+            "extra": "median of 3 sessions (1 run); AMD EPYC 9V45 96-Core Processor; spring-framework@4cb62d893e09; commit 610f9e940763; gates"
+          },
+          {
+            "name": "jfl-worktrees/medium/first_answer",
+            "value": 148.356543,
+            "range": "± 2.8%",
+            "unit": "ms",
+            "extra": "median of 3 sessions (median over 10 worktrees); AMD EPYC 9V45 96-Core Processor; spring-framework@4cb62d893e09; commit 610f9e940763"
+          },
+          {
+            "name": "jfl-worktrees/medium/whole",
+            "value": 982.771559,
+            "range": "± 3.7%",
+            "unit": "ms",
+            "extra": "median of 3 sessions (median over 10 worktrees); AMD EPYC 9V45 96-Core Processor; spring-framework@4cb62d893e09; commit 610f9e940763"
+          },
+          {
+            "name": "jfl-worktrees/medium/freshness/edited_file/p50",
+            "value": 1.495922,
+            "range": "± 4.9%",
+            "unit": "ms",
+            "extra": "median of 3 sessions (p50 over 60 edits); AMD EPYC 9V45 96-Core Processor; spring-framework@4cb62d893e09; commit 610f9e940763"
+          },
+          {
+            "name": "jfl-worktrees/medium/freshness/edited_file/p95",
+            "value": 3.398559,
+            "range": "± 30.1%",
+            "unit": "ms",
+            "extra": "median of 3 sessions (p95 over 60 edits); AMD EPYC 9V45 96-Core Processor; spring-framework@4cb62d893e09; commit 610f9e940763"
+          },
+          {
+            "name": "jfl-worktrees/medium/freshness/other_file/p50",
+            "value": 1.812015,
+            "range": "± 3.3%",
+            "unit": "ms",
+            "extra": "median of 3 sessions (p50 over 60 edits); AMD EPYC 9V45 96-Core Processor; spring-framework@4cb62d893e09; commit 610f9e940763"
+          },
+          {
+            "name": "jfl-worktrees/medium/freshness/other_file/p95",
+            "value": 3.839294,
+            "range": "± 5.9%",
+            "unit": "ms",
+            "extra": "median of 3 sessions (p95 over 60 edits); AMD EPYC 9V45 96-Core Processor; spring-framework@4cb62d893e09; commit 610f9e940763"
+          },
+          {
+            "name": "jfl-lsp/small/whole_ms",
+            "value": 345.18159599999996,
+            "range": "± 1.7%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (1 run); AMD EPYC 9V45 96-Core Processor; junit-framework@e5198f9b098c; commit 610f9e940763"
+          },
+          {
+            "name": "jfl-lsp/small/settle_request_max_ms",
+            "value": 101.15033,
+            "range": "± 3.5%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (1 run); AMD EPYC 9V45 96-Core Processor; junit-framework@e5198f9b098c; commit 610f9e940763"
+          },
+          {
+            "name": "jfl-lsp/small/initialize_ms",
+            "value": 4.330944,
+            "range": "± 14.3%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (1 run); AMD EPYC 9V45 96-Core Processor; junit-framework@e5198f9b098c; commit 610f9e940763"
+          },
+          {
+            "name": "jfl-lsp/small/first_definition_ms",
+            "value": 50.292751,
+            "range": "± 4.3%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (1 run); AMD EPYC 9V45 96-Core Processor; junit-framework@e5198f9b098c; commit 610f9e940763"
+          },
+          {
+            "name": "jfl-lsp/small/initialize_warm_ms",
+            "value": 3.593425,
+            "range": "± 39.4%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (1 run); AMD EPYC 9V45 96-Core Processor; junit-framework@e5198f9b098c; commit 610f9e940763"
+          },
+          {
+            "name": "jfl-lsp/small/first_definition_warm_ms",
+            "value": 5.557005,
+            "range": "± 17.0%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (1 run); AMD EPYC 9V45 96-Core Processor; junit-framework@e5198f9b098c; commit 610f9e940763"
+          },
+          {
+            "name": "jfl-lsp/small/definition/p50",
+            "value": 0.549951,
+            "range": "± 2.6%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p50 over 200 requests (20 sites x 10 rounds)); AMD EPYC 9V45 96-Core Processor; junit-framework@e5198f9b098c; commit 610f9e940763"
+          },
+          {
+            "name": "jfl-lsp/small/definition/p95",
+            "value": 0.7985680000000001,
+            "range": "± 12.6%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p95 over 200 requests (20 sites x 10 rounds)); AMD EPYC 9V45 96-Core Processor; junit-framework@e5198f9b098c; commit 610f9e940763"
+          },
+          {
+            "name": "jfl-lsp/small/references/p50",
+            "value": 2.539669,
+            "range": "± 15.3%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p50 over 200 requests (20 sites x 10 rounds)); AMD EPYC 9V45 96-Core Processor; junit-framework@e5198f9b098c; commit 610f9e940763"
+          },
+          {
+            "name": "jfl-lsp/small/references/p95",
+            "value": 4.132208,
+            "range": "± 29.0%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p95 over 200 requests (20 sites x 10 rounds)); AMD EPYC 9V45 96-Core Processor; junit-framework@e5198f9b098c; commit 610f9e940763"
+          },
+          {
+            "name": "jfl-lsp/small/hover/p50",
+            "value": 0.635838,
+            "range": "± 9.8%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p50 over 200 requests (20 sites x 10 rounds)); AMD EPYC 9V45 96-Core Processor; junit-framework@e5198f9b098c; commit 610f9e940763"
+          },
+          {
+            "name": "jfl-lsp/small/hover/p95",
+            "value": 2.778704,
+            "range": "± 26.1%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p95 over 200 requests (20 sites x 10 rounds)); AMD EPYC 9V45 96-Core Processor; junit-framework@e5198f9b098c; commit 610f9e940763"
+          },
+          {
+            "name": "jfl-lsp/small/symbol/p50",
+            "value": 1.021935,
+            "range": "± 3.4%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p50 over 200 requests (20 sites x 10 rounds)); AMD EPYC 9V45 96-Core Processor; junit-framework@e5198f9b098c; commit 610f9e940763"
+          },
+          {
+            "name": "jfl-lsp/small/symbol/p95",
+            "value": 1.493648,
+            "range": "± 25.2%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p95 over 200 requests (20 sites x 10 rounds)); AMD EPYC 9V45 96-Core Processor; junit-framework@e5198f9b098c; commit 610f9e940763"
+          },
+          {
+            "name": "jfl-lsp/small/diagnostics/p50",
+            "value": 0.342117,
+            "range": "± 5.8%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p50 over 182 breaking didChange to publishDiagnostics (182 files)); AMD EPYC 9V45 96-Core Processor; junit-framework@e5198f9b098c; commit 610f9e940763"
+          },
+          {
+            "name": "jfl-lsp/small/diagnostics/p95",
+            "value": 1.506278,
+            "range": "± 9.1%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p95 over 182 breaking didChange to publishDiagnostics (182 files)); AMD EPYC 9V45 96-Core Processor; junit-framework@e5198f9b098c; commit 610f9e940763"
+          },
+          {
+            "name": "jfl-lsp/small/diagnostics/largest_ms",
+            "value": 8.071095,
+            "range": "± 4.0%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (1 run); AMD EPYC 9V45 96-Core Processor; junit-framework@e5198f9b098c; commit 610f9e940763"
           }
         ]
       }
