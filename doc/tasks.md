@@ -227,11 +227,11 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | PROJ-03 | Class-file, JAR and `lib/modules` reader on cafebabe and ristretto_jimage (after PROJ-11, which brings its reader of JARs) | FND-10 | deep | L |  | PROJ-04, PROJ-06, PROJ-07 |
 | PROJ-11 | A likely definition is withheld where a cached JAR has the name | PREC-18 | deep | M |  | PROJ-01 |
 | PROJ-04 | The table of the JDK's names, made by a tool and shipped with `jfl` | — (decided by the owner, 2026-12-29) | standard | M |  | PROJ-03, PROJ-06 |
-| PROJ-07 | A proof goes on through a supertype of the JDK | PROJ-04, PREC-06 | deep | M |  | PROJ-03, PROJ-06 |
+| PROJ-07 | A proof goes on through a supertype of the JDK, where the Gradle model shows which JDK it is | PROJ-04, PROJ-08, PREC-20 | deep | M |  | PROJ-02, PROJ-09 |
 | PROJ-01 | The Gradle model, from an init script that the user runs, then `jfl`, in two slices | — (after PROJ-11 by the lane's order) | deep | L |  | any |
 | PROJ-13 | The models' upkeep: those of deleted worktrees go, a look has an end, its memory a bound | PROJ-01's S1 | standard | S |  | any |
 | PROJ-02 | Modules, visibility and `EnvironmentKey` in the envelope | PROJ-01 | deep | M |  | PROJ-08 |
-| PROJ-08 | A proof goes on through a supertype in a third-party JAR | PROJ-01's S1, PROJ-03, the walk of PROJ-07 (not its table) | deep | M |  | PROJ-02, PROJ-09 |
+| PROJ-08 | A proof goes on through a supertype in a third-party JAR | PROJ-01's S1, PROJ-03 | deep | M |  | PROJ-02, PROJ-09 |
 | PROJ-09 | Generated sources found on disk, possibly stale, never a proof | IDX-52, PREC-01 | deep | M |  | PROJ-08 |
 | PROJ-05 | Library types in hover and definition; M3 gate | PROJ-02, PROJ-03, PROJ-06, PROJ-07, PROJ-08, PROJ-09 | standard | M | ⛳ | — |
 | IDX-13 | `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls`, in two steps | LSP-06, IDX-34, PREC-08, PROJ-05 | standard | L |  | IDX-23, IDX-36, IDX-37, IDX-38 |
@@ -8163,10 +8163,10 @@ rewrites, ends a proof today; this lane lets it go on where what stands behind i
 
 1. **PROJ-06**, Lombok's members, in two steps: needs no library, no build and no new adapter, so it may start right after IDX-58 and PREC-03
    (both landed) without waiting for the rest of lane PREC.
-2. **PROJ-04, PROJ-07**, the JDK, by a table shipped with `jfl` (2026-12-29): smaller, but in every repository. May run beside PROJ-06.
-3. **PREC-18, PROJ-11, PREC-19, PROJ-03's first step, PROJ-01's S1, PROJ-08, PROJ-02, PROJ-01's S2** (2026-12-29), third-party JARs: first fewer wrong likely definitions, by the call's arguments and
-   then by the JARs of the cache, then a judge that has the libraries, and last the Gradle model and the proofs. The largest gain, where a repository extends libraries, and the most work. **It does not wait for step 2**,
-   whose table the owner approved on 2026-12-29.
+2. **PROJ-04**, the table of the JDK's names, shipped with `jfl` (2026-12-29). May run beside PROJ-06. It proves nothing by itself: see step 3.
+3. **PREC-18, PROJ-11, PREC-19, PROJ-03's first step, PROJ-01's S1, PROJ-08, PROJ-07, PROJ-02, PROJ-01's S2** (2026-12-29), third-party JARs and the JDK: first fewer wrong likely definitions, by the call's arguments and
+   then by the JARs of the cache, then a judge that has the libraries, and last the Gradle model and the proofs. The largest gain, where a repository extends libraries, and the most work.
+   **PROJ-07, the JDK, moved here from step 2** (the owner, 2026-12-29): its table proves only where a current model shows that the task's `java.*` is the JDK's, so it comes right after the first proof on a model.
    **PREC-21, PREC-22, PREC-26, PREC-23 and then PROJ-12 come first** (2026-12-29): what is wrong before what is missing.
 4. **PROJ-09**, generated sources on disk: more places found, nothing more proved. Then **PROJ-05**, and the gate.
 
@@ -8359,7 +8359,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 #### PROJ-04: The table of the JDK's names, made by a tool and shipped with `jfl`
 - **Depends on:** nothing. **Model:** standard. **Size:** M. **Parallel with:** PROJ-03, PROJ-06.
 - **Cites:** plan §2.1, §5.8; fnd §3.6, §7.4; ver §7; ADR 0014, ADR 0033, ADR 0047. JLS 8.2, 8.4.8, 9.4.1.
-- **Decided (the owner, 2026-12-29):** an `exact` may rest on the table, under the premises that PROJ-07 names; the list of names taken from the JDK's API files is
+- **Decided (the owner, 2026-12-29):** an `exact` may rest on the table only where a current Gradle model bears out what it takes for granted (PROJ-07; changed the same day from premises that the hit names); the list of names taken from the JDK's API files is
   published under MIT, as `jfl` is, with a notice of where it comes from; one JDK 27 may be downloaded, so that the table goes through release 27.
 - **Why a table and no JDK of the machine:** it needs no JDK where `jfl` runs, gives the same answers everywhere, and is as new as `jfl`, where the machine's may be older than what
   the project compiles for. The reader of PROJ-03 is not needed for it.
@@ -8570,24 +8570,35 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Impact:** more `exact` in types with these annotations; more likely definitions.
 
 #### PROJ-07: A proof goes on through a supertype of the JDK
-- **Depends on:** PROJ-04, PREC-06. **Model:** deep. **Size:** M. **Parallel with:** PROJ-03, PROJ-06.
-- **Cites:** plan §2.1, §5.6, §5.8; ver §7; ADR 0014, ADR 0015, ADR 0047, ADR 0049. JLS 6.4.1, 6.5.2, 7.5.1, 8.2, 8.4.8, 9.4.1, 15.12.1.
+- **Depends on:** PROJ-04, PREC-06, PREC-20, PROJ-01's S1, PROJ-08 (the first proof on a model, and the walk). **Model:** deep. **Size:** M. **Parallel with:** PROJ-02, PROJ-09.
+- **Cites:** plan §2.1, §5.6, §5.8; ver §7; ADR 0014, ADR 0015, ADR 0047, ADR 0048, ADR 0049 (what is not checked about the build makes an answer likely). JLS 6.4.1, 6.5.2, 7.5.1, 8.2, 8.4.8, 9.4.1, 15.12.1.
+- **Only with a current Gradle model** (the owner, 2026-12-29). Without one a hit stays likely, as before. For the compile task of the file that asks, each of them if it is in several, the model has to show:
+  - no boot class path (`options.bootstrapClasspath`);
+  - only compiler arguments from a list of those known to leave the JDK's classes alone; any other refuses (`--patch-module`, `--system`, `-Xbootclasspath`, `-extdirs`, `--upgrade-module-path`);
+  - `--release`, or the version of the JDK that compiles where there is none, within the table's releases;
+  - no JAR and no directory of classes on the class or module path with a `java/` directory. javac takes a type from there that the release lacks: any such type for release 8, and for 9 and later one of a
+    package that the release has not at all (tried with javac 21, for 8 and 17; the JVM refuses to load such a class from its class path);
+  - what the model does not say refuses. Whether its format can say each is asked of PROJ-01.
+- **To verify at intake:** that an Android build sets the boot class path of its compile tasks, so that the model refuses it. No names of Android's API are downloaded.
+- **To weigh at intake:** where the model names the JDK, its own API may be read in place of the table (PROJ-03's second step), which needs no union and sees a changed API too.
+- **A draft is there:** the branch `lane-b-proj07` has 33 cases judged by javac and the goldens of the evidence values, which change once PROJ-08 has named its own.
 - **Scope:** `walk_members` in `resolve.rs`, which ends at every supertype outside the view, goes on through one that is in PROJ-04's table when no name in it or above it is the one asked for. `prove.rs` keeps
   its rules. The JDK's member itself is no answer yet (PROJ-05).
 - **Only a single-type import names the supertype,** by the rule of `denoted.rs`. Refused, since a class that the view cannot see may be meant:
   - **a bare name** (`Comparable`, `Runnable`): a library's or a generated class of the file's own package comes before `java.lang`'s;
   - **an import on demand** (`java.util.*`): the same class comes before it;
   - **a full name** (`java.util.AbstractList`): a class called `java` in the file's package hides the package (6.5.2). `denoted.rs` takes full names today; the walk does not. It costs next to nothing (six uses on medium).
-- **Likely by the table, `exact` only once the build's model bears its premises out** (ADR 0049, the owner, 2026-12-29, in place of an `exact` that names them). **Its premises:**
-  - the project is not compiled for a JDK newer than the table;
-  - the JDK's own classes are not patched (`--patch-module java.base=…`, `-Xbootclasspath/p`); large's build does the first, only to strip an annotation, and small's patches a module of its own, so the words in a build file tell little;
-  - the JDK has OpenJDK's API. No other vendor's JDK and no `android.jar` was at hand to compare.
+- **Evidence of its own**, beside the model's, and the hit says each that it rests on: one never hides another.
+- **A view file that is unread or broken** and has the type's file name refuses, as one that declares a package of the JDK's does.
+- **What stays taken for granted:** ADR 0048's premise, and a JDK whose own files nobody altered, of a vendor that did not change the API. The words of a build file tell little: large's build patches `java.base`, only to
+  strip an annotation, and small's patches a module of its own. The model's arguments tell it, and refuse the first.
 - **Never `complete` because of the table, and never less `complete` than without it.** Two mechanisms:
   - each proof is tried without the table first, and only one that fails there is tried with it, when the table was asked at all, with a budget of its own;
   - what shapes a list (`may_use`, `implicit_uses`, `heirs`) is always asked without it. A list can be wrongly `complete` with no wrong hit in it: a method `getFirst` in a class that extends
     `AbstractList` is one that release 21's JDK may call by itself.
-- **The first premise is not new:** a proof in any class, enum or record already rests on the fixed lists of what `Object`, `Enum` and `Record` have, and may be `complete`. PROJ-04 makes the lists.
-- **Measured 2026-12-29, on the trial's table and not the one that ships: the figures of PROJ-04's table replace these** (a throwaway branch, table through 21, every use of the view's own declarations against javac; no wrong proof, no false `complete`, no proof lost). In the table full names were still taken; without them small's
+- **Lists of the JDK's members are in use already,** of what `Object`, `Enum` and `Record` have, made by PROJ-04. `Object`'s stays a proof without a model. **`Enum`'s and `Record`'s give none once PREC-26 is built** (the owner's decision in ADR 0049):
+  a later JDK may add a member, so what rests on them is likely until the model shows the release, as with the table here.
+- **Measured 2026-12-29, without a model** (so an upper bound now: only a file with a current one gains), **on the trial's table and not the one that ships: the figures of PROJ-04's table replace these** (a throwaway branch, table through 21, every use of the view's own declarations against javac; no wrong proof, no false `complete`, no proof lost). In the table full names were still taken; without them small's
   definitions gain the same 0.86:
 
   | proved, per cent | small, before | after | medium, before | after |
@@ -8598,37 +8609,37 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 
   Lombok and large, definitions alone, by single-type imports only: 69.09 to 71.60 and, of 200,000 places drawn, 30.49 to 33.25. The whole JDK in place of the small interfaces would give 0.19 points more on small and
   0.47 on medium. The answers keep `complete` where they have it: 39.83 of the definitions and 85.91 of the lists on small, none on medium.
-- **A documented limit, with a test:** with a table that ends before the project's release a proof can be wrong, and `status` says at which release the table ends. The smallest case for this width, table cut at 17:
-  a class with a static `description()` around one that implements `ToolProvider` and calls `description()`, which 19 gave the interface. `AbstractList` and `getFirst` (21) is the like for the whole JDK. We do
-  not claim to notice a newer project from its build files.
+- **A release after the table's last refuses, with a test:** a proof could be wrong there, and `status` says at which release the table ends. The smallest case for this width, table cut at 17:
+  a class with a static `description()` around one that implements `ToolProvider` and calls `description()`, which 19 gave the interface. `AbstractList` and `getFirst` (21) is the like for the whole JDK. The release
+  comes from the model, never from a text in the build files.
 - **Refused, each a case:** the three sorts of name above; a type that is not in the table; a name that is in it or above it; a supertype of the view that is not proved; a view that declares a package of
-  the JDK's; the signs of Android (its plugin, an `AndroidManifest.xml`); a method that both a library superclass and an interface of the view declare, unless JLS 8.4.8's rule is written and tested. A class
+  the JDK's; the signs of Android (its plugin, an `AndroidManifest.xml`), a check on top of the model that never stands for it; a method that both a library superclass and an interface of the view declare, unless JLS 8.4.8's rule is written and tested. A class
   that names only an interface is asked `Object`'s names all the same.
 - **Weighed, not now: a guard by date** that ends these proofs once the next JDK is out. With this width the exposure is small, answers that change on a date are a cost of their own, and early builds, a wrong clock and patches would pass it all the same.
 - **Left for later: a bare `java.lang` name**, about 1.0 point on small and 1.5 on medium. It needs every JAR on the module's class path read (PROJ-08) and its generated sources known and fresh.
-- **Reuse considered:** PROJ-04's table; `resolve.rs`'s walk and `denoted.rs`'s names. The JDK's own model needs a JVM (ADR 0015).
+- **Reuse considered:** PROJ-04's table; PROJ-08's walk and `denoted.rs`'s names. The JDK's own model needs a JVM (ADR 0015).
 - **Accept:**
+  - [ ] without a model, or with one that is not current, no `exact` rests on the table; each line of what the model has to show refuses when it alone fails (tests)
   - [ ] the differential with javac, run at two releases at least for the cases whose members differ, and each refusal
   - [ ] with a table cut at 17, the hand cases that go wrong are never `complete`, neither the definition nor a list (test)
   - [ ] every definition and list that is `complete` without the table is so with it, answer by answer, on small
-  - [ ] no wrong `exact` under `just precision` on the four sizes; the shares before and after
+  - [ ] no wrong `exact` under `just precision` on the four sizes, with a model for each that can have one; the shares before and after
   - [ ] `status` names the table's last release; a hit's evidence in the envelope, `--json` and hover (goldens first)
   - [ ] references within plan §1.7's 300 ms p95 on medium; the table's memory, once for all views
-  - [ ] without a model that bears the premises out, no `exact` rests on the table (ADR 0049; test)
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** more `exact`; `--json` schema (additive: an evidence value); memory.
 
 #### PROJ-08: A proof goes on through a supertype in a third-party JAR
-- **Depends on:** PROJ-01's S1, PROJ-03's first step, PROJ-07's walk. Not on PROJ-02: it needs a file's class path, not the modules' visibility. **Model:** deep. **Size:** M. **Parallel with:** PROJ-02, PROJ-09.
-- **Of PROJ-07 it needs the walk and the evidence, not the table:** `walk_members` going on through a type outside the view whose names are known, by single-type imports alone, each proof tried without it
-  first, and an evidence value of its own with its own premises. **If this card comes before PROJ-07, it brings the walk itself,** in a commit of its own before the JARs. A JDK type above a
-  library's then refuses the proof, `Object` apart, whose names the resolver has, until PROJ-04's table is there or the JDK that the model names is read (PROJ-03's second step). The chain that gives the gain on large ends at
+- **Depends on:** PROJ-01's S1, PROJ-03's first step. Not on PROJ-02: it needs a file's class path, not the modules' visibility. **Model:** deep. **Size:** M. **Parallel with:** PROJ-02, PROJ-09.
+- **It brings the walk that PROJ-07 then uses,** in a commit of its own before the JARs (PROJ-07 comes after it since 2026-12-29): `walk_members` going on through a type outside the view whose names are known, by single-type imports alone, each proof tried without it
+  first, and an evidence value of its own with its own premises. A JDK type above a library's refuses the proof, `Object` apart, whose names
+  the resolver has, until PROJ-07 or the JDK that the model names is read (PROJ-03's second step). The chain that gives the gain on large ends at
   `Object` with no other JDK type in it.
 - **Cites:** plan §2.1, §5.4, §5.7, §5.8; ver §7; ADR 0014, ADR 0015, ADR 0047, ADR 0048.
-- **Scope:** PROJ-07's walk, for a type found on **the class path that a current model gives for the compile task of the file**, in its order and with its `--release`, which
+- **Scope:** the walk, for a type found on **the class path that a current model gives for the compile task of the file**, in its order and with its `--release`, which
   then replaces the union for the JDK too. Up to 37 points on large, 2 on medium, 5 on fineract after PROJ-06, 0.2 on small. **Medium may gain nothing:** a platform with snapshot versions is on nearly every module's path.
 - **Named as its own evidence:** the hit says `project_model` and its `why`, in the fields that the standard layout had (protocol 1.6); `just precision` counts these proofs apart. **No answer is `complete` because of it.**
-- **Tried on large, 2026-12-29,** with PROJ-07's rules and three JARs taken as seen by every module: definitions proved 32.9 to 62.1 %, references proved 25.2 (with no table at all) to 48.7 %, no wrong
+- **Tried on large, 2026-12-29,** with the rules for names that PROJ-07 lists and three JARs taken as seen by every module: definitions proved 32.9 to 62.1 %, references proved 25.2 (with no table at all) to 48.7 %, no wrong
   proof and no false `complete`; with two types' names taken out of the table the judge found 1,671 wrong proofs. **The gain rests on one test base in one repository,** and about 95 % of it is in test code.
 - **Only with the model.** A JAR found in Gradle's cache without one only decides which likely definition is withheld (PROJ-11), never `exact` or
   `complete`: nothing says which version the module compiles with, or whether it sees the JAR. **Weighed again with the figures above and left so** (2026-12-29): that the version compiled with is in the cache
@@ -8646,7 +8657,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **The members that a task's own processors generate** are in no source and in no JAR: a type that a processor writes or changes may have a member of the name that the walk looks for, or shadow a library's. A task with processors (`-proc:full`, or a processor path without `-proc:none`) is refused until this has its rule and its cases.
 - **Module path:** Gradle gives `javac` the JARs that are modules on the module path and the rest on the class path. The model has one list; it is split here by each JAR's descriptor or `Automatic-Module-Name`, and a source set with a `module-info.java` is refused until that has its cases.
 - **Left to PROJ-02:** the same package in another module's directory (5.6 points on large, 6.0 on small), and lists without the files that cannot see the target.
-- **Reuse considered:** PROJ-07's walk, PROJ-03's `LibraryStore`, the envelope's `evidence` field.
+- **Reuse considered:** the trial of PROJ-07's walk, PROJ-03's `LibraryStore`, the envelope's `evidence` field.
 - **Accept:**
   - [ ] the differential with javac on fixture builds: two source sets with two versions of one JAR, a test base in a JAR, and each refusal
   - [ ] without a model, with JARs in Gradle's cache: no `exact` and no `complete` that rests on one (test)

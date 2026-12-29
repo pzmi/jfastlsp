@@ -951,11 +951,11 @@ untrusted input (§11).
 **What a library type may prove** (ADR 0047): a proof that meets a supertype outside the view goes on when what the
 type holds is known.
 
-- **The JDK, without a project model or a JDK on the machine:** from a table of names shipped with `jfl` (PROJ-04), for the types of
-  `java.*` that a committed rule file lets through, and only where a single-type import names the type. The release a module compiles
-  for is not known, so a type's member names and supertypes are the **union** over the releases of the table. A name that any of them
-  has may be the library's, and refuses the proof. The table is evidence of its own: the hit says so, and no answer is `complete`
-  because of it (PROJ-07, with its premises).
+- **The JDK:** from a table of names shipped with `jfl` (PROJ-04), for the types of `java.*` that a committed rule file lets through,
+  and only where a single-type import names the type. **Only with a current project model** which shows that the `java.*` of the
+  file's compile task is the JDK's and within the table's releases (PROJ-07); without one the hit stays likely. A type's member
+  names and supertypes are the **union** over the releases of the table, and a name that any of them has refuses the proof. The
+  table is evidence of its own: the hit says so, and no answer is `complete` because of it.
 - **A third-party JAR:** only on the classpath the project model gives for the file's source set (PROJ-08). A JAR found in
   Gradle's cache without a model decides which likely answer is withheld (PROJ-11), and never gives `exact` or `complete`.
 
@@ -1395,8 +1395,9 @@ IDX-23 with IDX-36, then IDX-37, then IDX-38.
 
 **It comes after lane PREC and before the CLI** (ADR 0047). In this order, by the measured gain for the effort
 (`doc/tasks.md`, lane PROJ, has the figures): the members Lombok adds (PROJ-06, which needs nothing
-of lane PREC after PREC-03 and may start beside the rest of it); the JDK's types (PROJ-04, PROJ-07); third-party
-JARs with the Gradle model (PROJ-11, PROJ-03, PROJ-01, PROJ-08, PROJ-02); generated sources found on disk, as possibly stale
+of lane PREC after PREC-03 and may start beside the rest of it); the table of the
+JDK's names (PROJ-04); third-party JARs with the Gradle model (PROJ-11, PROJ-03, PROJ-01, PROJ-08), then the JDK's types on
+the same model (PROJ-07) and modules (PROJ-02); generated sources found on disk, as possibly stale
 and never a proof (PROJ-09); hover and definition into libraries (PROJ-05).
 
 The Gradle model (§5.7), by an init script of ours that the user runs first (ADR 0048), kept
