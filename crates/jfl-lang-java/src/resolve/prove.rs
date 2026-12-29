@@ -67,7 +67,7 @@
 //! `prove::tests` (each frame shape refused).
 
 use jfl_domain::{
-    ByteOffset, ByteRange, DeclId, DeclKind, Declaration, Evidence, Import, RefShape,
+    ByteOffset, ByteRange, DeclId, DeclKind, Declaration, Evidence, Import, Premise, RefShape,
     ReferenceSite, last_segment,
 };
 
@@ -853,7 +853,7 @@ impl Resolver<'_, '_> {
 
     /// A simple type name seen from inside `types` (innermost first): each one's member types,
     /// then its own name; the file's top-level types; its single-type imports; the type of its package beside it; and,
-    /// for a test, the one in its module's main sources ([`Resolver::laid_out`]).
+    /// for a test, the one in its module's main sources ([`Resolver::laid_out`]), which is likely and no proof.
     fn proved_type(&self, file: u32, types: &[DeclId], name: &str) -> Option<Proof> {
         self.type_named(file, types, name, Above::Read)
     }
@@ -906,9 +906,10 @@ impl Resolver<'_, '_> {
             let imported = single.find_map(|import| self.imported_type(file, import, name));
             return imported.map(known);
         }
-        self.beside(file, name)
-            .map(known)
-            .or_else(|| self.laid_out(file, name).map(by(Evidence::StandardLayout)))
+        self.beside(file, name).map(known).or_else(|| {
+            self.laid_out(file, name)
+                .map(by(Evidence::Build(Premise::StandardLayout)))
+        })
     }
 
     /// The type `name` that `import` of `file` imports, if it is a single-type import of it

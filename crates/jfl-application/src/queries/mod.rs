@@ -16,7 +16,8 @@
 //!   [`definition_others`]), and for any of them in the view (workspace symbols: they may
 //!   declare the symbol) (IDX-16);
 //! - `TargetUnresolved` when syntax could not prove the binding (resolution rules: the file's
-//!   language's [`crate::resolver::NameResolver`]), `TargetNotIndexed` when every place the name could be declared in the view was
+//!   language's [`crate::resolver::NameResolver`]), `TargetUnconfirmed` when it is bound given a premise about the
+//!   build (ADR 0049), `TargetNotIndexed` when every place the name could be declared in the view was
 //!   searched and none declares it, `ResultsCapped` when more matched than the answer lists;
 //! - `Deadline` (plan §2.7) when the internal deadline passed: the answer holds what was found by
 //!   then (pinned by `jfl-lang-java`'s `tests/queries.rs::should_answer_incomplete_with_deadline_when_the_clock_passes_it`);
@@ -52,9 +53,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use jfl_domain::{
-    ByteRange, Completeness, DeclKind, Declaration, Envelope, EnvelopeParts, Evidence, FileSummary,
-    FileUri, Freshness, IncompleteReason, Language, LineIndex, Location, Modifiers, ModuleName,
-    ObjectId, Position, PositionEncoding, PositionError, PossibleHit, Range, Reason, ReferenceSite,
+    ByteRange, Completeness, DeclKind, Declaration, Envelope, EnvelopeParts, FileSummary, FileUri,
+    Freshness, IncompleteReason, Language, LineIndex, Location, Modifiers, ModuleName, ObjectId,
+    Position, PositionEncoding, PositionError, PossibleHit, Premise, Range, Reason, ReferenceSite,
     RelPath, SymbolId, SyntaxKey, Target, TargetStatus, View, Why,
 };
 
@@ -63,7 +64,7 @@ use crate::languages::Reading;
 use crate::library_names::LibraryNames;
 use crate::other_names::NamedTarget;
 use crate::part::Part;
-use crate::resolver::{Accessed, NameResolvers};
+use crate::resolver::{Accessed, NameResolvers, Proof};
 use crate::scope_facts::SiteSyntax;
 use crate::source_tree::{MTime, OtherSources};
 use crate::view_service::{self, Answer, GitObserved, Summary};
@@ -668,8 +669,6 @@ struct Bound {
     hovered: Option<Range>,
     /// What it binds to, as [`admit`] lets it through.
     outcome: Outcome,
-    /// What the proof of an [`Outcome::Exact`] rests on.
-    evidence: Evidence,
     /// Where nothing is proved, what the generated member that the site calls is made from. Definition and hover alone lead
     /// there: it is no declaration of the name, so nothing that lists the name's uses asks for it.
     accessed: Option<Accessed>,
@@ -679,16 +678,25 @@ struct Bound {
 }
 
 impl Bound {
-    /// `completeness` for a list of what uses or implements the target: never whole where the target itself
-    /// is known only by the standard source layout. A definition there may be complete, a list is not made so
-    /// by it (PREC-04).
+    /// The declaration that the name is bound to given a premise about the build, and the premise (ADR 0049). A list of
+    /// what uses or implements it is of that one: the likely target, so nothing in it is `exact` and it is never whole.
     ///
     /// Pinned by: `jfl-composition`'s
-    /// `tests/definitions/layout.rs::should_leave_a_list_incomplete_when_the_layout_alone_names_its_target`.
+    /// `tests/definitions/layout.rs::should_prove_nothing_of_a_list_when_the_layout_alone_names_its_target`.
+    fn unconfirmed(&self) -> Option<(Hit, Premise)> {
+        match (self.cursor, &self.outcome) {
+            (Cursor::Site(_), Outcome::Unproved(hits, Unproved::Unconfirmed(premise))) => {
+                Some((*hits.first()?, *premise))
+            }
+            _ => None,
+        }
+    }
+
+    /// `completeness` for such a list.
     fn of_a_list(&self, completeness: Completeness) -> Completeness {
-        match self.evidence {
-            Evidence::Language => completeness,
-            Evidence::StandardLayout => completeness.and(IncompleteReason::TargetByLayout),
+        match self.unconfirmed() {
+            Some((_, premise)) => completeness.and(IncompleteReason::TargetUnconfirmed(premise)),
+            None => completeness,
         }
     }
 }
@@ -837,17 +845,7 @@ async fn bind<S: Sources, D: Deadline>(
         // Every lookup after the deadline answered "outside": the outcome is no answer.
         return late(completeness);
     }
-    let outcome = admit(
-        &snapshot,
-        request_file,
-        cursor,
-        outcome,
-        proved.map(|proof| proof.hit),
-    );
-    let evidence = match (&outcome, proved) {
-        (Outcome::Exact(hit), Some(proof)) if proof.hit == *hit => proof.evidence,
-        _ => Evidence::Language,
-    };
+    let outcome = admit(&snapshot, request_file, cursor, outcome, proved);
     Ok(Bind::Bound(Bound {
         resolvers: Arc::clone(&cache.resolvers),
         snapshot,
@@ -856,7 +854,6 @@ async fn bind<S: Sources, D: Deadline>(
         cursor,
         hovered,
         outcome,
-        evidence,
         accessed,
         misfit,
     }))
@@ -890,7 +887,6 @@ async fn found<S: Sources, D: Deadline>(
         view: pinned.view(),
         target: None,
         exact: Vec::new(),
-        by_layout: Vec::new(),
         possible: Vec::new(),
         completeness,
         freshness: pinned.freshness,
@@ -904,7 +900,6 @@ async fn found<S: Sources, D: Deadline>(
         cursor: _,
         hovered,
         outcome,
-        evidence,
         accessed,
         misfit,
     } = match bound {
@@ -918,8 +913,9 @@ async fn found<S: Sources, D: Deadline>(
         }
     };
     // What cannot be meant is not offered: the use is of a member that a type outside the index holds, so nothing is
-    // known of it. A proof stands.
+    // known of it. A proof stands, and what the resolver binds given the build: no such type is in its way.
     let outcome = match outcome {
+        Outcome::Unproved(_, Unproved::Unconfirmed(_)) => outcome,
         Outcome::Unproved(..) if misfit => Outcome::Unknown,
         other => other,
     };
@@ -939,7 +935,9 @@ async fn found<S: Sources, D: Deadline>(
     let mut described: Vec<Hit> = Vec::new();
     match (outcome, accessed) {
         // In place of what only shares the name.
-        (_, Some(Accessed { field, how })) => {
+        (_, Some(led)) => {
+            let field = led.field;
+            let how = how_led(&snapshot, led);
             possible.push((field, Why::with_detail(Reason::GeneratedMember, &how)));
             described.push(field);
             completeness = completeness.and(IncompleteReason::TargetUnresolved);
@@ -998,9 +996,16 @@ async fn found<S: Sources, D: Deadline>(
                     Reason::OverloadNotProved,
                     "owner bound by scope rules read from syntax, not proved",
                 ),
+                Unproved::Unconfirmed(premise) => {
+                    described.extend(&hits);
+                    premise.why()
+                }
             };
             possible.extend(hits.into_iter().map(|h| (h, why.clone())));
-            completeness = completeness.and(IncompleteReason::TargetUnresolved);
+            completeness = completeness.and(match unproved {
+                Unproved::Unconfirmed(premise) => IncompleteReason::TargetUnconfirmed(premise),
+                _ => IncompleteReason::TargetUnresolved,
+            });
         }
         (
             Outcome::Receiver {
@@ -1060,10 +1065,6 @@ async fn found<S: Sources, D: Deadline>(
         })
     };
     let exact: Vec<Location> = exact.into_iter().filter_map(locate).collect();
-    let by_layout = match evidence {
-        Evidence::Language => Vec::new(),
-        Evidence::StandardLayout => exact.clone(),
-    };
     let possible: Vec<PossibleHit> = possible
         .into_iter()
         .filter_map(|(h, why)| {
@@ -1089,7 +1090,6 @@ async fn found<S: Sources, D: Deadline>(
         envelope: Envelope::new(EnvelopeParts {
             target,
             exact,
-            by_layout,
             possible,
             ..parts(completeness)
         }),
@@ -1105,7 +1105,8 @@ async fn found<S: Sources, D: Deadline>(
 /// - a site whose construct and every node around it are on the resolver's allowlist and whose
 ///   binding follows from the JLS rules it implements (`proved`, from
 ///   [`crate::resolver::NameResolver::prove`]; Java's constructs are listed in one place,
-///   `jfl-lang-java`'s `resolve/prove.rs`).
+///   `jfl-lang-java`'s `resolve/prove.rs`), by the language's rules alone. A binding that rests on a premise about
+///   the build is `possible`, and likely, until the build's model confirms it ([`Snapshot::unconfirmed`], ADR 0049).
 ///
 /// Everything the scope rules of [`crate::resolver::NameResolver::resolve_site`] bind without that proof is admitted only as
 /// `possible` (its candidates kept, the owner of overloads no longer claimed): the rules read
@@ -1131,15 +1132,20 @@ fn admit(
     file: u32,
     cursor: Cursor,
     outcome: Outcome,
-    proved: Option<Hit>,
+    proved: Option<Proof>,
 ) -> Outcome {
-    let proved = proved.filter(|&hit| match cursor {
-        Cursor::Site(site) => names_the_site(snapshot, file, &site, hit),
+    let proved = proved.filter(|proof| match cursor {
+        Cursor::Site(site) => names_the_site(snapshot, file, &site, proof.hit),
         Cursor::Declaration(_) => true,
     });
     match (cursor, outcome, proved) {
         (Cursor::Declaration(_), outcome, _) => outcome,
-        (Cursor::Site(_), _, Some(hit)) => Outcome::Exact(hit),
+        (Cursor::Site(_), _, Some(Proof { hit, evidence })) => {
+            match snapshot.unconfirmed(evidence) {
+                None => Outcome::Exact(hit),
+                Some(premise) => Outcome::Unproved(vec![hit], Unproved::Unconfirmed(premise)),
+            }
+        }
         (Cursor::Site(_), Outcome::Exact(hit), None) => {
             Outcome::Unproved(vec![hit], Unproved::ScopeRules)
         }
@@ -1148,6 +1154,18 @@ fn admit(
         }
         (Cursor::Site(_), other, None) => other,
     }
+}
+
+/// How a call leads to `led`, in words, with the premise that the type of the value before it rests on.
+///
+/// Pinned by: `jfl-composition`'s
+/// `tests/definitions/layout.rs::should_name_the_layout_when_a_generated_accessor_is_called_on_a_value_that_rests_on_it`.
+fn how_led(snapshot: &Snapshot, led: Accessed) -> String {
+    let Some(premise) = snapshot.unconfirmed(led.evidence) else {
+        return led.how;
+    };
+    let (how, premise) = (led.how, premise.text());
+    format!("{how}, its class not confirmed by the build ({premise})")
 }
 
 /// Whether `hit` is a declaration of the tables that declares the name `site` of `file` uses.
@@ -1181,7 +1199,8 @@ pub struct Hover {
     pub envelope: Envelope,
     /// The hovered name's range in the request's file.
     pub range: Option<Range>,
-    /// The declarations described: empty when the target is unresolved, but for what a generated member is made from.
+    /// The declarations described: empty when the target is unresolved, but for what a generated member is made from
+    /// and what only the build has to confirm.
     pub declarations: Vec<HoverDeclaration>,
     /// The module of the declarations (before M3, the worktree, `:`).
     pub module: ModuleName,
@@ -1211,8 +1230,7 @@ impl Hover {
             .join("; ")
     }
 
-    /// The status line (plan §2.2): `exact`, `exact by standard source layout` where the proof rests on it
-    /// ([`Evidence`]), `ambiguous (3 overloads)`, `likely, not proved: <why>`
+    /// The status line (plan §2.2): `exact`, `ambiguous (3 overloads)`, `likely, not proved: <why>`
     /// where the definition has a likely one ([`Envelope::likely_definition`], ADR 0045: what `jfl lsp`
     /// sends then) or `unresolved: <reasons>`; ` (incomplete: …)` follows when the answer is not
     /// complete for a reason not said yet.
@@ -1226,7 +1244,13 @@ impl Hover {
                 [] => format!("unresolved: {}", reasons()),
                 [first, ..] => {
                     // "Not proved" is what an unresolved target means here: only the rest is news.
-                    let rest = self.reasons(|r| *r != IncompleteReason::TargetUnresolved);
+                    let rest = self.reasons(|reason| {
+                        !matches!(
+                            reason,
+                            IncompleteReason::TargetUnresolved
+                                | IncompleteReason::TargetUnconfirmed(_)
+                        )
+                    });
                     let head = format!("likely, not proved: {}", first.why);
                     if rest.is_empty() {
                         head
@@ -1237,13 +1261,7 @@ impl Hover {
             },
             Some(status) => {
                 let head = match status {
-                    TargetStatus::Exact => {
-                        let mut hits = self.envelope.exact().iter();
-                        match hits.find_map(|hit| self.envelope.evidence(hit).text()) {
-                            Some(layout) => format!("exact by {layout}"),
-                            None => "exact".to_owned(),
-                        }
-                    }
+                    TargetStatus::Exact => "exact".to_owned(),
                     TargetStatus::Ambiguous { overloads } => {
                         format!("ambiguous ({overloads} overloads)")
                     }
@@ -1345,8 +1363,8 @@ mod tests {
         Clause, FileFacts, Generator, NameResolver, NameResolvers, Proof, Reach, TypeUses,
     };
     use jfl_domain::{
-        Arity, ByteOffset, DeclId, DeclarationInput, Digest, KeyHasher, Modifiers, RefShape,
-        ReferenceSite, SummaryBuilder, SyntaxInputs,
+        Arity, ByteOffset, DeclId, DeclarationInput, Digest, Evidence, KeyHasher, Modifiers,
+        RefShape, ReferenceSite, SummaryBuilder, SyntaxInputs,
     };
 
     struct Zero;
@@ -1370,6 +1388,15 @@ mod tests {
     #[derive(Debug)]
     struct Lying {
         claim: Hit,
+        evidence: Evidence,
+    }
+
+    /// One that proves it by the language's rules.
+    const fn lying(claim: Hit) -> Lying {
+        Lying {
+            claim,
+            evidence: Evidence::Language,
+        }
     }
 
     impl NameResolver for Lying {
@@ -1428,7 +1455,7 @@ mod tests {
         ) -> Option<Proof> {
             Some(Proof {
                 hit: self.claim,
-                evidence: Evidence::Language,
+                evidence: self.evidence,
             })
         }
 
@@ -1572,12 +1599,11 @@ mod tests {
             },
         ];
         for claim in claims {
-            let lying = Lying { claim };
+            let lying = lying(claim);
             let lookup = Lookup::new(&snapshot, None);
             let outcome = lying.resolve_site(&lookup, 0, "", &site, 64);
             let proved = lying.prove(&lookup, 0, &site, &syntax);
             // when
-            let proved = proved.map(|proof| proof.hit);
             let admitted = admit(&snapshot, 0, Cursor::Site(site), outcome, proved);
             // then
             assert!(
@@ -1608,12 +1634,60 @@ mod tests {
             decl: DeclId(0),
         };
         // when
-        let lied =
-            implementations::header_proof(&Lying { claim: other }, &lookup, 0, &site, &syntax);
-        let proved =
-            implementations::header_proof(&Lying { claim: named }, &lookup, 0, &site, &syntax);
+        let lied = implementations::header_proof(&lying(other), &lookup, 0, &site, &syntax);
+        let proved = implementations::header_proof(&lying(named), &lookup, 0, &site, &syntax);
         // then
-        assert_eq!((lied, proved), (None, Some(named)));
+        assert_eq!((lied, proved), (None, Some((named, None))));
+    }
+
+    #[test]
+    fn should_take_a_premise_for_a_proof_everywhere_when_the_build_confirms_it() {
+        // given: a site of `A`, bound to `A` given a premise about the build
+        let premise = Premise::StandardLayout;
+        let claim = Hit {
+            file: 0,
+            decl: DeclId(0),
+        };
+        let proof = Proof {
+            hit: claim,
+            evidence: Evidence::Build(premise),
+        };
+        let syntax = SiteSyntax::Java(crate::scope_facts::java::JavaSiteSyntax {
+            form: crate::scope_facts::java::SiteForm::Type,
+            around: vec![crate::scope_facts::java::Around::Unit],
+            shadowed: false,
+            qualifier: None,
+            chain: None,
+        });
+        // when: a definition, a list of uses and an edge of a hierarchy take it
+        let taken = |snapshot: &Snapshot, site: ReferenceSite| {
+            let (cursor, lookup) = (Cursor::Site(site), Lookup::new(snapshot, None));
+            let laid_out = Lying {
+                claim,
+                evidence: proof.evidence,
+            };
+            (
+                admit(snapshot, 0, cursor, Outcome::Unknown, Some(proof)),
+                references::why_possible(snapshot, proof, claim, None),
+                implementations::header_proof(&laid_out, &lookup, 0, &site, &syntax),
+            )
+        };
+        let (snapshot, site) = tables();
+        let waiting = taken(&snapshot, site);
+        let confirmed = taken(&snapshot.confirming(premise), site);
+        // then
+        assert_eq!(
+            waiting,
+            (
+                Outcome::Unproved(vec![claim], Unproved::Unconfirmed(premise)),
+                Some(premise.why()),
+                Some((claim, Some(premise))),
+            )
+        );
+        assert_eq!(
+            confirmed,
+            (Outcome::Exact(claim), None, Some((claim, None)))
+        );
     }
 
     /// A set of resolvers with none wired.
@@ -1679,7 +1753,8 @@ mod tests {
     }
 
     #[test]
-    fn should_answer_exact_when_a_resolver_proves_a_declaration_of_the_site_s_name() {
+    fn should_answer_exact_only_by_the_language_when_a_resolver_binds_a_declaration_of_the_site_s_name()
+     {
         // given: a site of `A`, proved to `A`
         let (snapshot, site) = tables();
         let claim = Hit {
@@ -1687,11 +1762,23 @@ mod tests {
             decl: DeclId(0),
         };
         let lookup = Lookup::new(&snapshot, None);
-        let lying = Lying { claim };
+        let lying = lying(claim);
         let outcome = lying.resolve_site(&lookup, 0, "", &site, 64);
+        let by = |evidence| {
+            let proof = Some(Proof {
+                hit: claim,
+                evidence,
+            });
+            admit(&snapshot, 0, Cursor::Site(site), outcome.clone(), proof)
+        };
         // when
-        let admitted = admit(&snapshot, 0, Cursor::Site(site), outcome, Some(claim));
-        // then
-        assert_eq!(admitted, Outcome::Exact(claim));
+        let by_language = by(Evidence::Language);
+        let by_a_premise = by(Evidence::Build(Premise::StandardLayout));
+        // then: by the language's rules alone; given a premise about the build it is no more than a candidate
+        assert_eq!(by_language, Outcome::Exact(claim));
+        assert_eq!(
+            by_a_premise,
+            Outcome::Unproved(vec![claim], Unproved::Unconfirmed(Premise::StandardLayout))
+        );
     }
 }

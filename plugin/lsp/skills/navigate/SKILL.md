@@ -6,11 +6,11 @@ For Java symbols, use the `LSP` tool before grep when it is available; otherwise
 
 - **A definition can be a likely one, not proved:** nothing in the answer says so, but hover on the same use does
   (`likely, not proved`, not `exact`). Before you rely on it, read the declaration it gives.
-  `exact by standard source layout`: proved for a test on the assumption that `src/test/java` is compiled against the same module's `src/main/java`.
-  It can be wrong where the build does otherwise (a main file left out, tests against a published JAR, another class of the
-  name generated or first on the class path).
-- **References** lists the proven hits first, every one however many (over a thousand is no mistake), then by
-  default at most the 50 nearest unproven candidates (matched by name; the list does not mark
+  `the build has not confirmed it (standard source layout)` means: right if `src/test/java` is compiled against the same module's
+  `src/main/java`, as is usual. It is wrong where the build does otherwise (a main file left out, tests against a published
+  JAR, another class of the name generated or first on the class path).
+- **References** lists the proven hits first, every one however many (over a thousand is no mistake), then every one that
+  only the build has to confirm, then by default at most the 50 nearest unproven candidates (matched by name; the list does not mark
   where they start).
 - **An error in place of a list is on purpose:** the list would have been short. Do what it says. "Ask again shortly":
   the worktree is still being indexed, so try in a few seconds; a very common name can take several tries. "Search the

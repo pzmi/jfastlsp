@@ -281,7 +281,7 @@ pub trait TypeUses: Send {
 pub struct Proof {
     /// The declaration.
     pub hit: Hit,
-    /// What the proof rests on.
+    /// What it rests on. What that is worth, the view says ([`Snapshot::unconfirmed`](crate::queries::snapshot::Snapshot::unconfirmed)).
     pub evidence: Evidence,
 }
 
@@ -295,6 +295,8 @@ pub struct Accessed {
     pub field: Hit,
     /// What the member is, in words, for the answer's reason.
     pub how: String,
+    /// What the type of the value before the call rests on.
+    pub evidence: Evidence,
 }
 
 /// What [`NameResolver::accessors`] finds: how the calls that only lead to a declaration are written.

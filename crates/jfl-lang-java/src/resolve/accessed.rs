@@ -46,7 +46,9 @@ use jfl_application::resolver::{
     Accessed, Accessor, AccessorNames, AddedMembers, OVERRIDE_NOT_PROVED, Reach,
 };
 use jfl_application::scope_facts::java::{JavaSiteSyntax, SiteForm};
-use jfl_domain::{DeclId, DeclKind, Declaration, Import, Modifiers, ReferenceSite, last_segment};
+use jfl_domain::{
+    DeclId, DeclKind, Declaration, Evidence, Import, Modifiers, ReferenceSite, last_segment,
+};
 
 use super::builders::is_start;
 use super::prove::{Above, Construct, Placed, Wanted};
@@ -70,6 +72,8 @@ pub(super) struct Found {
     pub(super) how: String,
     pub(super) passed: Passed,
     pub(super) level: Level,
+    /// What the type of the value before the call rests on.
+    pub(super) evidence: Evidence,
 }
 
 /// What was passed over that may give the call another meaning, the worst last.
@@ -118,9 +122,9 @@ impl Resolver<'_, '_> {
                     file,
                     types: &placed.types,
                 };
-                let (owner, passed) = if placed.construct == Construct::ThisCallInBody {
+                let (owner, passed, evidence) = if placed.construct == Construct::ThisCallInBody {
                     let decl = *placed.types.first()?;
-                    (Hit { file, decl }, Passed::Nothing)
+                    (Hit { file, decl }, Passed::Nothing, Evidence::Language)
                 } else {
                     self.owner_before(file, &placed, syntax)?
                 };
@@ -129,6 +133,7 @@ impl Resolver<'_, '_> {
                     .or_else(|| self.accessed_of(owner, name, arity, from));
                 found.map(|found| Found {
                     passed: found.passed.max(passed),
+                    evidence,
                     ..found
                 })
             }
@@ -144,16 +149,18 @@ impl Resolver<'_, '_> {
         Some(Accessed {
             field: found.field,
             how: found.how + passed,
+            evidence: found.evidence,
         })
     }
 
-    /// The type of what is before the site's dot, or before a chain's first call, and what was passed over in finding it.
+    /// The type of what is before the site's dot, or before a chain's first call, what was passed over in finding it,
+    /// and what it rests on.
     pub(super) fn owner_before(
         &self,
         file: u32,
         placed: &Placed,
         syntax: &JavaSiteSyntax,
-    ) -> Option<(Hit, Passed)> {
+    ) -> Option<(Hit, Passed, Evidence)> {
         let each = [
             (Above::Read, Passed::Nothing),
             (Above::Added, Passed::Added),
@@ -162,7 +169,7 @@ impl Resolver<'_, '_> {
         ];
         each.into_iter().find_map(|(above, passed)| {
             let owner = self.type_before(file, placed, syntax, above)?;
-            Some((owner.hit, passed))
+            Some((owner.hit, passed, owner.evidence))
         })
     }
 
@@ -441,6 +448,7 @@ impl Resolver<'_, '_> {
                 Passed::Nothing
             },
             level: written.level,
+            evidence: Evidence::Language,
         })
     }
 
@@ -546,7 +554,11 @@ impl Resolver<'_, '_> {
                 if !same_type {
                     how.push_str(OVERRIDE_NOT_PROVED);
                 }
-                return Some(Accessed { field, how });
+                return Some(Accessed {
+                    field,
+                    how,
+                    evidence: Evidence::Language,
+                });
             }
             if self.may_add(at, DeclKind::Method, name) {
                 return None;

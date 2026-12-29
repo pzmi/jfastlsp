@@ -82,7 +82,8 @@
 //!   `textDocument/references` the `exact` hits, then in `superset` mode the `possible` ones
 //!   ([`translate::references`]; the mode is the client's `initializationOptions.referencesMode`
 //!   or [`translate::DEFAULT_REFERENCES_MODE`], read once at `initialize`), the `possible` ones
-//!   nearest the asked position first (the daemon ranks them when asked, `proximity`) and at most
+//!   nearest the asked position first (the daemon ranks them when asked, `proximity`), after those that only
+//!   the build has to confirm (ADR 0049; the default limit does not count them), and at most
 //!   the session's limit of them (`initializationOptions.referencesLimit`, `0` for no limit, or
 //!   [`translate::DEFAULT_REFERENCES_LIMIT`]; `exact` is never cut, ADR 0040), the cut said
 //!   by `window/showMessage` before the result (not once the request is cancelled) and, as a
@@ -108,7 +109,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
 use std::io;
-use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -221,9 +221,9 @@ impl Navigation {
 struct Initialized {
     /// What `textDocument/references` sends ([`translate::references_mode`]).
     references: ReferencesMode,
-    /// The most `possible` locations it sends ([`translate::references_limit`]); `None`: all,
+    /// How many `possible` locations it sends ([`translate::references_limit`]); `None`: all,
     /// which only a client that names `0` gets.
-    limit: Option<NonZeroUsize>,
+    limit: Option<translate::ReferencesLimit>,
     /// The worktree `workspace/symbol` searches before a document is named ([`translate::workspace_root`]).
     root: Option<DocumentUri>,
     /// Whether `textDocument/documentSymbol` nests ([`translate::wants_hierarchical_symbols`]).
@@ -1347,9 +1347,9 @@ fn call<M: jfl_protocol::messages::Method>(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Carrier {
     Definition,
-    References(ReferencesMode, Option<NonZeroUsize>),
+    References(ReferencesMode, Option<translate::ReferencesLimit>),
     Implementation,
-    Hover(ReferencesMode, Option<NonZeroUsize>),
+    Hover(ReferencesMode, Option<translate::ReferencesLimit>),
     DocumentSymbols { hierarchical: bool },
     Symbols,
 }

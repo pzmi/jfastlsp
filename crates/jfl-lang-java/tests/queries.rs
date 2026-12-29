@@ -986,7 +986,6 @@ fn should_say_exact_likely_or_unresolved_when_a_name_is_hovered() {
             view: answered.view().clone(),
             target: None,
             exact: Vec::new(),
-            by_layout: Vec::new(),
             possible: answered.possible().to_vec(),
             completeness: shop
                 .completeness

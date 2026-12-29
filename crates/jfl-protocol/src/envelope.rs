@@ -43,14 +43,14 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use jfl_domain::{
-    Completeness, Envelope, Evidence, LIKELY_REASONS, Location, MAX_LIKELY, ObjectId,
-    PositionEncoding, PossibleHit, Proximity, Range, Reason, Target, TargetStatus, View,
+    Completeness, Envelope, LIKELY_REASONS, Location, MAX_LIKELY, ObjectId, PositionEncoding,
+    PossibleHit, Proximity, Range, Reason, Target, TargetStatus, View,
 };
 use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::uri::DocumentUri;
-use crate::version::{NOT_COVERED_SINCE, SCHEMA_VERSION, Version};
+use crate::version::{BUILD_UNCONFIRMED_SINCE, NOT_COVERED_SINCE, SCHEMA_VERSION, Version};
 
 /// A [`Range`] as `[start line, start column, end line, end column]`; a reversed one is refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -204,28 +204,22 @@ impl From<&Location> for WireLocation {
     }
 }
 
-/// An `exact` hit: its place and, where its proof rests on more than the sources and the language's rules
-/// (ADR 0046), the `evidence`'s stable code and the `why` in words, both absent otherwise.
+/// An `exact` hit: its place and, where its proof rests on more than the sources and the language's rules,
+/// the `evidence`'s stable code and the `why` in words, both absent otherwise. This build sends neither: what
+/// a daemon of protocol 1.6 to 1.9 sent here as `standard_source_layout` is `possible` now (ADR 0049).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WireExact {
     /// The place.
     #[serde(flatten)]
     pub location: WireLocation,
-    /// The code ([`evidence_code`]); one this build does not know is kept as sent.
+    /// The code, kept as sent.
+    ///
+    /// Pinned by: `tests/compat.rs::should_read_evidence_as_absent_when_an_older_daemon_sends_none_and_keep_a_code_it_does_not_know`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence: Option<String>,
     /// The evidence in words: `standard source layout`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
-}
-
-/// The stable code of `evidence`; `None` for what is not said.
-#[must_use]
-pub const fn evidence_code(evidence: Evidence) -> Option<&'static str> {
-    match evidence {
-        Evidence::Language => None,
-        Evidence::StandardLayout => Some("standard_source_layout"),
-    }
 }
 
 /// A `possible` hit: its place, a stable `reason` code and the `why` in words.
@@ -312,6 +306,7 @@ pub const fn reason_code(reason: Reason) -> &'static str {
         Reason::SyntaxError => "syntax_error",
         Reason::SupertypeNotIndexed => "supertype_not_indexed",
         Reason::OtherLanguage => "other_language",
+        Reason::BuildUnconfirmed => "build_unconfirmed",
     }
 }
 
@@ -538,13 +533,10 @@ impl WireEnvelope {
             exact: envelope
                 .exact()
                 .iter()
-                .map(|hit| {
-                    let evidence = envelope.evidence(hit);
-                    WireExact {
-                        location: WireLocation::from(hit),
-                        evidence: evidence_code(evidence).map(Into::into),
-                        why: evidence.text().map(Into::into),
-                    }
+                .map(|hit| WireExact {
+                    location: WireLocation::from(hit),
+                    evidence: None,
+                    why: None,
                 })
                 .collect(),
             possible: envelope.possible().iter().map(WirePossible::from).collect(),
@@ -571,8 +563,11 @@ impl WireEnvelope {
     /// The envelope as a peer that speaks protocol `peer` is sent it. One below
     /// [`NOT_COVERED_SINCE`] drops `not_covered` and would pass `complete: true` on alone, as if
     /// it covered generated code: it gets those words as reasons, with `complete: false`.
+    /// One below [`BUILD_UNCONFIRMED_SINCE`] would send no likely definition for a reason it does not know: it
+    /// gets the code of a match by name, and the same words.
     ///
-    /// Pinned by: `tests/compat.rs::should_withhold_complete_when_a_proxy_of_1_6_would_drop_what_is_not_covered`.
+    /// Pinned by: `tests/compat.rs::should_withhold_complete_when_a_proxy_of_1_6_would_drop_what_is_not_covered` and
+    /// `tests/compat.rs::should_keep_a_definition_likely_when_a_proxy_of_1_9_does_not_know_its_reason`.
     #[must_use]
     pub fn for_peer(mut self, peer: Version) -> Self {
         if peer < NOT_COVERED_SINCE && !self.not_covered.is_empty() {
@@ -580,6 +575,12 @@ impl WireEnvelope {
             self.completeness
                 .incomplete_because
                 .append(&mut self.not_covered);
+        }
+        if peer < BUILD_UNCONFIRMED_SINCE {
+            let newer = reason_code(Reason::BuildUnconfirmed);
+            for hit in self.possible.iter_mut().filter(|hit| hit.reason == newer) {
+                hit.reason = reason_code(Reason::NameAndArity).into();
+            }
         }
         self
     }
@@ -603,6 +604,7 @@ mod tests {
             Reason::SyntaxError,
             Reason::SupertypeNotIndexed,
             Reason::OtherLanguage,
+            Reason::BuildUnconfirmed,
         ];
 
         // when
@@ -665,18 +667,22 @@ mod tests {
         let bound = LIKELY_REASONS.map(reason_code);
         let hit = r#"{"uri":"file:///w/E.java","range":[5,0,5,3]}"#;
         let ambiguous = r#"{"symbol":"a.P#m()","status":"ambiguous","overloads":1}"#;
+        let (bound, sixth) = bound.split_at(MAX_LIKELY);
         // when
-        let likely = envelope("null", "", &bound);
+        let likely = [bound, sixth].map(|reasons| envelope("null", "", reasons));
         let others = [
             envelope("null", "", &["name_and_arity"; MAX_LIKELY + 1]),
             envelope("null", "", &["receiver_type_unknown"]),
             envelope("null", "", &["name_and_arity", "method_reference"]),
             envelope("null", "", &["a_newer_minor_s"]),
-            envelope("null", hit, &bound),
-            envelope(ambiguous, "", &bound),
+            envelope("null", hit, bound),
+            envelope(ambiguous, "", bound),
         ];
         // then
-        assert_eq!(likely.likely_definition(), likely.possible);
+        for likely in likely {
+            assert!(!likely.possible.is_empty());
+            assert_eq!(likely.likely_definition(), likely.possible);
+        }
         for other in others {
             assert!(other.likely_definition().is_empty(), "{other:?}");
         }

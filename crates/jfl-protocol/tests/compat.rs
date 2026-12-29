@@ -316,6 +316,24 @@ fn should_withhold_complete_when_a_proxy_of_1_6_would_drop_what_is_not_covered()
 }
 
 #[test]
+fn should_keep_a_definition_likely_when_a_proxy_of_1_9_does_not_know_its_reason() {
+    // given: a definition that waits for the build alone, whose reason no protocol before 1.10 has
+    let said = include_str!("fixtures/v1/jfl.definition.response.layout.json");
+    let answer: WireEnvelope = serde_json::from_value(result(said)).unwrap();
+    let [older, same] = [9, 10].map(|minor| Version { major: 1, minor });
+
+    // when
+    let to_older = answer.clone().for_peer(older);
+
+    // then: the older one knows it as a match by name, which is likely to it too, and reads the same words
+    let [sent, hit] = [&to_older, &answer].map(|envelope| &envelope.likely_definition()[0]);
+    assert_eq!(sent.reason, "name_and_arity");
+    assert_eq!((&sent.why, &sent.uri), (&hit.why, &hit.uri));
+    assert!(sent.why.contains("standard source layout"));
+    assert_eq!(answer.clone().for_peer(same), answer);
+}
+
+#[test]
 fn should_accept_a_stop_when_its_params_are_omitted_or_null() {
     // given
     let messages = [
@@ -476,7 +494,7 @@ fn should_read_proximity_as_absent_when_it_is_not_sent_and_write_it_only_when_as
 #[test]
 fn should_read_evidence_as_absent_when_an_older_daemon_sends_none_and_keep_a_code_it_does_not_know()
 {
-    // given: a hit without evidence, ours, and a newer daemon's
+    // given: a hit without evidence, as ours, one of a daemon of protocol 1.6 to 1.9, and a newer daemon's
     let hits = [
         r#"{"uri":"file:///w/B.java","range":[1,2,1,4]}"#,
         r#"{"uri":"file:///w/B.java","range":[1,2,1,4],"evidence":"standard_source_layout","why":"standard source layout"}"#,
@@ -486,7 +504,7 @@ fn should_read_evidence_as_absent_when_an_older_daemon_sends_none_and_keep_a_cod
     // when
     let read =
         hits.map(|hit| serde_json::from_str::<jfl_protocol::envelope::WireExact>(hit).unwrap());
-    // and a proxy from before reads ours as a place
+    // and a proxy from before reads such a hit as a place
     let older: jfl_protocol::envelope::WireLocation = serde_json::from_str(hits[1]).unwrap();
 
     // then

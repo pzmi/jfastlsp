@@ -25,7 +25,9 @@
 //!
 //! A site the syntax-tree resolver proves bound to the target ([`NameResolver::prove`], the allowlist of
 //! IDX-10, checked against javac) is `exact`; every other candidate is `possible` with its reason,
-//! including a site proved bound to another declaration: the superset does not lean on the proofs.
+//! including a site proved bound to another declaration: the superset does not lean on the proofs. One that is bound
+//! to it given a premise about the build ([`Snapshot::unconfirmed`]) is `possible`, and its reason says so. Pinned by
+//! `jfl-composition`'s `tests/definitions/layout.rs::should_list_a_use_as_possible_when_the_layout_alone_binds_it`.
 //! A proof cut short by the deadline only leaves the site `possible`, saying so in its reason
 //! ("the deadline cut its proof short"), so it costs precision, never completeness: the
 //! implementations query follows the same rule. The proofs have an allowance of their own
@@ -40,7 +42,8 @@
 //! **`complete`** (plan §2.1) starts from the pin (every file of the worktree indexed and fresh,
 //! no pending change, a watched view) and is withdrawn, each with its reason, when:
 //! - the target is not one declaration (`TargetUnresolved`: the cursor's binding is not proved;
-//!   every site of the name is then `possible`), or known only by the standard source layout (`TargetByLayout`);
+//!   every site of the name is then `possible`), or bound given a premise about the build
+//!   (`TargetUnconfirmed`, ADR 0049: the list is then of the likely target, and nothing in it is `exact`);
 //! - the target may be used without its name (`ImplicitUses`, [`NameResolver::implicit_uses`]; any method when a file
 //!   may put an interface on an object, [`Snapshot::makes_proxies`]): a method a type
 //!   outside the index may declare too (a library supertype's, `Object`'s: implicit calls,
@@ -84,8 +87,8 @@ use std::sync::Arc;
 
 use jfl_domain::{
     ALLOWANCE_CUT_PROOF, AccessorUses, ByteRange, Completeness, DEADLINE_CUT_PROOF, Declaration,
-    Envelope, EnvelopeParts, Evidence, IncompleteReason, Language, Location, ModuleName,
-    NotCovered, Position, PositionEncoding, PossibleHit, Progress, Proximity, Reason, RefShape,
+    Envelope, EnvelopeParts, IncompleteReason, Language, Location, ModuleName, NotCovered,
+    Position, PositionEncoding, PossibleHit, Premise, Progress, Proximity, Reason, RefShape,
     ReferenceSite, Target, TargetStatus, Why,
 };
 
@@ -305,8 +308,8 @@ pub async fn references_name<S: Sources, D: Deadline>(
     })
 }
 
-/// The target: the declaration under the cursor, or what a use is proved bound to, and the name its
-/// references are written with (the use's own when nothing is proved).
+/// The target: the declaration under the cursor, or what a use is proved bound to, or would be if the build confirmed it
+/// ([`Bound::unconfirmed`]), and the name its references are written with (the use's own when there is none).
 fn target_name(bound: &Bound) -> (Option<Hit>, String) {
     let snapshot = &*bound.snapshot;
     let at = |hit: Hit| {
@@ -323,7 +326,7 @@ fn target_name(bound: &Bound) -> (Option<Hit>, String) {
             decl,
         }),
         (Cursor::Site(_), Outcome::Exact(hit)) => at(*hit),
-        (Cursor::Site(_), _) => None,
+        (Cursor::Site(_), _) => bound.unconfirmed().and_then(|(hit, _)| at(hit)),
     };
     match (target, bound.cursor) {
         (Some((hit, name)), _) => (Some(hit), name),
@@ -398,7 +401,6 @@ pub(super) fn parts(
         view: pinned.view(),
         target: None,
         exact: Vec::new(),
-        by_layout: Vec::new(),
         possible: Vec::new(),
         completeness,
         freshness: pinned.freshness,
@@ -701,7 +703,8 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
     let twice = target.is_some_and(|hit| snapshot.declared_twice(hit));
     // The candidates, located: exact when proved bound to the target, else possible.
     let mut exact: Vec<Location> = Vec::new();
-    let mut by_layout: Vec<Location> = Vec::new();
+    // What keeps every hit from being `exact`: which declaration was asked about is itself not confirmed.
+    let unconfirmed = bound.unconfirmed().map(|(_, premise)| premise);
     let mut possible: Vec<PossibleHit> = Vec::new();
     for call in led.calls {
         let at = locate(snapshot, root, &texts, call.file, call.site.range, encoding);
@@ -761,20 +764,16 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
             continue;
         };
         match (target, proof) {
-            (Some(hit), Some(proved)) if proved.hit == hit && !twice => {
-                if proved.evidence == Evidence::StandardLayout {
-                    by_layout.push(location.clone());
+            (Some(hit), Some(proof)) if !twice => {
+                match why_possible(snapshot, proof, hit, unconfirmed) {
+                    None => exact.push(location),
+                    Some(why) => possible.push(PossibleHit {
+                        location,
+                        why,
+                        proximity: proximity(c.file),
+                    }),
                 }
-                exact.push(location);
             }
-            (Some(_), Some(_)) if !twice => possible.push(PossibleHit {
-                location,
-                why: Why::with_detail(
-                    Reason::NameAndArity,
-                    "the syntax-tree resolver binds it to another declaration",
-                ),
-                proximity: proximity(c.file),
-            }),
             _ => {
                 let this = texts.get(&c.file).is_some_and(|t| {
                     usize::try_from(site.range.start().get()).is_ok_and(|at| {
@@ -805,12 +804,19 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
                 .file(hit.file)
                 .map_or(Err(()), |f| f.summary.symbol_id(hit.decl).map_err(|_| ())),
         ) {
-            named = Some(Target {
+            // One that is only likely is named by no answer (`Target` has no such status).
+            named = unconfirmed.is_none().then_some(Target {
                 symbol,
                 status: TargetStatus::Exact,
             });
-            if query.include_declaration {
-                exact.push(at);
+            match unconfirmed {
+                _ if !query.include_declaration => {}
+                None => exact.push(at),
+                Some(premise) => possible.push(PossibleHit {
+                    location: at,
+                    why: premise.why(),
+                    proximity: proximity(hit.file),
+                }),
             }
         }
         let implicit = rules.is_none_or(|rules| rules.implicit_uses(&lookup, hit));
@@ -895,7 +901,6 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
         envelope: Envelope::new(EnvelopeParts {
             target: named,
             exact,
-            by_layout,
             possible,
             ..parts(pinned, encoding, completeness)
         })
@@ -1159,6 +1164,32 @@ fn locate(
         uri: root.join(&f.path).ok()?,
         range: convert(text, range, encoding)?,
     })
+}
+
+/// Why the use that `proof` binds is `possible` in the list of `target`; `None` where it is `exact`. `asked`: the premise
+/// that the target itself waits for.
+///
+/// Pinned by: `queries::tests::should_take_a_premise_for_a_proof_everywhere_when_the_build_confirms_it`, and
+/// `jfl-composition`'s
+/// `tests/definitions/layout.rs::should_not_wait_for_the_build_when_the_layout_binds_a_use_to_another_type_of_the_name`.
+pub(super) fn why_possible(
+    snapshot: &Snapshot,
+    proof: Proof,
+    target: Hit,
+    asked: Option<Premise>,
+) -> Option<Why> {
+    let premise = snapshot.unconfirmed(proof.evidence);
+    if proof.hit == target {
+        return premise.or(asked).map(Premise::why);
+    }
+    let another = |how: &str| Some(Why::with_detail(Reason::NameAndArity, how));
+    match premise {
+        None => another("the syntax-tree resolver binds it to another declaration"),
+        Some(premise) => another(&format!(
+            "likely of another declaration, which the build has not confirmed ({})",
+            premise.text()
+        )),
+    }
 }
 
 /// Why a candidate is only `possible`; `this`: its receiver is `this`.

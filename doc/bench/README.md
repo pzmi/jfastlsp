@@ -1285,6 +1285,24 @@ A file made to be slow, with 3,000 classes in each other and 100,000 constructor
 What a broken file takes from the others: of 5,945 names of lombok whose target is elsewhere, 4,122 are proved; 4,065 with a `;` gone from one widely used class, 4,030 from three. Before, it was 4,122 each time, right in this sample. Where the break loses or moves a member it was not: of 21,200 questions about
 the other files after 2,650 hand-made breaks of a small class, 3,330 were `exact` at another place than the whole file's, and none is now.
 
+**PREC-21: what rests on the standard source layout alone is likely, not proved** (2026-12-29; the same machine, another lane computing beside it). `just precision`, before and after, in %; "by the layout" is what is likely now for want of the build's word alone, as a share of the uses of the view's declarations:
+
+| | small | lombok | medium | large |
+|:--|--:|--:|--:|--:|
+| definitions proved | 60.11, 60.03 | 69.12, 66.73 | 71.16, 64.74 | 30.44 after |
+| of definitions, by the layout | 0.08 | 2.39 | 6.42 | 0.05 |
+| definitions `complete` | 39.83, 39.78 | 42.89, 41.40 | 0, 0 | 22.28 after |
+| used declarations' uses proved | 57.88, 57.80 | 66.82, 64.47 | 64.78, 59.18 | 26.22 after |
+| of references, by the layout | 0.08 | 2.35 | 5.60 | 0.05 |
+| common methods' uses proved | 30.72, 30.71 | 25.25, 24.95 | 25.88, 20.56 | 6.84 after |
+
+What is proved falls by the layout's share, to a digit of the last place. What is answered right and what is in the list sent stay as they were, for the place given is the same; no proof is wrong and no `complete` list lacks a use. On medium no answer is `complete` before or after, for its files in other languages. Large was not run on the commit before; its share of the layout says what it lost.
+
+**What was withdrawn and javac can judge agreed with it each time:** 83 of 83 definitions on small, 3,337 of 3,337 on lombok, 8,737 of 8,737 on medium and 67 of 67 on large. **That does not show the layout right.** javac is given every file of the view at once here, with no library and no build, so it takes for granted what the layout says; a build that leaves a
+file out, or compiles another in its place, is what neither sees. So the figure says what the rule costs, and not how often it would have been wrong.
+
+The pins of lombok that move are in the commit, with the owner's word (2026-12-29: "Yes, make them likely until Gradle confirms"). Small's figures stay within their allowances, and its pins stay. `lombok.known` loses 20 proofs at uses that javac cannot bind, and gains none.
+
 **PROJ-10's second step, first part: a builder's calls lead to what they set** (2026-12-29; 4 vCPU Xeon at 2.60 GHz, another lane computing beside it). `just precision lombok` judges the calls of the methods that Lombok wrote for a builder, and pins what it finds. Of 805 calls that set a field 96.40 % lead to it and are listed in its references;
 of 301 that start or end a chain 94.68 % lead to the class; none of both leads elsewhere (`builder_calls_led_elsewhere`). 43 of the 45 that lead nowhere are behind `Outer.Inner.builder()`. No other figure of small, medium or lombok moves, `references_complete` neither: those fields' lists were not `complete` before.
 

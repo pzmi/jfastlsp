@@ -340,7 +340,7 @@ fn should_say_hover_tells_a_likely_definition_when_the_lsp_plugin_s_skill_guides
 #[test]
 fn should_state_the_server_s_default_limit_when_the_lsp_plugin_s_skill_guides_an_agent() {
     // given
-    let limit = DEFAULT_REFERENCES_LIMIT.unwrap();
+    let limit = DEFAULT_REFERENCES_LIMIT.unwrap().get();
 
     // when
     let stated = SKILL.contains(&format!("at most the {limit} nearest"));

@@ -114,6 +114,7 @@ for the owner's decisions.
 | [0043](0043-complete-covers-the-views-files-not-code-a-build-generates.md) | `complete` covers the view's files, not code a build generates | Accepted (owner, 2026-12-23) |
 | [0044](0044-precision-from-source-alone-comes-before-the-cli.md) | Precision from source alone comes before the CLI | Accepted (owner, 2026-12-23); superseded in part by 0047 (item 2, the order after lane PREC) |
 | [0045](0045-lsp-may-send-a-likely-definition-the-envelope-keeps-the-difference.md) | LSP may send a likely definition; the envelope keeps the difference | Accepted (owner, 2026-12-23) |
-| [0046](0046-the-standard-source-layout-is-evidence-of-its-own-kind.md) | The standard source layout is evidence of its own kind | Proposed |
+| [0046](0046-the-standard-source-layout-is-evidence-of-its-own-kind.md) | The standard source layout is evidence of its own kind | Superseded by 0049 |
 | [0047](0047-libraries-and-generated-code-come-before-the-cli.md) | Libraries and generated code come before the CLI | Accepted (owner, 2026-12-24) |
 | [0048](0048-the-gradle-model-comes-from-our-own-init-script-which-the-user-runs-first.md) | The Gradle model comes from our own init script, which the user runs first | Accepted (owner, 2026-12-29) |
+| [0049](0049-a-premise-about-the-build-makes-an-answer-likely-never-exact.md) | A premise about the build makes an answer likely, never exact | Accepted (owner, 2026-12-29) |

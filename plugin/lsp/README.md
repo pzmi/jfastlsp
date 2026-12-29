@@ -46,10 +46,10 @@ claude --plugin-dir /path/to/jfastlsp/plugin/lsp
 
 - Only `.java`, the extensions jfl indexes (a test keeps the two equal). A client that attaches
   jfl to other file types gets one `not-indexed` information diagnostic per such document.
-- No `initializationOptions`: jfl's own defaults apply. References come as every `exact` hit, then
-  at most the 50 nearest `possible` ones. To change that, copy the entry and add
+- No `initializationOptions`: jfl's own defaults apply. References come as every `exact` hit, then every one
+  that only the build has to confirm, then at most the 50 nearest other `possible` ones. To change that, copy the entry and add
   `"initializationOptions": {"referencesLimit": 0}` for every candidate (a positive number for
-  another limit), or `{"referencesMode": "exact"}` for the proven hits alone (`doc/plugins.md`).
+  another limit, of all `possible` ones), or `{"referencesMode": "exact"}` for the proven hits alone (`doc/plugins.md`).
 
 ## With `jdtls-lsp`
 

@@ -25,8 +25,6 @@ const ALLOWED_ITEMS: &[&str] = &[
     "Completeness",
     "DeclKind",
     "Envelope",
-    // ADR 0046: what a proof rests on, read of an envelope's hits and never a claim.
-    "Evidence",
     "FileUri",
     // ADR 0045: which `possible` hits are a likely definition. Read, and never a claim.
     "LIKELY_REASONS",

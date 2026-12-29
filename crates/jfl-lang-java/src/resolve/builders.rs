@@ -23,7 +23,7 @@
 
 use jfl_application::queries::snapshot::Hit;
 use jfl_application::scope_facts::java::{Chain, ChainStart, JavaSiteSyntax};
-use jfl_domain::{DeclKind, Declaration, Modifiers, last_segment};
+use jfl_domain::{DeclKind, Declaration, Evidence, Modifiers, last_segment};
 
 use super::accessed::{Found, Level, Passed, Site, is_fluent};
 use super::prove::{Placed, Wanted};
@@ -137,6 +137,7 @@ impl Resolver<'_, '_> {
         let Chain { start, calls } = syntax.chain.as_ref()?;
         let (first, rest) = calls.split_first()?;
         let mut passed = Passed::Nothing;
+        let mut evidence = Evidence::Language;
         let begun = match start {
             ChainStart::Bare => self.start_around(file, placed, &first.name, first.arguments)?,
             ChainStart::This => {
@@ -144,8 +145,8 @@ impl Resolver<'_, '_> {
                 self.start(Hit { file, decl }, &first.name, first.arguments)?
             }
             ChainStart::Qualifier => {
-                let (owner, over) = self.owner_before(file, placed, syntax)?;
-                passed = over;
+                let (owner, over, rests_on) = self.owner_before(file, placed, syntax)?;
+                (passed, evidence) = (over, rests_on);
                 self.start(owner, &first.name, first.arguments)?
             }
         };
@@ -167,6 +168,7 @@ impl Resolver<'_, '_> {
         };
         Some(Found {
             passed: found.passed.max(passed),
+            evidence,
             ..found
         })
     }
@@ -303,6 +305,7 @@ impl Resolver<'_, '_> {
                     how,
                     passed: builder.passed(),
                     level: Level::Public,
+                    evidence: Evidence::Language,
                 });
             }
         };
@@ -312,6 +315,7 @@ impl Resolver<'_, '_> {
             how: format!("{how} of `{named}`, from `@Builder`"),
             passed: builder.passed(),
             level: Level::Public,
+            evidence: Evidence::Language,
         })
     }
 

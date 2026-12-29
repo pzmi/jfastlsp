@@ -1,24 +1,33 @@
-//! What is proved of a test's name by the standard source layout (PREC-04, ADR 0046): `X/src/test/java` is taken
-//! to be compiled against `X/src/main/java`. Each case is a view of its own, since no compilation shows which
-//! files a build leaves out; `proof_programs.rs` lays random programs out so and holds them to javac.
+//! What is known of a test's name by the standard source layout (PREC-04, PREC-21): `X/src/test/java` is taken
+//! to be compiled against `X/src/main/java`. No build is asked, so nothing is proved by it: it makes an answer likely
+//! (ADR 0049). Each case is a view of its own, since no compilation shows which files a build leaves out;
+//! `proof_programs.rs` lays random programs out so and holds them to javac.
 
+use jfl_adapter_lsp::translate::{self, Echo};
 use jfl_application::{QueryCache, QueryConfig};
-use jfl_domain::{Envelope, Evidence, IncompleteReason};
+use jfl_domain::{Envelope, IncompleteReason, Location, Premise, Reason};
+use jfl_protocol::WireEnvelope;
 
 use super::given::World;
 
 const T: &str = "package p;\npublic class T { public static int f() { return 1; } }\n";
 const TEST: &str = "package p;\nclass U { T t; }\n";
 
-/// See [`CASES`].
-type Case = (
-    &'static str,
-    &'static [(&'static str, &'static str)],
-    Option<Evidence>,
-);
+/// How the declaration that a name binds to is known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Known {
+    /// Not, or by the scope rules alone.
+    No,
+    /// Likely, for want of the build's word alone.
+    Likely,
+    /// `exact`.
+    Proved,
+}
 
-/// What each case shows, its files, and what the proof of `T` at `T t` in the last of them rests on; `None`:
-/// it is not proved.
+/// See [`CASES`].
+type Case = (&'static str, &'static [(&'static str, &'static str)], Known);
+
+/// What each case shows, its files, and how `T` is known at `T t` in the last of them.
 const CASES: &[Case] = &[
     (
         "the main sources of the test's module",
@@ -26,7 +35,7 @@ const CASES: &[Case] = &[
             ("m/src/main/java/p/T.java", T),
             ("m/src/test/java/p/U.java", TEST),
         ],
-        Some(Evidence::StandardLayout),
+        Known::Likely,
     ),
     (
         "a module at the root",
@@ -34,7 +43,7 @@ const CASES: &[Case] = &[
             ("src/main/java/p/T.java", T),
             ("src/test/java/p/U.java", TEST),
         ],
-        Some(Evidence::StandardLayout),
+        Known::Likely,
     ),
     (
         "a second type of a main file",
@@ -45,7 +54,7 @@ const CASES: &[Case] = &[
             ),
             ("m/src/test/java/p/U.java", TEST),
         ],
-        Some(Evidence::StandardLayout),
+        Known::Likely,
     ),
     (
         "a type of another package by the name",
@@ -57,7 +66,7 @@ const CASES: &[Case] = &[
             ),
             ("m/src/test/java/p/U.java", TEST),
         ],
-        Some(Evidence::StandardLayout),
+        Known::Likely,
     ),
     (
         "beside the test, which needs no layout",
@@ -65,7 +74,7 @@ const CASES: &[Case] = &[
             ("m/src/test/java/p/T.java", T),
             ("m/src/test/java/p/U.java", TEST),
         ],
-        Some(Evidence::Language),
+        Known::Proved,
     ),
     (
         "imported by its name, which needs none",
@@ -76,7 +85,7 @@ const CASES: &[Case] = &[
                 "package p;\nimport p.T;\nclass U { T t; }\n",
             ),
         ],
-        Some(Evidence::Language),
+        Known::Proved,
     ),
     (
         "another module's main sources",
@@ -84,7 +93,7 @@ const CASES: &[Case] = &[
             ("k/src/main/java/p/T.java", T),
             ("m/src/test/java/p/U.java", TEST),
         ],
-        None,
+        Known::No,
     ),
     (
         "a module inside the test's",
@@ -92,7 +101,7 @@ const CASES: &[Case] = &[
             ("m/k/src/main/java/p/T.java", T),
             ("m/src/test/java/p/U.java", TEST),
         ],
-        None,
+        Known::No,
     ),
     (
         "main sources, which do not see the tests",
@@ -100,7 +109,7 @@ const CASES: &[Case] = &[
             ("m/src/test/java/p/T.java", T),
             ("m/src/main/java/p/U.java", TEST),
         ],
-        None,
+        Known::No,
     ),
     (
         "main sources of a later release alone",
@@ -108,7 +117,7 @@ const CASES: &[Case] = &[
             ("m/src/main/java21/p/T.java", T),
             ("m/src/test/java/p/U.java", TEST),
         ],
-        None,
+        Known::No,
     ),
     (
         "a copy for a later release in `java21`",
@@ -117,7 +126,7 @@ const CASES: &[Case] = &[
             ("m/src/main/java21/p/T.java", T),
             ("m/src/test/java/p/U.java", TEST),
         ],
-        None,
+        Known::No,
     ),
     (
         "a copy for a later release in `main22`",
@@ -126,7 +135,7 @@ const CASES: &[Case] = &[
             ("m/src/main22/java/p/T.java", T),
             ("m/src/test/java/p/U.java", TEST),
         ],
-        None,
+        Known::No,
     ),
     (
         "a copy in the test fixtures",
@@ -135,7 +144,7 @@ const CASES: &[Case] = &[
             ("m/src/testFixtures/java/p/T.java", T),
             ("m/src/test/java/p/U.java", TEST),
         ],
-        None,
+        Known::No,
     ),
     (
         "a copy in a sample project",
@@ -144,7 +153,7 @@ const CASES: &[Case] = &[
             ("samples/s/src/main/java/p/T.java", T),
             ("m/src/test/java/p/U.java", TEST),
         ],
-        None,
+        Known::No,
     ),
     (
         "test fixtures, whose use of the main sources is no convention of the two names",
@@ -152,7 +161,7 @@ const CASES: &[Case] = &[
             ("m/src/main/java/p/T.java", T),
             ("m/src/testFixtures/java/p/U.java", TEST),
         ],
-        None,
+        Known::No,
     ),
     (
         "a main file that is not in its package's directory",
@@ -160,7 +169,7 @@ const CASES: &[Case] = &[
             ("m/src/main/java/other/T.java", T),
             ("m/src/test/java/p/U.java", TEST),
         ],
-        None,
+        Known::No,
     ),
     (
         "a test that is not in its package's directory",
@@ -168,7 +177,7 @@ const CASES: &[Case] = &[
             ("m/src/main/java/p/T.java", T),
             ("m/src/test/java/other/U.java", TEST),
         ],
-        None,
+        Known::No,
     ),
     (
         "no package",
@@ -176,7 +185,7 @@ const CASES: &[Case] = &[
             ("m/src/main/java/T.java", "public class T {}\n"),
             ("m/src/test/java/U.java", "class U { T t; }\n"),
         ],
-        None,
+        Known::No,
     ),
     (
         "a Kotlin test that declares the name",
@@ -185,7 +194,7 @@ const CASES: &[Case] = &[
             ("m/src/test/kotlin/p/K.kt", "package p\nclass T\n"),
             ("m/src/test/java/p/U.java", TEST),
         ],
-        None,
+        Known::No,
     ),
     (
         "a Kotlin file of another module that declares the name",
@@ -194,7 +203,7 @@ const CASES: &[Case] = &[
             ("k/src/main/kotlin/p/K.kt", "package p\nclass T\n"),
             ("m/src/test/java/p/U.java", TEST),
         ],
-        None,
+        Known::No,
     ),
     (
         "a Kotlin file of another module that only uses it",
@@ -203,7 +212,7 @@ const CASES: &[Case] = &[
             ("k/src/main/kotlin/p/K.kt", "package p\nfun k() = T.f()\n"),
             ("m/src/test/java/p/U.java", TEST),
         ],
-        Some(Evidence::StandardLayout),
+        Known::Likely,
     ),
     (
         "a single-type import of another type of the name",
@@ -214,7 +223,7 @@ const CASES: &[Case] = &[
                 "package p;\nimport lib.T;\nclass U { T t; }\n",
             ),
         ],
-        None,
+        Known::No,
     ),
     (
         "a test below a class outside the view, which may have a member type of the name",
@@ -225,7 +234,7 @@ const CASES: &[Case] = &[
                 "package p;\nclass U extends lib.Base { T t; }\n",
             ),
         ],
-        None,
+        Known::No,
     ),
     (
         "a test below a main class, by which no hierarchy is closed",
@@ -237,7 +246,7 @@ const CASES: &[Case] = &[
                 "package p;\nclass U extends Base { T t; }\n",
             ),
         ],
-        None,
+        Known::No,
     ),
     (
         "a type parameter of the name",
@@ -248,7 +257,7 @@ const CASES: &[Case] = &[
                 "package p;\nclass U<T> { T t; }\n",
             ),
         ],
-        None,
+        Known::No,
     ),
 ];
 
@@ -265,9 +274,19 @@ pub(super) fn last(world: &World, path: &str, text: &str) -> u32 {
     u32::try_from(at.saturating_add(text.len()).saturating_sub(1)).unwrap()
 }
 
-/// What the proof that `envelope` has rests on, if it has one.
-pub(super) fn evidence(envelope: &Envelope) -> Option<Evidence> {
-    envelope.exact().first().map(|hit| envelope.evidence(hit))
+/// How `envelope`'s one hit is known.
+pub(super) fn known(envelope: &Envelope) -> Known {
+    let waits = |reason| reason == Reason::BuildUnconfirmed;
+    match (envelope.exact(), envelope.possible()) {
+        ([_], []) => Known::Proved,
+        ([], [hit]) if waits(hit.why.reason()) => Known::Likely,
+        (exact, possible) => {
+            assert!(exact.is_empty(), "{envelope:?}");
+            let none_waits = possible.iter().all(|hit| !waits(hit.why.reason()));
+            assert!(none_waits, "{envelope:?}");
+            Known::No
+        }
+    }
 }
 
 fn cache() -> QueryCache {
@@ -275,7 +294,7 @@ fn cache() -> QueryCache {
 }
 
 #[test]
-fn should_rest_a_proof_on_the_layout_only_when_a_test_and_its_main_sources_are_laid_out_so() {
+fn should_know_a_type_as_likely_only_when_a_test_and_its_main_sources_are_laid_out_so() {
     for (what, files, want) in CASES {
         // given
         let mut world = world(files);
@@ -283,9 +302,16 @@ fn should_rest_a_proof_on_the_layout_only_when_a_test_and_its_main_sources_are_l
         let at = last(&world, test, " T t").saturating_sub(2);
         // when
         let answer = world.def(test, at, &cache());
-        // then: and a definition proved so is complete
-        assert_eq!(evidence(&answer), *want, "{what}: {answer:?}");
-        assert_eq!(answer.complete(), want.is_some(), "{what}");
+        // then: only a proof is complete, and a likely one is offered as the definition all the same
+        assert_eq!(known(&answer), *want, "{what}: {answer:?}");
+        assert_eq!(answer.complete(), *want == Known::Proved, "{what}");
+        if *want == Known::Likely {
+            // A file of another language that can see the test is a reason of its own, as beside any likely one.
+            let layout = IncompleteReason::TargetUnconfirmed(Premise::StandardLayout);
+            assert!(answer.incomplete_because().contains(&layout), "{what}");
+            assert_eq!(answer.likely_definition(), answer.possible(), "{what}");
+            assert_eq!(answer.target(), None, "{what}");
+        }
     }
 }
 
@@ -293,15 +319,15 @@ fn should_rest_a_proof_on_the_layout_only_when_a_test_and_its_main_sources_are_l
 pub(super) const UNREADABLE: &[u8] = b"package p;\n/* caf\xe9 */ public class T {}\n";
 
 #[test]
-fn should_rest_no_proof_on_the_layout_when_a_java_file_of_the_module_cannot_be_read() {
+fn should_take_nothing_from_the_layout_when_a_java_file_of_the_module_cannot_be_read() {
     // given: a test's use, main's `T`, and a file that cannot be read, which may be the test's own `T`
     let cases = [
-        ("m/src/test/java/p/T.java", None),
-        ("m/src/test/java/p/X.java", None),
-        ("m/src/test/java21/p/T.java", None),
-        // Below another directory it refuses nothing, as ADR 0046 says.
-        ("m/T.java", Some(Evidence::StandardLayout)),
-        ("k/src/test/java/p/T.java", Some(Evidence::StandardLayout)),
+        ("m/src/test/java/p/T.java", Known::No),
+        ("m/src/test/java/p/X.java", Known::No),
+        ("m/src/test/java21/p/T.java", Known::No),
+        // Below another directory it refuses nothing: the build would have to add it to the module.
+        ("m/T.java", Known::Likely),
+        ("k/src/test/java/p/T.java", Known::Likely),
     ];
     for (unread, want) in cases {
         let (main, test) = ("m/src/main/java/p/T.java", "m/src/test/java/p/U.java");
@@ -315,14 +341,14 @@ fn should_rest_no_proof_on_the_layout_when_a_java_file_of_the_module_cannot_be_r
         let definition = world.def(test, at, &cache());
         let uses = world.refs(main, declared, &cache());
         // then
-        assert_eq!(evidence(&definition), want, "{unread}");
-        assert_eq!(evidence(&uses), want, "{unread}: {uses:?}");
+        assert_eq!(known(&definition), want, "{unread}");
+        assert_eq!(known(&uses), want, "{unread}: {uses:?}");
         assert!(!definition.complete() && !uses.complete(), "{unread}");
     }
 }
 
 #[test]
-fn should_rest_no_proof_on_the_layout_when_a_java_file_of_the_module_is_still_to_be_read() {
+fn should_take_nothing_from_the_layout_when_a_java_file_of_the_module_is_still_to_be_read() {
     // given: a view of more files than its open reads, the test's own `T` in the last of them
     let main = "m/src/main/java/p/T.java";
     let mut files: Vec<(String, Vec<u8>)> = (0..300)
@@ -345,8 +371,9 @@ fn should_rest_no_proof_on_the_layout_when_a_java_file_of_the_module_is_still_to
     let mut unproved = 0_usize;
     loop {
         let uses = world.refs(main, declared, &cache());
-        // then: none is ever proved, the test's `T` read or not
+        // then: none is ever known by the layout, the test's `T` read or not
         assert_eq!(uses.exact(), []);
+        assert_eq!(known(&uses), Known::No);
         unproved =
             unproved.saturating_add(usize::from(!uses.possible().is_empty() && !uses.complete()));
         if !world.settle_one() {
@@ -379,7 +406,7 @@ fn should_prove_the_type_beside_when_another_of_its_name_cannot_be_read() {
             panic!("{unread}: {answer:?}")
         };
         assert!(found.uri.path().ends_with(&format!("{dir}/T.java")));
-        assert_eq!(answer.evidence(found), Evidence::Language);
+        assert_eq!(known(&answer), Known::Proved);
     }
 }
 
@@ -392,7 +419,7 @@ const MODULE: [(&str, &str); 2] = [
 ];
 
 #[test]
-fn should_say_the_layout_of_all_that_it_proves_when_a_type_is_behind_a_member_or_created() {
+fn should_say_the_layout_of_all_that_waits_for_it_when_a_type_is_behind_a_member_or_created() {
     // given
     let mut world = world(&MODULE);
     let (main, test) = (MODULE[0].0, MODULE[1].0);
@@ -406,14 +433,70 @@ fn should_say_the_layout_of_all_that_it_proves_when_a_type_is_behind_a_member_or
     let called = world.def(test, called, &cache());
     let uses = world.refs(main, f, &cache());
     // then
-    assert_eq!(created.status_line(), "exact by standard source layout");
-    assert_eq!(evidence(&before_dot), Some(Evidence::StandardLayout));
-    assert_eq!(evidence(&called), Some(Evidence::StandardLayout));
-    let [used] = uses.exact() else {
+    assert_eq!(
+        created.status_line(),
+        "likely, not proved: the build has not confirmed it (standard source layout)"
+    );
+    // and hover shows what is likely meant, as it does what is proved
+    let [described] = created.declarations.as_slice() else {
+        panic!("{created:?}")
+    };
+    assert!(described.signature.contains("class T"), "{described:?}");
+    assert_eq!(known(&before_dot), Known::Likely);
+    assert_eq!(known(&called), Known::Likely);
+    assert_eq!(known(&uses), Known::Likely);
+    assert!(uses.possible()[0].location.uri.path().ends_with(test));
+}
+
+#[test]
+fn should_list_a_use_as_possible_when_the_layout_alone_binds_it() {
+    // given: main's own use of `T`, which the language binds, and a test's
+    let (main, own, test) = (
+        "m/src/main/java/p/T.java",
+        "m/src/main/java/p/Own.java",
+        "m/src/test/java/p/U.java",
+    );
+    let mut world = world(&[
+        (main, T),
+        (own, "package p;\nclass Own { T t; }\n"),
+        (test, TEST),
+    ]);
+    let declared = last(&world, main, "class T");
+    // when
+    let uses = world.refs(main, declared, &cache());
+    // then: the declaration asked about is certain, so the list is whole, and only the test's use waits for the build
+    let [proved] = uses.exact() else {
         panic!("{uses:?}")
     };
-    assert!(used.uri.path().ends_with(test));
-    assert_eq!(uses.evidence(used), Evidence::StandardLayout);
+    let [waits] = uses.possible() else {
+        panic!("{uses:?}")
+    };
+    assert!(proved.uri.path().ends_with(own));
+    assert!(waits.location.uri.path().ends_with(test));
+    assert_eq!(waits.why, Premise::StandardLayout.why());
+    assert!(uses.complete());
+}
+
+#[test]
+fn should_not_wait_for_the_build_when_the_layout_binds_a_use_to_another_type_of_the_name() {
+    // given: a test's use of its module's `T`, and a `T` of another package whose uses are asked
+    let (main, test) = ("m/src/main/java/q/T.java", "m/src/test/java/p/U.java");
+    let mut world = world(&[
+        (main, "package q;\npublic class T {}\n"),
+        ("m/src/main/java/p/T.java", T),
+        (test, TEST),
+    ]);
+    let declared = last(&world, main, "class T");
+    // when
+    let uses = world.refs(main, declared, &cache());
+    // then: still a candidate, likely another's, and not one that the build only has to confirm
+    let [other] = uses.possible() else {
+        panic!("{uses:?}")
+    };
+    assert_eq!(uses.exact(), []);
+    assert_eq!(other.why.reason(), Reason::NameAndArity);
+    let why = other.why.to_string();
+    assert!(why.contains(Premise::StandardLayout.text()), "{why}");
 }
 
 #[test]
@@ -426,11 +509,11 @@ fn should_say_the_layout_of_a_member_when_the_type_of_the_value_before_it_rests_
     // when
     let called = world.def(test, called, &cache());
     // then
-    assert_eq!(evidence(&called), Some(Evidence::StandardLayout));
+    assert_eq!(known(&called), Known::Likely);
 }
 
 #[test]
-fn should_leave_a_list_incomplete_when_the_layout_alone_names_its_target() {
+fn should_prove_nothing_of_a_list_when_the_layout_alone_names_its_target() {
     // given
     let mut world = world(&MODULE);
     let (main, test) = (MODULE[0].0, MODULE[1].0);
@@ -443,14 +526,179 @@ fn should_leave_a_list_incomplete_when_the_layout_alone_names_its_target() {
     let at_a_use = world.refs(test, used, &cache());
     let below = world.impls(main, declared, &cache());
     let below_at_a_use = world.impls(test, used, &cache());
-    // then: the lists are the same, and the one that knows its target by the layout says that it does not
-    // know it from the syntax
-    assert_eq!(at_a_use.exact(), asked.exact());
-    assert_eq!(at_a_use.possible(), asked.possible());
-    let unresolved = [IncompleteReason::TargetByLayout];
+    let to_likely = |envelope: &Envelope| -> Vec<Location> {
+        let hits = envelope.possible().iter();
+        hits.map(|hit| hit.location.clone()).collect()
+    };
+    let sorted = |envelope: &Envelope| {
+        let mut places = [envelope.exact().to_vec(), to_likely(envelope)].concat();
+        places.sort_unstable();
+        places
+    };
+    // then: asked at a use, the places are the same, none is proved, and the reason is that the target is only likely
+    let layout = [IncompleteReason::TargetUnconfirmed(Premise::StandardLayout)];
     assert!(asked.complete() && below.complete());
-    assert_eq!(at_a_use.incomplete_because(), unresolved);
-    assert_eq!(below_at_a_use.incomplete_because(), unresolved);
+    for (list, of) in [(&at_a_use, &asked), (&below_at_a_use, &below)] {
+        assert_eq!(sorted(list), sorted(of));
+        assert_eq!((list.exact(), list.target()), (&[][..], None));
+        assert_eq!(list.incomplete_because(), layout);
+    }
     // and no chain of subtypes rests on it
     assert_eq!((below.exact().len(), below.possible().len()), (0, 1));
+}
+
+#[test]
+fn should_name_the_layout_when_a_chain_of_subtypes_lacks_the_build_s_word_alone() {
+    // given: a test's class below `T` with a method of its own, and one below that
+    let (main, test) = ("m/src/main/java/p/T.java", "m/src/test/java/p/U.java");
+    let mut world = world(&[
+        (main, "package p;\npublic class T { public void go() {} }\n"),
+        (
+            test,
+            "package p;\nclass U extends T { public void go() {} }\nclass V extends U { public void go() {} }\n",
+        ),
+    ]);
+    let (class, method) = (last(&world, main, "class T"), last(&world, main, "go"));
+    // when
+    let below = world.impls(main, class, &cache());
+    let overriding = world.impls(main, method, &cache());
+    // then: both types and both methods, each for the one reason
+    for list in [below, overriding] {
+        let whys: Vec<_> = list.possible().iter().map(|hit| hit.why.clone()).collect();
+        assert_eq!(list.exact(), []);
+        assert_eq!(
+            whys,
+            [Premise::StandardLayout.why(), Premise::StandardLayout.why()],
+            "{list:?}"
+        );
+    }
+}
+
+#[test]
+fn should_name_the_layout_when_a_generated_accessor_is_called_on_a_value_that_rests_on_it() {
+    // given: a getter that Lombok writes for a main class, called in the module's tests and beside it
+    let (main, own, test) = (
+        "m/src/main/java/p/T.java",
+        "m/src/main/java/p/Own.java",
+        "m/src/test/java/p/U.java",
+    );
+    let call = |class: &str| {
+        format!("package p;\nclass {class} {{ int u(T t) {{ return t.getN(); }} }}\n")
+    };
+    let (beside, tests) = (call("Own"), call("U"));
+    let mut world = world(&[
+        (
+            main,
+            "package p;\nimport lombok.Getter;\npublic class T { @Getter private int n; }\n",
+        ),
+        (own, &beside),
+        (test, &tests),
+    ]);
+    let field = last(&world, main, "n;");
+    let called = last(&world, test, "getN");
+    // when
+    let definition = world.def(test, called, &cache());
+    let uses = world.refs(main, field, &cache());
+    // then
+    let [led] = definition.possible() else {
+        panic!("{definition:?}")
+    };
+    let layout = Premise::StandardLayout.text();
+    assert_eq!(led.why.reason(), Reason::GeneratedMember);
+    assert!(led.why.to_string().contains(layout), "{led:?}");
+    let named: Vec<_> = uses
+        .possible()
+        .iter()
+        .filter(|hit| hit.why.reason() == Reason::GeneratedMember)
+        .map(|hit| {
+            let at = hit.location.uri.path();
+            (at.ends_with(test), hit.why.to_string().contains(layout))
+        })
+        .collect();
+    assert_eq!(named, [(false, false), (true, true)], "{uses:?}");
+}
+
+#[test]
+fn should_prove_nothing_of_a_list_when_its_other_hits_are_proved_of_the_likely_target() {
+    // given: a main class below `T` and one that uses it, both proved of it, and a test's use of `T`
+    let (main, test) = ("m/src/main/java/p/T.java", "m/src/test/java/p/U.java");
+    let mut world = world(&[
+        (main, T),
+        (
+            "m/src/main/java/p/Low.java",
+            "package p;\nclass Low extends T {}\n",
+        ),
+        (test, TEST),
+    ]);
+    let (declared, used) = (last(&world, main, "class T"), last(&world, test, " T"));
+    // when
+    let (uses, below) = (
+        world.refs(main, declared, &cache()),
+        world.impls(main, declared, &cache()),
+    );
+    let (uses_at_a_use, below_at_a_use) = (
+        world.refs(test, used, &cache()),
+        world.impls(test, used, &cache()),
+    );
+    // then
+    assert_eq!((uses.exact().len(), below.exact().len()), (1, 1));
+    assert_eq!(
+        (uses_at_a_use.exact(), below_at_a_use.exact()),
+        (&[][..], &[][..])
+    );
+    for list in [&uses_at_a_use, &below_at_a_use] {
+        let layout = Premise::StandardLayout.why();
+        assert!(
+            list.possible().iter().all(|hit| hit.why == layout),
+            "{list:?}"
+        );
+        assert!(!list.complete());
+    }
+}
+
+#[test]
+fn should_send_every_use_that_waits_for_the_build_when_more_uses_of_the_name_are_nearer() {
+    // given: 60 calls beside the declaration whose receiver is not known, and three tests that use it
+    let main = "m/src/main/java/p/T.java";
+    let near = "  { unknown().go(); }\n".repeat(60);
+    let declares = format!("package p;\npublic class T {{\n  public void go() {{}}\n{near}}}\n");
+    let call = |class: &str| format!("package p;\nclass {class} {{ void u(T t) {{ t.go(); }} }}\n");
+    let tests =
+        ["A", "B", "C"].map(|class| (format!("m/src/test/java/p/{class}.java"), call(class)));
+    let mut files = vec![(main, declares.as_str())];
+    files.extend(
+        tests
+            .iter()
+            .map(|(path, text)| (path.as_str(), text.as_str())),
+    );
+    let mut world = world(&files);
+    let declared = last(&world, main, "void go");
+    // when
+    let uses = world.refs(main, declared, &cache());
+    let wire = WireEnvelope::from_domain(&uses, None);
+    let unset = serde_json::Value::Null;
+    let sent = translate::references(
+        &wire,
+        translate::references_mode(&unset),
+        translate::references_limit(&unset),
+        &Echo::default(),
+    );
+    // then: all three arrive, first, and as many of the others as without them
+    assert_eq!(
+        (uses.exact().len(), uses.possible().len()),
+        (0, 63),
+        "{uses:?}"
+    );
+    let arrived = |path: &str| {
+        sent.locations
+            .iter()
+            .take(3)
+            .any(|at| at.uri.0.ends_with(path))
+    };
+    assert!(
+        tests.iter().all(|(path, _)| arrived(path)),
+        "{:?}",
+        sent.locations
+    );
+    assert_eq!(sent.locations.len(), 53);
 }

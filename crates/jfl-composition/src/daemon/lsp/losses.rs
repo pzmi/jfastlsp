@@ -129,8 +129,8 @@ rows! { reasons: IncompleteReason => Row;
         [STATUS, COUNTS, STATUS, HOVER, HOVER, OUTLINE, VIEW];
     R::TargetUnresolved => R::TargetUnresolved,
         [STATUS, REFUSED, REFUSED, HOVER, HOVER, REFUSED, REFUSED];
-    R::TargetByLayout => R::TargetByLayout,
-        [NEVER, STATUS, STATUS, HOVER, HOVER, NEVER, NEVER];
+    R::TargetUnconfirmed(_) => R::TargetUnconfirmed(jfl_domain::Premise::StandardLayout),
+        [STATUS, STATUS, STATUS, HOVER, HOVER, NEVER, NEVER];
     R::TargetNotIndexed => R::TargetNotIndexed,
         [STATUS, STATUS, REFUSED, HOVER, HOVER, NEVER, NEVER];
     R::ResultsCapped { .. } => R::ResultsCapped { limit: 100 },
@@ -257,7 +257,6 @@ fn envelope(told: &Told) -> Envelope {
             status: TargetStatus::Exact,
         }),
         exact: vec![hit()],
-        by_layout: Vec::new(),
         possible: Vec::new(),
         completeness: told.completeness(),
         freshness: Freshness {

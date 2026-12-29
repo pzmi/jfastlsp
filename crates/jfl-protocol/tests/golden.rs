@@ -7,7 +7,7 @@
 use jfl_domain::{
     Completeness, DeclKind, Envelope, EnvelopeParts, FileUri, Freshness, Generation,
     IncompleteReason, IndexState, Location, ModuleIndex, ModuleName, NotCovered, ObjectId,
-    Position, PositionEncoding, PossibleHit, Proximity, Range, Reason, SymbolId, Target,
+    Position, PositionEncoding, PossibleHit, Premise, Proximity, Range, Reason, SymbolId, Target,
     TargetStatus, UnheardKind, UnixMillis, View, Why, completeness,
 };
 use jfl_protocol::codec::{
@@ -188,7 +188,6 @@ mod support {
             view: view(118, Some(HEAD)),
             target: Some(exact_target()),
             exact: vec![location(BILL, range(40, 16, 40, 22))],
-            by_layout: Vec::new(),
             possible: vec![],
             completeness: complete_at(118),
             freshness: fresh(),
@@ -203,16 +202,24 @@ mod support {
         WireEnvelope::from_domain(&envelope, Some(query))
     }
 
-    /// A definition proved by the standard source layout (PREC-04): the hit says what its proof rests on.
+    fn by_layout(location: Location) -> PossibleHit {
+        PossibleHit {
+            location,
+            why: Premise::StandardLayout.why(),
+            proximity: None,
+        }
+    }
+
+    /// A definition that only the standard source layout names (PREC-21): likely, and the hit says what it waits for.
     pub(super) fn layout_definition_envelope() -> WireEnvelope {
         let hit = location(BILL, range(40, 16, 40, 22));
         let envelope = Envelope::new(EnvelopeParts {
             view: view(118, Some(HEAD)),
-            target: Some(exact_target()),
-            exact: vec![hit.clone()],
-            by_layout: vec![hit],
-            possible: vec![],
-            completeness: complete_at(118),
+            target: None,
+            exact: vec![],
+            possible: vec![by_layout(hit)],
+            completeness: complete_at(118)
+                .and(IncompleteReason::TargetUnconfirmed(Premise::StandardLayout)),
             freshness: fresh(),
             position_encoding: PositionEncoding::Utf16,
         });
@@ -232,7 +239,6 @@ mod support {
             view: view(118, Some(HEAD)),
             target: Some(exact_target()),
             exact: vec![location(BILL, range(40, 16, 40, 22))],
-            by_layout: Vec::new(),
             possible: vec![],
             completeness: complete_at(118)
                 .and(IncompleteReason::NotWatched)
@@ -256,7 +262,6 @@ mod support {
             view: view(118, Some(HEAD)),
             target: Some(exact_target()),
             exact: vec![location(BILL, range(40, 16, 40, 22))],
-            by_layout: Vec::new(),
             possible: vec![],
             completeness: complete_at(118).and(IncompleteReason::UnheardPathsOverLimit {
                 paths: 5210,
@@ -282,7 +287,6 @@ mod support {
         let envelope = Envelope::new(EnvelopeParts {
             view: view(118, Some(HEAD)),
             target: Some(exact_target()),
-            by_layout: Vec::new(),
             exact: vec![],
             possible: vec![],
             completeness: complete_at(118),
@@ -306,7 +310,6 @@ mod support {
             view: view(118, Some(HEAD)),
             target: Some(exact_target()),
             exact: vec![location(BILL, range(40, 16, 40, 22))],
-            by_layout: Vec::new(),
             possible: vec![],
             completeness: complete_at(118)
                 .and(IncompleteReason::OtherLanguageSources { files: 396 }),
@@ -338,7 +341,6 @@ mod support {
                 location(SHOP, range(12, 16, 12, 22)),
                 location(CART, range(7, 9, 7, 15)),
             ],
-            by_layout: Vec::new(),
             possible: vec![
                 PossibleHit {
                     location: location(SHOP, range(30, 20, 30, 26)),
@@ -369,16 +371,16 @@ mod support {
         WireEnvelope::from_domain(&envelope, Some(query))
     }
 
-    /// References asked at a test's use of a main type, which only the layout names (PREC-04): why the list is not whole.
+    /// References asked at a test's use of a main type, which only the layout names (PREC-21): why nothing in the list is proved.
     pub(super) fn layout_references_envelope() -> WireEnvelope {
         let hit = location(CART_TEST, range(7, 9, 7, 15));
         let envelope = Envelope::new(EnvelopeParts {
             view: view(118, Some(HEAD)),
-            target: Some(exact_target()),
-            exact: vec![hit.clone()],
-            by_layout: vec![hit],
-            possible: vec![],
-            completeness: complete_at(118).and(IncompleteReason::TargetByLayout),
+            target: None,
+            exact: vec![],
+            possible: vec![by_layout(hit)],
+            completeness: complete_at(118)
+                .and(IncompleteReason::TargetUnconfirmed(Premise::StandardLayout)),
             freshness: fresh(),
             position_encoding: PositionEncoding::Utf16,
         });
@@ -398,7 +400,6 @@ mod support {
             view: view(118, Some(HEAD)),
             target: Some(exact_target()),
             exact: vec![location(CART, range(7, 9, 7, 15))],
-            by_layout: Vec::new(),
             possible: vec![
                 PossibleHit {
                     location: location(REFS_URI, range(3, 8, 3, 14)),
@@ -436,7 +437,6 @@ mod support {
             view: view(118, Some(HEAD)),
             target: None,
             exact: vec![],
-            by_layout: Vec::new(),
             possible: vec![PossibleHit {
                 location: location(CART, range(2, 13, 2, 17)),
                 why: Why::new(Reason::NameAndArity),
@@ -463,7 +463,6 @@ mod support {
             view: view(1, None),
             target: Some(exact_target()),
             exact: vec![location(SHOP, range(12, 16, 12, 22))],
-            by_layout: Vec::new(),
             possible: vec![],
             completeness: complete_at(1).deadline(),
             freshness: fresh(),

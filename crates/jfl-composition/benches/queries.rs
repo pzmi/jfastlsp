@@ -343,7 +343,7 @@ impl Limited {
             let sent = translate::references(
                 &wire,
                 ReferencesMode::Superset,
-                std::num::NonZeroUsize::new(*limit),
+                std::num::NonZeroUsize::new(*limit).map(translate::ReferencesLimit::Named),
                 &echo,
             );
             if let (Some(b), Some(c)) = (out.bytes.get_mut(at), out.cut.get_mut(at)) {

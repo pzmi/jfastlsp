@@ -269,7 +269,7 @@ impl<S: Sources, D: Deadline> Job<'_, S, D> {
             found.extend(led.map(|led| Led {
                 file,
                 site,
-                how: led.how,
+                how: super::how_led(self.snapshot, led),
             }));
         }
         Some((found, whole))

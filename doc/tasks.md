@@ -211,6 +211,10 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | PREC-18 | A likely definition that the call does not fit is withheld where an unread type is above | PREC-01 | deep | S |  | any that leaves `resolve.rs` alone |
 | PREC-19 | `just precision` counts the answers it cannot judge, and gives javac large's libraries | PREC-18 | standard | S |  | any |
 | PREC-20 | Nothing is proved from what a file with a syntax error may lack | PREC-15 | deep | M |  | — |
+| PREC-21 | No `exact` rests on the standard source layout alone (ADR 0049) | PREC-20 | deep | M |  | — |
+| PREC-22 | Nothing is proved where a tool other than Lombok changes written classes (right after PREC-21, before PROJ-12) | PREC-21 | deep | S |  | — |
+| PREC-26 | An import is likely where a cached JAR or a `resources` directory speaks against it, and `Enum`'s and `Record`'s members (after PREC-22, before PREC-23) | PREC-21, PROJ-11 | deep | M |  | — |
+| PREC-23 | An import into another build of the same worktree is refused (after PREC-26) | PREC-21 | deep | S |  | — |
 | PREC-24 | The mark of a broken file is javac's parser's, also where it costs nothing | PREC-20 | standard | S |  | any |
 | PREC-25 | `status` names the files with a syntax error | PREC-20 | standard | S |  | any |
 | PREC-06 | Prove inside lambdas, `switch` and initializers | PREC-05 | deep | S |  | the memory lane |
@@ -7291,6 +7295,7 @@ Measured at e0a58e7 on 2026-12-23, in the sandbox under load, on uses that javac
 **The order from 2026-12-25** (the orchestrator, by the measurement below): PREC-10 and PREC-11, then PREC-05, PREC-13, PREC-06, PROJ-06's second step, PROJ-03, PROJ-04
 and PROJ-07, then **a new measurement** before anything else is chosen among libraries' supertypes (PROJ-08), overloads told apart by their arguments' types and
 receivers that are calls. The last two have no card. PREC-07 and PREC-08 order what is not proved and are not in it.
+**Since 2026-12-29** what is wrong comes before what is missing: PREC-20, PREC-21, PREC-22, PREC-26, PREC-23, then PROJ-12.
 
 What stops a proof was counted at 75c8de5: 60,000 uses drawn evenly from all files of each repository, of which javac binds 37,202 (fineract), 39,773 (small) and 40,914 (medium) to a
 declaration of the view. Per cent of those proved by definition, each row on top of the one above, and the points it adds:
@@ -7415,6 +7420,7 @@ step no longer does.
 - **Scope, two commits:** **1.** a type declared in the same directory; **2.** a type of a test's package in `src/main` of
   the same module. The second rests on Gradle's layout, not on the language; whether that is evidence was
   referred by the owner to the advisor, 2026-12-24; accepted on its recommendation (ADR 0046).
+  **Since PREC-21 it is no evidence:** the second makes an answer likely (ADR 0049), and what is said below of its proofs is as it was.
 - **Refused:** a member type of that name that an enclosing type declares, or may inherit from outside the view; a type
   parameter or a local type; a single-type import of the name; a package's type declared twice; another module's directory.
 - **Accept:**
@@ -7765,6 +7771,93 @@ step no longer does.
   - [x] no figure of `just precision` moves on small, medium and lombok; `just bench jfl-instructions` before and after (`doc/bench/README.md`)
 - **Impact:** fewer proofs while a file has a syntax error; `MembersUnplaced` in `incomplete_because` (additive); every file is read once more after the update.
 
+#### PREC-21: No `exact` rests on the standard source layout alone
+- **Depends on:** PREC-20. **Model:** deep. **Size:** M. **Parallel with:** none; it goes before what else touches `resolve.rs`.
+- **Cites:** plan §2.1, §2.2; ver §7; ADR 0014, ADR 0045, ADR 0049.
+- **Decided by the owner, 2026-12-29:** "If certain can be wrong we shouldn't give wrong answers", and of the layout: "Yes, make them likely until Gradle confirms".
+- **What changes:** what ADR 0046 proved is likely. A definition sends it and says `possible`, `the build has not confirmed it (standard source layout)`; hover says `likely, not proved` and describes the declaration;
+  references list it so, before what only shares the name. Asked at such a use, a list is of the likely target: nothing in it is `exact` and it is not `complete`. A definition by the layout was `complete` before, and is not now.
+- **What stays:** the rule and its cases (`Resolver::laid_out`), for PROJ-02 to confirm. The resolver says `Evidence::Build(Premise::StandardLayout)`, and `Snapshot::unconfirmed` alone decides what that is worth, for a definition, a list's uses and a hierarchy alike: another premise is one
+  more value of `Premise`, and the model turns one into a proof there. Where the resolver binds a hit given the premise alone, its reason names the premise.
+- **A list over LSP** sends these uses after the `exact` ones and before every other `possible` one, however near. The default limit neither cuts nor counts them. A `referencesLimit` that the client names does, for it is documented as the most `possible` locations sent; `referencesMode: exact` leaves them out.
+- **Protocol 1.10:** the reason `build_unconfirmed`. An older proxy gets `name_and_arity` with the same words, which it takes for likely too. `evidence` and `why` of an `exact` hit can still be read, and this build sends neither.
+- **`complete` falls, by the owner's decision above** (`definitions_complete`, in points): small 0.05, lombok 1.49 against the run before, medium none (no answer is `complete` there), large not measured before. It comes by a decision of its own, so the checkpoint lists it apart from the falls that prevent a wrong `complete`.
+- **While versions differ** an older proxy may cut these uses, and an older daemon's are still `exact` (`version.rs`, 1.10).
+- **What it costs is in `doc/bench/README.md`.** That these answers agree with javac there says nothing of the layout: that javac is given every file of the view at once and no library, so it takes the same for granted.
+- **Reuse considered:** ADR 0045's likely definition and `Outcome::Unproved`; nothing new.
+- **Accept:**
+  - [x] goldens first: a definition and a list at such a use, the version, and an older proxy's reading (`tests/compat.rs`)
+  - [x] definition, references, implementations, hover and `complete`, each a test that fails before (`tests/definitions/layout.rs`); the random programs still hold what the layout says to javac
+  - [x] `just precision` on the four sizes: only the figures that the layout had move, no wrong proof and no wrong `complete`; the pins that move are named with old and new value in the commit
+- **Impact:** fewer `exact`, the same places; `--json` schema (additive: a reason; `evidence` is no longer sent); hover's status line; the plugin's skill.
+
+#### PREC-22: Nothing is proved where a tool other than Lombok changes written classes
+- **Depends on:** PREC-21. **Model:** deep. **Size:** S. **Parallel with:** none that touches `resolve.rs`. Right after PREC-21 and before PROJ-12: it is a wrong `exact`.
+- **Cites:** plan §2.1, §5.6, §5.7; ver §7; ADR 0014, ADR 0049.
+- **Why:** every proof, and every `complete` list of a member, takes for granted that a written class has the members and the supertypes that its file shows, Lombok's apart. An annotation processor cannot change that by the API it has. A javac plugin can (Manifold adds
+  members to classes, the JDK's too), and so can AspectJ's `@DeclareParents` written in a Java file, which gives a class a supertype. A member of the added supertype or extension may then be what a name means: a wrong `exact`, and a wrong `complete`, with nothing said.
+- **Without the model, signs that withdraw `exact` and `complete` for the whole view:**
+  - an import, or a full name, of Manifold's annotations or of AspectJ's (`org.aspectj.lang.annotation`; whether `@DeclareParents` and `@DeclareMixin` alone are enough is asked at intake: Spring's users write `@Aspect` often, and an aspect with advice alone adds no member);
+  - `-Xplugin` in a build file;
+  - a services file `META-INF/services/com.sun.source.util.Plugin` in the view: the repository has a plugin of its own.
+- **The signs are a list, and so incomplete.** A plugin that a convention plugin outside the view turns on, a processor that reaches into javac as Lombok does and is not known, and a tool that rewrites class files after javac and is compiled against show none of them. Plan §2.1 keeps saying so.
+- **With the model (PROJ-02, PROJ-08): an allowlist.** What is on the processor path and among the compiler's arguments is known to leave written classes alone, or nothing is proved in that source set. The signs then only add to it.
+- **An answer says why** it is not proved, in a reason of its own, so that a user of such a repository is not left to guess.
+- **To measure at intake:** which of the corpus's repositories show a sign, and what they lose. If one of the four loses its proofs for an aspect that adds nothing, the sign is too wide.
+- **Reuse considered:** `processors.rs` for how annotations are told by import; `OtherSources`, which already keeps an AspectJ file (`.aj`) from every proof's `complete`; the listing, for build files and services.
+- **Accept:**
+  - [ ] a case for each sign that is a wrong `exact` and a wrong `complete` today, AspectJ's judged by its compiler if it can be had as Lombok's JAR is, else by its documentation and said so
+  - [ ] a view without a sign answers as before, on the four sizes of `just precision`
+  - [ ] a sign that comes or goes with an edit moves the answers of the next generation (test)
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** fewer `exact` and `complete` in repositories with such a tool, none elsewhere.
+
+#### PREC-26: An import is likely where a cached JAR or a `resources` directory speaks against it, and `Enum`'s and `Record`'s members
+- **Depends on:** PREC-21, PROJ-11. **Model:** deep. **Size:** M. **Parallel with:** none that touches `resolve.rs`. After PREC-22 and before PREC-23.
+- **Cites:** plan §2.1, §5.7, §5.8, §11; ver §7; ADR 0014, ADR 0047, ADR 0049.
+- **Decided by the owner, 2026-12-29** (ADR 0049, "Yes, use the middle way"): an import of a full name that the view declares once stays `exact` inside one build without a model, except in the two cases below. The files of one directory and `Object`'s members stay `exact`.
+- **Why:** the build may compile the importing file against another class of that name, and then the `exact` is wrong. In these two cases something in reach says so.
+- **What becomes likely,** each a value of `Premise`, so that the model confirms it at one place:
+  - **a cached JAR has a class of the full name.** The build may take that one: a published version of the repository's own library, or a copy of a class made to replace a library's;
+  - **the declaring file lies below a `resources` directory.** It is mostly data for a test and no part of what is compiled;
+  - **what rests on the lists of `Enum`'s and `Record`'s members** (`resolve.rs`), as the JDK's table does (PROJ-07): a later JDK may add one.
+- **One function for every lookup by a qualified name:** imports, static ones and those on demand, full names, supertypes. It is asked here first, and PREC-23 adds its question to it. A case for each way in.
+- **The JARs only take away.** The reader is PROJ-11's; no `exact`, no `complete` and no candidate comes from a JAR. A request looks once in a table in memory and reads no file.
+- **What the reader lacks for it:** it keeps the packages of each JAR, and names of the types above the view's. Here it has to say which of the names that the view declares a JAR has. The JAR's directory lists its classes, so none is opened for this, and only names of packages that the view declares are kept. Under PROJ-11's caps.
+- **Until the first look at the caches has ended, an import is likely**, for nobody has asked yet; with no cache that is at once. The look follows the settling of the view: 0.11 to 0.17 s for the directories of 1,237 JARs with files in memory (PROJ-11), not measured on a cold disk.
+  A later look leaves the table before it in force until it ends. `status` says whether the first has ended. **At intake:** how many answers this touches after a start, and whether they are better `exact` in that time; the coordinator decides on the figure.
+- **What it does not see,** each in plan §2.1: a library that this machine never downloaded, so a fresh clone and a cloud session have the exception with no check; a JAR that is unread or over the caps, which counts as having no class (one empty JAR would otherwise make every import likely) and is counted in `status`;
+  a JAR outside the two caches. A table read before a build fetched a new version stays until the next look.
+- **The answer then depends on the machine:** the same commit is `exact` on one and likely on another. The reason names the premise, so it can be told.
+- **To measure first:** what each of the three costs on the four sizes, apart from one another, before any pin moves. **Above 0.3 points of `definitions_proved` or `references_proved` on one size: stop, and tell the coordinator.**
+  Two things may make it dear: a repository whose own published JARs are in the cache, for a tool or an older version of itself, has nearly all its types in one; and enums are common. The corpora have no cache of their own, so the measurement says which JARs it was given.
+- **Reuse considered:** PROJ-11's `LibraryFiles`, `LibraryIndexer` and table; PREC-21's `Premise` and `Snapshot::unconfirmed`.
+- **Accept:**
+  - [ ] a case that fails today for each refusal, a wrong `exact` and a wrong `complete`: a cached JAR with the name, a declaring file below `resources`, a name that `Enum` or `Record` may have; and one for each way in
+  - [ ] with no cache, and with a cache that lacks the name, an import answers as before (test); no answer is `exact` or `complete` because of a JAR (test)
+  - [ ] before the first look ends, and when a later look finds the name or no longer does, the answers follow (test)
+  - [ ] a request opens no JAR (test)
+  - [ ] `just precision` on the four sizes before and after, each cost apart; no wrong proof, no wrong `complete`
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** fewer `exact`, the same places; `--json` schema (additive: values of a reason's text; `status`).
+
+#### PREC-23: An import into another build of the same worktree is refused
+- **Depends on:** PREC-21. **Model:** deep. **Size:** S. **Parallel with:** none that touches `resolve.rs`. After PREC-26.
+- **Cites:** plan §2.1, §4.1; ver §7; ADR 0014, ADR 0049.
+- **Why:** one worktree often holds several Gradle builds: samples, included builds, `buildSrc`, builds for tests of a plugin. A sample that imports the library's type is usually compiled against a published version of it, and not against the file beside it. The import is
+  proved to be the view's type all the same: a wrong `exact`, mostly the same class at another version.
+- **Scope:** a proof by an import is refused where the nearest `settings.gradle` or `settings.gradle.kts` at or above the two files is not the same one. The type is then likely, for the build may include the other (`includeBuild`): a premise about the build, so one more value of `Premise`.
+- **At intake:** `buildSrc` without a settings file of its own, which is a build by itself; a settings file that is only a fixture below `src/test/resources`, which must not cut its directory off if no Java source is compiled there; whether an import on demand, a full name and a supertype go
+  through the same place (`Resolver::denoted`), since the refusal has to hold for each; and that `complete` of a list asked at the declaration does not depend on it.
+- **To measure:** how many proofs of the four sizes cross such a border, and which kind of build they are in.
+- **Reuse considered:** the rule that tells build logic from sources (`source_tree`), which looks for settings files already; ADR 0049's `Premise`.
+- **Accept:**
+  - [ ] a view of each kind above, with and without the border; each that is `exact` today and may be wrong is likely after
+  - [ ] a settings file that comes or goes moves the answers of the next generation (test)
+  - [ ] `just precision` on the four sizes before and after; what moves is crossings alone
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** fewer `exact` across the builds of one worktree.
+
 #### PREC-24: The mark of a broken file is javac's parser's, also where it costs nothing
 - **Depends on:** PREC-20. **Model:** standard. **Size:** S. **Parallel with:** any.
 - **Cites:** plan §2.1; ver §7.6. JLS 3.10, 4.3, 8.1, 8.6, 9.7, 14.4, 15.11.
@@ -8048,6 +8141,7 @@ rewrites, ends a proof today; this lane lets it go on where what stands behind i
 3. **PREC-18, PROJ-11, PREC-19, PROJ-03's first step, PROJ-01's S1, PROJ-08, PROJ-02, PROJ-01's S2** (2026-12-29), third-party JARs: first fewer wrong likely definitions, by the call's arguments and
    then by the JARs of the cache, then a judge that has the libraries, and last the Gradle model and the proofs. The largest gain, where a repository extends libraries, and the most work. **It does not wait for step 2**,
    whose table the owner approved on 2026-12-29.
+   **PREC-21, PREC-22, PREC-26, PREC-23 and then PROJ-12 come first** (2026-12-29): what is wrong before what is missing.
 4. **PROJ-09**, generated sources on disk: more places found, nothing more proved. Then **PROJ-05**, and the gate.
 
 Uses of the view's own declarations proved, all / calls only, in per cent, each row on top of the one above. Measured 2026-12-24 with a prototype
@@ -8182,8 +8276,9 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
   that is current and makes a claim for both; a file in no source set stays. **At intake:** whether `complete` may rest on the premises of ADR 0048, or such a list is not `complete`; asked of the owner before it is built.
 - **The same package in another module's directory** (left here by PROJ-08): 5.6 points on large and 6.0 on small, upper bounds with every library read. A JAR earlier on the class path may hold the same type, so it asks PROJ-03's
   reader too. Its own commit.
-- **Replaces a premise:** what PREC-04 proves by the standard source layout (ADR 0046, `Evidence::StandardLayout`) is checked against the build's source sets here, each
-  one, and then rests on them.
+- **Confirms a premise** (ADR 0049): what is likely by the standard source layout (`Evidence::Build(Premise::StandardLayout)`, PREC-21) is checked against the build's source sets here, each
+  one, and is then `exact` and rests on them, in `Snapshot::unconfirmed`. What the sets do not bear out is no longer likely by it.
+  `unconfirmed(evidence)` must then know the file and the target too, since each source set is confirmed separately. The confirmed side is tested by whole queries: a definition, a list and a hierarchy, each with one set confirmed and another not.
 - **An import beside an unread file of another language** (PREC-04): such a file may declare the imported type a second time, and nothing but its text says so; the proof is given all the
   same while it is unread. With source sets, only the files that the importing one is compiled with are asked.
 - **A Java file that the listing counts and has no entry for** (PREC-04): `OtherSources::has_unread` knows the files with an entry and no summary, and `unlisted` counts other languages'
@@ -8450,14 +8545,14 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 
 #### PROJ-07: A proof goes on through a supertype of the JDK
 - **Depends on:** PROJ-04, PREC-06. **Model:** deep. **Size:** M. **Parallel with:** PROJ-03, PROJ-06.
-- **Cites:** plan §2.1, §5.6, §5.8; ver §7; ADR 0014, ADR 0015, ADR 0046, ADR 0047. JLS 6.4.1, 6.5.2, 7.5.1, 8.2, 8.4.8, 9.4.1, 15.12.1.
+- **Cites:** plan §2.1, §5.6, §5.8; ver §7; ADR 0014, ADR 0015, ADR 0047, ADR 0049. JLS 6.4.1, 6.5.2, 7.5.1, 8.2, 8.4.8, 9.4.1, 15.12.1.
 - **Scope:** `walk_members` in `resolve.rs`, which ends at every supertype outside the view, goes on through one that is in PROJ-04's table when no name in it or above it is the one asked for. `prove.rs` keeps
   its rules. The JDK's member itself is no answer yet (PROJ-05).
 - **Only a single-type import names the supertype,** by the rule of `denoted.rs`. Refused, since a class that the view cannot see may be meant:
   - **a bare name** (`Comparable`, `Runnable`): a library's or a generated class of the file's own package comes before `java.lang`'s;
   - **an import on demand** (`java.util.*`): the same class comes before it;
   - **a full name** (`java.util.AbstractList`): a class called `java` in the file's package hides the package (6.5.2). `denoted.rs` takes full names today; the walk does not. It costs next to nothing (six uses on medium).
-- **Evidence of its own**, beside `StandardLayout`, and the hit says so: `exact` by the table of the JDK's names. **Its premises**, which the owner accepted on 2026-12-29 and plan §2.1 then states:
+- **Likely by the table, `exact` only once the build's model bears its premises out** (ADR 0049, the owner, 2026-12-29, in place of an `exact` that names them). **Its premises:**
   - the project is not compiled for a JDK newer than the table;
   - the JDK's own classes are not patched (`--patch-module java.base=…`, `-Xbootclasspath/p`); large's build does the first, only to strip an annotation, and small's patches a module of its own, so the words in a build file tell little;
   - the JDK has OpenJDK's API. No other vendor's JDK and no `android.jar` was at hand to compare.
@@ -8493,7 +8588,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
   - [ ] no wrong `exact` under `just precision` on the four sizes; the shares before and after
   - [ ] `status` names the table's last release; a hit's evidence in the envelope, `--json` and hover (goldens first)
   - [ ] references within plan §1.7's 300 ms p95 on medium; the table's memory, once for all views
-  - [ ] an ADR for the evidence and its premises, as 0046 is for the layout's, with the owner's decision of 2026-12-29
+  - [ ] without a model that bears the premises out, no `exact` rests on the table (ADR 0049; test)
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** more `exact`; `--json` schema (additive: an evidence value); memory.
 
@@ -8506,7 +8601,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Cites:** plan §2.1, §5.4, §5.7, §5.8; ver §7; ADR 0014, ADR 0015, ADR 0047, ADR 0048.
 - **Scope:** PROJ-07's walk, for a type found on **the class path that a current model gives for the compile task of the file**, in its order and with its `--release`, which
   then replaces the union for the JDK too. Up to 37 points on large, 2 on medium, 5 on fineract after PROJ-06, 0.2 on small. **Medium may gain nothing:** a platform with snapshot versions is on nearly every module's path.
-- **Named as its own evidence:** the hit says `project_model` and its `why`, as the standard layout does (ADR 0046); `just precision` counts these proofs apart. **No answer is `complete` because of it.**
+- **Named as its own evidence:** the hit says `project_model` and its `why`, in the fields that the standard layout had (protocol 1.6); `just precision` counts these proofs apart. **No answer is `complete` because of it.**
 - **Tried on large, 2026-12-29,** with PROJ-07's rules and three JARs taken as seen by every module: definitions proved 32.9 to 62.1 %, references proved 25.2 (with no table at all) to 48.7 %, no wrong
   proof and no false `complete`; with two types' names taken out of the table the judge found 1,671 wrong proofs. **The gain rests on one test base in one repository,** and about 95 % of it is in test code.
 - **Only with the model.** A JAR found in Gradle's cache without one only decides which likely definition is withheld (PROJ-11), never `exact` or
@@ -8514,6 +8609,8 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
   fails in ordinary moments (a fresh clone, a cloud session, right after a version was raised) with nothing to tell it, and a proof would rest on what another project downloaded.
 - **A JAR that a proof rests on is compared by digest**, with the one of the model's run: Gradle's cache names a JAR's directory by its SHA-1, and PROJ-01's script writes the digest of a JAR that lies elsewhere. The directory's name is what somebody wrote and no digest that we took: this card hashes the JAR itself either way, and checks the form of the name first.
 - **That the model is current is checked for the answer at hand.** PROJ-01 looks in the background, some seconds to a minute before, which is enough for `status` and for no proof.
+- **Tests the exception for imports** (ADR 0049, the owner, 2026-12-29): every import that is proved without a model is compared with the class path that the model gives for the importing file, on the four corpora of `just precision`, as a figure of its own.
+  **If one is contradicted inside one build, imports become likely wherever there is no model**, as the layout is: the coordinator is told at once, with the case. Where there is a current model it decides imports too, either way.
 - **With the first proof come** the hover's line, only where the missing thing is one that the model could give, and the sentence of the plugin's skill with the command (left here by PROJ-01).
 - **Refused, each a case:** a model that is not current, or a source set for which it makes no claim (PROJ-01); a JAR that is missing, unreadable, over the caps or of another digest; a type that two entries of the
   class path hold with different members, a module of the build being an entry too; a supertype that is on no entry; a file in no compile task, or in two with different class paths; an interface of the view and a
@@ -8523,11 +8620,12 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **The members that a task's own processors generate** are in no source and in no JAR: a type that a processor writes or changes may have a member of the name that the walk looks for, or shadow a library's. A task with processors (`-proc:full`, or a processor path without `-proc:none`) is refused until this has its rule and its cases.
 - **Module path:** Gradle gives `javac` the JARs that are modules on the module path and the rest on the class path. The model has one list; it is split here by each JAR's descriptor or `Automatic-Module-Name`, and a source set with a `module-info.java` is refused until that has its cases.
 - **Left to PROJ-02:** the same package in another module's directory (5.6 points on large, 6.0 on small), and lists without the files that cannot see the target.
-- **Reuse considered:** PROJ-07's walk, PROJ-03's `LibraryStore`, ADR 0046's way to name evidence.
+- **Reuse considered:** PROJ-07's walk, PROJ-03's `LibraryStore`, the envelope's `evidence` field.
 - **Accept:**
   - [ ] the differential with javac on fixture builds: two source sets with two versions of one JAR, a test base in a JAR, and each refusal
   - [ ] without a model, with JARs in Gradle's cache: no `exact` and no `complete` that rests on one (test)
   - [ ] a changed build file ends the proofs that rest on the old model, until the new one is there (test)
+  - [ ] imports proved without a model against the model's class path, on the four corpora: how many were compared, how many contradicted, and what follows
   - [ ] no wrong `exact` on the corpus with a model, the shares before and after. `just precision` gives javac no library today, and what it cannot bind is not judged, so it needs the class path
     first. The corpus's Gradle builds run only in `bench.yml` or with the owner
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)

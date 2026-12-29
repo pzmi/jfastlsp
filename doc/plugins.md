@@ -125,7 +125,7 @@ the field test's to show first, then E0's (EVAL-04).
 
 | The skill says | Pinned by |
 |:--|:--|
-| references: every proven hit first, then by default at most the 50 nearest candidates | `fixtures/lsp/references-default-limit.jsonl`; the number, `crates/jfl-composition/tests/plugin.rs::should_state_the_server_s_default_limit_when_the_lsp_plugin_s_skill_guides_an_agent` |
+| references: every proven hit first, then what only the build has to confirm, then by default at most the 50 nearest other candidates | `fixtures/lsp/references-default-limit.jsonl`; the number, `crates/jfl-composition/tests/plugin.rs::should_state_the_server_s_default_limit_when_the_lsp_plugin_s_skill_guides_an_agent` |
 | hover on the declaration gives the counts, whether those counts are complete, and that the list may be cut | the same transcript; `translate::tests::should_say_the_list_may_be_cut_when_hover_s_counts_are_complete`, `::should_carry_the_daemon_s_status_line_when_hover_is_translated` |
 | `incomplete` says why, and which reasons pass (`for now`) | `translate::tests::should_tell_a_lasting_reason_from_a_passing_one_when_hover_s_counts_are_incomplete`; `fixtures/lsp/hover-other-languages.jsonl` |
 | an error in place of a list says whether to ask again or to search the text | `crates/jfl-composition/tests/lsp.rs::should_say_to_search_the_text_at_once_when_asking_again_would_not_help`; `lsp::tests::should_answer_server_cancelled_saying_why_when_no_time_is_left_to_ask_again` |
@@ -185,13 +185,15 @@ On the owner's machine, Claude Code v2.1.288 or later in a terminal, `jfl` on th
 
 ### What jfl sends
 
-- `textDocument/references` sends every `exact` location, then, in `superset` mode, the
+- `textDocument/references` sends every `exact` location, then, in `superset` mode, those that
+  only the build has to confirm (`build_unconfirmed`, ADR 0049), then the other
   `possible` ones nearest the asked position first: the asked file, the other files of its
   package, the files importing the target's declaring type, then the rest, each group in file
   order (`fixtures/lsp/references-proximity.jsonl`).
 - `initializationOptions.referencesLimit` caps the `possible` locations sent; `exact` is never
   cut. Absent or invalid is the server's default, 50 (DEC-06,
-  `fixtures/lsp/references-default-limit.jsonl`); `0` is no limit
+  `fixtures/lsp/references-default-limit.jsonl`), which neither cuts nor counts those that only the build has to
+  confirm; a limit the client names counts them, for it is a cap on every `possible` location. `0` is no limit
   (`references-no-limit.jsonl`); a positive integer is that limit. A cut is said twice: a `window/showMessage`
   warning before the result, and, in `superset` mode, hover's reference counts on the
   declaration, which say that references may cut them when the `possible` count is above the

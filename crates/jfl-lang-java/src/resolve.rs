@@ -977,9 +977,9 @@ impl Resolver<'_, '_> {
 
     /// The top-level type `name` of `file`'s package in the main sources of its module, for a file in the
     /// module's tests: `X/src/main/java` and `X/src/test/java`, by those names alone, are taken to be compiled
-    /// one against the other. That is a build's convention and no rule of the language, so what is proved
-    /// so says it ([`Evidence::StandardLayout`](jfl_domain::Evidence)), and only a name's own proof asks for it
-    /// (`prove`): no hierarchy is closed by it, on which `complete` rests.
+    /// one against the other. That is a build's convention and no rule of the language, so what is found so is likely
+    /// ([`Premise::StandardLayout`](jfl_domain::Premise)) until the build's model confirms it, and only a name's own
+    /// binding asks for it (`prove`): no hierarchy is closed by it.
     ///
     /// Taken only where:
     /// - both directories are the package's, right below the two roots of one `X`;

@@ -17,7 +17,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use jfl_application::QueryCache;
-use jfl_domain::{Evidence, RefShape};
+use jfl_domain::{Premise, RefShape};
 
 use super::given::{ROOT, World, fixtures, fnv1a64};
 use super::proof_generator::{ERASED, FIELDS, LATTICES, LOCALS, Program, RECEIVERS, program};
@@ -79,13 +79,13 @@ fn without(text: &str, dropped: &[usize]) -> String {
 #[derive(Debug, Default)]
 struct Tally {
     programs: usize,
-    /// Names bound to a declaration of the view, and those proved.
+    /// Names bound to a declaration of the view, and those proved, or likely by the layout alone.
     bound: usize,
     proved: usize,
     /// Those proved that are written behind a type's name, and by a name alone.
     behind: usize,
     alone: usize,
-    /// Those whose proof rests on the standard source layout.
+    /// Those that the standard source layout alone keeps from a proof.
     by_layout: usize,
     wrong: Vec<String>,
     /// Names behind a dot outside the imports that javac binds in the view: members behind a value, `this` or a type.
@@ -280,13 +280,17 @@ fn ask(truths: &BTreeMap<u64, Truth>, lay: Lay) -> Tally {
                     && !in_import(world.text(&path), at);
                 count(&mut tally.members, member);
                 let answer = world.def(&path, at, &cache);
-                let Some(proved) = answer.exact().first() else {
+                // What waits for the build is held to javac as a proof is: with the layout confirmed it is one.
+                let waits = answer.possible().iter();
+                let mut waits = waits.filter(|hit| hit.why == Premise::StandardLayout.why());
+                let by_layout = waits.next().map(|hit| &hit.location);
+                count(&mut tally.by_layout, by_layout.is_some());
+                assert!(by_layout.is_none() || !answer.complete());
+                let Some(proved) = answer.exact().first().or(by_layout) else {
                     continue;
                 };
                 count(&mut tally.proved, true);
                 count(&mut tally.members_proved, member);
-                let by_layout = answer.evidence(proved) == Evidence::StandardLayout;
-                count(&mut tally.by_layout, by_layout);
                 let before = usize::try_from(at).unwrap();
                 let before = &world.text(&path)[..before];
                 count(&mut tally.behind, before.ends_with('.'));

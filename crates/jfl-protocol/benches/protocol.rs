@@ -174,7 +174,6 @@ fn envelope(locations: usize) -> Result<Envelope, String> {
             status: TargetStatus::Exact,
         }),
         exact,
-        by_layout: Vec::new(),
         possible,
         completeness: Completeness::because(IncompleteReason::IndexLoading),
         freshness: Freshness {

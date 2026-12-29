@@ -200,12 +200,22 @@ Every navigation query returns one envelope (ADR 0014):
 }
 ```
 
-- **`exact`**: bound to the target with evidence (the resolver or the compiler). A proof that rests on the
-  standard source layout and not on the sources alone says so in the hit: `"evidence": "standard_source_layout"` and a `why`
-  (ADR 0046, PREC-04). Its premise: the view's files are compiled as they are laid out, and a module's tests
-  (`X/src/test/java`) see its main sources (`X/src/main/java`); what stays unseen, each of which can make such a hit wrong: a main
-  file excluded from compilation; tests run against a published JAR of the module; a type of the same name that the test compilation generates or takes
-  from a source directory outside the view; and a library's class of that name placed before main's output.
+- **`exact`**: bound to the target with evidence (the resolver or the compiler).
+  **A premise about the build that is not checked proves nothing** (ADR 0049, PREC-21): what the rules bind given such a
+  premise is `possible` with the reason `the build has not confirmed it (<premise>)`, likely as a definition, and nothing is `complete` because of
+  it. One is used today, the standard source layout: a module's tests (`X/src/test/java`) are compiled against its main sources
+  (`X/src/main/java`). It fails where a main file is excluded from compilation; where tests run against a published JAR of the module; where the test
+  compilation generates a type of the same name, or takes one from a source directory outside the view; and where a library's class of that name
+  comes before main's output. The project model confirms it (PROJ-02).
+  **Known limits**, each of which can make an `exact` or a `complete` wrong and is not noticed:
+  - the view's files are what is compiled. An import means the view's type of that name, an exception to the rule above that the owner granted (ADR 0049): `exact` says that by Java's rules and
+    this repository's files this is the declaration, provided that the class of that full name which the build compiles against is the repository's own. Two known bad cases will be refused: a cached JAR with a class of that name, and
+    a declaring file below a `resources` directory (PREC-26); and an import into another build of the worktree (PREC-23). The files of one directory are compiled together;
+  - `Object`, `Enum` and `Record` have the members that `jfl` lists; what rests on the last two will be likely (PREC-26);
+  - a tool other than Lombok that changes written classes: a javac plugin, AspectJ's `@DeclareParents` written in Java (PREC-22);
+  - a preprocessor that switches code on and off in comments: the file as written is not what is compiled;
+  - Lombok's features are known as of 1.18.38, and a `lombok.config` above a directory that is reached by a link is not seen;
+  - sources are read as UTF-8: one that is valid so and is compiled in another encoding may differ in names that are not ASCII.
 - **`possible`**: a **sound superset** of the remaining candidates: syntax-aware matches by
   simple name and arity in every file that can see the declaring module, excluding comments and
   strings, each with the reason it could not be proved. A method reference (`Foo::bar`) matches
@@ -283,7 +293,8 @@ Every navigation query returns one envelope (ADR 0014):
   link, which is not read (as Java's); a lambda that implements an interface, unnamed in Java too (Kotlin names it: `Shape { 1.0 }`);
   a file that the compiler version which builds it refuses, which has no classes; a later version's syntax that puts something new before a supertype (checked with the parsers of Kotlin 2.0.21, 2.3.21 and 2.5.0, Groovy 2.5.23, 3.0.24, 4.0.28, 5.0.0, 5.1.3 and 6.0.2, and javac 21; `.jte` files run with jte 3.2.1);
   names in tag library descriptors, XML, and files a page includes under another extension; a
-  language outside the allowlist.
+  language outside the allowlist. **Nor of Java itself:** a use by reflection (`Class.forName`, `getMethod`) or by a name in a configuration file is no
+  reference; and which annotation processors generate code, and that none is told of a type by its own configuration, is as IDX-52's card has it.
 - **`incomplete_because`**: a non-empty list whenever `complete` is `false`. An answer with no
   hits and no completeness statement is never returned.
 - **`view`** names the worktree, its `HEAD` and the generation the answer was computed at.
@@ -296,7 +307,7 @@ The envelope is a `jfl-domain` type; its JSON form is a `jfl-protocol` golden (�
 |---|---|---|
 | definition | `exact` when proved | **Bounded ambiguity**: when the owner type is proved but the overload is not, all overloads of that name in that type. Never a candidate that shares only the name. LSP may send a likely one where none is proved (ADR 0045, §2.5) |
 | references | `exact` plus the `possible` superset | Recall matters most: agents use references for impact analysis before changing a signature |
-| hover | Signature, Javadoc, declaring type and module, and a status line: `exact`, `exact by standard source layout`, `ambiguous (3 overloads)`, `likely, not proved: <why>` or `unresolved: <reason>`; for a declaration also the reference summary `12 exact, 3 possible, complete`, or `incomplete` with its own reasons, those that pass marked `for now` (§2.5) | Replaces a file read and gives the LSP carrier its only completeness channel |
+| hover | Signature, Javadoc, declaring type and module, and a status line: `exact`, `ambiguous (3 overloads)`, `likely, not proved: <why>` or `unresolved: <reason>`; for a declaration also the reference summary `12 exact, 3 possible, complete`, or `incomplete` with its own reasons, those that pass marked `for now` (§2.5) | Replaces a file read and gives the LSP carrier its only completeness channel |
 | documentSymbol / workspaceSymbol | Declarations from the syntax index; candidates are fine because this is search | n/a |
 | implementation | Proved subtype edges in `exact`; same-name types that extend an unresolved supertype in `possible` | n/a |
 | call hierarchy | As references, from call sites; virtual-dispatch targets listed and marked | n/a |
@@ -365,6 +376,8 @@ labelled interface); it maps the envelope onto plain LSP 3.17:
   defaults to `superset` (DEC-06, the owner, 2026-12-21). `possible` comes nearest the asked
   position first (the asked file, its package, the files importing the declaring type, the rest;
   ranked by the daemon) and is **cut to the 50 nearest by default**; `exact` is never cut.
+  **What only the build has to confirm** (`build_unconfirmed`, ADR 0049) comes right after `exact`, however far it is, and the default neither cuts nor counts it (PREC-21);
+  a limit that a client names is of all `possible` ones, these first, and `referencesMode: exact` leaves them out.
   `initializationOptions.referencesLimit` sets another limit (a positive integer) or none (`0`);
   absent or invalid is the default. Both defaults are the server's
   (`translate::DEFAULT_REFERENCES_MODE`, `DEFAULT_REFERENCES_LIMIT`), so every client gets them.

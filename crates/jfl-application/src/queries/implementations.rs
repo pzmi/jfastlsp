@@ -48,7 +48,8 @@
 //! proves nothing, keeps every creation and use, and leaves its local classes unfollowed.
 //!
 //! **`complete`** starts from the pin and is withdrawn, each with its reason, when the target is
-//! not one proved declaration (`TargetUnresolved`) or known only by the standard source layout (`TargetByLayout`), a file had a syntax error (`SyntaxErrors`),
+//! not one proved declaration (`TargetUnresolved`) or bound given a premise about the build (`TargetUnconfirmed`,
+//! ADR 0049: the types below the likely target are looked for, and none is `exact`), a file had a syntax error (`SyntaxErrors`),
 //! a file with a member outside any type may have the method, or a type below, in a place that is not known (`MembersUnplaced`),
 //! files of other JVM languages can see the target and could name its type or one found below it
 //! (`OtherLanguageSources`: a Kotlin class may extend it), the file of the target or of a type found below it uses a known annotation processor,
@@ -69,14 +70,14 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use jfl_domain::{
-    ByteRange, DEADLINE_CUT_PROOF, DeclKind, Declaration, Envelope, EnvelopeParts, Evidence,
+    ByteRange, DEADLINE_CUT_PROOF, DeclKind, Declaration, Envelope, EnvelopeParts,
     IncompleteReason, Location, Modifiers, ModuleName, Position, PositionEncoding, PossibleHit,
-    Reason, RefShape, ReferenceSite, Target, TargetStatus, Why, last_segment,
+    Premise, Reason, RefShape, ReferenceSite, Target, TargetStatus, Why, last_segment,
 };
 
 use super::generators::{self, Open};
 use super::references::{Listed, Missed, parts};
-use super::snapshot::{Cursor, Hit, Lookup, Outcome, Snapshot, Subtype};
+use super::snapshot::{Cursor, Hit, Lookup, Outcome, Snapshot, Subtype, Unproved};
 use super::{
     Bind, Bound, Deadline, FileText, Pinned, QueryCache, QueryConfig, QueryError, READS_IN_FLIGHT,
     Sources, bind, convert,
@@ -323,11 +324,15 @@ fn lent_to<'s>(
     out
 }
 
+/// What a name in a type's header is bound to, and the premise that the build has still to confirm for it; with none, it is
+/// proved.
+type Edge = (Hit, Option<Premise>);
+
 /// What the proofs of one candidate file gave: per supertype name written in the header of a found type
 /// of the file, the declarations its header's sites were proved bound to.
 struct Proved {
     /// `(type, simple name) -> proofs`, one per site of that name in the type's header.
-    proofs: Vec<(Hit, String, Option<Hit>)>,
+    proofs: Vec<(Hit, String, Option<Edge>)>,
     /// The found types of the file a proof of which the deadline cut short.
     cut_proofs: Vec<Hit>,
 }
@@ -352,6 +357,9 @@ async fn collect<S: Sources, D: Deadline>(
             true,
         ),
         (Cursor::Site(_), Outcome::Exact(hit)) => (vec![*hit], true),
+        (Cursor::Site(_), Outcome::Unproved(hits, Unproved::Unconfirmed(_))) => {
+            (hits.clone(), true)
+        }
         (Cursor::Site(_), outcome) => {
             completeness = completeness.and(match outcome {
                 Outcome::Outside => IncompleteReason::TargetNotIndexed,
@@ -903,18 +911,18 @@ async fn collect<S: Sources, D: Deadline>(
         job.prove(file, texts.get(&file).cloned(), types)
     })
     .await;
-    let mut proved: HashMap<(Hit, String), Option<Hit>> = HashMap::new();
+    let mut proved: HashMap<(Hit, String), Option<Edge>> = HashMap::new();
     let mut cut_proofs: BTreeSet<Hit> = BTreeSet::new();
     for r in proofs {
         cut_proofs.extend(r.cut_proofs);
         for (hit, name, proof) in r.proofs {
-            // A name proved bound to one declaration at every site, or to nothing.
+            // A name proved bound to one declaration at every site, or to nothing; given a premise, where one site needs it.
             proved
                 .entry((hit, name))
                 .and_modify(|seen| {
-                    if *seen != proof {
-                        *seen = None;
-                    }
+                    *seen = seen
+                        .zip(proof)
+                        .and_then(|((up, a), (other, b))| (up == other).then_some((up, a.max(b))));
                 })
                 .or_insert(proof);
         }
@@ -937,13 +945,37 @@ async fn collect<S: Sources, D: Deadline>(
                     .get(&(hit, w.clone()))
                     .copied()
                     .flatten()
-                    .is_some_and(|p| exact_types.contains(&p))
+                    .is_some_and(|(p, premise)| premise.is_none() && exact_types.contains(&p))
             });
             if up {
                 exact_types.insert(hit);
             }
         }
         if exact_types.len() == before {
+            break;
+        }
+    }
+    // The types whose chain lacks the build's word alone, each with the premise.
+    let mut waiting: BTreeMap<Hit, Premise> = BTreeMap::new();
+    loop {
+        let before = waiting.len();
+        for (&hit, f) in &found {
+            if exact_types.contains(&hit) || waiting.contains_key(&hit) {
+                continue;
+            }
+            let simple = f.written.iter().filter(|w| !w.contains('.'));
+            let premise = simple
+                .filter_map(|w| proved.get(&(hit, w.clone())).copied().flatten())
+                .find_map(|(p, premise)| {
+                    let above = waiting.get(&p).copied();
+                    let leads = above.is_some() || exact_types.contains(&p);
+                    premise.max(above).filter(|_| leads)
+                });
+            if let Some(premise) = premise {
+                waiting.insert(hit, premise);
+            }
+        }
+        if waiting.len() == before {
             break;
         }
     }
@@ -959,7 +991,7 @@ async fn collect<S: Sources, D: Deadline>(
                     .get(&(hit, w.clone()))
                     .copied()
                     .flatten()
-                    .is_some_and(|p| cut_proofs.contains(&p))
+                    .is_some_and(|(p, _)| cut_proofs.contains(&p))
             });
             if up {
                 cut_proofs.insert(hit);
@@ -972,7 +1004,10 @@ async fn collect<S: Sources, D: Deadline>(
     let locate = |hit: Hit, range: ByteRange| locate_in(hit.file, range);
     let mut exact: Vec<Location> = Vec::new();
     let mut possible: Vec<PossibleHit> = locals;
+    // Below a target that is only likely nothing is `exact`, whatever chain leads to it.
+    let unconfirmed = bound.unconfirmed().map(|(_, premise)| premise);
     let mut add = |location: Option<Location>, why: Option<Why>| {
+        let why = why.or_else(|| unconfirmed.map(Premise::why));
         if let Some(location) = location {
             match why {
                 None => exact.push(location),
@@ -990,14 +1025,19 @@ async fn collect<S: Sources, D: Deadline>(
                 continue;
             };
             let why = (!exact_types.contains(&hit)).then(|| {
-                Why::with_detail(
-                    Reason::NameAndArity,
-                    if cut_proofs.contains(&hit) {
-                        DEADLINE_CUT_PROOF
-                    } else {
-                        "its supertype clause names the type; the binding is not proved"
-                    },
-                )
+                let not_proved = || {
+                    Why::with_detail(
+                        Reason::NameAndArity,
+                        if cut_proofs.contains(&hit) {
+                            DEADLINE_CUT_PROOF
+                        } else {
+                            "its supertype clause names the type; the binding is not proved"
+                        },
+                    )
+                };
+                waiting
+                    .get(&hit)
+                    .map_or_else(not_proved, |premise| premise.why())
             });
             add(locate(hit, d.name_range), why);
         }
@@ -1047,17 +1087,19 @@ async fn collect<S: Sources, D: Deadline>(
                     continue;
                 }
                 // What a file with a syntax error declares may be another type's.
-                let proved_override = overridable
+                let overrides = overridable
                     && !component
                     && !snapshot.may_lack(owner.file)
                     && !snapshot.may_lack(method.file)
                     && (accessible_anywhere || package_of(owner.file) == package_of(method.file))
-                    && exact_types.contains(&owner)
+                    && (exact_types.contains(&owner) || waiting.contains_key(&owner))
                     && !c.modifiers.contains(Modifiers::STATIC)
                     && rules.is_some_and(|rules| rules.same_parameters(&lookup, hit, method))
                     && !lookup.cut();
-                let why = (!proved_override).then(|| {
-                    Why::with_detail(
+                let why = if overrides {
+                    waiting.get(&owner).map(|premise| premise.why())
+                } else {
+                    Some(Why::with_detail(
                         Reason::OverloadNotProved,
                         if component {
                             "a record component of the name, whose accessor may implement the method"
@@ -1066,8 +1108,8 @@ async fn collect<S: Sources, D: Deadline>(
                         } else {
                             "same name and parameter count in a subtype; the override is not proved"
                         },
-                    )
-                });
+                    ))
+                };
                 add(locate(hit, c.name_range), why);
             }
         }
@@ -1142,7 +1184,7 @@ async fn collect<S: Sources, D: Deadline>(
     }
     // The target, named only with its location.
     let named = match targets.as_slice() {
-        [one] if resolved => snapshot
+        [one] if resolved && unconfirmed.is_none() => snapshot
             .decl(*one)
             .and_then(|d| locate(*one, d.name_range))
             .and_then(|_| snapshot.file(one.file)?.summary.symbol_id(one.decl).ok())
@@ -1253,8 +1295,7 @@ async fn collect<S: Sources, D: Deadline>(
 
 /// What a header site of `file` is proved bound to: the resolver's proof, admitted only when it
 /// is a declaration of the site's name (the check `admit` makes for a definition), since a chain
-/// edge proved to a type of another name would make a wrong `exact`. A proof that rests on the standard
-/// source layout is none here: a chain has no word for it.
+/// edge proved to a type of another name would make a wrong `exact`.
 ///
 /// Pinned by: `queries::tests::should_drop_a_header_proof_when_it_names_a_declaration_of_another_name`.
 pub(super) fn header_proof(
@@ -1263,12 +1304,11 @@ pub(super) fn header_proof(
     file: u32,
     site: &ReferenceSite,
     syntax: &SiteSyntax,
-) -> Option<Hit> {
+) -> Option<Edge> {
     rules
         .prove(lookup, file, site, syntax)
-        .filter(|proof| proof.evidence == Evidence::Language)
-        .map(|proof| proof.hit)
-        .filter(|&hit| super::names_the_site(lookup, file, site, hit))
+        .map(|proof| (proof.hit, lookup.unconfirmed(proof.evidence)))
+        .filter(|&(hit, _)| super::names_the_site(lookup, file, site, hit))
 }
 
 /// The text `range` of `text` spans, if it lies within it.

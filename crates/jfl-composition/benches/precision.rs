@@ -15,8 +15,9 @@
 //!   the first [`FIRST`] places, how many are a use of another class's member (not of an overload, nor of a
 //!   method that overrides or is overridden).
 //! - **`complete`**: its share among both.
-//! - **By the standard source layout** (ADR 0046): the share of the uses whose proof rests on it, among the
-//!   proved ones and also by itself, so that what the project model checks later is known. A wrong one says it.
+//! - **By the standard source layout** (ADR 0049): the share of the uses that are right and likely by it, which are the
+//!   ones that the project model may prove, and how many that is of those that javac judges. **Javac cannot show the
+//!   layout to be wrong:** here it is given every file of the view at once and no library, so it takes the same for granted.
 //! - **What must never be**, each listed: an `exact` that javac binds elsewhere, a `complete` list
 //!   without a use that javac knows, and a `complete` definition without the declaration that javac binds.
 //!
@@ -75,7 +76,7 @@ use jfl_domain::{
     ByteOffset, ByteRange, FileUri, LineIndex, Position, PositionEncoding, Reason, RelPath,
 };
 use jfl_protocol::WireEnvelope;
-use jfl_protocol::envelope::WireLocation;
+use jfl_protocol::envelope::{WirePossible, reason_code};
 use jfl_testkit::parts::{Compared, kept};
 
 use super::completeness::{Ask, percent};
@@ -101,7 +102,7 @@ const TO_READ: usize = 30;
 const MEGABYTE: usize = 1_000_000;
 /// What is said of a name that Lombok took away.
 const TAKEN: &str = "a name that Lombok took away";
-/// What a wrong proof's line says when it rests on the layout.
+/// What a wrong likely answer's line says when it rests on the layout.
 const BY_LAYOUT: &str = " by the standard source layout";
 /// A budget no question meets.
 pub(super) const UNHURRIED: Duration = Duration::from_secs(24 * 60 * 60);
@@ -496,8 +497,8 @@ struct Definitions {
     complete: usize,
     /// Per kind of declaration: its uses, those proved and those answered.
     kinds: BTreeMap<String, [usize; 3]>,
-    /// Of the proved, those whose proof rests on the standard source layout.
-    by_layout: usize,
+    /// The uses that are likely by a premise about the build: those that javac judges, and of these the right ones.
+    unconfirmed: [usize; 2],
     /// The proofs, right ones, at uses of a constructor that Lombok added.
     generated_constructors: Vec<String>,
 }
@@ -593,8 +594,8 @@ struct References {
     asked: usize,
     uses: usize,
     proved: usize,
-    /// Of the proved, those whose proof rests on the standard source layout.
-    by_layout: usize,
+    /// The uses that are likely by a premise about the build: those that javac judges, and of these the right ones.
+    unconfirmed: [usize; 2],
     sent: usize,
     complete: usize,
     first: usize,
@@ -691,11 +692,11 @@ impl Run<'_> {
             let ask = open.at(service, self, *spot)?;
             let envelope = ask.definition(service, &self.config, &self.cache);
             add(&mut out.asked, true);
-            let (mut places, mut proved, mut by_layout) = (Vec::new(), false, false);
+            let (mut places, mut proved, mut unconfirmed) = (Vec::new(), false, false);
             if let Some(envelope) = &envelope {
                 let wire = WireEnvelope::from_domain(envelope, None);
                 proved = !wire.exact.is_empty();
-                by_layout = wire.exact.iter().any(|hit| hit.evidence.is_some());
+                unconfirmed = wire.possible.iter().any(waits_for_the_build);
                 add(&mut out.complete, envelope.complete());
                 for at in translate::definition(&wire, &Echo::default()) {
                     let start = at.range.start;
@@ -756,7 +757,9 @@ impl Run<'_> {
                     }
                     add(&mut out.own, true);
                     add(&mut out.proved, proved && right);
-                    add(&mut out.by_layout, by_layout && right);
+                    let [judged, held] = &mut out.unconfirmed;
+                    add(judged, unconfirmed);
+                    add(held, unconfirmed && right);
                     add(&mut out.answered, right);
                     right
                 }
@@ -781,7 +784,7 @@ impl Run<'_> {
                     "definition at {}: jfl says {}{}, javac {}",
                     oracle.place(*spot),
                     said.join(" or "),
-                    if by_layout { BY_LAYOUT } else { "" },
+                    if unconfirmed { BY_LAYOUT } else { "" },
                     oracle.says_at(*spot, *bound)
                 );
                 if proved {
@@ -1130,13 +1133,17 @@ impl Run<'_> {
             };
             add(&mut out.proved, count(&exact));
             add(&mut out.sent, count(&sent));
-            let mut by_layout: Vec<Spot> = Vec::new();
-            for hit in wire.exact.iter().filter(|hit| hit.evidence.is_some()) {
-                let WireLocation { uri, range } = &hit.location;
-                let start = range.0.start();
-                by_layout.push(self.spot(&uri.to_string(), start.line(), start.column())?);
+            let mut unconfirmed: Vec<Spot> = Vec::new();
+            for hit in wire.possible.iter().filter(|hit| waits_for_the_build(hit)) {
+                let start = hit.range.0.start();
+                let at = self.spot(&hit.uri.to_string(), start.line(), start.column())?;
+                if oracle.bound.contains_key(&at) {
+                    unconfirmed.push(at);
+                }
             }
-            add(&mut out.by_layout, count(&by_layout));
+            let [judged, held] = &mut out.unconfirmed;
+            *judged = judged.saturating_add(unconfirmed.len());
+            *held = held.saturating_add(count(&unconfirmed));
             for at in &exact {
                 let Some(bound) = oracle.bound.get(at) else {
                     let uncovered = &mut self.uncovered;
@@ -1182,14 +1189,9 @@ impl Run<'_> {
                 };
                 if !(oracle.is_proved_of(*bound, *target)? && holds_without) {
                     self.wrong_proofs.push(format!(
-                        "references of {}: jfl proves {}{}, javac says {}",
+                        "references of {}: jfl proves {}, javac says {}",
                         oracle.place(asked.spot),
                         oracle.place(*at),
-                        if by_layout.contains(at) {
-                            BY_LAYOUT
-                        } else {
-                            ""
-                        },
                         oracle.says_at(*at, *bound)
                     ));
                 } else {
@@ -1233,6 +1235,11 @@ impl Run<'_> {
         open.close(service)?;
         Ok(out)
     }
+}
+
+/// Whether `hit` is likely by a premise about the build, which today is the standard source layout alone.
+fn waits_for_the_build(hit: &WirePossible) -> bool {
+    hit.reason == reason_code(Reason::BuildUnconfirmed)
 }
 
 /// The oracle's uses of each declaration; a type's are its constructors' too.
@@ -1432,12 +1439,14 @@ pub(super) fn report(
     let (mut new_alone, mut new_unjudged) = (Vec::new(), Vec::new());
 
     println!(
-        "  definition at {} uses, {} of them of the view's declarations: {:.1} % proved ({:.1} by the standard source layout), {:.1} % answered right; {} likely answers, {} of another place ({:.2} %); {:.1} % complete",
+        "  definition at {} uses, {} of them of the view's declarations: {:.1} % proved, {:.1} % answered right, {:.1} % by the standard source layout ({} of {} judged); {} likely answers, {} of another place ({:.2} %); {:.1} % complete",
         definitions.asked,
         definitions.own,
         percent(definitions.proved, definitions.own),
-        percent(definitions.by_layout, definitions.own),
         percent(definitions.answered, definitions.own),
+        percent(definitions.unconfirmed[1], definitions.own),
+        definitions.unconfirmed[1],
+        definitions.unconfirmed[0],
         definitions.likely,
         definitions.likely_wrong.len(),
         percent(definitions.likely_wrong.len(), definitions.likely),
@@ -1457,11 +1466,13 @@ pub(super) fn report(
     );
     for (label, r) in [("used declarations", &random), ("common methods", &often)] {
         println!(
-            "  references of {} {label}, {} uses: {:.1} % proved ({:.1} by the standard source layout), {:.1} % in the list sent; of the first {FIRST} places another class's {:.1} % ({} of {}; {} more not judged); {:.1} % complete",
+            "  references of {} {label}, {} uses: {:.1} % proved, {:.1} % by the standard source layout ({} of {} judged), {:.1} % in the list sent; of the first {FIRST} places another class's {:.1} % ({} of {}; {} more not judged); {:.1} % complete",
             r.asked,
             r.uses,
             percent(r.proved, r.uses),
-            percent(r.by_layout, r.uses),
+            percent(r.unconfirmed[1], r.uses),
+            r.unconfirmed[1],
+            r.unconfirmed[0],
             percent(r.sent, r.uses),
             percent(r.first_another, r.first),
             r.first_another,
@@ -1642,7 +1653,7 @@ pub(super) fn report(
         "uses_judged": judged.len(),
         "definitions_proved": percent(definitions.proved, definitions.own),
         "imports_proved": percent(imports_proved, in_imports),
-        "definitions_by_layout": percent(definitions.by_layout, definitions.own),
+        "definitions_by_layout": percent(definitions.unconfirmed[1], definitions.own),
         "definitions_answered": percent(definitions.answered, definitions.own),
         "likely_wrong": percent(
             definitions.likely_wrong.len().saturating_add(generated.wrong.len()),
@@ -1650,7 +1661,7 @@ pub(super) fn report(
         ),
         "definitions_complete": percent(definitions.complete, definitions.asked),
         "references_proved": percent(random.proved, random.uses),
-        "references_by_layout": percent(random.by_layout, random.uses),
+        "references_by_layout": percent(random.unconfirmed[1], random.uses),
         "references_complete": percent(random.complete, random.asked),
         "common_methods_proved": percent(often.proved, often.uses),
         "common_methods_another_class": percent(often.first_another, often.first),

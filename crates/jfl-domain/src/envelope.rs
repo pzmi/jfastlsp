@@ -415,9 +415,9 @@ pub enum IncompleteReason {
     /// a supertype outside the index, an on-demand import): the declaration may lie outside
     /// `exact ∪ possible` (IDX-10, until the resolver of SEM-*).
     TargetUnresolved,
-    /// Which declaration a name binds to is known only by the standard source layout ([`Evidence::StandardLayout`]),
-    /// which is no ground for a whole list of its uses or of what is below it (ADR 0046).
-    TargetByLayout,
+    /// Which declaration a name binds to rests on something about the build that no build was asked: the answer is
+    /// likely, and a list is of the declaration that is likely meant (ADR 0049).
+    TargetUnconfirmed(Premise),
     /// Every place in the index the name could be declared was searched and none declares it: it
     /// is declared outside the indexed sources (a library, the JDK), if the code compiles.
     TargetNotIndexed,
@@ -590,7 +590,7 @@ impl IncompleteReason {
             | Self::NotWatched
             | Self::UnheardPathsOverLimit { .. }
             | Self::TargetUnresolved
-            | Self::TargetByLayout
+            | Self::TargetUnconfirmed(_)
             | Self::TargetNotIndexed
             | Self::ResultsCapped { .. }
             | Self::ImplicitUses
@@ -679,7 +679,9 @@ impl fmt::Display for IncompleteReason {
             ),
             Self::WatcherLostEvents => f.write_str("watcher lost events"),
             Self::TargetUnresolved => f.write_str("target not resolved from syntax"),
-            Self::TargetByLayout => f.write_str("target known only by the standard source layout"),
+            Self::TargetUnconfirmed(premise) => {
+                write!(f, "target known only by the {}", premise.text())
+            }
             Self::TargetNotIndexed => f.write_str("target declared outside the indexed sources"),
             Self::ResultsCapped { limit } => write!(f, "{RESULTS_CAPPED} {limit}"),
             Self::ImplicitUses => f.write_str("the target may be used without its name"),
@@ -909,25 +911,41 @@ pub struct Location {
     pub range: Range,
 }
 
-/// What the proof of an `exact` hit rests on besides the view's sources and the language's rules (ADR 0046).
-/// The least first: a proof of several steps rests on the greatest of them.
+/// What a binding rests on besides the view's sources. The least first: one of several steps rests on the greatest
+/// of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Evidence {
-    /// Nothing else.
+    /// The language's rules alone: a proof.
     Language,
-    /// The standard source layout of a build: `X/src/test/java` is compiled against `X/src/main/java`.
-    /// No build was asked.
+    /// The language's rules and a premise about the build. It proves nothing until the build's model confirms the
+    /// premise: the hit is likely (ADR 0049).
+    Build(Premise),
+}
+
+/// Something about the build that a binding takes for granted and that only the build's model can confirm (ADR 0049).
+/// A new one is a variant here, and a resolver that says where it takes it: whatever rests on it is then likely.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Premise {
+    /// The standard source layout: `X/src/test/java` is compiled against `X/src/main/java`.
     StandardLayout,
 }
 
-impl Evidence {
-    /// What an answer says of it; `None` where there is nothing to say.
+impl Premise {
+    /// The premise in words.
     #[must_use]
-    pub const fn text(self) -> Option<&'static str> {
+    pub const fn text(self) -> &'static str {
         match self {
-            Self::Language => None,
-            Self::StandardLayout => Some("standard source layout"),
+            Self::StandardLayout => "standard source layout",
         }
+    }
+
+    /// Why a hit that rests on it is not proved.
+    ///
+    /// Pinned by: `jfl-composition`'s
+    /// `tests/definitions/layout.rs::should_know_a_type_as_likely_only_when_a_test_and_its_main_sources_are_laid_out_so`.
+    #[must_use]
+    pub fn why(self) -> Why {
+        Why::with_detail(Reason::BuildUnconfirmed, self.text())
     }
 }
 
@@ -959,6 +977,9 @@ pub enum Reason {
     /// A file of another language, which is read as text and not indexed, holds the target's name or
     /// one its language calls it by, in code, a string or a comment (IDX-34). The detail is the language.
     OtherLanguage,
+    /// The language's rules bind it, given something about the build that no build was asked. The detail says what
+    /// ([`Premise`]).
+    BuildUnconfirmed,
 }
 
 impl Reason {
@@ -976,6 +997,7 @@ impl Reason {
             Self::SyntaxError => "syntax error nearby",
             Self::SupertypeNotIndexed => "a supertype outside the index may declare it",
             Self::OtherLanguage => "named in a file of another language",
+            Self::BuildUnconfirmed => "the build has not confirmed it",
         }
     }
 }
@@ -985,13 +1007,14 @@ impl Reason {
 /// member of a receiver whose type is unknown does.
 ///
 /// Pinned by: `envelope::tests::should_offer_a_likely_definition_only_when_scope_rules_bind_every_candidate`.
-pub const LIKELY_REASONS: [Reason; 5] = [
+pub const LIKELY_REASONS: [Reason; 6] = [
     Reason::NameAndArity,
     Reason::OverloadNotProved,
     Reason::ImportUnresolved,
     Reason::SupertypeNotIndexed,
     // What generated code's member is made from, where the member itself is written nowhere (PROJ-06).
     Reason::GeneratedMember,
+    Reason::BuildUnconfirmed,
 ];
 
 /// The most candidates that still make a likely definition: a longer list says too little.
@@ -1142,8 +1165,6 @@ pub struct EnvelopeParts {
     pub target: Option<Target>,
     /// Hits bound to the target with evidence, in any order.
     pub exact: Vec<Location>,
-    /// Those of `exact` whose proof rests on the standard source layout ([`Evidence::StandardLayout`]), in any order.
-    pub by_layout: Vec<Location>,
     /// The other candidates, in any order.
     pub possible: Vec<PossibleHit>,
     /// From [`completeness`], possibly made less complete.
@@ -1163,7 +1184,6 @@ pub struct Envelope {
     view: View,
     target: Option<Target>,
     exact: Vec<Location>,
-    by_layout: Vec<Location>,
     possible: Vec<PossibleHit>,
     completeness: Completeness,
     not_covered: Vec<NotCovered>,
@@ -1204,7 +1224,6 @@ impl Envelope {
             view,
             target,
             mut exact,
-            mut by_layout,
             mut possible,
             mut completeness,
             freshness,
@@ -1224,14 +1243,10 @@ impl Envelope {
             });
         }
         order(&mut exact, &mut possible);
-        by_layout.sort_unstable();
-        by_layout.dedup();
-        by_layout.retain(|hit| exact.binary_search(hit).is_ok());
         Self {
             view,
             target,
             exact,
-            by_layout,
             possible,
             completeness,
             not_covered: Vec::new(),
@@ -1284,8 +1299,6 @@ impl Envelope {
                 .collect::<Option<Vec<Location>>>()
         };
         let mut exact = respell(&self.exact)?;
-        let mut by_layout = respell(&self.by_layout)?;
-        by_layout.sort_unstable();
         let mut possible = self
             .possible
             .iter()
@@ -1305,7 +1318,6 @@ impl Envelope {
             view,
             target: self.target.clone(),
             exact,
-            by_layout,
             possible,
             completeness: self.completeness.clone(),
             not_covered: self.not_covered.clone(),
@@ -1330,18 +1342,6 @@ impl Envelope {
     #[must_use]
     pub fn exact(&self) -> &[Location] {
         &self.exact
-    }
-
-    /// What the proof of `hit`, one of `exact`, rests on.
-    ///
-    /// Pinned by: `envelope::tests::should_say_which_hits_rest_on_the_layout_when_an_envelope_is_built_or_respelled`.
-    #[must_use]
-    pub fn evidence(&self, hit: &Location) -> Evidence {
-        if self.by_layout.binary_search(hit).is_ok() {
-            Evidence::StandardLayout
-        } else {
-            Evidence::Language
-        }
     }
 
     /// The other candidates, by URI and range, none of them in `exact`.
@@ -1433,7 +1433,6 @@ mod tests {
                 generation: Generation(1),
             },
             target: None,
-            by_layout: Vec::new(),
             exact: vec![],
             possible: vec![],
             completeness: completeness(&[ModuleName::worktree()], &index),
@@ -1494,7 +1493,6 @@ mod tests {
             },
             target: None,
             exact,
-            by_layout: Vec::new(),
             possible,
             completeness: Completeness::because(IncompleteReason::IndexLoading),
             freshness: Freshness {
@@ -1503,37 +1501,6 @@ mod tests {
             },
             position_encoding: PositionEncoding::Utf16,
         })
-    }
-
-    #[test]
-    fn should_say_which_hits_rest_on_the_layout_when_an_envelope_is_built_or_respelled() {
-        // given: a hit by the layout, one without, and one by the layout that is not exact
-        let [a, b, c] = ["/repo/a/A.java", "/repo/b/B.java", "/repo/c/C.java"];
-        let built = envelope(vec![location(b, 1, 0), location(a, 1, 0)], Vec::new());
-        let parts = EnvelopeParts {
-            view: built.view.clone(),
-            target: None,
-            exact: built.exact.clone(),
-            by_layout: vec![location(c, 1, 0), location(b, 1, 0)],
-            possible: Vec::new(),
-            completeness: built.completeness.clone(),
-            freshness: built.freshness,
-            position_encoding: PositionEncoding::Utf16,
-        };
-        let [from, to] = ["/repo", "/link"].map(|p| FileUri::from_path(p).unwrap());
-
-        // when
-        let laid = Envelope::new(parts);
-        let respelled = laid.respelled(&from, &to).unwrap();
-
-        // then
-        let evidence = |e: &Envelope| -> Vec<Evidence> {
-            e.exact().iter().map(|hit| e.evidence(hit)).collect()
-        };
-        let want = [Evidence::Language, Evidence::StandardLayout];
-        assert_eq!(evidence(&laid), want);
-        assert_eq!(evidence(&respelled), want);
-        assert_eq!(laid.evidence(&location(c, 1, 0)), Evidence::Language);
     }
 
     fn answer(completeness: Completeness, generation: u64, pending_events: u32) -> Envelope {
@@ -1545,7 +1512,6 @@ mod tests {
             },
             target: None,
             exact: vec![],
-            by_layout: Vec::new(),
             possible: vec![],
             completeness,
             freshness: Freshness {
@@ -1870,7 +1836,6 @@ mod tests {
             },
             target: None,
             exact: vec![],
-            by_layout: Vec::new(),
             possible: vec![
                 hit("/private/var/wt/b/Far.java", Proximity::Elsewhere),
                 hit("/private/var/wt/a/Here.java", Proximity::SameFile),
@@ -1914,7 +1879,6 @@ mod tests {
             },
             target: None,
             exact: vec![location("/private/var/wt/B.java", 1, 0)],
-            by_layout: Vec::new(),
             possible: vec![
                 PossibleHit {
                     location: location("/private/var/wt/A.java", 2, 4),
@@ -2002,7 +1966,8 @@ mod tests {
         };
         let five = [Reason::OverloadNotProved; MAX_LIKELY];
         let six = [Reason::OverloadNotProved; MAX_LIKELY + 1];
-        let bound = [&LIKELY_REASONS[..], &five];
+        // No list holds more than the most candidates.
+        let bound = LIKELY_REASONS.chunks(MAX_LIKELY).chain([&five[..]]);
         let not_likely = [
             &six[..],
             &[Reason::ReceiverTypeUnknown],
@@ -2107,7 +2072,7 @@ mod tests {
         };
         let reasons = [
             IncompleteReason::TargetUnresolved,
-            IncompleteReason::TargetByLayout,
+            IncompleteReason::TargetUnconfirmed(Premise::StandardLayout),
             IncompleteReason::TargetNotIndexed,
             IncompleteReason::ResultsCapped { limit: 100 },
             IncompleteReason::ImplicitUses,

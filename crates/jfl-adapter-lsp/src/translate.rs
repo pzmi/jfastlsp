@@ -232,7 +232,30 @@ pub fn references_mode(initialize: &Value) -> ReferencesMode {
 /// a plugin's, so every client gets it. Read in one place, [`references_limit`].
 ///
 /// Pinned by: `fixtures/lsp/references-default-limit.jsonl`.
-pub const DEFAULT_REFERENCES_LIMIT: Option<NonZeroUsize> = NonZeroUsize::new(50);
+pub const DEFAULT_REFERENCES_LIMIT: Option<ReferencesLimit> = match NonZeroUsize::new(50) {
+    Some(limit) => Some(ReferencesLimit::Default(limit)),
+    None => None,
+};
+
+/// How many `possible` locations a references list may have. The uses that only the build has to confirm
+/// (ADR 0049) come first among them in each case; whether they count is what differs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReferencesLimit {
+    /// The server's own: of the others only. What waits for the build is sent whole, as `exact` is.
+    Default(NonZeroUsize),
+    /// The one a client named: of all `possible` ones, as the setting is documented.
+    Named(NonZeroUsize),
+}
+
+impl ReferencesLimit {
+    /// The number.
+    #[must_use]
+    pub const fn get(self) -> usize {
+        match self {
+            Self::Default(limit) | Self::Named(limit) => limit.get(),
+        }
+    }
+}
 
 /// The most `possible` locations `textDocument/references` sends in this session, from
 /// `initializationOptions.referencesLimit`: a positive integer is that limit, `0` is no limit
@@ -246,13 +269,14 @@ pub const DEFAULT_REFERENCES_LIMIT: Option<NonZeroUsize> = NonZeroUsize::new(50)
 /// and `fixtures/lsp/references-default-limit.jsonl`, `references-no-limit.jsonl`,
 /// `references-limit.jsonl`.
 #[must_use]
-pub fn references_limit(initialize: &Value) -> Option<NonZeroUsize> {
+pub fn references_limit(initialize: &Value) -> Option<ReferencesLimit> {
     match initialize
         .pointer("/initializationOptions/referencesLimit")
         .and_then(Value::as_u64)
     {
         // A number past `usize` is past any list's length too.
-        Some(limit) => NonZeroUsize::new(usize::try_from(limit).unwrap_or(usize::MAX)),
+        Some(limit) => NonZeroUsize::new(usize::try_from(limit).unwrap_or(usize::MAX))
+            .map(ReferencesLimit::Named),
         None => DEFAULT_REFERENCES_LIMIT,
     }
 }
@@ -271,30 +295,36 @@ pub struct References {
 pub struct ReferencesCut {
     /// The `exact` locations, all sent.
     pub exact: usize,
-    /// The `possible` locations sent: the limit.
+    /// The locations sent that only the build has to confirm, and how many of them the daemon found.
+    pub unconfirmed: [usize; 2],
+    /// The other `possible` locations sent.
     pub sent: usize,
-    /// The `possible` locations the daemon found.
+    /// The other `possible` locations the daemon found.
     pub possible: usize,
 }
 
 /// `textDocument/references`' result for an envelope in `mode` with the session's `limit` (plan
-/// §2.5, LSP-07): the `exact` locations, then, in `superset` mode, the `possible` ones nearest
+/// §2.5, LSP-07): the `exact` locations, then, in `superset` mode, the `possible` ones: those that only the
+/// build has to confirm, wherever they are, and then the others, both nearest
 /// first (by [`WirePossible::proximity`]: the asked file, its package, the files importing the
-/// declaring type, the rest, the files of other languages; in each group the calls that generated
-/// code leads to the field before what only has the name, both in the envelope's order; a hit without a
-/// known rank last), at most `limit` of them. `exact` is never cut. LSP's result carries no
+/// declaring type, the rest, the files of other languages; in each group the calls that
+/// generated code leads to the field before what only has the name, both in the envelope's order; a hit without a
+/// known rank last), at most `limit` of them ([`ReferencesLimit`]: the default counts the others alone).
+/// `exact` is never cut. LSP's result carries no
 /// completeness: hover's status line is its channel, and a cut is said by
 /// [`references_message`] and in hover's counts ([`hover`]).
 ///
 /// Pinned by: `translate::tests::should_send_possible_hits_only_in_superset_mode_when_references_are_translated`,
 /// `translate::tests::should_send_the_nearest_possible_hits_first_and_cut_only_them_when_a_limit_is_set`,
 /// `translate::tests::should_send_a_call_to_generated_code_before_what_only_has_the_name_when_both_are_as_near`,
+/// `translate::tests::should_send_whole_and_first_what_waits_for_the_build_when_the_limit_is_the_default`,
+/// `translate::tests::should_count_what_waits_for_the_build_when_the_client_names_the_limit`,
 /// `fixtures/lsp/references-proximity.jsonl` and `fixtures/lsp/references-limit.jsonl`.
 #[must_use]
 pub fn references(
     envelope: &WireEnvelope,
     mode: ReferencesMode,
-    limit: Option<NonZeroUsize>,
+    limit: Option<ReferencesLimit>,
     echo: &Echo<'_>,
 ) -> References {
     let exact = envelope
@@ -314,13 +344,24 @@ pub fn references(
         // A call to generated code was worked out: on the lombok corpus every one that javac judges
         // is right, and 13 % of a field's other possible uses.
         let named = hit.reason != reason_code(jfl_domain::Reason::GeneratedMember);
-        (rank.is_none(), rank, named)
+        (!waits_for_the_build(hit), rank.is_none(), rank, named)
     });
-    let sent = limit.map_or(possible.len(), |n| n.get().min(possible.len()));
+    let waiting = possible
+        .iter()
+        .filter(|hit| waits_for_the_build(hit))
+        .count();
+    let room = match limit {
+        None => possible.len(),
+        Some(ReferencesLimit::Default(limit)) => waiting.saturating_add(limit.get()),
+        Some(ReferencesLimit::Named(limit)) => limit.get(),
+    };
+    let sent = room.min(possible.len());
+    let unconfirmed = sent.min(waiting);
     let cut = (sent < possible.len()).then_some(ReferencesCut {
         exact: envelope.exact.len(),
-        sent,
-        possible: possible.len(),
+        unconfirmed: [unconfirmed, waiting],
+        sent: sent.saturating_sub(unconfirmed),
+        possible: possible.len().saturating_sub(waiting),
     });
     let nearest = possible
         .into_iter()
@@ -330,6 +371,11 @@ pub fn references(
         locations: exact.chain(nearest).collect(),
         cut,
     }
+}
+
+/// Whether only the build has to confirm `hit` (ADR 0049).
+fn waits_for_the_build(hit: &WirePossible) -> bool {
+    hit.reason == reason_code(jfl_domain::Reason::BuildUnconfirmed)
 }
 
 /// LSP 3.17's `MessageType.Warning`.
@@ -348,8 +394,19 @@ const WARNING: u32 = 2;
 pub fn references_message(envelope: &WireEnvelope, cut: Option<ReferencesCut>) -> Option<Value> {
     let mut parts = Vec::new();
     if let Some(cut) = cut {
+        let (waiting, other) = match cut.unconfirmed {
+            [_, 0] => (String::new(), ""),
+            [sent, found] if sent == found => (
+                format!(", {sent} that only the build has to confirm"),
+                "other ",
+            ),
+            [sent, found] => (
+                format!(", {sent} of {found} that only the build has to confirm"),
+                "other ",
+            ),
+        };
         let mut part = format!(
-            "sent {} exact and the {} nearest of {} possible \
+            "sent {} exact{waiting} and the {} nearest of {} {other}possible \
              locations (initializationOptions.referencesLimit)",
             cut.exact, cut.sent, cut.possible
         );
@@ -455,7 +512,7 @@ pub fn implementation(envelope: &WireEnvelope, echo: &Echo<'_>) -> Vec<Location>
 /// `translate::tests::should_say_what_complete_counts_do_not_cover_when_hover_is_translated`
 /// and `crates/jfl-composition/tests/daemon.rs::should_carry_the_protocol_s_status_line_when_hover_is_asked_over_lsp`.
 #[must_use]
-pub fn hover(result: &HoverResult, mode: ReferencesMode, limit: Option<NonZeroUsize>) -> Value {
+pub fn hover(result: &HoverResult, mode: ReferencesMode, limit: Option<ReferencesLimit>) -> Value {
     let status = result.status.clone().or_else(|| {
         result
             .unresolved
@@ -491,9 +548,18 @@ pub fn hover(result: &HoverResult, mode: ReferencesMode, limit: Option<NonZeroUs
             && let Some(limit) = limit
             && usize::try_from(counts.possible).is_ok_and(|possible| possible > limit.get())
         {
+            // The daemon's hover does not say how many wait for the build alone, so the default's words do.
+            let (whole, of) = match limit {
+                ReferencesLimit::Default(_) => (
+                    "all it proves exact or only the build has to confirm",
+                    "other possible",
+                ),
+                ReferencesLimit::Named(_) => ("all it proves exact", "possible"),
+            };
             line.push_str(&format!(
-                " (textDocument/references may cut them: it sends all it proves exact, and at \
-                 most {limit} possible, nearest first: referencesLimit)"
+                " (textDocument/references may cut them: it sends {whole}, and at \
+                 most {} {of}, nearest first: referencesLimit)",
+                limit.get()
             ));
         }
         parts.push(line);
@@ -977,6 +1043,11 @@ mod tests {
         }
     }
 
+    /// The limit a client names.
+    fn named(limit: usize) -> Option<ReferencesLimit> {
+        NonZeroUsize::new(limit).map(ReferencesLimit::Named)
+    }
+
     #[test]
     fn should_pick_utf8_only_when_the_client_offers_it() {
         // given
@@ -1315,9 +1386,9 @@ mod tests {
 
         // when
         let got = hover(&found, ReferencesMode::Superset, None);
-        let under_limit = hover(&found, ReferencesMode::Superset, NonZeroUsize::new(3));
-        let over_limit = hover(&found, ReferencesMode::Superset, NonZeroUsize::new(2));
-        let exact_mode = hover(&found, ReferencesMode::Exact, NonZeroUsize::new(2));
+        let under_limit = hover(&found, ReferencesMode::Superset, named(3));
+        let over_limit = hover(&found, ReferencesMode::Superset, named(2));
+        let exact_mode = hover(&found, ReferencesMode::Exact, named(2));
 
         // then
         assert_eq!(
@@ -1470,7 +1541,7 @@ mod tests {
         assert_eq!(
             by_default.as_deref(),
             Some(
-                "`exact`\n\nreferences: 12 exact, 51 possible, complete (textDocument/references may cut them: it sends all it proves exact, and at most 50 possible, nearest first: referencesLimit)"
+                "`exact`\n\nreferences: 12 exact, 51 possible, complete (textDocument/references may cut them: it sends all it proves exact or only the build has to confirm, and at most 50 other possible, nearest first: referencesLimit)"
             )
         );
         assert_eq!(
@@ -1482,16 +1553,16 @@ mod tests {
     #[test]
     fn should_read_the_references_limit_when_the_client_names_a_whole_number() {
         // given
-        let named =
+        let named_as =
             |limit: Value| serde_json::json!({"initializationOptions": {"referencesLimit": limit}});
         let asked = [
-            named(Value::from(7)),
-            named(Value::from(1)),
-            named(Value::from(0)),
-            named(Value::from(-3)),
-            named(Value::from(2.5)),
-            named(Value::from("50")),
-            named(Value::from(7.0)),
+            named_as(Value::from(7)),
+            named_as(Value::from(1)),
+            named_as(Value::from(0)),
+            named_as(Value::from(-3)),
+            named_as(Value::from(2.5)),
+            named_as(Value::from("50")),
+            named_as(Value::from(7.0)),
             serde_json::from_str(
                 r#"{"initializationOptions": {"referencesLimit": 18446744073709551616}}"#,
             )
@@ -1503,11 +1574,11 @@ mod tests {
         // when
         let limits: Vec<Option<usize>> = asked
             .iter()
-            .map(|params| references_limit(params).map(NonZeroUsize::get))
+            .map(|params| references_limit(params).map(ReferencesLimit::get))
             .collect();
 
         // then: `0` alone lifts the limit; an invalid or absent one is the default
-        let default = DEFAULT_REFERENCES_LIMIT.map(NonZeroUsize::get);
+        let default = DEFAULT_REFERENCES_LIMIT.map(ReferencesLimit::get);
         assert_eq!(default, Some(50));
         assert_eq!(
             limits,
@@ -1558,21 +1629,16 @@ mod tests {
         let cut = references(
             &envelope,
             ReferencesMode::Superset,
-            NonZeroUsize::new(3),
+            named(3),
             &Echo::default(),
         );
         let roomy = references(
             &envelope,
             ReferencesMode::Superset,
-            NonZeroUsize::new(7),
+            named(7),
             &Echo::default(),
         );
-        let exact = references(
-            &envelope,
-            ReferencesMode::Exact,
-            NonZeroUsize::new(1),
-            &Echo::default(),
-        );
+        let exact = references(&envelope, ReferencesMode::Exact, named(1), &Echo::default());
 
         // then: exact first and whole; possible by rank, each rank in the envelope's order, an
         // unknown or absent rank last; the limit cuts only possible, and says what it cut
@@ -1605,6 +1671,7 @@ mod tests {
             cut.cut,
             Some(ReferencesCut {
                 exact: 2,
+                unconfirmed: [0, 0],
                 sent: 3,
                 possible: 7
             })
@@ -1624,7 +1691,7 @@ mod tests {
 
     #[test]
     fn should_send_a_call_to_generated_code_before_what_only_has_the_name_when_both_are_as_near() {
-        // given: by file, in one group a use of the name and then an accessor's call, and a nearer use of the name last
+        // given: by file, in one group a use of the name, then an accessor's call, and a nearer use of the name last
         let hit = |uri: &str, reason: &str, near: &str| serde_json::json!({"uri": uri, "range": [1, 2, 1, 4], "reason": reason, "why": "w", "proximity": near});
         let possible = Value::Array(vec![
             hit(
@@ -1633,7 +1700,11 @@ mod tests {
                 "same_package",
             ),
             hit("file:///w/a/B.java", "generated_member", "same_package"),
-            hit("file:///w/a/C.java", "generated_member", "same_package"),
+            hit(
+                "file:///w/a/C.java",
+                "receiver_type_unknown",
+                "same_package",
+            ),
             hit("file:///w/a/D.java", "receiver_type_unknown", "same_file"),
         ]);
         let json = format!(
@@ -1644,20 +1715,110 @@ mod tests {
         let answer = references(
             &envelope,
             ReferencesMode::Superset,
-            NonZeroUsize::new(3),
+            named(2),
             &Echo::default(),
         );
-        // then: nearness first, then the calls, so the limit cuts the use that only has the name
+        // then: nearness first, then the call, so the limit cuts the uses that only have the name
         let uris: Vec<&str> = answer.locations.iter().map(|l| l.uri.0.as_str()).collect();
+        assert_eq!(uris, ["file:///w/a/D.java", "file:///w/a/B.java"]);
+    }
+
+    /// A list with one `exact` use, `near` uses that only have the name in the asked file, and after them two that
+    /// wait for the build, one elsewhere and one in the package.
+    fn waiting_behind(near: usize) -> WireEnvelope {
+        let hit = |uri: &str, line: usize, reason: &str, near: &str| serde_json::json!({"uri": uri, "range": [line, 2, line, 4], "reason": reason, "why": "w", "proximity": near});
+        let mut possible: Vec<Value> = (0..near)
+            .map(|line| {
+                hit(
+                    "file:///w/a/A.java",
+                    line,
+                    "receiver_type_unknown",
+                    "same_file",
+                )
+            })
+            .collect();
+        possible.push(hit(
+            "file:///w/y/Far.java",
+            1,
+            "build_unconfirmed",
+            "elsewhere",
+        ));
+        possible.push(hit(
+            "file:///w/z/Z.java",
+            1,
+            "build_unconfirmed",
+            "same_package",
+        ));
+        let possible = Value::Array(possible);
+        let json = format!(
+            r#"{{"schema_version":{{"major":1,"minor":0}},"position_encoding":"utf-16","query":null,{VIEW},"target":{{"symbol":"a.E#m","status":"exact"}},"exact":[{{"uri":"file:///w/x/E.java","range":[5,0,5,3]}}],"possible":{possible},"complete":true,"incomplete_because":[],"freshness":{{"synced_at":null,"pending_events":0}}}}"#
+        );
+        serde_json::from_str(&json).unwrap()
+    }
+
+    #[test]
+    fn should_send_whole_and_first_what_waits_for_the_build_when_the_limit_is_the_default() {
+        // given: more nearer uses that only have the name than the default sends
+        let envelope = waiting_behind(60);
+        let few = waiting_behind(50);
+        // when
+        let [sent, all] = [&envelope, &few].map(|envelope| {
+            let limit = references_limit(&Value::Null);
+            references(envelope, ReferencesMode::Superset, limit, &Echo::default())
+        });
+        // then: neither cut nor counted, so the 50 others come all the same
+        let first: Vec<&str> = sent
+            .locations
+            .iter()
+            .take(4)
+            .map(|l| l.uri.0.as_str())
+            .collect();
         assert_eq!(
-            uris,
+            first,
             [
-                "file:///w/a/D.java",
-                "file:///w/a/B.java",
-                "file:///w/a/C.java"
+                "file:///w/x/E.java",
+                "file:///w/z/Z.java",
+                "file:///w/y/Far.java",
+                "file:///w/a/A.java"
             ]
         );
+        assert_eq!(sent.locations.len(), 53);
+        let message = references_message(&envelope, sent.cut).unwrap();
+        assert_eq!(
+            message["message"],
+            "jfl: textDocument/references sent 1 exact, 2 that only the build has to confirm and the 50 nearest of 60 other possible locations (initializationOptions.referencesLimit)"
+        );
+        assert_eq!((all.locations.len(), all.cut), (53, None));
     }
+
+    #[test]
+    fn should_count_what_waits_for_the_build_when_the_client_names_the_limit() {
+        // given
+        let envelope = waiting_behind(60);
+        // when
+        let [roomy, tight, exact] = [
+            (ReferencesMode::Superset, 50),
+            (ReferencesMode::Superset, 1),
+            (ReferencesMode::Exact, 50),
+        ]
+        .map(|(mode, limit)| references(&envelope, mode, named(limit), &Echo::default()));
+        // then: as many `possible` ones as it named, those first
+        assert_eq!(roomy.locations.len(), 51);
+        assert_eq!(roomy.locations[1].uri.0, "file:///w/z/Z.java");
+        assert_eq!(roomy.locations[2].uri.0, "file:///w/y/Far.java");
+        assert_eq!(
+            roomy.cut.map(|cut| (cut.unconfirmed, cut.sent)),
+            Some(([2, 2], 48))
+        );
+        assert_eq!(tight.locations.len(), 2);
+        let message = references_message(&envelope, tight.cut).unwrap();
+        assert_eq!(
+            message["message"],
+            "jfl: textDocument/references sent 1 exact, 1 of 2 that only the build has to confirm and the 0 nearest of 60 other possible locations (initializationOptions.referencesLimit)"
+        );
+        assert_eq!(exact.locations.len(), 1);
+    }
+
     #[test]
     fn should_say_once_what_a_list_lacks_when_time_ran_out_or_a_file_cannot_be_indexed() {
         // given: a list with a proof cut short and a use not checked, and uses in files that cannot be indexed
@@ -1677,6 +1838,7 @@ mod tests {
         let envelope: WireEnvelope = serde_json::from_str(&json).unwrap();
         let cut = ReferencesCut {
             exact: 0,
+            unconfirmed: [0, 0],
             sent: 1,
             possible: 3,
         };

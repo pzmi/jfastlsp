@@ -17,8 +17,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use jfl_domain::{
-    ByteRange, DeclId, DeclKind, Declaration, FileSummary, Modifiers, ReferenceSite, RelPath,
-    SyntaxKey, last_segment,
+    ByteRange, DeclId, DeclKind, Declaration, Evidence, FileSummary, Modifiers, Premise,
+    ReferenceSite, RelPath, SyntaxKey, last_segment,
 };
 
 use super::Deadline;
@@ -110,6 +110,8 @@ pub struct Snapshot {
     known: Vec<KnownGenerator>,
     /// What the generation's `lombok.config`s may say (IDX-68, IDX-64).
     settings: Settings,
+    /// The premises about the build that its model confirms: none, before PROJ-02 reads one.
+    confirmed: Vec<Premise>,
 }
 
 /// Every type by the names of the view its clause writes.
@@ -356,6 +358,8 @@ pub enum Unproved {
     ScopeRules,
     /// The overloads of an owner the scope rules bound, which `admit` does not take as evidence.
     Overloads,
+    /// The resolver binds it, given something about the build that no build was asked (ADR 0049).
+    Unconfirmed(Premise),
 }
 
 /// What a name at a site binds to: the answer before positions are converted.
@@ -473,6 +477,7 @@ impl Snapshot {
             others: OtherSources::default(),
             known: Vec::new(),
             settings: Settings::default(),
+            confirmed: Vec::new(),
         };
         let every: Vec<u32> = (0_u32..).take(snapshot.files.len()).collect();
         snapshot.insert(&every);
@@ -1122,6 +1127,26 @@ impl Snapshot {
     pub fn may_lack(&self, file: u32) -> bool {
         self.file(file).is_none_or(|f| f.summary.syntax_errors())
             || self.compact.binary_search(&file).is_ok()
+    }
+
+    /// What `evidence` is worth here: `None`, a proof; else the premise that the build has still to confirm, and what
+    /// rests on it is likely (ADR 0049). **Everything that takes a [`Proof`](crate::resolver::Proof) for `exact` asks
+    /// this and nothing else**: a definition ([`super::admit`]), each use of a list
+    /// ([`super::references::why_possible`]) and each edge of a hierarchy ([`super::implementations::header_proof`]).
+    ///
+    /// Pinned by: `queries::tests::should_take_a_premise_for_a_proof_everywhere_when_the_build_confirms_it`.
+    pub fn unconfirmed(&self, evidence: Evidence) -> Option<Premise> {
+        match evidence {
+            Evidence::Language => None,
+            Evidence::Build(premise) => (!self.confirmed.contains(&premise)).then_some(premise),
+        }
+    }
+
+    /// The same view, with `premise` confirmed.
+    #[cfg(test)]
+    pub(super) fn confirming(mut self, premise: Premise) -> Self {
+        self.confirmed.push(premise);
+        self
     }
 
     /// The files with a member in no type, which are no error ([`Snapshot::may_lack`]), in order.

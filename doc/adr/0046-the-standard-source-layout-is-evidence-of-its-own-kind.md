@@ -4,7 +4,7 @@ Date: 2026-12-25
 
 ## Status
 
-Proposed
+Superseded by [0049](0049-a-premise-about-the-build-makes-an-answer-likely-never-exact.md)
 
 ## Context
 
