@@ -70,6 +70,7 @@ use crate::processors::METHODS_OF_OBJECT;
 use crate::scan::{self, Before, Scope};
 
 mod accessed;
+mod fit;
 mod narrowed;
 pub(crate) mod prove;
 
@@ -1467,11 +1468,17 @@ impl Resolver<'_, '_> {
             unsure |= members.outside;
             candidates.extend(members.hits);
         }
+        // An import on demand proves nothing here, but a type that is read has no other member of the name.
+        let mut unread = unsure;
         for import in f.summary.imports() {
             if import.is_static && import.on_demand {
                 unsure = true;
-                for owner in self.types_qualified(f.summary.str(import.name)) {
-                    candidates.extend(self.members(owner, name, member).hits);
+                let owners = self.types_qualified(f.summary.str(import.name));
+                unread |= owners.is_empty();
+                for owner in owners {
+                    let members = self.members(owner, name, member);
+                    unread |= members.outside;
+                    candidates.extend(members.hits);
                 }
             }
         }
@@ -1481,7 +1488,8 @@ impl Resolver<'_, '_> {
         match (candidates.is_empty(), unsure) {
             (true, false) => Outcome::Outside,
             (true, true) => Outcome::Unknown,
-            (false, _) => Outcome::Unproved(candidates, Unproved::Supertype),
+            (false, _) if unread => Outcome::Unproved(candidates, Unproved::Supertype),
+            (false, _) => Outcome::Unproved(candidates, Unproved::ScopeRules),
         }
     }
 

@@ -59,6 +59,7 @@ mod proofs;
 #[cfg(test)]
 mod references;
 #[cfg(test)]
+mod unfit;
 mod unread;
 
 #[cfg(test)]

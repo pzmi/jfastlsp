@@ -379,6 +379,20 @@ pub trait NameResolver: Send + Sync + fmt::Debug {
         cap: usize,
     ) -> Outcome;
 
+    /// Whether the use at `site`, in a file whose text is `text`, may be of one of the candidates of `outcome`, which
+    /// [`NameResolver::resolve_site`] gave for it, by what the use passes. Only `false` says anything: a type that is
+    /// not read may hold the name, and no candidate can be meant. The likely definition alone asks it. What lists a
+    /// name's uses does not: a use left out there for a wrong `false` would be lost.
+    fn may_fit(
+        &self,
+        _lookup: &Lookup<'_>,
+        _text: &str,
+        _site: &ReferenceSite,
+        _outcome: &Outcome,
+    ) -> bool {
+        true
+    }
+
     /// The declaration `site` of `file` binds to, proved from the syntax tree around it
     /// (`syntax`) and the tables; `None` when it is not proved. What the queries answer `exact`.
     fn prove(

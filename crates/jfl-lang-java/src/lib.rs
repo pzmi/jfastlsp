@@ -384,6 +384,16 @@ impl NameResolver for JavaResolver {
         Resolver(lookup).resolve_site(file, text, site, cap)
     }
 
+    fn may_fit(
+        &self,
+        lookup: &Lookup<'_>,
+        text: &str,
+        site: &ReferenceSite,
+        outcome: &Outcome,
+    ) -> bool {
+        Resolver(lookup).may_fit(text, site, outcome)
+    }
+
     fn prove(
         &self,
         lookup: &Lookup<'_>,

@@ -653,6 +653,9 @@ struct Bound {
     /// Where nothing is proved, what the generated member that the site calls is made from. Definition and hover alone lead
     /// there: it is no declaration of the name, so nothing that lists the name's uses asks for it.
     accessed: Option<Accessed>,
+    /// Whether what the outcome offers cannot be meant ([`NameResolver::may_fit`](crate::resolver::NameResolver::may_fit)).
+    /// Definition and hover alone withhold it, for the same reason.
+    misfit: bool,
 }
 
 impl Bound {
@@ -803,6 +806,10 @@ async fn bind<S: Sources, D: Deadline>(
         }
         _ => None,
     };
+    let misfit = match cursor {
+        Cursor::Site(site) => !rules.may_fit(&lookup, &own.text, &site, &outcome),
+        Cursor::Declaration(_) => false,
+    };
     if lookup.cut() {
         // Every lookup after the deadline answered "outside": the outcome is no answer.
         return late(completeness);
@@ -828,6 +835,7 @@ async fn bind<S: Sources, D: Deadline>(
         outcome,
         evidence,
         accessed,
+        misfit,
     }))
 }
 
@@ -875,6 +883,7 @@ async fn found<S: Sources, D: Deadline>(
         outcome,
         evidence,
         accessed,
+        misfit,
     } = match bound {
         Bind::Bound(bound) => bound,
         Bind::Early(completeness, range, _) => {
@@ -884,6 +893,12 @@ async fn found<S: Sources, D: Deadline>(
                 described: Vec::new(),
             };
         }
+    };
+    // What cannot be meant is not offered: the use is of a member that a type outside the index holds, so nothing is
+    // known of it. A proof stands.
+    let outcome = match outcome {
+        Outcome::Unproved(..) if misfit => Outcome::Unknown,
+        other => other,
     };
     let mut completeness = syntax_errors(answer.completeness.clone(), &snapshot);
     // A proved binding keeps `complete` beside other languages' files, but not beside an aspect's

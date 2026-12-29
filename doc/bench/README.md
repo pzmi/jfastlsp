@@ -1023,6 +1023,24 @@ Where nothing is proved, `jfl lsp` sends what the scope rules bind (ADR 0045). M
 
 **It costs nothing to ask.** `just bench jfl-instructions small`, before and after: the eight counts within 0.03 %. `just bench jfl-lsp`, three runs of each in turn, the middle one: definition p50 / p95 on small 0.65 / 1.32 ms before and 0.67 / 1.35 after, on medium 0.71 / 1.14 and 0.56 / 0.82; the runs differ among themselves by as much.
 
+### Likely definitions that a call does not fit (PREC-18)
+
+**The share of wrong likely definitions on large is 7.35 %, where this page said 0.09 %** (2026-12-29). javac had no library, so it left those calls unbound, and `just precision` counts an answer at an unbound use neither right nor wrong. With
+`lucene-test-framework` and `lucene-core` 10.5.2 and JUnit 4.13.2 on its class path, 1,714 uses of the view's declarations bind otherwise, and 2,786 of 37,922 likely definitions are of
+another place. 2,748 of them name one test base class, by four methods, so it says little about other repositories. No proof and no `complete` was wrong.
+
+Definitions at 200,000 uses (small 170,403 and lombok 224,683, all of them), before and after the check of PREC-18, compared answer by answer:
+
+| | small, 19 libraries | medium, none | lombok, Lombok alone | large, the three |
+|:--|--:|--:|--:|--:|
+| likely answers before | 18,472 | 14,796 | 16,253 | 37,922 |
+| of another place, before | 6 | 6 | 1 | 2,786 (7.35 %) |
+| of another place, after | 6 | 2 | 1 | 1,482 (4.05 %) |
+| right ones withheld | 0 | 0 | 0 | 0 |
+
+The other figures of `just precision` for small, medium and lombok, references included, are the same at 96340dc and with the check. Large's references were not measured again: only definition and hover ask the check.
+The table's rows were taken with PREC-18's commit on an older main, together with a switch that writes each answer down and is not landed.
+
 ### Usefulness against javac (PREC-02, `just precision`)
 
 `tools/javac-bindings/CorpusBindings.java` has javac 21 attribute a corpus's sources as they are, errors included, and writes where each name binds. `crates/jfl-composition/benches/precision.rs`, a mode of the queries' bench, draws places from that list by a fixed seed, asks the queries there in process, and takes the answers through `jfl lsp`'s own translation, as a client that sets no option gets them. Definition is asked at 200,000 uses, and at 200,000 uses of variables, type variables and packages; references at 12,000 used declarations and at 1,000 methods whose name is used 200 times or more. On small that is all there are.

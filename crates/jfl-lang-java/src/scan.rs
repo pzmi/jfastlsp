@@ -679,7 +679,7 @@ struct NewState {
 }
 
 /// Past the string literal (or text block) starting at `at`.
-fn skip_string(text: &str, at: usize) -> Option<usize> {
+pub(crate) fn skip_string(text: &str, at: usize) -> Option<usize> {
     let bytes = text.as_bytes();
     let block = |i: usize| text.get(i..).is_some_and(|rest| rest.starts_with("\"\"\""));
     if block(at) {
@@ -696,7 +696,7 @@ fn skip_string(text: &str, at: usize) -> Option<usize> {
 }
 
 /// Past the character literal starting at `at`.
-fn skip_char(bytes: &[u8], at: usize) -> Option<usize> {
+pub(crate) fn skip_char(bytes: &[u8], at: usize) -> Option<usize> {
     skip_quoted(bytes, at, b'\'')
 }
 

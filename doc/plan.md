@@ -424,7 +424,9 @@ labelled interface); it maps the envelope onto plain LSP 3.17:
 - `textDocument/definition` returns one location, or the bounded overload set; where nothing is proved it
   returns the likely one (ADR 0045): what the scope rules bind, one declaration or a type's overloads, five at most, and never
   a candidate that only shares the name, as a call on a variable has; otherwise an empty list. For `new T(…)` that is
-  the constructor its argument count leaves, or `T`. LSP cannot
+  the constructor its argument count leaves, or `T`. Where a type that is not read may have the method (one above, one
+  that a static import names, or an anonymous class around the call), a call that none of them can take, by the number of its
+  arguments or by a literal, is sent none (PREC-18). LSP cannot
   mark it as unproved: hover's status line on the same use does.
 - `textDocument/documentSymbol`, `textDocument/implementation`, and `workspace/symbol`, which searches one worktree: that
   of the document the client last opened, changed or asked about, else the root's (LSP-17). The request carries

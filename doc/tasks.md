@@ -207,11 +207,14 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | PREC-15 | A call of the method that another overrides by its erasure was proved to be of the other | PREC-04 | deep | S |  | any that leaves `resolve.rs` alone |
 | PREC-16 | A method over a generic parent's is proved by the arguments of the `extends` clause | PREC-15 | deep | M |  | any that leaves `resolve.rs` alone |
 | PREC-17 | A method that overrides one of a generic type with the same parameters is proved | PREC-15 | deep | M |  | any that leaves `resolve.rs` alone |
+| PREC-18 | A likely definition that the call does not fit is withheld where an unread type is above | PREC-01 | deep | S |  | any that leaves `resolve.rs` alone |
+| PREC-19 | `just precision` counts the answers it cannot judge, and gives javac large's libraries | PREC-18 | standard | S |  | any |
 | PREC-06 | Prove inside lambdas, `switch` and initializers | PREC-05 | deep | S |  | the memory lane |
 | PREC-07 | Uses proved to be another declaration's come last | PREC-03 | deep | S |  | the memory lane |
 | PREC-08 | Implementations that extend another type of the name come last; the lane's last measurement | PREC-04, PREC-07 | deep | S |  | the memory lane |
 | PROJ-06 | Members Lombok adds, worked out from its annotations, in two steps (first of M3) | IDX-58, PREC-03 | deep | L |  | PROJ-03, PROJ-04 |
 | PROJ-10 | Lombok's `@Value`, `@FieldDefaults`, `@With` and builders worked out (right after PROJ-06's third slice) | PROJ-06 | deep | M |  | PROJ-03, PROJ-04 |
+| PROJ-11 | A likely definition is withheld where a cached JAR has the name | PROJ-03, PREC-18 | deep | M |  | PROJ-01 |
 | PROJ-03 | Class-file, JAR and `lib/modules` reader on cafebabe and ristretto_jimage | FND-10 | deep | L |  | PROJ-06 |
 | PROJ-04 | JDK API index from `lib/modules` and `ct.sym`, the shared library index | PROJ-03 | standard | M |  | PROJ-06 |
 | PROJ-07 | A proof goes on through a supertype of the JDK | PROJ-04, PREC-06 | deep | M |  | PROJ-06 |
@@ -7632,6 +7635,83 @@ step no longer does.
   - [ ] the shares of `just precision` on small, medium and lombok
 - **Impact:** more `exact` and `complete`; no protocol change.
 
+#### PREC-18: A likely definition that the call does not fit is withheld where an unread type is above
+- **Depends on:** PREC-01. **Model:** deep. **Size:** S. **Parallel with:** any that leaves `resolve.rs` alone.
+- **Cites:** plan §2.2, §2.5; ver §7; ADR 0014, ADR 0045; JLS 5.3, 15.12.2.
+- **Why:** on large, 7.35 % of the likely definitions (2,786 of 37,922) are of another place than javac's, not 0.09 %. `just precision` gives javac no library, and
+  javac then leaves `same("a", "b")` unbound where the one overload it sees does not take it. An answer at an unbound use counts neither right nor wrong, so these were in no figure. With Lucene's and JUnit 4's JARs (PROJ-08's trial, 2026-12-29) 2,751 of them go to a library. All but
+  three of those name one test base class that writes overloads of four methods beside the ones it inherits, so **the figure is of large, and of one class in it.**
+- **Scope:** a call is offered none of its candidates when none of them can take it: by the number of arguments, a variable-arity method's too, or by an argument that is one literal
+  alone and whose parameter's written type takes no such literal, widened or boxed. `null` fits every type but a primitive. One overload that fits is enough, and then all are
+  offered as before. **What is not known fits:** any other argument, a parameter of a type variable, a signature or a text that cannot be followed.
+- **Only where a type that is not read may have the method:** one above, one that a static import names, or an anonymous class around the call. Where all is read, no other method can be
+  meant, and the candidates are help while the call is being written. **An anonymous class counts as not read,** though every type above it may be: no summary holds its own methods, and
+  a `check(int)` of its own is what `check(1)` calls. To tell the two apart takes its supertype and its methods from the text; not worth it for a call that does not compile. **Not `new T(…)`:** a constructor is not inherited.
+- **Definition and hover alone.** References ask the same resolver and do not ask this: a use left out there is a use lost. Nothing becomes `exact` or `complete`: the answer is empty,
+  says that the target is not resolved, and hover says `unresolved`.
+- **Weighed and left: withholding every candidate with an unread type above.** It needs no rule about arguments and removes all 2,751, but 12,731 right answers with them: 9.5 points of the
+  definitions answered on large, 1.9 on lombok, 1.5 on medium and 1.0 on small. A JAR that is read does the same at the price of 78 (PROJ-11). **Do not try it again without a new reason.**
+- **Reuse considered:** `applicable` and `written_parameters`, which the proofs use; `scan`'s reading of literals; nothing new.
+- **Measured** with the resolver, each answer against the one before it (`doc/bench/README.md`, "Likely definitions that a call does not fit"):
+
+  | | wrong before | wrong after | right ones lost |
+  |:--|--:|--:|--:|
+  | large, javac with the JARs | 2,786 (7.35 %) | 1,482 (4.05 %) | 0 |
+  | medium | 6 | 2 | 0 |
+  | small, javac with 19 of its libraries | 6 | 6 | 0 |
+  | lombok | 1 | 1 | 0 |
+
+- **Left:** what is wrong on large now passes variables and calls, whose types this does not know. PROJ-11 removes those.
+- **Large misses PREC-01's limit of 4 % by 0.05,** with a judge that has the libraries. The limit was set with one that had none, and it stays as it is: PROJ-11 is what brings large below it.
+- **Accept:**
+  - [x] golden first: `fixtures/lsp/definition-misfit.jsonl`, `[]` and hover's words beside a call that fits
+  - [x] each kind of argument, and what is not known: `crates/jfl-composition/tests/definitions/unfit.rs`, `should_offer_no_method_when_the_call_fits_none_and_an_unread_type_is_above`
+  - [x] offered as before where all is read, an import on demand too; withheld in an anonymous class: `unfit.rs`, `should_offer_what_an_import_on_demand_names_when_its_type_is_read`,
+    `should_withhold_what_does_not_fit_when_an_anonymous_class_is_around`
+  - [x] the literals' table is javac 21's, for all 8 kinds and 38 types (run by hand); the kinds of it: `resolve::fit::tests::should_take_a_literal_when_the_type_may_hold_it`
+  - [x] references keep the use: `unfit.rs`, `should_keep_a_use_among_the_references_when_its_definition_is_withheld`
+  - [x] no right likely definition lost on the four corpora, and no other figure of small, medium and lombok moved
+- **Impact:** LSP capabilities (definition), hover's status line and `jfl/definition`'s candidates, for such a call.
+
+#### PREC-19: `just precision` counts the answers it cannot judge, and gives javac large's libraries
+- **Depends on:** PREC-18. **Model:** standard. **Size:** S. **Parallel with:** any.
+- **Cites:** ver §7, §10; fnd §7, §8; ADR 0031; `doc/bench-corpus.md`.
+- **Why:** where a library is missing, javac leaves a call unbound, and an answer at an unbound use counts neither right nor wrong. So the judge without the libraries saw 35 of the 2,786
+  wrong likely definitions on large (PREC-18), and nothing in its report said that it had not seen the others.
+- **First, with no download: count what the judge cannot judge.** On every corpus, the likely answers at uses that javac left unbound, as a share of all likely answers, reported and pinned beside
+  `likely_wrong`. A judge that knows too little then shows itself, on medium and lombok too, whose libraries are not to be fetched now.
+- **Then the libraries:** `just precision large` puts these on javac's class path, with `-proc:none`. They are read as data and never run:
+
+  | File, from Maven Central | Bytes | SHA-256 |
+  |:--|--:|:--|
+  | `lucene-test-framework-10.5.2.jar` | 11,427,429 | `9f921ef06262b64edaf0f54c61957924614b8fe852260639ab2e61e5607adc8c` |
+  | `lucene-core-10.5.2.jar` | 4,749,314 | `39210e1024da5c31d1ad7571d622ebb122a8c4e23ff42e9bc380124973d8c635` |
+  | `junit-4.13.2.jar` | 384,581 | `8e495b634469d64fb8acfa3495a065cbacc8a0fff55ce1e31007be4c16dc57d3` |
+
+  `randomizedtesting-runner-2.8.2.jar` is to be added once it could be fetched (429 on 2026-12-29). Nothing of it is above the test base; without it javac leaves 264,872 uses unbound, for 566,780 with no JAR.
+- **How they get there:** a script like `scripts/lombok-fetch.sh`, with a table of files in place of one: each checked before it is moved into place and again on each call, never
+  committed. In CI the same `actions/cache` steps, keyed by the script's hash, so a run downloads only after a version was moved. Maven Central refused three files asked within
+  two minutes, so the script waits between files.
+- **When CI runs it:** not on every push. It clones large, and javac needs 8 GB of heap. A choice of `bench.yml`'s dispatch, for definitions alone, and before a card of lane PREC or PROJ
+  that changes what is answered lands. The references of large take about an hour more, and no JAR moved them by much: another class's places among the first 50 are 40.9 % for 40.8, and 68.8 % for 66.3 of
+  the common methods. **At intake:** whether the runner has the time and the memory.
+- **What the other corpora lack**, not to be chased now: uses that javac cannot bind, and what the files that hold most of them import.
+
+  | | uses not bound | likely definitions with an unread type above | libraries |
+  |:--|--:|--:|:--|
+  | small | 43,805 | 986 of 18,442 | AssertJ, JSpecify, API Guardian, Mockito, OpenTest4J |
+  | medium | 388,176 | 2,078 of 14,796 | JUnit Jupiter, AssertJ, JSpecify, Mockito, Reactor, Jakarta Servlet |
+  | lombok | 80,896 | 2,594 of 16,253 | JUnit Jupiter, Mockito, Spring, Swagger, Jakarta Persistence, Jakarta REST |
+
+  Small with 19 of its libraries (23,500 uses still not bound) shows no wrong one more. Medium and lombok are not checked: at most the third column could be wrong.
+  Their versions come from BOMs, one of medium's a snapshot, so a pin has to be found first.
+- **Accept:**
+  - [ ] the share of likely answers at unbound uses is in the report of every corpus and pinned; it rises when a library is taken from javac's class path (test)
+  - [ ] `just precision large` has the libraries, and its first lines say which; a file that is not the pinned one is refused (the script's self-test)
+  - [ ] 1,482 wrong likely definitions on large again, or what moved them
+  - [ ] `doc/bench/README.md` says for each corpus which libraries javac had
+- **Impact:** none on the product.
+
 #### PREC-13: A value's type is known and its member is not: the type's own are likely
 - **Depends on:** PREC-05, PREC-01. **Model:** deep. **Size:** S. **Parallel with:** IDX-37.
 - **Cites:** plan §2.2, §2.5; ver §7; ADR 0014, ADR 0045.
@@ -8220,6 +8300,34 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
     first. The corpus's Gradle builds run only in `bench.yml` or with the owner
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** more `exact` where the model is allowed.
+
+#### PROJ-11: A likely definition is withheld where a cached JAR has the name
+- **Depends on:** PROJ-03 (its reader of JARs), PREC-18. **Model:** deep. **Size:** M. **Parallel with:** PROJ-01.
+- **Cites:** plan §2.5, §5.7, §5.8, §11; ADR 0014, ADR 0045, ADR 0047.
+- **Why:** the check of PREC-18 leaves 1,482 of 36,618 likely definitions of large wrong. Where the type above is in a JAR of Gradle's cache, its names tell which.
+- **Scope:** for a likely definition with a type outside the index above, the JARs of the local cache are asked for that type and for its parents:
+  - **a cached version of one of them has the name:** the view's candidates are withheld. LSP has no place for a label;
+  - **every one of them is read, and no cached version has the name:** they are sent, as today;
+  - **one of them is in no cached JAR:** they are sent, by PREC-18's rule.
+- **Never `exact` and never `complete`** (ADR 0047): the version that the module compiles with need not be in the cache (a fresh clone, a cloud session, right after a version was raised),
+  and nothing says so when it is missing. A proof by a library waits for the project model (PROJ-08).
+- **Measured on large, 2026-12-29,** with one version of three JARs, before PREC-18's check; likely definitions with an unread type above:
+
+  | | right | wrong |
+  |:--|--:|--:|
+  | a JAR has the name: withheld | 78 | 2,751 |
+  | all is read and none has it: sent | 9,485 | 0 |
+  | something above is in no JAR: sent | 3,168 | 0 |
+
+  With no JAR in the cache the last row is all of them: 12,731 right and 2,751 wrong. PREC-18 withholds 1,304 of the wrong ones; withholding the whole row costs too many right ones (its card).
+- **Reuse considered:** PROJ-03's reader and `LibraryStore`; kmp-lsp's and ktlsp's readers of Gradle's cache for its layout; the name of a type is looked for by its import, as the proofs do.
+- **At intake:** which directories are read, and how a new JAR is noticed without a scan for each request.
+- **Accept:**
+  - [ ] golden first: the three cases over LSP, and two cached versions of which one has the name
+  - [ ] no answer is `exact` or `complete` because of a cached JAR (test)
+  - [ ] wrong and right likely definitions on large with the libraries of PREC-19, before and after; no fall of `definitions_answered` beyond its allowance on small and lombok
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** LSP capabilities (definition) and hover's status line, where Gradle's cache is there.
 
 #### PROJ-09: Generated sources found on disk, possibly stale, never a proof
 - **Depends on:** IDX-52, PREC-01. **Model:** deep. **Size:** M. **Parallel with:** PROJ-08.
