@@ -843,7 +843,7 @@ and scanned in order: 4.5 ms for a prefix query's scan, about 12 ms p95 with the
 symbols' files read (`just bench-queries`). An `fst` set of the same names built in 91–122 ms for
 prefix lookups of 0.13 ms, and the camel-hump search IDX-10 asks for is a scan either way.
 `fst` stays the choice where a set is built once and kept: immutable segments, such as a
-library JAR's names (PROJ-04).
+library JAR's names (PROJ-03).
 
 **The storage crates** (ADR 0025 recorded them; retired into this section and §16 on
 2026-11-24). Every tier draws on the same four crates, which belong to `jfl-adapter-store` and
@@ -900,8 +900,10 @@ a flag on `jfl sync --project-model`), and the opt-in's documentation says in th
 background, never on the request path (ADR 0015). The model (modules, source sets, dependencies, classpaths,
 processor path, JDK, `--release`) is computed by `jfl-adapter-gradle` through `jfl-process`,
 cached per **build-file fingerprint** (digest of `settings.gradle*`, every `build.gradle*`,
-`gradle.properties`, the wrapper properties and version catalogs) and shared across worktrees
-with the same fingerprint. The mechanism wraps
+`gradle.properties`, the wrapper properties and version catalogs, and whatever else the build
+reads: its own plugins' sources, the files they read, lock files) and shared across worktrees
+with the same fingerprint. A model that cannot be known to be current, as with a changing version
+(`1.+`, a snapshot), says so and proves nothing (PROJ-01). The mechanism wraps
 [microsoft/build-server-for-gradle](https://github.com/microsoft/build-server-for-gradle) (MIT,
 ADR 0026): a small JVM helper (`java/gradle-model/`) runs its `GetSourceSetsAction`, whose
 `GradleSourceSet` already carries source and generated-source roots, the compile classpath, module
@@ -920,14 +922,16 @@ FND-10), and older `--release` APIs from `$JAVA_HOME/lib/ct.sym`, which stubs on
 releases; Temurin 24 and later ship no `jmods/` (ADR 0023, amended). Class files and JARs are
 untrusted input (§11).
 
-**What a library type may prove** (ADR 0047): a proof that meets a supertype outside the view goes on when its class
-file is known.
+**What a library type may prove** (ADR 0047): a proof that meets a supertype outside the view goes on when what the
+type holds is known.
 
-- **The JDK, without a project model:** `java.*` only, found as a class in the image, never by the name's look. The
-  release a module compiles for is not known, so a type's member names and supertypes are the **union** over the releases read. A name
-  that any of them has may be the library's, and refuses the proof (PROJ-07).
+- **The JDK, without a project model or a JDK on the machine:** from a table of names shipped with `jfl` (PROJ-04), for the types of
+  `java.*` that a committed rule file lets through, and only where a single-type import names the type. The release a module compiles
+  for is not known, so a type's member names and supertypes are the **union** over the releases of the table. A name that any of them
+  has may be the library's, and refuses the proof. The table is evidence of its own: the hit says so, and no answer is `complete`
+  because of it (PROJ-07, with its premises).
 - **A third-party JAR:** only on the classpath the project model gives for the file's source set (PROJ-08). A JAR found in
-  Gradle's cache without a model gives `possible` or a likely answer, never `exact` or `complete`.
+  Gradle's cache without a model decides which likely answer is withheld (PROJ-11), and never gives `exact` or `complete`.
 
 The detail (ADR 0023 recorded it; retired into this section and §16 on 2026-11-24):
 
@@ -1357,8 +1361,8 @@ IDX-23 with IDX-36, then IDX-37, then IDX-38.
 
 **It comes after lane PREC and before the CLI** (ADR 0047). In this order, by the measured gain for the effort
 (`doc/tasks.md`, lane PROJ, has the figures): the members Lombok adds (PROJ-06, which needs nothing
-of lane PREC after PREC-03 and may start beside the rest of it); the JDK's types (PROJ-03, PROJ-04, PROJ-07); third-party
-JARs with the Gradle model (PROJ-01, PROJ-02, PROJ-08); generated sources found on disk, as possibly stale
+of lane PREC after PREC-03 and may start beside the rest of it); the JDK's types (PROJ-04, PROJ-07); third-party
+JARs with the Gradle model (PROJ-03, PROJ-11, PROJ-01, PROJ-02, PROJ-08); generated sources found on disk, as possibly stale
 and never a proof (PROJ-09); hover and definition into libraries (PROJ-05).
 
 The opt-in Gradle model (§5.7), by wrapping microsoft/build-server-for-gradle (ADR 0026), cached
