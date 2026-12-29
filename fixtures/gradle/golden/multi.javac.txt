@@ -127,8 +127,8 @@
 -XDuseUnsharedTable=true
 -classpath
 ""
-/work/multi/extratask/src/main/java/m/extratask/Main_extratask.java
 /work/multi/extratask/gen/java/g/G.java
+/work/multi/extratask/src/main/java/m/extratask/Main_extratask.java
 == javac
 -source
 21

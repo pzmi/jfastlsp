@@ -249,8 +249,8 @@ mods
 -XDuseUnsharedTable=true
 -classpath
 ""
-/work/edges/generated/src/main/java/A.java
 /work/edges/generated/build/gensrc/G.java
+/work/edges/generated/src/main/java/A.java
 == javac
 -d
 /work/edges/harmless/build/classes/java/main

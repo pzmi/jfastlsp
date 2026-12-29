@@ -246,7 +246,8 @@ mod run {
                 .replace(text(&self.gradle), "/gradle")
         }
 
-        /// The arguments of every `javac` that a normal build starts, in the order of where they write.
+        /// The arguments of every `javac` that a normal build starts, in the order of where they write, each with its source
+        /// files sorted ([`sources_sorted`]).
         pub(crate) fn recorded(&self) -> String {
             let (jdk, record) = (self.at("recording"), self.at("javac.txt"));
             sh(&self.dir, &["cp", "-R", text(&self.jdk), text(&jdk)]);
@@ -278,7 +279,9 @@ mod run {
             let text_of = self.normal(&fs::read_to_string(&record).unwrap());
             let mut runs: Vec<&str> = text_of.split("== javac\n").skip(1).collect();
             runs.sort_by_key(|run| run.lines().skip_while(|line| *line != "-d").nth(1));
-            runs.iter().map(|run| format!("== javac\n{run}")).collect()
+            runs.into_iter()
+                .map(|run| format!("== javac\n{}", sources_sorted(run)))
+                .collect()
         }
 
         /// What is in the checkout and was not at first, but for Gradle's own directories and the classes of the
@@ -310,6 +313,18 @@ mod run {
         }
     }
 
+    /// The arguments of one `javac`, a line each, with the source files that end them sorted and all others where they
+    /// were. Gradle lists a directory as the file system does, so that two source files stand in another order on another
+    /// disk. The model has source files as a set, and class paths in their order.
+    pub(crate) fn sources_sorted(run: &str) -> String {
+        let mut args: Vec<&str> = run.lines().collect();
+        let is_source = |arg: &&&str| Path::new(arg).extension().is_some_and(|e| e == "java");
+        let sources = args.iter().rev().take_while(is_source).count();
+        let first = args.len().saturating_sub(sources);
+        args[first..].sort_unstable();
+        args.iter().map(|arg| format!("{arg}\n")).collect()
+    }
+
     /// The golden `name`, once what was made for it is where `just gradle-tests write` takes it from.
     pub(crate) fn golden(name: &str, made: &str) -> String {
         let dir = tools().join("made");
@@ -336,7 +351,7 @@ mod daemon_or_jvm {
     use jfl_testkit::fixtures;
     use serde_json::Value;
 
-    use crate::run::{Work, golden, pretty};
+    use crate::run::{Work, golden, pretty, sources_sorted};
 
     const WRITE: &str = "read the diff that `just gradle-tests write` makes of the goldens";
 
@@ -347,21 +362,48 @@ mod daemon_or_jvm {
         work.make_model("");
         let mut different = work.left();
         different.extend(difference(work, build, version));
-        let javac = format!("{build}.javac.txt");
-        if recorded != golden(&javac, &recorded) {
-            different.push(javac);
-        }
+        let name = format!("{build}.javac.txt");
+        different.extend(changed_lines(&name, &golden(&name, &recorded), &recorded));
         different
     }
 
-    /// The golden `name` of Gradle `version`, where the model is another.
-    fn difference(work: &Work, name: &str, version: &str) -> Option<String> {
+    /// The first lines of what was made for the golden `name` that are not in it: a log of CI's is all that there is of a
+    /// run on that machine.
+    fn changed_lines(name: &str, kept: &str, made: &str) -> Vec<String> {
+        const SHOWN: usize = 8;
+        let (kept, made): (Vec<&str>, Vec<&str>) = (kept.lines().collect(), made.lines().collect());
+        let line = |of: &[&str], at: usize| of.get(at).copied().unwrap_or("(no line)").to_owned();
+        (0..kept.len().max(made.len()))
+            .filter(|at| kept.get(*at) != made.get(*at))
+            .take(SHOWN)
+            .map(|at| {
+                let (kept, made) = (line(&kept, at), line(&made, at));
+                let at = at.saturating_add(1);
+                format!("{name}:{at}: golden `{kept}`, made `{made}`")
+            })
+            .collect()
+    }
+
+    /// [`changed_lines`] of the model that Gradle `version` made, against the golden `name`.
+    fn difference(work: &Work, name: &str, version: &str) -> Vec<String> {
         let (short, _) = version.rsplit_once('.').unwrap();
         let name = format!("{name}-{short}.json");
-        let made = work.golden_model();
-        let kept = golden(&name, &pretty(&made));
-        let same = made == serde_json::from_str::<Value>(&kept).unwrap_or_default();
-        (!same).then_some(name)
+        let made = pretty(&work.golden_model());
+        changed_lines(&name, &golden(&name, &made), &made)
+    }
+
+    #[test]
+    fn should_move_nothing_but_source_files_when_a_recorded_run_is_put_in_order() {
+        // given
+        let run = "-classpath\n/z.jar:/a.jar\n-sourcepath\n/z.java\n-g\n/m/B.java\n/m/A.java\n";
+
+        // when
+        let sorted = sources_sorted(run);
+
+        // then
+        let expected =
+            "-classpath\n/z.jar:/a.jar\n-sourcepath\n/z.java\n-g\n/m/A.java\n/m/B.java\n";
+        assert_eq!(sorted, expected);
     }
 
     #[test]
