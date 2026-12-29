@@ -1,5 +1,5 @@
 //! `jfl impls` and LSP's `textDocument/implementation` (LSP-03; plan §2.2; ADR 0014): the
-//! implementations of the type or method at a position, over the pinned generation.
+//! implementations of the type, method or annotation's element at a position, over the pinned generation.
 //!
 //! **What an implementation is here.** For a type: every class, interface, enum or record whose
 //! `extends` or `implements` clause leads to it, directly or through others, including local
@@ -232,7 +232,7 @@ fn lent_to<'s>(
                 decl,
             })
         })
-        .is_some_and(|o| o.kind == DeclKind::Interface);
+        .is_some_and(|o| matches!(o.kind, DeclKind::Interface | DeclKind::Annotation));
     if !of_interface
         || m.modifiers.contains(Modifiers::STATIC)
         || m.modifiers.contains(Modifiers::PRIVATE)
@@ -366,16 +366,27 @@ async fn collect<S: Sources, D: Deadline>(
         let Some(d) = snapshot.decl(hit) else {
             continue;
         };
-        if d.kind.is_type() {
-            roots.insert(hit);
-        } else if d.kind == DeclKind::Method
-            && let Some(parent) = d.parent
-        {
-            roots.insert(Hit {
-                file: hit.file,
-                decl: parent,
-            });
-            methods.push(hit);
+        // Every kind is named: one that is passed over has an empty answer, and that is `complete`.
+        match d.kind {
+            DeclKind::Class
+            | DeclKind::Interface
+            | DeclKind::Enum
+            | DeclKind::Record
+            | DeclKind::Annotation => {
+                roots.insert(hit);
+            }
+            // An annotation's type is an interface (JLS 9.6), so a class may implement its elements.
+            DeclKind::Method | DeclKind::AnnotationElement => {
+                if let Some(decl) = d.parent {
+                    roots.insert(Hit { decl, ..hit });
+                    methods.push(hit);
+                }
+            }
+            // Nothing implements these. A record is final, so nothing overrides a component's accessor.
+            DeclKind::Constructor
+            | DeclKind::Field
+            | DeclKind::EnumConstant
+            | DeclKind::RecordComponent => {}
         }
     }
     // A type used but not declared in the view (`Comparator`): the types that write its name are possible,
@@ -1123,7 +1134,7 @@ async fn collect<S: Sources, D: Deadline>(
     let unknown = targets.is_empty() && exact.is_empty() && possible.is_empty();
     // Nothing found in Java, though something can extend the target: a file of another language may be seen to.
     // Only an empty list is asked about: an agent goes on from a hit, and reads "none" as the end.
-    let extensible = targets
+    let extensible = roots
         .iter()
         .filter_map(|&hit| snapshot.decl(hit))
         .all(|d| d.kind != DeclKind::Annotation);

@@ -877,3 +877,100 @@ fn should_keep_every_implementation_and_say_why_when_any_reading_of_the_deadline
     assert!(kept >= 1, "{kept}");
     assert!(cuts_with_locals > cuts, "{cuts_with_locals} {cuts}");
 }
+
+/// An annotation's type is an interface (JLS 9.6), so a class may implement its elements (IDX-81).
+#[test]
+fn should_list_what_implements_an_element_when_an_annotation_s_is_asked() {
+    // given: a written method, one that a class above lends, a local and an anonymous class, and an accessor of Lombok's in another package
+    let mut world = super::lent::view(
+        "=== p/T.java
+package p;
+public @interface T { int getArea(); }
+=== p/Between.java
+package p;
+public interface Between extends T { }
+=== p/Written.java
+package p;
+abstract class Written implements Between { public int getArea() { return 1; } }
+=== p/Base.java
+package p;
+class Base { public int getArea() { return 2; } }
+=== p/Sub.java
+package p;
+abstract class Sub extends Base implements T { }
+=== p/Uses.java
+package p;
+class Uses {
+    void m() {
+        abstract class Local implements T { public int getArea() { return 3; } }
+        new T() { public int getArea() { return 4; } public Class<T> annotationType() { return T.class; } };
+    }
+}
+=== q/Made.java
+package q;
+import lombok.*;
+abstract class Made implements p.T { @Getter int area; }
+",
+    );
+    let at = |world: &World, path: &str, needle: &str| {
+        u32::try_from(world.text(path).find(needle).unwrap()).unwrap()
+    };
+    let element = at(&world, "p/T.java", "getArea");
+    let cache = QueryCache::new(jfl_composition::languages::resolvers());
+    // when
+    let answer = world.impls("p/T.java", element, &cache);
+    // then
+    let place = |path: &str, line| (path.to_owned(), line);
+    assert_eq!(exact(&answer), [place("p/Written.java", 1)]);
+    let mut others = possible(&answer);
+    others.sort();
+    assert_eq!(
+        others,
+        [
+            place("p/Base.java", 1),
+            place("p/Uses.java", 3),
+            place("p/Uses.java", 4),
+            place("q/Made.java", 2),
+        ]
+    );
+}
+
+/// Nothing implements these, so "none" is the whole answer; a kind that the query does not know has no answer to give, and the compiler
+/// asks for one (`implementations::collect`).
+#[test]
+fn should_be_complete_with_nothing_when_the_target_is_of_a_kind_that_nothing_implements() {
+    let mut world = super::lent::view(
+        "=== p/A.java
+package p;
+class A { int field; A(int one) { } }
+=== p/E.java
+package p;
+enum E { CONSTANT { } }
+=== p/R.java
+package p;
+record R(int part) { }
+",
+    );
+    let cache = QueryCache::new(jfl_composition::languages::resolvers());
+    for (path, target) in [
+        ("p/A.java", "field"),
+        ("p/A.java", "A(int"),
+        ("p/E.java", "CONSTANT"),
+        ("p/R.java", "part"),
+    ] {
+        // given
+        let at = u32::try_from(world.text(path).find(target).unwrap()).unwrap();
+        // when
+        let answer = world.impls(path, at, &cache);
+        // then
+        assert!(
+            answer.exact().is_empty() && answer.possible().is_empty(),
+            "{target}"
+        );
+        assert!(
+            answer.complete(),
+            "{target}: {:?}",
+            answer.incomplete_because()
+        );
+    }
+}

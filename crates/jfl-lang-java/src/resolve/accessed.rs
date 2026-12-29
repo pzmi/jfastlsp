@@ -494,7 +494,8 @@ impl Resolver<'_, '_> {
                 decl,
             })
         });
-        let of_interface = of.is_some_and(|of| of.kind == DeclKind::Interface);
+        let of_interface =
+            of.is_some_and(|of| matches!(of.kind, DeclKind::Interface | DeclKind::Annotation));
         if of_interface || d.modifiers.contains(Modifiers::PUBLIC) {
             level == Level::Public
         } else if d.modifiers.contains(Modifiers::PROTECTED) {

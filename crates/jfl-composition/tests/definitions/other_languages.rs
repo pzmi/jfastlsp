@@ -719,10 +719,16 @@ fn should_send_the_list_when_it_has_one_implementation_or_nothing_can_extend_the
         ("k/K.kt", kotlin),
     ]);
     let mut below = view_of(&[("a/Base.java", BASE), ("a/Sub.java", SUB), ("k/K.kt", sub)]);
-    let closed = ["final class", "@interface"].map(|kind| {
-        let text = format!("package a;\npublic {kind} Shut {{}}\n");
-        let mut world = view_of(&[("a/Shut.java", &text), ("k/K.kt", "class K : a.Shut()")]);
-        let at = u32::try_from(text.find("Shut").unwrap()).unwrap();
+    let closed = [
+        ("final class", "Shut"),
+        ("@interface", "Shut"),
+        ("@interface", "size"),
+    ]
+    .map(|(kind, target)| {
+        let text = format!("package a;\npublic {kind} Shut {{ int size(); }}\n");
+        let kotlin = "class K : a.Shut() { override fun size() = 1 }";
+        let mut world = view_of(&[("a/Shut.java", &text), ("k/K.kt", kotlin)]);
+        let at = u32::try_from(text.find(target).unwrap()).unwrap();
         let unlimited = || super::implementations::After::new(usize::MAX);
         world.lists("a/Shut.java", at, unlimited).2.missed
     });
@@ -732,7 +738,7 @@ fn should_send_the_list_when_it_has_one_implementation_or_nothing_can_extend_the
     // then: a list with a hit is sent; the method has none in Java, and a class below `Sub` seems to
     assert_eq!(of_the_type, [(1, Missed::Nothing, false); 2]);
     assert_eq!(of_the_method, [(0, Missed::OtherLanguages(1), false); 2]);
-    assert_eq!(closed, [Missed::Nothing; 2]);
+    assert_eq!(closed, [Missed::Nothing; 3]);
 }
 
 #[test]

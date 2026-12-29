@@ -165,6 +165,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | IDX-78 | The files a name was found in are still read first after the view is listed again | LSP-21 | standard | S |  | any that leaves `view_service.rs` alone |
 | IDX-79 | The slices' test in a view that is not watched | IDX-09 | standard | S |  | any |
 | IDX-80 | A watch refused because an instance or a descriptor ran out says that a limit was reached | IDX-78 | standard | XS |  | any that leaves `jfl-adapter-fs` alone |
+| IDX-81 | An annotation's element had no implementations, and the answer said `complete` | PROJ-06 | standard | XS |  | any that leaves `implementations.rs` alone |
 | IDX-57 | Implementations past the deadline in a file of many types (after M1; IDX-53) | IDX-53 | deep | S |  | any |
 | IDX-48 | Narrower rules for AspectJ files and for constructors beside Groovy (after M1; IDX-34's plan) | IDX-34 | deep | M |  | any |
 | IDX-36 | Compact summaries in memory, one block each (the memory lane, with IDX-23) | IDX-23 | deep | M |  | lane PREC, IDX-13 |
@@ -5894,6 +5895,21 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Accept:**
   - [x] the errors of both ways to a refusal: `watch::tests::should_say_that_a_limit_was_reached_when_none_is_left_of_what_a_watch_needs`. No test uses up a real limit
 - **Impact:** a word in the daemon's log.
+
+#### IDX-81: What implements an annotation's element is listed
+- **Depends on:** PROJ-06 (S3b, whose review found it). **Model:** standard. **Size:** XS. **Parallel with:** any that leaves `implementations.rs` alone.
+- **Cites:** plan §2.1; ver §2; ADR 0014; LSP-03, IDX-53. **A wrong `complete=true`.**
+- **Why:** an annotation's type is an interface (JLS 9.6), so `class W implements T` may implement the element `int getArea()` of `@interface T`. The query took a method alone for a method: an element had no implementations, and the answer was `complete`.
+- **Do:** an element is asked as an interface's method is: what a class above lends and what an accessor implements count too. **Every kind of declaration is named where the target is read, with no rule for the rest,** so a new kind does not compile until its answer is decided. A constructor, a field, an enum's
+  constant and a record's component have none, and that is the whole answer.
+- **Left:** the references of an element have a gap of the same shape. `@Cleanup var r = open()` calls `close()` on a value whose type is not named, and `queries/generators.rs::calls_unwritten` counts a method there and not an element: with `@interface T { int close(); }` the answer is `complete`. Found by asking
+  one view with an interface and with an annotation. The other rules that leave elements out are right to: an element is always abstract, so no type lends it to a call.
+- **Reuse considered:** the query as it is; no dependency.
+- **Accept:**
+  - [x] a written method, a lent one, a local and an anonymous class and an accessor, in a view that javac with Lombok compiles: `tests/definitions/implementations.rs::should_list_what_implements_an_element_when_an_annotation_s_is_asked`, which fails without the change
+  - [x] the kinds that nothing implements: `should_be_complete_with_nothing_when_the_target_is_of_a_kind_that_nothing_implements`
+  - [x] four planted faults, one a changed line, all caught
+- **Impact:** a wrong `complete` less; no protocol change, nothing stored changes.
 
 #### IDX-72: A generation's first query looks at each file's names once
 - **Depends on:** IDX-68; part B also on PROJ-06's rule, whose code it shares. **Model:** deep. **Size:** M. **Parallel with:** any that leaves the part's file alone.
