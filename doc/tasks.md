@@ -1447,6 +1447,8 @@ dispatch jobs or `(owner)` items.
   - [ ] (owner) run on the Mac. **Never run on one:** the recipe under bash 3.2; `ps`, `time -l`, `top`, `pmset`, `vm_stat` and `sysctl`
         output as that macOS version prints it; the `perl` alarm in place of `timeout`; `purge` through `sudo -n` from the bench's
         own process group; whether `vm_stat` shows the emptying
+- **Left:** the `jdtls` arm starts coreutils' `timeout`, for jdtls itself (`jdtls.rs`) and for `jcmd` (`arms.rs`), which macOS does not have, so there it runs only with coreutils installed under that name. The owner's Mac is where stock jdtls is compared (DEC-02): `under_deadline` there too,
+  and the arm's `Drop` checked, which ends `timeout` and not jdtls.
 - **Impact:** benchmarks only.
 
 #### BENCH-09: `jfl-instructions` counts no walk made between two operations

@@ -522,7 +522,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn should_run_jfl_lsp_under_timeout_in_its_state_directory_when_a_session_starts() {
+    fn should_run_jfl_lsp_in_its_state_directory_behind_the_deadline_when_a_session_starts() {
         // given
         let jfl = Path::new("/opt/jfl");
         let state = Path::new("/s/jfl-state");
@@ -532,17 +532,48 @@ mod tests {
 
         // then
         assert_eq!(
-            argv,
+            argv.strip_prefix(under_deadline(300).as_slice()).unwrap(),
             [
-                "timeout",
-                "--kill-after=10s",
-                "300s",
                 "/opt/jfl",
                 "lsp",
                 "--state-dir",
                 "/s/jfl-state",
                 "--idle-timeout",
                 "1"
+            ]
+        );
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn should_start_with_timeout_when_a_command_has_a_deadline() {
+        // given
+        let secs = 300;
+
+        // when
+        let start = under_deadline(secs);
+
+        // then
+        assert_eq!(start, ["timeout", "--kill-after=10s", "300s"]);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn should_start_with_perl_s_alarm_when_a_command_has_a_deadline() {
+        // given
+        let secs = 300;
+
+        // when
+        let start = under_deadline(secs);
+
+        // then
+        assert_eq!(
+            start,
+            [
+                "/usr/bin/perl",
+                "-e",
+                "alarm shift @ARGV; exec { $ARGV[0] } @ARGV or die \"exec: $!\\n\"",
+                "300"
             ]
         );
     }
