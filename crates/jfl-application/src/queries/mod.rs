@@ -53,10 +53,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use jfl_domain::{
-    ByteRange, Completeness, DeclKind, Declaration, Envelope, EnvelopeParts, FileSummary, FileUri,
-    Freshness, IncompleteReason, Language, LineIndex, Location, Modifiers, ModuleName, ObjectId,
-    Position, PositionEncoding, PositionError, PossibleHit, Premise, Range, Reason, ReferenceSite,
-    RelPath, SymbolId, SyntaxKey, Target, TargetStatus, View, Why,
+    ByteRange, Completeness, DeclKind, Declaration, Envelope, EnvelopeParts, Evidence, FileSummary,
+    FileUri, Freshness, IncompleteReason, Language, LineIndex, Location, Modifiers, ModuleName,
+    ObjectId, Position, PositionEncoding, PositionError, PossibleHit, Premise, Range, Reason,
+    ReferenceSite, RelPath, SymbolId, SyntaxKey, Target, TargetStatus, View, Why,
 };
 
 use crate::clock::{WallClock, elapsed};
@@ -64,7 +64,7 @@ use crate::languages::Reading;
 use crate::library_names::LibraryNames;
 use crate::other_names::NamedTarget;
 use crate::part::Part;
-use crate::resolver::{Accessed, NameResolvers, Proof};
+use crate::resolver::{Accessed, NameResolver, NameResolvers, Proof};
 use crate::scope_facts::SiteSyntax;
 use crate::source_tree::{MTime, OtherSources};
 use crate::view_service::{self, Answer, GitObserved, Summary};
@@ -488,6 +488,18 @@ fn syntax_errors(completeness: Completeness, snapshot: &Snapshot) -> Completenes
     }
 }
 
+/// `completeness` of a list, withdrawn when a tool may change classes of the view while they are compiled
+/// ([`Snapshot::is_altered`]): a class may then have a supertype that no file shows, and a member may be used where its name is
+/// not written.
+///
+/// Pinned by: `jfl-composition`'s `tests/definitions/class_tools.rs`.
+fn class_tools(completeness: Completeness, snapshot: &Snapshot) -> Completeness {
+    match snapshot.altered_files() {
+        0 => completeness,
+        files => completeness.and(IncompleteReason::ClassesMayBeChanged { files }),
+    }
+}
+
 /// `completeness`, withdrawn when files of other JVM languages (Kotlin, Groovy, Scala, …), which
 /// the syntax index does not read (plan §1.4), can see `path`: the request's file for a
 /// definition not proved exact ([`definition_others`]: one of them may declare what its name
@@ -795,13 +807,8 @@ async fn bind<S: Sources, D: Deadline>(
     // prove: the parse is most of a definition's time. The tables are asked with a budget of their own.
     let may_prove = |site: &ReferenceSite| {
         let lookup = Lookup::new(&snapshot, Some(deadline));
-        let provable = rules.provable(
-            &lookup,
-            request_file,
-            std::slice::from_ref(site),
-            &own.text,
-            None,
-        );
+        let sites = std::slice::from_ref(site);
+        let provable = provable(rules, &lookup, request_file, sites, &own.text, None);
         provable.contains(&true) && !lookup.cut()
     };
     let syntax = match cursor {
@@ -825,7 +832,7 @@ async fn bind<S: Sources, D: Deadline>(
             rules.resolve_site(&lookup, request_file, &own.text, &site, config.candidates),
             syntax
                 .as_ref()
-                .and_then(|syntax| rules.prove(&lookup, request_file, &site, syntax)),
+                .and_then(|syntax| prove(rules, &lookup, request_file, &site, syntax)),
         ),
     };
     let accessed = match (cursor, &syntax, proved) {
@@ -1154,6 +1161,52 @@ fn admit(
         }
         (Cursor::Site(_), other, None) => other,
     }
+}
+
+/// Which of `sites` of `file` [`prove`] is worth asking for ([`NameResolver::provable`]), by the classes as they are written
+/// too where a tool may change them.
+fn provable(
+    rules: &dyn NameResolver,
+    lookup: &Lookup<'_>,
+    file: u32,
+    sites: &[ReferenceSite],
+    text: &str,
+    target: Option<Hit>,
+) -> Vec<bool> {
+    let mut answers = rules.provable(lookup, file, sites, text, target);
+    if lookup.cut() || lookup.altered_files() == 0 || !answers.contains(&false) {
+        return answers;
+    }
+    let written =
+        lookup.as_written(|written| Some(rules.provable(written, file, sites, text, target)));
+    for (answer, written) in answers.iter_mut().zip(written.unwrap_or_default()) {
+        *answer |= written;
+    }
+    answers
+}
+
+/// What `site` of `file` is proved bound to ([`NameResolver::prove`]). **Every query asks for a proof here.** Where a tool may
+/// change the classes that the proof goes by, nothing is proved, and what they give as they are written rests on that
+/// premise ([`Premise::WrittenClasses`]).
+///
+/// Pinned by: `jfl-composition`'s
+/// `tests/definitions/class_tools.rs::should_prove_nothing_by_a_class_when_a_tool_of_the_build_may_change_it`.
+fn prove(
+    rules: &dyn NameResolver,
+    lookup: &Lookup<'_>,
+    file: u32,
+    site: &ReferenceSite,
+    syntax: &SiteSyntax,
+) -> Option<Proof> {
+    let proof = rules.prove(lookup, file, site, syntax);
+    if proof.is_some() || lookup.cut() || lookup.altered_files() == 0 {
+        return proof;
+    }
+    let proof = lookup.as_written(|written| rules.prove(written, file, site, syntax))?;
+    Some(Proof {
+        evidence: Evidence::Build(Premise::WrittenClasses),
+        ..proof
+    })
 }
 
 /// How a call leads to `led`, in words, with the premise that the type of the value before it rests on.

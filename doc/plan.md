@@ -203,7 +203,7 @@ Every navigation query returns one envelope (ADR 0014):
 - **`exact`**: bound to the target with evidence (the resolver or the compiler).
   **A premise about the build that is not checked proves nothing** (ADR 0049, PREC-21): what the rules bind given such a
   premise is `possible` with the reason `the build has not confirmed it (<premise>)`, likely as a definition, and nothing is `complete` because of
-  it. One is used today, the standard source layout: a module's tests (`X/src/test/java`) are compiled against its main sources
+  it. One is that classes are as they are written, where a tool of the build may change them (below); the other is the standard source layout: a module's tests (`X/src/test/java`) are compiled against its main sources
   (`X/src/main/java`). It fails where a main file is excluded from compilation; where tests run against a published JAR of the module; where the test
   compilation generates a type of the same name, or takes one from a source directory outside the view; and where a library's class of that name
   comes before main's output. The project model confirms it (PROJ-02).
@@ -212,7 +212,9 @@ Every navigation query returns one envelope (ADR 0014):
     this repository's files this is the declaration, provided that the class of that full name which the build compiles against is the repository's own. Two known bad cases will be refused: a cached JAR with a class of that name, and
     a declaring file below a `resources` directory (PREC-26); and an import into another build of the worktree (PREC-23). The files of one directory are compiled together;
   - `Object`, `Enum` and `Record` have the members that `jfl` lists; what rests on the last two will be likely (PREC-26);
-  - a tool other than Lombok that changes written classes: a javac plugin, AspectJ's `@DeclareParents` written in Java (PREC-22);
+  - a tool other than Lombok that changes written classes and gives no sign in the view (below): a plugin that Java code, a version catalog,
+    a machine's settings or a convention plugin from elsewhere turns on; one that shows only in an import of a Java file that is not read (Manifold, in a file in another encoding); a processor that reaches into javac and is not known; a tool that
+    rewrites class files which other code is compiled against;
   - a preprocessor that switches code on and off in comments: the file as written is not what is compiled;
   - Lombok's features are known as of 1.18.38, and a `lombok.config` above a directory that is reached by a link is not seen;
   - sources are read as UTF-8: one that is valid so and is compiled in another encoding may differ in names that are not ASCII.
@@ -231,6 +233,14 @@ Every navigation query returns one envelope (ADR 0014):
   it is known which methods it declares and not which type has which: they are `possible` implementations of every method of their
   name and parameter count, and no answer about what is below one of them is `complete`,
   nor one about what implements a method while a type stands in a body of such a file.
+  **A tool that changes classes while they are compiled** (PREC-22; Lombok is known apart) makes a class more than its file shows: nothing
+  is proved by such a class, by what is below it, or in its file, and what its text gives is likely, with the premise `classes as written`. A list
+  of a view that has one is not `complete`. The signs: for the whole view, a plugin of javac in a build file (`-Xplugin:` with any name but Error Prone's,
+  or one that is not written out), a plugin's service file, or an import from Manifold; for a project, AspectJ's compiler in its build file or one above
+  it, or an `.aj` file of its own, once a file of the view adds a member or a supertype to a class (`declare parents`, `void Account.close() {}`,
+  `@DeclareParents`, `@DeclareMixin`; a `.java` file with a syntax error, or one that is not read, counts as one that does, for such an aspect may be in it).
+  An aspect with advice alone is no sign. A build file is read for its ASCII words, whatever its encoding, and one that has none is not known. What such
+  a class is called stays proved: a tool does not rename it.
   **Code a build generates is outside it** (ADR 0043). When a file of the view uses an annotation
   processor jfl knows (`processors::PROCESSOR_PACKAGES`) whose code goes beyond that file, references and
   implementations say so beside the answer, in `not_covered`, left out when there is nothing to say. `complete`

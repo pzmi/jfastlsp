@@ -969,7 +969,7 @@ mod tests {
     use super::*;
     use crate::fakes::name_resolver::ByNameResolver;
     use jfl_application::resolver::{
-        Added, AddedMembers, FileFacts, Generator, Proof, TypeUses, Unwritten,
+        Added, AddedMembers, ClassChange, FileFacts, Generator, Proof, TypeUses, Unwritten,
     };
     use jfl_domain::{Evidence, FileSummary};
 
@@ -1131,6 +1131,7 @@ mod tests {
                     composed: Vec::new(),
                     passes_on: Vec::new(),
                     makes_proxies: false,
+                    changes: ClassChange::None,
                 },
                 _ => FAKE.facts(summary),
             }

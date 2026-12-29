@@ -108,6 +108,22 @@ pub struct FileFacts {
     /// the same names, `private` and static ones too (Java: Groovy's `ProxyGenerator`): any method may then be
     /// called with neither its name nor its type written.
     pub makes_proxies: bool,
+    /// What it says of a tool that changes the classes of other files.
+    pub changes: ClassChange,
+}
+
+/// What a file of an indexed language says of a tool, besides those known as a [`Generator`], that changes classes while they
+/// are compiled ([`crate::class_tools`]). In order, so of several the greatest stands for all.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ClassChange {
+    /// Nothing.
+    #[default]
+    None,
+    /// It adds to the classes of others by an aspect, if a compiler of aspects compiles it (Java: AspectJ's
+    /// `@DeclareParents`, or a syntax error, which AspectJ's own syntax is to Java's parser).
+    Aspect,
+    /// It is written for a plugin of the compiler that may change any class (Java: Manifold).
+    Plugin,
 }
 
 /// What a generator's code may call of a type it was not told of by name, since the source has the
@@ -234,6 +250,7 @@ impl FileFacts {
         composed: Vec::new(),
         passes_on: Vec::new(),
         makes_proxies: true,
+        changes: ClassChange::None,
     };
 }
 
@@ -582,6 +599,7 @@ mod tests {
                 composed: Vec::new(),
                 passes_on: Vec::new(),
                 makes_proxies: false,
+                changes: ClassChange::None,
             }
         }
 
@@ -718,6 +736,7 @@ mod tests {
                 composed: Vec::new(),
                 passes_on: Vec::new(),
                 makes_proxies: false,
+                changes: ClassChange::None,
             }
         );
         let known = KnownGenerator {

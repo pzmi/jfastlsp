@@ -212,7 +212,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | PREC-19 | `just precision` counts the answers it cannot judge, and gives javac large's libraries | PREC-18 | standard | S |  | any |
 | PREC-20 | Nothing is proved from what a file with a syntax error may lack | PREC-15 | deep | M |  | — |
 | PREC-21 | No `exact` rests on the standard source layout alone (ADR 0049) | PREC-20 | deep | M |  | — |
-| PREC-22 | Nothing is proved where a tool other than Lombok changes written classes (right after PREC-21, before PROJ-12) | PREC-21 | deep | S |  | — |
+| PREC-22 | Nothing is proved where a tool other than Lombok changes written classes (right after PREC-21) | PREC-21 | deep | S |  | — |
 | PREC-26 | An import is likely where a cached JAR or a `resources` directory speaks against it, and `Enum`'s and `Record`'s members (after PREC-22, before PREC-23) | PREC-21, PROJ-11 | deep | M |  | — |
 | PREC-23 | An import into another build of the same worktree is refused (after PREC-26) | PREC-21 | deep | S |  | — |
 | PREC-24 | The mark of a broken file is javac's parser's, also where it costs nothing | PREC-20 | standard | S |  | any |
@@ -223,14 +223,14 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | PREC-08 | Implementations that extend another type of the name come last; the lane's last measurement | PREC-04, PREC-07 | deep | S |  | the memory lane |
 | PROJ-06 | Members Lombok adds, worked out from its annotations, in two steps (first of M3) | IDX-58, PREC-03 | deep | L |  | PROJ-03, PROJ-04 |
 | PROJ-10 | Lombok's `@Value`, `@FieldDefaults`, `@With` and builders worked out (right after PROJ-06's third slice) | PROJ-06 | deep | M |  | PROJ-03, PROJ-04 |
-| PROJ-12 | What Lombok adds, and proofs, in the intact parts of a file with a syntax error | PROJ-10 | deep | M |  | PROJ-03, PROJ-04 |
+| PROJ-12 | What Lombok adds, and proofs, in the intact parts of a file with a syntax error (after PROJ-08) | PROJ-10 | deep | M |  | PROJ-03, PROJ-04 |
 | PROJ-03 | Class-file, JAR and `lib/modules` reader on cafebabe and ristretto_jimage (after PROJ-11, which brings its reader of JARs) | FND-10 | deep | L |  | PROJ-04, PROJ-06, PROJ-07 |
 | PROJ-11 | A likely definition is withheld where a cached JAR has the name | PREC-18 | deep | M |  | PROJ-01 |
 | PROJ-04 | The table of the JDK's names, made by a tool and shipped with `jfl` | — (decided by the owner, 2026-12-29) | standard | M |  | PROJ-03, PROJ-06 |
 | PROJ-07 | A proof goes on through a supertype of the JDK, where the Gradle model shows which JDK it is | PROJ-04, PROJ-08, PREC-20 | deep | M |  | PROJ-02, PROJ-09 |
 | PROJ-01 | The Gradle model, from an init script that the user runs, then `jfl`, in two slices | — (after PROJ-11 by the lane's order) | deep | L |  | any |
 | PROJ-13 | The models' upkeep: those of deleted worktrees go, a look has an end, its memory a bound | PROJ-01's S1 | standard | S |  | any |
-| PROJ-02 | Modules, visibility and `EnvironmentKey` in the envelope | PROJ-01 | deep | M |  | PROJ-08 |
+| PROJ-02 | Modules, visibility and `EnvironmentKey` in the envelope, in two steps (the first right after PREC-23) | PROJ-01 | deep | M |  | PROJ-08 |
 | PROJ-08 | A proof goes on through a supertype in a third-party JAR | PROJ-01's S1, PROJ-03 | deep | M |  | PROJ-02, PROJ-09 |
 | PROJ-09 | Generated sources found on disk, possibly stale, never a proof | IDX-52, PREC-01 | deep | M |  | PROJ-08 |
 | PROJ-05 | Library types in hover and definition; M3 gate | PROJ-02, PROJ-03, PROJ-06, PROJ-07, PROJ-08, PROJ-09 | standard | M | ⛳ | — |
@@ -7296,7 +7296,7 @@ Measured at e0a58e7 on 2026-12-23, in the sandbox under load, on uses that javac
 **The order from 2026-12-25** (the orchestrator, by the measurement below): PREC-10 and PREC-11, then PREC-05, PREC-13, PREC-06, PROJ-06's second step, PROJ-03, PROJ-04
 and PROJ-07, then **a new measurement** before anything else is chosen among libraries' supertypes (PROJ-08), overloads told apart by their arguments' types and
 receivers that are calls. The last two have no card. PREC-07 and PREC-08 order what is not proved and are not in it.
-**Since 2026-12-29** what is wrong comes before what is missing: PREC-20, PREC-21, PREC-22, PREC-26, PREC-23, then PROJ-12.
+**Since 2026-12-29** what is wrong comes before what is missing: PREC-20, PREC-21, PREC-22, PREC-26, PREC-23. Then what the Gradle model gives back: PROJ-02's first step and PROJ-08, and after them PROJ-12.
 
 What stops a proof was counted at 75c8de5: 60,000 uses drawn evenly from all files of each repository, of which javac binds 37,202 (fineract), 39,773 (small) and 40,914 (medium) to a
 declaration of the view. Per cent of those proved by definition, each row on top of the one above, and the points it adds:
@@ -7802,23 +7802,33 @@ step no longer does.
 - **Impact:** fewer `exact`, the same places; `--json` schema (additive: a reason; `evidence` is no longer sent); hover's status line; the plugin's skill.
 
 #### PREC-22: Nothing is proved where a tool other than Lombok changes written classes
-- **Depends on:** PREC-21. **Model:** deep. **Size:** S. **Parallel with:** none that touches `resolve.rs`. Right after PREC-21 and before PROJ-12: it is a wrong `exact`.
+- **Depends on:** PREC-21. **Model:** deep. **Size:** S. **Parallel with:** none that touches `resolve.rs`. Right after PREC-21: it is a wrong `exact`.
 - **Cites:** plan §2.1, §5.6, §5.7; ver §7; ADR 0014, ADR 0049.
 - **Why:** every proof, and every `complete` list of a member, takes for granted that a written class has the members and the supertypes that its file shows, Lombok's apart. An annotation processor cannot change that by the API it has. A javac plugin can (Manifold adds
   members to classes, the JDK's too), and so can AspectJ's `@DeclareParents` written in a Java file, which gives a class a supertype. A member of the added supertype or extension may then be what a name means: a wrong `exact`, and a wrong `complete`, with nothing said.
-- **Without the model, signs that withdraw `exact` and `complete` for the whole view:**
-  - an import, or a full name, of Manifold's annotations or of AspectJ's (`org.aspectj.lang.annotation`; whether `@DeclareParents` and `@DeclareMixin` alone are enough is asked at intake: Spring's users write `@Aspect` often, and an aspect with advice alone adds no member);
-  - `-Xplugin` in a build file;
-  - a services file `META-INF/services/com.sun.source.util.Plugin` in the view: the repository has a plugin of its own.
-- **The signs are a list, and so incomplete.** A plugin that a convention plugin outside the view turns on, a processor that reaches into javac as Lombok does and is not known, and a tool that rewrites class files after javac and is compiled against show none of them. Plan §2.1 keeps saying so.
+- **Without the model, two kinds of signs** (decided at intake, 2026-12-29):
+  - **A plugin of javac may change any class, so nothing is proved in the view:** `-Xplugin:` in a build file (Gradle's scripts, build logic in Kotlin or Groovy, `pom.xml`) with a name that is not
+    on the allowlist, or with none that can be read; the file `META-INF/services/com.sun.source.util.Plugin`; an import from Manifold. The allowlist has Error Prone alone: it is a plugin too, and only reports.
+  - **AspectJ changes what it compiles, so nothing is proved by the classes of that project:** one whose build file, or one above it, turns AspectJ's compiler on, or that has `.aj` files itself, **and** only where a file of the
+    view, in whatever project, adds to a class: `declare parents`, a member declared into another type, `@DeclareParents`, `@DeclareMixin`. An `.aj` file that cannot be read for certain counts as one that does.
+    A library of AspectJ's (`aspectjweaver`) is no sign, nor is `@Aspect` with advice alone.
+    An aspect in AspectJ's own syntax in a `.java` file is a syntax error to Java's parser, so there any such file counts as one that adds, as does one that is not read (another encoding, too large, not yet). While a file is being typed, that project then has leads for proofs.
+- **`.aj` files went in** beside the card's first scope: they do the same as `@DeclareParents`, and took `complete` alone.
+- **What a class is called stays proved** (`import a.A` from another project): neither tool renames or moves a class.
+- **No compiler confirmed it.** AspectJ's is not on the machine that ran this and none was fetched, by the coordinator's decision: the rule only refuses, so its documentation is enough. The cases of
+  `tests/definitions/class_tools.rs` hold the answers to that documentation, and not to a compiler as Lombok's do.
+- **The signs are a list, and so incomplete.** A plugin that a convention plugin outside the view turns on, a processor that reaches into javac as Lombok does and is not known, and a tool that rewrites class files after javac and is compiled against show none of them; nor does a plugin that Java code in
+  `buildSrc`, a version catalog, `gradle.properties` or a machine's settings names. Plan §2.1 says so.
 - **With the model (PROJ-02, PROJ-08): an allowlist.** What is on the processor path and among the compiler's arguments is known to leave written classes alone, or nothing is proved in that source set. The signs then only add to it.
 - **An answer says why** it is not proved, in a reason of its own, so that a user of such a repository is not left to guess.
-- **To measure at intake:** which of the corpus's repositories show a sign, and what they lose. If one of the four loses its proofs for an aspect that adds nothing, the sign is too wide.
+- **Measured, 2026-12-29:** medium alone shows a sign. One of its projects turns AspectJ's compiler on and holds 13 `.aj` files, three of which `declare parents`; it is the only one refused. What that costs:
+  `definitions_proved` 64.74 to 64.53, `references_proved` 59.18 to 59.07, `common_methods_proved` as before; no wrong proof before or after. Small and lombok: every figure as before. Large shows no sign by its files and was not run.
+- **What the listing has more:** `pom.xml` and `com.sun.source.util.Plugin`, read as text for their signs alone. They name nothing, take `complete` from no answer and are no source; a symbol search does not count them. One that is not UTF-8 is read for its ASCII words all the same.
 - **Reuse considered:** `processors.rs` for how annotations are told by import; `OtherSources`, which already keeps an AspectJ file (`.aj`) from every proof's `complete`; the listing, for build files and services.
 - **Accept:**
-  - [ ] a case for each sign that is a wrong `exact` and a wrong `complete` today, AspectJ's judged by its compiler if it can be had as Lombok's JAR is, else by its documentation and said so
-  - [ ] a view without a sign answers as before, on the four sizes of `just precision`
-  - [ ] a sign that comes or goes with an edit moves the answers of the next generation (test)
+  - [x] a case for each sign that is a wrong `exact` and a wrong `complete` today, AspectJ's judged by its compiler if it can be had as Lombok's JAR is, else by its documentation and said so (by its documentation)
+  - [ ] a view without a sign answers as before, on the four sizes of `just precision` (small and lombok do; large is open)
+  - [x] a sign that comes or goes with an edit moves the answers of the next generation (test)
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** fewer `exact` and `complete` in repositories with such a tool, none elsewhere.
 
@@ -7840,7 +7850,10 @@ step no longer does.
   a JAR outside the two caches. A table read before a build fetched a new version stays until the next look.
 - **The answer then depends on the machine:** the same commit is `exact` on one and likely on another. The reason names the premise, so it can be told.
 - **To measure first:** what each of the three costs on the four sizes, apart from one another, before any pin moves. **Above 0.3 points of `definitions_proved` or `references_proved` on one size: stop, and tell the coordinator.**
-  Two things may make it dear: a repository whose own published JARs are in the cache, for a tool or an older version of itself, has nearly all its types in one; and enums are common. The corpora have no cache of their own, so the measurement says which JARs it was given.
+  Two things may make it dear: a repository whose own published JARs are in the cache, for a tool or an older version of itself, has nearly all its types in one; and enums are common. The corpora have no cache of their own, so each size is measured with two
+  made for it and both are reported: one with third-party JARs alone, and one that also has the repository's own published JARs of an older version.
+- **Left by the review of PREC-22, its texts:** `ClassesMayBeChanged` is said too while a build file is only not read yet, or cannot be read, and the reason should tell those apart; `implementation_message` says it at every list of such a view, against its own doc; the
+  plugin's `SKILL.md` explains `the build has not confirmed it` by the source layout alone. This card adds premises to the same texts.
 - **Reuse considered:** PROJ-11's `LibraryFiles`, `LibraryIndexer` and table; PREC-21's `Premise` and `Snapshot::unconfirmed`.
 - **Accept:**
   - [ ] a case that fails today for each refusal, a wrong `exact` and a wrong `complete`: a cached JAR with the name, a declaring file below `resources`, a name that `Enum` or `Record` may have; and one for each way in
@@ -8164,10 +8177,11 @@ rewrites, ends a proof today; this lane lets it go on where what stands behind i
 1. **PROJ-06**, Lombok's members, in two steps: needs no library, no build and no new adapter, so it may start right after IDX-58 and PREC-03
    (both landed) without waiting for the rest of lane PREC.
 2. **PROJ-04**, the table of the JDK's names, shipped with `jfl` (2026-12-29). May run beside PROJ-06. It proves nothing by itself: see step 3.
-3. **PREC-18, PROJ-11, PREC-19, PROJ-03's first step, PROJ-01's S1, PROJ-08, PROJ-07, PROJ-02, PROJ-01's S2** (2026-12-29), third-party JARs and the JDK: first fewer wrong likely definitions, by the call's arguments and
+3. **PREC-18, PROJ-11, PREC-19, PROJ-03's first step, PROJ-01's S1, PROJ-02's first step, PROJ-08, PROJ-07, the rest of PROJ-02, PROJ-01's S2** (2026-12-29), third-party JARs and the JDK: first fewer wrong likely definitions, by the call's arguments and
    then by the JARs of the cache, then a judge that has the libraries, and last the Gradle model and the proofs. The largest gain, where a repository extends libraries, and the most work.
    **PROJ-07, the JDK, moved here from step 2** (the owner, 2026-12-29): its table proves only where a current model shows that the task's `java.*` is the JDK's, so it comes right after the first proof on a model.
-   **PREC-21, PREC-22, PREC-26, PREC-23 and then PROJ-12 come first** (2026-12-29): what is wrong before what is missing.
+   **PREC-21, PREC-22, PREC-26 and PREC-23 come first** (2026-12-29): what is wrong before what is missing.
+   **Then PROJ-02's first step and PROJ-08, and PROJ-12 after them** (2026-12-30): a model that says so turns what those cards made likely into `exact` again, and until then a user gains little by having one.
 4. **PROJ-09**, generated sources on disk: more places found, nothing more proved. Then **PROJ-05**, and the gate.
 
 Uses of the view's own declarations proved, all / calls only, in per cent, each row on top of the one above. Measured 2026-12-24 with a prototype
@@ -8294,6 +8308,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 #### PROJ-02: Modules, visibility and `EnvironmentKey` in the envelope
 - **Depends on:** PROJ-01. **Model:** deep. **Size:** M. **Parallel with:** PROJ-08.
 - **Cites:** plan §2.1, §5.4, §5.7, §10.3; ver §7.2; ADR 0048.
+- **Two steps** (2026-12-30): **1.** the premises that a model's source sets bear out are confirmed ("Confirms a premise" below), right after PREC-23 and before PROJ-08; **2.** the rest of this card, which leaves places out of a list.
 - With a project model: per-module views of the index, module visibility (which modules can see
   which; main never sees test), `complete` over the modules that can see the target's module,
   `incomplete_because` naming unindexed modules and missing generated-source roots,
@@ -8302,6 +8317,8 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
   that is current and makes a claim for both; a file in no source set stays. **At intake:** whether `complete` may rest on the premises of ADR 0048, or such a list is not `complete`; asked of the owner before it is built.
 - **The same package in another module's directory** (left here by PROJ-08): 5.6 points on large and 6.0 on small, upper bounds with every library read. A JAR earlier on the class path may hold the same type, so it asks PROJ-03's
   reader too. Its own commit.
+- **An answer that rests on two premises keeps both, or the one that is still open** (the review of PREC-22): `queries::prove` puts `Premise::WrittenClasses` in place of the one that the second proof itself had (`StandardLayout`). That is
+  harmless while neither is confirmed; once a model confirms one of the two alone, such a hit would be `exact` and wrong. A case with each of them confirmed alone.
 - **Confirms a premise** (ADR 0049): what is likely by the standard source layout (`Evidence::Build(Premise::StandardLayout)`, PREC-21) is checked against the build's source sets here, each
   one, and is then `exact` and rests on them, in `Snapshot::unconfirmed`. What the sets do not bear out is no longer likely by it.
   `unconfirmed(evidence)` must then know the file and the target too, since each source set is confirmed separately. The confirmed side is tested by whole queries: a definition, a list and a hierarchy, each with one set confirmed and another not.

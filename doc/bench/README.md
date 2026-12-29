@@ -1328,6 +1328,16 @@ file out, or compiles another in its place, is what neither sees. So the figure 
 
 The pins of lombok that move are in the commit, with the owner's word (2026-12-29: "Yes, make them likely until Gradle confirms"). Small's figures stay within their allowances, and its pins stay. `lombok.known` loses 20 proofs at uses that javac cannot bind, and gains none.
 
+**PREC-22: nothing is proved where a tool other than Lombok changes written classes** (2026-12-29; the same machine, other lanes computing beside it). Of the corpora only medium shows a sign, in one project that AspectJ compiles. `just precision medium`, before and after, in %:
+
+| | before | after |
+|:--|--:|--:|
+| definitions proved | 64.74 | 64.53 |
+| used declarations' uses proved | 59.18 | 59.07 |
+| common methods' uses proved | 20.56 | 20.56 |
+
+What is withdrawn is likely, at the same place. No proof is wrong and no list falsely `complete`, before or after. Every figure of small and lombok is as before. No pin moves.
+
 **PROJ-10's second step, first part: a builder's calls lead to what they set** (2026-12-29; 4 vCPU Xeon at 2.60 GHz, another lane computing beside it). `just precision lombok` judges the calls of the methods that Lombok wrote for a builder, and pins what it finds. Of 805 calls that set a field 96.40 % lead to it and are listed in its references;
 of 301 that start or end a chain 94.68 % lead to the class; none of both leads elsewhere (`builder_calls_led_elsewhere`). 43 of the 45 that lead nowhere are behind `Outer.Inner.builder()`. No other figure of small, medium or lombok moves, `references_complete` neither: those fields' lists were not `complete` before.
 

@@ -82,7 +82,7 @@ use jfl_adapter_lsp::translate::{self, Echo, ReferencesMode};
 use jfl_application::syntax_indexer::strip_bom;
 use jfl_application::{QueryCache, QueryConfig};
 use jfl_domain::{
-    ByteOffset, ByteRange, FileUri, LineIndex, Position, PositionEncoding, Reason, RelPath,
+    ByteOffset, ByteRange, FileUri, LineIndex, Position, PositionEncoding, Premise, Reason, RelPath,
 };
 use jfl_protocol::WireEnvelope;
 use jfl_protocol::envelope::{WirePossible, reason_code};
@@ -1430,9 +1430,10 @@ impl Run<'_> {
     }
 }
 
-/// Whether `hit` is likely by a premise about the build, which today is the standard source layout alone.
+/// Whether `hit` is likely by the standard source layout.
 fn waits_for_the_build(hit: &WirePossible) -> bool {
     hit.reason == reason_code(Reason::BuildUnconfirmed)
+        && hit.why.contains(Premise::StandardLayout.text())
 }
 
 /// The oracle's uses of each declaration; a type's are its constructors' too.

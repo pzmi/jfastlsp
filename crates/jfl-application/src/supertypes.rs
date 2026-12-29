@@ -61,7 +61,9 @@ impl<'t> Header<'t> {
             | Reading::Xtend
             | Reading::Jsp
             | Reading::AspectJ
-            | Reading::BeanShell => None,
+            | Reading::BeanShell
+            | Reading::Maven
+            | Reading::PluginService => None,
         };
         // An aspect's supertypes are not looked for, and what it declares is written as in Java.
         let aspect = reading == Reading::AspectJ && !text.contains("\\u");

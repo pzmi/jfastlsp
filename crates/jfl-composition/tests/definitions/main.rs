@@ -26,6 +26,8 @@ mod broken;
 #[cfg(test)]
 mod cached;
 #[cfg(test)]
+mod class_tools;
+#[cfg(test)]
 mod compact;
 #[cfg(test)]
 mod erased_generator;

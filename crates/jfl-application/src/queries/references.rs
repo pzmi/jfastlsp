@@ -57,6 +57,8 @@
 //!   in neither list. A use a Kotlin, Groovy or Scala file does name is `possible`, at each place of the
 //!   name (`others.rs`); [`crate::other_names`] says which files are which, and build scripts and
 //!   `buildSrc`'s sources count only for a target in build logic;
+//! - a tool of the build may change classes of the view while they are compiled, so that a use is in no file
+//!   (`ClassesMayBeChanged`, PREC-22);
 //! - code that a known annotation processor generates may use the target itself, which no file of
 //!   the view would show (`GeneratedSourcesUnknown`; `generators.rs` says when). Any other
 //!   target of a view with such a processor has it said beside the answer
@@ -452,6 +454,7 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
     let Asked { query, counts_only } = asked;
     let snapshot = &*bound.snapshot;
     let completeness = super::syntax_errors(pinned.answer.completeness.clone(), snapshot);
+    let completeness = super::class_tools(completeness, snapshot);
     let mut completeness = bound.of_a_list(completeness);
     let (target, name) = target_name(bound);
     let declaration: Option<&Declaration> = target.and_then(|hit| snapshot.decl(hit));
@@ -1054,7 +1057,7 @@ impl<S: Sources, D: Deadline> Job<'_, S, D> {
             let rules = self.bound.resolvers.resolver(text.language)?;
             // One budget and the deadline for all the file's sites; what they cut goes to `prove`, which says so.
             let lookup = Lookup::new(self.snapshot, Some(self.deadline));
-            let provable = rules.provable(&lookup, file, &sites, &text.text, Some(target));
+            let provable = super::provable(rules, &lookup, file, &sites, &text.text, Some(target));
             let provable: Vec<usize> = (0..).zip(provable).filter(|p| p.1).map(|p| p.0).collect();
             (!provable.is_empty()).then(|| (Arc::clone(text), provable))
         });
@@ -1119,7 +1122,7 @@ impl<S: Sources, D: Deadline> Job<'_, S, D> {
             };
             // Each proof has its own lookup budget; a cut one proves nothing.
             let lookup = Lookup::new(self.snapshot, Some(self.deadline));
-            let hit = rules.prove(&lookup, file, site, &syntax);
+            let hit = super::prove(rules, &lookup, file, site, &syntax);
             if lookup.cut() {
                 *cut = Some(DEADLINE_CUT_PROOF);
             } else {

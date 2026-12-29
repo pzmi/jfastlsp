@@ -26,6 +26,8 @@
 
 use jfl_domain::Language;
 
+use crate::class_tools::{MAVEN_BUILD, PLUGIN_SERVICE};
+
 /// An indexed language and the file extensions that are its sources.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IndexedLanguage {
@@ -199,6 +201,9 @@ pub enum SourceKind {
     BuildScript,
     /// A `lombok.config` ([`crate::lombok_config`]): read for what it lets Lombok do, and no source.
     Settings,
+    /// Maven's `pom.xml`, or the file by which javac finds a plugin: read for the tools that change classes
+    /// ([`crate::class_tools`]), and no source.
+    Tools,
 }
 
 /// What a file of this name is, `None` when no listing rule reads it. A name must hold more than
@@ -213,6 +218,9 @@ pub fn source_kind(name: &str) -> Option<SourceKind> {
     }
     if is_settings_name(name) {
         return Some(SourceKind::Settings);
+    }
+    if tools_reading(name).is_some() {
+        return Some(SourceKind::Tools);
     }
     let has = |suffix: &str| {
         name.len()
@@ -237,13 +245,28 @@ pub fn is_settings_name(name: &str) -> bool {
     name.eq_ignore_ascii_case(crate::lombok_config::CONFIG_FILE)
 }
 
+/// How a file of this name is read for the tools that change classes alone ([`SourceKind::Tools`]).
+fn tools_reading(name: &str) -> Option<Reading> {
+    let is = |other: &str| name.eq_ignore_ascii_case(other);
+    if is(MAVEN_BUILD) {
+        Some(Reading::Maven)
+    } else {
+        is(PLUGIN_SERVICE).then_some(Reading::PluginService)
+    }
+}
+
 /// Whether a listing keeps a file of this name beside those of the indexed languages: another JVM language's
-/// source, a build script or a `lombok.config` ([`source_kind`]).
+/// source, a build script, a `lombok.config` or another file that tells a tool ([`source_kind`]).
 #[must_use]
 pub fn is_other_source_name(name: &str) -> bool {
     matches!(
         source_kind(name),
-        Some(SourceKind::Other(_) | SourceKind::BuildScript | SourceKind::Settings)
+        Some(
+            SourceKind::Other(_)
+                | SourceKind::BuildScript
+                | SourceKind::Settings
+                | SourceKind::Tools
+        )
     )
 }
 
@@ -272,6 +295,10 @@ pub enum Reading {
     BeanShell,
     /// `.jte` templates.
     Jte,
+    /// Maven's build file, which names nothing that a Java file declares.
+    Maven,
+    /// The file by which javac finds a plugin.
+    PluginService,
 }
 
 /// The reading of a file of this name; `None` when it is no source that a listing counts.
@@ -287,6 +314,7 @@ pub fn reading(name: &str) -> Option<Reading> {
     });
     Some(match source_kind(name)? {
         SourceKind::Indexed(_) | SourceKind::Settings => return None,
+        SourceKind::Tools => return tools_reading(name),
         SourceKind::BuildScript | SourceKind::Other(OtherLanguage::Jte) if kotlin => {
             Reading::Kotlin
         }
@@ -304,6 +332,13 @@ pub fn reading(name: &str) -> Option<Reading> {
 }
 
 impl Reading {
+    /// Whether a file of this reading is read for the tools that it tells of alone ([`crate::class_tools`]): it names nothing
+    /// that a source declares.
+    #[must_use]
+    pub const fn tells_tools_only(self) -> bool {
+        matches!(self, Self::Maven | Self::PluginService)
+    }
+
     /// The name a file's key gives it: two readings of the same bytes are two contents.
     #[must_use]
     pub const fn key_name(self) -> &'static str {
@@ -318,6 +353,8 @@ impl Reading {
             Self::AspectJ => "names/aspectj",
             Self::BeanShell => "names/beanshell",
             Self::Jte => "names/jte",
+            Self::Maven => "names/maven",
+            Self::PluginService => "names/plugin-service",
         }
     }
 
@@ -335,6 +372,8 @@ impl Reading {
             Self::AspectJ => "AspectJ",
             Self::BeanShell => "BeanShell",
             Self::Jte => "jte",
+            Self::Maven => "Maven",
+            Self::PluginService => "javac",
         }
     }
 
@@ -393,7 +432,7 @@ impl Reading {
             // call Clojure's runtime (`amap`), name the method (`memfn`, `proxy-super`,
             // `definterface`) or reflect (`bean`, a premise).
             Self::Clojure => method == "close",
-            Self::Jsp | Self::BeanShell | Self::Jte => false,
+            Self::Jsp | Self::BeanShell | Self::Jte | Self::Maven | Self::PluginService => false,
             Self::AspectJ => true,
         }
     }
@@ -604,6 +643,9 @@ mod tests {
             ("lombok.config", Some(SourceKind::Settings)),
             ("Lombok.Config", Some(SourceKind::Settings)),
             ("my-lombok.config", None),
+            ("pom.xml", Some(SourceKind::Tools)),
+            ("com.sun.source.util.Plugin", Some(SourceKind::Tools)),
+            ("my-pom.xml", None),
             (".kt", None),
             (".gradle", None),
             ("app.cljs", None),

@@ -288,13 +288,14 @@ mod given {
             .collect()
     }
 
-    /// The paths of the answer's generation.
+    /// The paths of the answer's generation, a build's `pom.xml` left out: it is no source, and stands in these trees for what
+    /// it makes of the directories beside it.
     pub(crate) fn paths(answer: &Answer) -> Vec<String> {
         answer
             .generation
             .index
             .iter()
-            .filter(|(_, e)| e.seen.stat.is_some())
+            .filter(|(p, e)| e.seen.stat.is_some() && p.file_name() != "pom.xml")
             .map(|(p, _)| p.as_str().to_owned())
             .collect()
     }
@@ -2203,6 +2204,33 @@ fn should_count_the_files_that_are_not_searched_when_they_may_write_the_name() {
 
     // then: a file not looked at may write it
     assert_eq!((looked, late), ([2, 1, 1, 0], 3));
+}
+
+#[test]
+fn should_count_no_file_of_a_build_tool_when_it_writes_the_name_searched() {
+    // given: a name that only a POM holds, and one that a script holds as well
+    let world = World::new(&[
+        ("p/B.java", b"class B {}"),
+        ("pom.xml", b"<project><name>Account</name></project>"),
+        ("q/com.sun.source.util.Plugin", b"a.Account"),
+        ("r/build.gradle", b"def b = new Ledger()"),
+        ("r/pom.xml", b"<mainClass>a.Ledger</mainClass>"),
+    ]);
+    let clock = FakeWallClock::at(1_800_000_000);
+    let deadline = || jfl_application::ClockDeadline::new(&clock, Duration::from_secs(1));
+    let root = uri("/w/m");
+    let mut unread = world.deferring(0);
+    ask(&mut unread, "/w/m/p/B.java");
+    let mut service = world.service();
+    let answer = ask(&mut service, "/w/m/p/B.java");
+
+    // when
+    let looked = ["Account", "Ledger"]
+        .map(|name| block_on(service.unsearched_naming(&answer, name, &deadline())));
+    let waiting = block_on(unread.unread_naming(&root, "Account", &deadline()));
+
+    // then: the script alone counts, before it is read as well
+    assert_eq!((looked, waiting), ([0, 1], 1));
 }
 
 #[test]

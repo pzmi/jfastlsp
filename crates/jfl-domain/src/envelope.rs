@@ -491,6 +491,13 @@ pub enum IncompleteReason {
         /// How many files.
         files: u32,
     },
+    /// A tool of the build may change the classes of files while it compiles them: a plugin of javac, or AspectJ where a
+    /// declaration of the view adds a member or a supertype to a class. A use or a type below may be in no file
+    /// (references and implementations, PREC-22).
+    ClassesMayBeChanged {
+        /// How many files.
+        files: u32,
+    },
     /// Files that may write the target's name cannot be indexed (not UTF-8, too large, unreadable): a use in
     /// one is in neither list (references, LSP-09). Lasts, like the file.
     NamedInUnindexable {
@@ -603,6 +610,7 @@ impl IncompleteReason {
             | Self::SymbolsUnaddressed { .. }
             | Self::LocalClassesUnfollowed { .. }
             | Self::MembersUnplaced { .. }
+            | Self::ClassesMayBeChanged { .. }
             | Self::NamedInUnindexable { .. } => false,
         }
     }
@@ -741,6 +749,9 @@ impl fmt::Display for IncompleteReason {
             Self::MembersUnplaced { files } => {
                 write!(f, "{} {MEMBERS_UNPLACED}", Counted(*files, "file"))
             }
+            Self::ClassesMayBeChanged { files } => {
+                write!(f, "{} {CLASSES_MAY_BE_CHANGED}", Counted(*files, "file"))
+            }
             Self::NamedInUnindexable { files } => {
                 write!(f, "{} {NAMED_IN_UNINDEXABLE}", Counted(*files, "file"))
             }
@@ -758,6 +769,10 @@ pub const LOCAL_CLASSES_UNFOLLOWED: &str = "could not be followed (a Unicode esc
 /// The words of [`IncompleteReason::MembersUnplaced`] after its count, known the same way.
 pub const MEMBERS_UNPLACED: &str =
     "with a member outside any type: which type has which member there is not known";
+
+/// The words of [`IncompleteReason::ClassesMayBeChanged`] after its count, known the same way.
+pub const CLASSES_MAY_BE_CHANGED: &str =
+    "with classes that a tool of the build may change (a javac plugin or AspectJ)";
 
 /// The words of [`IncompleteReason::NamedInUnindexable`] after its count: how a carrier that gets only the
 /// reason's text knows it (LSP-09).
@@ -928,6 +943,8 @@ pub enum Evidence {
 pub enum Premise {
     /// The standard source layout: `X/src/test/java` is compiled against `X/src/main/java`.
     StandardLayout,
+    /// A class has the members and the supertypes that its file writes: no tool changes it while it is compiled.
+    WrittenClasses,
 }
 
 impl Premise {
@@ -936,6 +953,7 @@ impl Premise {
     pub const fn text(self) -> &'static str {
         match self {
             Self::StandardLayout => "standard source layout",
+            Self::WrittenClasses => "classes as written, which a tool of the build may change",
         }
     }
 
@@ -2085,6 +2103,7 @@ mod tests {
             IncompleteReason::SyntaxErrors { files: 4 },
             IncompleteReason::OtherLanguageSources { files: 5 },
             IncompleteReason::MembersUnplaced { files: 1 },
+            IncompleteReason::ClassesMayBeChanged { files: 1 },
         ];
         // when
         let words: Vec<String> = reasons.iter().map(ToString::to_string).collect();
@@ -2106,6 +2125,7 @@ mod tests {
                 "4 files have syntax errors",
                 "5 files in other languages not indexed",
                 "1 file with a member outside any type: which type has which member there is not known",
+                "1 file with classes that a tool of the build may change (a javac plugin or AspectJ)",
             ]
         );
         assert_eq!(

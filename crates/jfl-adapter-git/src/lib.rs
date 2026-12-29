@@ -47,7 +47,7 @@ use cli::Git;
 /// the names' own rule then drops.
 ///
 /// Pinned by: `tests::should_name_every_extension_of_the_registry_when_tracked_files_are_asked_for`.
-pub const TRACKED_PATHSPECS: [&str; 24] = [
+pub const TRACKED_PATHSPECS: [&str; 26] = [
     "*.java",
     ":(icase)*.kt",
     ":(icase)*.kts",
@@ -72,6 +72,8 @@ pub const TRACKED_PATHSPECS: [&str; 24] = [
     ":(icase)*.kte",
     ":(icase)*.gradle",
     ":(icase)*lombok.config",
+    ":(icase)*pom.xml",
+    ":(icase)*com.sun.source.util.Plugin",
 ];
 
 /// The output a reconcile command may print: 64 MiB, room for `ls-files` of a worktree two
@@ -596,7 +598,11 @@ mod tests {
             .map(|(extension, _)| *extension)
             .chain(BUILD_SCRIPT_SUFFIXES.iter().copied())
             .filter(|suffix| *suffix != ".gradle.kts")
-            .chain([jfl_application::lombok_config::CONFIG_FILE])
+            .chain([
+                jfl_application::lombok_config::CONFIG_FILE,
+                jfl_application::class_tools::MAVEN_BUILD,
+                jfl_application::class_tools::PLUGIN_SERVICE,
+            ])
             .map(|suffix| format!(":(icase)*{suffix}"))
             .chain(
                 INDEXED_LANGUAGES

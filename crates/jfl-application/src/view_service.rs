@@ -131,7 +131,9 @@ use jfl_domain::{
 };
 
 use crate::clock::{WallClock, elapsed};
-use crate::languages::{Reading, indexed_language, is_settings_name, reading};
+use crate::languages::{
+    Reading, SourceKind, indexed_language, is_settings_name, reading, source_kind,
+};
 use crate::lombok_config::{CONFIG_FILE, LombokConfig, MAX_CONFIG_BYTES, Settings};
 use crate::names::{NameRules, alike};
 use crate::other_names::{OtherNames, names_key, read_names};
@@ -550,7 +552,8 @@ impl Search {
     /// and those of other JVM languages: they may use a declaration by a name of their own.
     fn new(name: &str, deferred: &BTreeSet<RelPath>) -> Self {
         let known = |path: &RelPath| is_other(path) || is_file_of(path, name);
-        let (found, unseen) = deferred.iter().cloned().partition(known);
+        let declaring = deferred.iter().filter(|path| !tells_tools_only(path));
+        let (found, unseen) = declaring.cloned().partition(known);
         Self {
             name: name.to_owned(),
             unseen,
@@ -572,7 +575,8 @@ impl Search {
             self.unseen.retain(|path| deferred.contains(path));
             let looked =
                 |path: &&RelPath| !self.found.contains(*path) && !self.unseen.contains(*path);
-            self.before = deferred.iter().filter(looked).cloned().collect();
+            let declaring = deferred.iter().filter(|path| !tells_tools_only(path));
+            self.before = declaring.filter(looked).cloned().collect();
         }
         self
     }
@@ -591,6 +595,11 @@ impl Search {
 
 fn is_other(path: &RelPath) -> bool {
     crate::source_tree::is_other_source_name(path.file_name())
+}
+
+/// Whether `path` is read for the build's tools alone, so that it declares nothing.
+fn tells_tools_only(path: &RelPath) -> bool {
+    source_kind(path.file_name()) == Some(SourceKind::Tools)
 }
 
 /// Whether `path` is the file a type called `name` is declared in, going by the file's name alone.
@@ -3426,9 +3435,10 @@ where
     /// How many files of `answer`'s generation may declare `name` though a symbol search does not list it: those
     /// that cannot be indexed, or that do not parse and so may have lost a declaration, when they may write the
     /// name; and those of other JVM languages that hold it (LSP-21). Files not looked at before `deadline` are
-    /// included.
+    /// included. A file that is read for the build's tools alone declares nothing.
     ///
-    /// Pinned by: `tests/view_service.rs::should_count_the_files_that_are_not_searched_when_they_may_write_the_name`.
+    /// Pinned by: `tests/view_service.rs::should_count_the_files_that_are_not_searched_when_they_may_write_the_name`
+    /// and `..::should_count_no_file_of_a_build_tool_when_it_writes_the_name_searched`.
     ///
     /// Cancellation: reads only.
     pub async fn unsearched_naming<D: crate::queries::Deadline>(
@@ -3445,6 +3455,8 @@ where
                 Some(Summary::Indexed { summary, .. }) if summary.syntax_errors() => {
                     unseen.push(path.clone());
                 }
+                // It names nothing that a source declares.
+                Some(Summary::Other { names, .. }) if names.reading().tells_tools_only() => {}
                 // Its names could not be read: its bytes can.
                 Some(Summary::Other { names, .. }) if names.is_hidden() => {
                     unseen.push(path.clone());

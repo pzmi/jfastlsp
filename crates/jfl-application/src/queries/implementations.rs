@@ -51,6 +51,7 @@
 //! not one proved declaration (`TargetUnresolved`) or bound given a premise about the build (`TargetUnconfirmed`,
 //! ADR 0049: the types below the likely target are looked for, and none is `exact`), a file had a syntax error (`SyntaxErrors`),
 //! a file with a member outside any type may have the method, or a type below, in a place that is not known (`MembersUnplaced`),
+//! a tool of the build may change classes of the view and what they extend (`ClassesMayBeChanged`, PREC-22),
 //! files of other JVM languages can see the target and could name its type or one found below it
 //! (`OtherLanguageSources`: a Kotlin class may extend it), the file of the target or of a type found below it uses a known annotation processor,
 //! which may write one more (`GeneratedSourcesUnknown`; in other files it is only said beside the answer), the target
@@ -347,6 +348,7 @@ async fn collect<S: Sources, D: Deadline>(
 ) -> Listed {
     let snapshot = &*bound.snapshot;
     let completeness = super::syntax_errors(pinned.answer.completeness.clone(), snapshot);
+    let completeness = super::class_tools(completeness, snapshot);
     let mut completeness = bound.of_a_list(completeness);
     let (targets, resolved) = match (bound.cursor, &bound.outcome) {
         (Cursor::Declaration(decl), _) => (
@@ -370,7 +372,7 @@ async fn collect<S: Sources, D: Deadline>(
     };
     // The targets' types (a method's owner), and the method targets.
     let mut roots: BTreeSet<Hit> = BTreeSet::new();
-    // The files with a member in no type that may hide a hit ([`Snapshot::may_lack`]).
+    // The files with a member in no type that may hide a hit ([`Snapshot::is_misread`]).
     let mut unplaced: BTreeSet<u32> = BTreeSet::new();
     let mut methods: Vec<Hit> = Vec::new();
     for &hit in &targets {
@@ -393,7 +395,7 @@ async fn collect<S: Sources, D: Deadline>(
                     methods.push(hit);
                 }
                 // Whose method it is, is not known, and so not what is below.
-                if snapshot.may_lack(hit.file) {
+                if snapshot.is_misread(hit.file) {
                     unplaced.insert(hit.file);
                 }
             }
@@ -1305,8 +1307,7 @@ pub(super) fn header_proof(
     site: &ReferenceSite,
     syntax: &SiteSyntax,
 ) -> Option<Edge> {
-    rules
-        .prove(lookup, file, site, syntax)
+    super::prove(rules, lookup, file, site, syntax)
         .map(|proof| (proof.hit, lookup.unconfirmed(proof.evidence)))
         .filter(|&(hit, _)| super::names_the_site(lookup, file, site, hit))
 }

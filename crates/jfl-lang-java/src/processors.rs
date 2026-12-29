@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use jfl_application::other_names::{is_proxy_word, makes_a_proxy};
 use jfl_application::resolver::{
-    Accessors, Added, AddedMembers, AddedTo, FileFacts, Generator, Unwritten,
+    Accessors, Added, AddedMembers, AddedTo, ClassChange, FileFacts, Generator, Unwritten,
 };
 use jfl_domain::{
     ByteOffset, DeclId, DeclKind, FileSummary, Import, RefShape, ReferenceSite, last_segment,
@@ -490,15 +490,25 @@ fn qualified(summary: &FileSummary, at: usize, pair: &[ReferenceSite]) -> Genera
 
 /// The known annotation processor `summary` uses ([`PROCESSOR_PACKAGES`]): an import from one of
 /// its packages, an annotation named qualified in one, or any annotation in a file of such a package,
-/// which needs neither. Of several, the one whose code may use the most.
+/// which needs neither. Of several, the one whose code may use the most. And whether it uses Manifold, told by the same names
+/// in the same pass ([`changes`]).
 ///
 /// Pinned by: `processors::tests::should_see_a_processor_when_a_file_imports_or_names_one`.
-pub(crate) fn generator(summary: &FileSummary) -> Generator {
+fn generator(summary: &FileSummary) -> (Generator, bool) {
+    let mut manifold = false;
+    let uses = |name: &str| {
+        // Most names begin like none of either.
+        if SOUGHT & head(name) == 0 {
+            return Generator::None;
+        }
+        manifold |= name.starts_with(MANIFOLD);
+        processor(name)
+    };
     let imports = summary.imports().iter().map(|i| summary.str(i.name));
     let declared = summary
         .declarations()
         .flat_map(|(_, d)| summary.list(d.annotations));
-    let named = imports.chain(declared).map(processor).max();
+    let named = imports.chain(declared).map(uses).max();
     let sites = summary.references();
     let own = summary
         .package()
@@ -514,8 +524,15 @@ pub(crate) fn generator(summary: &FileSummary) -> Generator {
         })
         .map(|(at, pair)| qualified(summary, at, pair))
         .max();
-    named.max(own).max(elsewhere).unwrap_or_default()
+    let most = named.max(own).max(elsewhere).unwrap_or_default();
+    (most, manifold)
 }
+
+/// What the names of Manifold's packages begin with: a plugin of javac that adds members to any class.
+const MANIFOLD: &str = "manifold.";
+
+/// The [`head`]s of the names that [`generator`] looks at whole.
+const SOUGHT: u128 = HEADS | head(MANIFOLD);
 
 /// Whether `name`, dotted, is Lombok's package or in it.
 fn of_lombok(name: &str) -> bool {
@@ -1082,7 +1099,8 @@ fn both(one: AddedTo, other: AddedTo) -> AddedTo {
 /// ([`composed`]), which of its types may pass one's on ([`passes_on`]), and whether the file may put an interface on an
 /// object ([`makes_proxies`]).
 pub(crate) fn facts(summary: &FileSummary) -> FileFacts {
-    let generator = generator(summary);
+    let (generator, manifold) = generator(summary);
+    let words = telling_words(summary);
     // Most files use none, and then have neither, nor members of Lombok's: `generator` asks the same names.
     let ((unwritten, adds, writes), composed, passes_on) = if generator == Generator::None {
         (Default::default(), Vec::new(), Vec::new())
@@ -1109,31 +1127,60 @@ pub(crate) fn facts(summary: &FileSummary) -> FileFacts {
         writes,
         composed,
         passes_on,
-        makes_proxies: makes_proxies(summary),
+        makes_proxies: makes_proxies(summary, &words),
+        changes: changes(summary, manifold, &words),
     }
 }
 
-/// Whether the file may have Groovy's library put an interface on an object ([`makes_a_proxy`]): by the names it writes, a
-/// declaration's own included, or by a class below one of the two whose static `asType` does it, which another file may then
-/// call by that class. The words are sought among the file's distinct names, not at each of its sites, and by their
-/// length first: every name of the view is looked at here.
+/// What the file says of a tool that changes classes: it uses Manifold, or may give a class of another file a member or a
+/// supertype by an aspect, if a compiler of aspects compiles it. Either it writes one of the two annotations of AspectJ's
+/// that do so, whoever's they are, or it has a syntax error: an aspect in AspectJ's own syntax may be in it, which that
+/// compiler takes from a `.java` file too.
 ///
-/// Pinned by: `processors::tests::should_count_a_file_when_it_writes_a_word_that_makes_a_proxy` and `jfl-composition`'s
-/// `tests/definitions/lent.rs::should_count_a_file_when_it_may_have_groovy_s_library_put_an_interface_on_an_object`.
-fn makes_proxies(summary: &FileSummary) -> bool {
+/// Pinned by: `processors::tests::should_see_a_tool_that_changes_classes_when_a_file_is_written_for_it` and `jfl-composition`'s
+/// `tests/definitions/class_tools.rs`.
+fn changes(summary: &FileSummary, manifold: bool, words: &[&[u8]]) -> ClassChange {
+    if manifold {
+        ClassChange::Plugin
+    } else if summary.syntax_errors() || words.iter().any(|word| adds_by_an_aspect(word)) {
+        ClassChange::Aspect
+    } else {
+        ClassChange::None
+    }
+}
+
+/// Whether `name` is one of AspectJ's annotations that give a class of another file a supertype.
+const fn adds_by_an_aspect(name: &[u8]) -> bool {
+    matches!(name, b"DeclareParents" | b"DeclareMixin")
+}
+
+/// The names of the file that [`makes_proxies`] and [`changes`] tell something by, a declaration's own included. Sought in one
+/// pass over the file's distinct names, not at each of its sites, and by their length first: every name of the view is
+/// looked at here.
+fn telling_words(summary: &FileSummary) -> Vec<&[u8]> {
     let parts = summary.parts();
     let text = parts.text.as_bytes();
-    let words: Vec<&[u8]> = parts
+    parts
         .strings
         .iter()
-        .filter(|span| matches!(span.len, 6 | 9 | 10 | 14 | 15 | 19..=21 | 32))
+        .filter(|span| matches!(span.len, 6 | 9 | 10 | 12 | 14 | 15 | 19..=21 | 32))
         .filter_map(|span| {
             let start = usize::try_from(span.start).ok()?;
             let end = start.checked_add(usize::try_from(span.len).ok()?)?;
-            text.get(start..end)
-                .filter(|name| is_proxy_word(name) || is_with_as_type(name))
+            text.get(start..end).filter(|name| {
+                is_proxy_word(name) || is_with_as_type(name) || adds_by_an_aspect(name)
+            })
         })
-        .collect();
+        .collect()
+}
+
+/// Whether the file may have Groovy's library put an interface on an object ([`makes_a_proxy`]): by the `words` it writes
+/// ([`telling_words`]), or by a class below one of the two whose static `asType` does it, which another file may then call by
+/// that class.
+///
+/// Pinned by: `processors::tests::should_count_a_file_when_it_writes_a_word_that_makes_a_proxy` and `jfl-composition`'s
+/// `tests/definitions/lent.rs::should_count_a_file_when_it_may_have_groovy_s_library_put_an_interface_on_an_object`.
+fn makes_proxies(summary: &FileSummary, words: &[&[u8]]) -> bool {
     let segment = |word: &str| {
         let imports = summary.imports().iter().map(|i| summary.str(i.name));
         let mut names = imports.chain(summary.package());
@@ -1175,6 +1222,42 @@ mod tests {
         // then: nor is one of them a name that the search skips
         assert_eq!(wrong, Vec::<&[&str]>::new());
         assert_eq!(skipped, Vec::<&str>::new());
+    }
+
+    #[test]
+    fn should_see_a_tool_that_changes_classes_when_a_file_is_written_for_it() {
+        // given
+        let of = |imports: &[&str], names: &[&str]| {
+            facts(&file("p/A.java", Some("p"), imports, names).summary).changes
+        };
+        // when
+        let seen = [
+            of(
+                &["org.aspectj.lang.annotation.Aspect"],
+                &["Aspect", "Before"],
+            ),
+            of(
+                &["org.aspectj.lang.annotation.DeclareParents"],
+                &["DeclareParents"],
+            ),
+            of(&[], &["DeclareMixin"]),
+            of(&["manifold.ext.rt.api.Extension"], &["DeclareMixin"]),
+            of(
+                &["manifolds.A", "a.manifold.B"],
+                &["Extension", "TwelveLetter"],
+            ),
+        ];
+        // then
+        assert_eq!(
+            seen,
+            [
+                ClassChange::None,
+                ClassChange::Aspect,
+                ClassChange::Aspect,
+                ClassChange::Plugin,
+                ClassChange::None,
+            ]
+        );
     }
 
     #[test]
@@ -1226,7 +1309,7 @@ mod tests {
                     annotated(Some(package), &[], &[], &["A"]),
                 ]
                 .iter()
-                .any(|file| generator(file) != *uses)
+                .any(|file| generator(file).0 != *uses)
             })
             .map(|(package, _)| package)
             .collect();
@@ -1248,7 +1331,7 @@ mod tests {
             "withTraits",
         ];
         let counts = |package: &str, imports: &[&str], names: &[&str]| {
-            makes_proxies(&file("p/A.java", Some(package), imports, names).summary)
+            facts(&file("p/A.java", Some(package), imports, names).summary).makes_proxies
         };
         // when
         let missed: Vec<&str> = alone
@@ -1294,7 +1377,7 @@ mod tests {
             ),
         ];
         // when
-        let seen: Vec<Generator> = files.iter().map(|f| generator(&f.summary)).collect();
+        let seen: Vec<Generator> = files.iter().map(|f| generator(&f.summary).0).collect();
         let snapshot = Snapshot::new(files.to_vec(), &facts);
         // then: a harness uses only its own file's declarations, unless another processor is there
         assert_eq!(
@@ -1954,7 +2037,7 @@ mod tests {
             annotated(Some("p"), &[], &[], &["lombokish.Cleanup"]),
         ];
         // when
-        let seen = files.each_ref().map(generator);
+        let seen = files.each_ref().map(|file| generator(file).0);
         // then
         assert_eq!(
             seen,

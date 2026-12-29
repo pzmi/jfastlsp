@@ -33,6 +33,7 @@ use jfl_domain::{
     ByteOffset, ByteRange, DeclKind, Digest, KeyHasher, RaisedBy, SyntaxInputs, SyntaxKey,
 };
 
+use crate::class_tools::{self, ToolSigns};
 use crate::groovy_comments;
 use crate::kotlin_comments::comments;
 use crate::languages::Reading;
@@ -40,7 +41,7 @@ use crate::supertypes::Header;
 use crate::syntax_indexer::{MAX_SOURCE_BYTES, strip_bom};
 
 /// The card that last changed what [`read_names`] makes of the same bytes, an input of [`names_key`].
-const NAMES_VERSION: RaisedBy = RaisedBy::card("PREC-10");
+const NAMES_VERSION: RaisedBy = RaisedBy::card("PREC-22");
 
 /// The bit of a name's count that says one of its places gives it another name ([`Renames`]).
 const RENAMED: u32 = 1 << 31;
@@ -121,6 +122,8 @@ pub struct OtherNames {
     any_class: bool,
     /// The packages that a `package` of the file may name ([`packages_of`]), end to end with a space after each.
     packages: Option<Box<str>>,
+    /// What it says of tools that change classes ([`class_tools::signs`]).
+    tools: ToolSigns,
 }
 
 /// The words by which Groovy makes an object answer to an interface its class does not implement: a proxy
@@ -380,7 +383,12 @@ const fn generators(reading: Reading) -> &'static [&'static str] {
         Reading::Scala => &["export"],
         Reading::Kotlin => &["Parcelize"],
         Reading::Clojure => &["proxy", "extends"],
-        Reading::Jsp | Reading::AspectJ | Reading::BeanShell | Reading::Jte => &[],
+        Reading::Jsp
+        | Reading::AspectJ
+        | Reading::BeanShell
+        | Reading::Jte
+        | Reading::Maven
+        | Reading::PluginService => &[],
     }
 }
 
@@ -568,12 +576,15 @@ pub fn read_names(reading: Reading, bytes: &[u8]) -> OtherNames {
     if bytes.len() > MAX_SOURCE_BYTES {
         return OtherNames::hidden(reading);
     }
-    let Ok(text) = core::str::from_utf8(bytes) else {
-        return OtherNames::hidden(reading);
+    let tools = class_tools::signs(reading, bytes);
+    let text = core::str::from_utf8(bytes).ok();
+    let Some(text) = text.filter(|text| !reading.tells_tools_only() && !hides(reading, text))
+    else {
+        return OtherNames {
+            tools,
+            ..OtherNames::hidden(reading)
+        };
     };
-    if hides(reading, text) {
-        return OtherNames::hidden(reading);
-    }
     let mut names: Vec<(Cow<'_, str>, u32)> = Vec::new();
     let header = Header::new(reading, text);
     let mut delegates = false;
@@ -660,6 +671,7 @@ pub fn read_names(reading: Reading, bytes: &[u8]) -> OtherNames {
         counts: counts.into_boxed_slice(),
         any_class: classes.is_none(),
         packages: packages_of(reading, text),
+        tools,
     };
     names.sets_any = reading == Reading::Jsp
         && names.has("setProperty")
@@ -1277,7 +1289,14 @@ impl OtherNames {
             counts: Box::default(),
             any_class: false,
             packages: None,
+            tools: ToolSigns::UNKNOWN,
         }
+    }
+
+    /// What it says of tools that change classes.
+    #[must_use]
+    pub const fn tools(&self) -> ToolSigns {
+        self.tools
     }
 
     /// The language it was read as.
@@ -2502,7 +2521,12 @@ mod tests {
         let unread = OtherNames::hidden(Kotlin);
         assert_eq!(unread.mention(&method("foo")), Mention::May);
         let latin = read_names(Kotlin, b"caf\xE9");
-        assert_eq!(latin, unread);
+        // Its names are not known; a word of a tool would be ASCII, and there is none.
+        let named = OtherNames {
+            tools: ToolSigns::default(),
+            ..OtherNames::hidden(Kotlin)
+        };
+        assert_eq!(latin, named);
         let large = vec![b' '; MAX_SOURCE_BYTES + 1];
         assert_eq!(read_names(Kotlin, &large), unread);
     }

@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use jfl_domain::{DeclKind, FileUri, RelPath, SyntaxKey};
 
+use crate::class_tools::ToolSigns;
 use crate::languages::{Reading, reading};
 use crate::names::NameRules;
 use crate::other_names::{Mention, NamedTarget, OtherNames, TypeNames};
@@ -93,6 +94,8 @@ pub const MAX_LISTED_OTHER: usize = 1 << 16;
 #[derive(Debug, Clone, Default)]
 pub struct OtherSources {
     files: Vec<OtherFile>,
+    /// The files that only tell a tool ([`SourceKind::Tools`]), in path order: none of them names a declaration.
+    builds: Vec<OtherFile>,
     /// Files the last listing counted and has no entry for (past its cap, or a name no path can
     /// hold): each may be of any of these languages, see any path and name anything.
     unlisted: u32,
@@ -173,6 +176,24 @@ impl OtherFile {
     fn stem(&self) -> &str {
         let file = self.path.file_name();
         file.rsplit_once('.').map_or(file, |(stem, _)| stem)
+    }
+
+    /// The directory, with its `/`, of all that this build file may configure; empty for every file. `parent`: other
+    /// modules may name it as theirs, wherever they are.
+    fn configured(&self, parent: bool) -> &str {
+        let directory = self.path.directory();
+        let last = directory.rsplit('/').next().unwrap_or("");
+        let stem = self.path.file_name().split('.').next().unwrap_or("");
+        let own = stem == "build" || stem == "pom" || stem == last;
+        let within = self.path.as_str().get(..directory.len().saturating_add(1));
+        within
+            .filter(|_| own && !parent && !directory.is_empty() && !self.is_a_source())
+            .unwrap_or("")
+    }
+
+    /// Whether it is a script among the sources of a plugin.
+    fn is_a_source(&self) -> bool {
+        dirs(&self.path).any(|dir| dir == SOURCE_DIR)
     }
 
     /// Whether it is a script that configures a build and is no source of one.
@@ -258,6 +279,36 @@ pub struct Lenders<'a> {
     pub closed: bool,
 }
 
+/// The files whose classes a tool may change while they are compiled ([`OtherSources::altered`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Altered {
+    /// None.
+    #[default]
+    None,
+    /// Those below these directories, each with its `/`, in order.
+    Below(Vec<Box<str>>),
+    /// Every one.
+    All,
+}
+
+/// The directory, with its `/`, of the project that has the source `path`: what is above its first `src`. Empty, so every
+/// file, where there is none.
+fn project_of(path: &RelPath) -> &str {
+    let path = path.as_str();
+    let at = path.find("/src/").map(|at| at.saturating_add(1));
+    at.and_then(|at| path.get(..at)).unwrap_or("")
+}
+
+/// Whether `path` is below the resources of a source set.
+fn is_a_resource(path: &RelPath) -> bool {
+    let mut before = [""; 2];
+    dirs(path).any(|dir| {
+        let is = before[0] == SOURCE_DIR && dir == "resources";
+        before = [before[1], dir];
+        is
+    })
+}
+
 /// A file of another language that a compiler reads ([`OtherSources::compiled`]).
 #[derive(Debug, Clone)]
 pub(crate) struct Compiled<'a> {
@@ -302,7 +353,7 @@ impl OtherSources {
             .collect();
         build_roots.sort_unstable();
         build_roots.dedup();
-        let mut files = Vec::new();
+        let (mut files, mut builds) = (Vec::new(), Vec::new());
         for (path, read) in listed {
             let name = path.file_name();
             let Some(reading) = reading(name) else {
@@ -311,7 +362,9 @@ impl OtherSources {
             let unread = read.is_none();
             let hidden = || (None, Arc::new(OtherNames::hidden(reading)));
             let (key, names) = read.map_or_else(hidden, |(key, names)| (key, Arc::clone(names)));
-            files.push(OtherFile {
+            let of_a_tool = source_kind(name) == Some(SourceKind::Tools);
+            let kept = if of_a_tool { &mut builds } else { &mut files };
+            kept.push(OtherFile {
                 path: path.clone(),
                 key,
                 unread,
@@ -323,6 +376,7 @@ impl OtherSources {
         }
         Self {
             files,
+            builds,
             unlisted,
             build_roots,
             by_directory: OnceLock::new(),
@@ -407,6 +461,76 @@ impl OtherSources {
     #[must_use]
     pub fn aspects_seen_from(&self, path: &RelPath) -> u32 {
         self.count(path, |names| names.reading() == Reading::AspectJ)
+    }
+
+    /// Which files' classes a tool may change while they are compiled, `adds` when a file of the indexed language adds to the
+    /// classes of others by an aspect.
+    ///
+    /// **A plugin of javac** may change any. Where one is turned on is not followed: a script may be applied by any other.
+    ///
+    /// **AspectJ** changes what it compiles, and only where the view has a declaration that adds to a class, in whichever
+    /// project: an aspect path brings it from another. A project is compiled with it when its build file, or one above it, turns
+    /// the compiler on, or when it has files that only that compiler reads. A script that is no project's own may be applied
+    /// by any, and a `pom.xml` for other modules may be the parent of any.
+    ///
+    /// What is below `src/<set>/resources` builds nothing here: a test's own projects. A file that is not read yet says yes, and
+    /// a file of the indexed language that has no summary ([`Self::has_unread`]) may add to a class. That such a file may be
+    /// written for a plugin is not said: every view with a source in another encoding would then prove nothing.
+    ///
+    /// **A premise:** no file that the last listing has no entry for turns on either.
+    ///
+    /// Pinned by: `source_tree::tests::should_know_whose_classes_a_tool_may_change_when_a_build_turns_it_on`.
+    #[must_use]
+    pub fn altered(&self, adds: bool) -> Altered {
+        let says = |file: &OtherFile| {
+            if file.unread {
+                ToolSigns::UNKNOWN
+            } else {
+                file.names.tools()
+            }
+        };
+        let of_builds = || {
+            let scripts = self.files.iter().filter(|file| {
+                source_kind(file.path.file_name()) == Some(SourceKind::BuildScript)
+                    || (matches!(file.names.reading(), Reading::Kotlin | Reading::Groovy)
+                        && self.in_build_logic(&file.path))
+            });
+            let every = scripts.chain(&self.builds);
+            every.filter(|file| {
+                // Where javac finds a plugin's file is a resource.
+                file.names.reading() == Reading::PluginService || !is_a_resource(&file.path)
+            })
+        };
+        if of_builds().any(|file| says(file).plugin) {
+            return Altered::All;
+        }
+        let aspects = || {
+            let files = self.files.iter();
+            files.filter(|file| file.names.reading() == Reading::AspectJ)
+        };
+        let adds = adds || self.has_unread();
+        if !adds && !aspects().any(|file| says(file).adds_to_classes) {
+            return Altered::None;
+        }
+        let built = of_builds()
+            .filter(|file| says(file).compiles_aspects)
+            .map(|file| file.configured(says(file).is_parent));
+        let own = aspects().map(|file| project_of(&file.path));
+        let mut within: Vec<Box<str>> = Vec::new();
+        for directory in built.chain(own) {
+            if directory.is_empty() {
+                return Altered::All;
+            }
+            within.push(directory.into());
+        }
+        within.sort_unstable();
+        // One below another is in it.
+        within.dedup_by(|below, above| below.starts_with(&**above));
+        if within.is_empty() {
+            Altered::None
+        } else {
+            Altered::Below(within)
+        }
     }
 
     /// Whether `path` lies in build logic: under a `buildSrc` directory, or in an included or
@@ -1655,6 +1779,87 @@ mod tests {
 
     fn rel(path: &str) -> RelPath {
         RelPath::new(path).unwrap()
+    }
+
+    #[test]
+    fn should_know_whose_classes_a_tool_may_change_when_a_build_turns_it_on() {
+        // given: build files that turn AspectJ on, one that turns on a plugin, and an aspect that adds to a class
+        let read = |path: &str, text: &str| {
+            let name = path.rsplit('/').next().unwrap_or(path);
+            let names = crate::other_names::read_names(reading(name).unwrap(), text.as_bytes());
+            (rel(path), Some(Arc::new(names)))
+        };
+        let aspects = "compileAspectj {}";
+        let adds = "aspect X { void A.f() {} }";
+        let below = |directories: &[&str]| {
+            Altered::Below(directories.iter().map(|d| Box::from(*d)).collect())
+        };
+        let cases = [
+            (vec![read("a/build.gradle", aspects)], false, Altered::None),
+            (vec![read("a/build.gradle", aspects)], true, below(&["a/"])),
+            (
+                vec![read("a/b/b.gradle.kts", aspects)],
+                true,
+                below(&["a/b/"]),
+            ),
+            (vec![read("a/b/c.gradle.kts", aspects)], true, Altered::All),
+            (vec![read("build.gradle", aspects)], true, Altered::All),
+            (
+                vec![
+                    read("a/b/build.gradle", aspects),
+                    read("a/build.gradle", aspects),
+                    read("ab/pom.xml", "aspectj-maven-plugin"),
+                ],
+                true,
+                below(&["a/", "ab/"]),
+            ),
+            (
+                vec![read(
+                    "a/pom.xml",
+                    "aspectj-maven-plugin <packaging>pom</packaging>",
+                )],
+                true,
+                Altered::All,
+            ),
+            (
+                vec![read("a/src/main/java/X.aj", adds)],
+                false,
+                below(&["a/"]),
+            ),
+            (vec![read("src/main/java/X.aj", adds)], false, Altered::All),
+            (
+                vec![read("a/src/main/java/X.aj", "aspect X {}")],
+                false,
+                Altered::None,
+            ),
+            (
+                vec![read("a/build.gradle", "'-Xplugin:Made'")],
+                false,
+                Altered::All,
+            ),
+            (
+                vec![read("a/src/test/resources/build.gradle", "'-Xplugin:Made'")],
+                false,
+                Altered::None,
+            ),
+            // Not read yet.
+            (
+                vec![(rel("a/src/main/java/X.aj"), None)],
+                false,
+                below(&["a/"]),
+            ),
+            (vec![(rel("a/build.gradle"), None)], false, Altered::All),
+            (vec![(rel("a/A.kt"), None)], true, Altered::None),
+        ];
+        for (files, java_adds, want) in cases {
+            // when
+            let listed = files
+                .iter()
+                .map(|(path, names)| (path, names.as_ref().map(|n| (None, n))));
+            let others = OtherSources::new(listed, 0);
+            // then
+            assert_eq!(others.altered(java_adds), want, "{files:?}");
+        }
     }
 
     #[test]

@@ -257,7 +257,7 @@ impl<S: Sources, D: Deadline> Job<'_, S, D> {
             };
             // As a definition asks: a call that is proved to be of a written method leads nowhere else.
             let lookup = Lookup::new(self.snapshot, Some(self.deadline));
-            let proved = rules.prove(&lookup, file, &site, &syntax);
+            let proved = super::prove(rules, &lookup, file, &site, &syntax);
             let led = match proved {
                 Some(_) => None,
                 None => rules.accessed(&lookup, file, &site, &syntax),

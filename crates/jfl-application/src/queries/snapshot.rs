@@ -11,7 +11,7 @@
 //! file's language once per file and kept per file, so an update reads only the changed files.
 
 use core::fmt;
-use core::ops::Deref;
+use core::ops::{Deref, Range};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -26,9 +26,9 @@ use super::generators::Reached;
 use crate::accessors::may_be_accessor;
 use crate::lombok_config::Settings;
 use crate::resolver::{
-    Added, AddedMembers, AddedTo, FileFacts, Generator, KnownGenerator, Unwritten,
+    Added, AddedMembers, AddedTo, ClassChange, FileFacts, Generator, KnownGenerator, Unwritten,
 };
-use crate::source_tree::OtherSources;
+use crate::source_tree::{Altered, OtherSources};
 
 /// The most links followed up a declaration's parents: a chain longer than any a summary holds
 /// (or a cycle) ends the walk.
@@ -89,6 +89,10 @@ pub struct Snapshot {
     passes_on: Vec<Hit>,
     /// The files that may put an interface on an object ([`FileFacts::makes_proxies`]), in no order.
     makes_proxies: Vec<u32>,
+    /// What files say of a tool that changes classes ([`FileFacts::changes`]), each with its file, in no order.
+    changes: Vec<(u32, ClassChange)>,
+    /// The files whose classes such a tool may change, as ranges in order ([`Snapshot::is_altered`]).
+    altered: Vec<Range<u32>>,
     /// The files with a member that is in no type ([`has_loose_member`]), in order.
     compact: Vec<u32>,
     /// How many files no resolver reads.
@@ -164,6 +168,11 @@ fn parent_pairs(f: &FileEntry) -> Vec<(DeclId, DeclId)> {
 fn has_loose_member(summary: &FileSummary) -> bool {
     let mut top = summary.declarations().filter(|(_, d)| d.parent.is_none());
     top.any(|(_, d)| matches!(d.kind, DeclKind::Method | DeclKind::Field))
+}
+
+/// `file` with its `change`, unless that is none.
+fn changing(file: u32, change: ClassChange) -> Option<(u32, ClassChange)> {
+    (change != ClassChange::None).then_some((file, change))
 }
 
 /// The new index of old file `file`, if an update kept it (`kept`: old index to new).
@@ -248,6 +257,8 @@ pub struct Lookup<'s> {
     deadline: Option<&'s dyn Deadline>,
     /// Whether the deadline passed during the resolution.
     cut: AtomicBool,
+    /// Whether every class is taken to be as its file writes it ([`Lookup::as_written`]).
+    written: bool,
 }
 
 impl fmt::Debug for Lookup<'_> {
@@ -288,6 +299,31 @@ impl<'s> Lookup<'s> {
             budget,
             deadline,
             cut: AtomicBool::new(false),
+            written: false,
+        }
+    }
+
+    /// What `ask` finds, with a budget of its own, where no tool changes a class ([`Snapshot::is_altered`]): it proves nothing
+    /// before the build says so. `None` when the deadline cut it short, which then cuts this lookup too.
+    pub(super) fn as_written<T>(&self, ask: impl FnOnce(&Self) -> Option<T>) -> Option<T> {
+        let written = Self {
+            written: true,
+            ..Self::with_budget(self.snapshot, self.deadline, self.budget)
+        };
+        let found = ask(&written);
+        if written.cut() {
+            self.cut.store(true, Ordering::Relaxed);
+            return None;
+        }
+        found
+    }
+
+    /// [`Snapshot::may_lack`], as this lookup takes the classes ([`Lookup::as_written`]).
+    pub fn may_lack(&self, file: u32) -> bool {
+        if self.written {
+            self.snapshot.is_misread(file)
+        } else {
+            self.snapshot.may_lack(file)
         }
     }
 
@@ -441,6 +477,7 @@ impl Snapshot {
         let mut passes_on = Vec::new();
         let mut writes = Vec::new();
         let mut makes_proxies = Vec::new();
+        let mut changes = Vec::new();
         let mut compact = Vec::new();
         let mut members = Vec::with_capacity(files.len());
         let (adds, generators) = (0_u32..)
@@ -451,6 +488,7 @@ impl Snapshot {
                 passes_on.extend(facts.passes_on.iter().map(|&decl| Hit { file, decl }));
                 writes.extend(facts.writes.iter().map(|&names| (file, names)));
                 makes_proxies.extend(facts.makes_proxies.then_some(file));
+                changes.extend(changing(file, facts.changes));
                 compact.extend(has_loose_member(&f.summary).then_some(file));
                 members.push(facts.members);
                 (facts.adds, (facts.generator, facts.unwritten))
@@ -468,6 +506,8 @@ impl Snapshot {
             composed,
             passes_on,
             makes_proxies,
+            changes,
+            altered: Vec::new(),
             compact,
             unread: 0,
             below: OnceLock::new(),
@@ -482,6 +522,7 @@ impl Snapshot {
         let every: Vec<u32> = (0_u32..).take(snapshot.files.len()).collect();
         snapshot.insert(&every);
         snapshot.count();
+        snapshot.altered = snapshot.find_altered();
         snapshot
     }
 
@@ -548,6 +589,8 @@ impl Snapshot {
         renumber(&mut self.composed, &kept);
         renumber(&mut self.passes_on, &kept);
         self.writes
+            .retain_mut(|(file, _)| renumbered(&kept, *file).map(|new| *file = new).is_some());
+        self.changes
             .retain_mut(|(file, _)| renumbered(&kept, *file).map(|new| *file = new).is_some());
         for files in [&mut self.makes_proxies, &mut self.compact] {
             files.retain_mut(|file| renumbered(&kept, *file).map(|new| *file = new).is_some());
@@ -624,6 +667,7 @@ impl Snapshot {
                 .extend(passes_on.map(|&decl| Hit { file, decl }));
             self.makes_proxies
                 .extend(facts.makes_proxies.then_some(file));
+            self.changes.extend(changing(file, facts.changes));
             self.compact
                 .extend(has_loose_member(&f.summary).then_some(file));
         }
@@ -644,6 +688,7 @@ impl Snapshot {
         self.roots = OnceLock::new();
         self.count_unread();
         self.reached = OnceLock::new();
+        self.altered = self.find_altered();
         self.broken = self
             .broken
             .saturating_sub(u32::try_from(lost).unwrap_or(u32::MAX))
@@ -807,12 +852,55 @@ impl Snapshot {
     /// name, which one of them may use. What generated code may use is worked out again.
     #[must_use]
     pub fn with_others(self, others: OtherSources, known: Vec<KnownGenerator>) -> Self {
-        Self {
+        let mut with = Self {
             others,
             known,
             reached: OnceLock::new(),
             ..self
+        };
+        with.altered = with.find_altered();
+        with
+    }
+
+    /// The files whose classes a tool may change, by all that the view's files say of one ([`OtherSources::altered`]).
+    fn find_altered(&self) -> Vec<Range<u32>> {
+        let every = || {
+            let end = u32::try_from(self.files.len()).unwrap_or(u32::MAX);
+            core::iter::once(0..end).collect()
+        };
+        let most = self.changes.iter().map(|(_, change)| *change).max();
+        if most == Some(ClassChange::Plugin) {
+            return every();
         }
+        match self.others.altered(most == Some(ClassChange::Aspect)) {
+            Altered::None => Vec::new(),
+            Altered::All => every(),
+            Altered::Below(directories) => {
+                let at = |test: &dyn Fn(&str) -> bool| {
+                    let at = self.files.partition_point(|f| test(f.path.as_str()));
+                    u32::try_from(at).unwrap_or(u32::MAX)
+                };
+                let below = directories.iter().map(|directory| {
+                    let within = &**directory;
+                    at(&|path| path < within)..at(&|path| path < within || path.starts_with(within))
+                });
+                below.filter(|files| !files.is_empty()).collect()
+            }
+        }
+    }
+
+    /// Whether a tool may change the classes of `file` while they are compiled: their members and what they extend are then
+    /// more than the file shows ([`Snapshot::may_lack`]).
+    ///
+    /// Pinned by: `jfl-composition`'s `tests/definitions/class_tools.rs`.
+    pub fn is_altered(&self, file: u32) -> bool {
+        self.altered.iter().any(|files| files.contains(&file))
+    }
+
+    /// How many such files there are.
+    pub fn altered_files(&self) -> u32 {
+        let count: usize = self.altered.iter().map(ExactSizeIterator::len).sum();
+        u32::try_from(count).unwrap_or(u32::MAX)
     }
 
     /// This snapshot with what its generation's `lombok.config`s may say. What generated code may use is worked out
@@ -1109,6 +1197,16 @@ impl Snapshot {
             })
     }
 
+    /// Whether `file`'s types may have more than its summary holds, or other than it: what the file declares was not all read
+    /// ([`Snapshot::is_misread`]), or a tool may change it ([`Snapshot::is_altered`]).
+    ///
+    /// **Whoever would take a member's or a type's place for an answer asks here first,** and what a type does not have:
+    /// a method that hides another or is overridden, a member that is public for its interface's sake, what a type hands
+    /// down, what a qualified name denotes.
+    pub fn may_lack(&self, file: u32) -> bool {
+        self.is_misread(file) || self.is_altered(file)
+    }
+
     /// Whether `file`'s summary may lack what the file declares, or hold it in another place than it is written in: its
     /// syntax error may have cost a declaration, a clause or a brace ([`FileSummary::syntax_errors`]). So nothing
     /// follows from what is not there, and little from what is.
@@ -1121,10 +1219,8 @@ impl Snapshot {
     /// `jfl-composition`'s `tests/definitions/broken.rs`.
     ///
     /// **Of such a file one thing is still known: which methods it declares, by name and parameter count.** Which type has
-    /// one, and which type is in which, is not. So whoever would take a member's or a type's place for an answer asks
-    /// here first: a method that hides another or is overridden, a member that is public for its interface's sake, what
-    /// a type hands down, what a qualified name denotes. Pinned by: `jfl-composition`'s `tests/definitions/compact.rs`.
-    pub fn may_lack(&self, file: u32) -> bool {
+    /// one, and which type is in which, is not. Pinned by: `jfl-composition`'s `tests/definitions/compact.rs`.
+    pub fn is_misread(&self, file: u32) -> bool {
         self.file(file).is_none_or(|f| f.summary.syntax_errors())
             || self.compact.binary_search(&file).is_ok()
     }
@@ -1149,7 +1245,7 @@ impl Snapshot {
         self
     }
 
-    /// The files with a member in no type, which are no error ([`Snapshot::may_lack`]), in order.
+    /// The files with a member in no type, which are no error ([`Snapshot::is_misread`]), in order.
     pub fn compact_files(&self) -> &[u32] {
         &self.compact
     }
@@ -1413,6 +1509,11 @@ mod tests {
                 Vec::new()
             },
             makes_proxies: imports("org.mapstruct"),
+            changes: if imports("org.mapstruct") {
+                ClassChange::Aspect
+            } else {
+                ClassChange::None
+            },
         }
     }
 
@@ -1638,6 +1739,7 @@ mod tests {
         composed: Vec<Hit>,
         passes_on: Vec<Hit>,
         makes_proxies: Vec<u32>,
+        changes: Vec<(u32, ClassChange)>,
         open: Vec<bool>,
         reached: Vec<&'static str>,
         counts: (u32, u32),
@@ -1678,6 +1780,8 @@ mod tests {
         passes_on.sort_unstable();
         let mut makes_proxies = snapshot.makes_proxies.clone();
         makes_proxies.sort_unstable();
+        let mut changes = snapshot.changes.clone();
+        changes.sort_unstable();
         Observed {
             files,
             names,
@@ -1689,6 +1793,7 @@ mod tests {
             composed,
             passes_on,
             makes_proxies,
+            changes,
             open: every().map(|file| snapshot.may_lack(file)).collect(),
             reached: POOL
                 .into_iter()

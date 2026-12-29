@@ -37,6 +37,7 @@
 
 pub mod accessors;
 pub mod blocking;
+pub mod class_tools;
 pub mod clock;
 pub mod diagnostics;
 mod groovy_comments;

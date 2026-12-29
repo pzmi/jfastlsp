@@ -155,6 +155,8 @@ rows! { reasons: IncompleteReason => Row;
         [NEVER, NEVER, MESSAGE, HOVER, HOVER, NEVER, NEVER];
     R::MembersUnplaced { .. } => R::MembersUnplaced { files: 2 },
         [NEVER, NEVER, MESSAGE, HOVER, HOVER, NEVER, NEVER];
+    R::ClassesMayBeChanged { .. } => R::ClassesMayBeChanged { files: 2 },
+        [NEVER, COUNTS, MESSAGE, HOVER, HOVER, NEVER, NEVER];
     R::NamedInUnindexable { .. } => R::NamedInUnindexable { files: 2 },
         [NEVER, MESSAGE, NEVER, HOVER, HOVER, NEVER, NEVER];
     R::NotSearchedYet { .. } => R::NotSearchedYet { files: 2 },
