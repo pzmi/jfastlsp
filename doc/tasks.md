@@ -218,9 +218,9 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | PROJ-11 | A likely definition is withheld where a cached JAR has the name | PROJ-03, PREC-18 | deep | M |  | PROJ-01 |
 | PROJ-04 | The table of the JDK's names, made by a tool and shipped with `jfl` | the owner (premise, licence, a download) | standard | M |  | PROJ-03, PROJ-06 |
 | PROJ-07 | A proof goes on through a supertype of the JDK | PROJ-04, PREC-06 | deep | M |  | PROJ-03, PROJ-06 |
-| PROJ-01 | Gradle model: wrap build-server-for-gradle, opt-in, fingerprint cache | — (after PROJ-11 by the lane's order) | deep | L |  | any |
-| PROJ-02 | Modules, visibility and `EnvironmentKey` in the envelope | PROJ-01 | deep | M |  | any |
-| PROJ-08 | A proof goes on through a supertype in a third-party JAR | PROJ-02, PROJ-03, the walk of PROJ-07 (not its table) | deep | M |  | PROJ-09 |
+| PROJ-01 | The Gradle model, from an init script that the user runs, then `jfl`, in two slices | — (after PROJ-11 by the lane's order) | deep | L |  | any |
+| PROJ-02 | Modules, visibility and `EnvironmentKey` in the envelope | PROJ-01 | deep | M |  | PROJ-08 |
+| PROJ-08 | A proof goes on through a supertype in a third-party JAR | PROJ-01's S1, PROJ-03, the walk of PROJ-07 (not its table) | deep | M |  | PROJ-02, PROJ-09 |
 | PROJ-09 | Generated sources found on disk, possibly stale, never a proof | IDX-52, PREC-01 | deep | M |  | PROJ-08 |
 | PROJ-05 | Library types in hover and definition; M3 gate | PROJ-02, PROJ-03, PROJ-06, PROJ-07, PROJ-08, PROJ-09 | standard | M | ⛳ | — |
 | IDX-13 | `jfl` CLI: subcommands, output, `--json`, exit codes, `jfl impls`, in two steps | LSP-06, IDX-34, PREC-08, PROJ-05 | standard | L |  | IDX-23, IDX-36, IDX-37, IDX-38 |
@@ -7969,7 +7969,7 @@ rewrites, ends a proof today; this lane lets it go on where what stands behind i
 1. **PROJ-06**, Lombok's members, in two steps: needs no library, no build and no new adapter, so it may start right after IDX-58 and PREC-03
    (both landed) without waiting for the rest of lane PREC.
 2. **PROJ-04, PROJ-07**, the JDK, by a table shipped with `jfl` (2026-12-29): smaller, but in every repository. May run beside PROJ-06.
-3. **PREC-18, PREC-19, PROJ-03's first step, PROJ-11, PROJ-01, PROJ-02, PROJ-08** (2026-12-29), third-party JARs: first fewer wrong likely definitions, then a judge that has the libraries, then
+3. **PREC-18, PREC-19, PROJ-03's first step, PROJ-11, PROJ-01's S1, PROJ-08, PROJ-02, PROJ-01's S2** (2026-12-29), third-party JARs: first fewer wrong likely definitions, then a judge that has the libraries, then
    the JARs of the cache for likely definitions alone, and last the Gradle model and the proofs. The largest gain, where a repository extends libraries, and the most work. **It does not wait for step 2**,
    which waits for the owner.
 4. **PROJ-09**, generated sources on disk: more places found, nothing more proved. Then **PROJ-05**, and the gate.
@@ -7993,50 +7993,56 @@ after all of it is mostly chains, overloads of one arity, lambdas' parameters an
 Rules for every card, beside lane PREC's: **what is not known refuses** (a release, a version, a class file, a setting), and a library
 is told by the class file found, **never by how the name looks**: `javax.*` is the JDK's and libraries' both.
 
-#### PROJ-01: Gradle model: wrap build-server-for-gradle, opt-in, fingerprint cache
-- **Depends on:** nothing (M2's gate was listed and is not needed); it comes after PROJ-11 by the lane's order. **Model:** deep. **Size:** L. **Parallel with:** any.
-- **Cites:** plan §5.7, §11; fnd §2.4; ADR 0015, ADR 0026.
-- `ProjectModelSource` port; `java/gradle-model/`, a Tooling API client of about 200 lines that
-  runs microsoft/build-server-for-gradle's `GetSourceSetsAction` (its plugin injected by an init
-  script, release pinned) and prints the `GradleSourceSet`s as JSON (ADR 0026);
-  `jfl-adapter-gradle` launches it through `jfl-process`: refuse without the opt-in of plan §5.7, here the entry in the
-  user's configuration, never a file of the repository (the flag on `jfl sync` comes with IDX-13);
-  map source sets (main and test separately), dependencies, classpaths, the processor path, JDK
-  and `--release`; cache by build-file fingerprint in the store; run in the background, one run per
-  fingerprint at a time, never on the request path. First check on the Lombok and MapStruct
-  fixtures that `compilerArgs` carries `-processorpath` and `-s`; if not, send the small patch
-  upstream and read them as IntelliJ's model builders do meanwhile. The `project_model` contract
-  suite. Gradle and its wrapper are pinned for tests in `mise.toml`; tests run offline against
-  fixture builds; the bench corpus measures model time.
-- **The fingerprint must cover what the build reads** (found 2026-12-29): plan §5.7 lists the build scripts, `gradle.properties`, the wrapper's properties and the version catalogs. That is not enough:
-  - **a file that the build's own plugins read:** elasticsearch keeps its Lucene version in `build-tools-internal/version.properties`. Raised there, the fingerprint stays as it was, the old model counts as
-    current, and a proof through the old JAR may be wrong;
-  - **the plugins themselves:** the sources of `buildSrc` and of included builds;
-  - **lock files:** `gradle.lockfile` and `*.lockfile`;
-  - **versions that change with no file changing:** `1.+`, `latest.release`, snapshots. No file of the repository shows it.
-- **What the model cannot know to be current, it calls not current,** with the reason, and nothing is `exact` or `complete` by it (PROJ-08). **At intake:** how the helper tells what the build read; to weigh, Gradle's own
-  record of a build's inputs, or every file of the build's own code and every properties file; and whether a changing version makes the whole model not current or only what depends on it.
-- **Reuse considered:** microsoft/build-server-for-gradle wrapped (ADR 0026); BSP to its server as
-  the fallback; our own helper over `EclipseProject`/`IdeaProject` rejected (misses per-source-set
-  detail); kmp-lsp's and ktlsp's Gradle-cache readers as the no-model reference.
-- **The opt-in's words:** "This runs the repository's own build code (its Gradle scripts and plugins) with your rights." In the
-  configuration's documentation and in what `status` says of a repository that is not allowed.
+#### PROJ-01: The Gradle model, from an init script that the user runs, then `jfl`
+- **Depends on:** nothing; it comes after PROJ-11 by the lane's order. The owner decided ADR 0048 and its premises on 2026-12-29. **Model:** deep. **Size:** L, in two slices. **Parallel with:** any.
+- **Cites:** plan §2.1, §5.7, §11; fnd §2.4; ADR 0015, ADR 0047, ADR 0048.
+- **S1, the model made by the user's own run.** An init script shipped with `jfl`, run with the project's wrapper, writes the model to `jfl`'s state directory.
+  `jfl-adapter-gradle` reads it as untrusted input behind the `ProjectModelSource` port, the store keeps it by fingerprint, and `status` names it, its date, and whether it is current or why not.
+  - **Per compile task:** the class path in order, each entry a source set of the build or a JAR with its coordinates and digest; source roots and files outside them; generated roots; `--release`, or source level and JDK; arguments; processor path.
+  - **What it changes:** `status`; a file's class path, for PROJ-08; the order of likely answers (ADR 0045), where one in a module that the file's class path holds comes first. **It leaves nothing out of a list:** a wrong model must not hide a use. That waits for PROJ-02.
+  - **The plugin's skill** gives the command, and says when to run it: `status` says "not current".
+  - **The script,** from the trial (86 lines, the same on Gradle 8.14.3 and 9.9.1, no deprecation warned of): one task per project; the compile tasks are put in the graph and disabled, which shows what a build does only when they run. One that does not
+    resolve would stop the run, so it stays out of the graph and is reported. Kotlin build scripts work. **For Gradle 10:** the script reads `Task.project` while a task runs, which is to become an error there.
+  - **The command's flags,** from the trial: `--no-configuration-cache`, and a project cache directory and no problems report so that the checkout stays clean. `buildSrc/build` is written all the same; moving it is to be decided at intake.
+- **S2, `jfl` runs the script itself**, in the background, for a repository that the user's own configuration allows, never a file of the repository's. One run per fingerprint, through `jfl-process`.
+  Its words: "This runs the repository's own build code (its Gradle scripts and plugins) with your rights." **To settle first:** a build that needs the environment, which `jfl-process` clears; Gradle's daemon, which may outlive the process group; downloads; a branch whose build files changed since the user allowed the repository.
+- **Current** (the fingerprint), all of it unchanged, with nothing added or removed:
+  - `*.gradle*`, everything below `gradle/`, every `*.properties` outside the source roots, version catalogs, lock files, the wrapper;
+  - all of `buildSrc` and of included builds, sources too;
+  - every `module-info.java`, by its presence: build logic may ask for it;
+  - **files whose name stands in a string of the build's own code**, outside the source roots, which finds most that a build reads by a fixed name. Common names (`README.md`) stay in: a needless "not current" is the cheap mistake;
+  - the user's own Gradle settings (`~/.gradle/gradle.properties`, `init.d`); the digest of each JAR.
+  - Digested before and after the run: a file that changed during it makes the model not current. Compared in the reconcile, never in a request.
+- **Weighed for the fingerprint:** every file outside the source roots. On large that is about 5,700 files with documents left out, and one of them is added by nearly every change (a changelog entry), so no worktree would keep its model.
+  Gradle's own record of inputs has holes (ADR 0048).
+- **Not current, or no claim, each with its reason:** a changing version (`1.+`, a range, `latest.*`, a snapshot, `changing = true`), for the source sets that have it; a module that does not resolve; a task with actions added; a file in no source set; a JAR that the build makes and has not made; a model of another script version.
+- **Premises, in the documentation and beside the evidence's name:** environment variables, the network, ignored files, files read by a computed name, and a compile task changed by another task while the build runs, which the script neither sees nor reports.
+- **Reuse considered:** microsoft/build-server-for-gradle and the Tooling API (ADR 0026, ADR 0048); kmp-lsp's and ktlsp's Gradle-cache readers, which know no version.
 - **Accept:**
-  - [ ] without the opt-in, no Gradle process starts (integration test watching `jfl-process`), and an entry in the repository's own files allows nothing
-  - [ ] a request is answered while the model runs, and never waits for it (test)
-  - [ ] models of the multi-module and Lombok fixtures match their goldens; two worktrees with the same build files share one model
-  - [ ] a version raised in a properties file that a `buildSrc` plugin reads, a changed plugin source and a changed lock file each end the model (tests); a build with a changing version is never called current (test)
-  - [ ] contract suite green for fake and adapter; the `compilerArgs` finding recorded (and a new ADR superseding 0026 if the mechanism changes, ADR 0038)
-  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
-- **Impact:** new adapter; config (opt-in key).
+  - [ ] S1: `jfl` starts no Gradle process (test); an entry in the repository's own files allows nothing
+  - [ ] the script's model equals what a recording `javac` is started with, for each compile task of the fixtures: several modules, main and test, two versions of one JAR, an included build, a `buildSrc` plugin that reads a file, a lock file, a module path. On Gradle 8.14 and 9.9, both pinned for the tests in `mise.toml` and run offline
+  - [ ] the known exceptions are pinned: an added action is reported; a change by another task is not seen (a test that says so)
+  - [ ] each line of "current" ends the model when it changes, and each of "not current" is reported (tests); a changed source file or document does not
+  - [ ] cut, oversized or hostile JSON is refused and never panics (property test); a path in it outside what it may name is refused
+  - [ ] a reference list is the same, but for its order, with and without a model (test)
+  - [ ] two worktrees with the same build files share one model
+  - [ ] S2: without the entry no Gradle starts; a request is answered while a run hangs, and never waits for it (tests)
+  - [ ] contract suite green for fake and adapter
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; the model of a corpus repository is made only in `bench.yml` or by the owner
+- **Impact:** new adapter; the state directory (model v1); `status`; the plugin's skill; S2: config (opt-in key).
+
 
 #### PROJ-02: Modules, visibility and `EnvironmentKey` in the envelope
-- **Depends on:** PROJ-01. **Model:** deep. **Size:** M. **Parallel with:** any.
-- **Cites:** plan §2.1, §5.4, §10.3; ver §7.2.
+- **Depends on:** PROJ-01. **Model:** deep. **Size:** M. **Parallel with:** PROJ-08.
+- **Cites:** plan §2.1, §5.4, §5.7, §10.3; ver §7.2; ADR 0048.
 - With a project model: per-module views of the index, module visibility (which modules can see
   which; main never sees test), `complete` over the modules that can see the target's module,
   `incomplete_because` naming unindexed modules and missing generated-source roots,
   `EnvironmentKey` per module. The completeness oracle extended to module visibility.
+- **The first card that leaves a place out because of the model:** before it a list is the same with and without one (PROJ-01), so that a wrong model hides no use. Here a file whose module cannot see the target may go, under a model
+  that is current and makes a claim for both; a file in no source set stays. **At intake:** whether `complete` may rest on the premises of ADR 0048, or such a list is not `complete`; asked of the owner before it is built.
+- **The same package in another module's directory** (left here by PROJ-08): 5.6 points on large and 6.0 on small, upper bounds with every library read. A JAR earlier on the class path may hold the same type, so it asks PROJ-03's
+  reader too. Its own commit.
 - **Replaces a premise:** what PREC-04 proves by the standard source layout (ADR 0046, `Evidence::StandardLayout`) is checked against the build's source sets here, each
   one, and then rests on them.
 - **An import beside an unread file of another language** (PREC-04): such a file may declare the imported type a second time, and nothing but its text says so; the proof is given all the
@@ -8331,31 +8337,34 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Impact:** more `exact`; `--json` schema (additive: an evidence value); memory.
 
 #### PROJ-08: A proof goes on through a supertype in a third-party JAR
-- **Depends on:** PROJ-02, PROJ-03's first step, PROJ-07's walk. **Model:** deep. **Size:** M. **Parallel with:** PROJ-09.
+- **Depends on:** PROJ-01's S1, PROJ-03's first step, PROJ-07's walk. Not on PROJ-02: it needs a file's class path, not the modules' visibility. **Model:** deep. **Size:** M. **Parallel with:** PROJ-02, PROJ-09.
 - **Of PROJ-07 it needs the walk and the evidence, not the table:** `walk_members` going on through a type outside the view whose names are known, by single-type imports alone, each proof tried without it
   first, and an evidence value of its own with its own premises. **If the owner says no to PROJ-04's table, this card brings the walk itself,** in a commit of its own before the JARs. A JDK type above a
   library's then refuses the proof, `Object` apart, whose names the resolver has, until the JDK that the model names is read (PROJ-03's second step). The chain that gives the gain on large ends at
   `Object` with no other JDK type in it.
-- **Cites:** plan §2.1, §5.4, §5.7, §5.8; ver §7; ADR 0014, ADR 0015, ADR 0047.
-- **Scope:** PROJ-07's walk, for a type found on **the compile classpath that the project model gives for the file's own source set**, in its order and with its `--release`, which
-  then replaces the union for the JDK too. Up to 37 points on large, 2 on medium, 5 on fineract after PROJ-06, 0.2 on small.
+- **Cites:** plan §2.1, §5.4, §5.7, §5.8; ver §7; ADR 0014, ADR 0015, ADR 0047, ADR 0048.
+- **Scope:** PROJ-07's walk, for a type found on **the class path that a current model gives for the compile task of the file**, in its order and with its `--release`, which
+  then replaces the union for the JDK too. Up to 37 points on large, 2 on medium, 5 on fineract after PROJ-06, 0.2 on small. **Medium may gain nothing:** a platform with snapshot versions is on nearly every module's path.
+- **Named as its own evidence:** the hit says `project_model` and its `why`, as the standard layout does (ADR 0046); `just precision` counts these proofs apart. **No answer is `complete` because of it.**
 - **Tried on large, 2026-12-29,** with PROJ-07's rules and three JARs taken as seen by every module: definitions proved 32.9 to 62.1 %, references proved 25.2 (with no table at all) to 48.7 %, no wrong
   proof and no false `complete`; with two types' names taken out of the table the judge found 1,671 wrong proofs. **The gain rests on one test base in one repository,** and about 95 % of it is in test code.
 - **Only with the model.** A JAR found in Gradle's cache without one only decides which likely definition is withheld (PROJ-11), never `exact` or
   `complete`: nothing says which version the module compiles with, or whether it sees the JAR. **Weighed again with the figures above and left so** (2026-12-29): that the version compiled with is in the cache
   fails in ordinary moments (a fresh clone, a cloud session, right after a version was raised) with nothing to tell it, and a proof would rest on what another project downloaded.
-- **Refused, each a case:** a model whose fingerprint is not the build files' of now; a JAR that is missing, unreadable or over the caps; a type that two entries of the
-  classpath hold with different members; a supertype of the library's that is on no classpath; a file in no source set.
-- **With the model** the same package in another module's directory can be decided too (5.6 points on large, 6.0 on small): PROJ-02's visibility is the evidence. Its own commit, or a card.
-- **Reuse considered:** PROJ-07's walk, PROJ-02's `EnvironmentKey`, PROJ-03's `LibraryStore`.
+- **Refused, each a case:** a model that is not current, or a source set for which it makes no claim (PROJ-01); a JAR that is missing, unreadable, over the caps or of another digest; a type that two entries of the
+  class path hold with different members, a module of the build being an entry too; a supertype that is on no entry; a file in no compile task, or in two with different class paths; an interface of the view and a
+  class of a library that declare the same method (the prototype took the library's, and was wrong).
+- **Module path:** Gradle gives `javac` the JARs that are modules on the module path and the rest on the class path. The model has one list; it is split here by each JAR's descriptor or `Automatic-Module-Name`, and a source set with a `module-info.java` is refused until that has its cases.
+- **Left to PROJ-02:** the same package in another module's directory (5.6 points on large, 6.0 on small), and lists without the files that cannot see the target.
+- **Reuse considered:** PROJ-07's walk, PROJ-03's `LibraryStore`, ADR 0046's way to name evidence.
 - **Accept:**
   - [ ] the differential with javac on fixture builds: two source sets with two versions of one JAR, a test base in a JAR, and each refusal
-  - [ ] without the opt-in, with JARs in Gradle's cache: no `exact` and no `complete` that rests on one (test)
+  - [ ] without a model, with JARs in Gradle's cache: no `exact` and no `complete` that rests on one (test)
   - [ ] a changed build file ends the proofs that rest on the old model, until the new one is there (test)
-  - [ ] no wrong `exact` on the corpus with a model, the shares before and after. `just precision` gives javac no library today, and what it cannot bind is not judged, so it needs the classpath
+  - [ ] no wrong `exact` on the corpus with a model, the shares before and after. `just precision` gives javac no library today, and what it cannot bind is not judged, so it needs the class path
     first. The corpus's Gradle builds run only in `bench.yml` or with the owner
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
-- **Impact:** more `exact` where the model is allowed.
+- **Impact:** more `exact` where there is a model; `--json` schema (additive: the evidence's name).
 
 #### PROJ-11: A likely definition is withheld where a cached JAR has the name
 - **Depends on:** PROJ-03 (its reader of JARs), PREC-18. **Model:** deep. **Size:** M. **Parallel with:** PROJ-01.

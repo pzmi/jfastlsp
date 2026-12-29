@@ -94,7 +94,7 @@ for the owner's decisions.
 | [0023](0023-class-files-cafebabe-and-ct-sym.md) | Class files: cafebabe and zip; the JDK API from ct.sym | Retired 2026-11-24 (owner): detail lives in plan §5.8 and §16 |
 | [0024](0024-git-cli-on-the-reconcile-path-not-gitoxide.md) | Git: the git CLI on the reconcile path, stat-only freshness, not gitoxide | Accepted (owner, 2026-11-17); amended 2026-11-18 (accepted 2026-11-18) |
 | [0025](0025-storage-rusqlite-fst-postcard-blake3.md) | Storage crates: rusqlite, fst, postcard and blake3 | Retired 2026-11-24 (owner): detail lives in plan §5.5 and §16 |
-| [0026](0026-gradle-model-by-wrapping-build-server-for-gradle.md) | Gradle model: wrap microsoft/build-server-for-gradle | Accepted (owner, 2026-11-17) |
+| [0026](0026-gradle-model-by-wrapping-build-server-for-gradle.md) | Gradle model: wrap microsoft/build-server-for-gradle | Superseded by 0048 |
 | [0027](0027-javac-worker-forked-from-java-language-server-with-scip-java.md) | javac worker: fork java-language-server's compiler core, load scip-java's plugin | Superseded by 0036 |
 | [0028](0028-jdtls-behind-our-multiplexing-proxy-baseline-and-fallback.md) | jdtls behind our multiplexing proxy: the baseline, for testing and comparison only | Retired 2026-11-24 (owner): detail lives in plan §1.3 and the BENCH-03 and EVAL-06 cards |
 | [0029](0029-e0-on-harbor-with-a-multi-swe-bench-java-control.md) | E0 on Harbor, with a Multi-SWE-bench Java control | Retired 2026-11-24 (owner): detail lives in ver §11 and plan §9.2 |
@@ -116,3 +116,4 @@ for the owner's decisions.
 | [0045](0045-lsp-may-send-a-likely-definition-the-envelope-keeps-the-difference.md) | LSP may send a likely definition; the envelope keeps the difference | Accepted (owner, 2026-12-23) |
 | [0046](0046-the-standard-source-layout-is-evidence-of-its-own-kind.md) | The standard source layout is evidence of its own kind | Proposed |
 | [0047](0047-libraries-and-generated-code-come-before-the-cli.md) | Libraries and generated code come before the CLI | Accepted (owner, 2026-12-24) |
+| [0048](0048-the-gradle-model-comes-from-our-own-init-script-which-the-user-runs-first.md) | The Gradle model comes from our own init script, which the user runs first | Accepted (owner, 2026-12-29) |

@@ -4,8 +4,7 @@ Date: 2026-11-16
 
 ## Status
 
-Accepted (owner, 2026-11-17). Replaces the
-mechanism ADR plan §5.7 left to PROJ-01; PROJ-01 may amend it with the fixture results.
+Superseded by [0048](0048-the-gradle-model-comes-from-our-own-init-script-which-the-user-runs-first.md), on 2026-12-29.
 
 ## Context
 

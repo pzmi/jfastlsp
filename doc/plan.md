@@ -669,7 +669,7 @@ Claude (Bash)     ─────────▶ jfl refs ─┴─unix socket�
                                                      ├─ syntax index (tree-sitter, per file)
                                                      ├─ resolver (choice from E2)
                                                      ├─ JAR/JDK API index (shared, by checksum)
-                                                     ├─ project model (Gradle, opt-in, cached) ──▶ gradle-model JVM
+                                                     ├─ project model (Gradle, by our init script, cached; §5.7)
                                                      └─ javac workers (per EnvironmentKey) ──▶ javac-worker JVMs
 ```
 
@@ -893,22 +893,26 @@ not name (§6.3). Expected weak spots: inferred receivers and generated members,
 
 ### 5.7 Project model (Gradle)
 
-Opt-in per repository, because **it runs the build's own code**: Gradle executes the repository's build
-scripts and plugins, with the user's rights. `jfl` never runs Gradle until the user allows the repository (an entry in
-the user's own `jfl` configuration naming the repository's common directory, never a file of the repository; from M2 also
-a flag on `jfl sync --project-model`), and the opt-in's documentation says in those words what it allows. It runs in the
-background, never on the request path (ADR 0015). The model (modules, source sets, dependencies, classpaths,
-processor path, JDK, `--release`) is computed by `jfl-adapter-gradle` through `jfl-process`,
-cached per **build-file fingerprint** (digest of `settings.gradle*`, every `build.gradle*`,
-`gradle.properties`, the wrapper properties and version catalogs, and whatever else the build
-reads: its own plugins' sources, the files they read, lock files) and shared across worktrees
-with the same fingerprint. A model that cannot be known to be current, as with a changing version
-(`1.+`, a snapshot), says so and proves nothing (PROJ-01). The mechanism wraps
-[microsoft/build-server-for-gradle](https://github.com/microsoft/build-server-for-gradle) (MIT,
-ADR 0026): a small JVM helper (`java/gradle-model/`) runs its `GetSourceSetsAction`, whose
-`GradleSourceSet` already carries source and generated-source roots, the compile classpath, module
-dependencies, the Java home and version and `compilerArgs`, and prints JSON. Without the model:
-no proof through a third-party JAR (§5.8), the whole worktree as one module, and `status` says so.
+**An init script of ours** (ADR 0048), run by the project's own Gradle, reads every Java compile task and writes the model to
+`jfl`'s state directory: the class path in order, source and generated roots, `--release` or source level and JDK, compiler
+arguments and processor path. `jfl-adapter-gradle` reads it as untrusted input, and a request only uses what is there (ADR 0015).
+
+- **First the user runs it** (PROJ-01, S1), or an agent that the plugin's skill tells to when `status` says that the model is not
+  current. `jfl` starts no Gradle.
+- **Then `jfl` runs it too** (S2), in the background through `jfl-process`. This is opt-in per repository, because **it runs the
+  build's own code**: Gradle executes the repository's build scripts and plugins, with the user's rights. `jfl` never runs Gradle
+  until the user allows the repository (an entry in the user's own `jfl` configuration naming the repository's common directory,
+  never a file of the repository; from M2 also a flag on `jfl sync --project-model`), and the opt-in's documentation says in those words what it allows.
+
+**Current or not.** The model is kept by a **fingerprint** of the build files, the build logic and what its code names (the list
+is PROJ-01's), and shared across worktrees with the same one. A model that is not known to be current, or that has a changing version
+(`1.+`, a snapshot) where it is asked, says so and proves nothing.
+
+**What it takes for granted.** A proof on it is named as evidence of its own kind and rests on one premise: the build gives the same
+class path as when the script ran, unless a file of the fingerprint has changed. An environment variable, the network, a file that the
+fingerprint leaves out, or another task that changes a compile task while the build runs can break it unseen, and an `exact` may then be wrong.
+
+Without the model: no proof through a third-party JAR (§5.8), the whole worktree as one module, and `status` says so.
 
 ### 5.8 Library and JDK index
 
@@ -1003,7 +1007,7 @@ migrated, when its version changes.
 | `jfl-adapter-ipc` | adapter | the Unix socket endpoint (server and client), the state-directory lock, peer checks, framing (ADR 0021) |
 | `jfl-adapter-lsp` | adapter | LSP 3.17 ↔ `jfl-protocol` translation for the `jfl lsp` proxy (`lsp-server`, `gen-lsp-types`, ADR 0020) |
 | `jfl-adapter-javac` | adapter | `Compiler`: the `javac` worker pool per `EnvironmentKey` (§3), workers from `java/javac-worker/` |
-| `jfl-adapter-gradle` | adapter | `ProjectModelSource`: the opt-in Gradle model (§5.7) through the `java/gradle-model/` helper |
+| `jfl-adapter-gradle` | adapter | `ProjectModelSource`: the Gradle model (§5.7) that our init script writes; later runs it, opt-in |
 | `jfl-lang-java` | adapter, no grants | `NameResolver` for Java: the JLS scope rules, the syntax-tree prover and Java's lexical rules (§5.6; IDX-17), apart from the grammar |
 | `jfl-composition` | root | wiring for the daemon and the proxies, runtime and task supervision, the daemon launcher |
 | `jfl-cli` | root | the `jfl` binary: argument parsing, output formatting, exit codes; delegates to composition |
@@ -1016,10 +1020,9 @@ migrated, when its version changes.
 | `xtask` (`tools/xtask`) | tool only, independent | the gate's composition: the stage catalog, its order, each stage's command and the preflight (fnd §9, ADR 0035, XT-01); lane XT moves the rest of the command surface in |
 | `jfl-fuzz` (`fuzz/`) | fuzz only | fuzz targets on the pinned nightly, its own workspace (REL-03) |
 
-A resolver for another language is one more `jfl-lang-*` crate in the same role (§5.6). Two JVM helpers
-are part of the repository but not of the Cargo workspace: `java/javac-worker/` (§3.1, our own)
-and `java/gradle-model/` (§5.7, wrapping the build server). Both are started only through
-`jfl-process` by their adapter, so the authority table (§6.5) is unchanged. Pure crates are
+A resolver for another language is one more `jfl-lang-*` crate in the same role (§5.6). Two pieces
+that run on a JVM are part of the repository but not of the Cargo workspace: `java/javac-worker/` (§3.1, our own)
+and the Gradle init script (§5.7). What `jfl` starts of them it starts only through `jfl-process`, by their adapter, so the authority table (§6.5) is unchanged. Pure crates are
 `#![no_std]` + `alloc` (fnd §2.3).
 
 ### 6.2 Why this cut
@@ -1362,16 +1365,16 @@ IDX-23 with IDX-36, then IDX-37, then IDX-38.
 **It comes after lane PREC and before the CLI** (ADR 0047). In this order, by the measured gain for the effort
 (`doc/tasks.md`, lane PROJ, has the figures): the members Lombok adds (PROJ-06, which needs nothing
 of lane PREC after PREC-03 and may start beside the rest of it); the JDK's types (PROJ-04, PROJ-07); third-party
-JARs with the Gradle model (PROJ-03, PROJ-11, PROJ-01, PROJ-02, PROJ-08); generated sources found on disk, as possibly stale
+JARs with the Gradle model (PROJ-03, PROJ-11, PROJ-01, PROJ-08, PROJ-02); generated sources found on disk, as possibly stale
 and never a proof (PROJ-09); hover and definition into libraries (PROJ-05).
 
-The opt-in Gradle model (§5.7), by wrapping microsoft/build-server-for-gradle (ADR 0026), cached
+The Gradle model (§5.7), by an init script of ours that the user runs first (ADR 0048), kept
 per build fingerprint and shared; `EnvironmentKey`; the JAR and JDK class-file index shared by
 checksum, multi-release aware. Tasks PROJ-01..PROJ-09.
 **Gate:** classpath divergence isolates environments; no test-to-main leaks (a main source set
 never sees test-only types); malformed-JAR fuzzing clean; hover and definition resolve into
 library types; no wrong `exact` against javac on the four corpus sizes, with the JDK, the libraries and Lombok's members in play, and the
-shares proved reported before and after; without the opt-in, no Gradle process and no proof through a JAR.
+shares proved reported before and after; without the opt-in, no Gradle process started by `jfl`; without a model, no proof through a JAR.
 
 ### 10.4 M4: resolver and semantic diagnostics
 
@@ -1411,7 +1414,7 @@ runs in the javac worker, so it is SEM-08 in M4, kept or dropped by DEC-04 (ADR 
 | Another local user talks to the daemon | `0700` state dir, `0600` socket and lock, peer uid check | IDX-12 integration tests |
 | A crafted Java file, class file, JAR or frame crashes or exhausts the daemon | bounded parsers, no panics, size and depth limits, fuzz targets | IDX-07, PROJ-03, LSP-01, REL-03 |
 | Zip bombs and path tricks in JARs | entry count, ratio and size caps; entries never extracted to disk by name | PROJ-03 |
-| Running untrusted build code | the Gradle model runs the build's own code with the user's rights, so it is opt-in per repository, from the user's configuration and never the repository's; never on the request path | PROJ-01 |
+| Running untrusted build code | the Gradle model runs the build's own code with the user's rights, so the user runs it, or allows `jfl` to: opt-in per repository, from the user's configuration and never the repository's; never on the request path | PROJ-01 |
 | Command injection through file names | argv only through `jfl-process`, never a shell | IDX-04 |
 | Leaking source text | logs carry no source text or file contents; no telemetry | fnd §5 review |
 | Symlinks escaping a worktree | the scanner follows no link; every read and stat of a view's file refuses one at any component below the root, in the call that opens it (`openat2` with `RESOLVE_NO_SYMLINKS`, `O_NOFOLLOW_ANY` on macOS), whatever named the path. A `.gitignore` that is a link has no rules, as in Git, and is not opened. Exceptions, read from outside the view: Git's own files, `info/exclude` among them; the client's own open document; and `lombok.config` in each directory above the root, that one name alone, at most 64 KiB, never through a link at the file itself, and none of its text shown (IDX-68) | IDX-06, IDX-39, IDX-41, IDX-68 |
@@ -1441,7 +1444,7 @@ update check, no crash upload.
 | `jdtls` is good enough | kill criterion §1.3 against stock jdtls; if jfastlsp cannot beat it on speed with honest envelopes, stop or rescope (never ship jdtls) |
 | JetBrains ships a headless, agent-licensed IntelliJ LSP ([IDEA-393669](https://youtrack.jetbrains.com/projects/IDEA/issues/IDEA-393669)) | it would be one more comparison arm beside stock jdtls (ADR 0028, amended); recheck at each milestone |
 | `kmp-lsp` (MIT, active) converges on the same niche | it is an E0 arm and a bench arm; forking its resolver or JAR cache is the mitigation |
-| A reused upstream stalls (tree-sitter-java-orchard and build-server-for-gradle have small teams; `itf`, `gen-lsp-types` and `ristretto_jimage` are 0.x) | pin exact versions or commits, name a runner-up in each ADR (§16); for the grammar, the switch-back boundary and both-grammar corpus tests of ADR 0022 (amended) |
+| A reused upstream stalls (tree-sitter-java-orchard has a small team; `itf`, `gen-lsp-types` and `ristretto_jimage` are 0.x) | pin exact versions or commits, name a runner-up in each ADR (§16); for the grammar, the switch-back boundary and both-grammar corpus tests of ADR 0022 (amended) |
 | A speed regression lands unnoticed | the BENCH lane from FND-01 on; the >10 % gate from M1 (§1.7) |
 | Facts about Claude Code drift (operations, `bin/` policy, cloud LSP, `.lsp.json` keys, one server per subagent) | re-check at each milestone gate; smoke test on the current release |
 | tree-sitter grammar gaps on new Java syntax | the grammar version is part of `SyntaxKey`; parse errors are diagnostics, never crashes; corpus cases per Java release |
@@ -1471,7 +1474,8 @@ Each open choice is a task that records an ADR; nothing here is decided by an im
 | javac worker build and launch | SEM-04 (ADR) | startup cost |
 
 Settled by the reuse survey and accepted by the owner on 2026-11-17: Git access is the `git` CLI
-(ADR 0024); the Gradle model wraps the build server (ADR 0026); M6 is folded into M4.
+(ADR 0024); M6 is folded into M4. The Gradle model was to wrap the build server (ADR 0026), until
+ADR 0048 (2026-12-29).
 
 ---
 
@@ -1540,7 +1544,7 @@ share a language server (§9.2), which makes the shared daemon the part to build
 | Git | reuse the `git` CLI; stat-only hot path | 0024 |
 | Watching and walking | reuse `notify` 9.0 (without `notify-debouncer-mini`, §16.2), `ignore` 0.4; turborepo's cookie file for `jfl sync` | 0019, 0037 |
 | Storage | reuse `rusqlite`, `fst`, `postcard`, `blake3`; own CAS directory | 0025 |
-| Gradle model | **wrap** microsoft/build-server-for-gradle | 0026 |
+| Gradle model | **build** an init script; microsoft/build-server-for-gradle is the way back | 0048 |
 | javac worker | **build** a small worker with one warm javac context; scip-java plugin | 0036 |
 | Resolver | E2 decides; javac-attributed arm added, Stack Graphs dropped | DEC-04 |
 | SCIP oracle and baseline | reuse `scip-java`, the `scip` crate | 0009 |
@@ -1575,8 +1579,7 @@ share a language server (§9.2), which makes the shared daemon the part to build
 `deny.toml` therefore allows MIT, Apache-2.0, Apache-2.0 WITH LLVM-exception, 0BSD, CC0-1.0,
 Unlicense, BSD-3-Clause and Unicode-3.0 (Unicode's data tables); anything else needs a recorded reason
 (fnd §7.4). jfastlsp itself is MIT only (ADR 0033). Runtime-optional JVM pieces (run, not linked
-or bundled): our own javac worker (MIT), scip-java's plugin (Apache-2.0), build-server-for-gradle
-(MIT), and jdtls (EPL-2.0, a separate process only, started by `jfl-bench`'s comparison arm, for
+or bundled): our own javac worker (MIT), scip-java's plugin (Apache-2.0), and jdtls (EPL-2.0, a separate process only, started by `jfl-bench`'s comparison arm, for
 testing and comparison).
 
 **The LSP stack** (ADR 0020 recorded it; retired into this section 2026-11-24). `jfl lsp` must
