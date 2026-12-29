@@ -19,14 +19,23 @@ sys.dont_write_bytecode = True
 from jfl_probe import (  # noqa: E402
     OTHER_EXTENSIONS,
     PROCESSORS,
+    Lsp,
+    Report,
     git,
+    library_check,
     named_elsewhere,
     other_sources,
     remove_worktree,
+    stop_daemon,
     why_incomplete,
 )
 
 OTHER_LASTING = "files in other languages (lasting)"
+# How many calls of the probe's own project each check asks about.
+LIBRARY = {
+    "a method that a JAR has is not taken for the project's": 3,
+    "a call that no JAR's method can take keeps its definition": 4,
+}
 PROBE = Path(__file__).with_name("jfl_probe.py")
 JFL = sys.argv.pop(1) if len(sys.argv) > 1 else "jfl"
 GIT = [
@@ -114,7 +123,27 @@ class Probe(unittest.TestCase):
         self.assertNotIn("secret", text.lower())
         self.assertNotIn(str(self.scratch), text)
         self.assertEqual({k: v for k, v in summary["checks"].items() if v["fail"]}, {})
+        self.assertEqual({k: summary["checks"][k]["pass"] for k in LIBRARY}, LIBRARY)
         self.check_clean(probe.pid)
+
+    def test_should_fail_when_what_the_jar_has_is_offered_as_the_project_s(self):
+        # given: a JAR whose class has nothing, as one that jfl did not read
+        made = Path(tempfile.mkdtemp(prefix=f"jfl-probe-{os.getpid()}-", dir="/tmp")).resolve()
+        report, before = Report(), len(Lsp.started)
+
+        # when
+        try:
+            library_check(shutil.which(JFL), made, report, methods=(), seconds=2)
+        finally:
+            for lsp in Lsp.started[before:]:
+                lsp.close()
+            stop_daemon(made / "state")
+            shutil.rmtree(made)
+
+        # then: only those that the JAR's names decide
+        failed = {k: row["fail"] for k, row in report.checks.items() if row["fail"]}
+        self.assertEqual(failed, {k: n for k, n in LIBRARY.items() if "is not taken" in k})
+        self.assertEqual(len(report.details), 3)
 
     def run_reading_only(self, *extra):
         """The probe's summary over the repository as it now is, without the edits, and its text."""

@@ -4,6 +4,8 @@ Python 3.9 or later, standard library only, macOS and Linux. It never writes to 
 the edit tests run in one throwaway worktree it creates and removes, with the project's hooks off.
 With --fresh it starts its own daemon and stops that one alone. The summary holds counts, times and
 kinds of reason only; names of anything to look at go to a separate file that stays on this machine.
+One part asks about a project and a JAR of its own making, in a directory of its own with a daemon and
+an empty home of its own: no Gradle or Maven cache of yours is read for it.
 
     python3 jfl_probe.py /path/to/repo --out ~/jfl-field-test
 """
@@ -22,6 +24,7 @@ import sys
 import tempfile
 import threading
 import time
+import zipfile
 from pathlib import Path
 from urllib.parse import quote, unquote, urlparse
 
@@ -255,7 +258,7 @@ class Lsp:
 
     started = []
 
-    def __init__(self, jfl, root, state, limit=0, command=None, options=None):
+    def __init__(self, jfl, root, state, limit=0, command=None, options=None, env=None):
         args = command or [jfl, "lsp"] + (["--state-dir", str(state)] if state else [])
         self.process = subprocess.Popen(
             args,
@@ -264,6 +267,7 @@ class Lsp:
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             start_new_session=bool(command),
+            env=env,
         )
         Lsp.started.append(self)
         self.why = []
@@ -614,6 +618,107 @@ def freshness(lsp, root, report, rounds):
     step("branch switch", switch_back, made)
 
 
+def class_file(name, methods):
+    """The bytes of a public class `name` below `Object` with these methods: (name, descriptor)."""
+    pool = []
+
+    def entry(tag, body):
+        pool.append(bytes([tag]) + body)
+        return len(pool).to_bytes(2, "big")
+
+    def text(value):
+        return entry(1, len(value).to_bytes(2, "big") + value.encode())
+
+    this, above = (entry(7, text(n)) for n in (name, "java/lang/Object"))
+    members = b"".join(
+        # public native, and so without code
+        b"\x01\x01" + text(method) + text(shape) + b"\0\0"
+        for method, shape in methods
+    )
+    return b"".join(
+        [
+            b"\xca\xfe\xba\xbe\0\0\0\x34",  # Java 8
+            (len(pool) + 1).to_bytes(2, "big"),
+            *pool,
+            b"\0\x21" + this + above + b"\0\0" + b"\0\0",
+            len(methods).to_bytes(2, "big") + members,
+            b"\0\0",
+        ]
+    )
+
+
+# A project of the probe's own. `Base` has `held` and `bare` in the made JAR; `Missing` is in none. At each
+# call: whether it means the project's own method, as javac binds it; at the others it means the JAR's.
+LIBRARY_PROJECT = """package jflprobe;
+
+import jflprobe.lib.Base;
+import jflprobe.lib.Missing;
+
+class Under extends Base {
+    void held(Under a) {}
+    void own(Under a) {}
+    public void bare() {}
+    void calls(Under u, Object o) {
+        /*no*/held(o);
+        /*yes*/own(u);
+        /*yes*/bare();
+        /*yes*/this.own(u);
+        new Base() {
+            void inside() { /*no*/bare(); }
+        };
+    }
+    class Inner extends Base {
+        void inside() { /*no*/bare(); }
+    }
+}
+
+class Unread extends Missing {
+    void held(Unread a) {}
+    void calls(Unread u) { /*yes*/held(u); }
+}
+"""
+
+
+LIBRARY_METHODS = (("held", "(Ljava/lang/Object;)V"), ("bare", "()V"))
+
+
+def library_check(jfl, made, report, methods=LIBRARY_METHODS, seconds=15):
+    """What is offered at a call in a class below a type that only a JAR has: never the project's
+    method where the JAR has one of the name, and still the project's where it has none."""
+    jar = made / "home/.gradle/caches/modules-2/files-2.1/jflprobe/lib/1.0/0/lib-1.0.jar"
+    jar.parent.mkdir(parents=True)
+    with zipfile.ZipFile(jar, "w", zipfile.ZIP_DEFLATED) as out:
+        out.writestr("jflprobe/lib/Base.class", class_file("jflprobe/lib/Base", methods))
+    root = made / "project"
+    source = root / "src/main/java/jflprobe/Under.java"
+    source.parent.mkdir(parents=True)
+    source.write_text(LIBRARY_PROJECT)
+    git(made, "init", "--quiet", str(root))
+    git(root, "add", "-A")
+    git(root, "commit", "--quiet", "--no-verify", "-m", "jfl-probe: made up")
+    home = made / "home"
+    env = {**os.environ, "HOME": str(home), "GRADLE_USER_HOME": str(home / ".gradle")}
+    lsp = Lsp(jfl, root, made / "state", env=env)
+    calls = [
+        (found[1] == "yes", position(LIBRARY_PROJECT, found.end()))
+        for found in re.finditer(r"/\*(yes|no)\*/(?:this\.)?", LIBRARY_PROJECT)
+    ]
+
+    def offered():
+        return [bool(lsp.at("textDocument/definition", source, where)) for _, where in calls]
+
+    # The JAR is read behind the first answers; until then the arguments of a call decide.
+    want = [yes for yes, _ in calls]
+    got, _ = until(offered, lambda got: got == want, seconds)
+    for (yes, where), was in zip(calls, got):
+        name = (
+            "a call that no JAR's method can take keeps its definition"
+            if yes
+            else "a method that a JAR has is not taken for the project's"
+        )
+        report.check(name, was == yes, {"made-up file, line": where["line"] + 1})
+
+
 def daemons(state):
     """(pid, resident KB) of the running daemons: those of `state`, or every one without it."""
     command = ["ps", "-ww", "-axo", "pid=,rss=,args="]
@@ -721,6 +826,7 @@ def main():
         "worktrees": [],
     }
     scratch = None
+    made = Path(tempfile.mkdtemp(prefix=f"jfl-probe-{os.getpid()}-", dir="/tmp"))
     for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(number, stop_on)
     try:
@@ -813,6 +919,11 @@ def main():
             except Refused as error:
                 report.check("every request is answered", False, {"error": str(error)})
             result["daemon_mb_at_end"] = daemon_memory(state)
+        print("a project and a JAR of the probe's own", flush=True)
+        try:
+            library_check(jfl, made.resolve(), report)
+        except Refused as error:
+            report.check("every request is answered", False, {"error": str(error)})
         result["finished"] = True
     finally:
         for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
@@ -823,6 +934,8 @@ def main():
             remove_worktree(repo, scratch)
         if state:
             stop_daemon(state)
+        stop_daemon(made.resolve() / "state")
+        shutil.rmtree(made, ignore_errors=True)
         result.update(report.summary())
         summary = args.out / f"summary-{stamp}.json"
         details = args.out / f"details-{stamp}-private.json"

@@ -79,6 +79,11 @@ decide whether jfl was wrong. A "missed" use can be a false alarm: a class of th
 library, or a method or variable with that name. For an answer marked `complete` the probe also looks for the name in files of other
 languages; one in a build that cannot see the class (`buildSrc`) is a false alarm too.
 
+Two of its checks are about a project and a JAR of the probe's own, in a directory of their own: `a method that a JAR has is not taken
+for the project's` and `a call that no JAR's method can take keeps its definition`. A fail there is a fault of jfl and never of your
+project. It reads none of your Gradle or Maven caches for them, so **it does not measure how much of a real cache jfl can read**: a JAR that
+jfl refuses, or a type it finds in none, shows only as a wrong answer in scenario B.
+
 ## 3. What agents do
 
 Give each scenario to its own subagent, all at the same time, each in its own new worktree. Tell each
@@ -94,7 +99,9 @@ its counts, is the worst finding there is. Record too whether you wanted `rg` be
 
 **B. Follow the code.** Take 20 calls and type names from code you did not choose by hand (every tenth in
 a large class). `goToDefinition` on each. Record: right, wrong, no answer. A wrong one matters much more
-than no answer.
+than no answer. Then 20 more calls without a receiver (`foo(x)`, not `a.foo(x)`), in classes that extend or implement a type of a library
+(test classes are the likely place). There the library's method may be meant: jfl looks into the JARs that Gradle and Maven have cached, and
+is to answer nothing where one has the name. Record the same three counts apart, and for each wrong one whether the library's JAR is in the cache.
 
 **C. Implementations.** Pick 3 interfaces with 2 or more implementations. `goToImplementation`, then
 check with `rg "implements|extends"`. Record: found, missed, wrong.

@@ -69,6 +69,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | BENCH-07 | Creep fails against values recorded at each ⛳, first at M1's | BENCH-04, LSP-06 | standard | S |  | any |
 | BENCH-08 | The rows of plan §1.7 on one machine, a Mac included | BENCH-04, LSP-06 | standard | M |  | any |
 | BENCH-09 | `jfl-instructions` counts no walk made between two operations | BENCH-04 | standard | S |  | any |
+| BENCH-10 | The field-test kit checks a class below a cached JAR's type | EVAL-13, PROJ-11 | standard | S |  | any |
 | FORMAL-01 | Formal toolchain: Quint, Apalache, JDK pins, `MODELS`, formal stages | FND-05 | standard | M |  | EVAL-12, BENCH-04 |
 | FORMAL-02 | Conformance harness: ITF drivers, committed-trace replay, negative controls | FORMAL-01 | deep | M |  | EVAL-07, EVAL-05 |
 | FORMAL-03 | `views.qnt`: generations, freshness, completeness | FORMAL-02 | deep | M |  | IDX-01, IDX-04 |
@@ -1468,6 +1469,21 @@ dispatch jobs or `(owner)` items.
   - [x] `name_tables` by `jfl-bench` with eight `rg` reading the checkout: 80,167,716 before, 34,043,031 after, 34,047,533 with nothing reading
   - [x] the other seven operations count what they did, so no baseline starts again
 - **Impact:** benchmarks only.
+
+#### BENCH-10: The field-test kit checks a class below a cached JAR's type
+- **Depends on:** EVAL-13, PROJ-11. **Model:** standard. **Size:** S. **Parallel with:** any.
+- **Cites:** plan §2.5, §5.8; ver §2; ADR 0047.
+- **Why:** PROJ-11 withholds the project's method where a library's may be meant, by the JARs that the machine has cached. The kit had no check of it, and one over the person's own caches could not say who is wrong.
+- **What it does:** the probe makes a project of one file and a JAR of one class, in a directory of its own, with its own daemon and an empty home, and asks for the definition at seven calls. Three mean the JAR's method: a call with
+  an `Object`, and one with no argument in an anonymous and in an inner class that extend the JAR's type. Four mean the project's: one that overrides, two of a name that the JAR has not, and one below a type that no JAR has. javac 21 binds the
+  seven so (by hand, 2026-12-29). No cache of the person's is read, and no worktree of theirs is touched.
+- **It does not measure how much of a real cache is read:** the counts of unread JARs and of types known whole are in `jfl/status`, which `jfl lsp` does not pass on. `SCENARIOS.md` says so, and scenario B asks for calls below a library's types by hand.
+- **Reuse considered:** the standard library only (`zipfile`); the class file is written by some thirty lines, since the kit runs where no JDK need be.
+- **Accept:** (`tools/field-test/test_jfl_probe.py`)
+  - [x] the seven calls pass, and nothing of the run is left: `test_should_pass_and_name_nothing_when_the_run_finishes`
+  - [x] a JAR whose class has no method fails the three and not the four: `test_should_fail_when_what_the_jar_has_is_offered_as_the_project_s`
+  - [x] by hand: `jfl` before PROJ-11 fails the three, and one before its last review fails the two without an argument
+- **Impact:** the kit only.
 
 ### Lane FORMAL: formal models and conformance
 
