@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798530968494,
+  "lastUpdate": 1798542618249,
   "repoUrl": "https://github.com/pzmi/jfastlsp",
   "entries": {
     "github-hosted ubuntu-24.04 x64": [
@@ -19286,6 +19286,274 @@ window.BENCHMARK_DATA = {
             "range": "± 1.5%",
             "unit": "ms",
             "extra": "median of 5 sessions (1 run); Intel(R) Xeon(R) 6975P-C; junit-framework@e5198f9b098c; commit 1c64e30e8f89"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "pzmi@users.noreply.github.com",
+            "name": "Patryk Żmigrodzki",
+            "username": "pzmi"
+          },
+          "committer": {
+            "email": "noreply@anthropic.com",
+            "name": "Claude",
+            "username": "claude"
+          },
+          "distinct": true,
+          "id": "3de335518ae70f0de2a59dfecf5a4586eab616b3",
+          "message": "BENCH-08: Test a session's deadline on each platform\n\nOn macOS a session starts with perl's alarm, for there is no `timeout`.\nThe test of the command line expected coreutils' words everywhere, so\n`just platform-tests` failed on a Mac since 17e1078; the code was right.\n\nOne test now holds jfl's own words behind the deadline, on every\nplatform, and one for each platform the words of the deadline.\n\nRead for the same fault, a Linux word, path or `/proc` expected on every\nplatform: the tests of tools/ and crates/, by search. None other was\nfound; that is no run. The jdtls arm starts `timeout` on macOS too, and\nno page says that it is for Linux alone: a line on the card.\n\nType-checked with clippy for aarch64-apple-darwin, tests included, with\na stand-in for the C compiler. Not run on a Mac. No dependency is added.\n\nImpact: tests only.\n\nSigned-off-by: Patryk Żmigrodzki <pzmi@users.noreply.github.com>\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_011NYv2pmFLnAdJADNhmWWKP",
+          "timestamp": "2026-12-29T10:43:05Z",
+          "tree_id": "dd80b2d468fe8819f1eb8788050363e93c54be48",
+          "url": "https://github.com/pzmi/jfastlsp/commit/3de335518ae70f0de2a59dfecf5a4586eab616b3"
+        },
+        "date": 1798542617571,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "jfl-instructions/small/index",
+            "value": 7646837280,
+            "unit": "instructions",
+            "extra": "1 run; Intel(R) Xeon(R) 6975P-C; junit-framework@e5198f9b098c; commit 3de335518ae7; gates"
+          },
+          {
+            "name": "jfl-instructions/small/walk",
+            "value": 40787543,
+            "unit": "instructions",
+            "extra": "1 run; Intel(R) Xeon(R) 6975P-C; junit-framework@e5198f9b098c; commit 3de335518ae7; gates"
+          },
+          {
+            "name": "jfl-instructions/small/open",
+            "value": 8096243129,
+            "unit": "instructions",
+            "extra": "1 run; Intel(R) Xeon(R) 6975P-C; junit-framework@e5198f9b098c; commit 3de335518ae7; gates"
+          },
+          {
+            "name": "jfl-instructions/small/name_tables",
+            "value": 34979623,
+            "unit": "instructions",
+            "extra": "1 run; Intel(R) Xeon(R) 6975P-C; junit-framework@e5198f9b098c; commit 3de335518ae7; gates"
+          },
+          {
+            "name": "jfl-instructions/small/definition",
+            "value": 283831224,
+            "unit": "instructions",
+            "extra": "1 run; Intel(R) Xeon(R) 6975P-C; junit-framework@e5198f9b098c; commit 3de335518ae7; gates"
+          },
+          {
+            "name": "jfl-instructions/small/hover",
+            "value": 252301124,
+            "unit": "instructions",
+            "extra": "1 run; Intel(R) Xeon(R) 6975P-C; junit-framework@e5198f9b098c; commit 3de335518ae7; gates"
+          },
+          {
+            "name": "jfl-instructions/small/references",
+            "value": 740503622,
+            "unit": "instructions",
+            "extra": "1 run; Intel(R) Xeon(R) 6975P-C; junit-framework@e5198f9b098c; commit 3de335518ae7; gates"
+          },
+          {
+            "name": "jfl-instructions/small/symbols",
+            "value": 884299089,
+            "unit": "instructions",
+            "extra": "1 run; Intel(R) Xeon(R) 6975P-C; junit-framework@e5198f9b098c; commit 3de335518ae7; gates"
+          },
+          {
+            "name": "jfl-worktrees/medium/rss_base_peak",
+            "value": 119.96875,
+            "range": "± 0.3%",
+            "unit": "MiB",
+            "extra": "median of 3 sessions (1 run); Intel(R) Xeon(R) 6975P-C; spring-framework@4cb62d893e09; commit 3de335518ae7; gates"
+          },
+          {
+            "name": "jfl-worktrees/medium/rss_base",
+            "value": 119.96875,
+            "range": "± 0.3%",
+            "unit": "MiB",
+            "extra": "median of 3 sessions (1 run); Intel(R) Xeon(R) 6975P-C; spring-framework@4cb62d893e09; commit 3de335518ae7; gates"
+          },
+          {
+            "name": "jfl-worktrees/medium/rss_per_worktree/1",
+            "value": 32.984375,
+            "range": "± 9.1%",
+            "unit": "MiB",
+            "extra": "median of 3 sessions (1 run); Intel(R) Xeon(R) 6975P-C; spring-framework@4cb62d893e09; commit 3de335518ae7"
+          },
+          {
+            "name": "jfl-worktrees/medium/rss_per_worktree/3",
+            "value": 28.959635416666668,
+            "range": "± 3.1%",
+            "unit": "MiB",
+            "extra": "median of 3 sessions (1 run); Intel(R) Xeon(R) 6975P-C; spring-framework@4cb62d893e09; commit 3de335518ae7"
+          },
+          {
+            "name": "jfl-worktrees/medium/rss_per_worktree/10",
+            "value": 24.7109375,
+            "range": "± 0.9%",
+            "unit": "MiB",
+            "extra": "median of 3 sessions (1 run); Intel(R) Xeon(R) 6975P-C; spring-framework@4cb62d893e09; commit 3de335518ae7; gates"
+          },
+          {
+            "name": "jfl-worktrees/medium/first_answer",
+            "value": 114.3624885,
+            "range": "± 1.6%",
+            "unit": "ms",
+            "extra": "median of 3 sessions (median over 10 worktrees); Intel(R) Xeon(R) 6975P-C; spring-framework@4cb62d893e09; commit 3de335518ae7"
+          },
+          {
+            "name": "jfl-worktrees/medium/whole",
+            "value": 945.1615895,
+            "range": "± 2.2%",
+            "unit": "ms",
+            "extra": "median of 3 sessions (median over 10 worktrees); Intel(R) Xeon(R) 6975P-C; spring-framework@4cb62d893e09; commit 3de335518ae7"
+          },
+          {
+            "name": "jfl-worktrees/medium/freshness/edited_file/p50",
+            "value": 1.61794,
+            "range": "± 1.6%",
+            "unit": "ms",
+            "extra": "median of 3 sessions (p50 over 60 edits); Intel(R) Xeon(R) 6975P-C; spring-framework@4cb62d893e09; commit 3de335518ae7"
+          },
+          {
+            "name": "jfl-worktrees/medium/freshness/edited_file/p95",
+            "value": 3.801,
+            "range": "± 1.3%",
+            "unit": "ms",
+            "extra": "median of 3 sessions (p95 over 60 edits); Intel(R) Xeon(R) 6975P-C; spring-framework@4cb62d893e09; commit 3de335518ae7"
+          },
+          {
+            "name": "jfl-worktrees/medium/freshness/other_file/p50",
+            "value": 2.083054,
+            "range": "± 1.0%",
+            "unit": "ms",
+            "extra": "median of 3 sessions (p50 over 60 edits); Intel(R) Xeon(R) 6975P-C; spring-framework@4cb62d893e09; commit 3de335518ae7"
+          },
+          {
+            "name": "jfl-worktrees/medium/freshness/other_file/p95",
+            "value": 4.4148,
+            "range": "± 0.6%",
+            "unit": "ms",
+            "extra": "median of 3 sessions (p95 over 60 edits); Intel(R) Xeon(R) 6975P-C; spring-framework@4cb62d893e09; commit 3de335518ae7"
+          },
+          {
+            "name": "jfl-lsp/small/whole_ms",
+            "value": 367.430752,
+            "range": "± 2.0%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (1 run); Intel(R) Xeon(R) 6975P-C; junit-framework@e5198f9b098c; commit 3de335518ae7"
+          },
+          {
+            "name": "jfl-lsp/small/settle_request_max_ms",
+            "value": 110.970308,
+            "range": "± 1.8%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (1 run); Intel(R) Xeon(R) 6975P-C; junit-framework@e5198f9b098c; commit 3de335518ae7"
+          },
+          {
+            "name": "jfl-lsp/small/initialize_ms",
+            "value": 4.330668,
+            "range": "± 13.5%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (1 run); Intel(R) Xeon(R) 6975P-C; junit-framework@e5198f9b098c; commit 3de335518ae7"
+          },
+          {
+            "name": "jfl-lsp/small/first_definition_ms",
+            "value": 45.066861,
+            "range": "± 2.6%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (1 run); Intel(R) Xeon(R) 6975P-C; junit-framework@e5198f9b098c; commit 3de335518ae7"
+          },
+          {
+            "name": "jfl-lsp/small/initialize_warm_ms",
+            "value": 4.094117000000001,
+            "range": "± 43.1%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (1 run); Intel(R) Xeon(R) 6975P-C; junit-framework@e5198f9b098c; commit 3de335518ae7"
+          },
+          {
+            "name": "jfl-lsp/small/first_definition_warm_ms",
+            "value": 4.951083000000001,
+            "range": "± 29.7%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (1 run); Intel(R) Xeon(R) 6975P-C; junit-framework@e5198f9b098c; commit 3de335518ae7"
+          },
+          {
+            "name": "jfl-lsp/small/definition/p50",
+            "value": 0.497462,
+            "range": "± 9.5%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p50 over 200 requests (20 sites x 10 rounds)); Intel(R) Xeon(R) 6975P-C; junit-framework@e5198f9b098c; commit 3de335518ae7"
+          },
+          {
+            "name": "jfl-lsp/small/definition/p95",
+            "value": 0.7142999999999999,
+            "range": "± 8.2%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p95 over 200 requests (20 sites x 10 rounds)); Intel(R) Xeon(R) 6975P-C; junit-framework@e5198f9b098c; commit 3de335518ae7"
+          },
+          {
+            "name": "jfl-lsp/small/references/p50",
+            "value": 2.855224,
+            "range": "± 1.2%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p50 over 200 requests (20 sites x 10 rounds)); Intel(R) Xeon(R) 6975P-C; junit-framework@e5198f9b098c; commit 3de335518ae7"
+          },
+          {
+            "name": "jfl-lsp/small/references/p95",
+            "value": 3.616357,
+            "range": "± 0.9%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p95 over 200 requests (20 sites x 10 rounds)); Intel(R) Xeon(R) 6975P-C; junit-framework@e5198f9b098c; commit 3de335518ae7"
+          },
+          {
+            "name": "jfl-lsp/small/hover/p50",
+            "value": 0.595287,
+            "range": "± 1.4%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p50 over 200 requests (20 sites x 10 rounds)); Intel(R) Xeon(R) 6975P-C; junit-framework@e5198f9b098c; commit 3de335518ae7"
+          },
+          {
+            "name": "jfl-lsp/small/hover/p95",
+            "value": 2.946417,
+            "range": "± 1.0%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p95 over 200 requests (20 sites x 10 rounds)); Intel(R) Xeon(R) 6975P-C; junit-framework@e5198f9b098c; commit 3de335518ae7"
+          },
+          {
+            "name": "jfl-lsp/small/symbol/p50",
+            "value": 0.997565,
+            "range": "± 1.6%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p50 over 200 requests (20 sites x 10 rounds)); Intel(R) Xeon(R) 6975P-C; junit-framework@e5198f9b098c; commit 3de335518ae7"
+          },
+          {
+            "name": "jfl-lsp/small/symbol/p95",
+            "value": 1.251148,
+            "range": "± 4.6%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p95 over 200 requests (20 sites x 10 rounds)); Intel(R) Xeon(R) 6975P-C; junit-framework@e5198f9b098c; commit 3de335518ae7"
+          },
+          {
+            "name": "jfl-lsp/small/diagnostics/p50",
+            "value": 0.38833,
+            "range": "± 5.0%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p50 over 182 breaking didChange to publishDiagnostics (182 files)); Intel(R) Xeon(R) 6975P-C; junit-framework@e5198f9b098c; commit 3de335518ae7"
+          },
+          {
+            "name": "jfl-lsp/small/diagnostics/p95",
+            "value": 1.700588,
+            "range": "± 7.4%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p95 over 182 breaking didChange to publishDiagnostics (182 files)); Intel(R) Xeon(R) 6975P-C; junit-framework@e5198f9b098c; commit 3de335518ae7"
+          },
+          {
+            "name": "jfl-lsp/small/diagnostics/largest_ms",
+            "value": 9.529139,
+            "range": "± 1.9%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (1 run); Intel(R) Xeon(R) 6975P-C; junit-framework@e5198f9b098c; commit 3de335518ae7"
           }
         ]
       }
