@@ -214,6 +214,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | PREC-08 | Implementations that extend another type of the name come last; the lane's last measurement | PREC-04, PREC-07 | deep | S |  | the memory lane |
 | PROJ-06 | Members Lombok adds, worked out from its annotations, in two steps (first of M3) | IDX-58, PREC-03 | deep | L |  | PROJ-03, PROJ-04 |
 | PROJ-10 | Lombok's `@Value`, `@FieldDefaults`, `@With` and builders worked out (right after PROJ-06's third slice) | PROJ-06 | deep | M |  | PROJ-03, PROJ-04 |
+| PROJ-12 | What Lombok adds, and proofs, in the intact parts of a file with a syntax error | PROJ-10 | deep | M |  | PROJ-03, PROJ-04 |
 | PROJ-03 | Class-file, JAR and `lib/modules` reader on cafebabe and ristretto_jimage (its first step before PROJ-11) | FND-10 | deep | L |  | PROJ-04, PROJ-06, PROJ-07 |
 | PROJ-11 | A likely definition is withheld where a cached JAR has the name | PROJ-03, PREC-18 | deep | M |  | PROJ-01 |
 | PROJ-04 | The table of the JDK's names, made by a tool and shipped with `jfl` | — (decided by the owner, 2026-12-29) | standard | M |  | PROJ-03, PROJ-06 |
@@ -8281,6 +8282,21 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Then the exact names,** as in S2 and S3: a builder's `x(…)` and `withX(…)` lead to the field `x`, `possible`.
 - **Step 1 is done.** `@Value`'s getters and `@With`'s `withX` lead to their field. **Left out by it, each `possible` or refused:** `@NonFinal` and `@PackagePrivate` are not read, so a field that keeps its access is refused under `@Value` too, as is one under `@FieldDefaults` with no level or `PACKAGE`; a supertype written with
   its package (`extends q.P`) was followed by no proof before and is not now.
+  - **What it costs where Lombok does not run:** `b.x` from another class, where Lombok makes `x` private, is `exact` in code that does not compile with Lombok. No other declaration is there to be meant.
+  - **A miss:** of two names in one declaration (`int c, d`) the first is read as one with a value, so `withC` leads nowhere where the class makes its fields `final`.
+  - **How `lombok-fields.txt` was made,** for another set of its kind: 45 programs from one seed, each of 2 to 4 classes in the packages `p` and `q`, three of four below an earlier one; on each class one of `@Value @NonFinal`, `@FieldDefaults` at every level, with and without `makeFinal`, `@Getter`, `@With`, `@Data` and none;
+    fields `x`, `y`, `z` with every modifier, `@NonFinal` and `@PackagePrivate`; two outer classes with fields of the same names, whose inner classes extend the others and read all three; every twelfth program with `lombok.fieldDefaults.defaultPrivate = true`. Supertypes are imported, for a qualified one is followed by no proof. `CorpusBindings.java` recorded what javac binds.
+- **Step 2 in two parts, each landing alone: first where a builder's calls lead, then the proofs in a type with one.** The first lifts no refusal, so no `exact` changes.
+- **Step 2a, where a builder's calls lead, is done.** In `A.builder().x(1).build()`, `x` leads to the field or the record's component, `builder()`, `toBuilder()` and `build()` to the class, and `.build().getX()` goes on as on any value; the references of the field list the calls that set it. Each is `possible`.
+  - **A chain is followed only through calls that are known** (`resolve::builders`): an unknown one ends it, and nothing behind that is led to. The syntax gives the calls before a name and how many arguments each has, 128 of them at most (the longest chain of the corpora has 64).
+  - **A method that is written wins,** as Lombok adds none beside one of its name in the builder's class, whatever arguments it takes. The call leads to it, and the chain goes on where it gives the builder.
+  - **Refused, each a case:** an argument but `toBuilder` and a literal `builderClassName`; `lombok.builder.className`; a prefix of the accessors; a second `@Builder` in the class; a builder's class that extends something; another library's `@Builder`; a field with `@Singular`, and one that may be called as its singular is.
+  - **Left out:** a builder in a variable, `@SuperBuilder`, `@Singular`, `@Builder` on a constructor or a method, a class written as `Outer.Inner` before the dot, a bare `builder()` in a type nested in the class, which `@Builder` may have given anything (the second part).
+    `Outer.Inner.builder()` is most of what the lombok corpus misses: 43 of its 45 calls on a builder that lead nowhere. Also `builder` itself in `A.<T>builder()`, though the calls behind it lead on; and nothing leads in or to a file with a syntax error (PROJ-12).
+  - **Misses of a field:** `final int z[];`, and the first of two in one declaration, are read as fields with a value, so what sets them leads nowhere where they are `final`.
+  - **Known to be wrong, only in code made for it:** a written method with a type variable called as the builder's class (`<ABuilder extends q.C> ABuilder x(int)`) is taken to give the builder. A class with `@Builder` below another with `@Builder`: javac refuses the call `builder()` as ambiguous, or the class; it leads to the class below.
+  - **Result** (2026-12-29, `just precision lombok`): of 805 calls that set a field 96.40 % lead to it and are in its references, of 301 that start or end a chain 94.68 % lead to the class, none elsewhere; no other figure moves (`doc/bench/README.md`, with the cost). `references_complete` neither: a file that uses an annotation of Lombok's had already kept these fields' lists from being `complete`.
+  - **Evidence:** `tests/definitions/lombok_builders.rs`, each case held against javac, and 40 random programs, `tests/fixtures/javac/builders.txt`: 2 to 4 classes and records with `@Builder` and its arguments beside the other annotations, builders' classes written in part, chains of 1 to 7 calls over several lines with comments, lambdas and other chains in them.
 - **Refused, each a case:** `@Delegate`, `@FieldNameConstants`, `@UtilityClass`; an argument that is no literal; an escape in the header; another library's annotation of the name (`@Value`) beside Lombok's, as today.
 - **Reuse considered:** PROJ-06's question and its table; IDX-68's reader and its rule for private fields.
 - **Accept:** (step 1's evidence: `tests/definitions/lombok_fields.rs`, `accessors.rs`, `accessor_uses.rs`; its random programs are `tests/fixtures/javac/lombok-fields.txt`, 1,122 uses that javac binds with Lombok and without, each feature counted apart. A box is ticked when both steps have it.)
@@ -8371,6 +8387,27 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
     first. The corpus's Gradle builds run only in `bench.yml` or with the owner
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** more `exact` where there is a model; `--json` schema (additive: the evidence's name).
+
+#### PROJ-12: What Lombok adds, and proofs, in the intact parts of a file with a syntax error
+- **Depends on:** PROJ-10. **Model:** deep. **Size:** M. **Parallel with:** PROJ-03, PROJ-04.
+- **Cites:** plan §2.1, §2.5, §4.4, §5.6; ver §7; ADR 0014, ADR 0045.
+- **Why:** an agent asks in the middle of its edits, when a file often does not parse. One error anywhere in it takes away every lead to a member that Lombok adds, and every proof, in the methods that are whole too.
+- **It holds for both files,** each by itself (tried 2026-12-29 with one broken method beside whole ones):
+  - **the file that asks:** no name of it has scope facts (`Part::of` gives no part, and `scopes.rs` takes no tree with an error), so a call of `getTotal()` or in a builder's chain leads nowhere, and a call of a method of the same class, proved in a whole file, is only `possible`. The references of a field do not list the calls in such a file, and count it as not checked;
+  - **the file that declares:** what Lombok gave its types is not known (`processors::added_members`), since the error may have taken an annotation, so nothing leads there from whole files either, and its fields' references list no such call.
+- **What has to hold to keep the leads of the intact parts:**
+  - **where the error ends is known without trusting the parser's recovery.** A brace that is missing moves every method after it into another, and the parser puts it where it likes. So a member counts as intact only where its own braces, and those of all around it, are paired by a reading of the text that knows comments and literals, and no error or missing token lies in it;
+  - **the file that declares:** the package, the imports, the headers of the type and of those around it, and all its members but for the bodies of methods have no error; then an error inside a body takes no annotation;
+  - **the file that asks:** the member that holds the name is intact, and so are the headers and fields around it, for a field that is lost would let the name mean one further out;
+  - **the change is in leads first,** which are `possible`: the proofs need the same conditions and an argument of their own, for a wrong `exact` is never right (ADR 0014). `complete` stays withdrawn while any file has an error.
+- **At intake:** whether the last whole reading of the file can answer for the parts that did not change, which needs no reading of a broken text; and how much of a real edit is broken inside one body.
+- **Reuse considered:** `jfl_application::part`, which already leaves whole members out of a parse and is held against the whole file; tree-sitter's error nodes, for where the errors are and never for where they end.
+- **Accept:**
+  - [ ] cases for each file and each place of an error: in a body, a header, an annotation, an import, a brace missing or one too many; a lead only in the intact parts
+  - [ ] random programs with one token removed or added: no lead that the whole program does not have, and no new `exact`; planted faults, each caught by a named test
+  - [ ] how many leads and proofs come back, over files of the lombok corpus broken in one body
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** LSP capabilities (definition, hover, references) while a file does not parse.
 
 #### PROJ-11: A likely definition is withheld where a cached JAR has the name
 - **Depends on:** PROJ-03 (its reader of JARs), PREC-18. **Model:** deep. **Size:** M. **Parallel with:** PROJ-01.

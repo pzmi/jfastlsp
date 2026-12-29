@@ -4,6 +4,7 @@
 # (just fixtures-lock), and review reads the line as a change of the promise.
 20609bea12f465a9193b4b8434fe976d6e4114ad739250eb0cb0c2df4a1f7825  crates/jfl-composition/tests/fixtures/javac/accessor-implementations.txt
 8523556ee43658d7c721980c2c00582782685428b62042903986ec92b296c633  crates/jfl-composition/tests/fixtures/javac/accessors.txt
+aa3f982d1a14ee4a657e8503a13023283799fdd2392f381697dc2f16d15c6051  crates/jfl-composition/tests/fixtures/javac/builders.txt
 1ad6b088c06fd7823f410df7800e27bd7f0a83d2de39164a2ca381838f7f5085  crates/jfl-composition/tests/fixtures/javac/generated.tsv
 ad2cd44938d5b6279d4b550fe19ff433819c901af246bf84b0d5cea951bce189  crates/jfl-composition/tests/fixtures/javac/generated/src/main/java/gen/Base.java
 ed55d61cc1bec98ca1a485d212339fb09702a08633e1b7dcf1c55db443830dda  crates/jfl-composition/tests/fixtures/javac/generated/src/main/java/gen/Case00.java

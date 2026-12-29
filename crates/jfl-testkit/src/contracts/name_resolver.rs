@@ -414,6 +414,7 @@ fn canned_java(snapshot: &Snapshot, file: u32, site: &ReferenceSite) -> Vec<Java
         around: vec![Around::Unit],
         shadowed: false,
         qualifier: None,
+        chain: None,
     };
     let Some(f) = snapshot.file(file) else {
         return vec![unit];
@@ -440,6 +441,7 @@ fn canned_java(snapshot: &Snapshot, file: u32, site: &ReferenceSite) -> Vec<Java
             around,
             shadowed: false,
             qualifier: None,
+            chain: None,
         },
     ]
 }

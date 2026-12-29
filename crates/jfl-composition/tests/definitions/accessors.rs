@@ -7,6 +7,7 @@ use jfl_application::QueryCache;
 use jfl_application::queries::QueryConfig;
 use jfl_domain::Reason;
 
+use super::given::World;
 use super::lent::view;
 
 /// A file, its text from the called name on, the name, and where that leads: a file and its text from the field's name on.
@@ -201,7 +202,12 @@ class U {
                 "getTotal",
                 Some(("p/A.java", "total;")),
             ),
-            ("p/U.java", "builder()", "builder", None),
+            (
+                "p/U.java",
+                "builder()",
+                "builder",
+                Some(("p/A.java", "A {")),
+            ),
         ],
     ),
     (
@@ -1823,46 +1829,52 @@ class U {
     ),
 ];
 
+/// What the definition of a call leads to by generated code, where that is not what is expected.
+pub(super) fn unlike(
+    world: &mut World,
+    files: &str,
+    (path, call, name, field): (&str, &str, &str, Option<(&str, &str)>),
+) -> Option<String> {
+    let at = world.text(path).find(call).unwrap();
+    let expected = field.map(|(path, field)| {
+        let text = world.text(path);
+        let before = &text[..text.find(field).unwrap()];
+        let line = before.matches('\n').count();
+        let column = before.rsplit('\n').next().map_or(0, str::len);
+        format!("{path}:{line}:{column}")
+    });
+    let cache = QueryCache::new(jfl_composition::languages::resolvers());
+    let answer = world.def(path, u32::try_from(at).unwrap(), &cache);
+    // What is only led to is likely, and the answer never whole.
+    let led = answer.likely_definition().iter();
+    let mut led = led.filter(|hit| hit.why.reason() == Reason::GeneratedMember);
+    let found = led.next().map(|hit| {
+        let start = hit.location.range.start();
+        let uri = hit.location.uri.to_string();
+        let path = files.lines().filter_map(|line| line.strip_prefix("=== "));
+        let path = path.max_by_key(|path| usize::from(uri.ends_with(path)));
+        format!("{}:{}:{}", path.unwrap(), start.line(), start.column())
+    });
+    let whole = found.is_some()
+        && (answer.complete() || answer.possible().len() != 1 || !answer.exact().is_empty());
+    (found != expected || whole)
+        .then(|| format!("`{name}` of `{call}`: {found:?}, not {expected:?}; {answer:?}"))
+}
+
 #[test]
 fn should_lead_to_the_field_as_likely_when_a_call_is_of_an_accessor_that_lombok_writes() {
-    let mut unlike = Vec::new();
+    let mut all = Vec::new();
     for (shows, files, asked) in CASES {
         // given
         let mut world = view(files);
-        for (path, call, name, field) in asked {
-            let at = world.text(path).find(call).unwrap();
-            let expected = field.map(|(path, field)| {
-                let text = world.text(path);
-                let before = &text[..text.find(field).unwrap()];
-                let line = before.matches('\n').count();
-                let column = before.len() - before.rfind('\n').map_or(0, |end| end + 1);
-                format!("{path}:{line}:{column}")
-            });
+        for &asked in asked {
             // when
-            let cache = QueryCache::new(jfl_composition::languages::resolvers());
-            let answer = world.def(path, u32::try_from(at).unwrap(), &cache);
-            // then: what is only led to is likely, and the answer never whole
-            let led = answer.likely_definition().iter();
-            let mut led = led.filter(|hit| hit.why.reason() == Reason::GeneratedMember);
-            let found = led.next().map(|hit| {
-                let start = hit.location.range.start();
-                let uri = hit.location.uri.to_string();
-                let path = files.lines().filter_map(|line| line.strip_prefix("=== "));
-                let path = path.max_by_key(|path| usize::from(uri.ends_with(path)));
-                format!("{}:{}:{}", path.unwrap(), start.line(), start.column())
-            });
-            let whole = found.is_some()
-                && (answer.complete()
-                    || answer.possible().len() != 1
-                    || !answer.exact().is_empty());
-            if found != expected || whole {
-                unlike.push(format!(
-                    "{shows}: `{name}` of `{call}`: {found:?}, not {expected:?}; {answer:?}"
-                ));
-            }
+            let found = unlike(&mut world, files, asked);
+            // then
+            all.extend(found.map(|words| format!("{shows}: {words}")));
         }
     }
-    assert!(unlike.is_empty(), "{}", unlike.join("\n"));
+    assert!(all.is_empty(), "{}", all.join("\n"));
 }
 
 #[test]

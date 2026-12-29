@@ -30,7 +30,8 @@
 //! that takes another type. The first two are passed over, and so is the setter of an interface, which seldom has one; the answer then
 //! says that a type above was not read. Below a class that is not read, no setter is led to. Nor is a type passed over where the type
 //! arguments before the value are not as many as the found class takes: `Entry<K, V>` below a map, or `<>` where it takes none. A nested type that Lombok may add
-//! (`@Builder`) is passed over too, and the answer says that instead.
+//! (`@Builder`) is passed over too, and the answer says that instead. So is a field that a type above or a static import that is not read may
+//! have by the name of the type before the dot (`Order` of `Order.builder()`).
 //!
 //! Pinned by: `jfl-composition`'s `tests/definitions/accessors.rs`, each case held against javac with Lombok.
 
@@ -45,8 +46,9 @@ use jfl_application::resolver::{
     Accessed, Accessor, AccessorNames, AddedMembers, OVERRIDE_NOT_PROVED, Reach,
 };
 use jfl_application::scope_facts::java::{JavaSiteSyntax, SiteForm};
-use jfl_domain::{DeclId, DeclKind, Import, Modifiers, ReferenceSite, last_segment};
+use jfl_domain::{DeclId, DeclKind, Declaration, Import, Modifiers, ReferenceSite, last_segment};
 
+use super::builders::is_start;
 use super::prove::{Above, Construct, Placed, Wanted};
 use super::{MAX_DEPTH, Member, PRIMITIVES, Resolver, TypeBinding, Unproved};
 use crate::scan;
@@ -61,23 +63,25 @@ enum Led {
     Nowhere,
 }
 
-/// The field that a call leads to.
-struct Found {
-    field: Hit,
+/// The field that a call leads to, or what else a builder's leads to ([`super::builders`]).
+pub(super) struct Found {
+    pub(super) field: Hit,
     /// The method and the annotation that asks for it.
-    how: String,
-    passed: Passed,
-    level: Level,
+    pub(super) how: String,
+    pub(super) passed: Passed,
+    pub(super) level: Level,
 }
 
 /// What was passed over that may give the call another meaning, the worst last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Passed {
+pub(super) enum Passed {
     Nothing,
     /// A nested type that Lombok may add to one of the view, by the name of the value's type.
     Added,
     /// A type above that is not in the view.
     Unread,
+    /// A static import from a type that is not in the view.
+    Imported,
 }
 
 impl Resolver<'_, '_> {
@@ -89,45 +93,40 @@ impl Resolver<'_, '_> {
         site: &ReferenceSite,
         syntax: &JavaSiteSyntax,
     ) -> Option<Accessed> {
-        if syntax.shadowed && !matches!(syntax.form, SiteForm::MemberCall | SiteForm::ThisCall) {
+        let behind = matches!(
+            syntax.form,
+            SiteForm::MemberCall | SiteForm::ThisCall | SiteForm::ChainedCall
+        );
+        if syntax.shadowed && !behind {
             return None;
         }
         let arity = site.shape.has_arity().then_some(site.arity.0)?;
         let name = self.file(file)?.summary.str(site.name);
-        if !self.may_be_of_a_field(name) {
+        if syntax.chain.is_none() && !self.may_lead_by_name(name) {
             return None;
         }
         let placed = self.place(file, site, syntax)?;
         let found = match placed.construct {
-            Construct::CallInBody => self.accessed_around(file, &placed, name, arity),
-            Construct::ThisCallInBody => {
-                let decl = *placed.types.first()?;
-                self.accessed_of(
-                    Hit { file, decl },
-                    name,
-                    arity,
-                    Site {
-                        file,
-                        types: &placed.types,
-                    },
-                )
+            Construct::ChainedCallInBody => {
+                self.accessed_in_chain(file, &placed, syntax, name, arity)
             }
-            Construct::MemberCallInBody => {
-                let (owner, passed) = [
-                    (Above::Read, Passed::Nothing),
-                    (Above::Added, Passed::Added),
-                    (Above::PassedOver, Passed::Unread),
-                ]
-                .into_iter()
-                .find_map(|(above, passed)| {
-                    let owner = self.type_before(file, &placed, syntax, above)?;
-                    Some((owner, passed))
-                })?;
+            Construct::CallInBody => self
+                .accessed_start_around(file, &placed, name, arity)
+                .or_else(|| self.accessed_around(file, &placed, name, arity)),
+            Construct::ThisCallInBody | Construct::MemberCallInBody => {
                 let from = Site {
                     file,
                     types: &placed.types,
                 };
-                let found = self.accessed_of(owner.hit, name, arity, from);
+                let (owner, passed) = if placed.construct == Construct::ThisCallInBody {
+                    let decl = *placed.types.first()?;
+                    (Hit { file, decl }, Passed::Nothing)
+                } else {
+                    self.owner_before(file, &placed, syntax)?
+                };
+                let found = self
+                    .accessed_start(owner, name, arity)
+                    .or_else(|| self.accessed_of(owner, name, arity, from));
                 found.map(|found| Found {
                     passed: found.passed.max(passed),
                     ..found
@@ -140,6 +139,7 @@ impl Resolver<'_, '_> {
             Passed::Nothing => "",
             Passed::Added => ", a type that Lombok may add not ruled out",
             Passed::Unread => ", a type above not read",
+            Passed::Imported => ", a static import not read",
         };
         Some(Accessed {
             field: found.field,
@@ -147,11 +147,32 @@ impl Resolver<'_, '_> {
         })
     }
 
+    /// The type of what is before the site's dot, or before a chain's first call, and what was passed over in finding it.
+    pub(super) fn owner_before(
+        &self,
+        file: u32,
+        placed: &Placed,
+        syntax: &JavaSiteSyntax,
+    ) -> Option<(Hit, Passed)> {
+        let each = [
+            (Above::Read, Passed::Nothing),
+            (Above::Added, Passed::Added),
+            (Above::PassedOver, Passed::Unread),
+            (Above::Imported, Passed::Imported),
+        ];
+        each.into_iter().find_map(|(above, passed)| {
+            let owner = self.type_before(file, placed, syntax, above)?;
+            Some((owner.hit, passed))
+        })
+    }
+
     /// How the calls are written that lead to `field`: what [`Resolver::accessed`] may find it from, on a value of its class or of one
     /// below. What stops an accessor in the class stops it below too, and nothing starts one there.
     pub(crate) fn accessors(&self, field: Hit) -> AccessorNames {
         let mut none = AccessorNames::default();
-        let Some(d) = self.decl(field).filter(|d| d.kind == DeclKind::Field) else {
+        let is_field =
+            |d: &&Declaration| matches!(d.kind, DeclKind::Field | DeclKind::RecordComponent);
+        let Some(d) = self.decl(field).filter(is_field) else {
             return none;
         };
         let added = self.added_members(field.file);
@@ -196,6 +217,15 @@ impl Resolver<'_, '_> {
                 }
             }
         }
+        if self.is_set_by_a_builder(field) {
+            // A setter that `fluent` calls alike.
+            members.retain(|m| !(m.name == named && m.arity == 1));
+            members.push(Accessor {
+                name: named.to_owned(),
+                arity: 1,
+                reach: Reach::View,
+            });
+        }
         let owners = (!members.is_empty()).then(|| self.named_below(class));
         AccessorNames {
             possible: none.possible,
@@ -212,7 +242,7 @@ impl Resolver<'_, '_> {
         };
         // Another library's `@Value` stands on fields, and Lombok's on a class alone.
         let on_a_field = &["Getter", "Setter", "With"][..];
-        let on_a_class = &["Getter", "Setter", "With", "Data", "Value"][..];
+        let on_a_class = &["Getter", "Setter", "With", "Data", "Value", "Builder"][..];
         let asks = |(id, features): (Option<DeclId>, &[&str])| {
             let declared = id.and_then(|id| f.summary.declaration(id));
             let header = declared.map_or("", |d| f.summary.str(d.signature));
@@ -257,9 +287,13 @@ impl Resolver<'_, '_> {
     ) -> bool {
         wanted.leads()
             && member == Member::Method
-            && self.may_be_of_a_field(name)
             && arity.is_some_and(|arity| {
-                matches!(self.led(owner, name, arity, None), Led::To(found) if wanted.is_led_to(found.field))
+                let of_a_field = || {
+                    self.may_be_of_a_field(name)
+                        && matches!(self.led(owner, name, arity, None), Led::To(found) if wanted.is_led_to(found.field))
+                };
+                let start = self.accessed_start(owner, name, arity);
+                start.is_some_and(|found| wanted.is_led_to(found.field)) || of_a_field()
             })
     }
 
@@ -273,13 +307,18 @@ impl Resolver<'_, '_> {
         wanted: Wanted,
     ) -> bool {
         wanted.leads()
-            && self.may_be_of_a_field(name)
+            && self.may_lead_by_name(name)
             && self.file(file).is_some_and(|f| {
                 f.summary.declarations().any(|(decl, d)| {
                     d.kind.is_type()
                         && self.may_lead_to_a_field(Hit { file, decl }, name, member, arity, wanted)
                 })
             })
+    }
+
+    /// Whether a call `name` may lead anywhere, whatever it is on.
+    pub(super) fn may_lead_by_name(&self, name: &str) -> bool {
+        is_start(name) || self.may_be_of_a_field(name)
     }
 
     /// Whether a file that uses Lombok writes a field that a method `name` may be the accessor of. Most calls have none, and nothing is walked for them.
@@ -317,7 +356,13 @@ impl Resolver<'_, '_> {
         None
     }
 
-    fn accessed_of(&self, owner: Hit, name: &str, arity: u8, from: Site<'_>) -> Option<Found> {
+    pub(super) fn accessed_of(
+        &self,
+        owner: Hit,
+        name: &str,
+        arity: u8,
+        from: Site<'_>,
+    ) -> Option<Found> {
         match self.led(owner, name, arity, Some(from)) {
             Led::To(found) => Some(found),
             Led::Stopped | Led::Nowhere => None,
@@ -349,7 +394,7 @@ impl Resolver<'_, '_> {
     }
 
     /// The class of the view that `class` extends, if it is bound. One that is not in the view ends the way up.
-    fn superclass(&self, class: Hit) -> Option<Hit> {
+    pub(super) fn superclass(&self, class: Hit) -> Option<Hit> {
         let summary = &self.file(class.file)?.summary;
         let scope = self.around(class);
         let written = summary.list(self.decl(class)?.supertypes);
@@ -401,10 +446,7 @@ impl Resolver<'_, '_> {
 
     /// The one field that `class` itself writes whose getter, or setter where it `sets`, is surely named `name` where Lombok runs.
     fn accessor_written_in(&self, class: Hit, name: &str, sets: bool) -> Option<(Hit, WrittenFor)> {
-        let worked_out = matches!(self.added_members(class.file), AddedMembers::To(_))
-            && !self.may_change_accessors()
-            && !self.declares_packages_in("lombok");
-        if !worked_out {
+        if !self.names_accessors_by_custom(class.file) {
             return None;
         }
         let summary = &self.file(class.file)?.summary;
@@ -435,6 +477,13 @@ impl Resolver<'_, '_> {
             })
         });
         (!beside).then_some((field, written))
+    }
+
+    /// Whether what Lombok adds to the types of `file` is worked out, and no setting changes how it names what it writes for a field.
+    pub(super) fn names_accessors_by_custom(&self, file: u32) -> bool {
+        matches!(self.added_members(file), AddedMembers::To(_))
+            && !self.may_change_accessors()
+            && !self.declares_packages_in("lombok")
     }
 
     /// The accessor of `field` in words.
@@ -760,7 +809,7 @@ impl Resolver<'_, '_> {
 
     /// Whether a type above any of `scope` in `file` was passed over in finding that the annotation `written` there is Lombok's
     /// `feature`; `None` where it may be another: a type of the view has the name there, or the file does not import Lombok's.
-    fn is_lomboks(
+    pub(super) fn is_lomboks(
         &self,
         file: u32,
         scope: &[DeclId],
@@ -801,9 +850,9 @@ impl Resolver<'_, '_> {
 
 /// Where a call stands: its file and the types around it, innermost first.
 #[derive(Clone, Copy)]
-struct Site<'a> {
-    file: u32,
-    types: &'a [DeclId],
+pub(super) struct Site<'a> {
+    pub(super) file: u32,
+    pub(super) types: &'a [DeclId],
 }
 
 /// The features that ask for one accessor of a field each.
@@ -836,7 +885,7 @@ struct WrittenFor {
 
 /// Who may call a method that Lombok writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Level {
+pub(super) enum Level {
     Public,
     Protected,
     Package,
@@ -870,7 +919,7 @@ impl Level {
 }
 
 /// Whether the `arguments` of an `@Accessors` ask for names that are the field's alone; `None` for another style.
-fn is_fluent(arguments: &str) -> Option<bool> {
+pub(super) fn is_fluent(arguments: &str) -> Option<bool> {
     let mut fluent = false;
     for argument in arguments
         .split(',')

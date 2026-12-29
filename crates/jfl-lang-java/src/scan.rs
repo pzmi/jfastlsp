@@ -211,6 +211,52 @@ pub(crate) fn type_of_value(text: &str, start: usize) -> Option<&str> {
     (byte(bytes, end) == Some(b')')).then(|| names.last().copied())?
 }
 
+/// The call that a name may be behind ([`may_follow_a_call`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Call {
+    /// `build()`, or one that is not told because a comment follows it.
+    Build,
+    Other,
+}
+
+/// Whether the value before the dot of the name at `start` may be a call's. A filter's reading: any value in parentheses counts, and
+/// whatever a comment ends or a line with `//` in it, which may hide one.
+///
+/// Pinned by: `scan::tests::should_say_that_a_name_may_follow_a_call_when_one_or_a_comment_is_before_its_dot`.
+pub(crate) fn may_follow_a_call(text: &str, start: usize) -> Option<Call> {
+    let bytes = text.as_bytes();
+    let before = skip_space_back(bytes, start);
+    let dot = before.checked_sub(1)?;
+    if byte(bytes, dot) != Some(b'.') {
+        return may_end_a_comment(bytes, before).then_some(Call::Build);
+    }
+    let end = skip_space_back(bytes, dot);
+    let last = end.checked_sub(1)?;
+    if byte(bytes, last) != Some(b')') {
+        return may_end_a_comment(bytes, end).then_some(Call::Build);
+    }
+    let open = skip_space_back(bytes, last);
+    let named = open
+        .checked_sub(1)
+        .filter(|&open| byte(bytes, open) == Some(b'('))
+        .map(|open| skip_space_back(bytes, open));
+    let name = named.and_then(|end| text.get(ident_back(bytes, end)?..end));
+    Some(if name == Some("build") {
+        Call::Build
+    } else {
+        Call::Other
+    })
+}
+
+/// Whether a comment may end at `end`: its last two characters say so, or its line has `//` in it.
+fn may_end_a_comment(bytes: &[u8], end: usize) -> bool {
+    let near = bytes
+        .get(end.saturating_sub(VALUE)..end)
+        .unwrap_or_default();
+    let line = near.rsplit(|b| matches!(b, b'\n' | b'\r')).next();
+    near.ends_with(b"*/") || line.is_some_and(|line| line.windows(2).any(|pair| pair == b"//"))
+}
+
 /// The last name of the type after a `new` that ends at `end`, before the arguments.
 fn made_before(text: &str, end: usize) -> Option<&str> {
     let bytes = text.as_bytes();
@@ -1065,6 +1111,20 @@ pub(crate) fn type_of_field<'s>(
     let arguments = count_arguments(signature, first);
     // Dimensions stand between the type and the name or after the name.
     (signature.get(end..) == Some(declared)).then_some((names, arguments))
+}
+
+/// The names of the class type that the method `declared` returns by its `signature`, outermost first and without type arguments and
+/// annotations; `None` for an array and a constructor, and for what cannot be followed.
+///
+/// Pinned by: `scan::tests::should_read_what_a_method_returns_when_its_signature_writes_it`.
+pub(crate) fn type_of_result<'s>(signature: &'s str, declared: &str) -> Option<Vec<&'s str>> {
+    let mut at = past_modifiers(signature)?;
+    if byte(signature.as_bytes(), at) == Some(b'<') {
+        at = skip_arguments(signature, at)?;
+    }
+    let (names, end) = type_names(signature, at)?;
+    let after = signature.get(end..)?.strip_prefix(declared)?;
+    after.trim_start().starts_with('(').then_some(names)
 }
 
 /// The names of the type at `at`, outermost first, modifiers and annotations before it and type arguments passed over,
@@ -2331,6 +2391,54 @@ mod tests {
             let found = types_of(text, "x");
             // then
             assert_eq!(found, want, "{text}");
+        }
+    }
+
+    #[test]
+    fn should_say_that_a_name_may_follow_a_call_when_one_or_a_comment_is_before_its_dot() {
+        for (before, follows) in [
+            ("a.build().", Some(Call::Build)),
+            ("a.build ( )\n    . ", Some(Call::Build)),
+            ("a.b(1).", Some(Call::Other)),
+            ("a.rebuild().", Some(Call::Other)),
+            ("(a).", Some(Call::Other)),
+            ("a.b() // here\n    .", Some(Call::Build)),
+            ("a.b() /* here */.", Some(Call::Build)),
+            ("a.b()./* here */ ", Some(Call::Build)),
+            ("a.b(). // here\n    ", Some(Call::Build)),
+            // no call, whatever a line before says
+            ("// here\n a.", None),
+            ("a::", None),
+            ("", None),
+        ] {
+            // given
+            let text = format!("{before}name()");
+            // when
+            let found = may_follow_a_call(&text, before.len());
+            // then
+            assert_eq!(found, follows, "{before:?}");
+        }
+    }
+
+    #[test]
+    fn should_read_what_a_method_returns_when_its_signature_writes_it() {
+        for (signature, names) in [
+            ("A name()", Some(vec!["A"])),
+            (
+                "@X(1) public static <T extends B<T>> A.B<T> name(int a)",
+                Some(vec!["A", "B"]),
+            ),
+            ("void name()", Some(vec!["void"])),
+            ("A[] name()", None),
+            ("name(int a)", None),
+            ("A names()", None),
+        ] {
+            // given
+            let declared = "name";
+            // when
+            let found = type_of_result(signature, declared);
+            // then
+            assert_eq!(found, names, "{signature}");
         }
     }
 

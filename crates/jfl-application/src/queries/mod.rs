@@ -1536,6 +1536,7 @@ mod tests {
             around: vec![crate::scope_facts::java::Around::Unit],
             shadowed: false,
             qualifier: None,
+            chain: None,
         });
         let claims = [
             Hit {
@@ -1572,6 +1573,7 @@ mod tests {
             around: vec![crate::scope_facts::java::Around::Unit],
             shadowed: false,
             qualifier: None,
+            chain: None,
         });
         let lookup = Lookup::new(&snapshot, None);
         let other = Hit {

@@ -102,13 +102,15 @@ pub(crate) enum Construct {
     MemberNameInBody,
     /// `Type.name(…)` or `variable.name(…)` in a method's or constructor's body.
     MemberCallInBody,
+    /// A call behind another, in a method's or constructor's body: placed, for what it may lead to, and never proved.
+    ChainedCallInBody,
     /// The last name of a single-type import.
     ImportedType,
 }
 
 /// What a site's form and its innermost frame make of it, with the summary's shape it must have:
-/// the allowlist. Anything not listed is not proved.
-const ALLOWLIST: [(SiteForm, Frame, RefShape, Construct); 16] = [
+/// the allowlist. Anything not listed is not proved, nor is a [`Construct::ChainedCallInBody`].
+const ALLOWLIST: [(SiteForm, Frame, RefShape, Construct); 17] = [
     (
         SiteForm::BeforeDot,
         Frame::Body,
@@ -200,6 +202,12 @@ const ALLOWLIST: [(SiteForm, Frame, RefShape, Construct); 16] = [
         Construct::MemberCallInBody,
     ),
     (
+        SiteForm::ChainedCall,
+        Frame::Body,
+        RefShape::QualifiedCall,
+        Construct::ChainedCallInBody,
+    ),
+    (
         SiteForm::Import,
         Frame::Unit,
         RefShape::QualifiedName,
@@ -250,6 +258,8 @@ pub(super) enum Above {
     Added,
     /// It is passed over too.
     PassedOver,
+    /// And so is a static import on demand from a type that is not in the view, which may name a field.
+    Imported,
 }
 
 /// What the sites of a file are asked for, before it is parsed.
@@ -325,7 +335,7 @@ impl Resolver<'_, '_> {
                 if field.is_some() {
                     field
                 } else {
-                    let proof = self.type_before_dot(file, &placed.types, name)?;
+                    let proof = self.type_before_dot(file, &placed.types, name, Above::Read)?;
                     evidence = proof.evidence;
                     Some(proof.hit)
                 }
@@ -365,6 +375,7 @@ impl Resolver<'_, '_> {
                 let owner = proof.hit;
                 exact(self.decide(self.members(owner, name, member), member, arity))
             }
+            Construct::ChainedCallInBody => return None,
             Construct::ImportedType => {
                 let import = summary.imports().iter().find(|i| {
                     i.range.start() <= site.range.start() && site.range.end() <= i.range.end()
@@ -394,7 +405,7 @@ impl Resolver<'_, '_> {
                 match self.type_of_value(file, types, name, qualifier.this, above) {
                     Some(proof) => Some(proof),
                     None if qualifier.this => None,
-                    None => self.type_before_dot(file, types, name),
+                    None => self.type_before_dot(file, types, name, above),
                 }
             }
         }
@@ -528,7 +539,7 @@ impl Resolver<'_, '_> {
         within: Option<DeclId>,
     ) -> bool {
         let types = self.types_around(file, within);
-        self.no_field_named(file, &types, name) && self.may_be_type(file, name, within)
+        self.no_field_named(file, &types, name, Above::Read) && self.may_be_type(file, name, within)
     }
 
     /// The type `within` of `file` and the types around it, the innermost first.
@@ -623,7 +634,7 @@ impl Resolver<'_, '_> {
     ) -> bool {
         let types = self.types_around(file, within);
         let owner = self.type_of_value(file, &types, value, this, Above::Read);
-        if wanted.leads() && self.may_be_of_a_field(name) {
+        if wanted.leads() && self.may_lead_by_name(name) {
             let owner =
                 owner.or_else(|| self.type_of_value(file, &types, value, this, Above::PassedOver));
             if owner.is_some_and(|owner| {
@@ -694,22 +705,37 @@ impl Resolver<'_, '_> {
     /// no other variable of that name is in scope, which would be meant before a type (JLS 6.4.2), a field that a
     /// type around the site may inherit or a static import may name among them, and the name is a type's. A package
     /// of the name is meant after both.
-    fn type_before_dot(&self, file: u32, types: &[DeclId], name: &str) -> Option<Proof> {
-        if !self.no_field_named(file, types, name) {
+    fn type_before_dot(
+        &self,
+        file: u32,
+        types: &[DeclId],
+        name: &str,
+        above: Above,
+    ) -> Option<Proof> {
+        if !self.no_field_named(file, types, name, above) {
             return None;
         }
-        self.proved_type(file, types, name)
+        self.type_named(file, types, name, above)
+    }
+
+    /// Whether what `members`, of `owner`, may lack is passed over.
+    fn passes(&self, owner: Hit, members: &Members, above: Above) -> bool {
+        match above {
+            Above::Read => !members.outside,
+            Above::Added => !members.outside || self.reads_all_above(owner),
+            Above::PassedOver | Above::Imported => true,
+        }
     }
 
     /// Whether no field of `name` can be in scope in the body of `types`: none that one of them has or may inherit,
-    /// and none that a static import may name.
-    fn no_field_named(&self, file: u32, types: &[DeclId], name: &str) -> bool {
+    /// and none that a static import may name; what is not known of either only as far as `above` says.
+    fn no_field_named(&self, file: u32, types: &[DeclId], name: &str, above: Above) -> bool {
         let Some(f) = self.file(file) else {
             return false;
         };
         let no_field = |owner: Hit| {
             let fields = self.members(owner, name, Member::Field);
-            fields.hits.is_empty() && !fields.outside
+            fields.hits.is_empty() && self.passes(owner, &fields, above)
         };
         if !types.iter().all(|&decl| no_field(Hit { file, decl })) {
             return false;
@@ -718,7 +744,8 @@ impl Resolver<'_, '_> {
         imports.all(|import| {
             let written = f.summary.str(import.name);
             if import.on_demand {
-                self.imported(file, written).is_some_and(no_field)
+                self.imported(file, written)
+                    .map_or(above == Above::Imported, no_field)
             } else {
                 last_segment(written) != name
             }
@@ -840,12 +867,7 @@ impl Resolver<'_, '_> {
                     _ => None,
                 };
             }
-            let passed = match above {
-                Above::Read => !members.outside,
-                Above::Added => !members.outside || self.reads_all_above(hit),
-                Above::PassedOver => true,
-            };
-            if !passed {
+            if !self.passes(hit, &members, above) {
                 return None;
             }
             match members.hits.as_slice() {
@@ -1035,6 +1057,7 @@ mod tests {
             around,
             shadowed: false,
             qualifier: None,
+            chain: None,
         };
         let hit = resolver.prove(0, &site(snapshot, at), &syntax)?.hit;
         Some(snapshot.qualified(hit))
@@ -1080,6 +1103,7 @@ mod tests {
             around,
             shadowed,
             qualifier: None,
+            chain: None,
         };
         let mut denied = in_body();
         denied.insert(1, Around::Denied("lambda_expression"));

@@ -36,7 +36,7 @@ use std::collections::BTreeMap;
 
 use jfl_application::Part;
 use jfl_application::scope_facts::java::{
-    Around, JavaSiteSyntax, Qualifier, SiteForm, WrittenType,
+    Around, Chain, ChainStart, ChainedCall, JavaSiteSyntax, Qualifier, SiteForm, WrittenType,
 };
 use jfl_domain::{ByteOffset, ByteRange};
 use tree_sitter::{Node, Point, Range, Tree};
@@ -577,9 +577,25 @@ fn at<'t>(
     let placed = around.last() == Some(&Around::Unit);
     let shadowed_by =
         |name: &str| placed && shadowed(&path, name, src, Binders::Any, bound, budget);
-    let qualifier = if matches!(form, SiteForm::MemberName | SiteForm::MemberCall) {
+    let object = || {
         let parent = site.checked_sub(1).and_then(|up| path.get(up))?.node;
-        let object = parent.child_by_field_name("object")?;
+        parent.child_by_field_name("object")
+    };
+    let (chain, object) = match form {
+        SiteForm::MemberName | SiteForm::MemberCall => (None, Some(object()?)),
+        // A chain that is not followed is a call that nothing is known of.
+        SiteForm::ChainedCall => match chain(object()?, src, budget) {
+            Some((chain, first)) => (Some(chain), first),
+            None => (None, None),
+        },
+        _ => (None, None),
+    };
+    let form = if form == SiteForm::ChainedCall && chain.is_none() {
+        SiteForm::Other
+    } else {
+        form
+    };
+    let qualifier = if let Some(object) = object {
         if let Some(of) = type_of_value(object) {
             let names = if placed { names_of(of, src) } else { None };
             let written = names.and_then(|names| written_type(&path, names, src, bound, budget));
@@ -615,7 +631,56 @@ fn at<'t>(
         around,
         shadowed: shadowed_by(&site_name),
         qualifier,
+        chain,
     })
+}
+
+/// The most calls before a name that are read: more than any chain of the bench corpora has (64), and few enough that the names of one
+/// long chain, each of which reads those before it, cost little.
+const MAX_CHAIN: usize = 128;
+
+/// The calls that end with `last`, and what the first is called on where that is [`ChainStart::Qualifier`]. `None` where one is not
+/// a call of a method by its name (`super.name()`, a value in parentheses, an array's element), or is behind something else than
+/// [`is_simple`] or `this`, and past [`MAX_CHAIN`].
+///
+/// Pinned by: `tests::should_read_the_calls_before_a_name_when_it_is_behind_a_call`.
+fn chain<'t>(last: Node<'t>, src: &[u8], budget: &Budget) -> Option<(Chain, Option<Node<'t>>)> {
+    let mut calls = Vec::new();
+    let mut at = last;
+    let (start, first) = loop {
+        budget.charge(1);
+        if calls.len() >= MAX_CHAIN || at.kind() != "method_invocation" || has_child(at, &["super"])
+        {
+            return None;
+        }
+        let name = spelled(at.child_by_field_name("name")?, src)?;
+        calls.push(ChainedCall {
+            name: name.into(),
+            arguments: arguments_of(at.child_by_field_name("arguments")?, budget)?,
+        });
+        match at.child_by_field_name("object") {
+            None => break (ChainStart::Bare, None),
+            Some(object) if object.kind() == "this" => break (ChainStart::This, None),
+            Some(object) if is_simple(object) => break (ChainStart::Qualifier, Some(object)),
+            Some(object) => at = object,
+        }
+    };
+    calls.reverse();
+    Some((Chain { start, calls }, first))
+}
+
+/// How many arguments `list` holds, without the comments among them; `None` where it has a syntax error.
+fn arguments_of(list: Node<'_>, budget: &Budget) -> Option<u8> {
+    if list.has_error() {
+        return None;
+    }
+    let mut cursor = list.walk();
+    let named = list.named_children(&mut cursor);
+    let count = named
+        .inspect(|_| budget.charge(1))
+        .filter(|argument| !matches!(argument.kind(), "line_comment" | "block_comment"))
+        .count();
+    Some(u8::try_from(count).unwrap_or(u8::MAX))
 }
 
 /// Whether `node` has a child of one of `kinds` (one pass over its children).
@@ -698,6 +763,11 @@ fn form(path: &[Step<'_>], site: usize) -> (SiteForm, usize) {
                 // Not `X.super.name(…)`.
                 Some(object) if is_simple(object) && !has_child(parent, &["super"]) => {
                     SiteForm::MemberCall
+                }
+                Some(object)
+                    if object.kind() == "method_invocation" && !has_child(parent, &["super"]) =>
+                {
+                    SiteForm::ChainedCall
                 }
                 _ => SiteForm::Other,
             },
@@ -1499,6 +1569,61 @@ mod tests {
         let found = facts(&text, &format!("at{n}"), 0).unwrap();
         let written = found.qualifier.unwrap().written?;
         Some((written.names.join("."), written.shadowed))
+    }
+
+    #[test]
+    fn should_read_the_calls_before_a_name_when_it_is_behind_a_call() {
+        // given: arguments that hold calls and comments of their own, and what is behind no chain of named calls
+        let text = "class A { void f() { Q.a1() // (\n /* ) */ .b1(1, /* , */ g(2, 3)).c1(x -> { y.d1(); }); \
+                    this.a2().b2(); a3(4).b3(); new Q().a4().b4(); this.q.a5().b5(); a6()[0].b6(); \
+                    super.a7().b7(); Q.q.r.a8().b8(); (a9()).b9(); Q.<T>a0().b0(); } }";
+        // when
+        let read = |name: &str| {
+            let found = facts(text, name, 0).unwrap();
+            let chain = found.chain.map(|chain| {
+                let calls = chain.calls.iter();
+                let calls: Vec<String> = calls
+                    .map(|call| format!("{}/{}", call.name, call.arguments))
+                    .collect();
+                (chain.start, calls.join(" "))
+            });
+            (
+                found.form,
+                chain,
+                found.qualifier.map(|q| q.name.into_string()),
+            )
+        };
+        // then
+        let chained = |start, calls: &str, before: Option<&str>| {
+            let chain = Some((start, calls.to_owned()));
+            (SiteForm::ChainedCall, chain, before.map(ToOwned::to_owned))
+        };
+        let on = ChainStart::Qualifier;
+        assert_eq!(read("b1"), chained(on, "a1/0", Some("Q")));
+        assert_eq!(read("c1"), chained(on, "a1/0 b1/2", Some("Q")));
+        assert_eq!(read("b2"), chained(ChainStart::This, "a2/0", None));
+        assert_eq!(read("b3"), chained(ChainStart::Bare, "a3/1", None));
+        assert_eq!(read("b4"), chained(on, "a4/0", Some("")));
+        assert_eq!(read("b5"), chained(on, "a5/0", Some("q")));
+        assert_eq!(read("b0"), chained(on, "a0/0", Some("Q")));
+        for name in ["b6", "b7", "b8", "b9"] {
+            assert_eq!(read(name), (SiteForm::Other, None, None), "{name}");
+        }
+    }
+
+    #[test]
+    fn should_read_no_chain_when_more_calls_are_before_a_name_than_are_read() {
+        // given
+        let forms = [MAX_CHAIN, MAX_CHAIN.saturating_add(1)].map(|calls| {
+            let text = format!(
+                "class A {{ void f() {{ q{}.last(); }} }}",
+                ".n()".repeat(calls)
+            );
+            // when
+            facts(&text, "last", 0).map(|found| found.form)
+        });
+        // then
+        assert_eq!(forms, [Some(SiteForm::ChainedCall), Some(SiteForm::Other)]);
     }
 
     #[test]

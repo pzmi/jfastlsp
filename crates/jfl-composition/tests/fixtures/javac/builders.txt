@@ -1,0 +1,6286 @@
+##### 0
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Builder(toBuilder = true)
+public record C0(int x, int z) {
+    static class C0Builder {
+        void z(int a, int b) {  }
+    }
+    void u0(Object o) { var v = toBuilder() /* ) */ .x(1); v.x(1).y(2); }
+}
+=== q/C1.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+@Builder
+public record C1(int x, int y) {
+    void u0(Object o) { C0.builder().z(1).z(1).w(1); }
+}
+=== p/C2.java
+package p;
+import q.C1;
+import lombok.*;
+import lombok.experimental.*;
+@Builder
+public record C2(int x, int y) {
+    void u0(Object o) { C2.builder()
+            .x(1) // (
+            .y(1).y(1)
+            .build(); }
+    void u1(Object o) { C1.builder().y(1) // (
+            .y(1).y(1).x(1).build().getY(); }
+    void u2(Object o) { C1.builder().y(1) /* ) */ .build().getX(); }
+}
+=== p/O0.java
+package p;
+import q.C1;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { var v = ((C0) o).toBuilder() // (
+            .z(C2.builder()
+            // .build()
+            .z(1).w(1).y(1)
+            .build().x()).x("s"); v.x(1).y(2); }
+    void u1(Object o) { C0.builder()
+            .z(1)
+            .z(1) // (
+            .build(); }
+    void v0(Object o) { heldC0.toBuilder().z(C1.builder() // (
+            .x(1) /* ) */ .x(1, 2) /* ) */ .x(1) /* ) */ .y(1).build())
+            // .build()
+            .z("s").z(1).build(); }
+}
+=== p/O1.java
+package p;
+import q.C1;
+public class O1 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { C0.builder().z(1) /* ) */ .z(); }
+    void v0(Object o) { C2.builder().x("s")
+            // .build()
+            .x(C2.builder().x(1).x())
+            .x(1)
+            // .build()
+            .y(1)
+            .build(); }
+    void v1(Object o) { heldC0.toBuilder().x(1)
+            .z(1) // (
+            .x(1).x(1)
+            // .build()
+            .build().withX(1); }
+    void v2(Object o) { C1.builder().y(C1.builder().y(1)).y(1)
+            .x(1, 2)
+            // .build()
+            .build(); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C0.java:219 p/C0.java:99
+p/C0.java:240 p/C0.java:106
+p/C0.java:248 p/C0.java:106
+p/C2.java:140 p/C2.java:94
+p/C2.java:163 p/C2.java:101
+p/C2.java:186 p/C2.java:108
+p/C2.java:191 p/C2.java:108
+p/C2.java:209 p/C2.java:94
+p/C2.java:247 q/C1.java:94
+p/C2.java:257 q/C1.java:108
+p/C2.java:280 q/C1.java:108
+p/C2.java:285 q/C1.java:108
+p/C2.java:290 q/C1.java:101
+p/C2.java:295 q/C1.java:94
+p/C2.java:340 q/C1.java:94
+p/C2.java:350 q/C1.java:108
+p/C2.java:364 q/C1.java:94
+p/O0.java:128 p/C0.java:99
+p/O0.java:163 p/C2.java:94
+p/O0.java:301 p/C0.java:99
+p/O0.java:407 p/C0.java:99
+p/O0.java:424 q/C1.java:94
+p/O0.java:452 q/C1.java:101
+p/O1.java:114 p/C0.java:99
+p/O1.java:172 p/C2.java:94
+p/O1.java:231 p/C2.java:94
+p/O1.java:241 p/C2.java:101
+p/O1.java:366 p/C0.java:99
+p/O1.java:378 p/C0.java:106
+p/O1.java:513 q/C1.java:94
+p/O1.java:528 q/C1.java:94
+p/O1.java:538 q/C1.java:108
+q/C1.java:140 p/C0.java:99
+##### 1
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder
+public class C0 {
+    int y = 1;
+    void u0(Object o) { C0.builder().y(1)
+            .x(builder()
+            .y(1).z(1).y(1).y(1).getX()).y(1).build().y(2); }
+    void u1(Object o) { var v = C0.builder()
+            .y(1).y(1).build().y(2); v.x(1).y(2); }
+}
+=== q/C1.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+
+public record C1(int x, int z) {
+    static class C1Builder {
+        C1Builder x(int... a) { return this; }
+    }
+    void u0(Object o) { var v = C0.builder().y().y(C0.builder()
+            .y(1).y(1)
+            .y(1)
+            .y(1)
+            // .build()
+            .build().getX())
+            .y(C0.builder().y(1).y(1)
+            .y(1)
+            // .build()
+            .build().x())
+            .y()
+            // .build()
+            .build(); v.x(1).y(2); }
+    void u1(Object o) { Runnable r = () -> { C0.builder()
+            .y(1)
+            // .build()
+            .z(1).build().getX(); }; }
+    void u2(Object o) { for (;;) { C0.builder() // (
+            .y(1, 2)
+            .y(1) /* ) */ .y(1).build().getX(); }; }
+}
+=== q/O0.java
+package q;
+import p.C0;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    void u0(Object o) { for (;;) { C0.builder() /* ) */ .y("s")
+            .w()
+            // .build()
+            .y()
+            // .build()
+            .y(1).build().getX(); }; }
+    void v0(Object o) { C0.builder().y(1) // (
+            .y(1)
+            .w(1).build().getX(); }
+    void v1(Object o) { C0.builder()
+            .y(1) // (
+            .build(); }
+}
+=== q/O1.java
+package q;
+import p.C0;
+public class O1 {
+    C0 heldC0;
+    C1 heldC1;
+    void u0(Object o) { C0.builder().y(1)
+            // .build()
+            .y(1)
+            // .build()
+            .w(C0.builder().y(1).x())
+            .y(1).build(); }
+    void u1(Object o) { C1.builder()
+            .z(1)
+            .build(); }
+    void v0(Object o) { C0.builder() /* ) */ .y(1).y(C0.builder()
+            // .build()
+            .y(C0.builder().y(1)
+            .y(1)
+            .build().y(2)).y(1)
+            .y().y(C0.builder().y()
+            // .build()
+            .y(1) // (
+            .y(1, 2).getX()).build().y(2).getX())
+            .build().y(2); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C0.java:180 p/C0.java:133
+p/C0.java:190 p/C0.java:146
+p/C0.java:210 p/C0.java:133
+p/C0.java:233 p/C0.java:146
+p/C0.java:317 p/C0.java:133
+p/C0.java:340 p/C0.java:146
+p/C0.java:345 p/C0.java:146
+p/C0.java:350 p/C0.java:133
+q/C1.java:222 p/C0.java:133
+q/C1.java:241 p/C0.java:133
+q/C1.java:264 p/C0.java:146
+q/C1.java:269 p/C0.java:146
+q/C1.java:287 p/C0.java:146
+q/C1.java:305 p/C0.java:146
+q/C1.java:347 p/C0.java:133
+q/C1.java:381 p/C0.java:133
+q/C1.java:391 p/C0.java:146
+q/C1.java:396 p/C0.java:146
+q/C1.java:414 p/C0.java:146
+q/C1.java:456 p/C0.java:133
+q/C1.java:595 p/C0.java:133
+q/C1.java:618 p/C0.java:146
+q/C1.java:724 p/C0.java:133
+q/O0.java:110 p/C0.java:133
+q/O0.java:284 p/C0.java:133
+q/O0.java:294 p/C0.java:146
+q/O0.java:317 p/C0.java:146
+q/O0.java:385 p/C0.java:133
+q/O0.java:408 p/C0.java:146
+q/O0.java:431 p/C0.java:133
+q/O1.java:99 p/C0.java:133
+q/O1.java:109 p/C0.java:146
+q/O1.java:151 p/C0.java:146
+q/O1.java:198 p/C0.java:133
+q/O1.java:208 p/C0.java:146
+q/O1.java:353 p/C0.java:133
+q/O1.java:372 p/C0.java:146
+q/O1.java:377 p/C0.java:146
+q/O1.java:382 p/C0.java:133
+q/O1.java:429 p/C0.java:146
+q/O1.java:434 p/C0.java:133
+q/O1.java:444 p/C0.java:146
+q/O1.java:462 p/C0.java:146
+q/O1.java:480 p/C0.java:133
+q/O1.java:521 p/C0.java:133
+##### 2
+=== p/C0.java
+package p;
+import q.C2;
+import lombok.*;
+import lombok.experimental.*;
+@Builder(toBuilder = true)
+public record C0(int x, int y) {
+    void u0(Object o) { for (;;) { C1.builder().z()
+            .build().withX(1); }; }
+    void u1(Object o) { Runnable r = () -> { C1.builder().x().z(1) // (
+            .y(1, 2) /* ) */ .z(1); }; }
+    void u2(Object o) { C2.builder().x(1)
+            // .build()
+            .z(1).build(); }
+}
+=== p/C1.java
+package p;
+import q.C2;
+import lombok.*;
+import lombok.experimental.*;
+@Builder(toBuilder = true)
+public record C1(int x, int y, int z) {
+    void u0(Object o) { this.toBuilder().y(1)
+            .x(1)
+            .y(1); }
+    void u1(Object o) { C0.builder() // (
+            .x(1, 2)
+            .build().getX(); }
+    void u2(Object o) { C2.builder().y(1) /* ) */ .z(C0.builder()
+            .x(C2.builder()
+            // .build()
+            .y("s").y(1).y(1).getX()).y(1) // (
+            .y(1).getX()) /* ) */ .y(1).build(); }
+}
+=== q/C2.java
+package q;
+import p.C1;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @With @Getter @Builder
+public class C2 {
+    int y = 1;
+    int z;
+    static C2Builder builder(int a) { return null; }
+    void u0(Object o) { var v = C1.builder()
+            .x(1).x(); v.x(1).y(2); }
+    void u1(Object o) { for (;;) { C2.builder()
+            .y(1, 2).y(1)
+            .build().getY(); }; }
+    void u2(Object o) { for (;;) { C1.builder()
+            .z(1, 2) /* ) */ .y(1).y(1)
+            // .build()
+            .y(1); }; }
+}
+=== q/O0.java
+package q;
+import p.C0;
+import p.C1;
+import static java.lang.Math.*;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { heldC0.toBuilder().x(1).z("s").y(1).x(1)
+            // .build()
+            .build().x(); }
+    void v0(Object o) { for (;;) { heldC0.toBuilder()
+            .y(1)
+            // .build()
+            .w(1) // (
+            .y(1)
+            .build().x(); }; }
+    void v1(Object o) { for (;;) { C2.builder().z(1).z(1, 2) /* ) */ .build(); }; }
+    void v2(Object o) { ((C1) o).toBuilder().x(1) // (
+            .z(1); }
+}
+=== p/O1.java
+package p;
+import q.C2;
+import static java.lang.Math.*;
+public class O1 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { for (;;) { C2.builder() /* ) */ .y(C1.builder().y(1).z(1, 2).x(1).build().getX()) // (
+            .y(1)
+            // .build()
+            .build(); }; }
+    void u1(Object o) { var v = C0.builder().x(1).build().getY(); v.x(1).y(2); }
+    void u2(Object o) { for (;;) { new C0().toBuilder()
+            .y(1, 2)
+            // .build()
+            .x(); }; }
+    void v0(Object o) { Runnable r = () -> { C2.builder().y(1)
+            // .build()
+            .z(C2.builder().y(1).y(1, 2) // (
+            .z(1).getX()) /* ) */ .y(((C0) o).toBuilder().y(1).x(C1.builder().x(1).x()).y(1).x()) /* ) */ .y(C2.builder()
+            .y("s") // (
+            .z(1) // (
+            .z(1).w(1, 2)).build().withX(1); }; }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C0.java:169 p/C1.java:112
+p/C0.java:267 p/C1.java:112
+p/C1.java:167 p/C1.java:112
+p/C1.java:179 p/C1.java:126
+p/C1.java:197 p/C1.java:119
+p/C1.java:215 p/C1.java:126
+p/C1.java:250 p/C0.java:112
+p/C1.java:373 p/C0.java:112
+p/C1.java:396 p/C0.java:119
+p/O1.java:181 p/C1.java:112
+p/O1.java:191 p/C1.java:126
+p/O1.java:334 p/C0.java:112
+p/O1.java:344 p/C0.java:119
+p/O1.java:349 p/C0.java:112
+p/O1.java:683 p/C0.java:112
+p/O1.java:695 p/C0.java:126
+p/O1.java:700 p/C0.java:119
+p/O1.java:705 p/C1.java:112
+p/O1.java:715 p/C1.java:119
+q/C2.java:279 p/C1.java:112
+q/C2.java:302 p/C1.java:119
+q/C2.java:473 p/C1.java:112
+q/O0.java:163 p/C0.java:112
+q/O0.java:175 p/C0.java:119
+q/O0.java:291 p/C0.java:112
+q/O0.java:316 p/C0.java:126
+q/O0.java:534 p/C1.java:112
+q/O0.java:546 p/C1.java:119
+q/O0.java:569 p/C1.java:133
+##### 3
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder
+public class C0 {
+    int x;
+    public int y;
+    @NonFinal int z = 1;
+    void u0(Object o) { var v = builder()
+            .y(1)
+            .y(1).y(1); v.x(1).y(2); }
+}
+=== p/C1.java
+package p;
+import q.C2;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(toBuilder = true)
+public class C1 {
+    @NonFinal int y;
+    int z;
+    void u0(Object o) { C1.builder().y(1).z(C3.builder() /* ) */ .x(1) /* ) */ .x()
+            .z(1).x()).z(1); }
+    void u1(Object o) { this.toBuilder().z(1)
+            .z(C0.builder()
+            // .build()
+            .x(1) // (
+            .z(1) /* ) */ .build().getX()).y(1) // (
+            .z(C3.builder()
+            .z(1) /* ) */ .y(1).x(1)
+            .z(1)); }
+    void u2(Object o) { Runnable r = () -> { C2.builder()
+            .y(1) /* ) */ .y(1); }; }
+}
+=== q/C2.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+@Builder
+public record C2(int x, int y, int z) {
+    void u0(Object o) { builder().y(1, 2) // (
+            .y("s")
+            .x(builder() /* ) */ .y("s").x(1).x())
+            .build(); }
+    void u1(Object o) { for (;;) { C0.builder().x(1)
+            // .build()
+            .x(1).z(1, 2)
+            .y(1); }; }
+}
+=== p/C3.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Builder
+public record C3(int x, int y, int z) {
+    void u0(Object o) { C0.builder().x(1) // (
+            .z(1)
+            .z(1) // (
+            .build(); }
+}
+=== p/O0.java
+package p;
+import q.C2;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    C3 heldC3;
+    void u0(Object o) { Runnable r = () -> { C2.builder()
+            .x(1).z(1) /* ) */ .build(); }; }
+    void u1(Object o) { C0.builder() /* ) */ .z(1).z(1).z(1)
+            // .build()
+            .x(C0.builder()
+            .z(1).x(C0.builder() /* ) */ .y(1).build().x()) /* ) */ .build()).build(); }
+    void v0(Object o) { C0.builder()
+            .x(1); }
+    void v1(Object o) { C1.builder()
+            .y(1)
+            .z(1) // (
+            .x(C0.builder()
+            .w(C3.builder().x(1) /* ) */ .y(1).getX()).z(1).x()); }
+}
+=== p/O1.java
+package p;
+import q.C2;
+public class O1 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    C3 heldC3;
+    void u0(Object o) { var v = new C1().toBuilder().y("s").z(1).y("s")
+            // .build()
+            .z(1); v.x(1).y(2); }
+    void u1(Object o) { C1.builder()
+            .z(1).build(); }
+    void v0(Object o) { var v = C2.builder() // (
+            .y()
+            .z(1) // (
+            .z(1).z(1, 2); v.x(1).y(2); }
+    void v1(Object o) { Runnable r = () -> { C0.builder().z(1)
+            .build(); }; }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C0.java:224 p/C0.java:133
+p/C0.java:247 p/C0.java:164
+p/C0.java:265 p/C0.java:164
+p/C0.java:270 p/C0.java:164
+p/C0.java:278 p/C0.java:146
+p/C0.java:283 p/C0.java:164
+p/C1.java:228 p/C1.java:164
+p/C1.java:238 p/C1.java:187
+p/C1.java:243 p/C1.java:198
+p/C1.java:248 p/C3.java:81
+p/C1.java:267 p/C3.java:88
+p/C1.java:345 p/C1.java:164
+p/C1.java:357 p/C1.java:198
+p/C1.java:375 p/C1.java:198
+p/C1.java:380 p/C0.java:133
+p/C1.java:427 p/C0.java:146
+p/C1.java:450 p/C0.java:185
+p/C1.java:464 p/C0.java:133
+p/C1.java:508 p/C3.java:81
+p/C1.java:531 p/C3.java:102
+p/C1.java:545 p/C3.java:95
+p/C1.java:550 p/C3.java:88
+p/C1.java:568 p/C3.java:102
+p/C1.java:625 q/C2.java:94
+p/C1.java:648 q/C2.java:108
+p/C1.java:662 q/C2.java:108
+p/C3.java:134 p/C0.java:133
+p/C3.java:144 p/C0.java:146
+p/C3.java:167 p/C0.java:185
+p/C3.java:185 p/C0.java:185
+p/C3.java:208 p/C0.java:133
+p/O0.java:150 q/C2.java:94
+p/O0.java:173 q/C2.java:101
+p/O0.java:178 q/C2.java:115
+p/O0.java:192 q/C2.java:94
+p/O0.java:233 p/C0.java:133
+p/O0.java:252 p/C0.java:185
+p/O0.java:257 p/C0.java:185
+p/O0.java:262 p/C0.java:185
+p/O0.java:304 p/C0.java:146
+p/O0.java:309 p/C0.java:133
+p/O0.java:332 p/C0.java:185
+p/O0.java:337 p/C0.java:146
+p/O0.java:342 p/C0.java:133
+p/O0.java:361 p/C0.java:164
+p/O0.java:366 p/C0.java:133
+p/O0.java:435 p/C0.java:133
+p/O0.java:458 p/C0.java:146
+p/O0.java:493 p/C1.java:164
+p/O0.java:516 p/C1.java:187
+p/O0.java:534 p/C1.java:198
+p/O0.java:562 p/C0.java:133
+p/O0.java:590 p/C3.java:81
+p/O0.java:600 p/C3.java:88
+p/O0.java:614 p/C3.java:95
+p/O1.java:143 p/C1.java:164
+p/O1.java:259 p/C1.java:164
+p/O1.java:282 p/C1.java:198
+p/O1.java:287 p/C1.java:164
+p/O1.java:333 q/C2.java:94
+p/O1.java:478 p/C0.java:133
+p/O1.java:488 p/C0.java:185
+p/O1.java:506 p/C0.java:133
+q/C2.java:144 q/C2.java:94
+q/C2.java:202 q/C2.java:94
+q/C2.java:300 p/C0.java:133
+q/C2.java:310 p/C0.java:146
+q/C2.java:352 p/C0.java:146
+##### 4
+=== p/C0.java
+package p;
+import q.C1;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Accessors(prefix = "m")
+public class C0 {
+    int x;
+    @NonFinal int y;
+    int z;
+    static class C0Builder {
+        C0Builder y(String s) { return this; }
+        int z(String s) { return 0; }
+        C0Builder x(int a) { return this; }
+    }
+    void u0(Object o) { C1.builder()
+            // .build()
+            .y("s")
+            // .build()
+            .y(1).y(1)
+            .build(); }
+}
+=== q/C1.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(toBuilder = true)
+public class C1 extends C0 {
+    int x;
+    int y;
+    transient int z;
+    void u0(Object o) { Runnable r = () -> { C2.builder().y(1)
+            .y(1) // (
+            .z(1); }; }
+}
+=== q/C2.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(toBuilder = true)
+public class C2 extends C1 {
+    @Builder.Default int y = 1;
+    int z = 1;
+    void u0(Object o) { var v = this.toBuilder() /* ) */ .y()
+            .y(1) // (
+            .y(1)
+            .z(1) /* ) */ .build().toBuilder().z(3); v.x(1).y(2); }
+}
+=== p/O0.java
+package p;
+import q.C1;
+import q.C2;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { heldC1.toBuilder().x(heldC2.toBuilder()
+            .y(1).y(heldC2.toBuilder()
+            .z(1).getX())
+            .z(1) // (
+            .build().withX(1).getX()).y(heldC1.toBuilder().y(1).x(1)
+            // .build()
+            .z(C0.builder().z(1, 2)
+            .build().getY().x())
+            // .build()
+            .build().getX().x()).build(); }
+    void v0(Object o) { var v = C1.builder()
+            .x(1)
+            // .build()
+            .build(); v.x(1).y(2); }
+    void v1(Object o) { heldC1.toBuilder().z(1, 2) /* ) */ .x("s") // (
+            .y(1).z(1); }
+    void v2(Object o) { heldC2.toBuilder()
+            .y(1).build().toBuilder().z(3); }
+}
+=== q/O1.java
+package q;
+import p.C0;
+public class O1 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { heldC2.toBuilder().y(new C1().toBuilder().z(1)
+            .z().build().x())
+            .w(1)
+            .z(1, 2); }
+    void v0(Object o) { var v = ((C2) o).toBuilder()
+            .z(1, 2) /* ) */ .y(1)
+            .z(1) // (
+            .build(); v.x(1).y(2); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C0.java:401 q/C1.java:164
+p/O0.java:131 q/C1.java:164
+p/O0.java:143 q/C1.java:188
+p/O0.java:152 q/C2.java:151
+p/O0.java:177 q/C2.java:192
+p/O0.java:182 q/C2.java:192
+p/O0.java:191 q/C2.java:151
+p/O0.java:216 q/C2.java:207
+p/O0.java:299 q/C1.java:164
+p/O0.java:311 q/C1.java:199
+p/O0.java:316 q/C1.java:188
+p/O0.java:358 q/C1.java:220
+p/O0.java:517 q/C1.java:164
+p/O0.java:540 q/C1.java:188
+p/O0.java:582 q/C1.java:164
+p/O0.java:637 q/C1.java:164
+p/O0.java:735 q/C2.java:151
+p/O0.java:760 q/C2.java:192
+p/O0.java:765 q/C2.java:151
+p/O0.java:773 q/C2.java:151
+p/O0.java:785 q/C2.java:207
+q/C1.java:271 q/C2.java:151
+q/C1.java:281 q/C2.java:192
+q/C1.java:299 q/C2.java:192
+q/C1.java:322 q/C2.java:207
+q/C2.java:251 q/C2.java:151
+q/O1.java:118 q/C2.java:151
+q/O1.java:130 q/C2.java:192
+q/O1.java:141 q/C1.java:164
+q/O1.java:153 q/C1.java:220
+q/O1.java:271 q/C2.java:151
+##### 5
+=== q/C0.java
+package q;
+import p.C1;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(toBuilder = true)
+public class C0 {
+    static int x;
+    int y;
+    @NonFinal int z = 1;
+    void u0(Object o) { for (;;) { builder().z(1).y(1, 2) // (
+            .y(1) /* ) */ .y(1); }; }
+    void u1(Object o) { C1.builder()
+            .x(1)
+            .z(1); }
+}
+=== p/C1.java
+package p;
+import q.C0;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(builderMethodName = "make")
+public class C1 extends C0 {
+    int x = 1;
+    @Builder.Default final int z = 1;
+    static class C1Builder {
+        void z(int... a) {  }
+        void w() {  }
+        C1Builder z(int... a) { return this; }
+    }
+    static C1Builder builder() { return null; }
+    void u0(Object o) { Runnable r = () -> { C1.builder() // (
+            .w(1) // (
+            .x(1); }; }
+}
+=== q/O0.java
+package q;
+import p.C1;
+public class O0 extends java.util.ArrayList<String> {
+    C0 heldC0;
+    C1 heldC1;
+    void u0(Object o) { C1.builder() /* ) */ .x(1).x(1).x(C0.builder()
+            .z(1).z(1).y(1).z(C1.builder().x(1)
+            .z(1)
+            .x(1)
+            .x(1) /* ) */ .build().x().getX())
+            .build().getX())
+            // .build()
+            .build().getY(); }
+    void u1(Object o) { C1.builder()
+            // .build()
+            .x(1) // (
+            .x(1).build(); }
+    void u2(Object o) { C1.builder() // (
+            .x(1) // (
+            .z(1) // (
+            .x(1)
+            .x(1).build(); }
+    void v0(Object o) { C1.builder()
+            .x(1)
+            .z(1)
+            .z(1).x(1); }
+    void v1(Object o) { C1.builder().x(heldC0.toBuilder().z(C1.builder()
+            .z(1) // (
+            .z(1).z("s")) /* ) */ .z(1)
+            // .build()
+            .build().toBuilder().z(3).getX())
+            .x(1)
+            .x(heldC0.toBuilder().z(1)
+            .x(1) /* ) */ .z(C1.builder() // (
+            .x(1) // (
+            .build()).getX()) /* ) */ .x(1) // (
+            .build(); }
+}
+=== q/O1.java
+package q;
+import p.C1;
+import static java.lang.Math.*;
+public class O1 extends java.util.ArrayList<String> {
+    C0 heldC0;
+    C1 heldC1;
+    void u0(Object o) { new C0().toBuilder()
+            .z(1, 2)
+            .x("s").build().y(2); }
+    void u1(Object o) { Runnable r = () -> { C1.builder()
+            // .build()
+            .x(1).z(1).x(1)
+            // .build()
+            .x(1); }; }
+    void u2(Object o) { Runnable r = () -> { heldC0.toBuilder()
+            .y(C1.builder()
+            // .build()
+            .x(1).z(1) // (
+            .z(1).x()) // (
+            .y(1)
+            .x(1); }; }
+    void v0(Object o) { heldC0.toBuilder().y(1) // (
+            .z(1, 2)
+            .z(1, 2)
+            .z().build().withX(1); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C1.java:473 p/C1.java:398
+q/C0.java:258 q/C0.java:164
+q/C0.java:268 q/C0.java:216
+q/C0.java:351 q/C0.java:164
+q/O0.java:135 q/C0.java:164
+q/O0.java:169 q/C0.java:164
+q/O0.java:192 q/C0.java:216
+q/O0.java:197 q/C0.java:216
+q/O0.java:202 q/C0.java:195
+q/O0.java:207 q/C0.java:216
+q/O0.java:212 q/C0.java:164
+q/O0.java:421 q/C0.java:164
+q/O0.java:534 q/C0.java:164
+q/O0.java:669 q/C0.java:164
+q/O0.java:768 q/C0.java:164
+q/O0.java:787 q/C0.java:164
+q/O0.java:799 q/C0.java:216
+q/O0.java:804 q/C0.java:164
+q/O0.java:827 q/C0.java:216
+q/O0.java:850 q/C0.java:216
+q/O0.java:987 q/C0.java:164
+q/O0.java:999 q/C0.java:216
+q/O0.java:1036 q/C0.java:164
+q/O1.java:173 q/C0.java:164
+q/O1.java:290 q/C0.java:164
+q/O1.java:452 q/C0.java:164
+q/O1.java:477 q/C0.java:195
+q/O1.java:482 q/C0.java:164
+q/O1.java:645 q/C0.java:164
+q/O1.java:657 q/C0.java:195
+##### 6
+=== q/C0.java
+package q;
+import p.C1;
+import p.C2;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder
+public class C0 {
+    int x;
+    @Singular java.util.List<Integer> ys;
+    public int z;
+    void u0(Object o) { var v = new C1().toBuilder()
+            .x(1) /* ) */ .build(); v.x(1).y(2); }
+    void u1(Object o) { Runnable r = () -> { C1.builder()
+            .z(1)
+            // .build()
+            .y(C2.builder().z(1)
+            .x(1).y(C2.builder().z(1).z(1)
+            // .build()
+            .z(1).z(1).x()) /* ) */ .build()).x(1).build().getX(); }; }
+}
+=== p/C1.java
+package p;
+import q.C0;
+import q.C3;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(toBuilder = true)
+public class C1 {
+    @Builder.Default int x = 1;
+    int y;
+    int z;
+    void u0(Object o) { C0.builder()
+            // .build()
+            .z(1)
+            .z(C0.builder()
+            // .build()
+            .z(C3.builder().y(1) /* ) */ .y(1, 2)
+            .y(1) // (
+            .x(1).getX()) /* ) */ .x(1) /* ) */ .x(1).build().getY()); }
+    void u1(Object o) { var v = toBuilder() // (
+            .y(1).z(1).z(1)
+            .y(1).build(); v.x(1).y(2); }
+    void u2(Object o) { C0.builder()
+            .z(1).x(1, 2) // (
+            .y("s") /* ) */ .z(1) // (
+            .build(); }
+}
+=== p/C2.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Builder(access = AccessLevel.PACKAGE)
+public record C2(int x, int y, int z) {
+    void u0(Object o) { C1.builder() /* ) */ .z(1).y()
+            .build().getY(); }
+}
+=== q/C3.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder
+public class C3 {
+    static int x = 1;
+    int y;
+    static class C3Builder {
+        int w() { return 0; }
+        C3 x(int a) { return null; }
+    }
+    @Builder static C3 of(int x, int w) { return null; }
+    void u0(Object o) { for (;;) { C0.builder().z(1).z(1).z(1) // (
+            .z(1); }; }
+}
+=== p/O0.java
+package p;
+import q.C0;
+import q.C3;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    C3 heldC3;
+    void u0(Object o) { C3.builder() // (
+            .y(C2.builder() // (
+            .y(heldC2.toBuilder()
+            .x(1) // (
+            .x(1).z(1).x())
+            // .build()
+            .z(1)
+            // .build()
+            .z(1)
+            .y(1).build()).x(1)
+            // .build()
+            .y(C1.builder().x(1, 2)
+            // .build()
+            .y("s") // (
+            .w(1).getX()).build().withX(1); }
+    void u1(Object o) { C3.builder() /* ) */ .y(1); }
+    void u2(Object o) { for (;;) { C0.builder() /* ) */ .y(1)
+            .y()
+            .y(1).y(1, 2)
+            // .build()
+            .build(); }; }
+    void v0(Object o) { C3.builder()
+            // .build()
+            .y(1).x(); }
+}
+=== p/O1.java
+package p;
+import q.C0;
+import q.C3;
+import static java.lang.Math.*;
+public class O1 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    C3 heldC3;
+    void u0(Object o) { C2.builder() /* ) */ .x(1).x(1) /* ) */ .z(1) // (
+            .z(C0.builder().w(1) // (
+            .z(1)
+            .x(1)
+            .y(1).build().getX().getX()) // (
+            .build(); }
+    void u1(Object o) { for (;;) { C2.builder() /* ) */ .z(1) /* ) */ .x(1)
+            .z(1)
+            .z(1); }; }
+    void v0(Object o) { var v = C0.builder()
+            // .build()
+            .y(1)
+            // .build()
+            .x(1)
+            .z(1); v.x(1).y(2); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C1.java:263 q/C0.java:159
+p/C1.java:310 q/C0.java:232
+p/C1.java:328 q/C0.java:232
+p/C1.java:333 q/C0.java:159
+p/C1.java:380 q/C0.java:232
+p/C1.java:385 q/C3.java:133
+p/C1.java:395 -
+p/C1.java:545 p/C1.java:177
+p/C1.java:575 p/C1.java:222
+p/C1.java:580 p/C1.java:233
+p/C1.java:585 p/C1.java:233
+p/C1.java:603 p/C1.java:222
+p/C1.java:608 p/C1.java:177
+p/C1.java:659 q/C0.java:159
+p/C1.java:682 q/C0.java:232
+p/C2.java:164 p/C1.java:177
+p/C2.java:183 p/C1.java:233
+p/O0.java:142 q/C3.java:133
+p/O0.java:170 -
+p/O0.java:175 p/C2.java:111
+p/O0.java:203 p/C2.java:125
+p/O0.java:433 p/C1.java:177
+p/O0.java:573 q/C3.java:133
+p/O0.java:592 -
+p/O0.java:638 q/C0.java:159
+p/O0.java:657 -
+p/O0.java:783 q/C3.java:133
+p/O0.java:830 -
+p/O1.java:174 p/C2.java:111
+p/O1.java:193 p/C2.java:118
+p/O1.java:198 p/C2.java:118
+p/O1.java:212 p/C2.java:132
+p/O1.java:235 p/C2.java:132
+p/O1.java:240 q/C0.java:159
+p/O1.java:404 p/C2.java:111
+p/O1.java:423 p/C2.java:132
+p/O1.java:437 p/C2.java:118
+p/O1.java:455 p/C2.java:132
+p/O1.java:473 p/C2.java:132
+p/O1.java:519 q/C0.java:159
+p/O1.java:566 -
+p/O1.java:608 q/C0.java:172
+p/O1.java:626 q/C0.java:232
+p/O1.java:634 q/C0.java:172
+p/O1.java:639 -
+q/C0.java:276 p/C1.java:177
+q/C0.java:301 p/C1.java:207
+q/C0.java:315 p/C1.java:177
+q/C0.java:387 p/C1.java:177
+q/C0.java:410 p/C1.java:233
+q/C0.java:452 p/C1.java:222
+q/C0.java:457 p/C2.java:111
+q/C0.java:467 p/C2.java:132
+q/C0.java:485 p/C2.java:118
+q/C0.java:490 p/C2.java:125
+q/C0.java:495 p/C2.java:111
+q/C0.java:505 p/C2.java:132
+q/C0.java:510 p/C2.java:132
+q/C0.java:552 p/C2.java:132
+q/C0.java:557 p/C2.java:132
+q/C3.java:368 q/C0.java:159
+q/C3.java:378 q/C0.java:232
+q/C3.java:383 q/C0.java:232
+q/C3.java:388 q/C0.java:232
+q/C3.java:411 q/C0.java:232
+##### 7
+=== q/C0.java
+package q;
+import p.C1;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Accessors(fluent = true) @Getter @Setter @Builder(toBuilder = true)
+public class C0 {
+    public int x;
+    @Builder.Default int z = 1;
+    static class C0Builder {
+        int x() { return 0; }
+        void z(String s) {  }
+        C0Builder w(int a) { return this; }
+    }
+    void u0(Object o) { Runnable r = () -> { C1.builder().z(1).build().getY(); }; }
+    void u1(Object o) { for (;;) { C1.builder().y(1) // (
+            .z(1)
+            // .build()
+            .z(1, 2)
+            .y(1); }; }
+}
+=== p/C1.java
+package p;
+import q.C0;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(builderClassName = "Maker")
+public class C1 {
+    @Singular java.util.List<Integer> ys;
+    public int z = 1;
+    void u0(Object o) { C1.builder() // (
+            .z(1) /* ) */ .y("s")
+            // .build()
+            .build(); }
+    void u1(Object o) { for (;;) { C0.builder().w(1).w(1)
+            .x(1).z("s").build(); }; }
+    void u2(Object o) { C0.builder().x(1) /* ) */ .z(1, 2).x(1) // (
+            .z(1)
+            .build(); }
+}
+=== q/C2.java
+package q;
+import p.C1;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor 
+public class C2 {
+    int y;
+    transient int z;
+    void u0(Object o) { C1.builder() // (
+            .y(1).y(1)
+            // .build()
+            .z(1)
+            // .build()
+            .y("s")
+            // .build()
+            .build().x(); }
+}
+=== p/O0.java
+package p;
+import q.C0;
+import q.C2;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { heldC0.toBuilder()
+            .x(1)
+            .x(1).z(1)
+            .w(1); }
+    void u1(Object o) { Runnable r = () -> { heldC0.toBuilder()
+            // .build()
+            .y(1)
+            .build(); }; }
+    void u2(Object o) { C0.builder()
+            .x(1)
+            .x(1).x(1) /* ) */ .build().y(2); }
+    void v0(Object o) { for (;;) { C0.builder().z().z(1, 2)
+            .z(1).z(1); }; }
+}
+=== q/O1.java
+package q;
+import p.C1;
+public class O1 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { C1.builder().z(heldC0.toBuilder() /* ) */ .x("s").x(1) // (
+            .x(1).x(1)
+            // .build()
+            .build().y(2)).y(1)
+            .build().getY(); }
+    void u1(Object o) { C1.builder()
+            .y()
+            // .build()
+            .x(1).y(1).y(1, 2).build().getX(); }
+    void u2(Object o) { C0.builder() // (
+            .x(1, 2).x(1); }
+    void v0(Object o) { C1.builder().z("s"); }
+    void v1(Object o) { C0.builder() // (
+            .x(1)
+            // .build()
+            .x(1)
+            // .build()
+            .z(C0.builder() // (
+            .z(1)
+            // .build()
+            .build().x())
+            .build(); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C1.java:270 p/C1.java:174
+p/C1.java:298 p/C1.java:236
+p/C1.java:405 q/C0.java:206
+p/C1.java:415 q/C0.java:368
+p/C1.java:420 q/C0.java:368
+p/C1.java:491 q/C0.java:206
+p/O0.java:131 q/C0.java:206
+p/O0.java:257 q/C0.java:206
+p/O0.java:365 q/C0.java:206
+p/O0.java:479 q/C0.java:206
+q/C0.java:448 p/C1.java:174
+q/C0.java:458 p/C1.java:236
+q/C0.java:463 p/C1.java:174
+q/C0.java:522 p/C1.java:174
+q/C0.java:532 -
+q/C0.java:555 p/C1.java:236
+q/C2.java:202 p/C1.java:174
+q/C2.java:230 -
+q/C2.java:235 -
+q/C2.java:277 p/C1.java:236
+q/O1.java:114 p/C1.java:174
+q/O1.java:124 p/C1.java:236
+q/O1.java:133 q/C0.java:206
+q/O1.java:308 p/C1.java:174
+q/O1.java:435 q/C0.java:206
+q/O1.java:506 p/C1.java:174
+q/O1.java:553 q/C0.java:206
+q/O1.java:670 q/C0.java:206
+##### 8
+=== p/C0.java
+package p;
+import q.C1;
+import q.C3;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Value @NonFinal @Builder
+public class C0 {
+    static int x;
+    void u0(Object o) { Runnable r = () -> { C0.builder() // (
+            .x(1) /* ) */ .x(C1.builder().x(1).x(1) /* ) */ .x(1)
+            .y())
+            .x(1, 2)
+            .build(); }; }
+    void u1(Object o) { for (;;) { ((C3) o).toBuilder() // (
+            .y(1) /* ) */ .y(1)
+            // .build()
+            .x().x(1)
+            // .build()
+            .build().getY(); }; }
+}
+=== q/C1.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder
+public class C1 {
+    @Builder.Default int x = 1;
+    @Singular java.util.List<Integer> ys;
+    static class C1Builder {
+        C1.C1Builder x(int a, int b) { return this; }
+        C1 build() { return null; }
+    }
+    void u0(Object o) { for (;;) { C1.builder()
+            .y(new C3().toBuilder()
+            // .build()
+            .y(1)
+            .z(1).x(1)); }; }
+}
+=== q/C2.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @FieldDefaults(makeFinal = true)
+public class C2 {
+    int x;
+    @Builder.Default final int y = 1;
+    static int z;
+    void u0(Object o) { Runnable r = () -> { C1.builder() // (
+            .y(1) /* ) */ .y("s") /* ) */ .y(1)
+            .y(1, 2).build().withX(1); }; }
+    void u1(Object o) { var v = C3.builder() /* ) */ .x().z(1).z(1); v.x(1).y(2); }
+}
+=== q/C3.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(toBuilder = true)
+public class C3 {
+    static int x;
+    static int y;
+    int z;
+    void u0(Object o) { C0.builder()
+            .x(1)
+            .build(); }
+}
+=== p/O0.java
+package p;
+import q.C1;
+import q.C2;
+import q.C3;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    C3 heldC3;
+    void u0(Object o) { var v = C1.builder() /* ) */ .x(1).y(C3.builder().z(1)
+            .z(C1.builder().x(1)
+            // .build()
+            .y(1) // (
+            .build().x())
+            .build().getY().x())
+            .x(1).x(1) /* ) */ .build().getY(); v.x(1).y(2); }
+    void v0(Object o) { C0.builder().x(1)
+            .x(1).x(1); }
+    void v1(Object o) { var v = C0.builder()
+            .x(1).x()
+            .build(); v.x(1).y(2); }
+}
+=== q/O1.java
+package q;
+import p.C0;
+public class O1 extends java.util.ArrayList<String> {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    C3 heldC3;
+    void u0(Object o) { var v = C1.builder()
+            .y(C0.builder() // (
+            .x(1).x().x()).x(1); v.x(1).y(2); }
+    void v0(Object o) { for (;;) { new C3().toBuilder().y(1).z(1)
+            .x(1)
+            // .build()
+            .x(1, 2)
+            .build().x(); }; }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C0.java:247 p/C0.java:176
+p/C0.java:294 q/C1.java:133
+p/C0.java:438 q/C3.java:164
+p/O0.java:163 q/C1.java:133
+p/O0.java:192 q/C3.java:164
+p/O0.java:202 q/C3.java:213
+p/O0.java:220 q/C3.java:213
+p/O0.java:225 q/C1.java:133
+p/O0.java:436 p/C0.java:176
+p/O0.java:512 p/C0.java:176
+q/C1.java:375 q/C1.java:133
+q/C1.java:398 -
+q/C1.java:409 q/C3.java:164
+q/C2.java:277 q/C1.java:133
+q/C2.java:305 -
+q/C2.java:419 q/C3.java:164
+q/C3.java:243 p/C0.java:176
+q/O1.java:173 q/C1.java:133
+q/O1.java:196 -
+q/O1.java:201 p/C0.java:176
+q/O1.java:308 q/C3.java:164
+##### 9
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Data @Builder(toBuilder = true)
+public class C0 {
+    transient int y;
+    int z;
+    static C0Builder builder() { return null; }
+    void u0(Object o) { toBuilder().w(C1.builder().x(1) /* ) */ .build()); }
+}
+=== p/C1.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Value @NonFinal @Builder
+public class C1 {
+    @NonFinal int x;
+    int y;
+    void u0(Object o) { C0.builder()
+            .z(1) // (
+            .y(1); }
+    void u1(Object o) { C0.builder()
+            // .build()
+            .z("s").z("s")
+            .y(1)
+            // .build()
+            .build(); }
+    void u2(Object o) { var v = C0.builder() /* ) */ .y(1); v.x(1).y(2); }
+}
+=== p/C2.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(toBuilder = true)
+public class C2 extends C1 {
+    final int x;
+    private int y;
+    static C2Builder builder() { return null; }
+    void u0(Object o) { new C2().toBuilder().x(1).y().x().build().y(2); }
+    void u1(Object o) { Runnable r = () -> { C1.builder()
+            .x(1).w().x(1) // (
+            .y(toBuilder().x(1).x(1).x(1).build()).build(); }; }
+}
+=== q/O0.java
+package q;
+import p.C0;
+import p.C1;
+import p.C2;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { C1.builder() // (
+            .x(1, 2)
+            .x(1) // (
+            .x("s").x(1, 2)
+            .build(); }
+    void v0(Object o) { heldC0.toBuilder().y(1).build().x(); }
+}
+=== q/O1.java
+package q;
+import p.C0;
+import p.C1;
+import p.C2;
+public class O1 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { C2.builder().x(1, 2)
+            .y() // (
+            .x("s")
+            // .build()
+            .build().getX(); }
+    void v0(Object o) { C1.builder()
+            // .build()
+            .x(1).x(1) // (
+            .w(C1.builder()
+            // .build()
+            .x(1).y(C0.builder().z(1)
+            // .build()
+            .z(1)).x()).y(1)
+            // .build()
+            .build(); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C0.java:266 p/C0.java:157
+p/C0.java:283 p/C1.java:150
+p/C0.java:293 p/C1.java:173
+p/C0.java:307 p/C1.java:150
+p/C1.java:214 p/C0.java:215
+p/C1.java:237 p/C0.java:191
+p/C1.java:260 p/C0.java:180
+p/C1.java:295 p/C0.java:215
+p/C1.java:457 p/C0.java:215
+p/C1.java:476 p/C0.java:180
+p/C2.java:284 p/C2.java:151
+p/C2.java:296 p/C2.java:181
+p/C2.java:373 p/C1.java:150
+p/C2.java:396 p/C1.java:173
+p/C2.java:430 p/C2.java:151
+p/C2.java:442 p/C2.java:181
+p/C2.java:447 p/C2.java:181
+p/C2.java:452 p/C2.java:181
+p/C2.java:457 p/C2.java:151
+q/O0.java:140 p/C1.java:150
+q/O0.java:282 p/C0.java:157
+q/O0.java:294 p/C0.java:180
+q/O0.java:299 p/C0.java:157
+q/O1.java:140 p/C1.java:150
+q/O1.java:282 p/C1.java:150
+q/O1.java:329 p/C1.java:173
+q/O1.java:334 p/C1.java:173
+q/O1.java:362 p/C1.java:150
+q/O1.java:409 p/C1.java:173
+q/O1.java:419 p/C0.java:215
+q/O1.java:429 p/C0.java:191
+q/O1.java:471 p/C0.java:191
+##### 10
+=== p/C0.java
+package p;
+import q.C1;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Value @NonFinal @Builder
+public class C0 {
+    int y = 1;
+    int z;
+    void u0(Object o) { C0.builder()
+            .z(C1.builder()
+            // .build()
+            .y(1) // (
+            .y(1).build())
+            .y(1); }
+}
+=== q/C1.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder
+public class C1 {
+    transient int y = 1;
+    static class C1Builder {
+        void z(int a, int b) {  }
+    }
+    void u0(Object o) { ((C0) o).toBuilder()
+            .y(1, 2).w(C0.builder().y(1, 2)
+            .build().x()) // (
+            .z(1).y(builder().y(1).y(1).y(1) /* ) */ .y("s")
+            .build().getX()); }
+}
+=== p/O0.java
+package p;
+import q.C1;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    void u0(Object o) { Runnable r = () -> { C1.builder() /* ) */ .y(1) // (
+            .y(1) // (
+            .build().getX(); }; }
+    void u1(Object o) { C1.builder()
+            .y(1)
+            .y(1); }
+    void v0(Object o) { C0.builder().z(C0.builder()
+            .y(1).build().getX())
+            .y(1).z(1, 2).z(1); }
+}
+=== q/O1.java
+package q;
+import p.C0;
+public class O1 {
+    C0 heldC0;
+    C1 heldC1;
+    void u0(Object o) { C1.builder().y(1).build(); }
+    void u1(Object o) { C0.builder().y(C1.builder() /* ) */ .y(1)
+            .y(C0.builder()
+            .z(1)
+            .y(1).build().y(2).x())
+            .build().getY().getX()).z(1) // (
+            .y(C1.builder() // (
+            .y(heldC1.toBuilder() /* ) */ .y(1)
+            // .build()
+            .y(1).x())
+            .y("s").y(1).build().x()).y(1); }
+    void u2(Object o) { for (;;) { C1.builder() /* ) */ .y(1) /* ) */ .y(1); }; }
+    void v0(Object o) { C1.builder().y(1); }
+    void v1(Object o) { C1.builder() // (
+            .y(1).y(1); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C0.java:221 p/C0.java:163
+p/C0.java:249 q/C1.java:146
+p/C0.java:296 q/C1.java:169
+p/C0.java:319 q/C1.java:169
+p/C0.java:324 q/C1.java:146
+p/O0.java:120 q/C1.java:146
+p/O0.java:139 q/C1.java:169
+p/O0.java:162 q/C1.java:169
+p/O0.java:185 q/C1.java:146
+p/O0.java:233 q/C1.java:146
+p/O0.java:256 q/C1.java:169
+p/O0.java:274 q/C1.java:169
+p/O0.java:309 p/C0.java:163
+p/O0.java:319 p/C0.java:191
+p/O0.java:324 p/C0.java:163
+q/C1.java:316 p/C0.java:163
+q/C1.java:385 q/C1.java:146
+q/C1.java:395 q/C1.java:169
+q/C1.java:400 q/C1.java:169
+q/C1.java:405 q/C1.java:169
+q/O1.java:99 q/C1.java:146
+q/O1.java:109 q/C1.java:169
+q/O1.java:114 q/C1.java:146
+q/O1.java:152 p/C0.java:163
+q/O1.java:167 q/C1.java:146
+q/O1.java:186 q/C1.java:169
+q/O1.java:204 q/C1.java:169
+q/O1.java:209 p/C0.java:163
+q/O1.java:232 p/C0.java:191
+q/O1.java:337 q/C1.java:146
+q/O1.java:365 q/C1.java:169
+q/O1.java:531 q/C1.java:146
+q/O1.java:550 q/C1.java:169
+q/O1.java:564 q/C1.java:169
+q/O1.java:602 q/C1.java:146
+q/O1.java:612 q/C1.java:169
+q/O1.java:647 q/C1.java:146
+q/O1.java:675 q/C1.java:169
+q/O1.java:680 q/C1.java:169
+##### 11
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder
+public class C0 {
+    @Singular java.util.List<Integer> xs;
+    int y;
+    static C0Builder builder(int a) { return null; }
+    void u0(Object o) { new C2().toBuilder() // (
+            .x(1).x(1).x(1, 2)
+            // .build()
+            .y(1); }
+}
+=== q/C1.java
+package q;
+import p.C2;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor 
+public class C1 {
+    static int x;
+    int y;
+    static class C1Builder {
+        int y(String s) { return 0; }
+    }
+    static C1Builder builder() { return null; }
+    void u0(Object o) { Runnable r = () -> { C1.builder() // (
+            .y(1).x(1)
+            .y(1).y(1); }; }
+    void u1(Object o) { var v = C2.builder() // (
+            .x(1) /* ) */ .x(1).build(); v.x(1).y(2); }
+}
+=== p/C2.java
+package p;
+import q.C1;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Value @NonFinal @Builder(toBuilder = true)
+public class C2 extends C1 {
+    static int x;
+    @Builder.Default final int y = 1;
+    void u0(Object o) { var v = C2.builder().x(1, 2)
+            // .build()
+            .y(C0.builder().y(C2.builder().y(1).y()
+            .x(1).x(1)) /* ) */ .x(1)); v.x(1).y(2); }
+}
+=== q/O0.java
+package q;
+import p.C0;
+import p.C2;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { for (;;) { new C2().toBuilder()
+            .y(1) // (
+            .y(1); }; }
+    void u1(Object o) { C0.builder() /* ) */ .x(1)
+            // .build()
+            .y("s")
+            .build(); }
+    void u2(Object o) { C0.builder() // (
+            .y(1); }
+    void v0(Object o) { heldC2.toBuilder()
+            // .build()
+            .x(1).y(1).build(); }
+    void v1(Object o) { heldC2.toBuilder().x(1).y(1)
+            // .build()
+            .x(1)
+            .build().getX(); }
+}
+=== q/O1.java
+package q;
+import p.C0;
+import p.C2;
+public class O1 extends java.util.ArrayList<String> {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { for (;;) { C0.builder().y(1).y(1)
+            // .build()
+            .w(C0.builder().y(1) /* ) */ .x("s")); }; }
+    void u1(Object o) { Runnable r = () -> { C0.builder()
+            // .build()
+            .x(C0.builder()
+            .y(1) /* ) */ .build().getX().getX()).build(); }; }
+    void v0(Object o) { C0.builder().x("s").build(); }
+    void v1(Object o) { C0.builder().y(1) /* ) */ .x(1, 2); }
+    void v2(Object o) { C2.builder()
+            .y(1).x("s")
+            .z(1)
+            // .build()
+            .y(1); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C0.java:277 p/C2.java:181
+p/C2.java:288 p/C2.java:181
+p/C2.java:363 p/C2.java:181
+p/C2.java:373 p/C2.java:246
+q/C1.java:341 q/C1.java:266
+q/C1.java:443 p/C2.java:181
+q/O0.java:144 p/C2.java:181
+q/O0.java:169 p/C2.java:246
+q/O0.java:192 p/C2.java:246
+q/O0.java:416 p/C2.java:181
+q/O0.java:517 p/C2.java:181
+q/O1.java:592 p/C2.java:181
+q/O1.java:615 p/C2.java:246
+##### 12
+=== q/C0.java
+package q;
+import p.C1;
+import lombok.*;
+import lombok.experimental.*;
+@Builder(toBuilder = true)
+public record C0(int y, int z) {
+    void u0(Object o) { ((C1) o).toBuilder() // (
+            .z(1) /* ) */ .z(1)
+            .z("s") // (
+            .build(); }
+    void u1(Object o) { for (;;) { toBuilder() /* ) */ .y(1)
+            // .build()
+            .z(1, 2).y(1)
+            // .build()
+            .build(); }; }
+}
+=== p/C1.java
+package p;
+import q.C0;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Accessors(prefix = "m") @Builder
+public class C1 extends C0 {
+    int x;
+    int y;
+    private int z;
+    static class C1Builder extends Base {
+        C1Builder w(int a) { return this; }
+    }
+    void u0(Object o) { builder()
+            .x(1); }
+    void u1(Object o) { ((C0) o).toBuilder()
+            // .build()
+            .y()
+            // .build()
+            .z(1).z(1).build(); }
+}
+=== p/O0.java
+package p;
+import q.C0;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    void u0(Object o) { Runnable r = () -> { C0.builder()
+            // .build()
+            .z(1); }; }
+    void u1(Object o) { var v = C1.builder()
+            .z(1)
+            .y(1); v.x(1).y(2); }
+    void v0(Object o) { ((C0) o).toBuilder().y("s"); }
+    void v1(Object o) { C0.builder().x(1) // (
+            .build(); }
+    void v2(Object o) { var v = C0.builder().y(1) /* ) */ .z(1); v.x(1).y(2); }
+}
+=== p/O1.java
+package p;
+import q.C0;
+public class O1 {
+    C0 heldC0;
+    C1 heldC1;
+    void u0(Object o) { Runnable r = () -> { C1.builder() /* ) */ .x(1) // (
+            .z(1)
+            .y().build().x(); }; }
+    void u1(Object o) { C0.builder()
+            // .build()
+            .y(1).y(heldC0.toBuilder()
+            // .build()
+            .z(1) /* ) */ .build().getX())
+            .y(C0.builder()
+            .z(C1.builder()
+            .x(1) /* ) */ .x(1).x(1).y(1, 2).build().getX().x()) /* ) */ .y(1)
+            // .build()
+            .z(1)
+            .build())
+            .build(); }
+    void u2(Object o) { C1.builder().y(1).x(1).z(1)
+            .y(1)
+            // .build()
+            .build().getX(); }
+    void v0(Object o) { Runnable r = () -> { heldC0.toBuilder().y("s") /* ) */ .z(C1.builder()
+            // .build()
+            .y(1) /* ) */ .x(1)
+            .z())
+            .build().getX(); }; }
+    void v1(Object o) { C1.builder()
+            // .build()
+            .y(1)
+            .x(1).z(1)
+            .z(1)
+            // .build()
+            .build(); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C1.java:344 p/C1.java:171
+p/C1.java:367 p/C1.java:195
+p/C1.java:408 q/C0.java:112
+p/O0.java:120 q/C0.java:112
+p/O0.java:167 q/C0.java:126
+p/O0.java:213 p/C1.java:171
+p/O0.java:236 p/C1.java:225
+p/O0.java:254 p/C1.java:206
+p/O0.java:262 p/C1.java:195
+p/O0.java:267 p/C1.java:206
+p/O0.java:308 q/C0.java:112
+p/O0.java:357 q/C0.java:112
+p/O0.java:436 q/C0.java:112
+p/O0.java:446 q/C0.java:119
+p/O0.java:460 q/C0.java:126
+p/O1.java:120 p/C1.java:171
+p/O1.java:139 p/C1.java:195
+p/O1.java:162 p/C1.java:225
+p/O1.java:229 q/C0.java:112
+p/O1.java:276 q/C0.java:119
+p/O1.java:281 q/C0.java:119
+p/O1.java:290 q/C0.java:112
+p/O1.java:339 q/C0.java:126
+p/O1.java:353 q/C0.java:112
+p/O1.java:387 q/C0.java:112
+p/O1.java:410 q/C0.java:126
+p/O1.java:415 p/C1.java:171
+p/O1.java:438 p/C1.java:195
+p/O1.java:452 p/C1.java:195
+p/O1.java:457 p/C1.java:195
+p/O1.java:619 p/C1.java:171
+p/O1.java:629 p/C1.java:206
+p/O1.java:634 p/C1.java:195
+p/O1.java:639 p/C1.java:225
+p/O1.java:657 p/C1.java:206
+p/O1.java:699 p/C1.java:171
+p/O1.java:769 q/C0.java:112
+p/O1.java:802 p/C1.java:171
+p/O1.java:849 p/C1.java:206
+p/O1.java:863 p/C1.java:195
+p/O1.java:947 p/C1.java:171
+p/O1.java:994 p/C1.java:206
+p/O1.java:1012 p/C1.java:195
+p/O1.java:1017 p/C1.java:225
+p/O1.java:1035 p/C1.java:225
+p/O1.java:1077 p/C1.java:171
+q/C0.java:164 q/C0.java:112
+q/C0.java:194 q/C0.java:126
+q/C0.java:208 q/C0.java:126
+q/C0.java:297 q/C0.java:112
+q/C0.java:318 q/C0.java:119
+##### 13
+=== q/C0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(toBuilder = true)
+public class C0 {
+    int x;
+    private int y;
+    private int z;
+    static class C0Builder extends Base {
+        void x(int... a) {  }
+        C0Builder z(int a) { return this; }
+    }
+    void u0(Object o) { new C1().toBuilder()
+            // .build()
+            .z(1, 2).build().withX(1); }
+    void u1(Object o) { C1.builder()
+            .y(builder() /* ) */ .x().z(1) // (
+            .x(1).build())
+            .build().x(); }
+}
+=== q/C1.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(toBuilder = true)
+public class C1 {
+    int x;
+    static int z = 1;
+    void u0(Object o) { var v = C0.builder()
+            .y() /* ) */ .y(1).z(1)
+            // .build()
+            .z("s"); v.x(1).y(2); }
+}
+=== q/O0.java
+package q;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    void u0(Object o) { for (;;) { ((C0) o).toBuilder().y(1)
+            // .build()
+            .x(1); }; }
+    void v0(Object o) { heldC0.toBuilder() /* ) */ .x(1)
+            // .build()
+            .build().withX(1); }
+}
+=== q/O1.java
+package q;
+public class O1 extends java.util.ArrayList<String> {
+    C0 heldC0;
+    C1 heldC1;
+    void u0(Object o) { C1.builder() // (
+            .x(1) // (
+            .z(1) // (
+            .z(1).build().toBuilder().z(3); }
+    void u1(Object o) { C1.builder() // (
+            .x(1)
+            // .build()
+            .x(1).z(1, 2).z(1)
+            // .build()
+            .build(); }
+    void u2(Object o) { var v = heldC0.toBuilder().z(1).y(1); v.x(1).y(2); }
+    void v0(Object o) { var v = C1.builder() // (
+            .x(1).z(1).x(1).build().getX(); v.x(1).y(2); }
+    void v1(Object o) { C0.builder().z(1).z(1).build(); }
+    void v2(Object o) { C0.builder().z(1)
+            .y(1).build(); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+q/C0.java:360 q/C1.java:151
+q/C0.java:464 q/C1.java:151
+q/C0.java:489 q/C0.java:151
+q/C0.java:508 q/C0.java:260
+q/C1.java:224 q/C0.java:151
+q/O0.java:103 q/C0.java:151
+q/O0.java:115 q/C0.java:183
+q/O0.java:157 q/C0.java:260
+q/O0.java:199 q/C0.java:151
+q/O0.java:220 q/C0.java:260
+q/O1.java:122 q/C1.java:151
+q/O1.java:150 q/C1.java:164
+q/O1.java:256 q/C1.java:151
+q/O1.java:284 q/C1.java:164
+q/O1.java:326 q/C1.java:164
+q/O1.java:431 q/C0.java:151
+q/O1.java:443 q/C0.java:295
+q/O1.java:448 q/C0.java:183
+q/O1.java:456 q/C0.java:260
+q/O1.java:504 q/C1.java:151
+q/O1.java:532 q/C1.java:164
+q/O1.java:605 q/C0.java:151
+q/O1.java:615 q/C0.java:295
+q/O1.java:620 q/C0.java:295
+q/O1.java:625 q/C0.java:151
+q/O1.java:663 q/C0.java:151
+q/O1.java:673 q/C0.java:295
+q/O1.java:691 q/C0.java:183
+q/O1.java:696 q/C0.java:151
+##### 14
+=== q/C0.java
+package q;
+import p.C1;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder
+public class C0 {
+    final int x;
+    int y;
+    @Builder.Default int z = 1;
+    @Builder static C0 of(int x, int w) { return null; }
+    void u0(Object o) { for (;;) { builder()
+            // .build()
+            .x(1)
+            .y("s").build().y(2); }; }
+    void u1(Object o) { for (;;) { new C1().toBuilder()
+            .x(1, 2).x(1); }; }
+    void u2(Object o) { C0.builder()
+            .z(1).x(1)
+            .z(1, 2)
+            .x(1)
+            .build(); }
+}
+=== p/C1.java
+package p;
+import q.C0;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(toBuilder = true)
+public class C1 {
+    int x;
+    @Builder.Default int z = 1;
+    static class C1Builder {
+        void x(int a, int b) {  }
+        C1Builder z(int... a) { return this; }
+        int y(int a) { return 0; }
+        C1 build() { return null; }
+    }
+    void u0(Object o) { C0.builder().x(1)
+            .x(C0.builder() /* ) */ .x(C0.builder().y(1) /* ) */ .build().x())
+            // .build()
+            .y(1)
+            // .build()
+            .z("s") /* ) */ .y().build().getX()); }
+    void u1(Object o) { var v = C0.builder()
+            .z(1).build(); v.x(1).y(2); }
+}
+=== q/O0.java
+package q;
+import p.C1;
+import static java.lang.Math.*;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    void u0(Object o) { for (;;) { C1.builder() // (
+            .z(1)
+            // .build()
+            .x(C1.builder() // (
+            .x() /* ) */ .z(1))
+            .z(C1.builder()
+            .z(1)
+            .x(1) // (
+            .z("s").build().getX())
+            .x(((C1) o).toBuilder().x(1).x("s").x(C0.builder()
+            .x(1)
+            .y(1) // (
+            .build()).z(1).build()); }; }
+    void u1(Object o) { C1.builder().z(1).z(1)
+            .z(1)
+            .build(); }
+    void v0(Object o) { C1.builder().x("s")
+            .x(1).build(); }
+    void v1(Object o) { C0.builder() /* ) */ .x(1)
+            .z(1)
+            .z(1)
+            // .build()
+            .x(1).build().withX(1); }
+    void v2(Object o) { C0.builder() // (
+            .w(1).y(1, 2)
+            .x().build(); }
+}
+=== p/O1.java
+package p;
+import q.C0;
+public class O1 extends java.util.ArrayList<String> {
+    C0 heldC0;
+    C1 heldC1;
+    void u0(Object o) { C1.builder().w(1).z(C0.builder().y(1)
+            .build().getX().getX()).x("s") /* ) */ .z(1)
+            // .build()
+            .build().toBuilder().z(3); }
+    void u1(Object o) { ((C1) o).toBuilder().z(1) /* ) */ .z(heldC1.toBuilder() // (
+            .w(1) /* ) */ .y(C0.builder()
+            // .build()
+            .x(1).x(1)
+            // .build()
+            .x(1).y(1).x()).x(1).x()) /* ) */ .z(1).x(C1.builder().x(heldC1.toBuilder().z(1, 2) /* ) */ .z(1).z(1)
+            // .build()
+            .z(1).build().getX())
+            .z(1, 2) /* ) */ .build().getX()); }
+    void v0(Object o) { C1.builder()
+            .x(1).w()
+            .x(1); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C1.java:426 q/C0.java:146
+p/C1.java:436 -
+p/C1.java:454 -
+p/C1.java:459 q/C0.java:146
+p/C1.java:478 -
+p/C1.java:483 q/C0.java:146
+p/C1.java:493 -
+p/C1.java:507 q/C0.java:146
+p/C1.java:673 q/C0.java:146
+p/C1.java:696 -
+p/C1.java:701 q/C0.java:146
+p/O1.java:135 p/C1.java:164
+p/O1.java:155 q/C0.java:146
+p/O1.java:165 -
+p/O1.java:183 q/C0.java:146
+p/O1.java:325 p/C1.java:164
+p/O1.java:337 p/C1.java:293
+p/O1.java:351 p/C1.java:293
+p/O1.java:360 p/C1.java:164
+p/O1.java:409 q/C0.java:146
+p/O1.java:456 -
+p/O1.java:461 -
+p/O1.java:503 -
+p/O1.java:508 -
+p/O1.java:547 p/C1.java:164
+p/O1.java:566 p/C1.java:164
+p/O1.java:578 p/C1.java:293
+p/O1.java:595 p/C1.java:293
+p/O1.java:600 p/C1.java:293
+p/O1.java:642 p/C1.java:293
+p/O1.java:647 p/C1.java:368
+p/O1.java:739 p/C1.java:164
+q/C0.java:303 q/C0.java:146
+q/C0.java:350 -
+q/C0.java:438 p/C1.java:164
+q/C0.java:463 p/C1.java:254
+q/C0.java:509 q/C0.java:146
+q/C0.java:532 -
+q/C0.java:537 -
+q/O0.java:142 p/C1.java:164
+q/O0.java:170 p/C1.java:293
+q/O0.java:217 p/C1.java:164
+q/O0.java:282 p/C1.java:164
+q/O0.java:305 p/C1.java:293
+q/O0.java:393 p/C1.java:164
+q/O0.java:422 q/C0.java:146
+q/O0.java:445 -
+q/O0.java:463 -
+q/O0.java:486 q/C0.java:146
+q/O0.java:542 p/C1.java:164
+q/O0.java:552 p/C1.java:293
+q/O0.java:557 p/C1.java:293
+q/O0.java:575 p/C1.java:293
+q/O0.java:593 p/C1.java:368
+q/O0.java:631 p/C1.java:164
+q/O0.java:704 q/C0.java:146
+q/O0.java:723 -
+q/O0.java:741 -
+q/O0.java:759 -
+q/O0.java:801 -
+q/O0.java:806 q/C0.java:146
+q/O0.java:853 q/C0.java:146
+q/O0.java:881 -
+##### 15
+=== q/C0.java
+package q;
+import p.C2;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Accessors(prefix = "m") @Builder
+public class C0 {
+    int x = 1;
+    transient int y;
+    void u0(Object o) { C2.builder()
+            // .build()
+            .y(1); }
+}
+=== p/C1.java
+package p;
+import q.C0;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(builderMethodName = "make")
+public class C1 {
+    int z;
+    static class C1Builder {
+        C1.C1Builder x(String s) { return this; }
+    }
+    void u0(Object o) { C2.builder()
+            .z(1) // (
+            .x(1); }
+    void u1(Object o) { C0.builder()
+            .x(1).w("s").build().x(); }
+}
+=== p/C2.java
+package p;
+import q.C0;
+import q.C3;
+import lombok.*;
+import lombok.experimental.*;
+@Builder
+public record C2(int x, int y, int z) {
+    static class C2Builder {
+        C2Builder x() { return this; }
+        C2 build() { return null; }
+    }
+    void u0(Object o) { for (;;) { C0.builder()
+            // .build()
+            .y(1)
+            .x()
+            .build(); }; }
+    void u1(Object o) { C3.builder().z(1) /* ) */ .w(1)
+            .build().x(); }
+}
+=== q/C3.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(toBuilder = true)
+public class C3 {
+    int y;
+    int z;
+    void u0(Object o) { for (;;) { C0.builder()
+            // .build()
+            .x(1).y(1)
+            .build(); }; }
+    void u1(Object o) { C0.builder()
+            // .build()
+            .x(1).y(1) /* ) */ .x(1) /* ) */ .y(1).build().getX(); }
+}
+=== q/O0.java
+package q;
+import p.C1;
+import p.C2;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    C3 heldC3;
+    void u0(Object o) { Runnable r = () -> { C1.builder()
+            // .build()
+            .z(1).z(1).z(1)
+            // .build()
+            .y(1); }; }
+    void u1(Object o) { Runnable r = () -> { C0.builder()
+            .y(1) /* ) */ .x(1).build().y(2); }; }
+    void u2(Object o) { heldC3.toBuilder().y(1).z(1)
+            .z("s") // (
+            .build(); }
+    void v0(Object o) { C0.builder() /* ) */ .y(heldC3.toBuilder()
+            .y(1) // (
+            .z(1).z(1).build().x())
+            .y(1).build(); }
+    void v1(Object o) { C0.builder()
+            .y("s")
+            .y(1); }
+    void v2(Object o) { Runnable r = () -> { C0.builder().x(1) /* ) */ .x(1)
+            // .build()
+            .build(); }; }
+}
+=== q/O1.java
+package q;
+import p.C1;
+import p.C2;
+public class O1 extends java.util.ArrayList<String> {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    C3 heldC3;
+    void u0(Object o) { for (;;) { C2.builder()
+            .y().z().build(); }; }
+    void u1(Object o) { C1.builder().z(1)
+            // .build()
+            .z(1).z(1)
+            .z(); }
+    void u2(Object o) { C3.builder()
+            .y(1)
+            .z(C0.builder().x("s") // (
+            .x(1)
+            .y(1)
+            // .build()
+            .z(1).build().getX()).y(1) /* ) */ .z(1).build().withX(1); }
+    void v0(Object o) { Runnable r = () -> { C2.builder() // (
+            .x(1); }; }
+    void v1(Object o) { Runnable r = () -> { C0.builder()
+            // .build()
+            .x(1); }; }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C1.java:302 p/C2.java:107
+p/C1.java:325 p/C2.java:128
+p/C1.java:383 q/C0.java:171
+p/C1.java:406 q/C0.java:184
+p/C2.java:281 q/C0.java:171
+p/C2.java:328 q/C0.java:209
+p/C2.java:404 q/C3.java:151
+p/C2.java:414 q/C3.java:175
+q/C0.java:239 p/C2.java:107
+q/C0.java:286 p/C2.java:121
+q/C3.java:216 q/C0.java:171
+q/C3.java:263 q/C0.java:184
+q/C3.java:268 q/C0.java:209
+q/C3.java:286 q/C0.java:171
+q/C3.java:327 q/C0.java:171
+q/C3.java:374 q/C0.java:184
+q/C3.java:379 q/C0.java:209
+q/C3.java:393 q/C0.java:184
+q/C3.java:407 q/C0.java:209
+q/C3.java:412 q/C0.java:171
+q/O0.java:321 q/C0.java:171
+q/O0.java:344 q/C0.java:209
+q/O0.java:358 q/C0.java:184
+q/O0.java:363 q/C0.java:171
+q/O0.java:413 q/C3.java:151
+q/O0.java:425 q/C3.java:164
+q/O0.java:430 q/C3.java:175
+q/O0.java:511 q/C0.java:171
+q/O0.java:530 q/C0.java:209
+q/O0.java:539 q/C3.java:151
+q/O0.java:564 q/C3.java:164
+q/O0.java:587 q/C3.java:175
+q/O0.java:592 q/C3.java:175
+q/O0.java:597 q/C3.java:151
+q/O0.java:666 q/C0.java:171
+q/O0.java:765 q/C0.java:171
+q/O0.java:775 q/C0.java:184
+q/O0.java:789 q/C0.java:184
+q/O0.java:831 q/C0.java:171
+q/O1.java:189 p/C2.java:107
+q/O1.java:370 q/C3.java:151
+q/O1.java:393 q/C3.java:164
+q/O1.java:411 q/C3.java:175
+q/O1.java:416 q/C0.java:171
+q/O1.java:619 p/C2.java:107
+q/O1.java:706 q/C0.java:171
+q/O1.java:753 q/C0.java:184
+##### 16
+=== q/C0.java
+package q;
+import p.C1;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(toBuilder = true)
+public class C0 {
+    int x;
+    @Builder.Default final int z = 1;
+    static class C0Builder {
+        C0Builder w(int... a) { return this; }
+        C0.C0Builder w(int a) { return this; }
+        C0Builder x(String s) { return this; }
+    }
+    void u0(Object o) { var v = C2.builder() /* ) */ .z(1).build(); v.x(1).y(2); }
+    void u1(Object o) { Runnable r = () -> { C2.builder()
+            .z("s").z("s")
+            .build(); }; }
+    void u2(Object o) { C1.builder().y(1); }
+}
+=== p/C1.java
+package p;
+import q.C2;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Value @NonFinal @Builder(toBuilder = true)
+public class C1 {
+    int x;
+    int y = 1;
+    void u0(Object o) { var v = this.toBuilder()
+            // .build()
+            .x(toBuilder() /* ) */ .x(C2.builder()
+            .y(1, 2) /* ) */ .z(1) // (
+            .x("s")
+            // .build()
+            .build())).y("s").x(1)
+            // .build()
+            .build().getY(); v.x(1).y(2); }
+    void u1(Object o) { C2.builder().x(1) // (
+            .z()
+            .z(1)
+            .build(); }
+    void u2(Object o) { C2.builder()
+            // .build()
+            .x(1).x(1)
+            .z(1)
+            // .build()
+            .build(); }
+}
+=== q/C2.java
+package q;
+import p.C1;
+import lombok.*;
+import lombok.experimental.*;
+@Builder
+public record C2(int x, int z) {
+    static class C2Builder {
+        void x(int a) {  }
+        int y(int a, int b) { return 0; }
+    }
+    void u0(Object o) { for (;;) { builder() /* ) */ .z(C0.builder()
+            .z(1).z(1)
+            .x(((C1) o).toBuilder()
+            .y(1) // (
+            .build().getX()))
+            .z("s") // (
+            .x("s")
+            .build(); }; }
+    void u1(Object o) { C0.builder()
+            .x(1)
+            .x(1, 2)
+            .x(1) /* ) */ .z(1); }
+}
+=== q/O0.java
+package q;
+import p.C1;
+import static java.lang.Math.*;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { C0.builder().x(1).build(); }
+    void v0(Object o) { for (;;) { C2.builder()
+            .z(1) // (
+            .z(1); }; }
+    void v1(Object o) { C2.builder().x(1) // (
+            .build().getX(); }
+}
+=== p/O1.java
+package p;
+import q.C0;
+import q.C2;
+import static java.lang.Math.*;
+public class O1 extends java.util.ArrayList<String> {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { for (;;) { heldC1.toBuilder().x(1)
+            // .build()
+            .y(1).x(1); }; }
+    void v0(Object o) { C2.builder().z(1).z(C1.builder().y(1).build().x()).w(1); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C1.java:249 p/C1.java:181
+p/C1.java:298 p/C1.java:194
+p/C1.java:300 p/C1.java:181
+p/C1.java:321 p/C1.java:194
+p/C1.java:326 q/C2.java:94
+p/C1.java:349 q/C2.java:181
+p/C1.java:550 q/C2.java:94
+p/C1.java:560 q/C2.java:155
+p/C1.java:656 q/C2.java:94
+p/C1.java:703 q/C2.java:155
+p/O1.java:210 p/C1.java:181
+p/O1.java:222 p/C1.java:194
+p/O1.java:307 q/C2.java:94
+p/O1.java:317 q/C2.java:108
+p/O1.java:322 q/C2.java:108
+p/O1.java:327 p/C1.java:181
+q/C0.java:429 q/C2.java:94
+q/C0.java:448 q/C2.java:108
+q/C0.java:453 q/C2.java:94
+q/C0.java:525 q/C2.java:94
+q/C0.java:616 p/C1.java:181
+q/C2.java:252 q/C2.java:94
+q/C2.java:271 q/C2.java:108
+q/C2.java:276 q/C0.java:164
+q/C2.java:299 q/C0.java:211
+q/C2.java:304 q/C0.java:211
+q/C2.java:322 q/C0.java:359
+q/C2.java:333 p/C1.java:181
+q/C2.java:497 q/C0.java:164
+q/O0.java:146 q/C0.java:164
+q/O0.java:210 q/C2.java:94
+q/O0.java:233 q/C2.java:108
+q/O0.java:256 q/C2.java:108
+q/O0.java:294 q/C2.java:94
+q/O0.java:304 q/C2.java:155
+##### 17
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor 
+public class C0 {
+    @Builder.Default final int x = 1;
+    int y;
+    void u0(Object o) { var v = C1.builder() /* ) */ .x(1).x(1)
+            .x(1)
+            .z(((C1) o).toBuilder()
+            .z(1) // (
+            .x(1)
+            .z()).build(); v.x(1).y(2); }
+    void u1(Object o) { C1.builder().z("s").z(1, 2).z(1)
+            .z(1, 2).build().getY(); }
+    void u2(Object o) { ((C1) o).toBuilder() // (
+            .z(1); }
+}
+=== p/C1.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(toBuilder = true)
+public class C1 extends C0 {
+    int x;
+    int z;
+    void u0(Object o) { ((C1) o).toBuilder().z(C1.builder().z().build().getX())
+            // .build()
+            .x(1)
+            .z(1).build(); }
+    void u1(Object o) { for (;;) { builder()
+            .z(1, 2).x(1)
+            // .build()
+            .x(1) /* ) */ .build(); }; }
+    void u2(Object o) { var v = toBuilder().z("s") // (
+            .x(1) /* ) */ .build().x(); v.x(1).y(2); }
+}
+=== p/O0.java
+package p;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    void u0(Object o) { for (;;) { C1.builder()
+            // .build()
+            .x(1) // (
+            .w(1)
+            // .build()
+            .build().getX(); }; }
+    void v0(Object o) { for (;;) { C1.builder() /* ) */ .z(1, 2)
+            // .build()
+            .build().x(); }; }
+    void v1(Object o) { var v = C1.builder().x()
+            .x(1) /* ) */ .z(1) // (
+            .x(1)
+            .build().x(); v.x(1).y(2); }
+    void v2(Object o) { for (;;) { C1.builder().x(1) // (
+            .y(1)
+            .x(1).z(1); }; }
+}
+=== q/O1.java
+package q;
+import p.C0;
+import p.C1;
+import static java.lang.Math.*;
+public class O1 extends java.util.ArrayList<String> {
+    C0 heldC0;
+    C1 heldC1;
+    void u0(Object o) { C1.builder().w(1).w(1)
+            // .build()
+            .z(1).z(); }
+    void u1(Object o) { ((C1) o).toBuilder().z("s") // (
+            .x(new C1().toBuilder().z(heldC1.toBuilder().x(1) // (
+            .x(1).getX())
+            // .build()
+            .x(1)
+            .build())
+            .y(1)
+            .z(1) /* ) */ .build().getX(); }
+    void u2(Object o) { new C1().toBuilder().x(1).build(); }
+    void v0(Object o) { var v = new C1().toBuilder()
+            // .build()
+            .x(1)
+            // .build()
+            .y(1)
+            .build().x(); v.x(1).y(2); }
+    void v1(Object o) { Runnable r = () -> { heldC1.toBuilder()
+            .x(heldC1.toBuilder() // (
+            .x(1)
+            .build().getX()); }; }
+    void v2(Object o) { C1.builder().z(1)
+            .x()
+            // .build()
+            .z().build().x(); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C0.java:214 p/C1.java:151
+p/C0.java:233 p/C1.java:175
+p/C0.java:238 p/C1.java:175
+p/C0.java:256 p/C1.java:175
+p/C0.java:274 p/C1.java:186
+p/C0.java:285 p/C1.java:151
+p/C0.java:310 p/C1.java:186
+p/C0.java:333 p/C1.java:175
+p/C0.java:407 p/C1.java:151
+p/C0.java:509 p/C1.java:151
+p/C0.java:539 p/C1.java:186
+p/C1.java:222 p/C1.java:151
+p/C1.java:234 p/C1.java:186
+p/C1.java:239 p/C1.java:151
+p/C1.java:375 p/C1.java:151
+p/C1.java:508 p/C1.java:151
+p/O0.java:97 p/C1.java:151
+p/O0.java:144 p/C1.java:175
+p/O0.java:268 p/C1.java:151
+p/O0.java:385 p/C1.java:151
+p/O0.java:533 p/C1.java:151
+p/O0.java:543 p/C1.java:175
+q/O1.java:180 p/C1.java:151
+q/O1.java:282 p/C1.java:151
+q/O1.java:330 p/C1.java:151
+q/O1.java:342 p/C1.java:186
+q/O1.java:351 p/C1.java:151
+q/O1.java:363 p/C1.java:175
+q/O1.java:386 p/C1.java:175
+q/O1.java:559 p/C1.java:151
+q/O1.java:571 p/C1.java:175
+q/O1.java:576 p/C1.java:151
+q/O1.java:628 p/C1.java:151
+q/O1.java:677 p/C1.java:175
+q/O1.java:817 p/C1.java:151
+q/O1.java:842 p/C1.java:175
+q/O1.java:851 p/C1.java:151
+q/O1.java:881 p/C1.java:175
+q/O1.java:899 p/C1.java:151
+q/O1.java:948 p/C1.java:151
+q/O1.java:958 p/C1.java:186
+##### 18
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Builder(toBuilder = true)
+public record C0(int x, int z) {
+    static class C0Builder {
+        C0Builder y(int a, int b) { return this; }
+        C0Builder y() { return this; }
+        C0 x(int a) { return null; }
+    }
+    void u0(Object o) { var v = toBuilder() /* ) */ .z(1) // (
+            .build().withX(1); v.x(1).y(2); }
+}
+=== q/C1.java
+package q;
+import p.C2;
+import p.C3;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(toBuilder = true)
+public class C1 {
+    int y;
+    int z;
+    void u0(Object o) { C3.builder()
+            .x(1); }
+    void u1(Object o) { Runnable r = () -> { new C2().toBuilder() // (
+            .z(C2.builder()
+            // .build()
+            .x(1) // (
+            .build().getX()).build(); }; }
+}
+=== p/C2.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(toBuilder = true)
+public class C2 {
+    public int x;
+    static int z;
+    void u0(Object o) { this.toBuilder().w(1).x(1).build(); }
+}
+=== p/C3.java
+package p;
+import q.C1;
+import lombok.*;
+import lombok.experimental.*;
+@Builder
+public record C3(int x) {
+    static class C3Builder {
+        C3.C3Builder w() { return this; }
+        C3Builder z(int a) { return this; }
+    }
+    void u0(Object o) { var v = new C1().toBuilder().z(C0.builder()
+            // .build()
+            .z(1).x().x(1) // (
+            .z(((C1) o).toBuilder().z(1)
+            .y()
+            // .build()
+            .z(1)
+            .build().x()).build().getX())
+            .build(); v.x(1).y(2); }
+    void u1(Object o) { C0.builder().x().z(1)
+            .build(); }
+    void u2(Object o) { Runnable r = () -> { builder() // (
+            .x(1) // (
+            .x("s").build(); }; }
+}
+=== p/O0.java
+package p;
+import q.C1;
+public class O0 extends java.util.ArrayList<String> {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    C3 heldC3;
+    void u0(Object o) { var v = C2.builder()
+            // .build()
+            .x(((C2) o).toBuilder()
+            // .build()
+            .z(1)).x(1).x(C2.builder().z()
+            .build().x())
+            .build().getX(); v.x(1).y(2); }
+    void u1(Object o) { C2.builder()
+            .z(1)
+            .z(C3.builder().x(1)
+            // .build()
+            .x(1)
+            .x() // (
+            .x(C3.builder()
+            .x(1)
+            .z(1).build().withX(1).getX()).getX())
+            // .build()
+            .z(1)
+            .x(1); }
+    void v0(Object o) { for (;;) { C3.builder() // (
+            .x(C3.builder() // (
+            .x(C2.builder() /* ) */ .x(1) /* ) */ .x(1).build())
+            .x(1) /* ) */ .x(1).build().getY().x())
+            // .build()
+            .x().x(1).x(); }; }
+    void v1(Object o) { for (;;) { heldC1.toBuilder().z().build(); }; }
+}
+=== p/O1.java
+package p;
+import q.C1;
+public class O1 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    C3 heldC3;
+    void u0(Object o) { for (;;) { new C1().toBuilder().z(1).z(1)
+            .z(1).build(); }; }
+    void u1(Object o) { C3.builder().x(1)
+            // .build()
+            .x(C3.builder().x(1)); }
+    void v0(Object o) { Runnable r = () -> { ((C1) o).toBuilder() // (
+            .y(heldC0.toBuilder() // (
+            .z(((C1) o).toBuilder()
+            .z(1, 2))
+            .z(1)
+            .z(C3.builder()
+            .x(1) /* ) */ .x(1) // (
+            .x(1).getX()).build())
+            .y(1) // (
+            .y(1); }; }
+    void v1(Object o) { ((C1) o).toBuilder() // (
+            .y(1, 2).y(1).z(1)
+            .z(1); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C0.java:312 p/C0.java:99
+p/C0.java:333 p/C0.java:113
+p/C0.java:356 p/C0.java:99
+p/C2.java:221 p/C2.java:151
+p/C3.java:268 q/C1.java:177
+p/C3.java:280 q/C1.java:201
+p/C3.java:285 p/C0.java:99
+p/C3.java:332 p/C0.java:113
+p/C3.java:375 q/C1.java:177
+p/C3.java:387 q/C1.java:201
+p/C3.java:557 p/C0.java:99
+p/C3.java:645 p/C3.java:94
+p/C3.java:673 p/C3.java:101
+p/O0.java:173 p/C2.java:151
+p/O0.java:220 p/C2.java:171
+p/O0.java:231 p/C2.java:151
+p/O0.java:296 p/C2.java:151
+p/O0.java:407 p/C2.java:151
+p/O0.java:453 p/C3.java:94
+p/O0.java:463 p/C3.java:101
+p/O0.java:505 p/C3.java:101
+p/O0.java:550 p/C3.java:94
+p/O0.java:573 p/C3.java:101
+p/O0.java:591 p/C3.java:195
+p/O0.java:596 p/C3.java:94
+p/O0.java:730 p/C3.java:94
+p/O0.java:758 p/C3.java:101
+p/O0.java:763 p/C3.java:94
+p/O0.java:796 p/C2.java:151
+p/O0.java:815 p/C2.java:171
+p/O0.java:829 p/C2.java:171
+p/O0.java:834 p/C2.java:151
+p/O0.java:993 q/C1.java:177
+p/O1.java:146 q/C1.java:177
+p/O1.java:158 q/C1.java:201
+p/O1.java:163 q/C1.java:201
+p/O1.java:181 q/C1.java:201
+p/O1.java:186 q/C1.java:177
+p/O1.java:227 p/C3.java:94
+p/O1.java:237 p/C3.java:101
+p/O1.java:284 p/C3.java:94
+p/O1.java:294 p/C3.java:101
+p/O1.java:357 q/C1.java:177
+p/O1.java:387 q/C1.java:190
+p/O1.java:396 p/C0.java:99
+p/O1.java:426 p/C0.java:113
+p/O1.java:437 q/C1.java:177
+p/O1.java:507 p/C3.java:94
+p/O1.java:530 p/C3.java:101
+p/O1.java:544 p/C3.java:101
+p/O1.java:567 p/C3.java:101
+p/O1.java:669 q/C1.java:177
+q/C1.java:231 p/C3.java:94
+q/C1.java:254 p/C3.java:101
+q/C1.java:316 p/C2.java:151
+q/C1.java:351 p/C2.java:151
+q/C1.java:398 p/C2.java:171
+q/C1.java:421 p/C2.java:151
+##### 19
+=== q/C0.java
+package q;
+import p.C2;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(toBuilder = true)
+public class C0 {
+    int x;
+    int y;
+    void u0(Object o) { for (;;) { C0.builder()
+            // .build()
+            .x(1) // (
+            .y(1).y(builder().x("s")
+            // .build()
+            .y(1)
+            .y(C2.builder() // (
+            .x(1, 2)
+            .build().x()).getX()) // (
+            .x(1, 2); }; }
+    void u1(Object o) { var v = new C2().toBuilder()
+            .x(1)
+            .y(1, 2); v.x(1).y(2); }
+}
+=== q/C1.java
+package q;
+import p.C2;
+import lombok.*;
+import lombok.experimental.*;
+
+public record C1(int y) {
+    static C1Builder builder() { return null; }
+    void u0(Object o) { C2.builder()
+            .x(1).build().withX(1); }
+    void u1(Object o) { ((C0) o).toBuilder() /* ) */ .y(1).x(1).y(1)
+            .y().build(); }
+    void u2(Object o) { C2.builder().x(1) /* ) */ .w(1).w(1, 2) /* ) */ .y(1); }
+}
+=== p/C2.java
+package p;
+import q.C0;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(toBuilder = true)
+public class C2 {
+    int x;
+    @Builder.Default final int y = 1;
+    void u0(Object o) { Runnable r = () -> { toBuilder() // (
+            .x(1)
+            // .build()
+            .x(1); }; }
+    void u1(Object o) { C0.builder().x(1)
+            .build().y(2); }
+}
+=== q/O0.java
+package q;
+import p.C2;
+import static java.lang.Math.*;
+public class O0 extends java.util.ArrayList<String> {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { for (;;) { new C2().toBuilder().x("s") // (
+            .y(C0.builder().y(1)
+            // .build()
+            .x(1)
+            // .build()
+            .y(1)
+            // .build()
+            .y(1))
+            .build(); }; }
+    void u1(Object o) { C0.builder()
+            .x(1)
+            .z(1).w(1).build(); }
+    void v0(Object o) { var v = heldC0.toBuilder().x(1)
+            // .build()
+            .y(1); v.x(1).y(2); }
+}
+=== p/O1.java
+package p;
+import q.C0;
+import q.C1;
+public class O1 extends java.util.ArrayList<String> {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { Runnable r = () -> { ((C0) o).toBuilder() // (
+            .x(1)
+            .x("s").build().y(2); }; }
+    void u1(Object o) { C0.builder().y(1).x(1).y(1)
+            .build().getX(); }
+    void u2(Object o) { ((C2) o).toBuilder()
+            .y(1)
+            .w(1).y(1, 2)
+            .build(); }
+    void v0(Object o) { ((C2) o).toBuilder()
+            .y(1).build().getY(); }
+    void v1(Object o) { heldC0.toBuilder().x()
+            .y(1)
+            // .build()
+            .y(1); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C2.java:263 p/C2.java:164
+p/C2.java:293 p/C2.java:177
+p/C2.java:335 p/C2.java:177
+p/C2.java:373 q/C0.java:164
+p/C2.java:383 q/C0.java:177
+p/C2.java:401 q/C0.java:164
+p/O1.java:190 q/C0.java:164
+p/O1.java:220 q/C0.java:177
+p/O1.java:291 q/C0.java:164
+p/O1.java:301 q/C0.java:188
+p/O1.java:306 q/C0.java:177
+p/O1.java:311 q/C0.java:188
+p/O1.java:329 q/C0.java:164
+p/O1.java:380 p/C2.java:164
+p/O1.java:405 p/C2.java:211
+p/O1.java:493 p/C2.java:164
+p/O1.java:518 p/C2.java:211
+p/O1.java:523 p/C2.java:164
+p/O1.java:572 q/C0.java:164
+q/C0.java:229 q/C0.java:164
+q/C0.java:276 q/C0.java:177
+q/C0.java:299 q/C0.java:188
+q/C0.java:304 q/C0.java:188
+q/C0.java:306 q/C0.java:164
+q/C0.java:383 p/C2.java:164
+q/C0.java:526 p/C2.java:164
+q/C0.java:551 p/C2.java:177
+q/C1.java:173 p/C2.java:164
+q/C1.java:196 p/C2.java:177
+q/C1.java:201 p/C2.java:164
+q/C1.java:254 q/C0.java:164
+q/C1.java:275 q/C0.java:188
+q/C1.java:280 q/C0.java:177
+q/C1.java:285 q/C0.java:188
+q/C1.java:345 p/C2.java:164
+q/C1.java:355 p/C2.java:177
+q/O0.java:199 p/C2.java:164
+q/O0.java:241 q/C0.java:164
+q/O0.java:251 q/C0.java:188
+q/O0.java:293 q/C0.java:177
+q/O0.java:335 q/C0.java:188
+q/O0.java:377 q/C0.java:188
+q/O0.java:437 q/C0.java:164
+q/O0.java:460 q/C0.java:177
+q/O0.java:538 q/C0.java:164
+q/O0.java:550 q/C0.java:177
+q/O0.java:592 q/C0.java:188
+q/O0.java:600 q/C0.java:177
+q/O0.java:605 q/C0.java:188
+##### 20
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(buildMethodName = "x")
+public class C0 {
+    @Singular java.util.List<Integer> xs;
+    @Getter int y;
+    static C0Builder builder() { return null; }
+    void u0(Object o) { C3.builder() // (
+            .y(1).x(builder().x(1) // (
+            .y(1).y(1)
+            // .build()
+            .build().getY()).build().withX(1); }
+}
+=== q/C1.java
+package q;
+import p.C0;
+import p.C2;
+import p.C3;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor 
+public class C1 extends C0 {
+    static int x;
+    int y;
+    private int z;
+    void u0(Object o) { for (;;) { C3.builder() // (
+            .y("s"); }; }
+    void u1(Object o) { C2.builder().y(1) // (
+            .x().y(1); }
+    void u2(Object o) { C0.builder() // (
+            .x(1, 2).y(1)
+            .y(1, 2).y(1); }
+}
+=== p/C2.java
+package p;
+import q.C1;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Getter @Builder(buildMethodName = "x")
+public class C2 extends C1 {
+    int x;
+    int y;
+    static class C2Builder {
+        void y() {  }
+        void y(int... a) {  }
+        C2 build() { return null; }
+    }
+    void u0(Object o) { var v = C3.builder().z("s").z(1, 2).z(1)
+            // .build()
+            .build(); v.x(1).y(2); }
+}
+=== p/C3.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @FieldDefaults(makeFinal = true) @Builder
+public class C3 {
+    @Getter int x = 1;
+    static int y;
+    final int z;
+    static class C3Builder {
+        int z(int a, int b) { return 0; }
+        void z(int... a) {  }
+    }
+    void u0(Object o) { Runnable r = () -> { C2.builder().z(1).x(1) /* ) */ .y(1).y(C0.builder().y(1).x(1).y(1).x()); }; }
+    void u1(Object o) { builder().x(1).build().x(); }
+    void u2(Object o) { C2.builder()
+            .y(builder()
+            // .build()
+            .z(C0.builder()
+            .x(1)
+            // .build()
+            .y(1).y().x())
+            // .build()
+            .y(1)
+            .y("s").x()).w(1) // (
+            .x(C2.builder() /* ) */ .y(C2.builder().x("s").x(1)
+            .build().getX()).x(1)
+            .z(1).x(1, 2).x()).build().getX(); }
+}
+=== p/O0.java
+package p;
+import q.C1;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    C3 heldC3;
+    void u0(Object o) { C3.builder().x(C0.builder() /* ) */ .x(heldC2.toBuilder().x(1) /* ) */ .x("s")
+            .y() /* ) */ .y(1) /* ) */ .build().getX())
+            .x(1).x(C0.builder().z(1) // (
+            .x(1).x()).getX()) // (
+            .build(); }
+    void u1(Object o) { C0.builder() // (
+            .y(1).w(1)
+            // .build()
+            .y("s")
+            // .build()
+            .y(1).build(); }
+    void u2(Object o) { C0.builder() // (
+            .x(1, 2) // (
+            .x(1) /* ) */ .y(1); }
+    void v0(Object o) { C0.builder() /* ) */ .y(1)
+            .build().x(); }
+    void v1(Object o) { C0.builder() /* ) */ .y(C3.builder() // (
+            .x("s") /* ) */ .y(1, 2)
+            // .build()
+            .x(1).x()).build().y(2); }
+    void v2(Object o) { var v = C3.builder().y(1) // (
+            .y(1) // (
+            .x(1)
+            .z(1); v.x(1).y(2); }
+}
+=== p/O1.java
+package p;
+import q.C1;
+public class O1 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    C3 heldC3;
+    void u0(Object o) { C2.builder()
+            // .build()
+            .x(1)
+            .x(1); }
+    void v0(Object o) { for (;;) { C3.builder()
+            .z(C0.builder()
+            .x(1) // (
+            .y("s").y(1)
+            .x(C0.builder().x(1) // (
+            .y(1)
+            // .build()
+            .y(1) // (
+            .x(1).getX()).x()).build(); }; }
+    void v1(Object o) { C0.builder() /* ) */ .x(1).x(1).build().getX(); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== lombok.config
+lombok.builder.className = Maker
+=== javac
+p/C0.java:297 p/C3.java:166
+p/C0.java:332 p/C0.java:243
+p/C2.java:373 p/C3.java:166
+p/C3.java:384 p/C2.java:177
+p/C3.java:423 p/C0.java:243
+p/C3.java:483 p/C3.java:166
+p/C3.java:540 p/C2.java:177
+p/C3.java:563 p/C2.java:212
+p/C3.java:565 p/C3.java:166
+p/C3.java:612 p/C3.java:226
+p/C3.java:617 p/C0.java:243
+p/C3.java:791 p/C2.java:177
+p/C3.java:810 p/C2.java:212
+p/C3.java:815 p/C2.java:177
+p/O0.java:129 p/C3.java:166
+p/O0.java:144 p/C0.java:243
+p/O0.java:284 p/C0.java:243
+p/O0.java:391 p/C0.java:243
+p/O0.java:553 p/C0.java:243
+p/O0.java:656 p/C0.java:243
+p/O0.java:735 p/C0.java:243
+p/O0.java:759 p/C3.java:166
+p/O0.java:909 p/C3.java:166
+p/O1.java:129 p/C2.java:177
+p/O1.java:176 p/C2.java:201
+p/O1.java:194 p/C2.java:201
+p/O1.java:240 p/C3.java:166
+p/O1.java:263 p/C3.java:226
+p/O1.java:268 p/C0.java:243
+p/O1.java:344 p/C0.java:243
+p/O1.java:501 p/C0.java:243
+q/C1.java:266 p/C3.java:166
+q/C1.java:334 p/C2.java:177
+q/C1.java:344 p/C2.java:212
+q/C1.java:367 p/C2.java:201
+q/C1.java:406 p/C0.java:243
+##### 21
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(builderMethodName = "make")
+public class C0 {
+    int x;
+    int y = 1;
+    private int z;
+    void u0(Object o) { builder() // (
+            .z(1)
+            .z(1)
+            // .build()
+            .y(1)
+            .build(); }
+    void u1(Object o) { for (;;) { builder() /* ) */ .w(C1.builder() // (
+            .x(1).x("s")
+            // .build()
+            .build().getX()).x(1)
+            // .build()
+            .x(1); }; }
+}
+=== p/C1.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(access = AccessLevel.PACKAGE)
+public class C1 extends C0 {
+    int x;
+    private int y;
+    void u0(Object o) { C0.builder()
+            .x(1).z().y(1) // (
+            .build(); }
+}
+=== p/O0.java
+package p;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    void u0(Object o) { Runnable r = () -> { C0.builder().z(1) // (
+            .y(C1.builder()
+            .z(1).getX()); }; }
+    void v0(Object o) { for (;;) { C1.builder() /* ) */ .w(1).y("s"); }; }
+}
+=== q/O1.java
+package q;
+import p.C0;
+import p.C1;
+import static java.lang.Math.*;
+public class O1 {
+    C0 heldC0;
+    C1 heldC1;
+    void u0(Object o) { C0.builder().y(1).z(1).z("s"); }
+    void u1(Object o) { Runnable r = () -> { C1.builder() /* ) */ .x(1) /* ) */ .x(1).x("s").y(1); }; }
+    void u2(Object o) { Runnable r = () -> { C0.builder()
+            // .build()
+            .y(1).y(1).build().getY(); }; }
+    void v0(Object o) { for (;;) { C1.builder().y(1).x(1) /* ) */ .y(1)
+            .build().getX(); }; }
+    void v1(Object o) { C1.builder()
+            .x("s"); }
+    void v2(Object o) { C1.builder()
+            // .build()
+            .x(1, 2)
+            .x(1).build().y(2); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C0.java:411 p/C1.java:163
+p/C0.java:439 p/C1.java:187
+p/O0.java:145 p/C1.java:163
+p/O0.java:225 p/C1.java:163
+q/O1.java:222 p/C1.java:163
+q/O1.java:241 p/C1.java:187
+q/O1.java:255 p/C1.java:187
+q/O1.java:442 p/C1.java:163
+q/O1.java:452 p/C1.java:206
+q/O1.java:457 p/C1.java:187
+q/O1.java:471 p/C1.java:206
+q/O1.java:489 p/C1.java:163
+q/O1.java:537 p/C1.java:163
+q/O1.java:597 p/C1.java:163
+##### 22
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@Builder(toBuilder = true)
+public record C0(int x, int y) {
+    static class C0Builder {
+        C0Builder z(int a) { return this; }
+        C0 build() { return null; }
+    }
+    void u0(Object o) { this.toBuilder().y(1).x(1).build(); }
+    void u1(Object o) { C0.builder()
+            // .build()
+            .w(1); }
+    void u2(Object o) { C2.builder()
+            .x(1)
+            // .build()
+            .x(toBuilder()
+            .x(1)
+            .z(1).x())
+            .y(1) /* ) */ .x(1); }
+}
+=== q/C1.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+@Value @NonFinal
+public record C1(int x, int y, int z) {
+    void u0(Object o) { C0.builder().x(1)
+            // .build()
+            .x(1)
+            .x(1, 2).x(1); }
+    void u1(Object o) { ((C0) o).toBuilder().x(1); }
+}
+=== p/C2.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Value @NonFinal @Builder
+public class C2 {
+    int x;
+    int y = 1;
+    void u0(Object o) { ((C0) o).toBuilder().y(builder() // (
+            .w("s")
+            // .build()
+            .x(1).y(1).w(1)
+            .build().y(2))
+            .y(1).y(C2.builder().y(1) /* ) */ .y(1).y(1).getX()); }
+}
+=== p/O0.java
+package p;
+import q.C1;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { C2.builder() /* ) */ .y(1) // (
+            .y()
+            // .build()
+            .z(heldC0.toBuilder().y(1)
+            .x(1)
+            // .build()
+            .build().getX())
+            .build(); }
+    void v0(Object o) { var v = C0.builder() // (
+            .x(1).build(); v.x(1).y(2); }
+    void v1(Object o) { for (;;) { heldC0.toBuilder()
+            // .build()
+            .x(heldC0.toBuilder()
+            .x(1) // (
+            .y(1).x(((C0) o).toBuilder().y(1)
+            .x(1).y(1)
+            .y(1, 2).getX())
+            // .build()
+            .y(1).getX()) /* ) */ .build().toBuilder().z(3); }; }
+    void v2(Object o) { C2.builder().x(1, 2).y(1)
+            .y(1) // (
+            .build().getX(); }
+}
+=== q/O1.java
+package q;
+import p.C0;
+import p.C2;
+public class O1 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { Runnable r = () -> { C2.builder().y(1); }; }
+    void v0(Object o) { C2.builder().x(1) // (
+            .y(1); }
+    void v1(Object o) { var v = C2.builder()
+            .y(1).x(1).y(1).build(); v.x(1).y(2); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C0.java:262 p/C0.java:99
+p/C0.java:274 p/C0.java:113
+p/C0.java:279 p/C0.java:106
+p/C0.java:284 p/C0.java:202
+p/C0.java:322 p/C0.java:99
+p/C0.java:404 p/C2.java:150
+p/C0.java:427 p/C2.java:163
+p/C0.java:469 p/C2.java:163
+p/C0.java:471 p/C0.java:99
+p/C0.java:496 p/C0.java:106
+p/C0.java:514 p/C0.java:165
+p/C2.java:214 p/C0.java:99
+p/C2.java:226 p/C0.java:113
+p/C2.java:228 p/C2.java:150
+p/C2.java:365 p/C2.java:150
+p/O0.java:114 p/C2.java:150
+p/O0.java:206 p/C0.java:99
+p/O0.java:218 p/C0.java:113
+p/O0.java:236 p/C0.java:106
+p/O0.java:278 p/C0.java:202
+p/O0.java:353 p/C0.java:99
+p/O0.java:381 p/C0.java:106
+p/O0.java:386 p/C0.java:202
+p/O0.java:452 p/C0.java:99
+p/O0.java:501 p/C0.java:106
+p/O0.java:510 p/C0.java:99
+p/O0.java:535 p/C0.java:106
+p/O0.java:558 p/C0.java:113
+p/O0.java:563 p/C0.java:106
+p/O0.java:574 p/C0.java:99
+p/O0.java:586 p/C0.java:113
+p/O0.java:604 p/C0.java:106
+p/O0.java:609 p/C0.java:113
+p/O0.java:760 p/C2.java:150
+q/C1.java:155 p/C0.java:99
+q/C1.java:165 p/C0.java:106
+q/C1.java:207 p/C0.java:106
+q/C1.java:274 p/C0.java:99
+q/C1.java:286 p/C0.java:106
+q/O1.java:148 p/C2.java:150
+q/O1.java:196 p/C2.java:150
+q/O1.java:206 p/C2.java:163
+q/O1.java:272 p/C2.java:150
+##### 23
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder
+public class C0 {
+    int x;
+    static class C0Builder {
+        C0Builder y(String s) { return this; }
+        C0Builder w(int a, int b) { return this; }
+    }
+    void u0(Object o) { C0.builder()
+            .x(1) /* ) */ .x(1).x(1) // (
+            .x(1).build().x(); }
+}
+=== p/C1.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Getter @Builder(buildMethodName = "x")
+public class C1 extends C0 {
+    int y;
+    void u0(Object o) { C2.builder() /* ) */ .x().z(1)
+            .z(1) /* ) */ .z(1); }
+}
+=== p/C2.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(toBuilder = true)
+public class C2 {
+    int x;
+    @Builder.Default int z = 1;
+    @Builder static C2 of(int x, int w) { return null; }
+    void u0(Object o) { C1.builder()
+            // .build()
+            .y(C0.builder().x(1).x(1) // (
+            .x(1) // (
+            .x(1) /* ) */ .build())
+            .build().y(2); }
+}
+=== q/O0.java
+package q;
+import p.C0;
+import p.C1;
+import p.C2;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { C0.builder()
+            .x(((C2) o).toBuilder()
+            // .build()
+            .z(1) // (
+            .z(1)
+            .x(1) /* ) */ .z(1).build().x()).x(1); }
+    void v0(Object o) { for (;;) { C1.builder().y(1, 2) /* ) */ .y()
+            .y(1); }; }
+    void v1(Object o) { var v = C1.builder() // (
+            .y(1).y(C1.builder().y(C0.builder()
+            .x(1)
+            .x(1)
+            .x(1)
+            .x(1)
+            // .build()
+            .build()).y(1).y("s").x(1, 2) /* ) */ .build().getX()) /* ) */ .y(1).y(1, 2); v.x(1).y(2); }
+    void v2(Object o) { heldC2.toBuilder().x(1); }
+}
+=== q/O1.java
+package q;
+import p.C0;
+import p.C1;
+import p.C2;
+public class O1 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { C1.builder()
+            .y(1)
+            .y("s").build().withX(1); }
+    void u1(Object o) { for (;;) { C2.builder().x(1)
+            .z(C2.builder().z(1)
+            .z(1)
+            // .build()
+            .w(1) /* ) */ .build().getX())
+            .build().toBuilder().z(3); }; }
+    void u2(Object o) { for (;;) { C2.builder() // (
+            .x(1).y(((C2) o).toBuilder().z(1).w("s").getX()) /* ) */ .z(1).x(1).build(); }; }
+    void v0(Object o) { C1.builder() // (
+            .y(1)
+            // .build()
+            .y(1).y(1) // (
+            .y(1); }
+    void v1(Object o) { Runnable r = () -> { new C2().toBuilder().z(1)
+            .z(1)
+            .x(1); }; }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C0.java:309 p/C0.java:133
+p/C0.java:332 p/C0.java:146
+p/C0.java:346 p/C0.java:146
+p/C0.java:351 p/C0.java:146
+p/C0.java:374 p/C0.java:146
+p/C0.java:379 p/C0.java:133
+p/C1.java:218 p/C2.java:151
+p/C2.java:283 p/C1.java:164
+p/C2.java:335 p/C0.java:133
+p/C2.java:345 p/C0.java:146
+p/C2.java:350 p/C0.java:146
+p/C2.java:373 p/C0.java:146
+p/C2.java:396 p/C0.java:146
+p/C2.java:410 p/C0.java:133
+q/O0.java:140 p/C0.java:133
+q/O0.java:163 p/C0.java:146
+q/O0.java:174 p/C2.java:151
+q/O0.java:223 -
+q/O0.java:246 -
+q/O0.java:264 -
+q/O0.java:278 -
+q/O0.java:283 p/C2.java:151
+q/O0.java:342 p/C1.java:164
+q/O0.java:432 p/C1.java:164
+q/O0.java:460 p/C1.java:188
+q/O0.java:465 p/C1.java:188
+q/O0.java:470 p/C1.java:164
+q/O0.java:485 p/C0.java:133
+q/O0.java:508 p/C0.java:146
+q/O0.java:526 p/C0.java:146
+q/O0.java:544 p/C0.java:146
+q/O0.java:562 p/C0.java:146
+q/O0.java:604 p/C0.java:133
+q/O0.java:727 p/C2.java:151
+q/O0.java:739 -
+q/O1.java:140 p/C1.java:164
+q/O1.java:163 p/C1.java:188
+q/O1.java:246 p/C2.java:151
+q/O1.java:256 -
+q/O1.java:274 -
+q/O1.java:279 p/C2.java:151
+q/O1.java:289 -
+q/O1.java:307 -
+q/O1.java:349 -
+q/O1.java:363 p/C2.java:151
+q/O1.java:461 p/C2.java:151
+q/O1.java:489 -
+q/O1.java:505 p/C2.java:151
+q/O1.java:517 -
+q/O1.java:597 p/C1.java:164
+q/O1.java:625 p/C1.java:188
+q/O1.java:667 p/C1.java:188
+q/O1.java:672 p/C1.java:188
+q/O1.java:695 p/C1.java:188
+q/O1.java:757 p/C2.java:151
+q/O1.java:769 -
+q/O1.java:787 -
+q/O1.java:805 -
+##### 24
+=== q/C0.java
+package q;
+import p.C2;
+import p.C3;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(toBuilder = true)
+public class C0 {
+    int x;
+    transient int y = 1;
+    int z;
+    void u0(Object o) { var v = C1.builder().z(C3.builder().y(1) /* ) */ .y(1).y(C2.builder() // (
+            .x(1)
+            // .build()
+            .x(1).build())
+            // .build()
+            .y("s").build().getX().getX()).z(1, 2).z(1).y(1); v.x(1).y(2); }
+}
+=== q/C1.java
+package q;
+import p.C3;
+import lombok.*;
+import lombok.experimental.*;
+@Builder
+public record C1(int y, int z) {
+    void u0(Object o) { for (;;) { C3.builder()
+            .y(1).y(1, 2)
+            .y(1, 2).build(); }; }
+    void u1(Object o) { for (;;) { builder()
+            // .build()
+            .z(1)
+            .build(); }; }
+    void u2(Object o) { C3.builder()
+            .z(1).x(1).y(1)
+            .y(1); }
+}
+=== p/C2.java
+package p;
+import q.C1;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @FieldDefaults(makeFinal = true) @Builder
+public class C2 {
+    int x = 1;
+    transient int y;
+    @Getter int z;
+    void u0(Object o) { var v = builder().y(1)
+            .x(1); v.x(1).y(2); }
+    void u1(Object o) { Runnable r = () -> { C1.builder().y(C2.builder()
+            // .build()
+            .z(1).y(1) // (
+            .x(1)).z(1, 2)
+            .z(1).z(1)
+            // .build()
+            .build(); }; }
+}
+=== p/C3.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder
+public class C3 {
+    int y;
+    void u0(Object o) { Runnable r = () -> { C2.builder()
+            .x(1) // (
+            .x(1)
+            .x(1); }; }
+    void u1(Object o) { builder()
+            // .build()
+            .y(builder().y(1) // (
+            .build().x())
+            // .build()
+            .y(1).y(1)
+            .build().getY(); }
+}
+=== p/O0.java
+package p;
+import q.C0;
+import q.C1;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    C3 heldC3;
+    void u0(Object o) { for (;;) { C1.builder() /* ) */ .z(1) /* ) */ .z(1) // (
+            .z(1).build().getX(); }; }
+    void u1(Object o) { C2.builder() /* ) */ .y(1) // (
+            .y(1, 2).z(1).x(1)
+            // .build()
+            .build().getX(); }
+    void v0(Object o) { ((C0) o).toBuilder() // (
+            .y(1) /* ) */ .y(1)
+            .y(1); }
+    void v1(Object o) { C1.builder()
+            .y().z(1).y(1, 2); }
+}
+=== p/O1.java
+package p;
+import q.C0;
+import q.C1;
+public class O1 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    C3 heldC3;
+    void u0(Object o) { var v = C3.builder().y(1) // (
+            .build(); v.x(1).y(2); }
+    void u1(Object o) { Runnable r = () -> { C1.builder()
+            .y(1) /* ) */ .z().z(1); }; }
+    void v0(Object o) { C0.builder().z(1)
+            .x(C2.builder() /* ) */ .z(1) /* ) */ .y(1) /* ) */ .y(1).build().getY().x())
+            .build(); }
+    void v1(Object o) { Runnable r = () -> { C0.builder().x(1)
+            .x(1)
+            .x(1, 2).z(1, 2); }; }
+    void v2(Object o) { C0.builder() /* ) */ .x(1) /* ) */ .w(1) // (
+            .y("s")
+            .y(1)
+            .build(); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C2.java:271 p/C2.java:179
+p/C2.java:281 p/C2.java:217
+p/C2.java:368 q/C1.java:94
+p/C2.java:378 q/C1.java:101
+p/C2.java:383 p/C2.java:179
+p/C2.java:430 p/C2.java:236
+p/C2.java:435 p/C2.java:217
+p/C3.java:197 p/C2.java:179
+p/C3.java:296 p/C3.java:133
+p/C3.java:343 p/C3.java:146
+p/C3.java:345 p/C3.java:133
+p/C3.java:355 p/C3.java:146
+p/C3.java:378 p/C3.java:133
+p/O0.java:153 q/C1.java:94
+p/O0.java:172 q/C1.java:108
+p/O0.java:186 q/C1.java:108
+p/O0.java:209 q/C1.java:108
+p/O0.java:214 q/C1.java:94
+p/O0.java:262 p/C2.java:179
+p/O0.java:281 p/C2.java:217
+p/O0.java:410 q/C0.java:177
+p/O0.java:440 q/C0.java:211
+p/O0.java:454 q/C0.java:211
+p/O0.java:472 q/C0.java:211
+p/O0.java:507 q/C1.java:94
+p/O1.java:150 p/C3.java:133
+p/O1.java:160 p/C3.java:146
+p/O1.java:183 p/C3.java:133
+p/O1.java:255 q/C1.java:94
+p/O1.java:278 q/C1.java:101
+p/O1.java:334 q/C0.java:177
+p/O1.java:344 q/C0.java:226
+p/O1.java:362 q/C0.java:190
+p/O1.java:367 p/C2.java:179
+p/O1.java:386 p/C2.java:236
+p/O1.java:400 p/C2.java:217
+p/O1.java:414 p/C2.java:217
+p/O1.java:419 p/C2.java:179
+p/O1.java:511 q/C0.java:177
+p/O1.java:521 q/C0.java:190
+p/O1.java:539 q/C0.java:190
+p/O1.java:606 q/C0.java:177
+p/O1.java:625 q/C0.java:190
+q/C0.java:264 q/C1.java:94
+q/C0.java:274 q/C1.java:108
+q/C0.java:279 p/C3.java:133
+q/C0.java:289 p/C3.java:146
+q/C0.java:303 p/C3.java:146
+q/C0.java:308 p/C3.java:146
+q/C0.java:313 p/C2.java:179
+q/C1.java:151 p/C3.java:133
+q/C1.java:174 p/C3.java:146
+q/C1.java:257 q/C1.java:94
+q/C1.java:304 q/C1.java:108
+q/C1.java:322 q/C1.java:94
+q/C1.java:363 p/C3.java:133
+##### 25
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor 
+public class C0 {
+    int x = 1;
+    final int y;
+    @Builder.Default final int z = 1;
+    void u0(Object o) { C3.builder() // (
+            .x(1) /* ) */ .build().withX(1); }
+}
+=== q/C1.java
+package q;
+import p.C3;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor 
+public class C1 {
+    int z;
+    void u0(Object o) { Runnable r = () -> { C3.builder().z("s")
+            .w(1).z(1); }; }
+    void u1(Object o) { C3.builder() // (
+            .x(C3.builder()
+            // .build()
+            .z(1) /* ) */ .x(C3.builder()
+            // .build()
+            .x(1) /* ) */ .y(1)
+            // .build()
+            .z(1)
+            .z(1) /* ) */ .build().getX()) /* ) */ .build().getX()).y(1)
+            // .build()
+            .x(1)
+            .z(1); }
+}
+=== q/C2.java
+package q;
+import p.C3;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder
+public class C2 {
+    transient int y;
+    void u0(Object o) { C3.builder() // (
+            .z(1) /* ) */ .w(1)
+            .x(1)
+            // .build()
+            .x(1) /* ) */ .build(); }
+    void u1(Object o) { C3.builder().x("s").z(1) // (
+            .z(1); }
+    void u2(Object o) { C3.builder().y(1)
+            .z(1).build().getX(); }
+}
+=== p/C3.java
+package p;
+import q.C2;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Value @NonFinal @Builder(buildMethodName = "x")
+public class C3 {
+    public int x;
+    int y;
+    int z;
+    void u0(Object o) { Runnable r = () -> { C2.builder().y(1); }; }
+    void u1(Object o) { C2.builder().y(builder()
+            .x(1)
+            // .build()
+            .build().withX(1).x()); }
+    void u2(Object o) { builder()
+            .x(1); }
+}
+=== q/O0.java
+package q;
+import p.C0;
+import p.C3;
+public class O0 extends java.util.ArrayList<String> {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    C3 heldC3;
+    void u0(Object o) { var v = C2.builder().y(1).y("s") /* ) */ .build().y(2); v.x(1).y(2); }
+    void v0(Object o) { Runnable r = () -> { C0.builder().y(1).y(1) /* ) */ .x(); }; }
+    void v1(Object o) { C2.builder() // (
+            .y(1).y(1).y(1)
+            .y(1); }
+    void v2(Object o) { C2.builder() /* ) */ .y(1)
+            // .build()
+            .y(1).y(1).y(1, 2)
+            .build().getX(); }
+}
+=== p/O1.java
+package p;
+import q.C1;
+import q.C2;
+public class O1 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    C3 heldC3;
+    void u0(Object o) { C2.builder()
+            .y(1).y(1).y(1).build(); }
+    void u1(Object o) { C2.builder().y()
+            // .build()
+            .y(1).y(1)
+            // .build()
+            .build(); }
+    void v0(Object o) { C2.builder() /* ) */ .y(1).build(); }
+    void v1(Object o) { Runnable r = () -> { C1.builder()
+            .y(1); }; }
+    void v2(Object o) { Runnable r = () -> { C2.builder()
+            .y(1) // (
+            .build(); }; }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C0.java:227 p/C3.java:186
+p/C0.java:255 p/C3.java:206
+p/C3.java:279 q/C2.java:146
+p/C3.java:289 q/C2.java:169
+p/C3.java:327 q/C2.java:146
+p/C3.java:337 q/C2.java:169
+p/C3.java:339 p/C3.java:186
+p/C3.java:362 p/C3.java:206
+p/C3.java:453 p/C3.java:186
+p/C3.java:476 p/C3.java:206
+p/O1.java:142 q/C2.java:146
+p/O1.java:165 q/C2.java:169
+p/O1.java:170 q/C2.java:169
+p/O1.java:175 q/C2.java:169
+p/O1.java:180 q/C2.java:146
+p/O1.java:218 q/C2.java:146
+p/O1.java:354 q/C2.java:146
+p/O1.java:373 q/C2.java:169
+p/O1.java:378 q/C2.java:146
+p/O1.java:519 q/C2.java:146
+p/O1.java:542 q/C2.java:169
+p/O1.java:565 q/C2.java:146
+q/C1.java:202 p/C3.java:186
+q/C1.java:275 p/C3.java:186
+q/C1.java:308 p/C3.java:186
+q/C1.java:355 p/C3.java:228
+q/C1.java:374 p/C3.java:186
+q/C1.java:421 p/C3.java:206
+q/C1.java:435 p/C3.java:217
+q/C1.java:477 p/C3.java:228
+q/C1.java:495 p/C3.java:228
+q/C2.java:199 p/C3.java:186
+q/C2.java:227 p/C3.java:228
+q/C2.java:353 p/C3.java:186
+q/C2.java:428 p/C3.java:186
+q/C2.java:438 p/C3.java:217
+q/C2.java:456 p/C3.java:228
+q/O0.java:186 q/C2.java:146
+q/O0.java:196 q/C2.java:169
+q/O0.java:360 q/C2.java:146
+q/O0.java:388 q/C2.java:169
+q/O0.java:393 q/C2.java:169
+q/O0.java:398 q/C2.java:169
+q/O0.java:416 q/C2.java:169
+q/O0.java:451 q/C2.java:146
+q/O0.java:470 q/C2.java:169
+q/O0.java:512 q/C2.java:169
+q/O0.java:517 q/C2.java:169
+##### 26
+=== q/C0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Value @NonFinal @Builder(setterPrefix = "with")
+public class C0 {
+    @Builder.Default int x = 1;
+    int y;
+    int z = 1;
+    void u0(Object o) { Runnable r = () -> { C1.builder() /* ) */ .z(1).y(1).z().z("s"); }; }
+    void u1(Object o) { C0.builder().z(((C1) o).toBuilder() /* ) */ .z(C1.builder() /* ) */ .y(1) /* ) */ .build())
+            .z(1)
+            .build().x()).build(); }
+    void u2(Object o) { var v = C0.builder()
+            .z(1).y(1).z(1); v.x(1).y(2); }
+}
+=== q/C1.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder
+public class C1 {
+    int y;
+    private int z;
+    static class C1Builder {
+        C1Builder x(int a, int b) { return this; }
+        void w(int a, int b) {  }
+    }
+    void u0(Object o) { C0.builder()
+            .x(1) /* ) */ .x(1).x().build(); }
+    void u1(Object o) { Runnable r = () -> { C0.builder()
+            .y(1)
+            // .build()
+            .z(1); }; }
+}
+=== p/O0.java
+package p;
+import q.C0;
+import q.C1;
+public class O0 extends java.util.ArrayList<String> {
+    C0 heldC0;
+    C1 heldC1;
+    void u0(Object o) { var v = C0.builder().y(); v.x(1).y(2); }
+    void u1(Object o) { for (;;) { C1.builder().z(1).y(1) /* ) */ .y(1).y().build(); }; }
+    void u2(Object o) { Runnable r = () -> { C0.builder() // (
+            .y().x(C1.builder().y(1).z(C1.builder().z(1).z("s")).x()).y(1, 2) /* ) */ .z(1) /* ) */ .build(); }; }
+    void v0(Object o) { for (;;) { C0.builder().y(1).z("s").build(); }; }
+    void v1(Object o) { C0.builder()
+            .x(C0.builder()
+            .y(1).z(1) // (
+            .z("s")
+            .build().getX()); }
+}
+=== q/O1.java
+package q;
+public class O1 extends java.util.ArrayList<String> {
+    C0 heldC0;
+    C1 heldC1;
+    void u0(Object o) { var v = C0.builder() /* ) */ .x(1).y(1).x(1) /* ) */ .x(1); v.x(1).y(2); }
+    void u1(Object o) { C1.builder()
+            .z(C0.builder().x(1, 2)
+            .x(1, 2) /* ) */ .build().x()).y(1)
+            // .build()
+            .y(C0.builder()
+            .y(1)
+            .y(1)
+            .z(1).build().getX()); }
+    void u2(Object o) { C0.builder()
+            .z() /* ) */ .build(); }
+    void v0(Object o) { C0.builder() /* ) */ .y("s") /* ) */ .x(1).w(1).x(1)
+            .build(); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/O0.java:156 q/C0.java:173
+p/O0.java:224 q/C1.java:133
+p/O0.java:234 q/C1.java:165
+p/O0.java:239 q/C1.java:146
+p/O0.java:253 q/C1.java:146
+p/O0.java:324 q/C0.java:173
+p/O0.java:361 q/C1.java:133
+p/O0.java:371 q/C1.java:146
+p/O0.java:376 q/C1.java:165
+p/O0.java:381 q/C1.java:133
+p/O0.java:391 q/C1.java:165
+p/O0.java:492 q/C0.java:173
+p/O0.java:555 q/C0.java:173
+p/O0.java:583 q/C0.java:173
+q/C0.java:284 q/C1.java:133
+q/C0.java:303 q/C1.java:165
+q/C0.java:308 q/C1.java:146
+q/C0.java:357 q/C0.java:173
+q/C0.java:404 q/C1.java:133
+q/C0.java:423 q/C1.java:146
+q/C0.java:437 q/C1.java:133
+q/C0.java:536 q/C0.java:173
+q/C1.java:315 q/C0.java:173
+q/C1.java:420 q/C0.java:173
+q/O1.java:130 q/C0.java:173
+q/O1.java:221 q/C1.java:133
+q/O1.java:244 q/C1.java:165
+q/O1.java:249 q/C0.java:173
+q/O1.java:357 q/C0.java:173
+q/O1.java:467 q/C0.java:173
+q/O1.java:541 q/C0.java:173
+##### 27
+=== q/C0.java
+package q;
+import p.C1;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor 
+public class C0 {
+    @Builder.Default int x = 1;
+    @Builder.Default final int y = 1;
+    int z;
+    void u0(Object o) { C1.builder()
+            // .build()
+            .y() // (
+            .z(1, 2); }
+    void u1(Object o) { C1.builder()
+            // .build()
+            .y(1) // (
+            .y(); }
+}
+=== p/C1.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder
+public class C1 {
+    transient int y;
+    @NonFinal int z;
+    static class C1Builder {
+        int w(int a, int b) { return 0; }
+    }
+    void u0(Object o) { for (;;) { C1.builder().z(1).z(1) // (
+            .build().getX(); }; }
+    void u1(Object o) { builder()
+            .z(builder()
+            .z(1) /* ) */ .y(C1.builder()
+            .z(1).z(1)
+            .build().getX().getX()) /* ) */ .build().x())
+            .y(C1.builder() // (
+            .z(1)
+            // .build()
+            .z(1, 2).z("s").x()) // (
+            .y() /* ) */ .z(1); }
+    void u2(Object o) { Runnable r = () -> { C1.builder()
+            .z(1) /* ) */ .y(C1.builder() // (
+            .y(1)
+            .z(1).y(1, 2).z(1)
+            // .build()
+            .build()); }; }
+}
+=== q/O0.java
+package q;
+import p.C1;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    void u0(Object o) { C1.builder()
+            .y(1).build(); }
+    void u1(Object o) { C1.builder() /* ) */ .z()
+            .y("s") // (
+            .y(1)
+            .build().y(2); }
+    void u2(Object o) { for (;;) { C1.builder() // (
+            .y(C1.builder() // (
+            .w(1)
+            // .build()
+            .y(C1.builder().y().y(1)
+            .build().getX()).y(1).y(C1.builder().y(1)
+            .z(1).z(1)
+            .build().y(2).x()).build())
+            .y(1).build(); }; }
+    void v0(Object o) { C1.builder().y(1)
+            .z(1); }
+    void v1(Object o) { Runnable r = () -> { C1.builder()
+            .z(1)
+            // .build()
+            .y(C1.builder() /* ) */ .y(1) // (
+            .z(1).y(1)
+            .z(C1.builder() // (
+            .z(1).y(1).z(1)
+            // .build()
+            .build().getX().x())).z("s"); }; }
+}
+=== p/O1.java
+package p;
+import q.C0;
+public class O1 {
+    C0 heldC0;
+    C1 heldC1;
+    void u0(Object o) { C1.builder().y(1); }
+    void u1(Object o) { var v = C1.builder()
+            .z(1).build(); v.x(1).y(2); }
+    void u2(Object o) { C1.builder() // (
+            .w("s") /* ) */ .z()
+            .z(1); }
+    void v0(Object o) { Runnable r = () -> { C1.builder() // (
+            .z(C1.builder().z(1).y(1)
+            .build().getX())
+            .build(); }; }
+    void v1(Object o) { for (;;) { C1.builder()
+            .z(1) /* ) */ .z(1); }; }
+    void v2(Object o) { C1.builder().w(1) /* ) */ .y(1) // (
+            .z(C1.builder().z(1).y(1).y(1)
+            .build().getX()) /* ) */ .z(C1.builder() /* ) */ .z(1) // (
+            .build().withX(1).getX())
+            .build(); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C1.java:295 p/C1.java:133
+p/C1.java:305 p/C1.java:177
+p/C1.java:310 p/C1.java:177
+p/C1.java:333 p/C1.java:133
+p/C1.java:378 p/C1.java:133
+p/C1.java:401 p/C1.java:177
+p/C1.java:403 p/C1.java:133
+p/C1.java:426 p/C1.java:177
+p/C1.java:440 p/C1.java:156
+p/C1.java:445 p/C1.java:133
+p/C1.java:468 p/C1.java:177
+p/C1.java:473 p/C1.java:177
+p/C1.java:491 p/C1.java:133
+p/C1.java:554 p/C1.java:133
+p/C1.java:582 p/C1.java:177
+p/C1.java:731 p/C1.java:133
+p/C1.java:754 p/C1.java:177
+p/C1.java:768 p/C1.java:156
+p/C1.java:773 p/C1.java:133
+p/C1.java:801 p/C1.java:156
+p/C1.java:819 p/C1.java:177
+p/O1.java:99 p/C1.java:133
+p/O1.java:109 p/C1.java:156
+p/O1.java:152 p/C1.java:133
+p/O1.java:175 p/C1.java:177
+p/O1.java:180 p/C1.java:133
+p/O1.java:231 p/C1.java:133
+p/O1.java:348 p/C1.java:133
+p/O1.java:376 p/C1.java:177
+p/O1.java:381 p/C1.java:133
+p/O1.java:391 p/C1.java:177
+p/O1.java:396 p/C1.java:156
+p/O1.java:414 p/C1.java:133
+p/O1.java:495 p/C1.java:133
+p/O1.java:518 p/C1.java:177
+p/O1.java:532 p/C1.java:177
+p/O1.java:570 p/C1.java:133
+p/O1.java:622 p/C1.java:133
+p/O1.java:632 p/C1.java:177
+p/O1.java:637 p/C1.java:156
+p/O1.java:642 p/C1.java:156
+p/O1.java:660 p/C1.java:133
+p/O1.java:690 p/C1.java:133
+p/O1.java:709 p/C1.java:177
+p/O1.java:732 p/C1.java:133
+q/C0.java:251 p/C1.java:133
+q/C0.java:358 p/C1.java:133
+q/C0.java:405 p/C1.java:156
+q/O0.java:99 p/C1.java:133
+q/O0.java:122 p/C1.java:156
+q/O0.java:127 p/C1.java:133
+q/O0.java:165 p/C1.java:133
+q/O0.java:298 p/C1.java:133
+q/O0.java:326 p/C1.java:156
+q/O0.java:331 p/C1.java:133
+q/O0.java:406 p/C1.java:133
+q/O0.java:464 p/C1.java:133
+q/O0.java:474 p/C1.java:156
+q/O0.java:492 p/C1.java:177
+q/O0.java:497 p/C1.java:177
+q/O0.java:515 p/C1.java:133
+q/O0.java:601 p/C1.java:133
+q/O0.java:611 p/C1.java:156
+q/O0.java:629 p/C1.java:177
+q/O0.java:685 p/C1.java:133
+q/O0.java:708 p/C1.java:177
+q/O0.java:750 p/C1.java:156
+q/O0.java:755 p/C1.java:133
+q/O0.java:774 p/C1.java:156
+q/O0.java:797 p/C1.java:177
+q/O0.java:802 p/C1.java:156
+q/O0.java:820 p/C1.java:177
+q/O0.java:825 p/C1.java:133
+q/O0.java:853 p/C1.java:177
+q/O0.java:858 p/C1.java:156
+q/O0.java:863 p/C1.java:177
+q/O0.java:905 p/C1.java:133
+##### 28
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(builderMethodName = "make")
+public class C0 {
+    int x;
+    int y;
+    int z;
+    void u0(Object o) { Runnable r = () -> { builder().z(1)
+            .x(1)
+            .z(1, 2).build(); }; }
+    void u1(Object o) { builder() /* ) */ .x(1)
+            // .build()
+            .z(1).build(); }
+    void u2(Object o) { var v = C1.builder().x(1)
+            .x(1).z(1).build().withX(1); v.x(1).y(2); }
+}
+=== p/C1.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Value @NonFinal @Builder
+public class C1 {
+    @Builder.Default int x = 1;
+    int z = 1;
+    void u0(Object o) { for (;;) { new C2().toBuilder()
+            // .build()
+            .y(1).y(1).build().getX(); }; }
+    void u1(Object o) { for (;;) { C2.builder()
+            .z(1) /* ) */ .y(1); }; }
+    void u2(Object o) { ((C2) o).toBuilder().x(1)
+            // .build()
+            .y(1)
+            .z(1)
+            // .build()
+            .x(1); }
+}
+=== p/C2.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(toBuilder = true)
+public class C2 {
+    int y;
+    int z;
+    void u0(Object o) { builder().z()
+            .z().y(); }
+    void u1(Object o) { var v = new C2().toBuilder()
+            .y(1); v.x(1).y(2); }
+}
+=== q/O0.java
+package q;
+import p.C0;
+import p.C1;
+import p.C2;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { var v = ((C1) o).toBuilder() // (
+            .x(C0.builder()
+            .y(1, 2) // (
+            .y(1).build()) /* ) */ .x(1)
+            .x(1) // (
+            .build().getY(); v.x(1).y(2); }
+    void v0(Object o) { for (;;) { C2.builder().y(C1.builder()
+            .x(1).build().x().getX()) // (
+            .y(1).z(1).build().withX(1); }; }
+    void v1(Object o) { C2.builder()
+            // .build()
+            .w(1)
+            .z(1)
+            .y(1)
+            .y(1); }
+    void v2(Object o) { C0.builder()
+            .y(1).y(1) // (
+            .build().getX(); }
+}
+=== p/O1.java
+package p;
+public class O1 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { var v = C0.builder()
+            // .build()
+            .z()
+            .y(1).y(1); v.x(1).y(2); }
+    void v0(Object o) { C1.builder().z(1) // (
+            .y(1, 2)
+            .x(1) // (
+            .z(C1.builder() // (
+            .x("s").x(1).x().z(1) // (
+            .build().withX(1).getX()) /* ) */ .build(); }
+    void v1(Object o) { heldC2.toBuilder() // (
+            .y(1) /* ) */ .build().toBuilder().z(3); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C0.java:448 p/C1.java:150
+p/C0.java:458 p/C1.java:180
+p/C0.java:476 p/C1.java:180
+p/C1.java:246 p/C2.java:151
+p/C1.java:295 p/C2.java:164
+p/C1.java:300 p/C2.java:164
+p/C1.java:305 p/C2.java:151
+p/C1.java:364 p/C2.java:151
+p/C1.java:387 p/C2.java:175
+p/C1.java:401 p/C2.java:164
+p/C1.java:445 p/C2.java:151
+p/C2.java:202 p/C2.java:151
+p/C2.java:281 p/C2.java:151
+p/C2.java:306 p/C2.java:164
+p/O1.java:226 p/C1.java:150
+p/O1.java:308 p/C1.java:150
+p/O1.java:451 p/C2.java:151
+p/O1.java:481 p/C2.java:164
+p/O1.java:495 p/C2.java:151
+p/O1.java:503 p/C2.java:151
+p/O1.java:515 p/C2.java:175
+q/O0.java:371 p/C2.java:151
+q/O0.java:381 p/C2.java:164
+q/O0.java:386 p/C1.java:150
+q/O0.java:409 p/C1.java:180
+q/O0.java:414 p/C1.java:150
+q/O0.java:512 p/C2.java:151
+##### 29
+=== q/C0.java
+package q;
+import p.C1;
+import p.C2;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Getter @Builder
+public class C0 {
+    int x;
+    @Builder.Default final int y = 1;
+    static int z;
+    void u0(Object o) { C1.builder() // (
+            .x(1); }
+    void u1(Object o) { C2.builder().y("s") // (
+            .z(1).z(1, 2).z("s"); }
+    void u2(Object o) { for (;;) { builder() // (
+            .x(1)
+            .x().y(C3.builder()
+            .z(1)
+            .z(1)
+            .x(1).x()) // (
+            .build(); }; }
+}
+=== p/C1.java
+package p;
+import q.C3;
+import lombok.*;
+import lombok.experimental.*;
+@Builder
+public record C1(int x, int y, int z) {
+    void u0(Object o) { var v = C1.builder()
+            .x(1)
+            // .build()
+            .x(1) // (
+            .build(); v.x(1).y(2); }
+    void u1(Object o) { Runnable r = () -> { C3.builder().z(1).z(1)
+            // .build()
+            .build(); }; }
+    void u2(Object o) { C3.builder().x(1, 2)
+            .z(C2.builder().x(1)
+            // .build()
+            .build()); }
+}
+=== p/C2.java
+package p;
+import q.C0;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Accessors(prefix = "m") @Builder
+public class C2 {
+    int x;
+    int y;
+    @Builder.Default int z = 1;
+    void u0(Object o) { C0.builder() // (
+            .y(1)
+            .y(1)
+            .build().getX(); }
+}
+=== q/C3.java
+package q;
+import p.C1;
+import p.C2;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Getter @Builder
+public class C3 extends C2 {
+    int x = 1;
+    int z;
+    static class C3Builder {
+        C3Builder x(int... a) { return this; }
+        C3Builder x(String s) { return this; }
+        C3Builder w(String s) { return this; }
+        C3 build() { return null; }
+    }
+    void u0(Object o) { C2.builder()
+            .x(1); }
+    void u1(Object o) { C0.builder().y(1)
+            .z(1).z(1).y(1); }
+    void u2(Object o) { for (;;) { C1.builder().z(1) /* ) */ .x(1)
+            .x(); }; }
+}
+=== p/O0.java
+package p;
+import q.C0;
+import q.C3;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    C3 heldC3;
+    void u0(Object o) { C3.builder()
+            // .build()
+            .x(1).z(1).build().getX(); }
+    void u1(Object o) { C3.builder() // (
+            .x(1) /* ) */ .z(1)
+            .x(1).build().x(); }
+    void v0(Object o) { var v = C3.builder() /* ) */ .x(1) // (
+            .build(); v.x(1).y(2); }
+    void v1(Object o) { C3.builder() // (
+            .x(1).z(1)
+            .build().getX(); }
+    void v2(Object o) { Runnable r = () -> { C3.builder().z(1).x(1) /* ) */ .build().getY(); }; }
+}
+=== p/O1.java
+package p;
+import q.C0;
+import q.C3;
+public class O1 extends java.util.ArrayList<String> {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    C3 heldC3;
+    void u0(Object o) { var v = C0.builder()
+            // .build()
+            .y(1) // (
+            .build().x(); v.x(1).y(2); }
+    void u1(Object o) { C3.builder()
+            .x(1)
+            .x(1)
+            .x(1); }
+    void u2(Object o) { C3.builder()
+            .x(1); }
+    void v0(Object o) { C0.builder() // (
+            .x(1).z(C0.builder().x(1) /* ) */ .x(C1.builder() // (
+            .y(1).x(1)
+            .y()
+            .x(1)).getX()).build(); }
+    void v1(Object o) { var v = C3.builder().z(1); v.x(1).y(2); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C1.java:155 p/C1.java:94
+p/C1.java:178 p/C1.java:101
+p/C1.java:220 p/C1.java:101
+p/C1.java:243 p/C1.java:94
+p/C1.java:315 q/C3.java:167
+p/C1.java:325 q/C3.java:206
+p/C1.java:330 q/C3.java:206
+p/C1.java:372 q/C3.java:390
+p/C1.java:413 q/C3.java:167
+p/C1.java:423 q/C3.java:256
+p/C1.java:449 p/C2.java:171
+p/C1.java:459 p/C2.java:184
+p/C1.java:501 p/C2.java:171
+p/C2.java:257 q/C0.java:167
+p/C2.java:285 q/C0.java:214
+p/C2.java:303 q/C0.java:214
+p/C2.java:321 q/C0.java:167
+p/C2.java:329 q/C0.java:180
+p/O0.java:142 q/C3.java:167
+p/O0.java:189 q/C3.java:256
+p/O0.java:194 q/C3.java:206
+p/O0.java:199 q/C3.java:390
+p/O0.java:207 q/C3.java:191
+p/O0.java:244 q/C3.java:167
+p/O0.java:272 q/C3.java:256
+p/O0.java:286 q/C3.java:206
+p/O0.java:304 q/C3.java:256
+p/O0.java:309 q/C3.java:390
+p/O0.java:359 q/C3.java:167
+p/O0.java:378 q/C3.java:256
+p/O0.java:401 q/C3.java:390
+p/O0.java:452 q/C3.java:167
+p/O0.java:480 q/C3.java:256
+p/O0.java:485 q/C3.java:206
+p/O0.java:503 q/C3.java:390
+p/O0.java:511 q/C3.java:191
+p/O0.java:569 q/C3.java:167
+p/O0.java:579 q/C3.java:206
+p/O0.java:584 q/C3.java:256
+p/O0.java:598 q/C3.java:390
+p/O1.java:186 q/C0.java:167
+p/O1.java:233 q/C0.java:214
+p/O1.java:256 q/C0.java:167
+p/O1.java:311 q/C3.java:167
+p/O1.java:334 q/C3.java:256
+p/O1.java:352 q/C3.java:256
+p/O1.java:370 q/C3.java:256
+p/O1.java:405 q/C3.java:167
+p/O1.java:428 q/C3.java:256
+p/O1.java:463 q/C0.java:167
+p/O1.java:491 q/C0.java:180
+p/O1.java:501 q/C0.java:167
+p/O1.java:511 q/C0.java:180
+p/O1.java:525 q/C0.java:180
+p/O1.java:530 p/C1.java:94
+p/O1.java:558 p/C1.java:108
+p/O1.java:563 p/C1.java:101
+p/O1.java:658 q/C3.java:167
+p/O1.java:668 q/C3.java:206
+p/O1.java:676 q/C3.java:256
+q/C0.java:266 p/C1.java:94
+q/C0.java:294 p/C1.java:101
+q/C0.java:329 p/C2.java:171
+q/C0.java:422 q/C0.java:167
+q/C0.java:450 q/C0.java:180
+q/C0.java:477 q/C3.java:167
+q/C0.java:500 q/C3.java:206
+q/C0.java:518 q/C3.java:206
+q/C0.java:536 q/C3.java:256
+q/C0.java:541 q/C3.java:256
+q/C3.java:448 p/C2.java:171
+q/C3.java:471 p/C2.java:184
+q/C3.java:506 q/C0.java:167
+q/C3.java:516 q/C0.java:214
+q/C3.java:590 p/C1.java:94
+q/C3.java:600 p/C1.java:115
+q/C3.java:614 p/C1.java:101
+##### 30
+=== p/C0.java
+package p;
+import q.C2;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Value @NonFinal @Builder(toBuilder = true)
+public class C0 {
+    @Builder.Default int x = 1;
+    static int y;
+    void u0(Object o) { C2.builder().x("s")
+            .y(1, 2).z(1) /* ) */ .x(1); }
+    void u1(Object o) { C1.builder()
+            .x()
+            .build(); }
+    void u2(Object o) { C1.builder().x(C1.builder().w(1) // (
+            .x(1).x(((C2) o).toBuilder().x(1).x("s") // (
+            .z(1).z(1).x()).getX()) /* ) */ .y(1).x(this.toBuilder().y(1)
+            .x(1)
+            // .build()
+            .x(1).x()).y(1)
+            .build(); }
+}
+=== p/C1.java
+package p;
+import q.C2;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(toBuilder = true)
+public class C1 {
+    public int x = 1;
+    transient int y;
+    void u0(Object o) { for (;;) { C2.builder() // (
+            .x(1).x(1)
+            .x(1, 2) // (
+            .w(this.toBuilder().x(1) // (
+            .y(1).x(1).y(this.toBuilder().x(1)
+            .x(1)
+            // .build()
+            .build().toBuilder().z(3).x())
+            .build().x())
+            .build().withX(1); }; }
+    void u1(Object o) { this.toBuilder()
+            .x(1).x(1) // (
+            .x(1).x(1, 2); }
+    void u2(Object o) { Runnable r = () -> { C2.builder() /* ) */ .z("s") // (
+            .z(1); }; }
+}
+=== q/C2.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @FieldDefaults(makeFinal = true) @Builder(toBuilder = true)
+public class C2 {
+    public int x = 1;
+    private int z;
+    static class C2Builder {
+        C2Builder w(String s) { return this; }
+    }
+    void u0(Object o) { new C0().toBuilder() /* ) */ .y(); }
+}
+=== q/O0.java
+package q;
+import p.C0;
+import p.C1;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { for (;;) { heldC2.toBuilder().z(1)
+            // .build()
+            .build(); }; }
+    void v0(Object o) { var v = ((C1) o).toBuilder()
+            .x() /* ) */ .w(1)
+            .y(1).build(); v.x(1).y(2); }
+    void v1(Object o) { var v = ((C0) o).toBuilder()
+            .y(C0.builder().x(1).x(1, 2)
+            .y(1) /* ) */ .build().x().x()) /* ) */ .x(C1.builder()
+            .x(1)
+            // .build()
+            .x(1) // (
+            .y(1).build().y(2).x()) // (
+            .x(1).x(1).build().withX(1); v.x(1).y(2); }
+}
+=== p/O1.java
+package p;
+import q.C2;
+public class O1 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { for (;;) { heldC0.toBuilder()
+            .x(1).y(1)
+            .y(1)
+            // .build()
+            .build(); }; }
+    void v0(Object o) { for (;;) { new C1().toBuilder().y(1) // (
+            .x(1).build().withX(1); }; }
+    void v1(Object o) { Runnable r = () -> { C1.builder()
+            .y(1).y(heldC2.toBuilder().z(1)
+            // .build()
+            .x(1).x(1) /* ) */ .z("s").build()) // (
+            .x(1)
+            .x(1); }; }
+    void v2(Object o) { var v = C2.builder().x(1)
+            .x(1) // (
+            .z(1).build(); v.x(1).y(2); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C0.java:263 q/C2.java:197
+p/C0.java:350 p/C1.java:164
+p/C0.java:428 p/C1.java:164
+p/C0.java:438 p/C1.java:184
+p/C0.java:443 p/C1.java:164
+p/C0.java:492 q/C2.java:197
+p/C0.java:578 p/C0.java:181
+p/C1.java:250 q/C2.java:197
+p/C1.java:334 p/C1.java:164
+p/C1.java:346 p/C1.java:184
+p/C1.java:369 p/C1.java:209
+p/C1.java:374 p/C1.java:184
+p/C1.java:379 p/C1.java:209
+p/C1.java:386 p/C1.java:164
+p/C1.java:398 p/C1.java:184
+p/C1.java:416 p/C1.java:184
+p/C1.java:458 p/C1.java:164
+p/C1.java:466 p/C1.java:164
+p/C1.java:579 p/C1.java:164
+p/C1.java:604 p/C1.java:184
+p/C1.java:609 p/C1.java:184
+p/C1.java:632 p/C1.java:184
+p/C1.java:696 q/C2.java:197
+p/O1.java:129 p/C0.java:181
+p/O1.java:154 p/C0.java:211
+p/O1.java:277 p/C1.java:164
+p/O1.java:289 p/C1.java:209
+p/O1.java:312 p/C1.java:184
+p/O1.java:317 p/C1.java:164
+p/O1.java:388 p/C1.java:164
+p/O1.java:411 p/C1.java:209
+p/O1.java:416 p/C1.java:209
+p/O1.java:425 q/C2.java:197
+p/O1.java:437 q/C2.java:240
+p/O1.java:596 q/C2.java:197
+q/C2.java:358 p/C0.java:181
+q/O0.java:142 q/C2.java:197
+q/O0.java:154 q/C2.java:240
+q/O0.java:196 q/C2.java:197
+q/O0.java:251 p/C1.java:164
+q/O0.java:377 p/C0.java:181
+q/O0.java:407 p/C0.java:181
+q/O0.java:417 p/C0.java:211
+q/O0.java:488 p/C1.java:164
+q/O0.java:511 p/C1.java:184
+q/O0.java:553 p/C1.java:184
+q/O0.java:576 p/C1.java:209
+q/O0.java:581 p/C1.java:164
+##### 31
+=== q/C0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor 
+public class C0 {
+    int x;
+    @Getter int y;
+    void u0(Object o) { Runnable r = () -> { C1.builder() // (
+            .z(1).z(1)
+            .w("s").build(); }; }
+    void u1(Object o) { C3.builder().x(1) /* ) */ .z(1).z(C3.builder().z(1).build().y(2).x()).z(1) // (
+            .build(); }
+}
+=== q/C1.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(toBuilder = true)
+public class C1 {
+    @NonFinal int x;
+    int z;
+    static class C1Builder {
+        C1Builder z(String s) { return this; }
+    }
+    void u0(Object o) { C3.builder()
+            .x(1).x()
+            // .build()
+            .x(1); }
+}
+=== p/C2.java
+package p;
+import q.C3;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder
+public class C2 {
+    transient int x = 1;
+    int y = 1;
+    final int z;
+    static class C2Builder {
+        C2Builder x(int a, int b) { return this; }
+        C2Builder w(int a, int b) { return this; }
+    }
+    static C2Builder builder() { return null; }
+    void u0(Object o) { var v = builder()
+            .y(1).x("s")
+            .y(builder().z(1).x(1).x(1) /* ) */ .build().getX()).y(1); v.x(1).y(2); }
+    void u1(Object o) { Runnable r = () -> { C3.builder()
+            // .build()
+            .z(1); }; }
+    void u2(Object o) { var v = C3.builder()
+            .y(1).build().getX(); v.x(1).y(2); }
+}
+=== q/C3.java
+package q;
+import p.C2;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Getter @Builder(toBuilder = true)
+public class C3 {
+    int x;
+    @Builder.Default final int z = 1;
+    void u0(Object o) { C2.builder().x(C2.builder() /* ) */ .z(1, 2)
+            .y(1).x(1) /* ) */ .x(1).build().getX()); }
+    void u1(Object o) { Runnable r = () -> { C3.builder()
+            .z(1)
+            .w(1); }; }
+}
+=== p/O0.java
+package p;
+import q.C0;
+import q.C1;
+import q.C3;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    C3 heldC3;
+    void u0(Object o) { C1.builder() /* ) */ .x(1)
+            .x(1)
+            .z(1) // (
+            .build(); }
+    void v0(Object o) { heldC3.toBuilder()
+            .z("s").build(); }
+    void v1(Object o) { var v = C0.builder() /* ) */ .y(1).build(); v.x(1).y(2); }
+}
+=== q/O1.java
+package q;
+import p.C2;
+public class O1 extends java.util.ArrayList<String> {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    C3 heldC3;
+    void u0(Object o) { C1.builder()
+            // .build()
+            .x(1) // (
+            .z("s").z(1) /* ) */ .build().getY(); }
+    void u1(Object o) { heldC1.toBuilder()
+            .z(((C3) o).toBuilder()
+            .x(C1.builder() // (
+            .x(1)
+            // .build()
+            .build())
+            // .build()
+            .z(1) /* ) */ .build().getX()).build(); }
+    void v0(Object o) { for (;;) { C3.builder().x(1)
+            .z()
+            // .build()
+            .build(); }; }
+    void v1(Object o) { heldC1.toBuilder().x(1).z(1)
+            .z(C3.builder()
+            .z(1)
+            .z(1)
+            .x(1)).z().build(); }
+    void v2(Object o) { heldC3.toBuilder()
+            // .build()
+            .x(1).z(1).z(1).z(1); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C2.java:425 p/C2.java:366
+p/C2.java:448 p/C2.java:184
+p/C2.java:475 p/C2.java:366
+p/C2.java:485 p/C2.java:205
+p/C2.java:594 q/C3.java:172
+p/C2.java:641 q/C3.java:219
+p/C2.java:687 q/C3.java:172
+p/O0.java:155 q/C1.java:151
+p/O0.java:174 q/C1.java:174
+p/O0.java:192 q/C1.java:174
+p/O0.java:275 q/C3.java:172
+q/C0.java:208 q/C1.java:151
+q/C0.java:307 q/C3.java:172
+q/C0.java:317 q/C3.java:185
+q/C0.java:331 q/C3.java:219
+q/C0.java:336 q/C3.java:219
+q/C0.java:341 q/C3.java:172
+q/C0.java:351 q/C3.java:219
+q/C0.java:356 q/C3.java:172
+q/C1.java:297 q/C3.java:172
+q/C1.java:320 q/C3.java:185
+q/C3.java:253 p/C2.java:366
+q/C3.java:268 p/C2.java:366
+q/C3.java:399 q/C3.java:172
+q/C3.java:422 q/C3.java:219
+q/O1.java:165 q/C1.java:151
+q/O1.java:212 q/C1.java:174
+q/O1.java:235 q/C1.java:235
+q/O1.java:305 q/C1.java:151
+q/O1.java:330 q/C1.java:235
+q/O1.java:341 q/C3.java:172
+q/O1.java:371 q/C1.java:151
+q/O1.java:399 q/C1.java:174
+q/O1.java:441 q/C1.java:151
+q/O1.java:566 q/C3.java:172
+q/O1.java:576 q/C3.java:185
+q/O1.java:680 q/C1.java:151
+q/O1.java:692 q/C1.java:174
+q/O1.java:720 q/C3.java:172
+q/O1.java:743 q/C3.java:219
+q/O1.java:761 q/C3.java:219
+q/O1.java:779 q/C3.java:185
+q/O1.java:831 q/C3.java:172
+q/O1.java:880 q/C3.java:185
+q/O1.java:885 q/C3.java:219
+q/O1.java:890 q/C3.java:219
+q/O1.java:895 q/C3.java:219
+##### 32
+=== p/C0.java
+package p;
+import q.C2;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(access = AccessLevel.PACKAGE)
+public class C0 {
+    @NonFinal int x;
+    @Singular java.util.List<Integer> zs;
+    static class C0Builder extends Base {
+        C0Builder y() { return this; }
+        C0.C0Builder x(int... a) { return this; }
+        C0Builder z() { return this; }
+    }
+    void u0(Object o) { C1.builder().y(C2.builder() /* ) */ .y(1).build().x()).y().build().toBuilder().z(3); }
+}
+=== p/C1.java
+package p;
+import q.C2;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Getter @Builder(toBuilder = true)
+public class C1 {
+    public int x;
+    static int y;
+    @Builder.Default int z = 1;
+    static class C1Builder extends Base {
+        C1.C1Builder x() { return this; }
+        C1 w() { return null; }
+        C1 z(int a) { return null; }
+    }
+    void u0(Object o) { C0.builder() // (
+            .z(1) /* ) */ .x("s").z(1) /* ) */ .z(1); }
+    void u1(Object o) { for (;;) { builder()
+            .z(C0.builder().x(1).z(1, 2) /* ) */ .z(1)
+            .w(1)
+            .build().getX()); }; }
+    void u2(Object o) { for (;;) { C2.builder()
+            // .build()
+            .z(1); }; }
+}
+=== q/C2.java
+package q;
+import p.C1;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Getter @Builder(setterPrefix = "with")
+public class C2 {
+    @Getter int x;
+    @NonFinal int z;
+    static class C2Builder {
+        C2Builder x(int a) { return this; }
+        C2 y(String s) { return null; }
+        void x(int... a) {  }
+        C2 build() { return null; }
+    }
+    void u0(Object o) { new C1().toBuilder() /* ) */ .z(1)
+            // .build()
+            .y(1).y(1) /* ) */ .build(); }
+}
+=== q/O0.java
+package q;
+import p.C0;
+import p.C1;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { Runnable r = () -> { C0.builder().x(1) /* ) */ .z(1)
+            .z(1)
+            .build().y(2); }; }
+    void v0(Object o) { C0.builder().z(1)
+            // .build()
+            .x(1, 2).build().y(2); }
+    void v1(Object o) { var v = C0.builder().z(C0.builder().x(1).z(1) // (
+            .build().withX(1).getX())
+            .build(); v.x(1).y(2); }
+}
+=== p/O1.java
+package p;
+import q.C2;
+public class O1 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { C1.builder() /* ) */ .y(1).z(1, 2).build(); }
+    void u1(Object o) { C0.builder()
+            .z(1).build(); }
+    void v0(Object o) { heldC1.toBuilder()
+            .x(1)
+            .y(1).z(1).z(1); }
+    void v1(Object o) { C0.builder().x(1, 2).x(1).z(1)
+            .x("s"); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C0.java:447 p/C1.java:172
+p/C0.java:457 p/Base.java:71
+p/C0.java:462 q/C2.java:177
+p/C1.java:431 p/C0.java:176
+p/C1.java:537 p/C1.java:172
+p/C1.java:560 p/C1.java:372
+p/C1.java:565 p/C0.java:176
+p/C1.java:575 p/C0.java:346
+p/C1.java:693 q/C2.java:177
+p/O1.java:114 p/C1.java:172
+p/O1.java:133 p/Base.java:71
+p/O1.java:184 p/C0.java:176
+p/O1.java:254 p/C1.java:172
+p/O1.java:342 p/C0.java:176
+p/O1.java:352 p/C0.java:346
+p/O1.java:360 p/C0.java:346
+q/C2.java:440 p/C1.java:172
+q/C2.java:461 p/C1.java:372
+q/O0.java:148 p/C0.java:176
+q/O0.java:158 p/C0.java:346
+q/O0.java:254 p/C0.java:176
+q/O0.java:365 p/C0.java:176
+q/O0.java:380 p/C0.java:176
+q/O0.java:390 p/C0.java:346
+##### 33
+=== q/C0.java
+package q;
+import p.C3;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Getter @Builder
+public class C0 {
+    final int x;
+    @Getter int z = 1;
+    static class C0Builder {
+        C0Builder z(int... a) { return this; }
+    }
+    void u0(Object o) { C3.builder()
+            // .build()
+            .y(1).x(1).y(1)
+            .build(); }
+    void u1(Object o) { var v = C2.builder()
+            .y(C3.builder().z(1)
+            .z(1)
+            .z(1)
+            .z(1).x())
+            .x(1) /* ) */ .build(); v.x(1).y(2); }
+    void u2(Object o) { C3.builder()
+            .y(1) // (
+            .z(1).y(1).build(); }
+}
+=== q/C1.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Getter @Builder(buildMethodName = "x")
+public class C1 {
+    int x;
+    public int y;
+    public int z;
+    void u0(Object o) { Runnable r = () -> { C0.builder()
+            .x("s").x(C2.builder()
+            // .build()
+            .y(1).y(1) /* ) */ .y(C0.builder() /* ) */ .z()
+            // .build()
+            .z(1).build())
+            .build().x())
+            .x(1).z(1); }; }
+    void u1(Object o) { new C0().toBuilder() /* ) */ .z(1).z(1)
+            .x(1); }
+}
+=== q/C2.java
+package q;
+import p.C3;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder
+public class C2 extends C1 {
+    @Singular java.util.List<Integer> ys;
+    void u0(Object o) { Runnable r = () -> { C3.builder().x(C1.builder() /* ) */ .z(1) /* ) */ .y(1) /* ) */ .y(1).build()).y()
+            .build(); }; }
+    void u1(Object o) { Runnable r = () -> { builder().y(1).y(1)
+            .build(); }; }
+    void u2(Object o) { for (;;) { builder() /* ) */ .y(1).y(1); }; }
+}
+=== p/C3.java
+package p;
+import q.C0;
+import q.C1;
+import q.C2;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder
+public class C3 extends C2 {
+    int x = 1;
+    int y;
+    int z;
+    static class C3Builder extends Base {
+        C3 y() { return null; }
+    }
+    void u0(Object o) { var v = C0.builder()
+            .z(builder() // (
+            .z(1).x(new C1().toBuilder() // (
+            .y(1)
+            .z("s")
+            // .build()
+            .build().y(2).getX()) /* ) */ .build().getX().getX())
+            // .build()
+            .x(1) /* ) */ .x(1) // (
+            .build(); v.x(1).y(2); }
+    void u1(Object o) { C0.builder()
+            .z(1)
+            .build().x(); }
+    void u2(Object o) { for (;;) { builder().z("s") // (
+            .z(1) /* ) */ .z().y(1).build().x(); }; }
+}
+=== p/O0.java
+package p;
+import q.C0;
+import q.C1;
+import q.C2;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    C3 heldC3;
+    void u0(Object o) { C2.builder().y(1)
+            .y(1) // (
+            .y(1); }
+    void u1(Object o) { C0.builder() /* ) */ .x()
+            .x(1)
+            // .build()
+            .z(1).z(1) /* ) */ .build(); }
+    void v0(Object o) { for (;;) { C2.builder()
+            // .build()
+            .y(1)
+            .y(1)
+            .y(1)
+            // .build()
+            .y("s")
+            .build(); }; }
+    void v1(Object o) { var v = C2.builder().y(1, 2); v.x(1).y(2); }
+}
+=== q/O1.java
+package q;
+import p.C3;
+public class O1 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    C3 heldC3;
+    void u0(Object o) { C2.builder().y(1) // (
+            .y(1) // (
+            .y(1).y(1); }
+    void u1(Object o) { var v = C1.builder() // (
+            .x(1)
+            .y(1) // (
+            .build().x(); v.x(1).y(2); }
+    void v0(Object o) { Runnable r = () -> { C0.builder().z(1)
+            .x(1, 2); }; }
+    void v1(Object o) { Runnable r = () -> { C3.builder()
+            .z(1)
+            .y(1) /* ) */ .y(1).z(1); }; }
+    void v2(Object o) { C2.builder()
+            .y(1).build(); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C3.java:340 q/C0.java:154
+p/C3.java:363 q/C0.java:246
+p/C3.java:365 p/C3.java:172
+p/C3.java:393 p/C3.java:222
+p/C3.java:398 p/Base.java:33
+p/C3.java:679 q/C0.java:154
+p/C3.java:702 q/C0.java:246
+p/C3.java:720 q/C0.java:154
+p/C3.java:770 p/C3.java:172
+p/O0.java:155 q/C2.java:146
+p/O0.java:165 -
+p/O0.java:183 -
+p/O0.java:206 -
+p/O0.java:241 q/C0.java:154
+p/O0.java:387 q/C2.java:146
+p/O0.java:434 -
+p/O0.java:452 -
+p/O0.java:470 -
+p/O0.java:581 q/C2.java:146
+q/C0.java:308 p/C3.java:172
+q/C0.java:429 q/C2.java:146
+q/C0.java:452 -
+q/C0.java:457 p/C3.java:172
+q/C0.java:467 p/C3.java:222
+q/C0.java:485 p/C3.java:222
+q/C0.java:503 p/C3.java:222
+q/C0.java:521 p/C3.java:222
+q/C0.java:609 p/C3.java:172
+q/C1.java:264 q/C0.java:154
+q/C1.java:299 q/C2.java:146
+q/C1.java:346 -
+q/C1.java:351 -
+q/C1.java:370 q/C0.java:154
+q/C1.java:389 q/C0.java:246
+q/C1.java:430 q/C0.java:246
+q/C1.java:435 q/C0.java:154
+q/C2.java:252 p/C3.java:172
+q/C2.java:267 q/C1.java:164
+q/C2.java:286 q/C1.java:213
+q/C2.java:300 q/C1.java:195
+q/C2.java:314 q/C1.java:195
+q/C2.java:404 q/C2.java:146
+q/C2.java:414 -
+q/C2.java:419 -
+q/C2.java:437 q/C2.java:146
+q/C2.java:486 q/C2.java:146
+q/C2.java:505 -
+q/C2.java:510 -
+q/O1.java:129 q/C2.java:146
+q/O1.java:139 -
+q/O1.java:162 -
+q/O1.java:185 -
+q/O1.java:190 -
+q/O1.java:233 q/C1.java:164
+q/O1.java:261 q/C1.java:177
+q/O1.java:279 q/C1.java:195
+q/O1.java:378 q/C0.java:154
+q/O1.java:388 q/C0.java:246
+q/O1.java:468 p/C3.java:172
+q/O1.java:491 p/C3.java:222
+q/O1.java:566 q/C2.java:146
+q/O1.java:589 -
+q/O1.java:594 q/C2.java:146
+##### 34
+=== p/C0.java
+package p;
+import q.C1;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder(toBuilder = true)
+public class C0 {
+    int x;
+    int y;
+    @Getter int z;
+    static class C0Builder {
+        C0 z(int a, int b) { return null; }
+        C0Builder w(int a) { return this; }
+        C0 build() { return null; }
+    }
+    void u0(Object o) { C2.builder() /* ) */ .y(1).x(this.toBuilder()
+            .x(1)).x("s").x(C1.builder()
+            .x("s").z(1).build().x().getX()) /* ) */ .build(); }
+}
+=== q/C1.java
+package q;
+import p.C0;
+import lombok.*;
+import lombok.experimental.*;
+@Builder(toBuilder = true)
+public record C1(int x, int z) {
+    static C1Builder builder(int a) { return null; }
+    void u0(Object o) { builder().x(1, 2).z("s")
+            .z().z(1).build(); }
+    void u1(Object o) { var v = C1.builder().x(1)
+            .z(1).build(); v.x(1).y(2); }
+    void u2(Object o) { Runnable r = () -> { ((C0) o).toBuilder()
+            .x(1); }; }
+}
+=== p/C2.java
+package p;
+import q.C1;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @With @Getter @Builder(buildMethodName = "x")
+public class C2 {
+    int x;
+    public int y;
+    static class C2Builder {
+        int y(int a, int b) { return 0; }
+        C2Builder y() { return this; }
+    }
+    void u0(Object o) { ((C0) o).toBuilder()
+            .y(1).z(1)
+            // .build()
+            .build(); }
+    void u1(Object o) { C1.builder()
+            // .build()
+            .x(1)
+            .z(C1.builder().x(1) // (
+            .build().x()); }
+}
+=== q/O0.java
+package q;
+import p.C0;
+import p.C2;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { ((C1) o).toBuilder().z(1).x(1, 2); }
+    void u1(Object o) { var v = heldC0.toBuilder().x(C2.builder()
+            .x() // (
+            .build().y(2).x()) // (
+            .x(1)
+            .build(); v.x(1).y(2); }
+    void v0(Object o) { var v = C1.builder() /* ) */ .x(1)
+            .x(1).x(1, 2).build(); v.x(1).y(2); }
+    void v1(Object o) { C2.builder() /* ) */ .y(1).y(1)
+            .y(1); }
+    void v2(Object o) { heldC1.toBuilder().z(1).x(1) /* ) */ .z(1).z(1); }
+}
+=== q/O1.java
+package q;
+import p.C0;
+import p.C2;
+public class O1 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { for (;;) { new C1().toBuilder() /* ) */ .y(1)
+            // .build()
+            .z(C0.builder()
+            // .build()
+            .y(1) /* ) */ .x(C2.builder()
+            .y(1)
+            // .build()
+            .y(1)) /* ) */ .y(1) /* ) */ .y(1) /* ) */ .build()) /* ) */ .x(); }; }
+    void u1(Object o) { C0.builder().z(1).x(1); }
+    void u2(Object o) { var v = ((C0) o).toBuilder()
+            .y(C1.builder() /* ) */ .z(1)
+            .y(1))
+            // .build()
+            .y(C0.builder().y().build().x()).build(); v.x(1).y(2); }
+    void v0(Object o) { Runnable r = () -> { C2.builder() // (
+            .y(1)
+            .y(1)
+            // .build()
+            .y(1)
+            .y(1); }; }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== lombok.config
+lombok.builder.className = Maker
+=== javac
+p/C0.java:396 p/C2.java:183
+p/C0.java:415 p/C2.java:214
+p/C0.java:427 p/C0.java:164
+p/C0.java:452 p/C0.java:177
+p/C2.java:366 p/C0.java:164
+p/C2.java:391 p/C0.java:188
+p/C2.java:396 p/C0.java:207
+p/C2.java:438 p/C0.java:164
+q/C1.java:412 p/C0.java:164
+q/C1.java:437 p/C0.java:177
+q/O0.java:133 q/C1.java:112
+q/O0.java:145 q/C1.java:126
+q/O0.java:200 p/C0.java:164
+q/O0.java:212 p/C0.java:177
+q/O0.java:217 p/C2.java:183
+q/O0.java:240 p/C2.java:196
+q/O0.java:476 p/C2.java:183
+q/O0.java:495 p/C2.java:214
+q/O0.java:500 p/C2.java:214
+q/O0.java:518 p/C2.java:214
+q/O0.java:557 q/C1.java:112
+q/O0.java:569 q/C1.java:126
+q/O0.java:574 q/C1.java:119
+q/O0.java:588 q/C1.java:126
+q/O0.java:593 q/C1.java:126
+q/O1.java:212 p/C0.java:164
+q/O1.java:259 p/C0.java:188
+q/O1.java:278 p/C2.java:183
+q/O1.java:301 p/C2.java:214
+q/O1.java:343 p/C2.java:214
+q/O1.java:441 p/C0.java:164
+q/O1.java:451 p/C0.java:207
+q/O1.java:456 p/C0.java:177
+q/O1.java:505 p/C0.java:164
+q/O1.java:530 p/C0.java:188
+q/O1.java:620 p/C0.java:164
+q/O1.java:719 p/C2.java:183
+q/O1.java:747 p/C2.java:214
+q/O1.java:765 p/C2.java:214
+q/O1.java:807 p/C2.java:214
+q/O1.java:825 p/C2.java:214
+##### 35
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder
+public class C0 {
+    int y;
+    static class C0Builder {
+        C0.C0Builder w(String s) { return this; }
+    }
+    void u0(Object o) { C1.builder().z(1).y(1)
+            // .build()
+            .build(); }
+    void u1(Object o) { C1.builder()
+            .z(1) // (
+            .y(builder().y(1).build().x()); }
+}
+=== p/C1.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Getter @Builder
+public class C1 {
+    transient int y;
+    @Builder.Default int z = 1;
+    void u0(Object o) { C0.builder() /* ) */ .y(1) // (
+            .y(1, 2) // (
+            .build().getX(); }
+    void u1(Object o) { for (;;) { C1.builder().y(1)
+            // .build()
+            .build(); }; }
+    void u2(Object o) { var v = builder()
+            .y(1); v.x(1).y(2); }
+}
+=== q/O0.java
+package q;
+import p.C0;
+import p.C1;
+public class O0 extends java.util.ArrayList<String> {
+    C0 heldC0;
+    C1 heldC1;
+    void u0(Object o) { C1.builder().z(1)
+            .y(1).y(1) // (
+            .build().withX(1); }
+    void u1(Object o) { for (;;) { C0.builder()
+            .y(1)
+            // .build()
+            .y(1)
+            // .build()
+            .build(); }; }
+    void u2(Object o) { C0.builder()
+            .y(1)
+            .build(); }
+    void v0(Object o) { C0.builder()
+            .y(1); }
+}
+=== q/O1.java
+package q;
+import p.C0;
+import p.C1;
+public class O1 {
+    C0 heldC0;
+    C1 heldC1;
+    void u0(Object o) { Runnable r = () -> { C0.builder()
+            .y(1).y(1) /* ) */ .y("s")
+            .y(1); }; }
+    void u1(Object o) { for (;;) { C1.builder()
+            .y(1)
+            .build().x(); }; }
+    void v0(Object o) { C0.builder()
+            .y(1)
+            // .build()
+            .build().getX(); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C0.java:261 p/C1.java:141
+p/C0.java:271 p/C1.java:192
+p/C0.java:276 p/C1.java:164
+p/C0.java:318 p/C1.java:141
+p/C0.java:356 p/C1.java:141
+p/C0.java:379 p/C1.java:192
+p/C0.java:402 p/C1.java:164
+p/C0.java:404 p/C0.java:133
+p/C0.java:414 p/C0.java:146
+p/C0.java:419 p/C0.java:133
+p/C1.java:226 p/C0.java:133
+p/C1.java:245 p/C0.java:146
+p/C1.java:350 p/C1.java:141
+p/C1.java:360 p/C1.java:164
+p/C1.java:402 p/C1.java:141
+p/C1.java:448 p/C1.java:141
+p/C1.java:471 p/C1.java:164
+q/O0.java:148 p/C1.java:141
+q/O0.java:158 p/C1.java:192
+q/O0.java:176 p/C1.java:164
+q/O0.java:181 p/C1.java:164
+q/O0.java:204 p/C1.java:141
+q/O0.java:262 p/C0.java:133
+q/O0.java:285 p/C0.java:146
+q/O0.java:327 p/C0.java:146
+q/O0.java:369 p/C0.java:133
+q/O0.java:410 p/C0.java:133
+q/O0.java:433 p/C0.java:146
+q/O0.java:451 p/C0.java:133
+q/O0.java:489 p/C0.java:133
+q/O0.java:512 p/C0.java:146
+q/O1.java:133 p/C0.java:133
+q/O1.java:156 p/C0.java:146
+q/O1.java:161 p/C0.java:146
+q/O1.java:244 p/C1.java:141
+q/O1.java:267 p/C1.java:164
+q/O1.java:285 p/C1.java:141
+q/O1.java:330 p/C0.java:133
+q/O1.java:353 p/C0.java:146
+q/O1.java:395 p/C0.java:133
+##### 36
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder
+public class C0 {
+    @Builder.Default final int x = 1;
+    transient int z = 1;
+    static class C0Builder {
+        int x() { return 0; }
+    }
+    void u0(Object o) { C0.builder() // (
+            .w(1, 2).build(); }
+    void u1(Object o) { for (;;) { C0.builder()
+            // .build()
+            .z(1).z(1) // (
+            .w(1) // (
+            .build().getX(); }; }
+}
+=== p/C1.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @FieldDefaults(makeFinal = true) @Builder
+public class C1 {
+    @Builder.Default int x = 1;
+    int z;
+    void u0(Object o) { C1.builder()
+            .z() /* ) */ .x(1); }
+    void u1(Object o) { var v = C0.builder()
+            .z(1).x(1); v.x(1).y(2); }
+    void u2(Object o) { for (;;) { C0.builder()
+            .z(1); }; }
+}
+=== q/O0.java
+package q;
+import p.C0;
+import p.C1;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    void u0(Object o) { C1.builder().x(1)
+            .build(); }
+    void v0(Object o) { C1.builder().x(C1.builder()
+            .x(1).x(1).x(1)
+            .z(1).getX())
+            .build(); }
+    void v1(Object o) { for (;;) { C0.builder().w(1, 2).x(1)
+            .build().getX(); }; }
+}
+=== p/O1.java
+package p;
+public class O1 {
+    C0 heldC0;
+    C1 heldC1;
+    void u0(Object o) { new C1().toBuilder() // (
+            .x(1)
+            // .build()
+            .x(1)
+            .z(1) // (
+            .build(); }
+    void v0(Object o) { var v = heldC0.toBuilder() // (
+            .z("s").x(1); v.x(1).y(2); }
+    void v1(Object o) { C1.builder() /* ) */ .x(1) // (
+            .z(); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C0.java:293 p/C0.java:133
+p/C0.java:378 p/C0.java:133
+p/C0.java:425 p/C0.java:194
+p/C0.java:430 p/C0.java:194
+p/C1.java:241 p/C1.java:166
+p/C1.java:320 p/C0.java:133
+p/C1.java:343 p/C0.java:194
+p/C1.java:407 p/C0.java:133
+p/C1.java:430 p/C0.java:194
+p/O1.java:340 p/C1.java:166
+p/O1.java:359 p/C1.java:196
+q/O0.java:112 p/C1.java:166
+q/O0.java:122 p/C1.java:196
+q/O0.java:140 p/C1.java:166
+q/O0.java:178 p/C1.java:166
+q/O0.java:188 p/C1.java:196
+q/O0.java:193 p/C1.java:166
+q/O0.java:216 p/C1.java:196
+q/O0.java:221 p/C1.java:196
+q/O0.java:226 p/C1.java:196
+q/O0.java:244 p/C1.java:211
+q/O0.java:319 p/C0.java:133
+##### 37
+=== q/C0.java
+package q;
+import p.C3;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Data @Builder(toBuilder = true)
+public class C0 {
+    int y;
+    int z;
+    static class C0Builder {
+        void z(int... a) {  }
+    }
+    void u0(Object o) { C1.builder()
+            // .build()
+            .y(C3.builder()
+            // .build()
+            .z(this.toBuilder()
+            .y(1).y(1).z("s") /* ) */ .z(1).build().getX())
+            .x(1).getX()).x(1)
+            // .build()
+            .x(1)
+            .x(((C1) o).toBuilder().y(C2.builder() /* ) */ .z(1) /* ) */ .z(1).getX()).getX()) // (
+            .build(); }
+    void u1(Object o) { C3.builder() /* ) */ .z(1); }
+    void u2(Object o) { this.toBuilder()
+            .y(1) // (
+            .y() /* ) */ .x(1)
+            .build(); }
+}
+=== q/C1.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder
+public class C1 {
+    static int x;
+    @Getter int y;
+    static class C1Builder {
+        C1 w(int a) { return null; }
+        C1 x(int a) { return null; }
+    }
+    void u0(Object o) { Runnable r = () -> { C2.builder().y(1, 2).y(1, 2)
+            // .build()
+            .z(C2.builder().z(1) // (
+            .x(1))
+            .z(1)
+            .build(); }; }
+    void u1(Object o) { var v = C2.builder() // (
+            .z(1)
+            .z(1); v.x(1).y(2); }
+    void u2(Object o) { Runnable r = () -> { C2.builder()
+            .z(1) // (
+            .z(1)
+            .build(); }; }
+}
+=== q/C2.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Getter @Builder(buildMethodName = "x")
+public class C2 {
+    int y;
+    @NonFinal int z;
+    void u0(Object o) { Runnable r = () -> { C2.builder() // (
+            .z(1) // (
+            .y(1)
+            .z("s") /* ) */ .build().getX(); }; }
+}
+=== p/C3.java
+package p;
+import q.C0;
+import q.C1;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder
+public class C3 {
+    @Builder.Default final int x = 1;
+    int y;
+    int z = 1;
+    void u0(Object o) { ((C0) o).toBuilder()
+            .z()
+            .build(); }
+    void u1(Object o) { for (;;) { C1.builder()
+            .y(1).y(1).x(1)
+            // .build()
+            .build(); }; }
+    void u2(Object o) { builder() // (
+            .y(1); }
+}
+=== q/O0.java
+package q;
+import p.C3;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    C3 heldC3;
+    void u0(Object o) { C2.builder().y(1) /* ) */ .z(1)
+            .build(); }
+    void v0(Object o) { ((C2) o).toBuilder().y(1)
+            .z() /* ) */ .build().y(2); }
+    void v1(Object o) { ((C0) o).toBuilder()
+            // .build()
+            .z(1)
+            // .build()
+            .z(C1.builder()
+            .y(1) /* ) */ .y(1).x(1).x(1).x()) // (
+            .y(1).build().getX(); }
+    void v2(Object o) { C2.builder() /* ) */ .y(1).z(C2.builder().z(1, 2) /* ) */ .build()).z(); }
+}
+=== q/O1.java
+package q;
+import p.C3;
+public class O1 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    C3 heldC3;
+    void u0(Object o) { C1.builder().y(1) /* ) */ .x(1) /* ) */ .y(1).build(); }
+    void u1(Object o) { heldC0.toBuilder()
+            .z(1) /* ) */ .build(); }
+    void u2(Object o) { for (;;) { ((C2) o).toBuilder()
+            // .build()
+            .z(heldC0.toBuilder().z(C2.builder().y(1)
+            .build().getX()) // (
+            .z(1) // (
+            .y(1).x()) /* ) */ .w(1).build(); }; }
+    void v0(Object o) { ((C0) o).toBuilder().y(1).z(1).y()
+            .y(1, 2)
+            .build(); }
+    void v1(Object o) { var v = C1.builder() /* ) */ .x(1).x(1) // (
+            .build(); v.x(1).y(2); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C3.java:261 q/C0.java:170
+p/C3.java:286 q/C0.java:239
+p/C3.java:352 q/C1.java:133
+p/C3.java:375 q/C1.java:172
+p/C3.java:380 q/C1.java:172
+p/C3.java:385 q/C1.java:252
+p/C3.java:465 p/C3.java:159
+p/C3.java:493 p/C3.java:210
+q/C0.java:289 q/C1.java:133
+q/C0.java:336 q/C1.java:172
+q/C0.java:341 p/C3.java:159
+q/C0.java:388 p/C3.java:221
+q/C0.java:395 q/C0.java:170
+q/C0.java:420 q/C0.java:183
+q/C0.java:425 q/C0.java:183
+q/C0.java:581 q/C2.java:164
+q/C0.java:600 q/C2.java:198
+q/C0.java:614 q/C2.java:198
+q/C0.java:691 p/C3.java:159
+q/C0.java:710 p/C3.java:221
+q/C0.java:747 q/C0.java:170
+q/C0.java:772 q/C0.java:183
+q/C1.java:332 q/C2.java:164
+q/C1.java:400 q/C2.java:164
+q/C1.java:410 q/C2.java:198
+q/C1.java:519 q/C2.java:164
+q/C1.java:547 q/C2.java:198
+q/C1.java:565 q/C2.java:198
+q/C1.java:634 q/C2.java:164
+q/C1.java:657 q/C2.java:198
+q/C1.java:680 q/C2.java:198
+q/C2.java:249 q/C2.java:164
+q/C2.java:277 q/C2.java:198
+q/C2.java:300 q/C2.java:177
+q/O0.java:129 q/C2.java:164
+q/O0.java:139 q/C2.java:177
+q/O0.java:153 q/C2.java:198
+q/O0.java:307 q/C0.java:170
+q/O0.java:356 q/C0.java:239
+q/O0.java:403 q/C1.java:133
+q/O0.java:426 q/C1.java:172
+q/O0.java:440 q/C1.java:172
+q/O0.java:445 q/C1.java:252
+q/O0.java:528 q/C2.java:164
+q/O0.java:547 q/C2.java:177
+q/O0.java:552 q/C2.java:198
+q/O0.java:557 q/C2.java:164
+q/O1.java:129 q/C1.java:133
+q/O1.java:139 q/C1.java:172
+q/O1.java:153 q/C1.java:252
+q/O1.java:214 q/C0.java:170
+q/O1.java:239 q/C0.java:239
+q/O1.java:366 q/C0.java:170
+q/O1.java:378 q/C0.java:239
+q/O1.java:383 q/C2.java:164
+q/O1.java:393 q/C2.java:177
+q/O1.java:539 q/C0.java:170
+q/O1.java:551 q/C0.java:183
+q/O1.java:556 q/C0.java:239
+q/O1.java:645 q/C1.java:133
+q/O1.java:664 q/C1.java:252
+##### 38
+=== p/C0.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor 
+public class C0 {
+    int x;
+    @Builder.Default final int z = 1;
+    void u0(Object o) { C1.builder()
+            .z(1)
+            .build(); }
+    void u1(Object o) { C1.builder()
+            .w(C0.builder()
+            .w(C1.builder().y(1)
+            // .build()
+            .z(1)
+            .z(1)).z(1) /* ) */ .z(1)
+            .build().getX().x()); }
+}
+=== p/C1.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Builder
+public class C1 {
+    int x;
+    int y;
+    int z;
+    void u0(Object o) { Runnable r = () -> { builder()
+            .x(1); }; }
+}
+=== p/C2.java
+package p;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor @Getter
+public class C2 extends C1 {
+    @Builder.Default int x = 1;
+    int y = 1;
+    @Getter int z = 1;
+    static class C2Builder extends Base {
+        C2Builder y() { return this; }
+        C2Builder z(String s) { return this; }
+    }
+    void u0(Object o) { for (;;) { C1.builder() // (
+            .z(1) /* ) */ .y(1); }; }
+}
+=== q/O0.java
+package q;
+import p.C0;
+import p.C1;
+import p.C2;
+import static java.lang.Math.*;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { for (;;) { C1.builder()
+            .y(1)
+            .build(); }; }
+    void u1(Object o) { var v = C1.builder() /* ) */ .z().build(); v.x(1).y(2); }
+    void v0(Object o) { for (;;) { C1.builder()
+            // .build()
+            .x(1)
+            // .build()
+            .build().getX(); }; }
+}
+=== p/O1.java
+package p;
+public class O1 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { C1.builder() /* ) */ .x(1)
+            // .build()
+            .z(1)
+            .z(1)
+            // .build()
+            .x(1) // (
+            .build(); }
+    void v0(Object o) { C1.builder().x(1)
+            .y(1) /* ) */ .y("s") // (
+            .z(1) // (
+            .build(); }
+    void v1(Object o) { Runnable r = () -> { C1.builder()
+            // .build()
+            .y(1)
+            .y(1) // (
+            .y(1).build().y(2); }; }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/C0.java:206 p/C1.java:133
+p/C0.java:229 p/C1.java:168
+p/C0.java:247 p/C1.java:133
+p/C0.java:285 p/C1.java:133
+p/C0.java:341 p/C1.java:133
+p/C0.java:351 p/C1.java:157
+p/C0.java:393 p/C1.java:168
+p/C0.java:411 p/C1.java:168
+p/C1.java:216 p/C1.java:133
+p/C1.java:239 p/C1.java:146
+p/C2.java:390 p/C1.java:133
+p/C2.java:418 p/C1.java:168
+p/C2.java:432 p/C1.java:157
+p/O1.java:101 p/C1.java:133
+p/O1.java:120 p/C1.java:146
+p/O1.java:162 p/C1.java:168
+p/O1.java:180 p/C1.java:168
+p/O1.java:222 p/C1.java:146
+p/O1.java:245 p/C1.java:133
+p/O1.java:283 p/C1.java:133
+p/O1.java:293 p/C1.java:146
+p/O1.java:311 p/C1.java:157
+p/O1.java:432 p/C1.java:133
+p/O1.java:479 p/C1.java:157
+p/O1.java:497 p/C1.java:157
+p/O1.java:520 p/C1.java:157
+p/O1.java:525 p/C1.java:133
+q/O0.java:183 p/C1.java:133
+q/O0.java:206 p/C1.java:157
+q/O0.java:224 p/C1.java:133
+q/O0.java:273 p/C1.java:133
+q/O0.java:358 p/C1.java:133
+q/O0.java:405 p/C1.java:146
+q/O0.java:447 p/C1.java:133
+##### 39
+=== q/C0.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@NoArgsConstructor(force = true) @AllArgsConstructor 
+public class C0 {
+    private int x;
+    void u0(Object o) { C1.builder() // (
+            .x(1)
+            // .build()
+            .x(1)
+            .build(); }
+}
+=== q/C1.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@Builder
+public record C1(int x) {
+    static class C1Builder {
+        int z(int a, int b) { return 0; }
+        void w(int... a) {  }
+        C1 build() { return null; }
+    }
+    void u0(Object o) { builder()
+            .x(1)
+            // .build()
+            .x(builder()
+            .x(1)
+            .x(1)
+            // .build()
+            .z(1)
+            .build().getX()).x(builder().x(1)); }
+}
+=== q/C2.java
+package q;
+import lombok.*;
+import lombok.experimental.*;
+@Builder(toBuilder = true)
+public record C2(int x, int y, int z) {
+    static class C2Builder {
+        C2Builder y() { return this; }
+        C2Builder w(int... a) { return this; }
+        C2 build() { return null; }
+    }
+    void u0(Object o) { C1.builder().x("s")
+            .x(1).x(1).build().withX(1); }
+}
+=== p/O0.java
+package p;
+import q.C0;
+import q.C1;
+import q.C2;
+public class O0 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { var v = C2.builder()
+            // .build()
+            .y(1).y(1)
+            .y(1) // (
+            .build(); v.x(1).y(2); }
+    void v0(Object o) { Runnable r = () -> { ((C2) o).toBuilder() /* ) */ .y("s")
+            .z(1).build(); }; }
+    void v1(Object o) { C1.builder().y("s"); }
+}
+=== p/O1.java
+package p;
+import q.C0;
+import q.C1;
+import q.C2;
+public class O1 {
+    C0 heldC0;
+    C1 heldC1;
+    C2 heldC2;
+    void u0(Object o) { var v = C2.builder() /* ) */ .y(1).z(1).y(1); v.x(1).y(2); }
+    void u1(Object o) { for (;;) { C2.builder()
+            // .build()
+            .z(1).z(1); }; }
+    void u2(Object o) { C2.builder() // (
+            .z(1); }
+    void v0(Object o) { var v = C2.builder().x().z(1) // (
+            .y(C1.builder()
+            // .build()
+            .x(C1.builder()
+            .x(1) // (
+            .x(1)) /* ) */ .x("s") // (
+            .x(1)
+            .build().x()).build(); v.x(1).y(2); }
+}
+=== p/Base.java
+package p;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== q/Base.java
+package q;
+class Base {
+    Base x(String s) { return this; }
+    Base y(int a) { return this; }
+}
+=== javac
+p/O0.java:148 q/C2.java:99
+p/O0.java:319 q/C2.java:99
+p/O0.java:406 q/C1.java:81
+p/O1.java:148 q/C2.java:99
+p/O1.java:236 q/C2.java:99
+p/O1.java:283 q/C2.java:120
+p/O1.java:288 q/C2.java:120
+p/O1.java:326 q/C2.java:99
+p/O1.java:354 q/C2.java:120
+p/O1.java:397 q/C2.java:99
+p/O1.java:439 q/C1.java:81
+p/O1.java:491 q/C1.java:81
+p/O1.java:514 q/C1.java:88
+p/O1.java:537 q/C1.java:88
+q/C0.java:176 q/C1.java:81
+q/C0.java:204 q/C1.java:88
+q/C0.java:246 q/C1.java:88
+q/C0.java:264 q/C1.java:205
+q/C1.java:260 q/C1.java:81
+q/C1.java:283 q/C1.java:88
+q/C1.java:325 q/C1.java:88
+q/C1.java:327 q/C1.java:81
+q/C1.java:350 q/C1.java:88
+q/C1.java:368 q/C1.java:88
+q/C1.java:446 q/C1.java:81
+q/C1.java:456 q/C1.java:88
+q/C2.java:309 q/C1.java:81

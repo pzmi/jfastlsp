@@ -882,6 +882,11 @@ impl Snapshot {
         self.settings.may_change_accessors()
     }
 
+    /// Whether a `lombok.config` may name the class of a builder ([`Settings::may_name_builders`]).
+    pub const fn may_name_builders(&self) -> bool {
+        self.settings.may_name_builders()
+    }
+
     /// The generators known by name.
     pub(super) fn known(&self) -> &[KnownGenerator] {
         &self.known

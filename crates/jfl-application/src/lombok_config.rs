@@ -14,6 +14,9 @@
 //!   its name too, but to none that is not counted without them. Which *one* name it has is then not known
 //!   ([`Settings::may_change_accessors`]), and with `lombok.fieldDefaults.defaultFinal` not whether a field has a setter.
 //!
+//! - `lombok.builder.className` names the class of a builder, which decides which written class it is
+//!   ([`Settings::may_name_builders`]).
+//!
 //! **No other key changes a file that never names Lombok,** but `lombok.fieldDefaults.defaultFinal`: it makes a
 //! field `final`, and so perhaps a constant, which changes no proof while overloads are chosen by the count of the
 //! arguments. Run with 1.18.38: each of the 79 keys it knows, with every value it documents, over a file with every kind
@@ -62,6 +65,8 @@ const PREFIX: &str = "lombok.accessors.prefix";
 const CAPITALIZATION: &str = "lombok.accessors.capitalization";
 const NO_IS: &str = "lombok.getter.noisprefix";
 const FINAL_FIELDS: &str = "lombok.fielddefaults.defaultfinal";
+/// The key that names the class of a builder.
+const BUILDER_CLASS: &str = "lombok.builder.classname";
 /// The key that ends the way up.
 const STOP: &str = "config.stopbubbling";
 
@@ -70,7 +75,7 @@ const STOP: &str = "config.stopbubbling";
 /// and [`crate::resolver::FileFacts::writes`] does not list. Sorted.
 ///
 /// Pinned by: `lombok_config::tests::should_know_each_key_once_when_the_list_is_searched`.
-const KEYS: [&str; 71] = [
+const KEYS: [&str; 70] = [
     "checkerframework",
     "lombok.accessors.chain",
     "lombok.accessors.flagusage",
@@ -84,7 +89,6 @@ const KEYS: [&str; 71] = [
     "lombok.anyconstructor.addconstructorproperties",
     "lombok.anyconstructor.flagusage",
     "lombok.anyconstructor.suppressconstructorproperties",
-    "lombok.builder.classname",
     "lombok.builder.flagusage",
     "lombok.cleanup.flagusage",
     "lombok.copyableannotations",
@@ -177,6 +181,8 @@ pub struct LombokConfig {
     styles: bool,
     /// It may change which of its names an accessor has, or leave a setter out.
     changes: bool,
+    /// It names the class of a builder.
+    builders: bool,
     /// No file above it counts.
     stops: bool,
 }
@@ -221,6 +227,7 @@ impl LombokConfig {
                 found.changes |= [CAPITALIZATION, NO_IS, FINAL_FIELDS]
                     .iter()
                     .any(|key| line.contains(key));
+                found.builders |= line.contains(BUILDER_CLASS);
                 continue;
             }
             let Some((key, given, value)) = setting(line) else {
@@ -250,6 +257,7 @@ impl LombokConfig {
                     found.changes |=
                         value.is_some_and(|value| !value.eq_ignore_ascii_case("false"));
                 }
+                BUILDER_CLASS => found.builders |= value.is_some(),
                 STOP => stops.push(
                     given == Given::Set
                         && value.is_some_and(|value| value.eq_ignore_ascii_case("true")),
@@ -322,6 +330,8 @@ pub struct Settings {
     styles: bool,
     /// Whether one may change which of its names an accessor has, or leave a setter out.
     changes: bool,
+    /// Whether one names the class of a builder.
+    builders: bool,
     /// Whether one may name any.
     any_name: bool,
 }
@@ -370,6 +380,7 @@ impl Settings {
         self.loggers.extend(config.loggers.iter().cloned());
         self.styles |= config.styles;
         self.changes |= config.changes;
+        self.builders |= config.builders;
     }
 
     /// Whether Lombok may make the package-private instance fields of the file at `path` private.
@@ -418,6 +429,14 @@ impl Settings {
     #[must_use]
     pub const fn may_change_accessors(&self) -> bool {
         self.may_style_accessors() || self.changes
+    }
+
+    /// Whether, in any file of the view, the class of a builder may have another name than Lombok gives it with no setting.
+    ///
+    /// Pinned by: `lombok_config::tests::should_name_builders_when_any_config_may`.
+    #[must_use]
+    pub const fn may_name_builders(&self) -> bool {
+        self.any_name || self.builders
     }
 
     /// Whether one of the files is not known: Lombok's code may then have any annotation of the view, and anything else
@@ -531,6 +550,27 @@ mod tests {
     }
 
     #[test]
+    fn should_name_builders_when_any_config_may() {
+        // given
+        let cases = [
+            ("lombok.builder.flagUsage = warning", false),
+            ("lombok.builder.className = *Maker", true),
+            ("Lombok.Builder.classname = *Builder", true),
+            ("clear lombok.builder.className", false),
+            ("# lombok.builder.className = Maker", true),
+            ("import other.config", true),
+        ];
+        let below = rel("a/lombok.config");
+        // when
+        let names = cases.map(|(text, _)| {
+            let config = LombokConfig::read(text.as_bytes());
+            Settings::new([(&below, Some(&config))], &[], false).may_name_builders()
+        });
+        // then
+        assert_eq!(names, cases.map(|(_, names)| names));
+    }
+
+    #[test]
     fn should_know_each_key_once_when_the_list_is_searched() {
         // given
         let sorted = |list: &[&str]| list.windows(2).all(|w| w[0] < w[1]);
@@ -544,6 +584,7 @@ mod tests {
             CAPITALIZATION,
             NO_IS,
             FINAL_FIELDS,
+            BUILDER_CLASS,
             STOP,
         ];
         let twice: Vec<&&str> = acted_on.iter().filter(|key| KEYS.contains(key)).collect();

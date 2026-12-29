@@ -70,6 +70,7 @@ use crate::processors::METHODS_OF_OBJECT;
 use crate::scan::{self, Before, Scope};
 
 mod accessed;
+pub(crate) mod builders;
 mod fit;
 mod narrowed;
 pub(crate) mod prove;

@@ -38,7 +38,12 @@
 //! **A call of an accessor that Lombok wrote** may lead to its field, as likely (PROJ-06). The field is found here by the accessor's
 //! name alone, among those of the class that has the accessor. How many calls lead there is counted, and one that leads elsewhere
 //! counts among the likely answers of another place. The references of each such field are asked too: how many of its calls
-//! are listed, and which call is listed at a field that is not its own, which must never be.
+//! are listed, and which call is listed at a field that is not its own, which must never be. A listed call that javac binds to nothing,
+//! for want of a library, is neither: these are counted, pinned and printed to be read.
+//!
+//! **A call on a builder that Lombok wrote** may lead somewhere too (PROJ-10): one that sets a field to that, and `builder()`, `toBuilder()`
+//! and `build()` to the class. Such a class is known here by its name, which ends in `Builder`, and the field by the method's. How many
+//! lead there is counted, and so is every one that generated code leads elsewhere, which must be none; and the calls that are listed at their field.
 //!
 //! **A field may be all that the files have of an implementation:** javac says which method that Lombok added a class has for a written
 //! one above it, and the implementations of that one have to list its field, by the same rule of names. Every written method of such a
@@ -150,6 +155,8 @@ struct Oracle {
     locals: BTreeMap<Spot, String>,
     /// Those of the parameters a compact constructor takes unwritten, with the component: the one place they have.
     components: HashMap<Spot, usize>,
+    /// The types by their binary names.
+    types: HashMap<String, Spot>,
     /// The uses javac cannot bind.
     unbound: BTreeSet<Spot>,
     /// The fields, by the binary name of their type and their own.
@@ -198,6 +205,7 @@ impl Oracle {
             components: HashMap::new(),
             unbound: BTreeSet::new(),
             fields: HashMap::new(),
+            types: HashMap::new(),
             generated: BTreeMap::new(),
             generated_constructors: BTreeSet::new(),
             without: BTreeMap::new(),
@@ -250,6 +258,9 @@ impl Oracle {
                     if field(&row, 2)? == "field" {
                         let key = (field(&row, 3)?.to_owned(), field(&row, 4)?.to_owned());
                         out.fields.insert(key, at);
+                    }
+                    if field(&row, 2)? == "type" {
+                        out.types.insert(field(&row, 3)?.to_owned(), at);
                     }
                     out.declared.push(Declared {
                         kind: field(&row, 2)?.to_owned(),
@@ -360,6 +371,23 @@ impl Oracle {
                     .or_else(|| of(format!("is{rest}")))
             })
             .or_else(|| of(method.to_owned()))
+    }
+
+    /// What the generated method of a builder at `spot` leads to, if it is one: the field that it sets, or the class, and which.
+    fn built(&self, spot: Spot) -> Option<(Spot, Built)> {
+        let added = self.generated.get(&spot).filter(|g| g.kind == "method")?;
+        if ["builder", "toBuilder"].contains(&added.name.as_str()) {
+            return Some((*self.types.get(&added.owner)?, Built::Class));
+        }
+        let (class, nested) = added.owner.rsplit_once('$')?;
+        if !nested.ends_with("Builder") {
+            return None;
+        }
+        if added.name == "build" {
+            return Some((*self.types.get(class)?, Built::Class));
+        }
+        let field = self.fields.get(&(class.to_owned(), added.name.clone()))?;
+        Some((*field, Built::Field))
     }
 
     fn path(&self, spot: Spot) -> &str {
@@ -485,8 +513,22 @@ struct AtNone {
     accessors: usize,
     /// Those that lead to that field, and nowhere else.
     to_their_field: usize,
+    /// The calls on a builder that set a field and those that start or end a chain; and of each those that lead where they have to.
+    sets: [usize; 2],
+    ends: [usize; 2],
+    /// Those that generated code leads elsewhere.
+    built_wrong: Vec<String>,
     /// The likely answers of another place.
     wrong: Vec<String>,
+}
+
+/// What a call on a builder leads to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Built {
+    /// The field that it sets.
+    Field,
+    /// The class that is built.
+    Class,
 }
 
 /// What the references of the fields that Lombok wrote accessors for list of the calls of these.
@@ -497,8 +539,12 @@ struct AccessorCalls {
     /// The calls listed at their field, and those of them that LSP sends.
     listed: usize,
     sent: usize,
+    /// The calls on a builder that set the fields, and those listed at theirs.
+    sets: [usize; 2],
     /// The calls listed at another field.
     elsewhere: Vec<String>,
+    /// Those that javac binds to nothing, for want of a library: which field they are of is for a person to read.
+    unbound: Vec<String>,
     /// The calls listed in files that javac did not read.
     unread: usize,
     /// The other `possible` hits of these fields in the files that javac read, and the right ones of them.
@@ -837,11 +883,26 @@ impl Run<'_> {
             }
             let accessed = oracle.accessed(*spot);
             add(&mut out.accessors, accessed.is_some());
+            let built = oracle.built(*spot).filter(|_| accessed.is_none());
+            if let Some((target, kind)) = built.filter(|_| !proved) {
+                let [all, right] = match kind {
+                    Built::Field => &mut out.sets,
+                    Built::Class => &mut out.ends,
+                };
+                let mut possible = envelope.possible().iter();
+                let led = possible.any(|hit| hit.why.reason() == Reason::GeneratedMember);
+                add(all, true);
+                add(right, led && places == [target]);
+                if led && places != [target] {
+                    let line = self.elsewhere(*spot, &places, &says(spot));
+                    out.built_wrong.push(line);
+                }
+            }
             if !proved && !places.is_empty() {
                 add(&mut out.likely, true);
                 if accessed.is_some_and(|field| places == [field]) {
                     add(&mut out.to_their_field, true);
-                } else {
+                } else if built.is_none_or(|(target, _)| places != [target]) {
                     out.wrong.push(self.elsewhere(*spot, &places, &says(spot)));
                 }
             }
@@ -863,9 +924,13 @@ impl Run<'_> {
         let oracle = self.oracle;
         let (mut out, mut open) = (AccessorCalls::default(), Open::default());
         let mut fields: BTreeMap<Spot, BTreeSet<Spot>> = BTreeMap::new();
+        let mut sets: BTreeMap<Spot, BTreeSet<Spot>> = BTreeMap::new();
         for spot in oracle.generated.keys() {
             if let Some(field) = oracle.accessed(*spot) {
                 fields.entry(field).or_default().insert(*spot);
+            } else if let Some((field, Built::Field)) = oracle.built(*spot) {
+                sets.entry(field).or_default().insert(*spot);
+                fields.entry(field).or_default();
             }
         }
         let declared = oracle.declared.iter().enumerate();
@@ -876,6 +941,8 @@ impl Run<'_> {
             let envelope = ask.references(service, &self.config, &self.cache, true);
             add(&mut out.fields, true);
             add(&mut out.calls, calls.len());
+            let set = sets.get(field);
+            add(&mut out.sets[0], set.map_or(0, BTreeSet::len));
             let Some(envelope) = envelope else { continue };
             let wire = WireEnvelope::from_domain(&envelope, None);
             let limit = translate::DEFAULT_REFERENCES_LIMIT;
@@ -908,6 +975,8 @@ impl Run<'_> {
                 if calls.contains(&at) {
                     add(&mut out.listed, true);
                     add(&mut out.sent, near.contains(&at));
+                } else if set.is_some_and(|set| set.contains(&at)) {
+                    add(&mut out.sets[1], true);
                 } else if at.0 == usize::MAX {
                     add(&mut out.unread, true);
                 } else {
@@ -916,7 +985,11 @@ impl Run<'_> {
                         oracle.place(*field),
                         oracle.place(at)
                     );
-                    out.elsewhere.push(line);
+                    if oracle.unbound.contains(&at) {
+                        out.unbound.push(line);
+                    } else {
+                        out.elsewhere.push(line);
+                    }
                 }
             }
         }
@@ -1415,13 +1488,22 @@ pub(super) fn report(
             oracle.generated_constructors.len(),
             definitions.generated_constructors.len()
         );
+        let ([sets, sets_led], [ends, ends_led]) = (generated.sets, generated.ends);
         println!(
-            "  references of the {} fields of these accessors, {} uses of them: {:.2} % listed at their field, {:.2} % in the list sent; {} listed at another; {} more in files that javac did not read; of the {} other possible places {} right",
+            "  definition at {sets} of these that set a field of a builder: {:.2} % lead to the field, and {:.2} % of them are listed there; at {ends} that start or end a builder's chain: {:.2} % lead to the class; {} of both lead elsewhere",
+            percent(sets_led, sets),
+            percent(calls.sets[1], calls.sets[0]),
+            percent(ends_led, ends),
+            generated.built_wrong.len()
+        );
+        println!(
+            "  references of the {} fields of these accessors, {} uses of them: {:.2} % listed at their field, {:.2} % in the list sent; {} listed at another; {} more that javac binds to nothing, and {} in files that it did not read; of the {} other possible places {} right",
             calls.fields,
             calls.calls,
             percent(calls.listed, calls.calls),
             percent(calls.sent, calls.calls),
             calls.elsewhere.len(),
+            calls.unbound.len(),
             calls.unread,
             calls.own[0],
             calls.own[1]
@@ -1441,6 +1523,9 @@ pub(super) fn report(
         }
         for line in calls.elsewhere.iter().take(TO_READ) {
             println!("    ANOTHER FIELD'S: {line}");
+        }
+        for line in calls.unbound.iter().take(TO_READ) {
+            println!("    to be read: {line}");
         }
         for line in &definitions.generated_constructors {
             println!("    {line}");
@@ -1523,6 +1608,7 @@ pub(super) fn report(
             "likely, another place than an accessor's field",
             &generated.wrong,
         ),
+        ("a call on a builder, led elsewhere", &generated.built_wrong),
         ("likely, where javac has no declaration", &locals.likely),
         ("WRONG PROOF", &run.wrong_proofs),
         ("FALSE COMPLETE", &run.false_complete),
@@ -1625,7 +1711,18 @@ pub(super) fn report(
             "accessor_uses_listed_elsewhere".to_owned(),
             elsewhere.into(),
         );
+        for (name, [all, right]) in [
+            ("builder_calls_led_to_their_field", generated.sets),
+            ("builder_calls_led_to_their_class", generated.ends),
+            ("builder_calls_listed_at_their_field", calls.sets),
+        ] {
+            figures.insert(name.to_owned(), percent(right, all).into());
+        }
         for (name, count) in [
+            ("uses_of_builders_that_set", generated.sets[0]),
+            ("uses_of_builders_that_start_or_end", generated.ends[0]),
+            ("builder_calls_led_elsewhere", generated.built_wrong.len()),
+            ("accessor_uses_listed_unbound", calls.unbound.len()),
             ("accessor_implementations", implemented.pairs),
             ("accessor_implementations_wrong", implemented.wrong.len()),
         ] {

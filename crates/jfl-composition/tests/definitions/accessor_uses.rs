@@ -10,6 +10,7 @@ use super::accessors::CASES;
 use super::given::World;
 use super::implementations::After;
 use super::lent::view;
+use super::lombok_builders;
 
 fn cache() -> QueryCache {
     QueryCache::new(jfl_composition::languages::resolvers())
@@ -58,7 +59,7 @@ fn missing(answer: &Envelope) -> Vec<(Vec<String>, AccessorUses)> {
         .collect()
 }
 
-/// The calls of `asked` that a definition leads to a field from, each with the field, and what is not alike when the references of every field
+/// The calls of `asked` that a definition leads to a field or a record's component from, each with that, and what is not alike when the references of every field
 /// are asked.
 fn compare(world: &mut World, asked: &[Place]) -> (usize, Vec<String>) {
     let cache = cache();
@@ -67,19 +68,17 @@ fn compare(world: &mut World, asked: &[Place]) -> (usize, Vec<String>) {
         let answer = world.def(&call.0, call.1, &cache);
         generated(world, &answer).pop_first()
     };
-    let by_definition: BTreeSet<(Place, Place)> = asked
-        .iter()
-        .filter_map(|call| Some((led(world, call)?, call.clone())))
-        .collect();
+    let mut fields = BTreeSet::new();
     let mut by_references = BTreeSet::new();
     let paths: Vec<String> = world.files().iter().map(|(path, _)| path.clone()).collect();
     for path in paths.iter().filter(|path| path.ends_with(".java")) {
         let summary = world.summary(path);
         for (_, field) in summary.declarations() {
-            if field.kind != DeclKind::Field {
+            if !matches!(field.kind, DeclKind::Field | DeclKind::RecordComponent) {
                 continue;
             }
             let field = (path.clone(), field.name_range.start().get());
+            fields.insert(field.clone());
             let answer = world.refs(&field.0, field.1, &self::cache());
             let calls = generated(world, &answer);
             if !calls.is_empty() && (answer.complete() || missing(&answer).len() != 1) {
@@ -95,6 +94,12 @@ fn compare(world: &mut World, asked: &[Place]) -> (usize, Vec<String>) {
             }
         }
     }
+    // A builder's calls may lead to a class or to a written method.
+    let by_definition: BTreeSet<(Place, Place)> = asked
+        .iter()
+        .filter_map(|call| Some((led(world, call)?, call.clone())))
+        .filter(|(field, _)| fields.contains(field))
+        .collect();
     for (field, call) in by_definition.difference(&by_references) {
         unlike.push(format!(
             "{call:?} leads to {field:?} and is not listed there"
@@ -128,17 +133,15 @@ fn should_list_the_calls_that_lead_to_a_field_and_no_other_when_its_references_a
 }
 
 #[test]
-fn should_list_no_other_call_when_a_random_program_has_rivals_of_an_accessor() {
-    // given: the programs of `accessors.rs`, held against javac with Lombok there
-    let recorded = include_str!("../fixtures/javac/accessors.txt");
+fn should_list_the_calls_that_set_a_field_and_no_other_when_a_builder_has_a_method_for_it() {
     let (mut led, mut unlike) = (0, Vec::new());
-    for program in recorded.split("##### ").skip(1) {
-        let (name, rest) = program.split_once('\n').unwrap();
-        let (files, says) = rest.split_once("=== javac\n").unwrap();
+    for (shows, files, asked) in lombok_builders::CASES {
+        // given
         let mut world = view(files);
-        let asked = says.lines().map(|line| {
-            let (path, at) = line.split_once(' ').unwrap().0.rsplit_once(':').unwrap();
-            (path.to_owned(), at.parse().unwrap())
+        let asked = asked.iter().map(|&(call, _)| {
+            let (path, text) = lombok_builders::place(call).unwrap();
+            let at = at(&world, &path, text);
+            (path, at)
         });
         let asked: Vec<Place> = asked.collect();
         // when
@@ -148,11 +151,49 @@ fn should_list_no_other_call_when_a_random_program_has_rivals_of_an_accessor() {
         unlike.extend(
             not_alike
                 .into_iter()
-                .map(|words| format!("{name}: {words}")),
+                .map(|words| format!("{shows}: {words}")),
         );
     }
     assert!(unlike.is_empty(), "{}", unlike.join("\n"));
-    assert_eq!(led, 238, "the calls that lead to a field");
+    assert_eq!(led, 68, "the calls that lead to a field");
+}
+
+/// How many of the calls in the programs of `recorded` lead to a field, and what is not alike.
+fn compare_programs(recorded: &str) -> (usize, Vec<String>) {
+    let (mut led, mut unlike) = (0_usize, Vec::new());
+    for program in recorded.split("##### ").skip(1) {
+        let (name, rest) = program.split_once('\n').unwrap();
+        let (files, says) = rest.split_once("=== javac\n").unwrap();
+        let mut world = view(files);
+        let asked = says.lines().map(|line| {
+            let (path, at) = line.split_once(' ').unwrap().0.rsplit_once(':').unwrap();
+            (path.to_owned(), at.parse().unwrap())
+        });
+        let asked: Vec<Place> = asked.collect();
+        let (calls, not_alike) = compare(&mut world, &asked);
+        led = led.saturating_add(calls);
+        unlike.extend(
+            not_alike
+                .into_iter()
+                .map(|words| format!("{name}: {words}")),
+        );
+    }
+    (led, unlike)
+}
+
+#[test]
+fn should_list_no_other_call_when_a_random_program_has_rivals_of_an_accessor() {
+    for (recorded, calls) in [
+        // given: the programs of `accessors.rs` and of `lombok_builders.rs`, held against javac with Lombok there
+        (include_str!("../fixtures/javac/accessors.txt"), 238),
+        (include_str!("../fixtures/javac/builders.txt"), 552),
+    ] {
+        // when
+        let (led, unlike) = compare_programs(recorded);
+        // then
+        assert!(unlike.is_empty(), "{}", unlike.join("\n"));
+        assert_eq!(led, calls, "the calls that lead to a field");
+    }
 }
 
 const ORDER: &str = "=== p/Order.java
@@ -527,6 +568,7 @@ fn should_look_in_other_files_when_an_annotation_asks_for_accessors_that_are_not
         ("@Getter", "", true),
         ("@Value", "", true),
         ("@With", "", true),
+        ("@Builder", "", true),
         ("", "@With", true),
         ("@ToString", "", false),
         ("@ToString", "@other.Value", false),

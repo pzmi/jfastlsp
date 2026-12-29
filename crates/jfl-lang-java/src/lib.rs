@@ -106,6 +106,13 @@ enum Question<'a> {
         member: Member,
         arity: Option<u8>,
     },
+    /// [`Resolver::may_lead_behind_a_call`].
+    BehindCall {
+        name: &'a str,
+        arity: u8,
+        /// Whether that call may be `build()`.
+        build: bool,
+    },
 }
 
 /// The text that is read for a value's type at the price of one lookup, in bytes.
@@ -167,6 +174,9 @@ fn provable(
                     member,
                     arity,
                 } => resolver.may_have(written, name, member, arity, wanted),
+                Question::BehindCall { name, arity, build } => {
+                    resolver.may_lead_behind_a_call(file, name, arity, build, wanted)
+                }
                 Question::Behind {
                     value,
                     name,
@@ -206,18 +216,17 @@ fn provable(
                 {
                     let name = resolver.file(file).map_or("", |f| f.summary.str(site.name));
                     let (member, arity) = (kind_of(site), arity_of(site));
-                    // Of a call on a type only its accessors are asked, where nothing is proved.
-                    let on_type = if wanted.proves() {
-                        question
-                    } else {
-                        Question::BehindMade {
-                            written: value,
-                            name,
-                            member,
-                            arity,
-                        }
+                    let made = Question::BehindMade {
+                        written: value,
+                        name,
+                        member,
+                        arity,
                     };
+                    // Of a call on a type only its accessors are asked, where nothing is proved.
+                    let on_type = if wanted.proves() { question } else { made };
+                    // What may be a field's name is passed over where nothing is proved.
                     ask(on_type)
+                        || (wanted.leads() && ask(made))
                         || ask(Question::BehindField {
                             within,
                             value,
@@ -235,10 +244,31 @@ fn provable(
                 }
                 Ok(question) => ask(question),
             };
+        let provable = provable
+            || (wanted.leads() && behind_call(resolver, file, site, text).is_some_and(&mut ask));
         // An answer the budget or the deadline cut is none.
         answers.push(provable || resolver.left() == 0);
     }
     answers
+}
+
+/// What decides whether `site` may lead somewhere from behind a call, where it is a call there.
+fn behind_call<'a>(
+    resolver: &'a Resolver<'_, '_>,
+    file: u32,
+    site: &ReferenceSite,
+    text: &str,
+) -> Option<Question<'a>> {
+    if site.shape != RefShape::QualifiedCall {
+        return None;
+    }
+    let start = usize::try_from(site.range.start().get()).ok()?;
+    let call = scan::may_follow_a_call(text, start)?;
+    Some(Question::BehindCall {
+        name: resolver.file(file)?.summary.str(site.name),
+        arity: site.arity.0,
+        build: call == scan::Call::Build,
+    })
 }
 
 /// The innermost type of [`Resolver::bodies`] that has `site` in its body: the last whose body starts before the site,
@@ -574,6 +604,7 @@ mod tests {
             around,
             shadowed: false,
             qualifier: None,
+            chain: None,
         })
     }
 

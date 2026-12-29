@@ -1215,6 +1215,26 @@ The 1,000 other places, each asked once, the medians of seven alternated runs un
 
 It is the parses: a place behind a value named none before, and was answered without one.
 
+**PROJ-10's second step, first part: a builder's calls lead to what they set** (2026-12-29; 4 vCPU Xeon at 2.60 GHz, another lane computing beside it). `just precision lombok` judges the calls of the methods that Lombok wrote for a builder, and pins what it finds. Of 805 calls that set a field 96.40 % lead to it and are listed in its references;
+of 301 that start or end a chain 94.68 % lead to the class; none of both leads elsewhere (`builder_calls_led_elsewhere`). 43 of the 45 that lead nowhere are behind `Outer.Inner.builder()`. No other figure of small, medium or lombok moves, `references_complete` neither: those fields' lists were not `complete` before.
+
+**`accessor_uses_listed_unbound`, 17, is new.** The references of a field list 17 calls that javac binds to nothing, for want of the type of an argument from a library. They were read: each chain starts with the field's class. Before, no list had such a call, and the bench would have called it another field's.
+A number that moves is to be read again; `accessor_uses_listed_elsewhere` stays 0 for the calls that javac binds.
+
+Through the daemon on lombok, warm, the two builds in turn, three times each place, p50 / p95 / max in ms:
+
+| | places | before | after |
+|:--|--:|--:|--:|
+| definition, calls on a builder | 955 | 0.78 / 2.04 / 4.2 | 0.99 / 1.42 / 2.8 |
+| the same, of `id` and `name` | 46 | 0.75 / 0.92 / 1.1 | 1.03 / 1.54 / 2.2 |
+| definition, every `.id(` and `.name(` | 2,255 | 1.76 / 4.89 / 17.1 | 1.79 / 4.99 / 19.1 |
+| references, fields in files with `@Builder` | 814 | 5.85 / 14.2 / 93 | 7.61 / 16.8 / 97 |
+| the same, of `id` and `name` | 37 | 13.9 / 18.9 / 19.9 | 15.7 / 20.8 / 26.0 |
+| references, `id` and `name` of other classes | 466 | 31.4 / 69.0 / 215 | 31.7 / 67.7 / 216 |
+
+The first question of a fresh daemon, medians of 8 starts: the references of such an `id` 104 to 113 ms, of the slowest `id` of the corpus (no builder) 216 to 223 ms (at most 388 and 371), a definition behind `builder()` 1.1 to 2.7 ms, for the file is parsed now. `just bench jfl-instructions`, against the commit before:
+small definition +0.16 %, hover +0.17 %, references +0.05 %; lombok definition +0.61 %, hover +0.30 %, name tables +0.22 %, references +0.06 %; the others within 0.02 %.
+
 **PROJ-06's second step, S3b: the implementations of a method list the fields whose accessors take its place** (2026-12-29; the same machine kind). `just precision lombok` asks the implementations of the 520 written methods that have the name of one that an accessor implements, by javac with
 Lombok, and pins three figures: `accessor_implementations`, the 99 pairs of a method and a field whose accessor is what a class has for it; `accessor_implementations_listed`, 100 % of them; and `accessor_implementations_wrong`, 0. With 99 pairs one is worth a whole percent, so the allowance of the share is 2.1: one or two lost by a change elsewhere do not
 fail it, three do. A field listed wrongly fails it at once. 11 more fields are listed in files that javac did not read and are not judged. No other pin moves.

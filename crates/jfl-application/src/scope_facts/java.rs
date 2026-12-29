@@ -32,6 +32,9 @@ pub enum SiteForm {
     MemberName,
     /// `Money.of(…)`, `this.total.add(…)`: a call behind the same.
     MemberCall,
+    /// `Money.builder().units(1)`, `this.toBuilder().units(1)`, `builder().units(1)`: a call behind the result of one or more
+    /// ([`JavaSiteSyntax::chain`]), the first of which is one of the calls above. Never proved.
+    ChainedCall,
     /// The last name of a single-type import: `Money` of `import com.acme.Money;`.
     Import,
     /// Anything else (a qualified name, another import's, `super.`, a method reference, an element key, a `case`
@@ -83,8 +86,39 @@ pub struct JavaSiteSyntax {
     /// it, wherever in that callable or type: such a name may be the one meant.
     pub shadowed: bool,
     /// What is before the site's name of a [`SiteForm::MemberName`] or [`SiteForm::MemberCall`]; `None` for a value
-    /// whose own text says no one class type (`((A[]) x)`).
+    /// whose own text says no one class type (`((A[]) x)`). Of a [`SiteForm::ChainedCall`] what is before its first call.
     pub qualifier: Option<Qualifier>,
+    /// The calls before the site's name of a [`SiteForm::ChainedCall`]; `None` for any other form.
+    pub chain: Option<Chain>,
+}
+
+/// The calls that a call is behind: `builder()` and `units(1)` of `Money.builder().units(1).build()`, for `build`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Chain {
+    /// What the first is called on.
+    pub start: ChainStart,
+    /// The calls in the order in which they are made. Never empty.
+    pub calls: Vec<ChainedCall>,
+}
+
+/// What the first call of a [`Chain`] is called on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ChainStart {
+    /// Nothing is written: a method in scope.
+    Bare,
+    /// `this`.
+    This,
+    /// [`JavaSiteSyntax::qualifier`], which is `None` where nothing is known of it.
+    Qualifier,
+}
+
+/// One call of a [`Chain`].
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ChainedCall {
+    /// The method's name.
+    pub name: Box<str>,
+    /// How many arguments it is given, 255 for that many and more.
+    pub arguments: u8,
 }
 
 /// What a site's name is behind: `Money` of `Money.of(…)`, `total` of `this.total.add(…)`, or a value whose text says

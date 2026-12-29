@@ -39,6 +39,8 @@ mod lent_programs;
 #[cfg(test)]
 mod local_generator;
 #[cfg(test)]
+mod lombok_builders;
+#[cfg(test)]
 mod lombok_config;
 #[cfg(test)]
 mod lombok_fields;
