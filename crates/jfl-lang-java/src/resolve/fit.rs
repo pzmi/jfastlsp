@@ -1,4 +1,5 @@
-//! Whether a call's arguments may fit the methods that are offered as its likely definition (PREC-18).
+//! Whether a use may be of the declarations that are offered as its likely definition: by what the cached JARs say of
+//! the library types above (PROJ-11, [`super::library`]), and by the arguments of a call (PREC-18).
 //!
 //! Asked only where a type that is not read may have a method of the name: one above the class, one that a static import
 //! names, or an anonymous class around the call, whose methods and supertypes no summary holds. A call that fits none of
@@ -14,10 +15,12 @@
 //! Pinned by: `resolve::fit::tests` and `jfl-composition`'s
 //! `tests/definitions/unfit.rs::should_offer_no_method_when_the_call_fits_none_and_an_unread_type_is_above`.
 
+use jfl_application::library_names::LibraryNames;
 use jfl_application::queries::snapshot::{Hit, Outcome, Unproved};
 use jfl_domain::{DeclKind, RefShape, ReferenceSite};
 
 use super::Resolver;
+use super::library::Held;
 use crate::scan;
 
 /// An argument that is one literal alone, a number with its sign.
@@ -34,9 +37,18 @@ enum Literal {
 }
 
 impl Resolver<'_, '_> {
-    /// Whether the call at `site` may be of one of the methods that `outcome` offers; `true` for everything that is
-    /// not asked: another shape, or an outcome that no type left unread may add to.
-    pub(crate) fn may_fit(&self, text: &str, site: &ReferenceSite, outcome: &Outcome) -> bool {
+    /// Whether the use at `site` of `file` may be of one of the declarations that `outcome` offers; `true` for
+    /// everything that is not asked: another shape, or an outcome that no type left unread may add to.
+    ///
+    /// Where a cached JAR has the name in a type above, they are not meant. Where all of those types are known and none
+    /// has it, no other can be meant. Else a call's arguments tell.
+    pub(crate) fn may_fit(
+        &self,
+        libraries: &LibraryNames,
+        (file, text): (u32, &str),
+        site: &ReferenceSite,
+        outcome: &Outcome,
+    ) -> bool {
         let hits = match outcome {
             Outcome::Overloads {
                 all, outside: true, ..
@@ -44,7 +56,15 @@ impl Resolver<'_, '_> {
             | Outcome::Unproved(all, Unproved::Supertype) => all,
             _ => return true,
         };
-        if !matches!(site.shape, RefShape::Call | RefShape::QualifiedCall) || hits.is_empty() {
+        if hits.is_empty() {
+            return true;
+        }
+        match self.held(libraries, (file, text), site, hits) {
+            Held::Has => return false,
+            Held::Lacks => return true,
+            Held::Unknown => {}
+        }
+        if !matches!(site.shape, RefShape::Call | RefShape::QualifiedCall) {
             return true;
         }
         let end = usize::try_from(site.range.end().get()).unwrap_or(usize::MAX);

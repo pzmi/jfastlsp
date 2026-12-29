@@ -1041,6 +1041,59 @@ Definitions at 200,000 uses (small 170,403 and lombok 224,683, all of them), bef
 The other figures of `just precision` for small, medium and lombok, references included, are the same at 96340dc and with the check. Large's references were not measured again: only definition and hover ask the check.
 The table's rows were taken with PREC-18's commit on an older main, together with a switch that writes each answer down and is not landed.
 
+### Likely definitions and the cached JARs (PROJ-11)
+
+2026-12-29, the same uses, and the same switch, not landed, that writes each answer down; it also gives the queries the JARs. Before is PREC-18; with no JAR every answer is the same as before (large, compared one by one).
+
+| | small, 20 JARs | lombok, the same 20 | medium, the same 20 | large, the three |
+|:--|--:|--:|--:|--:|
+| likely answers before | 18,472 | 16,227 | 14,792 | 36,618 |
+| likely answers after | 18,465 | 16,227 | 14,791 | 35,102 |
+| of another place, before | 6 | 1 | 2 | 1,482 (4.05 %) |
+| of another place, after | 6 | 1 | 2 | 35 (0.10 %) |
+| right ones withheld | 7 | 0 | 1 | 69 |
+| library types asked for, and read with those above them | 431, 54 | 515, 6 | 1,550, 29 | 5,487, 286 |
+
+**The gain rests on one test base in one repository**: the 1,447 wrong ones that are gone name four methods of it. The JARs are the ones javac was given for large, so a real cache, with more libraries and more versions, may withhold more right ones; that
+is not measured. No proof and no `complete` was wrong, and none changed. Medium's 20 JARs are small's, so few of its libraries are among them.
+
+**What a request pays:** the same uses asked with no table and with it, in turn, 12 rounds in process; each figure is the median of the rounds'. 4 CPUs at 2.60 GHz, shared, load 2 to 5. "Above" is the uses with a likely answer and a library type above it. Times in µs, without and with the table; the last column is the change at p95, paired by round.
+
+| | uses | p50 | p95 | p95, paired |
+|:--|--:|--:|--:|--:|
+| small, definition, above | 1,059 | 262, 262 | 635, 639 | −0.7 % |
+| small, definition, all | 3,000 | 269, 268 | 690, 686 | +0.2 % |
+| small, hover, above | 400 | 262, 267 | 664, 667 | +0.7 % |
+| small, hover, all | 400 | 319, 316 | 751, 741 | −1.9 % |
+| large, definition, above | 3,000 | 532, 515 | 1,587, 1,607 | +1.3 % |
+| large, definition, all | 3,000 | 462, 463 | 2,410, 2,394 | +0.2 % |
+| large, hover, above | 400 | 572, 572 | 1,696, 1,730 | +2.3 % |
+| large, hover, all | 400 | 480, 477 | 2,652, 2,610 | +0.8 % |
+
+The same without a table, asked a second time in each round, differs from the first by up to 3.4 %, so none of these is a difference.
+
+**The daemon's memory on large**, `jfl daemon` of a release build, the median of 3 starts, RSS in MiB: when the view is whole, at its peak until 4 s after the run, and then.
+
+| Gradle's cache | view whole | peak | after |
+|:--|--:|--:|--:|
+| none | 490.9 | 493.1 | 486.3 |
+| the three JARs | 491.0 | 496.1 | 488.4 |
+| 1,237 JARs, a stand-in of 22 repeated | 491.9 | 511.8 | 511.2 |
+
+So a cache of large's size costs about 25 MiB (5 %).
+
+**The gating rows of plan §1.7, on medium**, `just bench jfl-worktrees medium` with no JAR cached, 2026-12-29, median and range in MiB, the two builds in turn on a busy machine (load 3.5 to 5):
+
+| | before, 6 runs | after, 3 runs |
+|:--|--:|--:|
+| `rss_base_peak` | 116.3 (113.1 to 116.8) | 115.1 (114.3 to 119.0) |
+| `rss_base` | 116.3 (112.2 to 116.8) | 114.4 (114.3 to 115.1) |
+| `rss_per_worktree/10` | 23.9 (23.0 to 25.0) | 24.1 (23.8 to 24.4) |
+
+Before the views that ask for the same types shared one list of them, the last was 24.6 (23.3 to 25.3, 6 runs). On that earlier build, with the 1,237 JARs in the cache, `jfl-memory` on medium peaks at 115.1 to 119.9, and with none at 115.4 to 119.7 (3 runs each).
+
+**No figure of the suites that start `jfl` depends on what the machine has cached:** they give the daemon an empty home of the run's own, so no Gradle or Maven cache and no Git configuration of the user's; a suite that is to measure a cache names a home (`home` under `[run]`). Before 2026-12-29 the daemon had the user's own home, so if a figure moves at that point, the set-up is one of the things that changed.
+
 ### Usefulness against javac (PREC-02, `just precision`)
 
 `tools/javac-bindings/CorpusBindings.java` has javac 21 attribute a corpus's sources as they are, errors included, and writes where each name binds. `crates/jfl-composition/benches/precision.rs`, a mode of the queries' bench, draws places from that list by a fixed seed, asks the queries there in process, and takes the answers through `jfl lsp`'s own translation, as a client that sets no option gets them. Definition is asked at 200,000 uses, and at 200,000 uses of variables, type variables and packages; references at 12,000 used declarations and at 1,000 methods whose name is used 200 times or more. On small that is all there are.

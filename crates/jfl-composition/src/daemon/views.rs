@@ -57,13 +57,14 @@
 //! - **The view's `HEAD`** is read from its files after the pin (`jfl_adapter_git`'s
 //!   `head_commit`, no spawn): the commit the worktree names then, which the pin's stat of
 //!   `HEAD` and its ref has just checked.
+//! - **The cached JARs** ([`super::libraries`], PROJ-11) are read by one job beside the loop, once a view is settled.
 //! - Every other method is answered as the host's [`super::service::Unwired`] would: `jfl/status`
 //!   with the daemon (its views arrive with IDX-13), the rest with an error, never a claim.
 
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{Read, Write as _};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use jfl_adapter_fs::{FsConfig, FsSourceTree};
@@ -98,6 +99,7 @@ use jfl_protocol::rpc::ErrorCode;
 use jfl_protocol::{DocumentUri, SCHEMA_VERSION, WireEnvelope};
 
 use super::disk;
+use super::libraries::Libraries;
 use super::ports::{SystemClock, TokioPool};
 use super::service::{Context, Overlay, Service, Working, error_body, result_body, unwired};
 use super::spelling::OpenDocuments;
@@ -126,7 +128,7 @@ pub const WRITE_SLICE: usize = 256;
 /// Where the summary store lives under the state directory.
 pub const STORE_DIR: &str = "summaries";
 
-type Engine = ViewService<
+pub(super) type Engine = ViewService<
     FsSourceTree<TokioPool>,
     GitRepoProbe<TokioPool>,
     Indexers<TokioPool>,
@@ -149,6 +151,7 @@ pub struct Views {
     unknown_ignores: BTreeSet<FileUri>,
     settle: bool,
     write_back: bool,
+    libraries: Libraries,
 }
 
 impl std::fmt::Debug for Views {
@@ -335,8 +338,14 @@ impl Found {
 impl Views {
     /// The views of a daemon whose state directory is `state` (the store under
     /// `state/summaries`, created `0700` by the store), its blocking jobs on `pool`; `owner` names
-    /// its cookies (ASCII letters and digits).
-    pub fn open(state: &Path, pool: &TokioPool, owner: &str) -> Result<Self, String> {
+    /// its cookies (ASCII letters and digits); `libraries` are the caches whose JARs are asked about library types
+    /// ([`super::library_roots`]).
+    pub fn open(
+        state: &Path,
+        pool: &TokioPool,
+        owner: &str,
+        libraries: &[PathBuf],
+    ) -> Result<Self, String> {
         let (store, _opened) = DiskSummaryStore::open(
             &state.join(STORE_DIR),
             STORE_CAP,
@@ -365,13 +374,15 @@ impl Views {
             unknown_ignores: BTreeSet::new(),
             settle: false,
             write_back: false,
+            libraries: Libraries::new(pool.clone(), libraries),
         })
     }
 
     async fn answer_call(&mut self, call: &Call, context: &Context<'_>) -> Vec<u8> {
         let id = call.id.clone();
+        self.libraries.take(&self.cache);
         let asked = match Asked::read(call) {
-            None => return unwired(call, context),
+            None => return unwired(call, context, self.libraries.status()),
             Some(Err(e)) => return error_body(Some(id), ErrorCode::InvalidParams, &e),
             Some(Ok(asked)) => asked,
         };
@@ -481,6 +492,7 @@ impl Views {
             .and_then(|worktree| jfl_adapter_git::snapshot::head_commit(&worktree).ok())
             .flatten()
             .and_then(|id| jfl_domain::ObjectId::parse(id.as_str()).ok());
+        self.libraries.asked(&answer.view, head);
         let pending = self
             .engine
             .registry()
@@ -955,6 +967,7 @@ impl Views {
             self.over_limit.remove(&root);
             self.unknown_ignores.remove(&root);
             self.cache.forget(&root);
+            self.libraries.forget(&root);
         }
     }
 
@@ -1022,6 +1035,7 @@ impl Service for Views {
         // again on the next tick.
         let _closed = self.engine.close_gone();
         self.let_go();
+        self.libraries.take(&self.cache);
     }
 
     fn background(&mut self) -> Option<Working<'_, ()>> {
@@ -1040,6 +1054,7 @@ impl Service for Views {
                 self.write_back = waiting > 0;
             }));
         }
+        self.libraries.start(&self.engine, self.cache.resolvers());
         None
     }
 }
@@ -1189,6 +1204,8 @@ mod tests {
     use jfl_domain::{
         Completeness, DeclKind, FileUri, Generation, Location, Position, Range, View,
     };
+    use jfl_testkit::contracts::library_indexer::{ClassFile, Member};
+    use jfl_testkit::fixtures::jar;
 
     /// How long the look a tick sends may take to come back.
     const LET_GO: std::time::Duration = std::time::Duration::from_secs(30);
@@ -1206,7 +1223,7 @@ mod tests {
         let runtime = super::super::ports::runtime().unwrap();
         let entered = runtime.enter();
         let pool = TokioPool::current().unwrap();
-        let mut views = Views::open(scratch.path(), &pool, "t30").unwrap();
+        let mut views = Views::open(scratch.path(), &pool, "t30", &[]).unwrap();
         drop(entered);
         let server = ServerInfo {
             version: "0.1.0".to_owned(),
@@ -1340,9 +1357,76 @@ mod tests {
         let _repo = jfl_testkit::fixtures::git::Repo::init(&root, files).unwrap();
         let entered = runtime.enter();
         let pool = TokioPool::current().unwrap();
-        let views = Views::open(scratch.path(), &pool, "t9").unwrap();
+        let views = Views::open(scratch.path(), &pool, "t9", &[]).unwrap();
         drop(entered);
         (views, root, scratch)
+    }
+
+    #[test]
+    fn should_read_the_cached_jars_again_when_the_view_is_at_another_commit() {
+        // given: a class below a library type, and a cache with a version that has no `check`
+        const CHECK: &[Member] = &[Member {
+            name: "check",
+            private: false,
+        }];
+        let version = |methods| ClassFile {
+            entry: "lib/Kept.class",
+            name: "lib/Kept",
+            supertypes: &["java/lang/Object"],
+            fields: &[],
+            methods,
+        };
+        let text = "package a;\nclass Main extends lib.Kept { void check(Main m) {} void use() { check(this); } }\n";
+        let scratch = jfl_testkit::fixtures::ScratchDir::new(&std::env::temp_dir(), "jfl-views");
+        let scratch = scratch.unwrap();
+        let base = std::fs::canonicalize(scratch.path()).unwrap();
+        let (root, cache) = (base.join("wt"), base.join("cache"));
+        let files = [("a/Main.java", text.as_bytes())];
+        let repo = jfl_testkit::fixtures::git::Repo::init(&root, &files).unwrap();
+        jar::write(&cache.join("1/a.jar"), &[version(&[])]).unwrap();
+        let runtime = super::super::ports::runtime().unwrap();
+        let entered = runtime.enter();
+        let pool = TokioPool::current().unwrap();
+        let caches = [cache.clone(), base.join("none")];
+        let mut views = Views::open(scratch.path(), &pool, "t11", &caches).unwrap();
+        drop(entered);
+        let ask = |views: &mut Views| {
+            let params = serde_json::json!({"uri": format!("file://{}/a/Main.java", root.display()),
+                "line": 1, "col": 66, "position_encoding": "utf-16"});
+            let answer = answered(&runtime, views, messages::Definition::NAME, params);
+            while let Some(step) = views.background() {
+                runtime.block_on(step);
+            }
+            answer["result"]["possible"].as_array().unwrap().len()
+        };
+        let status = |views: &mut Views| {
+            let params = serde_json::json!({"worktree": null});
+            let answer = answered(&runtime, views, messages::Status::NAME, params);
+            answer["result"]["libraries"]["jars"].as_u64()
+        };
+        // Until the status has `jars` of them: the run is a task of the runtime, which only runs in a `block_on`.
+        let until = |views: &mut Views, jars: u64| {
+            jfl_testkit::poll::wait_until(LET_GO, "the JARs read", || {
+                runtime.block_on(tokio::task::yield_now());
+                status(views) == Some(jars)
+            })
+        };
+
+        // when: another version is fetched, and then a commit is made
+        let unread = (status(&mut views), ask(&mut views));
+        until(&mut views, 1).unwrap();
+        let first = ask(&mut views);
+        jar::write(&cache.join("2/a.jar"), &[version(CHECK)]).unwrap();
+        let fetched = (ask(&mut views), status(&mut views));
+        repo.git(&["commit", "--quiet", "--allow-empty", "--message", "another"])
+            .unwrap();
+        ask(&mut views);
+        until(&mut views, 2).unwrap();
+        let second = ask(&mut views);
+
+        // then
+        assert_eq!(unread, (None, 1));
+        assert_eq!((first, fetched, second), (1, (1, Some(1)), 0));
     }
 
     /// What a search for `query` in `root`'s worktree is answered when a whole one is asked for: the names found
@@ -1789,7 +1873,7 @@ mod tests {
         let runtime = super::super::ports::runtime().unwrap();
         let entered = runtime.enter();
         let pool = TokioPool::current().unwrap();
-        let mut views = Views::open(scratch.path(), &pool, "t9").unwrap();
+        let mut views = Views::open(scratch.path(), &pool, "t9", &[]).unwrap();
         drop(entered);
         let view = FileUri::from_path(root.to_str().unwrap()).unwrap();
         let late = std::time::Duration::ZERO;

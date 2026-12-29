@@ -86,7 +86,7 @@ pub fn memory_suite(r: &JflRun<'_>, m: &JflMemory, notes: &mut Vec<String>) -> R
     let log =
         std::fs::File::create(parent.join("daemon.log")).context("create the daemon's log")?;
     let mut daemon = Daemon(
-        command(&argv)?
+        command(&argv, r.home)?
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(log)

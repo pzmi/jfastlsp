@@ -30,7 +30,7 @@
 //! and `p50` and `p95` of `hover`, `references` and `symbol`; and `found`, how many of the sites got an
 //! answer that holds something, of each of the four and of `first_definition`.
 //!
-//! Pinned by: this module's tests (the command line).
+//! Pinned by: this module's tests (the command line and the daemon's home).
 
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
@@ -57,6 +57,8 @@ pub struct JflRun<'a> {
     pub jfl: &'a Path,
     /// Scratch space: the state directory and the servers' standard error.
     pub scratch: &'a Path,
+    /// The daemon's `HOME` ([`home`]).
+    pub home: &'a Path,
     /// Untimed rounds.
     pub warmup: u32,
     /// Timed rounds.
@@ -65,8 +67,26 @@ pub struct JflRun<'a> {
     pub seed: u64,
 }
 
-/// The variables a session keeps (the daemon runs `git`); every other is cleared.
-const ENV_ALLOWLIST: [&str; 3] = ["PATH", "HOME", "LANG"];
+/// The variables a session keeps (the daemon runs `git`); every other is cleared. `HOME` is set and not kept.
+const ENV_ALLOWLIST: [&str; 2] = ["PATH", "LANG"];
+
+/// The `HOME` of a run's daemon, where it looks for Gradle's and Maven's caches: `named` by the suite, else an empty one in
+/// `scratch`, so that no figure depends on the libraries (or the Git configuration) of the machine's user.
+pub(crate) fn home(named: Option<&Path>, scratch: &Path) -> Result<PathBuf> {
+    let Some(named) = named else {
+        let own = scratch.join("home");
+        crate::jdtls::fresh_dir(&own)?;
+        return Ok(own);
+    };
+    if !named.is_dir() {
+        let named = named.display();
+        return Err(BenchError::new(format!(
+            "no directory at the suite's home, {named}"
+        )));
+    }
+    // The daemon passes over a home that is not absolute.
+    std::path::absolute(named).context("make the suite's home absolute")
+}
 
 /// The `jfl lsp` command line for a session in `state`, under `timeout` (`deadline_secs`).
 #[must_use]
@@ -100,11 +120,11 @@ pub(crate) fn under_deadline(secs: u64) -> Vec<String> {
     crate::darwin::alarm(secs)
 }
 
-/// `argv` as a command with every variable but [`ENV_ALLOWLIST`]'s cleared.
-pub(crate) fn command(argv: &[String]) -> Result<Command> {
+/// `argv` as a command with every variable but [`ENV_ALLOWLIST`]'s cleared, and `home` as its `HOME`.
+pub(crate) fn command(argv: &[String], home: &Path) -> Result<Command> {
     let (program, rest) = argv.split_first().context("empty jfl command")?;
     let mut cmd = Command::new(program);
-    cmd.args(rest).env_clear();
+    cmd.args(rest).env_clear().env("HOME", home);
     for var in ENV_ALLOWLIST {
         if let Some(value) = std::env::var_os(var) {
             cmd.env(var, value);
@@ -129,7 +149,7 @@ impl Session {
     ) -> Result<Self> {
         let stderr = std::fs::File::create(r.scratch.join(format!("{name}.stderr")))
             .context("create the server's stderr file")?;
-        let mut child = command(&argv(r.jfl, state, deadline_secs))?
+        let mut child = command(&argv(r.jfl, state, deadline_secs), r.home)?
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(stderr)
@@ -521,6 +541,13 @@ fn diagnostics(session: &mut Session, root: &Path, n: usize) -> Result<Pushed> {
 mod tests {
     use super::*;
 
+    fn scratch(case: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("jfl-bench-home-{case}-{}", std::process::id()));
+        crate::jdtls::fresh_dir(&dir).unwrap();
+        dir
+    }
+
     #[test]
     fn should_run_jfl_lsp_in_its_state_directory_behind_the_deadline_when_a_session_starts() {
         // given
@@ -576,6 +603,44 @@ mod tests {
                 "300"
             ]
         );
+    }
+
+    #[test]
+    fn should_give_the_daemon_an_empty_home_when_the_suite_names_none() {
+        // given: a scratch directory with what an earlier run's home had
+        let scratch = scratch("own");
+        let left = scratch.join("home/.m2/repository");
+        std::fs::create_dir_all(&left).unwrap();
+        // when
+        let home = home(None, &scratch).unwrap();
+        let cmd = command(&["jfl".to_owned()], &home).unwrap();
+        // then: it is the run's own, empty, and no other variable leads to a cache
+        assert_eq!(home, scratch.join("home"));
+        assert_eq!(std::fs::read_dir(&home).unwrap().count(), 0);
+        let set: Vec<_> = cmd.get_envs().map(|(name, _)| name.to_owned()).collect();
+        assert!(
+            set.iter()
+                .all(|name| ["HOME", "LANG", "PATH"].iter().any(|n| name == n)),
+            "{set:?}"
+        );
+        let given = cmd.get_envs().find(|(name, _)| *name == "HOME");
+        assert_eq!(given.unwrap().1, Some(home.as_os_str()));
+        std::fs::remove_dir_all(&scratch).unwrap();
+    }
+
+    #[test]
+    fn should_take_the_home_that_the_suite_names_when_it_is_a_directory() {
+        // given
+        let scratch = scratch("named");
+        let named = scratch.join("named");
+        // when
+        let missing = home(Some(&named), &scratch);
+        std::fs::create_dir(&named).unwrap();
+        let taken = home(Some(&named), &scratch).unwrap();
+        // then: a missing one is an error, and never an empty cache in silence
+        assert!(missing.is_err());
+        assert_eq!(taken, named);
+        std::fs::remove_dir_all(&scratch).unwrap();
     }
 
     #[test]

@@ -202,12 +202,14 @@ pub fn run(args: &Args, drop: &dyn CacheDrop) -> Result<Report> {
                 .context("jfl-worktrees suite without [jfl_worktrees]")?;
             let jfl = args.jfl.clone().context("no jfl binary: pass --jfl PATH")?;
             let run = &args.suite.run;
+            let home = crate::jfl::home(run.home.as_deref(), &args.scratch)?;
             let (m, slots) = crate::worktrees::worktrees_suite(
                 &crate::jfl::JflRun {
                     size: &args.size,
                     root: &args.corpus_root,
                     jfl: &jfl,
                     scratch: &args.scratch,
+                    home: &home,
                     warmup: run.warmup,
                     runs: run.runs,
                     seed: run.seed,
@@ -226,12 +228,14 @@ pub fn run(args: &Args, drop: &dyn CacheDrop) -> Result<Report> {
                 .context("jfl-memory suite without [jfl_memory]")?;
             let jfl = args.jfl.clone().context("no jfl binary: pass --jfl PATH")?;
             let run = &args.suite.run;
+            let home = crate::jfl::home(run.home.as_deref(), &args.scratch)?;
             crate::memory::memory_suite(
                 &crate::jfl::JflRun {
                     size: &args.size,
                     root: &args.corpus_root,
                     jfl: &jfl,
                     scratch: &args.scratch,
+                    home: &home,
                     warmup: run.warmup,
                     runs: run.runs,
                     seed: run.seed,
@@ -248,12 +252,14 @@ pub fn run(args: &Args, drop: &dyn CacheDrop) -> Result<Report> {
                 .context("jfl-lsp suite without [jfl_lsp]")?;
             let jfl = args.jfl.clone().context("no jfl binary: pass --jfl PATH")?;
             let run = &args.suite.run;
+            let home = crate::jfl::home(run.home.as_deref(), &args.scratch)?;
             let (m, slots) = crate::jfl::jfl_lsp_suite(
                 &crate::jfl::JflRun {
                     size: &args.size,
                     root: &args.corpus_root,
                     jfl: &jfl,
                     scratch: &args.scratch,
+                    home: &home,
                     warmup: run.warmup,
                     runs: run.runs,
                     seed: run.seed,

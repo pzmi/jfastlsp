@@ -60,6 +60,7 @@ use jfl_domain::{
 
 use crate::clock::{WallClock, elapsed};
 use crate::languages::Reading;
+use crate::library_names::LibraryNames;
 use crate::other_names::NamedTarget;
 use crate::part::Part;
 use crate::resolver::{Accessed, NameResolvers};
@@ -310,6 +311,7 @@ type Cached = (Weak<Pinnable>, Arc<Snapshot>);
 pub struct QueryCache {
     resolvers: Arc<dyn NameResolvers>,
     views: Mutex<BTreeMap<FileUri, Cached>>,
+    libraries: Mutex<Arc<LibraryNames>>,
     builds: AtomicUsize,
     updates: AtomicUsize,
 }
@@ -321,6 +323,7 @@ impl QueryCache {
         Self {
             resolvers,
             views: Mutex::default(),
+            libraries: Mutex::default(),
             builds: AtomicUsize::new(0),
             updates: AtomicUsize::new(0),
         }
@@ -330,6 +333,23 @@ impl QueryCache {
     #[must_use]
     pub fn resolvers(&self) -> &Arc<dyn NameResolvers> {
         &self.resolvers
+    }
+
+    /// What the cached JARs say, for the definitions asked from now on: one table for every view.
+    /// Gives back the one before.
+    pub fn set_libraries(&self, names: Arc<LibraryNames>) -> Arc<LibraryNames> {
+        let mut held = self
+            .libraries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        std::mem::replace(&mut *held, names)
+    }
+
+    /// What was last [set](QueryCache::set_libraries); empty before.
+    #[must_use]
+    pub fn libraries(&self) -> Arc<LibraryNames> {
+        let held = self.libraries.lock();
+        Arc::clone(&held.unwrap_or_else(PoisonError::into_inner))
     }
 
     /// How many snapshots it made, afresh or from the previous generation's.
@@ -807,7 +827,10 @@ async fn bind<S: Sources, D: Deadline>(
         _ => None,
     };
     let misfit = match cursor {
-        Cursor::Site(site) => !rules.may_fit(&lookup, &own.text, &site, &outcome),
+        Cursor::Site(site) => {
+            let (libraries, at) = (cache.libraries(), (request_file, own.text.as_str()));
+            !rules.may_fit(&lookup, &libraries, at, &site, &outcome)
+        }
         Cursor::Declaration(_) => false,
     };
     if lookup.cut() {

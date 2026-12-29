@@ -77,6 +77,8 @@ deny = [
   { crate = "gen-lsp-types", wrappers = ["jfl-adapter-lsp"], reason = "LSP types are the LSP adapter's (ADR 0020)" },
   { crate = "notify", wrappers = ["jfl-adapter-fs"], reason = "watcher hints are the fs adapter's (plan §6.1, IDX-06)" },
   { crate = "ignore", wrappers = ["jfl-adapter-fs", "jfl-bench"], reason = "the walk is the fs adapter's (plan §6.1, IDX-06); the bench harness walks the corpus on its own (ADR 0031)" },
+  { crate = "rawzip", wrappers = ["jfl-adapter-classfile"], reason = "JARs are the class-file adapter's (plan §5.8, PROJ-11)" },
+  { crate = "miniz_oxide", wrappers = ["jfl-adapter-classfile"], reason = "an entry of a JAR is opened by the class-file adapter (plan §5.8, PROJ-11)" },
   { crate = "mimalloc", wrappers = ["jfl-composition"], reason = "the process's allocator is chosen once, by the wiring root, on Linux only (IDX-19)" },
   { crate = "anyhow", wrappers = ["jfl-cli", "jfl-architecture", "jfl-oracle", "jfl-eval", "jfl-bench"], reason = "anyhow only in binaries and tools (ARCH-anyhow-in-library)" },
   { crate = "lsp-types", use-instead = "gen-lsp-types", reason = "stalled since 2024 (plan §16.3)" },
@@ -88,10 +90,6 @@ deny = [
   { crate = "fs4", reason = "std file locks since Rust 1.89 (plan §16.3)" },
   { crate = "fd-lock", reason = "std file locks since Rust 1.89 (plan §16.3)" },
   { crate = "daemonize", reason = "fork() in a threaded process (plan §16.3)" },
-]
-# Features a crate may not enable (plan §16.2).
-features = [
-  { crate = "zip", deny = ["default"], reason = "zip without default features, deflate on (plan §16.2)" },
 ]
 
 [bans.build]

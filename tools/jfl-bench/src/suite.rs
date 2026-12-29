@@ -6,6 +6,8 @@
 //!
 //! Pinned by: this module's tests (every built-in suite parses and validates).
 
+use std::path::PathBuf;
+
 use serde::Deserialize;
 
 use crate::e1::Stage;
@@ -72,6 +74,9 @@ pub struct Run {
     /// Seed for picking queries from the corpus.
     #[serde(default = "default_seed")]
     pub seed: u64,
+    /// The `HOME` of the `jfl` suites' daemon, for a run on a cache of libraries (relative to the working directory); none: an empty one.
+    #[serde(default)]
+    pub home: Option<PathBuf>,
 }
 
 impl Default for Run {
@@ -81,6 +86,7 @@ impl Default for Run {
             runs: default_runs(),
             cold_runs: default_cold_runs(),
             seed: default_seed(),
+            home: None,
         }
     }
 }

@@ -426,7 +426,8 @@ labelled interface); it maps the envelope onto plain LSP 3.17:
   a candidate that only shares the name, as a call on a variable has; otherwise an empty list. For `new T(…)` that is
   the constructor its argument count leaves, or `T`. Where a type that is not read may have the method (one above, one
   that a static import names, or an anonymous class around the call), a call that none of them can take, by the number of its
-  arguments or by a literal, is sent none (PREC-18). LSP cannot
+  arguments or by a literal, is sent none (PREC-18). Where a JAR of the local cache has the type and the name, the view's candidates are
+  not sent either; where every such type is read and none has the name, they are (PROJ-11, §5.8). LSP cannot
   mark it as unproved: hover's status line on the same use does.
 - `textDocument/documentSymbol`, `textDocument/implementation`, and `workspace/symbol`, which searches one worktree: that
   of the document the client last opened, changed or asked about, else the root's (LSP-17). The request carries
@@ -918,8 +919,9 @@ Without the model: no proof through a third-party JAR (§5.8), the whole worktre
 
 Class files from JARs and from the JDK are summarised into API summaries (types, members,
 signatures, generics, annotations) by `jfl-adapter-classfile`, shared by content checksum across
-every view, multi-release aware. The parser is `cafebabe` (0BSD, forbid-unsafe; pinned to the
-commit with its hostile-input fix until released) over `zip`; the generic-signature parser and
+every view, multi-release aware. JARs are read with `rawzip` and `miniz_oxide`, and a class file's names and supertypes by
+our own reader (PROJ-11); signatures and annotations with `cafebabe` (0BSD, forbid-unsafe; pinned to the
+commit with its hostile-input fix until released; PROJ-03 weighs it anew); the generic-signature parser and
 multi-release selection are our own. The JDK's own API comes from the runtime image
 `$JAVA_HOME/lib/modules` through `ristretto_jimage` 0.35.0 (pinned exactly; it needs Rust 1.99.1,
 FND-10), and older `--release` APIs from `$JAVA_HOME/lib/ct.sym`, which stubs only earlier
@@ -937,6 +939,12 @@ type holds is known.
 - **A third-party JAR:** only on the classpath the project model gives for the file's source set (PROJ-08). A JAR found in
   Gradle's cache without a model decides which likely answer is withheld (PROJ-11), and never gives `exact` or `complete`.
 
+**The cached JARs' names** (PROJ-11). Beside the views and part of no generation, the daemon keeps a table: for the library types that a view's types have above them, the names and supertypes in
+any cached version. Only the choice of likely definitions reads it (§2.5). A background job fills it once a view is wholly read, and again when its `HEAD` or a build script changed; one that fetches a new version alone
+starts none. It looks in `caches/modules-2/files-2.1` under `GRADLE_USER_HOME` (else `~/.gradle`) and in `~/.m2/repository`, writes nothing there and follows no link below them. `status` counts what was read and what was not.
+What a run keeps, reads and walks is counted against caps, of one JAR and in all; a request makes one look in the finished table. A JAR over its share is unread, and the types that it may have are not known whole;
+one whose packages are not known may have any type, and then no type is known whole. What is not known falls back to PREC-18's rule.
+
 The detail (ADR 0023 recorded it; retired into this section and §16 on 2026-11-24):
 
 - **`cafebabe`** is `#![forbid(unsafe_code)]`, about 5k lines, zero-copy over `&[u8]`, read-only,
@@ -948,7 +956,9 @@ The detail (ADR 0023 recorded it; retired into this section and §16 on 2026-11-
 - **Our own generic-signature parser** (JVMS §4.7.9.1, about 300 lines, fuzzed) and **our own
   multi-release selection** (about 50 lines: `Multi-Release: true`, then the highest
   `META-INF/versions/N/` entry not above the environment's `--release`); no crate does either.
-- **`zip`** without default features, `deflate` on, reads JARs and `ct.sym` (and a `jmods/*.jmod`
+- **`rawzip`** (MIT, no dependency, forbid-unsafe) reads the directories of JARs and `ct.sym` at positions, into a buffer
+  of ours, so the caps are ours and come before each allocation; **`miniz_oxide`** (forbid-unsafe) decompresses into a slice of
+  fixed length. They take the place of `zip`, which has no limit on entries and brings an encoder (PROJ-11, 2026-12-29). They read (and a `jmods/*.jmod`
   after its 4-byte `JM` header, where a JDK still ships one).
 - **`ristretto_jimage`** is the only pure-Rust reader of `lib/modules`; if it stalls or its MSRV
   races ahead of ours, our own reader (about 500 lines) replaces it.
@@ -1088,6 +1098,7 @@ fake and a contract suite run against the fake and the real adapter (ver §5).
 | `SyntaxIndexer` (one per language; the view service reaches the set as `SyntaxIndexers`, wired in composition's `languages`, IDX-17) | `jfl-adapter-java` | the golden corpus's summaries, each tagged with the indexer's language, syntax errors located, no panic on any input |
 | `NameResolver` (one per language; the queries reach the set as `NameResolvers`, held by the query cache and wired in composition's `languages`; synchronous and used as `dyn`, since it awaits nothing; IDX-17) | `jfl-lang-java` | a binding or a proof (over canned syntax) names only declarations of the site's name; what it binds or proves, a references scan for that target keeps; a proof is deterministic; a spent budget claims nothing a full one does not; an unseen target may be used implicitly; facts depend on the summary alone; the cap on an unknown receiver's candidates; determinism; identifiers found by their text; for the implementations query (LSP-03), a use the summary records as a supertype (and a local class's, in a literal text) read in that type's clause or as unsure, a file's plain declared names including every type its summary holds and a local class in a method body, a block a literal text opens seen, a creation with a class body never read as one without, and the same parameters proved only for one parameter list; no site placed in a type's header by syntax that shows none, and a type imported by its qualified name or something inside it read in that import (and nothing but imports read) and its importer ranked as such (IDX-24). Whether the rules are the language's own is its own tests' (Java: the javac differential) |
 | `SummaryStore` | `jfl-adapter-store` | get after put by key, LRU cap honoured, a torn write never returns a corrupt summary |
+| `LibraryFiles` | `jfl-adapter-fs` | the JARs of classes below a cache's root, each stat'ed; no link below the root followed, by a listing or an open, the root itself may be one; reads at positions; a cap reached is said (PROJ-11) |
 | `LibraryIndexer`, `LibraryStore` | `jfl-adapter-classfile`, `jfl-adapter-store` | API summaries of the fixture JARs, multi-release selection, malformed input refused |
 | `ProjectModelSource` | `jfl-adapter-gradle` | the fixture builds' models, fingerprint stability, refusal without opt-in |
 | `Compiler` | `jfl-adapter-javac` | diagnostics of the fixture files, cancellation, crash and restart, version tags |
@@ -1365,7 +1376,7 @@ IDX-23 with IDX-36, then IDX-37, then IDX-38.
 **It comes after lane PREC and before the CLI** (ADR 0047). In this order, by the measured gain for the effort
 (`doc/tasks.md`, lane PROJ, has the figures): the members Lombok adds (PROJ-06, which needs nothing
 of lane PREC after PREC-03 and may start beside the rest of it); the JDK's types (PROJ-04, PROJ-07); third-party
-JARs with the Gradle model (PROJ-03, PROJ-11, PROJ-01, PROJ-08, PROJ-02); generated sources found on disk, as possibly stale
+JARs with the Gradle model (PROJ-11, PROJ-03, PROJ-01, PROJ-08, PROJ-02); generated sources found on disk, as possibly stale
 and never a proof (PROJ-09); hover and definition into libraries (PROJ-05).
 
 The Gradle model (§5.7), by an init script of ours that the user runs first (ADR 0048), kept
@@ -1540,7 +1551,7 @@ share a language server (§9.2), which makes the shared daemon the part to build
 | LSP protocol and types | reuse `lsp-server`, `gen-lsp-types`, `line-index` | 0020 |
 | Daemon IPC and single instance | reuse LSP framing, std `File::try_lock`, `rustix`; copy sccache's handshake, Biome's proxy | 0021 |
 | Java syntax | reuse `tree-sitter` + `tree-sitter-java-orchard`; own queries | 0022 |
-| Class files and the JDK API | reuse `cafebabe` + `zip`, `ristretto_jimage` for `lib/modules`; `ct.sym`; own signature parser | 0023 |
+| Class files and the JDK API | reuse `rawzip` + `miniz_oxide`, `cafebabe`, `ristretto_jimage` for `lib/modules`; `ct.sym`; own signature parser | 0023 |
 | Git | reuse the `git` CLI; stat-only hot path | 0024 |
 | Watching and walking | reuse `notify` 9.0 (without `notify-debouncer-mini`, §16.2), `ignore` 0.4; turborepo's cookie file for `jfl sync` | 0019, 0037 |
 | Storage | reuse `rusqlite`, `fst`, `postcard`, `blake3`; own CAS directory | 0025 |
@@ -1563,7 +1574,8 @@ share a language server (§9.2), which makes the shared daemon the part to build
 | `tokio`, `tokio-util` | 1.54, 0.7.20 | MIT | daemon side only | `peer_cred()`, `CancellationToken` |
 | `rustix` | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | `jfl-process`, `jfl-adapter-ipc`, `jfl-adapter-fs`, daemon start | safe `setsid`, uid and mode checks; the group kill, `waitid`, pidfd and `poll(2)` of the child runner; `statfs` and a zero-timeout `poll(2)` of `/proc/self/mountinfo` (IDX-09, IDX-22) |
 | `tree-sitter`, `tree-sitter-java-orchard` | 0.27.3 (DEP-05), 0.5.25 (2026-11-15) | MIT | `jfl-adapter-java` | C via `cc` |
-| `cafebabe`, `zip` | 0.9.0 (then the fix commit, ADR 0023), 9.6.1 | 0BSD, MIT | `jfl-adapter-classfile` | `zip` without default features, `deflate` on |
+| `rawzip`, `miniz_oxide` | 0.5.3, 0.9.1 | MIT; MIT, Zlib or Apache-2.0 | `jfl-adapter-classfile` | JARs and `ct.sym`; `rawzip` with `std`, `miniz_oxide` with no feature, `with-alloc` in tests alone (PROJ-11) |
+| `cafebabe` | 0.9.0 (then the fix commit, ADR 0023) | 0BSD | `jfl-adapter-classfile` | signatures and annotations, weighed anew by PROJ-03 |
 | `ristretto_jimage` | =0.35.0 | Apache-2.0 OR MIT | `jfl-adapter-classfile` | `lib/modules`; needs Rust 1.99.1 (FND-10) |
 | `notify`, `ignore` | 9.0.0 (DEP-07), 0.4.35 | CC0-1.0 (its Linux backend `inotify`: ISC, and its `xxhash-rust`: BSL-1.0, per-crate exceptions), Unlicense OR MIT | `jfl-adapter-fs` | `notify` 9 asked for `notify` 8's event kinds; on macOS it caps a process's FSEvents roots (one per view) at a twelfth of the soft `RLIMIT_NOFILE`; `notify-debouncer-mini` not taken (IDX-06, 2026-11-18): its path-keyed map drops the backend's overflow event, its channel is unbounded and it carries `tempfile`; a bounded, coalescing hint queue in `jfl-application` (`hints.rs`) replaces it |
 | `memchr` | 2.8.3 | Unlicense OR MIT | `jfl-adapter-fs`, `jfl-lang-java` | already in the lock file through `ignore`; finds the unread files that write a name (LSP-09), and a value's name in a source text before the file is parsed (PROJ-06). `grep-searcher` and `grep-regex` (`rg`'s own) not taken: they are not in the tree, and a word's bytes in a buffer already read need neither lines nor a pattern |
@@ -1619,6 +1631,7 @@ needs correct LSP types:
 | `fs2`, `fd-lock`, `fs4`, `daemonize`, `single-instance` | std file locks since Rust 1.89; `fork()` in a threaded process |
 | upstream `tree-sitter-java` 0.23.5 | dormant since 2024-12; no Java 25 `import module`; runner-up |
 | `java-lang` | too new (1.4k downloads), no incremental reparse |
+| `zip` | six dependencies and an encoder for what `rawzip` and `miniz_oxide` do, and no limit on entries (PROJ-11) |
 | `ristretto_classfile`, `noak`, `classfile-parser`, `jimage` | heavy (the runner-up to cafebabe); `unsafe`; incomplete; Windows FFI |
 | forking java-language-server's compiler core | its `ReusableCompiler.java` is GPL-2.0 with the Classpath Exception; its body erasure serves autocomplete (ADR 0036) |
 | `gix`, `git2` | linked-worktree gap; C build |

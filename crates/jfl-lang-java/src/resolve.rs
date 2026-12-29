@@ -72,6 +72,7 @@ use crate::scan::{self, Before, Scope};
 mod accessed;
 pub(crate) mod builders;
 mod fit;
+pub(crate) mod library;
 mod narrowed;
 pub(crate) mod prove;
 
@@ -1237,6 +1238,79 @@ impl Resolver<'_, '_> {
             })
     }
 
+    /// The place of `site` in `file`, whose tables are `f`, and what the scanner finds around it.
+    fn at<'t>(&self, f: &FileEntry, file: u32, text: &'t str, site: &ReferenceSite) -> At<'t> {
+        let start = usize::try_from(site.range.start().get()).unwrap_or(usize::MAX);
+        let chain = self.enclosing(file, site.range.start().get());
+        // The scanner reads the innermost member around the site (or its type, when no member
+        // is around it).
+        let region = chain
+            .iter()
+            .find(|&&id| f.summary.declaration(id).is_some_and(|d| !d.kind.is_type()))
+            .or_else(|| chain.first())
+            .and_then(|&id| f.summary.declaration(id))
+            .map_or((0, text.len()), |d| {
+                (
+                    usize::try_from(d.range.start().get()).unwrap_or(0),
+                    usize::try_from(d.range.end().get()).unwrap_or(usize::MAX),
+                )
+            });
+        let mut scope = scan::scope(text, region.0, start);
+        if chain.iter().any(|&id| {
+            f.summary
+                .declaration(id)
+                .is_some_and(|d| d.kind == DeclKind::EnumConstant)
+        }) {
+            // An enum constant's body is an anonymous class (JLS 8.9.1): its members, which the
+            // summary does not hold, come before every enclosing type's.
+            scope.anonymous = true;
+        }
+        At {
+            file,
+            scope,
+            chain,
+            text,
+            region,
+        }
+    }
+
+    /// The type whose member the name at `span` is, where syntax gives it: `this`, `Outer.this` or a type's name before
+    /// the dot.
+    fn receiver(&self, at: &At<'_>, span: (usize, usize)) -> Option<Hit> {
+        let f = self.file(at.file)?;
+        match scan::before(at.text, span.0) {
+            Before::This if !at.scope.open() => at
+                .chain
+                .iter()
+                .find(|&&id| f.summary.declaration(id).is_some_and(|d| d.kind.is_type()))
+                .map(|&decl| Hit {
+                    file: at.file,
+                    decl,
+                }),
+            Before::QualifiedThis { start, end } => {
+                // `Outer.this`: the enclosing type the qualifier names (JLS 15.8.4).
+                let qualifier = at.text.get(start..end).unwrap_or("");
+                if at.scope.local_types.iter().any(|t| t == qualifier) {
+                    None
+                } else {
+                    at.chain
+                        .iter()
+                        .find(|&&id| {
+                            f.summary.declaration(id).is_some_and(|d| {
+                                d.kind.is_type() && f.summary.str(d.name) == qualifier
+                            })
+                        })
+                        .map(|&decl| Hit {
+                            file: at.file,
+                            decl,
+                        })
+                }
+            }
+            Before::Ident { start, end } => self.type_receiver(at, (start, end)),
+            _ => None,
+        }
+    }
+
     /// What the name at `site` of `file` binds to; `text` is the file's text. At most `cap`
     /// candidates of an unknown receiver are listed.
     pub(crate) fn resolve_site(
@@ -1260,37 +1334,7 @@ impl Resolver<'_, '_> {
         }) {
             return self.resolve_import(f.summary.str(import.name), import.is_static, text, span);
         }
-        let chain = self.enclosing(file, site.range.start().get());
-        // The scanner reads the innermost member around the site (or its type, when no member
-        // is around it).
-        let region = chain
-            .iter()
-            .find(|&&id| f.summary.declaration(id).is_some_and(|d| !d.kind.is_type()))
-            .or_else(|| chain.first())
-            .and_then(|&id| f.summary.declaration(id))
-            .map_or((0, text.len()), |d| {
-                (
-                    usize::try_from(d.range.start().get()).unwrap_or(0),
-                    usize::try_from(d.range.end().get()).unwrap_or(usize::MAX),
-                )
-            });
-        let mut scope = scan::scope(text, region.0, span.0);
-        if chain.iter().any(|&id| {
-            f.summary
-                .declaration(id)
-                .is_some_and(|d| d.kind == DeclKind::EnumConstant)
-        }) {
-            // An enum constant's body is an anonymous class (JLS 8.9.1): its members, which the
-            // summary does not hold, come before every enclosing type's.
-            scope.anonymous = true;
-        }
-        let at = At {
-            file,
-            scope,
-            chain,
-            text,
-            region,
-        };
+        let at = self.at(f, file, text, site);
         let arity = site.shape.has_arity().then_some(site.arity.0);
         match site.shape {
             RefShape::TypeUse | RefShape::Annotation => {
@@ -1326,31 +1370,7 @@ impl Resolver<'_, '_> {
                 } else {
                     Member::Method
                 };
-                let owner = match scan::before(text, span.0) {
-                    Before::This if !at.scope.open() => at
-                        .chain
-                        .iter()
-                        .find(|&&id| f.summary.declaration(id).is_some_and(|d| d.kind.is_type()))
-                        .map(|&decl| Hit { file, decl }),
-                    Before::QualifiedThis { start, end } => {
-                        // `Outer.this`: the enclosing type the qualifier names (JLS 15.8.4).
-                        let qualifier = text.get(start..end).unwrap_or("");
-                        if at.scope.local_types.iter().any(|t| t == qualifier) {
-                            None
-                        } else {
-                            at.chain
-                                .iter()
-                                .find(|&&id| {
-                                    f.summary.declaration(id).is_some_and(|d| {
-                                        d.kind.is_type() && f.summary.str(d.name) == qualifier
-                                    })
-                                })
-                                .map(|&decl| Hit { file, decl })
-                        }
-                    }
-                    Before::Ident { start, end } => self.type_receiver(&at, (start, end)),
-                    _ => None,
-                };
+                let owner = self.receiver(&at, span);
                 let Some(owner) = owner else {
                     // With no lookup left the receiver was not looked for: nothing is known of it.
                     if self.left() == 0 {

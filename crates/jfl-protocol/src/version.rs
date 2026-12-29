@@ -41,12 +41,13 @@ pub struct Version {
 /// - 1.6 (PREC-04): [`WireExact::evidence`](crate::envelope::WireExact::evidence) and its `why`. An older proxy
 ///   drops both and reads such a hit as plain `exact`; `complete` does not rest on them.
 /// - 1.7 (IDX-52): `not_covered` ([`NOT_COVERED_SINCE`]).
+/// - 1.8 (PROJ-11): [`StatusResult::libraries`](crate::messages::StatusResult::libraries).
 ///
 /// A raise adds its line, with its card: two branches that take one number then conflict there, where the number alone
 /// would merge (FND-21). Pinned by: `version::tests::should_end_in_this_version_and_its_card_when_a_history_is_read`.
 ///
 /// Pinned by: `tests/compat.rs::should_decode_the_messages_of_protocol_1_0_when_this_build_speaks_a_newer_minor`.
-pub const PROTOCOL_VERSION: Version = Version { major: 1, minor: 7 };
+pub const PROTOCOL_VERSION: Version = Version { major: 1, minor: 8 };
 
 /// The first protocol whose peers read `not_covered`
 /// ([`WireEnvelope::not_covered`](crate::WireEnvelope::not_covered)); an older one is sent

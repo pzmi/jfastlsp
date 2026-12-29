@@ -15,6 +15,7 @@
 //!   coalescing `HintQueue`; what it reports and what it cannot are in [`watch`]'s doc (plan
 //!   §4.3). On Linux each watch also reads the process's mount table before it hands out a hint,
 //!   so a filesystem mounted inside a view is a lost watch (`mounts`, IDX-22).
+//! - The JARs of a build tool's cache are listed and opened by the same rule ([`FsLibraryFiles`], PROJ-11).
 //!
 //! Every blocking job runs on the [`BlockingPool`] composition gives the adapter (fnd §4.4); the
 //! `*_blocking` methods are the same jobs for callers already off the runtime (the benchmark).
@@ -32,6 +33,7 @@ use jfl_domain::{FileUri, RelPath};
 
 pub mod beneath;
 pub mod file;
+mod library;
 #[cfg(target_os = "linux")]
 pub mod mounts;
 mod pattern;
@@ -41,6 +43,7 @@ pub mod walk;
 pub mod watch;
 
 use beneath::Root;
+pub use library::{FsLibraryFile, FsLibraryFiles};
 pub use watch::FsWatch;
 
 /// The most files one listing holds before it stops and reports `TooManyFiles`: ten times the

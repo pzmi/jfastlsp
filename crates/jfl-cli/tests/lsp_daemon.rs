@@ -12,6 +12,7 @@ mod support;
 
 #[cfg(test)]
 mod given {
+    use std::ffi::OsStr;
     use std::path::Path;
     use std::time::Duration;
 
@@ -28,12 +29,17 @@ mod given {
 
     /// `jfl lsp` started in `world` for a live session.
     pub(crate) fn live(world: &World) -> Live {
+        live_with(world, &[])
+    }
+
+    /// The same with `more` in its environment.
+    pub(crate) fn live_with(world: &World, more: &[(&str, &OsStr)]) -> Live {
         let (args, path) = world.command();
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         Live::start(
             Path::new(env!("CARGO_BIN_EXE_jfl")),
             &args,
-            &[("PATH", path.as_os_str())],
+            &[&[("PATH", path.as_os_str())], more].concat(),
             &world.scratch().join("live"),
         )
         .unwrap()
@@ -104,10 +110,12 @@ mod given {
 }
 
 use given::{
-    MAIN_TEXT, PROBE, TWO, TWO_TEXT, declared, initialize, live, named, open, open_two,
+    MAIN_TEXT, PROBE, TWO, TWO_TEXT, declared, initialize, live, live_with, named, open, open_two,
     shutdown_and_exit, tick, tick_declared,
 };
+use jfl_testkit::contracts::library_indexer::{ClassFile, Member};
 use jfl_testkit::fixtures::git::Repo;
+use jfl_testkit::fixtures::jar;
 use jfl_testkit::poll::wait_until;
 use serde_json::json;
 use support::{DEADLINE, World};
@@ -292,5 +300,67 @@ fn should_answer_for_the_name_asked_about_when_a_line_was_added_above_it_on_the_
         named(&world, 2, 33, 39),
         "{answers:?}"
     );
+    assert_eq!(lsp.finish(DEADLINE).unwrap(), Some(0));
+}
+
+/// A class of the package `lib` with the method `check`, or with none.
+const fn library(entry: &'static str, name: &'static str, checks: bool) -> ClassFile {
+    const CHECK: &[Member] = &[Member {
+        name: "check",
+        private: false,
+    }];
+    ClassFile {
+        entry,
+        name,
+        supertypes: &["java/lang/Object"],
+        fields: &[],
+        methods: if checks { CHECK } else { &[] },
+    }
+}
+
+#[test]
+fn should_send_no_likely_definition_when_a_cached_jar_has_the_name() {
+    // given: Gradle's cache with two versions of a library, of which the newer has `check` in `Kept`; `Plain` has it in
+    // neither, and `Absent` is in no JAR
+    let world = World::of_test("definition-cached", false);
+    let home = world.scratch().join("gradle");
+    let cache = home.join("caches/modules-2/files-2.1/lib/lib");
+    let kept = |checks| library("lib/Kept.class", "lib/Kept", checks);
+    let plain = library("lib/Plain.class", "lib/Plain", false);
+    jar::write(&cache.join("1.0/aa/lib-1.0.jar"), &[kept(false), plain]).unwrap();
+    jar::write(&cache.join("1.1/bb/lib-1.1.jar"), &[kept(true), plain]).unwrap();
+    let mut lsp = live_with(&world, &[("GRADLE_USER_HOME", home.as_os_str())]);
+    lsp.send(&initialize()).unwrap();
+    assert_eq!(lsp.next(DEADLINE).unwrap()["id"], 1);
+    let shelf = world.substitute("file://{{root}}/src/demo/cached/Shelf.java");
+    let mut id = 1_u32;
+    let mut ask = |line: u32| {
+        id = id.saturating_add(1);
+        lsp.send(&json!({"jsonrpc": "2.0", "id": id, "method": "textDocument/definition",
+            "params": {"textDocument": {"uri": shelf}, "position": {"line": line, "character": 8}}}))
+            .unwrap();
+        lsp.next(DEADLINE).unwrap()["result"].clone()
+    };
+
+    // when: the call below `Kept` is asked until the JARs are read, which no message tells; then the other two
+    let mut last = json!(null);
+    let withheld = wait_until(
+        DEADLINE,
+        "the call below Kept to have no definition",
+        || {
+            last = ask(10);
+            last == json!([])
+        },
+    );
+    let others = [18, 26].map(&mut ask);
+    shutdown_and_exit(&mut lsp, 1000);
+
+    // then: `check` of `Crate` and of `Bin`
+    withheld.unwrap_or_else(|e| panic!("{e:?}: {last}"));
+    let declared = |line: u32| {
+        json!([{"uri": shelf, "range": {"start": {"line": line, "character": 9},
+            "end": {"line": line, "character": 14}}}])
+    };
+    assert_eq!(others, [declared(15), declared(23)]);
     assert_eq!(lsp.finish(DEADLINE).unwrap(), Some(0));
 }

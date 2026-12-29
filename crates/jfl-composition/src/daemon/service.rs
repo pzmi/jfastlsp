@@ -26,7 +26,8 @@ use jfl_adapter_ipc::Call;
 use jfl_protocol::codec;
 use jfl_protocol::messages::DiskSeen;
 use jfl_protocol::messages::{
-    DaemonStatus, Method, REQUEST_METHODS, ServerInfo, Status, StatusParams, StatusResult,
+    DaemonStatus, LibrariesStatus, Method, REQUEST_METHODS, ServerInfo, Status, StatusParams,
+    StatusResult,
 };
 use jfl_protocol::rpc::{ErrorCode, ErrorObject, Outcome, RequestId, Response};
 use jfl_protocol::{DocumentUri, PROTOCOL_VERSION, SCHEMA_VERSION, Version};
@@ -87,12 +88,16 @@ impl Service for Unwired {
     fn tick(&mut self) {}
 
     fn answer<'a>(&'a mut self, call: &'a Call, context: &'a Context<'a>) -> Working<'a, Vec<u8>> {
-        Box::pin(std::future::ready(unwired(call, context)))
+        Box::pin(std::future::ready(unwired(call, context, None)))
     }
 }
 
 /// [`Unwired`]'s answer, which a wired service gives for every method it does not serve itself.
-pub(crate) fn unwired(call: &Call, context: &Context<'_>) -> Vec<u8> {
+pub(crate) fn unwired(
+    call: &Call,
+    context: &Context<'_>,
+    libraries: Option<LibrariesStatus>,
+) -> Vec<u8> {
     if call.method == Status::NAME {
         return match codec::payload_from_value::<StatusParams>(call.params.clone()) {
             Ok(_) => result_body(
@@ -105,6 +110,7 @@ pub(crate) fn unwired(call: &Call, context: &Context<'_>) -> Vec<u8> {
                         protocol: PROTOCOL_VERSION,
                     },
                     views: Vec::new(),
+                    libraries,
                 },
             ),
             Err(e) => error_body(
@@ -179,9 +185,18 @@ mod tests {
         let status = unwired(
             &call(Status::NAME, serde_json::json!({"worktree": null})),
             &context,
+            None,
         );
-        let definition = unwired(&call(Definition::NAME, serde_json::json!({})), &context);
-        let unknown = unwired(&call("jfl/nothing", serde_json::Value::Null), &context);
+        let definition = unwired(
+            &call(Definition::NAME, serde_json::json!({})),
+            &context,
+            None,
+        );
+        let unknown = unwired(
+            &call("jfl/nothing", serde_json::Value::Null),
+            &context,
+            None,
+        );
 
         // then
         let status = codec::decode_response::<Status>(&status).unwrap();

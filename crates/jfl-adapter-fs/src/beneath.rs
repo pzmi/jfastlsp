@@ -75,6 +75,15 @@ impl Root {
         self.open_below(path, READ).map(File::from).map_err(refused)
     }
 
+    /// Opens the directory at `path` to list it; the root itself for an empty one.
+    ///
+    /// Pinned by the `library_files` contract suite (`follows_no_link_below_the_root`).
+    pub fn directory(&self, path: &str) -> io::Result<OwnedFd> {
+        let flags = READ.union(OFlags::DIRECTORY);
+        let path = if path.is_empty() { "." } else { path };
+        self.open_below(path, flags).map_err(refused)
+    }
+
     /// Stats what is at `path`: a link there is stat'ed itself, one on the way is refused.
     ///
     /// Pinned by the `source_tree` contract suite (`stats_a_batch`,

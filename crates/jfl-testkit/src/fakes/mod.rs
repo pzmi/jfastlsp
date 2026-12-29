@@ -3,6 +3,8 @@
 pub mod clock;
 pub mod compiler;
 pub mod hasher;
+pub mod library_files;
+pub mod library_indexer;
 pub mod name_resolver;
 pub mod repo_probe;
 pub mod source_tree;

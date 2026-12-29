@@ -2,6 +2,8 @@
 //! run against the testkit fake here and against the real adapter from the adapter's crate.
 
 pub mod endpoint;
+pub mod library_files;
+pub mod library_indexer;
 pub mod name_resolver;
 pub mod process_runner;
 pub mod repo_probe;

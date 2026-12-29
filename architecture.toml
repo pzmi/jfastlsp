@@ -153,6 +153,7 @@ jfl-application = { thiserror = ["default"], unicode-normalization = ["std"] }
 # only mount-table change signal, taken on the consumer's thread (no thread, no sleep, no wait);
 # the feature jfl-process and jfl-adapter-ipc already use. memchr (LSP-09): a name's bytes found in a file
 # not indexed yet; Unlicense OR MIT, no build script, in the graph already (ignore).
+jfl-adapter-classfile = { miniz_oxide = [], rawzip = ["std"] }
 jfl-adapter-fs = { ignore = ["default"], memchr = ["std"], notify = ["default"], rustix = ["event", "fs", "std"] }
 # jfl-lang-java (PROJ-06): memchr finds a value's name in a file's text before the file is parsed, once per value and file
 # (references of a field with common accessors read hundreds); in the graph already (jfl-adapter-fs), no build script.
@@ -236,6 +237,8 @@ jfl-adapter-java = { proptest = ["std"], tree-sitter-java = ["default"] }
 # with the same features as jfl-domain's; not proptest-state-machine, whose proptest default
 # features bring 16 crates (the IDX-09 card's decision).
 jfl-adapter-store = { proptest = ["std"] }
+# jfl-adapter-classfile (PROJ-11): miniz_oxide `with-alloc` packs the test JARs' entries; the product opens into a slice.
+jfl-adapter-classfile = { miniz_oxide = ["with-alloc"], proptest = ["std"] }
 jfl-application = { proptest = ["std"] }
 # jfl-adapter-ipc (IDX-12): tokio's current-thread runtime (rt) to drive the daemon side in the
 # integration tests; in the graph already (the crate's own tokio). Its channels (sync, IDX-12b) hand

@@ -782,6 +782,29 @@ pub struct ViewStatus {
     pub completeness: ClaimedCompleteness,
 }
 
+/// The cached JARs in `jfl/status` (PROJ-11): how much of them is known. By them a likely definition may be withheld;
+/// no answer is `exact` or `complete` by one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LibrariesStatus {
+    /// JARs found in the local caches of Gradle and Maven.
+    pub jars: u32,
+    /// Those that could not be read: broken, or over their share.
+    pub unread_jars: u32,
+    /// Library types known: those that the views' types extend, and those above them.
+    pub types: u32,
+    /// The types asked for that are known whole, with all above them: only of these it is known that a name is not there.
+    /// One JAR whose directory cannot be read, or one link in a cache, leaves none.
+    pub whole_types: u32,
+    /// Those of which a cached version could not be read.
+    pub unread_types: u32,
+    /// Links and unreadable directories in the caches, which are not followed.
+    pub passed_over: u32,
+    /// Whether a cap of the whole run left something out.
+    pub cut: bool,
+    /// Runs that broke, since the daemon started: what the last one that ended found is kept, and the next change reads again.
+    pub failed_runs: u32,
+}
+
 /// `jfl/status` result.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StatusResult {
@@ -791,6 +814,9 @@ pub struct StatusResult {
     pub daemon: DaemonStatus,
     /// The views asked for.
     pub views: Vec<ViewStatus>,
+    /// The cached JARs; absent until they were looked through, and from a daemon older than 1.8.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub libraries: Option<LibrariesStatus>,
 }
 
 /// `jfl/sync` params.

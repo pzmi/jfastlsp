@@ -19,7 +19,7 @@ use jfl_protocol::messages::{
     DaemonStatus, DiagnosticSource, Diagnostics, DiagnosticsParams, DiagnosticsResult, DidChange,
     DidChangeParams, DidClose, DidCloseParams, DidOpen, DidOpenParams, DiskSeen, DocumentSymbols,
     DocumentSymbolsParams, DocumentSymbolsResult, Handshake, HandshakeParams, HandshakeResult,
-    Hover, HoverResult, NOTIFICATION_METHODS, PositionParams, PublishDiagnostics,
+    Hover, HoverResult, LibrariesStatus, NOTIFICATION_METHODS, PositionParams, PublishDiagnostics,
     PublishDiagnosticsParams, REQUEST_METHODS, ReferenceSummary, References, ReferencesParams,
     ServerInfo, Severity, Status, StatusParams, StatusResult, Stop, StopParams, StopResult,
     SymbolFilter, SymbolKind, Symbols, SymbolsParams, SymbolsResult, Sync, SyncParams, SyncResult,
@@ -894,6 +894,16 @@ fn should_match_the_golden_when_diagnostics_status_sync_and_stop_are_encoded() {
             pending_events: 2,
             completeness: ClaimedCompleteness::from(&partly),
         }],
+        libraries: Some(LibrariesStatus {
+            jars: 1237,
+            unread_jars: 1,
+            types: 598,
+            whole_types: 401,
+            unread_types: 2,
+            passed_over: 3,
+            cut: false,
+            failed_runs: 0,
+        }),
     };
     let sync = SyncResult {
         schema_version: SCHEMA_VERSION,

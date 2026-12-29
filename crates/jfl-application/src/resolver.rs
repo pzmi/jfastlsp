@@ -76,6 +76,7 @@ use std::collections::BTreeSet;
 
 use jfl_domain::{ByteRange, DeclId, Evidence, FileSummary, Language, ReferenceSite};
 
+use crate::library_names::LibraryNames;
 use crate::queries::snapshot::{Hit, Lookup, Outcome, Subtype};
 use crate::scope_facts::SiteSyntax;
 
@@ -379,18 +380,28 @@ pub trait NameResolver: Send + Sync + fmt::Debug {
         cap: usize,
     ) -> Outcome;
 
-    /// Whether the use at `site`, in a file whose text is `text`, may be of one of the candidates of `outcome`, which
-    /// [`NameResolver::resolve_site`] gave for it, by what the use passes. Only `false` says anything: a type that is
-    /// not read may hold the name, and no candidate can be meant. The likely definition alone asks it. What lists a
-    /// name's uses does not: a use left out there for a wrong `false` would be lost.
+    /// Whether the use at `site` of `file`, whose text is `text`, may be of one of the candidates of `outcome`, which
+    /// [`NameResolver::resolve_site`] gave for it. Only `false` says anything, and only where a type that no file of the
+    /// view declares may hold the name: by `libraries` it does, or no candidate can take what the use passes. The
+    /// likely definition alone asks it. What lists a name's uses does not: a use left out there for a wrong `false`
+    /// would be lost.
+    ///
+    /// Nothing else is given `libraries`, so no proof rests on a cached JAR.
     fn may_fit(
         &self,
         _lookup: &Lookup<'_>,
-        _text: &str,
+        _libraries: &LibraryNames,
+        (_file, _text): (u32, &str),
         _site: &ReferenceSite,
         _outcome: &Outcome,
     ) -> bool {
         true
+    }
+
+    /// The binary names of the types that `summary`'s file imports and whose members its own types may inherit or use by
+    /// a bare name: what is looked for in the cached JARs. One that the view declares may be among them.
+    fn library_types(&self, _summary: &FileSummary) -> Vec<String> {
+        Vec::new()
     }
 
     /// The declaration `site` of `file` binds to, proved from the syntax tree around it
@@ -512,6 +523,12 @@ pub trait NameResolvers: Send + Sync + fmt::Debug {
     fn facts(&self, summary: &FileSummary) -> FileFacts {
         self.resolver(summary.language())
             .map_or(FileFacts::UNKNOWN, |r| r.facts(summary))
+    }
+
+    /// [`NameResolver::library_types`] by the resolver of `summary`'s language.
+    fn library_types(&self, summary: &FileSummary) -> Vec<String> {
+        self.resolver(summary.language())
+            .map_or_else(Vec::new, |r| r.library_types(summary))
     }
 
     /// [`NameResolver::generators`] of every language that has a resolver.

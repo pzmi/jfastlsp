@@ -23,6 +23,7 @@
 
 use std::collections::BTreeMap;
 
+use jfl_application::library_names::LibraryNames;
 use jfl_application::queries::snapshot::{Hit, Lookup, Outcome, Subtype};
 use jfl_application::resolver::{
     Accessed, AccessorNames, Clause, FileFacts, Generator, Heirs, NameResolver, Proof, Reach,
@@ -417,11 +418,16 @@ impl NameResolver for JavaResolver {
     fn may_fit(
         &self,
         lookup: &Lookup<'_>,
-        text: &str,
+        libraries: &LibraryNames,
+        (file, text): (u32, &str),
         site: &ReferenceSite,
         outcome: &Outcome,
     ) -> bool {
-        Resolver(lookup).may_fit(text, site, outcome)
+        Resolver(lookup).may_fit(libraries, (file, text), site, outcome)
+    }
+
+    fn library_types(&self, summary: &FileSummary) -> Vec<String> {
+        resolve::library::types_of(summary)
     }
 
     fn prove(

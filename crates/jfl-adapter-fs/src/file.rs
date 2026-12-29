@@ -51,7 +51,7 @@ pub fn file_stat(meta: &Metadata) -> FileStat {
 }
 
 /// [`file_stat`] of a stat taken below an open directory, whose fields' types differ by platform.
-fn below_stat(stat: &Stat) -> FileStat {
+pub fn below_stat(stat: &Stat) -> FileStat {
     let unsigned = |n: i128| u64::try_from(n).unwrap_or(0);
     let time = |secs: i128, nanos: i128| MTime {
         secs: i64::try_from(secs).unwrap_or(0),
@@ -101,7 +101,8 @@ fn is(stat: &Stat, kind: FileType) -> bool {
     FileType::from_raw_mode(stat.st_mode) == kind
 }
 
-fn regular(meta: &Metadata) -> Result<(), SourceTreeError> {
+/// Refuses what is not a regular file.
+pub fn regular(meta: &Metadata) -> Result<(), SourceTreeError> {
     if meta.is_file() {
         Ok(())
     } else {

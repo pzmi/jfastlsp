@@ -1,0 +1,414 @@
+//! The table of the cached JARs' names, over the fakes of its two ports (PROJ-11).
+
+use std::collections::BTreeSet;
+
+use given::{read, root};
+use jfl_application::library_names::{
+    Held, LibraryCounts, LibraryMember, LibraryNames, LibraryReader, RunCaps,
+};
+use jfl_testkit::contracts::library_indexer::{ClassFile, Member};
+use jfl_testkit::exec::{InlinePool, block_on};
+use jfl_testkit::fakes::library_files::MemoryLibraryFiles;
+use jfl_testkit::fakes::library_indexer::{TextIndexer, text};
+
+/// A class of `lib` with one method.
+const fn of(
+    entry: &'static str,
+    name: &'static str,
+    supertypes: &'static [&'static str],
+    methods: &'static [Member],
+) -> ClassFile {
+    ClassFile {
+        entry,
+        name,
+        supertypes,
+        fields: &[],
+        methods,
+    }
+}
+
+const fn method(name: &'static str) -> Member {
+    Member {
+        name,
+        private: false,
+    }
+}
+
+const OLD: ClassFile = of("lib/A.class", "lib/A", &["up/B"], &[method("old")]);
+const NEW: ClassFile = of("lib/A.class", "lib/A", &["up/B"], &[method("new")]);
+const UP: ClassFile = of("up/B.class", "up/B", &["java/lang/Object"], &[method("up")]);
+const OWN: &[Member] = &[method("own")];
+const CHECK: &[Member] = &[method("check")];
+const APART: ClassFile = of("lib/C.class", "lib/C", &["java/lang/Object"], &[]);
+
+/// Puts something into a cache.
+type Put<'a> = &'a dyn Fn(&MemoryLibraryFiles);
+
+fn wanted(names: &[&str]) -> BTreeSet<Box<str>> {
+    names.iter().map(|&name| name.into()).collect()
+}
+
+/// Which of `names` are known to be methods of `of` or of what is above it, then which are not known.
+fn methods<'n>(table: &LibraryNames, of: &str, names: &[&'n str]) -> [Vec<&'n str>; 2] {
+    [Held::Has, Held::Unknown].map(|held| {
+        let is = |name: &&&str| table.held(of, LibraryMember::Method, name) == held;
+        names.iter().filter(is).copied().collect()
+    })
+}
+
+/// [`ClassFile`]'s texts, for as many as a test makes.
+fn leaked(names: Vec<String>) -> &'static [&'static str] {
+    let names = names.into_iter().map(|name| &*name.leak());
+    names.collect::<Vec<&'static str>>().leak()
+}
+
+#[cfg(test)]
+mod given {
+    use super::{
+        InlinePool, LibraryNames, LibraryReader, MemoryLibraryFiles, RunCaps, TextIndexer,
+    };
+    use super::{block_on, wanted};
+    use jfl_domain::FileUri;
+
+    pub(crate) fn root(name: &str) -> FileUri {
+        FileUri::from_path(name).unwrap()
+    }
+
+    pub(crate) fn read(files: MemoryLibraryFiles, caps: RunCaps, asked: &[&str]) -> LibraryNames {
+        let roots = vec![root("/gone"), root("/cache"), root("/other")];
+        let mut reader = LibraryReader::new(files, TextIndexer, roots).with_caps(caps);
+        block_on(reader.read(&InlinePool, wanted(asked))).unwrap()
+    }
+}
+
+#[test]
+fn should_say_what_is_above_a_type_when_a_type_is_asked_for() {
+    // given: two versions in one cache, what they extend in another, and a cache that is not there
+    let files = MemoryLibraryFiles::default();
+    files.write(&root("/cache"), "a/1/a.jar", text(&[OLD, APART]).as_bytes());
+    files.write(&root("/cache"), "a/2/a.jar", text(&[NEW]).as_bytes());
+    files.write(&root("/other"), "b.jar", text(&[UP]).as_bytes());
+    // when
+    let names = read(files, RunCaps::default(), &["lib/A", "lib/None"]);
+    // then: the names of both versions and of the type above, and nothing of a type that was not asked for
+    let all = ["old", "new", "up", "none"];
+    assert_eq!(
+        methods(&names, "lib/A", &all),
+        [vec!["old", "new", "up"], vec![]]
+    );
+    assert_eq!(names.held("lib/A", LibraryMember::Field, "up"), Held::Lacks);
+    for unknown in ["lib/C", "lib/None", "up/B"] {
+        assert_eq!(methods(&names, unknown, &all), [vec![], all.to_vec()]);
+    }
+    let counts = LibraryCounts {
+        jars: 3,
+        types: 2,
+        whole_types: 1,
+        ..LibraryCounts::default()
+    };
+    assert_eq!(names.counts(), counts);
+}
+
+#[test]
+fn should_know_no_type_whole_when_a_jar_may_be_anywhere() {
+    // given: a cache with a sound JAR, and one thing beside it that is not read
+    let beside: [(&str, Put); 2] = [
+        ("a JAR that is none", &|files| {
+            files.write(&root("/cache"), "x.jar", b"none");
+        }),
+        ("a link", &|files| files.link(&root("/cache"), "x.jar")),
+    ];
+    for (what, put) in beside {
+        let files = MemoryLibraryFiles::default();
+        files.write(&root("/cache"), "a.jar", text(&[NEW, UP]).as_bytes());
+        put(&files);
+        // when
+        let names = read(files, RunCaps::default(), &["lib/A"]);
+        // then: what was read still counts
+        let said = methods(&names, "lib/A", &["new", "none"]);
+        assert_eq!(said, [vec!["new"], vec!["none"]], "{what}");
+        assert_eq!(names.counts().whole_types, 0, "{what}");
+    }
+}
+
+#[test]
+fn should_lose_only_the_types_of_a_jar_when_the_jar_is_over_its_share() {
+    // given: a JAR with a version of `lib.A` and many names, and sound ones; `evil` stands before them all
+    let names: Vec<String> = (0..500)
+        .map(|n| format!("up/{}{n}", "n".repeat(100)))
+        .collect();
+    let evil = ClassFile {
+        supertypes: leaked(names),
+        ..OLD
+    };
+    let other = of("own/D.class", "own/D", &["java/lang/Object"], OWN);
+    let caps = [
+        RunCaps {
+            names_of_jar: 20_000,
+            ..RunCaps::default()
+        },
+        RunCaps {
+            bytes_of_jar: 20_000,
+            ..RunCaps::default()
+        },
+    ];
+    for caps in caps {
+        let files = MemoryLibraryFiles::default();
+        files.write(&root("/cache"), "a-evil.jar", text(&[evil]).as_bytes());
+        files.write(&root("/cache"), "b.jar", text(&[NEW, UP]).as_bytes());
+        files.write(&root("/cache"), "c.jar", text(&[other]).as_bytes());
+        // when
+        let names = read(files, caps, &["lib/A", "own/D"]);
+        // then: `lib.A` has the names of the version that was read, and may have more
+        let all = ["own", "new", "old", "up"];
+        assert_eq!(
+            methods(&names, "lib/A", &all),
+            [vec!["new", "up"], vec!["own", "old"]]
+        );
+        let counts = names.counts();
+        assert_eq!((counts.unread_jars, counts.cut), (1, false), "{caps:?}");
+        // the other type is known whole where the JAR's packages were read
+        let whole = caps.bytes_of_jar > 20_000;
+        assert_eq!(counts.whole_types, usize::from(whole), "{caps:?}");
+        let own = methods(&names, "own/D", &all);
+        assert_eq!(own[0], ["own"]);
+        assert_eq!(own[1].is_empty(), whole, "{caps:?}");
+    }
+}
+
+#[test]
+fn should_read_the_rest_when_a_run_follows_one_that_was_over_its_caps() {
+    // given: more names than a run may keep, all of them of a type that nothing asks for later
+    let names: Vec<String> = (0..500)
+        .map(|n| format!("up/{}{n}", "n".repeat(100)))
+        .collect();
+    let evil = of("evil/A.class", "evil/A", leaked(names), &[]);
+    let files = MemoryLibraryFiles::default();
+    files.write(&root("/cache"), "a.jar", text(&[evil]).as_bytes());
+    files.write(&root("/cache"), "b.jar", text(&[NEW, UP]).as_bytes());
+    let caps = RunCaps {
+        names: 84_000,
+        ..RunCaps::default()
+    };
+    let mut reader = LibraryReader::new(files, TextIndexer, vec![root("/cache")]).with_caps(caps);
+    let mut run = |asked: &[&str]| block_on(reader.read(&InlinePool, wanted(asked)));
+    // when
+    let both = run(&["evil/A", "lib/A"]).unwrap();
+    let one = run(&["lib/A"]).unwrap();
+    // then: the first costs that type alone, and the second is not cut by what the first kept
+    assert!(
+        both.counts().cut && both.counts().whole_types == 1,
+        "{:?}",
+        both.counts()
+    );
+    assert_eq!((one.counts().cut, one.counts().whole_types), (false, 1));
+    assert_eq!(methods(&one, "lib/A", &["new", "up"])[0], ["new", "up"]);
+}
+
+#[test]
+fn should_keep_places_for_the_others_when_one_jar_names_too_many_supertypes() {
+    // given: a type with more supertypes than all may be asked for, by name before the other's parent
+    let many: Vec<String> = (0..50).map(|n| format!("evil/T{n}")).collect();
+    let evil = of("evil/A.class", "evil/A", leaked(many), CHECK);
+    let files = MemoryLibraryFiles::default();
+    files.write(&root("/cache"), "a.jar", text(&[evil]).as_bytes());
+    files.write(&root("/cache"), "b.jar", text(&[NEW, UP]).as_bytes());
+    let caps = RunCaps {
+        types: 20,
+        types_of_jar: 10,
+        ..RunCaps::default()
+    };
+    // when
+    let names = read(files, caps, &["evil/A", "lib/A"]);
+    // then: what the first has is still known, what is above it is not, and the other is known whole
+    let of_evil = ["check", "none"].map(|name| names.held("evil/A", LibraryMember::Method, name));
+    assert_eq!(of_evil, [Held::Has, Held::Unknown]);
+    assert_eq!(methods(&names, "lib/A", &["new", "up"])[0], ["new", "up"]);
+    let counts = names.counts();
+    assert_eq!(
+        (counts.unread_jars, counts.whole_types, counts.cut),
+        (1, 1, false)
+    );
+}
+
+#[test]
+fn should_stop_and_say_so_when_a_run_is_over_a_cap() {
+    // given: each cap a little under what the two types take; the last is reached in the last round, by the second version
+    let capped = [
+        RunCaps {
+            types: 1,
+            ..RunCaps::default()
+        },
+        RunCaps {
+            depth: 0,
+            ..RunCaps::default()
+        },
+        RunCaps {
+            names: 900,
+            ..RunCaps::default()
+        },
+        RunCaps {
+            bytes: 100,
+            ..RunCaps::default()
+        },
+        RunCaps {
+            steps: 3,
+            ..RunCaps::default()
+        },
+        RunCaps {
+            steps_of_type: 3,
+            ..RunCaps::default()
+        },
+        RunCaps {
+            names: 2_800,
+            ..RunCaps::default()
+        },
+    ];
+    for caps in capped {
+        let files = MemoryLibraryFiles::default();
+        files.write(&root("/cache"), "a.jar", text(&[NEW, UP]).as_bytes());
+        files.write(&root("/other"), "b.jar", text(&[UP]).as_bytes());
+        // when
+        let names = read(files, caps, &["lib/A"]);
+        // then
+        assert!(names.counts().cut, "{caps:?}: {:?}", names.counts());
+        assert_eq!(names.counts().whole_types, 0, "{caps:?}");
+        assert_eq!(
+            names.held("lib/A", LibraryMember::Method, "none"),
+            Held::Unknown,
+            "{caps:?}"
+        );
+    }
+}
+
+#[test]
+fn should_walk_no_further_than_a_type_may_when_each_type_is_below_all() {
+    // given: 200 types with all of them as supertypes, 40,000 in all, and one that is as others are
+    let all: Vec<String> = (0..200).map(|n| format!("evil/T{n}")).collect();
+    let all = leaked(all);
+    let evil: Vec<ClassFile> = all
+        .iter()
+        .map(|&name| of(format!("{name}.class").leak(), name, all, CHECK))
+        .collect();
+    let files = MemoryLibraryFiles::default();
+    files.write(&root("/cache"), "a.jar", text(&evil).as_bytes());
+    files.write(&root("/cache"), "b.jar", text(&[NEW, UP]).as_bytes());
+    let caps = RunCaps {
+        steps_of_type: 10_000,
+        ..RunCaps::default()
+    };
+    // when
+    let names = read(files, caps, &["evil/T0", "lib/A"]);
+    // then: it is not known, and the other is
+    assert_eq!(
+        names.held("evil/T0", LibraryMember::Method, "check"),
+        Held::Unknown
+    );
+    assert_eq!(
+        methods(&names, "lib/A", &["new", "none"]),
+        [vec!["new"], vec![]]
+    );
+    let counts = names.counts();
+    assert_eq!(
+        (counts.types, counts.whole_types, counts.cut),
+        (202, 1, true)
+    );
+}
+
+#[test]
+fn should_end_when_library_types_are_above_one_another() {
+    // given
+    let round = of("up/B.class", "up/B", &["lib/A"], &[]);
+    let files = MemoryLibraryFiles::default();
+    files.write(&root("/cache"), "a.jar", text(&[NEW, round]).as_bytes());
+    // when
+    let names = read(files, RunCaps::default(), &["lib/A"]);
+    // then
+    let counts = names.counts();
+    assert_eq!(
+        (counts.types, counts.whole_types, counts.cut),
+        (2, 1, false)
+    );
+}
+
+#[test]
+fn should_read_again_only_what_changed_when_a_run_follows_another() {
+    // given: a run over two JARs
+    let files = std::sync::Arc::new(MemoryLibraryFiles::default());
+    let cache = root("/cache");
+    files.write(&cache, "a.jar", text(&[OLD]).as_bytes());
+    files.write(&cache, "b.jar", text(&[UP]).as_bytes());
+    let opened = opened::Opened::new(std::sync::Arc::clone(&files));
+    let counted = opened.clone();
+    let mut reader = LibraryReader::new(opened, TextIndexer, vec![cache.clone()]);
+    let mut run = || {
+        let names = block_on(reader.read(&InlinePool, wanted(&["lib/A"]))).unwrap();
+        let [has, _] = methods(&names, "lib/A", &["old", "new"]);
+        (has, names.counts().jars, counted.take())
+    };
+    let first = run();
+    // when: nothing changed; one JAR has another version's bytes; one is gone
+    let same = run();
+    files.write(&cache, "a.jar", text(&[OLD, NEW, APART]).as_bytes());
+    let changed = run();
+    files.remove(&cache, "a.jar");
+    let gone = run();
+    // then: each JAR is opened for its packages and again for its types
+    assert_eq!(first, (vec!["old"], 2, 4));
+    assert_eq!(same, (vec!["old"], 2, 0));
+    assert_eq!(changed, (vec!["old", "new"], 2, 2));
+    assert_eq!(gone, (vec![], 1, 0));
+}
+
+#[cfg(test)]
+mod opened {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use jfl_application::SourceTreeError;
+    use jfl_application::library_files::{LibraryCaps, LibraryFiles, LibraryListing};
+    use jfl_domain::{FileUri, RelPath};
+    use jfl_testkit::fakes::library_files::{MemoryFile, MemoryLibraryFiles};
+
+    /// Counts how often a JAR is opened.
+    #[derive(Clone)]
+    pub(crate) struct Opened {
+        files: Arc<MemoryLibraryFiles>,
+        times: Arc<AtomicUsize>,
+    }
+
+    impl Opened {
+        pub(crate) fn new(files: Arc<MemoryLibraryFiles>) -> Self {
+            Self {
+                files,
+                times: Arc::default(),
+            }
+        }
+
+        /// How often since the last call.
+        pub(crate) fn take(&self) -> usize {
+            self.times.swap(0, Ordering::Relaxed)
+        }
+    }
+
+    impl LibraryFiles for Opened {
+        type File = MemoryFile;
+
+        async fn list(
+            &self,
+            root: &FileUri,
+            caps: LibraryCaps,
+        ) -> Result<LibraryListing, SourceTreeError> {
+            self.files.list(root, caps).await
+        }
+
+        async fn open(
+            &self,
+            root: &FileUri,
+            path: &RelPath,
+        ) -> Result<MemoryFile, SourceTreeError> {
+            self.times.fetch_add(1, Ordering::Relaxed);
+            self.files.open(root, path).await
+        }
+    }
+}

@@ -1,0 +1,227 @@
+//! [`LibraryFiles`] in memory: a map of paths to files and links.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use jfl_application::library_files::{
+    LibraryCaps, LibraryFile, LibraryFiles, LibraryListing, ReadAt, is_library,
+};
+use jfl_application::{FileStat, MTime, SourceTreeError};
+use jfl_domain::{FileUri, RelPath};
+
+/// What is at a path.
+#[derive(Debug, Clone)]
+enum Entry {
+    File(Arc<[u8]>),
+    Link,
+}
+
+/// Caches by their roots' paths, each a map of what is below it. A directory is there when something is in it.
+#[derive(Debug, Default)]
+pub struct MemoryLibraryFiles {
+    roots: Mutex<BTreeMap<String, BTreeMap<String, Entry>>>,
+    linked: Mutex<BTreeMap<String, String>>,
+}
+
+impl MemoryLibraryFiles {
+    /// Writes the file `path` below `root`, and the root with it.
+    pub fn write(&self, root: &FileUri, path: &str, bytes: &[u8]) {
+        self.put(root, path, Entry::File(bytes.into()));
+    }
+
+    /// Makes `path` below `root` a link, wherever to.
+    pub fn link(&self, root: &FileUri, path: &str) {
+        self.put(root, path, Entry::Link);
+    }
+
+    /// Removes what is at `path` below `root` and in it.
+    pub fn remove(&self, root: &FileUri, path: &str) {
+        let mut roots = self.roots.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(entries) = roots.get_mut(root.path()) {
+            entries.retain(|at, _| {
+                below(path, at).is_none_or(|rest| !rest.is_empty() && !rest.starts_with('/'))
+            });
+        }
+    }
+
+    /// Makes `link` another name of `root`.
+    pub fn link_root(&self, link: &FileUri, root: &FileUri) {
+        let mut linked = self.linked.lock().unwrap_or_else(PoisonError::into_inner);
+        linked.insert(link.path().to_owned(), root.path().to_owned());
+    }
+
+    fn put(&self, root: &FileUri, path: &str, entry: Entry) {
+        let mut roots = self.roots.lock().unwrap_or_else(PoisonError::into_inner);
+        let entries = roots.entry(root.path().to_owned()).or_default();
+        entries.insert(path.to_owned(), entry);
+    }
+
+    fn entries(&self, root: &FileUri) -> Result<BTreeMap<String, Entry>, SourceTreeError> {
+        let linked = self.linked.lock().unwrap_or_else(PoisonError::into_inner);
+        let root = linked.get(root.path()).map_or(root.path(), String::as_str);
+        let roots = self.roots.lock().unwrap_or_else(PoisonError::into_inner);
+        roots
+            .get(root)
+            .cloned()
+            .ok_or(SourceTreeError::RootNotFound)
+    }
+}
+
+/// What of `path` follows `directory`.
+fn below<'p>(directory: &str, path: &'p str) -> Option<&'p str> {
+    path.strip_prefix(directory)
+}
+
+/// A file of the fake, open: it keeps its bytes whatever is written since.
+#[derive(Debug, Clone)]
+pub struct MemoryFile(Arc<[u8]>);
+
+impl MemoryFile {
+    /// A file of these bytes.
+    #[must_use]
+    pub fn new(bytes: &[u8]) -> Self {
+        Self(bytes.into())
+    }
+}
+
+impl ReadAt for MemoryFile {
+    fn size(&self) -> u64 {
+        u64::try_from(self.0.len()).unwrap_or(u64::MAX)
+    }
+
+    fn read_at(&self, to: &mut [u8], at: u64) -> Result<usize, SourceTreeError> {
+        let from = usize::try_from(at).unwrap_or(usize::MAX);
+        let rest = self.0.get(from..).unwrap_or_default();
+        let read = to.iter_mut().zip(rest).map(|(to, from)| *to = *from);
+        Ok(read.count())
+    }
+}
+
+impl LibraryFiles for MemoryLibraryFiles {
+    type File = MemoryFile;
+
+    async fn list(
+        &self,
+        root: &FileUri,
+        caps: LibraryCaps,
+    ) -> Result<LibraryListing, SourceTreeError> {
+        let mut out = LibraryListing::default();
+        let mut directories = std::collections::BTreeSet::from([""]);
+        let entries = self.entries(root)?;
+        for (before, (path, entry)) in entries.iter().enumerate() {
+            let on_the_way: Vec<&str> = path
+                .match_indices('/')
+                .filter_map(|(at, _)| path.get(..at))
+                .collect();
+            if on_the_way.len() > caps.depth {
+                out.cut = true;
+                continue;
+            }
+            directories.extend(on_the_way);
+            if directories.len() > caps.directories {
+                out.cut = true;
+                break;
+            }
+            // The root is no name of a directory's, and this entry is one more.
+            if directories.len().saturating_add(before) > caps.entries {
+                out.cut = true;
+                break;
+            }
+            let name = path.rsplit('/').next().unwrap_or(path);
+            match entry {
+                Entry::Link => out.passed_over = out.passed_over.saturating_add(1),
+                Entry::File(_) if !is_library(name) => {}
+                Entry::File(_) if out.files.len() >= caps.files => {
+                    out.cut = true;
+                    break;
+                }
+                Entry::File(bytes) => {
+                    let path = RelPath::new(path).map_err(|_| SourceTreeError::NotFound)?;
+                    let stat = FileStat {
+                        size: u64::try_from(bytes.len()).unwrap_or(u64::MAX),
+                        mtime: MTime { secs: 0, nanos: 0 },
+                        inode: 0,
+                        ctime: MTime { secs: 0, nanos: 0 },
+                        links: 1,
+                    };
+                    out.files.push(LibraryFile { path, stat });
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    async fn open(&self, root: &FileUri, path: &RelPath) -> Result<Self::File, SourceTreeError> {
+        let entries = self.entries(root)?;
+        match entries.get(path.as_str()) {
+            Some(Entry::File(bytes)) => Ok(MemoryFile(Arc::clone(bytes))),
+            None if entries
+                .keys()
+                .any(|at| below(path.as_str(), at).is_some_and(|rest| rest.starts_with('/'))) =>
+            {
+                Err(SourceTreeError::NotAFile)
+            }
+            Some(Entry::Link) | None => Err(SourceTreeError::NotFound),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MemoryLibraryFiles;
+    use crate::contracts::library_files::{Fixture, check};
+    use jfl_domain::FileUri;
+
+    struct Memory(MemoryLibraryFiles);
+
+    fn root(name: &str) -> FileUri {
+        FileUri::from_path(name).unwrap()
+    }
+
+    impl Fixture for Memory {
+        type Files = MemoryLibraryFiles;
+
+        fn files(&self) -> &MemoryLibraryFiles {
+            &self.0
+        }
+
+        fn root(&self) -> FileUri {
+            root("/cache")
+        }
+
+        fn linked_root(&self) -> Result<FileUri, String> {
+            self.0.link_root(&root("/link"), &self.root());
+            Ok(root("/link"))
+        }
+
+        fn write(&self, path: &str, bytes: &[u8]) -> Result<(), String> {
+            self.0.write(&self.root(), path, bytes);
+            Ok(())
+        }
+
+        fn remove(&self, path: &str) -> Result<(), String> {
+            self.0.remove(&self.root(), path);
+            Ok(())
+        }
+
+        fn link_inside(&self, path: &str, _target: &str) -> Result<(), String> {
+            self.0.link(&self.root(), path);
+            Ok(())
+        }
+
+        fn link_outside(&self, path: &str) -> Result<(), String> {
+            self.0.link(&self.root(), path);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn should_keep_the_library_files_contract_when_the_fake_answers() {
+        // given
+        let make = || Ok(Memory(MemoryLibraryFiles::default()));
+        // when
+        let violations = check(make);
+        // then
+        assert!(violations.is_empty(), "{violations:#?}");
+    }
+}

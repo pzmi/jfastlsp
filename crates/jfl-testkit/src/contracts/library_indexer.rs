@@ -1,0 +1,308 @@
+//! The `library_indexer` contract (ver §5, plan §5.8): the packages of a JAR's class files; of a type asked for its
+//! supertypes and the names of its members, never a private one's or a constructor's; every version of a type together;
+//! a type that is not there is not named, and one of which a version is broken is said to be unread; a file that is no
+//! JAR is refused; caps are kept. Checked the same way against [`crate::fakes::library_indexer::TextIndexer`] and
+//! against `jfl-adapter-classfile` (`crates/jfl-adapter-classfile/tests/contract.rs`).
+
+use std::collections::BTreeSet;
+
+use jfl_application::library_indexer::{
+    Allowance, JarCaps, LibraryError, LibraryIndexer, LibraryType, LibraryTypes,
+};
+
+use crate::fakes::library_files::MemoryFile;
+
+/// A case the implementation failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Violation {
+    /// The case's name.
+    pub case: &'static str,
+    /// What was wrong.
+    pub detail: String,
+}
+
+/// A member of a class file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Member {
+    /// Its name.
+    pub name: &'static str,
+    /// Whether it is private.
+    pub private: bool,
+}
+
+/// A class file in a JAR.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClassFile {
+    /// The entry's name.
+    pub entry: &'static str,
+    /// The type's name; no text at all for bytes that are no class file.
+    pub name: &'static str,
+    /// The superclass, then the superinterfaces.
+    pub supertypes: &'static [&'static str],
+    /// The fields.
+    pub fields: &'static [Member],
+    /// The methods.
+    pub methods: &'static [Member],
+}
+
+/// The indexer under test, and how a JAR that it reads is made.
+pub trait Fixture {
+    /// The indexer.
+    type Indexer: LibraryIndexer;
+
+    /// The indexer.
+    fn indexer(&self) -> &Self::Indexer;
+
+    /// The bytes of a JAR of these class files.
+    fn jar(&self, classes: &[ClassFile]) -> Vec<u8>;
+}
+
+const fn open(name: &'static str) -> Member {
+    Member {
+        name,
+        private: false,
+    }
+}
+
+const fn private(name: &'static str) -> Member {
+    Member {
+        name,
+        private: true,
+    }
+}
+
+const OBJECT: &str = "java/lang/Object";
+
+const KEPT: ClassFile = ClassFile {
+    entry: "lib/Kept.class",
+    name: "lib/Kept",
+    supertypes: &["lib/Base", "java/lang/Runnable"],
+    fields: &[open("size"), private("secret")],
+    methods: &[
+        open("<init>"),
+        open("check"),
+        open("check"),
+        private("hidden"),
+    ],
+};
+
+const NESTED: ClassFile = ClassFile {
+    entry: "lib/Kept$In.class",
+    name: "lib/Kept$In",
+    supertypes: &[OBJECT],
+    fields: &[],
+    methods: &[open("inside")],
+};
+
+const LATER: ClassFile = ClassFile {
+    entry: "META-INF/versions/11/lib/Kept.class",
+    name: "lib/Kept",
+    supertypes: &["lib/Base", "java/io/Closeable"],
+    fields: &[],
+    methods: &[open("close")],
+};
+
+const BROKEN: ClassFile = ClassFile {
+    entry: "META-INF/versions/17/lib/Kept.class",
+    name: "",
+    supertypes: &[],
+    fields: &[],
+    methods: &[],
+};
+
+const UNNAMED: ClassFile = ClassFile {
+    entry: "Top.class",
+    name: "Top",
+    supertypes: &[OBJECT],
+    fields: &[],
+    methods: &[],
+};
+
+type Case<F> = fn(&F) -> Result<(), String>;
+
+/// Runs every case; an empty list is a pass.
+pub fn check<F: Fixture>(fixture: &F) -> Vec<Violation> {
+    let cases: [(&'static str, Case<F>); 7] = [
+        ("names_the_packages", names_the_packages),
+        ("reads_a_type_s_names", reads_a_type_s_names),
+        ("joins_the_versions_of_a_type", joins_the_versions_of_a_type),
+        ("says_what_it_could_not_read", says_what_it_could_not_read),
+        ("refuses_what_is_no_jar", refuses_what_is_no_jar),
+        ("keeps_the_caps", keeps_the_caps),
+        (
+            "takes_no_more_than_it_was_given",
+            takes_no_more_than_it_was_given,
+        ),
+    ];
+    cases
+        .into_iter()
+        .filter_map(|(case, run)| {
+            let detail = run(fixture).err()?;
+            Some(Violation { case, detail })
+        })
+        .collect()
+}
+
+fn set(names: &[&str]) -> BTreeSet<Box<str>> {
+    names.iter().map(|&name| name.into()).collect()
+}
+
+/// More than any case takes.
+const fn plenty() -> Allowance {
+    Allowance::new(1 << 20, 1 << 30)
+}
+
+fn ask(
+    fx: &impl Fixture,
+    classes: &[ClassFile],
+    wanted: &[&str],
+    caps: JarCaps,
+) -> Result<LibraryTypes, LibraryError> {
+    let jar = MemoryFile::new(&fx.jar(classes));
+    fx.indexer().types(&jar, &set(wanted), caps, &mut plenty())
+}
+
+fn want<T: PartialEq + core::fmt::Debug>(what: &str, got: &T, want: &T) -> Result<(), String> {
+    if got == want {
+        Ok(())
+    } else {
+        Err(format!("{what}: {got:?}, want {want:?}"))
+    }
+}
+
+fn one(name: &str, of: LibraryType) -> LibraryTypes {
+    LibraryTypes {
+        types: [(name.into(), of)].into(),
+        unread: BTreeSet::new(),
+    }
+}
+
+/// Each once, a later version's as any other's; none for a type of the unnamed package.
+fn names_the_packages<F: Fixture>(fx: &F) -> Result<(), String> {
+    let other = ClassFile {
+        entry: "META-INF/versions/9/lib/more/New.class",
+        name: "lib/more/New",
+        ..NESTED
+    };
+    let jar = MemoryFile::new(&fx.jar(&[KEPT, NESTED, UNNAMED, other]));
+    let packages = fx
+        .indexer()
+        .packages(&jar, JarCaps::default(), &mut plenty());
+    want("packages", &packages, &Ok(set(&["lib", "lib/more"])))
+}
+
+/// Supertypes and members by name, those that are private and the constructors left out; nothing for a type that the
+/// JAR does not have.
+fn reads_a_type_s_names<F: Fixture>(fx: &F) -> Result<(), String> {
+    let kept = LibraryType {
+        supertypes: set(&["lib/Base", "java/lang/Runnable"]),
+        methods: set(&["check"]),
+        fields: set(&["size"]),
+    };
+    let caps = JarCaps::default();
+    let read = ask(fx, &[KEPT, NESTED], &["lib/Kept", "lib/None"], caps);
+    want("a class", &read, &Ok(one("lib/Kept", kept)))?;
+    let nested = LibraryType {
+        supertypes: set(&[OBJECT]),
+        methods: set(&["inside"]),
+        fields: BTreeSet::new(),
+    };
+    let read = ask(fx, &[KEPT, NESTED], &["lib/Kept$In"], caps);
+    want("a nested class", &read, &Ok(one("lib/Kept$In", nested)))
+}
+
+/// The names of all: which version a build takes is not known here.
+fn joins_the_versions_of_a_type<F: Fixture>(fx: &F) -> Result<(), String> {
+    let both = LibraryType {
+        supertypes: set(&["lib/Base", "java/lang/Runnable", "java/io/Closeable"]),
+        methods: set(&["check", "close"]),
+        fields: set(&["size"]),
+    };
+    let read = ask(fx, &[KEPT, LATER], &["lib/Kept"], JarCaps::default());
+    want("both versions", &read, &Ok(one("lib/Kept", both)))
+}
+
+/// One broken version, and nothing is known of the type; the others of the JAR are read.
+fn says_what_it_could_not_read<F: Fixture>(fx: &F) -> Result<(), String> {
+    let wanted = ["lib/Kept", "lib/Kept$In"];
+    let read =
+        ask(fx, &[KEPT, NESTED, BROKEN], &wanted, JarCaps::default()).map_err(|e| e.to_string())?;
+    want("unread", &read.unread, &set(&["lib/Kept"]))?;
+    let types: Vec<&str> = read.types.keys().map(|name| &**name).collect();
+    want("read", &types, &vec!["lib/Kept$In"])
+}
+
+/// An empty file and one of text.
+fn refuses_what_is_no_jar<F: Fixture>(fx: &F) -> Result<(), String> {
+    for bytes in [&b""[..], b"no archive, whatever its name says"] {
+        let jar = MemoryFile::new(bytes);
+        let caps = JarCaps::default();
+        let refused = Err(LibraryError::Malformed);
+        want(
+            "packages",
+            &fx.indexer().packages(&jar, caps, &mut plenty()),
+            &refused,
+        )?;
+        let types = fx
+            .indexer()
+            .types(&jar, &set(&["lib/Kept"]), caps, &mut plenty());
+        want("types", &types, &Err(LibraryError::Malformed))?;
+    }
+    Ok(())
+}
+
+/// Too many entries refuse the JAR; too many versions of a type, or one that is too large, leave the type unread.
+fn keeps_the_caps<F: Fixture>(fx: &F) -> Result<(), String> {
+    let classes = [KEPT, LATER];
+    let all = JarCaps {
+        entries: 2,
+        versions: 2,
+        ..JarCaps::default()
+    };
+    let read = ask(fx, &classes, &["lib/Kept"], all).map_err(|e| e.to_string())?;
+    want("at the caps", &read.unread, &BTreeSet::new())?;
+    let entries = JarCaps { entries: 1, ..all };
+    let refused = ask(fx, &classes, &["lib/Kept"], entries);
+    want("entries", &refused, &Err(LibraryError::TooLarge))?;
+    for caps in [
+        JarCaps { versions: 1, ..all },
+        JarCaps { class: 8, ..all },
+        JarCaps { name: 8, ..all },
+    ] {
+        let read = ask(fx, &classes, &["lib/Kept"], caps).map_err(|e| e.to_string())?;
+        want(&format!("{caps:?}"), &read.unread, &set(&["lib/Kept"]))?;
+        want("no part of it", &read.types.len(), &0)?;
+    }
+    Ok(())
+}
+
+/// What a call says it took is enough for the same call, and less is not: it is then refused, with nothing said.
+fn takes_no_more_than_it_was_given<F: Fixture>(fx: &F) -> Result<(), String> {
+    let jar = MemoryFile::new(&fx.jar(&[KEPT, NESTED]));
+    let (wanted, caps) = (set(&["lib/Kept", "lib/Kept$In"]), JarCaps::default());
+    let types = |given: Allowance| {
+        let mut left = given;
+        let read = fx.indexer().types(&jar, &wanted, caps, &mut left);
+        (read.map(|read| read.types.len()), given.less(left))
+    };
+    let packages = |given: Allowance| {
+        let mut left = given;
+        let read = fx.indexer().packages(&jar, caps, &mut left);
+        (read.map(|read| read.len()), given.less(left))
+    };
+    let calls: [(&str, usize, &dyn Fn(Allowance) -> _); 2] =
+        [("types", 2, &types), ("packages", 1, &packages)];
+    for (what, count, call) in calls {
+        let (read, took) = call(plenty());
+        want(what, &read, &Ok(count))?;
+        want("the same again", &call(took), &(Ok(count), took))?;
+        let less = [
+            Allowance::new(took.names().saturating_sub(1), took.bytes()),
+            Allowance::new(took.names(), took.bytes().saturating_sub(1)),
+        ];
+        for given in less {
+            want(what, &call(given).0, &Err(LibraryError::Spent))?;
+        }
+    }
+    Ok(())
+}

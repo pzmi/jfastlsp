@@ -215,8 +215,8 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | PROJ-06 | Members Lombok adds, worked out from its annotations, in two steps (first of M3) | IDX-58, PREC-03 | deep | L |  | PROJ-03, PROJ-04 |
 | PROJ-10 | Lombok's `@Value`, `@FieldDefaults`, `@With` and builders worked out (right after PROJ-06's third slice) | PROJ-06 | deep | M |  | PROJ-03, PROJ-04 |
 | PROJ-12 | What Lombok adds, and proofs, in the intact parts of a file with a syntax error | PROJ-10 | deep | M |  | PROJ-03, PROJ-04 |
-| PROJ-03 | Class-file, JAR and `lib/modules` reader on cafebabe and ristretto_jimage (its first step before PROJ-11) | FND-10 | deep | L |  | PROJ-04, PROJ-06, PROJ-07 |
-| PROJ-11 | A likely definition is withheld where a cached JAR has the name | PROJ-03, PREC-18 | deep | M |  | PROJ-01 |
+| PROJ-03 | Class-file, JAR and `lib/modules` reader on cafebabe and ristretto_jimage (after PROJ-11, which brings its reader of JARs) | FND-10 | deep | L |  | PROJ-04, PROJ-06, PROJ-07 |
+| PROJ-11 | A likely definition is withheld where a cached JAR has the name | PREC-18 | deep | M |  | PROJ-01 |
 | PROJ-04 | The table of the JDK's names, made by a tool and shipped with `jfl` | — (decided by the owner, 2026-12-29) | standard | M |  | PROJ-03, PROJ-06 |
 | PROJ-07 | A proof goes on through a supertype of the JDK | PROJ-04, PREC-06 | deep | M |  | PROJ-03, PROJ-06 |
 | PROJ-01 | The Gradle model, from an init script that the user runs, then `jfl`, in two slices | — (after PROJ-11 by the lane's order) | deep | L |  | any |
@@ -7972,8 +7972,8 @@ rewrites, ends a proof today; this lane lets it go on where what stands behind i
 1. **PROJ-06**, Lombok's members, in two steps: needs no library, no build and no new adapter, so it may start right after IDX-58 and PREC-03
    (both landed) without waiting for the rest of lane PREC.
 2. **PROJ-04, PROJ-07**, the JDK, by a table shipped with `jfl` (2026-12-29): smaller, but in every repository. May run beside PROJ-06.
-3. **PREC-18, PREC-19, PROJ-03's first step, PROJ-11, PROJ-01's S1, PROJ-08, PROJ-02, PROJ-01's S2** (2026-12-29), third-party JARs: first fewer wrong likely definitions, then a judge that has the libraries, then
-   the JARs of the cache for likely definitions alone, and last the Gradle model and the proofs. The largest gain, where a repository extends libraries, and the most work. **It does not wait for step 2**,
+3. **PREC-18, PROJ-11, PREC-19, PROJ-03's first step, PROJ-01's S1, PROJ-08, PROJ-02, PROJ-01's S2** (2026-12-29), third-party JARs: first fewer wrong likely definitions, by the call's arguments and
+   then by the JARs of the cache, then a judge that has the libraries, and last the Gradle model and the proofs. The largest gain, where a repository extends libraries, and the most work. **It does not wait for step 2**,
    whose table the owner approved on 2026-12-29.
 4. **PROJ-09**, generated sources on disk: more places found, nothing more proved. Then **PROJ-05**, and the gate.
 
@@ -8071,15 +8071,16 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 #### PROJ-03: Class-file, JAR and `lib/modules` reader on cafebabe and ristretto_jimage
 - **Depends on:** FND-10. **Model:** deep. **Size:** L, in two steps. **Parallel with:** PROJ-04, PROJ-06, PROJ-07.
 - **Cites:** plan §5.4, §5.8, §11; fnd §6; ver §4, §8; ADR 0023 (amended 2026-11-17).
-- **Its first step comes after PREC-19 and before PROJ-11,** which is the first to use it (2026-12-29), and does not wait for PROJ-07: the JDK's names come from the table of PROJ-04, so no proof waits for
+- **It comes after PROJ-11** (2026-12-29), which brings the part of it that it needs, and does not wait for PROJ-07: the JDK's names come from the table of PROJ-04, so no proof waits for
   this reader but one through a JAR (PROJ-08).
-- **Two steps, a commit each:** **1.** class files, the capped zip reader, JARs with multi-release selection and the `LibraryStore`, for PROJ-11 and PROJ-08;
+- **PROJ-11 takes the archive part with it** (coordinator, 2026-12-29): the ports `LibraryFiles` and `LibraryIndexer`, the capped reader of a JAR, and a class file's names and supertypes, with no store.
+- **Two steps after that, a commit each:** **1.** signatures, annotations and module data, multi-release selection by `--release`, and the `LibraryStore` by checksum, for PROJ-08 and PROJ-05;
   **2.** `lib/modules` and `ct.sym`, the JDK's own API for hover and definition (PROJ-05). No proof rests on the second.
 - `LibraryIndexer` port; `jfl-adapter-classfile` on `cafebabe` (pinned to the git commit with its
   2026-11-13 hostile-input panic fix until a release carries it, with the per-crate source
   exception in `deny.toml` and FND-08's N4 source check, each with its reason and a comment that
   says it is temporary and names DEP-01, which removes it; the pin is the owner's, 2026-11-17)
-  and `zip` 9: read JARs with caps
+  and PROJ-11's reader of JARs (`rawzip` and `miniz_oxide`), with caps
   on entry count, sizes and compression ratio, never extracting by entry name; parse class files
   into API summaries (types, members, generic signatures with our own JVMS §4.7.9.1 parser,
   annotations, module info); our own multi-release selection by `--release`. Fixture JARs built from
@@ -8089,8 +8090,9 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **The second step:** the JDK's own release from `$JAVA_HOME/lib/modules` with `ristretto_jimage` `=0.35.0` (`cargo add`, Rust 1.99.1 from FND-10), an older
   `--release` from `$JAVA_HOME/lib/ct.sym`, which stubs only earlier releases (Temurin 24 and later ship no `jmods/`).
 - **A summary keeps package-private members:** a class of the view in a library's own package inherits them. The table of PROJ-04 may leave them out, since a view with a `java` package is refused.
+- **Weigh `cafebabe` anew at intake:** PROJ-11 reads names and supertypes without it. What is left for it is signatures, annotations and module data.
 - **Reuse considered:** `cafebabe` (0BSD, forbid-unsafe), `ristretto_jimage` and `zip` (ADR 0023,
-  amended); `ristretto_classfile` the runner-up; our own image reader (about 500 lines) a later
+  amended; `rawzip` in `zip`'s place, PROJ-11); `ristretto_classfile` the runner-up; our own image reader (about 500 lines) a later
   option; kmp-lsp's JAR indexer and ktlsp's `jar.rs` read for layout.
 - **Accept:**
   - [ ] API summaries of the fixture JARs match goldens; multi-release selection picks the right version
@@ -8412,7 +8414,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Impact:** LSP capabilities (definition, hover, references) while a file does not parse.
 
 #### PROJ-11: A likely definition is withheld where a cached JAR has the name
-- **Depends on:** PROJ-03 (its reader of JARs), PREC-18. **Model:** deep. **Size:** M. **Parallel with:** PROJ-01.
+- **Depends on:** PREC-18; PREC-19 for its last measurement. **Model:** deep. **Size:** M. **Parallel with:** PROJ-01.
 - **Cites:** plan §2.5, §5.7, §5.8, §11; ADR 0014, ADR 0045, ADR 0047.
 - **Why:** the check of PREC-18 leaves 1,482 of 36,618 likely definitions of large wrong. Where the type above is in a JAR of Gradle's cache, its names tell which.
 - **Scope:** for a likely definition with a type outside the index above, the JARs of the local cache are asked for that type and for its parents:
@@ -8430,29 +8432,77 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
   | something above is in no JAR: sent | 3,168 | 0 |
 
   With no JAR in the cache the last row is all of them: 12,731 right and 2,751 wrong. PREC-18 withholds 1,304 of the wrong ones; withholding the whole row costs too many right ones (its card).
-- **Reuse considered:** PROJ-03's reader and `LibraryStore`; kmp-lsp's and ktlsp's readers of Gradle's cache for its layout; the name of a type is looked for by its import, as the proofs do.
+- **Built, and measured again on 2026-12-29** (`doc/bench/README.md`, "Likely definitions and the cached JARs"): on large, with those three JARs, wrong likely definitions go from 1,482 of 36,618
+  (4.05 %) to 35 of 35,102 (0.10 %), and 69 right ones are withheld. **The gain rests on one test base in one repository**, by four methods, so it says little about others.
+- **Two ports** (coordinator, 2026-12-29). `LibraryFiles`, in `jfl-adapter-fs`: lists the JARs below a cache's root and opens one, through no link below the root (`beneath.rs`), as something that
+  can only be read at a position. `LibraryIndexer`, in `jfl-adapter-classfile`: takes that and gives packages, names and supertypes. It is given no path, so it follows none and logs none.
+  No new grant; `jfl-adapter-classfile`'s unused `fs` grant stays until PROJ-03's second step decides.
+- **Reuse considered,** from the crates' manifests and sources, 2026-12-29:
+
+  | | for | against | |
+  |:--|:--|:--|:--|
+  | `rawzip` 0.5.3 (MIT, 2026-11-21) | no dependency, `forbid(unsafe_code)`, reads at positions into a buffer of the caller's, allocates nothing for an entry, ZIP64, has a fuzz target | 0.x; leaves entry counts, ratios and overlaps to the caller | **taken** |
+  | `miniz_oxide` 0.9.1 (MIT, Zlib or Apache-2.0) | `forbid(unsafe_code)`, writes into a slice of fixed length; brings `adler2` alone | | **taken** |
+  | `zip` 9.10 | known | six dependencies always, and `deflate` brings an encoder; its options have no limit on entries | left |
+  | `noak` 0.7.0 (MIT or Apache-2.0, 2026-07-10) | reads members and attributes only when asked | `unsafe` where it decodes the names of a hostile file; about 2,400 lines of reader for what we need in some 150 | left |
+  | `cafebabe` 0.9.0 (0BSD) | `forbid(unsafe_code)` | reads every attribute, and one that is broken fails the class; its fix is unreleased and needs a git pin | left to PROJ-03 |
+
+  The names and supertypes of a class file are read by our own code, which steps over attributes by their length. kmp-lsp's and ktlsp's readers of Gradle's cache for its layout; the name of a type is looked for by its import, as the proofs do.
 - **The reader's plan** (2026-12-29, by reading; the figures marked ~ are estimates from 22 JARs, none is of the product):
   - **Where:** `caches/modules-2/files-2.1` under `GRADLE_USER_HOME`, else `~/.gradle`, and `~/.m2/repository`. Composition reads the two variables, and the launcher's allowlist passes them on.
     A repository's own files never name a directory: another place is an entry in the user's configuration. Not read at first: Maven's `settings.xml`, Gradle's read-only cache, `*-sources.jar`.
   - **What:** first the central directory of each JAR, for the packages it has. Then, of the JARs that have the package, the class files of the types asked for and of their parents: the names of
     members that are not private, package-private ones too, and the supertypes. All versions of a multi-release class together, all cached versions of a library together.
   - **When:** in the background after a view has settled, for the library types that an import names and a type of the view has as a supertype, and again when a commit is switched or a build file changed.
-    **Never on the request path:** a request reads a table in memory. Until the table is there, and for what it does not know, PREC-18's rule holds. No timer and no watch on the cache.
-  - **Bounds:** each JAR and class file is hostile input (plan §11). Caps on the central directory's size and its entries, on a class file's size and its ratio, on the types and the depth of one
-    walk, and on the whole run. In the 22 JARs the largest are 5,104 entries, 1.1 MB for a class file and a ratio of 12, so 200,000, 4 MB and 100 leave room. Nothing is extracted and no entry's name becomes a path; the
-    cache's root may be a link, what is below it may not. What is over a cap or broken counts as not read, is counted in `status`, and ends nothing else. The worst a crafted JAR can do is
-    withhold a likely definition or leave a wrong one.
-  - **Kept:** per JAR its packages, by path, size and time of change; per type its names and supertypes. **Not by the content's checksum,** as PROJ-03's `LibraryStore` has it: that reads every JAR whole, ~2 GB on
-    large. The checksum comes with PROJ-08, for the JARs that a proof rests on. Shared by all views, discarded when the format's version changes.
+    **Never on the request path:** a request looks once in a table in memory, in which each type asked for has the names of all above it: the run walks them, and a request does not. All of the run that
+    takes longer with more JARs or names is a job on the blocking pool. Until the table is there, and for what it does not know, PREC-18's rule holds. No timer and no watch on the cache.
+    So a build that fetches a new version, with no build file or commit changed, starts no run: the next such change does, or a restart.
+    **A run that panics** is counted in `status` (`failed_runs`) and leaves the table as it was; the next change of a commit or a build file runs again, with the views that the failed one was for.
+    **The caches are those of the environment that the daemon was started with**, so of the client that came first: a client with another `GRADLE_USER_HOME` gets that one's.
+  - **Bounds:** each JAR and class file is hostile input (plan §11). Caps on the central directory's size and its entries, on a class file's size and its ratio, and on a name's length (1 KB).
+    What is kept, read and opened, and gone over for the table is counted and not timed, for each JAR and for the whole run (`RunCaps`): 16 and 64 MB of names, each with 64 bytes for what is around it, 256 MB and 2 GB of bytes, 100,000
+    steps for a type and 10 million in all; and 50,000 types, of which one JAR may add 10,000 as supertypes. A run over its caps leaves out what comes after. **A JAR over its share is unread**, and the types that it may have are not
+    known whole. **It can cost others too, in two ways**, and what is lost falls back to PREC-18's rule: one with more than its share in packages alone may have any type, so no type is known whole (names found still withhold); and
+    some hundred types of the view above hostile ones can use up the steps of the run, so those later by name are not in the table. The places for types were a third way until each JAR had a cap of its own on them. In the 22 JARs the largest are 5,104 entries, 1.1 MB for a class file and a ratio of 12, so 200,000, 4 MB and 100 leave room. Nothing is extracted and no entry's name becomes a path; the
+    cache's root may be a link, what is below it may not. What is over a cap or broken counts as not read, is counted in `status`, and ends nothing else. What a crafted cache can do is
+    withhold a likely definition or leave a wrong one, take a blocking thread until a cap ends the run, and memory: five JARs made to stay just under their share took the daemon from 9 to 155 MB, in 2.1 s. **2 GB:** what large asks for reads 454 MB in the stand-in of 1,237 JARs (below) and 5 MB in its three, most of the first the directories read again for each step up. 36 JARs made to use it all, 144 MB on disk, hold one blocking thread for 50 to 60 s on a busy
+    machine and again after each commit switched, with 78 MB at the peak and no request over 0.03 s; with 8 GB it was 163 s. What nothing asks for any more is let go after a run.
+    **What the last run kept is charged to the next one:** after a commit that goes from libraries near the 64 MB to others, the new ones may be unread and the run `cut`, though they alone would fit; the run after that reads them. Large keeps ~0.2 MB.
+  - **One JAR whose directory cannot be read, or one link, anywhere in a cache** leaves no type known whole, for it may have a version of any. Then "none has the name" is never reached, and PREC-18's rule holds there; a name that is found still withholds. Empty
+    `.jar` files are not rare in `~/.m2`. How often this is so on a real cache is for the next field test: `status` has `unread_jars`, `passed_over` and `whole_types` for it.
+  - **Kept in memory alone,** shared by all views: per JAR its packages, by path, size and time of change; per type its names and supertypes. A daemon that starts reads them again (the cost is below), so there is
+    no store and no format. The store, by the content's checksum, comes with PROJ-08, for the JARs that a proof rests on: a checksum reads every JAR whole, ~2 GB on large.
   - **The cost on large:** its build lists 1,237 components, and its types have about 560 library types above them by an import. That is ~100 MB of central directories once, ~0.2 MB of names for
-    those types (174 bytes each in the trial, parents and further versions beside it), and later only what is new. A cache shared with other projects holds more. **To measure first:** the first run and its memory on large, against plan §1.7.
-- **What of PROJ-03 it needs:** the reader of the zip and of a class file's names and supertypes. Generic signatures, annotations and module data are for PROJ-05 and can be a later commit of the first step.
+    those types (174 bytes each in the trial, parents and further versions beside it), and later only what is new. A cache shared with other projects holds more.
+  - **Measured** with the product's reader, 2026-12-29, on a stand-in of 1,237 JARs (22 JARs repeated), files in memory, a busy machine with 4 CPUs, one thread:
+
+    | | time |
+    |:--|--:|
+    | the walk | 0.03 s |
+    | and every central directory | 0.11 to 0.17 s |
+    | and the names of 10,360 classes | 0.35 to 0.50 s |
+    | and of 41,383 | 1.05 to 1.5 s |
+    | every class (827,096) | 20.5 s |
+
+    Taken before the bounds were counted. The run on large with the three JARs took 16 ms on the final code. The peak is 3 MB, 9.5 MB with every class. So every central directory is read, and only the classes asked for. **Not measured:** a cold disk, and large's own JARs.
+  - **Checked against `javap`:** the 14,690 types of the 22 JARs, 108,279 names and supertypes, none differs and none is unread.
 - **A library's parent of the JDK's** other than `Object` is not read here: such a type counts as "in no cached JAR" for the JDK's part, until PROJ-04 or PROJ-03's second step.
+- **Which place is asked** (`resolve/library.rs`): from the call outwards, each class around it with what is above it, then the single static imports, then those on demand. The first that has the
+  name ends the search, as the scope rules do. A field declared nearer hides the ones above; a method does not, since the one above may be an overload.
+- **What it costs:** a class that declares a method that a library type above has too, an override or an overload, has a call of it withheld, though the scope rules find it: all 7 of small's, by overloads. **Not where the call passes nothing** and the class, or a class above
+  it, has a method that takes nothing: a library's above it would be overridden or hidden (JLS 8.4.8). For a class around the call that holds only while every class further in is known to lack the name: one that extends the library's type
+  itself has the library's method, whatever the class around overrides, and an anonymous or a local class is not known. An interface's default method is not enough either, for a class's comes before it. Parameter counts in the table would bring more back; not taken.
+- **Still wrong, with a JAR and without** (the second review, 2026-12-29; not new): `super.m()` in a method that overrides `m`, with a parent outside the view, offers the class's own `m`, which can never be meant. So do `new A().m()` and
+  `t.m()` for `T extends A`; and, with no JAR of it known, a call in an anonymous or a local class that extends a library's type, for the method of the class around it.
+- **It is no part of a generation:** no proof and no `complete` can see the table (it is an argument of `may_fit` alone), so the views' model has nothing to say about it.
 - **Accept:**
-  - [ ] golden first: the three cases over LSP, and two cached versions of which one has the name
-  - [ ] no answer is `exact` or `complete` because of a cached JAR (test)
-  - [ ] wrong and right likely definitions on large with the libraries of PREC-19, before and after; no fall of `definitions_answered` beyond its allowance on small and lombok
-  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+  - [x] golden first: the three cases over LSP, and two cached versions of which one has the name
+  - [x] no answer is `exact` or `complete` because of a cached JAR (test)
+  - [x] contract suites of `LibraryFiles` and `LibraryIndexer` green for fake and adapter; a link below the root is not followed, whether it is a file or a directory, and one changed before the open is refused
+  - [x] property tests: arbitrary bytes and altered JARs never panic and stay within the caps; a zip bomb, a lying length and entries that overlap are refused. The fuzz target is on REL-03's list
+  - [ ] wrong and right likely definitions on large with the libraries of PREC-19, before and after; no fall of `definitions_answered` beyond its allowance on small and lombok. Done with the three JARs
+    and small's and lombok's (no fall: 77.5 and 80.8 % both times); open until PREC-19 pins the libraries
+  - [x] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** LSP capabilities (definition) and hover's status line, where Gradle's cache is there.
 
 #### PROJ-09: Generated sources found on disk, possibly stale, never a proof
@@ -8672,7 +8722,8 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Depends on:** SEM-07. **Model:** standard. **Size:** M. **Parallel with:** REL-01, REL-02.
 - **Cites:** ver §8; fnd §7.1, §8.
 - `fuzz/` (own workspace, `jfl-fuzz`, the nightly and cargo-fuzz pinned by mise), targets of ver
-  §8, seed corpora from the fixtures and the bench corpus, `just fuzz`, `fuzz.yml` (nightly),
+  §8 and `jfl-adapter-classfile`'s `JarIndexer` (PROJ-11: a JAR's directory, an entry, a class file), seed corpora from the
+  fixtures and the bench corpus, `just fuzz`, `fuzz.yml` (nightly),
   `ARCH-fuzz-crate` rows.
 - **Reuse considered:** cargo-fuzz with `arbitrary`; afl.rs weighed; Kani, loom or shuttle only
   where a component shows the need.

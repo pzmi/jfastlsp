@@ -27,6 +27,11 @@ impl TokioPool {
     pub fn current() -> Option<Self> {
         tokio::runtime::Handle::try_current().ok().map(Self)
     }
+
+    /// The runtime the pool is of.
+    pub(super) const fn handle(&self) -> &tokio::runtime::Handle {
+        &self.0
+    }
 }
 
 impl BlockingPool for TokioPool {

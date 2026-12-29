@@ -19,6 +19,7 @@
 pub mod diagnostics;
 pub mod disk;
 pub mod host;
+mod libraries;
 pub mod limits;
 pub mod lsp;
 pub mod ports;
@@ -114,7 +115,8 @@ pub fn serve(config: &DaemonConfig) -> Result<run::Stopped, String> {
     run::run(config, |state| {
         let pool = ports::TokioPool::current()
             .ok_or_else(|| "the views need the daemon's runtime".to_owned())?;
-        views::Views::open(state.path(), &pool, &format!("jfl{}", std::process::id()))
+        let owner = format!("jfl{}", std::process::id());
+        views::Views::open(state.path(), &pool, &owner, &library_roots())
     })
 }
 
@@ -197,7 +199,7 @@ pub fn default_state_dir() -> Option<PathBuf> {
 }
 
 /// The variables a spawned daemon inherits (every other is cleared, `jfl-process`).
-pub const DAEMON_ENV: [&str; 9] = [
+pub const DAEMON_ENV: [&str; 10] = [
     "PATH",
     "HOME",
     "TMPDIR",
@@ -207,7 +209,17 @@ pub const DAEMON_ENV: [&str; 9] = [
     "XDG_CACHE_HOME",
     "XDG_CONFIG_HOME",
     "JAVA_HOME",
+    "GRADLE_USER_HOME",
 ];
+
+/// The local caches whose JARs are asked about library types (PROJ-11): Gradle's under `$GRADLE_USER_HOME`, else
+/// `$HOME/.gradle`, and Maven's under `$HOME/.m2`. A repository's own files name none.
+///
+/// Pinned by: `daemon::libraries::tests::should_look_in_the_user_s_caches_when_the_environment_names_them`.
+#[must_use]
+pub fn library_roots() -> Vec<PathBuf> {
+    libraries::roots(|name| std::env::var_os(name))
+}
 
 /// Starts `<program> daemon --state-dir <dir> --notify <path>` detached through `jfl-process`,
 /// its output appended to the state directory's log (`0600`).

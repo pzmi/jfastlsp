@@ -21,6 +21,8 @@ mod accessor_implementations;
 mod accessor_uses;
 #[cfg(test)]
 mod accessors;
+#[cfg(test)]
+mod cached;
 mod erased_generator;
 #[cfg(test)]
 mod generated;

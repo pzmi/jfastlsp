@@ -1,6 +1,7 @@
 //! Fixture builders: real files and real `git` in a caller's scratch directory.
 
 pub mod git;
+pub mod jar;
 pub mod mount;
 
 use std::path::{Path, PathBuf};

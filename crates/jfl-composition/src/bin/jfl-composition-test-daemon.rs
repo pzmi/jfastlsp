@@ -52,7 +52,9 @@ fn serve(config: &DaemonConfig) -> Result<run::Stopped, String> {
     run::run(config, |state| {
         let pool = ports::TokioPool::current()
             .ok_or_else(|| "the views need the daemon's runtime".to_owned())?;
-        let views = Views::open(state.path(), &pool, &format!("jfl{}", std::process::id()))?;
+        let owner = format!("jfl{}", std::process::id());
+        // Never the caches of whoever runs the tests.
+        let views = Views::open(state.path(), &pool, &owner, &[])?;
         Ok(Held {
             views,
             marker: state.path().join(HOLD_SETTLE),
