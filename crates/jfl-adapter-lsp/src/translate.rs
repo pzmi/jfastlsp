@@ -22,8 +22,8 @@ use gen_lsp_types::{
 };
 use jfl_domain::{
     ALLOWANCE_CUT_PROOF, ByteOffset, DEADLINE_CUT_PROOF, FileUri, LOCAL_CLASSES_UNFOLLOWED,
-    LineIndex, NAMED_IN_UNINDEXABLE, NOT_SEARCHED_YET, PositionEncoding, PositionError,
-    RESULTS_CAPPED, SYMBOLS_UNADDRESSED, SymbolId, UriError,
+    LineIndex, MEMBERS_UNPLACED, NAMED_IN_UNINDEXABLE, NOT_SEARCHED_YET, PositionEncoding,
+    PositionError, RESULTS_CAPPED, SYMBOLS_UNADDRESSED, SymbolId, UriError,
 };
 use jfl_protocol::DocumentUri;
 use jfl_protocol::envelope::{
@@ -400,7 +400,7 @@ fn lacking(because: &[String], words: &[&str]) -> Vec<String> {
 }
 
 /// The `window/showMessage` params that say a `textDocument/implementation` list was cut at the most candidates a
-/// query looks at (LSP-21), or may lack a local class whose names are spelled with Unicode escapes (LSP-22): hover
+/// query looks at (LSP-21), or may lack a local class whose names are spelled with Unicode escapes (LSP-22), or one of a file whose members have no known type (PREC-20): hover
 /// counts references alone, so nothing else says it. That a subtype may be in another language or generated is not
 /// said: in a repository where it may be, it may at nearly every list. As [`references_message`] otherwise.
 ///
@@ -408,7 +408,10 @@ fn lacking(because: &[String], words: &[&str]) -> Vec<String> {
 #[must_use]
 pub fn implementation_message(envelope: &WireEnvelope) -> Option<Value> {
     let because = envelope.completeness.incomplete_because();
-    let parts = lacking(because, &[RESULTS_CAPPED, LOCAL_CLASSES_UNFOLLOWED]);
+    let parts = lacking(
+        because,
+        &[RESULTS_CAPPED, LOCAL_CLASSES_UNFOLLOWED, MEMBERS_UNPLACED],
+    );
     warning("textDocument/implementation", &parts)
 }
 
@@ -1707,6 +1710,7 @@ mod tests {
             IncompleteReason::SymbolsUnaddressed { count: 2 },
             IncompleteReason::SyntaxErrors { files: 4 },
             IncompleteReason::LocalClassesUnfollowed { files: 1 },
+            IncompleteReason::MembersUnplaced { files: 1 },
             IncompleteReason::GeneratedSourcesUnknown { files: 5 },
         ]
         .map(|reason| format!("\"{reason}\""));
@@ -1742,7 +1746,9 @@ mod tests {
                 ),
                 Some(
                     "jfl: textDocument/implementation is not whole: results capped at 100; it is not whole: \
-                     local classes of 1 file could not be followed (a Unicode escape)"
+                     local classes of 1 file could not be followed (a Unicode escape); it is not \
+                     whole: 1 file with a member outside any type: which type has which member there is \
+                     not known"
                         .to_owned()
                 ),
                 None

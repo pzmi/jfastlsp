@@ -89,6 +89,8 @@ pub struct Snapshot {
     passes_on: Vec<Hit>,
     /// The files that may put an interface on an object ([`FileFacts::makes_proxies`]), in no order.
     makes_proxies: Vec<u32>,
+    /// The files with a member that is in no type ([`has_loose_member`]), in order.
+    compact: Vec<u32>,
     /// How many files no resolver reads.
     unread: u32,
     /// Every type by the types its clause names, in order, made on the first answer that looks down
@@ -154,6 +156,12 @@ fn parent_pairs(f: &FileEntry) -> Vec<(DeclId, DeclId)> {
     );
     pairs.sort_unstable();
     pairs
+}
+
+/// Whether a method or a field of `summary` stands at the top of its file, in no type that is written.
+fn has_loose_member(summary: &FileSummary) -> bool {
+    let mut top = summary.declarations().filter(|(_, d)| d.parent.is_none());
+    top.any(|(_, d)| matches!(d.kind, DeclKind::Method | DeclKind::Field))
 }
 
 /// The new index of old file `file`, if an update kept it (`kept`: old index to new).
@@ -429,6 +437,7 @@ impl Snapshot {
         let mut passes_on = Vec::new();
         let mut writes = Vec::new();
         let mut makes_proxies = Vec::new();
+        let mut compact = Vec::new();
         let mut members = Vec::with_capacity(files.len());
         let (adds, generators) = (0_u32..)
             .zip(&files)
@@ -438,6 +447,7 @@ impl Snapshot {
                 passes_on.extend(facts.passes_on.iter().map(|&decl| Hit { file, decl }));
                 writes.extend(facts.writes.iter().map(|&names| (file, names)));
                 makes_proxies.extend(facts.makes_proxies.then_some(file));
+                compact.extend(has_loose_member(&f.summary).then_some(file));
                 members.push(facts.members);
                 (facts.adds, (facts.generator, facts.unwritten))
             })
@@ -454,6 +464,7 @@ impl Snapshot {
             composed,
             passes_on,
             makes_proxies,
+            compact,
             unread: 0,
             below: OnceLock::new(),
             roots: OnceLock::new(),
@@ -533,8 +544,9 @@ impl Snapshot {
         renumber(&mut self.passes_on, &kept);
         self.writes
             .retain_mut(|(file, _)| renumbered(&kept, *file).map(|new| *file = new).is_some());
-        self.makes_proxies
-            .retain_mut(|file| renumbered(&kept, *file).map(|new| *file = new).is_some());
+        for files in [&mut self.makes_proxies, &mut self.compact] {
+            files.retain_mut(|file| renumbered(&kept, *file).map(|new| *file = new).is_some());
+        }
         // Whether a kept file moved: then every hit and per-file entry is renumbered, else only
         // the changed files' entries are made again in place (an edit's common case).
         let moved = kept.len() != files.len()
@@ -607,7 +619,10 @@ impl Snapshot {
                 .extend(passes_on.map(|&decl| Hit { file, decl }));
             self.makes_proxies
                 .extend(facts.makes_proxies.then_some(file));
+            self.compact
+                .extend(has_loose_member(&f.summary).then_some(file));
         }
+        self.compact.sort_unstable();
         // Files with a syntax error, counted from the changed ones (a summary is a cache miss).
         let lost = gone
             .iter()
@@ -1089,6 +1104,31 @@ impl Snapshot {
             })
     }
 
+    /// Whether `file`'s summary may lack what the file declares, or hold it in another place than it is written in: its
+    /// syntax error may have cost a declaration, a clause or a brace ([`FileSummary::syntax_errors`]). So nothing
+    /// follows from what is not there, and little from what is.
+    ///
+    /// A compact source file (JEP 512) is held to the same, though it is no error and takes `complete` from nobody:
+    /// its members are in a class that the summary does not have, and a brace in the wrong place makes one of a file
+    /// without a package.
+    ///
+    /// Pinned by: `queries::snapshot::tests::should_take_a_file_for_open_when_a_member_is_in_no_type` and
+    /// `jfl-composition`'s `tests/definitions/broken.rs`.
+    ///
+    /// **Of such a file one thing is still known: which methods it declares, by name and parameter count.** Which type has
+    /// one, and which type is in which, is not. So whoever would take a member's or a type's place for an answer asks
+    /// here first: a method that hides another or is overridden, a member that is public for its interface's sake, what
+    /// a type hands down, what a qualified name denotes. Pinned by: `jfl-composition`'s `tests/definitions/compact.rs`.
+    pub fn may_lack(&self, file: u32) -> bool {
+        self.file(file).is_none_or(|f| f.summary.syntax_errors())
+            || self.compact.binary_search(&file).is_ok()
+    }
+
+    /// The files with a member in no type, which are no error ([`Snapshot::may_lack`]), in order.
+    pub fn compact_files(&self) -> &[u32] {
+        &self.compact
+    }
+
     /// The members `file`'s types may hold that its summary lacks, by type ([`FileFacts::members`]).
     pub fn added_members(&self, file: u32) -> &AddedMembers {
         usize::try_from(file)
@@ -1525,6 +1565,9 @@ mod tests {
             name(s.wrapping_add(v.wrapping_mul(2))),
             130,
         );
+        if v % 5 == 3 {
+            decl(&mut builder, DeclKind::Method, None, name(v), 140);
+        }
         if v % 2 == 1 {
             builder
                 .local_type(ByteOffset::new(131), "L", &above)
@@ -1570,6 +1613,7 @@ mod tests {
         composed: Vec<Hit>,
         passes_on: Vec<Hit>,
         makes_proxies: Vec<u32>,
+        open: Vec<bool>,
         reached: Vec<&'static str>,
         counts: (u32, u32),
         below: Vec<Vec<Subtype>>,
@@ -1620,6 +1664,7 @@ mod tests {
             composed,
             passes_on,
             makes_proxies,
+            open: every().map(|file| snapshot.may_lack(file)).collect(),
             reached: POOL
                 .into_iter()
                 .filter(|name| {
@@ -1666,6 +1711,20 @@ mod tests {
                 snapshot = updated;
             }
         }
+    }
+
+    #[test]
+    fn should_take_a_file_for_open_when_a_member_is_in_no_type() {
+        // given: a file like any other, one with a method beside its type, one with a syntax error
+        let snapshot = Snapshot::new(
+            vec![world_file(0, 0), world_file(1, 3), world_file(2, 7)],
+            &facts,
+        );
+        // when
+        let open = [0, 1, 2, 3].map(|file| snapshot.may_lack(file));
+        // then: a file that is not there is open too, and the error alone counts as one
+        assert_eq!(open, [false, true, true, true]);
+        assert_eq!(snapshot.syntax_error_files(), 1);
     }
 
     #[test]

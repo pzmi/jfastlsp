@@ -51,7 +51,8 @@
 //!   or a place that takes a type (`X.this`) keeps the site: an unclear binding stays.
 //! - **Syntax errors** are diagnostics with ranges (an `ERROR` node's extent, or the empty range
 //!   where a `MISSING` token belongs), at most `MAX_DIAGNOSTICS`, and a string template is one.
-//!   No range ends between the `\r` and `\n` of a line terminator.
+//!   No range ends between the `\r` and `\n` of a line terminator. **What the grammar takes and Java does not** is no
+//!   diagnostic and marks the summary all the same (`strict.rs`).
 //!
 //! Pinned by: the goldens of `fixtures/java/summaries/` (`tests/goldens.rs`, both grammars), the
 //! `syntax_indexer` contract suite (`tests/contract.rs`) and `tests/properties.rs`.
@@ -62,6 +63,7 @@ pub mod indexer;
 mod extract;
 mod scopes;
 mod source;
+mod strict;
 mod trees;
 
 pub use extract::Work;

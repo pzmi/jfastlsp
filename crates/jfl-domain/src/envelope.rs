@@ -485,6 +485,12 @@ pub enum IncompleteReason {
         /// How many files.
         files: u32,
     },
+    /// Files have a method or a field outside any type: compact source files, or ones in which a brace is misplaced. Which
+    /// members they have is known, and not which type has which, so a hit may be missing (implementations, PREC-20).
+    MembersUnplaced {
+        /// How many files.
+        files: u32,
+    },
     /// Files that may write the target's name cannot be indexed (not UTF-8, too large, unreadable): a use in
     /// one is in neither list (references, LSP-09). Lasts, like the file.
     NamedInUnindexable {
@@ -596,6 +602,7 @@ impl IncompleteReason {
             | Self::OtherLanguageSources { .. }
             | Self::SymbolsUnaddressed { .. }
             | Self::LocalClassesUnfollowed { .. }
+            | Self::MembersUnplaced { .. }
             | Self::NamedInUnindexable { .. } => false,
         }
     }
@@ -729,6 +736,9 @@ impl fmt::Display for IncompleteReason {
                 "local classes of {} {LOCAL_CLASSES_UNFOLLOWED}",
                 Counted(*files, "file")
             ),
+            Self::MembersUnplaced { files } => {
+                write!(f, "{} {MEMBERS_UNPLACED}", Counted(*files, "file"))
+            }
             Self::NamedInUnindexable { files } => {
                 write!(f, "{} {NAMED_IN_UNINDEXABLE}", Counted(*files, "file"))
             }
@@ -742,6 +752,10 @@ impl fmt::Display for IncompleteReason {
 /// The words of [`IncompleteReason::LocalClassesUnfollowed`] after its count, known as [`NAMED_IN_UNINDEXABLE`]
 /// is (LSP-22).
 pub const LOCAL_CLASSES_UNFOLLOWED: &str = "could not be followed (a Unicode escape)";
+
+/// The words of [`IncompleteReason::MembersUnplaced`] after its count, known the same way.
+pub const MEMBERS_UNPLACED: &str =
+    "with a member outside any type: which type has which member there is not known";
 
 /// The words of [`IncompleteReason::NamedInUnindexable`] after its count: how a carrier that gets only the
 /// reason's text knows it (LSP-09).
@@ -2105,6 +2119,7 @@ mod tests {
             IncompleteReason::PossibleLeftOut { count: 3 },
             IncompleteReason::SyntaxErrors { files: 4 },
             IncompleteReason::OtherLanguageSources { files: 5 },
+            IncompleteReason::MembersUnplaced { files: 1 },
         ];
         // when
         let words: Vec<String> = reasons.iter().map(ToString::to_string).collect();
@@ -2125,6 +2140,7 @@ mod tests {
                 "3 possible references left out (exact only)",
                 "4 files have syntax errors",
                 "5 files in other languages not indexed",
+                "1 file with a member outside any type: which type has which member there is not known",
             ]
         );
         assert_eq!(

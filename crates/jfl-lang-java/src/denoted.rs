@@ -78,6 +78,8 @@ impl Denoted {
     pub(crate) fn may_be(&self, resolver: &Resolver<'_, '_>, hit: Hit) -> bool {
         self.any
             || self.hits.contains(&hit)
+            // What it is in is not known.
+            || resolver.may_lack(hit.file)
             || self.members && resolver.decl(hit).is_none_or(|d| d.parent.is_some())
     }
 
@@ -122,6 +124,13 @@ impl Resolver<'_, '_> {
     /// around the clause, innermost first; `None` when it is not known what is around it, as for a
     /// type the declarations leave out.
     pub(crate) fn denoted(&self, file: u32, scope: Option<&[DeclId]>, written: &str) -> Denoted {
+        // What is around the clause is not known either.
+        if self.may_lack(file) {
+            return Denoted {
+                any: true,
+                ..Denoted::default()
+            };
+        }
         let Some((first, rest)) = written.split_once('.') else {
             return self.denoted_simple(file, scope, written);
         };

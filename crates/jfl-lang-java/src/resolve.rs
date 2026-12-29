@@ -186,6 +186,9 @@ pub(crate) struct Members {
     /// A type outside the index (a library supertype, an implicit one such as `Object`) may hold
     /// more members of this name.
     pub(crate) outside: bool,
+    /// A type that was looked into is of a file with a syntax error, so a member may be another type's
+    /// ([`jfl_application::queries::snapshot::Snapshot::may_lack`]). `outside` says no less then.
+    pub(crate) broken: bool,
 }
 
 /// What a type name binds to.
@@ -288,6 +291,7 @@ impl Resolver<'_, '_> {
         };
         if self.may_add(owner, member.kind(), name) {
             out.outside = true;
+            out.broken |= self.may_lack(owner.file);
         }
         let interface = matches!(d.kind, DeclKind::Interface | DeclKind::Annotation);
         let mut declared = self.declared(owner, name, member);
@@ -397,6 +401,29 @@ impl Resolver<'_, '_> {
         }
     }
 
+    /// Whether a proof may end at `hit`: it is surely declared where the summary has it. What a file with a syntax error
+    /// declares may be written in another type than it seems to be, or be no declaration at all. Its own type alone is
+    /// known: the one at the top of the file, named as the file and in its package's directory, which is where a
+    /// compiler looks for the type of that name. What the type holds is asked of [`Resolver::may_add`].
+    ///
+    /// Every proof is held to this in one place, at the end of [`Resolver::prove`].
+    ///
+    /// Pinned by: `jfl-composition`'s `tests/definitions/broken.rs`.
+    pub(crate) fn is_placed(&self, hit: Hit) -> bool {
+        if !self.may_lack(hit.file) {
+            return true;
+        }
+        let Some((f, d)) = self.file(hit.file).zip(self.decl(hit)) else {
+            return false;
+        };
+        d.parent.is_none()
+            && d.kind.is_type()
+            && f.path.file_name().strip_suffix(".java") == Some(f.summary.str(d.name))
+            && f.summary
+                .package()
+                .is_some_and(|package| is_directory_of(f.path.directory(), package))
+    }
+
     /// Whether calls may be of `overridden` that `by`, which overrides it, does not take: an `int...` that an `int[]`
     /// overrides (JLS 8.4.2) is still what `m(1)` calls (15.12.2.4), at least where both are of interfaces or static.
     ///
@@ -420,17 +447,26 @@ impl Resolver<'_, '_> {
         interface && !walk.below.contains(&owner)
     }
 
-    /// Whether Lombok may have put a member of `kind` named `name` into the type at `owner`, whatever a constructor is
-    /// called ([`crate::processors`] says which feature adds what). It is the most that may be there, never what Lombok
-    /// leaves out, so it holds whether Lombok runs or not. A type nested in `owner` sees what `owner` was given: a lookup
-    /// that goes out asks for each type on its way.
+    /// Whether the type at `owner` may have a member of `kind` named `name`, whatever a constructor is called, that its
+    /// summary lacks. **Every lookup asks here before it takes a member for not there**, those that walk
+    /// ([`Resolver::members`], the accessors' and [`crate::lent`]'s) and the one of the constructors: this is where a new reason goes.
+    ///
+    /// **A file with a syntax error** may have lost any of them ([`jfl_application::queries::snapshot::Snapshot::may_lack`]), so its types are as open as one
+    /// that the view does not have.
+    ///
+    /// **Lombok** may have put it there ([`crate::processors`] says which feature adds what). It is the most that may be
+    /// there, never what Lombok leaves out, so it holds whether Lombok runs or not. A type nested in `owner` sees what
+    /// `owner` was given: a lookup that goes out asks for each type on its way.
     ///
     /// A setting that is not known may name a member, and a view with a package `lombok` of its own may mean another
     /// annotation by a name of Lombok's: a file that uses Lombok then says no more than that it does.
     ///
     /// Pinned by: `resolve::tests::should_count_members_outside_when_lombok_may_have_added_one_of_the_name` and
-    /// `jfl-composition`'s `tests/definitions/lombok_members.rs`.
+    /// `jfl-composition`'s `tests/definitions/lombok_members.rs` and `tests/definitions/broken.rs`.
     pub(crate) fn may_add(&self, owner: Hit, kind: DeclKind, name: &str) -> bool {
+        if self.may_lack(owner.file) {
+            return true;
+        }
         let to = match self.added_members(owner.file) {
             AddedMembers::None => return false,
             AddedMembers::Unknown => return true,
@@ -990,7 +1026,7 @@ impl Resolver<'_, '_> {
     /// Whether a file of the view that the tables do not hold may declare the type that an import of `file` names,
     /// for which `hit` is taken: a second one, which a build may compile `file` against.
     ///
-    /// - **A Java file without a summary**, unreadable or still to be read, by its name alone. What a file of another
+    /// - **A Java file without a whole summary**, unreadable, still to be read or with a syntax error, by its name alone. What a file of another
     ///   package imports is a public top-level type or inside one, and javac refuses a public type `T` in a file of
     ///   any name but `T.java`, though JLS 7.6 leaves that to the compiler. So only a file of that name counts, in
     ///   whatever directory, and a view that is still being read keeps its other proofs. From the package itself an
@@ -1022,7 +1058,7 @@ impl Resolver<'_, '_> {
             return true;
         };
         let name = f.summary.str(top.name);
-        others.has_unread_named(&format!("{name}.java"))
+        others.has_unread_named(&format!("{name}.java"), &f.path)
             || others.seen_to_declare(&by.path, self.package(hit.file), name, || !self.step())
     }
 
@@ -1149,6 +1185,7 @@ impl Resolver<'_, '_> {
                 hits: all,
                 own: 0,
                 outside: generated,
+                broken: self.may_lack(owner.file),
             },
             arity,
         )

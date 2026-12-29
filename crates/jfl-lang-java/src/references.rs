@@ -32,6 +32,8 @@ pub(crate) fn package_private(snapshot: &Snapshot, hit: Hit, d: &Declaration) ->
         )
         // A field that a generator may have made `public` or `protected` (`tests/definitions/lombok_fields.rs`).
         || !snapshot.keeps_access(hit)
+        // An interface may have it.
+        || snapshot.may_lack(hit.file)
     {
         return false;
     }
@@ -132,7 +134,8 @@ pub(crate) fn implicit(resolver: &Resolver<'_, '_>, hit: Hit, d: &Declaration) -
         }
         DeclKind::Method if !private && !d.modifiers.contains(Modifiers::STATIC) => owner
             .is_none_or(|owner| {
-                resolver.members(owner, name, Member::Method).outside
+                resolver.may_lack(hit.file)
+                    || resolver.members(owner, name, Member::Method).outside
                     || lent(resolver, owner, hit, d, name)
             }),
         DeclKind::Constructor => owner_kind == Some(DeclKind::Enum) || resolver.applicable(hit, 0),
@@ -150,6 +153,10 @@ pub(crate) fn heirs(resolver: &Resolver<'_, '_>, hit: Hit, d: &Declaration) -> O
         || d.modifiers.contains(Modifiers::STATIC)
     {
         return Some(Heirs::default());
+    }
+    // Whose it is, is not known.
+    if resolver.may_lack(hit.file) {
+        return None;
     }
     let owner = Hit {
         file: hit.file,

@@ -214,7 +214,8 @@ impl<'a, 'l, 's> Search<'a, 'l, 's> {
         let name = f.summary.str(d.name);
         snapshot.subtypes_named(name).any(|subtype| match subtype {
             Subtype::Declared(hit) => self.lends(hit, above, name),
-            Subtype::Local { .. } if self.heirs_only => false,
+            // A type that a misplaced brace put into a body is one that other files name.
+            Subtype::Local { file, .. } if self.heirs_only => self.resolver.may_lack(file),
             Subtype::Local { file, at } => {
                 let Some(f) = snapshot.file(file) else {
                     return true;
@@ -280,7 +281,8 @@ impl<'a, 'l, 's> Search<'a, 'l, 's> {
             .file(file)
             .zip(usize::try_from(at).ok())
             .and_then(|(f, at)| f.summary.local_types().get(at))
-            .is_none_or(|l| l.supertypes.len > 1);
+            .is_none_or(|l| l.supertypes.len > 1)
+            || self.resolver.may_lack(file);
         if !several {
             self.enqueue(Subtype::Local { file, at });
         }
@@ -362,6 +364,9 @@ impl<'a, 'l, 's> Search<'a, 'l, 's> {
 
     /// Whether the type at `hit` declares the method again, its parameters proved the same.
     fn overrides(&self, hit: Hit) -> bool {
+        if self.resolver.may_lack(hit.file) {
+            return false;
+        }
         self.resolver
             .declared(hit, self.name, Member::Method)
             .into_iter()

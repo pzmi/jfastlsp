@@ -331,6 +331,13 @@ declaration and not none; those of `proof_fields.rs` put them behind fields, dec
 javac binds to a declaration must be among its references. `just proof-programs` asks others
 and prints how many it kept.
 
+`crates/jfl-composition/tests/definitions/broken.rs` (PREC-20) breaks one file of a program: a token lost, doubled, put in or
+moved, a statement cut, a merge's markers. Whether that is still Java is what javac's parser says
+(`tools/javac-bindings/SyntaxErrors.java`), never ours, which takes more. Where it is not, no answer about the other files may be `complete`, nor `exact` where the whole program's
+is not. `compact.rs` beside it moves the braces of a file with nested types and without a package, and asks the breaks that leave a
+compact source file, which no parser of a later Java refuses: there an answer that is `complete` has all that the whole program's has.
+`just broken-programs` asks other breaks of both, and `write` records the gate's again.
+
 ### 7.7 Sessions as Claude Code has them
 
 The levels above ask one session, or the daemon itself. `crates/jfl-cli/tests/claude_code/mod.rs` (LSP-20) runs the real `jfl lsp`, one

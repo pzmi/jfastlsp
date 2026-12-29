@@ -143,7 +143,7 @@ impl Resolver<'_, '_> {
                 None => Held::Unknown,
             };
         }
-        let mut known = !at.scope.open();
+        let mut known = !at.scope.open() && !self.may_lack(file);
         // Whether the search ends here: a library type has the name, or the view does.
         let ends = |known: &mut bool, held: Held, owner: Option<Hit>| {
             *known &= held == Held::Lacks;
@@ -198,12 +198,16 @@ impl Resolver<'_, '_> {
     /// itself or in a class above it. One of a library type above `owner` would have the same signature, and so is overridden or
     /// hidden (JLS 8.4.8); a method in an interface above is not enough, for a class's comes before it. It says nothing of a
     /// class inside `owner` that the call is in: that one may have the library's from its own parent.
+    ///
+    /// Nor does a method that is found by way of a file with a syntax error: another type may have it
+    /// (`jfl-composition`'s `tests/definitions/cached.rs`).
     fn meant(&self, owner: Hit, asked: Asked<'_>, site: &ReferenceSite) -> bool {
         if !matches!(site.shape, RefShape::Call | RefShape::QualifiedCall) || site.arity.0 > 0 {
             return false;
         }
         let members = self.members(owner, asked.name, Member::Method);
-        members.hits.iter().any(|&hit| {
+        let mut hits = members.hits.iter().filter(|_| !members.broken);
+        hits.any(|&hit| {
             let Some(d) = self.decl(hit) else {
                 return false;
             };

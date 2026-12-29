@@ -21,6 +21,8 @@ use std::sync::Arc;
 use jfl_application::GrammarId;
 use tree_sitter::{Language, Query};
 
+use crate::strict::{self, Role};
+
 /// Our tags query for tree-sitter-java-orchard.
 pub const ORCHARD_TAGS: &str = include_str!("../queries/orchard/tags.scm");
 /// Our locals query for tree-sitter-java-orchard (nvim-treesitter's, modified; `queries/NOTICE`).
@@ -179,6 +181,9 @@ names!(
         declarator = "declarator", true;
         field = "field", true;
         key = "key", true;
+        value = "value", true;
+        update = "update", true;
+        init = "init", true;
         resources = "resources", true;
     }
 );
@@ -235,6 +240,8 @@ pub struct Grammar {
     pub(crate) captures: Captures,
     /// The queries as a table: for each node kind id, the captures its patterns give it.
     pub(crate) by_kind: Vec<Vec<u32>>,
+    /// What each node kind id is to the rules of `strict.rs`.
+    pub(crate) roles: Vec<Role>,
 }
 
 impl Grammar {
@@ -253,6 +260,7 @@ impl Grammar {
         })?;
         let captures = Captures::resolve(|name, _| capture_id(&query, name))?;
         let by_kind = capture_table(&spec.language, &query, &source)?;
+        let roles = strict::roles(&spec.language)?;
         let mut parser = tree_sitter::Parser::new();
         parser
             .set_language(&spec.language)
@@ -264,6 +272,7 @@ impl Grammar {
             fields,
             captures,
             by_kind,
+            roles,
         }))
     }
 

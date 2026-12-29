@@ -334,8 +334,9 @@ impl OtherSources {
         }
     }
 
-    /// These and the view's other files that have no summary, in path order, those of [`Self::new`]'s languages
-    /// and a `lombok.config` left out: what one of them declares is in no table.
+    /// These and the view's other files that have no summary, or one that a syntax error may have left without a type, in
+    /// path order, those of [`Self::new`]'s languages and a `lombok.config` left out: what one of them declares may be
+    /// in no table.
     #[must_use]
     pub fn with_unread<'a>(self, paths: impl IntoIterator<Item = &'a RelPath>) -> Self {
         let unread = paths
@@ -350,17 +351,17 @@ impl OtherSources {
         }
     }
 
-    /// Whether a file of the indexed language has no summary ([`Self::with_unread`]).
+    /// Whether a file of the indexed language has no whole summary ([`Self::with_unread`]).
     #[must_use]
     pub fn has_unread(&self) -> bool {
         !self.unread.is_empty()
     }
 
-    /// Whether such a file, in whatever directory, is named `name`.
+    /// Whether such a file, in whatever directory, is named `name`, `but` for one: the file that is known to be there.
     ///
     /// Pinned by: `source_tree::tests::should_find_an_unread_file_by_its_whole_name_when_it_is_in_any_directory`.
     #[must_use]
-    pub fn has_unread_named(&self, name: &str) -> bool {
+    pub fn has_unread_named(&self, name: &str, but: &RelPath) -> bool {
         let file = |at: &u32| usize::try_from(*at).ok().and_then(|at| self.unread.get(at));
         let of = |at: &u32| file(at).map_or("", |path| path.file_name());
         let by_name = self.unread_by_name.get_or_init(|| {
@@ -368,7 +369,12 @@ impl OtherSources {
             every.sort_by(|a, b| of(a).cmp(of(b)));
             every
         });
-        by_name.binary_search_by(|at| of(at).cmp(name)).is_ok()
+        let from = by_name.partition_point(|at| of(at) < name);
+        let mut named = by_name.get(from..).unwrap_or(&[]).iter().map_while(|at| {
+            let path = file(at)?;
+            (path.file_name() == name).then_some(path)
+        });
+        named.any(|path| path != but)
     }
 
     /// The files that can see `path` and have an entry, in path order.
@@ -1757,14 +1763,15 @@ mod tests {
         // when
         let others = OtherSources::default().with_unread(&paths);
         let none = OtherSources::default();
+        let elsewhere = rel("x/T.java");
         let asked = [
             "T.java", "A.java", "Z.java", "t.java", "T", "K.kt", "c/T.java",
         ]
-        .map(|name| others.has_unread_named(name));
+        .map(|name| others.has_unread_named(name, &elsewhere));
         // then
         assert_eq!(asked, [true, true, true, false, false, false, false]);
         assert!(others.has_unread() && !none.has_unread());
-        assert!(!none.has_unread_named("T.java"));
+        assert!(!none.has_unread_named("T.java", &elsewhere));
     }
 
     #[test]

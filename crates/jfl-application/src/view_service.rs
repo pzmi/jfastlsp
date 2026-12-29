@@ -417,8 +417,8 @@ pub struct Answer {
 impl Answer {
     /// The other JVM languages' sources and the build scripts of the pinned generation: each query
     /// withdraws `complete` for those that could name what it answers about (IDX-16, IDX-34). With them the files
-    /// that have no summary, a gap or not read yet, one of which may declare what a name is taken for. Walks
-    /// the generation: the query cache keeps it with the generation's name tables.
+    /// that have no summary, a gap or not read yet, one of which may declare what a name is taken for, and those with a
+    /// syntax error, whose summary may lack a type. Walks the generation: the query cache keeps it with the generation's name tables.
     #[must_use]
     pub fn other_sources(&self) -> OtherSources {
         let files = self
@@ -436,8 +436,10 @@ impl Answer {
             .generation
             .index
             .iter()
-            .filter(|(_, entry)| {
-                matches!(entry.summary, Some(Summary::Gap | Summary::Pending) | None)
+            .filter(|(_, entry)| match &entry.summary {
+                Some(Summary::Gap | Summary::Pending) | None => true,
+                Some(Summary::Indexed { summary, .. }) => summary.syntax_errors(),
+                Some(Summary::Absent | Summary::Other { .. } | Summary::Settings(_)) => false,
             })
             .map(|(path, _)| path);
         OtherSources::new(files, self.unlisted_others).with_unread(unread)
@@ -1425,7 +1427,9 @@ where
         match self.indexer.index(language, read.bytes).await {
             Ok(indexed) => {
                 // The mark travels with the summary into the store (IDX-11): references read it.
-                let broken = !indexed.diagnostics.is_empty() || indexed.diagnostics_dropped > 0;
+                let broken = indexed.summary.syntax_errors()
+                    || !indexed.diagnostics.is_empty()
+                    || indexed.diagnostics_dropped > 0;
                 (
                     seen,
                     Summary::Indexed {

@@ -12,15 +12,19 @@ mod parts {
     use jfl_application::syntax_indexer::source_text;
     use jfl_domain::{ByteOffset, ByteRange, FileSummary};
     use jfl_testkit::golden;
-    use jfl_testkit::parts::{Compared, kept};
+    use jfl_testkit::parts::Compared;
 
     fn indexer() -> &'static JavaIndexer<()> {
         static INDEXER: OnceLock<JavaIndexer<()>> = OnceLock::new();
         INDEXER.get_or_init(|| JavaIndexer::new(Grammar::new(&GrammarSpec::orchard()).unwrap(), ()))
     }
 
+    /// The summary of `text`, marked for the parser's errors alone: what a part gives is held against the whole in every
+    /// text that the parser reads, also where Java has no place for something in it (`strict.rs`).
     fn summary(text: &str) -> FileSummary {
-        kept(indexer().index_blocking(text.as_bytes()).unwrap())
+        let indexed = indexer().index_blocking(text.as_bytes()).unwrap();
+        let broken = !indexed.diagnostics.is_empty();
+        indexed.summary.with_syntax_errors(broken)
     }
 
     /// Where `needle` first is in `text`.

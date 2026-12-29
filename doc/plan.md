@@ -215,6 +215,12 @@ Every navigation query returns one envelope (ADR 0014):
   files. Before
   the project model exists (M3), "module" means the whole worktree's source set, and `complete`
   requires every source file under it indexed and fresh.
+  **A file with a syntax error** takes `complete` from every answer of the view, and what it may have lost or moved proves nothing
+  (PREC-20): its types are as open as those outside the view. An error is what the parser reports, and what stands where
+  Java has no place for it, which the grammar lets pass. A compact source file (JEP 512) is no error; as a misplaced brace makes one too,
+  it is known which methods it declares and not which type has which: they are `possible` implementations of every method of their
+  name and parameter count, and no answer about what is below one of them is `complete`,
+  nor one about what implements a method while a type stands in a body of such a file.
   **Code a build generates is outside it** (ADR 0043). When a file of the view uses an annotation
   processor jfl knows (`processors::PROCESSOR_PACKAGES`) whose code goes beyond that file, references and
   implementations say so beside the answer, in `not_covered`, left out when there is nothing to say. `complete`

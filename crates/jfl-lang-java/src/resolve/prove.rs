@@ -306,12 +306,18 @@ impl Wanted {
 impl Resolver<'_, '_> {
     /// The declaration the reference `site` of `file` binds to, when `syntax` places it on the
     /// allowlist and the JLS rules of the module documentation prove it; `None` otherwise.
+    ///
+    /// A site of a file with a syntax error may stand in another type than it seems to, and what is declared in such a file
+    /// too ([`Resolver::is_placed`]): both ends of a proof are held to it here, whatever rule leads from one to the other.
     pub(crate) fn prove(
         &self,
         file: u32,
         site: &ReferenceSite,
         syntax: &JavaSiteSyntax,
     ) -> Option<Proof> {
+        if self.may_lack(file) {
+            return None;
+        }
         // A name behind a type's or behind `this` is a member, whatever a variable is called.
         let behind = matches!(
             syntax.form,
@@ -384,7 +390,7 @@ impl Resolver<'_, '_> {
             }
         };
         // A lookup cut by the deadline or the budget answered "outside" somewhere: no proof.
-        hit.filter(|_| !self.cut())
+        hit.filter(|&hit| self.is_placed(hit) && !self.cut())
             .map(|hit| Proof { hit, evidence })
     }
 

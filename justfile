@@ -667,6 +667,34 @@ lent-programs mode="fuzz" from="10000" seeds="3000": _preflight
       fuzz) JFL_FUZZ_TRUTH="$work/lent.tsv" run should_never_say_complete_when_a_recipe_names_the_programs ;;
     esac
 
+# What a syntax error takes from the answers, against javac (PREC-20, ver §7): breaks of one file by
+# jfl-composition's tests/definitions/broken.rs, and by its compact.rs of one that they leave a
+# compact source file, and which of them the pinned JDK's parser refuses
+# (tools/javac-bindings/SyntaxErrors.java). `fuzz` asks `seeds` breaks of each from `from`; `write`
+# records the gate's seeds in tests/fixtures/javac/{broken,compact}.tsv, `check` compares with them.
+# Not a stage of `check`, which reads the recordings. `just broken-programs`,
+# `just broken-programs fuzz 50000 9000`.
+broken-programs mode="fuzz" from="10000" seeds="3000": _preflight
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case {{quote(mode)}} in fuzz|write|check) ;; *) echo "broken-programs: mode must be fuzz, write or check" >&2; exit 2;; esac
+    work="$(mktemp -d)"
+    trap 'rm -rf "$work"' EXIT
+    run() { {{cargo}} test --locked -p jfl-composition --features long-fuzz --test definitions -- --nocapture --exact "$1::daemon_or_jvm::$2"; }
+    for breaks in broken compact; do
+      recording="crates/jfl-composition/tests/fixtures/javac/$breaks.tsv"
+      programs="$work/$breaks"
+      JFL_FUZZ_MODE={{quote(mode)}} JFL_FUZZ_FROM={{quote(from)}} JFL_FUZZ_SEEDS={{quote(seeds)}} JFL_FUZZ_PROGRAMS="$programs" run "$breaks" should_write_the_breaks_when_a_recipe_names_the_seeds
+      java -Xmx512m tools/javac-bindings/SyntaxErrors.java "$programs" "$programs.all"
+      # Of the second kind only those that no other error is found in are asked.
+      if [ "$breaks" = compact ]; then grep preview.feature "$programs.all" > "$programs.tsv"; else cp "$programs.all" "$programs.tsv"; fi
+      case {{quote(mode)}} in
+        write) cp "$programs.tsv" "$recording" ;;
+        check) diff "$recording" "$programs.tsv" ;;
+        fuzz) JFL_FUZZ_TRUTH="$programs.tsv" run "$breaks" should_never_prove_more_when_a_recipe_names_the_breaks ;;
+      esac
+    done
+
 # The daemon's IPC as a client meets it (IDX-12): the test daemon spawned on demand by a real proxy
 # (spawn to ready), then connect and the version handshake, and a trivial request's round trip, at
 # p50 and p95. No corpus: none of it reads a Java file. Reports, never gates. `just bench-daemon`.

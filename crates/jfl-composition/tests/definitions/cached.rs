@@ -99,7 +99,14 @@ fn cache(world: &World) -> QueryCache {
 
 /// How many places are offered for the last `at` of `text`, with no JAR known and with them.
 fn offered(text: &str, at: &str) -> [usize; 2] {
-    let mut world = World::new(vec![(PATH.to_owned(), text.as_bytes().to_vec())]);
+    offered_beside(&[], text, at)
+}
+
+/// The same with other files in the view.
+fn offered_beside(beside: &[(&str, &str)], text: &str, at: &str) -> [usize; 2] {
+    let files = [(PATH, text)].into_iter().chain(beside.iter().copied());
+    let files = files.map(|(path, text)| (path.to_owned(), text.as_bytes().to_vec()));
+    let mut world = World::new(files.collect());
     let none = QueryCache::new(jfl_composition::languages::resolvers());
     let known = cache(&world);
     [none, known].map(|cache| {
@@ -318,6 +325,31 @@ fn should_ask_no_type_that_a_field_hides_when_the_use_is_of_a_field() {
     let other = offered(beside, "return size");
     // then: the library's is hidden in the first, which is proved, and as near as the view's in the second
     assert_eq!((hidden, other), ([0, 0], [1, 0]));
+}
+
+#[test]
+fn should_take_a_type_above_for_not_known_when_its_file_has_a_syntax_error() {
+    // given: a call in a class below `B`, whose file is whole or not: what it seems to have may then be another type's
+    const B: &str = "m/src/main/java/p/B.java";
+    let below =
+        |call: &str| format!("package p;\nclass U extends B {{\n  void use() {{ {call}; }}\n}}\n");
+    let of = |parent: &str, body: &str| {
+        format!("package p;\nimport lib.{parent};\nclass B extends {parent} {{\n  {body}\n}}\n")
+    };
+    let cases = [
+        // `B` overrides the library's `check()`, while that is known
+        ("check()", "Has", "void check() {}", [1, 1]),
+        ("check()", "Has", "void check() {} void f( {}", [1, 0]),
+        // no type of the JARs has a `check`: the call that fits nothing is sent only while `B` is known
+        ("check(1)", "Plain", "void check(U a) {}", [0, 1]),
+        ("check(1)", "Plain", "void check(U a) {} void f( {}", [0, 0]),
+    ];
+    for (call, parent, body, want) in cases {
+        // when
+        let got = offered_beside(&[(B, &of(parent, body))], &below(call), "{ check");
+        // then
+        assert_eq!(got, want, "{call}, {parent}: {body}");
+    }
 }
 
 /// JARs in which every type has every one of `names`.

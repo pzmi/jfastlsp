@@ -1268,6 +1268,23 @@ The 1,000 other places, each asked once, the medians of seven alternated runs un
 
 It is the parses: a place behind a value named none before, and was answered without one.
 
+**PREC-20: nothing is proved from what a file with a syntax error may lack** (2026-12-29; 4 vCPU Xeon at 2.60 GHz, another lane computing beside it). No figure of `just precision` small, medium or lombok moves, for no file that javac reads there is taken for broken: none of the 52,258 of the four corpora. 21,679 definitions
+and 362 reference lists of large are answered as before, to the byte.
+
+What it costs is the walk that reads a file, held to where Java has each construct. `just bench jfl-instructions`, instructions before and after:
+
+| | small | lombok |
+|:--|--:|--:|
+| `index` | 7,647 to 7,879 M (+3.0 %) | 47,339 to 48,729 M (+2.9 %) |
+| `open` | +2.9 % | +2.9 % |
+| `name_tables` | +0.7 % | +0.4 % |
+| `definition`, `hover`, `references`, `symbols` | +0.2, +0.2, +0.1, +0.2 % | +0.1, +0.1, +0.1, +0.1 % |
+
+A file made to be slow, with 3,000 classes in each other and 100,000 constructors in the innermost (533 KB), takes 4.5 s until it is read, and took 4.7 s; as many constructors in one class take 2.4 s and took 1.8 s.
+
+What a broken file takes from the others: of 5,945 names of lombok whose target is elsewhere, 4,122 are proved; 4,065 with a `;` gone from one widely used class, 4,030 from three. Before, it was 4,122 each time, right in this sample. Where the break loses or moves a member it was not: of 21,200 questions about
+the other files after 2,650 hand-made breaks of a small class, 3,330 were `exact` at another place than the whole file's, and none is now.
+
 **PROJ-10's second step, first part: a builder's calls lead to what they set** (2026-12-29; 4 vCPU Xeon at 2.60 GHz, another lane computing beside it). `just precision lombok` judges the calls of the methods that Lombok wrote for a builder, and pins what it finds. Of 805 calls that set a field 96.40 % lead to it and are listed in its references;
 of 301 that start or end a chain 94.68 % lead to the class; none of both leads elsewhere (`builder_calls_led_elsewhere`). 43 of the 45 that lead nowhere are behind `Outer.Inner.builder()`. No other figure of small, medium or lombok moves, `references_complete` neither: those fields' lists were not `complete` before.
 

@@ -119,7 +119,7 @@ impl Compared {
 /// The summary of a file as a view keeps it: marked when the file has a syntax error.
 #[must_use]
 pub fn kept(indexed: Indexed) -> FileSummary {
-    let broken = !indexed.diagnostics.is_empty();
+    let broken = indexed.summary.syntax_errors() || !indexed.diagnostics.is_empty();
     indexed.summary.with_syntax_errors(broken)
 }
 

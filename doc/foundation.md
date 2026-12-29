@@ -901,6 +901,7 @@ needs one becomes a recipe parameter (`just conformance smoke 0x2a`).
 | `just fuzz-documents [from] [seeds] [steps]` | clippy of `open_documents` with the `long-fuzz` feature, then its long run (ver §7.5): by default 50 seeds of 200 steps, a question after each; prints each seed as it ends; not a stage of `check`, which runs fixed seeds | LSP-15 |
 | `just lent-programs [mode] [from] [seeds]` | random Java programs, compiled by the pinned JDK, against references and implementations (ver §7.6): `fuzz` asks new seeds, by default 3,000; `write` records the gate's fixed seeds again and `check` compares the recording; not a stage of `check`, which reads the recording without a JDK | IDX-53 |
 | `just proof-programs [mode] [from] [seeds]` | the same for what is proved of each name (ver §7.6), against what javac binds it to | PREC-03 |
+| `just broken-programs [mode] [from] [seeds]` | the same for one file broken at random (ver §7.6): the pinned JDK's parser says which breaks are errors, after which nothing more may be proved | PREC-20 |
 | `just bench-corpus` | fetch the pinned corpus of `doc/bench-corpus.md` into the cache directory | BENCH-01 |
 | `just bench [suite] [corpus=small]` | the benchmark suites with machine facts, JSON results; reports, never gates | BENCH-02 |
 | `just bench-gate <class> [report\|block] [none\|once\|always]` | run the gating suites and compare the metrics steady enough with the history of runner class `<class>`, again on an alert; `once` and `always` plant a slowdown; `bench.yml` only | BENCH-04 |

@@ -878,6 +878,10 @@ pub(super) fn may_use(snapshot: &Snapshot, target: Hit, own_file_only: bool) -> 
     if reached.generator(snapshot, target.file) != Generator::None {
         return true;
     }
+    // The type that has it, and whose name generated code writes, may be another of the file.
+    if snapshot.may_lack(target.file) && reached.files() > 0 {
+        return true;
+    }
     let Some(d) = snapshot.decl(target) else {
         return false;
     };
@@ -942,6 +946,7 @@ fn called_through(snapshot: &Snapshot, d: &Declaration, target: Hit, owner: Hit)
                     || reached.generator(snapshot, above.file) != Generator::None;
                 if used
                     && (snapshot.children(above).any(declares)
+                        || snapshot.may_lack(above.file)
                         || may_write(snapshot, above, name, d.params.len))
                 {
                     return true;
@@ -1023,6 +1028,8 @@ pub(super) fn may_write(snapshot: &Snapshot, class: Hit, name: &str, arguments: 
         Added::None | Added::Others => false,
         Added::Any => true,
         Added::Accessors if arguments > 1 => false,
+        // The field may be another type's of the file.
+        Added::Accessors if snapshot.may_lack(class.file) => true,
         Added::Accessors => {
             if ["canEqual", "equals", "hashCode", "toString"].contains(&name) {
                 return true;

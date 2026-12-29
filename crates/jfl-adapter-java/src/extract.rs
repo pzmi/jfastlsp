@@ -20,6 +20,7 @@ use tree_sitter::{Node, ParseOptions, ParseState, Parser, Range, Tree, TreeCurso
 use crate::grammar::Grammar;
 use crate::scopes::past_its_arrow;
 use crate::source::{Translated, clamp_crlf, holds_escape, java_name};
+use crate::strict::Strict;
 
 /// The work one file may cost, parse and extraction together (plan §11): `work_budget(len)`
 /// progress callbacks of 100 parser operations each, as units of one operation, and every step
@@ -154,6 +155,10 @@ struct RefCandidate {
 /// What the walk captured, in document order.
 #[derive(Default)]
 struct Captured<'t> {
+    /// Whether something stands where Java has no place for it ([`Strict`]).
+    misplaced: bool,
+    /// Whether a type stands in a body ([`Strict::has_types_in_bodies`]).
+    types_in_bodies: bool,
     decls: Vec<DeclCapture<'t>>,
     package: Option<Node<'t>>,
     imports: Vec<Node<'t>>,
@@ -294,7 +299,10 @@ fn index_within(
     let (diagnostics, diagnostics_dropped) = file.diagnostics(root, &captured.templates)?;
     budget.check()?;
     Ok(Indexed {
-        summary: builder.finish(),
+        summary: builder
+            .finish()
+            .with_syntax_errors(captured.misplaced)
+            .with_types_in_bodies(captured.types_in_bodies),
         diagnostics,
         diagnostics_dropped,
     })
@@ -367,10 +375,12 @@ fn run_query<'t>(
     let mut cursor = root.walk();
     let mut owners = Owners::default();
     let templates = holds_escape(src, b'{');
+    let mut strict = Strict::new(grammar, !root.has_error(), src, templates);
     loop {
         let node = cursor.node();
         budget.charge(1);
         let kind = node.kind_id();
+        strict.visit(&cursor, node, kind, src, &mut walker, budget);
         // Only named kinds have captures (`grammar::capture_table`).
         for &capture in grammar.by_kind.get(usize::from(kind)).into_iter().flatten() {
             if capture == grammar.captures.ref_name {
@@ -394,6 +404,7 @@ fn run_query<'t>(
             capture_node(grammar, capture, site, src, &mut walker, &mut out, budget);
         }
         if !holds_no_capture(grammar, node, kind, src, templates) && cursor.goto_first_child() {
+            strict.enter(node, kind);
             continue;
         }
         while !cursor.goto_next_sibling() {
@@ -403,10 +414,34 @@ fn run_query<'t>(
                 // `outer.super(...)` is met before the calls its qualifier holds, and stands after.
                 out.renamed.sort_unstable_by_key(|&(start, _)| start);
                 budget.check()?;
+                out.misplaced = strict.is_misplaced();
+                out.types_in_bodies = strict.has_types_in_bodies();
                 return Ok(out);
             }
+            strict.leave();
         }
         budget.check()?;
+    }
+}
+
+/// The modifier that `word` is; none for an annotation, or for another word.
+pub(crate) fn keyword(word: &str) -> Modifiers {
+    match word {
+        "public" => Modifiers::PUBLIC,
+        "protected" => Modifiers::PROTECTED,
+        "private" => Modifiers::PRIVATE,
+        "static" => Modifiers::STATIC,
+        "final" => Modifiers::FINAL,
+        "abstract" => Modifiers::ABSTRACT,
+        "default" => Modifiers::DEFAULT,
+        "sealed" => Modifiers::SEALED,
+        "non-sealed" => Modifiers::NON_SEALED,
+        "synchronized" => Modifiers::SYNCHRONIZED,
+        "native" => Modifiers::NATIVE,
+        "transient" => Modifiers::TRANSIENT,
+        "volatile" => Modifiers::VOLATILE,
+        "strictfp" => Modifiers::STRICTFP,
+        _ => Modifiers::empty(),
     }
 }
 
@@ -1538,24 +1573,7 @@ impl File<'_> {
                 }
                 continue;
             }
-            let bit = match self.node_text(child).trim() {
-                "public" => Modifiers::PUBLIC,
-                "protected" => Modifiers::PROTECTED,
-                "private" => Modifiers::PRIVATE,
-                "static" => Modifiers::STATIC,
-                "final" => Modifiers::FINAL,
-                "abstract" => Modifiers::ABSTRACT,
-                "default" => Modifiers::DEFAULT,
-                "sealed" => Modifiers::SEALED,
-                "non-sealed" => Modifiers::NON_SEALED,
-                "synchronized" => Modifiers::SYNCHRONIZED,
-                "native" => Modifiers::NATIVE,
-                "transient" => Modifiers::TRANSIENT,
-                "volatile" => Modifiers::VOLATILE,
-                "strictfp" => Modifiers::STRICTFP,
-                _ => Modifiers::empty(),
-            };
-            modifiers = modifiers.with(bit);
+            modifiers = modifiers.with(keyword(self.node_text(child).trim()));
         }
         (modifiers, annotations)
     }
@@ -2434,6 +2452,44 @@ mod tests {
             // then
             result.unwrap();
             assert!(per_byte <= LINEAR, "{link}: {per_byte} steps per byte");
+        }
+    }
+
+    #[test]
+    fn should_stay_linear_when_what_asks_for_the_node_around_it_is_deep() {
+        // given: in the innermost of many classes, what a rule asks about the class or the list around
+        const DEEP: usize = 3_000;
+        for member in [
+            "A(){}",
+            "void f(final A this){}",
+            "void f(int... a){}",
+            "sealed class A permits C{}",
+            "void f(){A.this.f();}",
+            "char c='c';",
+        ] {
+            for deep in [0, DEEP] {
+                let around = "class A{".repeat(deep.saturating_add(1));
+                let end = "}".repeat(deep.saturating_add(1));
+                let text = format!("{around}{}{end}", member.repeat(5_000));
+                // when
+                let (result, per_byte) = steps_per_byte(&text);
+                // then
+                assert!(!result.unwrap().summary.syntax_errors(), "{member}");
+                assert!(per_byte <= LINEAR, "{member} at {deep}: {per_byte}");
+            }
+        }
+    }
+
+    #[test]
+    fn should_look_for_no_parent_or_sibling_when_a_node_is_held_to_its_place() {
+        // given: the tree finds both from its root, which no step counts
+        let rules = include_str!("strict.rs");
+        let rules = rules.split("mod tests").next().unwrap();
+        for call in [".parent()", "_sibling()"] {
+            // when
+            let calls = rules.matches(call).count();
+            // then
+            assert_eq!(calls, 0, "{call}");
         }
     }
 

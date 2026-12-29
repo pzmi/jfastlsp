@@ -22,7 +22,12 @@ mod accessor_uses;
 #[cfg(test)]
 mod accessors;
 #[cfg(test)]
+mod broken;
+#[cfg(test)]
 mod cached;
+#[cfg(test)]
+mod compact;
+#[cfg(test)]
 mod erased_generator;
 #[cfg(test)]
 mod generated;

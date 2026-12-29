@@ -210,6 +210,9 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | PREC-17 | A method that overrides one of a generic type with the same parameters is proved | PREC-15 | deep | M |  | any that leaves `resolve.rs` alone |
 | PREC-18 | A likely definition that the call does not fit is withheld where an unread type is above | PREC-01 | deep | S |  | any that leaves `resolve.rs` alone |
 | PREC-19 | `just precision` counts the answers it cannot judge, and gives javac large's libraries | PREC-18 | standard | S |  | any |
+| PREC-20 | Nothing is proved from what a file with a syntax error may lack | PREC-15 | deep | M |  | — |
+| PREC-24 | The mark of a broken file is javac's parser's, also where it costs nothing | PREC-20 | standard | S |  | any |
+| PREC-25 | `status` names the files with a syntax error | PREC-20 | standard | S |  | any |
 | PREC-06 | Prove inside lambdas, `switch` and initializers | PREC-05 | deep | S |  | the memory lane |
 | PREC-07 | Uses proved to be another declaration's come last | PREC-03 | deep | S |  | the memory lane |
 | PREC-08 | Implementations that extend another type of the name come last; the lane's last measurement | PREC-04, PREC-07 | deep | S |  | the memory lane |
@@ -7737,6 +7740,53 @@ step no longer does.
   - [ ] 1,482 wrong likely definitions on large again, or what moved them
   - [ ] `doc/bench/README.md` says for each corpus which libraries javac had
 - **Impact:** none on the product.
+
+#### PREC-20: Nothing is proved from what a file with a syntax error may lack
+- **Depends on:** PREC-15. **Model:** deep. **Size:** M. **Parallel with:** none; it goes before what else touches `resolve.rs`.
+- **Cites:** plan §2.1, §5.5, §5.6; ver §7.6; ADR 0014. JLS 6.5, 7.3, 7.6, 8, 14; JEP 512.
+- **Why:** an error in one file gave wrong proofs in others. **1.** The parser's recovery loses members or moves them into another type, and a lookup took what was lost for not declared: the `m` of the class above was `exact`. `complete` was withheld.
+  **2.** The grammar takes more than Java, so a brace in the wrong place was often no error at all, and the wrong `exact` came with `complete: true`.
+- **The first: one question, where every lookup passes** (`Resolver::may_add`). A type whose file has a syntax error is as open as one that the view does not have. A proof is held to it at both ends, in one place, whatever rule led there (`Resolver::prove`): nothing is proved in such a file, and of what it
+  declares only the type at its top that is named as the file. An override in or of such a file is `possible`, and a type that it may have lost counts as one of a file still to be read (`Answer::other_sources`).
+- **What the cached JARs say of the types above a use** (PROJ-11) is not known by way of such a file: a method that it seems to have hides none of a library's.
+- **The second: where Java has each construct, as an allowlist** (`jfl-adapter-java`'s `strict.rs`), asked in the walk that reads a file. What stands elsewhere marks the file as one with a syntax error; it publishes no diagnostic.
+  Of the tokens, those the grammar takes more widely and that could so swallow a declaration are held to Java's too: a character literal, a string over a line's end, a string template, and a body in an annotation's arguments. Comments, text blocks and names are read as Java does.
+- **A compact source file** (JEP 512: methods in no class, no package, a `main`) is no error, and marks nothing. A brace in the wrong place makes one of a file without a package that has a `main`, and may have moved a method to the type around its own, or a type into a method. **So of such a file it is known which methods
+  it declares, by name and parameter count, and not which type has which** (`Snapshot::may_lack`, asked by every place that would take a member's or a type's place for an answer). Nothing is proved in it. Implementations of a method list each of its name and parameter count there, whatever type it is in, as `possible`; they are not `complete`
+  when the method asked about is one of those, or when a type stands in a body of such a file, where the summary has nothing of it but that it is there (`FileSummary::types_in_bodies`; `MembersUnplaced`, additive). No request reads such a file to find that out. References are looked for by name, so they lose none.
+- **Stored summaries are made again,** once: they may lack the mark.
+- **Known limits,** each read as Java though javac 21's parser refuses it: a `;` between imports, which every javac before 21 takes and which loses nothing; `throws int`, where a type of the language's own stands for an exception; `_` as a name; and the harmless texts of PREC-24. The parts of a broken file that are whole are PROJ-12.
+- **Reuse considered:** the parser's own errors, which are not there for the second; javac's parser needs a JVM (ADR 0015).
+- **Accept:**
+  - [x] a case for each kind of break, each wrong before: `tests/definitions/broken.rs`; each rule of the allowlist, both ways: `strict::tests`
+  - [x] random breaks of one file, javac's parser the judge: no `exact` that the whole file does not have, and no `complete`: `tests/fixtures/javac/broken.tsv` in the gate, `just broken-programs` for others
+  - [x] one brace or two moved in a file with nested types that is a compact source file then: no `exact` that the whole file does not have, and nothing of its answer lost from one that is `complete`: `tests/fixtures/javac/compact.tsv` in the gate, `just broken-programs` for others
+  - [x] files that are valid and that `jfl` takes for broken, on small, medium, lombok and large: none of 52,258
+  - [x] no figure of `just precision` moves on small, medium and lombok; `just bench jfl-instructions` before and after (`doc/bench/README.md`)
+- **Impact:** fewer proofs while a file has a syntax error; `MembersUnplaced` in `incomplete_because` (additive); every file is read once more after the update.
+
+#### PREC-24: The mark of a broken file is javac's parser's, also where it costs nothing
+- **Depends on:** PREC-20. **Model:** standard. **Size:** S. **Parallel with:** any.
+- **Cites:** plan §2.1; ver §7.6. JLS 3.10, 4.3, 8.1, 8.6, 9.7, 14.4, 15.11.
+- **Why:** javac's parser refuses these and `jfl` does not mark them. None was found to swallow or move a declaration, so no answer is wrong by them; a reader who is told that no file has a syntax error is told too much.
+- **Scope:** `class record` and the other names that a type may not have; `var` where it may not be, and two variables in one `var`; `super.super.f()`; `throws int`; `int... a[]`; `case 1, default`; `@Target(ElementType.since = "6.0")`; `transitive` twice in a module; numbers
+  that Java has not (`0o17`, a hexadecimal fraction without an exponent). The other way round: a file that ends in Ctrl-Z (JLS 3.5) is valid, and the parser reports it.
+- **Reuse considered:** `strict.rs` and its tables of texts; `just broken-programs`.
+- **Accept:**
+  - [ ] each text both ways in `strict::tests`; none of the corpora's files that javac reads is marked
+  - [ ] `just bench jfl-instructions small` before and after
+- **Impact:** `complete` is withheld from a view with such a file.
+
+#### PREC-25: `status` names the files with a syntax error
+- **Depends on:** PREC-20. **Model:** standard. **Size:** S. **Parallel with:** any that does not change the protocol.
+- **Cites:** plan §2.1, §3; ADR 0014.
+- **Why:** an answer says that a file of the view has a syntax error, and one such file takes `complete` from every answer. For what the parser reports the file has a diagnostic; for what only `strict.rs` finds, nothing says which file it is.
+- **Scope:** the paths of a view's files with a syntax error in `status`, the first few and the count, those without a diagnostic said to be so. Where in the file, if the walk can say it at no cost.
+- **Reuse considered:** the count is in `Snapshot::syntax_error_files`; `status` lists the view's states already.
+- **Accept:**
+  - [ ] golden first: `status` of a view with one file of each kind, and with more than are listed
+  - [ ] the paths leave when the file is mended
+- **Impact:** `status` (additive).
 
 #### PREC-13: A value's type is known and its member is not: the type's own are likely
 - **Depends on:** PREC-05, PREC-01. **Model:** deep. **Size:** S. **Parallel with:** IDX-37.

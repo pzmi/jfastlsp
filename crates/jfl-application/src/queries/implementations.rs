@@ -49,6 +49,7 @@
 //!
 //! **`complete`** starts from the pin and is withdrawn, each with its reason, when the target is
 //! not one proved declaration (`TargetUnresolved`) or known only by the standard source layout (`TargetByLayout`), a file had a syntax error (`SyntaxErrors`),
+//! a file with a member outside any type may have the method, or a type below, in a place that is not known (`MembersUnplaced`),
 //! files of other JVM languages can see the target and could name its type or one found below it
 //! (`OtherLanguageSources`: a Kotlin class may extend it), the file of the target or of a type found below it uses a known annotation processor,
 //! which may write one more (`GeneratedSourcesUnknown`; in other files it is only said beside the answer), the target
@@ -361,6 +362,8 @@ async fn collect<S: Sources, D: Deadline>(
     };
     // The targets' types (a method's owner), and the method targets.
     let mut roots: BTreeSet<Hit> = BTreeSet::new();
+    // The files with a member in no type that may hide a hit ([`Snapshot::may_lack`]).
+    let mut unplaced: BTreeSet<u32> = BTreeSet::new();
     let mut methods: Vec<Hit> = Vec::new();
     for &hit in &targets {
         let Some(d) = snapshot.decl(hit) else {
@@ -380,6 +383,10 @@ async fn collect<S: Sources, D: Deadline>(
                 if let Some(decl) = d.parent {
                     roots.insert(Hit { decl, ..hit });
                     methods.push(hit);
+                }
+                // Whose method it is, is not known, and so not what is below.
+                if snapshot.may_lack(hit.file) {
+                    unplaced.insert(hit.file);
                 }
             }
             // Nothing implements these. A record is final, so nothing overrides a component's accessor.
@@ -564,6 +571,52 @@ async fn collect<S: Sources, D: Deadline>(
             lenders.entry(file).or_default().extend(names);
         }
     }
+    // In a file with a member in no type, any type may have any method: each of the name and the parameter count may be one
+    // that a type below has, or a class above one.
+    //
+    // Pinned by: `jfl-composition`'s `tests/definitions/compact.rs::should_list_what_may_be_a_subtype_s_when_a_brace_is_misplaced`.
+    let mut placeless: BTreeSet<Hit> = BTreeSet::new();
+    'placeless: for &method in &methods {
+        let (Some(m), Some(f)) = (snapshot.decl(method), snapshot.file(method.file)) else {
+            continue;
+        };
+        let overridable = |d: &Declaration| {
+            !d.modifiers.contains(Modifiers::STATIC) && !d.modifiers.contains(Modifiers::PRIVATE)
+        };
+        if !overridable(m) {
+            continue;
+        }
+        let name = f.summary.str(m.name);
+        for &file in snapshot.compact_files() {
+            let Some(f) = snapshot.file(file) else {
+                continue;
+            };
+            // What a type in a body has is not in the summary, and that type may be any, too.
+            if f.summary.types_in_bodies() {
+                unplaced.insert(file);
+            }
+            for (decl, d) in f.summary.declarations() {
+                let hit = Hit { file, decl };
+                let named = d.kind == DeclKind::Method
+                    && d.params.len == m.params.len
+                    && f.summary.str(d.name) == name
+                    && overridable(d);
+                // Those of a type found below are listed with it.
+                let owner = d.parent.map(|decl| Hit { file, decl });
+                if !named
+                    || targets.contains(&hit)
+                    || owner.is_some_and(|owner| found.contains_key(&owner))
+                {
+                    continue;
+                }
+                if placeless.len() == config.references_limit {
+                    capped = true;
+                    break 'placeless;
+                }
+                placeless.insert(hit);
+            }
+        }
+    }
     // The fields whose generated accessors take the place of one of the methods in a type found below.
     let mut accessed: BTreeMap<Hit, (String, Vec<Hit>)> = BTreeMap::new();
     let mut accessors_cut = false;
@@ -600,6 +653,7 @@ async fn collect<S: Sources, D: Deadline>(
         .chain(&constants)
         .chain(&targets)
         .chain(&inherited)
+        .chain(&placeless)
         .chain(accessed.keys())
     {
         by_file.entry(hit.file).or_default();
@@ -749,6 +803,12 @@ async fn collect<S: Sources, D: Deadline>(
                     },
                     _ => continue,
                 };
+                // One with a name may be a member that other files extend, if a brace put it into this body.
+                if site.shape == RefShape::TypeUse
+                    && snapshot.compact_files().binary_search(&file).is_ok()
+                {
+                    unplaced.insert(file);
+                }
                 if listed.insert((file, range.start().get())) {
                     if added == config.references_limit {
                         capped = true;
@@ -815,6 +875,11 @@ async fn collect<S: Sources, D: Deadline>(
                 });
             }
         }
+    }
+    if !unplaced.is_empty() {
+        completeness = completeness.and(IncompleteReason::MembersUnplaced {
+            files: u32::try_from(unplaced.len()).unwrap_or(u32::MAX),
+        });
     }
     if !unfollowed.is_empty() {
         completeness = completeness.and(IncompleteReason::LocalClassesUnfollowed {
@@ -972,7 +1037,8 @@ async fn collect<S: Sources, D: Deadline>(
                 .filter_map(|hit| Some((hit, f.summary.declaration(hit.decl)?)))
                 .filter(|(_, c)| f.summary.str(c.name) == name && c.params.len == m.params.len)
                 .collect();
-            let declared = of_name.iter().any(|(_, c)| c.kind == DeclKind::Method);
+            let declared = !snapshot.may_lack(owner.file)
+                && of_name.iter().any(|(_, c)| c.kind == DeclKind::Method);
             for (hit, c) in of_name {
                 // A record's component has an accessor of its name, unless the record declares it.
                 let component = c.kind == DeclKind::RecordComponent;
@@ -980,8 +1046,11 @@ async fn collect<S: Sources, D: Deadline>(
                 if !accessor && c.kind != DeclKind::Method {
                     continue;
                 }
+                // What a file with a syntax error declares may be another type's.
                 let proved_override = overridable
                     && !component
+                    && !snapshot.may_lack(owner.file)
+                    && !snapshot.may_lack(method.file)
                     && (accessible_anywhere || package_of(owner.file) == package_of(method.file))
                     && exact_types.contains(&owner)
                     && !c.modifiers.contains(Modifiers::STATIC)
@@ -1003,7 +1072,7 @@ async fn collect<S: Sources, D: Deadline>(
             }
         }
     }
-    for &hit in &inherited {
+    for &hit in inherited.difference(&placeless) {
         let Some(d) = snapshot.decl(hit) else {
             continue;
         };
@@ -1012,6 +1081,18 @@ async fn collect<S: Sources, D: Deadline>(
             Some(Why::with_detail(
                 Reason::OverloadNotProved,
                 "same name and parameter count in a class above a subtype, which may inherit it as its own",
+            )),
+        );
+    }
+    for &hit in &placeless {
+        let Some(d) = snapshot.decl(hit) else {
+            continue;
+        };
+        add(
+            locate(hit, d.name_range),
+            Some(Why::with_detail(
+                Reason::OverloadNotProved,
+                "same name and parameter count, in a file with a member outside any type: whose method it is, is not known",
             )),
         );
     }

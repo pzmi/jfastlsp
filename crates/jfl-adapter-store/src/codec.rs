@@ -1,7 +1,7 @@
 //! The entry format (format version [`FORMAT_VERSION`]): a fixed header, then the head (every
 //! part of the summary but its reference sites, the distinct names those sites use, since
-//! format 2 whether the file had a syntax error, since format 3 the file's language, and since format
-//! 4 the local types that may lend a method), then the reference sites, each section a postcard record (ADR 0025).
+//! format 2 whether the file had a syntax error, since format 3 the file's language, since format
+//! 4 the local types that may lend a method, and since PREC-20 whether a type stands in a body), then the reference sites, each section a postcard record (ADR 0025).
 //!
 //! ```text
 //! 0..4    magic "JFLS"
@@ -41,7 +41,7 @@ use serde::{Deserialize, Serialize};
 /// The card that last changed the format: raised whenever the same summary would encode
 /// differently or an old reader would misread a new entry. The store's marker holds it whole and every header its
 /// code; an entry of another version is a miss.
-pub const FORMAT_VERSION: RaisedBy = RaisedBy::card("IDX-53");
+pub const FORMAT_VERSION: RaisedBy = RaisedBy::card("PREC-20");
 
 /// The header's magic bytes.
 pub const MAGIC: [u8; 4] = *b"JFLS";
@@ -110,6 +110,8 @@ struct Head<'a> {
     /// [`SummaryParts::local_types`]: where, the name, the supertypes' start and length (format 4,
     /// IDX-53).
     local_types: Vec<(u32, u32, u32, u32)>,
+    /// [`SummaryParts::types_in_bodies`] (PREC-20).
+    types_in_bodies: bool,
 }
 
 const STATIC: u8 = 1;
@@ -270,6 +272,7 @@ pub fn encode(key: &SyntaxKey, summary: &FileSummary) -> Result<Vec<u8>, Corrupt
             .iter()
             .map(|l| (l.at.get(), l.name.0, l.supertypes.start, l.supertypes.len))
             .collect(),
+        types_in_bodies: parts.types_in_bodies,
     };
     let mut previous = 0_i64;
     let references: Vec<ReferenceRecord> = parts
@@ -386,6 +389,7 @@ fn head_parts(head: &[u8]) -> Result<(SummaryParts, Box<[StrId]>), Corrupt> {
         type_names: head.type_names.iter().copied().map(StrId).collect(),
         references: Box::new([]),
         syntax_errors: head.syntax_errors,
+        types_in_bodies: head.types_in_bodies,
     };
     Ok((parts, head.names.into_iter().map(StrId).collect()))
 }
@@ -531,6 +535,20 @@ mod tests {
                 .unwrap()
                 .syntax_errors()
         );
+    }
+
+    #[test]
+    fn should_keep_whether_a_type_stands_in_a_body_when_an_entry_round_trips() {
+        for marked in [true, false] {
+            // given
+            let summary = summary().with_types_in_bodies(marked);
+            // when
+            let entry = encode(&key(1), &summary).unwrap();
+            // then
+            let back = decode(&key(1), &entry).unwrap();
+            assert_eq!(back.types_in_bodies(), marked);
+            assert_eq!(back, summary);
+        }
     }
 
     #[test]

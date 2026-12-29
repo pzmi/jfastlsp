@@ -351,11 +351,15 @@ pub struct SummaryParts {
     pub type_names: Box<[StrId]>,
     /// The reference sites, in source order.
     pub references: Box<[ReferenceSite]>,
-    /// Whether the file had a syntax error when it was summarised: the parser's error recovery
-    /// may have lost declarations and reference sites, so an answer that needs every site of the
-    /// file (references' `complete`, IDX-11) cannot rely on this summary. Kept with the summary,
+    /// Whether the file had a syntax error when it was summarised, one that the parser reports or that only the
+    /// indexer sees: the parser's error recovery may have lost declarations and reference sites or put them into another type, so an answer that needs every site of the
+    /// file (references' `complete`, IDX-11) cannot rely on this summary, and nothing is proved from what it lacks (PREC-20). Kept with the summary,
     /// so a summary read back from the store carries it too.
     pub syntax_errors: bool,
+    /// Whether a type stands in a body (a local one, or one without a name that has a method): nothing here says what it
+    /// declares. Where a brace may be misplaced (a member outside any type) it may be a member type that other files
+    /// name (PREC-20).
+    pub types_in_bodies: bool,
 }
 
 /// Why a summary or a part of one is refused. The values carry indices, never source text.
@@ -597,6 +601,7 @@ impl SummaryBuilder {
                 type_names: exact(&self.type_names),
                 references: exact(&self.references),
                 syntax_errors: false,
+                types_in_bodies: false,
             },
         }
     }
@@ -713,6 +718,19 @@ impl FileSummary {
     #[must_use]
     pub fn with_syntax_errors(mut self, syntax_errors: bool) -> Self {
         self.parts.syntax_errors = syntax_errors;
+        self
+    }
+
+    /// Whether a type stands in a body ([`SummaryParts::types_in_bodies`]).
+    #[must_use]
+    pub const fn types_in_bodies(&self) -> bool {
+        self.parts.types_in_bodies
+    }
+
+    /// This summary, marked as one of a file with a type in a body (or not).
+    #[must_use]
+    pub fn with_types_in_bodies(mut self, types_in_bodies: bool) -> Self {
+        self.parts.types_in_bodies = types_in_bodies;
         self
     }
 
