@@ -178,9 +178,10 @@ net() {
 asks() { net "$1" env CARGO_TARGET_DIR="$land_target" bash "$here/xtask.sh" candidate "${@:2}"; }
 
 work=""
-# The commit that is a candidate now, and its branch.
+# The commit that is a candidate now, and its branch; `placed` once the remote is known to have it there.
 candidate=""
 place=""
+placed=""
 pushing=""
 # Cancels the runs of the candidate $1 that are not over. 0 when there was one, or none could be read.
 cancel_runs() {
@@ -201,20 +202,31 @@ cancel_runs() {
 # run some seconds after the push that starts it. Never fails: a landing that ends must end, so what
 # could not be done is said.
 drop_candidate() {
-  local sha="$candidate"
+  local sha="$candidate" there=0
   [ -n "$sha" ] || return 0
   candidate=""
+  if [ -z "$placed" ]; then is_at "$place" "$sha" || there=$?; fi
+  if [ "$there" -eq 1 ]; then
+    echo "land: the push of $sha to $place was stopped, and $remote does not have it now; if it comes there yet, its runs go on to their end" >&2
+    return 0
+  fi
   if ! cancel_runs "$sha"; then
     sleep 10 || true
     cancel_runs "$sha" ||
       echo "land: no run of $sha was left to cancel; one that GitHub starts only now goes on to its end, and nothing reads it" >&2
   fi
-  echo "land: $place stays on $remote with $sha, which has not landed; the owner can delete it on GitHub" >&2
+  if [ "$there" -eq 0 ]; then
+    echo "land: $place stays on $remote with $sha, which has not landed; the owner can delete it on GitHub" >&2
+  else
+    echo "land: $place may be on $remote with $sha, which has not landed: $remote could not be asked" >&2
+  fi
 }
-# Whether the branch $1 is at $2 on the remote now.
+# Whether the branch $1 is at $2 on the remote now: 0 when it is, 1 when it is not, 2 when the remote does not say.
 is_at() {
-  local now
-  net "$work/at" git ls-remote "$remote" "refs/heads/$1" && read -r now _ <"$work/at" && [ "$now" = "$2" ]
+  local now=""
+  net "$work/at" git ls-remote "$remote" "refs/heads/$1" || return 2
+  read -r now _ <"$work/at" || true
+  [ "$now" = "$2" ]
 }
 # Chooses the branch of the candidate $1, into `place`: the lowest number whose tip $1 is on top of, so
 # that a plain push moves it, or the lowest that is free. A tip that is not here is no ancestor.
@@ -240,11 +252,18 @@ left_behind() {
   done <"$work/places"
 }
 cleanup() {
-  local waiting
+  local waiting landed=0
   # A second interrupt does not stop the clean-up, whose calls have a deadline.
   trap '' INT TERM HUP
   for waiting in $(jobs -p); do kill "$waiting" 2>/dev/null || true; done
-  if [ -n "$pushing" ] && is_at "$branch" "$pushing"; then echo "land: stopped, and $pushing has landed on $remote/$branch" >&2; fi
+  if [ -n "$pushing" ]; then
+    is_at "$branch" "$pushing" || landed=$?
+    # Its runs are over, and green. Nothing here says of a commit that landed, or may have, that it did not.
+    case "$landed" in
+      0) echo "land: stopped, and $pushing has landed on $remote/$branch" >&2; candidate="" ;;
+      2) echo "land: stopped, and $pushing may have landed: $remote could not be asked what $branch is" >&2; candidate="" ;;
+    esac
+  fi
   pushing=""
   drop_candidate
   if [ -n "$work" ]; then
@@ -329,16 +348,19 @@ keep_log() {
 # Pushes $1 (on top of $2, from the worktree $3) to a candidate branch and waits for its runs: 0
 # when all that must be is green, 10 when $branch moved meanwhile; anything else aborts.
 gate_on_github() {
-  local sha="$1" base="$2" tree="$3" since=$SECONDS unread=0 rc now id name
+  local sha="$1" base="$2" tree="$3" since=$SECONDS unread=0 rc=0 now id name
   git -C "$tree" diff --name-only --no-renames "$base" "$sha" >"$work/changed" || die "cannot list what the commits change"
   ours candidate secrets "$tree" >&2 || die "the secrets scan is not clean (above); nothing was pushed anywhere"
   choose_place "$sha"
   candidate="$sha"
+  placed=""
   # Never forced: of two landings that chose the same branch the second is refused.
-  if ! net /dev/null git push --quiet "$remote" "$sha:refs/heads/$place" && ! is_at "$place" "$sha"; then
-    candidate=""
-    die "cannot push $place; when another landing has just taken it, run land.sh once more"
+  if ! net /dev/null git push --quiet "$remote" "$sha:refs/heads/$place"; then
+    is_at "$place" "$sha" || rc=$?
+    if [ "$rc" -eq 1 ]; then candidate=""; fi # a push that failed left nothing there
+    [ "$rc" -eq 0 ] || die "cannot push $place; when another landing has just taken it, run land.sh once more"
   fi
+  placed=1
   echo "land: $sha is pushed to $place; waiting for its runs: https://github.com/$repo/commit/$sha/checks" >&2
   while :; do
     # A failure to read is not a moved branch: the push at the end, a fast-forward or refused, decides.

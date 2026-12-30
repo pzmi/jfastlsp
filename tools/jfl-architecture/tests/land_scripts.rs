@@ -1930,6 +1930,22 @@ if [ -e "$LAB/interrupt" ]; then kill -TERM "$PPID"; exec /bin/sleep "$1"; fi
         landing.answer("on-runs.1", TERMINATE)?;
 
         // when
+        let output = land_and_stop(&landing)?;
+
+        // then: what hung was ended, and not waited for
+        assert!(!landing.lab.base.join("woke").try_exists()?);
+        landing.assert_refused(&output, "is pushed to candidate/1; waiting")?;
+        assert!(landing.calls()?.contains("runs/1/cancel"));
+        Ok(())
+    }
+
+    /// What `git` does at a push to `$1`: `$2`, then it ends the landing, whose pid the test writes, and hangs.
+    fn stopped_at_the_push(to: &str, first: &str) -> String {
+        format!("case \"$*\" in \"push \"*:refs/heads/{to})\n{first}\n{TERMINATE} exit 1 ;; esac")
+    }
+
+    /// Lands, and writes the pid that [`TERMINATE`] waits for.
+    fn land_and_stop(landing: &Landing) -> Result<Output, Box<dyn Error>> {
         let mut command = landing.command(&[]);
         let child = command
             .stdout(std::process::Stdio::piped())
@@ -1937,12 +1953,93 @@ if [ -e "$LAB/interrupt" ]; then kill -TERM "$PPID"; exec /bin/sleep "$1"; fi
             .spawn()?;
         fs::write(landing.lab.base.join("pid"), child.id().to_string())?;
         let output = child.wait_with_output()?;
-
-        // then: what hung was ended, and not waited for
+        let _ = fs::remove_file(landing.lab.base.join("bin/git")); // a test's own, when it made one
         assert_eq!(output.status.code(), Some(143), "{}", printed(&output));
-        assert!(!landing.lab.base.join("woke").try_exists()?);
-        landing.assert_refused(&output, "is pushed to candidate/1; waiting")?;
+        Ok(output)
+    }
+
+    #[test]
+    fn should_not_say_that_it_did_not_land_when_it_is_stopped_after_it_landed() -> TestResult {
+        // given: main's push is taken, and its answer does not come
+        let landing = Landing::new("github-stopped-landed", &[("doc/b.md", "b\n")])?;
+        landing.program("git", &stopped_at_the_push("main", "git \"$@\""))?;
+
+        // when
+        let output = land_and_stop(&landing)?;
+
+        // then
+        let text = printed(&output);
+        let head = landing.lab.origin_head()?;
+        assert_ne!(head, landing.before);
+        assert!(
+            text.contains(&format!("{head} has landed on origin/main")),
+            "{text}"
+        );
+        assert!(!text.contains("has not landed"), "{text}");
+        Ok(())
+    }
+
+    #[test]
+    fn should_say_that_it_may_have_landed_when_it_is_stopped_and_cannot_ask() -> TestResult {
+        // given: as above, and from then on the remote does not answer
+        let landing = Landing::new("github-stopped-unknown", &[("doc/b.md", "b\n")])?;
+        let push = stopped_at_the_push("main", "git \"$@\"\n: >\"$LAB/gone\"");
+        let gone = "case \"$*\" in ls-remote*) [ ! -e \"$LAB/gone\" ] || exit 128 ;; esac";
+        landing.program("git", &format!("{gone}\n{push}"))?;
+
+        // when
+        let output = land_and_stop(&landing)?;
+
+        // then
+        let text = printed(&output);
+        assert!(
+            text.contains("may have landed: origin could not be asked"),
+            "{text}"
+        );
+        assert!(!text.contains("has not landed"), "{text}");
+        Ok(())
+    }
+
+    #[test]
+    fn should_not_name_a_candidate_as_left_when_its_push_is_stopped_before_it_is_taken()
+    -> TestResult {
+        // given
+        let landing = Landing::new("github-stopped-early", &[("doc/b.md", "b\n")])?;
+        landing.program("git", &stopped_at_the_push("candidate/1", ""))?;
+
+        // when
+        let output = land_and_stop(&landing)?;
+
+        // then
+        landing.assert_refused(
+            &output,
+            "to candidate/1 was stopped, and origin does not have it",
+        )?;
+        assert!(!printed(&output).contains("stays on origin"));
+        assert_eq!(landing.candidates()?, []);
+        Ok(())
+    }
+
+    #[test]
+    fn should_say_that_a_candidate_may_be_there_when_its_push_fails_and_nothing_can_be_asked()
+    -> TestResult {
+        // given: the push is taken and its answer lost, and the branch cannot be asked for
+        let landing = Landing::new("github-push-unknown", &[("doc/b.md", "b\n")])?;
+        landing.runs(1, &[(1, "ci", None), (2, "bench", OK), (3, "codeql", OK)])?;
+        landing.program(
+            "git",
+            "case \"$*\" in \"push \"*) git \"$@\"; exit 1 ;; \"ls-remote origin refs/heads/candidate/1\") exit 128 ;; esac",
+        )?;
+
+        // when
+        let output = landing.land(&[])?;
+        fs::remove_file(landing.lab.base.join("bin/git"))?;
+
+        // then: its runs are ended, and the branch is named
+        landing.assert_refused(&output, "cannot push candidate/1")?;
+        landing.assert_refused(&output, "candidate/1 may be on origin with")?;
         assert!(landing.calls()?.contains("runs/1/cancel"));
+        assert_eq!(landing.names()?, ["candidate/1"]);
         Ok(())
     }
 

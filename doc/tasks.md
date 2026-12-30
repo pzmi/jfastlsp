@@ -1098,6 +1098,26 @@ foundation piece by piece (ADR 0035).
   - [ ] a trial on GitHub, by the orchestrator: a candidate that is green, and one that is red
 - **Impact:** the gate, CI and landing. Nothing in `jfl`.
 
+#### FND-24: The gate costs less time and less disk
+- **Depends on:** FND-23. **Model:** strong. **Size:** L, in small commits. **Parallel with:** none in the gate's files.
+- **Cites:** ADR 0050, ADR 0035; fnd §3.6, §7, §9; ver §2; `sdlc.md` §5.
+- **Why:** checking a change takes longer than making it. Before: a landing took 1,599 s with other work beside it
+  and 907 s alone; the first through GitHub took 665 s.
+- **To do,** each measured before and after, and no test name lost but those a commit names:
+  - [x] a landing that is stopped, or whose push has no answer, says of `main` and of its candidate only what it knows
+  - [ ] the time of every stage, and of `land.sh`'s own steps, slowest first
+  - [ ] each architecture test runs once: every test binary belongs to exactly one stage
+  - [ ] less debug information in development and test builds, in one pinned form; a panic still names file and line
+  - [ ] what two stages build alike is built once
+  - [ ] the local gate builds in a warm tree at a fixed path; it is cleaned by a flag, and by itself when the lock file, the
+    toolchain or the gate's configuration changed
+  - [ ] too little free disk is refused with how much is missing, and a warm target directory has an upper bound
+  - [ ] the slowest tests of the gate are faster and still catch what they caught
+  - [ ] GitHub: the tests in two parts, and what the longest jobs wait for; a result of a check is never cached
+  - [ ] a compiler cache for the lanes, if it saves a quarter of the build time
+- **Reuse considered:** cargo-nextest's partitions and timings; sccache, by trial. Nothing new in the first commit.
+- **Impact:** the gate, CI and landing. Nothing in `jfl`.
+
 ### Lane XT: port mayfly's `xtask`, piece by piece
 
 ADR 0035 (the owner, 2026-11-17) supersedes ADR 0030: `tools/xtask` with a `cargo xtask` surface
