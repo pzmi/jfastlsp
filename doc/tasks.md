@@ -75,6 +75,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | FORMAL-03 | `views.qnt`: generations, freshness, completeness | FORMAL-02 | deep | M |  | IDX-01, IDX-04 |
 | FORMAL-04 | `daemon.qnt`: single owner, spawn, reconnect, no ghost buffers | FORMAL-03 | deep | M |  | IDX-02 |
 | FORMAL-05 | `diagnostics.qnt`: staleness | FORMAL-04 | deep | M | ⛳ | IDX-03 |
+| FORMAL-06 | `apalache (views)` well inside its job's 60 minutes again (after PROJ-02's 1d) | FORMAL-05 | standard | S |  | any that changes no model |
 | DEC-01 | (owner) Choose the target Java repository | — | light | S |  | FND-01, FND-02 |
 | EVAL-01 | Evaluation harness: Harbor adapter, arms, transcript metrics | FND-02 | standard | M |  | FND-07, FND-03 |
 | EVAL-11 | jdtls behind our multiplexing proxy (`jfl-jdtls`; later removed by FND-12) | FND-02 | deep | M |  | FND-07, FND-03, FND-04 |
@@ -1841,6 +1842,20 @@ before LSP-04.
   - [x] regression traces committed and fresh
   - [x] `doc/formal-models.md` covers the three models with their drivers' tasks (IDX-09, IDX-12, LSP-04)
 - **Impact:** none (model).
+
+#### FORMAL-06: `apalache (views)` well inside its job's 60 minutes again
+- **Depends on:** FORMAL-05. **Model:** standard. **Size:** S. **Parallel with:** any that changes no model. After PROJ-02's 1d, and before the next transition of `views.qnt`.
+- **Cites:** ver §6.3, §12; `doc/formal-models.md` (`views`, Budget); ADR 0007.
+- **Why:** the job took 3,054 s of its 3,600 in the weekly run of 2026-12-29 (run 52525869944), and 2,624 s a week before. `formal.yml` and ver §12 say that a part past about 45 minutes is
+  split. Past 60 the job is stopped, and then nothing checks the model.
+- **To do:** split it by invariant, each part with its own job and the same `steps = 5`, or show that `views` has an induction as `looks` has (`inductive`), which holds for any number of steps within its bounds.
+  No invariant is weakened or left out, and no bound goes down to make it fit.
+- **Reuse considered:** the parts of `formal-verify` and the job's matrix; the induction of `looks`.
+- **Accept:**
+  - [ ] every invariant of `allInvariants` is in exactly one part, and a test fails when one is in none
+  - [ ] each job of `formal.yml` under 45 minutes in a run on GitHub, the times in the Budget table
+  - [ ] a broken variant of the model is refused by the part that has its invariant
+- **Impact:** none for users.
 
 ### Lane EVAL: phase 0, measure before building
 

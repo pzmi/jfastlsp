@@ -781,6 +781,7 @@ measure the runner instead, and it is not slower than this VM but as fast or fas
 | 2026-12-21 (IDX-22's `mountStep`; run 50899273801, `workflow_dispatch`) | `47470b3` | 1437 s, the whole job (21:07:49 to 21:31:46 UTC), passed | 2279 s | 0.63 |
 | 2026-12-22 (LSP-10's request on a view; run 51052247606, `schedule`) | `e49c4e3` | 1992 s, the whole job, passed | 1541 s, on a restarted sandbox | 1.29 |
 | 2026-12-22 (IDX-30's `turnRoot` and `turnView`; run 51127427118, `workflow_dispatch`) | `6921e98` | 2624 s, the whole job (17:47:43 to 18:31:27 UTC), passed | 5164 s, at load 5 to 8 | 0.51 |
+| 2026-12-29 (run 52525869944, `schedule`) | `b2f5498` | 3054 s, the whole job, passed: past the 45 minutes, so the split is due (FORMAL-06) | not run | |
 
 | `formal.yml` job | local | on a runner (0.60 to 1.02 of local) | room in 60 min |
 |:--|--:|--:|--:|
@@ -934,7 +935,7 @@ cookies, and whether its answer `rests` on a look are the registry's. The rest i
 
 ### Invariants
 
-- `WhyItHolds`: why `RestsOnWhatWas` survives every step: a look with the view's mark read what the
+- `WhyItHolds`, in the induction alone: why `RestsOnWhatWas` survives every step: a look with the view's mark read what the
   disk holds, or its change is still queued; the view's sources likewise; and for a waiting request both are of its latest cookie's
   moment, or what says that they are not is queued before that cookie.
 - `RestsOnWhatWas`: an answer that rests on a look has the build and the sources that the disk held when the request's latest cookie
@@ -976,18 +977,24 @@ Measured in the sandbox (4 CPUs, 2026-12-30), Quint 0.33.1 on the TypeScript bac
 
 | Check | Bound | Time |
 |:--|:--|:--|
-| `formal-verify looks apalache` | `steps = 5` | 225 s; at 6 it was stopped after 6 min |
+| `formal-verify looks apalache`, the bounded run | `steps = 8` | 92 s |
+| the same command's induction (`inductive`), four runs | 1 step each | 57 s with events numbered from 0 to 4; with 0 to 7 (below) not timed apart |
+| `formal-verify looks`, all of it: both of these, the simulation (62 s) and a build of `xtask` | | 272 s (2026-12-31) |
 | `formal-verify looks simulation` | 20000 samples of `sim_steps` (30) | 112 s |
-| by hand: Apalache, one step from any state that satisfies `allInvariants` | 1 | 45 s |
 
-`WhyItHolds` costs most of the time: without it 8 steps took 102 s. It is there for the last line. **The invariants are inductive:** from
-every state in which they hold, reachable or not, no step leads to one in which they do not. With what holds at `init` that is so after
-any number of steps, within these bounds: at most four queued events, versions up to `MAX_VER`, marks up to `MAX_MARK`, three directories
-one after another, and two requests with two cookies each. Six variants were each refused: the newest look at the pin, a late cookie
-taken for good, a pin with a change unread, one with sources read after the cookie, an overflow without a new mark, and a view opened
-again that counts from 1. It is a run by hand until `formal-verify` has it as a part.
+**The invariants are inductive** with `WhyItHolds` beside them, which is there for that and in the induction alone (with it 5 steps of the bounded run
+took 225 s): from every state in which they hold, reachable or not, no step leads to one in which they do not. They hold at `init`, so that is so after
+any number of steps, within these bounds: at most four events queued at one time, versions up to `MAX_VER`, marks up to `MAX_MARK`, three directories
+one after another, and two requests with two cookies each. Beyond the invariants `anyState` assumes nothing but those bounds.
+**How many events a run has is not bounded,** though `anyState` numbers them from 0 to 7 and `nextSeq` only grows. The model only compares the numbers with one another
+(`<`, `<=`, `==`; -1 is "none" and below all), and gives a new event `nextSeq`, which no number is above: `WhyItHolds` says so, and the induction holds it. So a state steps as the one does
+whose numbers are given anew from 0 in their order. At most eight are in a state (four queued events, `readAt`, two `cookieAt`, and `nextSeq`, the greatest), and 0 to 7 have every order of them.
+The run that must find a step (`nothingStepped`) must find one from a state with more than four events numbered. Eleven broken variants were each refused by hand, when the numbers went from 0 to 4 and `WhyItHolds` did not yet speak of `nextSeq`: the newest look
+at the pin, a late cookie taken for good, a pin that does not wait for its cookie, one with a change unread, one with sources read after the cookie, an overflow and a lost watch
+without a new mark, a look while unwatched, a mark taken at the look's end, an event passed over, and a view opened again that counts from 1. `formal-verify` requires
+Apalache to refuse the first of them each time (`looksInductive`).
 
-Five steps reach few of the controls' runs (a scan or a new view lies on the way): the tests and the simulation hold the others.
+Eight steps reach the shortest histories that end in a wrong pin (six and seven steps); the tests and the simulation hold those with a scan or a new view on the way.
 
 ## `daemon`: the lock, the socket, spawn, reconnect and overlays
 

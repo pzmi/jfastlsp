@@ -434,6 +434,9 @@ module looks {
     view.root == 0 implies (not(view.watched) and REQS.forall(req => phase(req) == "idle")),
     view.certain implies view.watched,
     watcher.events.forall(e => e.seq < watcher.nextSeq),
+    // Nothing is numbered above the next event: so numbers may be given anew in their order (`looksInductive`).
+    view.readAt <= watcher.nextSeq,
+    REQS.forall(req => requests.get(req).cookieAt <= watcher.nextSeq),
     REQS.forall(req => watcher.events.forall(e => watcher.events.forall(f =>
       (e.whose == req and f.whose == req) implies e == f))),
     ViewHolds,
@@ -444,7 +447,8 @@ module looks {
     REQS.forall(req => phase(req) == "idle" implies requests.get(req) == IDLE),
   }
 
-  val allInvariants = and { RestsOnWhatWas, MarksAreGivenOnce, WhyItHolds }
+  // `WhyItHolds` is for the induction alone (`looksInductive`): the bounded check takes three times as long with it.
+  val allInvariants = and { RestsOnWhatWas, MarksAreGivenOnce }
 
   // ---- Named scenarios: each enables exactly one action in every state of its run ----
 
@@ -827,4 +831,89 @@ module looks {
   run missedMountViolatesRestsOnWhatWasTest =
     looked.then(mountChange).then(requestStart("r1")).then(deliverQuietly).then(requestPin("r1"))
       .expect(not(RestsOnWhatWas))
+}
+
+// The induction (PROJ-02): from any state in which `looks`'s invariants and `WhyItHolds` hold, whether or not a run
+// leads there, one step leads to another. With `init`, where they hold, that is every depth, and not only the runs of
+// a bound's length. The states are all those with at most four events in the queue at one time and the versions, marks and
+// directories that `looks` has at most.
+//
+// **However many events there were before.** `nextSeq` only grows, and here it is 7 at most. But the model only compares
+// the numbers of events (`<`, `<=`, `==`), and one more is above all of them, for none is above `nextSeq` (`WhyItHolds`). So a state is as good as
+// the one with its numbers given anew from 0 in their order, and steps to the same, -1 staying what it is: "none", below all. At
+// most eight numbers are in a state: four queued events, `readAt`, two `cookieAt` and `nextSeq`, the greatest. So 0 to 7 have every order.
+module looksInductive {
+  import looks.*
+
+  var stepped: bool
+
+  val induced = allInvariants and WhyItHolds
+
+  action start = all { init, stepped' = false }
+
+  action anyState = {
+    nondet ver = 1.to(MAX_VER).oneOf()
+    nondet src = 1.to(MAX_VER).oneOf()
+    nondet root = Set(-3, -2, -1, 1, 2, 3).oneOf()
+    nondet queued = 0.to(6).setOfMaps(Set("none", BUILD, SOURCE, "r1", "r2")).oneOf()
+    nondet nextSeq = 0.to(7).oneOf()
+    nondet mountChanged = Set(true, false).oneOf()
+    nondet viewRoot = 0.to(MAX_ROOT).oneOf()
+    nondet watched = Set(true, false).oneOf()
+    nondet certain = Set(true, false).oneOf()
+    nondet mark = 1.to(MAX_MARK).oneOf()
+    nondet viewSrc = 0.to(MAX_VER).oneOf()
+    nondet readAt = (-1).to(7).oneOf()
+    nondet dirty = Set(true, false).oneOf()
+    nondet runningMark = 0.to(MAX_MARK).oneOf()
+    nondet runningRead = 0.to(MAX_VER).oneOf()
+    nondet foundMark = 0.to(MAX_MARK).oneOf()
+    nondet foundRead = 0.to(MAX_VER).oneOf()
+    nondet phases = REQS.setOfMaps(Set("idle", "waiting", "pinned")).oneOf()
+    nondet cookie = REQS.setOfMaps(Set("none", "queued", "delivered", "lost")).oneOf()
+    nondet cookieAt = REQS.setOfMaps((-1).to(7)).oneOf()
+    nondet cookies = REQS.setOfMaps(0.to(2)).oneOf()
+    nondet lookMark = REQS.setOfMaps(0.to(MAX_MARK)).oneOf()
+    nondet lookRead = REQS.setOfMaps(0.to(MAX_VER)).oneOf()
+    nondet atVer = REQS.setOfMaps(0.to(MAX_VER)).oneOf()
+    nondet atSrc = REQS.setOfMaps(0.to(MAX_VER)).oneOf()
+    nondet rests = REQS.setOfMaps(Set(true, false)).oneOf()
+    nondet onVer = REQS.setOfMaps(0.to(MAX_VER)).oneOf()
+    nondet onSrc = REQS.setOfMaps(0.to(MAX_VER)).oneOf()
+    all {
+      0.to(6).filter(seq => queued.get(seq) != "none").size() <= 4,
+      disk' = { ver: ver, src: src, root: root },
+      watcher' = {
+        events: 0.to(6).filter(seq => queued.get(seq) != "none").map(seq => { seq: seq, whose: queued.get(seq) }),
+        nextSeq: nextSeq, mountChanged: mountChanged,
+      },
+      view' = { root: viewRoot, watched: watched, certain: certain, mark: mark, src: viewSrc, readAt: readAt,
+        dirty: dirty },
+      running' = { mark: runningMark, read: runningRead },
+      found' = { mark: foundMark, read: foundRead },
+      requests' = REQS.mapBy(req => {
+        phase: phases.get(req), cookie: cookie.get(req), cookieAt: cookieAt.get(req), cookies: cookies.get(req),
+        look: { mark: lookMark.get(req), read: lookRead.get(req) },
+        at: { ver: atVer.get(req), src: atSrc.get(req) },
+        rests: rests.get(req),
+        on: { ver: onVer.get(req), src: onSrc.get(req) },
+      }),
+      stepped' = false,
+    }
+  }
+
+  action oneStep = all { not(stepped), induced, step, stepped' = true }
+
+  val stillHolds = stepped implies induced
+
+  // `formal-verify` requires that Apalache refuses both of these, or the above may hold for want of a state, a step or
+  // a check: that no step can be taken from a state with more than four events numbered (one step numbers two at most), and that a pin which takes the newest look keeps the invariants.
+  val nothingStepped = not(stepped and watcher.nextSeq > 6)
+
+  action brokenStep = all {
+    not(stepped),
+    induced,
+    nondet req = REQS.oneOf() pinBy(req, found, ofTheCookie(requests.get(req), view)),
+    stepped' = true,
+  }
 }

@@ -127,6 +127,20 @@ impl Call {
         Ok((output.status.code().unwrap_or(1), said))
     }
 
+    /// Runs the call with its stdout in a new `file` and returns its exit code; stderr streams through. A
+    /// program that ends before a pipe is drained (Node) writes all of it to a file.
+    /// Pinned by `should_keep_all_of_stdout_when_it_goes_to_a_file`.
+    pub(crate) fn to_file(&self, context: &Context, file: &Path) -> Result<i32, String> {
+        let stdout = std::fs::File::create_new(file)
+            .map_err(|err| format!("xtask: cannot create {}: {err}", file.display()))?;
+        let mut command = self.command(context);
+        command.stdin(Stdio::null()).stdout(stdout);
+        let status = command
+            .status()
+            .map_err(|err| format!("xtask: cannot run {}: {err}", self.program))?;
+        Ok(status.code().unwrap_or(1))
+    }
+
     /// Sets a variable for this child only.
     #[must_use]
     pub(crate) fn env(mut self, key: &str, value: &str) -> Self {
@@ -425,6 +439,26 @@ mod tests {
         // then
         assert_eq!(code, 7);
         assert!(!marker.exists(), "the stage after the failure ran");
+    }
+
+    #[test]
+    fn should_keep_all_of_stdout_when_it_goes_to_a_file() {
+        // given: more than a pipe holds, and an exit code
+        let scripts = Scripts::new("to-file");
+        let call = scripts.call("much", "head -c 200000 /dev/zero\nexit 3\n");
+        let file = scripts.0.join("stdout");
+
+        // when
+        let code = call.to_file(&context(), &file);
+        let again = call.to_file(&context(), &file);
+
+        // then: and a file that is there is not written over
+        assert_eq!(code, Ok(3));
+        assert_eq!(
+            std::fs::metadata(&file).map(|m| m.len()).ok(),
+            Some(200_000)
+        );
+        assert!(again.is_err_and(|e| e.contains("cannot create")));
     }
 
     #[test]

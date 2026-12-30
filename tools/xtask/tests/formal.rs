@@ -134,6 +134,7 @@ impl World {
             .env("PATH", path)
             .env("HOME", &self.dir)
             .env("XDG_CACHE_HOME", self.dir.join("cache"))
+            .env("FAKE_REPO", &self.repo)
             .env("FAKE_LOG", self.dir.join("log"))
             .env("FAKE_REPORT", self.dir.join("report"))
             .output()?)
@@ -301,5 +302,98 @@ fn should_fail_formal_verify_when_the_jvm_tools_are_missing() -> TestResult {
         "{}",
         printed(&unknown)
     );
+    Ok(())
+}
+
+/// What a fake tool does first: asked for its version, it prints every version that `tools/versions.toml` pins.
+const PINNED: &str = r#"#!/bin/sh
+case "$1" in --version|version)
+  sed -n 's/^\(version\|prints\) = "\(.*\)"$/\2/p' "$FAKE_REPO/tools/versions.toml"; exit 0 ;;
+esac
+"#;
+
+/// A fake `apalache-mc` that logs where from, the step and the invariant it is given and answers for them with what the
+/// file `<init>-<step>-<invariant>` says: `holds`, `broken`, `deadlock`, or no report, with the exit code of a clean run
+/// (`silent`), of a counterexample (`unsaid`) or of a run that `timeout` ended (`late`).
+const APALACHE: &str = r#"
+for arg in "$@"; do case "$arg" in
+  --init=*) init="${arg#*=}" ;; --next=*) next="${arg#*=}" ;; --inv=*) inv="${arg#*=}" ;;
+  --length=*) length="${arg#*=}" ;;
+esac; done
+echo "apalache $init $next $inv $length" >> "$FAKE_LOG"
+case "$(cat "$FAKE_REPO/../$init-$next-$inv" 2>/dev/null)" in
+  broken) echo 'State 1: state invariant 0 violated.'; echo 'The outcome is: Error'; exit 12 ;;
+  deadlock) echo 'Found a deadlock.'; echo 'The outcome is: Deadlock'; exit 12 ;;
+  silent) echo 'PASS #0: SanyParser' ;;
+  unsaid) echo 'PASS #0: SanyParser'; exit 12 ;;
+  late) echo 'PASS #13: BoundedChecker'; exit 124 ;;
+  *) echo 'The outcome is: NoError' ;;
+esac
+"#;
+
+/// The runs of an induction, in order, and what Apalache must say of each.
+const INDUCTION: [(&str, &str); 4] = [
+    ("start-oneStep-induced", "holds"),
+    ("anyState-oneStep-stillHolds", "holds"),
+    ("anyState-oneStep-nothingStepped", "broken"),
+    ("anyState-brokenStep-stillHolds", "broken"),
+];
+
+#[test]
+fn should_pass_an_induction_only_when_each_run_ends_as_it_must() -> TestResult {
+    // given: every run as it must end, then each in turn ending otherwise
+    let mut cases = vec![None];
+    for (at, (_, must)) in INDUCTION.iter().enumerate() {
+        let others = ["holds", "broken", "deadlock", "silent", "unsaid", "late"];
+        let others = others.iter().filter(|says| *says != must);
+        cases.extend(others.map(|says| Some((at, *says))));
+    }
+    for (number, case) in cases.into_iter().enumerate() {
+        let world = World::new(&format!("induction-{number}"))?;
+        let registry = world.repo.join("formal/models.toml");
+        let models = fs::read_to_string(&registry)?;
+        let inductive = format!("{}\ninductive = \"anyStep\"\n", models.trim_end());
+        fs::write(&registry, inductive)?;
+        for tool in ["node", "java"] {
+            world.tool(tool, PINNED)?;
+        }
+        world.tool("quint", &format!("{PINNED}echo '{{}}'\n"))?;
+        world.tool("apalache-mc", &format!("{PINNED}{APALACHE}"))?;
+        for (at, (run, must)) in INDUCTION.iter().enumerate() {
+            let otherwise = case.filter(|(other, _)| *other == at);
+            fs::write(
+                world.dir.join(run),
+                otherwise.map_or(*must, |(_, says)| says),
+            )?;
+        }
+
+        // when
+        let output = world.xtask(&["formal-verify", "smoke", "apalache"])?;
+
+        // then
+        let text = printed(&output);
+        assert_eq!(output.status.success(), case.is_none(), "{case:?}: {text}");
+        assert_eq!(
+            text.contains("and Apalache does not say so"),
+            case.is_some(),
+            "{case:?}: {text}"
+        );
+        let calls = world.calls();
+        let mut runs = calls
+            .lines()
+            .filter_map(|line| line.strip_prefix("apalache "));
+        assert!(
+            runs.next()
+                .is_some_and(|run| run.starts_with("init step allInvariants "))
+        );
+        let after: Vec<String> = runs.map(|run| run.replace(' ', "-")).collect();
+        let until = case.map_or(INDUCTION.len(), |(at, _)| at + 1);
+        let expected: Vec<String> = INDUCTION
+            .iter()
+            .take(until)
+            .map(|(run, _)| format!("{run}-1"))
+            .collect();
+        assert_eq!(after, expected, "{case:?}");
+    }
     Ok(())
 }

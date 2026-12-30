@@ -227,8 +227,8 @@ generates traces (it holds the process grant) and the `jfl-conformance` binary r
 
 `just formal-verify [model]` runs Apalache (0.62.4, Quint 0.33.1's own pairing, pinned and
 checksum-verified by mise) bounded verification of each model's `allInvariants` for its
-registered `steps` (`init` and `step` as the initial and next actions), on Quint's JSON IR (written
-with `--out` and checked whole: Quint's stdout to a pipe is cut at 64 KiB) in a scratch
+registered `steps` (`init` and `step` as the initial and next actions), on Quint's JSON IR (its
+stdout into a file, checked whole: to a pipe it is cut at 64 KiB) in a scratch
 directory, then a Quint simulation of the same invariant (20000 samples of the model's
 `sim_steps` steps on the TypeScript backend, its seed printed). Apalache's time grows steeply with
 its bound, so the simulation's depth is the model's own number: the FORMAL-03 review's 13-step
@@ -236,7 +236,10 @@ counterexample lay beyond any affordable Apalache bound and within a 30-step sim
 model whose registry entry has a `progress` key (FORMAL-04: a liveness property Apalache cannot
 check at a useful bound, reduced to an invariant of a dedicated step) then gets a third run: its
 liveness simulation, which must hold, and the same run of its liveness control, which must report
-a violation or the stage fails. It runs weekly and by hand (`formal.yml`, one job per model), not in
+a violation or the stage fails. A model with an `inductive` key (PROJ-02: a module of its file) gets four more runs of Apalache, one step
+each, of `allInvariants` with whatever else the induction needs (`induced`): it holds where a run starts; from any state within that module's bounds in which it
+holds, a step keeps it; and two that Apalache must refuse, that no such step exists and that a broken one keeps it. The invariant then holds for any
+number of steps within those bounds. It runs weekly and by hand (`formal.yml`, one job per model), not in
 `check`. On a violation the scratch directory is kept and named, and its counterexample
 (`violation1.itf.json`) becomes a regression trace.
 

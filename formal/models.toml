@@ -35,8 +35,9 @@ sim_steps = 30
 [models.looks]
 file = "formal/looks.qnt"
 main = "looks"
-steps = 5
+steps = 8
 sim_steps = 30
+inductive = "looksInductive"
 
 # The daemon lifecycle: the lock, the socket, spawn, reconnect and overlays (FORMAL-04, plan §5.2,
 # §7.2, doc/formal-models.md, which holds the measured budget). Its driver lands with IDX-12.

@@ -740,6 +740,7 @@ mod tests {
             steps: 10,
             sim_steps: 25,
             progress: None,
+            inductive: None,
         }];
 
         // when

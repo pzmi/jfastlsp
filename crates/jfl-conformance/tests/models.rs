@@ -32,13 +32,19 @@ fn registry(text: &str) -> Result<Vec<Model>, Box<dyn Error>> {
             let model = model.as_table().ok_or("a model is not a table")?;
             let keys: BTreeSet<&str> = model.keys().map(String::as_str).collect();
             let required = BTreeSet::from(["file", "main", "sim_steps", "steps"]);
-            let optional = BTreeSet::from(["progress"]);
+            let optional = BTreeSet::from(["inductive", "progress"]);
             if !required.is_subset(&keys)
                 || !keys
                     .iter()
                     .all(|k| required.contains(k) || optional.contains(k))
             {
                 return Err(format!("models.{name} has the keys {keys:?}").into());
+            }
+            if model
+                .get("inductive")
+                .is_some_and(|module| !module.is_str())
+            {
+                return Err(format!("models.{name}.inductive is not a string").into());
             }
             if let Some(progress) = model.get("progress") {
                 let progress = progress.as_table().ok_or("progress is not a table")?;

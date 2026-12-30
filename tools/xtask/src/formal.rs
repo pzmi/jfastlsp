@@ -5,7 +5,8 @@
 //! - **The registry** is read in a pinned line shape, like `tools/versions.toml` (a TOML parser
 //!   reads it independently in crates/jfl-conformance/tests/models.rs): `[models.<name>]` tables,
 //!   each with exactly `file` (`formal/<name>.qnt`), `main` (the module), `steps` (Apalache's
-//!   bound) and `sim_steps` (the simulation's depth, also `conformance-replay`'s).
+//!   bound) and `sim_steps` (the simulation's depth, also `conformance-replay`'s); `progress` and
+//!   `inductive` where the model has one ([`Progress`], [`induction`]).
 //!   Every model declares `init`, `step` and `val allInvariants` (ver §6.1).
 //! - **`formal-typecheck`**: every `.qnt` under `formal/` must be registered (an unregistered model
 //!   would be checked by nothing) and every registered file must exist; then `quint typecheck`
@@ -17,7 +18,8 @@
 //! - **`formal-verify [MODEL [PART]]`**: per model (or the one named), Apalache's bounded verification of
 //!   `allInvariants` for `steps` steps, then a Quint simulation of the same invariant ([`SAMPLES`]
 //!   samples of `sim_steps` steps, its seed printed); for a model with a `progress` entry, then
-//!   its liveness simulation and its liveness control ([`Progress`]). Apalache runs on Quint's JSON IR (`quint
+//!   its liveness simulation and its liveness control ([`Progress`]). For one with an `inductive` entry Apalache
+//!   then also checks one step from any state in which the invariant holds ([`induction`]). Apalache runs on Quint's JSON IR (`quint
 //!   compile --target json --out`, checked whole before use: Quint's stdout to a pipe is cut at
 //!   64 KiB) directly, in a scratch directory outside the repository (removed on success, kept and named on
 //!   failure, for the counterexample): `quint verify` would start Apalache as a gRPC server on a
@@ -84,6 +86,8 @@ pub(crate) struct Model {
     pub(crate) sim_steps: u32,
     /// The liveness simulation `formal-verify` runs after the safety one, if the model has one.
     pub(crate) progress: Option<Progress>,
+    /// The module of the file whose step from any state Apalache checks after its bounded run ([`induction`]).
+    pub(crate) inductive: Option<String>,
 }
 
 /// A model's liveness simulation (FORMAL-04, doc/formal-models.md): a temporal property Apalache
@@ -107,7 +111,7 @@ pub(crate) struct Progress {
 }
 
 /// Parses the registry in its pinned shape: comments, blanks and `[models.<name>]` tables, each
-/// with `file`, `main`, `steps` and `sim_steps` exactly once and `progress` at most once; at least
+/// with `file`, `main`, `steps` and `sim_steps` exactly once and `progress` and `inductive` at most once; at least
 /// one model; no file twice.
 pub(crate) fn parse(text: &str) -> Result<Vec<Model>, String> {
     let r = |p: &str| Regex::new(p).map_err(|e| format!("{REGISTRY}: pattern {p}: {e}"));
@@ -118,12 +122,13 @@ pub(crate) fn parse(text: &str) -> Result<Vec<Model>, String> {
     let steps = r(r"^steps = ([1-9][0-9]{0,3})$")?;
     let sim_steps = r(r"^sim_steps = ([1-9][0-9]{0,3})$")?;
     let progress = r(&format!("^progress = {PROGRESS}$"))?;
+    let inductive = r(r#"^inductive = "([A-Za-z_][A-Za-z0-9_]*)"$"#)?;
     let mut models: Vec<Model> = Vec::new();
-    let mut open: Option<(usize, String, [Option<String>; 5])> = None;
-    let close = |open: Option<(usize, String, [Option<String>; 5])>,
+    let mut open: Option<(usize, String, [Option<String>; 6])> = None;
+    let close = |open: Option<(usize, String, [Option<String>; 6])>,
                  models: &mut Vec<Model>|
      -> Result<(), String> {
-        let Some((at, name, [file, main, steps, sim_steps, liveness])) = open else {
+        let Some((at, name, [file, main, steps, sim_steps, liveness, inductive])) = open else {
             return Ok(());
         };
         let missing = |key: &str| format!("{REGISTRY}:{at}: models.{name} has no `{key}`");
@@ -147,6 +152,7 @@ pub(crate) fn parse(text: &str) -> Result<Vec<Model>, String> {
                 .map(|line| parse_progress(&line))
                 .transpose()
                 .map_err(|e| format!("{REGISTRY}:{at}: models.{name}.progress: {e}"))?,
+            inductive,
             file,
             name,
         });
@@ -159,7 +165,7 @@ pub(crate) fn parse(text: &str) -> Result<Vec<Model>, String> {
         if let Some(caps) = header.captures(line) {
             close(open.take(), &mut models)?;
             let name = caps.get(1).map_or("", |m| m.as_str()).to_owned();
-            open = Some((number, name, [None, None, None, None, None]));
+            open = Some((number, name, [None, None, None, None, None, None]));
             continue;
         }
         let Some((_, _, fields)) = open.as_mut() else {
@@ -177,9 +183,11 @@ pub(crate) fn parse(text: &str) -> Result<Vec<Model>, String> {
             (3, c.get(1).map(|m| m.as_str()))
         } else if progress.is_match(line) {
             (4, line.strip_prefix("progress = "))
+        } else if let Some(c) = inductive.captures(line) {
+            (5, c.get(1).map(|m| m.as_str()))
         } else {
             return Err(format!(
-                "{REGISTRY}:{number}: outside the pinned shape (file = \"formal/<name>.qnt\", main = \"<module>\", steps = <1..9999>, sim_steps = <1..9999>, optionally progress = {{ step = \"<step>\", invariant = \"<invariant>\", control = \"<step>\", steps = <1..9999>, samples = <1..999999> }}): {line}"
+                "{REGISTRY}:{number}: outside the pinned shape (file = \"formal/<name>.qnt\", main = \"<module>\", steps = <1..9999>, sim_steps = <1..9999>, optionally progress = {{ step = \"<step>\", invariant = \"<invariant>\", control = \"<step>\", steps = <1..9999>, samples = <1..999999> }} and inductive = \"<module>\"): {line}"
             ));
         };
         let Some(field) = fields.get_mut(slot) else {
@@ -581,61 +589,15 @@ fn verify_in(context: &Context, models: &[&Model], scratch: &Path, part: Part) -
 }
 
 /// Apalache's bounded verification of `model` for its `steps` steps, on Quint's JSON IR written
-/// into `dir`.
+/// into `dir`; then its [`induction`], if it has one.
 fn apalache(context: &Context, model: &Model, root: &Path, dir: &Path) -> Result<(), i32> {
     let stage = "formal-verify";
     let file = root.join(&model.file).to_string_lossy().into_owned();
     let steps = model.steps.to_string();
     eprintln!("{stage}: {}: Apalache, {steps} steps", model.name);
-    // Quint writes the IR with `--out`: its stdout is cut at 64 KiB when it is a pipe (Node
-    // exits before the pipe drains), which truncated any model larger than the smoke one. The
-    // copy it still prints is captured and dropped.
     let json = dir.join(format!("{}.qnt.json", model.name));
-    let json_arg = json.to_string_lossy().into_owned();
-    let compile = Call::new(
-        "quint",
-        &[
-            "compile",
-            "--target",
-            "json",
-            "--main",
-            &model.main,
-            "--out",
-            &json_arg,
-            &file,
-        ],
-    );
-    match compile.output(context) {
-        Ok((0, _)) => {}
-        Ok((code, _)) => return Err(code),
-        Err(message) => {
-            eprintln!("{message}");
-            return Err(1);
-        }
-    }
-    let whole = std::fs::read_to_string(&json).map(|text| json_complete(&text));
-    if !matches!(whole, Ok(true)) {
-        eprintln!(
-            "{stage}: quint compile wrote no whole JSON IR to {} ({whole:?})",
-            json.display()
-        );
-        return Err(1);
-    }
-    let out = dir.join("apalache-out").to_string_lossy().into_owned();
-    let check = Call::new(
-        "apalache-mc",
-        &[
-            "check",
-            &format!("--out-dir={out}"),
-            &format!("--init={INIT}"),
-            &format!("--next={STEP}"),
-            &format!("--inv={INVARIANT}"),
-            &format!("--length={steps}"),
-            &json.to_string_lossy(),
-        ],
-    )
-    .in_dir(dir);
-    let code = check.run(context);
+    ir(context, &["--main", &model.main, &file], &json)?;
+    let code = check(dir, INIT, STEP, INVARIANT, &steps, &json).run(context);
     if code != 0 {
         eprintln!(
             "{stage}: {}: Apalache found a violation of {INVARIANT} or failed (exit {code})",
@@ -643,7 +605,128 @@ fn apalache(context: &Context, model: &Model, root: &Path, dir: &Path) -> Result
         );
         return Err(code);
     }
+    match &model.inductive {
+        Some(module) => induction(context, model, module, &file, dir),
+        None => Ok(()),
+    }
+}
+
+/// Quint's JSON IR of `what` (the module and the file, and what it is to be flattened for), written whole to
+/// `json`. To a file: Quint's stdout is cut at 64 KiB when it is a pipe (Node exits before the pipe drains),
+/// which truncated any model larger than the smoke one. Not with `--out`: that leaves a module which imports
+/// another as it is written, and Apalache then refuses the file.
+fn ir(context: &Context, what: &[&str], json: &Path) -> Result<(), i32> {
+    let args: Vec<&str> = ["compile", "--target", "json"]
+        .iter()
+        .chain(what)
+        .copied()
+        .collect();
+    match Call::new("quint", &args).to_file(context, json) {
+        Ok(0) => {}
+        Ok(code) => return Err(code),
+        Err(message) => {
+            eprintln!("{message}");
+            return Err(1);
+        }
+    }
+    let whole = std::fs::read_to_string(json).map(|text| json_complete(&text));
+    if !matches!(whole, Ok(true)) {
+        eprintln!(
+            "formal-verify: quint compile wrote no whole JSON IR to {} ({whole:?})",
+            json.display()
+        );
+        return Err(1);
+    }
     Ok(())
+}
+
+/// Apalache on `json`: `length` steps of `next` from `init`, keeping `invariant`.
+fn check(dir: &Path, init: &str, next: &str, invariant: &str, length: &str, json: &Path) -> Call {
+    let out = dir.join("apalache-out").to_string_lossy().into_owned();
+    Call::new(
+        "apalache-mc",
+        &[
+            "check",
+            &format!("--out-dir={out}"),
+            &format!("--init={init}"),
+            &format!("--next={next}"),
+            &format!("--inv={invariant}"),
+            &format!("--length={length}"),
+            &json.to_string_lossy(),
+        ],
+    )
+    .in_dir(dir)
+}
+
+/// The runs of an induction, in their order: where from, the step, the invariant, and whether it must hold. The names are
+/// the same in every such module. `induced` is [`INVARIANT`] and whatever else the induction needs: it holds where a run
+/// starts (`start` is [`INIT`]), and, by `stillHolds`, after `oneStep`, a [`STEP`] from any state in which it held (`anyState`
+/// is any within the module's bounds). `nothingStepped` says that no such step can be taken; `brokenStep` is one that
+/// breaks `induced`. The two that must fail say that the second did not hold for want of a state, of a step, or of a check.
+const INDUCTION: [(&str, &str, &str, bool); 4] = [
+    ("start", "oneStep", "induced", true),
+    ("anyState", "oneStep", "stillHolds", true),
+    ("anyState", "oneStep", "nothingStepped", false),
+    ("anyState", "brokenStep", "stillHolds", false),
+];
+
+/// The four runs of [`INDUCTION`], one step each: together they say that [`INVARIANT`] holds after any number of steps within
+/// the module's bounds. Fails closed: what must
+/// fail does so only by Apalache's report of a violated invariant, not by a deadlock, a time-out or an error.
+/// Pinned by `tests::should_see_a_broken_invariant_only_when_apalache_reports_one` and tools/xtask/tests/formal.rs.
+fn induction(
+    context: &Context,
+    model: &Model,
+    module: &str,
+    file: &str,
+    dir: &Path,
+) -> Result<(), i32> {
+    let stage = "formal-verify";
+    for (init, step, invariant, holds) in INDUCTION {
+        let must = if holds { "must keep" } else { "must break" };
+        eprintln!(
+            "{stage}: {}: Apalache, one step of {module} from {init}: {step} {must} {invariant}",
+            model.name
+        );
+        let json = dir.join(format!("{module}-{init}-{step}-{invariant}.qnt.json"));
+        let entry = ["--init", init, "--step", step, "--invariant", invariant];
+        let what: Vec<&str> = ["--main", module]
+            .into_iter()
+            .chain(entry)
+            .chain([file])
+            .collect();
+        ir(context, &what, &json)?;
+        let run = check(dir, init, step, invariant, "1", &json);
+        let (code, out) = run.output(context).map_err(|message| {
+            eprintln!("{message}");
+            1
+        })?;
+        let text = String::from_utf8_lossy(&out);
+        let as_it_must = if holds {
+            code == 0 && text.contains("The outcome is: NoError")
+        } else {
+            code == VIOLATION && broken(&text)
+        };
+        if !as_it_must {
+            eprintln!(
+                "{stage}: {}: from {init}, {step} {must} {invariant}, and Apalache does not say so (exit {code}):\n{text}",
+                model.name
+            );
+            return Err(if code == 0 { 1 } else { code });
+        }
+    }
+    Ok(())
+}
+
+/// Apalache's exit code for a counterexample: a violated invariant, or a deadlock.
+const VIOLATION: i32 = 12;
+
+/// Whether Apalache's output reports a violated invariant (and not a deadlock, which has its exit code).
+fn broken(output: &str) -> bool {
+    output.contains("The outcome is: Error")
+        && output
+            .lines()
+            .any(|l| l.contains("state invariant") && l.contains(" violated."))
 }
 
 /// `quint run` of `model` from `init`: `samples` samples of `steps` steps of `step`, checking
@@ -840,6 +923,7 @@ mod tests {
                 steps: 10,
                 sim_steps: 25,
                 progress: None,
+                inductive: None,
             }])
         );
         let live = parse(&format!("{ONE}{PROGRESS_LINE}\n"));
@@ -852,6 +936,11 @@ mod tests {
                 steps: 92,
                 samples: 3000,
             }))
+        );
+        let inductive = parse(&format!("{ONE}inductive = \"smokeInductive\"\n"));
+        assert_eq!(
+            inductive.map(|m| m.into_iter().next().and_then(|m| m.inductive)),
+            Ok(Some("smokeInductive".to_owned()))
         );
     }
 
@@ -897,6 +986,24 @@ mod tests {
 
         // then
         assert_eq!(verdicts, [true, false, false, false]);
+    }
+
+    #[test]
+    fn should_see_a_broken_invariant_only_when_apalache_reports_one() {
+        // given: Apalache's report of a violated invariant, of a deadlock, of a clean run, and of an error
+        let reports = [
+            "State 1: state invariant 0 violated.   E@12:09:02.120\nThe outcome is: Error   I@12:09:02.155\nEXITCODE: ERROR (12)\n",
+            "Found a deadlock.   E@12:09:02.120\nThe outcome is: Deadlock   I@12:09:02.155\nEXITCODE: ERROR (12)\n",
+            "The outcome is: NoError   I@12:09:02.155\nEXITCODE: OK\n",
+            "Configuration error (see the manual)\nEXITCODE: ERROR (255)\n",
+            "",
+        ];
+
+        // when
+        let verdicts = reports.map(broken);
+
+        // then
+        assert_eq!(verdicts, [true, false, false, false, false]);
     }
 
     #[test]
@@ -954,6 +1061,8 @@ mod tests {
             PROGRESS_LINE.replace("control = \"progressStepBroken\", ", ""),
             PROGRESS_LINE.replace("samples = 3000", "samples = 0"),
             PROGRESS_LINE.replace("steps = 92, samples", "samples = 3000, steps"),
+            "inductive = true".to_owned(),
+            "inductive = \"\"".to_owned(),
         ];
         for line in &progress_refusals {
             assert!(
