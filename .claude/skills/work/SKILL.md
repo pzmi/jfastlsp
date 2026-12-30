@@ -30,7 +30,7 @@ new check is an allowlist or a pinned shape, never a list of bad patterns (fnd ย
 `quick` is not `check` (fnd ยง9). Never report `quick` as the full gate.
 
 Run the gate in the foreground, with the lane's own `CARGO_TARGET_DIR` when the caller names one
-(else one under the session scratchpad), `CARGO_BUILD_JOBS=2` and `CARGO_INCREMENTAL=0` (the
+(else one under the session scratchpad), `CARGO_BUILD_JOBS=2` and `CARGO_INCREMENTAL=1` (the
 sandbox has 4 CPUs and at most two lanes), and delete that dir when the task ends. Local green but
 CI red, or the reverse: `just doctor` first. Keep the gate's exit code: no `| tail` or
 `| head` inside an `&&` chain without `set -o pipefail`.

@@ -45,7 +45,7 @@ GitHub Actions run or job URL (a failure to fix), or nothing (the next ready tas
    cargo-llvm-cov, quint, the pinned JDK), run `bash scripts/bootstrap-tools.sh` once now
    (`just doctor` says what is missing or wrong), not per agent.
 5. Resources: the sandbox has 4 CPUs and about 15 GB RAM. **At most two lanes run at once**,
-   each with `CARGO_BUILD_JOBS=2` and `CARGO_INCREMENTAL=0`. `df -h /` and `free -g` before every
+   each with `CARGO_BUILD_JOBS=2` and `CARGO_INCREMENTAL=1`. `df -h /` and `free -g` before every
    dispatch round; start fewer lanes, or delete finished lanes' target dirs, rather than fill the
    disk or memory. JVM-backed tests (javac workers, Gradle) count as a lane's whole budget.
 
@@ -114,7 +114,7 @@ copying doc/adr/template.md to doc/adr/NNNN-<kebab-title>.md and adding the inde
 Gate: `just check`, as doc/tasks.md says. A product task
 also runs `just bench` on the corpus (small at least) and reports the metrics it changed.
 Run it in the foreground with CARGO_TARGET_DIR=<lane target dir>, CARGO_BUILD_JOBS=2 and
-CARGO_INCREMENTAL=0, keeping its exit code (set -o pipefail; no `| tail` in an && chain);
+CARGO_INCREMENTAL=1 (0 for a whole `just check`), keeping its exit code (set -o pipefail; no `| tail` in an && chain);
 commit only on green; never end your turn with anything still running; kill only PIDs you
 started, never by pattern. Never touch a target Java repository; use the fixtures.
 Do not change git config, signing, hooks or harness settings.

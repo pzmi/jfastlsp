@@ -124,7 +124,7 @@ answer be `exact`: it says what must hold.
 - **Speed** (ADR 0031): a product task runs on the bench corpus (small at least) and reports the
   metrics it changes; a >10 % regression of a gating metric (plan §1.7 names the eleven) fails
   `bench.yml`'s `bench-gate` on its fixed runner class, on the candidate and so before `main` moves
-  (local runs report, never gate). Its `precision` job fails on a wrong `exact`, a false `complete`
+  (local runs report, never gate). Its three `precision` jobs (small, with Lombok, complete lists on medium) fail on a wrong `exact`, a false `complete`
   or a share below its pin by more than its allowance. Red there
   is red CI, and only the owner accepts a slower product (`doc/bench/README.md`, "When `bench-gate`
   is red"). Never loosen a budget.
@@ -160,8 +160,8 @@ answer be `exact`: it says what must hold.
 ## Sandbox
 
 - Linux, 4 CPUs and about 15 GB RAM: **at most two lanes**, each with `CARGO_BUILD_JOBS=2`,
-  `CARGO_INCREMENTAL=0` and its own `CARGO_TARGET_DIR` under the session scratchpad, on disk (not
-  `/dev/shm`), deleted when the lane is done. JVM-backed tests take a lane's whole budget.
+  `CARGO_INCREMENTAL=1` (0 for a whole `just check`) and its own `CARGO_TARGET_DIR` under the
+  session scratchpad, on disk (not `/dev/shm`), cleaned above 8 GB and deleted when the lane is done. JVM-backed tests take a lane's whole budget.
 - **The sandbox runs as root; CI does not.** A test about file modes or ownership also passes
   under `setpriv --reuid=<uid> --regid=<gid> --clear-groups` before committing.
 - Node (Quint) and the JDK (Apalache, the javac worker, Java fixtures) are dev-time only; `jfl`

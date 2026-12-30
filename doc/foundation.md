@@ -1096,7 +1096,8 @@ lane's work, and a missing tool skipped silently makes a red tree look green. So
    station (the gate on the exact tree) and by the gate on the merged tree when landing.
 4. **Tools fail closed** with an install hint (§8 rule 4); a skipped check is never green.
 5. **At most two lanes**, each with its own `CARGO_TARGET_DIR` on disk under the session
-   scratchpad, `CARGO_BUILD_JOBS=2` and `CARGO_INCREMENTAL=0`, deleted when the lane is done.
+   scratchpad, `CARGO_BUILD_JOBS=2` and `CARGO_INCREMENTAL=1` (0 for a whole `just check`), cleaned above 8 GB and
+   deleted when the lane is done.
    Processes are stopped by PID only, never by pattern; nothing runs in the background when a
    turn ends.
 
