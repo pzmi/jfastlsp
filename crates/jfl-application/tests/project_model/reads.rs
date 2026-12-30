@@ -10,15 +10,17 @@ mod tests {
     use jfl_application::project_model::current::{
         Listed, Looker, Parts, Seen, Stale, Standing, Unwatched,
     };
+    use jfl_application::project_model::layout::{Borne, SourceSets};
     use jfl_application::project_model::reader::{
         BuildModelState, MAX_CANDIDATES, ModelReader, Models,
     };
+    use jfl_application::project_model::sources::{MAX_BYTES, MAX_UNLISTED};
     use jfl_application::project_model::tasks::{CompileTasks, TaskOf};
     use jfl_application::source_tree::FileStat;
     use jfl_application::{
-        CompileTask, Content, EntryId, Found, Input, JarStat, MTime, ModelRefused, ModelRun,
-        NearDir, Origin, OutsideChanges, PathEntry, Place, ProjectModel, ProjectModelSource,
-        RunInputs, Sha256,
+        CompileTask, Content, EntryId, Found, Input, JarStat, JavaBelow, Jdk, MTime, ModelRefused,
+        ModelRun, NearDir, Origin, OutsideChanges, PathEntry, Place, ProjectModel,
+        ProjectModelSource, RunInputs, Sha256,
     };
     use jfl_domain::{FileUri, RelPath};
     use jfl_testkit::exec::{InlinePool, block_on};
@@ -88,6 +90,14 @@ mod tests {
             dirs: Arc<[Box<str>]>,
         ) -> Result<Box<[Option<NearDir>]>, ModelRefused> {
             self.models.nearest(root, dirs).await
+        }
+
+        async fn java_below(
+            &self,
+            root: &FileUri,
+            dir: Box<str>,
+        ) -> Result<Option<JavaBelow>, ModelRefused> {
+            self.models.java_below(root, dir).await
         }
 
         async fn contents(
@@ -246,6 +256,208 @@ mod tests {
             changed: Box::default(),
         };
         (model, inputs)
+    }
+
+    const T: &str = "app/src/main/java/p/T.java";
+    const TEST: &str = "app/src/test/java/p/U.java";
+
+    /// A build whose tests are compiled from two directories, one for generated sources beside them, against main's output.
+    fn tested() -> World {
+        let world = World::new();
+        for (file, text) in [
+            (T, "package p; class T {}"),
+            (TEST, "package p; class U { T t; }"),
+        ] {
+            world.write("/r", file, text);
+        }
+        let (mut model, inputs) = model("/r", 1);
+        let output = Place::Inside(path("app/build/classes"));
+        model.entries = Box::new([PathEntry {
+            place: output.clone(),
+            origin: Origin::Module {
+                project: ":app".into(),
+                set: Some("main".into()),
+            },
+            made_by: Some(":app:compileJava".into()),
+            jar: None,
+            absent: true,
+            runs: None,
+        }]);
+        let mut main = model.compiles[0].clone();
+        main.class_path = Box::default();
+        main.output = Some(output);
+        let mut test = main.clone();
+        (test.task, test.set) = (":app:compileTestJava".into(), Some("test".into()));
+        test.class_path = Box::new([EntryId(0)]);
+        test.output = Some(Place::Inside(path("app/build/test-classes")));
+        test.roots = ["app/src/test/java", "app/src/extra"]
+            .map(|dir| Place::Inside(path(dir)))
+            .into();
+        test.generated = Some(Place::Inside(path("app/build/generated")));
+        test.jdk = Some(Jdk {
+            home: uri("/jdk"),
+            version: "21".into(),
+            vendor: "made".into(),
+        });
+        model.compiles = Box::new([main, test]);
+        world.source.models.put(uri("/r"), Ok((model, inputs)));
+        world
+    }
+
+    /// The source sets that a look finds in `world`, and whether they say yes to the class that its test names.
+    fn asked(world: &mut World) -> (SourceSets, bool) {
+        let (models, _) = world.run(&["/r"]);
+        let sets = SourceSets::of(&models[&uri("/r")]).unwrap();
+        let borne = sets.compiled_against(&path(TEST), &path(T), "p/T", |_| true, |_| None);
+        (sets, matches!(borne, Borne::Yes(_)))
+    }
+
+    /// A file that Git does not list says what `holds` says.
+    fn hidden(world: &World, file: &str, holds: Option<(Content, &str)>) {
+        let holds = holds.map(|(content, text)| (content, text.into()));
+        world
+            .source
+            .models
+            .set_file(uri(&format!("/r/{file}")), holds);
+    }
+
+    #[test]
+    fn should_say_nothing_of_a_test_s_class_when_a_source_that_git_does_not_list_may_declare_it() {
+        // given: a file of the test's source directories that Git does not list
+        let text = |text: &'static str| (Content::Digest(digest("x")), text);
+        let two = "package p; class Other {} class T {}";
+        let cases = [
+            ("a second class", "app/src/test/java/p/Gen.java", text(two)),
+            (
+                "another directory than its package's",
+                "app/src/test/java/gen/T.java",
+                text("package p; class T {}"),
+            ),
+            (
+                "a second source directory",
+                "app/src/extra/XGen.java",
+                text(two),
+            ),
+            (
+                "a generated file",
+                "app/build/generated/p/Other.java",
+                text(two),
+            ),
+            (
+                "an escape",
+                "app/src/extra/X.java",
+                text("class \\u0054 {}"),
+            ),
+            (
+                "an error",
+                "app/src/extra/X.java",
+                text("class X { void f( { }}} class T {"),
+            ),
+            (
+                "no UTF-8",
+                "app/src/extra/X.java",
+                text("class \u{fffd} {}"),
+            ),
+            (
+                "one that cannot be read",
+                "app/src/extra/X.java",
+                (Content::Size(9), ""),
+            ),
+            ("another language", "app/src/extra/X.kt", text("class X")),
+            (
+                "a link",
+                "app/src/extra/X.java",
+                (Content::Link("../X.java".into()), ""),
+            ),
+            (
+                "a repository of its own",
+                "app/src/extra/sub/.git/HEAD",
+                text(""),
+            ),
+        ];
+
+        for (what, file, holds) in cases {
+            // when: it comes after a look; and is there at the next; and is gone
+            let mut world = tested();
+            let (sets, before) = asked(&mut world);
+            let held = block_on(sets.are_as_they_were(&world.source));
+            hidden(&world, file, Some(holds));
+            let after = block_on(sets.are_as_they_were(&world.source));
+            let (_, with_it) = asked(&mut world);
+            hidden(&world, file, None);
+            let (sets, gone) = asked(&mut world);
+            let held_again = block_on(sets.are_as_they_were(&world.source));
+
+            // then
+            assert_eq!(
+                (before, held, after),
+                (true, true, false),
+                "{what}, after the look"
+            );
+            assert_eq!((with_it, gone, held_again), (false, true, true), "{what}");
+        }
+
+        // And one of another language that Git lists.
+        let mut world = tested();
+        world.write("/r", "app/src/test/java/p/K.kt", "class K");
+        assert!(!asked(&mut world).1);
+    }
+
+    #[test]
+    fn should_know_a_test_s_class_when_the_sources_that_git_does_not_list_have_other_names() {
+        // given: as many files as are read, which only use the name
+        let mut world = tested();
+        let of = |n: usize| format!("app/build/generated/p/N{n}.java");
+        // Written a while ago, however many there are.
+        let write = |world: &World, file: &str| {
+            let text = "package p; class N { T t; }";
+            hidden(world, file, Some((Content::Digest(digest("n")), text)));
+            let at = uri(&format!("/r/{file}"));
+            world.source.models.set_mtime(&at, 900);
+        };
+        for n in 0..MAX_UNLISTED {
+            write(&world, &of(n));
+        }
+
+        // when
+        let (sets, known) = asked(&mut world);
+        let held = block_on(sets.are_as_they_were(&world.source));
+        let (_, read) = world.run(&["/r"]);
+        // One is written again; one is of more bytes than are read; one was just written; and there is one more.
+        let change = |world: &mut World, change: &dyn Fn(&World)| {
+            change(world);
+            asked(world).1
+        };
+        let at = uri(&format!("/r/{}", of(0)));
+        let sized = |world: &World, size| {
+            world.source.models.set_size(&at, size);
+            world.source.models.set_mtime(&at, 900);
+        };
+        sized(&world, 8);
+        let held_with_another = block_on(sets.are_as_they_were(&world.source));
+        let rewritten = change(&mut world, &|world| sized(world, 7));
+        let too_large = change(&mut world, &|world| sized(world, MAX_BYTES + 1));
+        let settled = change(&mut world, &|world| sized(world, 7));
+        let just_written = change(&mut world, &|world| {
+            world.source.models.set_mtime(&at, 1000)
+        });
+        let settled_again = change(&mut world, &|world| world.source.models.set_mtime(&at, 900));
+        let generated = uri("/r/app/build/generated/p");
+        let [just_changed, settled_dir] = [1000, 900].map(|secs| {
+            change(&mut world, &|world| {
+                world.source.models.set_dir_mtime(&generated, secs);
+            })
+        });
+        let one_more = change(&mut world, &|world| {
+            write(world, "app/build/generated/p/More.java");
+        });
+
+        // then: what did not change is not read again
+        assert_eq!((known, held, read.files), (true, true, 0));
+        assert_eq!((rewritten, settled, settled_again), (true, true, true));
+        assert_eq!((too_large, just_written, one_more), (false, false, false));
+        assert_eq!((just_changed, settled_dir), (false, true));
+        assert!(!held_with_another);
     }
 
     /// The state of the only build of the view at `root`.

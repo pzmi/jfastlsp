@@ -18,6 +18,7 @@ use jfl_domain::{FileUri, RelPath};
 use super::current::{
     Listed, LookedAt, Looker, Parts, Seen, Standing, Unwatched, WithIncluded, standing,
 };
+use super::sources::UnlistedSources;
 use super::tasks::{BuildRoots, CompileTasks, innermost};
 use super::{ModelRefused, ModelRun, OutsideChanges, ProjectModel, ProjectModelSource, RunInputs};
 use crate::blocking::BlockingPool;
@@ -112,6 +113,8 @@ impl Usable {
 #[derive(Debug)]
 struct SeenBuild {
     files: Arc<Seen>,
+    /// Of the model that is current; as they were last known while none is.
+    sources: Arc<UnlistedSources>,
     unrepresentable: u64,
     /// The models it was compared with, and what came of it.
     against: Vec<(FileUri, FileStat, Standing)>,
@@ -165,7 +168,11 @@ where
     #[must_use]
     pub fn held_bytes(&self) -> usize {
         let builds = self.views.values().flat_map(|view| view.builds.values());
-        builds.map(|build| build.files.held_bytes()).sum()
+        let of = |build: &SeenBuild| {
+            let sources = build.sources.held_bytes();
+            build.files.held_bytes().saturating_add(sources)
+        };
+        builds.map(of).sum()
     }
 
     /// Looks at the views `due`, of those that are `open`, and lets go of what belongs to none that is.
@@ -433,6 +440,9 @@ where
         this: &mut ThisRun,
     ) -> Result<(SeenBuild, BuildModelState), ModelRefused> {
         let was = last.as_ref().map(|last| &last.files);
+        let mut sources = last
+            .as_ref()
+            .map_or_else(Arc::default, |last| Arc::clone(&last.sources));
         let files = self.looker.look(root, listed, parts, was).await?;
         let known = last
             .filter(|last| {
@@ -478,6 +488,11 @@ where
             against.push((of.clone(), stamp, of_files.clone()));
             let standing = of_files.with_settings(&usable.outside.user);
             let is_current = standing == Standing::Current;
+            if is_current && usable.tasks.open_version().is_none() {
+                let model = Arc::clone(usable.model());
+                let found = self.looker.sources(root, listed, &model, &sources).await?;
+                sources = Arc::new(found);
+            }
             if is_current || told.is_none() {
                 told = Some(BuildModelState::Read {
                     changed_jars: usable.outside.entries.len(),
@@ -486,7 +501,8 @@ where
                         Arc::clone(&files),
                         Arc::clone(usable.model()),
                         stamp,
-                    ),
+                    )
+                    .with_sources(Arc::clone(&sources)),
                     tasks: usable.tasks,
                     standing,
                 });
@@ -497,6 +513,7 @@ where
         }
         let seen = SeenBuild {
             files,
+            sources,
             unrepresentable: listed.unrepresentable(),
             against,
         };

@@ -124,6 +124,44 @@ mod tests {
     }
 
     #[test]
+    fn should_know_nothing_of_a_source_directory_when_it_is_a_link() {
+        // given: a source directory, and a link to it
+        let disk = disk();
+        let root = disk.uri("repo");
+        fs::create_dir_all(disk.base.path().join("repo/a/p")).unwrap();
+        fs::write(disk.base.path().join("repo/a/p/A.java"), "").unwrap();
+        symlink("a", disk.base.path().join("repo/b")).unwrap();
+
+        // when
+        let known = ["a", "b"].map(|dir| {
+            let below = block_on(disk.models.java_below(&root, dir.into()));
+            below.unwrap().is_some()
+        });
+
+        // then
+        assert_eq!(known, [true, false]);
+    }
+
+    /// Only Linux takes such a name.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn should_know_nothing_of_a_source_directory_when_a_name_in_it_is_no_text() {
+        use std::os::unix::ffi::OsStrExt as _;
+
+        // given
+        let disk = disk();
+        let dir = disk.base.path().join("repo/a");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(std::ffi::OsStr::from_bytes(b"\xe9.java")), "").unwrap();
+
+        // when
+        let below = block_on(disk.models.java_below(&disk.uri("repo"), "a".into()));
+
+        // then
+        assert!(below.unwrap().is_none());
+    }
+
+    #[test]
     fn should_refuse_a_model_when_another_may_write_it_or_it_is_no_plain_file() {
         // given
         let faults: [fn(&std::path::Path); 3] = [

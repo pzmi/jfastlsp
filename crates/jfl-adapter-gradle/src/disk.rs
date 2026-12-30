@@ -6,9 +6,12 @@ use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use jfl_application::SourceKind;
+use jfl_application::languages::source_kind;
 use jfl_application::{
-    BlockingPool, Bound, Content, EntryId, FileStat, Found, JarStat, MTime, ModelRefused, ModelRun,
-    NearDir, OutsideChanges, Place, ProjectModel, ProjectModelSource, Sha256,
+    BlockingPool, Bound, Content, EntryId, FileStat, Found, JarStat, JavaBelow, MTime,
+    ModelRefused, ModelRun, NearDir, OutsideChanges, Place, ProjectModel, ProjectModelSource,
+    Sha256,
 };
 use jfl_domain::{FileUri, RelPath};
 use rustix::fs::{Mode, OFlags};
@@ -26,6 +29,8 @@ pub(crate) const SETTINGS: [&str; 3] = ["gradle.properties", "init.gradle", "ini
 const DIGEST_LIMIT: u64 = 8 * 1024 * 1024;
 /// The same for a JAR, which is never held whole (`JAR_LIMIT`).
 const JAR_LIMIT: u64 = 1024 * 1024 * 1024;
+/// The most entries below one source directory that are walked.
+const MOST_ENTRIES: usize = 262_144;
 /// How much of a JAR is in memory at a time.
 const PIECE: u64 = 64 * 1024;
 
@@ -98,6 +103,15 @@ impl<P: BlockingPool> ProjectModelSource for DiskModels<P> {
         let root = PathBuf::from(root.path());
         let all = move || dirs.iter().map(|dir| nearest(&root, dir)).collect();
         Ok(self.pool.run(all).await?)
+    }
+
+    async fn java_below(
+        &self,
+        root: &FileUri,
+        dir: Box<str>,
+    ) -> Result<Option<JavaBelow>, ModelRefused> {
+        let root = PathBuf::from(root.path());
+        Ok(self.pool.run(move || java_below(&root, &dir)).await?)
     }
 
     async fn contents(
@@ -174,6 +188,53 @@ fn nearest(root: &Path, dir: &str) -> Option<NearDir> {
             _ => dir = dir.rsplit_once('/').map_or("", |(above, _)| above),
         }
     }
+}
+
+fn java_below(root: &Path, dir: &str) -> Option<JavaBelow> {
+    let (at, stat) = nearest(root, dir)?;
+    if *at != *dir {
+        return Some(JavaBelow {
+            dirs: Box::new([(at, stat)]),
+            files: Box::default(),
+        });
+    }
+    let (mut dirs, mut files) = (Vec::new(), Vec::new());
+    let mut left = MOST_ENTRIES;
+    let mut open: Vec<Box<str>> = vec![at];
+    while let Some(dir) = open.pop() {
+        let path = root.join(&*dir);
+        let meta = fs::symlink_metadata(&path).ok()?;
+        // The source directory itself may be a link: what it leads to may change with nothing here to tell.
+        if !meta.is_dir() {
+            return None;
+        }
+        for entry in fs::read_dir(&path).ok()? {
+            left = left.checked_sub(1)?;
+            let entry = entry.ok()?;
+            let (kind, name) = (entry.file_type().ok()?, entry.file_name());
+            let name = name.to_str()?;
+            if kind.is_symlink() || name == ".git" {
+                return None;
+            }
+            let below = || match &*dir {
+                "" => name.to_owned(),
+                dir => format!("{dir}/{name}"),
+            };
+            if kind.is_dir() {
+                open.push(below().into());
+            } else if matches!(
+                source_kind(name),
+                Some(SourceKind::Indexed(_) | SourceKind::Other(_))
+            ) {
+                files.push(RelPath::new(&below()).ok()?);
+            }
+        }
+        dirs.push((dir, file_stat(&meta)));
+    }
+    Some(JavaBelow {
+        dirs: dirs.into(),
+        files: files.into(),
+    })
 }
 
 fn file_stat(meta: &fs::Metadata) -> FileStat {

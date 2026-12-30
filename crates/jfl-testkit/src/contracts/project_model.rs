@@ -10,8 +10,8 @@
 use std::sync::Arc;
 
 use jfl_application::{
-    CompileTask, Content, EntryId, Found, Input, JarStat, ModelRefused, ModelRun, Origin,
-    OutsideChanges, PathEntry, Place, ProjectModel, ProjectModelSource, RunInputs,
+    CompileTask, Content, EntryId, Found, Input, JarStat, JavaBelow, ModelRefused, ModelRun,
+    Origin, OutsideChanges, PathEntry, Place, ProjectModel, ProjectModelSource, RunInputs,
 };
 use jfl_domain::{FileUri, RelPath};
 
@@ -76,7 +76,7 @@ type Case<H> = fn(&mut H) -> Result<(), String>;
 
 /// Runs every case, each on a fresh harness; an empty list is a pass.
 pub fn check<H: Harness>(mut fresh: impl FnMut() -> H) -> Vec<Violation> {
-    let cases: [(&'static str, Case<H>); 10] = [
+    let cases: [(&'static str, Case<H>); 11] = [
         ("gives_none_without_a_model", gives_none_without_a_model),
         ("gives_what_was_written", gives_what_was_written),
         ("refuses_a_cut_model", refuses_a_cut_model),
@@ -84,6 +84,7 @@ pub fn check<H: Harness>(mut fresh: impl FnMut() -> H) -> Vec<Violation> {
         ("says_what_files_hold", says_what_files_hold),
         ("says_when_files_changed", says_when_files_changed),
         ("finds_the_nearest_directory", finds_the_nearest_directory),
+        ("walks_a_source_directory", walks_a_source_directory),
         ("sees_no_change_where_none_is", sees_no_change_where_none_is),
         ("sees_a_jar_that_changed", sees_a_jar_that_changed),
         (
@@ -360,6 +361,71 @@ fn finds_the_nearest_directory<H: Harness>(h: &mut H) -> Result<(), String> {
     )
 }
 
+fn walks_a_source_directory<H: Harness>(h: &mut H) -> Result<(), String> {
+    for file in [
+        "s/A.java",
+        "s/p/B.java",
+        "s/p/C.kt",
+        "s/p/q/d.txt",
+        "s/r/q/D.java",
+        "sx/E.java",
+    ] {
+        h.file(&format!("repo/{file}"), "")?;
+    }
+    let root = h.uri("repo");
+    let below = |h: &H, dir: &str| {
+        let below = block_on(h.source().java_below(&root, dir.into()));
+        below.map_err(|e| e.to_string())
+    };
+    let known = |below: Option<JavaBelow>| {
+        let JavaBelow {
+            mut dirs,
+            mut files,
+        } = below.ok_or("nothing is known")?;
+        dirs.sort_unstable();
+        files.sort_unstable();
+        Ok::<_, &str>((dirs, files))
+    };
+    let (dirs, files) = known(below(h, "s")?)?;
+    let names: Vec<&str> = dirs.iter().map(|(dir, _)| &**dir).collect();
+    want(
+        "the directories",
+        &names,
+        &vec!["s", "s/p", "s/p/q", "s/r", "s/r/q"],
+    )?;
+    let names: Vec<&str> = files.iter().map(RelPath::as_str).collect();
+    let all = vec!["s/A.java", "s/p/B.java", "s/p/C.kt", "s/r/q/D.java"];
+    want("the files", &names, &all)?;
+    let stats = |h: &H| {
+        let asked: Vec<Box<str>> = dirs.iter().map(|(dir, _)| dir.clone()).collect();
+        let near = block_on(h.source().nearest(&root, asked.into())).map_err(|e| e.to_string())?;
+        near.into_iter()
+            .collect::<Option<Vec<_>>>()
+            .ok_or("no directory".to_owned())
+    };
+    want(
+        "the stats of what nobody touched",
+        &stats(h)?,
+        &dirs.to_vec(),
+    )?;
+    let (not_there, none) = known(below(h, "s/p/no/such")?)?;
+    let near: Vec<&str> = not_there.iter().map(|(dir, _)| &**dir).collect();
+    want("the nearest to one that is not there", &near, &vec!["s/p"])?;
+    want("and its files", &none.len(), &0)?;
+    h.file("repo/s/p/q/New.java", "")?;
+    let same: Vec<bool> = stats(h)?.iter().zip(&dirs).map(|(a, b)| a == b).collect();
+    want(
+        "what is the same",
+        &same,
+        &vec![true, true, false, true, true],
+    )?;
+    h.file("repo/s/r/.git/HEAD", "")?;
+    want("a repository in it", &below(h, "s")?.is_some(), &false)?;
+    want("beside it", &below(h, "s/p")?.is_some(), &true)?;
+    h.link("repo/s/p/q/L.java", "../B.java")?;
+    want("a link in it", &below(h, "s/p")?.is_some(), &false)
+}
+
 fn sees_no_change_where_none_is<H: Harness>(h: &mut H) -> Result<(), String> {
     let root = h.uri("repo");
     let stat = h.jar("cache/lib.jar", b"one")?;
@@ -428,8 +494,8 @@ fn sees_the_users_settings_change<H: Harness>(h: &mut H) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use jfl_application::NearDir;
     use jfl_application::{FileStat, MTime, Sha256};
+    use jfl_application::{JavaBelow, NearDir};
 
     use super::*;
     use crate::fakes::project_model::FakeModels;
@@ -600,6 +666,21 @@ mod tests {
             })
         }
 
+        async fn java_below(
+            &self,
+            root: &FileUri,
+            dir: Box<str>,
+        ) -> Result<Option<JavaBelow>, ModelRefused> {
+            let below = self.models.java_below(root, dir).await?;
+            Ok(match self.fault {
+                Fault::OneDirectory => below.map(|below| JavaBelow {
+                    dirs: below.dirs.first().cloned().into_iter().collect(),
+                    ..below
+                }),
+                _ => below,
+            })
+        }
+
         async fn contents(
             &self,
             root: &FileUri,
@@ -715,7 +796,10 @@ mod tests {
                 Fault::NeverChanged,
                 vec!["sees_a_jar_that_changed", "sees_the_users_settings_change"],
             ),
-            (Fault::OneDirectory, vec!["finds_the_nearest_directory"]),
+            (
+                Fault::OneDirectory,
+                vec!["finds_the_nearest_directory", "walks_a_source_directory"],
+            ),
             (
                 Fault::SettingsNeverChanged,
                 vec!["sees_the_users_settings_change"],

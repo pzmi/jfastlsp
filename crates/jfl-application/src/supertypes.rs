@@ -22,6 +22,8 @@
 //! Pinned by: this module's tests, and `jfl-composition`'s
 //! `tests/definitions/lent.rs::should_count_a_file_of_another_language_when_it_may_lend_the_method`.
 
+use std::collections::BTreeSet;
+
 use crate::languages::Reading;
 
 /// How far back a name's surroundings are read, in bytes, and over how many qualifiers and comments. Beyond any is
@@ -226,6 +228,32 @@ impl<'t> Header<'t> {
         // `Map<K, V> by`, `foo() by`: not looked into.
         word.is_empty() || !rest.no_supertype(Language::Kotlin).unwrap_or(false)
     }
+}
+
+/// The simple names of the types that the Java source `text` may declare, at any depth: read as what AspectJ declares, which is written as
+/// in Java. The text is not parsed, so one with errors has them all too. `None` where a name need not be written as it is: with a `\u`
+/// escape, or in a text that was no UTF-8.
+///
+/// Pinned by: `supertypes::tests::should_find_a_type_of_a_java_source_when_it_may_declare_it`.
+pub(crate) fn declared_types(text: &str) -> Option<BTreeSet<Box<str>>> {
+    if text.contains("\\u") || text.contains(['\0', char::REPLACEMENT_CHARACTER]) {
+        return None;
+    }
+    let header = Header::new(Reading::AspectJ, text);
+    let in_a_word = |c: char| c == '_' || c == '$' || c.is_alphanumeric();
+    let mut names = BTreeSet::new();
+    let mut rest = 0_usize;
+    while let Some(start) = text.get(rest..).and_then(|text| text.find(in_a_word)) {
+        let at = rest.saturating_add(start);
+        let word = text.get(at..).unwrap_or("");
+        let end = word.find(|c| !in_a_word(c)).unwrap_or(word.len());
+        let name = word.get(..end).unwrap_or(word);
+        if header.may_declare(at, name) {
+            names.insert(name.into());
+        }
+        rest = at.saturating_add(end);
+    }
+    Some(names)
 }
 
 /// The text before a place, or the end of it.
@@ -576,6 +604,40 @@ mod tests {
     fn not<'t>(want: bool, reading: Reading, texts: &[&'t str]) -> Vec<&'t str> {
         let wrong = |text: &&&str| may(reading, text) != want;
         texts.iter().filter(wrong).copied().collect()
+    }
+
+    #[test]
+    fn should_find_a_type_of_a_java_source_when_it_may_declare_it() {
+        // given
+        let declared = [
+            "package p; class Other {} class T {}",
+            "class T<A> extends B {}",
+            "public @interface T {}",
+            "record T(int a) {}",
+            "class Other { enum T {} }",
+            "class /* a */ T {}",
+            "class // a\n T {}",
+            "\\u0063lass T {}",
+            "class \\u0054 {}",
+            "class Other { void f( { } } } class T {",
+            "c\0l\0a\0s\0s\0 \0T\0",
+            "class \u{FFFD} {}",
+        ];
+        let not = [
+            "",
+            "class Other { T t; }",
+            "class Other extends T {}",
+            "class TOther {} class MyT {} class T_ {}",
+            "import p.T; class Other { Object of() { return new T(); } }",
+        ];
+
+        // when
+        let found = declared.map(|text| declared_types(text).is_none_or(|all| all.contains("T")));
+        let missed = not.map(|text| declared_types(text).is_none_or(|all| all.contains("T")));
+
+        // then
+        assert!(found.iter().all(|found| *found), "{found:?}");
+        assert!(!missed.iter().any(|found| *found), "{missed:?}");
     }
 
     #[test]

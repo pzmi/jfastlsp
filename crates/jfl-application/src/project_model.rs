@@ -28,6 +28,7 @@ use crate::source_tree::{FileStat, MTime};
 pub mod current;
 pub mod layout;
 pub mod reader;
+pub mod sources;
 pub mod tasks;
 
 /// A SHA-256 digest, as the init script writes it: the JVM that runs it has no other in common
@@ -434,6 +435,15 @@ pub struct Found {
 /// A directory below a build's root (`""` for the root), and its stat.
 pub type NearDir = (Box<str>, FileStat);
 
+/// What lies below a source directory ([`ProjectModelSource::java_below`]), from the build's root.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JavaBelow {
+    /// The directory and each one below it, with its stat; where it is not there, the nearest one above it that is, alone.
+    pub dirs: Box<[(Box<str>, FileStat)]>,
+    /// The files that a compiler for the JVM may read as sources, by their names ([`crate::languages::source_kind`]).
+    pub files: Box<[RelPath]>,
+}
+
 /// The models that the init script wrote, by the root of their build.
 pub trait ProjectModelSource: Send + Sync + 'static {
     /// The model of the build whose root is `root` (canonical), `None` where none was made.
@@ -469,6 +479,15 @@ pub trait ProjectModelSource: Send + Sync + 'static {
         root: &FileUri,
         dirs: Arc<[Box<str>]>,
     ) -> impl Future<Output = Result<Box<[Option<NearDir>]>, ModelRefused>> + Send;
+
+    /// What lies below the source directory `dir` of the build at `root` (`""` for the root), to the bottom. The stat of a directory is
+    /// taken before its entries are read. `None` where that is not all known: one of them cannot be read, or there is a link,
+    /// a `.git`, a name that is no text, or more than an implementation walks. Cancel-safe.
+    fn java_below(
+        &self,
+        root: &FileUri,
+        dir: Box<str>,
+    ) -> impl Future<Output = Result<Option<JavaBelow>, ModelRefused>> + Send;
 
     /// What each of `paths` below `root` holds, one answer for each, in order; with its text when
     /// `text`. Cancel-safe.

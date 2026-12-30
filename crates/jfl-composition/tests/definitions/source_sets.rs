@@ -8,6 +8,7 @@ use jfl_application::library_names::{LibraryReader, Wanted};
 use jfl_application::project_model::current::{Standing, Unwatched};
 use jfl_application::project_model::layout::SourceSets;
 use jfl_application::project_model::reader::{BuildModel, BuildModelState, ViewModels};
+use jfl_application::project_model::sources::UnlistedSources;
 use jfl_application::project_model::tasks::CompileTasks;
 use jfl_application::{
     CompileTask, EntryId, FileStat, JarStat, Jdk, MTime, NoClaim, Origin, PathEntry, Place,
@@ -136,12 +137,26 @@ impl Build {
             links: 1,
         };
         BuildModelState::Read {
-            unwatched: Unwatched::new(root, Arc::default(), Arc::clone(&model), stamp),
+            unwatched: Unwatched::new(root, Arc::default(), Arc::clone(&model), stamp)
+                .with_sources(Arc::new(nothing_unlisted(&model))),
             tasks: Arc::new(CompileTasks::of(model, &[])),
             standing: self.standing.clone(),
             changed_jars: 0,
         }
     }
+}
+
+/// Every source directory of a model, with no file that Git does not list.
+fn nothing_unlisted(model: &ProjectModel) -> UnlistedSources {
+    let of = |task: &CompileTask| {
+        let dirs = task.roots.iter().chain(&task.generated);
+        let inside = dirs.filter_map(|dir| match dir {
+            Place::Inside(dir) => Some(dir.as_str().into()),
+            Place::Root | Place::Outside(_) => None,
+        });
+        inside.collect::<Vec<Box<str>>>()
+    };
+    UnlistedSources::with_none(model.compiles.iter().flat_map(of))
 }
 
 fn jdk(version: &str) -> Jdk {
@@ -196,7 +211,11 @@ fn task(
 }
 
 fn sets(builds: &[Build]) -> Option<SourceSets> {
-    SourceSets::of(&ViewModels {
+    SourceSets::of(&view_models(builds))
+}
+
+fn view_models(builds: &[Build]) -> ViewModels {
+    ViewModels {
         builds: builds
             .iter()
             .map(|build| BuildModel {
@@ -207,7 +226,7 @@ fn sets(builds: &[Build]) -> Option<SourceSets> {
         left_out: 0,
         failed: None,
         looked_at: Arc::default(),
-    })
+    }
 }
 
 /// The JAR of the class paths here, and another version of it in the cache.
@@ -228,7 +247,7 @@ const fn class(entry: &'static str, name: &'static str) -> ClassFile {
 /// JARs of the cache, each by its path and its bytes.
 type Jars<'a> = &'a [(&'a str, &'a [u8])];
 
-/// What a cache says that has these JARs, to views with the packages `p` and `q` whose builds name the first.
+/// What a cache says that has these JARs, to views with the packages `p`, `q`, `org.slf4j` and `org.other` whose builds name the first.
 fn holding(jars: Jars<'_>) -> QueryCache {
     let files = MemoryLibraryFiles::default();
     for (path, jar) in jars {
@@ -236,7 +255,7 @@ fn holding(jars: Jars<'_>) -> QueryCache {
     }
     let mut reader = LibraryReader::new(files, TextIndexer, vec![uri("/cache")]);
     let wanted = Wanted {
-        packages: ["p", "q"].map(Box::from).into(),
+        packages: ["p", "q", "org/slf4j", "org/other"].map(Box::from).into(),
         jars: [uri("/cache/lib.jar")].into(),
         ..Wanted::default()
     };
@@ -279,9 +298,27 @@ fn should_know_a_test_s_name_by_the_build_only_when_its_source_set_bears_the_lay
         ("no build", Vec::new(), Known::Likely),
         ("against main", vec![Build::plain()], Known::Proved),
         (
-            "main's other output and the test's own before it",
+            "the test's own output of another compiler before main",
             vec![Build::of(&[":m:test", ":m:main", "lib"])],
+            Known::Likely,
+        ),
+        (
+            "an output of its own project before main, the task in no source set",
+            with(|build| {
+                build.modules[0].2.insert(0, ":m:");
+                build.more = |m| m.compiles[1].set = None;
+            }),
+            Known::Likely,
+        ),
+        (
+            "against main, the task in no source set",
+            with(|build| build.more = |m| m.compiles[1].set = None),
             Known::Proved,
+        ),
+        (
+            "a source by itself beside the tests' directory",
+            with(|build| build.more = |m| m.compiles[1].stray = Box::new([place("gen/p/T.java")])),
+            Known::Likely,
         ),
         (
             "a library before main",
@@ -427,6 +464,15 @@ const PLUGIN: Option<Runs> = Some(Runs {
     processor: false,
     plugin: true,
 });
+/// Another module `k` whose main sources cannot be known for `why`.
+fn with_another_module(model: &mut ProjectModel, why: Reason) {
+    let mut compiles = core::mem::take(&mut model.compiles).into_vec();
+    let mut other = task("k", "main", &["k/src/main/java"], Vec::new(), false);
+    other.no_claim = Box::new([why]);
+    compiles.push(other);
+    model.compiles = compiles.into();
+}
+
 const NOTHING: Option<Runs> = Some(Runs {
     processor: false,
     plugin: false,
@@ -436,7 +482,7 @@ const NOTHING: Option<Runs> = Some(Runs {
 fn should_leave_a_test_s_name_likely_when_the_build_may_give_it_another_class() {
     // given: a build that bears the layout out but for one thing
     type Change = fn(&mut ProjectModel);
-    let cases: [(&str, Change, Known); 15] = [
+    let cases: [(&str, Change, Known); 18] = [
         (
             "Lombok",
             |m| on_the_processor_path(m, "org.projectlombok:lombok:1.18.38", PROCESSOR),
@@ -499,6 +545,30 @@ fn should_leave_a_test_s_name_likely_when_the_build_may_give_it_another_class() 
             Known::Likely,
         ),
         (
+            "a version that may change on the class path of another module",
+            |m| with_another_module(m, changing()),
+            Known::Likely,
+        ),
+        (
+            "another module that nothing is known of",
+            |m| {
+                let why = NoClaim::Actions;
+                with_another_module(
+                    m,
+                    Reason {
+                        why,
+                        of: Box::default(),
+                    },
+                );
+            },
+            Known::Proved,
+        ),
+        (
+            "a version that may change of what the build itself asks for",
+            |m| m.no_claim = Box::new([changing()]),
+            Known::Likely,
+        ),
+        (
             "no word of the JDK",
             |m| m.compiles[1].jdk = None,
             Known::Likely,
@@ -531,6 +601,118 @@ fn should_leave_a_test_s_name_likely_when_the_build_may_give_it_another_class() 
 
         // then
         assert_eq!(known(&answer), want, "{what}: {answer:?}");
+    }
+}
+
+#[test]
+fn should_leave_a_test_s_name_likely_when_a_build_of_the_view_was_left_out() {
+    // given: a build that bears the layout out, and how many of the view were not looked at
+    for (left_out, want) in [(0, Known::Proved), (1, Known::Likely)] {
+        let mut world = world(&[(MAIN_FILE, T), (TEST_FILE, TEST)]);
+        let used = last(&world, TEST_FILE, " T t").saturating_sub(2);
+        world.source_sets = SourceSets::of(&ViewModels {
+            left_out,
+            ..view_models(&[Build::plain()])
+        });
+
+        // when
+        let answer = world.def(TEST_FILE, used, &cache());
+
+        // then
+        assert_eq!(known(&answer), want, "{left_out}: {answer:?}");
+    }
+}
+
+/// The path of main's class in its own build is that of a file of the tests' build, which the class path there has first.
+#[test]
+fn should_leave_a_test_s_name_likely_when_main_is_in_another_build() {
+    // given: main's sources in the tests' build, or in one of their own
+    let outer = || {
+        let mut build = Build::plain();
+        build.more = |m| m.compiles[0].roots = Box::new([place("p"), place("m/src/main/java")]);
+        build
+    };
+    let of_its_own = Build {
+        dir: "m/src/main/java",
+        modules: Vec::new(),
+        ..Build::plain()
+    };
+    for (what, builds, want) in [
+        ("one build", vec![outer()], Known::Proved),
+        ("two builds", vec![outer(), of_its_own], Known::Likely),
+    ] {
+        let mut world = world(&[(MAIN_FILE, T), (TEST_FILE, TEST)]);
+        let used = last(&world, TEST_FILE, " T t").saturating_sub(2);
+        world.source_sets = sets(&builds);
+
+        // when
+        let answer = world.def(TEST_FILE, used, &cache());
+
+        // then
+        assert_eq!(known(&answer), want, "{what}: {answer:?}");
+    }
+}
+
+#[test]
+fn should_leave_a_test_s_name_likely_when_a_file_that_is_not_read_may_be_in_the_package_of_an_import()
+ {
+    // given: a file beside the package `q`, in another language or unread, and what the test imports
+    // One that is seen to declare the name anywhere leaves nothing to prove, imported or not.
+    let cases: [(&str, &[u8], Known); 3] = [
+        ("k/src/main/kotlin/q/K.kt", UNREADABLE, Known::Likely),
+        ("k/src/main/java/q/X.java", UNREADABLE, Known::Likely),
+        (
+            "k/src/main/kotlin/q/K.kt",
+            b"package q\nclass K\n",
+            Known::Proved,
+        ),
+    ];
+    for (path, text, importing) in cases {
+        for (import, want) in [("", Known::Proved), ("import q.*;", importing)] {
+            let test = format!("package p;\n{import}\nclass U {{ T t; }}\n");
+            let written = [
+                (MAIN_FILE, T.as_bytes()),
+                (TEST_FILE, test.as_bytes()),
+                (
+                    "k/src/main/java/q/Q.java",
+                    b"package q;\npublic class Q {}\n",
+                ),
+                (path, text),
+            ];
+            let files = written.map(|(path, text)| (path.to_owned(), text.to_vec()));
+            let mut world = World::new(files.into());
+            let used = last(&world, TEST_FILE, " T t").saturating_sub(2);
+            world.source_sets = sets(&[Build::plain()]);
+
+            // when
+            let answer = world.def(TEST_FILE, used, &cache());
+
+            // then
+            let text = String::from_utf8_lossy(text);
+            assert_eq!(known(&answer), want, "{path} {text} `{import}`: {answer:?}");
+        }
+    }
+}
+
+/// No model names Gradle's own API, and a module that is a plugin has it on its class path.
+#[test]
+fn should_leave_a_test_s_name_likely_when_gradle_s_own_api_may_have_the_class() {
+    for (package, want) in [("org.other", Known::Proved), ("org.slf4j", Known::Likely)] {
+        // given
+        let dir = package.replace('.', "/");
+        let [main, test] = ["main", "test"].map(|set| format!("m/src/{set}/java/{dir}"));
+        let (main, test) = (format!("{main}/T.java"), format!("{test}/U.java"));
+        let of_main = format!("package {package};\npublic class T {{}}\n");
+        let of_test = format!("package {package};\nclass U {{ T t; }}\n");
+        let mut world = world(&[(&*main, &*of_main), (&*test, &*of_test)]);
+        let used = last(&world, &test, " T t").saturating_sub(2);
+        world.source_sets = sets(&[Build::plain()]);
+
+        // when
+        let answer = world.def(&test, used, &cache());
+
+        // then
+        assert_eq!(known(&answer), want, "{package}: {answer:?}");
     }
 }
 

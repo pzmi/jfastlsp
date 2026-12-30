@@ -1781,12 +1781,18 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH);
         let mtime = u64::try_from(mtime.unwrap().as_nanos()).unwrap();
         let task = |set: &str, task: &str, classpath: &[u8]| {
+            // Main has a second directory, which Git ignores.
+            let more = (set == "main").then(|| "m/build/more/main".to_owned());
+            let roots: Vec<String> = [format!("m/src/{set}/java")]
+                .into_iter()
+                .chain(more)
+                .collect();
             serde_json::json!({
                 "args": [], "bootstrap": false, "classpath": classpath, "encoding": null,
                 "generated": format!("m/build/generated/{set}"),
                 "jdk": {"home": "/jdk", "vendor": "made", "version": "21"}, "modular": false, "only": null,
                 "otherArgs": false, "output": format!("m/build/classes/java/{set}"), "processors": [],
-                "release": null, "roots": [format!("m/src/{set}/java")], "set": set, "source": "21",
+                "release": null, "roots": roots, "set": set, "source": "21",
                 "stray": [], "target": "21", "task": format!(":m:{task}"), "why": [],
             })
         };
@@ -1805,7 +1811,8 @@ mod tests {
     fn should_prove_a_test_s_use_by_the_model_until_something_changed_when_a_model_is_current() {
         // given: a module whose test names a class of its main sources
         let used = "package p;\nclass U { T t; }\n";
-        let files: [(&str, &[u8]); 3] = [
+        let files: [(&str, &[u8]); 4] = [
+            (".gitignore", b"Hidden.java\nbuild/\n"),
             (
                 "m/src/main/java/p/T.java",
                 b"package p;\npublic class T {}\n",
@@ -1856,9 +1863,19 @@ mod tests {
             types: &[],
         };
         jar::write(&library, &[class("lib/A.class", "lib/A")]).unwrap();
+        // Gradle's directory of the user, with no settings in it.
+        let home = scratch.path().join("home");
+        std::fs::create_dir(&home).unwrap();
         let write_model = |settings: &str| {
-            let model = gradle_model(&root, &[("settings.gradle", settings)]);
-            let model = with_a_module(model, &library);
+            let model = gradle_model(
+                &root,
+                &[
+                    (".gitignore", "Hidden.java\nbuild/\n"),
+                    ("settings.gradle", settings),
+                ],
+            );
+            let mut model = with_a_module(model, &library);
+            model["home"] = home.to_str().into();
             std::fs::create_dir_all(at.parent().unwrap()).unwrap();
             std::fs::write(&at, model.to_string()).unwrap();
         };
@@ -1883,35 +1900,163 @@ mod tests {
         let after_an_unheard_one = known(&mut views);
         // What main's own task makes of the class is no other one; what the tests' does, or a processor of theirs writes, is.
         write_model("// x");
-        let built = |path: &str, there: bool| {
+        let written = |path: &str, text: Option<&str>| {
             let path = root.join("m/build").join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            if there {
-                std::fs::write(path, "").unwrap();
-            } else {
-                std::fs::remove_file(path).unwrap();
+            match text {
+                Some(text) => std::fs::write(path, text).unwrap(),
+                None => std::fs::remove_file(path).unwrap(),
             }
         };
-        built("classes/java/main/p/T.class", true);
+        written("classes/java/main/p/T.class", Some(""));
+        written(
+            "generated/test/p/User.java",
+            Some("package p; class User { T t; }"),
+        );
         until_proved(&mut views).unwrap();
-        let mut with_another = Vec::new();
-        for other in ["classes/java/test/p/T.class", "generated/test/p/T.java"] {
-            built(other, true);
+        let (mut with_another, mut in_its_place) = (Vec::new(), Vec::new());
+        let after_a_look = |views: &mut Views, ended: &dyn Fn(&mut Views) -> bool| {
+            jfl_testkit::poll::wait_until(LET_GO, "another look", || {
+                views.models.wake();
+                while let Some(step) = views.background() {
+                    runtime.block_on(step);
+                }
+                runtime.block_on(tokio::task::yield_now());
+                let ended = ended(views);
+                if !ended {
+                    known(views);
+                }
+                ended
+            })
+            .unwrap();
+            known(views)
+        };
+        // A look within a step of the clock finds everything too new to rest on, whatever is there, and another follows. One after it stands
+        // until something changes: this waits for some more than that step.
+        let step = ServiceConfig::new("").granularity * 5;
+        let look_again = |views: &mut Views| {
+            let written = std::time::Instant::now();
+            jfl_testkit::poll::wait_until(LET_GO, "the clock's next step", || {
+                let is_over = written.elapsed() > step;
+                views.models.wake();
+                while let Some(step) = views.background() {
+                    runtime.block_on(step);
+                }
+                runtime.block_on(tokio::task::yield_now());
+                known(views);
+                is_over
+            })
+            .unwrap();
+            known(views)
+        };
+        for (other, text) in [
+            ("classes/java/test/p/T.class", ""),
+            ("generated/test/p/T.java", ""),
+            ("generated/main/p/T.java", ""),
+            ("more/main/p/T.java", ""),
+            (
+                "generated/test/p/Other.java",
+                "package p; class Other {} class T {}",
+            ),
+            (
+                "../src/test/java/p/Hidden.java",
+                "package p; class Hidden {} class T {}",
+            ),
+            (
+                "../src/test/java/other/Hidden.java",
+                "package p; class T {}",
+            ),
+        ] {
+            written(other, Some(text));
             with_another.push((known(&mut views), other));
-            built(other, false);
+            in_its_place.push((look_again(&mut views), other));
+            written(other, None);
             until_proved(&mut views).unwrap();
         }
+        // What leads elsewhere: a linked directory and a linked file, each to a class outside, and a repository inside.
+        let elsewhere = scratch.path().join("elsewhere");
+        std::fs::create_dir(&elsewhere).unwrap();
+        let two = "package p; class Z {} class T {}";
+        std::fs::write(elsewhere.join("Z.java"), two).unwrap();
+        let below = |path: &str| root.join("m/src/test/java").join(path);
+        for (link, to, what) in [
+            ("linked", elsewhere.clone(), "a linked directory"),
+            ("p/Z.java", elsewhere.join("Z.java"), "a linked file"),
+        ] {
+            std::os::unix::fs::symlink(to, below(link)).unwrap();
+            with_another.push((known(&mut views), what));
+            in_its_place.push((look_again(&mut views), what));
+            std::fs::remove_file(below(link)).unwrap();
+            until_proved(&mut views).unwrap();
+        }
+        let nested = below("nested");
+        std::fs::create_dir(&nested).unwrap();
+        jfl_testkit::fixtures::git::git(&nested, &["init", "-q"]).unwrap();
+        std::fs::write(nested.join("Z.java"), two).unwrap();
+        with_another.push((known(&mut views), "a repository inside"));
+        in_its_place.push((look_again(&mut views), "a repository inside"));
+        std::fs::remove_dir_all(&nested).unwrap();
+        until_proved(&mut views).unwrap();
+        // One of the same length and time, written in place and moved there.
+        let user = root.join("m/build/generated/test/p/User.java");
+        let time = std::fs::metadata(&user).unwrap().modified().unwrap();
+        let dated = |path: &Path, text: &str| {
+            std::fs::write(path, text).unwrap();
+            let file = File::options().write(true).open(path).unwrap();
+            file.set_modified(time).unwrap();
+        };
+        let (uses, declares) = (
+            "package p; class User { T t; }",
+            "package p; class U{}class T{};",
+        );
+        assert_eq!(uses.len(), declares.len());
+        dated(&user, declares);
+        with_another.push((known(&mut views), "a file rewritten at its time"));
+        dated(&user, uses);
+        until_proved(&mut views).unwrap();
+        let beside = root.join("m/User.java");
+        dated(&beside, declares);
+        std::fs::rename(&beside, &user).unwrap();
+        with_another.push((known(&mut views), "a file moved over another"));
+        dated(&user, uses);
+        until_proved(&mut views).unwrap();
+        // The user's own settings for Gradle: heard of by no watch, and there at another look, which then says how to confirm it again.
+        let settings = home.join("gradle.properties");
+        std::fs::write(&settings, "a=b").unwrap();
+        with_another.push((known(&mut views), "the user's settings"));
+        let not_current = |views: &mut Views| {
+            let params = serde_json::json!({"worktree": null});
+            let status = answered(&runtime, views, messages::Status::NAME, params);
+            status["result"]["models"]["worktrees"][0]["builds"][0]["state"] == "not_current"
+        };
+        let with_settings = after_a_look(&mut views, &not_current);
+        std::fs::remove_file(settings).unwrap();
+        until_proved(&mut views).unwrap();
         // A disk that does not answer: the wait ends, and until it has answered nothing rests on a model, a new look or not.
         let (answers, disk) = tokio::sync::oneshot::channel::<()>();
         let slow = async move { disk.await.is_ok() };
         assert!(!runtime.block_on(views.models.answered_in_time(&view, slow)));
         let with_a_slow_disk = known(&mut views);
-        views.models.wake();
-        while let Some(step) = views.background() {
-            runtime.block_on(step);
-        }
-        let still_slow = known(&mut views);
+        // The look after it has ended, and what an older question is answered counts for nothing.
+        let ended = |views: &mut Views| views.models.jars(&view).is_some();
+        let still_slow = after_a_look(&mut views, &ended);
         answers.send(()).unwrap();
+        until_proved(&mut views).unwrap();
+        // A JAR that may be written again within the step of its time, as each is that is dated ahead: it was read, and is not known.
+        jar::write(&library, &[class("lib/A.class", "lib/A")]).unwrap();
+        let ahead = std::time::SystemTime::now() + std::time::Duration::from_secs(3600);
+        let file = File::options().write(true).open(&library).unwrap();
+        file.set_modified(ahead).unwrap();
+        write_model("// x");
+        // The answer that finds it changed takes the source sets back.
+        known(&mut views);
+        let ended = |views: &mut Views| {
+            let now = look(views);
+            views.models.source_sets(&view, now).is_some() && !views.libraries.is_reading()
+        };
+        in_its_place.push((after_a_look(&mut views, &ended), "a JAR just written"));
+        jar::write(&library, &[class("lib/A.class", "lib/A")]).unwrap();
+        write_model("// x");
         until_proved(&mut views).unwrap();
         // Another file in the place of the JAR, first with no other class in it and then with this one.
         jar::write(
@@ -1938,10 +2083,23 @@ mod tests {
 
         // then
         assert_eq!(with_the_copy, (Some(0), Some(1), String::new()));
+        assert_eq!((with_settings.0, with_settings.1), (Some(0), Some(1)));
+        assert!(
+            with_settings.2.contains("The build can confirm it"),
+            "{}",
+            with_settings.2
+        );
         assert_eq!((before.0, before.1), (Some(0), Some(1)));
         assert_eq!(proved, (Some(1), Some(0), String::new()));
         // An answer that is pinned to another look is given nothing of this one's.
         assert_eq!((first_then, of_two), (true, [false, true]));
+        for (likely, what) in in_its_place {
+            assert_eq!(
+                (likely.0, likely.1),
+                (Some(0), Some(1)),
+                "{what}, there before"
+            );
+        }
         for (likely, what) in [
             (after_a_change, "a build file"),
             (after_an_unheard_one, "the model's file"),

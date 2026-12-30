@@ -5,8 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::hash::DefaultHasher;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use jfl_application::SourceKind;
+use jfl_application::languages::source_kind;
 use jfl_application::{
-    Content, EntryId, FileStat, Found, JarStat, MTime, ModelRefused, ModelRun, NearDir,
+    Content, EntryId, FileStat, Found, JarStat, JavaBelow, MTime, ModelRefused, ModelRun, NearDir,
     OutsideChanges, Place, ProjectModel, ProjectModelSource, RunInputs, Sha256,
 };
 use jfl_domain::{FileUri, RelPath};
@@ -22,6 +24,8 @@ struct State {
     jars: BTreeMap<FileUri, JarStat>,
     settings: BTreeMap<FileUri, Sha256>,
     files: BTreeMap<FileUri, (Content, Box<str>)>,
+    /// When something came into a directory or went, by its path; 0 for one that is not here.
+    dirs: BTreeMap<String, i64>,
 }
 
 /// How much was asked of a [`FakeModels`].
@@ -152,6 +156,11 @@ impl FakeModels {
         });
     }
 
+    /// The directory at `uri` changed so many seconds after the epoch.
+    pub fn set_dir_mtime(&self, uri: &FileUri, secs: i64) {
+        self.with(|state| state.dirs.insert(uri.path().to_owned(), secs));
+    }
+
     /// The file at `uri` has so many names now.
     pub fn set_links(&self, uri: &FileUri, links: u64) {
         self.with(|state| {
@@ -167,7 +176,7 @@ impl FakeModels {
     }
 }
 
-/// A directory is there while a file is below it; its stat tells what is in it, and no time.
+/// A directory is there while a file is below it; its stat tells what is in it, and the time that it was given.
 fn nearest(state: &State, root: &FileUri, dir: &str) -> Option<NearDir> {
     let mut dir = dir;
     loop {
@@ -183,7 +192,11 @@ fn nearest(state: &State, root: &FileUri, dir: &str) -> Option<NearDir> {
         if dir.is_empty() || !entries.is_empty() {
             let mut hasher = DefaultHasher::new();
             entries.hash(&mut hasher);
-            let time = MTime { secs: 0, nanos: 0 };
+            let secs = state.dirs.get(path.trim_end_matches('/'));
+            let time = MTime {
+                secs: secs.copied().unwrap_or(0),
+                nanos: 0,
+            };
             let stat = FileStat {
                 size: 0,
                 mtime: time,
@@ -195,6 +208,55 @@ fn nearest(state: &State, root: &FileUri, dir: &str) -> Option<NearDir> {
         }
         dir = dir.rsplit_once('/').map_or("", |(above, _)| above);
     }
+}
+
+fn java_below(state: &State, root: &FileUri, dir: &str) -> Option<JavaBelow> {
+    let (at, stat) = nearest(state, root, dir)?;
+    if *at != *dir {
+        return Some(JavaBelow {
+            dirs: Box::new([(at, stat)]),
+            files: Box::default(),
+        });
+    }
+    let (mut dirs, mut files) = (BTreeSet::from([Box::<str>::from(dir)]), Vec::new());
+    let from_the_root = format!("{}/", root.path());
+    for (uri, (content, _)) in &state.files {
+        let Some(path) = uri.path().strip_prefix(&from_the_root) else {
+            continue;
+        };
+        let below = match dir {
+            "" => Some(path),
+            dir => path
+                .strip_prefix(dir)
+                .and_then(|path| path.strip_prefix('/')),
+        };
+        let Some(below) = below else {
+            continue;
+        };
+        if matches!(content, Content::Link(_)) || below.split('/').any(|name| name == ".git") {
+            return None;
+        }
+        let path = RelPath::new(path).ok()?;
+        let above = below.rmatch_indices('/').map(|(at, _)| {
+            let more = below.len().saturating_sub(at);
+            let all = path.as_str();
+            all.get(..all.len().saturating_sub(more))
+                .unwrap_or(all)
+                .into()
+        });
+        dirs.extend(above);
+        if matches!(
+            source_kind(path.file_name()),
+            Some(SourceKind::Indexed(_) | SourceKind::Other(_))
+        ) {
+            files.push(path);
+        }
+    }
+    let stat = |dir: Box<str>| nearest(state, root, &dir);
+    Some(JavaBelow {
+        dirs: dirs.into_iter().map(stat).collect::<Option<_>>()?,
+        files: files.into(),
+    })
 }
 
 fn changed_settings(state: &State, model: &ProjectModel) -> Box<[FileUri]> {
@@ -249,6 +311,14 @@ impl ProjectModelSource for FakeModels {
             let all = dirs.iter().map(|dir| nearest(state, root, dir));
             all.collect()
         }))
+    }
+
+    async fn java_below(
+        &self,
+        root: &FileUri,
+        dir: Box<str>,
+    ) -> Result<Option<JavaBelow>, ModelRefused> {
+        Ok(self.with(|state| java_below(state, root, &dir)))
     }
 
     async fn contents(

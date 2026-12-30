@@ -5,10 +5,11 @@
 //!
 //! 1. the innermost build that both files are in has a current model, and no build of the view is unknown;
 //! 2. exactly one task compiles each file, and its model claims something for it ([`TaskOf::One`]);
-//! 3. the class path of the test's task has what the main sources' task makes, and before that nothing but what the two source
-//!    sets themselves make: else another class of the name comes first;
+//! 3. the class path of the test's task starts with what the main sources' task makes: else another class of the name may come first,
+//!    of a library, or of Kotlin's or Groovy's output of the test's set or of main's, there or not yet;
 //! 4. in each source directory of the test's task the view has files, and none of them may declare the type unseen: else a
-//!    type of the test's own may be meant;
+//!    type of the test's own may be meant; nor may a file there that Git does not list, nor one of the test's generated sources
+//!    ([`super::sources`]), which is asked again when the answer is there;
 //! 5. what `javac` runs beside itself for the test's task writes no class ([`writes_no_class`]): else a generator may write one of
 //!    the name, and nothing shows it before the first build;
 //! 6. no task of the build has a version on its class path that may change with no build file changing
@@ -29,6 +30,7 @@ use jfl_domain::{FileUri, RelPath};
 
 use super::current::{Standing, Unwatched};
 use super::reader::{BuildModelState, ViewModels};
+use super::sources::{directories_of, project_of};
 use super::tasks::{CompileTasks, TaskOf, innermost};
 use super::{
     CompileTask, EntryId, JarStat, Origin, PathEntry, Place, ProjectModel, ProjectModelSource, Runs,
@@ -66,6 +68,8 @@ struct Rests {
     classes: BTreeSet<Class>,
     /// The JARs of the class paths, as they were read.
     jars: BTreeMap<FileUri, FileStat>,
+    /// The source directories of the tests, by their build.
+    sources: BTreeMap<Box<str>, BTreeSet<Box<str>>>,
 }
 
 /// A class of main's that a test is said to mean.
@@ -124,8 +128,7 @@ impl SourceSets {
     }
 
     /// Whether `test` is compiled against `main`, both given from the view's root, for the class `name` of `main` (`a/b/C`). `sees`
-    /// says of a source directory, given from there too, that no type of that name is in it unseen, and `read` which file was read of
-    /// a JAR, if it was.
+    /// says of a source directory, given from there too, that no type of that name is in it unseen, and `read` which file was read of a JAR, if it was.
     ///
     /// Pinned by: `jfl-composition`'s `tests/definitions/source_sets.rs`.
     #[must_use]
@@ -186,6 +189,19 @@ impl SourceSets {
                 return false;
             }
         }
+        let sources = {
+            let rests = self.rests.lock().unwrap_or_else(PoisonError::into_inner);
+            rests.sources.clone()
+        };
+        for (build, dirs) in sources {
+            let Some(Some((_, unwatched))) = self.builds.get(&build) else {
+                return false;
+            };
+            let (sources, root) = (unwatched.sources(), unwatched.root());
+            if !sources.are_as_they_were(source, root, &dirs).await {
+                return false;
+            }
+        }
         let (jars, was): (Vec<RelPath>, Vec<FileStat>) = {
             let rests = self.rests.lock().unwrap_or_else(PoisonError::into_inner);
             let jars = rests.jars.iter();
@@ -219,7 +235,8 @@ impl SourceSets {
 
     /// The files that would be another class of a name that they said yes for, by the directory that they are in or below:
     /// the source of it where a task has sources or its processors write them, but for main's own, and its class file where a task
-    /// writes classes, but for the one that main's own task makes. A source that has another file's name, and one that is not generated yet, are not among them.
+    /// writes classes, but for the one that main's own task makes. A source that has another file's name is known beside this
+    /// ([`super::sources::UnlistedSources`]), and one that is not generated yet is not among them.
     /// `None` where they are more than [`MAX_OTHERS`].
     fn others(&self) -> Option<BTreeMap<FileUri, Vec<RelPath>>> {
         let mut others: BTreeMap<FileUri, Vec<RelPath>> = BTreeMap::new();
@@ -301,6 +318,11 @@ impl SourceSets {
             if !all {
                 return None;
             }
+            let dirs = directories_of(of_test)?;
+            let simple = name.rsplit('/').next()?;
+            if !unwatched.sources().lack(&dirs, simple) {
+                return None;
+            }
             let mut jars = Vec::new();
             for entry in &entries {
                 if !matches!(entry.origin, Origin::Module { set: Some(_), .. }) {
@@ -318,6 +340,8 @@ impl SourceSets {
             let mut rests = self.rests.lock().unwrap_or_else(PoisonError::into_inner);
             rests.classes.insert(class);
             rests.jars.extend(jars);
+            let of_build = rests.sources.entry(build.into()).or_default();
+            of_build.extend(dirs.into_iter().map(Into::into));
             Some(Borne::Yes(release))
         };
         if of_test.task == of_main.task {
@@ -332,13 +356,9 @@ impl SourceSets {
             };
             return entries.iter().all(elsewhere).then_some(Borne::No);
         };
-        let own = |entry: &&PathEntry| match &entry.origin {
-            Origin::Module { project, set } => [of_test, of_main]
-                .iter()
-                .any(|task| **project == *project_of(task) && set.is_some() && *set == task.set),
-            Origin::Library(_) | Origin::Unknown => false,
-        };
-        entries.iter().take(at).all(own).then(seen)?
+        // Before main's own classes the class path may have the same class of another compiler: Kotlin's or Groovy's output of the test's
+        // set or of main's, whether it is there yet or not.
+        (at == 0).then(seen)?
     }
 }
 
@@ -384,13 +404,5 @@ fn release_of(version: &str) -> Option<u32> {
         numbers.next()?.parse().ok()
     } else {
         Some(first)
-    }
-}
-
-/// The project of a task: its path but for the last name, `:` for the build's own.
-fn project_of(task: &CompileTask) -> &str {
-    match task.task.rsplit_once(':') {
-        Some(("", _)) | None => ":",
-        Some((project, _)) => project,
     }
 }

@@ -34,6 +34,7 @@ use std::sync::Arc;
 
 use jfl_domain::{FileUri, RelPath};
 
+use super::sources::{UnlistedSources, Walker};
 use super::{
     Content, ModelRefused, NearDir, PathEntry, Place, ProjectModel, ProjectModelSource, RunInputs,
 };
@@ -618,6 +619,25 @@ impl<S: ProjectModelSource, C: WallClock, P: BlockingPool> Looker<S, C, P> {
         Ok(seen.await?)
     }
 
+    /// The sources of the build of `model` at `root` that are not among the `listed` ([`super::sources`]), read again where they are not as
+    /// in `last`.
+    pub(super) async fn sources(
+        &self,
+        root: &FileUri,
+        listed: &Listed,
+        model: &ProjectModel,
+        last: &UnlistedSources,
+    ) -> Result<UnlistedSources, ModelRefused> {
+        let walker = Walker {
+            source: &self.source,
+            clock: &self.clock,
+            pool: &self.pool,
+            granularity: self.granularity,
+        };
+        let lists = |path: &RelPath| listed.files.binary_search(path).is_ok();
+        walker.walk(root, model, lists, last).await
+    }
+
     async fn nearest(
         &self,
         root: &FileUri,
@@ -990,9 +1010,21 @@ pub struct Unwatched {
     /// Where the model was made, and its file as it was read.
     model: Arc<ProjectModel>,
     stamp: FileStat,
+    sources: Arc<UnlistedSources>,
 }
 
 impl Unwatched {
+    /// The same, with what the look found in the source directories: without it nothing is known of them.
+    #[must_use]
+    pub fn with_sources(self, sources: Arc<UnlistedSources>) -> Self {
+        Self { sources, ..self }
+    }
+
+    /// The sources that Git does not list. They are no part of [`Self::is_as_it_was`]: an answer rests on those of its tests alone.
+    pub(super) fn sources(&self) -> &UnlistedSources {
+        &self.sources
+    }
+
     /// The build's root.
     pub(super) const fn root(&self) -> &FileUri {
         &self.root
@@ -1000,17 +1032,13 @@ impl Unwatched {
 
     /// What is to be asked for `model`, which was read from a file with `stamp`, of the build at `root`, of which a look saw `files`.
     #[must_use]
-    pub const fn new(
-        root: FileUri,
-        files: Arc<Seen>,
-        model: Arc<ProjectModel>,
-        stamp: FileStat,
-    ) -> Self {
+    pub fn new(root: FileUri, files: Arc<Seen>, model: Arc<ProjectModel>, stamp: FileStat) -> Self {
         Self {
             root,
             files,
             model,
             stamp,
+            sources: Arc::default(),
         }
     }
 
@@ -1186,6 +1214,26 @@ mod tests {
 
     fn path(text: &str) -> RelPath {
         RelPath::new(text).unwrap()
+    }
+
+    /// A second file may come in it within the same step of the clock, and leave the stat as it is.
+    #[test]
+    fn should_rest_on_no_directory_when_its_stat_says_nothing_yet() {
+        // given: a directory that no event tells of, above a file that is not there
+        let near = |stat: Option<u64>| {
+            [Near {
+                dir: "ignored/more".into(),
+                there: Some(("ignored".into(), stat)),
+            }]
+        };
+
+        // when
+        let aside = [Some(1), None]
+            .map(|stat| Aside::of(core::iter::empty(), &near(stat), &Listed::default(), true));
+
+        // then
+        assert!(matches!(&aside[0], Aside::These { dirs, .. } if dirs.len() == 1));
+        assert!(matches!(&aside[1], Aside::Racy));
     }
 
     #[test]

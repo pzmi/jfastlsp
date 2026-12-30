@@ -11,7 +11,8 @@ use std::sync::Arc;
 use jfl_domain::RelPath;
 
 use super::current::in_source_root;
-use super::{CompileTask, EntryId, NoClaim, PathEntry, Place, ProjectModel};
+use super::sources::project_of;
+use super::{CompileTask, EntryId, NoClaim, PathEntry, Place, ProjectModel, Reason};
 
 /// The most build roots of one view (PROJ-01).
 pub const MAX_BUILDS: usize = 16;
@@ -111,19 +112,39 @@ impl CompileTasks {
     }
 
     /// The first task on whose class path something may have another version tomorrow with no build file changing, and what: a
-    /// build may have decided by it what another task is given, and leaves no word of that.
+    /// build may have decided by it what another task is given, and leaves no word of that. No task where the build itself asked for it.
     #[must_use]
-    pub fn open_version(&self) -> Option<(&str, &str)> {
-        let open = |why: NoClaim| {
-            matches!(
-                why,
-                NoClaim::Changing | NoClaim::Resolved | NoClaim::Metadata
-            )
-        };
-        self.model.compiles.iter().find_map(|task| {
-            let reason = task.no_claim.iter().find(|reason| open(reason.why))?;
-            Some((&*task.task, reason.of.first().map_or("", |of| of)))
-        })
+    pub fn open_version(&self) -> Option<(Option<&str>, &str)> {
+        fn first(reasons: &[Reason]) -> Option<&str> {
+            let open = |reason: &&Reason| {
+                matches!(
+                    reason.why,
+                    NoClaim::Changing | NoClaim::Resolved | NoClaim::Metadata
+                )
+            };
+            let reason = reasons.iter().find(open)?;
+            Some(reason.of.first().map_or("", |of| of))
+        }
+        let mut tasks = self.model.compiles.iter();
+        tasks
+            .find_map(|task| Some((Some(&*task.task), first(&task.no_claim)?)))
+            .or_else(|| Some((None, first(&self.model.no_claim)?)))
+    }
+
+    /// What comes on the class path of `task` before what its project's main sources are made into, where that is on it: a class of
+    /// main's may be another one's there, and nothing rests on the model ([`super::layout`]).
+    #[must_use]
+    pub fn ahead_of_main(&self, task: &CompileTask) -> Option<&PathEntry> {
+        let main = |task: &&CompileTask| task.set.as_deref() == Some("main");
+        let mut mains = self.model.compiles.iter().filter(main);
+        let main = mains.find(|main| project_of(main) == project_of(task))?;
+        let mut entries = task
+            .class_path
+            .iter()
+            .filter_map(|id| self.model.entry(*id));
+        let first = entries.next()?;
+        let made = |entry: &PathEntry| entry.made_by.as_ref() == Some(&main.task);
+        (task.task != main.task && !made(first) && entries.any(made)).then_some(first)
     }
 
     /// The task that compiles `file`, given from the build's root.

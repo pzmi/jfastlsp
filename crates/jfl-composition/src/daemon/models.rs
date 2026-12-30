@@ -26,9 +26,10 @@ use jfl_application::project_model::current::{
 };
 use jfl_application::project_model::layout::SourceSets;
 use jfl_application::project_model::reader::{BuildModelState, ModelReader, Models, ViewModels};
-use jfl_application::project_model::tasks::CompileTasks;
+use jfl_application::project_model::tasks::{CompileTasks, TaskOf};
 use jfl_application::{
-    Look, Mark, ModelRefused, NoClaim, Place, Reason, ServiceConfig, WallClock as _,
+    CompileTask, Look, Mark, ModelRefused, NoClaim, Origin, Place, Reason, ServiceConfig,
+    WallClock as _,
 };
 use jfl_domain::{FileUri, RelPath};
 use jfl_protocol::DocumentUri;
@@ -206,11 +207,18 @@ impl GradleModels {
             BuildModelState::Read { tasks, .. } if not_taken(tasks).is_some() => {
                 return not_taken(tasks);
             }
-            BuildModelState::Read { .. } if rests => return None,
-            // The look that found it ended after the answer began, or something changed since.
+            BuildModelState::Read { tasks, .. } if rests => {
+                let below = path.as_str().strip_prefix(&*build.dir)?;
+                let file = RelPath::new(below.trim_start_matches('/')).ok()?;
+                return match tasks.task(&file) {
+                    TaskOf::One(task) => not_first(tasks, task),
+                    _ => None,
+                };
+            }
+            // The look that found it ended after the answer began, or something changed since, or the disk has a second class: then no
+            // other look comes before the next change.
             BuildModelState::Read { .. } => {
-                let ask =
-                    "The build's model is being compared with the files: hover again shortly.";
+                let ask = "The build's model is being compared with the files: hover again shortly. If it stays so, a second class of this name may be among the build's class files or generated sources.";
                 return Some(ask.to_owned());
             }
         };
@@ -416,6 +424,8 @@ fn told_of_build(at: &FileUri, model: &BuildModelState) -> BuildModelStatus {
             let (of_all, more_of_all) = no_claims(&model.no_claim);
             because.extend(of_all);
             because.extend(open_version(tasks));
+            let mut all = model.compiles.iter();
+            because.extend(all.find_map(|task| not_first(tasks, task)));
             BuildModelStatus {
                 state,
                 made_in: Some((&model.root).into()),
@@ -446,9 +456,26 @@ fn not_taken(tasks: &CompileTasks) -> Option<String> {
 /// ([`CompileTasks::open_version`]).
 fn open_version(tasks: &CompileTasks) -> Option<String> {
     let (task, library) = tasks.open_version()?;
+    let on = task.map_or_else(
+        || "which the build asks for".to_owned(),
+        |task| format!("on the class path of {task}"),
+    );
     Some(format!(
-        "The build's model does not say which sources the tests are compiled with: the class path of {task} has a version that \
-         may change ({library})."
+        "The build's model confirms nothing about the tests of this build while a version may change: {library}, {on}."
+    ))
+}
+
+/// Why nothing is taken from the model for what `task` compiles, in words, where another output comes before main's
+/// ([`CompileTasks::ahead_of_main`]).
+fn not_first(tasks: &CompileTasks, task: &CompileTask) -> Option<String> {
+    let entry = tasks.ahead_of_main(task)?;
+    let what = match &entry.origin {
+        Origin::Library(library) => library,
+        Origin::Module { .. } | Origin::Unknown => shown(&entry.place),
+    };
+    Some(format!(
+        "The build's model confirms nothing about what {} compiles: {what} comes before the main classes on its class path, and may have a class of the same name.",
+        task.task
     ))
 }
 
@@ -542,7 +569,7 @@ mod tests {
     use jfl_adapter_gradle::parse::parse;
     use jfl_application::project_model::current::Unwatched;
     use jfl_application::project_model::reader::BuildModel;
-    use jfl_application::{CompileTask, FileStat, MTime, ProjectModel};
+    use jfl_application::{EntryId, FileStat, MTime, ProjectModel};
     use jfl_testkit::fixtures::ScratchDir;
 
     use super::*;
@@ -823,23 +850,29 @@ mod tests {
         }
         let elsewhere = asks(&models, "c/A.java", false);
         said.push(asks(&models, "b/A.java", true));
-        let mut without = told_model();
-        if let BuildModelState::Read { tasks, .. } = &mut without {
-            let mut model = (**tasks.model()).clone();
-            let compiles = model.compiles.into_iter();
-            let fixed = |task: &CompileTask| task.no_claim.is_empty();
-            model.compiles = compiles.filter(fixed).collect();
-            *tasks = Arc::new(CompileTasks::of(Arc::new(model), &[]));
+        // A version may change of what the build itself asks for alone, and then none.
+        for asked in [true, false] {
+            let mut without = told_model();
+            if let BuildModelState::Read { tasks, .. } = &mut without {
+                let mut model = (**tasks.model()).clone();
+                let compiles = model.compiles.into_iter();
+                let fixed = |task: &CompileTask| task.no_claim.is_empty();
+                model.compiles = compiles.filter(fixed).collect();
+                if !asked {
+                    model.no_claim = Box::default();
+                }
+                *tasks = Arc::new(CompileTasks::of(Arc::new(model), &[]));
+            }
+            let view = ViewModels {
+                builds: Box::new([BuildModel {
+                    dir: "b".into(),
+                    model: without,
+                }]),
+                ..ViewModels::default()
+            };
+            models.found.insert(uri("/w"), Arc::new(view));
+            said.extend([false, true].map(|rests| asks(&models, "b/A.java", rests)));
         }
-        let view = ViewModels {
-            builds: Box::new([BuildModel {
-                dir: "b".into(),
-                model: without,
-            }]),
-            ..ViewModels::default()
-        };
-        models.found.insert(uri("/w"), Arc::new(view));
-        said.extend([false, true].map(|rests| asks(&models, "b/A.java", rests)));
 
         // then: a command and where to run it, but where the model is current; then what may change, whatever the answer had,
         // or to ask again
@@ -851,21 +884,63 @@ mod tests {
             .collect();
         assert_eq!(
             runs,
-            [false, true, true, false, false, false, false],
+            [false, true, true, false, false, false, false, false, false],
             "{said:?}"
         );
         let words: Vec<bool> = said.iter().map(Option::is_some).collect();
         assert_eq!(
             words,
-            [false, true, true, true, true, true, false],
+            [false, true, true, true, true, true, true, true, false],
             "{said:?}"
         );
         let has = |at: usize, words: &str| said[at].as_ref().unwrap().contains(words);
         assert!(
-            has(3, "may change") && has(4, "may change") && has(5, "hover again"),
+            has(3, "may change")
+                && has(4, "may change")
+                && has(5, "which the build asks for")
+                && has(6, "which the build asks for")
+                && has(7, "hover again"),
             "{said:?}"
         );
         assert_eq!(elsewhere, None);
+    }
+
+    #[test]
+    fn should_say_what_comes_before_the_main_classes_when_a_task_has_them_later() {
+        // given: a test task with main's output first, and then last
+        let BuildModelState::Read { tasks, .. } = told_model() else {
+            panic!("no model");
+        };
+        let mut model = (**tasks.model()).clone();
+        let of_main = |model: &ProjectModel, task: &CompileTask| {
+            let made_by = |id: &EntryId| model.entry(*id).and_then(|entry| entry.made_by.clone());
+            let project = task.task.rsplit_once(':').unwrap().0;
+            let main = format!("{project}:compileJava");
+            let mut path = task.class_path.iter();
+            path.position(|id| made_by(id).as_deref() == Some(&*main))
+        };
+        let mut compiles = model.compiles.iter();
+        let at =
+            compiles.position(|task| task.class_path.len() > 1 && of_main(&model, task) == Some(0));
+        let at = at.expect("a task with main's output first");
+        let first = CompileTasks::of(Arc::new(model.clone()), &[]);
+        model.compiles[at].class_path.reverse();
+        let last = CompileTasks::of(Arc::new(model.clone()), &[]);
+
+        // when
+        let said = [&first, &last].map(|tasks| not_first(tasks, &tasks.model().compiles[at]));
+
+        // then
+        let [None, Some(why)] = &said else {
+            panic!("{said:?}");
+        };
+        let words = format!("what {} compiles: ", model.compiles[at].task);
+        assert!(
+            why.contains(&words) && why.contains(" comes before the main classes"),
+            "{why}"
+        );
+        let root = FileUri::from_path("/r").unwrap();
+        assert!(told_of_build(&root, &current(last)).because.contains(why));
     }
 
     fn told_model() -> BuildModelState {
@@ -953,7 +1028,7 @@ mod tests {
                     "nothing rests on it: the build looked up, while it was configured, what has a version that may change (:lazily:detachedConfiguration1: com.made:lib:1.+, :lazily:detachedConfiguration2: com.made:lib:1.+, :lazily:detachedConfiguration3: com.made:lib:1.+, :lazily:detachedConfiguration4: com.made:lib:1.+, :lazily:detachedConfiguration5: com.made:lib:1.+, :sub:detachedConfiguration1: com.made:lib:1.+)".to_owned(),
                     "nothing rests on it: rules may say of the build's plugins that their versions change (the settings)".to_owned(),
                     format!("nothing rests on it: another Gradle made it than the wrapper asks for ({asked}, gradle-{ran})"),
-                    "The build's model does not say which sources the tests are compiled with: the class path of :lazily:compileJava has a version that may change (:sub:compileClasspath: com.made:pinned:2.0).".to_owned(),
+                    "The build's model confirms nothing about the tests of this build while a version may change: :sub:compileClasspath: com.made:pinned:2.0, on the class path of :lazily:compileJava.".to_owned(),
                 ]
             );
         }

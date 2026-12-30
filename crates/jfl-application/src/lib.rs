@@ -77,9 +77,9 @@ pub use names::{NameForm, NameRules};
 pub use other_names::{Mention, NamedTarget, OtherNames, TypeNames};
 pub use part::Part;
 pub use project_model::{
-    Bound, CompileTask, Content, EntryId, Found, Input, JarStat, Jdk, ModelRefused, ModelRun,
-    NearDir, NoClaim, Origin, OutsideChanges, PathEntry, Place, ProjectModel, ProjectModelSource,
-    Reason, RunInputs, Runs, Sha256,
+    Bound, CompileTask, Content, EntryId, Found, Input, JarStat, JavaBelow, Jdk, ModelRefused,
+    ModelRun, NearDir, NoClaim, Origin, OutsideChanges, PathEntry, Place, ProjectModel,
+    ProjectModelSource, Reason, RunInputs, Runs, Sha256,
 };
 pub use queries::{
     ClockDeadline, CountsReason, Deadline, DocumentSymbol, DocumentSymbols, FileText, Hover,
