@@ -9,16 +9,23 @@
 //! [`LEAST_REST`]: however many worktrees change at once, the looks take at most a twentieth of one core. What is
 //! known is then older, and `looked_at_ms` says how old. Nor within [`LEAST_REST`] of the first request to a view:
 //! worktrees are often opened one after another, and a look would run beside the reading of the next.
+//!
+//! **What an answer may rest on:** a look starts with the view's mark and ends with it (PROJ-02): `crate::daemon::views` hands
+//! both to the view service, which knows what changed since.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use jfl_adapter_fs::LATE_EVENTS;
 use jfl_adapter_git::{GitConfig, GitRepoProbe};
 use jfl_adapter_gradle::{DiskModels, script};
-use jfl_application::project_model::current::{JARS_LIMIT, Looker, MAX_REASONS, Stale, Standing};
+use jfl_application::project_model::current::{
+    JARS_LIMIT, LookedAt, Looker, MAX_REASONS, Stale, Standing,
+};
 use jfl_application::project_model::reader::{BuildModelState, ModelReader, Models, ViewModels};
-use jfl_application::{ModelRefused, NoClaim, Place, Reason, ServiceConfig, WallClock as _};
+use jfl_application::{Mark, ModelRefused, NoClaim, Place, Reason, ServiceConfig, WallClock as _};
 use jfl_domain::{FileUri, RelPath};
 use jfl_protocol::DocumentUri;
 use jfl_protocol::messages::{BuildModelStatus, ModelState, ModelsStatus, WorktreeModels};
@@ -38,6 +45,8 @@ struct Done {
     reader: Reader,
     due: Vec<FileUri>,
     found: Models,
+    /// The mark of each view when it started, where one was given.
+    marks: Vec<(FileUri, Mark)>,
     took: Duration,
 }
 
@@ -124,11 +133,12 @@ impl GradleModels {
     /// what was found before stays.
     ///
     /// Pinned by: `daemon::models::tests::should_count_the_failure_and_look_again_when_a_look_breaks`.
-    pub(super) fn take(&mut self) {
-        let Some(ended) = self.running.try_join_next() else {
+    /// `ended` is told of each view that was looked at, with the mark that [`Self::start`] was given for it.
+    pub(super) fn take(&mut self, mut ended: impl FnMut(&FileUri, Mark, Arc<LookedAt>)) {
+        let Some(done) = self.running.try_join_next() else {
             return;
         };
-        let Ok(Some(done)) = ended else {
+        let Ok(Some(done)) = done else {
             self.reader = Some(reader(&self.pool, &self.state));
             self.failed_runs = self.failed_runs.saturating_add(1);
             self.rest_until = Instant::now().checked_add(LEAST_REST);
@@ -143,14 +153,20 @@ impl GradleModels {
         self.found = done.found;
         // Closed meanwhile.
         self.found.retain(|root, _| self.open.contains(root));
+        for (root, mark) in done.marks {
+            if let Some(view) = self.found.get(&root) {
+                ended(&root, mark, Arc::clone(&view.looked_at));
+            }
+        }
         for root in done.due.into_iter().filter(|root| self.open.contains(root)) {
             self.looked_at_ms.insert(root, ms);
         }
         self.rest_until = Instant::now().checked_add(rest_after(done.took));
     }
 
-    /// Starts a look at the views asked about, unless one is under way or the last was just now.
-    pub(super) fn start(&mut self) {
+    /// Starts a look at the views asked about, unless one is under way or the last was just now. `mark` gives the view's, before
+    /// anything is read.
+    pub(super) fn start(&mut self, mut mark: impl FnMut(&FileUri) -> Option<Mark>) {
         let resting = self.rest_until.is_some_and(|until| Instant::now() < until);
         if (self.asked.is_empty() && !self.closed) || resting {
             return;
@@ -159,6 +175,10 @@ impl GradleModels {
             return;
         };
         let due: Vec<FileUri> = core::mem::take(&mut self.asked).into_iter().collect();
+        let marks = due
+            .iter()
+            .filter_map(|root| Some((root.clone(), mark(root)?)));
+        let marks: Vec<(FileUri, Mark)> = marks.collect();
         let open = self.open.clone();
         let whole = core::mem::take(&mut self.whole);
         self.closed = false;
@@ -170,6 +190,7 @@ impl GradleModels {
                     reader,
                     due,
                     found,
+                    marks,
                     took: began.elapsed(),
                 })
             },
@@ -216,6 +237,7 @@ fn reader(pool: &TokioPool, state: &Path) -> Reader {
         clock: SystemClock,
         pool: pool.clone(),
         granularity: ServiceConfig::new("").granularity,
+        late_events: LATE_EVENTS,
     };
     ModelReader::new(
         looker,
@@ -283,6 +305,7 @@ fn told_of_build(at: &FileUri, model: &BuildModelState) -> BuildModelStatus {
             tasks,
             standing,
             changed_jars,
+            unwatched: _,
         } => {
             let model = tasks.model();
             let (state, mut because, more) = match standing {
@@ -395,11 +418,10 @@ fn reason(why: &Stale) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use jfl_adapter_gradle::parse::parse;
-    use jfl_application::ProjectModel;
+    use jfl_application::project_model::current::Unwatched;
     use jfl_application::project_model::tasks::CompileTasks;
+    use jfl_application::{FileStat, MTime, ProjectModel};
     use jfl_testkit::fixtures::ScratchDir;
 
     use super::*;
@@ -429,7 +451,7 @@ mod tests {
 
             // when
             runtime.block_on(async { tokio::task::yield_now().await });
-            models.take();
+            models.take(|_, _, _| ());
             after.push((models.status(None).failed_runs, models.reader.is_some()));
         }
 
@@ -448,7 +470,7 @@ mod tests {
         let (mut models, _) = GradleModels::new(pool, scratch.path());
         let view = FileUri::from_path("/none").unwrap();
         let looks = |models: &mut GradleModels| {
-            models.start();
+            models.start(|_| None);
             models.reader.is_none()
         };
 
@@ -609,11 +631,7 @@ mod tests {
             }),
             &[],
         );
-        let read = BuildModelState::Read {
-            tasks: Arc::new(changed),
-            standing: Standing::Current,
-            changed_jars: 0,
-        };
+        let read = current(changed);
 
         // when
         let told = told_of_build(&FileUri::from_path("/r").unwrap(), &read);
@@ -629,16 +647,29 @@ mod tests {
         );
     }
 
+    fn current(tasks: CompileTasks) -> BuildModelState {
+        let (model, at) = (Arc::clone(tasks.model()), MTime { secs: 0, nanos: 0 });
+        let stamp = FileStat {
+            size: 0,
+            mtime: at,
+            inode: 0,
+            ctime: at,
+            links: 1,
+        };
+        BuildModelState::Read {
+            unwatched: Unwatched::new(model.root.clone(), Arc::default(), model, stamp),
+            tasks: Arc::new(tasks),
+            standing: Standing::Current,
+            changed_jars: 0,
+        }
+    }
+
     fn told_of_golden(name: &str) -> BuildModelStatus {
         let golden = format!("../../fixtures/gradle/golden/{name}.json");
         let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join(golden);
         let root = FileUri::from_path("/work/whole").unwrap();
         let read = match parse(&std::fs::read(golden).unwrap()) {
-            Ok((model, _)) => BuildModelState::Read {
-                tasks: Arc::new(CompileTasks::of(Arc::new(model), &[])),
-                standing: Standing::Current,
-                changed_jars: 0,
-            },
+            Ok((model, _)) => current(CompileTasks::of(Arc::new(model), &[])),
             Err(why) => BuildModelState::Refused {
                 of: root.clone(),
                 why,

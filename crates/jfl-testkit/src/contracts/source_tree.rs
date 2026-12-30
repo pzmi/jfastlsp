@@ -131,7 +131,7 @@ fn check_waiting<F: Factory>(
     after_a_failure: Duration,
 ) -> Vec<Violation> {
     let whole_deadline = hint_deadline;
-    let cases: [(&'static str, Run<F>); 38] = [
+    let cases: [(&'static str, Run<F>); 39] = [
         ("lists_java_files_once", Run::Plain(lists_java_files_once)),
         (
             "counts_other_jvm_sources",
@@ -184,6 +184,10 @@ fn check_waiting<F: Factory>(
             Run::Plain(misses_no_file_that_may_write_a_name),
         ),
         ("watch_hints_a_write", Run::Hints(watch_hints_a_write)),
+        (
+            "watch_tells_of_a_file_no_view_reads",
+            Run::Hints(watch_tells_of_a_file_no_view_reads),
+        ),
         (
             "watch_reports_queue_full",
             Run::Hints(watch_reports_queue_full),
@@ -917,6 +921,40 @@ fn watch_hints_a_write<F: Factory>(
     Ok(())
 }
 
+/// A write, and a removal, of a file that no view lists: told as one beside the view, or by its path, or covered by a rescan,
+/// and before a later change of a file that a view does list.
+fn watch_tells_of_a_file_no_view_reads<F: Factory>(
+    factory: &F,
+    deadline: Duration,
+    take: Take,
+) -> Result<(), String> {
+    let fx = factory.fixture(ROOMY)?;
+    fx.write("w/Old.txt", b"old")?;
+    let mut watch = block_on(fx.tree().watch(fx.root())).map_err(|e| format!("watch: {e}"))?;
+    for (path, then) in [("w/new.txt", "w/A.java"), ("w/Old.txt", "w/B.java")] {
+        if path == "w/Old.txt" {
+            fx.remove(path)?;
+        } else {
+            fx.write(path, b"new")?;
+        }
+        fx.write(then, b"class A {}")?;
+        let mut told = false;
+        let (seen, ok) = hints_until(&mut watch, take, deadline, "a later change's hint", |h| {
+            told |= match h {
+                Hint::Beside(beside) => beside.paths.iter().any(|p| p.as_str() == path),
+                hint => names_or_rescans(hint, path),
+            };
+            names_or_rescans(h, then)
+        });
+        if !(ok && told) {
+            return Err(format!(
+                "nothing told of {path} before {then}; saw {seen:?}"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// More paths change than the hint queue holds, and none is lost silently: each is hinted by name,
 /// or a `QueueFull` rescan stands in for those that are not. A rescan for another reason (FSEvents'
 /// event on the root) covers at most a queue's worth of them, since one more folded into it adds
@@ -962,6 +1000,7 @@ fn watch_reports_queue_full<F: Factory>(
                 unnamed.remove(path.as_str());
                 unnamed.len() <= folded_at_most
             }
+            Hint::Beside(_) => false,
         },
     );
     if !ok {
@@ -1295,6 +1334,7 @@ fn names_or_rescans(hint: &Hint, path: &str) -> bool {
     match hint {
         Hint::Changed(p) => p.as_str() == path,
         Hint::Rescan(_) => true,
+        Hint::Beside(_) => false,
     }
 }
 
@@ -2199,8 +2239,18 @@ mod tests {
                     let name = path.file_name();
                     name.ends_with(".java") || !name.get(1..).is_some_and(|r| r.contains('.'))
                 }
-                Hint::Rescan(_) => true,
+                Hint::Rescan(_) | Hint::Beside(_) => true,
             }
+        }
+    }
+
+    /// Tells nothing of the files that no view lists.
+    #[derive(Default)]
+    struct BesideHidden;
+
+    impl Filter for BesideHidden {
+        fn keep(&mut self, hint: &Hint) -> bool {
+            !matches!(hint, Hint::Beside(_))
         }
     }
 
@@ -2273,7 +2323,7 @@ mod tests {
                     reasons: RescanReasons::of(RescanReason::QueueFull),
                     dropped: 1,
                 }),
-                rescan @ Hint::Rescan(_) => rescan,
+                other @ (Hint::Rescan(_) | Hint::Beside(_)) => other,
             })
         }
         fn next_ready(&mut self) -> impl Future<Output = Option<Hint>> + Send {
@@ -2297,6 +2347,7 @@ mod tests {
     filtered!(DropsDottedDirs, DottedDirsDropped);
     filtered!(HintsBeforeWatching, LateWatch);
     filtered!(DropsCookies, CookiesDropped);
+    filtered!(HidesFilesBeside, BesideHidden);
 
     /// Not broken: the fake as FSEvents' recursive watch may behave, with an event on the root
     /// itself in flight as the stream starts. Its `Unnamed` rescan waits from the first moment,
@@ -2353,6 +2404,12 @@ mod tests {
                 match self.backend.try_next() {
                     Some(Hint::Changed(path)) => self.sink.changed(path),
                     Some(rescan @ Hint::Rescan(_)) => panic!("the roomy backend sent {rescan:?}"),
+                    Some(Hint::Beside(beside)) => {
+                        beside
+                            .paths
+                            .into_iter()
+                            .for_each(|path| self.sink.beside(path));
+                    }
                     None => break,
                 }
             }
@@ -2517,7 +2574,7 @@ mod tests {
                     reasons: RescanReasons::of(RescanReason::Unnamed),
                     dropped: rescan.dropped,
                 }),
-                changed @ Hint::Changed(_) => changed,
+                other @ (Hint::Changed(_) | Hint::Beside(_)) => other,
             })
         }
         fn next_ready(&mut self) -> impl Future<Output = Option<Hint>> + Send {
@@ -2592,6 +2649,7 @@ mod tests {
         assert_eq!(
             failed,
             [
+                "watch_tells_of_a_file_no_view_reads",
                 "watch_hints_a_dotted_directory_move",
                 "watch_hints_a_new_dotted_directory"
             ]
@@ -2877,6 +2935,7 @@ mod tests {
             failed,
             [
                 "watch_hints_a_write",
+                "watch_tells_of_a_file_no_view_reads",
                 "watch_reports_queue_full",
                 "watch_leaves_out_agent_worktrees",
                 "watch_hints_a_dotted_directory_move",
@@ -2978,6 +3037,7 @@ mod tests {
             failed,
             [
                 "watch_hints_a_write",
+                "watch_tells_of_a_file_no_view_reads",
                 "watch_reports_queue_full",
                 "watch_leaves_out_agent_worktrees",
                 "watch_hints_a_dotted_directory_move",
@@ -3008,6 +3068,18 @@ mod tests {
             violation.detail.contains("Blocking: ") && violation.detail.contains("Ready: "),
             "one take passed: {violation:?}"
         );
+    }
+
+    #[test]
+    fn should_fail_the_case_when_files_that_no_view_reads_are_hidden() {
+        // given
+        let suite_on_broken = || run::<HidesFilesBeside>();
+
+        // when
+        let failed = suite_on_broken();
+
+        // then
+        assert_eq!(failed, ["watch_tells_of_a_file_no_view_reads"]);
     }
 
     #[test]

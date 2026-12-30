@@ -1188,6 +1188,34 @@ pub enum Hint {
     Changed(RelPath),
     /// Something may have changed anywhere under the root.
     Rescan(Rescan),
+    /// Files changed that no view lists or reads ([`hint_excluded`] by their extension). What a look read of the build may be
+    /// among them. Handed out before every path that waits, a cookie's too.
+    Beside(Beside),
+}
+
+/// The files of a [`Hint::Beside`], merged until it is taken: a build that writes thousands is one hint.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct Beside {
+    /// The first of them, each once, at most [`Beside::NAMED`].
+    pub paths: Vec<RelPath>,
+    /// Whether there were more.
+    pub more: bool,
+}
+
+impl Beside {
+    /// How many are named: an editor that saves by a file of its own beside the source makes one or two.
+    pub const NAMED: usize = 16;
+
+    pub(crate) fn add(&mut self, path: RelPath) {
+        if self.more || self.paths.contains(&path) {
+            return;
+        }
+        if self.paths.len() < Self::NAMED {
+            self.paths.push(path);
+        } else {
+            self.more = true;
+        }
+    }
 }
 
 /// What a change names, as far as the watcher knows: the extension rule of [`hint_excluded`]
@@ -1785,6 +1813,35 @@ pub fn hinted_path(path: RelPath) -> RelPath {
         .unwrap_or(path)
 }
 
+/// Whether a change at `path` is no view's and nothing of this one's build either: Git's own files, and the agents'
+/// worktrees. Whatever else [`hint_excluded`] leaves out is told as [`Hint::Beside`].
+#[must_use]
+pub fn hint_outside(path: &RelPath) -> bool {
+    let mut previous = "";
+    for component in path.components() {
+        if is_git_metadata(component) || (previous == ".claude" && component == "worktrees") {
+            return true;
+        }
+        previous = component;
+    }
+    false
+}
+
+/// Whether every change of the file at `path` is told of, as a hint of either kind, while the root's watch lives. `git_lists`
+/// says that Git lists the file for this worktree: then it is in no nested repository or worktree, which have no watch of this
+/// root's, and behind no link. A directory that holds a build's output has none either, and by its name alone, for what lies
+/// beside it is not asked here. What this says no to is to be stat'ed by whoever rests on the file.
+///
+/// Of a file with a second name nothing is said: it may be written through that one.
+///
+/// Pinned by: `source_tree::tests::should_say_that_a_change_is_told_of_only_when_the_watch_has_the_file`.
+#[must_use]
+pub fn is_told_of(path: &RelPath, git_lists: bool) -> bool {
+    git_lists
+        && !hint_outside(path)
+        && !dirs(path).any(|dir| TOOL_STATE_DIRS.contains(&dir) || BUILD_OUTPUT_DIRS.contains(&dir))
+}
+
 /// Whether a change at `path` is left out of the hints: under a `.git` directory, under
 /// `.claude/worktrees/`, or, for a [`HintSubject::File`] only, a file whose name has an extension
 /// no listing or exclusion rule reads (a `.class` file a build writes, an editor's swap file).
@@ -1798,12 +1855,8 @@ pub fn hinted_path(path: RelPath) -> RelPath {
 /// `source_tree` contract suite's dotted-directory cases.
 #[must_use]
 pub fn hint_excluded(path: &RelPath, subject: HintSubject) -> bool {
-    let mut previous = "";
-    for component in path.components() {
-        if is_git_metadata(component) || (previous == ".claude" && component == "worktrees") {
-            return true;
-        }
-        previous = component;
+    if hint_outside(path) {
+        return true;
     }
     if subject != HintSubject::File {
         return false;
@@ -1822,6 +1875,28 @@ mod tests {
 
     fn rel(path: &str) -> RelPath {
         RelPath::new(path).unwrap()
+    }
+
+    #[test]
+    fn should_say_that_a_change_is_told_of_only_when_the_watch_has_the_file() {
+        // given
+        let told = ["build.gradle", "a/b/lib.jar", "a/.claude/x", "worktrees/x"];
+        let untold = [
+            "build/a.jar",
+            "a/out/b/c.gradle",
+            ".gradle/x",
+            ".claude/worktrees/build.gradle",
+            "a/.claude/worktrees/x",
+            "a/.git/x",
+        ];
+
+        // when
+        let is_told = |git_lists: bool| move |path: &&&str| is_told_of(&rel(path), git_lists);
+
+        // then: and nothing that Git does not list
+        assert_eq!(told.iter().find(|path| !is_told(true)(path)), None);
+        assert_eq!(untold.iter().find(is_told(true)), None);
+        assert_eq!(told.iter().find(is_told(false)), None);
     }
 
     #[test]

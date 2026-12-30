@@ -7,7 +7,9 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
-    use jfl_application::project_model::current::{Looker, Stale, Standing};
+    use jfl_application::project_model::current::{
+        Listed, Looker, Parts, Seen, Stale, Standing, Unwatched,
+    };
     use jfl_application::project_model::reader::{
         BuildModelState, MAX_CANDIDATES, ModelReader, Models,
     };
@@ -89,6 +91,10 @@ mod tests {
             self.models.contents(root, paths, text).await
         }
 
+        async fn settings(&self, model: Arc<ProjectModel>) -> Result<Box<[FileUri]>, ModelRefused> {
+            self.models.settings(model).await
+        }
+
         async fn outside(&self, model: Arc<ProjectModel>) -> Result<OutsideChanges, ModelRefused> {
             self.models.outside(model).await
         }
@@ -104,6 +110,16 @@ mod tests {
         open: BTreeSet<FileUri>,
     }
 
+    fn looker(source: &Source, late_events: bool) -> Looker<Source, FakeWallClock, InlinePool> {
+        Looker {
+            source: source.clone(),
+            clock: FakeWallClock::at(1000),
+            pool: InlinePool,
+            granularity: Duration::from_millis(10),
+            late_events,
+        }
+    }
+
     const ROOTS: [&str; 3] = ["/r", "/r/w1", "/r/w2"];
 
     impl World {
@@ -115,14 +131,8 @@ mod tests {
                 let at = uri(&format!("/r/{worktree}"));
                 probe.add_worktree(&uri("/r"), &at, worktree).unwrap();
             }
-            let looker = Looker {
-                source: source.clone(),
-                clock: FakeWallClock::at(1000),
-                pool: InlinePool,
-                granularity: Duration::from_millis(10),
-            };
             let world = Self {
-                reader: ModelReader::new(looker, probe.clone()),
+                reader: ModelReader::new(looker(&source, false), probe.clone()),
                 source,
                 probe,
                 open: ROOTS.into_iter().map(uri).collect(),
@@ -266,6 +276,183 @@ mod tests {
             reasons: Box::new([reason]),
             more: 0,
         }
+    }
+
+    /// What no event of a view's watch tells of is asked of the disk; what one tells of is not.
+    #[test]
+    fn should_ask_the_disk_for_what_the_watch_does_not_cover_when_an_answer_rests_on_a_look() {
+        // given: each change alone, after a look at a build with a script that has two names and one in a build's output
+        type Change = fn(&World);
+        let changes: [(&str, Change, bool); 9] = [
+            ("nothing", |_| (), true),
+            (
+                "a covered file",
+                |world| world.write("/r", "build.gradle", "y"),
+                true,
+            ),
+            (
+                "a JAR outside",
+                |world| world.source.models.set_jar(uri(JAR), Some(jar(9))),
+                true,
+            ),
+            (
+                "one of two names",
+                |world| world.write("/r", "two.gradle", "y"),
+                false,
+            ),
+            (
+                "in the output",
+                |world| world.write("/r", "app/build/gen.gradle", "y"),
+                false,
+            ),
+            (
+                "gone from the output",
+                |world| world.remove("/r", "app/build/gen.gradle"),
+                false,
+            ),
+            (
+                "the user's settings",
+                |world| {
+                    let settings = uri("/home/.gradle/init.gradle");
+                    world
+                        .source
+                        .models
+                        .set_settings(settings, Some(digest("i")));
+                },
+                false,
+            ),
+            ("another model", |world| world.made("/r", 2), false),
+            (
+                "below an agent's directory that is no worktree",
+                |world| world.write("/r", ".claude/worktrees/gen.gradle", "y"),
+                false,
+            ),
+        ];
+
+        for (what, change, expected) in changes {
+            let mut world = World::new();
+            world.write("/r", "two.gradle", "x");
+            world.source.models.set_links(&uri("/r/two.gradle"), 2);
+            world.write("/r", "app/build/gen.gradle", "x");
+            world.write("/r", ".claude/worktrees/gen.gradle", "x");
+            world.made("/r", 1);
+            let (models, _) = world.run(&["/r"]);
+            let BuildModelState::Read { unwatched, .. } = only(&models, "/r") else {
+                panic!("no model");
+            };
+
+            // when
+            change(&world);
+            let same = block_on(unwatched.is_as_it_was(&world.source));
+
+            // then
+            assert_eq!(same, expected, "{what}");
+        }
+    }
+
+    /// As on macOS, where what comes later is not known.
+    #[test]
+    fn should_ask_the_disk_for_every_file_when_an_event_may_come_after_a_later_one() {
+        for (late_events, expected) in [(false, true), (true, false)] {
+            // given
+            let mut world = World::new();
+            world.reader =
+                ModelReader::new(looker(&world.source, late_events), world.probe.clone());
+            world.made("/r", 1);
+            let (models, _) = world.run(&["/r"]);
+            let BuildModelState::Read { unwatched, .. } = only(&models, "/r") else {
+                panic!("no model");
+            };
+            let before = block_on(unwatched.is_as_it_was(&world.source));
+
+            // when: a file that the watch covers is written
+            world.write("/r", "build.gradle", "y");
+            let after = block_on(unwatched.is_as_it_was(&world.source));
+
+            // then
+            assert_eq!((before, after), (true, expected), "{late_events}");
+        }
+    }
+
+    /// The files are as they were, but Git lists one of them no more: from then on no event tells of it.
+    #[test]
+    fn should_ask_the_disk_for_a_jar_when_git_lists_it_no_more() {
+        // given: a JAR on a class path, listed at the first look and not at the second
+        let model = with_a_jar_inside();
+        let source = FakeModels::default();
+        let at = uri("/r/sub/x.jar");
+        source.set_file(at.clone(), Some((Content::Digest(digest("1")), "1".into())));
+        source.put(
+            uri("/r"),
+            Ok((
+                model.clone(),
+                RunInputs {
+                    inputs: Box::default(),
+                    changed: Box::default(),
+                },
+            )),
+        );
+        let stamp = block_on(source.stamp(&uri("/r"))).unwrap().unwrap();
+        let looker = Looker {
+            source: source.clone(),
+            clock: FakeWallClock::at(1000),
+            pool: InlinePool,
+            granularity: Duration::from_millis(10),
+            late_events: false,
+        };
+        let look = |listed: &[&str], last: Option<&Arc<Seen>>| {
+            let listed = Arc::new(Listed::new(listed.iter().copied().map(path), 0));
+            block_on(looker.look(&uri("/r"), &listed, Parts::of([&model]), last)).unwrap()
+        };
+        let first = look(&["sub/x.jar"], None);
+        let second = look(&[], Some(&first));
+
+        // when
+        source.set_file(at, Some((Content::Digest(digest("2")), "2".into())));
+        let same = [first, second].map(|seen| {
+            let unwatched = Unwatched::new(uri("/r"), seen, Arc::new(model.clone()), stamp);
+            block_on(unwatched.is_as_it_was(&source))
+        });
+
+        // then
+        assert_eq!(same, [true, false]);
+    }
+
+    fn with_a_jar_inside() -> ProjectModel {
+        let (mut model, _) = model("/r", 1);
+        model.builds = Box::default();
+        model.entries = Box::new([PathEntry {
+            place: Place::Inside(path("sub/x.jar")),
+            origin: Origin::Unknown,
+            made_by: None,
+            jar: Some(JarStat {
+                sha256: Some(digest("1")),
+                ..jar(1)
+            }),
+            absent: false,
+        }]);
+        model
+    }
+
+    #[test]
+    fn should_not_rest_on_a_file_the_watch_does_not_cover_when_it_was_written_just_before_the_look()
+    {
+        // given: a file with two names, written at the very time of the look
+        let mut world = World::new();
+        world.write("/r", "two.gradle", "x");
+        world.source.models.set_links(&uri("/r/two.gradle"), 2);
+        world.source.models.set_mtime(&uri("/r/two.gradle"), 1000);
+        world.made("/r", 1);
+        let (models, _) = world.run(&["/r"]);
+        let BuildModelState::Read { unwatched, .. } = only(&models, "/r") else {
+            panic!("no model");
+        };
+
+        // when
+        let same = block_on(unwatched.is_as_it_was(&world.source));
+
+        // then
+        assert!(!same);
     }
 
     #[test]

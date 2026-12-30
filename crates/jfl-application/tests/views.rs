@@ -1043,6 +1043,51 @@ fn should_rest_on_no_look_when_the_cookie_did_not_come_back() -> TestResult {
     Ok(())
 }
 
+/// The mark speaks for the build alone: with sources of another moment, build and sources would be mixed.
+#[test]
+fn should_rest_on_no_look_when_the_sources_are_not_of_the_cookie_s_moment() -> TestResult {
+    // given: a source file changes, after a look, before a request's cookie or after it
+    for case in ["unchanged", "not read", "read after the cookie"] {
+        let (mut registry, mut store) = opened()?;
+        let at = root()?;
+        let mark = registry.look_start(&at).map_err(err)?;
+        let look = registry.look_end(&at, mark).map_err(err)?;
+        let id = RequestId(1);
+        registry
+            .request_start(id, &file("A.java")?, &seen(10, 1, 100), &git(1), Stamp(1))
+            .map_err(err)?;
+        registry
+            .deliver(Event::Cookie { id, at: Stamp(1) })
+            .map_err(err)?;
+
+        // when: another file's change is heard, and in one case it is read and published
+        if case != "unchanged" {
+            registry
+                .deliver(Event::File {
+                    view: at.clone(),
+                    path: rel("B.java")?,
+                })
+                .map_err(err)?;
+        }
+        if case == "read after the cookie" {
+            let changed = seen(21, 2, 200);
+            registry
+                .reconcile_start(&at, None, |_| changed, || git(1))
+                .map_err(err)?;
+            registry
+                .summarised(&at, &rel("B.java")?, changed, 9, Stamp(2))
+                .map_err(err)?;
+            store.0.insert(9);
+            registry.publish(&at, &store).map_err(err)?;
+        }
+        let pinned = registry.request_pin(id, &git(1)).map_err(err)?.look;
+
+        // then
+        assert_eq!(pinned, (case == "unchanged").then_some(look), "{case}");
+    }
+    Ok(())
+}
+
 #[test]
 fn should_keep_each_view_s_look_when_something_is_heard_in_another() -> TestResult {
     // given: two views, a look at each

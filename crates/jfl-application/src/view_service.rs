@@ -138,6 +138,7 @@ use crate::lombok_config::{CONFIG_FILE, LombokConfig, MAX_CONFIG_BYTES, Settings
 use crate::names::{NameRules, alike};
 use crate::other_names::{OtherNames, names_key, read_names};
 use crate::part::Part;
+use crate::project_model::current::LookedAt;
 use crate::queries::{FileText, OtherText, Sources};
 use crate::repo_probe::{
     GitFile, GitSnapshot, GitStat, HeadState, RepoProbe, RepoProbeError, Worktree,
@@ -146,15 +147,15 @@ use crate::root::{RootFate, RootSeen};
 use crate::scope_facts::SiteSyntax;
 use crate::shared_summaries::SharedSummaries;
 use crate::source_tree::{
-    Above, BUILD_FILES, Exclusion, FileStat, FsKind, Hint, Hints, Links, ListMode, MTime,
+    Above, BUILD_FILES, Beside, Exclusion, FileStat, FsKind, Hint, Hints, Links, ListMode, MTime,
     OtherSources, Rescan, RescanReason, RescanReasons, RootsSeen, SETTINGS_FILES, Skipped,
     SourceTree, SourceTreeError, WatchErrorKind, cookie_name, cookie_stamp, is_cookie,
 };
 use crate::summary_store::SummaryStore;
 use crate::syntax_indexer::{MAX_SOURCE_BYTES, SyntaxIndexers, strip_bom};
 use crate::views::{
-    Cookie, Entry, Event, FileSeen, GitSeen, Observed, Published, RequestId, Stamp, Stored,
-    ViewError, ViewRegistry,
+    Cookie, Entry, Event, FileSeen, GitSeen, Look, Mark, Observed, Published, RequestId, Stamp,
+    Stored, ViewError, ViewRegistry,
 };
 
 /// A file's summary as a generation holds it.
@@ -418,6 +419,11 @@ pub struct Answer {
     pub linked_builds: Arc<Vec<RelPath>>,
     /// Each cookie's round trip, written to delivered (at most two).
     pub cookie_round_trips: Vec<Duration>,
+    /// The look on whose findings it may rest ([`Pin::look`](crate::views::Pin::look)): what it read where the watch hears is
+    /// of the generation's moment. What it read elsewhere is the caller's to stat, from now on.
+    ///
+    /// Pinned by: `tests/view_service.rs::should_rest_on_no_look_when_something_it_read_may_have_changed`.
+    pub look: Option<Look>,
 }
 
 impl Answer {
@@ -529,7 +535,25 @@ struct Opened<W> {
     /// Whether the next rescan reads every file again, trusting no stat: the directory may be another
     /// than the one the entries were read from, with equal stats ([`ViewService::doubt_the_stats`]).
     reread: bool,
+    looked: Looked,
 }
+
+/// What tells which changes a look at a view's build does not read ([`ViewService::look_start`]).
+#[derive(Debug, Default)]
+struct Looked {
+    /// One is under way, and which included builds it reads is not known yet.
+    running: bool,
+    /// The builds that the last one read.
+    at: Arc<LookedAt>,
+    /// The last files beside the view's that changed: such a path that is gone was a file's.
+    beside: VecDeque<RelPath>,
+    /// How many paths were stat'ed for it since the last one ended.
+    asked: usize,
+}
+
+/// How many paths are stat'ed between two looks to know whether a change is a file's: a checkout names thousands, and
+/// one look more costs less.
+const LOOKED_STATS: usize = 64;
 
 /// How many names a view's deferred files are looked through for at once: one more forgets the name not
 /// asked about for longest, whose look then starts again.
@@ -2247,6 +2271,7 @@ where
                 asked: 0,
                 unheard,
                 cookie_refused: false,
+                looked: Looked::default(),
             },
         );
         self.recount(&root);
@@ -2544,14 +2569,18 @@ where
                             at: Stamp(stamp),
                         })?;
                     }
-                } else if is_cookie(&path) || self.nested(root, &path) {
+                    return Ok(());
+                }
+                if is_cookie(&path) || self.nested(root, &path) {
                     // Another daemon's cookie, or another view's file: no change of this view.
-                } else if !BUILD_FILES.contains(&path.file_name())
-                    && self
-                        .registry
-                        .view(root)
-                        .is_some_and(|v| v.published.index.contains_key(&path))
-                {
+                    return Ok(());
+                }
+                let listed = self
+                    .registry
+                    .view(root)
+                    .is_some_and(|v| v.published.index.contains_key(&path));
+                self.tell_the_look(root, &path, listed).await?;
+                if !BUILD_FILES.contains(&path.file_name()) && listed {
                     // What a look for a name saw in it may be gone. One found stays that, and counts once.
                     if let Some(opened) = self.views.get_mut(root)
                         && opened.deferred.contains(&path)
@@ -2571,8 +2600,97 @@ where
                 }
             }
             Hint::Rescan(rescan) => self.rescan_hint(root, rescan).await?,
+            Hint::Beside(beside) => {
+                let known = self.views.get_mut(root).is_some_and(|opened| {
+                    let unread = !beside.more
+                        && !opened.looked.running
+                        && beside
+                            .paths
+                            .iter()
+                            .all(|path| opened.looked.at.reads_not(path));
+                    let files = &mut opened.looked.beside;
+                    files.extend(beside.paths);
+                    let over = files.len().saturating_sub(Beside::NAMED);
+                    files.drain(..over);
+                    unread
+                });
+                if !known {
+                    self.registry
+                        .deliver(Event::Inputs { view: root.clone() })?;
+                }
+            }
         }
         Ok(())
+    }
+
+    /// Gives the view of `root` another mark for the change at `path`, unless that is known to be of a file that no look
+    /// reads. Whether it is `listed` is known: then it is a file. Of any other path that is asked of the disk, or of what was
+    /// just heard: a new file, or an editor's own that is gone again.
+    ///
+    /// Pinned by: `tests/view_service.rs::should_rest_on_no_look_when_something_it_read_may_have_changed`.
+    async fn tell_the_look(
+        &mut self,
+        root: &FileUri,
+        path: &RelPath,
+        listed: bool,
+    ) -> Result<(), ServiceError> {
+        let stands = self
+            .registry
+            .view(root)
+            .is_some_and(|view| view.look.is_some_and(|look| look.mark() == view.mark));
+        let unread = path.file_name() != ".gitignore"
+            && self
+                .views
+                .get(root)
+                .is_some_and(|opened| !opened.looked.running && opened.looked.at.reads_not(path));
+        let harmless = unread && (listed || (stands && self.is_a_file(root, path).await));
+        if !harmless {
+            self.registry
+                .deliver(Event::Inputs { view: root.clone() })?;
+        }
+        Ok(())
+    }
+
+    /// Whether `path`, which no view lists, is a file, or was one until it went. What was moved away and a file put in its
+    /// place, before either was heard, is taken for a file all along.
+    async fn is_a_file(&mut self, root: &FileUri, path: &RelPath) -> bool {
+        let Some(opened) = self.views.get_mut(root) else {
+            return false;
+        };
+        let was_one = opened.looked.beside.contains(path);
+        opened.looked.asked = opened.looked.asked.saturating_add(1);
+        if opened.looked.asked > LOOKED_STATS {
+            return false;
+        }
+        let is_one = match self.tree.stat(root, path).await {
+            Ok(_) => true,
+            Err(SourceTreeError::NotFound) => was_one,
+            Err(_) => false,
+        };
+        if !is_one && let Some(opened) = self.views.get_mut(root) {
+            opened.looked.beside.retain(|beside| beside != path);
+        }
+        is_one
+    }
+
+    /// A look at the builds of the open view of `root` starts: the mark to end it with, or `None` where nothing would tell of a
+    /// change after it, and no answer can rest on it.
+    ///
+    /// Until [`Self::look_end`] any change may be of what it reads, for the included builds are not known before.
+    pub fn look_start(&mut self, root: &FileUri) -> Option<Mark> {
+        let mark = self.registry.look_start(root).ok()?;
+        self.views.get_mut(root)?.looked.running = true;
+        Some(mark)
+    }
+
+    /// The look that started with `mark` has ended; `at` are the builds that it read.
+    /// `None` when the view was closed meanwhile.
+    pub fn look_end(&mut self, root: &FileUri, mark: Mark, at: Arc<LookedAt>) -> Option<Look> {
+        let opened = self.views.get_mut(root)?;
+        opened.looked.running = false;
+        opened.looked.at = at;
+        opened.looked.asked = 0;
+        self.registry.look_end(root, mark).ok()
     }
 
     async fn rescan_hint(&mut self, root: &FileUri, rescan: Rescan) -> Result<(), ServiceError> {
@@ -3023,9 +3141,18 @@ where
         }
         let changed = rescan || !files.is_empty();
         if rescan {
+            // What Git leaves out may be another, and a look asks Git.
+            self.registry
+                .deliver(Event::Inputs { view: root.clone() })?;
             self.registry.deliver(Event::Git { view: root.clone() })?;
         }
         for path in files {
+            // That it is held says that it is a file.
+            let listed = self
+                .registry
+                .view(root)
+                .is_some_and(|view| view.published.index.contains_key(&path));
+            self.tell_the_look(root, &path, listed).await?;
             self.registry.deliver(Event::File {
                 view: root.clone(),
                 path,
@@ -3221,6 +3348,7 @@ where
                 Some((_, gaps)) => count(&pin.generation, gaps),
                 None => count(&pin.generation, 1),
             };
+            let over_limit = untold.over_limit.is_some();
             if let Some(reason) = untold.over_limit {
                 completeness = completeness.and(reason);
             }
@@ -3244,6 +3372,8 @@ where
                 settings_unseen,
                 linked_builds: linked_builds.unwrap_or_default(),
                 cookie_round_trips: round_trips,
+                // Past the cap a source may have changed that nothing told of.
+                look: pin.look.filter(|_| !over_limit),
             });
         }
         Err(ServiceError::NoProgress)

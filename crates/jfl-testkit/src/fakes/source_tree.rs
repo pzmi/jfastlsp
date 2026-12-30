@@ -26,8 +26,8 @@ use jfl_application::source_tree::{
     Above, BUILD_FILES, Exclusion, FileStat, FsKind, GitEntry, HintSubject, Links, ListMode,
     ListedFile, Listing, LookAbove, MTime, NameCase, ReadBytes, RescanReason, RootsSeen,
     SETTINGS_FILES, Skipped, SourceTree, SourceTreeError, Unlisted, UnlistedReason, WatchErrorKind,
-    exclusion, hint_excluded, hinted_path, is_cookie_name, is_git_metadata, is_indexed_file_name,
-    is_other_source_name, is_settings_name,
+    exclusion, hint_excluded, hint_outside, hinted_path, is_cookie_name, is_git_metadata,
+    is_indexed_file_name, is_other_source_name, is_settings_name,
 };
 use jfl_application::{DirId, NameForm, NameRules, RootSeen};
 use jfl_domain::{FileUri, RelPath};
@@ -219,9 +219,13 @@ impl FakeSourceTree {
             if unnamed {
                 watching.sink.rescan(RescanReason::Unnamed);
             } else if let Some(path) = under(&watching.base, key).map(hinted_path)
-                && !hint_excluded(&path, subject)
+                && !hint_outside(&path)
             {
-                watching.sink.changed(path);
+                if hint_excluded(&path, subject) {
+                    watching.sink.beside(path);
+                } else {
+                    watching.sink.changed(path);
+                }
             }
         }
         state.sinks = sinks;

@@ -140,10 +140,47 @@ impl FakeModels {
         });
     }
 
+    /// The file at `uri` was written so many seconds after the epoch.
+    pub fn set_mtime(&self, uri: &FileUri, secs: i64) {
+        self.with(|state| {
+            let at = MTime { secs, nanos: 0 };
+            if let Some(stat) = state.stats.get_mut(uri) {
+                (stat.mtime, stat.ctime) = (at, at);
+            }
+        });
+    }
+
+    /// The file at `uri` has so many names now.
+    pub fn set_links(&self, uri: &FileUri, links: u64) {
+        self.with(|state| {
+            if let Some(stat) = state.stats.get_mut(uri) {
+                stat.links = links;
+            }
+        });
+    }
+
     /// The file at `uri` now holds this, and its stat does not tell.
     pub fn set_file_unseen(&self, uri: FileUri, holds: (Content, Box<str>)) {
         self.with(|state| state.files.insert(uri, holds));
     }
+}
+
+fn changed_settings(state: &State, model: &ProjectModel) -> Box<[FileUri]> {
+    let was: BTreeMap<&FileUri, &Sha256> = model.user.iter().map(|(uri, was)| (uri, was)).collect();
+    let mut user: Vec<FileUri> = was
+        .iter()
+        .filter(|(uri, was)| state.settings.get(**uri) != Some(**was))
+        .map(|(uri, _)| (*uri).clone())
+        .chain(
+            state
+                .settings
+                .keys()
+                .filter(|uri| !was.contains_key(uri))
+                .cloned(),
+        )
+        .collect();
+    user.sort();
+    user.into_boxed_slice()
 }
 
 impl ProjectModelSource for FakeModels {
@@ -195,6 +232,10 @@ impl ProjectModelSource for FakeModels {
         }))
     }
 
+    async fn settings(&self, model: Arc<ProjectModel>) -> Result<Box<[FileUri]>, ModelRefused> {
+        Ok(self.with(|state| changed_settings(state, &model)))
+    }
+
     async fn outside(&self, model: Arc<ProjectModel>) -> Result<OutsideChanges, ModelRefused> {
         Ok(self.with(|state| {
             let entries = (0..)
@@ -208,24 +249,9 @@ impl ProjectModelSource for FakeModels {
                 })
                 .map(|(at, _)| EntryId(at))
                 .collect();
-            let was: BTreeMap<&FileUri, &Sha256> =
-                model.user.iter().map(|(uri, was)| (uri, was)).collect();
-            let mut user: Vec<FileUri> = was
-                .iter()
-                .filter(|(uri, was)| state.settings.get(**uri) != Some(**was))
-                .map(|(uri, _)| (*uri).clone())
-                .chain(
-                    state
-                        .settings
-                        .keys()
-                        .filter(|uri| !was.contains_key(uri))
-                        .cloned(),
-                )
-                .collect();
-            user.sort();
             OutsideChanges {
                 entries,
-                user: user.into_boxed_slice(),
+                user: changed_settings(state, &model),
             }
         }))
     }

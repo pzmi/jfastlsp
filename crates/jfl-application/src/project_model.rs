@@ -431,6 +431,13 @@ pub trait ProjectModelSource: Send + Sync + 'static {
         text: bool,
     ) -> impl Future<Output = Result<Box<[Found]>, ModelRefused>> + Send;
 
+    /// The user's Gradle settings that are not as when `model` was made: [`OutsideChanges::user`] alone, for an answer that
+    /// rests on it. Cancel-safe.
+    fn settings(
+        &self,
+        model: Arc<ProjectModel>,
+    ) -> impl Future<Output = Result<Box<[FileUri]>, ModelRefused>> + Send;
+
     /// What `model` names outside its build's root and is not as it was. A file that cannot be
     /// looked at has changed. Cancel-safe.
     fn outside(

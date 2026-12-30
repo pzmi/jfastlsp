@@ -35,7 +35,7 @@ use super::{Content, ModelRefused, PathEntry, Place, ProjectModel, ProjectModelS
 use crate::blocking::BlockingPool;
 use crate::clock::WallClock;
 use crate::repo_probe::AllFiles;
-use crate::source_tree::{FileStat, MTime};
+use crate::source_tree::{BUILD_FILES, FileStat, MTime, is_told_of};
 use crate::views::FileSeen;
 
 /// How many files one job reads: a pool thread is not held for all of them, nor all their text in
@@ -255,6 +255,53 @@ pub struct Seen {
     named: Named,
     /// How many of the files are the build's own code.
     code: usize,
+    aside: Aside,
+}
+
+/// The files among those that a look read of which no event of the view's watch may tell, each with its stat then: an answer
+/// that rests on the look stats them again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Aside {
+    These(Box<[(RelPath, u64)]>),
+    /// One was written so shortly before that its stat proves nothing.
+    Racy,
+    /// They are more than [`MAX_ASIDE`].
+    TooMany,
+}
+
+impl Default for Aside {
+    fn default() -> Self {
+        Self::These(Box::default())
+    }
+}
+
+/// The most files that an answer stats for what it rests on: 1 to 2 µs each, as many as a pin stats at most.
+pub const MAX_ASIDE: usize = 4096;
+
+impl Aside {
+    fn of<'a>(
+        files: impl Iterator<Item = (&'a RelPath, &'a Now)>,
+        listed: &Listed,
+        late_events: bool,
+    ) -> Self {
+        let mut these = Vec::new();
+        for (path, now) in files {
+            // A JAR on a class path is read whether or not Git lists it.
+            let git_lists = listed.files.binary_search(path).is_ok();
+            // A file with another name is written through that name, and its directory may have no watch.
+            if !late_events && now.links <= 1 && is_told_of(path, git_lists) {
+                continue;
+            }
+            let Some(stat) = now.file.stat else {
+                return Self::Racy;
+            };
+            if these.len() >= MAX_ASIDE {
+                return Self::TooMany;
+            }
+            these.push((path.clone(), stat));
+        }
+        Self::These(these.into_boxed_slice())
+    }
 }
 
 impl Seen {
@@ -271,7 +318,20 @@ impl Seen {
     /// How many bytes it takes.
     #[must_use]
     pub fn held_bytes(&self) -> usize {
-        size_of_val(&*self.files).saturating_add(size_of_val(&*self.named.0))
+        let aside = match &self.aside {
+            Aside::These(these) => these
+                .iter()
+                .map(|(path, _)| {
+                    path.as_str()
+                        .len()
+                        .saturating_add(size_of::<(RelPath, u64)>())
+                })
+                .sum(),
+            Aside::Racy | Aside::TooMany => 0,
+        };
+        size_of_val(&*self.files)
+            .saturating_add(size_of_val(&*self.named.0))
+            .saturating_add(aside)
     }
 }
 
@@ -280,6 +340,7 @@ struct Now {
     file: SeenFile,
     known: bool,
     size: u64,
+    links: u64,
 }
 
 impl Now {
@@ -294,6 +355,7 @@ impl Now {
             },
             known: was.is_some(),
             size: seen.stat.map_or(0, |stat| stat.size),
+            links: seen.stat.map_or(1, |stat| stat.links),
         }
     }
 }
@@ -330,6 +392,9 @@ pub struct Looker<S, C, P> {
     pub pool: P,
     /// [`StatRecord::settled_before`](crate::StatRecord::settled_before)'s.
     pub granularity: Duration,
+    /// Whether an event may come later than one of a later write: then each file that counts is stat'ed again by the answer
+    /// that rests on it, not only those that the watch does not cover.
+    pub late_events: bool,
 }
 
 impl<S: ProjectModelSource, C: WallClock, P: BlockingPool> Looker<S, C, P> {
@@ -390,8 +455,22 @@ impl<S: ProjectModelSource, C: WallClock, P: BlockingPool> Looker<S, C, P> {
         let rest = self.pool.run(of_rest).await?;
         let mut others = self.stats(root, &rest, was).await?;
         leave_jars_out(&rest, &mut others);
+        let late_events = self.late_events;
+        let of_aside = {
+            let (listed, code, rest) = (Arc::clone(listed), Arc::clone(&code), Arc::clone(&rest));
+            move || {
+                let paths = code.iter().chain(&*rest);
+                let all = paths.zip(files.iter().chain(&others));
+                let aside = Aside::of(all, &listed, late_events);
+                (files, others, aside)
+            }
+        };
+        let (files, mut others, aside) = self.pool.run(of_aside).await?;
         let count = files.len().saturating_add(others.len());
-        if same_code && was.files.len() == count && others.iter().all(|now| now.known) {
+        // With every file as it was, Git may list another set of them: then another set is told of.
+        let same_files =
+            same_code && was.files.len() == count && others.iter().all(|now| now.known);
+        if same_files && was.aside == aside {
             return Ok(Arc::clone(was));
         }
         self.read(root, &rest, &mut others).await?;
@@ -406,6 +485,7 @@ impl<S: ProjectModelSource, C: WallClock, P: BlockingPool> Looker<S, C, P> {
                 files,
                 named: named.unwrap_or_else(|| was.named.clone()),
                 code,
+                aside,
             })
         });
         Ok(seen.await?)
@@ -485,6 +565,10 @@ pub struct Parts {
 }
 
 impl Parts {
+    pub(super) const fn builds(&self) -> &[RelPath] {
+        &self.builds
+    }
+
     /// Those of `models`.
     #[must_use]
     pub fn of<'a>(models: impl IntoIterator<Item = &'a ProjectModel>) -> Arc<Self> {
@@ -663,6 +747,105 @@ fn is_source(path: &RelPath) -> bool {
             .any(|directory| directory == "src")
 }
 
+/// A build's directory in the view, and its included builds.
+type WithIncluded = (Box<str>, Box<[RelPath]>);
+
+/// The builds that a look at a view read, for what it did not read ([`LookedAt::reads_not`]).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LookedAt(Box<[WithIncluded]>);
+
+impl LookedAt {
+    /// Those in these directories of the view (`""` for its root), each with the included builds of its models, from there.
+    #[must_use]
+    pub fn new(builds: impl IntoIterator<Item = WithIncluded>) -> Self {
+        Self(builds.into_iter().collect())
+    }
+
+    /// Whether the look did not read the file at `path` and would not: below a source root, and none of those that count
+    /// there. A build may lie in another's source root, so each is asked. Of a file elsewhere only a look knows, by what the
+    /// build's code names.
+    ///
+    /// `true` is said of a file alone: a directory may hold a JAR.
+    ///
+    /// Pinned by: `project_model::current::tests::should_tell_what_no_look_reads_when_a_file_changes`.
+    #[must_use]
+    pub fn reads_not(&self, path: &RelPath) -> bool {
+        // What makes a directory a build.
+        if BUILD_FILES.contains(&path.file_name()) {
+            return false;
+        }
+        self.0.iter().all(|(dir, included)| {
+            let below = match &**dir {
+                "" => Some(path.clone()),
+                dir => {
+                    let rest = path.as_str().strip_prefix(dir);
+                    rest.and_then(|rest| RelPath::new(rest.strip_prefix('/')?).ok())
+                }
+            };
+            let builds: Vec<&str> = included.iter().map(RelPath::as_str).collect();
+            below.is_none_or(|path| {
+                (in_source_root(&path) || is_source(&path)) && !counts(&path, &builds)
+            })
+        })
+    }
+}
+
+/// What an answer that rests on a current model asks of the disk itself, for no event of the view's watch tells of it: the
+/// model's own file, the user's Gradle settings, and the files that the watch does not cover.
+#[derive(Debug, Clone)]
+pub struct Unwatched {
+    /// The build that the model is compared with.
+    root: FileUri,
+    files: Arc<Seen>,
+    /// Where the model was made, and its file as it was read.
+    model: Arc<ProjectModel>,
+    stamp: FileStat,
+}
+
+impl Unwatched {
+    /// What is to be asked for `model`, which was read from a file with `stamp`, of the build at `root`, of which a look saw `files`.
+    #[must_use]
+    pub const fn new(
+        root: FileUri,
+        files: Arc<Seen>,
+        model: Arc<ProjectModel>,
+        stamp: FileStat,
+    ) -> Self {
+        Self {
+            root,
+            files,
+            model,
+            stamp,
+        }
+    }
+
+    /// Whether all of it is as the look found it. Asked after the answer's cookie was written, so that with what the watch
+    /// told until the cookie came back nothing is older than the answer. `false` where that cannot be known.
+    ///
+    /// A JAR outside the build is not asked for: with another one there the build compiles the same directories.
+    ///
+    /// Pinned by: `crates/jfl-application/tests/project_model/reads.rs`, and with files on a disk
+    /// `crates/jfl-adapter-gradle/tests/model/current.rs`.
+    pub async fn is_as_it_was<S: ProjectModelSource>(&self, source: &S) -> bool {
+        let Aside::These(aside) = &self.files.aside else {
+            return false;
+        };
+        let paths: Arc<[RelPath]> = aside.iter().map(|(path, _)| path.clone()).collect();
+        if !paths.is_empty() {
+            let Ok(now) = source.stats(&self.root, paths).await else {
+                return false;
+            };
+            let same = |((_, was), now): (&(RelPath, u64), &Option<FileStat>)| hash(now) == *was;
+            if now.len() != aside.len() || !aside.iter().zip(&now).all(same) {
+                return false;
+            }
+        }
+        let stamp = source.stamp(&self.model.root).await;
+        let settings = source.settings(Arc::clone(&self.model)).await;
+        stamp == Ok(Some(self.stamp)) && settings.is_ok_and(|changed| changed.is_empty())
+    }
+}
+
 /// The build's own code: its scripts, and the sources of its plugins but for their tests.
 fn is_code(path: &RelPath, builds: &[&str]) -> bool {
     let name = path.file_name();
@@ -774,6 +957,41 @@ mod tests {
         // then
         assert_eq!(counted.iter().find(|text| !count(text)), None);
         assert_eq!(not.iter().find(|text| count(text)), None);
+    }
+
+    #[test]
+    fn should_tell_what_no_look_reads_when_a_file_changes() {
+        // given: a build that includes another, and one in its test's resources
+        let looked = LookedAt::new([
+            ("".into(), Box::from([path("inc")])),
+            ("src/test/resources/proj".into(), Box::default()),
+        ]);
+        let unread = [
+            "app/src/main/java/a/A.java",
+            "app/src/main/java/a/A.java.tmp.17",
+            "app/src/main/resources/messages.properties",
+            "src/A.kt",
+            "src/test/resources/proj/src/main/java/A.java",
+        ];
+        let may_be_read = [
+            "README.md",
+            "A.java",
+            "app/build.gradle",
+            "app/src/main/java/module-info.java",
+            "app/src/main/resources/lib.jar",
+            "app/src/main/resources/settings.gradle",
+            "buildSrc/src/main/java/Conv.java",
+            "inc/src/main/java/Conv.java",
+            "src/test/resources/proj/gradle.properties",
+            "src/test/resources/proj/buildSrc/src/main/java/Conv.java",
+        ];
+
+        // when
+        let told = |text: &&&str| looked.reads_not(&path(text));
+
+        // then
+        assert_eq!(unread.iter().find(|text| !told(text)), None);
+        assert_eq!(may_be_read.iter().find(|text| told(text)), None);
     }
 
     #[test]

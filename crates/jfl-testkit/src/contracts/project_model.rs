@@ -197,7 +197,15 @@ fn read<H: Harness>(h: &H, root: &FileUri) -> Result<Read, String> {
 }
 
 fn outside<H: Harness>(h: &H, model: &ProjectModel) -> Result<OutsideChanges, String> {
-    block_on(h.source().outside(Arc::new(model.clone()))).map_err(|e| e.to_string())
+    let model = Arc::new(model.clone());
+    let changes = block_on(h.source().outside(Arc::clone(&model))).map_err(|e| e.to_string())?;
+    let settings = block_on(h.source().settings(model));
+    want(
+        "the settings asked for alone",
+        &settings,
+        &Ok(changes.user.clone()),
+    )?;
+    Ok(changes)
 }
 
 fn want<T: PartialEq + core::fmt::Debug>(what: &str, got: &T, want: &T) -> Result<(), String> {
@@ -506,6 +514,7 @@ mod tests {
         DropsWhatIsGone,
         NeverChanged,
         AlwaysChanged,
+        SettingsNeverChanged,
     }
 
     struct BrokenSource {
@@ -559,6 +568,14 @@ mod tests {
                     .filter(|now| now.content.is_some())
                     .collect(),
                 _ => found,
+            })
+        }
+
+        async fn settings(&self, model: Arc<ProjectModel>) -> Result<Box<[FileUri]>, ModelRefused> {
+            let outside = self.outside(model).await?;
+            Ok(match self.fault {
+                Fault::SettingsNeverChanged => Box::default(),
+                _ => outside.user,
             })
         }
 
@@ -652,6 +669,10 @@ mod tests {
             (
                 Fault::NeverChanged,
                 vec!["sees_a_jar_that_changed", "sees_the_users_settings_change"],
+            ),
+            (
+                Fault::SettingsNeverChanged,
+                vec!["sees_the_users_settings_change"],
             ),
             (
                 Fault::AlwaysChanged,

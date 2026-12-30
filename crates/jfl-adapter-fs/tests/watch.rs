@@ -275,6 +275,7 @@ fn should_hint_a_write_before_a_later_cookie_when_the_file_is_still_open() {
     let written = |hint: &Hint| match hint {
         Hint::Changed(path) => path.as_str() == "build.gradle",
         Hint::Rescan(_) => true,
+        Hint::Beside(_) => false,
     };
     assert!(
         before_the_cookie.iter().any(written),

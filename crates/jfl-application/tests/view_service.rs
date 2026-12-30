@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::task::Poll;
 use std::time::Duration;
 
+use jfl_application::project_model::current::LookedAt;
 use jfl_application::source_tree::{
     FileStat, FsKind, Hint, Hints, Links, ListMode, Listing, LookAbove, MTime, ReadBytes,
     RootsSeen, SourceTree, SourceTreeError, WatchErrorKind,
@@ -13,8 +14,8 @@ use jfl_application::source_tree::{
 use jfl_application::syntax_indexer::{GrammarId, Indexed, SyntaxIndexError, SyntaxIndexer};
 use jfl_application::view_service::UNHEARD_CAP;
 use jfl_application::{
-    Answer, CountingClock, GitFile, NameRules, RepoProbe, RepoProbeError, RootSeen, ServiceConfig,
-    ServiceError, Summary, SummaryStore, ViewError, ViewService, WallClock,
+    Answer, CountingClock, GitFile, Look, NameRules, RepoProbe, RepoProbeError, RootSeen,
+    ServiceConfig, ServiceError, Summary, SummaryStore, ViewError, ViewService, WallClock,
 };
 use jfl_domain::Language;
 use jfl_domain::{
@@ -1161,9 +1162,9 @@ mod given {
 }
 use given::{
     AsyncTakesOnly, DeadlinesCounted, Gates, LateWriter, MAIN, MacsDisk, NESTED, Prefetches,
-    RefusesTheRewatch, RefusingWatch, RescanAtCookie, SlowListing, Stalls, World, ask, ask_view,
-    drop_at_a_gate, held, indexed, nested_repository, paths, reasons, rel, sizes, summary_of, uri,
-    version,
+    RefusesTheRewatch, RefusingWatch, RescanAtCookie, Service, SlowListing, Stalls, World, ask,
+    ask_view, drop_at_a_gate, held, indexed, nested_repository, paths, reasons, rel, sizes,
+    summary_of, uri, version,
 };
 
 #[test]
@@ -4463,6 +4464,282 @@ fn should_publish_nothing_when_more_than_one_batch_of_unheard_files_is_unchanged
     for answer in [&first, &second] {
         assert!(answer.completeness.is_complete(), "{:?}", reasons(answer));
     }
+}
+
+#[test]
+fn should_rest_on_no_look_when_something_it_read_may_have_changed() {
+    // given: each change alone, after a look at a build that includes `inc`
+    type Change = fn(&FakeSourceTree);
+    const SOURCES: &str = "m/src/main/java";
+    let changes: [(&str, Change, bool); 18] = [
+        ("nothing", |_| (), true),
+        // Of what lies there no event is sure to come, and the answer that rests on the look stats it (`Unwatched`).
+        (
+            "a JAR of another repository",
+            |tree| tree.write("m/sub/lib/x.jar", b"2").unwrap(),
+            true,
+        ),
+        (
+            "as many new files as are stat'ed",
+            |tree| {
+                for n in 0..64 {
+                    tree.write(&format!("{SOURCES}/N{n}.java"), b"class N {}")
+                        .unwrap();
+                }
+            },
+            true,
+        ),
+        (
+            "one more",
+            |tree| {
+                for n in 0..65 {
+                    tree.write(&format!("{SOURCES}/N{n}.java"), b"class N {}")
+                        .unwrap();
+                }
+            },
+            false,
+        ),
+        (
+            "an indexed source",
+            |tree| {
+                tree.write(&format!("{SOURCES}/A.java"), b"class A { int a; }")
+                    .unwrap();
+            },
+            true,
+        ),
+        (
+            "a source gone",
+            |tree| tree.remove(&format!("{SOURCES}/A.java")).unwrap(),
+            true,
+        ),
+        (
+            "a new source",
+            |tree| {
+                tree.write(&format!("{SOURCES}/N.java"), b"class N {}")
+                    .unwrap();
+            },
+            true,
+        ),
+        (
+            "an editor's own file",
+            |tree| {
+                tree.write(&format!("{SOURCES}/A.java.tmp.1"), b"class A {}")
+                    .unwrap();
+                tree.remove(&format!("{SOURCES}/A.java.tmp.1")).unwrap();
+            },
+            true,
+        ),
+        (
+            "another worktree's build",
+            |tree| {
+                tree.write("m/.claude/worktrees/n/build.gradle", b"n")
+                    .unwrap();
+            },
+            true,
+        ),
+        (
+            "a new directory",
+            |tree| tree.mkdir(&format!("{SOURCES}/d")).unwrap(),
+            false,
+        ),
+        (
+            "a directory gone",
+            |tree| tree.remove("m/src/main/java/p").unwrap(),
+            false,
+        ),
+        (
+            "a build file",
+            |tree| tree.write("m/build.gradle", b"y").unwrap(),
+            false,
+        ),
+        (
+            "a file that no view reads",
+            |tree| tree.write("m/versions.txt", b"2").unwrap(),
+            false,
+        ),
+        (
+            "a JAR among sources",
+            |tree| {
+                tree.write(&format!("{SOURCES}/lib.jar"), b"j").unwrap();
+            },
+            false,
+        ),
+        (
+            "a module",
+            |tree| {
+                tree.write(&format!("{SOURCES}/module-info.java"), b"module m {}")
+                    .unwrap();
+            },
+            false,
+        ),
+        (
+            "what Git ignores",
+            |tree| {
+                tree.write(&format!("{SOURCES}/.gitignore"), b"N.java")
+                    .unwrap();
+            },
+            false,
+        ),
+        (
+            "an included build's source",
+            |tree| {
+                tree.write("m/inc/src/main/java/P.java", b"class P { int p; }")
+                    .unwrap();
+            },
+            false,
+        ),
+        (
+            "more than is named",
+            |tree| {
+                for n in 0..=16 {
+                    tree.write(&format!("{SOURCES}/{n}.class"), b"c").unwrap();
+                }
+            },
+            false,
+        ),
+    ];
+
+    for (what, change, expected) in changes {
+        let world = World::new(&[
+            (".claude/worktrees/o/build.gradle", b"o"),
+            ("build.gradle", b"x"),
+            ("sub/.git/HEAD", b"ref: refs/heads/main"),
+            ("sub/lib/x.jar", b"1"),
+            ("inc/src/main/java/P.java", b"class P {}"),
+            ("src/main/java/A.java", b"class A {}"),
+            ("src/main/java/p/B.java", b"class B {}"),
+        ]);
+        let mut service = world.service();
+        let before = ask_view(&mut service).look;
+        let mark = service.look_start(&uri(MAIN)).unwrap();
+        let looked_at = LookedAt::new([("".into(), Box::from([rel("inc")]))]);
+        let look = service.look_end(&uri(MAIN), mark, Arc::new(looked_at));
+
+        // when
+        change(&world.tree);
+        let answer = ask_view(&mut service);
+
+        // then
+        assert_eq!(before, None);
+        assert!(look.is_some());
+        assert_eq!(answer.look, look.filter(|_| expected), "{what}");
+    }
+}
+
+/// What a request finds by itself, with no event, counts for the request that finds it: the pin reads the mark after that.
+#[test]
+fn should_rest_on_no_look_when_the_request_itself_finds_what_no_event_told() {
+    // given: a file with a second name, written through that one
+    for (path, expected) in [
+        ("src/main/java/A.java", true),
+        ("inc/src/main/java/P.java", false),
+        ("m/.gitignore", false),
+    ] {
+        let world = World::new(&[
+            ("inc/src/main/java/P.java", b"class P {}"),
+            ("m/.gitignore", b"x"),
+            ("src/main/java/A.java", b"class A {}"),
+        ]);
+        let there = format!("m/{path}");
+        world.tree.set_links(&there, 2).unwrap();
+        let mut service = world.service();
+        ask_view(&mut service);
+        let mark = service.look_start(&uri(MAIN)).unwrap();
+        let looked_at = LookedAt::new([("".into(), Box::from([rel("inc")]))]);
+        let look = service.look_end(&uri(MAIN), mark, Arc::new(looked_at));
+
+        // when
+        world.tree.write_unheard(&there, b"class Q {}").unwrap();
+        let answer = ask_view(&mut service);
+
+        // then
+        assert_eq!(answer.look, look.filter(|_| expected), "{path}");
+    }
+}
+
+/// Past the cap a pin leaves files unchecked: the sources may be of another moment than the build that the look read.
+#[test]
+fn should_rest_on_no_look_when_more_than_the_cap_goes_unheard() {
+    // given: as many files with a second name as a pin stats, and one more
+    for (more, expected) in [(0, true), (1, false)] {
+        let world = World::new(&[("A.java", b"class A {}")]);
+        for n in 0..UNHEARD_CAP + more {
+            let path = format!("m/d/F{n}.java");
+            world.tree.write(&path, b"class F {}").unwrap();
+            world.tree.set_links(&path, 2).unwrap();
+        }
+        let mut service = world.deferring(usize::MAX);
+        ask_view(&mut service);
+        let mark = service.look_start(&uri(MAIN)).unwrap();
+        let looked_at = Arc::new(LookedAt::new([("".into(), Box::default())]));
+        let look = service.look_end(&uri(MAIN), mark, looked_at);
+
+        // when
+        let answer = ask_view(&mut service);
+
+        // then
+        assert!(look.is_some());
+        assert_eq!(answer.look, look.filter(|_| expected), "{more} more");
+    }
+}
+
+#[test]
+fn should_rest_on_no_look_when_a_file_changed_while_it_ran() {
+    // given: which builds it reads is not known before it ended, so any change may be of what it read: of a source, or of a file
+    // that is told of beside the view
+    for file in ["A.java", "A.java.tmp.1"] {
+        let world = World::new(&[("src/main/java/A.java", b"class A {}")]);
+        let mut service = world.service();
+        ask_view(&mut service);
+        // A look before says that neither is read.
+        look_at(&mut service);
+        let mark = service.look_start(&uri(MAIN)).unwrap();
+        let path = format!("m/src/main/java/{file}");
+        world.tree.write(&path, b"class A { int a; }").unwrap();
+        ask_view(&mut service);
+
+        // when
+        let looked_at = Arc::new(LookedAt::new([("".into(), Box::default())]));
+        let look = service.look_end(&uri(MAIN), mark, looked_at);
+        let answer = ask_view(&mut service);
+
+        // then
+        assert!(look.is_some());
+        assert_eq!(answer.look, None, "{file}");
+    }
+}
+
+/// A whole look at the view of [`MAIN`], whose only build is its root.
+fn look_at<T: SourceTree>(service: &mut Service<T>) -> Option<Look> {
+    let mark = service.look_start(&uri(MAIN))?;
+    let looked_at = Arc::new(LookedAt::new([("".into(), Box::default())]));
+    service.look_end(&uri(MAIN), mark, looked_at)
+}
+
+/// That a path was a file's once says nothing of the directory that was there after it.
+#[test]
+fn should_rest_on_no_look_when_a_directory_goes_that_took_the_name_of_a_file() {
+    // given: an editor's own file, gone, and a directory by its name, each told of
+    const NAME: &str = "m/src/main/java/A.java.tmp.1";
+    let world = World::new(&[("src/main/java/A.java", b"class A {}")]);
+    let mut service = world.service();
+    ask_view(&mut service);
+    look_at(&mut service);
+    world.tree.write(NAME, b"class A {}").unwrap();
+    ask_view(&mut service);
+    world.tree.remove(NAME).unwrap();
+    let of_the_file = ask_view(&mut service).look;
+    world.tree.mkdir(NAME).unwrap();
+    let of_the_directory = ask_view(&mut service).look;
+    let look = look_at(&mut service);
+
+    // when
+    world.tree.remove(NAME).unwrap();
+    let answer = ask_view(&mut service);
+
+    // then
+    assert!(of_the_file.is_some() && look.is_some());
+    assert_eq!((of_the_directory, answer.look), (None, None));
 }
 
 /// The nested worktree's file of the tests below.

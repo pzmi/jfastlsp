@@ -858,9 +858,9 @@ fixes how the answer knows that the look still holds.
 One worktree with one build file, which stands for everything that a look reads and a watch covers, and one source file of the view,
 from which the answers are worked out. Two requests. One look at a time, which may outlive the view that it began on.
 
-Not modelled: **which events are of such a file** (the view service decides it, and has to take for one whatever it does not know to be
-harmless), and **what a look reads where no watch hears**: outside the root, and below it a nested repository, a directory that Git
-ignores, a link's target, a hard link's other name. The mark speaks for a file only while a live watch covers it; an answer that
+Not modelled: **which events are of such a file** (the view service decides it, `ViewService::tell_the_look`, and takes for one whatever it does
+not know to be harmless; a change that a request finds by itself, with no event, is raised before the pin), and **what a look reads where no watch hears**: outside the root, and below it a nested repository, a directory of
+a build's output or a tool's state, a link's target, a hard link's other name. The mark speaks for a file only while a live watch covers it; an answer that
 would rest on any other stats it itself, or does not rest on the look.
 
 **A write is one step, the moment its bytes are there.** The kernel moves a file's times before that, so a look that reads during a write
@@ -891,7 +891,8 @@ that no watch covers.
   read nothing after that cookie was written.
 - **"Complete" is here what the registry says of the pin,** which is about what is fresh, not about what can be read: a file that is not UTF-8,
   too large or unreadable, a directory that a scan could not list and another language's file withhold `complete` from the answer in the
-  view service, after the pin, and make nothing likely here. Likely stays an answer while the view is read for the first time or
+  view service, after the pin, and make nothing likely here. More paths than a pin stats (`UnheardPathsOverLimit`) are about what is
+  fresh, though the service says so after the pin too: the answer then rests on no look. Likely stays an answer while the view is read for the first time or
   scanned again, one whose cookies did not come back in time, one given while files go on changing, and every answer of a view that is
   not watched.
 - **Then build and sources are of one moment:** when the request's latest cookie was written. A change made after it may go unheard

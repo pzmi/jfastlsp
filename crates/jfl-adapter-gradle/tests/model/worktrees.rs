@@ -52,6 +52,7 @@ mod tests {
             clock: FakeWallClock::at(0),
             pool: InlinePool,
             granularity: Duration::ZERO,
+            late_events: false,
         };
         let seen = block_on(looker.look(root, listed, Parts::of([model]), None)).unwrap();
         standing(model, inputs, listed, &seen)

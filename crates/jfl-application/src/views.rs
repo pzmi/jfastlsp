@@ -376,6 +376,14 @@ pub struct Look {
     mark: Mark,
 }
 
+impl Look {
+    /// Its view's when it started.
+    #[must_use]
+    pub const fn mark(self) -> Mark {
+        self.mark
+    }
+}
+
 /// One delivered watcher event, in the order the view's event stream delivered it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {

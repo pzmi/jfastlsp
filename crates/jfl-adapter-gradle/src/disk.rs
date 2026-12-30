@@ -108,6 +108,10 @@ impl<P: BlockingPool> ProjectModelSource for DiskModels<P> {
             .map_err(ModelRefused::from)
     }
 
+    async fn settings(&self, model: Arc<ProjectModel>) -> Result<Box<[FileUri]>, ModelRefused> {
+        Ok(self.pool.run(move || changed_settings(&model)).await?)
+    }
+
     async fn outside(&self, model: Arc<ProjectModel>) -> Result<OutsideChanges, ModelRefused> {
         self.pool
             .run(move || OutsideChanges {

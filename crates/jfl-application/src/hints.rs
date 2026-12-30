@@ -24,7 +24,7 @@ use std::task::{Poll, Waker};
 
 use jfl_domain::RelPath;
 
-use crate::source_tree::{Hint, Hints, Rescan, RescanReason, RescanReasons};
+use crate::source_tree::{Beside, Hint, Hints, Rescan, RescanReason, RescanReasons};
 
 /// The hint queue's default capacity. A change that touches more files than this (a checkout,
 /// a rebase) is cheaper to reconcile as one rescan, which asks Git what changed, than as one
@@ -39,6 +39,8 @@ struct State {
     /// The distinct paths folded into the waiting rescan, while it lacks `QueueFull`: at most
     /// `capacity`, since one more is the overflow, which adds `QueueFull` and clears them.
     folded: HashSet<RelPath>,
+    /// The files beside the view's that changed; a waiting rescan stands for them.
+    beside: Option<Beside>,
     capacity: usize,
     waker: Option<Waker>,
     closed: bool,
@@ -57,6 +59,7 @@ impl State {
         }
         let dropped = dropped.saturating_add(u64::try_from(self.order.len()).unwrap_or(u64::MAX));
         self.order.clear();
+        self.beside = None;
         if reason == RescanReason::QueueFull {
             self.waiting.clear();
             self.folded.clear();
@@ -100,6 +103,9 @@ impl State {
             self.folded.clear();
             return Some(Hint::Rescan(rescan));
         }
+        if let Some(beside) = self.beside.take() {
+            return Some(Hint::Beside(beside));
+        }
         let path = self.order.pop_front()?;
         self.waiting.remove(&path);
         Some(Hint::Changed(path))
@@ -138,6 +144,7 @@ pub fn hint_queue(capacity: usize) -> (HintSink, HintQueue) {
         waiting: HashSet::new(),
         rescan: None,
         folded: HashSet::new(),
+        beside: None,
         capacity: capacity.max(1),
         waker: None,
         closed: false,
@@ -167,6 +174,22 @@ impl HintSink {
         state.waiting.insert(path.clone());
         state.order.push_back(path);
         state.wake();
+    }
+
+    /// The file at `path` changed, which no view lists or reads. Merged with those that wait, so it takes no place of the
+    /// queue's.
+    ///
+    /// Pinned by: `hints::tests::should_tell_files_beside_the_view_first_and_once_when_a_build_writes_many`.
+    pub fn beside(&self, path: RelPath) {
+        let mut state = self.0.lock();
+        if state.closed || state.rescan.is_some() {
+            return;
+        }
+        let waiting = state.beside.is_some();
+        state.beside.get_or_insert_default().add(path);
+        if !waiting {
+            state.wake();
+        }
     }
 
     /// Everything may have changed; the paths waiting are dropped and counted.
@@ -259,6 +282,41 @@ mod tests {
 
         // then
         assert_eq!(queue.try_next(), Some(Hint::Changed(rel("A.java"))));
+    }
+
+    #[test]
+    fn should_tell_files_beside_the_view_first_and_once_when_a_build_writes_many() {
+        // given: a queue with room for two paths
+        let (sink, mut queue) = hint_queue(2);
+        let name = |n: usize| rel(&format!("out/{n}.class"));
+
+        // when: a cookie's path waits, and more files are written than are named, one of them twice
+        sink.changed(rel("cookie"));
+        for n in (0..=Beside::NAMED).chain([0]) {
+            sink.beside(name(n));
+        }
+
+        // then
+        let paths = (0..Beside::NAMED).map(name).collect();
+        let beside = Beside { paths, more: true };
+        assert_eq!(queue.try_next(), Some(Hint::Beside(beside)));
+        assert_eq!(queue.try_next(), Some(Hint::Changed(rel("cookie"))));
+        assert_eq!(queue.try_next(), None);
+    }
+
+    #[test]
+    fn should_tell_nothing_beside_a_rescan_when_one_waits() {
+        // given
+        let (sink, mut queue) = hint_queue(2);
+
+        // when: a file beside the view changes before a rescan is asked for, and another after
+        sink.beside(rel("a.txt"));
+        sink.rescan(RescanReason::Unnamed);
+        sink.beside(rel("b.txt"));
+
+        // then
+        assert!(matches!(queue.try_next(), Some(Hint::Rescan(_))));
+        assert_eq!(queue.try_next(), None);
     }
 
     #[test]

@@ -12,10 +12,11 @@ mod tests {
     use jfl_adapter_gradle::disk::{DiskModels, digest};
     use jfl_adapter_gradle::parse::parse;
     use jfl_application::project_model::current::{
-        Listed, Looker, Parts, Stale, Standing, standing,
+        Listed, Looker, Parts, Seen, Stale, Standing, Unwatched, standing,
     };
     use jfl_application::{
-        Content, Input, JarStat, MTime, Origin, PathEntry, Place, ProjectModel, RunInputs,
+        Content, Input, JarStat, MTime, Origin, PathEntry, Place, ProjectModel, ProjectModelSource,
+        RunInputs,
     };
     use jfl_domain::{FileUri, RelPath};
     use jfl_testkit::exec::{InlinePool, block_on};
@@ -81,6 +82,7 @@ mod tests {
                 clock: FakeWallClock::at(i64::MAX >> 32),
                 pool: InlinePool,
                 granularity: Duration::ZERO,
+                late_events: false,
             };
             let root = FileUri::from_path(self.dir.path().to_str().unwrap()).unwrap();
             let listed = Arc::new(Listed::new(self.listed.iter().cloned(), 0));
@@ -114,6 +116,142 @@ mod tests {
         Standing::NotCurrent {
             reasons: Box::new([reason]),
             more: 0,
+        }
+    }
+
+    /// A JAR on a class path is read though Git lists it not: in a repository of its own, or behind a link.
+    #[test]
+    fn should_see_a_jar_written_when_it_lies_where_no_watch_of_the_build_is() {
+        for at in ["sub/lib/x.jar", "linked/x.jar", "ignored/x.jar"] {
+            // given
+            let dir = Scratch::new("unheard-jar");
+            let root = dir.path().join("r");
+            for (file, text) in FILES {
+                write(&root, file, text);
+            }
+            fs::create_dir_all(root.join("sub/.git")).unwrap();
+            fs::create_dir(dir.path().join("elsewhere")).unwrap();
+            std::os::unix::fs::symlink(dir.path().join("elsewhere"), root.join("linked")).unwrap();
+            write(&root, at, "1");
+            let uri = |name: &str| FileUri::from_path(dir.path().join(name).to_str().unwrap());
+            let (mut model, inputs) = model();
+            (model.root, model.home) = (uri("r").unwrap(), uri("home").unwrap());
+            model.user = Box::default();
+            model.entries = Box::new([PathEntry {
+                place: Place::Inside(path(at)),
+                origin: Origin::Unknown,
+                made_by: None,
+                jar: Some(JarStat {
+                    size: 1,
+                    mtime: MTime { secs: 0, nanos: 0 },
+                    sha256: Some(digest(b"1")),
+                }),
+                absent: false,
+            }]);
+            let model = Arc::new(model);
+            let source = DiskModels::new(dir.path(), InlinePool);
+            fs::create_dir(dir.path().join("models")).unwrap();
+            fs::write(source.path_of(&model.root), "{}").unwrap();
+            let looker = Looker {
+                source: source.clone(),
+                clock: FakeWallClock::at(i64::MAX >> 32),
+                pool: InlinePool,
+                granularity: Duration::ZERO,
+                late_events: false,
+            };
+            let listed = Arc::new(Listed::new(FILES.iter().map(|(file, _)| path(file)), 0));
+            let look = |last: Option<&Arc<Seen>>| {
+                let parts = Parts::of([&*model]);
+                block_on(looker.look(&model.root, &listed, parts, last)).unwrap()
+            };
+            let seen = look(None);
+            let before = standing(&model, &inputs, &listed, &seen);
+            let stamp = block_on(source.stamp(&model.root)).unwrap().unwrap();
+            let unwatched = Unwatched::new(
+                model.root.clone(),
+                Arc::clone(&seen),
+                Arc::clone(&model),
+                stamp,
+            );
+            let same_before = block_on(unwatched.is_as_it_was(&source));
+
+            // when
+            write(&root, at, "another");
+            let same = block_on(unwatched.is_as_it_was(&source));
+            let after = standing(&model, &inputs, &listed, &look(Some(&seen)));
+
+            // then
+            assert_eq!((before, same_before), (Standing::Current, true), "{at}");
+            assert!(!same, "{at}");
+            assert_eq!(after, because(Stale::Changed(path(at))), "{at}");
+        }
+    }
+
+    /// Each is written through a path that no watch of the build has.
+    #[test]
+    fn should_see_a_change_that_no_watch_tells_of_when_an_answer_rests_on_a_look() {
+        // given: a build file with a second name outside, a Gradle user home and the model's own file
+        type Change = fn(&Path);
+        let changes: [(&str, Change, bool); 5] = [
+            ("nothing", |_| (), true),
+            (
+                "a covered file",
+                |dir| write(dir, "r/gradle.properties", "a=2"),
+                true,
+            ),
+            (
+                "the second name",
+                |dir| fs::write(dir.join("other"), "another").unwrap(),
+                false,
+            ),
+            (
+                "the user's settings",
+                |dir| write(dir, "home/init.d/a.gradle", ""),
+                false,
+            ),
+            (
+                "another model",
+                |dir| {
+                    let mut models = fs::read_dir(dir.join("models")).unwrap();
+                    fs::write(models.next().unwrap().unwrap().path(), "{ }").unwrap();
+                },
+                false,
+            ),
+        ];
+
+        for (what, change, expected) in changes {
+            let dir = Scratch::new("unwatched");
+            for (file, text) in FILES {
+                write(&dir.path().join("r"), file, text);
+            }
+            fs::hard_link(dir.path().join("r/build.gradle"), dir.path().join("other")).unwrap();
+            let uri = |name: &str| FileUri::from_path(dir.path().join(name).to_str().unwrap());
+            let (mut model, _) = model();
+            (model.root, model.home) = (uri("r").unwrap(), uri("home").unwrap());
+            model.user = Box::default();
+            let model = Arc::new(model);
+            let source = DiskModels::new(dir.path(), InlinePool);
+            fs::create_dir(dir.path().join("models")).unwrap();
+            fs::write(source.path_of(&model.root), "{}").unwrap();
+            let looker = Looker {
+                source: source.clone(),
+                clock: FakeWallClock::at(i64::MAX >> 32),
+                pool: InlinePool,
+                granularity: Duration::ZERO,
+                late_events: false,
+            };
+            let listed = Arc::new(Listed::new(FILES.iter().map(|(file, _)| path(file)), 0));
+            let parts = Parts::of([&*model]);
+            let seen = block_on(looker.look(&model.root, &listed, parts, None)).unwrap();
+            let stamp = block_on(source.stamp(&model.root)).unwrap().unwrap();
+            let unwatched = Unwatched::new(model.root.clone(), seen, Arc::clone(&model), stamp);
+
+            // when
+            change(dir.path());
+            let same = block_on(unwatched.is_as_it_was(&source));
+
+            // then
+            assert_eq!(same, expected, "{what}");
         }
     }
 

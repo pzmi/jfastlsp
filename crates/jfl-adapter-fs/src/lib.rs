@@ -44,7 +44,7 @@ pub mod watch;
 
 use beneath::Root;
 pub use library::{FsLibraryFile, FsLibraryFiles};
-pub use watch::FsWatch;
+pub use watch::{FsWatch, LATE_EVENTS};
 
 /// The most files one listing holds before it stops and reports `TooManyFiles`: ten times the
 /// largest corpus repository (elasticsearch, 33.9k files), far past any real worktree, so only a

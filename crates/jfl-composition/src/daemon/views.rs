@@ -394,7 +394,7 @@ impl Views {
     async fn answer_call(&mut self, call: &Call, context: &Context<'_>) -> Vec<u8> {
         let id = call.id.clone();
         self.libraries.take(&self.cache);
-        self.models.take();
+        self.take_models();
         let asked = match Asked::read(call) {
             None => return unwired(call, context, |params| self.beside(params)),
             Some(Err(e)) => return error_body(Some(id), ErrorCode::InvalidParams, &e),
@@ -983,6 +983,21 @@ impl Views {
         }
     }
 
+    /// Looks at the models of the views that were asked about, if it is time.
+    fn look_at_models(&mut self) {
+        let engine = &mut self.engine;
+        self.models.start(|root| engine.look_start(root));
+    }
+
+    /// Takes what a look found, before the request or the tick at hand.
+    fn take_models(&mut self) {
+        let engine = &mut self.engine;
+        self.models.take(|root, mark, looked_at| {
+            // `None` where the watch was lost meanwhile or the view changed: then no answer rests on it.
+            let _look = engine.look_end(root, mark, looked_at);
+        });
+    }
+
     /// Drops what is kept here for the views closed since the last call: before a view opened again
     /// at the same path is taken for one already settled.
     fn let_go(&mut self) {
@@ -1061,9 +1076,9 @@ impl Service for Views {
         let _closed = self.engine.close_gone();
         self.let_go();
         self.libraries.take(&self.cache);
-        self.models.take();
+        self.take_models();
         if !self.settle && !self.write_back {
-            self.models.start();
+            self.look_at_models();
         }
     }
 
@@ -1084,7 +1099,7 @@ impl Service for Views {
             }));
         }
         self.libraries.start(&self.engine, self.cache.resolvers());
-        self.models.start();
+        self.look_at_models();
         None
     }
 }

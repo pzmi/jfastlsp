@@ -46,6 +46,7 @@ mod tests {
                 clock: FakeWallClock::at(1000),
                 pool: InlinePool,
                 granularity: Duration::from_millis(10),
+                late_events: false,
             };
             let mut build = Self {
                 looker,

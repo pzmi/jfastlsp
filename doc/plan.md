@@ -667,6 +667,15 @@ says of what there is too much, and each pin takes the next 4,096 in turn, so th
 once they are gone; a request that names no file rescans. FAT and exFAT keep no `ctime`, so a view on
 them is never complete. The limits are listed once, in `doc/formal-models.md` ("Not modelled yet").
 
+**What the build's model rests on** is more than the view's sources, and most of it no listing reads, so the watch tells of every
+change below the root but in `.git` and the agents' worktrees (PROJ-02). The view then counts it for the build unless it is known to
+be of a file that no look reads: a source or a resource below a source root, that is neither a JAR, a `module-info.java`, a
+`.gitignore` nor a build file, and in no included build. A directory counts anywhere. Such changes are told as one hint however many
+they are, and make neither a listing nor a new generation. What the watch does not cover (tool state and build output directories,
+the agents' worktrees, a JAR on a class path that Git does not list for this worktree, a file with a second name, the model's own
+file, the user's Gradle settings) an answer stats itself, and only one that would rest on it. A project, an included build or a
+listed file that is a nested repository's or behind a link makes no model current; a JAR on a class path may lie there.
+
 ### 4.4 Shell edits and overlays
 
 Agents edit through tools that write to disk, so disk wins over any stale buffer. An open-buffer

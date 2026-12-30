@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use jfl_domain::{FileUri, RelPath};
 
-use super::current::{Listed, Looker, Parts, Seen, Standing, standing};
+use super::current::{Listed, LookedAt, Looker, Parts, Seen, Standing, Unwatched, standing};
 use super::tasks::{BuildRoots, CompileTasks};
 use super::{ModelRefused, ModelRun, OutsideChanges, ProjectModel, ProjectModelSource, RunInputs};
 use crate::blocking::BlockingPool;
@@ -56,6 +56,8 @@ pub enum BuildModelState {
         standing: Standing,
         /// How many JARs outside the build changed since: the tasks on them claim nothing.
         changed_jars: usize,
+        /// What an answer that rests on it asks of the disk itself.
+        unwatched: Unwatched,
     },
 }
 
@@ -68,6 +70,8 @@ pub struct ViewModels {
     pub left_out: usize,
     /// Its files could not be listed, and nothing is known.
     pub failed: Option<RepoProbeError>,
+    /// What tells the changes that the look at them does not read.
+    pub looked_at: Arc<LookedAt>,
 }
 
 /// What is known of every view that was looked at.
@@ -240,9 +244,13 @@ where
         roots.join_included(&models);
         let mut last = core::mem::take(&mut view.builds);
         let mut builds = Vec::new();
+        let mut looked_at: Vec<(Box<str>, Box<[RelPath]>)> = Vec::new();
         for dir in roots.roots() {
             let of = candidates.remove(dir).unwrap_or_default();
             let root = below(&worktree.root, dir);
+            let models = of.iter().filter_map(|of| self.usable(of));
+            let parts = Parts::of(models.map(|usable| &**usable.model()));
+            looked_at.push((dir.into(), parts.builds().into()));
             let state = match root {
                 Some(root) if of.iter().any(|of| self.usable(of).is_some()) => {
                     let listed = {
@@ -251,7 +259,7 @@ where
                     };
                     let listed = self.looker.pool.run(listed).await?;
                     let last = last.remove(dir);
-                    let (seen, state) = self.build(&root, &listed, &of, last, this).await?;
+                    let (seen, state) = self.build(&root, &listed, &of, parts, last, this).await?;
                     view.builds.insert(dir.into(), seen);
                     state
                 }
@@ -266,6 +274,7 @@ where
             builds: builds.into_boxed_slice(),
             left_out: roots.left_out(),
             failed: None,
+            looked_at: Arc::new(LookedAt::new(looked_at)),
         })
     }
 
@@ -404,11 +413,10 @@ where
         root: &FileUri,
         listed: &Arc<Listed>,
         of: &[FileUri],
+        parts: Arc<Parts>,
         last: Option<SeenBuild>,
         this: &mut ThisRun,
     ) -> Result<(SeenBuild, BuildModelState), ModelRefused> {
-        let models = of.iter().filter_map(|of| self.usable(of));
-        let parts = Parts::of(models.map(|usable| &**usable.model()));
         let was = last.as_ref().map(|last| &last.files);
         let files = self.looker.look(root, listed, parts, was).await?;
         let known = last
@@ -458,6 +466,12 @@ where
             if is_current || told.is_none() {
                 told = Some(BuildModelState::Read {
                     changed_jars: usable.outside.entries.len(),
+                    unwatched: Unwatched::new(
+                        root.clone(),
+                        Arc::clone(&files),
+                        Arc::clone(usable.model()),
+                        stamp,
+                    ),
                     tasks: usable.tasks,
                     standing,
                 });

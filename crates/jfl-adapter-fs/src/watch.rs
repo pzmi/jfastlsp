@@ -106,7 +106,7 @@ use jfl_application::BlockingPool;
 use jfl_application::hints::{HintQueue, HintSink, hint_queue};
 use jfl_application::source_tree::{
     Hint, HintSubject, Hints, RescanReason, SourceTreeError, WatchErrorKind, hint_excluded,
-    hinted_path,
+    hint_outside, hinted_path,
 };
 use jfl_domain::RelPath;
 use notify::event::{AccessKind, AccessMode, CreateKind, ModifyKind, RemoveKind, RenameMode};
@@ -124,6 +124,15 @@ use jfl_application::source_tree::{Rescan, RescanReasons};
 const PER_DIRECTORY: bool = true;
 #[cfg(target_os = "macos")]
 const PER_DIRECTORY: bool = false;
+
+/// Whether the event of a write may come after that of a later write, of a cookie for one. inotify queues each within the call
+/// that wrote; of FSEvents it is not known, and until `tests/watch.rs::`
+/// `should_hint_a_write_before_a_later_cookie_when_the_file_is_still_open` passed on a Mac it is taken to be so.
+#[cfg(not(target_os = "macos"))]
+pub const LATE_EVENTS: bool = false;
+/// See above.
+#[cfg(target_os = "macos")]
+pub const LATE_EVENTS: bool = true;
 
 /// The event kinds the backend is asked for: on inotify `IN_CREATE`, `IN_DELETE`, `IN_MOVED_FROM`,
 /// `IN_MOVED_TO`, `IN_MODIFY`, `IN_ATTRIB` and `IN_CLOSE_WRITE`. Named here because the handler
@@ -453,6 +462,9 @@ impl notify::EventHandler for Handler {
             // A nested root made or unmade is its directory's change (LSP-10).
             let relative = hinted_path(relative);
             if hint_excluded(&relative, subject) {
+                if !hint_outside(&relative) {
+                    self.sink.beside(relative);
+                }
                 continue;
             }
             // Pending before hinted: whoever takes this hint finds the directory pending, and
@@ -601,7 +613,7 @@ fn lost(hint: Hint) -> Hint {
             rescan.reasons.insert(other);
             Hint::Rescan(rescan)
         }
-        Hint::Changed(_) => Hint::Rescan(Rescan {
+        Hint::Changed(_) | Hint::Beside(_) => Hint::Rescan(Rescan {
             reasons: RescanReasons::of(other),
             dropped: 1,
         }),
@@ -806,7 +818,7 @@ pub fn watch<P>(
 
 #[cfg(test)]
 mod tests {
-    use jfl_application::source_tree::{Rescan, RescanReasons};
+    use jfl_application::source_tree::{Beside, Rescan, RescanReasons};
     use notify::EventHandler;
     use notify::event::{CreateKind, Flag};
 
@@ -1259,7 +1271,7 @@ mod tests {
             // then
             let overflows = |hint: &Hint| match hint {
                 Hint::Rescan(rescan) => rescan.reasons.contains(RescanReason::WatcherOverflow),
-                Hint::Changed(_) => false,
+                Hint::Changed(_) | Hint::Beside(_) => false,
             };
             assert_eq!(hinted(&mut watch, "the overflow", overflows), Ok(()));
         }
@@ -1297,7 +1309,7 @@ mod tests {
     }
 
     #[test]
-    fn should_hint_nothing_when_git_an_agent_worktree_or_a_class_file_changes() {
+    fn should_hint_no_path_when_git_an_agent_worktree_or_a_class_file_changes() {
         // given
         let (mut handler, mut queue) = handler(8);
         let event = Event::new(EventKind::Any)
@@ -1308,9 +1320,16 @@ mod tests {
 
         // when
         handler.handle_event(Ok(event));
+        let of_git = queue.try_next();
         handler.handle_event(Ok(class));
 
-        // then
+        // then: the class file is told of beside the view, for what a look at the build may have read
+        let paths = vec![RelPath::new("build/classes/A.class").unwrap()];
+        assert_eq!(of_git, None);
+        assert_eq!(
+            queue.try_next(),
+            Some(Hint::Beside(Beside { paths, more: false }))
+        );
         assert_eq!(queue.try_next(), None);
     }
 
