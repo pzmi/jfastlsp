@@ -1,10 +1,12 @@
 # CodeQL for the Rust sources and the workflows (fnd §7.1, §7.4). Outside `Required`; a finding
-# appears under Security, Code scanning, and is fixed as a task.
+# appears under Security, Code scanning, and is fixed as a task: a green run says that the analysis
+# ran, not that it found nothing. land.sh waits for it on a candidate (FND-23); on main it runs again,
+# since code scanning keeps its list of alerts from main's own analysis.
 name: CodeQL
 
 on:
   push:
-    branches: [main]
+    branches: [main, "candidate/**"]
   pull_request:
   schedule:
     - cron: "41 4 * * 3"

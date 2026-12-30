@@ -26,6 +26,14 @@ if ! grep -qx refs/heads/gh-pages <<<"$branches"; then
 fi
 "#;
 
+/// How `store` finds what the candidate of the pushed commit measured (FND-23): by commit id, a green run
+/// that a push to a candidate branch started, or it fails.
+const FIND_RUN: &str = r#"run="$(gh api "repos/$REPO/actions/workflows/bench.yml/runs?head_sha=$SHA&event=push&status=success&per_page=100" \
+  --jq "[.workflow_runs[] | select((.head_branch // \"\") | startswith(\"candidate/\")) | .id][0] // empty")"
+[ -n "$run" ] || { echo "no green candidate run measured $SHA: run this workflow on main by hand" >&2; exit 1; }
+echo "run=$run" >>"$GITHUB_OUTPUT"
+"#;
+
 fn root() -> PathBuf {
     manifest_dir(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
@@ -116,7 +124,7 @@ fn should_reach_bench_gate_from_its_own_recipe_only_when_the_justfile_is_dumped(
 }
 
 #[test]
-fn should_block_when_a_push_or_a_plain_dispatch_starts_it() -> TestResult {
+fn should_block_when_a_candidate_or_a_plain_dispatch_starts_it() -> TestResult {
     // given
     let workflow = bench_yml()?;
     // when
@@ -143,10 +151,20 @@ fn should_block_when_a_push_or_a_plain_dispatch_starts_it() -> TestResult {
         .ok_or("no step with a MODE")?;
     // then: never a pull request, whose code would run beside a token that may write; and a push,
     // which has no inputs, takes the same values as a dispatch that sets none
-    assert_eq!(triggers, ["push", "workflow_dispatch"]);
+    assert_eq!(triggers, ["push", "schedule", "workflow_dispatch"]);
     assert_eq!(
         on.get("push"),
-        Some(&serde_norway::from_str("branches: [main]")?)
+        Some(&serde_norway::from_str(
+            "branches: [main, \"candidate/**\"]"
+        )?)
+    );
+    assert_eq!(
+        workflow
+            .get("jobs")
+            .and_then(|jobs| jobs.get("bench-gate")?.get("if")?.as_str()),
+        Some(
+            "(github.event_name == 'push' && github.ref != 'refs/heads/main') || github.event_name == 'schedule' || inputs.job == 'gate'"
+        )
     );
     assert_eq!(default("mode"), Some("block"));
     assert_eq!(default("plant"), Some("none"));
@@ -172,15 +190,38 @@ fn should_store_nothing_when_the_gate_failed_or_a_slowdown_was_planted() -> Test
         .get("jobs")
         .and_then(|jobs| jobs.get("bench-gate"))
         .ok_or("no gate job")?;
-    // then: a condition with no status function (`always()`, `failure()`) keeps the implied
-    // `success()` of what the job needs, and nothing turns the gate's failure into a success
+    // then: a manual run stores only after a gate that passed. A push to main runs no gate: it stores the
+    // report of the candidate's run, which it finds by commit id and only when that run is green. The weekly
+    // run stores nothing, and nothing turns the gate's failure into a success
     assert_eq!(
         store.get("needs").and_then(Value::as_str),
         Some("bench-gate")
     );
     assert_eq!(
         store.get("if").and_then(Value::as_str),
-        Some("github.ref == 'refs/heads/main' && (inputs.plant || 'none') == 'none'")
+        Some(
+            "!cancelled() && github.ref == 'refs/heads/main' && (inputs.plant || 'none') == 'none' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && needs.bench-gate.result == 'success'))"
+        )
+    );
+    let steps = store
+        .get("steps")
+        .and_then(Value::as_sequence)
+        .ok_or("no steps")?;
+    let [find, download, ..] = steps.as_slice() else {
+        return Err("too few steps".into());
+    };
+    assert_eq!(find.get("id").and_then(Value::as_str), Some("candidate"));
+    assert_eq!(
+        find.get("if").and_then(Value::as_str),
+        Some("github.event_name == 'push'")
+    );
+    assert_eq!(find.get("run").and_then(Value::as_str), Some(FIND_RUN));
+    assert_eq!(
+        download
+            .get("with")
+            .and_then(|with| with.get("run-id"))
+            .and_then(Value::as_str),
+        Some("${{ steps.candidate.outputs.run || github.run_id }}")
     );
     assert_eq!(gate.get("continue-on-error"), None);
     assert!(
@@ -194,7 +235,7 @@ fn should_store_nothing_when_the_gate_failed_or_a_slowdown_was_planted() -> Test
 }
 
 #[test]
-fn should_fail_on_a_drop_in_usefulness_when_a_push_lands() -> TestResult {
+fn should_fail_on_a_drop_in_usefulness_when_a_candidate_is_pushed() -> TestResult {
     // given
     let workflow = bench_yml()?;
     let recipe = std::fs::read_to_string(root().join("justfile"))?;
@@ -209,11 +250,13 @@ fn should_fail_on_a_drop_in_usefulness_when_a_push_lands() -> TestResult {
         .ok_or("no steps")?;
     // Around them is the cache of Lombok's JAR: restored before the first, and kept after the last.
     let recipes = steps.get(steps.len().saturating_sub(5)..steps.len().saturating_sub(1));
-    // then: on every push, the recipes that hold small, the files with Lombok and a copy of medium to their pins, each also
+    // then: on every candidate, the recipes that hold small, the files with Lombok and a copy of medium to their pins, each also
     // when one before fails, and nothing that hides a failure
     assert_eq!(
         job.get("if").and_then(Value::as_str),
-        Some("github.event_name == 'push' || inputs.job == 'precision'")
+        Some(
+            "(github.event_name == 'push' && github.ref != 'refs/heads/main') || github.event_name == 'schedule' || inputs.job == 'precision'"
+        )
     );
     assert_eq!(
         recipes,
@@ -328,7 +371,7 @@ fn should_let_only_store_write_when_it_runs_no_code_of_the_repository() -> TestR
     };
     assert_eq!(
         store.get("permissions"),
-        Some(&serde_norway::from_str("contents: write")?)
+        Some(&serde_norway::from_str("{contents: write, actions: read}")?)
     );
     let steps = store
         .get("steps")
@@ -350,10 +393,7 @@ fn should_let_only_store_write_when_it_runs_no_code_of_the_repository() -> TestR
         ],
         "the action leaves its clone behind, so it runs once in a job"
     );
-    let [script] = runs.as_slice() else {
-        return Err(format!("scripts in store: {runs:?}").into());
-    };
-    assert_eq!(*script, CREATE_BRANCH);
+    assert_eq!(runs, [FIND_RUN, CREATE_BRANCH]);
     Ok(())
 }
 

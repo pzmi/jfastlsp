@@ -90,8 +90,9 @@ jfl-architecture = { cargo_metadata = ["default"], serde = ["default", "derive"]
 # build one crate deep (scripts/xtask.sh). sha2 (XT-02) checks each release asset `install-tools`
 # fetches against tools/versions.toml in process, so no hashing program found on PATH can vouch
 # for a tampered archive: RustCrypto, MIT OR Apache-2.0, no build script, in the graph already
-# (jfl-architecture).
-xtask = { regex = ["default"], sha2 = ["default"] }
+# (jfl-architecture). serde_json (FND-23) reads what GitHub says of a candidate's runs, for scripts/land.sh:
+# in the graph already (jfl-architecture), MIT OR Apache-2.0, its build script reviewed in deny.toml.
+xtask = { regex = ["default"], serde_json = ["default"], sha2 = ["default"] }
 
 # jfl-eval (EVAL-01, ADR 0029): toml and serde read the task sets and arms strictly
 # (deny_unknown_fields); serde_json reads Harbor's result.json and ATIF trajectories and Claude

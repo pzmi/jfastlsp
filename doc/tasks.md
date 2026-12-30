@@ -11,7 +11,7 @@ session after reading only what the card names.
 `mise install --locked`; mise and just come from `scripts/bootstrap-tools.sh` (fnd §8), which the
 SessionStart hook runs in cloud sessions. The orchestrator lands commits with `scripts/land.sh`
 ([`sdlc.md`](sdlc.md) §2), and CI (`ci.yml`, [`required-checks.md`](required-checks.md)) runs
-the same stages on every push to `main`.
+the same stages on every candidate, before `main` moves to it (ADR 0050).
 
 **Review checkpoints (⛳):** after a ⛳ task lands green, the orchestrator runs `/review` plus an
 adversarial second review over the range since the previous `checkpoint-*` tag, lands the fixes,
@@ -1067,6 +1067,35 @@ foundation piece by piece (ADR 0035).
   - [x] by hand, with Git itself held between the creation and the write (`strace` delays the write): the old test fails; the old probe, stopped there, leaves a repository in which `git worktree list` fails, 3 of 3, and the new one none of 3
   - [x] eight planted faults are caught; 112 runs of the whole self-test, eight at a time on four CPUs, pass
 - **Impact:** the kit only. `jfl` runs no `git worktree` command and reads no other worktree's entry.
+
+#### FND-23: The gate on GitHub before `main` moves
+- **Depends on:** FND-05, BENCH-04, PREC-02. **Model:** strong. **Size:** M. **Parallel with:** none in the gate's files.
+- **Cites:** ADR 0050; fnd §3.6, §7, §10.2; `sdlc.md` §5.
+- **Why:** a landing held the machine for 25 minutes and then GitHub ran the same checks and more, in nine: on b2c9922 CI took 6 min 24 s, the benchmarks 8 min 33 s and CodeQL 8 min 51 s, side by side. The owner, 2026-12-29: "Yes, run the full
+  checks on GitHub first".
+- **Decided:**
+  - `land.sh` pushes the merged commit to `candidate/<n>` and moves `main` to it when it is green. The verdict is `xtask candidate verdict` of the checkout that lands: an allowlist of workflows and jobs, by commit id, over the last attempt of the
+    runs that this push started. What it does not find is waited for, for an hour, and then refused.
+  - The secrets scan runs before that push, with the landing checkout's script: the branch is public.
+  - What a commit may change without `--allow-gate-change` is a list in the checkout that lands: `src`, `tests` and the data of the production crates, `plugin/`, and prose below `doc/`. Every other path is named. Naming the judges instead was tried first and
+    missed most of them (the review: `justfile`, a precision pin, one line of xtask).
+  - No branch is deleted: the first trial (2026-12-30) was refused as it should, but the machine that lands may not delete one. So the branches have numbers, one that landed serves the next, and what did not land leaves one, which is named.
+  - Every call over the network has a deadline, and the hour is one of real time.
+  - A push to `main` starts no gate. The history is stored from the candidate's report, found by commit id. CodeQL runs again there, since code scanning keeps its alerts from `main`'s analysis. Weekly runs on `main` keep the caches, which no
+    candidate writes; a workflow that is called for that alone would have had to pass on the right to write.
+  - The DCO job takes a branch's first push as what `origin/main` lacks.
+- **Not covered:** an alert of CodeQL's does not fail its run, and the token of the machine that lands may not read alerts. A job of the right name whose steps do nothing (`ARCH-ci-lockstep` and review). A `land.sh` that is killed outright leaves its
+  runs behind.
+- **Reuse considered:** GitHub's merge queue (an organisation's repository and pull requests only); `gh run watch` (GraphQL and a run at a time, and it knows nothing of a run that is missing). `serde_json` for xtask, in the graph already.
+- **Accept:** (`tools/jfl-architecture/tests/land_scripts.rs`, module `github`, against a bare origin and a stand-in for `gh`; `tools/xtask/src/candidate.rs`)
+  - [x] green moves `main` to the very commit; red, skipped, cancelled, missing, another commit's, a dispatch's, a pull request's and a fork's do not, nor does the limit without an answer; a call that hangs has an end
+  - [x] the failing job is named and its log kept; an interrupt cancels its own runs and no other, also while a call hangs
+  - [x] a branch whose candidate landed serves the next, one that did not land is left and named; a commit that was pushed before, and a branch that another landing took, are refused
+  - [x] `main` moves while it waits, and between the last look and the push: once again, on the new base; a push whose answer was lost has landed
+  - [x] a secret is pushed nowhere; what is not on the list, or was moved off it, is refused without the flag; after `--local` CI and the benchmarks are started, or the commands printed
+  - [x] the lists equal the jobs of the workflow files, and the workflows that a candidate starts
+  - [ ] a trial on GitHub, by the orchestrator: a candidate that is green, and one that is red
+- **Impact:** the gate, CI and landing. Nothing in `jfl`.
 
 ### Lane XT: port mayfly's `xtask`, piece by piece
 
