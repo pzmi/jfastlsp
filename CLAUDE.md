@@ -31,9 +31,8 @@ a pinned real-repository corpus (plan §1.7, ADR 0031). Reuse before building (p
 Citations read "plan §4.3", "fnd §3", "ver §6"; read the sections a task cites, not whole
 documents. Decisions in `doc/tasks.md` and Accepted ADRs override earlier plan text. The owner
 decided every record at the FND checkpoint (DEC-07, 2026-11-17) and the FORMAL checkpoint
-(2026-11-18): all are Accepted (owner) except 0001, 0005, 0011–0013, 0027 and 0030, which are
-superseded; 0010's sleep rule is superseded by 0039, 0009's choice of `referencesMode` from E0 by
-0040, and 0018, 0019, 0020, 0023, 0025, 0028 and 0029 are Retired (owner, 2026-11-24: their detail
+(2026-11-18), and each later one in its Status line. `doc/adr/README.md` says which are superseded,
+whole or in part (0002 by 0050, 0014 in part by 0043 and 0045, 0026 by 0048, 0046 by 0049); 0018, 0019, 0020, 0023, 0025, 0028 and 0029 are Retired (owner, 2026-11-24: their detail
 lives in the doc each names). A new record is Proposed until the owner's next checkpoint.
 
 ## Workflow
@@ -61,7 +60,7 @@ just check-only <stage>...           # named stages through the same recipes (wh
 just bench [suite] [corpus=small]    # benchmarks (BENCH-02); reports, never gates; `just bench-corpus` fetches the corpus
 just ci-parity                       # the cargo stages with CI's environment, before landing tests that start cargo
 adrs new "<title>"                   # a new ADR; `just adr-index` checks the index
-scripts/land.sh <sha>                # orchestrator only (ADR 0002)
+scripts/land.sh <sha>                # orchestrator only: the gate on GitHub, then main (ADR 0050); --local: the gate here
 ```
 
 `quick` is not `check`; never report one as the other. A missing tool fails, never a
@@ -71,7 +70,8 @@ skipped-but-green check. Run the gate in the foreground with `set -o pipefail` s
 scenario that needs one becomes a recipe parameter. The gate's own recipes, scripts and
 configuration are pinned (`.config/gate.sha256`, `ARCH-gate-config`, fnd §3.6): a change to one
 moves its pin in the same commit, and review reads it as a change of the gate. Every check is an
-allowlist or a pinned shape, never a list of bad patterns (fnd §3).
+allowlist or a pinned shape, never a list of bad patterns (fnd §3); so is a rule that lets an
+answer be `exact`: it says what must hold.
 
 ## Enforced rules
 
@@ -92,7 +92,9 @@ allowlist or a pinned shape, never a list of bad patterns (fnd §3).
   spawn, sleep, clock, env; fnd §2.4). Never TCP.
 - **The envelope** (plan §2.1): `exact` only with evidence; `possible` a sound superset with
   reasons; `complete=true` only when every module that can see the target is indexed and fresh at
-  the pinned generation; never an empty answer without a completeness statement.
+  the pinned generation; never an empty answer without a completeness statement. A premise about the build that
+  `jfl` has not checked makes an answer likely, never `exact` (ADR 0049, which holds the one
+  exception, for imports).
 - **Views and freshness** (plan §4): bind per request URI to the innermost worktree; nested
   worktrees (`.git` file or dir, `.claude/worktrees/`) never scanned by their parent; one pinned
   generation per answer; atomic publish; a per-request stat of file, `HEAD` and index; disk wins
@@ -121,7 +123,9 @@ allowlist or a pinned shape, never a list of bad patterns (fnd §3).
   licences per `deny.toml`; tools pinned in `mise.toml`; GitHub Actions pinned by commit SHA.
 - **Speed** (ADR 0031): a product task runs on the bench corpus (small at least) and reports the
   metrics it changes; a >10 % regression of a gating metric (plan §1.7 names the eleven) fails
-  `bench.yml`'s `bench-gate` on its fixed runner class (local runs report, never gate); red there
+  `bench.yml`'s `bench-gate` on its fixed runner class, on the candidate and so before `main` moves
+  (local runs report, never gate). Its `precision` job fails on a wrong `exact`, a false `complete`
+  or a share below its pin by more than its allowance. Red there
   is red CI, and only the owner accepts a slower product (`doc/bench/README.md`, "When `bench-gate`
   is red"). Never loosen a budget.
 - **Decisions** (`doc/adr/README.md`, ADR 0038): an ADR only for an important decision whose
@@ -135,8 +139,8 @@ allowlist or a pinned shape, never a list of bad patterns (fnd §3).
 
 ## Commits
 
-- Direct on `main` (ADR 0002): one DCO-signed commit per task, reviewed and landed by the
-  orchestrator; implementing agents commit on their lane and never push or tag.
+- Direct on `main` (ADR 0050): one DCO-signed commit per task, reviewed and landed by the
+  orchestrator; `land.sh` moves `main` only to a commit whose checks are green on GitHub; implementing agents commit on their lane and never push or tag.
 - Author and `Signed-off-by`: `Patryk Żmigrodzki <pzmi@users.noreply.github.com>` (pass
   `--author`); the committer stays the environment's identity (`Claude <noreply@anthropic.com>`),
   which signs (ADR 0003).
@@ -150,7 +154,8 @@ allowlist or a pinned shape, never a list of bad patterns (fnd §3).
 - **Agents never push, by any means.** `.claude/settings.json` denies the common forms of
   `git push` (`git push …`, `git -C <dir> push …`, `git -c <k=v> push …`, `git --no-pager push …`,
   `git --git-dir=… push …`, `git --work-tree=… push …`; fnd §11.6);
-  `scripts/land.sh`, run as a script by the orchestrator, is the only pusher.
+  `scripts/land.sh`, run as a script by the orchestrator, is the only pusher, and only to
+  `candidate/<n>` and `main`.
 
 ## Sandbox
 
@@ -162,7 +167,7 @@ allowlist or a pinned shape, never a list of bad patterns (fnd §3).
 - Node (Quint) and the JDK (Apalache, the javac worker, Java fixtures) are dev-time only; `jfl`
   never needs them to start. Never run Gradle or a build on a target Java repository; use the
   synthetic fixtures. The bench corpus is read from its cache, never committed; building it runs
-  only in `bench.yml` or owner-side. `gh` may be absent: use the GitHub MCP tools.
+  only in `bench.yml` or owner-side. GitHub is reached by `gh api` (REST) alone.
 - Hooks: SessionStart installs the pinned toolchain
   and runs `scripts/bootstrap-tools.sh` (mise and just, then `mise install --locked`), reporting
   and never blocking; every edited `*.rs` is rustfmt'ed, so re-read a Rust file before the next
@@ -170,9 +175,9 @@ allowlist or a pinned shape, never a list of bad patterns (fnd §3).
   `CARGO_BUILD_JOBS=2` when code, manifests, the policy, tool pins, the gate's configuration,
   scripts, workflows, a model or a fixture changed, and fails when `just` is missing. Stop guards only
   the checkout the session started in: in a lane worktree the ship station's gate is the guard.
-- Network (verified 2026-11-16): GitHub release downloads, crates.io files, npm and PyPI pass the
-  proxy; `api.github.com` and GitHub pages do not, so tools install from `mise.lock` with
-  `--locked` (fnd §8).
+- Network: GitHub release downloads, crates.io files, npm, PyPI and `gh api` pass the proxy;
+  tools install from `mise.lock` with `--locked` (fnd §8). A download beyond the brief is asked for
+  first, nothing downloaded runs before its checksum is verified, and a 429 is a stop, not a retry.
 - Temporary files go in the session scratchpad, never `/tmp` or the repo. Kill only PIDs you
   started, never by pattern. Never end a turn with the gate, a daemon or a JVM still running.
 
@@ -181,7 +186,8 @@ allowlist or a pinned shape, never a list of bad patterns (fnd §3).
 They bind every session. They are the orchestrator's operating rules from the start of the
 project, not incidents of this repository; an incident here adds a dated line.
 
-1. **Review every task commit before landing it**, not only at ⛳; for the socket, the lock,
+1. **Review every task commit before landing it**, not only at ⛳; a commit whose files `land.sh`
+   names gets `--allow-gate-change` only after a review that read it as a change of what judges; for the socket, the lock,
    `jfl-process`, the Gradle model and parsers, the review finishes before `land` starts.
 2. **Gate commands keep their exit codes**: `set -o pipefail`, no `| tail` inside an `&&` chain.
 3. **After an agent ends, find what it left running** (`readlink /proc/<pid>/cwd` under its
@@ -196,7 +202,8 @@ project, not incidents of this repository; an incident here adds a dated line.
    red code: tell the owner once.
 8. **Worktrees start from a fetched `origin/main`**, never a stale local `main`.
 9. **Before cancelling a CI run, read every job's state**; re-run a red job at most once, with
-   the reason written down; a failure that passes on a rerun is a race to find.
+   the reason written down; a failure that passes on a rerun is a race to find. `land.sh` reruns
+   nothing: a second try is a new landing, once.
 10. **Never edit a worktree while its gate or `land` runs in it**; stop the run and start again.
 11. **Check a commit's signature with `git cat-file -p <sha> | grep -c ^gpgsig`**, not `%G?`
     (with no allowed-signers file it prints `N`).

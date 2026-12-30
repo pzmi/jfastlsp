@@ -5,8 +5,8 @@ description: >
   "work through the task list", "do IDX-01 to IDX-04", "run lane X", "spawn agents for ...", or
   hands over a batch of tasks or a CI failure to drive to green. Runs several `/work`
   tasks through background subagents in git worktrees, reviews each commit, lands it onto
-  `main` with `scripts/land.sh` (gate on the merged tree, then push), watches CI through the
-  GitHub MCP tools, and stops at ⛳ checkpoints for the owner. One task alone: use `/work`
+  `main` with `scripts/land.sh` (checks on GitHub, then `main` moves), watches CI through the
+  GitHub API, and stops at ⛳ checkpoints for the owner. One task alone: use `/work`
   directly instead.
 ---
 
@@ -150,22 +150,24 @@ resetting the worktree"; never discard its uncommitted change without reading it
    security-relevant crate, a parser or a formal model (rule 1; `doc/sdlc.md` §2 step 4).
    For the socket, the lock, `jfl-process`, the Gradle model (trusted code) and every parser of
    untrusted input, the review finishes before `land` starts, never alongside it.
-3. Land **one commit at a time**, the next only after the previous commit's CI run is green.
+3. Land one commit, or a few reviewed ones in one call; the next landing starts after this one ended.
    Before landing a task sized `L`, or one touching `jfl-domain`, `jfl-protocol` or
    `jfl-application`, run `just mutants-diff` in its worktree once FND-06 has landed (20-minute
    cap; fnd §9). Then: `scripts/land.sh <sha>` (`--no-push` for a dry run). It refuses a dirty
    checkout, fetches, works in a temporary worktree at `origin/main`, cherry-picks, resolves only
-   `Cargo.lock` and the ADR index, aborts on any other conflict, runs `just check` on the
-   merged tree and pushes only when it is green. It is the
+   `Cargo.lock` and the ADR index, aborts on any other conflict, pushes the merged commit to
+   `candidate/<n>`, waits for CI, CodeQL and Benchmarks on it, and moves `main` only when all are
+   green. It deletes no branch: a red candidate leaves its own behind, which `land.sh` names and
+   the owner may delete. `--local` runs `just check` here instead, when GitHub cannot. It is the
    only way anything reaches `origin`: `.claude/settings.json` denies the common forms of
    `git push` (fnd §11.6), and no agent or orchestrator pushes by any other means, even
    after a failed land.
-   Integration is direct on `main` (ADR 0002); there is no PR phase. Never land on red CI.
-   `bench-gate` is not part of landing: it runs only in `bench.yml` on its runner class. A
+   Integration is direct on `main` (ADR 0050); there is no PR phase. `bench-gate` and `precision`
+   are part of landing. Never land with an older copy of `land.sh`: it would push unchecked. A
    commit that moves a line of `.config/gate.sha256` changes the gate itself (fnd §3.6): review
    each moved pin as such before landing. A commit that widens xtask's tool-config allowlists
-   is landed with `scripts/land.sh <sha>` run from the lane worktree holding the reviewed commit
-   (`doc/sdlc.md` §2 step 5), never by hand. Before each land check free space (`df -h /`); under
+   or changes `land.sh` or its xtask is landed from the lane worktree holding the reviewed commit;
+   every other one from `main`'s own checkout (`doc/sdlc.md` §2 step 5), never by hand. Before each land check free space (`df -h /`); under
    about 10 GB, delete the land target dir (a cache; path in `doc/sdlc.md` §2 step 5).
 4. An aborted land: a conflict in code the agent wrote goes back to that agent via
    `SendMessage` (rebase its lane, re-run the gate); a shared file follows the table above.
@@ -255,8 +257,8 @@ resetting the worktree"; never discard its uncommitted change without reading it
 ## Never
 
 Implement a task in the orchestrator's own context; merge a pull request; run `git push`
-directly (only `scripts/land.sh` pushes); force-push; push tags; delete a remote branch; land on red CI, without a review of the commit, or more than one
-commit per CI run; run more than two lanes; kill a process by name pattern; run Gradle or a
+directly (only `scripts/land.sh` pushes); force-push; push tags; delete a remote branch; land on red CI, without a review of the commit, or an unreviewed
+commit in a batch; run more than two lanes; kill a process by name pattern; run Gradle or a
 build of a target Java repository; end a turn with the gate running in the background;
 `git reset --hard` outside a scratchpad worktree; hand-merge `Cargo.lock`; loosen
 `architecture.toml`, a lint, a model invariant, a budget or a test to get green; decide a `DEC-`

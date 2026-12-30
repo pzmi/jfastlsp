@@ -44,7 +44,7 @@ CI red, or the reverse: `just doctor` first. Keep the gate's exit code: no `| ta
 | Issue text | MCP `issue_read` | `gh issue view` |
 
 Detect `gh` with `command -v gh`. An implementing agent handed a worktree and told "do not push"
-stops after the commit and reports; landing, pushing and CI belong to the orchestrator (ADR 0002).
+stops after the commit and reports; landing, pushing and CI belong to the orchestrator (ADR 0050).
 Agents never push, by any means: `.claude/settings.json` denies the common forms of `git push`
 (fnd §11.6), and a form it does not catch is still forbidden. `scripts/land.sh` is the only
 pusher.
