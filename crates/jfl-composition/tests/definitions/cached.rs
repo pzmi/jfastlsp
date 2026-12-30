@@ -312,6 +312,20 @@ fn should_withhold_only_what_a_library_type_above_may_be_meant_by_when_its_jar_i
     }
 }
 
+/// Another build may be compiled against a published version of the type, which may have the method that the call fits.
+#[test]
+fn should_take_a_static_import_for_not_known_when_it_leads_into_another_build() {
+    // given: a call that the one method of the name cannot take, and which build its class is of
+    let library = "package q;\npublic class T {\n  public static void check(String a) {}\n}\n";
+    let text = "package p;\nimport static q.T.check;\nclass U extends lib.Plain {\n  void use(U b) { check(1); }\n}\n";
+    let library = ("lib/src/main/java/q/T.java", library);
+    // when
+    let offered = ["settings.gradle", "m/settings.gradle"]
+        .map(|settings| offered_beside(&[library, (settings, "")], text, "{ check"));
+    // then: offered only where nothing else can be meant
+    assert_eq!(offered, [[0, 1], [0, 0]]);
+}
+
 #[test]
 fn should_ask_no_type_that_a_field_hides_when_the_use_is_of_a_field() {
     // given: a field of the class above the use, and one of the library's further up

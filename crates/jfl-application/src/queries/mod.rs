@@ -1460,6 +1460,8 @@ fn describe(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::AtomicU32;
+
     use super::*;
     use crate::resolver::{
         Clause, FileFacts, Generator, NameResolver, NameResolvers, Proof, Reach, TypeUses,
@@ -1491,6 +1493,12 @@ mod tests {
     struct Lying {
         claim: Hit,
         evidence: Evidence,
+        /// What it does with a lookup before it says what it proves.
+        first: fn(&Lookup<'_>),
+        /// Whether it proves anything.
+        proves: bool,
+        /// How often it was asked for a proof.
+        asked: AtomicU32,
     }
 
     /// One that proves it by the language's rules.
@@ -1498,6 +1506,9 @@ mod tests {
         Lying {
             claim,
             evidence: Evidence::Language,
+            first: |_| {},
+            proves: true,
+            asked: AtomicU32::new(0),
         }
     }
 
@@ -1550,12 +1561,14 @@ mod tests {
 
         fn prove(
             &self,
-            _: &Lookup<'_>,
+            lookup: &Lookup<'_>,
             _: u32,
             _: &ReferenceSite,
             _: &SiteSyntax,
         ) -> Option<Proof> {
-            Some(Proof {
+            self.asked.fetch_add(1, Ordering::Relaxed);
+            (self.first)(lookup);
+            self.proves.then_some(Proof {
                 hit: self.claim,
                 evidence: self.evidence,
             })
@@ -1765,8 +1778,8 @@ mod tests {
         let taken = |snapshot: &Snapshot, site: ReferenceSite| {
             let (cursor, lookup) = (Cursor::Site(site), Lookup::new(snapshot, None));
             let laid_out = Lying {
-                claim,
                 evidence: proof.evidence,
+                ..lying(claim)
             };
             (
                 admit(snapshot, 0, cursor, Outcome::Unknown, Some(proof)),
@@ -1790,6 +1803,75 @@ mod tests {
             confirmed,
             (Outcome::Exact(claim), None, Some((claim, None)))
         );
+    }
+
+    /// A deadline that has passed.
+    struct Passed;
+
+    impl Deadline for Passed {
+        fn passed(&self) -> bool {
+            true
+        }
+    }
+
+    /// How often [`prove`] asks the rules of a site of `A`, and by what it is proved.
+    fn asked_for_a_proof(
+        first: fn(&Lookup<'_>),
+        proves: bool,
+        deadline: Option<&dyn Deadline>,
+    ) -> (u32, Option<Evidence>) {
+        let (snapshot, site) = tables();
+        let claim = Hit {
+            file: 0,
+            decl: DeclId(0),
+        };
+        let syntax = SiteSyntax::Java(crate::scope_facts::java::JavaSiteSyntax {
+            form: crate::scope_facts::java::SiteForm::Type,
+            around: vec![crate::scope_facts::java::Around::Unit],
+            shadowed: false,
+            qualifier: None,
+            chain: None,
+        });
+        let rules = Lying {
+            first,
+            proves,
+            ..lying(claim)
+        };
+        let lookup = Lookup::new(&snapshot, deadline);
+        let proof = prove(&rules, &lookup, 0, &site, &syntax);
+        let evidence = proof.map(|proof| proof.evidence);
+        (rules.asked.into_inner(), evidence)
+    }
+
+    /// Asks whether two files are of one build, which is a premise as long as nothing says so.
+    fn asks_a_premise(lookup: &Lookup<'_>) {
+        let _ = lookup.may_be_of_another_build(0, 7);
+    }
+
+    #[test]
+    fn should_keep_the_proof_as_it_is_when_it_stands_without_the_premise_that_was_asked_about() {
+        // given: rules that prove the site by the language and ask about a premise on the way
+        // when
+        let proved = asked_for_a_proof(asks_a_premise, true, None);
+        // then: the proof is not made one that waits for the build
+        assert_eq!(proved, (1, Some(Evidence::Language)));
+    }
+
+    #[test]
+    fn should_ask_the_rules_again_only_when_a_premise_was_asked_about_and_there_is_time() {
+        // given: rules that prove nothing
+        let late = |lookup: &Lookup<'_>| {
+            asks_a_premise(lookup);
+            assert!(!lookup.step());
+        };
+        // when
+        let asked = [
+            asked_for_a_proof(asks_a_premise, false, None),
+            asked_for_a_proof(|_| {}, false, None),
+            asked_for_a_proof(late, false, Some(&Passed)),
+        ];
+        // then
+        assert_eq!(asked, [(2, None), (1, None), (1, None)]);
     }
 
     /// A set of resolvers with none wired.

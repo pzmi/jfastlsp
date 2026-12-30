@@ -6,7 +6,7 @@ use std::sync::Arc;
 use given::{Files, NEW, OLD, UP, While, jar, now, read, root, run_of, settled};
 use jfl_application::MTime;
 use jfl_application::class_path::{ClassPathNames, ClassPathReader, InJar, PathJar};
-use jfl_application::library_indexer::JarDigest;
+use jfl_application::library_indexer::{JarCaps, JarDigest};
 use jfl_application::library_names::RunCaps;
 use jfl_domain::RelPath;
 use jfl_testkit::contracts::library_indexer::ClassFile;
@@ -269,6 +269,48 @@ fn should_say_what_each_jar_has_when_two_have_the_same_type() {
 }
 
 #[test]
+fn should_say_only_what_was_read_when_a_name_is_not_to_be_found_in_a_jar() {
+    // given: a JAR whose `lib.A` cannot be read, and names in a package that it lacks: as long as one may be, and longer
+    let files = Arc::default();
+    let broken = ClassFile {
+        name: "lib/Other",
+        ..OLD
+    };
+    let jar = jar(&files, ("/cache", "a.jar"), &[broken, UP]);
+    let longest = JarCaps::default().name;
+    let long = |len: usize| format!("no/{}", "n".repeat(len - "no/".len()));
+    let mut reader = ClassPathReader::new(Files::new(&files), TextIndexer, settled());
+    // when
+    let wanted = ["lib/A", "lib/Z"].map(Into::into).into();
+    let jars = BTreeSet::from([jar.clone()]);
+    let table = block_on(reader.read(&InlinePool, jars, wanted)).unwrap();
+    // then: only what is known not to be there is said to be missing
+    let said = |name: &str| table.of(&jar, name);
+    assert_eq!(said("lib/A"), InJar::Unknown);
+    assert_eq!(said("lib/Z"), InJar::Lacks);
+    assert_eq!(said(&long(longest)), InJar::Lacks);
+    assert_eq!(said(&long(longest + 1)), InJar::Unknown);
+}
+
+#[test]
+fn should_read_the_jar_with_the_digest_when_another_is_to_have_the_same() {
+    // given: one digest for two places, and at one of them, first or last, another JAR
+    for (path, wrong) in [("a.jar", "b.jar"), ("b.jar", "a.jar")] {
+        let files = Arc::default();
+        let right = jar(&files, ("/cache", path), &[OLD]);
+        let wrong = PathJar {
+            digest: right.digest,
+            ..jar(&files, ("/cache", wrong), &[NEW])
+        };
+        // when
+        let table = read(&files, RunCaps::default(), &[right.clone(), wrong.clone()]);
+        // then
+        let said = [&right, &wrong].map(|jar| methods(&table, jar, "lib/A"));
+        assert_eq!(said, [Ok(vec!["old".to_owned()]), Err("unknown")], "{path}");
+    }
+}
+
+#[test]
 fn should_read_a_jar_once_when_two_views_have_it() {
     // given: two views with a JAR of the cache on their class paths, and each with its own copy of another
     let files = Arc::default();
@@ -502,4 +544,21 @@ fn should_say_that_a_cap_cut_the_run_when_a_jar_within_its_share_is_left_out() {
         said,
         [(Ok(vec!["old".to_owned()]), false), (Err("unknown"), true)]
     );
+}
+
+#[test]
+fn should_say_that_a_cap_cut_the_run_when_what_is_above_a_type_is_not_asked_for() {
+    // given: enough for the JAR's bytes, and no round for what `lib.A` extends
+    let files = Arc::default();
+    let jar = jar(&files, ("/cache", "a.jar"), &[OLD, UP]);
+    let shallow = RunCaps {
+        depth: 0,
+        ..RunCaps::default()
+    };
+    // when
+    let tables =
+        [RunCaps::default(), shallow].map(|caps| read(&files, caps, std::slice::from_ref(&jar)));
+    // then
+    let said = tables.map(|table| (table.of(&jar, "up/B") == InJar::Unknown, table.cut()));
+    assert_eq!(said, [(false, false), (true, true)]);
 }

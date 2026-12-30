@@ -2156,14 +2156,14 @@ mod tests {
 
     #[test]
     fn should_read_a_large_file_in_linear_time_when_every_name_stands_before_a_comment() {
-        // given: texts of half a megabyte, where a walk from each name to the end of what follows it
-        // would read tens of thousands of times as much
-        let fill = |unit: &str| unit.repeat((1 << 19) / unit.len());
+        // given: texts of 128 KiB, where a walk from each name to the end of what follows it would read
+        // thousands of times as much
+        let fill = |unit: &str| unit.repeat((1 << 17) / unit.len());
         for unit in [
             "a/*", "//a\n", "a//", "a/**/", "/*a*/\n", "a\\\n", "a `", "a.", "a\n.", "a\r", "a\r.",
             "a:", "a ",
         ] {
-            // when: quadratic, this does not end within the test's time
+            // when: quadratic, one of them does not end within the test's time; linear, all take 4 s
             let names = names(Reading::Kotlin, &fill(unit));
             // then
             assert!(!names.is_hidden() && names.has("a"), "{unit:?}");

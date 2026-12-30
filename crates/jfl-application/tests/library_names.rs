@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use given::{read, root};
-use jfl_application::library_files::LibraryFiles;
+use jfl_application::library_files::{LibraryCaps, LibraryFiles};
 use jfl_application::library_names::{
     Copy, Held, LibraryCounts, LibraryMember, LibraryNames, LibraryReader, RunCaps, Wanted,
 };
@@ -143,6 +143,29 @@ fn should_know_no_type_whole_when_a_jar_may_be_anywhere() {
         let said = methods(&names, "lib/A", &["new", "none"]);
         assert_eq!(said, [vec!["new"], vec!["none"]], "{what}");
         assert_eq!(names.counts().whole_types, 0, "{what}");
+    }
+}
+
+#[test]
+fn should_know_no_type_whole_and_say_that_it_was_cut_when_a_cache_is_not_listed_to_its_end() {
+    // given: a sound JAR, and one in a directory deeper than a listing goes, in that cache or in the one after it
+    let deep = format!("{}x.jar", "d/".repeat(LibraryCaps::default().depth + 1));
+    for (of, cut) in [
+        (None, false),
+        (Some("/cache"), true),
+        (Some("/other"), true),
+    ] {
+        let files = MemoryLibraryFiles::default();
+        files.write(&root("/cache"), "a.jar", text(&[NEW, UP]).as_bytes());
+        files.write(&root("/other"), "b.jar", text(&[APART]).as_bytes());
+        if let Some(of) = of {
+            files.write(&root(of), &deep, text(&[OLD]).as_bytes());
+        }
+        // when
+        let counts = read(files, RunCaps::default(), &["lib/A"]).counts();
+        // then
+        let said = (counts.cut, counts.whole_types, counts.passed_over);
+        assert_eq!(said, (cut, usize::from(!cut), 0), "{of:?}");
     }
 }
 
