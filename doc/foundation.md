@@ -803,8 +803,8 @@ There is no event store (ADR 0008). What persists:
    records why not and what verifies it instead. Backends: prefer prebuilt, checksummed binaries
    (`aqua:`, then `github:`) over `cargo:`, which compiles from source in every fresh session and
    uncached CI job; `aqua:` for gitleaks, actionlint, shellcheck, zizmor, pinact, jq, hyperfine,
-   ripgrep and, where the registry has them, cargo-nextest, cargo-deny, cargo-llvm-cov and
-   cargo-mutants; `cargo:` only for a tool with no prebuilt release (release-plz if so,
+   ripgrep and, where the registry has them, cargo-nextest, cargo-deny and cargo-llvm-cov
+   (cargo-mutants has no entry, and its releases no checksum file: FND-06); `cargo:` only for a tool with no prebuilt release (release-plz if so,
    cargo-fuzz); `github:` for adrs, which has no aqua entry but ships dist release archives
    (`mise.lock` records each archive's URL and the SHA-256 of the release's `sha256.sum`; mise
    installs it with `--locked` in the sandbox, where the GitHub API is refused); `pipx:` for diff-cover; `npm:@informalsystems/quint`
@@ -815,7 +815,7 @@ There is no event store (ADR 0008). What persists:
    Apalache (one platform-independent `apalache.tgz`). Entries arrive with the stage that needs them,
    each with a comment naming it: just and cargo-nextest (FND-01), cargo-deny (FND-02), adrs
    (FND-03), gitleaks, actionlint, shellcheck, zizmor, pinact (FND-04), cargo-llvm-cov,
-   diff-cover, cargo-mutants (FND-06), hyperfine and ripgrep (BENCH-02; `rg` is the floor arm, so
+   diff-cover (FND-06), hyperfine and ripgrep (BENCH-02; `rg` is the floor arm, so
    its version is part of the measurement), Node, Quint, Apalache, the JDK (FORMAL-01; the JDK
    also serves the Java fixtures and the JVM helpers), cargo-fuzz and its nightly (REL-03), dist
    and release-plz (REL-06).
@@ -898,7 +898,7 @@ needs one becomes a recipe parameter (`just conformance smoke 0x2a`).
 | `just dco-event <event> <before> <base> <head>` | the same over the commits a GitHub event brought: a push's before..head, a pull request's base..head, else head~1..head (`ci.yml`'s `dco` job) | FND-05 |
 | `scripts/land.sh <sha>… [--local] [--no-push] [--allow-gate-change] [--limit SECONDS]` | cherry-pick onto a fresh `origin/main` worktree, check sign-offs and signatures, push to `candidate/<n>`, move `main` to it when GitHub's runs are green; `--local`: `just check` here instead | FND-03, FND-23 |
 | `just coverage`, `just changed-lines` | llvm-cov vs `coverage-floor.toml`; diff-cover on the lines changed since `git merge-base HEAD origin/main` (plus the working tree) | FND-06 |
-| `just mutants-diff [base]` | cargo-mutants `--in-diff` over the same diff, with a time cap; outside `check` (below) | FND-06 |
+| `just force-conditions <range> [path] [from]`, `… beyond=<numbers>` | which conditions on the lines of a range of commits no test needs: each made `true`, then `false`, in a checkout of its own, and the crate's own tests run; ends with the survivors and the command that puts them to the tests of the other crates. For the review of a product commit; outside `check` (below) | FND-06 |
 | `just secrets`, `just workflows` | gitleaks over the history; actionlint, zizmor, pinact (offline) and shellcheck | FND-04 |
 | `just workflows-verify` | pinact's version-comment check; needs the GitHub API, so outside `check` (§7.3) | FND-04 |
 | `just workflows-online` | zizmor with its online audits over the workflows and `dependabot.yml`; needs the GitHub API (`GH_TOKEN`), so outside `check`; `security.yml` runs it | FND-05 |
@@ -937,10 +937,8 @@ it, together with its `ci.yml` job entry.
 
 Two recipes are deliberately **outside** `check`:
 
-- `mutants-diff` reruns the tests once per mutant, which grows with the suite. It runs in the CI
-  `coverage` job, and the orchestrator runs it before landing a task sized `L` (or one touching
-  `jfl-domain`, `jfl-protocol` or `jfl-application`), with a time cap of 20 minutes; a run cut by
-  the cap reports which mutants it did not reach and never counts as green.
+- `force-conditions` runs the tests once per forced condition, which grows with the suite, and its survivors
+  need a reader: some only save work. Whoever reviews a product commit runs it and reads the list (ver §9).
 - `bench-gate` compares with a history that is only comparable on one machine class. It runs only
   in `bench.yml` on a fixed runner class against the history recorded by that class, and a
   regression must reproduce once in a second run before it counts (ver §10). It judges the metrics
@@ -952,7 +950,7 @@ Two recipes are deliberately **outside** `check`:
   baseline again (`doc/bench/README.md`, "When `bench-gate` is red"). `just bench` on a laptop
   or in the sandbox reports and never gates, and neither `check` nor `land.sh` runs it.
 
-The diff base of `changed-lines` and `mutants-diff` is
+The diff base of `changed-lines` is
 `git merge-base HEAD origin/main` plus the working tree: the same set of lines for a lane's
 uncommitted tree, its commit, and `land.sh`'s cherry-picked tree.
 

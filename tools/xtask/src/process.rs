@@ -114,6 +114,19 @@ impl Call {
         Ok((output.status.code().unwrap_or(1), output.stdout))
     }
 
+    /// Runs the call and returns its exit code (1 when it ended by a signal) with what it wrote, stdout and
+    /// then stderr, none of it echoed. `Err` when it could not start.
+    pub(crate) fn captured(&self, context: &Context) -> Result<(i32, String), String> {
+        let output = self
+            .command(context)
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|err| format!("xtask: cannot run {}: {err}", self.program))?;
+        let said = [output.stdout, output.stderr].concat();
+        let said = String::from_utf8_lossy(&said).into_owned();
+        Ok((output.status.code().unwrap_or(1), said))
+    }
+
     /// Sets a variable for this child only.
     #[must_use]
     pub(crate) fn env(mut self, key: &str, value: &str) -> Self {

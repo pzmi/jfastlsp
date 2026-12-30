@@ -50,7 +50,7 @@ that enforce structure, and [`tasks.md`](tasks.md) owns order. A citation "ver �
 | **Formal verify** | `just formal-verify` (§6.3) | Apalache (pinned) | weekly, by hand | an invariant must hold for every behaviour to a bound |
 | **Differential and oracles** | `tools/jfl-oracle` (§7) | the built `jfl`, SCIP indexes, the golden corpus, the real-corpus cases | `integration-tests` (golden corpus), `bench.yml` (real corpus), owner-run (target repository) | an answer must agree with an independent indexer, or completeness must survive an inserted caller |
 | **Fuzz** | `fuzz/` (§8) | `cargo-fuzz` on the pinned nightly | nightly | a parser must survive hostile input |
-| **Mutation** | `just mutants-diff`, `just mutation` (§9) | `cargo-mutants` | `mutants-diff` in the CI `coverage` job and before landing a large task; full weekly | the question is whether the tests can fail |
+| **Mutation** | `just force-conditions`, `just mutation` (§9) | xtask, `cargo-mutants` | `force-conditions` in the review of a product commit; full weekly | the question is whether the tests can fail |
 | **Benchmark** | `crates/*/benches/`, `tools/jfl-bench`, `just bench` (§10) | divan or criterion, hyperfine, the pinned real corpus, recorded machine facts | `bench.yml` on every candidate, before `main` moves; `bench-gate` from M1 | a latency, memory or throughput claim |
 | **Agent evaluation** | `tools/jfl-eval` over Harbor (§11) | Claude Code trajectories, the target repository, the Multi-SWE-bench control | owner-run per milestone | the claim is about agents finishing tasks |
 
@@ -364,14 +364,20 @@ test.
 
 ## 9. Mutation testing
 
-`cargo-mutants` (27.1.0) runs in two places. **In the diff** (`just mutants-diff`, FND-06): the
-CI `coverage` job, and the orchestrator before landing a large task, mutate only the changed
-lines (`--in-diff` against `git merge-base HEAD origin/main`, with a 20-minute cap; fnd §9;
-it is not a stage of `check`, since it reruns the suite once per mutant); a missed mutant in
-`jfl-domain`, `jfl-protocol`, `jfl-application` or the resolver fails, elsewhere it is reported.
-**In full** (REL-05), weekly and by hand over the same crates; survivors are triaged (equivalent,
-or a missing test added). The curated envelope mutants of §7.3 are separate and gate on every
-push.
+**In the diff** (`just force-conditions <range>`, FND-06): whoever reviews a product commit asks which of the
+conditions on its lines no test needs. The tool reads the syntax tree and makes each `true`, then `false`:
+the condition of an `if` and a `while`, a match guard, what a `.filter(…)` keeps, each operand of `&&` and `||`,
+the right side of `|=` and `&=`, and the whole body of a function that returns `bool`. It works in a checkout of
+its own and asks the tests of the crate that holds the condition. It ends with the survivors, and with the command
+that puts those, by their numbers, to the other crates that the range changes and that rest on this one, which
+takes longer; for a file whose tests are all in another crate that is asked at once (`beyond=1-67`). A path takes
+only its files. A run that is not done after 12 minutes names the command that goes on, and fails.
+It is no stage of `check` and no CI job: a survivor may only save work, and a list that fails a build is one that
+people learn to silence. It tries conditions only, never a statement left out; it does not see inside a macro call;
+and what compiles only on another system survives.
+**In full** (`cargo-mutants`, REL-05), weekly and by hand over the same crates; survivors are triaged (equivalent,
+or a missing test added). FND-06's card has what a trial of it on three commits found and missed. The curated
+envelope mutants of §7.3 are separate and gate on every push.
 
 ---
 

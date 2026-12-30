@@ -26,6 +26,8 @@
 //!   `scripts/land.sh`, by `gh api` (FND-23, [`candidate`]).
 //! - `candidate secrets TREE`: this checkout's `scripts/secrets-check.sh`, with the stages' tools, over the
 //!   repository of TREE: before a commit is pushed where anyone can read it.
+//! - `force-conditions RANGE [PATH] [FROM | beyond=NUMBERS]`: which conditions on the lines of a range no test needs; for who
+//!   reviews a product commit, no part of the gate (FND-06, [`force`]).
 //! - `install [--to DIR]`: the release `jfl` built and installed, by default into cargo's `bin`,
 //!   and the command that starts Claude Code with it (EVAL-13, [`install`]). Not the gate's: a person
 //!   runs it as `cargo run --locked -p xtask -- install`, which needs no tool but rustup's cargo.
@@ -37,7 +39,9 @@
 
 mod candidate;
 mod catalog;
+mod conditions;
 mod conformance;
+mod force;
 mod formal;
 mod install;
 mod preflight;
@@ -70,6 +74,8 @@ commands:
                            repeat a conformance-replay run (a printed seed, a budget)
   candidate verdict REPO SHA FILES | unfinished REPO SHA | secrets TREE
                            what GitHub says of a commit to land (scripts/land.sh)
+  force-conditions RANGE [PATH] [FROM | beyond=NUMBERS]
+                           which conditions on the lines of a range no test needs
   install [--to DIR]       build the release jfl and install it (default: ~/.cargo/bin)";
 
 /// A parsed command line.
@@ -90,6 +96,7 @@ enum Command {
     },
     FormalVerify(Option<String>, formal::Part),
     Conformance(conformance::Run),
+    ForceConditions(String, force::Asked),
     Install(Option<PathBuf>),
     CandidateVerdict {
         repo: String,
@@ -145,6 +152,10 @@ fn parse(args: &[String]) -> Result<(Option<PathBuf>, Command), String> {
             Command::Conformance(
                 conformance::parse_run(words).map_err(|e| format!("{e}\n{USAGE}"))?,
             )
+        }
+        [c, range, asked @ ..] if c == "force-conditions" && !range.starts_with('-') => {
+            let asked = force::Asked::parse(asked).ok_or_else(|| USAGE.to_owned())?;
+            Command::ForceConditions(range.clone(), asked)
         }
         [c, what, repo, sha, files] if c == "candidate" && what == "verdict" => {
             Command::CandidateVerdict {
@@ -305,7 +316,10 @@ fn run(root: &Path, command: Command) -> i32 {
             );
             vec![process::Stage::call("secrets", scan).needs("gitleaks")]
         }
-        Command::Preflight | Command::FormalVerify(..) | Command::Conformance(_) => Vec::new(),
+        Command::Preflight
+        | Command::FormalVerify(..)
+        | Command::Conformance(_)
+        | Command::ForceConditions(..) => Vec::new(),
         Command::Doctor => {
             let tools = match tools::manifest(root) {
                 Ok(tools) => tools,
@@ -345,8 +359,7 @@ fn run(root: &Path, command: Command) -> i32 {
         Ok(context) => context,
         Err(code) => return code,
     };
-    if stages.is_empty() && !matches!(command, Command::FormalVerify(..) | Command::Conformance(_))
-    {
+    if matches!(command, Command::Preflight) {
         return 0;
     }
     let tools = match tools::manifest(root) {
@@ -363,6 +376,9 @@ fn run(root: &Path, command: Command) -> i32 {
     }
     if let Command::Conformance(run) = &command {
         return conformance::conformance(&context, run);
+    }
+    if let Command::ForceConditions(range, asked) = &command {
+        return force::run(&context, range, asked);
     }
     process::run_stages(&stages, &context)
 }
@@ -437,6 +453,10 @@ mod tests {
                 Command::FormalVerify(Some("views".to_owned()), formal::Part::Simulation),
             ),
             (
+                vec!["force-conditions", "a..b"],
+                Command::ForceConditions("a..b".to_owned(), force::Asked::default()),
+            ),
+            (
                 vec!["conformance"],
                 Command::Conformance(conformance::Run::default()),
             ),
@@ -482,6 +502,8 @@ mod tests {
             vec!["doctor", "--json"],
             vec!["install-tools", "--archives"],
             vec!["install-tools", "--force", "x"],
+            vec!["force-conditions"],
+            vec!["force-conditions", "a..b", "0"],
             vec!["formal-verify", "--all"],
             vec!["formal-verify", "a", "b"],
             vec!["formal-verify", "views", "apalache", "simulation"],

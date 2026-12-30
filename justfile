@@ -120,6 +120,16 @@ conformance *args:
 formal-verify *model:
     bash {{xtask}} formal-verify "$@"
 
+# Which conditions on the lines of a range of commits no test needs: each is made true, then false, in a
+# checkout of its own, and the tests are run (tools/xtask/src/force.rs). For who reviews a product commit;
+# not a stage of `check`, and survivors do not fail it. `just force-conditions HEAD`, or of one file
+# or directory: `just force-conditions main..HEAD crates/jfl-domain/src`. It asks
+# the tests of the crate, ends within about 15 minutes, and names the command that goes on and the one that
+# asks the tests of the other crates of what is left (FND-06).
+[positional-arguments]
+force-conditions range *asked:
+    bash {{xtask}} force-conditions "$@"
+
 # The tests that mount a filesystem inside a watched view (IDX-22), Linux only: linted, then run
 # in a new user and mount namespace, where the test is root (CAP_SYS_ADMIN) and its mounts are its
 # own and die with it; so it needs root or a user namespace, nothing more. Outside `check`, as

@@ -31,6 +31,7 @@ mise install --locked            # every other pinned tool
 just doctor                      # checks them; run it first when local and CI disagree
 just quick                       # fmt check, architecture, clippy, fast tests: while working
 just check                       # the full blocking gate: before every commit
+just force-conditions <range>    # for a review: the conditions that no test needs
 just bench                       # benchmarks on the pinned corpus (`just bench-corpus` fetches it)
 ```
 

@@ -129,7 +129,7 @@ to `required`'s `needs` in one commit.
 
 | Job id | Display name | Runs | Arrives with |
 |:--|:--|:--|:--|
-| `coverage` | Coverage | `check-only coverage changed-lines`, then `just mutants-diff` (full history; diff base `git merge-base HEAD origin/main`, 20-minute cap) | FND-06 |
+| `coverage` | Coverage | `check-only coverage changed-lines` (full history; diff base `git merge-base HEAD origin/main`) | FND-06 |
 | `fixtures` | Java fixtures | `check-only java-fixtures` (pinned JDK) | EVAL-07 |
 | `e2e` | End to end | `check-only e2e-tests lsp-conformance` (until this job exists, `lsp-conformance` runs in `tests`; IDX-13 moves it here) | IDX-13 |
 

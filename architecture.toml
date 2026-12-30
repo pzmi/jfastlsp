@@ -92,7 +92,9 @@ jfl-architecture = { cargo_metadata = ["default"], serde = ["default", "derive"]
 # for a tampered archive: RustCrypto, MIT OR Apache-2.0, no build script, in the graph already
 # (jfl-architecture). serde_json (FND-23) reads what GitHub says of a candidate's runs, for scripts/land.sh:
 # in the graph already (jfl-architecture), MIT OR Apache-2.0, its build script reviewed in deny.toml.
-xtask = { regex = ["default"], serde_json = ["default"], sha2 = ["default"] }
+# syn and proc-macro2 (FND-06) read the conditions that `force-conditions` forces, `span-locations` for where
+# each stands: MIT OR Apache-2.0, in the graph already (serde's derive), and under a second of the first build.
+xtask = { proc-macro2 = ["default", "span-locations"], regex = ["default"], serde_json = ["default"], sha2 = ["default"], syn = ["default", "full", "visit"] }
 
 # jfl-eval (EVAL-01, ADR 0029): toml and serde read the task sets and arms strictly
 # (deny_unknown_fields); serde_json reads Harbor's result.json and ATIF trajectories and Claude

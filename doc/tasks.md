@@ -533,23 +533,46 @@ foundation piece by piece (ADR 0035).
 #### FND-06: Coverage, changed lines, mutation in the diff
 - **Depends on:** FND-05. **Model:** standard. **Size:** M. **Parallel with:** EVAL-03, EVAL-10, BENCH-03.
 - **Cites:** ver §2, §9; fnd §8, §9; ADR 0030.
-- cargo-llvm-cov, diff-cover and cargo-mutants pinned by mise. Recipes: `coverage`
+- cargo-llvm-cov and diff-cover pinned by mise. Recipes: `coverage`
   (`cargo llvm-cov nextest` with LCOV and JSON output; `scripts/coverage-floors.sh`, about 100
   lines of jq, compares each crate with `coverage-floor.toml`, floors set to the measured values
   rounded down and only ever raised), `changed-lines` (diff-cover against
-  `git merge-base HEAD origin/main` plus the working tree, `--fail-under` 90), `mutants-diff`
-  (`cargo mutants --in-diff` over the same diff with a 20-minute cap, outside `check` (fnd §9); a
-  missed mutant in `jfl-domain`, `jfl-protocol` or `jfl-application` fails, elsewhere it is
-  reported; a run cut by the cap reports what it did not reach and is not green); the `coverage`
-  CI job (all three) in `Required`; the orchestrate skill already runs `mutants-diff` before
-  landing a task sized `L` once the recipe exists.
+  `git merge-base HEAD origin/main` plus the working tree, `--fail-under` 90); the `coverage`
+  CI job (both) in `Required`.
+- **Mutation in the diff is our own `just force-conditions <range>`** (ver §9), for who reviews a product commit:
+  no gate, no CI job. cargo-mutants was to be it and stays out. **The trial** (27.1.0, 2026-12-30, `--in-diff`, four
+  jobs, three commits of the resolver and the class path; the seconds are its own, without its build):
+
+  | commit | lines added | mutants | do not compile | caught, missed by the crate's own tests | seconds | missed by `jfl-composition`'s too | seconds |
+  |---|---|---|---|---|---|---|---|
+  | 868f832 | 346 | 46 | 18 | 23, 5 | 865 | 5 of 5 | 655 |
+  | f4e6990 | 416 | 64 | 20 | 36, 8 | 503 | 8 of 8 | 760 |
+  | 36b6eba | 202 | 56 | 9 | 18, 29 | 633 | 9 of 29 | 1,262 |
+
+  868f832 had two checks that no test needed, found by its review, and it missed both: it changes an operator or a
+  function's value, and never leaves a condition out. Conditions forced by a script found both in 242 s.
+  Of six checks of f4e6990 and 36b6eba that could give a wrong answer and no test needed, forced conditions found
+  four; **only cargo-mutants found that a listing was cut and that a run was cut**, by `|=` and by a whole `bool` body,
+  so the tool has those two rules. All six have a test now.
 - **Reuse considered:** diff-cover replaces the changed-line half of mayfly's `coverage.rs` (about
   900 lines); Codecov's patch status is an external service; cargo-llvm-cov has one global floor
-  per run, so per-crate floors are a thin script.
+  per run, so per-crate floors are a thin script. For `force-conditions`: cargo-mutants (above); it
+  reads Rust with syn 3 and proc-macro2, in the graph already by serde's derive.
 - **Accept:**
   - [ ] the coverage job is green and in `Required`
-  - [ ] an untested changed line fails `changed-lines` on a fixture; a planted surviving mutant in the diff fails `mutants-diff`; the base is the merge-base for an uncommitted tree, a commit and a cherry-pick alike (a test over a scratch repository)
+  - [ ] an untested changed line fails `changed-lines` on a fixture; the base is the merge-base for an uncommitted tree, a commit and a cherry-pick alike (a test over a scratch repository)
   - [ ] `coverage-floor.toml` holds the measured floors, each with the date it was measured
+  - [x] `force-conditions` names the one check of a scratch crate that no test needs, fails on red tests and when nothing was
+    forced, and leaves the caller's checkout alone (`tools/xtask/tests/force_conditions.rs`)
+  - [x] by hand (2026-12-30): on 868f832 it finds both checks (44 forced, 18 survive, 697 s with the other crates' tests); on
+    f4e6990 it says nothing of those two (60, 19, 862 s) and names the four of the six checks above that stand on its
+    lines. `|= listing.cut` is on one that the commit left as it was, so it is not asked about; 36b6eba was not run
+  - [x] on what it was not made from: `project_model/layout.rs` of 49297c3 (PROJ-02), whose reviewer had turned checks off by
+    hand. 2 of 2 reached, stopped after 13 of its 67 conditions. 7 survive: 4 are those two checks, 3 only save work
+- **What it costs:** the tests of the condition's own crate take 4 to 40 s for each, and those of the other crates 1 to 1.5 minutes
+  for each that survives (13 in a run of 12 minutes, 49297c3 on 4 CPUs), because `jfl-composition`'s tests are linked and run again. Its build takes
+  5 GB below `<target>/force-conditions/build`; delete it after use.
+- **What it does not try:** a statement that is left out. Two of the reviewer's eight findings in that file are of this kind.
 - **Impact:** none (tooling).
 
 #### DEC-07: (owner) Confirm the Proposed defaults

@@ -26,7 +26,7 @@ filter = 'package(jfl-architecture) & (binary(gate_negative_cases) | binary(fixt
 test-group = 'nested-cargo'
 
 [[profile.default.overrides]]
-filter = 'package(xtask) & (binary(stages) | binary(launcher))'
+filter = 'package(xtask) & (binary(stages) | binary(launcher) | binary(force_conditions))'
 test-group = 'nested-cargo'
 
 # CI: every failure reported, JUnit for the job summary (target/nextest/ci/junit.xml).
