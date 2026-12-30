@@ -139,6 +139,7 @@ use crate::names::{NameRules, alike};
 use crate::other_names::{OtherNames, names_key, read_names};
 use crate::part::Part;
 use crate::project_model::current::LookedAt;
+use crate::project_model::layout::SourceSets;
 use crate::queries::{FileText, OtherText, Sources};
 use crate::repo_probe::{
     GitFile, GitSnapshot, GitStat, HeadState, RepoProbe, RepoProbeError, Worktree,
@@ -424,6 +425,8 @@ pub struct Answer {
     ///
     /// Pinned by: `tests/view_service.rs::should_rest_on_no_look_when_something_it_read_may_have_changed`.
     pub look: Option<Look>,
+    /// What the build says of the source sets, by that look: the caller's, who knows what looks find. `None` here.
+    pub source_sets: Option<SourceSets>,
 }
 
 /// How an open view stands as the service last knew it, no question asked ([`ViewService::standing`]).
@@ -2644,8 +2647,8 @@ where
     }
 
     /// Gives the view of `root` another mark for the change at `path`, unless that is known to be of a file that no look
-    /// reads. Whether it is `listed` is known: then it is a file. Of any other path that is asked of the disk, or of what was
-    /// just heard: a new file, or an editor's own that is gone again.
+    /// reads. The disk is asked whether it is one: a directory may have come in its place, with a JAR in it. What is gone was a
+    /// file where it is `listed`, or was just heard of: an editor's own that is gone again.
     ///
     /// Pinned by: `tests/view_service.rs::should_rest_on_no_look_when_something_it_read_may_have_changed`.
     async fn tell_the_look(
@@ -2663,7 +2666,8 @@ where
                 .views
                 .get(root)
                 .is_some_and(|opened| !opened.looked.running && opened.looked.at.reads_not(path));
-        let harmless = unread && (listed || (stands && self.is_a_file(root, path).await));
+        // Where none stands, another mark takes nothing away.
+        let harmless = unread && stands && self.is_a_file(root, path, listed).await;
         if !harmless {
             self.registry
                 .deliver(Event::Inputs { view: root.clone() })?;
@@ -2671,13 +2675,13 @@ where
         Ok(())
     }
 
-    /// Whether `path`, which no view lists, is a file, or was one until it went. What was moved away and a file put in its
+    /// Whether `path` is a file, or was one until it went, as a `listed` one was. What was moved away and a file put in its
     /// place, before either was heard, is taken for a file all along.
-    async fn is_a_file(&mut self, root: &FileUri, path: &RelPath) -> bool {
+    async fn is_a_file(&mut self, root: &FileUri, path: &RelPath, listed: bool) -> bool {
         let Some(opened) = self.views.get_mut(root) else {
             return false;
         };
-        let was_one = opened.looked.beside.contains(path);
+        let was_one = listed || opened.looked.beside.contains(path);
         opened.looked.asked = opened.looked.asked.saturating_add(1);
         if opened.looked.asked > LOOKED_STATS {
             return false;
@@ -3394,6 +3398,7 @@ where
                 cookie_round_trips: round_trips,
                 // Past the cap a source may have changed that nothing told of.
                 look: pin.look.filter(|_| !over_limit),
+                source_sets: None,
             });
         }
         Err(ServiceError::NoProgress)

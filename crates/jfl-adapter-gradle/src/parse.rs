@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use jfl_application::{
     CompileTask, Content, EntryId, Input, JarStat, Jdk, MTime, ModelRefused, NoClaim, Origin,
-    PathEntry, Place, ProjectModel, Reason, RunInputs, Sha256,
+    PathEntry, Place, ProjectModel, Reason, RunInputs, Runs, Sha256,
 };
 use jfl_domain::{FileUri, RelPath};
 use serde::Deserialize;
@@ -14,9 +14,9 @@ use crate::disk::{INIT_SCRIPTS, SETTINGS};
 use crate::shape;
 
 /// The shape that this reader knows; the script's `FORMAT`.
-pub const FORMAT: u32 = 1;
+pub const FORMAT: u32 = 2;
 /// The script's `SCRIPT`: a model of an older script may lack what a claim now rests on.
-pub const SCRIPT: u32 = 2;
+pub const SCRIPT: u32 = 3;
 
 const NANOS: i64 = 1_000_000_000;
 
@@ -75,6 +75,7 @@ fn model(raw: shape::Model) -> Result<(ProjectModel, RunInputs), ModelRefused> {
         projects: places(raw.projects)?,
         no_claim: each(raw.why, reason)?,
         user: settings(raw.user, &raw.home)?,
+        unlisted: each(raw.unlisted, input)?,
         entries,
         compiles: each(raw.compiles, |task| compile(task, known))?,
     };
@@ -151,6 +152,10 @@ fn entry(raw: shape::File) -> Result<PathEntry, ModelRefused> {
         made_by: raw.made_by.map(printable).transpose()?,
         jar,
         absent: raw.absent,
+        runs: raw.runs.map(|kinds| Runs {
+            processor: kinds.contains(&shape::Run::Processor),
+            plugin: kinds.contains(&shape::Run::Plugin),
+        }),
     })
 }
 
@@ -211,6 +216,7 @@ fn reason(raw: shape::Why) -> Result<Reason, ModelRefused> {
             shape::Kind::Properties => NoClaim::Properties,
             shape::Kind::Settings => NoClaim::Settings,
             shape::Kind::Wrapper => NoClaim::Wrapper,
+            shape::Kind::Output => NoClaim::Output,
         },
         of: each(raw.of, printable)?,
     })

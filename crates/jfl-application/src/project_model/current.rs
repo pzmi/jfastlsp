@@ -11,17 +11,20 @@
 //!    version catalogs, lock files, the wrapper;
 //! 2. all of `buildSrc` and of the included builds, sources too;
 //! 3. every `module-info.java`, by its being there: what it says is `javac`'s matter;
-//! 4. outside the source roots, a file whose name stands on a line with a string in the build's own
-//!    code ([`Named`]): most files that a build reads by a fixed name;
+//! 4. a file whose name stands on a line with a string in the build's own code ([`Named`]), in a source root too: most files
+//!    that a build reads by a fixed name;
 //! 5. every `*.jar`, in a source root too, for a build may take all of a directory; and each that the model has on a
-//!    class path, whether or not Git lists it.
+//!    class path, whether or not Git lists it;
+//! 6. whether or not Git lists it: each build's `local.properties`; each file that the script found named in the build's code; and
+//!    what is at a path that the code writes out, from the code's own directory, its build's or the root ([`note_paths`]), so
+//!    that one that comes later is seen too. What a build writes below its output directories is not asked for.
 //!
 //! One that counts and is a symbolic link makes the model not current: what it leads to is not compared. So does a
 //! project whose directory holds no file that Git lists, a repository of its own or one behind a link; and so do JARs that
 //! are more than [`JARS_LIMIT`] together, of which some are not read.
 //!
-//! What it cannot see is the premise of ADR 0048: an environment variable, the network, an ignored
-//! file, a name that the build computes, a file above the root, one in a source root that rule 4 leaves out.
+//! What it cannot see is the premise of ADR 0048: an environment variable, the network, a name that the build computes, a file
+//! above the root.
 
 use core::hash::{Hash, Hasher as _};
 use core::time::Duration;
@@ -31,11 +34,15 @@ use std::sync::Arc;
 
 use jfl_domain::{FileUri, RelPath};
 
-use super::{Content, ModelRefused, PathEntry, Place, ProjectModel, ProjectModelSource, RunInputs};
+use super::{
+    Content, ModelRefused, NearDir, PathEntry, Place, ProjectModel, ProjectModelSource, RunInputs,
+};
 use crate::blocking::BlockingPool;
 use crate::clock::WallClock;
 use crate::repo_probe::AllFiles;
-use crate::source_tree::{BUILD_FILES, FileStat, MTime, is_told_of};
+use crate::source_tree::{
+    BUILD_FILES, BUILD_OUTPUT_DIRS, FileStat, MTime, TOOL_STATE_DIRS, is_told_of,
+};
 use crate::views::FileSeen;
 
 /// How many files one job reads: a pool thread is not held for all of them, nor all their text in
@@ -262,7 +269,11 @@ pub struct Seen {
 /// that rests on the look stats them again.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Aside {
-    These(Box<[(RelPath, u64)]>),
+    These {
+        files: Box<[(RelPath, u64)]>,
+        /// Where files may come that were not there: a directory's stat changes with every entry that comes or goes.
+        dirs: Box<[(Box<str>, u64)]>,
+    },
     /// One was written so shortly before that its stat proves nothing.
     Racy,
     /// They are more than [`MAX_ASIDE`].
@@ -271,19 +282,37 @@ enum Aside {
 
 impl Default for Aside {
     fn default() -> Self {
-        Self::These(Box::default())
+        Self::These {
+            files: Box::default(),
+            dirs: Box::default(),
+        }
     }
 }
 
-/// The most files that an answer stats for what it rests on: 1 to 2 µs each, as many as a pin stats at most.
+/// The most files and directories that an answer stats for what it rests on: 1 to 2 µs each, as many as a pin stats at most.
 pub const MAX_ASIDE: usize = 4096;
 
 impl Aside {
     fn of<'a>(
         files: impl Iterator<Item = (&'a RelPath, &'a Now)>,
+        near: &[Near],
         listed: &Listed,
         late_events: bool,
     ) -> Self {
+        let mut dirs: BTreeMap<&str, u64> = BTreeMap::new();
+        for near in near {
+            let Some((dir, stat)) = &near.there else {
+                return Self::Racy;
+            };
+            let git_lists = dir.is_empty() || listed.any_below(dir);
+            if !late_events && comes_heard(dir, git_lists) {
+                continue;
+            }
+            let Some(stat) = stat else {
+                return Self::Racy;
+            };
+            dirs.insert(dir, *stat);
+        }
         let mut these = Vec::new();
         for (path, now) in files {
             // A JAR on a class path is read whether or not Git lists it.
@@ -300,8 +329,56 @@ impl Aside {
             }
             these.push((path.clone(), stat));
         }
-        Self::These(these.into_boxed_slice())
+        if these.len().saturating_add(dirs.len()) > MAX_ASIDE {
+            return Self::TooMany;
+        }
+        Self::These {
+            files: these.into_boxed_slice(),
+            dirs: dirs
+                .into_iter()
+                .map(|(dir, stat)| (dir.into(), stat))
+                .collect(),
+        }
     }
+}
+
+/// Whether every file that comes right below the directory `dir` is told of, as one that is there is. `git_lists`: Git lists
+/// something below it.
+fn comes_heard(dir: &str, git_lists: bool) -> bool {
+    let entry = match dir {
+        "" => RelPath::new("a"),
+        dir => RelPath::new(&format!("{dir}/a")),
+    };
+    entry.is_ok_and(|entry| is_told_of(&entry, git_lists))
+}
+
+/// The directories that hold what Git lists, and whose changes no event tells of: a build's output that Git does not ignore, and
+/// one that is only named so. What comes there may count.
+fn unheard(listed: &Listed) -> BTreeSet<&str> {
+    let mut dirs = BTreeSet::new();
+    for path in listed.files.iter().filter(|path| !is_told_of(path, true)) {
+        let mut dir = path.directory();
+        while !dir.is_empty() && !comes_heard(dir, true) && dirs.insert(dir) {
+            dir = dir.rsplit_once('/').map_or("", |(above, _)| above);
+        }
+    }
+    dirs
+}
+
+/// The nearest directory above files that were not there, and its stat before they were looked for.
+struct Near {
+    dir: Box<str>,
+    /// `None` where that cannot be said; the stat is as [`SeenFile::stat`].
+    there: Option<(Box<str>, Option<u64>)>,
+}
+
+/// What a look asks for beside the build's own code.
+struct Rest {
+    paths: Arc<[RelPath]>,
+    /// The directories in which more may come that counts, and that no event may tell of: of those that are in no `always`,
+    /// only where a file was looked for that is not there.
+    dirs: Arc<[Box<str>]>,
+    always: BTreeSet<Box<str>>,
 }
 
 impl Seen {
@@ -319,18 +396,24 @@ impl Seen {
     #[must_use]
     pub fn held_bytes(&self) -> usize {
         let aside = match &self.aside {
-            Aside::These(these) => these
-                .iter()
-                .map(|(path, _)| {
-                    path.as_str()
-                        .len()
-                        .saturating_add(size_of::<(RelPath, u64)>())
-                })
-                .sum(),
+            Aside::These { files, dirs } => {
+                let files = files.iter().map(|(path, _)| path.as_str());
+                let all = files.chain(dirs.iter().map(|(dir, _)| &**dir));
+                all.map(|path| path.len().saturating_add(size_of::<(RelPath, u64)>()))
+                    .sum()
+            }
             Aside::Racy | Aside::TooMany => 0,
         };
         size_of_val(&*self.files)
-            .saturating_add(size_of_val(&*self.named.0))
+            .saturating_add(size_of_val(&*self.named.words))
+            .saturating_add(size_of_val(&*self.named.paths))
+            .saturating_add(
+                self.named
+                    .paths
+                    .iter()
+                    .map(|path| path.as_str().len())
+                    .sum(),
+            )
             .saturating_add(aside)
     }
 }
@@ -339,6 +422,7 @@ impl Seen {
 struct Now {
     file: SeenFile,
     known: bool,
+    there: bool,
     size: u64,
     links: u64,
 }
@@ -354,6 +438,7 @@ impl Now {
                 holds: was.map_or(Mark::NOTHING, |was| was.holds),
             },
             known: was.is_some(),
+            there: seen.stat.is_some(),
             size: seen.stat.map_or(0, |stat| stat.size),
             links: seen.stat.map_or(1, |stat| stat.links),
         }
@@ -432,12 +517,14 @@ impl<S: ProjectModelSource, C: WallClock, P: BlockingPool> Looker<S, C, P> {
         let named = if same_code {
             None
         } else {
-            Some(self.words(root, &code, &mut files).await?)
+            Some(self.words(root, &code, &mut files, &parts.builds).await?)
         };
         let named = Arc::new(named);
 
+        let late_events = self.late_events;
         let of_rest = {
             let (listed, was, named) = (Arc::clone(listed), Arc::clone(was), Arc::clone(&named));
+            let code = Arc::clone(&code);
             move || {
                 let builds: Vec<&str> = parts.builds.iter().map(RelPath::as_str).collect();
                 let named = named.as_ref().as_ref().unwrap_or(&was.named);
@@ -445,27 +532,67 @@ impl<S: ProjectModelSource, C: WallClock, P: BlockingPool> Looker<S, C, P> {
                     if counts(path, &builds) {
                         !is_code(path, &builds)
                     } else {
-                        may_be_read(path, &builds) && named.names(path)
+                        named.names(path)
                     }
                 });
-                let rest: BTreeSet<&RelPath> = rest.chain(&parts.jars).collect();
-                rest.into_iter().cloned().collect::<Arc<[RelPath]>>()
+                // The code itself is looked at already.
+                let written = named.paths.iter().filter(|path| !is_code(path, &builds));
+                let rest: BTreeSet<&RelPath> = rest.chain(&parts.besides).chain(written).collect();
+                let mut dirs = unheard(&listed);
+                let always = dirs.iter().map(|dir| (*dir).into()).collect();
+                if late_events {
+                    dirs.insert("");
+                    dirs.extend(parts.projects.iter().map(RelPath::as_str));
+                    dirs.extend(
+                        code.iter()
+                            .chain(rest.iter().copied())
+                            .map(RelPath::directory),
+                    );
+                } else {
+                    let unlisted = |path: &&RelPath| listed.files.binary_search(path).is_err();
+                    dirs.extend(
+                        rest.iter()
+                            .copied()
+                            .filter(unlisted)
+                            .map(RelPath::directory),
+                    );
+                }
+                Rest {
+                    dirs: dirs.into_iter().map(Into::into).collect(),
+                    paths: rest.into_iter().cloned().collect(),
+                    always,
+                }
             }
         };
-        let rest = self.pool.run(of_rest).await?;
-        let mut others = self.stats(root, &rest, was).await?;
-        leave_jars_out(&rest, &mut others);
-        let late_events = self.late_events;
+        let Rest {
+            paths,
+            dirs,
+            always,
+        } = self.pool.run(of_rest).await?;
+        // Before the files: what comes later changes its directory's stat.
+        let mut near = self.nearest(root, dirs).await?;
+        let others = self.stats(root, &paths, was).await?;
         let of_aside = {
-            let (listed, code, rest) = (Arc::clone(listed), Arc::clone(&code), Arc::clone(&rest));
+            let (listed, code) = (Arc::clone(listed), Arc::clone(&code));
             move || {
-                let paths = code.iter().chain(&*rest);
-                let all = paths.zip(files.iter().chain(&others));
-                let aside = Aside::of(all, &listed, late_events);
-                (files, others, aside)
+                let all = paths.iter().zip(others);
+                let (here, gone): (Vec<_>, Vec<_>) = all.partition(|(_, now)| now.there);
+                if !late_events {
+                    let empty: BTreeSet<&str> =
+                        gone.iter().map(|(path, _)| path.directory()).collect();
+                    near.retain(|near| empty.contains(&*near.dir) || always.contains(&near.dir));
+                }
+                let (rest, mut others): (Vec<RelPath>, Vec<Now>) = here
+                    .into_iter()
+                    .map(|(path, now)| (path.clone(), now))
+                    .unzip();
+                leave_jars_out(&rest, &mut others);
+                let all = code.iter().chain(&rest).zip(files.iter().chain(&others));
+                let aside = Aside::of(all, &near, &listed, late_events);
+                (files, rest, others, aside)
             }
         };
-        let (files, mut others, aside) = self.pool.run(of_aside).await?;
+        let (files, rest, mut others, aside) = self.pool.run(of_aside).await?;
         let count = files.len().saturating_add(others.len());
         // With every file as it was, Git may list another set of them: then another set is told of.
         let same_files =
@@ -489,6 +616,27 @@ impl<S: ProjectModelSource, C: WallClock, P: BlockingPool> Looker<S, C, P> {
             })
         });
         Ok(seen.await?)
+    }
+
+    async fn nearest(
+        &self,
+        root: &FileUri,
+        dirs: Arc<[Box<str>]>,
+    ) -> Result<Vec<Near>, ModelRefused> {
+        let at = self.clock.now();
+        let there = match dirs.is_empty() {
+            true => Box::default(),
+            false => self.source.nearest(root, Arc::clone(&dirs)).await?,
+        };
+        let seen = |stat| {
+            let seen = FileSeen::new(Some(stat), at, self.granularity);
+            (!seen.racy).then(|| hash(&seen.stat))
+        };
+        let all = dirs.iter().zip(there).map(|(dir, there)| Near {
+            dir: dir.clone(),
+            there: there.map(|(at, stat)| (at, seen(stat))),
+        });
+        Ok(all.collect())
     }
 
     async fn stats(
@@ -536,22 +684,35 @@ impl<S: ProjectModelSource, C: WallClock, P: BlockingPool> Looker<S, C, P> {
         root: &FileUri,
         code: &[RelPath],
         files: &mut [Now],
+        builds: &[RelPath],
     ) -> Result<Named, ModelRefused> {
-        let mut words = BTreeSet::new();
+        let builds: Arc<[RelPath]> = builds.into();
+        let (mut words, mut paths) = (BTreeSet::new(), BTreeSet::new());
         for (batch, files) in code.chunks(BATCH).zip(files.chunks_mut(BATCH)) {
             let found = self.source.contents(root, batch.into(), true).await?;
             for (now, found) in files.iter_mut().zip(&found) {
                 now.file.holds = Mark::of(found.content.as_ref());
             }
+            let (batch, builds): (Arc<[RelPath]>, _) = (batch.into(), Arc::clone(&builds));
             let look = move || {
-                for text in found.iter().filter_map(|found| found.text.as_deref()) {
+                for (path, found) in batch.iter().zip(&found) {
+                    let Some(text) = found.text.as_deref() else {
+                        continue;
+                    };
                     note_words(text, &mut words);
+                    let builds = builds.iter().map(RelPath::as_str);
+                    let builds = builds.filter(|dir| below(path.as_str(), dir));
+                    let from: BTreeSet<&str> = builds.chain(["", path.directory()]).collect();
+                    note_paths(text, &from, &mut paths);
                 }
-                words
+                (words, paths)
             };
-            words = self.pool.run(look).await?;
+            (words, paths) = self.pool.run(look).await?;
         }
-        Ok(Named(words.into_iter().collect()))
+        Ok(Named {
+            words: words.into_iter().collect(),
+            paths: paths.into_iter().collect(),
+        })
     }
 }
 
@@ -560,8 +721,11 @@ impl<S: ProjectModelSource, C: WallClock, P: BlockingPool> Looker<S, C, P> {
 pub struct Parts {
     /// The included builds.
     builds: Box<[RelPath]>,
-    /// The JARs on class paths that are compared by digest ([`PathEntry::compared_inside`]).
-    jars: Box<[RelPath]>,
+    /// The projects' directories.
+    projects: Box<[RelPath]>,
+    /// What is compared whether or not Git lists it: the JARs on class paths ([`PathEntry::compared_inside`]), [`locals`], and
+    /// what the script found named.
+    besides: Box<[RelPath]>,
 }
 
 impl Parts {
@@ -572,20 +736,38 @@ impl Parts {
     /// Those of `models`.
     #[must_use]
     pub fn of<'a>(models: impl IntoIterator<Item = &'a ProjectModel>) -> Arc<Self> {
-        let (mut builds, mut jars) = (BTreeSet::new(), BTreeSet::new());
+        let inside = |place: &'a Place| match place {
+            Place::Inside(dir) => Some(dir),
+            _ => None,
+        };
+        let (mut builds, mut projects) = (BTreeSet::new(), BTreeSet::new());
+        let mut besides = BTreeSet::new();
         for model in models {
-            builds.extend(model.builds.iter().filter_map(|build| match build {
-                Place::Inside(dir) => Some(dir),
-                _ => None,
-            }));
+            builds.extend(model.builds.iter().filter_map(inside));
+            projects.extend(model.projects.iter().filter_map(inside));
             let compared = model.entries.iter().filter_map(PathEntry::compared_inside);
-            jars.extend(compared.map(|(path, _)| path));
+            besides.extend(compared.map(|(path, _)| path.clone()));
+            besides.extend(locals(model));
+            besides.extend(model.unlisted.iter().map(|file| file.path.clone()));
         }
         Arc::new(Self {
             builds: builds.into_iter().cloned().collect(),
-            jars: jars.into_iter().cloned().collect(),
+            projects: projects.into_iter().cloned().collect(),
+            besides: besides.into_iter().collect(),
         })
     }
+}
+
+/// The `local.properties` of each build that `model` is of, there or not: plugins read it, by custom, and Git is told to ignore it.
+fn locals(model: &ProjectModel) -> impl Iterator<Item = RelPath> {
+    let at = |build: &Place| match build {
+        Place::Root => RelPath::new("local.properties").ok(),
+        Place::Inside(dir) => RelPath::new(&format!("{dir}/local.properties")).ok(),
+        Place::Outside(_) => None,
+    };
+    core::iter::once(&Place::Root)
+        .chain(&model.builds)
+        .filter_map(at)
 }
 
 /// Whether `model` is current for a build of which Git lists the files `listed`, and whose files that
@@ -619,20 +801,30 @@ pub fn standing(
     let was: BTreeMap<&RelPath, &Content> = inputs
         .inputs
         .iter()
+        .chain(&model.unlisted)
         .map(|input| (&input.path, &input.content))
         .collect();
-    let counted = |path: &RelPath| {
-        counts(path, &builds) || (may_be_read(path, &builds) && seen.named.names(path))
-    };
+    let counted = |path: &RelPath| counts(path, &builds) || seen.named.names(path);
     for path in listed.files.iter().filter(|path| counted(path)) {
+        stale.extend(difference(path, was.get(path).copied(), seen.holds(path)));
+    }
+    let git_lists = |path: &RelPath| listed.files.binary_search(path).is_ok();
+    let locals: Vec<RelPath> = locals(model).collect();
+    let unlisted = model.unlisted.iter().map(|file| &file.path);
+    let unlisted = unlisted.chain(&locals).chain(&*seen.named.paths);
+    let unlisted: BTreeSet<&RelPath> = unlisted.filter(|path| !git_lists(path)).collect();
+    for path in &unlisted {
         stale.extend(difference(path, was.get(path).copied(), seen.holds(path)));
     }
     // The rule as it is now, asked of the files that were there then.
     let gone = was
         .keys()
-        .filter(|path| listed.files.binary_search(path).is_err() && counted(path));
+        .filter(|path| !git_lists(path) && !unlisted.contains(*path) && counted(path));
     stale.extend(gone.map(|path| Stale::Removed((*path).clone())));
-    let during = inputs.changed.iter().filter(|path| counted(path));
+    let during = inputs
+        .changed
+        .iter()
+        .filter(|path| counted(path) || unlisted.contains(path));
     stale.extend(during.map(|path| Stale::ChangedDuringTheRun(path.clone())));
     for (path, was) in model.entries.iter().filter_map(PathEntry::compared_inside) {
         stale.extend(difference(
@@ -703,11 +895,6 @@ fn counts(path: &RelPath, builds: &[&str]) -> bool {
         || path.directory().split('/').any(|dir| dir == "gradle")
 }
 
-/// What rule 4 chooses from.
-fn may_be_read(path: &RelPath, builds: &[&str]) -> bool {
-    !counts(path, builds) && !in_source_root(path) && !is_source(path)
-}
-
 /// Below `src/<set>/<kind>/`, as the build conventions lay sources and resources out. A build that
 /// puts them elsewhere has more files that count, and no fewer.
 pub(crate) fn in_source_root(path: &RelPath) -> bool {
@@ -735,7 +922,7 @@ pub(crate) fn in_source_root(path: &RelPath) -> bool {
     false
 }
 
-/// A source below a `src/`, which the script does not list for the main build.
+/// A source below a `src/`, which the script lists for the main build only where the build's code names it.
 fn is_source(path: &RelPath) -> bool {
     let name = path.file_name();
     [".java", ".kt", ".groovy", ".scala"]
@@ -747,22 +934,23 @@ fn is_source(path: &RelPath) -> bool {
             .any(|directory| directory == "src")
 }
 
-/// A build's directory in the view, and its included builds.
-type WithIncluded = (Box<str>, Box<[RelPath]>);
+/// A build's directory in the view, its included builds, and what a look at it saw.
+pub(super) type WithIncluded = (Box<str>, Box<[RelPath]>, Arc<Seen>);
 
 /// The builds that a look at a view read, for what it did not read ([`LookedAt::reads_not`]).
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct LookedAt(Box<[WithIncluded]>);
 
 impl LookedAt {
-    /// Those in these directories of the view (`""` for its root), each with the included builds of its models, from there.
+    /// Those in these directories of the view (`""` for its root), each with the included builds of its models, from there, and
+    /// with what the look saw, whose code says which names it reads.
     #[must_use]
     pub fn new(builds: impl IntoIterator<Item = WithIncluded>) -> Self {
         Self(builds.into_iter().collect())
     }
 
-    /// Whether the look did not read the file at `path` and would not: below a source root, and none of those that count
-    /// there. A build may lie in another's source root, so each is asked. Of a file elsewhere only a look knows, by what the
+    /// Whether the look did not read the file at `path` and would not: below a source root, none of those that count
+    /// there, and by no name that the build's code holds. A build may lie in another's source root, so each is asked. Of a file elsewhere only a look knows, by what the
     /// build's code names.
     ///
     /// `true` is said of a file alone: a directory may hold a JAR.
@@ -774,7 +962,7 @@ impl LookedAt {
         if BUILD_FILES.contains(&path.file_name()) {
             return false;
         }
-        self.0.iter().all(|(dir, included)| {
+        self.0.iter().all(|(dir, included, seen)| {
             let below = match &**dir {
                 "" => Some(path.clone()),
                 dir => {
@@ -784,7 +972,9 @@ impl LookedAt {
             };
             let builds: Vec<&str> = included.iter().map(RelPath::as_str).collect();
             below.is_none_or(|path| {
-                (in_source_root(&path) || is_source(&path)) && !counts(&path, &builds)
+                (in_source_root(&path) || is_source(&path))
+                    && !counts(&path, &builds)
+                    && !seen.named.names(&path)
             })
         })
     }
@@ -803,6 +993,11 @@ pub struct Unwatched {
 }
 
 impl Unwatched {
+    /// The build's root.
+    pub(super) const fn root(&self) -> &FileUri {
+        &self.root
+    }
+
     /// What is to be asked for `model`, which was read from a file with `stamp`, of the build at `root`, of which a look saw `files`.
     #[must_use]
     pub const fn new(
@@ -827,9 +1022,22 @@ impl Unwatched {
     /// Pinned by: `crates/jfl-application/tests/project_model/reads.rs`, and with files on a disk
     /// `crates/jfl-adapter-gradle/tests/model/current.rs`.
     pub async fn is_as_it_was<S: ProjectModelSource>(&self, source: &S) -> bool {
-        let Aside::These(aside) = &self.files.aside else {
+        let Aside::These { files: aside, dirs } = &self.files.aside else {
             return false;
         };
+        if !dirs.is_empty() {
+            let asked: Arc<[Box<str>]> = dirs.iter().map(|(dir, _)| dir.clone()).collect();
+            let Ok(now) = source.nearest(&self.root, asked).await else {
+                return false;
+            };
+            let same = |((dir, was), now): (&(Box<str>, u64), &Option<NearDir>)| {
+                let now = now.as_ref();
+                now.is_some_and(|(at, stat)| at == dir && hash(&Some(*stat)) == *was)
+            };
+            if now.len() != dirs.len() || !dirs.iter().zip(&now).all(same) {
+                return false;
+            }
+        }
         let paths: Arc<[RelPath]> = aside.iter().map(|(path, _)| path.clone()).collect();
         if !paths.is_empty() {
             let Ok(now) = source.stats(&self.root, paths).await else {
@@ -870,7 +1078,11 @@ fn is_code(path: &RelPath, builds: &[&str]) -> bool {
 /// strings themselves, which would need each language's rules. The mistake is a needless "not
 /// current". For the same reason a name that is no single word is taken as named.
 #[derive(Debug, Clone, Default)]
-struct Named(Box<[u64]>);
+struct Named {
+    words: Box<[u64]>,
+    /// What the code writes out as a path: [`note_paths`].
+    paths: Arc<[RelPath]>,
+}
 
 fn in_a_word(c: char) -> bool {
     c.is_alphanumeric() || "._-+@".contains(c)
@@ -879,8 +1091,61 @@ fn in_a_word(c: char) -> bool {
 impl Named {
     fn names(&self, path: &RelPath) -> bool {
         let name = path.file_name();
-        self.0.binary_search(&hash(name)).is_ok() || !name.chars().all(in_a_word)
+        self.words.binary_search(&hash(name)).is_ok() || !name.chars().all(in_a_word)
     }
+}
+
+/// Notes every path that `text` writes out in a string, from each of the directories `from`: what stands between two quotes of one
+/// line, though it be the text between two strings, with a variable that it begins with (`$rootDir/`) left out. Not what lies in
+/// a build's output, and not what is a single word without a dot. The script notes all of these, and more.
+fn note_paths(text: &str, from: &BTreeSet<&str>, paths: &mut BTreeSet<RelPath>) {
+    /// Characters that no path of a build's code is taken to have.
+    const NONE_OF: &str = "$:*?<>|\\{}()=,;\"";
+    const LONGEST: usize = 200;
+    for line in text.lines() {
+        for quote in ['"', '\''] {
+            // Neither what is before the first quote nor what is after the last.
+            let mut parts = line.split(quote).skip(1).peekable();
+            while let Some(part) = parts.next() {
+                if parts.peek().is_none() {
+                    break;
+                }
+                let part = match part.split_once('/') {
+                    Some((_, rest)) if part.starts_with('$') => rest,
+                    _ => part,
+                };
+                let part = part.trim_start_matches('/');
+                if part.len() > LONGEST
+                    || !part.contains(['.', '/'])
+                    || part.contains(|c: char| c.is_whitespace() || NONE_OF.contains(c))
+                {
+                    continue;
+                }
+                let at = from.iter().filter_map(|dir| resolved(dir, part));
+                paths.extend(at.filter(|path| {
+                    let mut dirs = path.directory().split('/');
+                    !dirs.any(|dir| {
+                        TOOL_STATE_DIRS.contains(&dir) || BUILD_OUTPUT_DIRS.contains(&dir)
+                    })
+                }));
+            }
+        }
+    }
+}
+
+/// `path` from the directory `dir` below the root, where it stays below it.
+fn resolved(dir: &str, path: &str) -> Option<RelPath> {
+    let mut parts: Vec<&str> = Vec::new();
+    for part in dir.split('/').chain(path.split('/')) {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            part => parts.push(part),
+        }
+    }
+    RelPath::new(&parts.join("/")).ok()
 }
 
 /// Notes every word of the lines of `text` that count.
@@ -961,10 +1226,23 @@ mod tests {
 
     #[test]
     fn should_tell_what_no_look_reads_when_a_file_changes() {
-        // given: a build that includes another, and one in its test's resources
+        // given: a build that includes another, and one in its test's resources; the first one's code names a file
+        let mut words = BTreeSet::new();
+        note_words("file('named.txt')", &mut words);
+        let seen = Arc::new(Seen {
+            named: Named {
+                words: words.into_iter().collect(),
+                ..Named::default()
+            },
+            ..Seen::default()
+        });
         let looked = LookedAt::new([
-            ("".into(), Box::from([path("inc")])),
-            ("src/test/resources/proj".into(), Box::default()),
+            ("".into(), Box::from([path("inc")]), Arc::clone(&seen)),
+            (
+                "src/test/resources/proj".into(),
+                Box::default(),
+                Arc::default(),
+            ),
         ]);
         let unread = [
             "app/src/main/java/a/A.java",
@@ -972,6 +1250,7 @@ mod tests {
             "app/src/main/resources/messages.properties",
             "src/A.kt",
             "src/test/resources/proj/src/main/java/A.java",
+            "app/src/main/resources/another.txt",
         ];
         let may_be_read = [
             "README.md",
@@ -979,6 +1258,7 @@ mod tests {
             "app/build.gradle",
             "app/src/main/java/module-info.java",
             "app/src/main/resources/lib.jar",
+            "app/src/main/resources/named.txt",
             "app/src/main/resources/settings.gradle",
             "buildSrc/src/main/java/Conv.java",
             "inc/src/main/java/Conv.java",
@@ -1010,7 +1290,10 @@ mod tests {
              file(\"it's/quoted.txt\")\n",
             &mut words,
         );
-        let named = Named(words.into_iter().collect());
+        let named = Named {
+            words: words.into_iter().collect(),
+            ..Named::default()
+        };
 
         // then
         let known = |name: &str| named.names(&path(name));
@@ -1022,6 +1305,51 @@ mod tests {
         assert!(!known("other.txt"));
         assert!(!known("after.txt"));
         assert!(!known("versions"));
+    }
+
+    #[test]
+    fn should_note_a_path_when_the_build_s_code_writes_it_out() {
+        // given: what stands in `inc/app/build.gradle`, and what is noted of it
+        let cases: [(&str, &[&str]); 12] = [
+            (
+                "file('conf/a.txt')",
+                &["conf/a.txt", "inc/app/conf/a.txt", "inc/conf/a.txt"],
+            ),
+            ("file(\"../b.txt\")", &["b.txt", "inc/b.txt"]),
+            (
+                "don't, file('c/d') isn't",
+                &["c/d", "inc/app/c/d", "inc/c/d"],
+            ),
+            (
+                "'./.git/HEAD'",
+                &[".git/HEAD", "inc/.git/HEAD", "inc/app/.git/HEAD"],
+            ),
+            (
+                "\"$rootDir/x/e.txt\"",
+                &["inc/app/x/e.txt", "inc/x/e.txt", "x/e.txt"],
+            ),
+            (
+                "dir.path + '/f.txt'",
+                &["f.txt", "inc/app/f.txt", "inc/f.txt"],
+            ),
+            ("'../../../../g.txt'", &[]),
+            ("\"x/$name.txt\"", &[]),
+            ("'implementation'", &[]),
+            ("'a sentence. And more/less'", &[]),
+            ("'build/made.txt' + 'out/x/made.txt'", &[]),
+            ("h/i.txt 'open", &[]),
+        ];
+        let from = BTreeSet::from(["", "inc", "inc/app"]);
+
+        for (text, want) in cases {
+            // when
+            let mut paths = BTreeSet::new();
+            note_paths(text, &from, &mut paths);
+
+            // then
+            let noted: Vec<&str> = paths.iter().map(RelPath::as_str).collect();
+            assert_eq!(noted, want, "{text}");
+        }
     }
 
     #[test]

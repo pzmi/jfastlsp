@@ -1,9 +1,9 @@
 {
  "bare": true,
- "format": 1,
+ "format": 2,
  "gradle": "8.14.3",
  "root": "/work/whole",
- "script": 2,
+ "script": 3,
  "why": [
   {
    "of": [

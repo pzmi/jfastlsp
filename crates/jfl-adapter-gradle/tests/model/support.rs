@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use jfl_application::{
-    CompileTask, Content, EntryId, MTime, NoClaim, Origin, PathEntry, Place, ProjectModel, Reason,
-    RunInputs, Sha256,
+    CompileTask, Content, EntryId, Input, MTime, NoClaim, Origin, PathEntry, Place, ProjectModel,
+    Reason, RunInputs, Sha256,
 };
 use serde_json::{Value, json};
 
@@ -87,6 +87,10 @@ fn entry(entry: &PathEntry) -> Value {
         "size": entry.jar.map(|jar| jar.size),
         "mtime": entry.jar.map(|jar| nanos(jar.mtime)),
         "sha256": entry.jar.and_then(|jar| jar.sha256).map(|digest| hex(&digest)),
+        "runs": entry.runs.map(|runs| {
+            let kinds = [(runs.processor, "processor"), (runs.plugin, "plugin")];
+            kinds.iter().filter(|(is, _)| *is).map(|(_, kind)| *kind).collect::<Vec<_>>()
+        }),
     }))
 }
 
@@ -108,6 +112,7 @@ fn reasons(of: &[Reason]) -> Value {
         NoClaim::Properties => "properties",
         NoClaim::Settings => "settings",
         NoClaim::Wrapper => "wrapper",
+        NoClaim::Output => "output",
     };
     of.iter()
         .map(|r| json!({"reason": why(r.why), "of": r.of}))
@@ -143,14 +148,17 @@ fn compile(task: &CompileTask) -> Value {
 
 /// `model` as the script writes it.
 pub(crate) fn written(model: &ProjectModel, on: &RunInputs) -> Value {
-    let inputs = on.inputs.iter().map(|input| match &input.content {
-        Content::Digest(digest) => json!({"path": input.path.as_str(), "sha256": hex(digest)}),
-        Content::Link(target) => json!({"path": input.path.as_str(), "link": target}),
-        Content::Size(size) => json!({"path": input.path.as_str(), "size": size}),
-    });
+    let inputs = |of: &[Input]| {
+        let one = |input: &Input| match &input.content {
+            Content::Digest(digest) => json!({"path": input.path.as_str(), "sha256": hex(digest)}),
+            Content::Link(target) => json!({"path": input.path.as_str(), "link": target}),
+            Content::Size(size) => json!({"path": input.path.as_str(), "size": size}),
+        };
+        of.iter().map(one).collect::<Vec<_>>()
+    };
     json!({
-        "format": 1,
-        "script": 2,
+        "format": 2,
+        "script": 3,
         "gradle": model.gradle,
         "root": model.root.path(),
         "made": model.made_ms,
@@ -158,7 +166,8 @@ pub(crate) fn written(model: &ProjectModel, on: &RunInputs) -> Value {
         "builds": places(&model.builds),
         "projects": places(&model.projects),
         "why": reasons(&model.no_claim),
-        "inputs": inputs.collect::<Vec<_>>(),
+        "inputs": inputs(&on.inputs),
+        "unlisted": inputs(&model.unlisted),
         "user": model.user.iter().map(|(uri, digest)| json!({"path": uri.path(), "sha256": hex(digest)})).collect::<Vec<_>>(),
         "changed": on.changed.iter().map(|path| path.as_str()).collect::<Vec<_>>(),
         "files": model.entries.iter().map(entry).collect::<Vec<_>>(),

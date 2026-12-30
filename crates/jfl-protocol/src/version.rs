@@ -50,6 +50,7 @@ pub struct Version {
 ///   or is hovered over, so a newer proxy could take back only a part.
 /// - 1.11 (PREC-29): [`LibrariesStatus::named`](crate::messages::LibrariesStatus::named) and
 ///   [`LibrariesStatus::unread_aars`](crate::messages::LibrariesStatus::unread_aars).
+/// - 1.12 (PROJ-02): [`HoverResult::to_confirm`](crate::messages::HoverResult::to_confirm).
 ///
 /// A raise adds its line, with its card: two branches that take one number then conflict there, where the number alone
 /// would merge (FND-21). Pinned by: `version::tests::should_end_in_this_version_and_its_card_when_a_history_is_read`.
@@ -57,7 +58,7 @@ pub struct Version {
 /// Pinned by: `tests/compat.rs::should_decode_the_messages_of_protocol_1_0_when_this_build_speaks_a_newer_minor`.
 pub const PROTOCOL_VERSION: Version = Version {
     major: 1,
-    minor: 11,
+    minor: 12,
 };
 
 /// The first protocol whose peers read `not_covered`

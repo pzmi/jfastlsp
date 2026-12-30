@@ -9,6 +9,9 @@
 //!
 //! **A build that fetches a new version** changes neither, so its JARs are read with the next such change. Nothing
 //! watches the caches and no timer reads them.
+//!
+//! **What a current model of the build names** is read too, wherever it is (PROJ-02): when the model is new, and when an answer that would
+//! rest on it found another file in a JAR's place. One that was just written is read again on the next tick.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -21,13 +24,14 @@ use jfl_application::languages::BUILD_SCRIPT_SUFFIXES;
 use jfl_application::library_names::{LibraryNames, LibraryReader, Wanted};
 use jfl_application::library_report::{LibraryReport, NamedFew};
 use jfl_application::{
-    BlockingPool as _, FileSeen, GitObserved, NameResolvers, Published, QueryCache, Summary,
+    BlockingPool as _, FileSeen, GitObserved, JarStat, NameResolvers, Published, QueryCache,
+    Summary, WallClock as _,
 };
 use jfl_domain::{FileUri, Generation, ObjectId, RelPath, SyntaxKey};
 use jfl_protocol::messages::{LibrariesStatus, NamedLibraries, NamedPath, NamedPaths};
 use tokio::task::JoinSet;
 
-use super::ports::TokioPool;
+use super::ports::{SystemClock, TokioPool};
 use super::views::Engine;
 
 type Reader = LibraryReader<FsLibraryFiles<TokioPool>, JarIndexer>;
@@ -61,7 +65,12 @@ struct Seen {
     basis: Option<Basis>,
     /// `None` before a run that ended well read it: the next run does.
     wanted: Option<Arc<Wanted>>,
+    /// The JARs that the models of its builds name.
+    jars: Arc<Jars>,
 }
+
+/// JARs, with what the models say of each.
+pub(super) type Jars = BTreeMap<FileUri, Option<JarStat>>;
 
 /// What a run gives back.
 struct Done {
@@ -69,13 +78,15 @@ struct Done {
     wanted: Vec<(FileUri, Arc<Wanted>)>,
     names: LibraryNames,
     report: LibraryReport,
+    /// A JAR was written as it began, and the next run may know it.
+    again: bool,
 }
 
 /// The JARs' table, and what fills it.
 pub(super) struct Libraries {
     pool: TokioPool,
     roots: Vec<FileUri>,
-    /// `None` while a run has it, and with no cache to read.
+    /// `None` while a run has it.
     reader: Option<Reader>,
     /// What a run gives back; `None` when it failed inside.
     running: JoinSet<Option<Done>>,
@@ -92,7 +103,7 @@ impl Libraries {
             .iter()
             .filter_map(|root| FileUri::from_path(root.to_str()?).ok())
             .collect();
-        let reader = (!roots.is_empty()).then(|| reader(&pool, &roots));
+        let reader = Some(reader(&pool, &roots));
         Self {
             pool,
             roots,
@@ -119,6 +130,31 @@ impl Libraries {
         self.look = true;
     }
 
+    /// Says which JARs the current models of `view` name.
+    ///
+    /// Pinned by: `daemon::views::tests::should_prove_a_test_s_use_by_the_model_until_something_changed_when_a_model_is_current`.
+    pub(super) fn named(&mut self, view: &FileUri, jars: Jars) {
+        if let Some(seen) = self.views.get_mut(view)
+            && *seen.jars != jars
+        {
+            seen.jars = Arc::new(jars);
+            self.again(view);
+        }
+    }
+
+    /// Says that one of the JARs of `view` is another file than was read, or was not read: all are looked at again.
+    pub(super) fn again(&mut self, view: &FileUri) {
+        if let Some(seen) = self.views.get_mut(view) {
+            (seen.looked, seen.basis) = (None, None);
+            self.look = true;
+        }
+    }
+
+    /// Whether what a run will say is not known yet.
+    pub(super) fn is_reading(&self) -> bool {
+        !self.running.is_empty() || self.views.values().any(|seen| seen.basis.is_none())
+    }
+
     /// Lets go of the view of `root`, which is closed.
     pub(super) fn forget(&mut self, root: &FileUri) {
         self.views.remove(root);
@@ -126,7 +162,7 @@ impl Libraries {
 
     /// Tells the queries of `cache` that JARs are there to be read, if there are caches.
     pub(super) fn await_in(&self, cache: &QueryCache) {
-        if self.reader.is_some() {
+        if !self.roots.is_empty() {
             cache.set_libraries(Arc::new(LibraryNames::awaited()));
         }
     }
@@ -160,6 +196,13 @@ impl Libraries {
                 seen.wanted = Some(wanted);
             }
         }
+        if done.again {
+            let with_jars = self.views.iter().filter(|(_, seen)| !seen.jars.is_empty());
+            let with_jars: Vec<FileUri> = with_jars.map(|(view, _)| view.clone()).collect();
+            for view in with_jars {
+                self.again(&view);
+            }
+        }
         let counts = done.names.counts();
         let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
         self.status = Some(LibrariesStatus {
@@ -186,8 +229,12 @@ impl Libraries {
         if !self.look || self.reader.is_none() {
             return;
         }
+        if self.roots.is_empty() && self.views.values().all(|seen| seen.jars.is_empty()) {
+            self.look = false;
+            return;
+        }
         self.look = false;
-        let mut due: Vec<(FileUri, Index)> = Vec::new();
+        let mut due: Vec<(FileUri, Index, Arc<Jars>)> = Vec::new();
         for (root, seen) in &mut self.views {
             let Some(view) = engine.registry().view(root) else {
                 continue;
@@ -209,7 +256,7 @@ impl Libraries {
             });
             if seen.basis != basis {
                 seen.basis = basis;
-                due.push((root.clone(), Arc::clone(published)));
+                due.push((root.clone(), Arc::clone(published), Arc::clone(&seen.jars)));
             }
         }
         if due.is_empty() {
@@ -217,10 +264,16 @@ impl Libraries {
         }
         // Those of a run that failed.
         for (root, seen) in &self.views {
-            let is_due = due.iter().any(|(due, _)| due == root);
+            let is_due = due.iter().any(|(due, ..)| due == root);
             if !is_due && seen.basis.is_some() && seen.wanted.is_none() {
                 let view = engine.registry().view(root);
-                due.extend(view.map(|view| (root.clone(), Arc::clone(&view.published))));
+                due.extend(view.map(|view| {
+                    (
+                        root.clone(),
+                        Arc::clone(&view.published),
+                        Arc::clone(&seen.jars),
+                    )
+                }));
             }
         }
         let Some(mut reader) = self.reader.take() else {
@@ -229,7 +282,7 @@ impl Libraries {
         let views = self.views.keys();
         let views = views.filter_map(|root| engine.registry().view(root));
         let views: Vec<Index> = views.map(|view| Arc::clone(&view.published)).collect();
-        let is_due = |root: &FileUri| due.iter().any(|(due, _)| due == root);
+        let is_due = |root: &FileUri| due.iter().any(|(due, ..)| due == root);
         let others = self.views.iter().filter(|(root, _)| !is_due(root));
         let mut others: Vec<Arc<Wanted>> =
             others.filter_map(|(_, seen)| seen.wanted.clone()).collect();
@@ -241,19 +294,24 @@ impl Libraries {
             async move {
                 let asked = pool.run(move || {
                     let mut kept = others;
-                    let of = |(root, index): (FileUri, Index)| {
-                        (root, shared(&mut kept, wanted(&index, &*resolvers)))
+                    let of = |(root, index, jars): (FileUri, Index, Arc<Jars>)| {
+                        let mut wanted = wanted(&index, &*resolvers);
+                        wanted.jars = jars.keys().cloned().collect();
+                        (root, shared(&mut kept, wanted))
                     };
                     let wanted: Vec<_> = due.into_iter().map(of).collect();
                     let mut all = Wanted::default();
                     for of in &kept {
                         all.types.extend(of.types.iter().cloned());
                         all.packages.extend(of.packages.iter().cloned());
+                        all.jars.extend(of.jars.iter().cloned());
                     }
                     (wanted, all)
                 });
                 let (wanted, all) = asked.await.ok()?;
+                let began = SystemClock.now();
                 let names = reader.read(&pool, all).await.ok()?;
+                let (names, again) = names.settled(began);
                 let made = pool.run(move || {
                     let copied = reader.copied(views.iter().flat_map(top_types));
                     let report = reader.report(&copied);
@@ -265,6 +323,7 @@ impl Libraries {
                     wanted,
                     names,
                     report,
+                    again,
                 })
             },
             self.pool.handle(),
@@ -371,6 +430,8 @@ fn wanted(index: &Index, resolvers: &dyn NameResolvers) -> Wanted {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
 
     #[test]
@@ -409,7 +470,15 @@ mod tests {
         let views = asked.map(|types| {
             let packages = ["p"].map(Box::from).into();
             let types = types.map(Box::from).into();
-            shared(&mut kept, Wanted { types, packages })
+            let jars = BTreeSet::new();
+            shared(
+                &mut kept,
+                Wanted {
+                    types,
+                    packages,
+                    jars,
+                },
+            )
         });
         // then
         let [one, same, other] = &views;

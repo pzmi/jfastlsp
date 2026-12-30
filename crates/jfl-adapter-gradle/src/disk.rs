@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use jfl_application::{
     BlockingPool, Bound, Content, EntryId, FileStat, Found, JarStat, MTime, ModelRefused, ModelRun,
-    OutsideChanges, Place, ProjectModel, ProjectModelSource, Sha256,
+    NearDir, OutsideChanges, Place, ProjectModel, ProjectModelSource, Sha256,
 };
 use jfl_domain::{FileUri, RelPath};
 use rustix::fs::{Mode, OFlags};
@@ -90,6 +90,16 @@ impl<P: BlockingPool> ProjectModelSource for DiskModels<P> {
         Ok(self.pool.run(all).await?)
     }
 
+    async fn nearest(
+        &self,
+        root: &FileUri,
+        dirs: Arc<[Box<str>]>,
+    ) -> Result<Box<[Option<NearDir>]>, ModelRefused> {
+        let root = PathBuf::from(root.path());
+        let all = move || dirs.iter().map(|dir| nearest(&root, dir)).collect();
+        Ok(self.pool.run(all).await?)
+    }
+
     async fn contents(
         &self,
         root: &FileUri,
@@ -147,6 +157,23 @@ fn open(path: &Path, more: OFlags) -> io::Result<File> {
 fn stat(path: &Path) -> Option<FileStat> {
     let meta = fs::symlink_metadata(path).ok()?;
     (meta.is_file() || meta.is_symlink()).then(|| file_stat(&meta))
+}
+
+/// `None` where a link leads to no directory: what comes behind it changes nothing above it.
+fn nearest(root: &Path, dir: &str) -> Option<NearDir> {
+    let mut dir = dir;
+    loop {
+        let path = match dir {
+            "" => root.to_path_buf(),
+            dir => root.join(dir),
+        };
+        match fs::metadata(&path) {
+            Ok(meta) if meta.is_dir() => return Some((dir.into(), file_stat(&meta))),
+            _ if fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_symlink()) => return None,
+            _ if dir.is_empty() => return None,
+            _ => dir = dir.rsplit_once('/').map_or("", |(above, _)| above),
+        }
+    }
 }
 
 fn file_stat(meta: &fs::Metadata) -> FileStat {

@@ -1,4 +1,4 @@
-//! The model's JSON as the init script writes it, format version 1, member for member.
+//! The model's JSON as the init script writes it, format version 2, member for member.
 //!
 //! An unknown member is refused: the script and this reader ship together, so one that is not
 //! known here was not written by the script.
@@ -45,6 +45,7 @@ pub(crate) struct Model {
     pub(crate) projects: Vec<String>,
     pub(crate) why: Vec<Why>,
     pub(crate) inputs: Vec<Input>,
+    pub(crate) unlisted: Vec<Input>,
     pub(crate) user: Vec<UserFile>,
     pub(crate) changed: Vec<String>,
     pub(crate) files: Vec<File>,
@@ -82,6 +83,15 @@ pub(crate) struct File {
     /// Nanoseconds since the Unix epoch.
     pub(crate) mtime: Option<i64>,
     pub(crate) sha256: Option<String>,
+    /// Of a JAR on a processor path that could be read.
+    pub(crate) runs: Option<Vec<Run>>,
+}
+
+#[derive(Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Run {
+    Processor,
+    Plugin,
 }
 
 #[derive(Deserialize)]
@@ -143,4 +153,5 @@ pub(crate) enum Kind {
     Properties,
     Settings,
     Wrapper,
+    Output,
 }

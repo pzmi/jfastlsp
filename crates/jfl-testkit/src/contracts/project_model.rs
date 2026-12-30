@@ -76,13 +76,14 @@ type Case<H> = fn(&mut H) -> Result<(), String>;
 
 /// Runs every case, each on a fresh harness; an empty list is a pass.
 pub fn check<H: Harness>(mut fresh: impl FnMut() -> H) -> Vec<Violation> {
-    let cases: [(&'static str, Case<H>); 9] = [
+    let cases: [(&'static str, Case<H>); 10] = [
         ("gives_none_without_a_model", gives_none_without_a_model),
         ("gives_what_was_written", gives_what_was_written),
         ("refuses_a_cut_model", refuses_a_cut_model),
         ("gives_the_newest_run", gives_the_newest_run),
         ("says_what_files_hold", says_what_files_hold),
         ("says_when_files_changed", says_when_files_changed),
+        ("finds_the_nearest_directory", finds_the_nearest_directory),
         ("sees_no_change_where_none_is", sees_no_change_where_none_is),
         ("sees_a_jar_that_changed", sees_a_jar_that_changed),
         (
@@ -137,6 +138,7 @@ fn model(
         made_by: Some(":compileJava".into()),
         jar: None,
         absent: true,
+        runs: None,
     }];
     let mut main = Vec::new();
     if let Some((uri, stat)) = jar {
@@ -146,6 +148,7 @@ fn model(
             made_by: None,
             jar: Some(stat),
             absent: false,
+            runs: None,
         });
         main.push(1);
     }
@@ -158,6 +161,7 @@ fn model(
         builds: Box::default(),
         projects: Box::default(),
         no_claim: Box::default(),
+        unlisted: Box::default(),
         user: Box::default(),
         entries: entries.into_boxed_slice(),
         compiles: Box::new([
@@ -329,6 +333,33 @@ fn says_when_files_changed<H: Harness>(h: &mut H) -> Result<(), String> {
     want("what changed", &changed, &vec![true, false, false, false])
 }
 
+fn finds_the_nearest_directory<H: Harness>(h: &mut H) -> Result<(), String> {
+    h.file("repo/a/b/one.txt", "one")?;
+    let root = h.uri("repo");
+    let dirs = ["", "a/b", "a/b/c/d", "a/no", "a/b/one.txt", "a"];
+    let near = |h: &H| {
+        let dirs: Vec<Box<str>> = dirs.iter().map(|dir| (*dir).into()).collect();
+        let near = block_on(h.source().nearest(&root, dirs.into())).map_err(|e| e.to_string())?;
+        let near = near.into_iter().map(|near| near.ok_or("no directory"));
+        near.collect::<Result<Vec<_>, _>>().map_err(str::to_owned)
+    };
+    let first = near(h)?;
+    let at: Vec<&str> = first.iter().map(|(dir, _)| &**dir).collect();
+    want(
+        "where they are",
+        &at,
+        &vec!["", "a/b", "a/b", "a", "a/b", "a"],
+    )?;
+    want("the stats of what nobody touched", &near(h)?, &first)?;
+    h.file("repo/a/b/two.txt", "two")?;
+    let same: Vec<bool> = near(h)?.iter().zip(&first).map(|(a, b)| a == b).collect();
+    want(
+        "what is the same",
+        &same,
+        &vec![true, false, false, true, false, true],
+    )
+}
+
 fn sees_no_change_where_none_is<H: Harness>(h: &mut H) -> Result<(), String> {
     let root = h.uri("repo");
     let stat = h.jar("cache/lib.jar", b"one")?;
@@ -397,6 +428,7 @@ fn sees_the_users_settings_change<H: Harness>(h: &mut H) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use jfl_application::NearDir;
     use jfl_application::{FileStat, MTime, Sha256};
 
     use super::*;
@@ -515,6 +547,7 @@ mod tests {
         NeverChanged,
         AlwaysChanged,
         SettingsNeverChanged,
+        OneDirectory,
     }
 
     struct BrokenSource {
@@ -553,6 +586,18 @@ mod tests {
                 Fault::AnyRoot if read == Ok(None) => self.models.read(&uri("repo/sub")).await,
                 _ => read,
             }
+        }
+
+        async fn nearest(
+            &self,
+            root: &FileUri,
+            dirs: Arc<[Box<str>]>,
+        ) -> Result<Box<[Option<NearDir>]>, ModelRefused> {
+            let near = self.models.nearest(root, dirs).await?;
+            Ok(match self.fault {
+                Fault::OneDirectory => near.iter().map(|_| near.last().cloned()?).collect(),
+                _ => near,
+            })
         }
 
         async fn contents(
@@ -670,6 +715,7 @@ mod tests {
                 Fault::NeverChanged,
                 vec!["sees_a_jar_that_changed", "sees_the_users_settings_change"],
             ),
+            (Fault::OneDirectory, vec!["finds_the_nearest_directory"]),
             (
                 Fault::SettingsNeverChanged,
                 vec!["sees_the_users_settings_change"],

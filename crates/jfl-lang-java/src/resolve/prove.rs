@@ -67,7 +67,7 @@
 //! `prove::tests` (each frame shape refused).
 
 use jfl_domain::{
-    ByteOffset, ByteRange, DeclId, DeclKind, Declaration, Evidence, Import, Premise, RefShape,
+    ByteOffset, ByteRange, DeclId, DeclKind, Declaration, Evidence, Import, RefShape,
     ReferenceSite, last_segment,
 };
 
@@ -860,8 +860,10 @@ impl Resolver<'_, '_> {
 
     /// [`Resolver::proved_type`], or with another [`Above`] what is no proof: the one that the name means by what the view has.
     fn type_named(&self, file: u32, types: &[DeclId], name: &str, above: Above) -> Option<Proof> {
-        let by = |evidence| move |hit| Proof { hit, evidence };
-        let known = by(Evidence::Language);
+        let known = |hit| Proof {
+            hit,
+            evidence: Evidence::Language,
+        };
         let summary = &self.file(file)?.summary;
         for &decl in types {
             let hit = Hit { file, decl };
@@ -906,10 +908,9 @@ impl Resolver<'_, '_> {
             let imported = single.find_map(|import| self.imported_type(file, import, name));
             return imported.map(known);
         }
-        self.beside(file, name).map(known).or_else(|| {
-            self.laid_out(file, name)
-                .map(by(Evidence::Build(Premise::StandardLayout)))
-        })
+        self.beside(file, name)
+            .map(known)
+            .or_else(|| self.laid_out(file, name))
     }
 
     /// The type `name` that `import` of `file` imports, if it is a single-type import of it

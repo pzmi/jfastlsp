@@ -8,9 +8,9 @@ mod tests {
     use std::time::Duration;
 
     use jfl_application::project_model::current::{
-        JARS_LIMIT, Listed, Looker, Seen, Stale, Standing, standing,
+        JARS_LIMIT, Listed, Looker, Parts, Seen, Stale, Standing, standing,
     };
-    use jfl_application::{Content, Input, ProjectModel, RunInputs, Sha256};
+    use jfl_application::{Content, Input, Place, ProjectModel, RunInputs, Sha256};
     use jfl_domain::{FileUri, RelPath};
     use jfl_testkit::exec::{InlinePool, block_on};
     use jfl_testkit::fakes::clock::FakeWallClock;
@@ -104,6 +104,7 @@ mod tests {
             builds: Box::default(),
             projects: Box::default(),
             no_claim: Box::default(),
+            unlisted: Box::default(),
             user: Box::default(),
             entries: Box::default(),
             compiles: Box::default(),
@@ -118,6 +119,44 @@ mod tests {
         ("notes.txt", "n"),
         ("versions.txt", "1"),
     ];
+
+    #[test]
+    fn should_compare_the_file_that_plugins_read_when_git_does_not_list_it() {
+        // given: `local.properties` of the build and of an included one, ignored
+        let model = ProjectModel {
+            builds: Box::new([Place::Inside(path("inc"))]),
+            ..no_model()
+        };
+        let (own, of_inc) = ("local.properties", "inc/local.properties");
+        let files = [("settings.gradle", "s"), ("inc/settings.gradle", "i")];
+        let stale = |then: &[(&str, &str)], now: &[(&str, &str)]| {
+            let mut build = Build::new(&files);
+            for (file, text) in now {
+                build.write(file, text);
+                build.files.remove(&path(file));
+            }
+            let inputs = build.inputs(&[&files[..], then].concat());
+            let root = FileUri::from_path("/w").unwrap();
+            let (listed, parts) = (build.listed(), Parts::of([&model]));
+            let seen = block_on(build.looker.look(&root, &listed, parts, None)).unwrap();
+            match standing(&model, &inputs, &listed, &seen) {
+                Standing::Current => Vec::new(),
+                Standing::NotCurrent { reasons, .. } => reasons.into_vec(),
+            }
+        };
+
+        // when
+        let none = stale(&[], &[]);
+        let same = stale(&[(own, "a"), (of_inc, "b")], &[(own, "a"), (of_inc, "b")]);
+        let changed = stale(&[(own, "a"), (of_inc, "b")], &[(own, "a"), (of_inc, "c")]);
+        let (added, removed) = (stale(&[], &[(own, "a")]), stale(&[(own, "a")], &[]));
+
+        // then
+        assert_eq!((none, same), (Vec::new(), Vec::new()));
+        assert_eq!(changed, [Stale::Changed(path(of_inc))]);
+        assert_eq!(added, [Stale::Added(path(own))]);
+        assert_eq!(removed, [Stale::Removed(path(own))]);
+    }
 
     #[test]
     fn should_read_only_the_file_that_changed_when_it_looks_again() {
@@ -185,8 +224,10 @@ mod tests {
         build.write("lib/versions.txt", "2");
         let (added, _) = build.look(Some(&first));
         let with_added = build.stale(&inputs, &added);
-        build.files.remove(&path("lib/versions.txt"));
-        build.files.remove(&path("versions.txt"));
+        for file in ["lib/versions.txt", "versions.txt"] {
+            build.files.remove(&path(file));
+            build.looker.source.set_file(at(file), None);
+        }
         let (gone, _) = build.look(Some(&added));
 
         // then

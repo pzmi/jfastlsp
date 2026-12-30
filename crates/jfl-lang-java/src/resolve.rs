@@ -36,7 +36,7 @@
 //! Never `exact`, until what is named here is known:
 //! - the file's package in another directory and its on-demand imports (`possible`): the package may hold
 //!   types the snapshot lacks (a pending file, a gap, generated sources) and source sets are not told
-//!   apart, so a test type may be offered to main code; the project model (PROJ) tightens this;
+//!   apart, so a test type may be offered to main code; of a module's main and tests the build's model tells (PROJ-02);
 //! - a site inside an anonymous class, a local class or an enum constant's body (their members
 //!   are not in the summary), found by scanning the member's text;
 //! - a bare name that is an annotation's element key or a `case` label (`Unknown`), or that a
@@ -60,12 +60,15 @@
 use core::ops::Deref;
 use std::collections::BTreeSet;
 
+use jfl_application::project_model::layout::Borne;
 use jfl_application::queries::snapshot::{FileEntry, Hit, Lookup, Outcome, Unproved};
-use jfl_application::resolver::{Accessors, AddedMembers, AddedTo};
+use jfl_application::resolver::{Accessors, AddedMembers, AddedTo, Proof};
 use jfl_domain::{
-    DeclId, DeclKind, Import, MAX_LIKELY, Modifiers, Premise, RefShape, ReferenceSite, last_segment,
+    DeclId, DeclKind, Evidence, Import, MAX_LIKELY, Modifiers, Premise, RefShape, ReferenceSite,
+    last_segment,
 };
 
+use crate::jdk::JdkNames;
 use crate::processors::METHODS_OF_OBJECT;
 use crate::scan::{self, Before, Scope};
 
@@ -915,7 +918,7 @@ impl Resolver<'_, '_> {
                     && self.decl(h).is_some_and(|d| d.parent.is_none())
             })
             .collect();
-        // Else never exact before the project model (PROJ): the package may hold types the snapshot
+        // Else never exact, where the build's model did not say so above: the package may hold types the snapshot
         // lacks (a pending file, a gap, generated sources) that would be the ones meant, and a
         // view type found may be in a source set the file cannot see (a test type from main).
         if !same.is_empty() {
@@ -999,8 +1002,13 @@ impl Resolver<'_, '_> {
     /// - no file of another language is seen to declare a type of the name anywhere, and each below `X/src`, Java or
     ///   not, has been read: the test's own type of the name may be in one that has not, and would be meant ([`jfl_application::source_tree::OtherSources::may_declare_in`]).
     ///
-    /// Pinned by: `jfl-composition`'s `tests/definitions/layout.rs`.
-    pub(crate) fn laid_out(&self, file: u32, name: &str) -> Option<Hit> {
+    /// Where a current model of the build says that the two source sets are so compiled, it is a proof that rests on the model, and
+    /// where it says that they are not, nothing is found so ([`jfl_application::project_model::layout`]). The proof asks for one
+    /// thing more: that the name means nothing else where the test is not given main after all, no class of a library's of the same
+    /// full name ([`jfl_application::queries::snapshot::Snapshot::library_may_have`]) and none that is imported ([`Self::may_import`]).
+    ///
+    /// Pinned by: `jfl-composition`'s `tests/definitions/layout.rs` and `tests/definitions/source_sets.rs`.
+    pub(crate) fn laid_out(&self, file: u32, name: &str) -> Option<Proof> {
         let f = self.file(file)?;
         let package = f.summary.package()?;
         let module = module_of(f.path.directory(), TEST_SOURCES, package)?;
@@ -1021,7 +1029,74 @@ impl Resolver<'_, '_> {
         };
         let within = format!("{module}src/");
         let others = self.others();
-        (main(&hit) && !others.may_declare_in(&within, name, || !self.step())).then_some(hit)
+        if !main(&hit) || others.may_declare_in(&within, name, || !self.step()) {
+            return None;
+        }
+        let premise = Premise::StandardLayout;
+        let evidence = match self.compiled_against(file, hit.file, name, &within, || !self.step()) {
+            Borne::Yes(jdk)
+                if !self.library_may_have(package, name) && !self.may_import(file, name, jdk) =>
+            {
+                Evidence::Model(premise)
+            }
+            Borne::No => return None,
+            Borne::Yes(_) | Borne::Unknown => Evidence::Build(premise),
+        };
+        Some(Proof { hit, evidence })
+    }
+
+    /// Whether an import on demand of `file`, or `java.lang`, which every file imports so, may offer a type `name` to a file that is
+    /// compiled with a JDK of the release `jdk`. The package's own type shadows it (JLS 6.4.1): so this matters only to a file that
+    /// is not given the package's type after all, and then the name still means something, and the wrong answer is not seen.
+    ///
+    /// What cannot be known counts: a module's packages, a package of the JDK that has no line in the table, one that the view has no
+    /// file of, a JAR that is not read, a file of another language or without a whole summary, and a JDK that is newer than the table.
+    ///
+    /// Pinned by: `jfl-composition`'s
+    /// `tests/definitions/source_sets.rs::should_leave_a_test_s_name_likely_when_an_import_on_demand_may_offer_it`.
+    fn may_import(&self, file: u32, name: &str, jdk: u32) -> bool {
+        let names = JdkNames::shipped();
+        let (first, last) = names.releases();
+        let Some(f) = self.file(file) else {
+            return true;
+        };
+        if !(u32::from(first)..=u32::from(last)).contains(&jdk)
+            || names.declares("java/lang", name) != Some(false)
+        {
+            return true;
+        }
+        f.summary.imports().iter().any(|import| {
+            if import.module {
+                return true;
+            }
+            if !import.on_demand {
+                return false;
+            }
+            let of = f.summary.str(import.name);
+            // The member types of a type, which a static import offers too (7.5.4).
+            match self.types_qualified(of).as_slice() {
+                [] if import.is_static => true,
+                [] => {
+                    let package = of.replace('.', "/");
+                    let of_library = match names.declares(&package, name) {
+                        Some(true) => true,
+                        Some(false) => self.library_may_have(of, name),
+                        None => {
+                            JdkNames::may_be_of_the_jdk(&package)
+                                || self.any_library_may_have(of, name)
+                        }
+                    };
+                    of_library
+                        || !self.types_qualified(&format!("{of}.{name}")).is_empty()
+                        || self.others().may_declare_in("", name, || !self.step())
+                }
+                [one] => {
+                    let members = self.members(*one, name, Member::Type);
+                    members.outside || !members.hits.is_empty()
+                }
+                _ => true,
+            }
+        })
     }
 
     /// The type that an import of `file` names by `written`: the one of the view by the qualified name (JLS 7.5.1),

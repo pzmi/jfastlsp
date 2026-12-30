@@ -543,11 +543,11 @@ mod tests {
         }
     }
 
-    /// The run's checkout had `settings.gradle` tracked, `ignored.properties` ignored, and
-    /// everything else untracked.
+    /// The run's checkout had `settings.gradle` tracked, `ignored.properties` and `local.properties` ignored, and
+    /// everything else untracked. The last of the ignored is listed apart.
     #[test]
     fn should_list_an_untracked_input_and_no_ignored_one_when_git_is_asked() {
-        for (build, _, inputs) in runs() {
+        for (build, model, inputs) in runs() {
             // given
             let has = |name: &str| {
                 inputs
@@ -567,6 +567,9 @@ mod tests {
             assert!(has("settings.gradle"));
             assert!(has(untracked));
             assert!(!has("ignored.properties"));
+            assert!(!has("local.properties"));
+            let unlisted = model.unlisted.iter().map(|input| input.path.as_str());
+            assert_eq!(unlisted.collect::<Vec<_>>(), ["local.properties"]);
         }
     }
 

@@ -175,7 +175,7 @@ mod tests {
 
     #[test]
     fn should_ask_for_another_run_when_the_model_is_of_another_version() {
-        for (pointer, version) in [("/format", 2), ("/script", 1), ("/script", 3)] {
+        for (pointer, version) in [("/format", 1), ("/script", 2), ("/script", 4)] {
             // given
             let version = json!(version);
 
@@ -187,7 +187,7 @@ mod tests {
         }
         // A later shape is not read as far as its first difference.
         assert_eq!(
-            parse(br#"{"format":2,"script":2,"anything":[{}]}"#),
+            parse(br#"{"format":3,"script":2,"anything":[{}]}"#),
             Err(ModelRefused::OtherVersion)
         );
     }
@@ -224,7 +224,7 @@ mod tests {
         // given
         let deep = [
             "[".repeat(500_000),
-            format!(r#"{{"format":1,"script":2,"x":{}"#, "[".repeat(500_000)),
+            format!(r#"{{"format":2,"script":3,"x":{}"#, "[".repeat(500_000)),
         ];
 
         for text in deep {

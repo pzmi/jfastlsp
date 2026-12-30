@@ -215,7 +215,8 @@ Every navigation query returns one envelope (ADR 0014):
   declares itself hides it (JLS 8.3, 8.5) and is proved. The last is the standard source layout: a module's tests (`X/src/test/java`) are compiled against its main sources
   (`X/src/main/java`). It fails where a main file is excluded from compilation; where tests run against a published JAR of the module; where the test
   compilation generates a type of the same name, or takes one from a source directory outside the view; and where a library's class of that name
-  comes before main's output. The project model confirms it (PROJ-02).
+  comes before main's output. A current project model confirms it, and then such a hit is `exact`, never `complete`, under the three premises of §5.7,
+  which the owner accepted on 2026-12-30 (PROJ-02).
   **Known limits**, each of which can make an `exact` or a `complete` wrong and is not noticed:
   - the view's files are what is compiled. An import means the view's type of that name, an exception to the rule above that the owner granted (ADR 0049): `exact` says that by Java's rules and
     this repository's files this is the declaration, provided that the class of that full name which the build compiles against is the repository's own. What speaks against it in reach is asked (above, PREC-26). It is not seen where the library
@@ -957,8 +958,8 @@ not name (§6.3). Expected weak spots: inferred receivers and generated members,
 `jfl`'s state directory: the class path in order, source and generated roots, `--release` or source level and JDK, processor path,
 and those compiler arguments that a rule reads. `jfl-adapter-gradle` reads it as untrusted input, and a request only uses what is there (ADR 0015).
 
-- **First the user runs it** (PROJ-01, S1), or an agent that the plugin's skill tells to when `status` says that the model is not
-  current (from the first proof on it, PROJ-08). `jfl` starts no Gradle.
+- **First the user runs it** (PROJ-01, S1), or an agent that the plugin's skill tells to when hover or `status` says that the model is not
+  current: hover names the command where a use waits for the build alone and a model could confirm it (PROJ-02). `jfl` starts no Gradle.
 - **Then `jfl` runs it too** (S2), in the background through `jfl-process`. This is opt-in per repository, because **it runs the
   build's own code**: Gradle executes the repository's build scripts and plugins, with the user's rights. `jfl` never runs Gradle
   until the user allows the repository (an entry in the user's own `jfl` configuration naming the repository's common directory,
@@ -969,9 +970,29 @@ is PROJ-01's), and shared across worktrees with the same one. A model that is no
 (`1.+`, a snapshot) where it is asked, says so and proves nothing. **A task claims something only when every entry of its class path is of
 a kind that is known and compared**; anything else is a reason to claim nothing.
 
-**What it takes for granted.** A proof on it is named as evidence of its own kind and rests on one premise: the build gives the same
-class path as when the script ran, unless a file of the fingerprint has changed. An environment variable, the network, a file that the
-fingerprint leaves out, or another task that changes a compile task while the build runs can break it unseen, and an `exact` may then be wrong.
+**What it takes for granted.** A proof on it is named as evidence of its own kind, and three premises stay that nothing checks (accepted by
+the owner, 2026-12-30, for `exact` and never for `complete`). Where one does not hold, an `exact` may be wrong unseen:
+
+1. **The build behaves on this machine as when the command was run:** the same environment, the same files outside the repository,
+   and the same files that it finds by a name put together while it runs. A file whose name stands in the build's code is compared, in a source root and
+   where Git ignores it too, and a path that is written out there also when nothing was there before.
+2. **No class of the same name is where `jfl` cannot look:** code that is not generated yet is one such place, and with it a second
+   top-level class in a generated file that is named after another and not compiled yet.
+3. **The build does not change what the tests are compiled against while it runs.**
+
+**What it proves first** (PROJ-02): that a module's tests are compiled against its main sources, where the standard layout only makes
+it likely (§2.1). Each pair of source sets is asked by itself, and it is a yes only where a current model says all of this: one task
+compiles the test and one the main file, each with a claim; what the main task makes is on the test's class path, and nothing but those two
+source sets' own output comes before it; and in every source directory of the test's task the view has files, none of which may declare
+the type unseen. No processor may write a class for the test's task: it has none, or Lombok's or Error Prone's alone, known by the library
+that the model names. No compile task of the build may have an open version, since a build can choose by it what the tests are given; `status` and
+hover then name the first such task and library. The name must mean nothing else where the premises fail, for then a wrong answer would not even
+be a compile error: no on-demand import of the test, `java.lang` included, may offer it, and no other class of the name may be in a
+directory that a compile task of the build reads or writes, whether or not Git ignores it, nor in a JAR: of the caches (§5.8), of the
+test's own class path wherever it lies, or Gradle's own API. One that was not read counts as having it, and each JAR of that class path must
+still be the file that was read when the answer is there. A class path with nothing of the project on it is a no: then the name is not likely that type's either. Anything else is
+unknown and stays likely. Such an answer names the model as its evidence, and is never `complete`; a list has the same places with and without it
+(`project_model::layout`). What the model rests on is current for the answer at hand by §4.3.
 
 Without the model: no proof through a third-party JAR (§5.8), the whole worktree as one module, and `status` says so.
 
@@ -999,7 +1020,7 @@ type holds is known.
 - **A third-party JAR:** only on the classpath the project model gives for the file's source set (PROJ-08). A JAR found in
   Gradle's cache without a model decides which likely answer is withheld (PROJ-11), and never gives `exact` or `complete`.
 
-**The cached JARs' names** (PROJ-11). Beside the views and part of no generation, the daemon keeps a table: for the library types that a view's types have above them, the names and supertypes in
+**The cached JARs' names** (PROJ-11; and those of the JARs that a current model names, PROJ-02). Beside the views and part of no generation, the daemon keeps a table: for the library types that a view's types have above them, the names and supertypes in
 any cached version; and for the packages that the views declare, the types that a JAR has there, by its directory alone (PREC-26). The choice of likely definitions reads it (§2.5), and so does a name that leads
 into another source root: it is likely where a JAR has the class (§2.1). A background job fills it once a view is wholly read, and again when its `HEAD` or a build script changed; one that fetches a new version alone
 starts none. An AAR, the archive of an Android library, is asked as its `classes.jar` and the other JARs inside it are, each unpacked in memory under a cap; one that cannot be unpacked is a JAR that was refused (PREC-30). It looks in `caches/modules-2/files-2.1` under `GRADLE_USER_HOME` (else `~/.gradle`) and in `~/.m2/repository`, writes nothing there and follows no link below them. `status` counts what was read and what was not,

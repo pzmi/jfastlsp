@@ -11,7 +11,7 @@ use std::sync::Arc;
 use jfl_domain::RelPath;
 
 use super::current::in_source_root;
-use super::{CompileTask, EntryId, PathEntry, Place, ProjectModel};
+use super::{CompileTask, EntryId, NoClaim, PathEntry, Place, ProjectModel};
 
 /// The most build roots of one view (PROJ-01).
 pub const MAX_BUILDS: usize = 16;
@@ -108,6 +108,22 @@ impl CompileTasks {
     #[must_use]
     pub fn without_a_claim(&self) -> usize {
         self.no_claim.iter().filter(|no| **no).count()
+    }
+
+    /// The first task on whose class path something may have another version tomorrow with no build file changing, and what: a
+    /// build may have decided by it what another task is given, and leaves no word of that.
+    #[must_use]
+    pub fn open_version(&self) -> Option<(&str, &str)> {
+        let open = |why: NoClaim| {
+            matches!(
+                why,
+                NoClaim::Changing | NoClaim::Resolved | NoClaim::Metadata
+            )
+        };
+        self.model.compiles.iter().find_map(|task| {
+            let reason = task.no_claim.iter().find(|reason| open(reason.why))?;
+            Some((&*task.task, reason.of.first().map_or("", |of| of)))
+        })
     }
 
     /// The task that compiles `file`, given from the build's root.
@@ -235,13 +251,23 @@ impl BuildRoots {
     /// The innermost build that `file` is in, and the file's path from there.
     #[must_use]
     pub fn build_of(&self, file: &RelPath) -> Option<(&str, RelPath)> {
-        let root = directories(file).find_map(|directory| self.roots.get(directory))?;
-        let below = match &**root {
-            "" => file.as_str(),
-            root => file.as_str().strip_prefix(root)?.strip_prefix('/')?,
-        };
-        Some((root, RelPath::new(below).ok()?))
+        innermost(file, |directory| {
+            self.roots.get(directory).map(|root| &**root)
+        })
     }
+}
+
+/// The innermost directory with `file` in it that `root` knows as a build, and the file's path from there.
+pub(super) fn innermost<'r>(
+    file: &RelPath,
+    root: impl FnMut(&str) -> Option<&'r str>,
+) -> Option<(&'r str, RelPath)> {
+    let root = directories(file).find_map(root)?;
+    let below = match root {
+        "" => file.as_str(),
+        root => file.as_str().strip_prefix(root)?.strip_prefix('/')?,
+    };
+    Some((root, RelPath::new(below).ok()?))
 }
 
 #[cfg(test)]
@@ -249,7 +275,7 @@ mod tests {
     use jfl_domain::FileUri;
 
     use super::*;
-    use crate::project_model::{JarStat, NoClaim, Origin, Reason, Sha256};
+    use crate::project_model::{JarStat, Origin, Reason, Sha256};
     use crate::source_tree::MTime;
 
     fn path(text: &str) -> RelPath {
@@ -299,6 +325,7 @@ mod tests {
                 sha256: None,
             }),
             absent: false,
+            runs: None,
         }
     }
 
@@ -312,6 +339,7 @@ mod tests {
             builds: builds.iter().copied().map(place).collect(),
             projects: Box::default(),
             no_claim: Box::default(),
+            unlisted: Box::default(),
             user: Box::default(),
             entries: vec![library(); 8].into(),
             compiles: compiles.into_boxed_slice(),

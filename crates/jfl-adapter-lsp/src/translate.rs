@@ -515,6 +515,7 @@ pub fn implementation(envelope: &WireEnvelope, echo: &Echo<'_>) -> Vec<Location>
 /// complete or not (ADR 0043: generated code).
 ///
 /// Pinned by: `translate::tests::should_carry_the_daemon_s_status_line_when_hover_is_translated`,
+/// `translate::tests::should_say_how_the_build_can_confirm_it_below_the_status_when_the_daemon_says_so`,
 /// `translate::tests::should_say_the_list_may_be_cut_when_hover_s_counts_are_complete`,
 /// `translate::tests::should_say_what_complete_counts_do_not_cover_when_hover_is_translated`
 /// and `crates/jfl-composition/tests/daemon.rs::should_carry_the_protocol_s_status_line_when_hover_is_asked_over_lsp`.
@@ -536,6 +537,7 @@ pub fn hover(result: &HoverResult, mode: ReferencesMode, limit: Option<Reference
     if let Some(status) = &status {
         parts.push(format!("`{}`", status.replace('`', "'")));
     }
+    parts.extend(result.to_confirm.clone());
     if let Some(counts) = &result.references {
         let mut line = format!(
             "references: {} exact, {} possible, {}",
@@ -1413,6 +1415,24 @@ mod tests {
                 .contains("references: 12 exact, 3 possible, incomplete (textDocument/references may cut them: it sends all it proves exact, and at most 2 possible, nearest first: referencesLimit)"))
         );
         assert_eq!(hover(&nothing, ReferencesMode::Superset, None), Value::Null);
+    }
+
+    #[test]
+    fn should_say_how_the_build_can_confirm_it_below_the_status_when_the_daemon_says_so() {
+        // given
+        let json = format!(
+            r#"{{"schema_version":{{"major":1,"minor":0}},"position_encoding":"utf-16",{VIEW},"range":[40,16,40,22],"target":null,"signature":"class T","documentation":"A type.","module":null,"references":null,"unresolved":null,"status":"likely","to_confirm":"The build can confirm it: run `x`."}}"#
+        );
+        let found: HoverResult = serde_json::from_str(&json).unwrap();
+
+        // when
+        let got = hover(&found, ReferencesMode::Superset, None);
+
+        // then
+        let text = got.pointer("/contents/value").and_then(Value::as_str);
+        let expected =
+            "```java\nclass T\n```\n\n`likely`\n\nThe build can confirm it: run `x`.\n\nA type.";
+        assert_eq!(text, Some(expected));
     }
 
     /// The counts line of a hover whose status line is `status` and whose counts have `reasons`

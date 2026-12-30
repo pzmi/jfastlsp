@@ -483,6 +483,12 @@ pub struct HoverResult {
     /// Pinned by: `tests/golden.rs` (`jfl.hover.response.status`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,
+    /// What the user can do for a likely definition to be proved, in words: only where the build's model could say it.
+    /// Additive (PROJ-02, protocol 1.12).
+    ///
+    /// Pinned by: `tests/golden.rs` (`jfl.hover.response.to_confirm`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_confirm: Option<String>,
 }
 
 /// The `--kind` filter of `jfl sym`. Closed: a value this build does not know is `InvalidParams`.
@@ -903,8 +909,8 @@ pub struct WorktreeModels {
     pub unread: Option<String>,
 }
 
-/// The Gradle models in `jfl/status` (PROJ-01). No answer is `exact` or `complete` by one, and none
-/// leaves anything out.
+/// The Gradle models in `jfl/status` (PROJ-01). By a current one a test's use of its module's main sources is `exact` (PROJ-02);
+/// no answer is `complete` by one, and none leaves anything out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelsStatus {
     /// What makes a model, or makes it again, when the user runs it in the build's root: it runs the

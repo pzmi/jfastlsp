@@ -15,8 +15,10 @@ use std::sync::Arc;
 
 use jfl_domain::{FileUri, RelPath};
 
-use super::current::{Listed, LookedAt, Looker, Parts, Seen, Standing, Unwatched, standing};
-use super::tasks::{BuildRoots, CompileTasks};
+use super::current::{
+    Listed, LookedAt, Looker, Parts, Seen, Standing, Unwatched, WithIncluded, standing,
+};
+use super::tasks::{BuildRoots, CompileTasks, innermost};
 use super::{ModelRefused, ModelRun, OutsideChanges, ProjectModel, ProjectModelSource, RunInputs};
 use crate::blocking::BlockingPool;
 use crate::clock::WallClock;
@@ -72,6 +74,16 @@ pub struct ViewModels {
     pub failed: Option<RepoProbeError>,
     /// What tells the changes that the look at them does not read.
     pub looked_at: Arc<LookedAt>,
+}
+
+impl ViewModels {
+    /// The innermost build that `file` is in.
+    #[must_use]
+    pub fn build_of(&self, file: &RelPath) -> Option<&BuildModel> {
+        let known = |dir: &str| self.builds.iter().find(|build| &*build.dir == dir);
+        let (dir, _) = innermost(file, |dir| known(dir).map(|build| &*build.dir))?;
+        known(dir)
+    }
 }
 
 /// What is known of every view that was looked at.
@@ -244,13 +256,14 @@ where
         roots.join_included(&models);
         let mut last = core::mem::take(&mut view.builds);
         let mut builds = Vec::new();
-        let mut looked_at: Vec<(Box<str>, Box<[RelPath]>)> = Vec::new();
+        let mut looked_at: Vec<WithIncluded> = Vec::new();
         for dir in roots.roots() {
             let of = candidates.remove(dir).unwrap_or_default();
             let root = below(&worktree.root, dir);
             let models = of.iter().filter_map(|of| self.usable(of));
             let parts = Parts::of(models.map(|usable| &**usable.model()));
-            looked_at.push((dir.into(), parts.builds().into()));
+            let included = parts.builds().into();
+            let mut saw = Arc::default();
             let state = match root {
                 Some(root) if of.iter().any(|of| self.usable(of).is_some()) => {
                     let listed = {
@@ -260,11 +273,13 @@ where
                     let listed = self.looker.pool.run(listed).await?;
                     let last = last.remove(dir);
                     let (seen, state) = self.build(&root, &listed, &of, parts, last, this).await?;
+                    saw = Arc::clone(&seen.files);
                     view.builds.insert(dir.into(), seen);
                     state
                 }
                 _ => self.refused(&of),
             };
+            looked_at.push((dir.into(), included, saw));
             builds.push(BuildModel {
                 dir: dir.into(),
                 model: state,

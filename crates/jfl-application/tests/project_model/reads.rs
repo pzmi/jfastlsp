@@ -17,8 +17,8 @@ mod tests {
     use jfl_application::source_tree::FileStat;
     use jfl_application::{
         CompileTask, Content, EntryId, Found, Input, JarStat, MTime, ModelRefused, ModelRun,
-        Origin, OutsideChanges, PathEntry, Place, ProjectModel, ProjectModelSource, RunInputs,
-        Sha256,
+        NearDir, Origin, OutsideChanges, PathEntry, Place, ProjectModel, ProjectModelSource,
+        RunInputs, Sha256,
     };
     use jfl_domain::{FileUri, RelPath};
     use jfl_testkit::exec::{InlinePool, block_on};
@@ -80,6 +80,14 @@ mod tests {
                 self.models.put(root, Ok((model, inputs)));
             }
             self.models.stats(root, paths).await
+        }
+
+        async fn nearest(
+            &self,
+            root: &FileUri,
+            dirs: Arc<[Box<str>]>,
+        ) -> Result<Box<[Option<NearDir>]>, ModelRefused> {
+            self.models.nearest(root, dirs).await
         }
 
         async fn contents(
@@ -196,6 +204,7 @@ mod tests {
             builds: Box::new([Place::Inside(path("inc"))]),
             projects: Box::default(),
             no_claim: Box::default(),
+            unlisted: Box::default(),
             user: Box::default(),
             entries: Box::new([PathEntry {
                 place: Place::Outside(uri(JAR)),
@@ -203,6 +212,7 @@ mod tests {
                 made_by: None,
                 jar: Some(jar(1)),
                 absent: false,
+                runs: None,
             }]),
             compiles: Box::new([CompileTask {
                 task: ":app:compileJava".into(),
@@ -430,6 +440,7 @@ mod tests {
                 ..jar(1)
             }),
             absent: false,
+            runs: None,
         }]);
         model
     }

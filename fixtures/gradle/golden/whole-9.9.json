@@ -262,13 +262,13 @@
    "set": "main"
   }
  ],
- "format": 1,
+ "format": 2,
  "gradle": "9.9.1",
  "home": "/gradle-home",
  "inputs": [
   {
    "path": ".gitignore",
-   "sha256": "d4a519948c215c40caf2766c4d8b284c875b4e8c1b7a6be535760e8ff26e228e"
+   "sha256": "50ad4b83167707a1233de644e5234c53b1ea112381610266aff8e50c94940fed"
   },
   {
    "path": "app/build.gradle",
@@ -307,7 +307,13 @@
   "sub"
  ],
  "root": "/work/whole",
- "script": 2,
+ "script": 3,
+ "unlisted": [
+  {
+   "path": "local.properties",
+   "sha256": "aaeccd02a5fd88bc01f12496841093267032b9a6c72576de04aa3c9727399137"
+  }
+ ],
  "user": [
   {
    "path": "/gradle-home/init.gradle",

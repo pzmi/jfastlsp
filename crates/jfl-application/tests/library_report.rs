@@ -67,6 +67,7 @@ mod given {
         let wanted = Wanted {
             types: ["lib/A"].map(Box::from).into(),
             packages: ["p"].map(Box::from).into(),
+            ..Wanted::default()
         };
         block_on(reader.read(&InlinePool, wanted)).unwrap();
         let copied = reader.copied(["p/T", "p/S", "p/U"].map(str::to_owned));

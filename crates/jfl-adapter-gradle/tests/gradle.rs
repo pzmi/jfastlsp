@@ -78,9 +78,10 @@ mod run {
                 build,
             };
             sh(&work.dir, &["cp", "-R", text(&fixture(build)), "."]);
-            let ignored = "build/\n.gradle/\nignored.properties\n";
+            let ignored = "build/\n.gradle/\nignored.properties\nlocal.properties\n";
             work.write(".gitignore", ignored);
             work.write("ignored.properties", "a=1\n");
+            work.write("local.properties", "b=1\n");
             sh(&work.root(), &["git", "init", "-q"]);
             sh(&work.root(), &["git", "add", "settings.gradle"]);
             work.make_jars();
@@ -135,7 +136,14 @@ mod run {
                     let sources = fixtures::files_under(&from).unwrap();
                     let sources = sources.iter().map(|(path, _)| path.as_str());
                     let javac = tool("javac");
-                    let mut argv = vec![&*javac, "--release", "17", "-d", text(&classes)];
+                    let mut argv = vec![
+                        &*javac,
+                        "-proc:none",
+                        "--release",
+                        "17",
+                        "-d",
+                        text(&classes),
+                    ];
                     argv.extend(
                         sources.filter(|path| {
                             Path::new(path).extension().is_some_and(|e| e == "java")
@@ -149,6 +157,9 @@ mod run {
                         argv = vec![&*make, "cfm", text(&jar), with];
                     }
                     argv.extend(["-C", text(&classes), "."]);
+                    if from.join("META-INF").is_dir() {
+                        argv.extend(["-C", text(&from), "META-INF"]);
+                    }
                     sh(&self.dir, &argv);
                     let pom = format!(
                         "<project><modelVersion>4.0.0</modelVersion><groupId>com.made</groupId>\
@@ -324,7 +335,8 @@ mod run {
             let ignored = status.lines().filter_map(|line| line.strip_prefix("!! "));
             let own = |path: &&str| {
                 path.ends_with(".gradle/")
-                    || ["ignored.properties", "buildSrc/build/", "logic/build/"].contains(path)
+                    || ["ignored.properties", "local.properties"].contains(path)
+                    || ["buildSrc/build/", "logic/build/"].contains(path)
             };
             ignored
                 .filter(|path| !own(path))
@@ -332,10 +344,13 @@ mod run {
                 .collect()
         }
 
-        /// Undoes what a build left, but for `ignored.properties`.
+        /// Undoes what a build left, but for `ignored.properties` and `local.properties`.
         pub(crate) fn clean(&self) {
-            let argv = ["git", "clean", "-qfdX", "-e", "!ignored.properties"];
-            sh(&self.root(), &argv);
+            let kept = ["-e", "!ignored.properties", "-e", "!local.properties"];
+            sh(
+                &self.root(),
+                &[&["git", "clean", "-qfdX"][..], &kept].concat(),
+            );
         }
     }
 
@@ -821,6 +836,65 @@ mod daemon_or_jvm {
                 let expected = one("rule", &["com.made:lib:1.1"]);
                 assert_eq!(rule, expected.first(), "{version}: {value}");
             }
+        }
+    }
+
+    /// The rule that asks for these is `jfl_application::project_model::current`'s.
+    #[test]
+    fn should_list_what_the_build_s_code_names_when_git_ignores_it_or_it_is_a_source() {
+        for version in versions() {
+            // given
+            let work = Work::new("edges", version);
+            work.only(&["typed"]);
+            let settings = std::fs::read_to_string(work.root().join("settings.gradle")).unwrap();
+            let names = "def d = 'secret'\n[new File(d, 'key.txt'), 'data/V.java', \"$rootDir/ignored.d/a/deep\", 'ignored.properties', 'build/a.txt', 'none.txt']\n";
+            work.write("settings.gradle", &format!("{settings}\n{names}"));
+            work.write(
+                ".gitignore",
+                "/build/\n.gradle/\nsecret/\nignored.d/\nignored.properties\nlocal.properties\n",
+            );
+            for (file, text) in [
+                ("secret/key.txt", "k"),
+                ("secret/other.txt", "o"),
+                ("typed/src/data/V.java", "class V {}"),
+                ("typed/src/data/W.java", "class W {}"),
+                ("ignored.d/a/deep", "d"),
+                ("build/a.txt", "b"),
+            ] {
+                let path = work.root().join(file);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, text).unwrap();
+            }
+
+            // when
+            work.make_model("");
+
+            // then
+            let model: Value = serde_json::from_str(&work.model()).unwrap();
+            let paths = |of: &str| -> Vec<String> {
+                let files = model[of].as_array().unwrap().iter();
+                files
+                    .map(|file| file["path"].as_str().unwrap().to_owned())
+                    .collect()
+            };
+            let unlisted = [
+                "ignored.d/a/deep",
+                "ignored.properties",
+                "local.properties",
+                "secret/key.txt",
+            ];
+            assert_eq!(paths("unlisted"), unlisted, "{version}");
+            let sources = paths("inputs")
+                .into_iter()
+                .filter(|path| path.contains("/src/data/"));
+            assert_eq!(
+                sources.collect::<Vec<_>>(),
+                ["typed/src/data/V.java"],
+                "{version}"
+            );
+            // `/build/` alone is ignored, and not the module's.
+            let why = serde_json::json!([{"reason": "output", "of": ["typed/build"]}]);
+            assert_eq!(model["why"], why, "{version}");
         }
     }
 

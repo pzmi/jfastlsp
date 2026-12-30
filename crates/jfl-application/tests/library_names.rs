@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use given::{read, root};
+use jfl_application::MTime;
 use jfl_application::library_files::{LibraryCaps, LibraryFiles};
 use jfl_application::library_names::{
     Copy, Held, LibraryCounts, LibraryMember, LibraryNames, LibraryReader, RunCaps, Wanted,
@@ -483,6 +484,67 @@ fn should_tell_a_copy_from_none_and_from_not_known_when_a_class_is_asked_for() {
 }
 
 #[test]
+fn should_say_which_file_was_read_when_a_jar_is_asked_for_by_name() {
+    // given: a JAR of a cache, one that is in none, one of the cache that no listing gives, one that is no JAR, and none at all
+    let files = MemoryLibraryFiles::default();
+    let class = text(&[APART]);
+    let named = [
+        "/cache/a.jar",
+        "/w/libs/b.jar",
+        "/cache/c-sources.jar",
+        "/w/d.jar",
+        "/w/e.jar",
+    ];
+    for (dir, name) in [
+        ("/cache", "a.jar"),
+        ("/w/libs", "b.jar"),
+        ("/cache", "c-sources.jar"),
+    ] {
+        files.write(&root(dir), name, class.as_bytes());
+    }
+    files.write(&root("/w"), "d.jar", b"none");
+    files.write(&root("/w"), "f.jar", class.as_bytes());
+    let mut reader = LibraryReader::new(files, TextIndexer, vec![root("/cache")]);
+    let wanted = Wanted {
+        packages: wanted(&["lib"]),
+        jars: named.map(root).into(),
+        ..Wanted::default()
+    };
+    // when: twice, for the second run knows what the first read
+    for _ in 0..2 {
+        let names = block_on(reader.read(&InlinePool, wanted.clone())).unwrap();
+        // then: each is counted once, and has its class
+        let read = named.map(|name| names.jar(&root(name)).is_some());
+        assert_eq!(read, [true, true, true, false, false]);
+        assert_eq!(names.jar(&root("/w/f.jar")), None);
+        assert_eq!((names.counts().jars, names.counts().unread_jars), (4, 1));
+        assert_eq!(names.copy_of("lib", "C"), Copy::There);
+    }
+}
+
+#[test]
+fn should_not_know_a_jar_when_it_was_written_as_the_run_began() {
+    // given: a JAR written at ten seconds
+    let files = MemoryLibraryFiles::default();
+    let at = |secs| MTime { secs, nanos: 0 };
+    files.write(&root("/cache"), "a.jar", b"x");
+    files.write_over(&root("/cache"), "a.jar", text(&[APART]).as_bytes(), at(10));
+    let mut reader = LibraryReader::new(files, TextIndexer, vec![root("/cache")]);
+    let wanted = Wanted {
+        jars: [root("/cache/a.jar")].into(),
+        ..Wanted::default()
+    };
+    let names = block_on(reader.read(&InlinePool, wanted)).unwrap();
+    // when: the run began before that, a second after it, and long after
+    let known = [5, 11, 20].map(|began| {
+        let (names, again) = names.clone().settled(at(began));
+        (names.jar(&root("/cache/a.jar")).is_some(), again)
+    });
+    // then
+    assert_eq!(known, [(false, false), (false, true), (true, false)]);
+}
+
+#[test]
 fn should_follow_the_jars_when_a_class_comes_or_goes_between_two_runs() {
     // given: one reader, which keeps what it read of a JAR that did not change
     let files = std::sync::Arc::new(MemoryLibraryFiles::default());
@@ -558,6 +620,7 @@ fn should_read_the_jars_inside_when_a_library_is_an_android_archive() {
         let wanted = Wanted {
             types: wanted(&["lib/A"]),
             packages: wanted(&["lib", "none", "own"]),
+            ..Wanted::default()
         };
         block_on(reader.read(&InlinePool, wanted)).unwrap()
     };

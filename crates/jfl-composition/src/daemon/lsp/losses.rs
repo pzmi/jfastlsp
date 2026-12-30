@@ -131,6 +131,8 @@ rows! { reasons: IncompleteReason => Row;
         [STATUS, REFUSED, REFUSED, HOVER, HOVER, REFUSED, REFUSED];
     R::TargetUnconfirmed(_) => R::TargetUnconfirmed(jfl_domain::Premise::StandardLayout),
         [STATUS, STATUS, STATUS, HOVER, HOVER, NEVER, NEVER];
+    R::TargetByModel(_) => R::TargetByModel(jfl_domain::Premise::StandardLayout),
+        [STATUS, STATUS, STATUS, HOVER, HOVER, NEVER, NEVER];
     R::TargetNotIndexed => R::TargetNotIndexed,
         [STATUS, STATUS, REFUSED, HOVER, HOVER, NEVER, NEVER];
     R::ResultsCapped { .. } => R::ResultsCapped { limit: 100 },

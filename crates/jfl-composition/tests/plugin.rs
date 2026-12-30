@@ -364,6 +364,23 @@ fn should_say_the_words_of_every_premise_when_the_lsp_plugin_s_skill_guides_an_a
 }
 
 #[test]
+fn should_quote_what_hover_says_of_the_build_when_the_lsp_plugin_s_skill_guides_an_agent() {
+    // given: the reason of a target that the build's model confirmed, and hover's line where one could
+    const TO_CONFIRM: &str =
+        include_str!("../../jfl-protocol/tests/fixtures/v1/jfl.hover.response.to_confirm.json");
+    let reason = jfl_domain::IncompleteReason::TargetByModel(jfl_domain::Premise::StandardLayout);
+
+    // when
+    let quoted = |words: &str| SKILL.contains(&format!("**`{words}`**"));
+
+    // then
+    let by_model = "target known by the current model of the build";
+    assert!(quoted(by_model) && reason.to_string().starts_with(by_model));
+    let line = "The build can confirm it";
+    assert!(quoted(line) && TO_CONFIRM.contains(line));
+}
+
+#[test]
 fn should_state_the_server_s_default_limit_when_the_lsp_plugin_s_skill_guides_an_agent() {
     // given
     let limit = DEFAULT_REFERENCES_LIMIT.unwrap().get();

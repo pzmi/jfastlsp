@@ -20,17 +20,20 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
+use std::time::Duration;
 
 use jfl_domain::{FileUri, RelPath};
 
 use crate::blocking::{BlockingPool, Interrupted};
+use crate::class_path::SETTLED;
 use crate::library_files::{LibraryCaps, LibraryFile, LibraryFiles, PassedOver, ReadAt, is_aar};
 use crate::library_indexer::{
     Allowance, JarCaps, LibraryError, LibraryIndexer, LibraryType, LibraryTypes, cost_of_name,
     cost_of_type,
 };
 use crate::library_report::{self, IMPORTS, LibraryReport, Missing, NAMED, Named, NamedFew, shown};
-use crate::source_tree::{FileStat, SourceTreeError};
+use crate::source_tree::{FileStat, MTime, SourceTreeError};
+use crate::views::FileSeen;
 
 /// Above every type, and in no library: a walk ends there.
 const OBJECT: &str = "java/lang/Object";
@@ -141,13 +144,16 @@ pub struct Wanted {
     pub types: Names,
     /// The packages of the views, whose classes are asked for ([`LibraryNames::copy_of`]).
     pub packages: Names,
+    /// The JARs that the builds' models name, wherever they are: each is read, and it is said which file was
+    /// ([`LibraryNames::jar`]).
+    pub jars: BTreeSet<FileUri>,
 }
 
 impl From<Names> for Wanted {
     fn from(types: Names) -> Self {
         Self {
             types,
-            packages: Names::new(),
+            ..Self::default()
         }
     }
 }
@@ -166,8 +172,11 @@ pub struct LibraryNames {
     names: BTreeMap<Box<str>, u32>,
     types: BTreeMap<Box<str>, Above>,
     copies: Copies,
+    /// The JARs asked for by name of which each package was read, by the file that was.
+    jars: BTreeMap<FileUri, FileStat>,
     counts: LibraryCounts,
 }
+
 /// The classes that the JARs have in the packages of the views.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Copies {
@@ -236,6 +245,38 @@ impl LibraryNames {
         } else {
             Copy::None
         }
+    }
+
+    /// Whether each package `package` (`a/b`) was asked for, one of the views' own, and no JAR has a class `top` in it.
+    #[must_use]
+    pub fn lacks(&self, package: &str, top: &str) -> bool {
+        self.copies.asked.contains(package) && self.copy_of(package, top) == Copy::None
+    }
+
+    /// The file that was read of the JAR at `path`, one of those asked for by name: what [`Self::copy_of`] says holds for it while
+    /// it is that file. `None` for one that was not read for all that was asked.
+    ///
+    /// Pinned by: `tests/library_names.rs::should_say_which_file_was_read_when_a_jar_is_asked_for_by_name`.
+    #[must_use]
+    pub fn jar(&self, path: &FileUri) -> Option<FileStat> {
+        self.jars.get(path).copied()
+    }
+
+    /// The same, for a run that began at `began`, without the JARs that were just written then: such a file may be written again
+    /// and have the same stat. Whether a later run would know one of them.
+    ///
+    /// Pinned by: `tests/library_names.rs::should_not_know_a_jar_when_it_was_written_as_the_run_began`.
+    #[must_use]
+    pub fn settled(mut self, began: MTime) -> (Self, bool) {
+        let is_new = |stat: FileStat, by| FileSeen::new(Some(stat), began, by).racy;
+        let mut later = false;
+        self.jars.retain(|_, stat| {
+            let new = is_new(*stat, SETTLED);
+            // One of a time to come stays new.
+            later |= new && !is_new(*stat, Duration::ZERO);
+            !new
+        });
+        (self, later)
     }
 
     /// Whether the type `of`, one of those that the run was asked for, or a type above it has a member `name`. It looks each
@@ -310,8 +351,8 @@ pub(crate) struct Jar {
 /// The JARs of a run by what tells one from another: a JAR with the same key was read before.
 pub(crate) type Jars<K> = BTreeMap<K, Jar>;
 
-/// A JAR of a cache: the cache, by its place among the roots, the path below it, and what tells it from another file there.
-type JarAt = (usize, RelPath, FileStat);
+/// A JAR: the cache or the directory that it is below, its path from there, and what tells it from another file there.
+type JarAt = (FileUri, RelPath, FileStat);
 
 /// Fills the table, and keeps what it read of each JAR until the JAR changes or nothing asks for it.
 #[derive(Debug)]
@@ -648,6 +689,15 @@ impl<K: Clone + Ord> Run<K> {
         plan
     }
 
+    /// Whether the JAR at `at` was read for all that it was asked.
+    fn knows(&self, at: &K) -> bool {
+        self.jars.get(at).is_some_and(|jar| {
+            !jar.failed
+                && jar.said.packages.is_some()
+                && jar.unlisted(&self.wanted.packages).is_empty()
+        })
+    }
+
     /// The table, and what is kept for the next run.
     fn end(mut self) -> (Jars<K>, LibraryNames) {
         let mut read: HashMap<&str, Vec<&LibraryType>> = HashMap::new();
@@ -695,6 +745,7 @@ impl<K: Clone + Ord> Run<K> {
             names: ids.map(|(name, id)| (name.into(), id)).collect(),
             types,
             copies,
+            jars: BTreeMap::new(),
             counts: self.counts,
         };
         (self.kept(), names)
@@ -815,8 +866,10 @@ impl<F: LibraryFiles, I: LibraryIndexer> LibraryReader<F, I> {
         // Listings that a cap ended, which are named too.
         let mut listings_cut = 0_u64;
         let mut passed = Vec::new();
-        for (at, root) in self.roots.iter().enumerate() {
-            let named = |(below, what): &(String, PassedOver)| Named {
+        let mut named: Vec<(FileUri, JarAt)> = Vec::new();
+        let mut apart = wanted.jars.clone();
+        for root in &self.roots {
+            let not_followed = |(below, what): &(String, PassedOver)| Named {
                 path: path_of(root, below),
                 because: what.text().to_owned(),
             };
@@ -824,7 +877,7 @@ impl<F: LibraryFiles, I: LibraryIndexer> LibraryReader<F, I> {
                 Ok(listing) => {
                     counts.passed_over = counts.passed_over.saturating_add(listing.passed_over);
                     counts.cut |= listing.cut;
-                    passed.extend(listing.first_passed_over.iter().map(named));
+                    passed.extend(listing.first_passed_over.iter().map(not_followed));
                     if listing.cut {
                         passed.push(Named {
                             path: path_of(root, ""),
@@ -832,24 +885,34 @@ impl<F: LibraryFiles, I: LibraryIndexer> LibraryReader<F, I> {
                         });
                         listings_cut = listings_cut.saturating_add(1);
                     }
-                    let files = listing.files.into_iter();
-                    jars.extend(files.map(|LibraryFile { path, stat }| (at, path, stat)));
+                    for LibraryFile { path, stat } in listing.files {
+                        let by_name = root.join(&path).ok().and_then(|name| apart.take(&name));
+                        let at = (root.clone(), path, stat);
+                        named.extend(by_name.map(|name| (name, at.clone())));
+                        jars.push(at);
+                    }
                 }
                 Err(SourceTreeError::RootNotFound) => {}
                 Err(_) => {
                     counts.passed_over = counts.passed_over.saturating_add(1);
-                    passed.push(named(&(String::new(), PassedOver::Unreadable)));
+                    passed.push(not_followed(&(String::new(), PassedOver::Unreadable)));
                 }
             }
         }
+        for name in apart {
+            if let Some(at) = self.file_of(pool, &name).await {
+                named.push((name, at.clone()));
+                jars.push(at);
+            }
+        }
         passed.truncate(NAMED);
-        let named = u64::try_from(passed.len()).unwrap_or(u64::MAX);
+        let first = u64::try_from(passed.len()).unwrap_or(u64::MAX);
         self.passed_over = NamedFew {
             first: passed,
             more: counts
                 .passed_over
                 .saturating_add(listings_cut)
-                .saturating_sub(named),
+                .saturating_sub(first),
         };
         let (before, caps) = (std::mem::take(&mut self.jars), self.caps);
         let begin = pool.run(move || Run::begin(before, jars, (wanted, caps, counts)));
@@ -858,12 +921,16 @@ impl<F: LibraryFiles, I: LibraryIndexer> LibraryReader<F, I> {
             files: &self.files,
             indexer: &self.indexer,
         };
-        let place = |(root, path, stat): &JarAt| {
-            let root = self.roots.get(*root)?.clone();
-            Some((root, path.clone(), *stat))
-        };
+        let place = |at: &JarAt| Some(at.clone());
         let run = ports.fill(pool, run, new, place).await?;
-        let (jars, mut names) = pool.run(move || run.end()).await?;
+        let end = pool.run(move || {
+            let named = named.into_iter().filter(|(_, at)| run.knows(at));
+            let named = named.map(|(name, (_, _, stat))| (name, stat)).collect();
+            let (jars, mut names) = run.end();
+            names.jars = named;
+            (jars, names)
+        });
+        let (jars, mut names) = end.await?;
         let unread = jars
             .iter()
             .filter(|((_, path, _), jar)| jar.missing.is_some() && is_aar(path.as_str()));
@@ -892,10 +959,7 @@ impl<F: LibraryFiles, I: LibraryIndexer> LibraryReader<F, I> {
     /// Pinned by: `tests/library_report.rs`.
     #[must_use]
     pub fn report(&self, copied: &Names) -> LibraryReport {
-        let path = |(root, below, _): &JarAt| {
-            let root = self.roots.get(*root);
-            root.map_or_else(String::new, |root| path_of(root, below.as_str()))
-        };
+        let path = |(root, below, _): &JarAt| path_of(root, below.as_str());
         let missing = |of: Missing| {
             let jars = self.jars.iter();
             jars.filter_map(move |(at, jar)| {
@@ -937,6 +1001,16 @@ impl<F: LibraryFiles, I: LibraryIndexer> LibraryReader<F, I> {
             copies,
             not_followed: self.passed_over.clone(),
         }
+    }
+
+    /// The JAR at `name`, which no listing of a cache has; `None` where no regular file is there.
+    async fn file_of<P: BlockingPool>(&self, pool: &P, name: &FileUri) -> Option<JarAt> {
+        let (dir, file) = name.path().rsplit_once('/')?;
+        let dir = FileUri::from_path(if dir.is_empty() { "/" } else { dir }).ok()?;
+        let path = RelPath::new(file).ok()?;
+        let opened = self.files.open(&dir, &path).await.ok()?;
+        let stat = pool.run(move || opened.stat()).await.ok()?.ok()?;
+        Some((dir, path, stat))
     }
 }
 

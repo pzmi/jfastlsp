@@ -26,6 +26,7 @@ use crate::blocking::Interrupted;
 use crate::source_tree::{FileStat, MTime};
 
 pub mod current;
+pub mod layout;
 pub mod reader;
 pub mod tasks;
 
@@ -93,6 +94,15 @@ pub struct JarStat {
     pub sha256: Option<Sha256>,
 }
 
+/// What `javac` finds in a JAR of the processor path, by the services that it names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Runs {
+    /// Annotation processors, which it runs unasked.
+    pub processor: bool,
+    /// Plugins of the compiler, which it runs by name, or unasked where one says so.
+    pub plugin: bool,
+}
+
 /// An entry of one or more class paths.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PathEntry {
@@ -106,6 +116,8 @@ pub struct PathEntry {
     pub jar: Option<JarStat>,
     /// Nothing was there: the build had not made it.
     pub absent: bool,
+    /// What `javac` runs of it on a processor path; `None` where nobody looked, and for what is no JAR that can be read.
+    pub runs: Option<Runs>,
 }
 
 impl PathEntry {
@@ -124,6 +136,16 @@ impl PathEntry {
             (Origin::Module { set: Some(_), .. }, _) => true,
             (Origin::Library(_), Place::Outside(_)) => self.jar.is_some() && self.made_by.is_none(),
             _ => self.compared_inside().is_some(),
+        }
+    }
+
+    /// Its path on this machine, in the build whose root is `root`.
+    #[must_use]
+    pub fn file_in(&self, root: &FileUri) -> Option<FileUri> {
+        match &self.place {
+            Place::Root => None,
+            Place::Inside(path) => root.join(path).ok(),
+            Place::Outside(file) => Some(file.clone()),
         }
     }
 
@@ -193,6 +215,9 @@ pub enum NoClaim {
     Settings,
     /// Of the whole run: another Gradle ran than the project's wrapper asks for.
     Wrapper,
+    /// Of the whole run: Git does not ignore a directory that the build writes in. A file that counts and comes there later is
+    /// written where no event of the view's watch tells of it.
+    Output,
 }
 
 /// A [`NoClaim`] and what it is about, as Gradle names it.
@@ -282,10 +307,21 @@ pub struct ProjectModel {
     pub no_claim: Box<[Reason]>,
     /// The user's own Gradle settings.
     pub user: Box<[(FileUri, Sha256)]>,
+    /// The files below the root that the build's code names, or that plugins read by custom, and that Git does not list, as
+    /// they were.
+    pub unlisted: Box<[Input]>,
     /// Every entry of the class paths, each once.
     pub entries: Box<[PathEntry]>,
     /// The compile tasks.
     pub compiles: Box<[CompileTask]>,
+}
+
+impl ProjectModel {
+    /// The entry `id` of a class path or a processor path.
+    #[must_use]
+    pub fn entry(&self, id: EntryId) -> Option<&PathEntry> {
+        self.entries.get(usize::try_from(id.0).ok()?)
+    }
 }
 
 /// The files that a model rests on: read again where a comparison needs them, and not kept, for they
@@ -395,6 +431,9 @@ pub struct Found {
     pub text: Option<Box<str>>,
 }
 
+/// A directory below a build's root (`""` for the root), and its stat.
+pub type NearDir = (Box<str>, FileStat);
+
 /// The models that the init script wrote, by the root of their build.
 pub trait ProjectModelSource: Send + Sync + 'static {
     /// The model of the build whose root is `root` (canonical), `None` where none was made.
@@ -421,6 +460,15 @@ pub trait ProjectModelSource: Send + Sync + 'static {
         root: &FileUri,
         paths: Arc<[RelPath]>,
     ) -> impl Future<Output = Result<Box<[Option<FileStat>]>, ModelRefused>> + Send;
+
+    /// The nearest directory to each of `dirs` below `root` (`""` for the root) that is there, itself or one above it, and its
+    /// stat, which changes with every entry that comes or goes: one for each, in order, a link to a directory being that
+    /// directory. `None` where that cannot be said. Cancel-safe.
+    fn nearest(
+        &self,
+        root: &FileUri,
+        dirs: Arc<[Box<str>]>,
+    ) -> impl Future<Output = Result<Box<[Option<NearDir>]>, ModelRefused>> + Send;
 
     /// What each of `paths` below `root` holds, one answer for each, in order; with its text when
     /// `text`. Cancel-safe.

@@ -34,7 +34,7 @@ use crate::views::FileSeen;
 
 /// How old a file's times must be before the same times mean the same bytes: the coarsest step of a filesystem's times (two
 /// seconds, on FAT), and far more than lies between a write's times and its bytes.
-const SETTLED: Duration = Duration::from_secs(2);
+pub(crate) const SETTLED: Duration = Duration::from_secs(2);
 
 /// A JAR of a class path, as a model names it.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]

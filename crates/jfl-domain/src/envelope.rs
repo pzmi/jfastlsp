@@ -418,6 +418,9 @@ pub enum IncompleteReason {
     /// Which declaration a name binds to rests on something about the build that no build was asked: the answer is
     /// likely, and a list is of the declaration that is likely meant (ADR 0049).
     TargetUnconfirmed(Premise),
+    /// Which declaration a name binds to is proved, and rests on what the current model of the build says: it is as good as that
+    /// model (ADR 0048), and `complete` rests on none.
+    TargetByModel(Premise),
     /// Every place in the index the name could be declared was searched and none declares it: it
     /// is declared outside the indexed sources (a library, the JDK), if the code compiles.
     TargetNotIndexed,
@@ -598,6 +601,7 @@ impl IncompleteReason {
             | Self::UnheardPathsOverLimit { .. }
             | Self::TargetUnresolved
             | Self::TargetUnconfirmed(_)
+            | Self::TargetByModel(_)
             | Self::TargetNotIndexed
             | Self::ResultsCapped { .. }
             | Self::ImplicitUses
@@ -690,6 +694,11 @@ impl fmt::Display for IncompleteReason {
             Self::TargetUnconfirmed(premise) => {
                 write!(f, "target known only by the {}", premise.text())
             }
+            Self::TargetByModel(premise) => write!(
+                f,
+                "target known by the current model of the build ({})",
+                premise.text()
+            ),
             Self::TargetNotIndexed => f.write_str("target declared outside the indexed sources"),
             Self::ResultsCapped { limit } => write!(f, "{RESULTS_CAPPED} {limit}"),
             Self::ImplicitUses => f.write_str("the target may be used without its name"),
@@ -931,6 +940,9 @@ pub struct Location {
 pub enum Evidence {
     /// The language's rules alone: a proof.
     Language,
+    /// The language's rules and something about the build that its current model bears out for the files at hand: a proof, as good
+    /// as the model (ADR 0048).
+    Model(Premise),
     /// The language's rules and a premise about the build. It proves nothing until the build's model confirms the
     /// premise: the hit is likely (ADR 0049).
     Build(Premise),
@@ -2121,6 +2133,7 @@ mod tests {
             IncompleteReason::TargetUnresolved,
             IncompleteReason::TargetUnconfirmed(Premise::StandardLayout),
             IncompleteReason::TargetUnconfirmed(Premise::OneBuild),
+            IncompleteReason::TargetByModel(Premise::StandardLayout),
             IncompleteReason::TargetNotIndexed,
             IncompleteReason::ResultsCapped { limit: 100 },
             IncompleteReason::ImplicitUses,
@@ -2144,6 +2157,7 @@ mod tests {
                 "target not resolved from syntax",
                 "target known only by the standard source layout",
                 "target known only by the sources of another build of this worktree",
+                "target known by the current model of the build (standard source layout)",
                 "target declared outside the indexed sources",
                 "results capped at 100",
                 "the target may be used without its name",

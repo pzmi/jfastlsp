@@ -81,6 +81,7 @@ mod support {
         golden!("jfl.hover.request"),
         golden!("jfl.hover.response"),
         golden!("jfl.hover.response.status"),
+        golden!("jfl.hover.response.to_confirm"),
         golden!("jfl.hover.response.counts"),
         golden!("jfl.symbols.request"),
         golden!("jfl.symbols.response"),
@@ -730,6 +731,17 @@ fn should_match_the_golden_when_hover_and_symbols_are_encoded() {
         }),
         unresolved: None,
         status: None,
+        to_confirm: None,
+    };
+    let hover_to_confirm = HoverResult {
+        target: None,
+        references: None,
+        unresolved: Some("target known only by the standard source layout".into()),
+        status: Some(format!("likely, not proved: {}", Premise::StandardLayout.why())),
+        to_confirm: Some(
+            "The build can confirm it: run `./gradlew -I /s/jfl-model.gradle --no-configuration-cache jflModel` in `/repo`".into(),
+        ),
+        ..hover.clone()
     };
     let hover_with_status = HoverResult {
         target: Some(WireTarget::from(&exact_target())),
@@ -827,6 +839,7 @@ fn should_match_the_golden_when_hover_and_symbols_are_encoded() {
         request_case::<Hover>("jfl.hover.request", "h-1", position(BILL, 40, 18)),
         response_case::<Hover>("jfl.hover.response", ok("h-1", hover)),
         response_case::<Hover>("jfl.hover.response.status", ok("h-2", hover_with_status)),
+        response_case::<Hover>("jfl.hover.response.to_confirm", ok("h-5", hover_to_confirm)),
         response_case::<Hover>("jfl.hover.response.counts", ok("h-3", hover_with_counts)),
         response_case::<Hover>(
             "jfl.hover.response.not-covered",

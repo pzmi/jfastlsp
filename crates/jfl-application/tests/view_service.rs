@@ -4471,7 +4471,7 @@ fn should_rest_on_no_look_when_something_it_read_may_have_changed() {
     // given: each change alone, after a look at a build that includes `inc`
     type Change = fn(&FakeSourceTree);
     const SOURCES: &str = "m/src/main/java";
-    let changes: [(&str, Change, bool); 18] = [
+    let changes: [(&str, Change, bool); 19] = [
         ("nothing", |_| (), true),
         // Of what lies there no event is sure to come, and the answer that rests on the look stats it (`Unwatched`).
         (
@@ -4540,6 +4540,14 @@ fn should_rest_on_no_look_when_something_it_read_may_have_changed() {
         (
             "a new directory",
             |tree| tree.mkdir(&format!("{SOURCES}/d")).unwrap(),
+            false,
+        ),
+        (
+            "a directory in the place of an indexed source",
+            |tree| {
+                tree.remove(&format!("{SOURCES}/A.java")).unwrap();
+                tree.mkdir(&format!("{SOURCES}/A.java")).unwrap();
+            },
             false,
         ),
         (
@@ -4612,7 +4620,7 @@ fn should_rest_on_no_look_when_something_it_read_may_have_changed() {
         let mut service = world.service();
         let before = ask_view(&mut service).look;
         let mark = service.look_start(&uri(MAIN)).unwrap();
-        let looked_at = LookedAt::new([("".into(), Box::from([rel("inc")]))]);
+        let looked_at = LookedAt::new([("".into(), Box::from([rel("inc")]), Arc::default())]);
         let look = service.look_end(&uri(MAIN), mark, Arc::new(looked_at));
 
         // when
@@ -4645,7 +4653,7 @@ fn should_rest_on_no_look_when_the_request_itself_finds_what_no_event_told() {
         let mut service = world.service();
         ask_view(&mut service);
         let mark = service.look_start(&uri(MAIN)).unwrap();
-        let looked_at = LookedAt::new([("".into(), Box::from([rel("inc")]))]);
+        let looked_at = LookedAt::new([("".into(), Box::from([rel("inc")]), Arc::default())]);
         let look = service.look_end(&uri(MAIN), mark, Arc::new(looked_at));
 
         // when
@@ -4671,7 +4679,7 @@ fn should_rest_on_no_look_when_more_than_the_cap_goes_unheard() {
         let mut service = world.deferring(usize::MAX);
         ask_view(&mut service);
         let mark = service.look_start(&uri(MAIN)).unwrap();
-        let looked_at = Arc::new(LookedAt::new([("".into(), Box::default())]));
+        let looked_at = Arc::new(LookedAt::new([("".into(), Box::default(), Arc::default())]));
         let look = service.look_end(&uri(MAIN), mark, looked_at);
 
         // when
@@ -4699,7 +4707,7 @@ fn should_rest_on_no_look_when_a_file_changed_while_it_ran() {
         ask_view(&mut service);
 
         // when
-        let looked_at = Arc::new(LookedAt::new([("".into(), Box::default())]));
+        let looked_at = Arc::new(LookedAt::new([("".into(), Box::default(), Arc::default())]));
         let look = service.look_end(&uri(MAIN), mark, looked_at);
         let answer = ask_view(&mut service);
 
@@ -4712,7 +4720,7 @@ fn should_rest_on_no_look_when_a_file_changed_while_it_ran() {
 /// A whole look at the view of [`MAIN`], whose only build is its root.
 fn look_at<T: SourceTree>(service: &mut Service<T>) -> Option<Look> {
     let mark = service.look_start(&uri(MAIN))?;
-    let looked_at = Arc::new(LookedAt::new([("".into(), Box::default())]));
+    let looked_at = Arc::new(LookedAt::new([("".into(), Box::default(), Arc::default())]));
     service.look_end(&uri(MAIN), mark, looked_at)
 }
 

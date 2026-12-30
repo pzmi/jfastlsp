@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
 use jfl_domain::{
-    ByteRange, DeclId, DeclKind, Declaration, Evidence, FileSummary, Modifiers, Premise,
+    ByteRange, DeclId, DeclKind, Declaration, Evidence, FileSummary, FileUri, Modifiers, Premise,
     ReferenceSite, RelPath, SyntaxKey, last_segment,
 };
 
@@ -27,6 +27,7 @@ use crate::accessors::may_be_accessor;
 use crate::gradle_api;
 use crate::library_names::{Copy, LibraryNames};
 use crate::lombok_config::Settings;
+use crate::project_model::layout::{Borne, SourceSets};
 use crate::resolver::{
     Added, AddedMembers, AddedTo, ClassChange, FileFacts, Generator, KnownGenerator, Unwritten,
 };
@@ -118,8 +119,8 @@ pub struct Snapshot {
     known: Vec<KnownGenerator>,
     /// What the generation's `lombok.config`s may say (IDX-68, IDX-64).
     settings: Settings,
-    /// The premises about the build that its model confirms: none, before PROJ-02 reads one.
-    confirmed: Vec<Premise>,
+    /// What the build says of the source sets, for the answer at hand ([`Snapshot::set_source_sets`]).
+    source_sets: Option<SourceSets>,
     /// What the cached JARs say, which is no part of the generation ([`Snapshot::set_libraries`]).
     libraries: RwLock<Arc<LibraryNames>>,
 }
@@ -422,8 +423,7 @@ impl<'s> Lookup<'s> {
         let package = self.snapshot.package(named);
         let of_gradle = gradle_api::may_have(package);
         let copy = {
-            let libraries = &self.snapshot.libraries;
-            let libraries = libraries.read().unwrap_or_else(PoisonError::into_inner);
+            let libraries = self.snapshot.libraries();
             if libraries.has_no_class() {
                 Copy::None
             } else {
@@ -508,8 +508,8 @@ pub enum Unproved {
     /// The name may be a type variable, a local class or a local variable (a pattern variable,
     /// a lambda parameter), which the index does not hold.
     Local,
-    /// A type of the file's package: never proved before the project model (PROJ), since the
-    /// package may hold types the snapshot lacks, and source sets are not told apart.
+    /// A type of the file's package in another directory: not proved, since the package may hold types the snapshot lacks, and
+    /// only the source sets of one module's main and tests are told apart, by the build's model (PROJ-02).
     SamePackage,
     /// Bound by the scope rules, which [`super::admit`] does not take as evidence.
     ScopeRules,
@@ -639,7 +639,7 @@ impl Snapshot {
             others: OtherSources::default(),
             known: Vec::new(),
             settings: Settings::default(),
-            confirmed: Vec::new(),
+            source_sets: None,
             libraries: RwLock::default(),
         };
         let every: Vec<u32> = (0_u32..).take(snapshot.files.len()).collect();
@@ -1364,8 +1364,8 @@ impl Snapshot {
     /// Pinned by: `queries::tests::should_take_a_premise_for_a_proof_everywhere_when_the_build_confirms_it`.
     pub fn unconfirmed(&self, evidence: Evidence) -> Option<Premise> {
         match evidence {
-            Evidence::Language => None,
-            Evidence::Build(premise) => (!self.confirmed.contains(&premise)).then_some(premise),
+            Evidence::Language | Evidence::Model(_) => None,
+            Evidence::Build(premise) => Some(premise),
         }
     }
 
@@ -1385,11 +1385,68 @@ impl Snapshot {
         }
     }
 
-    /// The same view, with `premise` confirmed.
-    #[cfg(test)]
-    pub(super) fn confirming(mut self, premise: Premise) -> Self {
-        self.confirmed.push(premise);
-        self
+    /// What they say.
+    fn libraries(&self) -> Arc<LibraryNames> {
+        let held = self.libraries.read();
+        Arc::clone(&held.unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// Whether a library may have a class of the name `top` in `package` (`a.b`): a JAR of the caches or of a build's class path, or
+    /// Gradle's own API. One that is not read may.
+    pub fn library_may_have(&self, package: &str, top: &str) -> bool {
+        let copy = || self.libraries().copy_of(&package.replace('.', "/"), top);
+        gradle_api::may_have(package) || copy() != Copy::None
+    }
+
+    /// The same where `package` need not be one of the views' own: then nobody asked for its classes, and it may.
+    pub fn any_library_may_have(&self, package: &str, top: &str) -> bool {
+        gradle_api::may_have(package) || !self.libraries().lacks(&package.replace('.', "/"), top)
+    }
+
+    /// Takes what the build says of the source sets for the next answer from these tables.
+    pub(super) fn set_source_sets(&mut self, sets: Option<SourceSets>) {
+        self.source_sets = sets;
+    }
+
+    /// Whether they are given.
+    pub(super) const fn has_source_sets(&self) -> bool {
+        self.source_sets.is_some()
+    }
+
+    /// Whether the build compiles the file `test` against the file `main` ([`SourceSets::compiled_against`]), for a type called
+    /// `name`: whatever source directory the test has beside that of `within`, which the caller has asked about, is asked here.
+    pub fn compiled_against(
+        &self,
+        test: u32,
+        main: u32,
+        name: &str,
+        within: &str,
+        cut: impl Fn() -> bool,
+    ) -> Borne {
+        let (Some(sets), Some(test), Some(main)) =
+            (&self.source_sets, self.file(test), self.file(main))
+        else {
+            return Borne::Unknown;
+        };
+        let sees = |dir: &str| {
+            let below = match dir {
+                "" => String::new(),
+                dir => format!("{dir}/"),
+            };
+            let from = self
+                .files
+                .partition_point(|f| f.path.as_str() < below.as_str());
+            let first = self.files.get(from);
+            first.is_some_and(|f| f.path.as_str().starts_with(&below))
+                && (below.starts_with(within) || !self.others.may_declare_in(&below, name, &cut))
+        };
+        let class = match main.summary.package() {
+            Some(package) => format!("{}/{name}", package.replace('.', "/")),
+            None => name.to_owned(),
+        };
+        let libraries = self.libraries();
+        let read = |jar: &FileUri| libraries.jar(jar);
+        sets.compiled_against(&test.path, &main.path, &class, sees, read)
     }
 
     /// The files with a member in no type, which are no error ([`Snapshot::is_misread`]), in order.

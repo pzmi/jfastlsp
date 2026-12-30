@@ -392,17 +392,31 @@ impl QueryCache {
     /// the previous snapshot reads no deadline, nor does its fresh fallback past half the files
     /// changed: an update costs the generation's diff, and the fallback is the same
     /// uninterruptible build a fresh cache makes once its files are gathered.
+    ///
+    /// The tables say of the source sets what the build says for `answer`: another answer still working on them would see
+    /// that change, so then these are made afresh.
     fn snapshot<D: Deadline>(&self, answer: &Answer, deadline: &D) -> Option<Arc<Snapshot>> {
         let generation = Arc::downgrade(&answer.generation);
         let previous = {
             let mut views = self.views.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some((held, snapshot)) = views.get(&answer.view)
+            let mut previous = views.remove(&answer.view);
+            if let Some((held, snapshot)) = &mut previous
                 && held.ptr_eq(&generation)
             {
-                snapshot.set_libraries(self.libraries());
-                return Some(Arc::clone(snapshot));
+                let same = answer.source_sets.is_none() && !snapshot.has_source_sets();
+                let alone = if same { None } else { Arc::get_mut(snapshot) };
+                if same || alone.is_some() {
+                    if let Some(tables) = alone {
+                        tables.set_source_sets(answer.source_sets.clone());
+                    }
+                    snapshot.set_libraries(self.libraries());
+                    let snapshot = Arc::clone(snapshot);
+                    views.extend(previous.map(|kept| (answer.view.clone(), kept)));
+                    return Some(snapshot);
+                }
+                previous = None;
             }
-            views.remove(&answer.view)
+            previous
         };
         let indexed =
             answer
@@ -432,11 +446,11 @@ impl QueryCache {
                 false,
             ),
         };
-        let snapshot = Arc::new(
-            snapshot
-                .with_others(answer.other_sources(), self.resolvers.generators())
-                .with_settings(answer.settings()),
-        );
+        let mut snapshot = snapshot
+            .with_others(answer.other_sources(), self.resolvers.generators())
+            .with_settings(answer.settings());
+        snapshot.set_source_sets(answer.source_sets.clone());
+        let snapshot = Arc::new(snapshot);
         snapshot.set_libraries(self.libraries());
         self.builds.fetch_add(1, Ordering::Relaxed);
         if updated {
@@ -683,6 +697,8 @@ struct Bound {
     hovered: Option<Range>,
     /// What it binds to, as [`admit`] lets it through.
     outcome: Outcome,
+    /// What about the build its proof has from the build's model ([`Evidence::Model`]).
+    by_model: Option<Premise>,
     /// Where nothing is proved, what the generated member that the site calls is made from. Definition and hover alone lead
     /// there: it is no declaration of the name, so nothing that lists the name's uses asks for it.
     accessed: Option<Accessed>,
@@ -706,12 +722,24 @@ impl Bound {
         }
     }
 
-    /// `completeness` for such a list.
+    /// `completeness` for such a list, and for one whose target is known by the build's model.
     fn of_a_list(&self, completeness: Completeness) -> Completeness {
-        match self.unconfirmed() {
-            Some((_, premise)) => completeness.and(IncompleteReason::TargetUnconfirmed(premise)),
-            None => completeness,
+        match (self.unconfirmed(), self.by_model) {
+            (Some((_, premise)), _) => {
+                completeness.and(IncompleteReason::TargetUnconfirmed(premise))
+            }
+            (None, by_model) => known_by(completeness, by_model),
         }
+    }
+}
+
+/// `completeness` of an answer whose target is known by what the build's model says, if it is: `complete` rests on no model.
+///
+/// Pinned by: `jfl-composition`'s `tests/definitions/source_sets.rs`.
+fn known_by(completeness: Completeness, by_model: Option<Premise>) -> Completeness {
+    match by_model {
+        Some(premise) => completeness.and(IncompleteReason::TargetByModel(premise)),
+        None => completeness,
     }
 }
 
@@ -861,6 +889,10 @@ async fn bind<S: Sources, D: Deadline>(
         return late(completeness);
     }
     let outcome = admit(&snapshot, request_file, cursor, outcome, proved);
+    let by_model = match (cursor, &outcome, proved.map(|proof| proof.evidence)) {
+        (Cursor::Site(_), Outcome::Exact(_), Some(Evidence::Model(premise))) => Some(premise),
+        _ => None,
+    };
     Ok(Bind::Bound(Bound {
         resolvers: Arc::clone(&cache.resolvers),
         snapshot,
@@ -869,6 +901,7 @@ async fn bind<S: Sources, D: Deadline>(
         cursor,
         hovered,
         outcome,
+        by_model,
         accessed,
         misfit,
     }))
@@ -915,6 +948,7 @@ async fn found<S: Sources, D: Deadline>(
         cursor: _,
         hovered,
         outcome,
+        by_model,
         accessed,
         misfit,
     } = match bound {
@@ -935,6 +969,7 @@ async fn found<S: Sources, D: Deadline>(
         other => other,
     };
     let mut completeness = syntax_errors(answer.completeness.clone(), &snapshot);
+    completeness = known_by(completeness, by_model);
     // A proved binding keeps `complete` beside other languages' files, but not beside an aspect's
     // (`definition_others`).
     completeness = definition_others(
@@ -1757,15 +1792,11 @@ mod tests {
 
     #[test]
     fn should_take_a_premise_for_a_proof_everywhere_when_the_build_confirms_it() {
-        // given: a site of `A`, bound to `A` given a premise about the build
+        // given: a site of `A`, bound to `A` given a premise about the build, and by what its model says of it
         let premise = Premise::StandardLayout;
         let claim = Hit {
             file: 0,
             decl: DeclId(0),
-        };
-        let proof = Proof {
-            hit: claim,
-            evidence: Evidence::Build(premise),
         };
         let syntax = SiteSyntax::Java(crate::scope_facts::java::JavaSiteSyntax {
             form: crate::scope_facts::java::SiteForm::Type,
@@ -1775,21 +1806,27 @@ mod tests {
             chain: None,
         });
         // when: a definition, a list of uses and an edge of a hierarchy take it
-        let taken = |snapshot: &Snapshot, site: ReferenceSite| {
-            let (cursor, lookup) = (Cursor::Site(site), Lookup::new(snapshot, None));
+        let (snapshot, site) = tables();
+        let taken = |evidence: Evidence| {
+            let (cursor, lookup) = (Cursor::Site(site), Lookup::new(&snapshot, None));
+            let proof = Proof {
+                hit: claim,
+                evidence,
+            };
             let laid_out = Lying {
-                evidence: proof.evidence,
+                evidence,
                 ..lying(claim)
             };
             (
-                admit(snapshot, 0, cursor, Outcome::Unknown, Some(proof)),
-                references::why_possible(snapshot, proof, claim, None),
+                admit(&snapshot, 0, cursor, Outcome::Unknown, Some(proof)),
+                references::why_possible(&snapshot, proof, claim, None),
                 implementations::header_proof(&laid_out, &lookup, 0, &site, &syntax),
             )
         };
-        let (snapshot, site) = tables();
-        let waiting = taken(&snapshot, site);
-        let confirmed = taken(&snapshot.confirming(premise), site);
+        let waiting = taken(Evidence::Build(premise));
+        let confirmed = taken(Evidence::Model(premise));
+        // one step by the model, another by a premise that it says nothing of
+        let both = Evidence::Model(premise).max(Evidence::Build(Premise::WrittenClasses));
         // then
         assert_eq!(
             waiting,
@@ -1803,6 +1840,7 @@ mod tests {
             confirmed,
             (Outcome::Exact(claim), None, Some((claim, None)))
         );
+        assert_eq!(snapshot.unconfirmed(both), Some(Premise::WrittenClasses));
     }
 
     /// A deadline that has passed.

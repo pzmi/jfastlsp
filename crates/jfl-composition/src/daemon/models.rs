@@ -24,14 +24,20 @@ use jfl_adapter_gradle::{DiskModels, script};
 use jfl_application::project_model::current::{
     JARS_LIMIT, LookedAt, Looker, MAX_REASONS, Stale, Standing,
 };
+use jfl_application::project_model::layout::SourceSets;
 use jfl_application::project_model::reader::{BuildModelState, ModelReader, Models, ViewModels};
-use jfl_application::{Mark, ModelRefused, NoClaim, Place, Reason, ServiceConfig, WallClock as _};
+use jfl_application::project_model::tasks::CompileTasks;
+use jfl_application::{
+    Look, Mark, ModelRefused, NoClaim, Place, Reason, ServiceConfig, WallClock as _,
+};
 use jfl_domain::{FileUri, RelPath};
 use jfl_protocol::DocumentUri;
 use jfl_protocol::messages::{BuildModelStatus, ModelState, ModelsStatus, WorktreeModels};
 use tokio::task::JoinSet;
 
+use super::libraries::Jars;
 use super::ports::{SystemClock, TokioPool};
+use super::timer::within;
 
 /// A look is followed by a rest of so many times as long.
 const REST: u32 = 20;
@@ -71,7 +77,15 @@ pub(super) struct GradleModels {
     looked_at_ms: BTreeMap<FileUri, u64>,
     command: Option<String>,
     failed_runs: u32,
+    /// What an answer that rests on the look may take from it, by view.
+    sets: BTreeMap<FileUri, (Look, SourceSets)>,
+    /// The question to the disk whether they still hold, while it is not answered.
+    asking: JoinSet<bool>,
 }
+
+/// How long an answer waits for the disk to say that what the watch does not cover is unchanged: past it, it does not rest on the
+/// model. A home directory may be on another machine.
+const DISK_ANSWERS: Duration = Duration::from_millis(50);
 
 impl GradleModels {
     /// The models in the state directory `state`, where the script is put for the user's Gradle; or why it
@@ -97,6 +111,8 @@ impl GradleModels {
             looked_at_ms: BTreeMap::new(),
             command,
             failed_runs: 0,
+            sets: BTreeMap::new(),
+            asking: JoinSet::new(),
         };
         (models, error)
     }
@@ -124,6 +140,7 @@ impl GradleModels {
         self.closed |= self.open.remove(root);
         self.asked.remove(root);
         self.found.remove(root);
+        self.sets.remove(root);
         self.looked_at_ms.remove(root);
     }
 
@@ -133,8 +150,12 @@ impl GradleModels {
     /// what was found before stays.
     ///
     /// Pinned by: `daemon::models::tests::should_count_the_failure_and_look_again_when_a_look_breaks`.
-    /// `ended` is told of each view that was looked at, with the mark that [`Self::start`] was given for it.
-    pub(super) fn take(&mut self, mut ended: impl FnMut(&FileUri, Mark, Arc<LookedAt>)) {
+    /// `ended` is told of each view that was looked at, with the mark that [`Self::start`] was given for it, and gives the look
+    /// that an answer may rest on; `None` where the watch was lost meanwhile or the view changed.
+    pub(super) fn take(
+        &mut self,
+        mut ended: impl FnMut(&FileUri, Mark, Arc<LookedAt>) -> Option<Look>,
+    ) {
         let Some(done) = self.running.try_join_next() else {
             return;
         };
@@ -154,14 +175,90 @@ impl GradleModels {
         // Closed meanwhile.
         self.found.retain(|root, _| self.open.contains(root));
         for (root, mark) in done.marks {
-            if let Some(view) = self.found.get(&root) {
-                ended(&root, mark, Arc::clone(&view.looked_at));
+            self.sets.remove(&root);
+            if let Some(view) = self.found.get(&root)
+                && let Some(look) = ended(&root, mark, Arc::clone(&view.looked_at))
+                && let Some(sets) = SourceSets::of(view)
+            {
+                self.sets.insert(root, (look, sets));
             }
         }
         for root in done.due.into_iter().filter(|root| self.open.contains(root)) {
             self.looked_at_ms.insert(root, ms);
         }
         self.rest_until = Instant::now().checked_add(rest_after(done.took));
+    }
+
+    /// What the user can do for the build to confirm what the file at `path` of `view` takes from the source layout: `None` where
+    /// its model is current and says nothing of it, where there is no Gradle build, and before the first look. `rests`: the answer
+    /// had the source sets of a look ([`Self::source_sets`]) and the JARs that they name.
+    ///
+    /// Pinned by: `daemon::models::tests::should_say_how_the_build_can_confirm_only_when_a_model_could`.
+    pub(super) fn to_confirm(&self, view: &FileUri, path: &RelPath, rests: bool) -> Option<String> {
+        let build = self.found.get(view)?.build_of(path)?;
+        let why = match &build.model {
+            BuildModelState::Missing => "no model of the build was made yet",
+            BuildModelState::Refused { .. } => "the model of the build cannot be used",
+            BuildModelState::Read {
+                standing: Standing::NotCurrent { .. },
+                ..
+            } => "the model of the build is no longer current",
+            BuildModelState::Read { tasks, .. } if not_taken(tasks).is_some() => {
+                return not_taken(tasks);
+            }
+            BuildModelState::Read { .. } if rests => return None,
+            // The look that found it ended after the answer began, or something changed since.
+            BuildModelState::Read { .. } => {
+                let ask =
+                    "The build's model is being compared with the files: hover again shortly.";
+                return Some(ask.to_owned());
+            }
+        };
+        let at = match &*build.dir {
+            "" => view.path().to_owned(),
+            dir => format!("{}/{dir}", view.path()),
+        };
+        let command = self.command.as_ref()?;
+        Some(format!(
+            "The build can confirm it ({why}): run `{command}` in `{at}`."
+        ))
+    }
+
+    /// The source sets of `view` for an answer that rests on `look`. `None` while the disk has not answered for another.
+    pub(super) fn source_sets(&mut self, view: &FileUri, look: Look) -> Option<SourceSets> {
+        while self.asking.try_join_next().is_some() {}
+        let (of, sets) = self.sets.get(view)?;
+        (*of == look && self.asking.is_empty()).then(|| sets.for_an_answer())
+    }
+
+    /// The JARs that the models of `view` name, where an answer may rest on one.
+    pub(super) fn jars(&self, view: &FileUri) -> Option<Jars> {
+        self.sets.get(view).map(|(_, sets)| sets.jars())
+    }
+
+    /// Whether `sets` of `view` still hold where no event tells of a change. Asked after the answer was worked out, and so of no
+    /// earlier moment than its sources. Once they do not, they are not given again before another look.
+    pub(super) async fn still_hold(&mut self, view: &FileUri, sets: &SourceSets) -> bool {
+        let source = DiskModels::new(&self.state, self.pool.clone());
+        let sets = sets.clone();
+        self.answered_in_time(view, async move { sets.are_as_they_were(&source).await })
+            .await
+    }
+
+    /// Whether `ask` says yes before [`DISK_ANSWERS`]. One that takes longer goes on, and until it ends no other is asked and no
+    /// answer rests on a model.
+    pub(super) async fn answered_in_time(
+        &mut self,
+        view: &FileUri,
+        ask: impl Future<Output = bool> + Send + 'static,
+    ) -> bool {
+        self.asking.spawn_on(ask, self.pool.handle());
+        let answered = within(DISK_ANSWERS, self.asking.join_next()).await;
+        let hold = matches!(answered, Some(Some(Ok(true))));
+        if !hold {
+            self.sets.remove(view);
+        }
+        hold
     }
 
     /// Starts a look at the views asked about, unless one is under way or the last was just now. `mark` gives the view's, before
@@ -318,6 +415,7 @@ fn told_of_build(at: &FileUri, model: &BuildModelState) -> BuildModelStatus {
             };
             let (of_all, more_of_all) = no_claims(&model.no_claim);
             because.extend(of_all);
+            because.extend(open_version(tasks));
             BuildModelStatus {
                 state,
                 made_in: Some((&model.root).into()),
@@ -332,6 +430,26 @@ fn told_of_build(at: &FileUri, model: &BuildModelState) -> BuildModelStatus {
             }
         }
     }
+}
+
+/// Why the source layout is not confirmed by a model that may be current, in words, where the user can do something about it.
+fn not_taken(tasks: &CompileTasks) -> Option<String> {
+    let mut all = tasks.model().no_claim.iter();
+    let output = all.find(|reason| reason.why == NoClaim::Output);
+    output.map_or_else(
+        || open_version(tasks),
+        |why| Some(format!("Of the build's model: {}.", no_claim(why))),
+    )
+}
+
+/// Why nothing of the source layout is taken from a model that may be current, in words, where that is so
+/// ([`CompileTasks::open_version`]).
+fn open_version(tasks: &CompileTasks) -> Option<String> {
+    let (task, library) = tasks.open_version()?;
+    Some(format!(
+        "The build's model does not say which sources the tests are compiled with: the class path of {task} has a version that \
+         may change ({library})."
+    ))
 }
 
 /// Why in words, and how many reasons more there are.
@@ -357,6 +475,8 @@ fn shown(place: &Place) -> &str {
     }
 }
 
+const OUTPUT: &str = "nothing rests on it: Git does not ignore a directory that the build writes in; ignore it and make the model again";
+
 /// Why no task of the model says anything, in words: of what it is about the first few, and how many more there are.
 fn no_claim(why: &Reason) -> String {
     let what = match why.why {
@@ -372,6 +492,7 @@ fn no_claim(why: &Reason) -> String {
             "nothing rests on it: your own Gradle settings changed while it was made, or are too many"
         }
         NoClaim::Wrapper => "nothing rests on it: another Gradle made it than the wrapper asks for",
+        NoClaim::Output => OUTPUT,
         NoClaim::Metadata => {
             "nothing rests on it: rules may say of the build's plugins that their versions change"
         }
@@ -420,8 +541,8 @@ fn reason(why: &Stale) -> String {
 mod tests {
     use jfl_adapter_gradle::parse::parse;
     use jfl_application::project_model::current::Unwatched;
-    use jfl_application::project_model::tasks::CompileTasks;
-    use jfl_application::{FileStat, MTime, ProjectModel};
+    use jfl_application::project_model::reader::BuildModel;
+    use jfl_application::{CompileTask, FileStat, MTime, ProjectModel};
     use jfl_testkit::fixtures::ScratchDir;
 
     use super::*;
@@ -451,7 +572,7 @@ mod tests {
 
             // when
             runtime.block_on(async { tokio::task::yield_now().await });
-            models.take(|_, _, _| ());
+            models.take(|_, _, _| None);
             after.push((models.status(None).failed_runs, models.reader.is_some()));
         }
 
@@ -625,6 +746,7 @@ mod tests {
                         of: Box::new(["gradle-1.0-bin".into(), "gradle-9.9.1".into()]),
                     },
                 ]),
+                unlisted: Box::default(),
                 user: Box::default(),
                 entries: Box::default(),
                 compiles: Box::default(),
@@ -645,6 +767,112 @@ mod tests {
                 "nothing rests on it: another Gradle made it than the wrapper asks for (gradle-1.0-bin, gradle-9.9.1)",
             ]
         );
+    }
+
+    #[test]
+    fn should_say_how_the_build_can_confirm_only_when_a_model_could() {
+        // given: a view with a build in `b`, and one inside it
+        let scratch = ScratchDir::new(&std::env::temp_dir(), "jfl-models").unwrap();
+        let runtime = super::super::ports::runtime().unwrap();
+        let entered = runtime.enter();
+        let pool = TokioPool::current().unwrap();
+        drop(entered);
+        let (mut models, _) = GradleModels::new(pool, scratch.path());
+        let uri = |path: &str| FileUri::from_path(path).unwrap();
+        let golden = |standing| match told_model() {
+            BuildModelState::Read {
+                tasks,
+                changed_jars,
+                unwatched,
+                ..
+            } => BuildModelState::Read {
+                tasks,
+                standing,
+                changed_jars,
+                unwatched,
+            },
+            other => other,
+        };
+        let changed = Standing::NotCurrent {
+            reasons: Box::default(),
+            more: 1,
+        };
+        let asks = |models: &GradleModels, path: &str, rests| {
+            models.to_confirm(&uri("/w"), &RelPath::new(path).unwrap(), rests)
+        };
+        let mut said = Vec::new();
+
+        // when
+        said.push(asks(&models, "b/A.java", false));
+        for state in [
+            BuildModelState::Missing,
+            golden(changed),
+            golden(Standing::Current),
+        ] {
+            let view = ViewModels {
+                builds: Box::new([BuildModel {
+                    dir: "b".into(),
+                    model: state,
+                }]),
+                left_out: 0,
+                failed: None,
+                looked_at: Arc::default(),
+            };
+            models.found.insert(uri("/w"), Arc::new(view));
+            said.push(asks(&models, "b/A.java", false));
+        }
+        let elsewhere = asks(&models, "c/A.java", false);
+        said.push(asks(&models, "b/A.java", true));
+        let mut without = told_model();
+        if let BuildModelState::Read { tasks, .. } = &mut without {
+            let mut model = (**tasks.model()).clone();
+            let compiles = model.compiles.into_iter();
+            let fixed = |task: &CompileTask| task.no_claim.is_empty();
+            model.compiles = compiles.filter(fixed).collect();
+            *tasks = Arc::new(CompileTasks::of(Arc::new(model), &[]));
+        }
+        let view = ViewModels {
+            builds: Box::new([BuildModel {
+                dir: "b".into(),
+                model: without,
+            }]),
+            ..ViewModels::default()
+        };
+        models.found.insert(uri("/w"), Arc::new(view));
+        said.extend([false, true].map(|rests| asks(&models, "b/A.java", rests)));
+
+        // then: a command and where to run it, but where the model is current; then what may change, whatever the answer had,
+        // or to ask again
+        let command = models.command.clone().unwrap();
+        let run = format!("run `{command}` in `/w/b`.");
+        let runs: Vec<bool> = said
+            .iter()
+            .map(|said| said.as_ref().is_some_and(|said| said.ends_with(&run)))
+            .collect();
+        assert_eq!(
+            runs,
+            [false, true, true, false, false, false, false],
+            "{said:?}"
+        );
+        let words: Vec<bool> = said.iter().map(Option::is_some).collect();
+        assert_eq!(
+            words,
+            [false, true, true, true, true, true, false],
+            "{said:?}"
+        );
+        let has = |at: usize, words: &str| said[at].as_ref().unwrap().contains(words);
+        assert!(
+            has(3, "may change") && has(4, "may change") && has(5, "hover again"),
+            "{said:?}"
+        );
+        assert_eq!(elsewhere, None);
+    }
+
+    fn told_model() -> BuildModelState {
+        let golden = "../../fixtures/gradle/golden/edges-9.9.json";
+        let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join(golden);
+        let (model, _) = parse(&std::fs::read(golden).unwrap()).unwrap();
+        current(CompileTasks::of(Arc::new(model), &[]))
     }
 
     fn current(tasks: CompileTasks) -> BuildModelState {
@@ -725,6 +953,7 @@ mod tests {
                     "nothing rests on it: the build looked up, while it was configured, what has a version that may change (:lazily:detachedConfiguration1: com.made:lib:1.+, :lazily:detachedConfiguration2: com.made:lib:1.+, :lazily:detachedConfiguration3: com.made:lib:1.+, :lazily:detachedConfiguration4: com.made:lib:1.+, :lazily:detachedConfiguration5: com.made:lib:1.+, :sub:detachedConfiguration1: com.made:lib:1.+)".to_owned(),
                     "nothing rests on it: rules may say of the build's plugins that their versions change (the settings)".to_owned(),
                     format!("nothing rests on it: another Gradle made it than the wrapper asks for ({asked}, gradle-{ran})"),
+                    "The build's model does not say which sources the tests are compiled with: the class path of :lazily:compileJava has a version that may change (:sub:compileClasspath: com.made:pinned:2.0).".to_owned(),
                 ]
             );
         }

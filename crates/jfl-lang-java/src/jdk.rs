@@ -73,6 +73,34 @@ impl JdkNames {
         Some(items(names).any(|of| of == name))
     }
 
+    /// Whether a package that has no line may be one of the JDK's all the same, by its name: the name spaces of what a JDK has had since 8,
+    /// what is no longer in it included. No other name is one, for the JDK adds packages below these alone.
+    ///
+    /// Pinned by: `jdk::tests::should_take_a_package_for_the_jdk_s_when_it_is_in_a_name_space_of_it`.
+    #[must_use]
+    pub fn may_be_of_the_jdk(package: &str) -> bool {
+        const SPACES: [&str; 14] = [
+            "com/oracle",
+            "com/sun",
+            "java",
+            "javafx",
+            "javax",
+            "jdk",
+            "netscape",
+            "oracle",
+            "org/ietf",
+            "org/jcp",
+            "org/omg",
+            "org/w3c",
+            "org/xml",
+            "sun",
+        ];
+        SPACES.iter().any(|space| {
+            let rest = package.strip_prefix(space);
+            rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        })
+    }
+
     /// The table that `text` holds; `None` for one that the tool would not write, its order included.
     fn parse(text: &'static str) -> Option<Self> {
         let mut lines = text.lines().filter(|line| !line.starts_with('#'));
@@ -227,6 +255,29 @@ mod tests {
         assert!(of.supertypes.contains(&"java/lang/constant/Constable"));
         assert_eq!(&*of.types, ["EnumDesc"]);
         assert_eq!(names.get("java/util/Enumeration"), None);
+    }
+
+    #[test]
+    fn should_take_a_package_for_the_jdk_s_when_it_is_in_a_name_space_of_it() {
+        // given
+        let others = [
+            "q",
+            "org/junit",
+            "javaparser",
+            "sunny/a",
+            "com/sunny",
+            "org/xmlunit",
+            "",
+        ];
+        // when
+        let own = JdkNames::shipped().packages.iter();
+        let mut missed = own.filter(|(name, _)| !JdkNames::may_be_of_the_jdk(name));
+        // then: each package of the table, and one that has no line
+        assert_eq!(missed.next(), None);
+        assert!(
+            JdkNames::may_be_of_the_jdk("javax/sql") && JdkNames::may_be_of_the_jdk("sun/misc")
+        );
+        assert!(!others.iter().any(|name| JdkNames::may_be_of_the_jdk(name)));
     }
 
     #[test]

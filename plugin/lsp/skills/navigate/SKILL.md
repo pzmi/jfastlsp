@@ -12,6 +12,13 @@ For Java symbols, use the `LSP` tool before grep when it is available; otherwise
   in place of this file: a published version of the class (`a published copy of this class is on this machine`, `a JAR that was not read`, or `ask again shortly` in the first seconds, while the caches are read,
   `Gradle's own API`, `another build of this worktree`), nothing that is compiled (`resources`), a member of a later JDK
   (`Enum`, `Record`), or a class that the build changed (`classes as written`). The build files tell: read those, not more Java.
+  **`The build can confirm it`** in the same hover names a command. It runs the project's own Gradle scripts and compiles nothing: run it
+  if you may, or tell the user, and hover again a few seconds after it ended. Then such uses are `exact`, or no longer offered as
+  likely, until a build file changes.
+  It may say instead that a version may change, and name the library: then the build cannot confirm these uses, and nothing is broken.
+- **`target known by the current model of the build`** beside `exact`: the build said which classes the tests are compiled against. It
+  is right if the build still behaves as in that run (same environment, same files outside the project), if no class of the same name
+  is still to be generated, and if the build does not change the tests' class path while it runs.
 - **References** lists the proven hits first, every one however many (over a thousand is no mistake), then every one that
   only the build has to confirm, then by default at most the 50 nearest unproven candidates (matched by name; the list does not mark
   where they start).

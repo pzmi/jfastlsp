@@ -58,7 +58,8 @@
 //!   `head_commit`, no spawn): the commit the worktree names then, which the pin's stat of
 //!   `HEAD` and its ref has just checked.
 //! - **The cached JARs** ([`super::libraries`], PROJ-11) are read by one job beside the loop, once a view is settled.
-//! - **The Gradle models** ([`super::models`], PROJ-01) are looked at by another, and only `jfl/status` tells of them.
+//! - **The Gradle models** ([`super::models`], PROJ-01) are looked at by another. `jfl/status` tells of them, and an answer rests on
+//!   one only while nothing that it rests on has changed ([`GradleModels::still_hold`], PROJ-02).
 //! - Every other method is answered as the host's [`super::service::Unwired`] would: `jfl/status`
 //!   with the daemon (its views arrive with IDX-13), the rest with an error, never a claim.
 
@@ -85,7 +86,7 @@ use jfl_application::{
 };
 use jfl_domain::{
     Envelope, FileUri, Freshness, IncompleteReason, Location, ObjectId, Position, PositionEncoding,
-    RelPath, SYMBOLS_UNADDRESSED, View,
+    PossibleHit, Premise, RelPath, SYMBOLS_UNADDRESSED, View,
 };
 use jfl_protocol::codec;
 use jfl_protocol::envelope::{
@@ -269,7 +270,8 @@ pub const WORKSPACE_PROBE: &str = ".jfl-workspace-symbols";
 enum Found {
     /// Definition, references or implementations.
     Envelope(Envelope),
-    Hover(Hover),
+    /// With what the user can do for a likely one to be proved ([`HoverResult::to_confirm`]).
+    Hover(Hover, Option<String>),
     DocumentSymbols(DocumentSymbols, View),
     Symbols(Symbols),
 }
@@ -289,13 +291,16 @@ impl Found {
             Self::Envelope(envelope) => {
                 Self::Envelope(envelope.respelled(from, to).unwrap_or(envelope))
             }
-            Self::Hover(hover) => Self::Hover(Hover {
-                envelope: hover
-                    .envelope
-                    .respelled(from, to)
-                    .unwrap_or_else(|| hover.envelope.clone()),
-                ..hover
-            }),
+            Self::Hover(hover, to_confirm) => Self::Hover(
+                Hover {
+                    envelope: hover
+                        .envelope
+                        .respelled(from, to)
+                        .unwrap_or_else(|| hover.envelope.clone()),
+                    ..hover
+                },
+                to_confirm,
+            ),
             Self::DocumentSymbols(symbols, view) => {
                 let worktree = spell(&view.worktree).unwrap_or_else(|| view.worktree.clone());
                 Self::DocumentSymbols(symbols, View { worktree, ..view })
@@ -333,7 +338,7 @@ impl Found {
     fn files(&self) -> BTreeSet<&FileUri> {
         match self {
             Self::Envelope(envelope) => hit_files(envelope),
-            Self::Hover(hover) => hit_files(&hover.envelope),
+            Self::Hover(hover, _) => hit_files(&hover.envelope),
             Self::DocumentSymbols(..) => BTreeSet::new(),
             Self::Symbols(symbols) => symbols.symbols.iter().map(|s| &s.location.uri).collect(),
         }
@@ -456,8 +461,9 @@ impl Views {
                     &WireEnvelope::from_domain(&envelope, query).for_peer(context.peer),
                 )
             }
-            (Ok(Found::Hover(found)), _) => {
+            (Ok(Found::Hover(found, to_confirm)), _) => {
                 let mut result = hover_result(&found);
+                result.to_confirm = to_confirm;
                 result.references = result.references.map(|r| r.for_peer(context.peer));
                 result_body(id, &result)
             }
@@ -502,6 +508,9 @@ impl Views {
         let head = self.head_of(&file);
         self.libraries.asked(&answer.view, head);
         self.models.asked(&answer.view);
+        answer.source_sets = answer
+            .look
+            .and_then(|look| self.models.source_sets(&answer.view, look));
         let pending = self
             .engine
             .registry()
@@ -542,78 +551,41 @@ impl Views {
             head,
             freshness,
         };
-        let sources = self.engine.sources();
-        let (queries, cache, clock) = (&self.queries, &self.cache, &self.clock);
-        let budget = match asked {
-            Asked::Position(Operation::Def | Operation::Hover, _) => queries.definition_budget,
-            Asked::Symbols(_) => queries.symbols_budget,
-            _ => queries.references_budget,
+        // Not asked: `unindexed` is the answer.
+        let (mut found, mut missed) = if unindexed.is_some() {
+            (Err(QueryError::NotInGeneration), Missed::Nothing)
+        } else {
+            self.find(asked, &pinned, position).await
         };
-        let deadline = ClockDeadline::new(clock, budget);
-        let mut missed = Missed::Nothing;
-        let mut listed = |listed: Listed| {
-            missed = listed.missed;
-            Found::Envelope(listed.envelope)
-        };
-        let mut found = match asked {
-            // Not asked: `unindexed` is the answer.
-            _ if unindexed.is_some() => Err(QueryError::NotInGeneration),
-            Asked::Position(Operation::Hover, _) => hover(
-                &pinned, &sources, position, encoding, queries, &deadline, cache,
-            )
-            .await
-            .map(Found::Hover),
-            Asked::Position(Operation::Impls, _) => implementations_listed(
-                &pinned, &sources, position, encoding, queries, &deadline, cache,
-            )
-            .await
-            .map(&mut listed),
-            Asked::Position(..) => definition(
-                &pinned, &sources, position, encoding, queries, &deadline, cache,
-            )
-            .await
-            .map(Found::Envelope),
-            Asked::References(p) => {
-                let query = ReferencesQuery {
-                    position,
-                    exact_only: p.exact_only,
-                    include_declaration: p.include_declaration,
-                    proximity: p.proximity,
-                };
-                references_listed(
-                    &pinned, &sources, query, encoding, queries, &deadline, cache,
-                )
-                .await
-                .map(&mut listed)
+        let mut rests = answer.source_sets.is_some();
+        if let Some(sets) = answer.source_sets.take_if(|sets| sets.said())
+            && !self.models.still_hold(&answer.view, &sets).await
+        {
+            rests = false;
+            self.libraries.again(&answer.view);
+            // Something that the build's model rests on changed where nothing tells of it.
+            let pinned = Pinned {
+                answer: &answer,
+                head,
+                freshness,
+            };
+            if unindexed.is_none() {
+                (found, missed) = self.find(asked, &pinned, position).await;
             }
-            Asked::DocumentSymbols(_) => {
-                let view = View {
-                    worktree: answer.view.clone(),
-                    head,
-                    generation: answer.generation.generation,
-                };
-                document_symbols(&pinned, &sources, encoding)
-                    .await
-                    .map(|symbols| Found::DocumentSymbols(symbols, view))
-            }
-            Asked::Symbols(p) => {
-                let query = SymbolQuery {
-                    text: &p.query,
-                    filter: p.kind.map(|k| match k {
-                        messages::SymbolFilter::Type => SymbolFilter::Type,
-                        messages::SymbolFilter::Method => SymbolFilter::Method,
-                        messages::SymbolFilter::Field => SymbolFilter::Field,
-                    }),
-                    limit: p.limit.and_then(|l| usize::try_from(l).ok()),
-                };
-                Ok(Found::Symbols(
-                    workspace_symbols(
-                        &pinned, &sources, query, encoding, queries, &deadline, cache,
+        }
+        if let Ok(Found::Hover(hover, to_confirm)) = &mut found {
+            let waits = |hit: &PossibleHit| hit.why == Premise::StandardLayout.why();
+            let asks_the_build = hover.envelope.likely_definition().iter().any(waits);
+            *to_confirm = asks_the_build
+                .then(|| {
+                    self.models.to_confirm(
+                        &answer.view,
+                        &answer.path,
+                        rests && !self.libraries.is_reading(),
                     )
-                    .await,
-                ))
-            }
-        };
+                })
+                .flatten();
+        }
         let missed = match (&mut found, asked) {
             (Ok(Found::Symbols(symbols)), Asked::Symbols(p)) if whole => {
                 self.unfound(&answer, symbols, &p.query).await
@@ -659,6 +631,83 @@ impl Views {
             };
             (code, e.to_string())
         })
+    }
+
+    /// What `asked` finds in `pinned`, and what it missed.
+    async fn find(
+        &self,
+        asked: &Asked,
+        pinned: &Pinned<'_>,
+        position: Position,
+    ) -> (Result<Found, QueryError>, Missed) {
+        let (answer, encoding) = (pinned.answer, asked.encoding());
+        let sources = self.engine.sources();
+        let (queries, cache, clock) = (&self.queries, &self.cache, &self.clock);
+        let budget = match asked {
+            Asked::Position(Operation::Def | Operation::Hover, _) => queries.definition_budget,
+            Asked::Symbols(_) => queries.symbols_budget,
+            _ => queries.references_budget,
+        };
+        let deadline = ClockDeadline::new(clock, budget);
+        let mut missed = Missed::Nothing;
+        let mut listed = |listed: Listed| {
+            missed = listed.missed;
+            Found::Envelope(listed.envelope)
+        };
+        let found = match asked {
+            Asked::Position(Operation::Hover, _) => hover(
+                pinned, &sources, position, encoding, queries, &deadline, cache,
+            )
+            .await
+            .map(|hover| Found::Hover(hover, None)),
+            Asked::Position(Operation::Impls, _) => implementations_listed(
+                pinned, &sources, position, encoding, queries, &deadline, cache,
+            )
+            .await
+            .map(&mut listed),
+            Asked::Position(..) => definition(
+                pinned, &sources, position, encoding, queries, &deadline, cache,
+            )
+            .await
+            .map(Found::Envelope),
+            Asked::References(p) => {
+                let query = ReferencesQuery {
+                    position,
+                    exact_only: p.exact_only,
+                    include_declaration: p.include_declaration,
+                    proximity: p.proximity,
+                };
+                references_listed(pinned, &sources, query, encoding, queries, &deadline, cache)
+                    .await
+                    .map(&mut listed)
+            }
+            Asked::DocumentSymbols(_) => {
+                let view = View {
+                    worktree: answer.view.clone(),
+                    head: pinned.head,
+                    generation: answer.generation.generation,
+                };
+                document_symbols(pinned, &sources, encoding)
+                    .await
+                    .map(|symbols| Found::DocumentSymbols(symbols, view))
+            }
+            Asked::Symbols(p) => {
+                let query = SymbolQuery {
+                    text: &p.query,
+                    filter: p.kind.map(|k| match k {
+                        messages::SymbolFilter::Type => SymbolFilter::Type,
+                        messages::SymbolFilter::Method => SymbolFilter::Method,
+                        messages::SymbolFilter::Field => SymbolFilter::Field,
+                    }),
+                    limit: p.limit.and_then(|l| usize::try_from(l).ok()),
+                };
+                Ok(Found::Symbols(
+                    workspace_symbols(pinned, &sources, query, encoding, queries, &deadline, cache)
+                        .await,
+                ))
+            }
+        };
+        (found, missed)
     }
 }
 
@@ -1020,10 +1069,16 @@ impl Views {
     /// Takes what a look found, before the request or the tick at hand.
     fn take_models(&mut self) {
         let engine = &mut self.engine;
+        let mut looked = Vec::new();
         self.models.take(|root, mark, looked_at| {
-            // `None` where the watch was lost meanwhile or the view changed: then no answer rests on it.
-            let _look = engine.look_end(root, mark, looked_at);
+            looked.push(root.clone());
+            engine.look_end(root, mark, looked_at)
         });
+        for view in looked {
+            if let Some(jars) = self.models.jars(&view) {
+                self.libraries.named(&view, jars);
+            }
+        }
     }
 
     /// Drops what is kept here for the views closed since the last call: before a view opened again
@@ -1146,6 +1201,7 @@ pub(super) fn hover_result(found: &Hover) -> HoverResult {
         range: found.range.map(WireRange),
         signature: first.map(|d| d.signature.clone()),
         documentation: first.and_then(|d| d.documentation.clone()),
+        to_confirm: None,
         module: Some(found.module.to_string()),
         references: found.references.as_ref().map(|r| ReferenceSummary {
             exact: r.exact,
@@ -1615,8 +1671,8 @@ mod tests {
             serde_json::json!({"path": path, "sha256": hex})
         });
         serde_json::json!({
-            "format": 1, "script": 2, "gradle": "9.9.1", "root": root, "made": 7, "home": "/none",
-            "builds": [], "projects": [], "why": [], "inputs": inputs.collect::<Vec<_>>(), "user": [],
+            "format": 2, "script": 3, "gradle": "9.9.1", "root": root, "made": 7, "home": "/none",
+            "builds": [], "projects": [], "why": [], "inputs": inputs.collect::<Vec<_>>(), "unlisted": [], "user": [],
             "changed": [], "files": [], "compiles": [],
         })
     }
@@ -1714,6 +1770,192 @@ mod tests {
             other["result"]["models"]["worktrees"],
             serde_json::json!([])
         );
+    }
+
+    /// `model` with a module `m`, whose tests are compiled against its main sources and the library in `jar`.
+    fn with_a_module(mut model: serde_json::Value, jar: &Path) -> serde_json::Value {
+        let file = std::fs::metadata(jar).unwrap();
+        let mtime = file
+            .modified()
+            .unwrap()
+            .duration_since(std::time::UNIX_EPOCH);
+        let mtime = u64::try_from(mtime.unwrap().as_nanos()).unwrap();
+        let task = |set: &str, task: &str, classpath: &[u8]| {
+            serde_json::json!({
+                "args": [], "bootstrap": false, "classpath": classpath, "encoding": null,
+                "generated": format!("m/build/generated/{set}"),
+                "jdk": {"home": "/jdk", "vendor": "made", "version": "21"}, "modular": false, "only": null,
+                "otherArgs": false, "output": format!("m/build/classes/java/{set}"), "processors": [],
+                "release": null, "roots": [format!("m/src/{set}/java")], "set": set, "source": "21",
+                "stray": [], "target": "21", "task": format!(":m:{task}"), "why": [],
+            })
+        };
+        model["projects"] = serde_json::json!(["m"]);
+        model["files"] = serde_json::json!([{
+            "absent": true, "madeBy": ":m:compileJava", "module": ":m", "path": "m/build/classes/java/main", "set": "main",
+        }, {"library": "made:lib:1", "path": jar, "size": file.len(), "mtime": mtime}]);
+        model["compiles"] = serde_json::json!([
+            task("main", "compileJava", &[]),
+            task("test", "compileTestJava", &[0, 1]),
+        ]);
+        model
+    }
+
+    #[test]
+    fn should_prove_a_test_s_use_by_the_model_until_something_changed_when_a_model_is_current() {
+        // given: a module whose test names a class of its main sources
+        let used = "package p;\nclass U { T t; }\n";
+        let files: [(&str, &[u8]); 3] = [
+            (
+                "m/src/main/java/p/T.java",
+                b"package p;\npublic class T {}\n",
+            ),
+            ("m/src/test/java/p/U.java", used.as_bytes()),
+            ("settings.gradle", b""),
+        ];
+        let runtime = super::super::ports::runtime().unwrap();
+        let (mut views, root, scratch) = over(&runtime, &files);
+        let ask = |views: &mut Views, method: &str| {
+            let uri = format!("file://{}/m/src/test/java/p/U.java", root.display());
+            let params = serde_json::json!({"uri": uri, "line": 1, "col": 10, "position_encoding": "utf-16"});
+            answered(&runtime, views, method, params)["result"].clone()
+        };
+        // How the definition is known, and whether hover says how the build can confirm it.
+        let known = |views: &mut Views| {
+            let found = ask(views, messages::Definition::NAME);
+            let hits = |list: &str| found[list].as_array().map(Vec::len);
+            let hover = ask(views, messages::Hover::NAME);
+            let to_confirm = hover["to_confirm"].as_str().unwrap_or_default().to_owned();
+            assert_ne!(found["complete"], serde_json::json!(true), "{found}");
+            (hits("exact"), hits("possible"), to_confirm)
+        };
+        // Asked until a look says `exact`; the rest between two looks is not waited for.
+        let until_proved = |views: &mut Views| {
+            jfl_testkit::poll::wait_until(LET_GO, "proved by the model", || {
+                views.models.wake();
+                while let Some(step) = views.background() {
+                    runtime.block_on(step);
+                }
+                runtime.block_on(tokio::task::yield_now());
+                known(views).0 == Some(1)
+            })
+        };
+        let entered = runtime.enter();
+        let kept =
+            jfl_adapter_gradle::DiskModels::new(scratch.path(), TokioPool::current().unwrap());
+        drop(entered);
+        let at = kept.path_of(&FileUri::from_path(root.to_str().unwrap()).unwrap());
+        // The JAR is in no cache: only the model names it.
+        let library = scratch.path().join("lib.jar");
+        let class = |entry, name| ClassFile {
+            entry,
+            name,
+            supertypes: &["java/lang/Object"],
+            fields: &[],
+            methods: &[],
+            types: &[],
+        };
+        jar::write(&library, &[class("lib/A.class", "lib/A")]).unwrap();
+        let write_model = |settings: &str| {
+            let model = gradle_model(&root, &[("settings.gradle", settings)]);
+            let model = with_a_module(model, &library);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(&at, model.to_string()).unwrap();
+        };
+
+        // when: no model; one; a build file that the watch covers changed; a new run; and then the model's own file, of which
+        // no watch tells
+        let view = FileUri::from_path(root.to_str().unwrap()).unwrap();
+        let look = |views: &Views| views.engine.registry().view(&view).unwrap().look.unwrap();
+        let before = known(&mut views);
+        write_model("");
+        until_proved(&mut views).unwrap();
+        let proved = known(&mut views);
+        let first = look(&views);
+        let first_then = views.models.source_sets(&view, first).is_some();
+        std::fs::write(root.join("settings.gradle"), "// x").unwrap();
+        let after_a_change = known(&mut views);
+        write_model("// x");
+        until_proved(&mut views).unwrap();
+        let second = look(&views);
+        let of_two = [first, second].map(|look| views.models.source_sets(&view, look).is_some());
+        write_model("// y");
+        let after_an_unheard_one = known(&mut views);
+        // What main's own task makes of the class is no other one; what the tests' does, or a processor of theirs writes, is.
+        write_model("// x");
+        let built = |path: &str, there: bool| {
+            let path = root.join("m/build").join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            if there {
+                std::fs::write(path, "").unwrap();
+            } else {
+                std::fs::remove_file(path).unwrap();
+            }
+        };
+        built("classes/java/main/p/T.class", true);
+        until_proved(&mut views).unwrap();
+        let mut with_another = Vec::new();
+        for other in ["classes/java/test/p/T.class", "generated/test/p/T.java"] {
+            built(other, true);
+            with_another.push((known(&mut views), other));
+            built(other, false);
+            until_proved(&mut views).unwrap();
+        }
+        // A disk that does not answer: the wait ends, and until it has answered nothing rests on a model, a new look or not.
+        let (answers, disk) = tokio::sync::oneshot::channel::<()>();
+        let slow = async move { disk.await.is_ok() };
+        assert!(!runtime.block_on(views.models.answered_in_time(&view, slow)));
+        let with_a_slow_disk = known(&mut views);
+        views.models.wake();
+        while let Some(step) = views.background() {
+            runtime.block_on(step);
+        }
+        let still_slow = known(&mut views);
+        answers.send(()).unwrap();
+        until_proved(&mut views).unwrap();
+        // Another file in the place of the JAR, first with no other class in it and then with this one.
+        jar::write(
+            &library,
+            &[class("lib/A.class", "lib/A"), class("lib/B.class", "lib/B")],
+        )
+        .unwrap();
+        let after_another_jar = known(&mut views);
+        write_model("// x");
+        until_proved(&mut views).unwrap();
+        jar::write(&library, &[class("p/T.class", "p/T")]).unwrap();
+        let after_a_copy = known(&mut views);
+        write_model("// x");
+        jfl_testkit::poll::wait_until(LET_GO, "the JAR read", || {
+            views.models.wake();
+            while let Some(step) = views.background() {
+                runtime.block_on(step);
+            }
+            runtime.block_on(tokio::task::yield_now());
+            known(&mut views).2.is_empty()
+        })
+        .unwrap();
+        let with_the_copy = known(&mut views);
+
+        // then
+        assert_eq!(with_the_copy, (Some(0), Some(1), String::new()));
+        assert_eq!((before.0, before.1), (Some(0), Some(1)));
+        assert_eq!(proved, (Some(1), Some(0), String::new()));
+        // An answer that is pinned to another look is given nothing of this one's.
+        assert_eq!((first_then, of_two), (true, [false, true]));
+        for (likely, what) in [
+            (after_a_change, "a build file"),
+            (after_an_unheard_one, "the model's file"),
+            (after_another_jar, "a JAR"),
+            (after_a_copy, "a JAR with the class"),
+            (with_a_slow_disk, "a disk that does not answer"),
+            (still_slow, "one that still does not"),
+        ]
+        .into_iter()
+        .chain(with_another)
+        {
+            assert_eq!((likely.0, likely.1), (Some(0), Some(1)), "{what}");
+            assert!(likely.2.contains("being compared"), "{what}: {}", likely.2);
+        }
     }
 
     /// What a search for `query` in `root`'s worktree is answered when a whole one is asked for: the names found

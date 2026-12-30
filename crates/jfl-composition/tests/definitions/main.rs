@@ -74,6 +74,8 @@ mod proofs;
 #[cfg(test)]
 mod references;
 #[cfg(test)]
+mod source_sets;
+#[cfg(test)]
 mod unfit;
 mod unread;
 
@@ -83,6 +85,7 @@ mod given {
     use std::sync::{Arc, LazyLock};
 
     use jfl_adapter_java::{Grammar, GrammarSpec, JavaIndexer};
+    use jfl_application::project_model::layout::SourceSets;
     use jfl_application::queries::{
         ListName, Listed, definition, document_symbols, hover, implementations,
         implementations_listed, references, references_listed, references_name, workspace_symbols,
@@ -134,6 +137,8 @@ mod given {
         service: Service<X>,
         /// The tree the service reads: a test writes to it to change a file after a pin.
         pub(crate) tree: FakeSourceTree,
+        /// What the build says to each answer from now on.
+        pub(crate) source_sets: Option<SourceSets>,
     }
 
     /// The fixture project `shop`'s files.
@@ -208,6 +213,7 @@ mod given {
                 files,
                 service,
                 tree,
+                source_sets: None,
             }
         }
 
@@ -228,7 +234,10 @@ mod given {
         }
 
         pub(crate) fn ask(&mut self, path: &str) -> Answer {
-            block_on(self.service.request(&uri(&format!("{ROOT}/{path}")))).unwrap()
+            let mut answer =
+                block_on(self.service.request(&uri(&format!("{ROOT}/{path}")))).unwrap();
+            answer.source_sets = self.source_sets.as_ref().map(SourceSets::for_an_answer);
+            answer
         }
 
         /// Opens the view of `path` and reads every file it deferred at its open (a view larger

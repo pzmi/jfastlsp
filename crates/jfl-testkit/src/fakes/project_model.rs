@@ -1,11 +1,13 @@
 //! Canned Gradle models for tests: a [`ProjectModelSource`] in memory.
 
-use std::collections::BTreeMap;
+use core::hash::{Hash as _, Hasher as _};
+use std::collections::{BTreeMap, BTreeSet};
+use std::hash::DefaultHasher;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use jfl_application::{
-    Content, EntryId, FileStat, Found, JarStat, MTime, ModelRefused, ModelRun, OutsideChanges,
-    Place, ProjectModel, ProjectModelSource, RunInputs, Sha256,
+    Content, EntryId, FileStat, Found, JarStat, MTime, ModelRefused, ModelRun, NearDir,
+    OutsideChanges, Place, ProjectModel, ProjectModelSource, RunInputs, Sha256,
 };
 use jfl_domain::{FileUri, RelPath};
 
@@ -165,6 +167,36 @@ impl FakeModels {
     }
 }
 
+/// A directory is there while a file is below it; its stat tells what is in it, and no time.
+fn nearest(state: &State, root: &FileUri, dir: &str) -> Option<NearDir> {
+    let mut dir = dir;
+    loop {
+        let path = match dir {
+            "" => format!("{}/", root.path()),
+            dir => format!("{}/{dir}/", root.path()),
+        };
+        let below = state
+            .files
+            .keys()
+            .filter_map(|uri| uri.path().strip_prefix(&*path));
+        let entries: BTreeSet<&str> = below.filter_map(|path| path.split('/').next()).collect();
+        if dir.is_empty() || !entries.is_empty() {
+            let mut hasher = DefaultHasher::new();
+            entries.hash(&mut hasher);
+            let time = MTime { secs: 0, nanos: 0 };
+            let stat = FileStat {
+                size: 0,
+                mtime: time,
+                inode: hasher.finish(),
+                ctime: time,
+                links: 1,
+            };
+            return Some((dir.into(), stat));
+        }
+        dir = dir.rsplit_once('/').map_or("", |(above, _)| above);
+    }
+}
+
 fn changed_settings(state: &State, model: &ProjectModel) -> Box<[FileUri]> {
     let was: BTreeMap<&FileUri, &Sha256> = model.user.iter().map(|(uri, was)| (uri, was)).collect();
     let mut user: Vec<FileUri> = was
@@ -206,6 +238,17 @@ impl ProjectModelSource for FakeModels {
     ) -> Result<Box<[Option<FileStat>]>, ModelRefused> {
         let stat = |state: &State, path| state.stats.get(&root.join(path).ok()?).copied();
         Ok(self.with(|state| paths.iter().map(|path| stat(state, path)).collect()))
+    }
+
+    async fn nearest(
+        &self,
+        root: &FileUri,
+        dirs: Arc<[Box<str>]>,
+    ) -> Result<Box<[Option<NearDir>]>, ModelRefused> {
+        Ok(self.with(|state| {
+            let all = dirs.iter().map(|dir| nearest(state, root, dir));
+            all.collect()
+        }))
     }
 
     async fn contents(

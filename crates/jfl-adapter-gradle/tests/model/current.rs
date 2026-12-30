@@ -98,6 +98,7 @@ mod tests {
         let (mut model, mut inputs) = parse(&text).unwrap();
         // Of another build.
         (model.projects, model.entries) = (Box::default(), Box::default());
+        model.unlisted = Box::default();
         model.builds = ["buildSrc", "inc"]
             .map(|dir| Place::Inside(path(dir)))
             .into();
@@ -147,6 +148,7 @@ mod tests {
                     sha256: Some(digest(b"1")),
                 }),
                 absent: false,
+                runs: None,
             }]);
             let model = Arc::new(model);
             let source = DiskModels::new(dir.path(), InlinePool);
@@ -184,6 +186,210 @@ mod tests {
             assert_eq!((before, same_before), (Standing::Current, true), "{at}");
             assert!(!same, "{at}");
             assert_eq!(after, because(Stale::Changed(path(at))), "{at}");
+        }
+    }
+
+    /// What the build's code names counts wherever it lies, in a source root or where Git ignores it, and as well when it was not
+    /// there before; and what the script did not list of it is new.
+    #[test]
+    fn should_not_be_current_when_a_file_that_the_build_s_code_names_changed_or_came() {
+        const CODE: &str = "file('app/src/main/resources/v.txt'); file(\"$dir/key.txt\"); \
+                            file(\"$rootDir/later/l.txt\"); file('build/made.txt')";
+        const TRACKED: &str = "app/src/main/resources/v.txt";
+        const IGNORED: &str = "secret/key.txt";
+        type Change = fn(&mut Checkout, &mut ProjectModel, &mut RunInputs);
+        let cases: [(&str, Change, Option<Stale>); 9] = [
+            ("nothing", |_, _, _| (), None),
+            (
+                "one in a source root",
+                |here, _, _| here.write(TRACKED, "2"),
+                Some(Stale::Changed(path(TRACKED))),
+            ),
+            (
+                "one in a source root that the script forgot",
+                |_, _, inputs| {
+                    let of = inputs.inputs.iter();
+                    inputs.inputs = of.filter(|i| i.path.as_str() != TRACKED).cloned().collect();
+                },
+                Some(Stale::Added(path(TRACKED))),
+            ),
+            (
+                "an ignored one",
+                |here, _, _| write(here.dir.path(), IGNORED, "2"),
+                Some(Stale::Changed(path(IGNORED))),
+            ),
+            (
+                "an ignored one that is gone",
+                |here, _, _| fs::remove_file(here.dir.path().join(IGNORED)).unwrap(),
+                Some(Stale::Removed(path(IGNORED))),
+            ),
+            (
+                "an ignored one that changed while the script ran",
+                |_, _, inputs| inputs.changed = Box::new([path(IGNORED)]),
+                Some(Stale::ChangedDuringTheRun(path(IGNORED))),
+            ),
+            (
+                "an ignored one that comes later",
+                |here, _, _| write(here.dir.path(), "later/l.txt", "1"),
+                Some(Stale::Added(path("later/l.txt"))),
+            ),
+            (
+                "one from the code's own directory",
+                |here, _, inputs| {
+                    here.write("inc/build.gradle", "file('own.txt')");
+                    let of = inputs.inputs.iter_mut();
+                    for input in of.filter(|input| input.path.as_str() == "inc/build.gradle") {
+                        input.content = Content::Digest(digest(b"file('own.txt')"));
+                    }
+                    write(here.dir.path(), "inc/own.txt", "1");
+                },
+                Some(Stale::Added(path("inc/own.txt"))),
+            ),
+            (
+                "what a build writes",
+                |here, _, _| write(here.dir.path(), "build/made.txt", "1"),
+                None,
+            ),
+        ];
+
+        for (what, change, expected) in cases {
+            // given
+            let (mut model, mut inputs) = model();
+            let mut here = Checkout::new();
+            here.write("build.gradle", CODE);
+            here.write(TRACKED, "1");
+            write(here.dir.path(), IGNORED, "1");
+            let input = |file: &str, text: &str| Input {
+                path: path(file),
+                content: Content::Digest(digest(text.as_bytes())),
+            };
+            let of = inputs
+                .inputs
+                .iter()
+                .filter(|i| i.path.as_str() != "build.gradle");
+            let of = of
+                .cloned()
+                .chain([input("build.gradle", CODE), input(TRACKED, "1")]);
+            inputs.inputs = of.collect();
+            model.unlisted = Box::new([input(IGNORED, "1")]);
+
+            // when
+            change(&mut here, &mut model, &mut inputs);
+            let standing = here.standing(&(model, inputs));
+
+            // then
+            let expected = expected.map_or(Standing::Current, because);
+            assert_eq!(standing, expected, "{what}");
+        }
+    }
+
+    /// A file that was not there at the look, where no watch of the build tells that it came; with `late_events` no watch is
+    /// trusted to.
+    #[test]
+    fn should_see_a_file_come_when_no_watch_tells_of_it() {
+        let cases = [
+            ("nothing", None, false, true),
+            (
+                "a named one in a directory that is watched",
+                Some("app/new.txt"),
+                false,
+                true,
+            ),
+            (
+                "a named one in an ignored directory",
+                Some("secret/new.txt"),
+                false,
+                false,
+            ),
+            (
+                "a named one in a directory that comes too",
+                Some("secret/a/new.txt"),
+                false,
+                false,
+            ),
+            (
+                "a named one, with late events",
+                Some("app/new.txt"),
+                true,
+                false,
+            ),
+            (
+                "the build's properties, with late events",
+                Some("local.properties"),
+                true,
+                false,
+            ),
+            (
+                "a JAR beside another, with late events",
+                Some("libs/b.jar"),
+                true,
+                false,
+            ),
+            (
+                "a script of a project, with late events",
+                Some("app/build.gradle"),
+                true,
+                false,
+            ),
+            (
+                "a script beside a listed file in a directory named as output",
+                Some("tools/bin/new.gradle"),
+                false,
+                false,
+            ),
+            (
+                "a source, with late events",
+                Some("app/src/main/java/a/B.java"),
+                true,
+                true,
+            ),
+        ];
+        for (what, new, late_events, expected) in cases {
+            // given: an ignored `secret/`
+            let dir = Scratch::new("comes");
+            let root = dir.path().join("r");
+            let code = "file('app/new.txt'); file('secret/new.txt'); file('secret/a/new.txt')";
+            for (file, text) in FILES.into_iter().chain([
+                ("build.gradle", code),
+                ("libs/a.jar", "a"),
+                ("tools/bin/run.sh", ""),
+            ]) {
+                write(&root, file, text);
+            }
+            write(&root, "secret/other.txt", "");
+            let uri = |name: &str| FileUri::from_path(dir.path().join(name).to_str().unwrap());
+            let (mut model, _) = model();
+            (model.root, model.home) = (uri("r").unwrap(), uri("home").unwrap());
+            (model.user, model.projects) = (Box::default(), Box::new([Place::Inside(path("app"))]));
+            let model = Arc::new(model);
+            let source = DiskModels::new(dir.path(), InlinePool);
+            fs::create_dir(dir.path().join("models")).unwrap();
+            fs::write(source.path_of(&model.root), "{}").unwrap();
+            let looker = Looker {
+                source: source.clone(),
+                clock: FakeWallClock::at(i64::MAX >> 32),
+                pool: InlinePool,
+                granularity: Duration::ZERO,
+                late_events,
+            };
+            let files = FILES
+                .iter()
+                .map(|(file, _)| path(file))
+                .chain([path("libs/a.jar"), path("tools/bin/run.sh")]);
+            let listed = Arc::new(Listed::new(files, 0));
+            let look = looker.look(&model.root, &listed, Parts::of([&*model]), None);
+            let seen = block_on(look).unwrap();
+            let stamp = block_on(source.stamp(&model.root)).unwrap().unwrap();
+            let unwatched = Unwatched::new(model.root.clone(), seen, Arc::clone(&model), stamp);
+
+            // when
+            if let Some(new) = new {
+                write(&root, new, "1");
+            }
+            let same = block_on(unwatched.is_as_it_was(&source));
+
+            // then
+            assert_eq!(same, expected, "{what}");
         }
     }
 
@@ -438,6 +644,7 @@ mod tests {
                 sha256: Some(digest(b"jar")),
             }),
             absent: false,
+            runs: None,
         }]);
 
         // when
@@ -466,6 +673,7 @@ mod tests {
                     sha256: Some(digest(text.as_bytes())),
                 }),
                 absent: false,
+                runs: None,
             };
             model.0.entries = [("kept", "kept"), ("ignored", &large)].map(entry).into();
             let input = Input {
