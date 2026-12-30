@@ -59,6 +59,13 @@ fn lines(jar: &dyn ReadAt, caps: JarCaps, left: &mut Allowance) -> Result<Vec<Li
             Some((entry, parts.collect()))
         })
         .collect();
+    let is_plain = |entry: &str| {
+        let segments = entry.strip_suffix(".class").map(|name| name.split('/'));
+        segments.is_none_or(|mut all| all.all(|segment| !["", ".", ".."].contains(&segment)))
+    };
+    if !lines.iter().all(|(entry, _)| is_plain(entry)) {
+        return Err(LibraryError::Malformed);
+    }
     if u64::try_from(lines.len()).is_ok_and(|n| n <= caps.entries) {
         Ok(lines)
     } else {
@@ -89,6 +96,29 @@ impl LibraryIndexer for TextIndexer {
             left.take_names(cost_of_name(package))?;
         }
         Ok(packages)
+    }
+
+    fn type_names(
+        &self,
+        jar: &dyn ReadAt,
+        wanted: &BTreeSet<Box<str>>,
+        caps: JarCaps,
+        left: &mut Allowance,
+    ) -> Result<BTreeSet<Box<str>>, LibraryError> {
+        let lines = lines(jar, caps, left)?;
+        let name = |(entry, _): &Line| {
+            let name = type_of(entry)?;
+            let package = name.rsplit_once('/').map_or("", |(package, _)| package);
+            wanted.contains(package).then(|| name.into())
+        };
+        let names: BTreeSet<Box<str>> = lines.iter().filter_map(name).collect();
+        for name in &names {
+            if name.len() > caps.name {
+                return Err(LibraryError::TooLarge);
+            }
+            left.take_names(cost_of_name(name))?;
+        }
+        Ok(names)
     }
 
     fn types(

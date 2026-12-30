@@ -176,6 +176,189 @@ fn should_refuse_the_archive_when_two_entries_share_bytes() {
     assert_eq!(shared, Err(LibraryError::Malformed));
 }
 
+fn type_names(bytes: &[u8]) -> Result<BTreeSet<Box<str>>, LibraryError> {
+    let jar = MemoryFile::new(bytes);
+    let packages = [Box::from("p")].into();
+    JarIndexer.type_names(&jar, &packages, JarCaps::default(), &mut plenty())
+}
+
+#[test]
+fn should_name_no_types_when_an_entry_or_the_end_of_the_archive_cannot_be_read() {
+    // given: `p/B.class` in both of its places as bytes that are no text
+    let whole = jar(&[
+        deflated(A.entry, class(&A)),
+        deflated("p/B.class", Vec::new()),
+    ]);
+    let mut no_text = whole.clone();
+    let places: Vec<usize> = (0..whole.len())
+        .filter(|&at| whole[at..].starts_with(b"p/B.class"))
+        .collect();
+    for &at in &places {
+        no_text[at + 2] = 0xff;
+    }
+    // when
+    let named = type_names(&whole);
+    let odd = type_names(&no_text);
+    let cut: Vec<usize> = (0..whole.len())
+        .filter(|&len| type_names(&whole[..len]).is_ok())
+        .collect();
+    // then: a name less is never an answer
+    assert_eq!(places.len(), 2);
+    assert_eq!(named, Ok(["p/A".into(), "p/B".into()].into()));
+    assert_eq!(odd, Err(LibraryError::Malformed));
+    assert_eq!(cut, Vec::<usize>::new());
+}
+
+/// The bytes of a last record without a comment, and what stands before it.
+fn end_of(bytes: &[u8]) -> (&[u8], [u8; 22]) {
+    let (before, end) = bytes.split_last_chunk().unwrap_or((bytes, &[0; 22]));
+    (before, *end)
+}
+
+/// A last record for this number of entries, these bytes of the directory and its place.
+fn end(entries: u16, size: u32, place: u32) -> Vec<u8> {
+    let mut out = b"PK\x05\x06\0\0\0\0".to_vec();
+    out.extend(entries.to_le_bytes());
+    out.extend(entries.to_le_bytes());
+    out.extend(size.to_le_bytes());
+    out.extend(place.to_le_bytes());
+    out.extend([0; 2]);
+    out
+}
+
+/// The three numbers of a last record.
+const fn numbers(end: [u8; 22]) -> (u16, u32, u32) {
+    let [.., n, m, s, i, z, e, p, l, a, c, _, _] = end;
+    (
+        u16::from_le_bytes([n, m]),
+        u32::from_le_bytes([s, i, z, e]),
+        u32::from_le_bytes([p, l, a, c]),
+    )
+}
+
+/// The archive with its directory said to be `by` bytes further on.
+fn moved(bytes: &[u8], by: usize) -> Vec<u8> {
+    let (before, last) = end_of(bytes);
+    let (entries, size, place) = numbers(last);
+    let place = place.saturating_add(u32::try_from(by).unwrap_or(u32::MAX));
+    [before, &end(entries, size, place)].concat()
+}
+
+/// The archive in the 64-bit form: the locator says that the 64-bit record is `off` bytes from where it is, and the last record that
+/// the directory has `size` bytes.
+fn in_64_bits(bytes: &[u8], off: u64, size: u32) -> Vec<u8> {
+    let (before, last) = end_of(bytes);
+    let (entries, directory, place) = numbers(last);
+    let mut out = before.to_vec();
+    out.extend(b"PK\x06\x06");
+    out.extend(44_u64.to_le_bytes());
+    out.extend([45, 0, 45, 0]);
+    out.extend([0; 8]);
+    for n in [
+        entries.into(),
+        entries.into(),
+        directory.into(),
+        place.into(),
+    ] {
+        out.extend(u64::to_le_bytes(n));
+    }
+    out.extend(b"PK\x06\x07\0\0\0\0");
+    let at = u64::try_from(before.len()).map_or(u64::MAX, |at| at.saturating_add(off));
+    out.extend(at.to_le_bytes());
+    out.extend(1_u32.to_le_bytes());
+    out.extend(end(u16::MAX, size, u32::MAX));
+    out
+}
+
+#[test]
+fn should_name_the_types_when_an_ordinary_archive_is_more_than_its_entries() {
+    // given: a program before the archive, which its places count or not; a signed JAR, and a block of a signature before the
+    // directory; the 64-bit form; a comment
+    let sound = jar(&[deflated(A.entry, class(&A))]);
+    let program = b"#!/bin/sh\nexec java -jar $0\n";
+    let started = [&program[..], &sound].concat();
+    let counted = moved(&started, program.len());
+    let signed = jar(&[
+        Entry::new(
+            "META-INF/MANIFEST.MF",
+            b"Manifest-Version: 1.0\r\n".to_vec(),
+        ),
+        Entry::new("META-INF/S.SF", b"Signature-Version: 1.0\r\n".to_vec()),
+        Entry::new("META-INF/S.RSA", vec![0x30, 0x82, 1, 2]),
+        deflated(A.entry, class(&A)),
+    ]);
+    let directory = signed.windows(4).position(|w| w == b"PK\x01\x02");
+    let (entries, rest) = signed.split_at(directory.unwrap());
+    let block = b"APK Sig Block 42";
+    let blocked = moved(&[entries, block, rest].concat(), block.len());
+    let mut comment = sound.clone();
+    let at = comment.len() - 2;
+    comment[at] = 5;
+    comment.extend(b"hello");
+    let cases = [
+        ("a program before it", started),
+        ("a program that is counted", counted),
+        ("signed", signed.clone()),
+        ("a block of a signature", blocked),
+        ("64 bits", in_64_bits(&sound, 0, u32::MAX)),
+        ("a comment", comment),
+    ];
+    for (what, bytes) in cases {
+        // when
+        let named = type_names(&bytes);
+        // then
+        assert_eq!(named, Ok(["p/A".into()].into()), "{what}");
+    }
+}
+
+#[test]
+fn should_refuse_the_archive_when_its_end_is_not_the_one_java_takes() {
+    // given
+    let sound = jar(&[deflated(A.entry, class(&A))]);
+    let last = sound.len() - 22;
+    // a last record without entries inside the comment of the real one, and text after it
+    let mut within = sound.clone();
+    let none = [&b"PK\x05\x06"[..], &[0; 18], b"tail"].concat();
+    within[last + 20] = u8::try_from(none.len()).unwrap();
+    within.extend(&none);
+    // before the archive, at the place that the last record gives, an entry that reaches over the real directory
+    let place = u32::from_le_bytes(sound[last + 16..last + 20].try_into().unwrap());
+    let place = usize::try_from(place).unwrap();
+    let prefix = place + 46 + 60;
+    let name = b"q/Z.class";
+    let comment = prefix + last - (place + 46 + name.len());
+    let mut over = vec![0; place];
+    over.extend(b"PK\x01\x02");
+    over.extend([0; 24]);
+    over.extend(u16::try_from(name.len()).unwrap().to_le_bytes());
+    over.extend([0; 2]);
+    over.extend(u16::try_from(comment).unwrap().to_le_bytes());
+    over.extend([0; 12]);
+    over.extend(name);
+    over.resize(prefix, 0);
+    over.extend(&sound);
+    let cases = [
+        ("bytes after it", [&sound[..], b"\0"].concat()),
+        ("an end within the comment", within),
+        ("an entry over the directory", over),
+        (
+            "a gap before the end",
+            [&sound[..last], b"gap", &sound[last..]].concat(),
+        ),
+        ("a 64-bit record elsewhere", in_64_bits(&sound, 1, u32::MAX)),
+        ("two sizes", in_64_bits(&sound, 0, 1)),
+    ];
+    for (what, bytes) in cases {
+        // when
+        let named = type_names(&bytes);
+        let packages =
+            JarIndexer.packages(&MemoryFile::new(&bytes), JarCaps::default(), &mut plenty());
+        // then
+        assert_eq!(named, Err(LibraryError::Malformed), "{what}");
+        assert_eq!(packages, Err(LibraryError::Malformed), "{what}");
+    }
+}
+
 /// A file that counts what is read of it, and fails after so many bytes.
 struct Counted {
     file: MemoryFile,

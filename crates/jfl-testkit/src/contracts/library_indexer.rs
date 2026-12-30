@@ -1,4 +1,4 @@
-//! The `library_indexer` contract (ver §5, plan §5.8): the packages of a JAR's class files; of a type asked for its
+//! The `library_indexer` contract (ver §5, plan §5.8): the packages of a JAR's class files and the types in them; of a type asked for its
 //! supertypes and the names of its members, never a private one's or a constructor's; every version of a type together;
 //! a type that is not there is not named, and one of which a version is broken is said to be unread; a file that is no
 //! JAR is refused; caps are kept. Checked the same way against [`crate::fakes::library_indexer::TextIndexer`] and
@@ -122,8 +122,11 @@ type Case<F> = fn(&F) -> Result<(), String>;
 
 /// Runs every case; an empty list is a pass.
 pub fn check<F: Fixture>(fixture: &F) -> Vec<Violation> {
-    let cases: [(&'static str, Case<F>); 7] = [
+    let cases: [(&'static str, Case<F>); 10] = [
         ("names_the_packages", names_the_packages),
+        ("names_the_types_of_packages", names_the_types_of_packages),
+        ("names_no_type_or_refuses", names_no_type_or_refuses),
+        ("refuses_an_odd_entry", refuses_an_odd_entry),
         ("reads_a_type_s_names", reads_a_type_s_names),
         ("joins_the_versions_of_a_type", joins_the_versions_of_a_type),
         ("says_what_it_could_not_read", says_what_it_could_not_read),
@@ -189,6 +192,82 @@ fn names_the_packages<F: Fixture>(fx: &F) -> Result<(), String> {
         .indexer()
         .packages(&jar, JarCaps::default(), &mut plenty());
     want("packages", &packages, &Ok(set(&["lib", "lib/more"])))
+}
+
+/// Those of the packages asked for and of none below them; a member type, a later version's and one whose class file is
+/// broken as any other's; none that has no entry of its own, as the type around a member type.
+fn names_the_types_of_packages<F: Fixture>(fx: &F) -> Result<(), String> {
+    let at = |entry| ClassFile { entry, ..NESTED };
+    let broken = |entry| ClassFile { entry, ..BROKEN };
+    let jar = MemoryFile::new(&fx.jar(&[
+        KEPT,
+        NESTED,
+        LATER,
+        UNNAMED,
+        broken("META-INF/versions/9/lib/New.class"),
+        at("lib/Around$Member.class"),
+        at("lib/more/Below.class"),
+        at("library/Other.class"),
+    ]));
+    let ask = |packages: &[&str]| {
+        let caps = JarCaps::default();
+        fx.indexer()
+            .type_names(&jar, &set(packages), caps, &mut plenty())
+    };
+    let lib = set(&["lib/Kept", "lib/Kept$In", "lib/New", "lib/Around$Member"]);
+    want("a package", &ask(&["lib"]), &Ok(lib))?;
+    let two = set(&["lib/more/Below", "library/Other"]);
+    want("two packages", &ask(&["lib/more", "library"]), &Ok(two))?;
+    want("the unnamed package", &ask(&[""]), &Ok(set(&["Top"])))
+}
+
+/// No type there is an answer; a file that is no JAR, one over a cap and a type's name over the cap are none.
+fn names_no_type_or_refuses<F: Fixture>(fx: &F) -> Result<(), String> {
+    let ask = |bytes: &[u8], package: &str, caps: JarCaps| {
+        let jar = MemoryFile::new(bytes);
+        fx.indexer()
+            .type_names(&jar, &set(&[package]), caps, &mut plenty())
+    };
+    let (jar, caps) = (fx.jar(&[KEPT, NESTED, UNNAMED]), JarCaps::default());
+    let none = Ok(BTreeSet::new());
+    want("another package", &ask(&jar, "other", caps), &none)?;
+    let named = fx.jar(&[KEPT, NESTED]);
+    want("no unnamed package", &ask(&named, "", caps), &none)?;
+    want("no class file", &ask(&fx.jar(&[]), "lib", caps), &none)?;
+    let malformed = Err(LibraryError::Malformed);
+    want("no JAR", &ask(b"no archive", "lib", caps), &malformed)?;
+    for caps in [JarCaps { entries: 2, ..caps }, JarCaps { name: 8, ..caps }] {
+        let refused = ask(&jar, "lib", caps);
+        want(&format!("{caps:?}"), &refused, &Err(LibraryError::TooLarge))?;
+    }
+    Ok(())
+}
+
+/// A class file whose entry has an empty segment, a `.` or a `..` refuses the JAR, whatever is asked of it: Java finds the type under another name than the
+/// entry's, or opens no such JAR. Another file's name does not.
+fn refuses_an_odd_entry<F: Fixture>(fx: &F) -> Result<(), String> {
+    let ask = |entry: &'static str| {
+        let jar = MemoryFile::new(&fx.jar(&[KEPT, ClassFile { entry, ..NESTED }]));
+        let (fx, caps) = (fx.indexer(), JarCaps::default());
+        let (lib, kept) = (set(&["lib"]), set(&["lib/Kept"]));
+        [
+            fx.packages(&jar, caps, &mut plenty()).map(|p| p.len()),
+            fx.type_names(&jar, &lib, caps, &mut plenty())
+                .map(|t| t.len()),
+            fx.types(&jar, &kept, caps, &mut plenty())
+                .map(|t| t.types.len()),
+        ]
+    };
+    for entry in [
+        "/lib/C.class",
+        "lib//C.class",
+        "./lib/C.class",
+        "q/../lib/C.class",
+        "META-INF/versions/9//lib/C.class",
+    ] {
+        want(entry, &ask(entry), &[Err(LibraryError::Malformed); 3])?;
+    }
+    want("another file", &ask("lib//C.txt"), &[Ok(1), Ok(1), Ok(1)])
 }
 
 /// Supertypes and members by name, those that are private and the constructors left out; nothing for a type that the
@@ -290,8 +369,17 @@ fn takes_no_more_than_it_was_given<F: Fixture>(fx: &F) -> Result<(), String> {
         let read = fx.indexer().packages(&jar, caps, &mut left);
         (read.map(|read| read.len()), given.less(left))
     };
-    let calls: [(&str, usize, &dyn Fn(Allowance) -> _); 2] =
-        [("types", 2, &types), ("packages", 1, &packages)];
+    let within = set(&["lib"]);
+    let type_names = |given: Allowance| {
+        let mut left = given;
+        let read = fx.indexer().type_names(&jar, &within, caps, &mut left);
+        (read.map(|read| read.len()), given.less(left))
+    };
+    let calls: [(&str, usize, &dyn Fn(Allowance) -> _); 3] = [
+        ("types", 2, &types),
+        ("packages", 1, &packages),
+        ("type_names", 2, &type_names),
+    ];
     for (what, count, call) in calls {
         let (read, took) = call(plenty());
         want(what, &read, &Ok(count))?;

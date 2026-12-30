@@ -8374,8 +8374,18 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **It comes after PROJ-11** (2026-12-29), which brings the part of it that it needs, and does not wait for PROJ-07: the JDK's names come from the table of PROJ-04, so no proof waits for
   this reader but one through a JAR (PROJ-08).
 - **PROJ-11 takes the archive part with it** (coordinator, 2026-12-29): the ports `LibraryFiles` and `LibraryIndexer`, the capped reader of a JAR, and a class file's names and supertypes, with no store.
-- **Two steps after that, a commit each:** **1.** signatures, annotations and module data, multi-release selection by `--release`, and the `LibraryStore` by checksum, for PROJ-08 and PROJ-05;
-  **2.** `lib/modules` and `ct.sym`, the JDK's own API for hover and definition (PROJ-05). No proof rests on the second.
+- **The first step is what PROJ-08 needs, and no more** (coordinator, 2026-12-30), in three commits:
+  - **1a.** the names of a JAR's types, member types too, from its directory alone. PREC-26 waits for it. A JAR that is unread is told apart from one that has no such type;
+  - **1b.** the JAR's digest, taken from the open file that is then read: SHA-256, and the SHA-1 by which Gradle's cache names a JAR's directory (`sha1`). It says that the file is the one that Gradle
+    named, and is no protection against a JAR made to collide. Member types; and private fields and private member types, kept apart from the rest, for javac stops at the first class that has the name, private or not,
+    and a proof that goes past it could be wrong. PROJ-11's likely answers do not change;
+  - **1c.** the table by digest: what each JAR of a class path has, in memory, once for all views, filled in the background and dropped when the file changes. A JAR that is missing, over a cap or of another digest is unknown,
+    never empty. No answer uses it before PROJ-08.
+- **Left out of the first step, and what brings each back:**
+  - **multi-release selection by `--release`:** the versions of a type count together, so a name in any of them refuses a proof, which is safe. It comes when PROJ-08 counts how many proofs that refuses and they are worth it;
+  - **the `LibraryStore` on disk:** its key is the digest, so the whole JAR is read after a restart either way. It comes when 1c's measurement says that one worktree of large needs more than 2 s of background work after a restart, or
+    more than 50 MB.
+- **The second step** (PROJ-05): signatures, annotations and module data, `lib/modules` and `ct.sym`, the JDK's own API for hover and definition. No proof rests on it.
 - `LibraryIndexer` port; `jfl-adapter-classfile` on `cafebabe` (pinned to the git commit with its
   2026-11-13 hostile-input panic fix until a release carries it, with the per-crate source
   exception in `deny.toml` and FND-08's N4 source check, each with its reason and a comment that
@@ -8383,10 +8393,10 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
   and PROJ-11's reader of JARs (`rawzip` and `miniz_oxide`), with caps
   on entry count, sizes and compression ratio, never extracting by entry name; parse class files
   into API summaries (types, members, generic signatures with our own JVMS §4.7.9.1 parser,
-  annotations, module info); our own multi-release selection by `--release`. Fixture JARs built from
+  annotations, module info). Fixture JARs built from
   committed sources by a test; malformed inputs committed for refusal tests. The `library_indexer`
   contract suite.
-- **A `LibraryStore`** in `jfl-adapter-store`, keyed by content checksum, shared by every view, versioned like the summary cache.
+- **A `LibraryStore`,** if it comes, in `jfl-adapter-store`, keyed by content checksum, shared by every view, versioned like the summary cache.
 - **The second step:** the JDK's own release from `$JAVA_HOME/lib/modules` with `ristretto_jimage` `=0.35.0` (`cargo add`, Rust 1.99.1 from FND-10), an older
   `--release` from `$JAVA_HOME/lib/ct.sym`, which stubs only earlier releases (Temurin 24 and later ship no `jmods/`).
 - **A summary keeps package-private members:** a class of the view in a library's own package inherits them. The table of PROJ-04 may leave them out, since a view with a `java` package is refused.
@@ -8395,8 +8405,10 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
   amended; `rawzip` in `zip`'s place, PROJ-11); `ristretto_classfile` the runner-up; our own image reader (about 500 lines) a later
   option; kmp-lsp's JAR indexer and ktlsp's `jar.rs` read for layout.
 - **Accept:**
-  - [ ] API summaries of the fixture JARs match goldens; multi-release selection picks the right version
-  - [ ] two views using the same JAR share one stored summary (test)
+  - [x] 1a: the names of a JAR's types, and a broken JAR told apart from one with no such type (contract suite, for the fake and the adapter)
+  - [ ] 1b: a private field and a private member type each stop a proof (a case each, compared with javac)
+  - [ ] 1c: two views using the same JAR share what was read of it (test); its cost on one worktree of large, in time and memory
+  - [ ] second step: API summaries of the fixture JARs match goldens
   - [ ] property tests: arbitrary bytes as a class file, a zip or a jimage never panic and stay within bounds; a zip bomb is refused
   - [ ] contract suite green for fake and adapter
   - [ ] second step: `java.lang.Object` and `java.util.List` from `lib/modules`, and a `--release 8`-only API from `ct.sym`, of the pinned JDK (integration test)
@@ -8696,6 +8708,9 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Tests the exception for imports** (ADR 0049, the owner, 2026-12-29): every import that is proved without a model is compared with the class path that the model gives for the importing file, on the four corpora of `just precision`, as a figure of its own.
   **If one is contradicted inside one build, imports become likely wherever there is no model**, as the layout is: the coordinator is told at once, with the case. Where there is a current model it decides imports too, either way.
 - **With the first proof come** the hover's line, only where the missing thing is one that the model could give, and the sentence of the plugin's skill with the command (left here by PROJ-01).
+- **What a JAR on the class path leads to besides its own class files, each refused or followed, with a case** (the review of `type_names`, 2026-12-30, tried with javac 21):
+  a `Class-Path:` in its manifest, by which javac looks in another JAR too; a `.java` file in it, which gives javac the type when no `-sourcepath` is given.
+- **A JAR that is refused is not an empty one:** nothing is known of it, so no type is said not to be there, and no proof goes past it.
 - **Refused, each a case:** a model that is not current, or a source set for which it makes no claim (PROJ-01); a JAR that is missing, unreadable, over the caps or of another digest; a type that two entries of the
   class path hold with different members, a module of the build being an entry too; a supertype that is on no entry; a file in no compile task, or in two with different class paths; an interface of the view and a
   class of a library that declare the same method (the prototype took the library's, and was wrong).

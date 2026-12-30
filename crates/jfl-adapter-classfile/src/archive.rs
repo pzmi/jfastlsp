@@ -21,6 +21,9 @@ const LAST_RECORD: u64 = 22 + 0xFFFF;
 /// The length of an entry's own header, without its name and its extra field.
 const LOCAL_HEADER: u64 = 30;
 
+/// The length of the 64-bit form's record and of its locator.
+const RECORDS_64: u64 = 56 + 20;
+
 /// The port's file as `rawzip` reads one.
 struct Positions<'f>(&'f dyn ReadAt);
 
@@ -44,7 +47,92 @@ fn refused(error: &Error) -> LibraryError {
     }
 }
 
-/// Opens the archive and shows every entry of its central directory to `each`, within the caps.
+/// A number as an archive writes it, the least byte first; `None` past the end of `from`.
+fn number(from: &[u8], at: usize, len: usize) -> Option<u64> {
+    let bytes = from.get(at..at.checked_add(len)?)?;
+    Some(
+        bytes
+            .iter()
+            .rev()
+            .fold(0, |sum, &byte| sum << 8 | u64::from(byte)),
+    )
+}
+
+/// The bytes of the file from `at` on, `len` of them.
+fn piece(jar: &dyn ReadAt, at: u64, len: usize) -> Result<Vec<u8>, LibraryError> {
+    let mut bytes = vec![0; len];
+    Positions(jar)
+        .read_exact_at(&mut bytes, at)
+        .map_err(|error| match error.kind() {
+            io::ErrorKind::UnexpectedEof => LibraryError::Malformed,
+            kind => LibraryError::Unreadable(SourceTreeError::Io(kind)),
+        })?;
+    Ok(bytes)
+}
+
+/// Whether the archive ends in the one way that every reader takes alike: its last record, the comment included, reaches to the end
+/// of the file, and the directory, of the size that the record gives, stands right before it, or before the two records of the
+/// 64-bit form. Java counts the directory back from there and `rawzip` takes the place that the record names, so an archive for which the
+/// two are not the same place would show each of them other entries.
+///
+/// What stands before the archive may be anything: a program that starts it, or a signature.
+///
+/// Pinned by: `crates/jfl-adapter-classfile/tests/hostile.rs::should_refuse_the_archive_when_its_end_is_not_the_one_java_takes`.
+fn ends_as_java_reads_it(
+    jar: &dyn ReadAt,
+    archive: &ZipArchive<Positions<'_>>,
+) -> Result<bool, LibraryError> {
+    let at = archive.eocd_offset();
+    if archive.end_offset() != jar.size() {
+        return Ok(false);
+    }
+    let end = piece(jar, at, 22)?;
+    let before = at.min(RECORDS_64);
+    let records = piece(
+        jar,
+        at.saturating_sub(before),
+        usize::try_from(before).unwrap_or_default(),
+    )?;
+    // The locator of the 64-bit record stands right before the last record, whatever else says that there is one.
+    let locator = records.len().checked_sub(20);
+    let is_64 = locator.is_some_and(|at| {
+        records
+            .get(at..)
+            .is_some_and(|r| r.starts_with(b"PK\x06\x07"))
+    });
+    let directory = if is_64 {
+        let start = at.checked_sub(RECORDS_64);
+        // The number of entries, the directory's size and its place: in the last record or, where that has no room, in this one.
+        let agree =
+            [(10, 2, 32), (12, 4, 40), (16, 4, 48)]
+                .into_iter()
+                .all(|(place, len, place_64)| {
+                    let short = number(&end, place, len);
+                    let full = if len == 2 { 0xFFFF } else { 0xFFFF_FFFF };
+                    short == Some(full) || short == number(&records, place_64, 8)
+                });
+        let whole = records.starts_with(b"PK\x06\x06") && number(&records, 64, 8) == start;
+        start
+            .filter(|_| agree && whole)
+            .and_then(|start| start.checked_sub(number(&records, 40, 8)?))
+    } else {
+        number(&end, 12, 4).and_then(|size| at.checked_sub(size))
+    };
+    Ok(directory == Some(archive.directory_offset()))
+}
+
+/// Whether Java finds a class file under this name of its entry as it stands. With an empty segment it finds `p/C` in `//p/C`, and with `.` or
+/// `..` it opens no such archive; and one that is no text is no type's.
+fn is_plain(entry: &[u8]) -> bool {
+    let name = entry.strip_suffix(b".class").unwrap_or(entry);
+    core::str::from_utf8(name).is_ok_and(|name| {
+        name.split('/')
+            .all(|segment| !matches!(segment, "" | "." | ".."))
+    })
+}
+
+/// Opens the archive and shows every entry of its central directory to `each`, within the caps. It refuses one that Java reads otherwise, for
+/// a type that it has would then be taken not to be there: by its [end](ends_as_java_reads_it), or by a class file's [name](is_plain).
 fn walk<'f>(
     jar: &'f dyn ReadAt,
     caps: JarCaps,
@@ -65,6 +153,9 @@ fn walk<'f>(
     if length > caps.directory || archive.entries_hint() > caps.entries {
         return Err(LibraryError::TooLarge);
     }
+    if !ends_as_java_reads_it(jar, &archive)? {
+        return Err(LibraryError::Malformed);
+    }
     left.take_bytes(length)?;
     let mut entries = archive.entries(&mut buffer);
     let mut read = 0_u64;
@@ -73,6 +164,10 @@ fn walk<'f>(
         if read > caps.entries {
             // The archive's own count may be false.
             return Err(LibraryError::TooLarge);
+        }
+        let path = entry.file_path();
+        if path.as_ref().ends_with(b".class") && !is_plain(path.as_ref()) {
+            return Err(LibraryError::Malformed);
         }
         each(&entry, left)?;
     }
@@ -109,6 +204,35 @@ pub(crate) fn packages(
         {
             left.take_names(cost_of_name(package))?;
             out.insert(package.into());
+        }
+        Ok(())
+    })?;
+    Ok(out)
+}
+
+/// The types of the archive in the packages `wanted`, by the names of its entries.
+pub(crate) fn type_names(
+    jar: &dyn ReadAt,
+    wanted: &BTreeSet<Box<str>>,
+    caps: JarCaps,
+    left: &mut Allowance,
+) -> Result<BTreeSet<Box<str>>, LibraryError> {
+    let mut out: BTreeSet<Box<str>> = BTreeSet::new();
+    walk(jar, caps, left, |entry, left| {
+        let path = entry.file_path();
+        let path = path.as_ref();
+        let Some(name) = type_of(path).filter(|name| {
+            let package = name.rsplit_once('/').map_or("", |(package, _)| package);
+            wanted.contains(package)
+        }) else {
+            return Ok(());
+        };
+        if name.len() > caps.name {
+            return Err(LibraryError::TooLarge);
+        }
+        if !out.contains(name) {
+            left.take_names(cost_of_name(name))?;
+            out.insert(name.into());
         }
         Ok(())
     })?;

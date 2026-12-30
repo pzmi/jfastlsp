@@ -164,6 +164,21 @@ pub trait LibraryIndexer: Send + Sync + 'static {
         left: &mut Allowance,
     ) -> Result<BTreeSet<Box<str>>, LibraryError>;
 
+    /// The types that the JAR has in the packages `wanted`, written as class files write them, by the class files' names for
+    /// them (`a/b/C`, a member type `a/b/C$D`); `""` is the unnamed package. It opens no class file: an entry's name is taken at its word, a type for one
+    /// release only is named as any other, and a local or anonymous class is too (`a/b/C$1`).
+    ///
+    /// **It is all of them or an error:** no name in it means that the JAR has no type there, for Java either. A JAR that Java would read
+    /// otherwise is [`LibraryError::Malformed`], and nothing is known of it: it is not one without types. A type whose name is over the
+    /// cap is [`LibraryError::TooLarge`], where [`Self::packages`] passes it over.
+    fn type_names(
+        &self,
+        jar: &dyn ReadAt,
+        wanted: &BTreeSet<Box<str>>,
+        caps: JarCaps,
+        left: &mut Allowance,
+    ) -> Result<BTreeSet<Box<str>>, LibraryError>;
+
     /// What the JAR says of the types `wanted`, by the class files' names for them. One that it does not have is in
     /// neither part of the answer.
     fn types(

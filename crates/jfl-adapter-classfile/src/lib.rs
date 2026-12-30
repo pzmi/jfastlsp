@@ -1,4 +1,4 @@
-//! `LibraryIndexer` over JARs and class files: the packages of a JAR, and the names and supertypes of its types
+//! `LibraryIndexer` over JARs and class files: the packages of a JAR and its types' names, and the names and supertypes of its types
 //! (PROJ-11, plan §5.8). Role: adapter.
 //!
 //! - The archive ([`archive`]) is read with `rawzip`, at positions and through one buffer; `miniz_oxide` opens an
@@ -34,6 +34,16 @@ impl LibraryIndexer for JarIndexer {
         left: &mut Allowance,
     ) -> Result<BTreeSet<Box<str>>, LibraryError> {
         archive::packages(jar, caps, left)
+    }
+
+    fn type_names(
+        &self,
+        jar: &dyn ReadAt,
+        wanted: &BTreeSet<Box<str>>,
+        caps: JarCaps,
+        left: &mut Allowance,
+    ) -> Result<BTreeSet<Box<str>>, LibraryError> {
+        archive::type_names(jar, wanted, caps, left)
     }
 
     fn types(

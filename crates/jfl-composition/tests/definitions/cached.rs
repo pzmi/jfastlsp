@@ -368,6 +368,17 @@ impl LibraryIndexer for Every {
         Ok(self.packages.clone())
     }
 
+    /// No question here asks for them.
+    fn type_names(
+        &self,
+        _: &dyn ReadAt,
+        _: &BTreeSet<Box<str>>,
+        _: JarCaps,
+        _: &mut Allowance,
+    ) -> Result<BTreeSet<Box<str>>, LibraryError> {
+        Err(LibraryError::Malformed)
+    }
+
     fn types(
         &self,
         _: &dyn ReadAt,
