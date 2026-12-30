@@ -45,6 +45,18 @@ fn succeeded(output: &Output) -> Result<String, Box<dyn Error>> {
     }
 }
 
+/// The name scripts/xtask.sh gives this checkout's build: the SHA-256 of the checkout's path.
+fn own_build() -> Result<String, Box<dyn Error>> {
+    use sha2::{Digest as _, Sha256};
+    let root = fs::canonicalize(repo_root())?;
+    let digest = Sha256::digest(root.as_os_str().as_encoded_bytes());
+    Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn shared_builds() -> PathBuf {
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join("land-xtask")
+}
+
 /// A scratch universe: a directory per case holding a global git config, a `bin/` with the stub
 /// `just`, a bare `origin.git`, the clone `work` (what land.sh runs in) and, on demand, `other`.
 struct Lab {
@@ -79,7 +91,20 @@ impl Lab {
         let lab = Self { base };
         succeeded(&lab.run("bash", &["-c", "chmod +x bin/just"], &lab.base)?)?;
         succeeded(&lab.run("git", &["init", "--bare", "-q", "origin.git"], &lab.base)?)?;
+        lab.share_the_tree_check_s_build()?;
         Ok(lab)
+    }
+
+    /// The tree check's builds of xtask are one directory for all labs, so that it is built once: theirs, and not
+    /// the caller's. It is linked whole, for cargo builds anew what it reaches by another path.
+    fn share_the_tree_check_s_build(&self) -> TestResult {
+        let builds = shared_builds();
+        fs::create_dir_all(&builds)?;
+        fs::create_dir_all(self.base.join("cache/jfastlsp"))?;
+        Ok(std::os::unix::fs::symlink(
+            builds,
+            self.base.join("cache/jfastlsp/land-xtask"),
+        )?)
     }
 
     fn dir(&self, name: &str) -> PathBuf {
@@ -87,8 +112,9 @@ impl Lab {
     }
 
     /// A child with the lab's environment: its own git config, the stub `just` first on PATH and
-    /// the temporary directory inside the lab (land.sh's worktrees); CARGO_TARGET_DIR passes
-    /// through, so land.sh's tree check (scripts/xtask.sh) finds the xtask the gate built.
+    /// the temporary directory, the cache and the gate's target directory inside the lab (land.sh's worktrees,
+    /// logs and builds). land.sh deletes old builds in the cache it is given, so it is never the caller's.
+    /// Pinned by: should_name_a_cache_of_the_labs_when_a_landing_asks_where_the_old_builds_are.
     fn command(&self, program: impl AsRef<std::ffi::OsStr>, dir: &Path) -> Command {
         let mut path = OsString::from(self.base.join("bin"));
         if let Some(rest) = std::env::var_os("PATH") {
@@ -102,8 +128,10 @@ impl Lab {
             .env("PATH", path)
             .env("GIT_CONFIG_GLOBAL", self.base.join("gitconfig"))
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("TMPDIR", self.base.join("tmp"));
-        for name in ["HOME", "RUSTUP_HOME", "CARGO_HOME", "CARGO_TARGET_DIR"] {
+            .env("TMPDIR", self.base.join("tmp"))
+            .env("XDG_CACHE_HOME", self.base.join("cache"))
+            .env("CARGO_TARGET_DIR", self.base.join("gate"));
+        for name in ["HOME", "RUSTUP_HOME", "CARGO_HOME"] {
             if let Some(value) = std::env::var_os(name) {
                 command.env(name, value);
             }
@@ -1400,7 +1428,6 @@ fn should_not_run_a_binary_left_in_the_gate_s_target_dir_when_checking_a_tree() 
     // where the launcher builds this checkout's xtask in the gate's CARGO_TARGET_DIR, and cargo
     // (here a fake of the pinned toolchain) keeps a binary it considers fresh. The lane commit
     // brings a `.shellcheckrc`, which the real check refuses; the fresh build stands for it.
-    use sha2::{Digest as _, Sha256};
     let lab = Lab::new("land-planted-xtask")?;
     lab.seed(&[])?;
     let before = lab.origin_head()?;
@@ -1429,15 +1456,10 @@ fn should_not_run_a_binary_left_in_the_gate_s_target_dir_when_checking_a_tree() 
     }
     succeeded(&lab.run("chmod", &["+x", "cargo", "rustc", "rustdoc"], &toolchain)?)?;
     let gate_target = lab.dir("gate-target");
-    let key: String = Sha256::digest(
-        fs::canonicalize(repo_root())?
-            .as_os_str()
-            .as_encoded_bytes(),
-    )
-    .iter()
-    .map(|b| format!("{b:02x}"))
-    .collect();
-    let planted = gate_target.join("xtask").join(key).join("debug/xtask");
+    let planted = gate_target
+        .join("xtask")
+        .join(own_build()?)
+        .join("debug/xtask");
     let ran = lab.dir("planted-ran");
     fs::create_dir_all(planted.parent().ok_or("no parent")?)?;
     fs::write(
@@ -1464,7 +1486,7 @@ fn should_not_run_a_binary_left_in_the_gate_s_target_dir_when_checking_a_tree() 
         .arg(&sha)
         .env("RUSTUP_HOME", lab.dir("rustup"))
         .env("CARGO_TARGET_DIR", &gate_target)
-        .env("XDG_CACHE_HOME", lab.dir("cache"))
+        .env("XDG_CACHE_HOME", lab.dir("empty-cache"))
         .output()?;
 
     // then: the tree check ran a binary built in its own target directory, never the planted one
@@ -1483,7 +1505,7 @@ fn should_refuse_to_land_when_the_gate_s_target_dir_is_the_tree_check_s_own() ->
     let lab = Lab::new("land-shared-check-target")?;
     lab.seed(&[])?;
     let sha = lab.lane_commit("lane", &[("b.txt", "b\n")], "T1: b")?;
-    let cache = lab.dir("cache");
+    let cache = lab.dir("empty-cache");
     let mut outputs = Vec::new();
 
     // when
@@ -1523,10 +1545,10 @@ echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
 echo "/dev/fake 99999999 1 $FREE_KB 1% /"
 "#;
 
-/// A cache of the lab's own with a build of xtask for each name, whose last use was `index` minutes after the
-/// first's.
+/// The cache `old-cache` in the lab, with a build of xtask for each name, whose last use was `index`
+/// minutes after the first's.
 fn old_builds(lab: &Lab, names: &[String]) -> Result<PathBuf, Box<dyn Error>> {
-    let builds = lab.dir("cache").join("jfastlsp/land-xtask/xtask");
+    let builds = lab.dir("old-cache").join("jfastlsp/land-xtask/xtask");
     for (index, name) in names.iter().enumerate() {
         let run = builds.join(name).join("run");
         fs::create_dir_all(&run)?;
@@ -1566,8 +1588,6 @@ fn should_say_how_much_is_missing_and_start_nothing_when_the_disk_is_almost_full
             ])
             .args(how)
             .arg(&sha)
-            .env("XDG_CACHE_HOME", lab.dir("cache"))
-            .env("CARGO_TARGET_DIR", lab.dir("gate"))
             .env("FREE_KB", (u64::from(free_mb) * 1024).to_string())
             .output()
     };
@@ -1590,20 +1610,29 @@ fn should_say_how_much_is_missing_and_start_nothing_when_the_disk_is_almost_full
 }
 
 #[test]
+fn should_name_a_cache_of_the_labs_when_a_landing_asks_where_the_old_builds_are() -> TestResult {
+    // given
+    let lab = Lab::new("land-lab-cache")?;
+    let ask = "cd \"$XDG_CACHE_HOME/jfastlsp/land-xtask\" && pwd -P";
+
+    // when
+    let output = lab.run("bash", &["-c", ask], &lab.base)?;
+
+    // then
+    let told = succeeded(&output)?;
+    assert_eq!(Path::new(told.trim()), shared_builds().canonicalize()?);
+    Ok(())
+}
+
+#[test]
 fn should_delete_the_old_builds_that_nobody_uses_when_a_landing_begins() -> TestResult {
     // given: eight builds, the first the oldest: free, locked, running, left by a process that is gone, this
     // checkout's own, and the three used last; and what is no build
     let lab = Lab::new("land-old-builds")?;
     lab.seed(&[])?;
     let mut names: Vec<String> = (1..=8).map(|n: u8| format!("{n}").repeat(64)).collect();
-    let root = repo_root().canonicalize()?.to_string_lossy().into_owned();
-    let own = lab.run(
-        "bash",
-        &["-c", "printf %s \"$0\" | sha256sum | cut -d' ' -f1", &root],
-        &lab.base,
-    )?;
     if let Some(name) = names.get_mut(4) {
-        String::from_utf8_lossy(&own.stdout).trim().clone_into(name);
+        *name = own_build()?;
     }
     let builds = old_builds(&lab, &names)?;
     let at = |n: usize| {
@@ -1636,8 +1665,7 @@ fn should_delete_the_old_builds_that_nobody_uses_when_a_landing_begins() -> Test
         .command("bash", &lab.dir("work"))
         .arg(script("land.sh"))
         .args(["--no-push", "no-such-commit"])
-        .env("XDG_CACHE_HOME", lab.dir("cache"))
-        .env("CARGO_TARGET_DIR", lab.dir("gate"))
+        .env("XDG_CACHE_HOME", lab.dir("old-cache"))
         .output()?;
 
     // then
@@ -1755,15 +1783,6 @@ if [ -e "$LAB/interrupt" ]; then kill -TERM "$PPID"; exec /bin/sleep "$1"; fi
             fs::write(lab.base.join("bin/gh"), FAKE_GH)?;
             fs::write(lab.base.join("bin/sleep"), FAKE_SLEEP)?;
             succeeded(&lab.run("chmod", &["+x", "bin/gh", "bin/sleep"], &lab.base)?)?;
-            // A cache of the lab's own keeps the logs apart; the xtask of the tree check is built once for all.
-            let cache = std::env::var_os("XDG_CACHE_HOME")
-                .map(PathBuf::from)
-                .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cache")))
-                .ok_or("no HOME")?
-                .join("jfastlsp/land-xtask");
-            fs::create_dir_all(&cache)?;
-            fs::create_dir_all(lab.base.join("cache/jfastlsp"))?;
-            std::os::unix::fs::symlink(cache, lab.base.join("cache/jfastlsp/land-xtask"))?;
             let sha = lab.lane_commit("lane", files, "T1: add b")?;
             let before = lab.origin_head()?;
             let landing = Self { lab, sha, before };
@@ -1804,8 +1823,7 @@ if [ -e "$LAB/interrupt" ]; then kill -TERM "$PPID"; exec /bin/sleep "$1"; fi
                 .args(["--allow-unsigned", "--repo", REPO])
                 .args(args)
                 .arg(&self.sha)
-                .env("LAB", &self.lab.base)
-                .env("XDG_CACHE_HOME", self.lab.base.join("cache"));
+                .env("LAB", &self.lab.base);
             command
         }
 
