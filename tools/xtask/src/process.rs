@@ -8,9 +8,11 @@
 //! child gets [`Stage::removed`] taken out of its environment.
 
 use std::ffi::OsString;
+use std::fmt::Write as _;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 /// One gate stage.
 #[derive(Debug, Clone)]
@@ -257,16 +259,34 @@ fn executable(file: &Path) -> bool {
 }
 
 /// Runs the stages in order, streaming their output, and stops at the first failure: 0 when every
-/// stage passed, otherwise the failing stage's exit code.
+/// stage passed, otherwise the failing stage's exit code. Either way it says what each stage took.
 pub(crate) fn run_stages(stages: &[Stage], context: &Context) -> i32 {
+    let mut took = Vec::with_capacity(stages.len());
+    let mut code = 0;
     for stage in stages {
-        let code = stage.execute(context);
+        let start = Instant::now();
+        code = stage.execute(context);
+        took.push((stage.name, start.elapsed()));
         if code != 0 {
             eprintln!("xtask: stage {} FAILED with exit code {code}", stage.name);
-            return code;
+            break;
         }
     }
-    0
+    eprint!("{}", times(&took));
+    code
+}
+
+/// The seconds of each stage, the slowest first, then their sum. A stage's own builds are in its time,
+/// so the first that needs a crate pays for it.
+fn times(took: &[(&str, Duration)]) -> String {
+    let mut slowest: Vec<_> = took.to_vec();
+    slowest.sort_by_key(|(_, time)| std::cmp::Reverse(*time));
+    let all = ("all", took.iter().map(|(_, time)| *time).sum());
+    let mut table = String::from("xtask: seconds by stage\n");
+    for (name, time) in slowest.into_iter().chain([all]) {
+        let _ = writeln!(table, "xtask: {:>8.1}  {name}", time.as_secs_f64());
+    }
+    table
 }
 
 #[cfg(test)]
@@ -328,6 +348,27 @@ mod tests {
         // then
         assert_eq!(code, 7);
         assert!(!marker.exists(), "the stage after the failure ran");
+    }
+
+    #[test]
+    fn should_put_the_slowest_first_and_the_sum_last_when_stages_have_run() {
+        // given
+        let took = [
+            ("fmt-check", Duration::from_millis(1_240)),
+            ("clippy", Duration::from_secs(83)),
+            ("docs", Duration::ZERO),
+        ];
+
+        // when
+        let table = times(&took);
+
+        // then
+        let expected = "xtask: seconds by stage\n\
+                        xtask:     83.0  clippy\n\
+                        xtask:      1.2  fmt-check\n\
+                        xtask:      0.0  docs\n\
+                        xtask:     84.2  all\n";
+        assert_eq!(table, expected);
     }
 
     #[test]

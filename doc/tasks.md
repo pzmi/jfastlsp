@@ -1107,8 +1107,10 @@ foundation piece by piece (ADR 0035).
   and 907 s alone; the first through GitHub took 665 s.
 - **To do,** each measured before and after, and no test name lost but those a commit names:
   - [x] a landing that is stopped, or whose push has no answer, says of `main` and of its candidate only what it knows
-  - [ ] the time of every stage, and of `land.sh`'s own steps, slowest first
-  - [ ] each architecture test runs once: every test binary belongs to exactly one stage
+  - [x] the time of every stage, and of `land.sh`'s own steps, slowest first
+  - [x] each architecture test runs once: every test binary belongs to exactly one stage. The five targets of `architecture` ran in
+    `integration-tests` too, about 30 s a gate. Of 1,266 tests in `tests/` directories the stages ran 1,254, 83 and 12 before, and
+    run 1,171, 83 and 12 now, each name once and none lost (`cargo nextest list`, sorted and compared, 2026-12-30)
   - [ ] less debug information in development and test builds, in one pinned form; a panic still names file and line
   - [ ] what two stages build alike is built once
   - [ ] the local gate builds in a warm tree at a fixed path; it is cleaned by a flag, and by itself when the lock file, the
@@ -8407,7 +8409,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **An included build's class path that Gradle resolves for the including one** counts for the whole run: it is not one that the project whose class path is read has for itself. Safe, and dear: one changing version in one module that others are compiled with takes every claim of every build in the run (seen on 8.14.3). It could count as another project's class path
   does (PROJ-13), if the event leads to the included build's own configuration.
 - **What a build file takes from another project's class path only when it is asked for,** and that leaves no trace in the model (the fifth review, tried on both versions: the other class path has a range, a new version comes, no input changes, and the claim is wrong): a language level, a compiler argument or a source directory by a provider; a rule, an exclusion or
-  `transitive = false` that changes nothing today. The model then says release 17 and `javac` gets 21. Taken while the build is configured, it counts for the whole run and is a reason already. Either a class path with a range is a reason for every other task of the build, which is dear, or this stays the premise that PROJ-08 writes down.
+  `transitive = false` that changes nothing today, or a filter of the class path that takes nothing away today. The model then says release 17 and `javac` gets 21. Taken while the build is configured, it counts for the whole run and is a reason already. Either a class path with a range is a reason for every other task of the build, which is dear, or this stays the premise that PROJ-08 writes down.
 - **`JARS_LIMIT` counts names that end in `.jar`:** another archive on a class path below the root is read, up to its own bound, and is not in the sum.
 - **Accept:**
   - [ ] the applied script's rule is a reason, on both versions (fixture)
@@ -8801,7 +8803,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
   - **And only while ours was the last.** A build may add one in a listener of its own, which may ask for a range and find the version that ours saw, so agreement alone proves nothing. Gradle puts another object in the place of its set of rules for each that is added; the script compares it, by a private field that is the same in both versions, and where it cannot be read the reason stays.
   - **Still a reason:** what a rule chose in a detached configuration, and in the buildscript of a script that is applied, for nothing leads from the event to the configuration.
   - **What it is worth,** by reading: medium has an enforced platform on every class path of every module but one, and fineract a plugin that manages versions, applied by a shared script; without this next to none of their modules had a claim. The plugin itself (`io.spring.dependency-management`) was not run, for it would have to be downloaded: the first model of a repository that has it shows whether its rules come before ours.
-- **A premise to be written down with the others, and shown to the owner before a proof rests on it:** no build file takes a language level, a compiler argument, a source directory, or a rule that changes nothing today, from another project's class path that has a version that may change, and only when it is asked for (PROJ-14 has the cases). Where one does, the model is wrong and nothing says that it is old.
+- **A premise to be written down with the others, and shown to the owner before a proof rests on it:** no build file takes a language level, a compiler argument, a source directory, a rule that changes nothing today, or a filter of the class path that takes nothing away today, from another project's class path that has a version that may change, and only when it is asked for (PROJ-14 has the cases). Where one does, the model is wrong and nothing says that it is old.
 - **The share of modules that keep a reason, and which,** is counted on the first real models before the first proof.
 - **The members that a task's own processors generate** are in no source and in no JAR: a type that a processor writes or changes may have a member of the name that the walk looks for, or shadow a library's. A task with processors (`-proc:full`, or a processor path without `-proc:none`) is refused until this has its rule and its cases.
 - **Module path:** Gradle gives `javac` the JARs that are modules on the module path and the rest on the class path. The model has one list; it is split here by each JAR's descriptor or `Automatic-Module-Name`, and a source set with a `module-info.java` is refused until that has its cases.

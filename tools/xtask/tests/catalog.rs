@@ -7,7 +7,7 @@
 //! Added since: `formal-typecheck` and `formal-test` (FORMAL-01), after `script-tests` (fnd §9's
 //! order); `formal-freshness` and `conformance-replay` (FORMAL-02), after them;
 //! `lsp-conformance` (LSP-01), between `script-tests` and `formal-typecheck` (fnd §9's order), whose
-//! target `integration-tests` leaves out (LSP-01 review).
+//! target `integration-tests` leaves out (LSP-01 review), as it does those of `architecture` since FND-24.
 
 use std::error::Error;
 use std::process::{Command, Output};
@@ -32,7 +32,7 @@ const FROZEN: &str = r#"[
   {"id": "nostd", "command": "cargo build --locked -p <each pure crate of architecture.toml> --target x86_64-unknown-none", "quick": false, "check": true},
   {"id": "docs", "command": "bash scripts/adr-index.sh check doc/adr", "quick": false, "check": true},
   {"id": "unit-tests", "command": "cargo nextest run --workspace --locked --retries 0 --no-tests fail --lib --bins", "quick": true, "check": true},
-  {"id": "integration-tests", "command": "cargo nextest run --workspace --locked --retries 0 --no-tests fail --test * -E not (binary_id(jfl-cli::lsp_transcripts) | binary_id(jfl-cli::lsp_daemon))", "quick": false, "check": true},
+  {"id": "integration-tests", "command": "cargo nextest run --workspace --locked --retries 0 --no-tests fail --test * -E not (binary_id(jfl-architecture::architecture) | binary_id(jfl-architecture::rules) | binary_id(jfl-architecture::ci_lockstep) | binary_id(jfl-architecture::gate_config) | binary_id(jfl-architecture::workflow_yaml) | binary_id(jfl-cli::lsp_transcripts) | binary_id(jfl-cli::lsp_daemon))", "quick": false, "check": true},
   {"id": "doctests", "command": "cargo test --workspace --locked --doc", "quick": false, "check": true},
   {"id": "script-tests", "command": "bash scripts/test-*.sh, each in name order", "quick": true, "check": true},
   {"id": "lsp-conformance", "command": "cargo nextest run --locked --retries 0 --no-tests fail -p jfl-cli --test lsp_transcripts --test lsp_daemon", "quick": false, "check": true},

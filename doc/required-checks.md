@@ -57,9 +57,9 @@ without a row, a row without a job, or any difference fails the `architecture` s
 | `required` | Required | `ubuntu-24.04` | the aggregate of every other job's result |
 
 Every stage of `just check` is in exactly one job. `platform-tests` is not a stage of `check`: it
-runs the unit, integration, doctest and LSP conformance stages natively on Linux arm64 here and on
+runs the architecture, unit, integration, doctest and LSP conformance stages natively on Linux arm64 here and on
 macOS arm64 in `macos.yml` (ADR 0006, fnd §7.2 rule 4; see "Reported checks"), which the `tests`
-job already runs on Linux x86-64. `mount-tests` is not a stage of `check` either, as
+and `architecture` jobs already run on Linux x86-64. `mount-tests` is not a stage of `check` either, as
 `platform-tests` is not: its tests mount a filesystem inside a watched view (IDX-22), so it runs
 them in a user and mount namespace (`unshare --user --map-root-user --mount`), which a laptop
 gate may not be allowed to make; the `mounts` job runs it after its one extra setup line,
@@ -71,7 +71,7 @@ then keeps in its cache, checked against pinned SHA-256 digests however they cam
 reads the goldens that it compares with. `workflows-verify` (pinact's
 version-comment check) and `dco-event` need the GitHub API or the pushed range, so they are
 recipes outside `check`; the lockstep test also requires `platform-tests` to depend on exactly
-`unit-tests`, `integration-tests`, `doctests` and `lsp-conformance` (LSP-02). It checks shapes it allows rather than bypasses
+`architecture`, `unit-tests`, `integration-tests`, `doctests` and `lsp-conformance` (LSP-02). It checks shapes it allows rather than bypasses
 it knows: every `run:` of a job is `rustup toolchain install`, its job's line of `JOB_SETUP_RUNS` in `ci.rs` (the `mounts` job's `sysctl`, there only), or exactly one line `just <recipe> [args]`, the first `just` of a job
 after its `rustup toolchain install` (the justfile builds xtask with the pinned toolchain while it
 parses, so every recipe needs it; FND-13), each argument a plain

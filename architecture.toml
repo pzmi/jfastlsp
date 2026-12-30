@@ -33,7 +33,7 @@ timer = ["jfl-composition"]
 # soft RLIMIT_NOFILE raised at its start on macOS. jfl-composition's daemon start (daemon/limits.rs)
 # and the crate's tests that set their own process's limit, by review (IDX-21).
 rlimit = ["jfl-composition"]
-clock = ["jfl-process", "jfl-composition", "jfl-testkit", "jfl-bench", "jfl-eval"]
+clock = ["jfl-process", "jfl-composition", "jfl-testkit", "jfl-bench", "jfl-eval", "xtask"]
 env = ["jfl-process", "jfl-composition", "jfl-cli", "jfl-conformance", "jfl-architecture", "jfl-bench", "jfl-eval", "xtask"]
 independent = ["jfl-oracle", "jfl-eval", "jfl-bench", "xtask"]
 

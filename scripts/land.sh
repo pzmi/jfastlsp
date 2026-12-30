@@ -177,6 +177,25 @@ net() {
 # This checkout's xtask on GitHub's answers, built before by `check_tree`.
 asks() { net "$1" env CARGO_TARGET_DIR="$land_target" bash "$here/xtask.sh" candidate "${@:2}"; }
 
+# What the landing does now, since when, and what each step of this try before it took.
+doing=""
+doing_since=0
+took=""
+step() {
+  if [ -n "$doing" ]; then took+="$((SECONDS - doing_since)) $doing"$'\n'; fi
+  doing="$1"
+  doing_since=$SECONDS
+}
+# Whole seconds, the slowest step first.
+say_times() {
+  local seconds what
+  step ""
+  [ -n "$took" ] || return 0
+  echo "land: seconds by step" >&2
+  while read -r seconds what; do printf 'land: %d s  %s\n' "$seconds" "$what" >&2; done < <(printf %s "$took" | sort -s -k1,1nr)
+  took=""
+}
+
 work=""
 # The commit that is a candidate now, and its branch; `placed` once the remote is known to have it there.
 candidate=""
@@ -270,6 +289,7 @@ cleanup() {
     git -C "$root" worktree remove --force "$work/tree" >/dev/null 2>&1 || true
     rm -rf "$work"
   fi
+  say_times
 }
 trap cleanup EXIT
 # An interrupt ends the script by `exit`, so that the EXIT trap always runs.
@@ -350,7 +370,9 @@ keep_log() {
 gate_on_github() {
   local sha="$1" base="$2" tree="$3" since=$SECONDS unread=0 rc=0 now id name
   git -C "$tree" diff --name-only --no-renames "$base" "$sha" >"$work/changed" || die "cannot list what the commits change"
+  step "scan for secrets"
   ours candidate secrets "$tree" >&2 || die "the secrets scan is not clean (above); nothing was pushed anywhere"
+  step "push the candidate and wait for its runs"
   choose_place "$sha"
   candidate="$sha"
   placed=""
@@ -407,6 +429,7 @@ start_runs() {
 # `||` list, where `set -e` is off, so every command that can fail carries its own `|| die`.
 attempt() {
   local base tree head sha n why who changed gate file rc now
+  step "fetch, cherry-pick and check the tree"
   net /dev/null git fetch --quiet "$remote" || die "cannot fetch $remote"
   base="$(git rev-parse --verify --quiet "refs/remotes/$remote/$branch^{commit}")" ||
     die "$remote/$branch does not exist"
@@ -443,12 +466,14 @@ attempt() {
   fi
   if [ "$local_gate" -eq 1 ]; then
     echo "land: just check on the merged tree ($(git -C "$tree" rev-parse --short "$head"))" >&2
+    step "just check"
     (cd "$tree" && just check) || die "just check failed; nothing was pushed"
   else
     rc=0
     gate_on_github "$head" "$base" "$tree" || rc=$?
     [ "$rc" -eq 0 ] || return "$rc"
   fi
+  step "move $branch"
   changed="$(git -C "$tree" status --porcelain)" || die "cannot read the gated tree's status"
   [ "$(git -C "$tree" rev-parse HEAD)" = "$head" ] && [ -z "$changed" ] ||
     die "the gate changed the tree, so what was gated is not what would be pushed: $(tr '\n' ' ' <<<"$changed")"

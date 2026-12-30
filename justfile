@@ -68,10 +68,10 @@ unit-tests:
     bash {{xtask}} check-only unit-tests
 
 # The tests that can differ by platform, natively on each target of ADR 0006: what the
-# `linux-arm` and `macos` jobs of ci.yml run (fnd §7.2 rule 4), `jfl lsp`'s transcripts included
-# (LSP-02). Not a stage of `check`: on Linux x86-64 the `tests` job runs the same stages, so each
+# `linux-arm` and `macos` jobs of ci.yml run (fnd §7.2 rule 4), the checker's own tests and
+# `jfl lsp`'s transcripts included (LSP-02). Not a stage of `check`: on Linux x86-64 the `tests` job runs the same stages, so each
 # stage of `check` stays in one job.
-platform-tests: unit-tests integration-tests doctests lsp-conformance
+platform-tests: architecture unit-tests integration-tests doctests lsp-conformance
 
 integration-tests:
     bash {{xtask}} check-only integration-tests

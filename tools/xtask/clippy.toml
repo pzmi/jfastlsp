@@ -37,12 +37,7 @@ disallowed-methods = [
   { path = "tokio::time::interval_at", reason = "a deadline or a tick needs the timer grant: jfl-composition's daemon/timer.rs only (ADR 0039)", allow-invalid = true },
   { path = "tokio::time::timeout", reason = "a deadline or a tick needs the timer grant: jfl-composition's daemon/timer.rs only (ADR 0039)", allow-invalid = true },
   { path = "tokio::time::timeout_at", reason = "a deadline or a tick needs the timer grant: jfl-composition's daemon/timer.rs only (ADR 0039)", allow-invalid = true },
-  # grant: clock
-  { path = "std::time::Instant::elapsed", reason = "time comes from the Clock port; the clock needs the clock grant (fnd §2.4, ARCH-clock-authority)" },
-  { path = "std::time::Instant::now", reason = "time comes from the Clock port; the clock needs the clock grant (fnd §2.4, ARCH-clock-authority)" },
-  { path = "std::time::SystemTime::elapsed", reason = "time comes from the Clock port; the clock needs the clock grant (fnd §2.4, ARCH-clock-authority)" },
-  { path = "std::time::SystemTime::now", reason = "time comes from the Clock port; the clock needs the clock grant (fnd §2.4, ARCH-clock-authority)" },
-  { path = "tokio::time::Instant::now", reason = "time comes from the Clock port; the clock needs the clock grant (fnd §2.4, ARCH-clock-authority)", allow-invalid = true },
+  # grant: clock (granted to this crate: lifted)
   # grant: env (granted to this crate: lifted)
   # grant: process (granted to this crate: lifted)
   # grant: rlimit

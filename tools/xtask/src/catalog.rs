@@ -50,6 +50,59 @@ fn nextest(args: &[&str]) -> Call {
     cargo(&all)
 }
 
+/// The `tests/` targets of one package that a stage of their own runs.
+struct Targets {
+    package: &'static str,
+    names: &'static [&'static str],
+}
+
+/// What the `architecture` stage runs.
+const ARCHITECTURE: Targets = Targets {
+    package: "jfl-architecture",
+    names: &[
+        "architecture",
+        "rules",
+        "ci_lockstep",
+        "gate_config",
+        "workflow_yaml",
+    ],
+};
+
+/// What the `lsp-conformance` stage runs (LSP-01, LSP-02).
+const LSP: Targets = Targets {
+    package: "jfl-cli",
+    names: &["lsp_transcripts", "lsp_daemon"],
+};
+
+/// Every target that a stage of its own runs, and that `integration-tests` therefore leaves out: each
+/// test binary runs in exactly one stage. A name that is no target would leave nothing out, unseen.
+///
+/// Pinned by: `tests::should_name_only_targets_that_exist_when_a_stage_has_its_own`.
+const OWN: [&Targets; 2] = [&ARCHITECTURE, &LSP];
+
+/// `cargo nextest run` of `targets` alone.
+fn of_stage(targets: &Targets) -> Call {
+    let mut args = vec!["--locked", "--retries", "0", "--no-tests", "fail"];
+    args.extend(["-p", targets.package]);
+    for name in targets.names {
+        args.extend(["--test", *name]);
+    }
+    nextest(&args)
+}
+
+/// The nextest filter of every test binary that is not one of [`OWN`].
+fn left_to_other_stages() -> String {
+    let own: Vec<String> = OWN
+        .iter()
+        .flat_map(|of| {
+            of.names
+                .iter()
+                .map(|name| format!("binary_id({}::{name})", of.package))
+        })
+        .collect();
+    format!("not ({})", own.join(" | "))
+}
+
 /// The catalog, in the order `check` runs it (fnd §9's order).
 pub(crate) fn rows() -> Vec<Row> {
     let row = |stage, quick| Row { stage, quick };
@@ -61,32 +114,10 @@ pub(crate) fn rows() -> Vec<Row> {
         ),
         // The architecture test (fnd §3.2, FND-07): the dependency law, the clippy lists and the
         // source scan, the checker's negative cases and meta-test, ARCH-ci-lockstep,
-        // ARCH-gate-config and ARCH-workflow-yaml. The fixture workspaces run in
-        // `integration-tests`.
+        // ARCH-gate-config and ARCH-workflow-yaml. The crate's other tests, with the fixture
+        // workspaces, run in `integration-tests`, which leaves these out.
         row(
-            Stage::call(
-                "architecture",
-                nextest(&[
-                    "--locked",
-                    "--retries",
-                    "0",
-                    "--no-tests",
-                    "fail",
-                    "-p",
-                    "jfl-architecture",
-                    "--test",
-                    "architecture",
-                    "--test",
-                    "rules",
-                    "--test",
-                    "ci_lockstep",
-                    "--test",
-                    "gate_config",
-                    "--test",
-                    "workflow_yaml",
-                ]),
-            )
-            .needs("cargo-nextest"),
+            Stage::call("architecture", of_stage(&ARCHITECTURE)).needs("cargo-nextest"),
             true,
         ),
         // Clippy with the authority lists (fnd §2.4).
@@ -125,9 +156,8 @@ pub(crate) fn rows() -> Vec<Row> {
             .needs("cargo-nextest"),
             true,
         ),
-        // Integration, component and contract tests: every tests/ target but `jfl lsp`'s (its
-        // transcripts and live sessions), which `lsp-conformance` runs (LSP-01, LSP-02), so each
-        // runs in one stage.
+        // Integration, component and contract tests: every tests/ target but those of a stage of
+        // their own ([`OWN`]), so each runs in one stage.
         row(
             Stage::call(
                 "integration-tests",
@@ -141,7 +171,7 @@ pub(crate) fn rows() -> Vec<Row> {
                     "--test",
                     "*",
                     "-E",
-                    "not (binary_id(jfl-cli::lsp_transcripts) | binary_id(jfl-cli::lsp_daemon))",
+                    &left_to_other_stages(),
                 ]),
             )
             .needs("cargo-nextest"),
@@ -163,23 +193,7 @@ pub(crate) fn rows() -> Vec<Row> {
         // The LSP conformance level (ver §2, LSP-01, LSP-02): the transcripts of fixtures/lsp/ and
         // the live sessions against the built `jfl lsp` over stdio.
         row(
-            Stage::call(
-                "lsp-conformance",
-                nextest(&[
-                    "--locked",
-                    "--retries",
-                    "0",
-                    "--no-tests",
-                    "fail",
-                    "-p",
-                    "jfl-cli",
-                    "--test",
-                    "lsp_transcripts",
-                    "--test",
-                    "lsp_daemon",
-                ]),
-            )
-            .needs("cargo-nextest"),
+            Stage::call("lsp-conformance", of_stage(&LSP)).needs("cargo-nextest"),
             false,
         ),
         // Every Quint model of the MODELS registry typechecks, and none is unregistered (FORMAL-01).
@@ -337,6 +351,26 @@ mod tests {
         // then
         assert_eq!(ids.len(), rows.len());
         assert!(idle().removed.is_empty());
+    }
+
+    #[test]
+    fn should_name_only_targets_that_exist_when_a_stage_has_its_own() {
+        // given
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+
+        for of in OWN {
+            for name in of.names {
+                // when
+                let there = ["crates", "tools"].iter().any(|dir| {
+                    let tests = root.join(dir).join(of.package).join("tests");
+                    tests.join(format!("{name}.rs")).is_file()
+                        || tests.join(name).join("main.rs").is_file()
+                });
+
+                // then
+                assert!(there, "{} has no tests/{name}", of.package);
+            }
+        }
     }
 
     #[test]

@@ -115,8 +115,10 @@ pub const ALLOWED_ENV: [(&str, &str, Level); 9] = [
 ];
 
 /// What `platform-tests` runs on Linux arm64 and macOS (fnd §7.2 rule 4): `jfl lsp`'s transcripts
-/// too (LSP-02), whose daemon watches files and runs `git` natively.
-pub const PLATFORM_TESTS: [&str; 4] = [
+/// too (LSP-02), whose daemon watches files and runs `git` natively, and `architecture`, whose tests
+/// `integration-tests` leaves to it (FND-24).
+pub const PLATFORM_TESTS: [&str; 5] = [
+    "architecture",
     "unit-tests",
     "integration-tests",
     "doctests",

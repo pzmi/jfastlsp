@@ -579,6 +579,40 @@ fn should_redo_the_cherry_pick_and_the_gate_once_when_the_push_loses_a_race() ->
     Ok(())
 }
 
+#[test]
+fn should_say_what_each_step_took_when_a_landing_ends_either_way() -> TestResult {
+    let gated = ["fetch, cherry-pick and check the tree", "just check"];
+    for (case, exit, more) in [
+        ("land-times", "# green\nexit 0\n", Some("move main")),
+        ("land-times-red", "exit 1\n", None),
+    ] {
+        // given
+        let lab = Lab::new(case)?;
+        lab.seed(&[])?;
+        let sha = lab.lane_commit("lane", &[("gate.sh", exit)], "T1: gate")?;
+
+        // when
+        let output = lab.land(&["--allow-unsigned", &sha])?;
+
+        // then
+        assert_eq!(output.status.success(), more.is_some());
+        let text = printed(&output);
+        let (_, table) = text
+            .split_once("land: seconds by step\n")
+            .ok_or("no table")?;
+        let mut steps = Vec::new();
+        for line in table.lines().filter_map(|l| l.strip_prefix("land: ")) {
+            let (seconds, step) = line.split_once(" s  ").ok_or(line)?;
+            steps.push((seconds.parse::<u32>()?, step));
+        }
+        assert!(steps.is_sorted_by(|a, b| a.0 >= b.0), "{table}");
+        let mut names: Vec<&str> = steps.iter().map(|(_, step)| *step).collect();
+        names.sort_unstable();
+        assert_eq!(names, gated.into_iter().chain(more).collect::<Vec<_>>());
+    }
+    Ok(())
+}
+
 fn commit_as(lab: &Lab, author: &str, message: &str, file: &str) -> TestResult {
     lab.write("work", &[(file, "x\n")])?;
     lab.git("work", &["add", "."])?;

@@ -159,7 +159,7 @@ Plan §6.5's table is enforced per crate, because clippy has no module-level con
   | `jfl-architecture` | process, fs, env | runs `cargo metadata`, `git`, `bash scripts/*.sh` on scratch repositories |
   | `jfl-bench`, `jfl-eval` | process, fs, clock, env | drive binaries and JVMs, write results, time runs |
   | `jfl-oracle` | fs | reads indexes and reports |
-  | `xtask` | process, fs, env | runs the gate's stages (argv only, never `sh -c`), reads the tool and cargo configuration, judges the environment (XT-01) |
+  | `xtask` | process, fs, env, clock | runs the gate's stages (argv only, never `sh -c`) and says what each took (FND-24), reads the tool and cargo configuration, judges the environment (XT-01) |
 
   Pure and application crates get none. A crate's tests share its `clippy.toml`, so a test that
   needs files or a child in a crate without the grant uses `jfl-testkit`'s builders.
@@ -253,7 +253,7 @@ fs      = [ ... ]             # §2.4's table
 spawn   = ["jfl-adapter-ipc", "jfl-composition"]
 sleep   = ["jfl-testkit"]
 timer   = ["jfl-composition"]
-clock   = ["jfl-process", "jfl-composition", "jfl-testkit", "jfl-bench", "jfl-eval"]
+clock   = ["jfl-process", "jfl-composition", "jfl-testkit", "jfl-bench", "jfl-eval", "xtask"]
 env     = ["jfl-process", "jfl-composition", "jfl-cli", "jfl-conformance", "jfl-architecture", "jfl-bench", "jfl-eval", "xtask"]
 independent = ["jfl-oracle", "jfl-eval", "jfl-bench", "xtask"]
 
@@ -634,8 +634,8 @@ There is no event store (ADR 0008). What persists:
    failure-swallowing `run:` (`|| true`, `set +e`, `exit 0`) or a steering `env:`, and when
    `required-checks.md` and `ci.yml` disagree.
 4. Native jobs on `ubuntu-24.04`, `ubuntu-24.04-arm` and `macos-15` (arm64) run the platform
-   tests (ADR 0006): on x86-64 the `tests` job's stages, on the other two `just platform-tests`
-   (the unit, integration and doctest stages), which is not a stage of `check`, so each stage
+   tests (ADR 0006): on x86-64 the `tests` and `architecture` jobs' stages, on the other two `just platform-tests`
+   (the architecture, unit, integration, doctest and LSP conformance stages), which is not a stage of `check`, so each stage
    still runs in one job. The macOS job runs in `macos.yml`, nightly and by hand, outside
    `required`: a red run is reported, not blocking (the owner's decision at the FORMAL
    checkpoint, 2026-11-18); `ARCH-ci-lockstep` holds it to the same job rules.
@@ -901,7 +901,7 @@ needs one becomes a recipe parameter (`just conformance smoke 0x2a`).
 | `just workflows-verify` | pinact's version-comment check; needs the GitHub API, so outside `check` (§7.3) | FND-04 |
 | `just workflows-online` | zizmor with its online audits over the workflows and `dependabot.yml`; needs the GitHub API (`GH_TOKEN`), so outside `check`; `security.yml` runs it | FND-05 |
 | `just ci-parity` | the cargo stages with CI's environment: the target directory inside the checkout and `ci.yml`'s workflow `env:` (`CARGO_TERM_COLOR=always`, `NEXTEST_PROFILE=ci`); outside `check` (a second build), run before landing a change to tests that start cargo, nextest or a scratch workspace | FND-05 |
-| `just platform-tests` | the unit, integration and doctest stages; what `ci.yml`'s `linux-arm` job and `macos.yml`'s `macos` job run natively (§7.2 rule 4); not a stage of `check` | FND-05 |
+| `just platform-tests` | the architecture, unit, integration, doctest and LSP conformance stages; what `ci.yml`'s `linux-arm` job and `macos.yml`'s `macos` job run natively (§7.2 rule 4); not a stage of `check` | FND-05 |
 | `just mount-tests` | clippy of `jfl-composition`'s `mounts` target with the `mount-tests` feature, then its tests in a new user and mount namespace (`unshare --user --map-root-user --mount`): Linux, root or a user namespace; what `ci.yml`'s `mounts` job runs (§7.2 rule 5); not a stage of `check` | IDX-22 |
 | `just gradle-tests [mode] [versions]` | clippy of `jfl-adapter-gradle`'s `gradle` target with the `gradle-tests` feature, then our init script in the builds of `fixtures/gradle` under Gradle 8.14.3 and 9.9.1 (`scripts/gradle-fetch.sh`, digests pinned) on the pinned JDK, against the goldens: Linux; what `ci.yml`'s `gradle` job runs, a runner for each version (§7.2 rule 5); `write` takes what was made as the goldens; not a stage of `check` | PROJ-01 |
 | `just fuzz-changes [from] [seeds] [bursts] [mode]` | clippy of the change fuzzer with the `long-fuzz` feature, then its long run (ver §7.4): by default 50 seeds of 150 bursts, `quiet`; `churn` adds a second thread; prints each seed as it ends and shrinks what fails; not a stage of `check`, which runs fixed seeds | IDX-32 |
