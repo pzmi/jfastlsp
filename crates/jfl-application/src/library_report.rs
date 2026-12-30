@@ -100,15 +100,14 @@ pub(crate) fn unread(missing: Missing, error: LibraryError) -> String {
 /// character by its number, and a backslash twice. Of a long one the end is left, which names the file.
 ///
 /// Pinned by: `library_report::tests::should_write_only_what_prints_when_a_name_is_hostile`.
-pub(crate) fn shown(text: &str) -> String {
+#[must_use]
+pub fn shown(text: &str) -> String {
     let mut pieces = Vec::new();
     let mut left = SHOWN;
     for c in text.chars().rev() {
         let piece = match c {
             '\\' => "\\\\".to_owned(),
-            ' '..='~' => c.to_string(),
-            _ if c.is_alphanumeric() => c.to_string(),
-            _ => c.escape_unicode().to_string(),
+            _ => printed(c),
         };
         let Some(after) = left.checked_sub(piece.len()) else {
             pieces.push("...".to_owned());
@@ -119,6 +118,24 @@ pub(crate) fn shown(text: &str) -> String {
     }
     pieces.reverse();
     pieces.concat()
+}
+
+/// `c` where it prints on a terminal, else its number.
+fn printed(c: char) -> String {
+    match c {
+        ' '..='~' => c.to_string(),
+        _ if c.is_alphanumeric() => c.to_string(),
+        _ => c.escape_unicode().to_string(),
+    }
+}
+
+/// `text` with what does not print by its number, as [`shown`] writes it, but a backslash as it is: what is printable already
+/// comes out unchanged, so words that were made with [`shown`] can pass here once more.
+///
+/// Pinned by: `library_report::tests::should_change_nothing_when_a_text_is_printable_already`.
+#[must_use]
+pub fn printable(text: &str) -> String {
+    text.chars().map(printed).collect()
 }
 
 #[cfg(test)]
@@ -139,6 +156,20 @@ mod tests {
             let shown = shown(name);
             // then
             assert_eq!(shown, want);
+        }
+    }
+
+    #[test]
+    fn should_change_nothing_when_a_text_is_printable_already() {
+        // given
+        let names = ["a\\b", "a\n\u{1b}[31m", "a\u{202e}\u{17c}"];
+        for name in names {
+            // when
+            let (once, after) = (printable(name), printable(&shown(name)));
+            // then
+            assert_eq!(printable(&once), once);
+            assert_eq!(after, shown(name));
+            assert!(once.chars().all(|c| !c.is_control() && c != '\u{202e}'));
         }
     }
 

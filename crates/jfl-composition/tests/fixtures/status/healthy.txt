@@ -1,0 +1,15 @@
+jfl daemon 0.1.0, process 4242, protocol 1.11
+
+Worktrees
+  /repo/.claude/worktrees/a
+    files read: 9294 of 9294
+
+Cached JARs of Gradle and Maven
+  1237 found, 0 of them not read
+
+Gradle models
+  /repo/.claude/worktrees/a
+    looked at 1 s ago
+    the root: the model is current
+      made 2 h ago by Gradle 9.9.1
+      compile tasks: 949, of which 0 say nothing that may be relied on

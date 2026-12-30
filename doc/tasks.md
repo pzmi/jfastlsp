@@ -8281,6 +8281,9 @@ so citations stay valid; IDX-15 is M2's gate.
 - **Two steps, a commit each** (DEC-06, the owner, 2026-12-22): **1.** `refs`, `sym`, `status`, with the output, exit
   codes, schema and `daemon` they need; **2.** `def`, `hover`, `impls`, and `sync` last. `sync` is not taught to agents
   (IDX-14). IDX-27, which the schema needed, is done.
+- **Done ahead of the card** (2026-12-30, the owner's first try with Gradle needs it): `jfl status [--json] [--state-dir DIR]`, plan §2.4, in
+  `daemon/status.rs`, with goldens of its text (`tests/fixtures/status/`), its JSON handed on as it came, and exit codes `0`, `2`, `3`, `4`. **Left of `status` for this card:** the
+  JSON Schema, and that `status` starts no daemon while the other commands do (the reason: it is asked to learn how things are, and a new daemon knows nothing).
 - **A name in place of a position** (DEC-06), for `refs` and `def`: `Type#member`, or a `sym` query that matches one
   symbol. An ambiguous name lists the candidates and exits `1`; it never picks one.
 - **The last line** of every compact answer holds the counts, `complete` and, when it is not, why, at every

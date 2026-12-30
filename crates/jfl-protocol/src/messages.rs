@@ -777,7 +777,8 @@ pub struct ViewStatus {
     pub stale: u32,
     /// Changes seen and not yet published.
     pub pending_events: u32,
-    /// Whether the view is wholly indexed and fresh.
+    /// Whether the view is wholly indexed and fresh. A daemon never says `complete` here: to know, it would have to look for
+    /// changes that nothing told it of, which only a question does. The reasons are those it knows of.
     #[serde(flatten)]
     pub completeness: ClaimedCompleteness,
 }
@@ -856,6 +857,9 @@ pub enum ModelState {
     NotCurrent,
     /// One was made and cannot be used: [`BuildModelStatus::because`].
     Refused,
+    /// A state this build does not know (a newer minor's); never sent.
+    #[serde(other)]
+    Other,
 }
 
 /// The Gradle model of one build of a worktree.
@@ -920,7 +924,7 @@ pub struct StatusResult {
     pub schema_version: Version,
     /// The daemon.
     pub daemon: DaemonStatus,
-    /// The views asked for.
+    /// The views asked for, as they are now; none is opened or read for it. Always empty from a daemon older than IDX-13.
     pub views: Vec<ViewStatus>,
     /// The cached JARs; absent until they were looked through, and from a daemon older than 1.8.
     #[serde(default, skip_serializing_if = "Option::is_none")]

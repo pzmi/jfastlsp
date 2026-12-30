@@ -100,6 +100,13 @@ mod given {
             "end": {"line": line, "character": end}}}])
     }
 
+    /// `jfl` with `args` and the state directory of `world`: its exit code, stdout and stderr.
+    pub(crate) fn jfl(world: &World, args: &[&str]) -> (Option<i32>, String, String) {
+        let state = world.state().to_string_lossy().into_owned();
+        let argv = [&[env!("CARGO_BIN_EXE_jfl")], args, &["--state-dir", &state]].concat();
+        jfl_testkit::fixtures::output(world.scratch(), &argv).unwrap()
+    }
+
     pub(crate) fn shutdown_and_exit(lsp: &mut Live, id: u32) {
         lsp.send(&json!({"jsonrpc": "2.0", "id": id, "method": "shutdown"}))
             .unwrap();
@@ -110,8 +117,8 @@ mod given {
 }
 
 use given::{
-    MAIN_TEXT, PROBE, TWO, TWO_TEXT, declared, initialize, live, live_with, named, open, open_two,
-    shutdown_and_exit, tick, tick_declared,
+    MAIN_TEXT, PROBE, TWO, TWO_TEXT, declared, initialize, jfl, live, live_with, named, open,
+    open_two, shutdown_and_exit, tick, tick_declared,
 };
 use jfl_testkit::contracts::library_indexer::{ClassFile, Member};
 use jfl_testkit::fixtures::git::Repo;
@@ -364,4 +371,32 @@ fn should_send_no_likely_definition_when_a_cached_jar_has_the_name() {
     };
     assert_eq!(others, [declared(15), declared(23)]);
     assert_eq!(lsp.finish(DEADLINE).unwrap(), Some(0));
+}
+
+#[test]
+fn should_print_the_status_when_a_daemon_runs_and_say_so_when_none_does() {
+    // given: no daemon yet
+    let world = World::new();
+    let none = jfl(&world, &["status"]);
+    // when: a session started one and asked about a file
+    let mut lsp = live(&world);
+    lsp.send(&initialize()).unwrap();
+    lsp.next(DEADLINE).unwrap();
+    lsp.send(&tick(&world, 2, 12)).unwrap();
+    lsp.next(DEADLINE).unwrap();
+    let (code, text, _) = jfl(&world, &["status"]);
+    let (json_code, json, _) = jfl(&world, &["status", "--json"]);
+    let (usage, _, _) = jfl(&world, &["status", "--jsn"]);
+    // then
+    assert_eq!((none.0, none.1.as_str()), (Some(3), ""));
+    assert!(none.2.contains("no jfl daemon runs"), "{}", none.2);
+    assert_eq!((code, json_code, usage), (Some(0), Some(0), Some(2)));
+    // (as the daemon spells it, whatever links lead to the temporary directory)
+    assert!(text.contains("/real/a+b/c@d/wt\n"), "{text}");
+    assert!(text.contains("files read: "), "{text}");
+    let pid = jfl_composition::daemon::running_pid(&world.state(), PROBE).unwrap();
+    let status: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(status["daemon"]["pid"], pid);
+    assert_eq!(status["views"].as_array().unwrap().len(), 1);
+    shutdown_and_exit(&mut lsp, 3);
 }

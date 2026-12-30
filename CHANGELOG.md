@@ -19,4 +19,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   github-action-benchmark reads; `compare` states the noise between two runs. `doc/bench/README.md`.
 - `cargo run --locked -p xtask -- install` (EVAL-13): builds and installs `jfl`, whose version then names the
   commit; `tools/field-test/`: a probe and scenarios to try jfl on a repository with many worktrees.
+- `jfl status [--json]`: what the running daemon knows of each open worktree, of the cached JARs and of the Gradle models,
+  and what keeps an answer from being `exact` or `complete`.
 - Agent instructions (`CLAUDE.md`, `.claude/`), the MIT licence (ADR 0033) and repository hygiene files.

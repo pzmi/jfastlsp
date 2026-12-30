@@ -5394,3 +5394,40 @@ fn should_not_watch_another_directory_for_the_old_view_when_its_root_is_replaced
     assert!(!during.completeness.is_complete());
     assert_eq!(world.tree.watches(), watches);
 }
+
+#[test]
+fn should_say_how_a_view_stands_and_look_at_nothing_when_no_question_is_asked() {
+    // given: a view with two of its files left to the settle
+    let (world, mut service) = two_packages();
+    assert!(service.standing().is_empty());
+    let first = ask(&mut service, "/w/m/p/A.java");
+    service.finish(first.id).unwrap();
+    let mut seen = Vec::new();
+    // when: before the settle, after it, and after a write that no hint was taken of
+    seen.push(service.standing());
+    while block_on(service.settle(usize::MAX)).unwrap() {}
+    seen.push(service.standing());
+    world
+        .tree
+        .write("m/p/A.java", b"class A { int i; }")
+        .unwrap();
+    seen.push(service.standing());
+    // then
+    let seen = seen.concat();
+    let numbers = seen
+        .iter()
+        .map(|v| [v.files, v.indexed, v.stale, v.pending]);
+    assert_eq!(
+        numbers.collect::<Vec<_>>(),
+        [[4, 2, 0, 0], [4, 4, 0, 0], [4, 4, 0, 0]]
+    );
+    let partly = IncompleteReason::ModulePartlyIndexed {
+        module: ModuleName::worktree(),
+        indexed: 2,
+        files: 4,
+    };
+    let because = seen.iter().map(|v| v.because.clone());
+    assert_eq!(because.collect::<Vec<_>>(), [vec![partly], vec![], vec![]]);
+    assert!(seen.iter().all(|view| view.root == uri(MAIN)));
+    assert_eq!(seen[1], seen[2]);
+}

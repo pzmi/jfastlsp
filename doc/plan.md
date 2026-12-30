@@ -391,6 +391,10 @@ jfl lsp                          # the stdio language server (§2.5)
 - Exit codes: `0` answered (whatever `complete` says), `1` no such symbol, or a name that
   is ambiguous, `2` usage error, `3` the daemon could not be reached or started, `4` deadline
   passed with no answer.
+- **`jfl status`** is built (the first slice of IDX-13): it asks the running daemon for every open view and starts none, so it exits
+  `3` where none runs; `4` after 10 s without an answer; a daemon of another major is left running, and its refusal is printed with `3`. `--json` is
+  the daemon's result byte for byte. The text is for a person: worktrees with the files read and what is known to keep an answer from being complete (never that one would be: only a question looks for the changes that nothing told of), the cached JARs that
+  make imports likely, each build's Gradle model with what stands in the way, and the command that makes one. Nothing that does not print is written. The answer goes to stdout, why there is none to stderr.
 - A plugin skill tells the agent when to prefer `jfl refs` over grep: before changing a
   public signature, before deleting a member, and whenever completeness matters (IDX-14).
 

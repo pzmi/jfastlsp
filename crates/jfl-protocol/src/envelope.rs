@@ -416,6 +416,15 @@ impl ClaimedCompleteness {
     pub fn incomplete_because(&self) -> &[String] {
         &self.incomplete_because
     }
+
+    /// A claim that is not complete, for `first` and `more`.
+    #[must_use]
+    pub fn incomplete(first: &str, more: impl IntoIterator<Item = String>) -> Self {
+        Self {
+            complete: false,
+            incomplete_because: [String::from(first)].into_iter().chain(more).collect(),
+        }
+    }
 }
 
 /// The claim a domain [`Completeness`] makes: the only source of a complete one besides decoding.

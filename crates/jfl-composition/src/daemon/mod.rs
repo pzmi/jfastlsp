@@ -9,6 +9,7 @@
 //!   notify handshake, the version handshake, re-sent documents and request.
 //! - [`service`]: the request seam; [`views`] serves the views and their queries through it.
 //! - [`lsp`]: `jfl lsp`, the stdio language server over a proxy (LSP-02).
+//! - [`status`]: `jfl status`, the daemon's own account for a person or as JSON (IDX-13).
 //! - [`diagnostics`]: pushed syntax diagnostics, a coordinator per watching connection (LSP-04).
 //! - [`ports`]: the blocking pool and the clock the adapters and the view service run on.
 //!
@@ -28,6 +29,7 @@ pub mod proxy;
 pub mod run;
 pub mod service;
 pub mod spelling;
+pub mod status;
 pub mod stepped;
 mod timer;
 pub mod views;

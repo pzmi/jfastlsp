@@ -1,0 +1,57 @@
+jfl daemon 0.1.0, process 4242, protocol 1.11
+
+Worktrees
+  /repo/.claude/worktrees/a
+    files read: 9000 of 9294, 3 changed since
+    incomplete: module : partly indexed (9000 of 9294 files)
+    incomplete: module : stale (3 files changed on disk)
+    incomplete: 2 changes seen and not yet indexed
+    incomplete: module a\u{202e}\u{1b}[2Jb: not read
+    incomplete: reason 0
+    incomplete: reason 1
+    incomplete: reason 2
+    incomplete: reason 3
+    incomplete: reason 4
+    incomplete: reason 5
+    and 3 more
+
+Cached JARs of Gradle and Maven
+  1237 found, 1 of them not read
+  there are more than jfl reads: some were left out
+  looks at them that broke: 1
+  imports of a class that one of these may have are likely
+  not read, or not wholly:
+    /m2/a/a-1.0.jar: it is empty
+  with a class of a worktree:
+    /m2/own/own-1.0.jar: it has p.T, as this repository does
+    and 7 more
+  not followed:
+    /m2/l: it is a link, which is not followed
+    /m2/n\u{a}: x
+
+Gradle models
+  /repo/.claude/worktrees/a
+    looked at 1 min ago
+    the root: the model is not current
+      made 2 h ago by Gradle 9.9.1 in /repo
+      compile tasks: 949, of which 3 say nothing that may be relied on; JARs changed since: 1
+      in the way: build.gradle changed
+      in the way: gradle/x\u{a}.gradle was added
+      and 2 more
+    current: the model is current
+      made 2 h ago by Gradle 9.9.1
+      compile tasks: 949, of which 0 say nothing that may be relied on
+    hindered: the model is current, but not all may rest on it
+      made 2 h ago by Gradle 9.9.1
+      compile tasks: 949, of which 949 say nothing that may be relied on
+      in the way: nothing rests on it: the build's plugins have versions that may change (x)
+    refused\u{a}: the model cannot be used
+      in the way: another version wrote it: make it again
+    tools: no model was made
+    builds left out: 1, so nothing in this worktree rests on a model
+  /repo
+    nothing is known: it was not looked at yet
+  looks at them that broke: 2
+  To make a model, run this in the build's directory. It runs the build's own scripts, and covers the builds that it includes:
+    ./gradlew -I '/state/a\u{301}/jfl-model.gradle' --no-configuration-cache jflModel
+    (it has characters that are not shown as they are: take it from `jfl status --json`)

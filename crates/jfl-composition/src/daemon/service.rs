@@ -27,7 +27,7 @@ use jfl_protocol::codec;
 use jfl_protocol::messages::DiskSeen;
 use jfl_protocol::messages::{
     DaemonStatus, LibrariesStatus, Method, ModelsStatus, REQUEST_METHODS, ServerInfo, Status,
-    StatusParams, StatusResult,
+    StatusParams, StatusResult, ViewStatus,
 };
 use jfl_protocol::rpc::{ErrorCode, ErrorObject, Outcome, RequestId, Response};
 use jfl_protocol::{DocumentUri, PROTOCOL_VERSION, SCHEMA_VERSION, Version};
@@ -96,6 +96,8 @@ impl Service for Unwired {
 /// What `jfl/status` says beside the daemon itself.
 #[derive(Debug, Default)]
 pub(crate) struct Beside {
+    /// The open views.
+    pub(crate) views: Vec<ViewStatus>,
     /// The cached JARs.
     pub(crate) libraries: Option<LibrariesStatus>,
     /// The Gradle models.
@@ -111,7 +113,11 @@ pub(crate) fn unwired(
     if call.method == Status::NAME {
         return match codec::payload_from_value::<StatusParams>(call.params.clone()) {
             Ok(asked) => {
-                let Beside { libraries, models } = beside(&asked);
+                let Beside {
+                    views,
+                    libraries,
+                    models,
+                } = beside(&asked);
                 let status = StatusResult {
                     schema_version: SCHEMA_VERSION,
                     daemon: DaemonStatus {
@@ -119,7 +125,7 @@ pub(crate) fn unwired(
                         pid: context.server.pid,
                         protocol: PROTOCOL_VERSION,
                     },
-                    views: Vec::new(),
+                    views,
                     libraries,
                     models,
                 };

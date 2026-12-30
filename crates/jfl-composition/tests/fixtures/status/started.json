@@ -1,0 +1,1 @@
+{"schema_version":{"major":1,"minor":0},"daemon":{"version":"0.1.0","pid":4242,"protocol":{"major":1,"minor":11}},"views":[],"libraries":null,"models":{"command":"./gradlew -I /state/jfl-model.gradle --no-configuration-cache jflModel","worktrees":[],"failed_runs":0}}

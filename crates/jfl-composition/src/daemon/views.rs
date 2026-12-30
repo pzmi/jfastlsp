@@ -80,12 +80,12 @@ use jfl_application::queries::{
 use jfl_application::syntax_indexer::{MAX_SOURCE_BYTES, strip_bom};
 use jfl_application::{
     ClockDeadline, CountingClock, DocumentSymbols, Hover, Pinned, QueryCache, QueryConfig,
-    QueryError, ReferencesQuery, ServiceConfig, ServiceError, Summary, SymbolFilter, SymbolQuery,
-    Symbols, ViewService, WorkspaceSymbol,
+    QueryError, ReferencesQuery, ServiceConfig, ServiceError, Standing, Summary, SymbolFilter,
+    SymbolQuery, Symbols, ViewService, WorkspaceSymbol,
 };
 use jfl_domain::{
-    Envelope, FileUri, Freshness, IncompleteReason, Location, Position, PositionEncoding, RelPath,
-    SYMBOLS_UNADDRESSED, View,
+    Envelope, FileUri, Freshness, IncompleteReason, Location, ObjectId, Position, PositionEncoding,
+    RelPath, SYMBOLS_UNADDRESSED, View,
 };
 use jfl_protocol::codec;
 use jfl_protocol::envelope::{
@@ -94,7 +94,7 @@ use jfl_protocol::envelope::{
 use jfl_protocol::messages::{
     self, DocumentSymbolsParams, DocumentSymbolsResult, HoverResult, Method, PositionParams,
     ReferenceSummary, ReferencesParams, StatusParams, SymbolKind, SymbolsParams, SymbolsResult,
-    WireCountsReason, WireDocumentSymbol, WireSymbol,
+    ViewStatus, WireCountsReason, WireDocumentSymbol, WireSymbol,
 };
 use jfl_protocol::rpc::ErrorCode;
 use jfl_protocol::{DocumentUri, SCHEMA_VERSION, WireEnvelope};
@@ -499,16 +499,7 @@ impl Views {
         if let Some(why) = self.engine.take_unwatched(&answer.view) {
             warn(format_args!("{} reason={}", why.event, why.reason));
         }
-        let head = self
-            .engine
-            .ports()
-            .1
-            .resolve_blocking(&file)
-            .ok()
-            .flatten()
-            .and_then(|worktree| jfl_adapter_git::snapshot::head_commit(&worktree).ok())
-            .flatten()
-            .and_then(|id| jfl_domain::ObjectId::parse(id.as_str()).ok());
+        let head = self.head_of(&file);
         self.libraries.asked(&answer.view, head);
         self.models.asked(&answer.view);
         let pending = self
@@ -976,14 +967,48 @@ fn warn(event: core::fmt::Arguments<'_>) {
     let _lost = writeln!(std::io::stderr(), "jfl daemon: WARN {event}");
 }
 
+/// The view in `jfl/status`, of a worktree at `head`.
+///
+/// Pinned by: `views::tests::should_say_how_much_of_each_view_is_read_and_never_complete_when_the_status_is_asked_for`.
+fn view_status(standing: Standing, head: Option<ObjectId>) -> ViewStatus {
+    let because = standing.because.iter().map(ToString::to_string);
+    ViewStatus {
+        view: WireView {
+            head,
+            generation: standing.generation.0,
+            worktree: standing.root.into(),
+        },
+        files: standing.files,
+        indexed: standing.indexed,
+        stale: standing.stale,
+        pending_events: standing.pending,
+        completeness: ClaimedCompleteness::incomplete(super::status::NOT_ASKED, because),
+    }
+}
+
 impl Views {
     /// What `jfl/status` says beside the daemon itself. The models are looked at again after it.
     fn beside(&mut self, asked: &StatusParams) -> Beside {
         self.models.all_asked();
+        let one = asked.worktree.as_ref().map(DocumentUri::file);
+        let views = self.engine.standing().into_iter();
+        let views = views.filter(|view| one.is_none_or(|root| *root == view.root));
+        let views = views.map(|view| {
+            let head = self.head_of(&view.root);
+            view_status(view, head)
+        });
         Beside {
+            views: views.collect(),
             libraries: self.libraries.status(),
             models: Some(self.models.status(asked.worktree.as_ref())),
         }
+    }
+
+    /// The commit that the worktree of `file` names now, read from its files.
+    fn head_of(&self, file: &FileUri) -> Option<ObjectId> {
+        let worktree = self.engine.ports().1.resolve_blocking(file).ok()??;
+        let id = jfl_adapter_git::snapshot::head_commit(&worktree).ok()??;
+        ObjectId::parse(id.as_str()).ok()
     }
 
     /// Looks at the models of the views that were asked about, if it is time.
@@ -1504,6 +1529,51 @@ mod tests {
         assert_eq!(imports, [[0, 1], [1, 0], [0, 1]]);
         assert_eq!(unread, (None, 1));
         assert_eq!((first, fetched, second), (1, (1, Some(1)), 0));
+    }
+
+    #[test]
+    fn should_say_how_much_of_each_view_is_read_and_never_complete_when_the_status_is_asked_for() {
+        // given: a worktree that nobody asked about yet
+        let scratch = jfl_testkit::fixtures::ScratchDir::new(&std::env::temp_dir(), "jfl-views");
+        let scratch = scratch.unwrap();
+        let root = std::fs::canonicalize(scratch.path()).unwrap().join("wt");
+        let files: [(&str, &[u8]); 2] =
+            [("A.java", b"class A {}\n"), ("p/B.java", b"class B {}\n")];
+        let repo = jfl_testkit::fixtures::git::Repo::init(&root, &files).unwrap();
+        let runtime = super::super::ports::runtime().unwrap();
+        let entered = runtime.enter();
+        let pool = TokioPool::current().unwrap();
+        let mut views = Views::open(scratch.path(), &pool, "o", &[]).unwrap();
+        drop(entered);
+        let status = |views: &mut Views, worktree: serde_json::Value| {
+            let params = serde_json::json!({"worktree": worktree});
+            let answer = answered(&runtime, views, messages::Status::NAME, params);
+            answer["result"]["views"].clone()
+        };
+        // when
+        let before = status(&mut views, serde_json::Value::Null);
+        let at = format!("file://{}", root.display());
+        let params = serde_json::json!({"uri": format!("{at}/A.java"), "line": 0, "col": 6, "position_encoding": "utf-16"});
+        answered(&runtime, &mut views, messages::Definition::NAME, params);
+        while let Some(step) = views.background() {
+            runtime.block_on(step);
+        }
+        let all = status(&mut views, serde_json::Value::Null);
+        let one = status(&mut views, at.as_str().into());
+        let other = status(&mut views, "file:///other".into());
+        // then
+        assert_eq!((&before, &other), (&serde_json::json!([]), &before));
+        assert_eq!((all.as_array().unwrap().len(), &one), (1, &all));
+        let view = &all[0];
+        assert_eq!(view["view"]["worktree"], at);
+        assert_eq!(
+            view["view"]["head"],
+            repo.git(&["rev-parse", "HEAD"]).unwrap().trim()
+        );
+        assert_eq!((&view["files"], &view["indexed"]), (&2.into(), &2.into()));
+        assert_eq!(view["complete"], false);
+        let because = serde_json::json!([super::super::status::NOT_ASKED]);
+        assert_eq!(view["incomplete_because"], because);
     }
 
     /// The model that the script writes for a build at `root` with these files and no task.

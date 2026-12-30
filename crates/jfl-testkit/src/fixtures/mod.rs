@@ -105,20 +105,28 @@ pub fn symlink(target: &Path, link: &Path) -> Result<(), String> {
 
 /// Runs `argv` in `dir`, as an agent's shell edit does (`sed -i`, `rm`): argv only, no shell.
 pub fn run(dir: &Path, argv: &[&str]) -> Result<(), String> {
+    let (code, _, err) = output(dir, argv)?;
+    if code == Some(0) {
+        Ok(())
+    } else {
+        Err(format!("{argv:?}: {err}"))
+    }
+}
+
+/// Runs `argv` in `dir`: its exit code, its stdout and its stderr.
+pub fn output(dir: &Path, argv: &[&str]) -> Result<(Option<i32>, String, String), String> {
     let (program, args) = argv.split_first().ok_or("no command")?;
     let output = Command::new(program)
         .args(args)
         .current_dir(dir)
         .output()
         .map_err(|e| format!("{argv:?}: {e}"))?;
-    if output.status.success() {
-        Ok(())
-    } else {
-        Err(format!(
-            "{argv:?}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        ))
-    }
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+    Ok((
+        output.status.code(),
+        text(&output.stdout),
+        text(&output.stderr),
+    ))
 }
 
 #[cfg(all(test, target_os = "linux"))]

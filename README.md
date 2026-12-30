@@ -22,7 +22,7 @@ first milestone, a regression of more than 10 % blocks the change.
 
 > **Status: pre-alpha, no release.** `jfl lsp` and its daemon work from a source build: definition,
 > references, hover, implementations, document and workspace symbols and syntax diagnostics over many
-> worktrees at once, from the source text alone. The JSON CLI above, type resolution, library and
+> worktrees at once, from the source text alone, and `jfl status`. The rest of the JSON CLI above, type resolution, library and
 > Gradle knowledge and compiler diagnostics are not built yet (the milestones are in the plan, §10).
 
 ## Try it
@@ -43,6 +43,17 @@ Java repository:
 ```bash
 claude --plugin-dir /path/to/jfastlsp/plugin/lsp
 ```
+
+To see what it knows, and what keeps an answer from being `exact` or `complete`, ask while a session is open (after an
+update too: it names the daemon that answers):
+
+```bash
+jfl status          # `--json` for the whole of it, `--state-dir DIR` for a daemon with another one
+```
+
+It prints the open worktrees with how much of each is read, the cached JARs that make imports likely, and how the Gradle
+model of each build stands: the command that makes one, and what stands in its way. It only asks. It starts no daemon and changes nothing,
+and exits with 3 when no daemon runs and with 4 when one does not answer in time.
 
 To test it on a repository with many worktrees, tell the agent: "Follow
 /path/to/jfastlsp/tools/field-test/SCENARIOS.md". It works only in worktrees it creates, and its report

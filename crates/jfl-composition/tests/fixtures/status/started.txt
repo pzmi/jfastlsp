@@ -1,0 +1,10 @@
+jfl daemon 0.1.0, process 4242, protocol 1.11
+
+Worktrees
+  none is open: the first question about a Java file opens its worktree
+
+Cached JARs of Gradle and Maven
+  nothing is known of them yet
+
+Gradle models
+  no worktree is open

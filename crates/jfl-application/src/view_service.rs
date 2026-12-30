@@ -426,6 +426,26 @@ pub struct Answer {
     pub look: Option<Look>,
 }
 
+/// How an open view stands as the service last knew it, no question asked ([`ViewService::standing`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Standing {
+    /// Its worktree's root.
+    pub root: FileUri,
+    /// The published generation.
+    pub generation: Generation,
+    /// Its files, those that no scan could see among them.
+    pub files: u32,
+    /// Those with a summary.
+    pub indexed: u32,
+    /// Files that were read and changed since.
+    pub stale: u32,
+    /// Changes known of and not published: those files, others that came or went, and a listing or a build due.
+    pub pending: u32,
+    /// What keeps an answer of now from being complete. Empty proves nothing: only a request looks for the changes that
+    /// nothing told of yet.
+    pub because: Vec<IncompleteReason>,
+}
+
 impl Answer {
     /// The other JVM languages' sources and the build scripts of the pinned generation: each query
     /// withdraws `complete` for those that could name what it answers about (IDX-16, IDX-34). With them the files
@@ -3654,6 +3674,59 @@ where
             }
         }
         (naming.saturating_add(unseen.len()), without)
+    }
+
+    /// Every open view as it stands. It asks no disk and no Git, takes no hint and publishes nothing. The files that an open left
+    /// to the settle are not read yet, and none of them counts as changed.
+    ///
+    /// Pinned by: `tests/view_service.rs::should_say_how_a_view_stands_and_look_at_nothing_when_no_question_is_asked`.
+    #[must_use]
+    pub fn standing(&self) -> Vec<Standing> {
+        let views = self.views.iter().filter_map(|(root, opened)| {
+            let view = self.registry.view(root)?;
+            let published = &view.published;
+            let (files, indexed) = match opened.counts {
+                (generation, files, indexed) if generation == published.generation => {
+                    (files, indexed)
+                }
+                _ => count(published, opened.scan_gaps),
+            };
+            let known = || {
+                view.dirty
+                    .iter()
+                    .filter(move |path| !opened.deferred.contains(*path))
+            };
+            let read = |path: &&RelPath| published.index.get(*path).is_some_and(|e| tally(e).1 > 0);
+            let to_u32 = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+            let stale = to_u32(known().filter(read).count());
+            let due = usize::from(view.rescan).saturating_add(usize::from(view.build.is_some()));
+            let pending = to_u32(known().count().saturating_add(due));
+            let module = ModuleName::worktree;
+            let because = [
+                (indexed < files).then(|| IncompleteReason::ModulePartlyIndexed {
+                    module: module(),
+                    indexed,
+                    files,
+                }),
+                (stale > 0).then(|| IncompleteReason::ModuleStale {
+                    module: module(),
+                    stale,
+                }),
+                (pending > 0).then_some(IncompleteReason::PendingChanges { events: pending }),
+                (!view.watched).then_some(IncompleteReason::NotWatched),
+                (!view.certain).then_some(IncompleteReason::WatcherLostEvents),
+            ];
+            Some(Standing {
+                root: root.clone(),
+                generation: published.generation,
+                files,
+                indexed,
+                stale,
+                pending,
+                because: because.into_iter().flatten().collect(),
+            })
+        });
+        views.collect()
     }
 
     /// How many files of `root`'s view the open left to the settle and no step has read yet.

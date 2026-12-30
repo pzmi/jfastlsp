@@ -28,7 +28,7 @@ jfl-adapter-gradle = { path = "../jfl-adapter-gradle" }
 jfl-lang-java = { path = "../jfl-lang-java" }
 tokio = { version = "1.55.0", default-features = false, features = ["rt", "net", "time", "signal", "macros", "sync"] }
 rustix = { version = "1.1.7", default-features = false, features = ["std", "process"] }
-serde_json = "1.0.157"
+serde_json = { version = "1.0.157", features = ["raw_value"] }
 thiserror = "2"
 serde = { version = "1.0.230", features = ["derive"] }
 
