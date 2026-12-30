@@ -1,0 +1,73 @@
+imports	24,30	p/Below.java	34
+imports	6,7	q/Uses.java	333
+imports	8,9	q/Uses.java	157
+outside	p/Below.java	561
+outside	p/Below.java	583
+outside	p/Below.java	602
+outside	p/Named.java	340
+outside	p/Overloads.java	194
+outside	q/Uses.java	36
+outside	q/Uses.java	41
+outside	q/Uses.java	69
+outside	q/Uses.java	74
+unbound	p/Below.java	230
+unbound	p/Below.java	238
+unbound	p/Below.java	270
+unbound	p/Below.java	278
+unbound	p/Below.java	323
+unbound	p/Below.java	332
+unbound	p/Below.java	340
+unbound	p/Below.java	369
+unbound	p/Below.java	377
+unbound	p/Below.java	412
+unbound	p/Below.java	420
+unbound	p/Below.java	542
+unbound	p/Below.java	570
+unbound	p/Below.java	578
+unbound	p/Below.java	615
+unbound	p/Below.java	623
+unbound	p/Below.java	689
+unbound	p/Below.java	697
+unbound	p/Below.java	733
+unbound	p/Below.java	741
+unbound	p/Overloads.java	150
+unbound	p/Overloads.java	158
+unbound	p/Overloads.java	238
+unbound	p/Overloads.java	247
+unbound	p/Overloads.java	255
+unbound	p/Own.java	32
+unbound	p/Unknown.java	89
+unbound	p/Unknown.java	97
+unbound	q/Uses.java	26
+unbound	q/Uses.java	364
+unbound	q/Uses.java	59
+use	0	p/Named.java	105
+use	1	q/Uses.java	215
+use	10	q/Uses.java	248
+use	13	q/Uses.java	277
+use	14	q/Uses.java	185
+use	15	q/Uses.java	101
+use	20	q/Uses.java	356
+use	23	p/Below.java	28
+use	23	p/Below.java	317
+use	23	p/Below.java	354
+use	23	p/Below.java	56
+use	25	p/Below.java	360
+use	25	p/Below.java	62
+use	27	p/Below.java	393
+use	28	p/Below.java	402
+use	29	p/Below.java	203
+use	3	q/Uses.java	124
+use	3	q/Uses.java	151
+use	3	q/Uses.java	179
+use	3	q/Uses.java	209
+use	3	q/Uses.java	242
+use	3	q/Uses.java	271
+use	3	q/Uses.java	299
+use	3	q/Uses.java	327
+use	3	q/Uses.java	95
+use	32	p/Own.java	28
+use	32	p/Own.java	54
+use	33	p/Own.java	58
+use	4	q/Uses.java	130
+use	5	q/Uses.java	305

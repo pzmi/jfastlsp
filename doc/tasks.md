@@ -217,6 +217,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | PREC-23 | An import into another build of the same worktree is refused (after PREC-26) | PREC-21 | deep | S |  | — |
 | PREC-24 | The mark of a broken file is javac's parser's, also where it costs nothing | PREC-20 | standard | S |  | any |
 | PREC-25 | `status` names the files with a syntax error | PREC-20 | standard | S |  | any |
+| PREC-27 | A static import's name with more than five overloads leads somewhere | PREC-19 | standard | S |  | any that does not touch `likely_definition` |
 | PREC-06 | Prove inside lambdas, `switch` and initializers | PREC-05 | deep | S |  | the memory lane |
 | PREC-07 | Uses proved to be another declaration's come last | PREC-03 | deep | S |  | the memory lane |
 | PREC-08 | Implementations that extend another type of the name come last; the lane's last measurement | PREC-04, PREC-07 | deep | S |  | the memory lane |
@@ -7720,7 +7721,8 @@ step no longer does.
   - **javac keeps no binding for a name in a static import,** whatever is on its class path: 2,104 of small's 3,345 and 944 of lombok's 1,071. Nineteen libraries took small from 15.4 to 15.2 only. So the test of the share is a project of its own with one library,
     not small with one less;
   - **one method makes up 83 % of large's:** one of its test base, whose argument is a matcher of Hamcrest.
-- **Second, still with no download: the oracle binds a static import's name** to the members that the named class has by it. It moves pins, so it is a commit of its own that names each.
+- **Second, still with no download: the oracle binds a static import's name** to the members that the named class has by it. It moves pins, so it is a commit of its own that names each. **With it, a guess of javac's is no binding any more:** it drops an overload whose
+  parameter it takes for the same because a type is unknown, and 647 uses on small were judged by the one that was left.
 - **Then the libraries:** `just precision large` puts these on javac's class path, with `-proc:none`. They are read as data and never run:
 
   | File, from Maven Central | Bytes | SHA-256 |
@@ -7729,7 +7731,7 @@ step no longer does.
   | `lucene-core-10.5.2.jar` | 4,749,314 | `39210e1024da5c31d1ad7571d622ebb122a8c4e23ff42e9bc380124973d8c635` |
   | `junit-4.13.2.jar` | 384,581 | `8e495b634469d64fb8acfa3495a065cbacc8a0fff55ce1e31007be4c16dc57d3` |
 
-  **`hamcrest-3.0.jar`** comes with them (SHA-256 `5d66b6a4a680755cb6ed7cb104fa7835ef644667586ff0737adeb977c39ecdbc`, by large's own verification file; its size is written down once it was fetched): without it most of large's gap stays.
+  **`hamcrest-3.0.jar`** comes with them (SHA-256 `5d66b6a4a680755cb6ed7cb104fa7835ef644667586ff0737adeb977c39ecdbc`, by large's own verification file; its size is written down once it was fetched; 429 on 2026-12-30). Without it most of large's gap stayed as long as jfl had no JARs; with them it withholds that method, and 0.7 % of its likely answers are not judged.
   `randomizedtesting-runner-2.8.2.jar` is to be added once it could be fetched (429 on 2026-12-29). Nothing of it is above the test base; without it javac leaves 264,872 uses unbound, for 566,780 with no JAR.
 - **How they get there:** a script like `scripts/lombok-fetch.sh`, with a table of files in place of one: each checked before it is moved into place and again on each call, never
   committed. In CI the same `actions/cache` steps, keyed by the script's hash, so a run downloads only after a version was moved. Maven Central refused three files asked within
@@ -7751,7 +7753,7 @@ step no longer does.
   - [ ] the share of likely answers at unbound uses is in the report of every corpus, and pinned for small and lombok; it rises when a library is taken from javac's class path (`just precision small`, by `tools/javac-bindings/library`)
   - [ ] a static import's name is judged, one of several overloads too; the pins that this moves are named in its commit
   - [ ] `just precision large` has the libraries, and its first lines say which; a file that is not the pinned one is refused (the script's self-test)
-  - [ ] 35 wrong likely definitions on large again (1,482 before PROJ-11), or what moved them; the number is to be taken again after PREC-21
+  - [ ] 35 wrong likely definitions on large again (1,482 before PROJ-11), or what moved them. By hand on 2026-12-30, after PREC-21, with the three JARs: 35 of 35,188, and 31 of 35,646 with the oracle that binds static imports, of another draw
   - [ ] `doc/bench/README.md` says for each corpus which libraries javac had
 - **Impact:** none on the product.
 
@@ -7888,6 +7890,22 @@ step no longer does.
   - [ ] golden first: `status` of a view with one file of each kind, and with more than are listed
   - [ ] the paths leave when the file is mended
 - **Impact:** `status` (additive).
+
+#### PREC-27: A static import's name with more than five overloads leads somewhere
+- **Depends on:** PREC-19. **Model:** standard. **Size:** S. **Parallel with:** any that does not touch `likely_definition`.
+- **Cites:** plan §2.1, §2.3; ver §7; ADR 0014, ADR 0045. JLS 7.5.3.
+- **Why:** on small, `jfl lsp` answers nothing at 460 of the 1,131 names in static imports of several members (`importing_several_answered` 59.33 %; PREC-19). **The resolver finds the members each time:** the envelope has them all as `overload_not_proved`.
+  The 460 are those with six or more, and `MAX_LIKELY` sends five at most. The longest list has 93.
+- **The bound is for another case.** Of a call's overloads one is meant, and a long list says too little. An import of the name means **every** accessible static member of that name (7.5.3), so none of them is a wrong place, and all are of one class, or of those above it.
+- **At intake, by what an agent does with it:** the first of them in the declaring file, five of them, or all. One place already names the file and the class; 93 fill the answer. And whether such a name is only likely: where the class and those above it are
+  in the view and read, all that it may name is known. `exact` would be a change of what the envelope claims, so it needs its own cases, and is not needed for this card.
+- **Kept:** at a call the bound stays as it is. What the envelope, `--json` and hover say does not change if places are only cut for LSP.
+- **Reuse considered:** `Envelope::likely_definition` and its twin in the protocol, which have to agree; PREC-19's rows `imports` of the oracle.
+- **Accept:**
+  - [ ] a static import's name of two, five, six and many overloads leads to one that it names; a call of the same overloads answers as before (tests; the LSP transcript first)
+  - [ ] `importing_several_answered` on small and lombok before and after, no likely answer there of another place; the pin moves up
+  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** more likely definitions over LSP, at imports alone.
 
 #### PREC-13: A value's type is known and its member is not: the type's own are likely
 - **Depends on:** PREC-05, PREC-01. **Model:** deep. **Size:** S. **Parallel with:** IDX-37.

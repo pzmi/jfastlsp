@@ -22,11 +22,15 @@
 //!   without a use that javac knows, and a `complete` definition without the declaration that javac binds.
 //!
 //! What javac cannot judge without the corpus's libraries is left out of every share, and counted. A proof there is never
-//! called wrong, so with Lombok the number of proofs there is pinned: a rule that proves more than before may prove it there first.
+//! called wrong, so the number of proofs there is pinned: a rule that proves more than before may prove it there first.
 //! **A likely answer there counts neither right nor wrong**, and a wrong one is most likely to be there, where the library is missing that has the
 //! right one. So [`UNBOUND`] of these uses are asked for their definition, and `likely_not_judged` says how large a part of all likely answers they give:
-//! the part of `likely_wrong` that nobody has seen. The names in static imports are counted apart, since javac leaves them without a
-//! binding whatever is on its class path (PREC-19). `just precision` first holds the share to be none on `tools/javac-bindings/library` with its library, and some without.
+//! the part of `likely_wrong` that nobody has seen. The names in static imports are counted apart: javac leaves them without a
+//! binding whatever is on its class path, and the oracle binds those whose class it knows whole (PREC-19). `just precision` first holds the share to be none on `tools/javac-bindings/library` with its library, and some without.
+//!
+//! **A static import's name may name several members**, as overloads: one of them is a right place, a proof has to name none but them, a
+//! `complete` definition has all of them, and a `complete` list of the uses of one of them has the import. They are asked by themselves, and are in no share of the
+//! uses proved: nothing there says which one is meant.
 //!
 //! **Members that Lombok adds** (`just precision lombok`, where javac ran its processor) are in no file, so an
 //! `exact` at a use of one is a wrong proof, for a definition and in a references list alike. A constructor it adds is
@@ -65,7 +69,9 @@
 //! one. An answer that a real deadline cuts short is therefore not seen here: the times are the other
 //! suites' to hold.
 //!
-//! `--plant` spoils one answer of each kind that must never be, so the run has to list them.
+//! `--plant` spoils one answer of each kind that must never be, so the run has to list them. At the names in static imports of several members: a
+//! proof with a wrong place beside the right ones, a `complete` without one member and a likely answer of another place; and in the references a proof at an
+//! import of others and a `complete` list without its import.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
@@ -163,6 +169,8 @@ struct Oracle {
     locals: BTreeMap<Spot, String>,
     /// Those of the parameters a compact constructor takes unwritten, with the component: the one place they have.
     components: HashMap<Spot, usize>,
+    /// The names in static imports of several members, with these.
+    imported: BTreeMap<Spot, Vec<usize>>,
     /// The types by their binary names.
     types: HashMap<String, Spot>,
     /// The uses javac cannot bind.
@@ -212,6 +220,7 @@ impl Oracle {
             bound: BTreeMap::new(),
             locals: BTreeMap::new(),
             components: HashMap::new(),
+            imported: BTreeMap::new(),
             unbound: BTreeSet::new(),
             fields: HashMap::new(),
             types: HashMap::new(),
@@ -332,6 +341,13 @@ impl Oracle {
                     let at = spot(&mut out, field(&row, 2)?, number(&row, 3)?)?;
                     out.components.insert(at, number(&row, 1)?);
                     out.locals.insert(at, "component's parameter".to_owned());
+                }
+                "imports" => {
+                    let at = spot(&mut out, field(&row, 2)?, number(&row, 3)?)?;
+                    let members: Result<Vec<usize>, _> =
+                        field(&row, 1)?.split(',').map(str::parse).collect();
+                    out.imported
+                        .insert(at, members.map_err(|e| format!("{line}: {e}"))?);
                 }
                 "unbound" => {
                     let at = spot(&mut out, field(&row, 1)?, number(&row, 2)?)?;
@@ -473,6 +489,16 @@ impl Oracle {
             || asked.kind == "type" && used.kind == "constructor" && used.owner == asked.owner)
     }
 
+    /// Whether an import of `members` names `target`, or a method it is related to.
+    fn is_named_by(&self, members: &[usize], target: usize) -> Result<bool, String> {
+        for id in members {
+            if self.is_proved_of(Bound::To(*id), target)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Whether the one overrides the other: a call of either may run the asked one.
     fn related(&self, id: usize, target: usize) -> bool {
         self.overrides.contains(&(id, target)) || self.overrides.contains(&(target, id))
@@ -533,6 +559,18 @@ struct AtNone {
     /// Those that generated code leads elsewhere.
     built_wrong: Vec<String>,
     /// The likely answers of another place.
+    wrong: Vec<String>,
+}
+
+/// What the definitions answered at names in static imports of several members.
+#[derive(Default)]
+struct Imported {
+    asked: usize,
+    /// Those that lead to one of the members.
+    answered: usize,
+    likely: usize,
+    complete: usize,
+    /// The likely answers of other places only.
     wrong: Vec<String>,
 }
 
@@ -1099,6 +1137,68 @@ impl Run<'_> {
         )
     }
 
+    /// Asks the definition at each name in a static import of several members.
+    fn imported(&mut self, service: &mut Service) -> Result<Imported, String> {
+        let (mut out, mut open) = (Imported::default(), Open::default());
+        let oracle = self.oracle;
+        for (spot, members) in &oracle.imported {
+            let ask = open.at(service, self, *spot)?;
+            let envelope = ask.definition(service, &self.config, &self.cache);
+            add(&mut out.asked, true);
+            // Each at a name of its own: a proof of too much, a `complete` with too little, a likely answer of another place.
+            let spoilt = |nth| self.plant && out.asked == nth;
+            let (proof, lack, likely) = (spoilt(1), spoilt(2), spoilt(3));
+            let Some(envelope) = &envelope else { continue };
+            let wire = WireEnvelope::from_domain(envelope, None);
+            let named = members
+                .iter()
+                .map(|id| oracle.declared(*id).map(|d| d.spot))
+                .collect::<Result<BTreeSet<Spot>, String>>()?;
+            if envelope.complete() || lack {
+                add(&mut out.complete, true);
+                let mut listed: BTreeSet<Spot> = self.listed(&wire)?.into_iter().collect();
+                if lack {
+                    listed = named.iter().skip(1).copied().collect();
+                }
+                for lacking in named.difference(&listed) {
+                    self.lacks(*spot, &oracle.place(*lacking));
+                }
+            }
+            let mut places = Vec::new();
+            for at in translate::definition(&wire, &Echo::default()) {
+                let start = at.range.start;
+                places.push(self.spot(&at.uri.0, start.line, start.character)?);
+            }
+            if proof || likely {
+                let others = oracle.declared.iter().map(|d| d.spot);
+                places = others.filter(|at| !named.contains(at)).take(1).collect();
+                places.extend(named.iter().filter(|_| proof));
+            }
+            if places.is_empty() {
+                continue;
+            }
+            let proved = !wire.exact.is_empty() || proof;
+            let right = if proved {
+                places.iter().all(|at| named.contains(at))
+            } else {
+                places.iter().any(|at| named.contains(at))
+            };
+            add(&mut out.answered, right);
+            add(&mut out.likely, !proved);
+            if !right {
+                let says: Vec<String> = named.iter().map(|at| oracle.place(*at)).collect();
+                let line = self.elsewhere(*spot, &places, &says.join(" and "));
+                if proved {
+                    self.wrong_proofs.push(line);
+                } else {
+                    out.wrong.push(line);
+                }
+            }
+        }
+        open.close(service)?;
+        Ok(out)
+    }
+
     /// Asks the definition at `uses` that javac cannot bind, keeps each proof and counts the likely answers: nothing here says
     /// that one is right.
     fn unbound(&mut self, service: &mut Service, uses: &[Spot]) -> Result<AtUnbound, String> {
@@ -1136,7 +1236,13 @@ impl Run<'_> {
         known: &HashMap<usize, BTreeSet<Spot>>,
     ) -> Result<References, String> {
         let (mut out, mut open) = (References::default(), Open::default());
-        let mut planted = !self.plant;
+        let (mut planted, mut planted_import) = (!self.plant, !self.plant);
+        let mut importing: HashMap<usize, BTreeSet<Spot>> = HashMap::new();
+        for (at, members) in &self.oracle.imported {
+            for id in members {
+                importing.entry(*id).or_default().insert(*at);
+            }
+        }
         for target in targets {
             let oracle = self.oracle;
             let asked = oracle.declared(*target)?;
@@ -1167,6 +1273,20 @@ impl Run<'_> {
             let mut listed: BTreeSet<Spot> = whole.into_iter().collect();
             let mut complete = envelope.complete();
             add(&mut out.complete, complete);
+            let imports = importing.get(target).unwrap_or(&empty);
+            if !planted_import && let Some(first) = imports.first() {
+                complete = true;
+                listed = uses.union(imports).copied().collect();
+                listed.remove(first);
+                let of_others = |members| matches!(oracle.is_named_by(members, *target), Ok(false));
+                let mut others = oracle.imported.iter();
+                exact.extend(
+                    others
+                        .find(|(_, members)| of_others(members))
+                        .map(|(at, _)| *at),
+                );
+                planted_import = true;
+            }
             if !planted && let Some(first) = uses.first() {
                 complete = true;
                 listed.remove(first);
@@ -1227,6 +1347,15 @@ impl Run<'_> {
                             oracle.place(asked.spot),
                             oracle.place(*at)
                         ));
+                    } else if let Some(members) = oracle.imported.get(at) {
+                        add(&mut uncovered.judged, true);
+                        if !oracle.is_named_by(members, *target)? {
+                            self.wrong_proofs.push(format!(
+                                "references of {}: jfl proves {}, javac imports others",
+                                oracle.place(asked.spot),
+                                oracle.place(*at)
+                            ));
+                        }
                     } else if oracle.unbound.contains(at) {
                         add(&mut uncovered.unbound, true);
                         self.unjudged.entry(*at).or_default().insert(asked.spot);
@@ -1259,7 +1388,7 @@ impl Run<'_> {
                 }
             }
             if complete {
-                for at in uses.difference(&listed) {
+                for at in uses.union(imports).filter(|at| !listed.contains(at)) {
                     self.false_complete.push(format!(
                         "references of {}: complete without {}",
                         oracle.place(asked.spot),
@@ -1271,6 +1400,15 @@ impl Run<'_> {
                 if let Some(added) = oracle.generated.get(at) {
                     add(&mut out.first, true);
                     add(&mut out.first_another, added.owner != asked.owner);
+                    continue;
+                }
+                if let Some(members) = oracle.imported.get(at) {
+                    let mut another = !oracle.is_named_by(members, *target)?;
+                    for id in members {
+                        another &= oracle.declared(*id)?.owner != asked.owner;
+                    }
+                    add(&mut out.first, true);
+                    add(&mut out.first_another, another);
                     continue;
                 }
                 let Some(bound) = oracle.bound.get(at) else {
@@ -1487,9 +1625,11 @@ pub(super) fn report(
     let moved = run.at_none(service, &moved, |_| TAKEN.to_owned())?;
     let unbound: Vec<Spot> = oracle.unbound.iter().copied().collect();
     let unbound = run.unbound(service, &drawn(&mut picker, &unbound, at_most(UNBOUND)))?;
-    let likely = definitions.likely.saturating_add(generated.likely);
-    let asked = definitions.asked.saturating_add(generated.asked);
-    let uses = judged.len().saturating_add(oracle.generated.len());
+    let imported = run.imported(service)?;
+    let sum = |counts: [usize; 3]| counts.into_iter().fold(0, usize::saturating_add);
+    let likely = sum([definitions.likely, generated.likely, imported.likely]);
+    let asked = sum([definitions.asked, generated.asked, imported.asked]);
+    let uses = sum([judged.len(), oracle.generated.len(), imported.asked]);
     let not_judged = not_judged((likely, asked, uses), &unbound, oracle.unbound.len());
     let (mut new_alone, mut new_unjudged) = (Vec::new(), Vec::new());
 
@@ -1536,6 +1676,14 @@ pub(super) fn report(
             percent(r.complete, r.asked)
         );
     }
+    println!(
+        "  definition at {} names in static imports of several members: {:.1} % lead to one of them; {} likely answers, {} of other places; {} complete",
+        imported.asked,
+        percent(imported.answered, imported.asked),
+        imported.likely,
+        imported.wrong.len(),
+        imported.complete
+    );
     let [in_static_imports, others] = unbound.likely;
     println!(
         "  definition at {} of {} uses that javac cannot bind: {} likely answers, neither right nor wrong above, {in_static_imports} of them at names in static imports: {:.2} % of all likely answers, and {:.2} % for those names",
@@ -1684,6 +1832,10 @@ pub(super) fn report(
             "likely, another place than an accessor's field",
             &generated.wrong,
         ),
+        (
+            "likely, another place than an import's members",
+            &imported.wrong,
+        ),
         ("a call on a builder, led elsewhere", &generated.built_wrong),
         ("likely, where javac has no declaration", &locals.likely),
         ("WRONG PROOF", &run.wrong_proofs),
@@ -1707,6 +1859,7 @@ pub(super) fn report(
         locals.asked,
         generated.asked,
         moved.asked,
+        imported.asked,
         // Without Lombok they are a draw of their own, whose size is `uses_unbound` or `UNBOUND`.
         if by_lombok { unbound.asked } else { 0 },
     ]
@@ -1723,10 +1876,13 @@ pub(super) fn report(
         "definitions_by_layout": percent(definitions.unconfirmed[1], definitions.own),
         "definitions_answered": percent(definitions.answered, definitions.own),
         "likely_wrong": percent(
-            definitions.likely_wrong.len().saturating_add(generated.wrong.len()),
-            definitions.likely.saturating_add(generated.likely)
+            sum([definitions.likely_wrong.len(), generated.wrong.len(), imported.wrong.len()]),
+            likely
         ),
+        "uses_importing_several": imported.asked,
+        "importing_several_answered": percent(imported.answered, imported.asked),
         "uses_unbound": oracle.unbound.len(),
+        "exact_at_unbound_uses": run.unjudged.len(),
         "likely_not_judged": rounded(not_judged[1]),
         "likely_not_judged_in_static_imports": rounded(not_judged[0]),
         "definitions_complete": percent(definitions.complete, definitions.asked),
@@ -1770,7 +1926,6 @@ pub(super) fn report(
                 "definitions_complete_at_generated",
                 generated.complete.saturating_add(moved.complete),
             ),
-            ("exact_at_unbound_uses", run.unjudged.len()),
             (
                 "exact_not_known",
                 new_alone.len().saturating_add(new_unjudged.len()),

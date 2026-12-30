@@ -1135,7 +1135,15 @@ product before PROJ-11 landed (the product's own check of cached JARs was off). 
 | lombok, Lombok alone | 80,896 | 1,071 | 4.1 % | 3.6 |
 | large, Lucene's two JARs and JUnit 4 | 264,872 | 65,200, from a draw | 12.3 % | 1.4 |
 
-- **A name in a static import is unbound whatever is on the class path:** javac keeps no binding for it. That is a gap of this measurement and no missing library, and most of what small and lombok do not judge.
+- **A name in a static import was unbound whatever is on the class path:** javac keeps no binding for it. That was a gap of this measurement and no missing library, and most of what small and lombok did not judge. **The oracle now binds it** (PREC-19's second commit) to the
+  static members of that name that the class has or inherits and the file may use (JLS 7.5.3), unless a type above the class is unknown. A name of several members, as of overloads, is judged by itself (`uses_importing_several`): `importing_several_answered` is the share
+  that leads to one of them: 59.33 % of 1,131 on small, for of six or more overloads none is sent (PREC-27), and all of 27 on lombok. No answer at such a name was wrong, and no `complete` list lacked one. What is still not judged, of all likely answers: 8.65 % on small, 0.5 on lombok.
+- **Some calls were judged by a guess of javac's.** Where a parameter's type is unknown, javac takes two overloads for one method declared twice and drops the second, so a call that it could not tell apart counted as bound. 647 uses on small and 15 on lombok were such, and are
+  now not judged. `tools/javac-bindings/imports` has a case of each, compared before small is read.
+- **The figures before and after that commit are of different questions**, the product being the same: small's `imports_proved` goes from 66.76 to 58.20 and lombok's from 89.66 to 82.17, since a static import's name is now among the names of imports and is not proved. The pins' other
+  moves are in the commit's message. The table above is of before. **`common_methods_proved` rises for the same reason and is no better answer:** the 647 calls are no uses any more, so nine methods have too few to count as common (735 before, 726 after).
+- **Large again on 2026-12-30, with PREC-21's product,** the three JARs given to javac and to jfl, definitions alone: 35 of 35,188 likely answers are of another place with the rows from before that commit, as after PROJ-11 (35 of 35,102). With its rows it is 31 of 35,646,
+  of another draw of 200,000 uses. No proof was wrong, and 0.7 % of the likely answers were not judged: jfl now withholds the method that made up most of the 12.3 %.
 - **On large one method makes up most of it:** 40,977 of the 49,245 likely answers drawn (83 %) name one method of the test base, whose argument is a matcher of Hamcrest, which is not among the JARs. So large's `likely_wrong` says little about the
   method that its tests call most, and little about other repositories.
 - `just precision small` first judges `tools/javac-bindings/library` with its one library and without it: the share has to be none, and then all.
@@ -1478,7 +1486,7 @@ deadline: asked again for each site, 2,265 uses of `setState` on large took 2.3 
 - **The table of PREC-01 differs** by its sample, by javac's libraries on small, and by counting an answer whatever it said.
 - **Beside `bench-complete`**, whose groups have as many draws of each kind: here a share is of the declarations as they are, and only used ones.
 
-`just precision small plant` spoils an answer of each kind: six wrong proofs and three false `complete` (a definition, and two references lists) are listed, and it fails. The six: a definition with a wrong place beside the right one, a definition at a variable, and in each of two references lists a use of the JDK's and one of a package (a row like a variable's).
+`just precision small plant` spoils an answer of each kind: eleven wrong proofs and six false `complete` are listed, and it fails. The eleven: a definition with a wrong place beside the right one, one at a variable, one that holds only with Lombok and one at a static import's name, with a place that it does not name; in each of two references lists a use of the JDK's, one of a package (a row like a variable's) and an import of other members; and in one of them the use that holds only with Lombok. The six: a definition, one at a static import's name without one of its members, two lists without a use and two without an import. A likely answer of another place, at a static import's name, is listed too (PREC-19).
 
 #### Generated code beside the answer (IDX-52)
 
@@ -2096,7 +2104,7 @@ answers got less useful, or that one is wrong**, and is fixed at once, like red 
 3. **`asked`, a figure of `uses_…` or `names_taken_away` changed**: what is measured changed (the corpus pin, the JDK, the oracle, the sample). The orchestrator moves
    all the pins in a commit that says so and brings no product change.
 4. **On `lombok`, what javac judges by half or not at all.** These figures move with a rule about Lombok, so they are not of the measurement alone:
-   `exact_judged_with_lombok_only`, `exact_at_unbound_uses`, `generated_constructors_proved`, `generated_constructors_in_references` and `exact_not_known`. The last counts the proofs of the first two kinds whose hash is not in
+   `exact_judged_with_lombok_only`, `exact_at_unbound_uses` (on `small` too, where the number alone is held and no list of them), `generated_constructors_proved`, `generated_constructors_in_references` and `exact_not_known`. The last counts the proofs of the first two kinds whose hash is not in
    `tools/jfl-bench/precision/lombok.known`. **The author reads them before the pins move**, in the source, by the rules of the language and as if Lombok did not run:
    - each new proof that only the reading with Lombok judges: the log lists all;
    - 30 of those at uses that javac cannot bind, which the log draws, or all where they are fewer;

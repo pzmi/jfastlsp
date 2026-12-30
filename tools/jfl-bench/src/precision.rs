@@ -213,7 +213,12 @@ mod tests {
         // given
         let small = (
             include_str!("../precision/small.json"),
-            &["asked", "uses_judged", "uses_unbound"][..],
+            &[
+                "asked",
+                "uses_judged",
+                "uses_unbound",
+                "uses_importing_several",
+            ][..],
         );
         let lombok = (
             include_str!("../precision/lombok.json"),
@@ -229,6 +234,7 @@ mod tests {
                 "generated_constructors_in_references",
                 "names_taken_away",
                 "uses_unbound",
+                "uses_importing_several",
                 "exact_at_unbound_uses",
             ][..],
         );

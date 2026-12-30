@@ -24,6 +24,7 @@
 //                                       `type-variable` or a `package`. Whoever names a declaration there is wrong
 //   component ID  PATH  AT      one bound to the parameter a record's compact constructor takes unwritten: ID is
 //                                       the component, the only place it has
+//   imports   IDS PATH  AT      the name in a static import of several members, as of overloads: their numbers, a comma between
 //   file      PATH              a file read: a name in it without a row is one javac does not look at, with Lombok or
 //                                       without
 //   overrides ID  ID            the first method overrides or implements the second
@@ -38,6 +39,9 @@
 // A default constructor is its class, a record's implicit accessor its component, and an instance of an
 // interface with a body the interface: what a reader is sent to. A place is written once, `new T(...)`
 // as its constructor. `this`, `super` and `class` are left out, but where they call a constructor.
+//
+// **A static import's name** javac leaves without a symbol. It is bound here to the static members of that name that the class has or
+// inherits and that the file may use (JLS 7.5.3). Where a type above the class is unknown it is not judged: that one may have more.
 //
 // What Lombok added is what javac holds after the processor ran and the parser had not read: a tree is Lombok's when it
 // was not there before. No list of annotations is kept here, and none may be: jfl has one, and this judges it. The
@@ -56,12 +60,14 @@
 // could have been picked as well: it is written, has the same name, and the class that javac looked in has it, not
 // overridden (`isOverload`). Any other pick is a `without` row, whatever is unknown.
 //
-// Pinned by: `just precision small`, whose counts are pinned (tools/jfl-bench/precision/small.json), and for the second
+// Pinned by: `just precision small`, whose counts are pinned (tools/jfl-bench/precision/small.json) and which first compares its rows
+// for tools/javac-bindings/imports with expected.tsv, and for the second
 // reading by `just precision lombok`, which first compares its rows for tools/javac-bindings/lombok with expected.tsv.
 
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.IdentifierTree;
+import com.sun.source.tree.ImportTree;
 import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
@@ -81,6 +87,7 @@ import com.sun.tools.javac.code.TypeTag;
 import com.sun.tools.javac.code.Types;
 import com.sun.tools.javac.tree.JCTree;
 import com.sun.tools.javac.tree.TreeInfo;
+import com.sun.tools.javac.util.Name;
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.PrintWriter;
@@ -103,6 +110,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import javax.tools.JavaCompiler;
 import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
@@ -134,10 +142,14 @@ public final class CorpusBindings {
   private final Map<String, String> others = new LinkedHashMap<>();
   /** The places of a compact constructor's unwritten parameters, with the record's component. */
   private final Map<String, Symbol> components = new LinkedHashMap<>();
+  /** The places of a static import's name that names several members. */
+  private final Map<String, List<Symbol>> imports = new LinkedHashMap<>();
   private final List<String> read = new ArrayList<>();
   private final List<Symbol[]> overrides = new ArrayList<>();
   /** What a class has for a method of a type above it, each pair once a class: the method, and the one above. */
   private final List<Symbol[]> implementations = new ArrayList<>();
+  /** The methods that the files declare, by class and name. */
+  private final Map<Symbol, Map<Name, List<Symbol>>> methods = new IdentityHashMap<>();
   private final Set<String> tops = new HashSet<>();
   /** The top-level classes that the files declare more than once. */
   private final Set<String> twice = new HashSet<>();
@@ -226,6 +238,7 @@ public final class CorpusBindings {
     seen.addAll(bindings.uses.keySet());
     seen.addAll(bindings.others.keySet());
     seen.addAll(bindings.components.keySet());
+    seen.addAll(bindings.imports.keySet());
     bindings.uses.forEach(
         (place, symbol) -> {
           Integer id = symbol == null || bindings.isTwice(symbol) ? null : bindings.declared(symbol);
@@ -283,6 +296,7 @@ public final class CorpusBindings {
             written,
             calls,
             out == null);
+    units.forEach(bindings::overloads);
     for (CompilationUnitTree unit : units) {
       String in = unit.getPackageName() == null ? "" : unit.getPackageName() + ".";
       for (Tree top : unit.getTypeDecls()) {
@@ -354,6 +368,32 @@ public final class CorpusBindings {
         "javac without Lombok: " + otherwise + " uses bound otherwise; not judged: " + overloads
             + " among overloads, " + unknown + " for want of a type; "
             + names.size() + " names that Lombok took away");
+  }
+
+  /** Keeps the methods of `unit`, by class and name. */
+  private void overloads(CompilationUnitTree unit) {
+    new TreeScanner<Void, Void>() {
+      @Override
+      public Void visitMethod(MethodTree tree, Void unused) {
+        Symbol.MethodSymbol method = ((JCTree.JCMethodDecl) tree).sym;
+        if (method != null) {
+          methods
+              .computeIfAbsent(method.owner, owner -> new HashMap<>())
+              .computeIfAbsent(method.name, name -> new ArrayList<>())
+              .add(method);
+        }
+        return super.visitMethod(tree, unused);
+      }
+    }.scan(unit, null);
+  }
+
+  /** The members `name` of `type` itself, with the methods that javac left out of it: where a parameter's type is unknown, it
+   * takes two overloads for one declared twice, and keeps the first. */
+  private Set<Symbol> membersOf(Symbol.TypeSymbol type, Name name) {
+    Set<Symbol> found = Collections.newSetFromMap(new IdentityHashMap<>());
+    type.members().getSymbolsByName(name).forEach(found::add);
+    found.addAll(methods.getOrDefault(type, Map.of()).getOrDefault(name, List.of()));
+    return found;
   }
 
   /** Whether `bound` could have been picked where javac made `pick`: it is the same method, or another of the name that
@@ -460,6 +500,25 @@ public final class CorpusBindings {
           Integer id = ids.get(field);
           if (!uses.containsKey(place)) {
             out.println(id == null ? "unbound\t" + place : "component\t" + id + "\t" + place);
+          }
+        });
+    imports.forEach(
+        (place, members) -> {
+          Set<Integer> numbers = new LinkedHashSet<>();
+          for (Symbol member : members) {
+            Integer id = declared(member);
+            if (id != null) {
+              numbers.add(id);
+            }
+          }
+          if (members.stream().anyMatch(this::isTwice)) {
+            out.println("unbound\t" + place);
+          } else if (numbers.isEmpty()) {
+            Symbol added = members.stream().filter(this::isAdded).findFirst().orElse(null);
+            out.println((added == null ? "outside\t" : "generated\t" + described(added) + "\t") + place);
+          } else {
+            out.println(
+                "imports\t" + String.join(",", numbers.stream().sorted().map(String::valueOf).toList()) + "\t" + place);
           }
         });
     // Last: the reader numbers the files as it meets them, and its samples follow the numbers.
@@ -820,9 +879,12 @@ public final class CorpusBindings {
       }
       int overloads = 0;
       for (Type above : types.closure(owner.type)) {
-        for (Symbol member : above.tsym.members().getSymbolsByName(method.name)) {
+        for (Symbol member : membersOf(above.tsym, method.name)) {
           if (member instanceof Symbol.MethodSymbol other
-              && (other == method || !method.overrides(other, owner, types, false))) {
+              // Of one class, no method overrides another, though javac says so where a parameter's type is unknown.
+              && (other.owner == method.owner
+                  || isTakenForSame(method, other, owner)
+                  || !method.overrides(other, owner, types, false))) {
             overloads++;
             unknown |= other.type.getParameterTypes().stream().anyMatch(Type::isErroneous);
           }
@@ -832,6 +894,71 @@ public final class CorpusBindings {
         }
       }
       return unknown && overloads > 1;
+    }
+
+    /** Whether javac takes the parameters of the two, as `in` has them, for the same though a type among them is unknown and they are
+     * not alike: then neither is known to stand in the other's place. */
+    private boolean isTakenForSame(Symbol one, Symbol other, Symbol.TypeSymbol in) {
+      Type written = types.memberType(in.type, one);
+      Type above = types.memberType(in.type, other);
+      List<Type> its = written.getParameterTypes();
+      List<Type> others = above.getParameterTypes();
+      return Stream.concat(its.stream(), others.stream()).anyMatch(Type::isErroneous)
+          && !its.toString().equals(others.toString())
+          && types.isSubSignature(written, above);
+    }
+
+    @Override
+    public Void visitImport(ImportTree tree, Void unused) {
+      if (!tree.isStatic()
+          || !(tree.getQualifiedIdentifier() instanceof JCTree.JCFieldAccess select)
+          || select.name.contentEquals("*")) {
+        return super.visitImport(tree, unused);
+      }
+      List<Symbol> members = imported(select);
+      int at = end(select) - select.name.length();
+      if (members.size() > 1) {
+        if (isWritten(select) && at >= 0) {
+          imports.putIfAbsent(path + "\t" + byteAt[at], members);
+        }
+      } else {
+        if (members.isEmpty() && at >= 0 && isWhole(select.selected)) {
+          missing.add(path + "\t" + byteAt[at]);
+        }
+        use(select, members.isEmpty() ? null : members.get(0), select.name.toString(), at, true);
+      }
+      return scan(select.selected, unused);
+    }
+
+    /** The static members that `select`, the name of a static import, names: none where its class is not known whole. */
+    private List<Symbol> imported(JCTree.JCFieldAccess select) {
+      List<Symbol> found = new ArrayList<>();
+      if (!isWhole(select.selected)) {
+        return found;
+      }
+      Symbol.TypeSymbol in = select.selected.type.tsym;
+      for (Type above : types.closure(in.type)) {
+        for (Symbol member : membersOf(above.tsym, select.name)) {
+          if (member.isStatic()
+              && (member.isMemberOf(in, types)
+                  || member.isInheritedIn(in, types)
+                      && found.stream().anyMatch(below -> isTakenForSame(below, member, in)))
+              && isAccessible(member)) {
+            found.add(member);
+          }
+        }
+      }
+      return found;
+    }
+
+    /** Whether an import of this file may name `member`: no class around an import inherits what is `protected`, and what is
+     * `private` is seen in the body of its outermost class alone, not in an import of the same file (JLS 6.6.1). */
+    private boolean isAccessible(Symbol member) {
+      if ((member.flags() & Flags.PUBLIC) != 0) {
+        return true;
+      }
+      return (member.flags() & Flags.PRIVATE) == 0
+          && member.packge() == ((JCTree.JCCompilationUnit) unit).packge;
     }
 
     @Override

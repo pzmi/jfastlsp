@@ -592,6 +592,12 @@ precision corpus="small" plant="none": _preflight
         grep -qF "\"likely_not_judged\": $want," "$scratch/cases.json" \
           || { echo "precision: likely_not_judged of $cases is not $want with the libraries '$libraries'" >&2; exit 1; }
       done
+      # And that each static import's name, and each call that javac only guesses, is bound as the cases say.
+      cases=tools/javac-bindings/imports
+      printf '%s\0' p/Above.java p/Named.java p/Overloads.java p/Unknown.java q/Uses.java p/Below.java p/Own.java \
+        | "$jdk/bin/java" "${exports[@]}" tools/javac-bindings/CorpusBindings.java "$cases" "$scratch/cases.tsv"
+      grep -E '^(use|outside|unbound|imports)' "$scratch/cases.tsv" | LC_ALL=C sort | diff "$cases/expected.tsv" - \
+        || { echo "precision: the oracle's rows for $cases are not expected.tsv's" >&2; exit 1; }
     fi
     git -C "$root" ls-files -z -- "${sources[@]}" ':(exclude,glob)**/module-info.java' \
       | "$jdk/bin/java" "-Xmx$heap" "${exports[@]}" tools/javac-bindings/CorpusBindings.java \
