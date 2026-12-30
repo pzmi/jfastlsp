@@ -1118,6 +1118,9 @@ foundation piece by piece (ADR 0035).
   - [ ] too little free disk is refused with how much is missing, and a warm target directory has an upper bound
   - [ ] the slowest tests of the gate are faster and still catch what they caught
   - [ ] GitHub: the tests in two parts, and what the longest jobs wait for; a result of a check is never cached
+    - [x] `precision` in three jobs. A landing waits for the longest job, and that was this one: on 36b6eba it took 580 s, 170 for
+      small, 323 with Lombok and 55 for the lists on medium, one after the other. Next came CodeQL (354), the tests (348), Linux arm64
+      (339), the regression gate (330) and Gradle (312), so splitting the tests alone would have gained nothing
   - [ ] a compiler cache for the lanes, if it saves a quarter of the build time
 - **Reuse considered:** cargo-nextest's partitions and timings; sccache, by trial. Nothing new in the first commit.
 - **Impact:** the gate, CI and landing. Nothing in `jfl`.

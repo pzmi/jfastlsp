@@ -165,7 +165,7 @@ owner (there, "When `bench-gate` is red"). The rows are held at each milestone g
 reference machine: a sandbox's or the runner's number for a row is evidence, not the verdict.
 
 **Speed is not the only thing held (PREC-02, 2026-12-24):** a fast answer that proves less is a regression too.
-`bench.yml`'s `precision` job holds the share of definitions and references proved and answered, of wrong ones, and
+`bench.yml`'s `precision` jobs hold the share of definitions and references proved and answered, of wrong ones, and
 of `complete` answers, all against javac on small, to pinned figures; only the owner accepts a worse one, but
 for a small fall in `complete` that prevents a wrong one (`doc/bench/README.md`, "When `precision` is red").
 

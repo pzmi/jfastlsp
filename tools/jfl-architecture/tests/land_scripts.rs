@@ -1630,6 +1630,8 @@ if [ -e "$LAB/interrupt" ]; then kill -TERM "$PPID"; exec /bin/sleep "$1"; fi
                 &jobs(&[
                     (20, "Regression gate", OK),
                     (21, "Precision against javac", OK),
+                    (23, "Precision with Lombok", OK),
+                    (24, "Complete lists on medium", OK),
                     (22, "Store the history", Some("skipped")),
                 ]),
             )?;

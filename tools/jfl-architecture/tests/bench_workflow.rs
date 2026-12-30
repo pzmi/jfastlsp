@@ -239,42 +239,48 @@ fn should_fail_on_a_drop_in_usefulness_when_a_candidate_is_pushed() -> TestResul
     // given
     let workflow = bench_yml()?;
     let recipe = std::fs::read_to_string(root().join("justfile"))?;
-    // when
-    let job = workflow
-        .get("jobs")
-        .and_then(|jobs| jobs.get("precision"))
-        .ok_or("no precision job")?;
-    let steps = job
-        .get("steps")
-        .and_then(Value::as_sequence)
-        .ok_or("no steps")?;
-    // Around them is the cache of Lombok's JAR: restored before the first, and kept after the last.
-    let recipes = steps.get(steps.len().saturating_sub(5)..steps.len().saturating_sub(1));
-    // then: on every candidate, the recipes that hold small, the files with Lombok and a copy of medium to their pins, each also
-    // when one before fails, and nothing that hides a failure
-    assert_eq!(
-        job.get("if").and_then(Value::as_str),
-        Some(
-            "(github.event_name == 'push' && github.ref != 'refs/heads/main') || github.event_name == 'schedule' || inputs.job == 'precision'"
-        )
-    );
-    assert_eq!(
-        recipes,
-        Some(
-            &[
-                serde_norway::from_str::<Value>("run: just precision small")?,
-                serde_norway::from_str::<Value>(
-                    "{id: fetch, if: always(), run: bash scripts/lombok-fetch.sh}"
-                )?,
-                serde_norway::from_str::<Value>("{if: always(), run: just precision lombok}")?,
-                serde_norway::from_str::<Value>(
-                    "{if: always(), run: just bench-complete medium-without-aspectj}"
-                )?,
-            ][..]
-        )
-    );
-    assert_eq!(job.get("continue-on-error"), None);
-    assert!(steps.iter().all(|s| s.get("continue-on-error").is_none()));
+    let expected = [
+        ("precision", 0, "- run: just precision small"),
+        // After it is the cache of Lombok's JAR.
+        (
+            "precision-lombok",
+            1,
+            "[{id: fetch, run: bash scripts/lombok-fetch.sh}, {run: just precision lombok}]",
+        ),
+        (
+            "precision-complete",
+            0,
+            "- run: just bench-complete medium-without-aspectj",
+        ),
+    ];
+    for (id, after, runs) in expected {
+        // when
+        let job = workflow
+            .get("jobs")
+            .and_then(|jobs| jobs.get(id))
+            .ok_or(id)?;
+        let steps = job
+            .get("steps")
+            .and_then(Value::as_sequence)
+            .ok_or("no steps")?;
+        let runs: Vec<Value> = serde_norway::from_str(runs)?;
+        let end = steps.len().saturating_sub(after);
+        let recipes = steps.get(end.saturating_sub(runs.len())..end);
+
+        // then: on every candidate, the recipes that hold small, the files with Lombok and a copy of medium to their
+        // pins, each in a job of its own, and nothing that hides a failure
+        assert_eq!(
+            job.get("if").and_then(Value::as_str),
+            Some(
+                "(github.event_name == 'push' && github.ref != 'refs/heads/main') || github.event_name == 'schedule' || inputs.job == 'precision'"
+            ),
+            "{id}"
+        );
+        assert_eq!(recipes, Some(&runs[..]), "{id}");
+        assert_eq!(job.get("needs"), None, "{id}");
+        assert_eq!(job.get("continue-on-error"), None, "{id}");
+        assert!(steps.iter().all(|s| s.get("continue-on-error").is_none()));
+    }
     assert!(recipe.contains(
         "small|lombok) {{cargo}} run --locked --quiet -p jfl-bench -- precision --pins \"tools/jfl-bench/precision/$corpus.json\" \"$scratch/figures.json\""
     ));
@@ -290,7 +296,7 @@ fn should_take_lombok_from_a_cache_when_there_is_one() -> TestResult {
     let workflow = bench_yml()?;
     let steps = workflow
         .get("jobs")
-        .and_then(|jobs| jobs.get("precision"))
+        .and_then(|jobs| jobs.get("precision-lombok"))
         .and_then(|job| job.get("steps"))
         .and_then(Value::as_sequence)
         .ok_or("no steps")?;

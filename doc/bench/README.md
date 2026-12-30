@@ -2106,8 +2106,9 @@ instructions; it stops at 60 minutes.
 
 ### When `precision` is red
 
-`bench.yml`'s `precision` job runs `just precision small` and `just precision lombok` on every candidate and holds each figure to its pin in
-`tools/jfl-bench/precision/small.json` and `lombok.json`. It has no history and no second run: the same code gives the same figures. **Red means that the
+Three jobs of `bench.yml` run on every candidate, side by side, and each fails by itself: `precision` ("Precision against javac", `just precision small`), `precision-lombok`
+("Precision with Lombok", `just precision lombok`) and `precision-complete` ("Complete lists on medium", `just bench-complete medium-without-aspectj`). Each figure is held to its pin in
+`tools/jfl-bench/precision/`: `small.json`, `lombok.json` and `medium-without-aspectj.json`. A dispatch with `job` `precision` starts all three. They have no history and no second run: the same code gives the same figures. **Red means that the
 answers got less useful, or that one is wrong**, and is fixed at once, like red CI. The failing lines name the figures.
 
 1. **`wrong_proofs` or `false_complete` above 0**: an `exact` that javac binds elsewhere, or a `complete` list without a use that is there. The
@@ -2137,7 +2138,7 @@ answers got less useful, or that one is wrong**, and is fixed at once, like red 
    | 2026-12-25 | IDX-52 | `references_complete` | 86.35 | 85.64 | 2.24 |
 
    **This pin is measured on small alone,** and a rule that one file of another language can trip may cost a whole larger codebase: IDX-55 took 0.8 points net on small and every method on medium without its AspectJ files. So a card
-   with a new rule for `complete`, **or for what is proved or known of a class, on which `complete` rests**, gives `just bench-complete` on the three tiers and runs `just bench-complete medium-without-aspectj` before it lands: `just precision` shows none of it. **Medium without its AspectJ files has pins of its own** (IDX-62): the job then runs `just bench-complete medium-without-aspectj`, which holds how many of 400 references answers for
+   with a new rule for `complete`, **or for what is proved or known of a class, on which `complete` rests**, gives `just bench-complete` on the three tiers and runs `just bench-complete medium-without-aspectj` before it lands: `just precision` shows none of it. **Medium without its AspectJ files has pins of its own** (IDX-62): `precision-complete` runs `just bench-complete medium-without-aspectj`, which holds how many of 400 references answers for
    methods and for fields are `complete` to `tools/jfl-bench/precision/medium-without-aspectj.json`. They are red under the same rules, `missed` above 0 as `false_complete` is.
    **What `missed` holds:** that an answer said to be `complete` lists every file in which `rg` finds the target's name. It says nothing of a use that writes no name, as a coercion's (`x as Runnable`): a rule that frees too much of those shows in no figure
    here, and only its tests hold it. `just bench-complete medium-without-aspectj plant` must be red by it.
@@ -2174,7 +2175,7 @@ Run the recipe before landing a change to the resolver, the envelope or the tran
 | A slowdown that reproduces | `main`, `plant` `always` | red: `definition` +19.5 % in both runs, nothing stored (run 51004009201) |
 | A slow run that does not | `main`, `plant` `once` | green after the second run, nothing stored (run 51005562018) |
 | The cold index (LSP-06) | `main`, `job` `cold-index` | the "view open, empty store, page cache dropped" lines of each size; the settle's "MiB read" says whether the cache was cold |
-| The usefulness against javac (PREC-02) | any branch, `job` `precision` | green, "no figure worse than its pin by more than its allowance" |
+| The usefulness against javac (PREC-02) | any branch, `job` `precision` | three jobs green, "no figure worse than its pin by more than its allowance" |
 | jdtls on medium (BENCH-03) | `main`, `job` `jdtls` | the `jdtls-medium` artifact |
 
 `plant` makes the counted program ask `definition` for six rounds in place of five; no other run passes it.

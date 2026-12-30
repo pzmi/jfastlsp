@@ -11,7 +11,8 @@
 # read-only token. `store` alone may write: it checks nothing out, runs no code of this repository, and
 # passes the measuring job's one JSON file to one pinned action.
 #
-# `precision` holds the answers' usefulness to pinned figures (PREC-02), on every candidate too.
+# The three `precision` jobs hold the answers' usefulness to pinned figures (PREC-02), on every candidate too, side
+# by side, for a landing waits for the longest job (FND-24).
 #
 # tools/jfl-architecture/tests/bench_workflow.rs holds the triggers, the permissions, the runner class
 # and the steps.
@@ -102,8 +103,8 @@ jobs:
           path: target/bench-gate
           retention-days: 90
 
-  # The answers' usefulness against javac's bindings, held to pinned figures (PREC-02): on every candidate,
-  # like the gate. Beside it and not in it: its figures have pins and no history, so a drop here does
+  # The answers' usefulness against javac's bindings, held to pinned figures (PREC-02), in three jobs: on every
+  # candidate, like the gate. Beside it and not in it: their figures have pins and no history, so a drop here does
   # not keep the times from being stored. doc/bench/README.md, "When `precision` is red".
   precision:
     name: Precision against javac
@@ -128,7 +129,37 @@ jobs:
       - name: Cargo cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: mise-${{ hashFiles('mise.lock') }}
+          # One cache for the three: they build the same programs.
+          shared-key: precision-mise-${{ hashFiles('mise.lock') }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: just precision small
+
+  # The same held against javac with Lombok's processor (PROJ-06).
+  precision-lombok:
+    name: Precision with Lombok
+    if: (github.event_name == 'push' && github.ref != 'refs/heads/main') || github.event_name == 'schedule' || inputs.job == 'precision'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: mise and the tools of mise.lock
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.10.10
+          sha256: 7d79972e15549b286dcf9e25ef8c4fcef3d9fd7c0332d11cdfbc7d2842c418be # linux-x64
+          install_args: --locked just java aqua:BurntSushi/ripgrep
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+          # mise.toml's [env] stays out of the gate's environment (ARCH-ci-lockstep).
+          env: false
+      - name: Rust toolchain of rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # One cache for the three: they build the same programs.
+          shared-key: precision-mise-${{ hashFiles('mise.lock') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # Maven Central refuses a busy address for a while, and the runners share theirs. scripts/lombok-fetch.sh checks the
       # JAR's checksum on each call, so an older script's copy is no risk: a JAR that is not the pinned one is refused.
@@ -139,17 +170,10 @@ jobs:
           path: ~/.cache/jfastlsp/lombok
           key: lombok-${{ hashFiles('scripts/lombok-fetch.sh') }}
           restore-keys: lombok-
-      - run: just precision small
-      # A step of its own, so that only a JAR that was fetched and checked is kept below. Also when small is red.
+      # A step of its own, so that only a JAR that was fetched and checked is kept below.
       - id: fetch
-        if: always()
         run: bash scripts/lombok-fetch.sh
-      # The same held against javac with Lombok's processor (PROJ-06). Also when small is red.
-      - if: always()
-        run: just precision lombok
-      # A larger codebase, whose methods one file of another language can cost (IDX-62). Also when one before is red.
-      - if: always()
-        run: just bench-complete medium-without-aspectj
+      - run: just precision lombok
       # Also when a figure is red, and never after a refused download: a key is written once, so what is stored stays.
       - name: Keep Lombok's JAR
         if: always() && github.ref == 'refs/heads/main' && steps.fetch.outcome == 'success' && steps.lombok.outputs.cache-hit != 'true'
@@ -157,6 +181,35 @@ jobs:
         with:
           path: ~/.cache/jfastlsp/lombok
           key: lombok-${{ hashFiles('scripts/lombok-fetch.sh') }}
+
+  # A larger codebase, whose methods one file of another language can cost (IDX-62).
+  precision-complete:
+    name: Complete lists on medium
+    if: (github.event_name == 'push' && github.ref != 'refs/heads/main') || github.event_name == 'schedule' || inputs.job == 'precision'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: mise and the tools of mise.lock
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.10.10
+          sha256: 7d79972e15549b286dcf9e25ef8c4fcef3d9fd7c0332d11cdfbc7d2842c418be # linux-x64
+          install_args: --locked just java aqua:BurntSushi/ripgrep
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+          # mise.toml's [env] stays out of the gate's environment (ARCH-ci-lockstep).
+          env: false
+      - name: Rust toolchain of rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # One cache for the three: they build the same programs.
+          shared-key: precision-mise-${{ hashFiles('mise.lock') }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: just bench-complete medium-without-aspectj
 
   store:
     name: Store the history

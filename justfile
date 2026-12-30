@@ -494,7 +494,7 @@ bench-queries corpus="small": _preflight
 # the registry it checks. `plant` takes every answer for complete and its places there for not found, so the check must report misses. Reports,
 # never gates, but for one: `medium-without-aspectj` is a copy of medium with no AspectJ at all, neither its files, which withhold
 # every answer, nor its compiler, which may change the classes of a project that turns it on (PREC-22). Its references of
-# methods and fields are held to the pins of tools/jfl-bench/precision/ (IDX-62; bench.yml's `precision`). `just bench-complete small`, `just bench-complete medium`, `just bench-complete small plant`.
+# methods and fields are held to the pins of tools/jfl-bench/precision/ (IDX-62; bench.yml's `precision-complete`). `just bench-complete small`, `just bench-complete medium`, `just bench-complete small plant`.
 bench-complete corpus="small" plant="none": _preflight (_require "rg")
     #!/usr/bin/env bash
     set -euo pipefail
@@ -534,7 +534,7 @@ bench-complete corpus="small" plant="none": _preflight (_require "rg")
 # as they are (tools/javac-bindings/CorpusBindings.java): nothing of it is built, and no library is fetched, so names
 # that need one are left out and counted, and so are the likely answers there, which count neither right nor wrong. No deadline can pass: a busy machine gives the same figures. `lombok` runs
 # Lombok's processor in javac, so that what it adds is known (scripts/lombok-fetch.sh; the JAR is a tool of this recipe alone).
-# `small` and `lombok` are held to tools/jfl-bench/precision/<corpus>.json (bench.yml's `precision` job; doc/bench/README.md,
+# `small` and `lombok` are held to tools/jfl-bench/precision/<corpus>.json (bench.yml's jobs `precision` and `precision-lombok`; doc/bench/README.md,
 # "When `precision` is red"); the others report. `plant` spoils one answer of each kind that must never be, and fails.
 # `just precision medium`, `just precision small plant`.
 precision corpus="small" plant="none": _preflight

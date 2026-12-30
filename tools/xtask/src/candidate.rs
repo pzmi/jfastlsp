@@ -56,7 +56,12 @@ const WORKFLOWS: [Workflow; 4] = [
     },
     Workflow {
         path: ".github/workflows/bench.yml",
-        needs: &["Regression gate", "Precision against javac"],
+        needs: &[
+            "Regression gate",
+            "Precision against javac",
+            "Precision with Lombok",
+            "Complete lists on medium",
+        ],
         may_skip: &[
             "Store the history",
             "Cold index",
@@ -456,6 +461,8 @@ mod tests {
                 vec![
                     job(20, "Regression gate", ok),
                     job(21, "Precision against javac", ok),
+                    job(25, "Precision with Lombok", ok),
+                    job(26, "Complete lists on medium", ok),
                     job(22, "Store the history", Some("skipped")),
                     job(23, "Cold index", Some("skipped")),
                     job(24, "jdtls on the medium corpus", Some("skipped")),
