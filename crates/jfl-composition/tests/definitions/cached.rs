@@ -384,6 +384,16 @@ impl LibraryIndexer for Every {
         Ok(false)
     }
 
+    /// No question here asks for them.
+    fn jars(
+        &self,
+        _: &dyn ReadAt,
+        _: JarCaps,
+        _: &mut Allowance,
+    ) -> Result<Vec<Vec<u8>>, LibraryError> {
+        Err(LibraryError::Malformed)
+    }
+
     fn packages(
         &self,
         _: &dyn ReadAt,

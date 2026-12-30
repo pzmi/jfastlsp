@@ -7,7 +7,7 @@ use std::fs::File;
 use std::os::unix::fs::FileExt as _;
 
 use jfl_application::library_files::{
-    LibraryCaps, LibraryFile, LibraryFiles, LibraryListing, PassedOver, ReadAt, is_aar, is_library,
+    LibraryCaps, LibraryFile, LibraryFiles, LibraryListing, PassedOver, ReadAt, is_library,
 };
 use jfl_application::{BlockingPool, FileStat, SourceTreeError};
 use jfl_domain::{FileUri, RelPath};
@@ -145,7 +145,6 @@ fn list(root: &Root, caps: LibraryCaps) -> LibraryListing {
                     out.cut = true;
                 }
                 FileType::Directory => left.push((below, depth.saturating_add(1))),
-                FileType::RegularFile if is_aar(name) => out.aars = out.aars.saturating_add(1),
                 FileType::RegularFile if !is_library(name) => {}
                 FileType::RegularFile if out.files.len() >= caps.files => {
                     out.cut = true;

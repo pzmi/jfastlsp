@@ -48,10 +48,8 @@ pub struct LibraryFile {
 /// The JARs below a root.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LibraryListing {
-    /// Each `*.jar` but those of sources and of Javadoc, by path.
+    /// Each `*.jar` but those of sources and of Javadoc, and each `*.aar`, by path.
     pub files: Vec<LibraryFile>,
-    /// Android's archives, which are not listed: each has classes in a JAR inside it, which nobody reads (PREC-30).
-    pub aars: u64,
     /// Links, and what could not be read or named: a JAR may be missing for each. Counted by [`Self::pass_over`].
     pub passed_over: u64,
     /// The first of them, by their paths below the root (the root itself has none).
@@ -93,15 +91,16 @@ impl PassedOver {
     }
 }
 
-/// Whether `name` is of a JAR that holds classes, as the caches name them.
+/// Whether `name` is of a JAR that holds classes, as the caches name them, or of an [Android archive](is_aar).
 #[must_use]
 pub fn is_library(name: &str) -> bool {
-    name.strip_suffix(".jar").is_some_and(|stem| {
+    let is_jar = name.strip_suffix(".jar").is_some_and(|stem| {
         !stem.is_empty() && !stem.ends_with("-sources") && !stem.ends_with("-javadoc")
-    })
+    });
+    is_jar || is_aar(name)
 }
 
-/// Whether `name` is of an Android library's archive.
+/// Whether `name` is of an Android library's archive, whose classes are in a JAR inside it.
 #[must_use]
 pub fn is_aar(name: &str) -> bool {
     name.strip_suffix(".aar")
@@ -160,13 +159,17 @@ mod tests {
             "a.jar.asc",
             ".jar",
             "a.JAR",
+            "a-1.0.aar",
+            ".aar",
         ];
         // when
         let taken = names.map(is_library);
         // then
         assert_eq!(
             taken,
-            [true, true, false, false, false, false, false, false]
+            [
+                true, true, false, false, false, false, false, false, true, false
+            ]
         );
     }
 }

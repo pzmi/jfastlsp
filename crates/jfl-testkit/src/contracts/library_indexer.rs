@@ -59,6 +59,9 @@ pub trait Fixture {
     /// The bytes of a JAR of these class files.
     fn jar(&self, classes: &[ClassFile]) -> Vec<u8>;
 
+    /// The bytes of an Android archive with these entries.
+    fn aar(&self, entries: &[(&str, &[u8])]) -> Vec<u8>;
+
     /// The digests that the indexer finds in a file of these bytes.
     fn digests(&self, bytes: &[u8]) -> [JarDigest; 2];
 }
@@ -133,7 +136,7 @@ type Case<F> = fn(&F) -> Result<(), String>;
 
 /// Runs every case; an empty list is a pass.
 pub fn check<F: Fixture>(fixture: &F) -> Vec<Violation> {
-    let cases: [(&'static str, Case<F>); 11] = [
+    let cases: [(&'static str, Case<F>); 12] = [
         ("names_the_packages", names_the_packages),
         ("names_the_types_of_packages", names_the_types_of_packages),
         ("names_no_type_or_refuses", names_no_type_or_refuses),
@@ -143,6 +146,7 @@ pub fn check<F: Fixture>(fixture: &F) -> Vec<Violation> {
         ("says_what_it_could_not_read", says_what_it_could_not_read),
         ("knows_a_file_by_its_digest", knows_a_file_by_its_digest),
         ("refuses_what_is_no_jar", refuses_what_is_no_jar),
+        ("unpacks_the_jars_of_an_aar", unpacks_the_jars_of_an_aar),
         ("keeps_the_caps", keeps_the_caps),
         (
             "takes_no_more_than_it_was_given",
@@ -372,6 +376,41 @@ fn refuses_what_is_no_jar<F: Fixture>(fx: &F) -> Result<(), String> {
         want("types", &types, &Err(LibraryError::NoArchive))?;
     }
     Ok(())
+}
+
+/// Every JAR inside but the one for a tool, whole, and the archive's own class files as those of a JAR; none where there is none; all refused where one is over a cap, or what is
+/// read is no archive.
+fn unpacks_the_jars_of_an_aar<F: Fixture>(fx: &F) -> Result<(), String> {
+    let (classes, library) = (fx.jar(&[KEPT]), fx.jar(&[UNNAMED]));
+    let aar = fx.aar(&[
+        ("AndroidManifest.xml", b"<manifest/>"),
+        ("classes.jar", &classes),
+        ("libs/a.jar", &library),
+        ("lint.jar", &fx.jar(&[NESTED])),
+        ("top/T.class", b""),
+    ]);
+    let ask = |bytes: &[u8], caps: JarCaps| {
+        fx.indexer()
+            .jars(&MemoryFile::new(bytes), caps, &mut plenty())
+    };
+    let caps = JarCaps::default();
+    want("the JARs", &ask(&aar, caps), &Ok(vec![classes, library]))?;
+    let own = |bytes: &[u8]| {
+        fx.indexer()
+            .packages(&MemoryFile::new(bytes), caps, &mut plenty())
+    };
+    want("its own packages", &own(&aar), &Ok(set(&["top"])))?;
+    let bare = fx.aar(&[("AndroidManifest.xml", b"<manifest/>")]);
+    want("no JAR inside", &ask(&bare, caps), &Ok(Vec::new()))?;
+    want("and no class", &own(&bare), &Ok(set(&[])))?;
+    want("no archive", &ask(b"", caps), &Err(LibraryError::NoArchive))?;
+    for caps in [JarCaps { inner: 8, ..caps }, JarCaps { inners: 1, ..caps }] {
+        let refused = ask(&aar, caps);
+        want(&format!("{caps:?}"), &refused, &Err(LibraryError::TooLarge))?;
+    }
+    let mut little = Allowance::new(1 << 20, 8);
+    let spent = fx.indexer().jars(&MemoryFile::new(&aar), caps, &mut little);
+    want("more than it was given", &spent, &Err(LibraryError::Spent))
 }
 
 /// Too many entries refuse the JAR; too many versions of a type, or one that is too large, leave the type unread.

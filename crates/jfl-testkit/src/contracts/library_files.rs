@@ -120,11 +120,11 @@ fn lists_jars_of_classes<F: Fixture>(fx: &F) -> Result<(), String> {
         .collect();
     let all = vec![
         ("org.a/a/1.0/cd/a-1.0.jar", 1),
+        ("org.a/c/1.0/45/c-1.0.aar", 1),
         ("org.b/b/1.0/ab/b-1.0.jar", 2),
         ("top.jar", 3),
     ];
     want("listed", &sizes, &all)?;
-    want("Android's archives", &listing.aars, &1)?;
     want(
         "passed over, cut",
         &(listing.passed_over, listing.cut),

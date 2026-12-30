@@ -15,7 +15,23 @@ use crate::contracts::library_indexer::{ClassFile, Member};
 /// The first line of a text that stands for a JAR.
 pub const HEAD: &str = "a JAR in words";
 
-/// Reads what [`text`] writes.
+/// The first line of a text that stands for an Android archive.
+const AAR: &str = "an AAR in words";
+
+/// What stands before each JAR of one, with the JAR's name behind it.
+const INSIDE: &str = "\n=== ";
+
+/// The text for an Android archive with these entries, each a name and a [JAR's text](text).
+#[must_use]
+pub fn aar(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut out = AAR.as_bytes().to_vec();
+    for (name, bytes) in entries {
+        out.extend([INSIDE.as_bytes(), name.as_bytes(), b"\n", bytes].concat());
+    }
+    out
+}
+
+/// Reads what [`text`] and [`aar`] write.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct TextIndexer;
 
@@ -47,15 +63,23 @@ type Line = (String, Vec<String>);
 
 fn lines(jar: &dyn ReadAt, caps: JarCaps, left: &mut Allowance) -> Result<Vec<Line>, LibraryError> {
     let text = String::from_utf8(all_of(jar, left)?).map_err(|_| LibraryError::NoArchive)?;
-    let rest = text.strip_prefix(HEAD).ok_or(LibraryError::NoArchive)?;
-    let lines: Vec<Line> = rest
-        .lines()
-        .filter_map(|line| {
-            let mut parts = line.split('\t').map(str::to_owned);
-            let entry = parts.next().filter(|entry| !entry.is_empty())?;
-            Some((entry, parts.collect()))
-        })
-        .collect();
+    let mut inside = text.split(INSIDE);
+    let lines: Vec<Line> = if inside.next() == Some(AAR) {
+        // An archive's own entries, of which the fake knows the names alone.
+        let names = inside.filter_map(|entry| entry.split_once('\n'));
+        names
+            .map(|(name, _)| (name.to_owned(), Vec::new()))
+            .collect()
+    } else {
+        let rest = text.strip_prefix(HEAD).ok_or(LibraryError::NoArchive)?;
+        rest.lines()
+            .filter_map(|line| {
+                let mut parts = line.split('\t').map(str::to_owned);
+                let entry = parts.next().filter(|entry| !entry.is_empty())?;
+                Some((entry, parts.collect()))
+            })
+            .collect()
+    };
     let is_plain = |entry: &str| {
         let segments = entry.strip_suffix(".class").map(|name| name.split('/'));
         segments.is_none_or(|mut all| all.all(|segment| !["", ".", ".."].contains(&segment)))
@@ -118,6 +142,27 @@ impl LibraryIndexer for TextIndexer {
         left: &mut Allowance,
     ) -> Result<bool, LibraryError> {
         Ok(digests(&all_of(jar, left)?).contains(digest))
+    }
+
+    fn jars(
+        &self,
+        aar: &dyn ReadAt,
+        caps: JarCaps,
+        left: &mut Allowance,
+    ) -> Result<Vec<Vec<u8>>, LibraryError> {
+        let text = String::from_utf8(all_of(aar, left)?).map_err(|_| LibraryError::NoArchive)?;
+        let mut entries = text.split(INSIDE);
+        if entries.next() != Some(AAR) {
+            return Err(LibraryError::NoArchive);
+        }
+        let entries = entries.filter_map(|entry| entry.split_once('\n'));
+        let jars = entries.filter(|(name, _)| name.ends_with(".jar") && *name != "lint.jar");
+        let jars: Vec<Vec<u8>> = jars.map(|(_, jar)| jar.as_bytes().to_vec()).collect();
+        let small = |jar: &Vec<u8>| u64::try_from(jar.len()).is_ok_and(|n| n <= caps.inner);
+        if jars.len() > caps.inners || !jars.iter().all(small) {
+            return Err(LibraryError::TooLarge);
+        }
+        Ok(jars)
     }
 
     fn packages(
@@ -232,6 +277,10 @@ mod tests {
 
         fn jar(&self, classes: &[ClassFile]) -> Vec<u8> {
             text(classes).into_bytes()
+        }
+
+        fn aar(&self, entries: &[(&str, &[u8])]) -> Vec<u8> {
+            super::aar(entries)
         }
 
         fn digests(&self, bytes: &[u8]) -> [JarDigest; 2] {

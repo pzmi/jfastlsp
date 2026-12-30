@@ -1437,11 +1437,43 @@ mod tests {
 
     #[test]
     fn should_read_the_cached_jars_again_when_the_view_is_at_another_commit() {
-        // given: a class below a library type, a type that another module imports, and a cache with a version that has no `check`
+        // given
+        let library = ("a.jar", None);
+        // when
+        let imports = read_the_cached_libraries_again(library.0, library.1);
+        // then: an import is proved while each JAR is known to have no class of the name
+        assert_eq!(imports, [[0, 1], [1, 0], [0, 1]]);
+    }
+
+    #[test]
+    fn should_prove_an_import_only_while_no_android_archive_has_the_class_when_the_caches_are_read()
+    {
+        // given: Android's has its classes in a JAR; one of another tool's has them in itself, and javac reads those
+        let archives = [Some("classes.jar"), None];
+        // when
+        let imports = archives.map(|inner| read_the_cached_libraries_again("a.aar", inner));
+        // then
+        assert_eq!(imports, [[[0, 1], [1, 0], [0, 1]]; 2]);
+    }
+
+    /// How an import is known, its proved places and the others: before the caches are read, with a library called `file` that
+    /// lacks the class, and with one that has it. Their classes lie in the JAR `inner` where one is named.
+    fn read_the_cached_libraries_again(file: &str, inner: Option<&str>) -> Vec<[usize; 2]> {
         const CHECK: &[Member] = &[Member {
             name: "check",
             private: false,
         }];
+        let write = |version: &str, cache: &Path, classes: &[ClassFile]| {
+            let entry = |class: &ClassFile| jar::Entry::new(class.entry, jar::class(class));
+            let mut entries: Vec<jar::Entry> = classes.iter().map(entry).collect();
+            if let Some(inner) = inner {
+                entries = vec![jar::Entry::new(inner, jar::jar(&entries))];
+            }
+            let dir = cache.join(version);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join(file), jar::jar(&entries)).unwrap();
+        };
+        // a class below a library type, a type that another module imports, and a cache with a version that has no `check`
         let version = |methods| ClassFile {
             entry: "lib/Kept.class",
             name: "lib/Kept",
@@ -1466,7 +1498,7 @@ mod tests {
             ..version(&[])
         };
         let repo = jfl_testkit::fixtures::git::Repo::init(&root, &files).unwrap();
-        jar::write(&cache.join("1/a.jar"), &[version(&[])]).unwrap();
+        write("1", &cache, &[version(&[])]);
         let runtime = super::super::ports::runtime().unwrap();
         let entered = runtime.enter();
         let pool = TokioPool::current().unwrap();
@@ -1502,13 +1534,13 @@ mod tests {
             })
         };
 
-        // when: another version is fetched, and then a commit is made
+        // another version is fetched, and then a commit is made
         let mut imports = vec![import(&mut views)];
         let unread = (status(&mut views), ask(&mut views));
         until(&mut views, 1).unwrap();
         let first = ask(&mut views);
         imports.push(import(&mut views));
-        jar::write(&cache.join("2/a.jar"), &[version(CHECK), copy]).unwrap();
+        write("2", &cache, &[version(CHECK), copy]);
         let fetched = (ask(&mut views), status(&mut views));
         repo.git(&["commit", "--quiet", "--allow-empty", "--message", "another"])
             .unwrap();
@@ -1520,15 +1552,14 @@ mod tests {
         let named = answered(&runtime, &mut views, messages::Status::NAME, params);
         let named = &named["result"]["libraries"]["named"];
 
-        // then: the status names the JAR that made the import likely
-        let copy = cache.join("2/a.jar");
+        // the status names the JAR that made the import likely
+        let copy = cache.join("2").join(file);
         assert_eq!(named["copies"]["first"][0]["path"], copy.to_str().unwrap());
         assert_eq!(named["imports"], jfl_application::library_report::IMPORTS);
         assert_eq!(named["unread"]["first"], serde_json::json!([]));
-        // and an import is proved while each JAR is known to have no class of the name
-        assert_eq!(imports, [[0, 1], [1, 0], [0, 1]]);
         assert_eq!(unread, (None, 1));
         assert_eq!((first, fetched, second), (1, (1, Some(1)), 0));
+        imports
     }
 
     #[test]

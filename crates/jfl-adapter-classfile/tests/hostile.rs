@@ -612,3 +612,63 @@ proptest! {
         prop_assert!(read.types.is_empty() != read.unread.is_empty());
     }
 }
+
+#[test]
+fn should_refuse_an_android_archive_when_a_jar_inside_cannot_be_opened() {
+    // given: a sound one, and what may be wrong with it
+    let inner = jar(&[deflated(A.entry, class(&A))]);
+    let sound = jar(&[deflated("classes.jar", inner.clone())]);
+    let record = sound.windows(4).rposition(|w| w == b"PK\x01\x02").unwrap();
+    // a field of the directory's record, and what it says then
+    let with = |at: usize, to: &[u8]| {
+        let mut bytes = sound.clone();
+        bytes[record + at..record + at + to.len()].copy_from_slice(to);
+        bytes
+    };
+    let short = u32::try_from(inner.len() - 1).unwrap().to_le_bytes();
+    let bomb = deflated("classes.jar", vec![0; 1 << 20]);
+    let twice = jar(&[
+        deflated("classes.jar", inner.clone()),
+        deflated("libs/a.jar", inner.clone()),
+    ]);
+    let second = twice.windows(4).rposition(|w| w == b"PK\x01\x02").unwrap();
+    let mut shared = twice;
+    shared[second + 42..second + 46].fill(0);
+    let cases = [
+        ("more bytes than it says", with(24, &short)),
+        ("another checksum", with(16, &[0; 4])),
+        ("encrypted", with(8, &[1])),
+        ("a packing that no JAR uses", with(10, &[12])),
+        ("a bomb", jar(&[bomb])),
+        ("shared bytes", shared),
+    ];
+    let ask = |bytes: &[u8]| {
+        let file = MemoryFile::new(bytes);
+        JarIndexer.jars(&file, JarCaps::default(), &mut plenty())
+    };
+    assert_eq!(ask(&sound), Ok(vec![inner]));
+    for (what, bytes) in cases {
+        // when
+        let jars = ask(&bytes);
+        // then
+        assert_eq!(jars, Err(LibraryError::Malformed), "{what}");
+    }
+}
+
+#[test]
+fn should_unpack_each_jar_when_an_android_archive_names_it_oddly() {
+    // given: names that some file system or tool may take for a JAR on the class path
+    let inner = jar(&[deflated(A.entry, class(&A))]);
+    let names = [
+        "classes.JAR",
+        "./classes.jar",
+        "libs\\a.jar",
+        "other/lint.jar",
+    ];
+    let entries = names.map(|name| deflated(name, inner.clone()));
+    let file = MemoryFile::new(&jar(&entries));
+    // when
+    let jars = JarIndexer.jars(&file, JarCaps::default(), &mut plenty());
+    // then
+    assert_eq!(jars.map(|jars| jars.len()), Ok(names.len()));
+}

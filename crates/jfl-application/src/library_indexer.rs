@@ -28,6 +28,10 @@ pub struct JarCaps {
     pub versions: usize,
     /// Bytes of a type's or a member's name.
     pub name: usize,
+    /// Bytes of a JAR inside an AAR, packed or open.
+    pub inner: u64,
+    /// JARs inside an AAR.
+    pub inners: usize,
 }
 
 impl Default for JarCaps {
@@ -40,6 +44,8 @@ impl Default for JarCaps {
             ratio: 100,
             versions: 64,
             name: 1024,
+            inner: 64 << 20,
+            inners: 64,
         }
     }
 }
@@ -152,6 +158,16 @@ pub struct LibraryType {
 }
 
 impl LibraryType {
+    /// Takes in the names of another version.
+    pub(crate) fn join(&mut self, mut other: Self) {
+        self.supertypes.append(&mut other.supertypes);
+        self.methods.append(&mut other.methods);
+        self.fields.append(&mut other.fields);
+        self.member_types.append(&mut other.member_types);
+        self.private_fields.append(&mut other.private_fields);
+        self.private_types.append(&mut other.private_types);
+    }
+
     /// Every name, those of all six sets.
     pub fn names(&self) -> impl Iterator<Item = &Box<str>> {
         [
@@ -220,6 +236,16 @@ pub trait LibraryIndexer: Send + Sync + 'static {
         digest: &JarDigest,
         left: &mut Allowance,
     ) -> Result<bool, LibraryError>;
+
+    /// The JARs inside the Android archive `aar`, unpacked in memory: `classes.jar`, those of `libs/`, and any other but `lint.jar`
+    /// at its top, which holds checks for a tool and is on no class path. **It is all of them or an error,** as for
+    /// [`Self::type_names`]; class files of the archive itself are asked for as those of a JAR.
+    fn jars(
+        &self,
+        aar: &dyn ReadAt,
+        caps: JarCaps,
+        left: &mut Allowance,
+    ) -> Result<Vec<Vec<u8>>, LibraryError>;
 
     /// The packages with a class file, as class files write them (`java/util`); the unnamed one is left out, for no
     /// import names a type of it.

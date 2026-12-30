@@ -24,7 +24,7 @@ use std::sync::Arc;
 use jfl_domain::{FileUri, RelPath};
 
 use crate::blocking::{BlockingPool, Interrupted};
-use crate::library_files::{LibraryCaps, LibraryFile, LibraryFiles, PassedOver, ReadAt as _};
+use crate::library_files::{LibraryCaps, LibraryFile, LibraryFiles, PassedOver, ReadAt, is_aar};
 use crate::library_indexer::{
     Allowance, JarCaps, LibraryError, LibraryIndexer, LibraryType, LibraryTypes, cost_of_name,
     cost_of_type,
@@ -93,7 +93,7 @@ pub struct LibraryCounts {
     pub whole_types: usize,
     /// Types of which a version could not be read.
     pub unread_types: usize,
-    /// Android's archives found, none of which is read (PREC-30).
+    /// Of these, Android's archives.
     pub unread_aars: u64,
     /// Links and unreadable directories in the caches, not followed.
     pub passed_over: u64,
@@ -823,7 +823,6 @@ impl<F: LibraryFiles, I: LibraryIndexer> LibraryReader<F, I> {
             match self.files.list(root, LibraryCaps::default()).await {
                 Ok(listing) => {
                     counts.passed_over = counts.passed_over.saturating_add(listing.passed_over);
-                    counts.unread_aars = counts.unread_aars.saturating_add(listing.aars);
                     counts.cut |= listing.cut;
                     passed.extend(listing.first_passed_over.iter().map(named));
                     if listing.cut {
@@ -864,7 +863,11 @@ impl<F: LibraryFiles, I: LibraryIndexer> LibraryReader<F, I> {
             Some((root, path.clone(), *stat))
         };
         let run = ports.fill(pool, run, new, place).await?;
-        let (jars, names) = pool.run(move || run.end()).await?;
+        let (jars, mut names) = pool.run(move || run.end()).await?;
+        let unread = jars
+            .iter()
+            .filter(|((_, path, _), jar)| jar.missing.is_some() && is_aar(path.as_str()));
+        names.counts.unread_aars = u64::try_from(unread.count()).unwrap_or(u64::MAX);
         self.jars = jars;
         Ok(names)
     }
@@ -950,6 +953,75 @@ fn path_of(root: &FileUri, below: &str) -> String {
     }
 }
 
+/// Answers of several JARs as one.
+trait Joined {
+    fn join(&mut self, other: Self);
+}
+
+impl Joined for Names {
+    fn join(&mut self, mut other: Self) {
+        self.append(&mut other);
+    }
+}
+
+impl Joined for LibraryTypes {
+    /// A type that two of them have is one with the names of both, as with two versions in one JAR.
+    fn join(&mut self, mut other: Self) {
+        self.unread.append(&mut other.unread);
+        for (name, of) in other.types {
+            self.types.entry(name).or_default().join(of);
+        }
+        self.types.retain(|name, _| !self.unread.contains(name));
+    }
+}
+
+/// What `call` says of `aar` itself, whose own class files javac reads as those of a JAR, and of all JARs inside it. One that
+/// is refused refuses the archive.
+fn of_each<I: LibraryIndexer, T: Joined>(
+    indexer: &I,
+    aar: &dyn ReadAt,
+    left: &mut Allowance,
+    call: &impl Fn(&I, &dyn ReadAt, &mut Allowance) -> Result<T, LibraryError>,
+) -> Result<T, LibraryError> {
+    // What Java does with a broken JAR was seen; what a build of an Android application does with a broken archive was not.
+    let inside = |error| match error {
+        LibraryError::NoArchive => LibraryError::Malformed,
+        other => other,
+    };
+    let mut out = call(indexer, aar, left).map_err(inside)?;
+    for jar in indexer
+        .jars(aar, JarCaps::default(), left)
+        .map_err(inside)?
+    {
+        out.join(call(indexer, &Unpacked(jar), left).map_err(inside)?);
+    }
+    Ok(out)
+}
+
+/// A JAR in memory.
+struct Unpacked(Vec<u8>);
+
+impl ReadAt for Unpacked {
+    fn size(&self) -> u64 {
+        u64::try_from(self.0.len()).unwrap_or(u64::MAX)
+    }
+
+    /// It is no file of its own; whoever unpacked it asks the archive.
+    fn stat(&self) -> Result<FileStat, SourceTreeError> {
+        Err(SourceTreeError::NotAFile)
+    }
+
+    fn read_at(&self, to: &mut [u8], at: u64) -> Result<usize, SourceTreeError> {
+        let from = usize::try_from(at).unwrap_or(usize::MAX);
+        let rest = self.0.get(from..).unwrap_or_default();
+        let len = rest.len().min(to.len());
+        if let (Some(to), Some(rest)) = (to.get_mut(..len), rest.get(..len)) {
+            to.copy_from_slice(rest);
+        }
+        Ok(len)
+    }
+}
+
 /// What a run reads the JARs with.
 pub(crate) struct Ports<'r, F, I> {
     pub(crate) files: &'r F,
@@ -973,7 +1045,7 @@ impl<F: LibraryFiles, I: LibraryIndexer> Ports<'_, F, I> {
     {
         for at in new {
             let given = run.allowance(&at);
-            let packages = |indexer: &I, file: &F::File, left: &mut Allowance| {
+            let packages = |indexer: &I, file: &dyn ReadAt, left: &mut Allowance| {
                 indexer.packages(file, JarCaps::default(), left)
             };
             let (left, answer) = self.ask(pool, place(&at), given, packages).await;
@@ -994,7 +1066,7 @@ impl<F: LibraryFiles, I: LibraryIndexer> Ports<'_, F, I> {
             let given = run.allowance(&at);
             let asked = Arc::new(asked);
             let wanted = Arc::clone(&asked);
-            let classes = move |indexer: &I, file: &F::File, left: &mut Allowance| {
+            let classes = move |indexer: &I, file: &dyn ReadAt, left: &mut Allowance| {
                 indexer.type_names(file, &wanted, JarCaps::default(), left)
             };
             let (left, answer) = self.ask(pool, place(&at), given, classes).await;
@@ -1019,7 +1091,7 @@ impl<F: LibraryFiles, I: LibraryIndexer> Ports<'_, F, I> {
                 let given = run.allowance(&at);
                 let asked = Arc::new(asked);
                 let wanted = Arc::clone(&asked);
-                let types = move |indexer: &I, file: &F::File, left: &mut Allowance| {
+                let types = move |indexer: &I, file: &dyn ReadAt, left: &mut Allowance| {
                     indexer.types(file, &wanted, JarCaps::default(), left)
                 };
                 let (left, answer) = self.ask(pool, place(&at), given, types).await;
@@ -1036,14 +1108,14 @@ impl<F: LibraryFiles, I: LibraryIndexer> Ports<'_, F, I> {
         }
     }
 
-    /// Opens the JAR at `place` and has `call` read it. A file that is not the one it is to be, before the call or after it, is
+    /// Opens the JAR at `place` and has `call` read it, or each JAR inside the Android archive that is there. A file that is not the one it is to be, before the call or after it, is
     /// gone: what was read may be of two files.
-    async fn ask<P: BlockingPool, T: Send + 'static>(
+    async fn ask<P: BlockingPool, T: Joined + Send + 'static>(
         &self,
         pool: &P,
         place: Option<(FileUri, RelPath, FileStat)>,
         given: Allowance,
-        call: impl FnOnce(&I, &F::File, &mut Allowance) -> Result<T, LibraryError> + Send + 'static,
+        call: impl Fn(&I, &dyn ReadAt, &mut Allowance) -> Result<T, LibraryError> + Send + 'static,
     ) -> (Allowance, Result<T, LibraryError>) {
         let gone = LibraryError::Unreadable(SourceTreeError::NotFound);
         let Some((root, path, stat)) = place else {
@@ -1054,12 +1126,17 @@ impl<F: LibraryFiles, I: LibraryIndexer> Ports<'_, F, I> {
             Err(error) => return (given, Err(LibraryError::Unreadable(error))),
         };
         let indexer = Arc::clone(self.indexer);
+        let has_jars = is_aar(path.as_str());
         let job = pool.run(move || {
             let mut left = given;
             if file.stat() != Ok(stat) {
                 return (left, Err(gone));
             }
-            let answer = call(&indexer, &file, &mut left);
+            let answer = if has_jars {
+                of_each(&*indexer, &file, &mut left, &call)
+            } else {
+                call(&indexer, &file, &mut left)
+            };
             if file.stat() == Ok(stat) {
                 (left, answer)
             } else {

@@ -8090,12 +8090,15 @@ step no longer does.
   which PREC-26 refuses for a JAR. `status` counts such files (`unread_aars`) and says no more.
 - **Scope:** list `*.aar` too, and ask its `classes.jar` and the JARs in its `libs/` for the classes they have, as a JAR is asked and under its caps. The inner archive is mostly deflated, so its directory is reached only by unpacking it: bounded, in memory, nothing on disk.
   **Where that costs too much,** an AAR counts as a JAR that was refused: it may have any class, and imports are likely. Never passed over in silence.
-- **To measure first:** the first look with many AARs, unpacked and not. An AAR counted as refused makes every import of an Android repository likely, so unpacking is worth a price.
+- **Measured** (2026-12-30; 1,000 AARs made of 358 JARs of the machine, 248 KB a JAR on average, files in memory, other lanes computing beside it): the first look takes 1.0 to 1.5 s, and 0.06 to 0.18 s for the same JARs as they are. About a millisecond an AAR, so they are unpacked, anew for each question.
+  Each question counts the bytes read and unpacked, so the 2 GB of a run are spent at some 4,500 such AARs if there is one question; an AAR with a package of the view is asked at least twice, and then fewer fit. What is not read then is likely, as with JARs. The walk of the archive's own directory takes 4 µs of that an AAR, where unpacking takes 0.9 ms (warm).
+- **What is unpacked:** every entry that ends in `.jar`, whatever its case and place, but `lint.jar` at the top, which holds checks for a tool; and class files of the AAR itself, which javac 21 reads with `-cp x.aar` (review of this card): other tools have archives of that suffix. A look at an application that Android's plugin built was not taken.
+- **An AAR that is no archive is not said to be safe to delete:** only javac was tried, and with JARs.
 - **Reuse considered:** `LibraryFiles`, `JarIndexer` and its caps, `Premise::NoCopy` and `Premise::UnreadJars`; `rawzip` and `miniz_oxide` as for a class file.
 - **Accept:**
-  - [ ] a case that fails today: a cached AAR with the class, and the import is likely; with an AAR that lacks it the import stays `exact`
-  - [ ] an AAR with no `classes.jar`, a broken one, one over a cap and one that unpacks to more than it says: no panic, and likely where a class may be in it
-  - [ ] plan §2.1 no longer lists the gap
+  - [x] a case that fails today: a cached AAR with the class, and the import is likely; with an AAR that lacks it the import stays `exact`
+  - [x] an AAR with no `classes.jar`, a broken one, one over a cap and one that unpacks to more than it says: no panic, and likely where a class may be in it
+  - [x] plan §2.1 no longer lists the gap
 - **Impact:** fewer `exact` in repositories whose libraries are published as AARs.
 
 #### PREC-31: A package called `resources` is no `resources` directory

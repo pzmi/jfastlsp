@@ -256,7 +256,7 @@ fn overlap(mut spans: Vec<(u64, u64)>) -> bool {
         .any(|pair| matches!(pair, [(_, end), (start, _)] if start < end))
 }
 
-/// Where a class file is, and how it is packed.
+/// Where an entry's bytes are, and how they are packed.
 #[derive(Clone, Copy)]
 struct Packed {
     at: ZipArchiveEntryWayfinder,
@@ -265,6 +265,60 @@ struct Packed {
     encrypted: bool,
     packed: u64,
     open: u64,
+}
+
+impl Packed {
+    fn of(entry: &ZipFileHeaderRecord<'_>) -> Self {
+        Self {
+            at: entry.wayfinder(),
+            method: entry.compression_method(),
+            crc: entry.crc32(),
+            encrypted: entry.flags().is_encrypted(),
+            packed: entry.compressed_size_hint(),
+            open: entry.uncompressed_size_hint(),
+        }
+    }
+}
+
+/// Whether an entry of an Android archive is a JAR that may be on a class path. `lint.jar` is on none.
+fn is_inner(entry: &[u8]) -> bool {
+    let end = entry.len().checked_sub(4).and_then(|at| entry.get(at..));
+    end.is_some_and(|end| end.eq_ignore_ascii_case(b".jar")) && entry != b"lint.jar"
+}
+
+/// The JARs inside an Android archive, open. One that cannot be opened refuses them all, for it may have any class.
+pub(crate) fn jars(
+    aar: &dyn ReadAt,
+    caps: JarCaps,
+    left: &mut Allowance,
+) -> Result<Vec<Vec<u8>>, LibraryError> {
+    let (mut found, mut spans) = (Vec::new(), Vec::new());
+    let archive = walk(aar, caps, left, |entry, _| {
+        let path = entry.file_path();
+        spans.push(span(entry, path.as_ref().len()));
+        if is_inner(path.as_ref()) {
+            if found.len() >= caps.inners {
+                return Err(LibraryError::TooLarge);
+            }
+            found.push(Packed::of(entry));
+        }
+        Ok(())
+    })?;
+    if overlap(spans) {
+        return Err(LibraryError::Malformed);
+    }
+    let caps = JarCaps {
+        class: caps.inner,
+        ..caps
+    };
+    let mut out = Vec::new();
+    for entry in found {
+        if entry.packed > caps.class || entry.open > caps.class {
+            return Err(LibraryError::TooLarge);
+        }
+        out.push(open(&archive, entry, caps, left)?.ok_or(LibraryError::Malformed)?);
+    }
+    Ok(out)
 }
 
 /// What the class files of the types `wanted` say.
@@ -288,14 +342,7 @@ pub(crate) fn types(
             out.unread.insert(name.into());
             return Ok(());
         }
-        versions.push(Packed {
-            at: entry.wayfinder(),
-            method: entry.compression_method(),
-            crc: entry.crc32(),
-            encrypted: entry.flags().is_encrypted(),
-            packed: entry.compressed_size_hint(),
-            open: entry.uncompressed_size_hint(),
-        });
+        versions.push(Packed::of(entry));
         Ok(())
     })?;
     if overlap(spans) {
@@ -329,7 +376,7 @@ pub(crate) fn types(
     Ok(out)
 }
 
-/// The bytes of a class file; `None` when they are over a cap, packed in a way that no JAR uses, or not what the
+/// The bytes of a class file, or of a JAR in an Android archive; `None` when they are over a cap, packed in a way that no JAR uses, or not what the
 /// central directory says of them.
 fn open(
     archive: &ZipArchive<Positions<'_>>,

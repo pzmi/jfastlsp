@@ -27,6 +27,11 @@ impl Fixture for Jars {
         jar(&classes.iter().map(entry).collect::<Vec<_>>())
     }
 
+    fn aar(&self, entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let entry = |(name, bytes): &(&str, &[u8])| (self.0)(name, bytes.to_vec());
+        jar(&entries.iter().map(entry).collect::<Vec<_>>())
+    }
+
     fn digests(&self, bytes: &[u8]) -> [JarDigest; 2] {
         [
             JarDigest::Sha1(Sha1::digest(bytes).into()),

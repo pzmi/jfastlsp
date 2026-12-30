@@ -10,7 +10,7 @@ use jfl_application::library_names::{
 use jfl_testkit::contracts::library_indexer::{ClassFile, Member};
 use jfl_testkit::exec::{InlinePool, block_on};
 use jfl_testkit::fakes::library_files::MemoryLibraryFiles;
-use jfl_testkit::fakes::library_indexer::{TextIndexer, text};
+use jfl_testkit::fakes::library_indexer::{TextIndexer, aar, text};
 
 /// A class of `lib` with one method.
 const fn of(
@@ -537,4 +537,69 @@ fn should_take_a_jar_as_having_the_class_when_the_jar_is_refused() {
     assert_eq!(one.counts().unread_jars, 1);
     assert_eq!(of(&two), [Copy::Unknown, Copy::Unknown]);
     assert_eq!(two.counts().unread_jars, 2);
+}
+
+#[test]
+fn should_read_the_jars_inside_when_a_library_is_an_android_archive() {
+    // given: one with two JARs, of which the second has another version of a type of the first; then one that is broken
+    let files = std::sync::Arc::new(MemoryLibraryFiles::default());
+    let inside = [&[OLD, APART][..], &[NEW, UP]].map(text);
+    // and a class of its own, as javac reads one
+    let entries = [
+        ("classes.jar", &*inside[0]),
+        ("libs/a.jar", &*inside[1]),
+        ("own/T.class", ""),
+    ];
+    let entries = entries.map(|(name, jar)| (name, jar.as_bytes()));
+    files.write(&root("/cache"), "a.aar", &aar(&entries));
+    let opened = opened::Opened::new(std::sync::Arc::clone(&files));
+    let mut reader = LibraryReader::new(opened, TextIndexer, vec![root("/cache")]);
+    let mut run = || {
+        let wanted = Wanted {
+            types: wanted(&["lib/A"]),
+            packages: wanted(&["lib", "none", "own"]),
+        };
+        block_on(reader.read(&InlinePool, wanted)).unwrap()
+    };
+    // when
+    let sound = run();
+    files.write(&root("/cache"), "b.aar", &aar(&[("classes.jar", b"none")]));
+    let broken = run();
+    // then: the classes of both, and the names of all versions
+    let of = |names: &LibraryNames| {
+        let tops = [
+            ("lib", "A"),
+            ("lib", "C"),
+            ("own", "T"),
+            ("lib", "D"),
+            ("none", "A"),
+        ];
+        tops.map(|(package, top)| names.copy_of(package, top))
+    };
+    assert_eq!(
+        of(&sound),
+        [
+            Copy::There,
+            Copy::There,
+            Copy::There,
+            Copy::None,
+            Copy::None
+        ]
+    );
+    let all = ["old", "new", "up"];
+    assert_eq!(methods(&sound, "lib/A", &all), [all.to_vec(), vec![]]);
+    let counts = [sound, broken.clone()].map(|names| names.counts());
+    let counts = counts.map(|c| (c.jars, c.unread_jars, c.unread_aars));
+    assert_eq!(counts, [(1, 0, 0), (2, 1, 1)]);
+    // and one that cannot be opened may have any class
+    assert_eq!(
+        of(&broken),
+        [
+            Copy::There,
+            Copy::There,
+            Copy::There,
+            Copy::Unknown,
+            Copy::Unknown
+        ]
+    );
 }

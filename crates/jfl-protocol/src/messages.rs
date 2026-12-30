@@ -787,7 +787,7 @@ pub struct ViewStatus {
 /// no answer is `exact` or `complete` by one.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LibrariesStatus {
-    /// JARs found in the local caches of Gradle and Maven.
+    /// JARs and Android's archives found in the local caches of Gradle and Maven: both are JARs in what follows.
     pub jars: u32,
     /// Those that could not be read: broken, or over their share.
     pub unread_jars: u32,
@@ -804,8 +804,7 @@ pub struct LibrariesStatus {
     pub cut: bool,
     /// Runs that broke, since the daemon started: what the last one that ended found is kept, and the next change reads again.
     pub failed_runs: u32,
-    /// Android's archives (`*.aar`) in the caches. None is read, so an import of a class that one of them has too may be `exact`
-    /// all the same (plan §2.1). 0 from a daemon older than 1.11.
+    /// Android's archives (`*.aar`) among [`Self::unread_jars`]. 0 from a daemon older than 1.11.
     #[serde(default)]
     pub unread_aars: u32,
     /// The JARs and links that a user can do something about; absent from a daemon older than 1.11, and before a run ended.
