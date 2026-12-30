@@ -1,12 +1,12 @@
 # The table of the JDK's names against the JDK (PROJ-04, plan §5.8): the pinned JDK 21 for releases 8 to 21, then the
-# JDK 27 that made it, byte for byte. A push that touches the table, its rules or its tool starts it, besides weekly and
+# JDK 27 that made it, byte for byte. A candidate that touches the table, its rules or its tool starts it, besides weekly and
 # by hand. It installs JDKs, so it is outside `check` and `Required`; a red run is reported to the owner and fixed as a
 # task. scripts/jdk-names-fetch.sh checks the JDK 27's digest and tries its download once: a refusal fails the job.
 name: Names of the JDK
 
 on:
   push:
-    branches: [main]
+    branches: ["candidate/**"]
     paths:
       - crates/jfl-lang-java/jdk/**
       - tools/jdk-names/**

@@ -16,18 +16,24 @@
 # (rust-cache's own key) and mise.lock, saved only from main (fnd §7.3). Written out per job
 # rather than as a local action: zizmor wants the `$/` self-repository form, which actionlint
 # does not parse yet.
+#
+# The gate runs before main moves (FND-23, ADR 0050): scripts/land.sh pushes the merged commit to
+# candidate/<sha> and moves main to it when this is green, so a push to main starts nothing here.
+# Weekly it runs on main, whose runs alone save the caches that a candidate reads.
 name: CI
 
 on:
   push:
-    branches: [main]
+    branches: ["candidate/**"]
   pull_request:
+  schedule:
+    - cron: "53 3 * * 0"
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# Per commit on main (a newer push neither cancels nor replaces a pending run), per ref elsewhere;
+# Per commit (no candidate's run waits for another's or cancels it), per ref for a pull request;
 # only a pull request's older run is cancelled (fnd §7.3).
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
@@ -306,10 +312,10 @@ jobs:
         with:
           key: mise-${{ hashFiles('mise.lock') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # The pushed commits (before..after), a pull request's commits (base..head), or the commit
-      # itself on a manual run (scripts/dco-check.sh --event). A push whose `before` is all zeros
-      # (a first push or a recreated main) or not in the history (a force-push) fails: main is
-      # neither (ADR 0002); check such a range by hand with `just dco <range>`.
+      # A candidate's commits (origin/main..HEAD: its push makes the branch, so `before` is all zeros),
+      # a pull request's commits (base..head), or the commit itself on a manual or weekly run
+      # (scripts/dco-check.sh --event). A push whose `before` is not in the history (a force-push)
+      # fails; check such a range by hand with `just dco <range>`.
       - name: Every pushed commit is signed off by its author
         env:
           EVENT: ${{ github.event_name }}

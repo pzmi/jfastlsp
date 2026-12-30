@@ -328,7 +328,7 @@ Each rule names the layer that enforces it and the task that lands it.
 | `ARCH-lint-config`, `ARCH-lint-suppression` | lints loosened; `#[allow]`/`#[expect]`/`#[macro_export]` without an ADR-cited exception | architecture test (source scan) | FND-07 |
 | `ARCH-ignored-test`, `ARCH-test-name`, `ARCH-test-structure`, `ARCH-platform-branch` | `#[ignore]`; a misnamed test; missing sections; a `cfg!(target_os…)` branch | architecture test (source scan) | FND-07 |
 | `ARCH-hidden-source` | `#[path]`, `include!`, a target root outside its crate's directory, or a file the scan's lexer cannot follow to its end (it fails closed): code the source scan would not read | architecture test (source scan, graph) | FND-07 |
-| `ARCH-ci-lockstep` | a stage in no CI job or two; `required` missing a job; a swallowed failure; `on:` other than push to main, pull requests and dispatch | architecture test | FND-05 |
+| `ARCH-ci-lockstep` | a stage in no CI job or two; `required` missing a job; a swallowed failure; `on:` other than a candidate's push, pull requests, a schedule and dispatch | architecture test | FND-05 |
 | `ARCH-gate-config` | a gate recipe, xtask composition source (`tools/xtask/Cargo.toml`, every file of `tools/xtask/src`; XT-01), script (every `scripts/test-*.sh` and `scripts/xtask.sh` included), stage policy (`.github/zizmor.yml`, `deny.toml`) or tool pin (`mise.toml`, `mise.lock`) that differs from its pin; `.config/nextest.toml`, `mise.toml`, `mise.lock` or `rust-toolchain.toml` outside its shape; a cargo, mise, toolchain or rustfmt configuration file elsewhere in the tree; a dot-entry or `mise*` entry of the root, or an entry of `.github/` or `.config/`, outside its allowlist | architecture test (and xtask's `tool-config` before any tool runs) | FND-08, FND-09, XT-01 |
 | `ARCH-workflow-yaml` | a YAML file under `.github/` that does not parse, holds two documents or an anchor, alias, tag or merge key; a decoded `run` value with a shellcheck directive or zizmor ignore outside `allowed_suppressions` of `scripts/workflows-check.sh` (or one twice, or `disable=all`); a `shell` other than bash or sh | architecture test (`yaml-rust2`, the decoded authority over the `workflows` stage's line checks) | FND-09 |
 | `ARCH-fixtures-lock` | a golden fixture, or the table of the JDK's names (PROJ-04), whose digest differs from `fixtures.lock` | architecture test | IDX-07 |
@@ -372,7 +372,7 @@ and proves necessary becomes a `dylint` lint through an ADR.
 ### 3.6 Threat model of the gate
 
 The gate defends against honest mistakes, shortcuts and drift, not a determined insider; review
-is the backstop. **The gate is not a sandbox**: `just check` (and `land.sh`, which runs it on the
+is the backstop. **The gate is not a sandbox**: `just check` (and `land.sh --local`, which runs it on the
 merged tree) compiles and runs the tree's build scripts, proc-macros and tests with the user's
 own privileges, so that code can change the tools, caches and scripts a later gate uses (mise's
 install directories, `~/.cargo`, `~/.local/bin`). The checks below keep configuration files from
@@ -608,14 +608,14 @@ There is no event store (ADR 0008). What persists:
 
 | Workflow | Trigger | Content | Task |
 |:--|:--|:--|:--|
-| `ci.yml` | push to `main`, pull request, dispatch | the gate, split into jobs (7.2), and the DCO check | FND-05 |
+| `ci.yml` | push to `candidate/**`, pull request, weekly, dispatch | the gate, split into jobs (7.2), and the DCO check | FND-05 |
 | `macos.yml` | nightly, dispatch | `just platform-tests` on `macos-15`; reported, outside `required` (the owner, 2026-11-18); disabled since 2026-12-21 (the owner), so nothing runs on macOS | BOOT-04 |
 | `security.yml` | weekly, dispatch | advisories, licences, secret scan over full history, zizmor online audits | FND-04, FND-05 |
-| `codeql.yml` | push to `main`, pull request, weekly | CodeQL for Rust and Actions | FND-05 |
+| `codeql.yml` | push to `candidate/**` and to `main`, pull request, weekly | CodeQL for Rust and Actions | FND-05 |
 | `scorecard.yml` | push to `main`, weekly | OpenSSF Scorecard, SARIF upload | FND-05 |
-| `bench.yml` | push to `main`, dispatch | the corpus benchmarks on one fixed runner class; history in `gh-pages` per runner class, written by the one job with `contents: write`, which runs no code of this repository; the `bench-gate` job (§9) reports a >10 % regression, and fails on it from LSP-06 on; the `precision` job fails when the answers get less useful than pinned | BENCH-04, PREC-02 |
+| `bench.yml` | push to `candidate/**`, weekly, dispatch; on a push to `main` only the job that stores | the corpus benchmarks on one fixed runner class; history in `gh-pages` per runner class, written by the one job with `contents: write`, which runs no code of this repository; the `bench-gate` job (§9) reports a >10 % regression, and fails on it from LSP-06 on; the `precision` job fails when the answers get less useful than pinned | BENCH-04, PREC-02 |
 | `formal.yml` | weekly, dispatch | Apalache bounded verification per model (fresh-seed conformance runs in every `ci.yml` run: `conformance-replay` draws a new seed each time) | FORMAL-01, FORMAL-02 |
-| `jdk-names.yml` | push to `main` that touches the table, its rules or its tool; weekly, dispatch | `just jdk-names` with the pinned JDK 21 and with the JDK 27 that made the table; outside `Required` | PROJ-04 |
+| `jdk-names.yml` | push to `candidate/**` that touches the table, its rules or its tool; weekly, dispatch | `just jdk-names` with the pinned JDK 21 and with the JDK 27 that made the table; outside `Required` | PROJ-04 |
 | `fuzz.yml` | nightly, dispatch | each fuzz target for a time budget; crash inputs uploaded | REL-03 |
 | `mutation.yml` | weekly, dispatch | `cargo-mutants` over the configured scope | REL-05 |
 | `release.yml` | tag `v*`, dispatch | generated by dist; release-plz opens the release PR and tags | REL-06 |
@@ -648,6 +648,11 @@ There is no event store (ADR 0008). What persists:
 6. Scheduled workflows are outside `required`; their failures are reported and fixed as tasks.
 7. A red job is fixed, never re-run to green. One re-run is allowed only when the runner died
    before a test body ran, and the reason is written down.
+8. **The gate runs before `main` moves** (FND-23, ADR 0050): on the push of `candidate/<sha>`, by
+   `scripts/land.sh`, which moves `main` to the same commit when all of it is green ([`sdlc.md`](sdlc.md) §5). So a
+   push to `main` starts only what `main` alone can do: storing the benchmarks' history from that
+   candidate's run, CodeQL's analysis for the list of alerts, Scorecard. **CodeQL green says that the
+   analysis ran**; a new alert does not fail it, and is a task.
 
 ### 7.3 Workflow hygiene
 
@@ -684,9 +689,11 @@ There is no event store (ADR 0008). What persists:
   token (FND-05). The sandbox refuses the API, which is why it cannot be a stage of `check`.
 - `actions/checkout` with `persist-credentials: false`; no `pull_request_target`; inputs reach
   scripts through `env`, never interpolated into `run:`.
-- Concurrency per ref, and per commit on `main`: a newer push to `main` neither cancels nor
-  replaces a pending run; cancel-in-progress only for pull requests.
-- Caches are keyed by toolchain, `Cargo.lock` and `mise.lock`, and saved only from `main`.
+- Concurrency per commit, and per ref for a pull request: no run of a candidate or of `main` waits for
+  another commit's, cancels or replaces it; cancel-in-progress only for pull requests.
+- Caches are keyed by toolchain, `Cargo.lock` and `mise.lock`, and saved only from `main`: by the weekly runs of
+  `ci.yml` and `bench.yml` there. After a change of a lock file or the toolchain, dispatch both on `main`,
+  or each candidate builds the difference until the week is over.
 
 ### 7.4 Supply chain
 
@@ -751,7 +758,7 @@ There is no event store (ADR 0008). What persists:
 - **Dependency updates** (DEP-02): Dependabot (7.1) proposes; it never integrates. Its pull
   request is never merged: the orchestrator re-makes the bump as a task commit (`DEP-nn: Bump
   <crate> to <version>`, a card in `tasks.md`'s lane DEP) through `land.sh`, like any other
-  change (ADR 0002), and Dependabot closes its own pull request once `main` carries the update.
+  change (ADR 0050), and Dependabot closes its own pull request once `main` carries the update.
   The task commit is where the bump is checked: the upstream changelog read for API and output
   changes against our call sites, each crate new to `Cargo.lock` named in the commit body with
   its licence, whether it is compiled into our graph, and whether it has a build script.
@@ -887,7 +894,7 @@ needs one becomes a recipe parameter (`just conformance smoke 0x2a`).
 | `adrs new "<title>"`, `just adr-index` (the `docs` stage) | create an ADR from `doc/adr/template.md` (`adrs.toml`); check the index against the files (`scripts/adr-index.sh`) | FND-03 |
 | `just dco [range]` | every commit of the range is signed off by its author (`scripts/dco-check.sh`) | FND-03 |
 | `just dco-event <event> <before> <base> <head>` | the same over the commits a GitHub event brought: a push's before..head, a pull request's base..head, else head~1..head (`ci.yml`'s `dco` job) | FND-05 |
-| `scripts/land.sh <sha>… [--no-push]` | cherry-pick onto a fresh `origin/main` worktree, check sign-offs and signatures, `just check`, push only on green | FND-03 |
+| `scripts/land.sh <sha>… [--local] [--no-push] [--allow-gate-change] [--limit SECONDS]` | cherry-pick onto a fresh `origin/main` worktree, check sign-offs and signatures, push `candidate/<sha>`, move `main` to it when GitHub's runs are green; `--local`: `just check` here instead | FND-03, FND-23 |
 | `just coverage`, `just changed-lines` | llvm-cov vs `coverage-floor.toml`; diff-cover on the lines changed since `git merge-base HEAD origin/main` (plus the working tree) | FND-06 |
 | `just mutants-diff [base]` | cargo-mutants `--in-diff` over the same diff, with a time cap; outside `check` (below) | FND-06 |
 | `just secrets`, `just workflows` | gitleaks over the history; actionlint, zizmor, pinact (offline) and shellcheck | FND-04 |
@@ -971,17 +978,14 @@ uncommitted tree, its commit, and `land.sh`'s cherry-picked tree.
 
 ### 10.2 Integration
 
-Integration is directly on `main` (ADR 0002): the orchestrator reviews each task's commit, then
+Integration is directly on `main` (ADR 0050): the orchestrator reviews each task's commit, then
 lands it with `scripts/land.sh` (ADR 0030), which fetches, creates a worktree at `origin/main`,
-cherry-picks, runs `just check` on the merged tree, and
-pushes only on green, retrying once after a fetch on a non-fast-forward. Conflicts are auto-resolved only in `Cargo.lock` (take integration's
+cherry-picks, pushes the merged commit to `candidate/<sha>`, and moves `main` to that same commit by a
+fast-forward when GitHub's runs of it are green, starting again once when `main` moved; `--local` runs
+`just check` on the merged tree instead ([`sdlc.md`](sdlc.md) §5, "The candidate"). Conflicts are auto-resolved only in `Cargo.lock` (take integration's
 side, then `cargo update -w`) and in the ADR index (both sides' rows kept and sorted, then
 `just adr-index` in the gate); anything
-else aborts and names the files. One commit lands per green CI run on `main` once `ci.yml`
-exists (FND-05); before that the local gate on the merged tree is the only gate, and the next
-commit may land as soon as the previous one is pushed. A red `main` is fixed
-immediately, by a new commit. Before FND-03 the orchestrator did the same by hand
-([`sdlc.md`](sdlc.md)).
+else aborts and names the files. A `main` that is red all the same is fixed immediately, by a new commit.
 
 ### 10.3 ADRs
 

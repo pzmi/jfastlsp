@@ -70,7 +70,7 @@ for the owner's decisions.
 | ADR | Title | Status |
 |---|---|---|
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Superseded by 0038 |
-| [0002](0002-integrate-on-main-one-signed-off-commit-per-task.md) | Integrate on main: one signed-off commit per task, landed by the orchestrator | Accepted (owner, 2026-11-16); amended 2026-11-16 (accepted 2026-11-17) |
+| [0002](0002-integrate-on-main-one-signed-off-commit-per-task.md) | Integrate on main: one signed-off commit per task, landed by the orchestrator | Superseded by 0050 |
 | [0003](0003-commit-identity-subject-and-trailer-order.md) | Commit identity, subject and trailer order | Accepted (owner, 2026-11-16) |
 | [0004](0004-public-repository-no-private-projects.md) | Public repository: no private projects named or alluded to | Accepted (owner, 2026-11-16); amended 2026-11-17 |
 | [0005](0005-dual-licence-mit-or-apache-2-0.md) | Dual licence MIT OR Apache-2.0 | Superseded by 0033 |
@@ -118,3 +118,4 @@ for the owner's decisions.
 | [0047](0047-libraries-and-generated-code-come-before-the-cli.md) | Libraries and generated code come before the CLI | Accepted (owner, 2026-12-24) |
 | [0048](0048-the-gradle-model-comes-from-our-own-init-script-which-the-user-runs-first.md) | The Gradle model comes from our own init script, which the user runs first | Accepted (owner, 2026-12-29) |
 | [0049](0049-a-premise-about-the-build-makes-an-answer-likely-never-exact.md) | A premise about the build makes an answer likely, never exact | Accepted (owner, 2026-12-29) |
+| [0050](0050-the-gate-runs-on-github-before-main-moves.md) | The gate runs on GitHub before main moves | Accepted (owner, 2026-12-29) |

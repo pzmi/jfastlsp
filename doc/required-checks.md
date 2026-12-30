@@ -1,6 +1,6 @@
 # Required checks
 
-The CI result that must be green on `main` is the `Required` job (id `required`) of
+The CI result that must be green before `main` moves to a commit is the `Required` job (id `required`) of
 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml). It is an aggregate: it runs
 `if: always()`, needs every other job of the workflow, and fails unless every one of them ended in
 `success`, so a job cannot drop out of the gate by failing, being cancelled or being skipped
@@ -15,20 +15,26 @@ check`. Apalache is installed only by `formal.yml` (FORMAL-01), a JDK also by `j
 repeats the run (`just conformance <model> <seed> <traces> <steps>`), and builds the replay
 (`jfl-conformance`) with the job's Rust toolchain (FORMAL-02).
 
-`ci.yml` runs on every push to `main`, on pull requests (outside contributors and Dependabot) and
-by hand (`workflow_dispatch`). Integration is direct on `main` (ADR 0002), so the run that matters
-is the push of the landed commit.
+`ci.yml` runs on every push of a candidate (`candidate/<sha>`, by `scripts/land.sh`), on pull requests (outside
+contributors and Dependabot), weekly on `main`, whose runs alone save the caches, and by hand (`workflow_dispatch`).
+`main` moves to a candidate when CI, the benchmarks and CodeQL are green on that commit (ADR 0050,
+[`sdlc.md`](sdlc.md) §5), so a push to `main` does not start it.
+
+**What the gate on the orchestrator's machine has and this has not.** No stage and no test: every stage of `check`
+is in one job (below), and no test asks who runs it. Two things differ. That machine runs the tests as root and CI as an
+ordinary user, and a test about file modes may pass as one and fail as the other; so `just check` runs there once a day.
+And CI runs more: Linux arm64, the tests that mount, Gradle, `bench-gate` and `precision`. Neither runs macOS, the long
+fuzz runs (`just fuzz-changes`, `just fuzz-documents`), more seeds of the generated programs (`just lent-programs`,
+`proof-programs`, `broken-programs`) or the recording of javac's bindings (`just javac-bindings`); those are by hand.
 
 ## Branch protection
 
 "Required" means "must be green, and red is fixed immediately on `main`", not "GitHub refuses the
 push". No task creates a ruleset. **(owner, pending)** If the owner wants a branch ruleset on
 `main`, it requires the single status check `Required` and nothing else: requiring the aggregate
-means a job added later is required without editing the ruleset. **But** a ruleset that requires a
-status check rejects a direct push of any commit that has no passing `Required` yet, which is every
-commit `scripts/land.sh` pushes (ADR 0002). Landing then works only if the identity that pushes is
-on the ruleset's bypass list, and for that identity the rule is advisory: it is what land.sh's own
-gate on the merged tree already guarantees. Without the bypass, direct integration stops.
+means a job added later is required without editing the ruleset. A commit that `scripts/land.sh` pushes to
+`main` has a passing `Required` from its candidate (ADR 0050), so such a rule would let it through; one landed
+with `--local` has none, and needs the pushing identity on the ruleset's bypass list.
 
 ## The checks
 
@@ -47,7 +53,7 @@ without a row, a row without a job, or any difference fails the `architecture` s
 | `gradle` | Gradle 8 and 9 (Linux) | `ubuntu-24.04` | `gradle-tests` |
 | `formal` | Formal models (Quint) | `ubuntu-24.04` | `doctor`, then `check-only formal-typecheck formal-test formal-freshness conformance-replay` |
 | `security` | Security | `ubuntu-24.04` | `check-only secrets workflows`, then `workflows-verify` |
-| `dco` | DCO | `ubuntu-24.04` | `dco-event` over the commits the event brought (a push's before..after; a pull request's base..head; the commit itself on a manual run; a push from the all-zero commit or a force-push fails) |
+| `dco` | DCO | `ubuntu-24.04` | `dco-event` over the commits the event brought (a candidate's commits that main lacks; a pull request's base..head; the commit itself on a manual or weekly run; a push that brings none, or a force-push, fails) |
 | `required` | Required | `ubuntu-24.04` | the aggregate of every other job's result |
 
 Every stage of `just check` is in exactly one job. `platform-tests` is not a stage of `check`: it
@@ -85,7 +91,7 @@ and `NEXTEST_PROFILE=ci` for the workflow, and the job token and event fields th
 `dco` and `required` steps pass on (so `BASH_ENV`, `PATH`, `CI`, `JUST_*` and the build's own
 variables are refused by construction).
 
-Runs on `main` are never cancelled or replaced by a newer push: each commit there has its own
+No run is cancelled or replaced by another commit's: each has its own
 concurrency group. A pull request's older run is cancelled by its newer one. Caches (mise's and
 `Swatinem/rust-cache`'s, keyed by the toolchain, `Cargo.lock` and `mise.lock`) are saved only
 from `main`.
@@ -94,8 +100,7 @@ CI differs from a local gate in three ways that a test can depend on: its target
 `./target` inside the checkout (a scratch directory under it is inside this workspace), every
 child process inherits the workflow's `env:` (`NEXTEST_PROFILE=ci`, `CARGO_TERM_COLOR=always`), and the `linux-arm` job (and
 `macos.yml`'s `macos` job) run on other platforms. `just ci-parity` reproduces the first two
-locally; the platforms are seen only after the push, by design of ADR 0002, so a red `linux-arm`
-job on `main` is fixed at once, and a red nightly `macos` run as soon as it is reported.
+locally; the platforms are seen only on GitHub, `linux-arm` before `main` moves, and a red nightly `macos` run as soon as it is reported.
 
 ## Reported checks
 
@@ -135,20 +140,20 @@ Not in `required`:
 | Workflow | Trigger | Runs |
 |:--|:--|:--|
 | `security.yml` | weekly, dispatch | `just check-only deny` (new advisories can fail an unchanged tree), `just check-only secrets` (gitleaks over the full history), `just workflows-online` (zizmor's online audits) |
-| `codeql.yml` | push to `main`, pull request, weekly, dispatch | CodeQL for Rust and Actions (`build-mode: none`), results in code scanning |
+| `codeql.yml` | push of a candidate and to `main`, pull request, weekly, dispatch | CodeQL for Rust and Actions (`build-mode: none`), results in code scanning; green says that the analysis ran, not that it found nothing. `main` moves only when it is green on the candidate (ADR 0050); it runs again on `main`, from whose analysis code scanning keeps its list |
 | `scorecard.yml` | push to `main`, weekly, dispatch | OpenSSF Scorecard, SARIF to code scanning, results published |
 | `.github/dependabot.yml` | weekly | cargo and github-actions, minor and patch grouped, a 7-day cooldown |
 | `macos.yml` | nightly, dispatch; disabled since 2026-12-21 (the owner) | `just platform-tests` on `macos-15` (see "Reported checks") |
 | `formal.yml` | weekly, dispatch | `just formal-verify <model> <part>`, one job per model of `formal/models.toml` and part: `apalache` (Apalache's bounded verification; a JVM per model, so outside `check`) and `simulation` (the Quint simulations), each with the job's 60 minutes to itself (IDX-09e); `crates/jfl-conformance/tests/models.rs` keeps the matrix equal to the registry and the parts to xtask's (FORMAL-01) |
-| `jdk-names.yml` | push to `main` that touches `crates/jfl-lang-java/jdk`, `tools/jdk-names`, `scripts/jdk-names-fetch.sh` or the workflow; weekly, dispatch | `just jdk-names check pinned` (the table of the JDK's names, releases 8 to 21, by the pinned JDK 21) and `just jdk-names check table` (all of it, byte for byte, by the JDK 27 that made it, fetched by its digest and tried once) (PROJ-04) |
-| `bench.yml` | push to `main`, dispatch | `just bench-gate` on `ubuntu-24.04`, blocking since LSP-06: red there is fixed like red CI ([`sdlc.md`](sdlc.md) §5), though it is not in `Required`; when it passed, a job with `contents: write` and no code of this repository stores the results in `gh-pages`. Beside it, on every push too, the `precision` job: `just precision small` and `just precision lombok`, the answers' usefulness against javac held to pinned figures (PREC-02), red there likewise. By dispatch also `just bench-views <size> cold` and `just bench-jdtls medium`. Kept out of `ci.yml` because its history is comparable only on one runner class (fnd §9); `tools/jfl-architecture/tests/bench_workflow.rs` holds its triggers, permissions and runner (BENCH-04) |
+| `jdk-names.yml` | push of a candidate that touches `crates/jfl-lang-java/jdk`, `tools/jdk-names`, `scripts/jdk-names-fetch.sh` or the workflow; weekly, dispatch | `just jdk-names check pinned` (the table of the JDK's names, releases 8 to 21, by the pinned JDK 21) and `just jdk-names check table` (all of it, byte for byte, by the JDK 27 that made it, fetched by its digest and tried once) (PROJ-04) |
+| `bench.yml` | push of a candidate, weekly, dispatch; on a push to `main` only the job that stores | `just bench-gate` on `ubuntu-24.04`, blocking since LSP-06: red there is fixed like red CI ([`sdlc.md`](sdlc.md) §5), though it is not in `Required`; when it passed, a job with `contents: write` and no code of this repository stores the results in `gh-pages`, on `main` from the candidate's run. Beside it, on every candidate too, the `precision` job: `just precision small` and `just precision lombok`, the answers' usefulness against javac held to pinned figures (PREC-02), red there likewise. By dispatch also `just bench-views <size> cold` and `just bench-jdtls medium`. Kept out of `ci.yml` because its history is comparable only on one runner class (fnd §9); `tools/jfl-architecture/tests/bench_workflow.rs` holds its triggers, permissions and runner (BENCH-04) |
 
 Planned: `fuzz.yml` (nightly), `mutation.yml` (weekly), `release.yml`
 (tags). A red run of any of them is reported to the owner and fixed as a task (fnd §7.1).
 
 ## When a check goes red
 
-Read the failed job's log, name the failing line, and fix it on `main`. Locally,
+Read the failed job's log, name the failing line, and fix it: in the task's commit when a candidate is red, on `main` when `main` is. Locally,
 `just check-only <stage>` reruns one stage through the same recipe, and `just doctor` comes first
 when local and CI disagree.
 
@@ -158,4 +163,5 @@ when local and CI disagree.
 - **A failure that passes on a rerun is a race to find**, not a flake (ver §1).
 - **Before cancelling a run, read every job's state.**
 - **Every job failing within seconds with no log** is an Actions quota or spending limit: the
-  owner is told once; nothing more lands until it is resolved.
+  owner is told once. `land.sh` says so when no job ran a step; until it is resolved, what must land does so with
+  `--local`.

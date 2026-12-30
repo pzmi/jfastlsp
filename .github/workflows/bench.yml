@@ -1,6 +1,7 @@
 # The benchmarks on one fixed runner class, their history and the regression gate (BENCH-04, ADR 0031,
-# ver §10; doc/bench/README.md, "The history and the gate"). On a push to main and by hand; never on
-# a pull request. Outside ci.yml, `Required`, `just check` and land.sh (fnd §9).
+# ver §10; doc/bench/README.md, "The history and the gate"). On a candidate, before main moves to it
+# (FND-23), weekly and by hand; never on a pull request. Outside ci.yml, `Required` and `just check`
+# (fnd §9). On a push to main only `store` runs: it keeps what the candidate of that commit measured.
 #
 # **It blocks** (LSP-06). A regression that reproduces fails the run and is not stored, so the baseline
 # stays where it was. `report` only warns, and stores what it measured: the way past the gate for a
@@ -10,7 +11,7 @@
 # read-only token. `store` alone may write: it checks nothing out, runs no code of this repository, and
 # passes the measuring job's one JSON file to one pinned action.
 #
-# `precision` holds the answers' usefulness to pinned figures (PREC-02), on every push too.
+# `precision` holds the answers' usefulness to pinned figures (PREC-02), on every candidate too.
 #
 # tools/jfl-architecture/tests/bench_workflow.rs holds the triggers, the permissions, the runner class
 # and the steps.
@@ -18,7 +19,10 @@ name: Benchmarks
 
 on:
   push:
-    branches: [main]
+    branches: [main, "candidate/**"]
+  # Keeps main's caches, which the candidates read and only main's runs save. Stores nothing.
+  schedule:
+    - cron: "11 4 * * 0"
   workflow_dispatch:
     inputs:
       job:
@@ -40,7 +44,7 @@ on:
 permissions:
   contents: read
 
-# Each commit of main keeps its own run: a newer push neither cancels nor replaces it. So no shared
+# Each commit keeps its own run: a newer push neither cancels nor replaces it. So no shared
 # group, which keeps one waiting run only (its `queue: max` is unknown to the pinned actionlint):
 # the action fetches again and retries when another run pushed first, and creating the branch allows
 # for another run having done it.
@@ -61,7 +65,7 @@ env:
 jobs:
   bench-gate:
     name: Regression gate
-    if: github.event_name == 'push' || inputs.job == 'gate'
+    if: (github.event_name == 'push' && github.ref != 'refs/heads/main') || github.event_name == 'schedule' || inputs.job == 'gate'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -98,12 +102,12 @@ jobs:
           path: target/bench-gate
           retention-days: 90
 
-  # The answers' usefulness against javac's bindings, held to pinned figures (PREC-02): on every push,
+  # The answers' usefulness against javac's bindings, held to pinned figures (PREC-02): on every candidate,
   # like the gate. Beside it and not in it: its figures have pins and no history, so a drop here does
   # not keep the times from being stored. doc/bench/README.md, "When `precision` is red".
   precision:
     name: Precision against javac
-    if: github.event_name == 'push' || inputs.job == 'precision'
+    if: (github.event_name == 'push' && github.ref != 'refs/heads/main') || github.event_name == 'schedule' || inputs.job == 'precision'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -157,19 +161,40 @@ jobs:
   store:
     name: Store the history
     needs: bench-gate
-    # Only main's runs, never a planted one, and never one that failed the gate: with no status
-    # function in the condition, a failed `needs` skips the job.
-    if: github.ref == 'refs/heads/main' && (inputs.plant || 'none') == 'none'
+    # Only for main, never a planted run, and never one that failed the gate. On a push to main the gate
+    # does not run: the candidate's did, on the same commit, and the first step finds it or fails.
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && (inputs.plant || 'none') == 'none' &&
+      (github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && needs.bench-gate.result == 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       # github-action-benchmark commits the run to the gh-pages branch.
       contents: write
+      # The candidate's run and its report.
+      actions: read
     steps:
+      # By commit id, and only a green run that the push of the candidate started. None: the commit landed
+      # with `land.sh --local`, and a manual run on main measures and stores it.
+      - name: Find the candidate's run
+        id: candidate
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          run="$(gh api "repos/$REPO/actions/workflows/bench.yml/runs?head_sha=$SHA&event=push&status=success&per_page=100" \
+            --jq "[.workflow_runs[] | select(.head_branch == \"candidate/$SHA\") | .id][0] // empty")"
+          [ -n "$run" ] || { echo "no green candidate run measured $SHA: run this workflow on main by hand" >&2; exit 1; }
+          echo "run=$run" >>"$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: bench-gate
           path: bench-gate
+          run-id: ${{ steps.candidate.outputs.run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Create the gh-pages branch if there is none
         env:
           GH_TOKEN: ${{ github.token }}

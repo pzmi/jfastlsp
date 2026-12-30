@@ -1945,7 +1945,7 @@ within 0.03 % of main's.
 
 ## The history and the gate (BENCH-04)
 
-`.github/workflows/bench.yml` runs on every push to `main` and by hand, on one runner class,
+`.github/workflows/bench.yml` runs on every candidate, before `main` moves to it (FND-23), weekly and by hand, on one runner class,
 **`github-hosted ubuntu-24.04 x64`** (GitHub's free hosted runner for public repositories; the class
 is in every report and names the history's series). Its `bench-gate` job runs `just bench-gate`:
 
@@ -2039,19 +2039,20 @@ its `bench-gate` artifact holds the full reports for 90 days.
 
 ### When `bench-gate` is red
 
-Red on `main` is fixed at once, like red CI. The failed run is not stored, so the baseline does not move and
-**every later push fails too**. Land nothing else until one of these has ended it:
+A candidate that is red does not land. For a commit that landed with `land.sh --local`, red on `main` is fixed at once,
+like red CI: the failed run is not stored, so the baseline does not move and **every later candidate fails too**. One of
+these ends it:
 
-1. **Fix or revert** (the default, and what to do while waiting for an answer to 2). The next push is
+1. **Fix or revert** (the default, and what to do while waiting for an answer to 2). The next candidate is
    compared with the old baseline and passes.
 2. **Accept a slower product: the owner decides**, whatever made it slower, a toolchain or dependency
-   bump included. Write on the task's card the metric, its old and new value, the reason and the owner's date. Then
-   dispatch on `main` with `mode` `report` **three times**, one after another: the new level is then the
+   bump included. Write on the task's card the metric, its old and new value, the reason and the owner's date. Land it
+   with `--local`, since no candidate can pass, then dispatch on `main` with `mode` `report` **three times**, one after another: the new level is then the
    median of the last five stored runs
    (`tools/jfl-bench/src/cli.rs::should_take_an_accepted_regression_as_the_baseline_when_it_was_stored_three_times`).
 3. **Start a baseline again: the orchestrator decides**, when what is measured changed and not the product.
    The commit that changes it says so, and brings no product change, which the new baseline would hide.
-   The same dispatch, as many times as it takes:
+   It lands with `--local` too, and then the same dispatch, as many times as it takes:
 
    | Changed | The gate says | Dispatches in `report` |
    |:--|:--|--:|
@@ -2068,14 +2069,15 @@ warnings: they may name only what was accepted. A run with the default inputs th
 **Rights.** The job that builds and runs code has a read-only token. The job that stores
 (`contents: write`) checks nothing out, runs nothing of this repository and gives one JSON file to one action
 pinned by SHA; it makes the branch on its first run. It runs for `main` only, and no pull request
-starts the workflow.
+starts the workflow. On a push to `main` it is all that runs: it takes the report of the green run that measured the same
+commit as a candidate, found by commit id, and fails when there is none. A candidate stores nothing.
 
 **Time.** The gate's job took 5.5 to 7 minutes on the runner, once 17, and 7 and 9 with a rerun of the
 instructions; it stops at 60 minutes.
 
 ### When `precision` is red
 
-`bench.yml`'s `precision` job runs `just precision small` and `just precision lombok` on every push to `main` and holds each figure to its pin in
+`bench.yml`'s `precision` job runs `just precision small` and `just precision lombok` on every candidate and holds each figure to its pin in
 `tools/jfl-bench/precision/small.json` and `lombok.json`. It has no history and no second run: the same code gives the same figures. **Red means that the
 answers got less useful, or that one is wrong**, and is fixed at once, like red CI. The failing lines name the figures.
 

@@ -286,8 +286,8 @@ fn should_fail_lockstep_when_a_job_runs_just_without_installing_the_toolchain() 
         .ok_or("no cache step")?;
     edit(
         &mut files.workflow,
-        &format!("{TOOLCHAIN_AND_CACHE}      # The pushed commits"),
-        &format!("{cache}      # The pushed commits"),
+        &format!("{TOOLCHAIN_AND_CACHE}      # A candidate's commits"),
+        &format!("{cache}      # A candidate's commits"),
     )?;
 
     // when
@@ -781,15 +781,19 @@ fn should_fail_lockstep_when_the_shell_is_not_bash() -> TestResult {
 
 #[test]
 fn should_fail_lockstep_when_the_triggers_filter_or_drop_a_run() -> TestResult {
-    // given: FND-08 (the first review's MEDIUM): a landed commit must never skip CI
+    // given: FND-08 (the first review's MEDIUM): a commit to land must never skip CI
     let edits = [
         (
-            "    branches: [main]\n",
-            "    branches: [main]\n    paths-ignore: ['doc/**']\n",
+            "    branches: [\"candidate/**\"]\n",
+            "    branches: [\"candidate/**\"]\n    paths-ignore: ['doc/**']\n",
         ),
-        ("  push:\n    branches: [main]\n", ""),
+        ("  push:\n    branches: [\"candidate/**\"]\n", ""),
         (
+            "  push:\n    branches: [\"candidate/**\"]\n",
             "  push:\n    branches: [main]\n",
+        ),
+        (
+            "  push:\n    branches: [\"candidate/**\"]\n",
             "  push:\n    branches-ignore: [main]\n",
         ),
         (
@@ -798,7 +802,7 @@ fn should_fail_lockstep_when_the_triggers_filter_or_drop_a_run() -> TestResult {
         ),
         (
             "  workflow_dispatch:\n",
-            "  workflow_dispatch:\n  schedule:\n    - cron: '0 0 * * 0'\n",
+            "  workflow_dispatch:\n  merge_group:\n",
         ),
     ];
 

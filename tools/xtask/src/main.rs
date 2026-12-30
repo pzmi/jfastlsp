@@ -21,6 +21,11 @@
 //! - `conformance [MODEL] [SEED] [TRACES] [STEPS]`: the `conformance-replay` stage for one model
 //!   (or `all`), at a given seed and budget, so a printed seed repeats a run (FORMAL-02,
 //!   [`conformance`]).
+//! - `candidate verdict REPO SHA FILES`: whether GitHub's runs let the commit SHA land, FILES holding the
+//!   paths that it changed, one per line; `candidate unfinished REPO SHA`: its runs that are not over. Both for
+//!   `scripts/land.sh`, by `gh api` (FND-23, [`candidate`]).
+//! - `candidate secrets TREE`: this checkout's `scripts/secrets-check.sh`, with the stages' tools, over the
+//!   repository of TREE: before a commit is pushed where anyone can read it.
 //! - `install [--to DIR]`: the release `jfl` built and installed, by default into cargo's `bin`,
 //!   and the command that starts Claude Code with it (EVAL-13, [`install`]). Not the gate's: a person
 //!   runs it as `cargo run --locked -p xtask -- install`, which needs no tool but rustup's cargo.
@@ -28,8 +33,9 @@
 //! `--root DIR` before the command names the checkout whose gate runs (default: the one this
 //! binary was built from). Exit: 0 green, 1 a refusal or a red stage (or the stage's own code), 2
 //! usage. Ported from mayfly's `tools/xtask` (`main`, `cli`): its clap surface is replaced by a
-//! hand parser for these eleven commands, so the launcher's first build stays one crate (regex) deep.
+//! hand parser for these commands, so the launcher's first build stays a few small crates deep.
 
+mod candidate;
 mod catalog;
 mod conformance;
 mod formal;
@@ -62,6 +68,8 @@ commands:
                            Apalache and a simulation over the registered Quint models
   conformance [MODEL|all] [SEED] [TRACES] [STEPS]
                            repeat a conformance-replay run (a printed seed, a budget)
+  candidate verdict REPO SHA FILES | unfinished REPO SHA | secrets TREE
+                           what GitHub says of a commit to land (scripts/land.sh)
   install [--to DIR]       build the release jfl and install it (default: ~/.cargo/bin)";
 
 /// A parsed command line.
@@ -83,6 +91,16 @@ enum Command {
     FormalVerify(Option<String>, formal::Part),
     Conformance(conformance::Run),
     Install(Option<PathBuf>),
+    CandidateVerdict {
+        repo: String,
+        sha: String,
+        files: PathBuf,
+    },
+    CandidateUnfinished {
+        repo: String,
+        sha: String,
+    },
+    CandidateSecrets(PathBuf),
 }
 
 /// Parses the arguments after the program name: `[--root DIR] <command> [args]`.
@@ -127,6 +145,22 @@ fn parse(args: &[String]) -> Result<(Option<PathBuf>, Command), String> {
             Command::Conformance(
                 conformance::parse_run(words).map_err(|e| format!("{e}\n{USAGE}"))?,
             )
+        }
+        [c, what, repo, sha, files] if c == "candidate" && what == "verdict" => {
+            Command::CandidateVerdict {
+                repo: repo.clone(),
+                sha: sha.clone(),
+                files: PathBuf::from(files),
+            }
+        }
+        [c, what, repo, sha] if c == "candidate" && what == "unfinished" => {
+            Command::CandidateUnfinished {
+                repo: repo.clone(),
+                sha: sha.clone(),
+            }
+        }
+        [c, what, tree] if c == "candidate" && what == "secrets" => {
+            Command::CandidateSecrets(PathBuf::from(tree))
         }
         [c] if c == "install" => Command::Install(None),
         [c, flag, dir] if c == "install" && flag == "--to" && !dir.starts_with('-') => {
@@ -243,6 +277,16 @@ fn run(root: &Path, command: Command) -> i32 {
             );
             return 1;
         }
+        Command::CandidateVerdict { repo, sha, files } => {
+            return match std::fs::read_to_string(files) {
+                Ok(changed) => candidate::verdict(repo, sha, &changed),
+                Err(err) => {
+                    eprintln!("candidate: cannot read {}: {err}", files.display());
+                    1
+                }
+            };
+        }
+        Command::CandidateUnfinished { repo, sha } => return candidate::unfinished(repo, sha),
         Command::Install(to) => return install::install(root, to.as_deref()),
         Command::Check => catalog::check(),
         Command::Quick => catalog::quick(),
@@ -253,6 +297,14 @@ fn run(root: &Path, command: Command) -> i32 {
                 return 2;
             }
         },
+        Command::CandidateSecrets(tree) => {
+            let script = root.join("scripts/secrets-check.sh");
+            let scan = process::Call::new(
+                "bash",
+                &[&script.to_string_lossy(), &tree.to_string_lossy()],
+            );
+            vec![process::Stage::call("secrets", scan).needs("gitleaks")]
+        }
         Command::Preflight | Command::FormalVerify(..) | Command::Conformance(_) => Vec::new(),
         Command::Doctor => {
             let tools = match tools::manifest(root) {

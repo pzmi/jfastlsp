@@ -2,7 +2,7 @@
 
 How a change to jfastlsp goes from a task to green CI on `main`. The rules come from
 [`foundation.md`](foundation.md): fnd §11 (the agent contract), fnd §9 (commands) and fnd §10
-(commits and integration); the integration decision is [ADR 0002](adr/0002-integrate-on-main-one-signed-off-commit-per-task.md)
+(commits and integration); the integration decision is [ADR 0050](adr/0050-the-gate-runs-on-github-before-main-moves.md)
 and the commit identity [ADR 0003](adr/0003-commit-identity-subject-and-trailer-order.md). The
 checks CI requires are in [`required-checks.md`](required-checks.md). Outside contributors start
 at [`../CONTRIBUTING.md`](../CONTRIBUTING.md).
@@ -59,7 +59,8 @@ are the real procedure; this section summarises it.
    findings, by the same reviewer, is allowed for a security-relevant crate, a parser or a formal
    model (standing rule 1).
 5. **Land.** `scripts/land.sh <sha>`: one commit at a time, the next only after the previous
-   commit's CI is green; `just check` on the merged tree; push only on green (ADR 0002, ADR 0030).
+   one has landed. It pushes the merged commit to `candidate/<sha>` and moves `main` to that same commit
+   when GitHub's runs of it are green (ADR 0050; §5, "The candidate").
    `land.sh` refuses a dirty checkout, resolves only `Cargo.lock` and the ADR index, checks each
    commit's sign-off and signature, and takes `--no-push` for a dry run; any other conflict aborts
    and names its files. Before anything in the merged tree runs, the landing checkout's own xtask
@@ -67,12 +68,12 @@ are the real procedure; this section summarises it.
    that check's allowlists is refused by `main`'s `land.sh`, and no agent can push by hand. After
    review, run `scripts/land.sh <sha>` from the lane worktree that holds the reviewed commit: its
    own, reviewed tool-config check is then the trusted one, while the cherry-pick onto a clean
-   `origin/main`, the gate on the merged tree and push only on green stay `land.sh`'s. The land
+   `origin/main`, the gate on the merged commit and push only on green stay `land.sh`'s. The land
    target dir (`$XDG_CACHE_HOME/jfastlsp/land-xtask`, else `~/.cache/jfastlsp/land-xtask`) is a
    cache that grows with every land: below about 10 GB free, delete it before landing.
-6. **Watch CI.** The orchestrator waits for the run of the pushed commit and reads the
-   `Required` result. Without `gh` it uses the GitHub MCP tools. The `linux-arm` job runs only
-   after the push (ADR 0002), so a Linux arm64 failure is found there. macOS runs nightly and by
+6. **Watch what runs on `main`.** `land.sh` has waited for CI, the benchmarks and CodeQL. After the
+   push `bench.yml` stores the candidate's measurements, and CodeQL and Scorecard run for their lists
+   of findings. After `--local` CI and the benchmarks run on `main` as well, and are waited for. macOS runs nightly and by
    hand in `macos.yml` (disabled since 2026-12-21 by the owner), outside `Required` (the owner, 2026-11-18): a red nightly run is reported
    to the owner and fixed as a task, and blocks nothing.
 
@@ -101,7 +102,7 @@ reported as green. A ⛳ task is done only after the checkpoint review below.
 
 ## 4. The gate
 
-`just quick` while working; `just check` before every commit and in `scripts/land.sh`; `just
+`just quick` while working; `just check` before every commit, and in `scripts/land.sh --local`; `just
 ci-parity` before landing a change to tests that start cargo, nextest or a scratch workspace.
 The gate's own recipes, scripts and configuration are pinned (`.config/gate.sha256`,
 `ARCH-gate-config`, fnd §3.6): a diff that moves a pin is a change of the gate and is reviewed
@@ -118,7 +119,32 @@ judges is eleven instruction counts and memory metrics; latencies and index time
 
 ## 5. Integration procedure
 
-- **Direct on `main`** (ADR 0002). No pull-request flow and no branch protection for the plan;
+- **The candidate** (FND-23, ADR 0050). `scripts/land.sh` pushes the merged commit to
+  `candidate/<its full sha>`, asks GitHub every 30 seconds for up to an hour (`--limit`), and pushes the same commit to `main` when
+  the last attempt of each run is green. What must have run is the list in `tools/xtask/src/candidate.rs` of the
+  checkout that lands: `ci.yml` with `Required`, `bench.yml` with both its gates, `codeql.yml`, and `jdk-names.yml` when
+  its files changed. Whatever is missing, skipped, cancelled or not in the list is a refusal. Only runs count that the
+  push of that branch started: a dispatch does not, and neither does a pull request, whose runs have another
+  event, so one from a fork can neither start a candidate nor speak for it, nor write a cache that a candidate reads.
+  - **The commit is public from that push on**, so the secrets scan runs before it, here.
+  - **Red, an hour over, or interrupted:** `main` is untouched, the failed job is named, its log is under
+    `~/.cache/jfastlsp/land-logs/`, what still runs is cancelled and the branch is deleted. `land.sh` runs
+    nothing again. To run a red job again is to land again, by the orchestrator, at most once and with the reason
+    written down, under the rule below.
+  - **`main` moved:** everything again on the new base, once.
+  - **A change of what judges** is refused without `--allow-gate-change`, which says: a review read this as a change of
+    what judges. A candidate runs its own workflow files, recipes and scripts, so `land.sh` names every path that is not
+    on a short list of its own: `src/`, `tests/` and the data below `crates/`, `plugin/`, and prose below `doc/`. So a manifest,
+    a lock file, a pin, a benchmark, or a golden (by `fixtures.lock`) needs the flag. **The list is no proof:** the tests below
+    `crates/` can be weakened too, and a job of the right name may do nothing (`ARCH-ci-lockstep` looks at those). Only
+    review sees it.
+  - **Lanes never land, and an old copy of `land.sh` never does:** one from before FND-23, in a worktree that was not
+    rebased, pushes straight to `main`, where nothing checks the commit any more.
+  - **`--local`** runs the whole gate here instead: when every job dies without a step (a quota, a spending
+    limit, an outage; `land.sh` says so), or for a slower product that the owner accepted, which no candidate can pass
+    ([`bench/README.md`](bench/README.md), "When `bench-gate` is red"). It then starts CI, the benchmarks and the JDK's names on `main`,
+    or prints the commands; `bench.yml`'s job `store` is red for that push, since no candidate measured it. The orchestrator also runs `just check` here once a day: the sandbox runs as root, CI does not.
+- **Direct on `main`** (ADR 0050). No pull-request flow and no branch protection for the plan;
   a pull-request flow may follow only through a new ADR.
 - **One signed-off commit per task**, subject `<ID>: <summary>` (ADR 0003).
 - **Agents never push, by any means.** `scripts/land.sh`, run as a script by the orchestrator,
@@ -132,8 +158,8 @@ judges is eleven instruction counts and memory metrics; latencies and index time
   (`<ID>: fix <what>`). A test is never skipped, ignored or retried to green; a job is re-run at
   most once, and only when it died before any test ran or the failure is shown not to be the
   commit's. After three red attempts the work stops and the owner hears the failing job and step.
-- **A red `bench-gate` is red CI too**, though outside `Required`: read it for each pushed commit, and
-  while it is red land only what settles it. Only the owner accepts a slower product; the steps are in
+- **A red `bench-gate` is red CI too**, though outside `Required`: a candidate with it does not land, and
+  while `main` itself is red land only what settles it. Only the owner accepts a slower product; the steps are in
   `doc/bench/README.md`, "When `bench-gate` is red". **So is a red `precision`**, the same workflow's guard on how
   useful the answers are: only the owner accepts a less useful product, but for a small fall in `complete` that prevents a
   wrong one (there, "When `precision` is red").
