@@ -1,6 +1,7 @@
-// The names of the JDK's small types (PROJ-04, plan §5.8): reads the API of each release as `javac --release` sees it and
-// writes one table, for each type the union over the releases of its supertypes and of its members' names. Names and type
-// relations only: no signature, no code, no documentation. Run by `just jdk-names`.
+// The names of the JDK's small types (PROJ-04, plan §5.8) and of all types that a package has (PROJ-02): reads the API of
+// each release as `javac --release` sees it and writes one table, for each type the union over the releases of its supertypes
+// and of its members' names, and for each package that of its public types' names. Names and type relations only: no
+// signature, no code, no documentation. Run by `just jdk-names`.
 //
 // Usage: java JdkNames.java write RULES TABLE    the whole table; needs a JDK that knows every release of the rules
 //        java JdkNames.java check RULES TABLE    what this JDK can say of the table: all of it, byte for byte, when it
@@ -19,6 +20,10 @@
 // items are parted by commas; one that came after the type did has `@RELEASE`. A `#-` line is a type that the rule took
 // when it came and a later release put out: the release, and the first of the names it gained then, or `(kind)` where it
 // is no longer an open type of the kind.
+//
+// Behind the types comes a line for each package that a release exports:
+//   = SINCE PACKAGE NAMES
+// the names of all its public types at the top of a file, in whichever release: a name that is not there no release has.
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -59,7 +64,11 @@ public final class JdkNames {
 
   record Rules(int first, int last, String packages, String kind, int most, Set<String> also) {}
 
-  record Table(TreeMap<String, String> lines, TreeMap<String, String> out) {}
+  record Table(TreeMap<String, String> lines, TreeMap<String, String> out, TreeMap<String, String> packages) {
+    Table() {
+      this(new TreeMap<>(), new TreeMap<>(), new TreeMap<>());
+    }
+  }
 
   public static void main(String[] args) throws Exception {
     if (args.length == 1 && args[0].equals("test")) {
@@ -242,7 +251,9 @@ public final class JdkNames {
         }
       }
     }));
-    Table made = new Table(new TreeMap<>(), new TreeMap<>());
+    Table made = new Table();
+    packages(releases, rules).forEach((name, whole) -> made.packages.put(name,
+        "=\t" + whole.since + "\t" + name + "\t" + items(whole.lists.get(0), whole.since)));
     Set<String> through = new TreeSet<>();
     all.forEach((name, whole) -> {
       // A type of other packages is held only where it is above one of these: a JAR may have it too.
@@ -288,6 +299,19 @@ public final class JdkNames {
     return made;
   }
 
+  /** The packages of the rules, each with the types that another package may name. */
+  private static TreeMap<String, Whole> packages(TreeMap<Integer, Map<String, Type>> releases, Rules rules) {
+    TreeMap<String, Whole> packages = new TreeMap<>();
+    releases.forEach((release, types) -> types.forEach((name, type) -> {
+      if (type.open && name.indexOf('$') < 0 && name.startsWith(rules.packages.replace('.', '/') + "/")) {
+        int end = name.lastIndexOf('/');
+        packages.computeIfAbsent(name.substring(0, end), n -> new Whole(release, List.of(new TreeMap<>())))
+            .lists.get(0).putIfAbsent(name.substring(end + 1), release);
+      }
+    }));
+    return packages;
+  }
+
   private static boolean fits(Type type, Rules rules) {
     return type.open && type.kind.equals(rules.kind);
   }
@@ -311,10 +335,14 @@ public final class JdkNames {
   private static String line(String name, Whole whole, boolean through) {
     return (through ? "+" : ".") + "\t" + whole.since + "\t" + name + "\t"
         + whole.lists.stream()
-            .map(list -> list.entrySet().stream()
-                .map(item -> item.getKey() + (item.getValue() > whole.since ? "@" + item.getValue() : ""))
-                .collect(Collectors.joining(",")))
+            .map(list -> items(list, whole.since))
             .collect(Collectors.joining("\t"));
+  }
+
+  private static String items(Map<String, Integer> list, int since) {
+    return list.entrySet().stream()
+        .map(item -> item.getKey() + (item.getValue() > since ? "@" + item.getValue() : ""))
+        .collect(Collectors.joining(","));
   }
 
   static String text(Table made, Rules rules) {
@@ -324,6 +352,7 @@ public final class JdkNames {
         .append("# Made by tools/jdk-names (`just jdk-names write table`), never by hand; NOTICE beside it says where it comes from.\n")
         .append(head(rules)).append('\n');
     made.lines.values().forEach(line -> text.append(line).append('\n'));
+    made.packages.values().forEach(line -> text.append(line).append('\n'));
     made.out.forEach((name, why) -> text.append("#-\t").append(name).append('\t').append(why).append('\n'));
     return text.toString();
   }
@@ -335,11 +364,13 @@ public final class JdkNames {
   // What a JDK that is older than the table can say of it.
 
   static Table parse(List<String> lines) {
-    Table table = new Table(new TreeMap<>(), new TreeMap<>());
+    Table table = new Table();
     for (String line : lines) {
       String[] parts = line.split("\t", -1);
       if (parts[0].equals("#-")) {
         table.out.put(parts[1], parts[2] + "\t" + parts[3]);
+      } else if (parts[0].equals("=")) {
+        table.packages.put(parts[2], line);
       } else if (!line.startsWith("#") && !parts[0].equals("releases")) {
         table.lines.put(parts[2], line);
       }
@@ -349,8 +380,19 @@ public final class JdkNames {
 
   /** The table as it was made when `last` was the last release. */
   static Table upTo(Table whole, int last) {
-    Table then = new Table(new TreeMap<>(), new TreeMap<>());
-    whole.lines.forEach((name, line) -> {
+    Table then = new Table();
+    upTo(whole.lines, then.lines, last);
+    upTo(whole.packages, then.packages, last);
+    whole.out.forEach((name, why) -> {
+      if (Integer.parseInt(why.split("\t")[0]) <= last) {
+        then.out.put(name, why);
+      }
+    });
+    return then;
+  }
+
+  private static void upTo(Map<String, String> whole, Map<String, String> then, int last) {
+    whole.forEach((name, line) -> {
       String[] parts = line.split("\t", -1);
       if (Integer.parseInt(parts[1]) > last) {
         return;
@@ -360,14 +402,8 @@ public final class JdkNames {
             .filter(item -> item.indexOf('@') < 0 || Integer.parseInt(item.substring(item.indexOf('@') + 1)) <= last)
             .collect(Collectors.joining(","));
       }
-      then.lines.put(name, String.join("\t", parts));
+      then.put(name, String.join("\t", parts));
     });
-    whole.out.forEach((name, why) -> {
-      if (Integer.parseInt(why.split("\t")[0]) <= last) {
-        then.out.put(name, why);
-      }
-    });
-    return then;
   }
 
   /** What the releases to `last` make, against what the table of more releases says of them. */
@@ -387,6 +423,7 @@ public final class JdkNames {
     TreeMap<String, String> of = new TreeMap<>(made.lines);
     of.keySet().removeAll(left);
     List<String> differs = differences(List.copyOf(of.values()), List.copyOf(then.lines.values()));
+    differs.addAll(differences(List.copyOf(made.packages.values()), List.copyOf(then.packages.values())));
     differs.addAll(differences(lines(made.out), lines(then.out)));
     return differs;
   }
@@ -462,6 +499,10 @@ public final class JdkNames {
         types.put("a/Loses", type("interface - " + (release == 8 ? "m,gone" : "m") + " - -"));
         types.put("a/Parent", type("interface " + (release > 9 ? "a/Same" : "-") + " m,u - -"));
         types.put("ax/Other", type("interface - m - -"));
+        types.put("a/Outer$Inner", type("class - m - -"));
+        if (release == 9) {
+          types.put("a/b/Of", type("class - - - -"));
+        }
         types.put("a/BelowOther", type("interface ax/Other - - -"));
         releases.put(release, types);
       }
@@ -480,6 +521,9 @@ public final class JdkNames {
           ".\t8\ta/Root\t\tlate@10,r\t\t",
           ".\t8\ta/Up\t\tu\t\t",
           ".\t8\tax/Other\t\tm\t\t"), made.lines.values().stream().sorted().toList());
+      same("the packages", List.of(
+          "=\t8\ta\tBelowOther,Class,GrowsIn10,GrowsIn9,Inherits,Loses,New@10,OnlyIn9@9,Parent,Root,Same,Three,Turns",
+          "=\t9\ta/b\tOf"), List.copyOf(made.packages.values()));
       same("what fell out", Map.of("a/GrowsIn9", "9\tz", "a/GrowsIn10", "10\tT", "a/Turns", "10\t(kind)"), made.out);
     }
 
@@ -495,22 +539,29 @@ public final class JdkNames {
           "a/Root", ".\t8\ta/Root\t\tlate@9,r\t\t",
           "a/Three", "+\t8\ta/Three\t\tm,n\to\t");
       plants.forEach((name, line) -> {
-        Table altered = new Table(new TreeMap<>(whole.lines), whole.out);
+        Table altered = new Table(new TreeMap<>(whole.lines), whole.out, whole.packages);
         altered.lines.put(name, line);
         same("a planted " + name + " is found", false, differences(older, altered, 9).isEmpty());
       });
       for (String name : List.of("a/Same", "a/Loses", "a/OnlyIn9")) {
-        Table altered = new Table(new TreeMap<>(whole.lines), whole.out);
+        Table altered = new Table(new TreeMap<>(whole.lines), whole.out, whole.packages);
         altered.lines.remove(name);
         same("a removed " + name + " is found", false, differences(older, altered, 9).isEmpty());
       }
       for (String name : whole.out.keySet()) {
-        Table altered = new Table(whole.lines, new TreeMap<>(whole.out));
+        Table altered = new Table(whole.lines, new TreeMap<>(whole.out), whole.packages);
         altered.out.remove(name);
         same("that " + name + " fell out is not left unsaid", false, differences(older, altered, 9).isEmpty());
       }
+      Map<String, String> packages = Map.of(
+          "a", whole.packages.get("a").replace("Class,", ""), "a/b", "=\t9\ta/b\tOf,Plant", "a/c", "=\t8\ta/c\tNo");
+      packages.forEach((name, line) -> {
+        Table altered = new Table(whole.lines, whole.out, new TreeMap<>(whole.packages));
+        altered.packages.put(name, line);
+        same("a planted package " + name + " is found", false, differences(older, altered, 9).isEmpty());
+      });
       // What it cannot see: a change that only release 10 can speak of.
-      Table altered = new Table(new TreeMap<>(whole.lines), whole.out);
+      Table altered = new Table(new TreeMap<>(whole.lines), whole.out, whole.packages);
       altered.lines.remove("a/New");
       same("release 10 is not an older JDK's to judge", List.of(), differences(older, altered, 9));
     }
@@ -519,6 +570,13 @@ public final class JdkNames {
       Map<String, Type> eight = read(8, "java");
       Map<String, Type> then = read(11, "java");
       Map<String, Type> own = read(21, "java");
+      // What another package may name, and no more: `java.lang` has types that only it sees.
+      String lang = table(new TreeMap<>(Map.of(8, eight, 21, own)), new Rules(8, 21, "java", "interface", 3, Set.of()))
+          .packages.get("java/lang");
+      Set<String> names = Set.of(lang.split("\t")[3].split(","));
+      same("the types of a package", List.of(true, true, true, false, false, false),
+          List.of(names.contains("String"), names.contains("Compiler"), names.contains("Record@21"),
+              names.contains("AbstractStringBuilder"), names.contains("Entry"), names.contains("Shutdown")));
       same("a member of one release", List.of(true, false),
           List.of(eight.get("java/lang/Thread").lists.get(1).contains("destroy"),
               then.get("java/lang/Thread").lists.get(1).contains("destroy")));

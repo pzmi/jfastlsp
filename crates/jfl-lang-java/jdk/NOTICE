@@ -1,6 +1,7 @@
-names.tsv in this directory lists names of OpenJDK's class library: for some types of the java.*
-packages, the names of their supertypes, methods, fields and member types, and the release (8 to 27)
-in which each first appears. It holds names and type relations only: no signature, no code and no
+names.tsv in this directory lists names of OpenJDK's class library: for each java.* package that it
+exports, the names of all its public types, and for some of these types the names of their
+supertypes, methods, fields and member types; with each the release (8 to 27) in which it first
+appears. It holds names and type relations only: no signature, no code and no
 documentation of OpenJDK.
 
 The names were read from the API description (lib/ct.sym) of one build of OpenJDK, which covers

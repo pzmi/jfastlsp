@@ -3,6 +3,7 @@
 #
 # Made with the JDK that scripts/jdk-names-fetch.sh pins, whose lib/ct.sym has all these releases.
 releases 8 27
+# Of each of these packages the table has the names of all public types too.
 packages java
 
 # Three is a statistical line and not a rule of Java: of the interfaces so small, few gain a name later.

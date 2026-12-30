@@ -5,7 +5,8 @@
 //! **What a line holds** is the union over the releases in the head: a name that one of them has is there, whichever the
 //! project compiles for. So that a name is *not* there says that none of them has it.
 //!
-//! **What has no line is not known.** A table that cannot be read holds nothing, and so lends no proof.
+//! **What has no line is not known.** Only a package's line (PROJ-02) says what is not there: it has the names of all its
+//! public types ([`JdkNames::declares`]). A table that cannot be read holds nothing, and so lends no proof.
 
 use std::sync::LazyLock;
 
@@ -32,6 +33,8 @@ pub struct JdkNames {
     releases: (u8, u8),
     /// By name.
     types: Vec<JdkType>,
+    /// Each package and the text of its names, by package.
+    packages: Vec<(&'static str, &'static str)>,
 }
 
 static NAMES: LazyLock<JdkNames> =
@@ -59,6 +62,17 @@ impl JdkNames {
         self.types.get(at)
     }
 
+    /// Whether a release that it knows has a public type `name` at the top of a file in the package `package` (`java/util`);
+    /// `None` for a package that it does not know.
+    ///
+    /// Pinned by: `jdk::tests::should_say_that_a_package_lacks_a_name_only_when_it_has_the_package_s_line`.
+    #[must_use]
+    pub fn declares(&self, package: &str, name: &str) -> Option<bool> {
+        let at = self.packages.binary_search_by(|(of, _)| (*of).cmp(package));
+        let (_, names) = self.packages.get(at.ok()?)?;
+        Some(items(names).any(|of| of == name))
+    }
+
     /// The table that `text` holds; `None` for one that the tool would not write, its order included.
     fn parse(text: &'static str) -> Option<Self> {
         let mut lines = text.lines().filter(|line| !line.starts_with('#'));
@@ -68,12 +82,42 @@ impl JdkNames {
         else {
             return None;
         };
-        let types = lines.map(JdkType::parse).collect::<Option<Vec<_>>>()?;
-        types.is_sorted_by(|a, b| a.name < b.name).then_some(Self {
+        let (mut types, mut packages) = (Vec::new(), Vec::new());
+        for line in lines {
+            if let Some(package) = line.strip_prefix("=\t") {
+                packages.push(package_of(package)?);
+            } else if packages.is_empty() {
+                types.push(JdkType::parse(line)?);
+            } else {
+                return None;
+            }
+        }
+        let sorted = types.is_sorted_by(|a, b| a.name < b.name)
+            && packages.is_sorted_by(|(a, _), (b, _)| a < b);
+        sorted.then_some(Self {
             releases: (first.parse().ok()?, last.parse().ok()?),
             types,
+            packages,
         })
     }
+}
+
+/// The items of a list, each without the release behind it.
+fn items(list: &'static str) -> impl Iterator<Item = &'static str> {
+    let items = list.split(',').filter(|item| !item.is_empty());
+    items.map(|item| item.split_once('@').map_or(item, |(name, _)| name))
+}
+
+/// A package's line behind its mark: the release that brought it, its name, and those of its types.
+fn package_of(line: &'static str) -> Option<(&'static str, &'static str)> {
+    let mut parts = line.split('\t');
+    let (Some(since), Some(name), Some(names), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return None;
+    };
+    let _: u8 = since.parse().ok()?;
+    (!name.is_empty() && !names.is_empty()).then_some((name, names))
 }
 
 impl JdkType {
@@ -87,14 +131,7 @@ impl JdkType {
         // The release that brought it: the tool's own check reads that, and so is `@release` behind an item.
         let _: u8 = parts.next()?.parse().ok()?;
         let name = parts.next().filter(|name| !name.is_empty())?;
-        let mut items = || -> Option<Box<[&'static str]>> {
-            let items = parts.next()?.split(',').filter(|item| !item.is_empty());
-            Some(
-                items
-                    .map(|item| item.split_once('@').map_or(item, |(name, _)| name))
-                    .collect(),
-            )
-        };
+        let mut items = || -> Option<Box<[&'static str]>> { Some(items(parts.next()?).collect()) };
         let read = Self {
             open,
             name,
@@ -193,6 +230,50 @@ mod tests {
     }
 
     #[test]
+    fn should_say_that_a_package_lacks_a_name_only_when_it_has_the_package_s_line() {
+        // given: the table, and it without one name
+        let names = JdkNames::shipped();
+        let without = altered(",StrictMath,", ",").unwrap();
+        // when
+        let asked = [
+            ("java/lang", "StrictMath"),
+            ("java/lang", "Compiler"),
+            ("java/lang", "ScopedValue"),
+            ("java/util", "List"),
+            ("java/lang", "AbstractStringBuilder"),
+            ("java/util", "Entry"),
+            ("java/lang", "Account"),
+            ("javax/sql", "DataSource"),
+            ("java", "lang"),
+        ];
+        let said = asked.map(|(package, name)| names.declares(package, name));
+        // then: a type that a release took away is there, one that only its package sees is not, nor a member type
+        let (yes, no) = (Some(true), Some(false));
+        assert_eq!(said, [yes, yes, yes, yes, no, no, no, None, None]);
+        assert_eq!(without.declares("java/lang", "StrictMath"), no);
+    }
+
+    #[test]
+    fn should_have_a_type_s_name_in_its_package_when_a_proof_may_go_through_the_type() {
+        // given
+        let names = JdkNames::shipped();
+        // when
+        let top = names
+            .types
+            .iter()
+            .filter(|of| of.open && !of.name.contains('$'));
+        let lacking: Vec<&str> = top
+            .map(|of| of.name)
+            .filter(|name| {
+                let (package, simple) = name.rsplit_once('/').unwrap();
+                names.declares(package, simple) != Some(true)
+            })
+            .collect();
+        // then
+        assert_eq!(lacking, [""; 0]);
+    }
+
+    #[test]
     fn should_have_all_that_is_above_a_type_when_it_has_the_type() {
         // given
         let names = JdkNames::shipped();
@@ -252,6 +333,10 @@ mod tests {
             "releases\t8\t27\n+\t8\t\t\t\t\t\n".to_owned(),
             "releases\t8\t27\n+\t8\ta/A\t\t\t\n".to_owned(),
             "releases\t8\t27\n+\t8\ta/A\t\t\t\t\t\n".to_owned(),
+            format!("releases\t8\t27\n=\t8\ta\tA\n{line}"),
+            "releases\t8\t27\n=\t8\ta\tA\n=\t8\ta\tB\n".to_owned(),
+            "releases\t8\t27\n=\t8\ta\t\n".to_owned(),
+            "releases\t8\t27\n=\ta\tA\n".to_owned(),
         ];
         // when
         let good = JdkNames::parse(format!("# a\nreleases\t8\t27\n{line}# b\n").leak());
