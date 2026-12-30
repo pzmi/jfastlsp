@@ -247,6 +247,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | DEP-06 | Bump mise-action and codeql-action (Dependabot pzmi/jfastlsp#9, re-made as a task commit) | DEP-04 | light | S |  | any |
 | DEP-07 | Take notify 9.0.0, a major version, for the fs adapter's watcher (Dependabot pzmi/jfastlsp#4, re-made as a task commit) | DEP-03, IDX-09 | standard | M |  | any |
 | DEP-08 | Bump codeql-action to 4.39.7, a security release (Dependabot pzmi/jfastlsp#10, re-made as a task commit) | DEP-06 | light | S |  | any |
+| DEP-09 | Take rustix, notify, memchr, libc, tokio and mise-action (Dependabot pzmi/jfastlsp#11 and #12, re-made as a task commit) | DEP-05, DEP-06, DEP-07 | light | S |  | any |
 | SEM-09 | Spike: more `exact` in references from the source-only resolver (not needed: lane PREC builds it, ADR 0044) | — | deep | S |  | — |
 | SEM-01 | Resolver core per DEC-04 | PROJ-05, DEC-04 | deep | L |  | SEM-04 |
 | SEM-02 | Resolver: inferred receivers and generated members | SEM-01 | deep | L |  | SEM-05 |
@@ -9344,3 +9345,39 @@ orchestrator checks pinned git dependencies for a release at every ⛳ checkpoin
   - [x] `just check` is green with the commit in place
   - [ ] `just workflows-verify` (pinact's version-comment check, which needs the GitHub API) passes in CI's security job
 - **Impact:** CI only (workflow action pins).
+
+#### DEP-09: Take rustix, notify, memchr, libc, tokio and mise-action
+- **Depends on:** DEP-05, DEP-07, DEP-06, which took the versions before. **Trigger:** Dependabot's pull
+  requests pzmi/jfastlsp#11 and #12. **Model:** light. **Size:** S. **Parallel with:** any.
+- **Cites:** fnd §7.1, §7.4; plan §16.2; sdlc §5; ADR 0002.
+- The bot's bumps, made as one signed task commit: rustix 1.1.6 → 1.1.7, notify 9.0.0 → 9.0.1,
+  memchr 2.8.3 → 2.8.4, libc 0.2.191 → 0.2.192, tokio 1.54.2 → 1.55.0, and `jdx/mise-action`
+  5.6.1 → 5.6.2. Each published crate was compared with the version before it: the same publisher,
+  the checksum of the bot's lock file, no new build script (libc's gains one target name), and no new
+  dependency on a target we build. What reaches us:
+  - notify: on Linux a rename or a new directory below a recursive watch no longer loses or keeps
+    the wrong watch, and events in the queue are read before a watch is added; on macOS an idle
+    watcher no longer wakes twice a second, and changes right after the first watch are not late;
+  - tokio: the single-threaded runtime wakes its driver only when it is parked; `full` no longer
+    turns on `parking_lot`, which we never asked for;
+  - rustix: buffers of `stat` and its like start zeroed on the libc backend (macOS);
+  - memchr and libc: nothing we call changes.
+- `windows-sys` and `windows-link` 0.101.0 join 0.61.2 and 0.2.1 in the lock file: notify and tokio
+  now ask for them, older crates still ask for the others. Both are Microsoft's (windows-rs, the
+  publisher of the versions before), and neither is compiled for a target of ADR 0006.
+- mise-action, read as source and as the built `dist/index.js`: the locked dependencies are the
+  same, no new network address is named, and the added lines of the build are the source's as far as
+  reading tells. Its token inputs leave the environment before a child starts; a restored cache's
+  `bin` is checked before use; `sha256` is compared before the binary is installed, not after. Its
+  breaking changes are for runs without a `version`; ours name one and its digest.
+- tokio 1.55.1 (2026-12-27) is younger than the week every release rests (`.github/dependabot.yml`), so it
+  is not taken. It was read: it corrects nothing we use, and the single-threaded runtime's wake-ups are the same.
+- **Reuse considered:** none needed: version bumps of dependencies already chosen.
+- **Accept:**
+  - [x] every checksum in `Cargo.lock` is the published file's, and the lock file's changes are the bot's
+  - [x] `deny.toml` holds the digest of libc's build script as read; its pin in `.config/gate.sha256` moves with it
+  - [x] every `uses:` of mise-action names the commit of the v5.6.2 tag (`git ls-remote` of the upstream repository)
+  - [x] the tests of every crate that uses one of the five pass; `just check-only deny workflows` passes
+  - [ ] the whole gate and `bench-gate` are green on GitHub before `main` moves
+- **Impact:** the watcher, the daemon's runtime, the name search; CI's tool set-up. GitHub's caches of
+  Cargo's files are made anew once, for `Cargo.lock` changed.

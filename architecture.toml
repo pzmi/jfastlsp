@@ -114,7 +114,7 @@ jfl-protocol = { serde = ["alloc", "derive"], serde_json = ["alloc"], thiserror 
 
 # jfl-process (IDX-04): rustix gives the safe calls std lacks: the group kill (killpg), the
 # leader's exit without reaping it (waitid WNOWAIT), Linux's pidfd and poll(2), so the runner waits
-# on both pipes and the exit with no thread and no sleep (plan §16.2 lists rustix 1.1.6); no
+# on both pipes and the exit with no thread and no sleep (plan §16.2 lists rustix 1.1.7); no
 # default features. thiserror for the typed errors (fnd §4.3), in the graph already.
 jfl-process = { rustix = ["event", "process", "std"], thiserror = ["default"] }
 

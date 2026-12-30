@@ -13,14 +13,14 @@ description = "`SourceTree` over the filesystem: scanning with nested-worktree e
 jfl-domain = { path = "../jfl-domain" }
 jfl-application = { path = "../jfl-application" }
 ignore = "0.4.35"
-notify = "9.0.0"
-rustix = { version = "1.1.6", default-features = false, features = ["std", "fs", "event"] }
-memchr = { version = "2.8.3", default-features = false, features = ["std"] }
+notify = "9.0.1"
+rustix = { version = "1.1.7", default-features = false, features = ["std", "fs", "event"] }
+memchr = { version = "2.8.4", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 divan = { version = "0.1.21", default-features = false, features = ["help"] }
 jfl-testkit = { path = "../jfl-testkit" }
-libc = { version = "0.2.191", default-features = false }
+libc = { version = "0.2.192", default-features = false }
 
 [lints]
 workspace = true

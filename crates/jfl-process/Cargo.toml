@@ -13,7 +13,7 @@ description = "The only child-process runner: argv only, cleared environment plu
 workspace = true
 
 [dependencies]
-rustix = { version = "1.1.6", default-features = false, features = ["std", "process", "event"] }
+rustix = { version = "1.1.7", default-features = false, features = ["std", "process", "event"] }
 thiserror = "2"
 
 [dev-dependencies]

@@ -140,13 +140,13 @@ const PER_DIRECTORY: bool = false;
 /// `::should_hint_each_change_when_it_is_the_only_event_at_its_path`.
 const EVENT_KINDS: EventKindMask = EventKindMask::CORE.union(EventKindMask::ACCESS_CLOSE);
 
-/// The `info` `notify` 9.0.0 sets on inotify's `IN_UNMOUNT` (`src/inotify.rs:383`,
+/// The `info` `notify` 9.0.1 sets on inotify's `IN_UNMOUNT` (`src/inotify.rs:397`,
 /// `unmount_event`): a watched directory's filesystem was unmounted and the kernel dropped its
 /// watches.
 const UNMOUNT_INFO: &str = "unmount";
 
-/// The `info` `notify` 9.0.0 sets on FSEvents' `kFSEventStreamEventFlagRootChanged`
-/// (`src/fsevent.rs:307`, under `StreamFlags::ROOT_CHANGED`): the watched root was moved, deleted
+/// The `info` `notify` 9.0.1 sets on FSEvents' `kFSEventStreamEventFlagRootChanged`
+/// (`src/fsevent.rs:327`, under `StreamFlags::ROOT_CHANGED`): the watched root was moved, deleted
 /// or recreated. The stream stays on the root's path, but the tree there is no longer the one
 /// watched; a lost watch is the conservative reading.
 const ROOT_CHANGED_INFO: &str = "root changed";
@@ -265,7 +265,7 @@ pub const WATCH_BATCH: usize = 256;
 /// applied part is unknown when it names none): each is registered again by itself, where one
 /// already watched stays so, and only its own answer counts.
 ///
-/// **What a call for each directory promised holds for a batch**, read from `notify` 9.0.0's
+/// **What a call for each directory promised holds for a batch**, read from `notify` 9.0.1's
 /// `src/inotify.rs` (`handle_messages`, `UpdatePaths`):
 /// - The answer is sent after the last registration, so what is listed next is already watched.
 /// - The registrations are made in the order given, parents first (the walk's order), so a
