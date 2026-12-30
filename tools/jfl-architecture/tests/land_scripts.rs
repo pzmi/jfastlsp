@@ -1516,6 +1516,150 @@ fn should_refuse_to_land_when_the_gate_s_target_dir_is_the_tree_check_s_own() ->
     Ok(())
 }
 
+/// A `df` that has `$FREE_KB` left on every disk, and otherwise the shape of `df -Pk`.
+const FAKE_DF: &str = r#"#!/usr/bin/env bash
+[ "$1" = -Pk ] || exit 2
+echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
+echo "/dev/fake 99999999 1 $FREE_KB 1% /"
+"#;
+
+/// A cache of the lab's own with a build of xtask for each name, whose last use was `index` minutes after the
+/// first's.
+fn old_builds(lab: &Lab, names: &[String]) -> Result<PathBuf, Box<dyn Error>> {
+    let builds = lab.dir("cache").join("jfastlsp/land-xtask/xtask");
+    for (index, name) in names.iter().enumerate() {
+        let run = builds.join(name).join("run");
+        fs::create_dir_all(&run)?;
+        fs::create_dir_all(builds.join(name).join("debug"))?;
+        fs::write(builds.join(name).join("debug/xtask"), "old")?;
+        succeeded(&lab.run(
+            "touch",
+            &[
+                "-t",
+                &format!("2001010100{index:02}"),
+                &run.to_string_lossy(),
+            ],
+            &lab.base,
+        )?)?;
+    }
+    Ok(builds)
+}
+
+#[test]
+fn should_say_how_much_is_missing_and_start_nothing_when_the_disk_is_almost_full() -> TestResult {
+    // given
+    let lab = Lab::new("land-disk")?;
+    lab.seed(&[])?;
+    let sha = lab.lane_commit("lane", &[("b.txt", "b\n")], "T1: b")?;
+    let before = lab.origin_head()?;
+    fs::write(lab.base.join("bin/df"), FAKE_DF)?;
+    succeeded(&lab.run("chmod", &["+x", "bin/df"], &lab.base)?)?;
+    let land = |free_mb: u32, how: &[&str]| {
+        lab.command("bash", &lab.dir("work"))
+            .arg(script("land.sh"))
+            .args(["--author", "Ann Author <ann@example.test>"])
+            .args([
+                "--allow-unsigned",
+                "--allow-gate-change",
+                "--repo",
+                "ann/lab",
+            ])
+            .args(how)
+            .arg(&sha)
+            .env("XDG_CACHE_HOME", lab.dir("cache"))
+            .env("CARGO_TARGET_DIR", lab.dir("gate"))
+            .env("FREE_KB", (u64::from(free_mb) * 1024).to_string())
+            .output()
+    };
+
+    // when
+    let on_github = land(1000, &[])?;
+    let here = land(6000, &["--no-push"])?;
+    let full = land(0, &["--no-push"])?;
+
+    // then
+    for (output, missing) in [(&on_github, "24 MB"), (&here, "144 MB"), (&full, "1024 MB")] {
+        let text = printed(output);
+        assert!(!output.status.success(), "{text}");
+        assert!(text.contains(&format!("{missing} are missing")), "{text}");
+        assert!(text.contains("nothing was started"), "{text}");
+        assert!(!text.contains("cherry-pick"), "{text}");
+    }
+    assert_eq!(lab.origin_head()?, before);
+    Ok(())
+}
+
+#[test]
+fn should_delete_the_old_builds_that_nobody_uses_when_a_landing_begins() -> TestResult {
+    // given: eight builds, the first the oldest: free, locked, running, left by a process that is gone, this
+    // checkout's own, and the three used last; and what is no build
+    let lab = Lab::new("land-old-builds")?;
+    lab.seed(&[])?;
+    let mut names: Vec<String> = (1..=8).map(|n: u8| format!("{n}").repeat(64)).collect();
+    let root = repo_root().canonicalize()?.to_string_lossy().into_owned();
+    let own = lab.run(
+        "bash",
+        &["-c", "printf %s \"$0\" | sha256sum | cut -d' ' -f1", &root],
+        &lab.base,
+    )?;
+    if let Some(name) = names.get_mut(4) {
+        String::from_utf8_lossy(&own.stdout).trim().clone_into(name);
+    }
+    let builds = old_builds(&lab, &names)?;
+    let at = |n: usize| {
+        names
+            .get(n)
+            .map(|name| builds.join(name))
+            .ok_or("no such build")
+    };
+    let locked = fs::File::create(at(1)?.join("lock"))?;
+    locked.lock()?;
+    fs::write(
+        at(2)?.join(format!("run/{}.abcdef", std::process::id())),
+        "",
+    )?;
+    let mut gone = Command::new("true").spawn()?;
+    gone.wait()?;
+    fs::write(at(3)?.join(format!("run/{}.abcdef", gone.id())), "")?;
+    for (n, name) in names.iter().enumerate().take(4) {
+        let run = builds.join(name).join("run");
+        let when = format!("2001010100{n:02}");
+        succeeded(&lab.run("touch", &["-t", &when, &run.to_string_lossy()], &lab.base)?)?;
+    }
+    fs::create_dir_all(builds.join("notes"))?;
+    let elsewhere = lab.dir("elsewhere");
+    fs::create_dir_all(elsewhere.join("run"))?;
+    std::os::unix::fs::symlink(&elsewhere, builds.join("a".repeat(64)))?;
+
+    // when: a landing that ends right after it, for its commit does not exist
+    let output = lab
+        .command("bash", &lab.dir("work"))
+        .arg(script("land.sh"))
+        .args(["--no-push", "no-such-commit"])
+        .env("XDG_CACHE_HOME", lab.dir("cache"))
+        .env("CARGO_TARGET_DIR", lab.dir("gate"))
+        .output()?;
+
+    // then
+    let text = printed(&output);
+    assert!(text.contains("no-such-commit is not a commit"), "{text}");
+    let mut left = Vec::new();
+    for (n, name) in names.iter().enumerate() {
+        if builds.join(name).try_exists()? {
+            left.push(n + 1);
+        }
+    }
+    assert_eq!(left, [2, 3, 5, 6, 7, 8], "{text}");
+    assert_eq!(
+        text.matches("land: deleted the old build ").count(),
+        2,
+        "{text}"
+    );
+    assert!(builds.join("notes").try_exists()?, "{text}");
+    assert!(elsewhere.join("run").try_exists()?, "{text}");
+    Ok(())
+}
+
 /// GitHub's side of a landing (FND-23): `land.sh` without `--local`, against the lab's bare origin and a
 /// stand-in for `gh` that answers from files.
 mod github {

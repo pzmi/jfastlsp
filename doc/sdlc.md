@@ -69,8 +69,9 @@ are the real procedure; this section summarises it.
    own checkout, brought up to date:** which files are named, which jobs must be green and the search for secrets are
    then `main`'s and not the commit's. The one exception is a reviewed commit that changes `land.sh`, its xtask or the
    tool configuration itself: that one is landed from a worktree that holds it, rebased on a `main` with FND-23. The land
-   target dir (`$XDG_CACHE_HOME/jfastlsp/land-xtask`, else `~/.cache/jfastlsp/land-xtask`) is a
-   cache that grows with every land: below about 10 GB free, delete it before landing.
+   target dir (`$XDG_CACHE_HOME/jfastlsp/land-xtask`, else `~/.cache/jfastlsp/land-xtask`) holds
+   one build for every checkout that landed: `land.sh` deletes those that nobody uses, but for the three used last, and
+   refuses to begin with less than 1 GB free, or 6 GB with `--local`, saying how much is missing.
 6. **Watch what runs on `main`.** `land.sh` has waited for CI, the benchmarks and CodeQL. After the
    push `bench.yml` stores the candidate's measurements, and CodeQL and Scorecard run for their lists
    of findings. After `--local` CI and the benchmarks run on `main` as well, and are waited for. macOS runs nightly and by

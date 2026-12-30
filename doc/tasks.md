@@ -1124,20 +1124,27 @@ foundation piece by piece (ADR 0035).
     So a lane that builds the same tree again and again gains more from incremental builds than from all the rest; the size allows it now
   - [x] what two stages build alike is built once: `architecture` and `lsp-conformance` select their tests from the whole workspace, not
     with `-p`, which chose other features for the dependencies. `lsp-conformance` built for 28 s and builds for 1 s
-  - [ ] the local gate builds in a warm tree at a fixed path; it is cleaned by a flag, and by itself when the lock file, the
-    toolchain or the gate's configuration changed
-  - [ ] too little free disk is refused with how much is missing, and a warm target directory has an upper bound
-  - [ ] the slowest tests of the gate are faster and still catch what they caught
+  - [x] too little free disk is refused with how much is missing, and `land.sh` deletes its own old builds of xtask, 6 GB by now
+  - [x] the slowest tests of the gate are faster and still catch what they caught
     - [x] `test-secrets.sh` runs its cases in four lanes, each case in a directory of its own: 104 s before, 37 s now, on the same
       machine with other work beside it. A fault in `secrets-check.sh` for each lane still fails it, by its own name
     - [x] the four stages of the models start up to four Quint processes at once; `formal-freshness` started 26 one after the other.
       Nothing is kept from an earlier run, so every trace is still made anew and compared. Before and now, alone: freshness 130 s and
       67 s, replay 55 and 42, tests 15 and 11, typecheck 14 and 8
-  - [ ] GitHub: the tests in two parts, and what the longest jobs wait for; a result of a check is never cached
+  - [x] GitHub: what the longest jobs wait for; a result of a check is never cached
     - [x] `precision` in three jobs. A landing waits for the longest job, and that was this one: on 36b6eba it took 580 s, 170 for
       small, 323 with Lombok and 55 for the lists on medium, one after the other. Next came CodeQL (354), the tests (348), Linux arm64
       (339), the regression gate (330) and Gradle (312), so splitting the tests alone would have gained nothing
-  - [ ] a compiler cache for the lanes, if it saves a quarter of the build time
+    - [x] CodeQL without the 14 fixture workspaces of the architecture tests: reading the sources takes 110 s, 141 before, and it read all 438
+      other Rust files without an error. On that run the longest were Lombok's precision (416), CodeQL (351), the tests (328) and the
+      regression gate (324)
+- **Dropped, with the reason** (2026-12-30; about 15 landings and one gate here a day):
+  - a warm tree for the gate here: its builds are some 95 s once a day, and it would have to be cleaned and guarded
+  - a compiler cache for the lanes: incremental builds rebuild all tests in 6 to 15 s after a small change, and a compiler cache does not
+    keep incremental builds. Not tried
+  - the tests in two parts on GitHub: a landing waits for the longest job, and Lombok's precision and CodeQL take longer
+  - fewer integration test binaries: linking all of them is a part of the 97 s, not measured by itself, and the crates would lose the
+    split by subject
 - **Reuse considered:** cargo-nextest's partitions and timings; sccache, by trial. Nothing new in the first commit.
 - **Impact:** the gate, CI and landing. Nothing in `jfl`.
 

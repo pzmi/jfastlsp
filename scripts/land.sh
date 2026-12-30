@@ -53,6 +53,9 @@
 #      compiles and runs the tree's build scripts, proc-macros and tests with this user's
 #      privileges, so review before landing is the control for code (fnd §3.6). A gate that left
 #      the tree changed aborts (what was gated must be what is pushed);
+# Before any of it, delete the xtask builds of step 5 that no landing uses and that are not among the three used
+# last (each is some 150 MB, one for every checkout that ever landed), and refuse to begin with too little free
+# disk (GITHUB_FREE and LOCAL_FREE below), saying how much is missing.
 #   7. push the same commit to <remote> <branch>, never forced; when <branch> moved meanwhile
 #      (seen while waiting, or by the refused push) fetch and redo everything once. A push that was taken though its answer was lost is a landing: the remote is
 #      asked. After --local no run has seen the commit, so its workflows are started
@@ -94,6 +97,10 @@ POLL=30
 limit=3600
 UNREADABLE=10
 DEADLINE=120
+# The free megabytes a landing begins with: for its worktree and this checkout's xtask, and for a whole gate
+# here, whose build directory was 3.3 GB with all tests in it (FND-24).
+GITHUB_FREE=1024
+LOCAL_FREE=6144
 # What a commit may change without being read as a change of what judges it: the product with its tests and
 # data, the plugin that is shipped (nothing of it is run here), and prose. Not prose is required-checks.md, which
 # holds the jobs. Every other path is named: tools, scripts, recipes, workflows, pins and lock files, manifests,
@@ -107,6 +114,41 @@ owner="Patryk Żmigrodzki <pzmi@users.noreply.github.com>"
 requested=()
 
 die() { echo "land: $*" >&2; exit 1; }
+
+# Refuses to go on when the disk that holds the directory $1 has less than $2 MB free.
+room() {
+  local free
+  free="$(df -Pk "$1" 2>/dev/null | awk 'NR == 2 { print int($4 / 1024) }')"
+  [[ "$free" =~ ^[0-9]+$ ]] || die "cannot read how much disk is free for $1"
+  [ "$free" -ge "$2" ] ||
+    die "the disk of $1 has $free MB free and this landing wants $2: $(($2 - free)) MB are missing; nothing was started"
+}
+
+# Deletes the builds of xtask in $land_target/xtask but this checkout's own, the three used last, and any in
+# use: one whose lock is held (it is being built) or that runs (its copy in run/ is named after a live process;
+# scripts/xtask.sh). Only a directory named as xtask.sh names them, by a SHA-256, never a link. The lock is held
+# while it goes, so an xtask.sh that starts just then fails and says so, and builds anew at the next call.
+prune_builds() {
+  perl -MDigest::SHA=sha256_hex -MFile::Path=remove_tree -MFcntl=:flock -e '
+    use strict; use warnings;
+    my ($dir, $root) = @ARGV;
+    -d $dir or exit 0;
+    opendir(my $all, $dir) or die "$dir: $!\n";
+    my @builds = grep { /\A[0-9a-f]{64}\z/ && !-l "$dir/$_" && -d _ } readdir $all;
+    my $own = sha256_hex($root);
+    my %used = map { $_ => ((stat "$dir/$_/run")[9] // 0) } @builds;
+    my @old = sort { $used{$b} <=> $used{$a} || $a cmp $b } @builds;
+    splice @old, 0, 3;
+    for my $name (@old) {
+      my $build = "$dir/$name";
+      next if $name eq $own;
+      open(my $lock, ">>", "$build/lock") or next;
+      flock($lock, LOCK_EX | LOCK_NB) or next;
+      next if grep { m{/([0-9]+)[.][^/]*\z} && (kill(0, $1) || $!{EPERM}) } glob "\Q$build\E/run/*";
+      remove_tree($build, { error => \my $errors });
+      print STDERR @$errors ? "land: could not delete all of the old build $build\n" : "land: deleted the old build $build\n";
+    }' "$land_target/xtask" "$(cd "$here/.." && pwd -P)"
+}
 usage() { sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
 
 while [ $# -gt 0 ]; do
@@ -143,6 +185,10 @@ if [ -n "${CARGO_TARGET_DIR:-}" ]; then
   case "$gate_target/" in "$land_target"/*) die "CARGO_TARGET_DIR $gate_target is the tree check's own target directory ($land_target); give the gate another" ;; esac
   case "$land_target/" in "$gate_target"/*) die "CARGO_TARGET_DIR $gate_target holds the tree check's own target directory ($land_target); give the gate another" ;; esac
 fi
+prune_builds || echo "land: could not look through the old builds in $land_target/xtask" >&2
+room "$land_target" "$GITHUB_FREE"
+room "${TMPDIR:-/tmp}" "$GITHUB_FREE"
+[ "$local_gate" -eq 0 ] || room "${CARGO_TARGET_DIR:-${TMPDIR:-/tmp}}" "$LOCAL_FREE"
 commits=()
 for ref in "${requested[@]}"; do
   sha="$(git rev-parse --verify --quiet "$ref^{commit}")" || die "$ref is not a commit"
