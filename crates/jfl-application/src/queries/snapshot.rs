@@ -93,6 +93,8 @@ pub struct Snapshot {
     changes: Vec<(u32, ClassChange)>,
     /// The files whose classes such a tool may change, as ranges in order ([`Snapshot::is_altered`]).
     altered: Vec<Range<u32>>,
+    /// Whether AspectJ alone changes them ([`Snapshot::altered_by_aspectj_alone`]).
+    by_aspectj_alone: bool,
     /// The files with a member that is in no type ([`has_loose_member`]), in order.
     compact: Vec<u32>,
     /// How many files no resolver reads.
@@ -508,6 +510,7 @@ impl Snapshot {
             makes_proxies,
             changes,
             altered: Vec::new(),
+            by_aspectj_alone: false,
             compact,
             unread: 0,
             below: OnceLock::new(),
@@ -522,7 +525,7 @@ impl Snapshot {
         let every: Vec<u32> = (0_u32..).take(snapshot.files.len()).collect();
         snapshot.insert(&every);
         snapshot.count();
-        snapshot.altered = snapshot.find_altered();
+        (snapshot.altered, snapshot.by_aspectj_alone) = snapshot.find_altered();
         snapshot
     }
 
@@ -688,7 +691,7 @@ impl Snapshot {
         self.roots = OnceLock::new();
         self.count_unread();
         self.reached = OnceLock::new();
-        self.altered = self.find_altered();
+        (self.altered, self.by_aspectj_alone) = self.find_altered();
         self.broken = self
             .broken
             .saturating_sub(u32::try_from(lost).unwrap_or(u32::MAX))
@@ -858,23 +861,25 @@ impl Snapshot {
             reached: OnceLock::new(),
             ..self
         };
-        with.altered = with.find_altered();
+        (with.altered, with.by_aspectj_alone) = with.find_altered();
         with
     }
 
-    /// The files whose classes a tool may change, by all that the view's files say of one ([`OtherSources::altered`]).
-    fn find_altered(&self) -> Vec<Range<u32>> {
+    /// The files whose classes a tool may change, by all that the view's files say of one ([`OtherSources::altered`]), and
+    /// whether AspectJ alone does.
+    fn find_altered(&self) -> (Vec<Range<u32>>, bool) {
         let every = || {
             let end = u32::try_from(self.files.len()).unwrap_or(u32::MAX);
             core::iter::once(0..end).collect()
         };
         let most = self.changes.iter().map(|(_, change)| *change).max();
         if most == Some(ClassChange::Plugin) {
-            return every();
+            return (every(), false);
         }
         match self.others.altered(most == Some(ClassChange::Aspect)) {
-            Altered::None => Vec::new(),
-            Altered::All => every(),
+            Altered::None => (Vec::new(), false),
+            Altered::All => (every(), true),
+            Altered::ByPlugin => (every(), false),
             Altered::Below(directories) => {
                 let at = |test: &dyn Fn(&str) -> bool| {
                     let at = self.files.partition_point(|f| test(f.path.as_str()));
@@ -884,7 +889,7 @@ impl Snapshot {
                     let within = &**directory;
                     at(&|path| path < within)..at(&|path| path < within || path.starts_with(within))
                 });
-                below.filter(|files| !files.is_empty()).collect()
+                (below.filter(|files| !files.is_empty()).collect(), true)
             }
         }
     }
@@ -895,6 +900,12 @@ impl Snapshot {
     /// Pinned by: `jfl-composition`'s `tests/definitions/class_tools.rs`.
     pub fn is_altered(&self, file: u32) -> bool {
         self.altered.iter().any(|files| files.contains(&file))
+    }
+
+    /// Whether AspectJ alone is the tool of [`Snapshot::is_altered`]: it gives a class members and supertypes that a declaration
+    /// of the view names, and nothing else. `false` where no tool changes a class.
+    pub const fn altered_by_aspectj_alone(&self) -> bool {
+        self.by_aspectj_alone
     }
 
     /// How many such files there are.

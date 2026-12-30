@@ -7829,6 +7829,7 @@ step no longer does.
   - [x] a case for each sign that is a wrong `exact` and a wrong `complete` today, AspectJ's judged by its compiler if it can be had as Lombok's JAR is, else by its documentation and said so (by its documentation)
   - [ ] a view without a sign answers as before, on the four sizes of `just precision` (small and lombok do; large is open)
   - [x] a sign that comes or goes with an edit moves the answers of the next generation (test)
+  - [x] `just bench-complete medium-without-aspectj` holds its pins: not run when the card landed, and red on `main` (`doc/bench/README.md`, "PREC-22")
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** fewer `exact` and `complete` in repositories with such a tool, none elsewhere.
 

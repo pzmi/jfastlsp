@@ -1338,6 +1338,20 @@ The pins of lombok that move are in the commit, with the owner's word (2026-12-2
 
 What is withdrawn is likely, at the same place. No proof is wrong and no list falsely `complete`, before or after. Every figure of small and lombok is as before. No pin moves.
 
+**And no list of medium without its AspectJ files was `complete` any more**, which `just precision` cannot show: medium's own `.aj` files withhold every list there. The card did not run `just bench-complete`, against step 2 of "When `precision` is red", and that job was red on `main` (2026-12-30).
+The copy had lost its `.aj` files and kept AspectJ's compiler, so with `@DeclareParents` in Java files of other projects one project was changed, and that took `complete` from every list of the view. Two things were put right: references that need no unwritten use keep `complete` (plan §2.1), and the copy has no AspectJ at all.
+`just bench-complete medium-without-aspectj`, how many of 400 references answers are `complete`, 0 places missed in each run:
+
+| | types | methods | constructors | fields |
+|:--|--:|--:|--:|--:|
+| the pins, from IDX-62 | | 258 | | 348 |
+| PREC-22, the copy with the compiler | 0 | 0 | 0 | 0 |
+| the narrower rule, the same copy | 382 | 57 | 0 | 347 |
+| the narrower rule, the copy without the compiler | 384 | 269 | 0 | 348 |
+
+The third row is what a view keeps whose one project AspectJ compiles, with an aspect in Java that adds to classes: any `public` method of a class that can be extended may be lent by a changed class, so most methods stay without `complete`. The new copy exercises nothing of the rule; `tests/definitions/class_tools.rs` holds it.
+The pin of methods moves up, 258 to 269. By reading, the copy is not where the 11 come from: before PREC-22 no answer read a compiler in a build file. They are then answers that got better since IDX-62; which card gave them was not looked for.
+
 **PROJ-10's second step, first part: a builder's calls lead to what they set** (2026-12-29; 4 vCPU Xeon at 2.60 GHz, another lane computing beside it). `just precision lombok` judges the calls of the methods that Lombok wrote for a builder, and pins what it finds. Of 805 calls that set a field 96.40 % lead to it and are listed in its references;
 of 301 that start or end a chain 94.68 % lead to the class; none of both leads elsewhere (`builder_calls_led_elsewhere`). 43 of the 45 that lead nowhere are behind `Outer.Inner.builder()`. No other figure of small, medium or lombok moves, `references_complete` neither: those fields' lists were not `complete` before.
 
@@ -2106,7 +2120,7 @@ answers got less useful, or that one is wrong**, and is fixed at once, like red 
    | 2026-12-25 | IDX-52 | `references_complete` | 86.35 | 85.64 | 2.24 |
 
    **This pin is measured on small alone,** and a rule that one file of another language can trip may cost a whole larger codebase: IDX-55 took 0.8 points net on small and every method on medium without its AspectJ files. So a card
-   with a new rule for `complete` gives `just bench-complete` on the three tiers. **Medium without its AspectJ files has pins of its own** (IDX-62): the job then runs `just bench-complete medium-without-aspectj`, which holds how many of 400 references answers for
+   with a new rule for `complete`, **or for what is proved or known of a class, on which `complete` rests**, gives `just bench-complete` on the three tiers and runs `just bench-complete medium-without-aspectj` before it lands: `just precision` shows none of it. **Medium without its AspectJ files has pins of its own** (IDX-62): the job then runs `just bench-complete medium-without-aspectj`, which holds how many of 400 references answers for
    methods and for fields are `complete` to `tools/jfl-bench/precision/medium-without-aspectj.json`. They are red under the same rules, `missed` above 0 as `false_complete` is.
    **What `missed` holds:** that an answer said to be `complete` lists every file in which `rg` finds the target's name. It says nothing of a use that writes no name, as a coercion's (`x as Runnable`): a rule that frees too much of those shows in no figure
    here, and only its tests hold it. `just bench-complete medium-without-aspectj plant` must be red by it.

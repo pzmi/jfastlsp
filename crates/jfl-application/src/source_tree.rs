@@ -285,10 +285,12 @@ pub enum Altered {
     /// None.
     #[default]
     None,
-    /// Those below these directories, each with its `/`, in order.
+    /// By AspectJ, those below these directories, each with its `/`, in order.
     Below(Vec<Box<str>>),
-    /// Every one.
+    /// By AspectJ, every one.
     All,
+    /// By a plugin of javac, every one: it may do anything to a class.
+    ByPlugin,
 }
 
 /// The directory, with its `/`, of the project that has the source `path`: what is above its first `src`. Empty, so every
@@ -502,7 +504,7 @@ impl OtherSources {
             })
         };
         if of_builds().any(|file| says(file).plugin) {
-            return Altered::All;
+            return Altered::ByPlugin;
         }
         let aspects = || {
             let files = self.files.iter();
@@ -1835,7 +1837,7 @@ mod tests {
             (
                 vec![read("a/build.gradle", "'-Xplugin:Made'")],
                 false,
-                Altered::All,
+                Altered::ByPlugin,
             ),
             (
                 vec![read("a/src/test/resources/build.gradle", "'-Xplugin:Made'")],
@@ -1848,7 +1850,12 @@ mod tests {
                 false,
                 below(&["a/"]),
             ),
-            (vec![(rel("a/build.gradle"), None)], false, Altered::All),
+            // Not read yet, it may turn on a plugin of javac, which is more than AspectJ can do.
+            (
+                vec![(rel("a/build.gradle"), None)],
+                false,
+                Altered::ByPlugin,
+            ),
             (vec![(rel("a/A.kt"), None)], true, Altered::None),
         ];
         for (files, java_adds, want) in cases {

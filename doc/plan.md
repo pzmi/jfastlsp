@@ -235,7 +235,8 @@ Every navigation query returns one envelope (ADR 0014):
   nor one about what implements a method while a type stands in a body of such a file.
   **A tool that changes classes while they are compiled** (PREC-22; Lombok is known apart) makes a class more than its file shows: nothing
   is proved by such a class, by what is below it, or in its file, and what its text gives is likely, with the premise `classes as written`. A list
-  of a view that has one is not `complete`. The signs: for the whole view, a plugin of javac in a build file (`-Xplugin:` with any name but Error Prone's,
+  of a view that has one is not `complete`, but for the references of what is used under its written name alone where AspectJ is the tool: a type, a field, an enum constant,
+  an annotation's element, a `static` or `private` method, and a method or constructor of a `final` class, an enum or a record that is not itself changed. A plugin of javac may put a use anywhere. The signs: for the whole view, a plugin of javac in a build file (`-Xplugin:` with any name but Error Prone's,
   or one that is not written out), a plugin's service file, or an import from Manifold; for a project, AspectJ's compiler in its build file or one above
   it, or an `.aj` file of its own, once a file of the view adds a member or a supertype to a class (`declare parents`, `void Account.close() {}`,
   `@DeclareParents`, `@DeclareMixin`; a `.java` file with a syntax error, or one that is not read, counts as one that does, for such an aspect may be in it).
@@ -304,7 +305,7 @@ Every navigation query returns one envelope (ADR 0014):
   a file that the compiler version which builds it refuses, which has no classes; a later version's syntax that puts something new before a supertype (checked with the parsers of Kotlin 2.0.21, 2.3.21 and 2.5.0, Groovy 2.5.23, 3.0.24, 4.0.28, 5.0.0, 5.1.3 and 6.0.2, and javac 21; `.jte` files run with jte 3.2.1);
   names in tag library descriptors, XML, and files a page includes under another extension; a
   language outside the allowlist. **Nor of Java itself:** a use by reflection (`Class.forName`, `getMethod`) or by a name in a configuration file is no
-  reference; and which annotation processors generate code, and that none is told of a type by its own configuration, is as IDX-52's card has it.
+  reference; nor is what AspectJ's woven code calls by itself (the factory that `@DeclareMixin` marks, and the constructor and methods of a `defaultImpl` class); and which annotation processors generate code, and that none is told of a type by its own configuration, is as IDX-52's card has it.
 - **`incomplete_because`**: a non-empty list whenever `complete` is `false`. An answer with no
   hits and no completeness statement is never returned.
 - **`view`** names the worktree, its `HEAD` and the generation the answer was computed at.

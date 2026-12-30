@@ -297,6 +297,207 @@ fn should_say_that_a_list_may_lack_more_when_a_tool_may_change_classes() {
     }
 }
 
+/// Types of a project that no tool compiles, with one target of each kind.
+const KINDS: (&str, &str) = (
+    "k/src/main/java/c/Base.java",
+    "package c;
+import a.Up;
+public class Base {
+  public Base(int a) {}
+  public int count;
+  public void close() {}
+  public static void made() {}
+  private void hidden() {}
+  void near() {}
+}
+interface Job { void work(); static void help() {} private void inner() {} }
+final class Last implements Job { Last(int a) {} public void work() {} public void rest() {} }
+final class Far implements Up { public void up() {} }
+enum Kind { ONE { void sized() {} }, TWO; void size() {} }
+record Point(int x, int y) { public int y() { return y; } void move() {} }
+@interface Note { int most(); }
+interface Act { void act(); }
+class Does { Act does = () -> {}; }
+",
+);
+/// Types of the project that AspectJ compiles.
+const WOVEN: (&str, &str) = (
+    "m/src/main/java/a/Up.java",
+    "package a;
+public interface Up { void up(); }
+class Sub extends c.Base { Sub() { super(1); } }
+final class Near { int held; Near(int a) {} static void still() {} void moved() {} }
+",
+);
+/// An aspect in Java that gives `Sub` one more type above it: `try` may then call `Base.close()` through it.
+const LENDS: (&str, &str) = (
+    "m/src/main/java/a/Lends.java",
+    "package a;
+import org.aspectj.lang.annotation.DeclareParents;
+class Lends { @DeclareParents(\"a.Sub\") static AutoCloseable more; }
+",
+);
+
+#[test]
+fn should_keep_a_list_complete_when_every_use_is_written_though_aspectj_changes_classes() {
+    // given: each target, and whether its list is complete where no tool changes a class, and where AspectJ does
+    let (kinds, woven) = (KINDS.0, WOVEN.0);
+    let cases = [
+        ("a class", kinds, "class Base", true, true),
+        ("a field", kinds, "int count", true, true),
+        ("a static method", kinds, "void made", true, true),
+        ("a private method", kinds, "void hidden", true, true),
+        (
+            "a method that a class below may lend",
+            kinds,
+            "void close",
+            true,
+            false,
+        ),
+        (
+            "a method of an open class that is not public",
+            kinds,
+            "void near",
+            true,
+            false,
+        ),
+        (
+            "a constructor that another super(1) may call",
+            kinds,
+            "public Base",
+            true,
+            false,
+        ),
+        ("an interface", kinds, "interface Job", true, true),
+        (
+            "an interface's method",
+            kinds,
+            "Job { void work",
+            true,
+            false,
+        ),
+        (
+            "an interface's static method",
+            kinds,
+            "void help",
+            true,
+            true,
+        ),
+        (
+            "an interface's private method",
+            kinds,
+            "void inner",
+            true,
+            true,
+        ),
+        ("a final class's constructor", kinds, "{ Last", true, true),
+        (
+            "a final class's method that implements one",
+            kinds,
+            "public void work",
+            true,
+            true,
+        ),
+        ("a final class's own method", kinds, "void rest", true, true),
+        (
+            "a final class's method that implements a changed type's",
+            kinds,
+            "void up",
+            true,
+            false,
+        ),
+        ("an enum's constant with a body", kinds, "{ ONE", true, true),
+        ("an enum's method", kinds, "void size", true, true),
+        ("a record's component", kinds, "(int x", false, false),
+        ("a record's accessor", kinds, "public int y", false, false),
+        ("a record's own method", kinds, "void move", true, true),
+        ("an annotation's element", kinds, "int most", true, true),
+        ("the type of a lambda", kinds, "interface Act", true, true),
+        ("the method of a lambda", kinds, "void act", true, false),
+        ("a changed class", woven, "class Near", true, true),
+        ("a changed class's field", woven, "int held", true, true),
+        (
+            "a changed class's static method",
+            woven,
+            "void still",
+            true,
+            true,
+        ),
+        ("a changed class's method", woven, "void moved", true, false),
+        (
+            "a changed class's constructor",
+            woven,
+            "held; Near",
+            true,
+            false,
+        ),
+    ];
+    let mut plain = world(&[KINDS, WOVEN]);
+    let mut aspect = world(&[KINDS, WOVEN, LENDS, ("m/build.gradle", ASPECTJ)]);
+    let mut plugin = world(&[KINDS, WOVEN, ("m/build.gradle", "'-Xplugin:Made'")]);
+    let caches = [cache(), cache(), cache()];
+    let mut wrong = Vec::new();
+    for (what, path, text, without, with) in cases {
+        // when
+        let lists = [&mut plain, &mut aspect, &mut plugin]
+            .into_iter()
+            .zip(&caches);
+        let lists = lists.map(|(world, cache)| {
+            let at = last(world, path, text);
+            world.refs(path, at, cache)
+        });
+        let lists: Vec<Envelope> = lists.collect();
+        // then
+        let complete: Vec<bool> = lists.iter().map(Envelope::complete).collect();
+        if complete != [without, with, false] {
+            wrong.push((what, lists));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn should_list_a_use_as_possible_when_only_a_supertype_that_aspectj_adds_gives_it() {
+    // given: `Bare` has `LIMIT` and `made` by what an aspect gives it, and its file shows neither
+    let mut world = world(&[
+        KINDS,
+        (
+            "k/src/main/java/c/Has.java",
+            "package c;\npublic interface Has { int LIMIT = 3; }\n",
+        ),
+        (
+            "m/src/main/java/a/Bare.java",
+            "package a;\nclass Bare {\n  int most() { return LIMIT; }\n}\n",
+        ),
+        (
+            "k/src/main/java/a/Use.java",
+            "package a;\nclass Use {\n  void use() { Bare.made(); }\n}\n",
+        ),
+        (
+            "m/src/main/java/a/Gives.java",
+            "package a;\nimport org.aspectj.lang.annotation.DeclareParents;\nclass Gives { @DeclareParents(\"a.Bare\") static c.Has more; }\n",
+        ),
+        ("m/build.gradle", ASPECTJ),
+    ]);
+    let cache = cache();
+    for (path, text, user) in [
+        ("k/src/main/java/c/Has.java", "int LIMIT", "/Bare.java"),
+        (KINDS.0, "void made", "/Use.java"),
+    ] {
+        // when
+        let at = last(&world, path, text);
+        let list = world.refs(path, at, &cache);
+        // then: it is listed, so the list is complete, and it is not proved
+        assert!(list.complete(), "{text}: {list:?}");
+        assert!(list.exact().is_empty(), "{text}: {list:?}");
+        let places = list.possible().iter().map(|hit| &hit.location);
+        let places: Vec<_> = places
+            .map(|at| (at.uri.to_string().ends_with(user), at.range.start().line()))
+            .collect();
+        assert_eq!(places, [(true, 2)], "{text}: {list:?}");
+    }
+}
+
 #[test]
 fn should_answer_by_the_new_build_when_a_sign_comes_or_goes() {
     // given

@@ -57,8 +57,8 @@
 //!   in neither list. A use a Kotlin, Groovy or Scala file does name is `possible`, at each place of the
 //!   name (`others.rs`); [`crate::other_names`] says which files are which, and build scripts and
 //!   `buildSrc`'s sources count only for a target in build logic;
-//! - a tool of the build may change classes of the view while they are compiled, so that a use is in no file
-//!   (`ClassesMayBeChanged`, PREC-22);
+//! - a tool of the build may change classes of the view while they are compiled, and what the target is does not say that
+//!   every use of it is written all the same (`ClassesMayBeChanged`, PREC-22; [`written_in_an_altered_view`]);
 //! - code that a known annotation processor generates may use the target itself, which no file of
 //!   the view would show (`GeneratedSourcesUnknown`; `generators.rs` says when). Any other
 //!   target of a view with such a processor has it said beside the answer
@@ -88,10 +88,10 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use jfl_domain::{
-    ALLOWANCE_CUT_PROOF, AccessorUses, ByteRange, Completeness, DEADLINE_CUT_PROOF, Declaration,
-    Envelope, EnvelopeParts, IncompleteReason, Language, Location, ModuleName, NotCovered,
-    Position, PositionEncoding, PossibleHit, Premise, Progress, Proximity, Reason, RefShape,
-    ReferenceSite, Target, TargetStatus, Why,
+    ALLOWANCE_CUT_PROOF, AccessorUses, ByteRange, Completeness, DEADLINE_CUT_PROOF, DeclKind,
+    Declaration, Envelope, EnvelopeParts, IncompleteReason, Language, Location, Modifiers,
+    ModuleName, NotCovered, Position, PositionEncoding, PossibleHit, Premise, Progress, Proximity,
+    Reason, RefShape, ReferenceSite, Target, TargetStatus, Why,
 };
 
 use super::accessor_calls::Calls;
@@ -441,6 +441,62 @@ struct Proved {
     cut_proofs: Vec<Option<&'static str>>,
 }
 
+/// Whether every use of `target` stands in a file under its name though AspectJ may give classes of the view members and
+/// supertypes ([`Snapshot::is_altered`]). `false` for every doubt, a kind of declaration that is not named here and any other
+/// tool: a plugin of javac may put a use anywhere.
+///
+/// **What has to hold:** a file writes the target's name wherever the target is used, and nothing uses it unwritten. The first
+/// is so of whatever Java has a name for, but for what the woven code itself calls (a `@DeclareMixin` factory, the class of a
+/// `defaultImpl`: plan §2.1): the aspect that adds is a file of the view too, one in AspectJ's own syntax withdraws
+/// `complete` by itself, and that a site means something else is proved by no class that may be changed. The second can fail in
+/// two ways, both by a class that comes to be below the target's type, or is and gets one more type above it:
+/// - `class Job extends Base {}` made to implement `AutoCloseable` lends it `Base.close()`, which `try` then calls
+///   (`lent.rs` finds what the files show of this);
+/// - the `super(1)` of a class made to extend `Base` calls `Base(int)`, by another class's name.
+///
+/// So it holds of a type, a field, an enum constant and an annotation's element, which has no body to lend, all used by name
+/// alone (`@A(x)` apart, as in any view); of a method that no other type has as its
+/// own, `static` or `private`; and of any method and constructor of a type that no class can be below, unless that type is
+/// itself one that may be changed. A type above that one is looked at by [`NameResolver::implicit_uses`].
+///
+/// Pinned by: `jfl-composition`'s
+/// `tests/definitions/class_tools.rs::should_keep_a_list_complete_when_every_use_is_written_though_aspectj_changes_classes`.
+fn written_in_an_altered_view(snapshot: &Snapshot, target: Hit) -> bool {
+    let Some(d) = snapshot.decl(target) else {
+        return false;
+    };
+    if !snapshot.altered_by_aspectj_alone() {
+        return false;
+    }
+    let none_below = || {
+        let owner = d
+            .parent
+            .and_then(|decl| snapshot.decl(Hit { decl, ..target }));
+        !snapshot.is_altered(target.file)
+            && owner.is_some_and(|owner| {
+                matches!(owner.kind, DeclKind::Enum | DeclKind::Record)
+                    || (owner.kind == DeclKind::Class && owner.modifiers.contains(Modifiers::FINAL))
+            })
+    };
+    match d.kind {
+        DeclKind::Class
+        | DeclKind::Interface
+        | DeclKind::Enum
+        | DeclKind::Record
+        | DeclKind::Annotation
+        | DeclKind::Field
+        | DeclKind::EnumConstant
+        | DeclKind::AnnotationElement => true,
+        DeclKind::Method => {
+            d.modifiers.contains(Modifiers::STATIC)
+                || d.modifiers.contains(Modifiers::PRIVATE)
+                || none_below()
+        }
+        DeclKind::Constructor => none_below(),
+        DeclKind::RecordComponent => false,
+    }
+}
+
 /// The references of `bound`'s target (module documentation).
 pub(super) async fn collect<S: Sources, D: Deadline>(
     pinned: &Pinned<'_>,
@@ -454,9 +510,11 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
     let Asked { query, counts_only } = asked;
     let snapshot = &*bound.snapshot;
     let completeness = super::syntax_errors(pinned.answer.completeness.clone(), snapshot);
-    let completeness = super::class_tools(completeness, snapshot);
     let mut completeness = bound.of_a_list(completeness);
     let (target, name) = target_name(bound);
+    if !target.is_some_and(|hit| written_in_an_altered_view(snapshot, hit)) {
+        completeness = super::class_tools(completeness, snapshot);
+    }
     let declaration: Option<&Declaration> = target.and_then(|hit| snapshot.decl(hit));
     if target.is_none() {
         completeness = completeness.and(IncompleteReason::TargetUnresolved);

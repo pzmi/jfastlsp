@@ -490,9 +490,9 @@ bench-queries corpus="small": _preflight
 # of every tracked file of another JVM language and of every Gradle build script, as `rg` finds them, against
 # the references answers. The extensions are written here again on purpose: the check takes nothing from
 # the registry it checks. `plant` takes every answer for complete and its places there for not found, so the check must report misses. Reports,
-# never gates, but for one: `medium-without-aspectj` is a copy of medium without its AspectJ files, which withhold every
-# answer, and its references of methods and fields are held to the pins of tools/jfl-bench/precision/ (IDX-62; bench.yml's
-# `precision`). `just bench-complete small`, `just bench-complete medium`, `just bench-complete small plant`.
+# never gates, but for one: `medium-without-aspectj` is a copy of medium with no AspectJ at all, neither its files, which withhold
+# every answer, nor its compiler, which may change the classes of a project that turns it on (PREC-22). Its references of
+# methods and fields are held to the pins of tools/jfl-bench/precision/ (IDX-62; bench.yml's `precision`). `just bench-complete small`, `just bench-complete medium`, `just bench-complete small plant`.
 bench-complete corpus="small" plant="none": _preflight (_require "rg")
     #!/usr/bin/env bash
     set -euo pipefail
@@ -509,6 +509,8 @@ bench-complete corpus="small" plant="none": _preflight (_require "rg")
       git clone --quiet --shared "$root" "$scratch/tree"
       root="$scratch/tree"
       git -C "$root" rm --quiet -- ':(icase)*.aj'
+      git -C "$root" ls-files -z -- '*.gradle' '*.gradle.kts' \
+        | (cd "$root" && xargs -0 -r sed -i -E '/io\.freefair\.aspectj/d; s/compile(Test)?Aspectj/compile\1Java/')
       extra+=(--out "$scratch/figures.json")
     fi
     others=()
