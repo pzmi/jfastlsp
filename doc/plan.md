@@ -219,7 +219,8 @@ Every navigation query returns one envelope (ADR 0014):
   **Known limits**, each of which can make an `exact` or a `complete` wrong and is not noticed:
   - the view's files are what is compiled. An import means the view's type of that name, an exception to the rule above that the owner granted (ADR 0049): `exact` says that by Java's rules and
     this repository's files this is the declaration, provided that the class of that full name which the build compiles against is the repository's own. What speaks against it in reach is asked (above, PREC-26). It is not seen where the library
-    was never downloaded to this machine, so a fresh clone has the exception with no check; where a build fetched the JAR after the last look at the caches; where the JAR is outside the two caches; and where a JAR
+    was never downloaded to this machine, so a fresh clone has the exception with no check; where a build fetched the JAR after the last look at the caches; where the JAR is outside the two caches; **where the library is published as an AAR**, as Android libraries are: its
+    classes lie in a `classes.jar` inside it, which is not read, so an import of a class that such an AAR has too stays `exact` (a known gap, PREC-30); and where a JAR
     of the caches names another in its manifest's `Class-Path:`, which is not followed. One into another build of the worktree is refused, but for four builds that are
     not told from what is around them: one that has only a `pom.xml`, which does not say whether a parent builds it with the rest; one whose `settings.gradle` Git ignores; one with a `settings.gradle.dcl`; and an included build with no settings file
     of its own (PREC-28). The files of one directory are compiled together;

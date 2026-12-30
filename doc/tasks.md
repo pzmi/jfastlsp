@@ -220,6 +220,9 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | PREC-27 | A static import's name with more than five overloads leads somewhere | PREC-19 | standard | S |  | any that does not touch `likely_definition` |
 | PREC-28 | A build that another includes is known without a settings file of its own (after PROJ-08) | PREC-23 | standard | S |  | any that does not touch `source_tree` |
 | PREC-29 | `status` names the cached JARs that make imports likely (right after PREC-26) | PREC-26 | standard | S |  | any that does not change the protocol |
+| PREC-30 | An AAR in the caches is asked for its classes as a JAR is (right after PREC-29) | PREC-29 | deep | S |  | any that does not touch the readers of JARs |
+| PREC-31 | A package called `resources` is no `resources` directory | PREC-26 | standard | S |  | any that does not touch `queries/snapshot.rs` |
+| PREC-32 | The premise is named wherever an answer waits for it | PREC-26 | standard | S |  | any that does not touch `implementations.rs` |
 | PREC-06 | Prove inside lambdas, `switch` and initializers | PREC-05 | deep | S |  | the memory lane |
 | PREC-07 | Uses proved to be another declaration's come last | PREC-03 | deep | S |  | the memory lane |
 | PREC-08 | Implementations that extend another type of the name come last; the lane's last measurement | PREC-04, PREC-07 | deep | S |  | the memory lane |
@@ -7377,7 +7380,7 @@ Measured at e0a58e7 on 2026-12-23, in the sandbox under load, on uses that javac
 **The order from 2026-12-25** (the orchestrator, by the measurement below): PREC-10 and PREC-11, then PREC-05, PREC-13, PREC-06, PROJ-06's second step, PROJ-03, PROJ-04
 and PROJ-07, then **a new measurement** before anything else is chosen among libraries' supertypes (PROJ-08), overloads told apart by their arguments' types and
 receivers that are calls. The last two have no card. PREC-07 and PREC-08 order what is not proved and are not in it.
-**Since 2026-12-29** what is wrong comes before what is missing: PREC-20, PREC-21, PREC-22, PREC-23, PREC-26. Then what the Gradle model gives back: PROJ-02's first step and PROJ-08, and after them PROJ-12.
+**Since 2026-12-29** what is wrong comes before what is missing: PREC-20, PREC-21, PREC-22, PREC-23, PREC-26, and PREC-30 right after PREC-29. Then what the Gradle model gives back: PROJ-02's first step and PROJ-08, and after them PROJ-12.
 
 What stops a proof was counted at 75c8de5: 60,000 uses drawn evenly from all files of each repository, of which javac binds 37,202 (fineract), 39,773 (small) and 40,914 (medium) to a
 declaration of the view. Per cent of those proved by definition, each row on top of the one above, and the points it adds:
@@ -8049,6 +8052,45 @@ step no longer does.
   - [ ] a name leaves when the JAR is mended or gone and the caches were looked at again
   - [ ] a hostile cache cannot make `status` large: the number and the length of what is listed have a cap (test)
 - **Impact:** `status` (additive, a protocol minor).
+
+#### PREC-30: An AAR in the caches is asked for its classes as a JAR is
+- **Depends on:** PREC-29. **Model:** deep. **Size:** S. **Parallel with:** any that does not touch the readers of JARs. Right after PREC-29 and before PROJ-12: this may be a wrong `exact`.
+- **Cites:** plan §2.1, §5.8, §11; ver §7; ADR 0014, ADR 0049.
+- **Why** (review of PREC-26): an Android library is published as an AAR, a ZIP with the classes in a `classes.jar` inside it. The listing takes `*.jar` alone, so where a cached AAR has a class of the view's full name an import from another source root stays `exact`,
+  which PREC-26 refuses for a JAR, and `status` counts nothing.
+- **Scope:** list `*.aar` too, and ask its `classes.jar` and the JARs in its `libs/` for the classes they have, as a JAR is asked and under its caps. The inner archive is mostly deflated, so its directory is reached only by unpacking it: bounded, in memory, nothing on disk.
+  **Where that costs too much,** an AAR counts as a JAR that was refused: it may have any class, and imports are likely. Never passed over in silence.
+- **To measure first:** the first look with many AARs, unpacked and not. An AAR counted as refused makes every import of an Android repository likely, so unpacking is worth a price.
+- **Reuse considered:** `LibraryFiles`, `JarIndexer` and its caps, `Premise::NoCopy` and `Premise::UnreadJars`; `rawzip` and `miniz_oxide` as for a class file.
+- **Accept:**
+  - [ ] a case that fails today: a cached AAR with the class, and the import is likely; with an AAR that lacks it the import stays `exact`
+  - [ ] an AAR with no `classes.jar`, a broken one, one over a cap and one that unpacks to more than it says: no panic, and likely where a class may be in it
+  - [ ] plan §2.1 no longer lists the gap
+- **Impact:** fewer `exact` in repositories whose libraries are published as AARs.
+
+#### PREC-31: A package called `resources` is no `resources` directory
+- **Depends on:** PREC-26. **Model:** standard. **Size:** S. **Parallel with:** any that does not touch `queries/snapshot.rs`.
+- **Cites:** plan §2.1; ADR 0049.
+- **Why** (review of PREC-26): `may_be_a_library_s` looks for `resources` in the whole path, so a class in `src/main/java/com/acme/resources/` is likely wherever it is used from but its own directory. JAX-RS projects often name a package so. It costs `exact` alone and makes nothing wrong.
+- **Scope:** ask the file's source root, `source_root(to)`, for the segment and not its package's directories. A file with no source root that is known is asked as today.
+- **Reuse considered:** `source_root`, which the JARs' question uses already.
+- **Accept:**
+  - [ ] a class in a package `resources` below `src/main/java` is `exact`, and one below `src/test/resources/`, whatever its package, stays likely (tests)
+  - [ ] `just precision small`: nothing wrong, no share falls
+- **Impact:** more `exact` where a package has that name.
+
+#### PREC-32: The premise is named wherever an answer waits for it
+- **Depends on:** PREC-26. **Model:** standard. **Size:** S. **Parallel with:** any that does not touch `implementations.rs`.
+- **Cites:** plan §2.1; ADR 0049.
+- **Why** (review of PREC-26): in three places an answer is less because of a premise and does not say which, so before the first look at the caches has ended it does not say to ask again. Nothing false is said.
+- **Scope:**
+  - an override that needs a parameter's type (`hook(In)`), which says only that it is not proved;
+  - a list that is incomplete with `ImplicitUses` alone, since the class has subtypes in another source root;
+  - the field whose accessor Lombok writes, among the implementations of a method.
+- **Reuse considered:** `Lookup::granting`, and `how_led`, which names it for a definition.
+- **Accept:**
+  - [ ] each of the three names the premise, and names none where none is asked for (tests); no place comes or goes
+- **Impact:** the text of reasons.
 
 #### PREC-13: A value's type is known and its member is not: the type's own are likely
 - **Depends on:** PREC-05, PREC-01. **Model:** deep. **Size:** S. **Parallel with:** IDX-37.
