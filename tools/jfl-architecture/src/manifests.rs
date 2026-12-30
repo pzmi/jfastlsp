@@ -5,7 +5,7 @@
 //!
 //! The manifests' shape is an allowlist (FND-08, fnd §3): the root holds only [`ROOT_KEYS`],
 //! `[workspace]` only [`WORKSPACE_KEYS`], `exclude` exactly [`EXCLUDE`] and profiles only
-//! [`PROFILES`] (`ARCH-not-a-member`); a member only [`MEMBER_KEYS`]; `[patch]` and `[replace]`
+//! [`PROFILES`] and `dev` as [`DEV_PROFILE`] (`ARCH-not-a-member`); a member only [`MEMBER_KEYS`]; `[patch]` and `[replace]`
 //! anywhere are `ARCH-unlisted-external`, since they swap a dependency's source.
 //!
 //! Pinned by: tests/rules.rs::should_report_each_rule_with_its_id_and_path_when_its_negative_case_runs.
@@ -57,9 +57,16 @@ pub const WORKSPACE_KEYS: [&str; 6] = [
 ];
 /// `workspace.exclude`, exactly: the archived spike, outside the workspace on purpose.
 pub const EXCLUDE: [&str; 1] = ["spikes"];
-/// The profiles the root may define: none of the gate's own (`dev`, `test`), so a profile can
+/// The profiles the root may define as it likes: none of the gate's own (`dev`, `test`), so a profile can
 /// never weaken what the gate builds (`bench-tool` is BENCH-02's).
 pub const PROFILES: [&str; 1] = ["bench-tool"];
+/// The one form `[profile.dev]` may have: less debug information, and nothing that changes what the code
+/// does, such as its overflow checks (FND-24).
+pub const DEV_PROFILE: &str = r#"
+debug = "line-tables-only"
+[package."*"]
+debug = false
+"#;
 /// A member manifest's top-level tables.
 pub const MEMBER_KEYS: [&str; 11] = [
     "package",
@@ -311,8 +318,17 @@ fn root_shape(root: &Table, findings: &mut Vec<Finding>) {
         }
     }
     let profiles = root.get("profile").and_then(Value::as_table);
-    for name in profiles.into_iter().flat_map(Table::keys) {
-        if !PROFILES.contains(&name.as_str()) {
+    for (name, body) in profiles.into_iter().flatten() {
+        if name == "dev" {
+            if body.as_table() != DEV_PROFILE.parse::<Table>().ok().as_ref() {
+                push(
+                    "ARCH-not-a-member",
+                    format!(
+                        "`[profile.dev]` must be exactly manifests.rs's DEV_PROFILE:{DEV_PROFILE}"
+                    ),
+                );
+            }
+        } else if !PROFILES.contains(&name.as_str()) {
             push(
                 "ARCH-not-a-member",
                 format!(

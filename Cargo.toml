@@ -63,6 +63,17 @@ disallowed_macros = "deny"
 disallowed_methods = "deny"
 disallowed_types = "deny"
 
+# The gate's own builds (`dev`, and `test`, which inherits it) keep the file and line of our crates in a
+# backtrace, and no types or variables for a debugger; dependencies keep nothing (FND-24: half the time of a
+# cold build, a third of its disk). A panic names its file and line whatever stands here. A debugger wants
+# `--config 'profile.dev.debug="full"'`. manifests.rs allows this one form, so nothing else of what the gate
+# builds can change here.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # The profile the benchmark harness is built with (`just bench`, BENCH-02): the settings of the
 # archived E1 spike (thin LTO, one codegen unit), which its reproduced numbers depend on
 # (doc/bench/README.md). `cargo build --profile bench-tool -p jfl-bench`; nothing else uses it.

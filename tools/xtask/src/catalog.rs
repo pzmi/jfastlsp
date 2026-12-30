@@ -77,13 +77,17 @@ const LSP: Targets = Targets {
 /// Every target that a stage of its own runs, and that `integration-tests` therefore leaves out: each
 /// test binary runs in exactly one stage. A name that is no target would leave nothing out, unseen.
 ///
-/// Pinned by: `tests::should_name_only_targets_that_exist_when_a_stage_has_its_own`.
+/// Pinned by: `tests::should_find_one_target_of_that_name_when_a_stage_has_its_own`.
 const OWN: [&Targets; 2] = [&ARCHITECTURE, &LSP];
 
-/// `cargo nextest run` of `targets` alone.
+/// `cargo nextest run` of `targets` alone. With `--workspace` and not `-p`: the features of a dependency are
+/// those that the selected packages ask for, so `-p` built many of them once more, and what stands on them.
+/// The names therefore have to be unique in the workspace.
+///
+/// Pinned by: `tests::should_find_one_target_of_that_name_when_a_stage_has_its_own`.
 fn of_stage(targets: &Targets) -> Call {
-    let mut args = vec!["--locked", "--retries", "0", "--no-tests", "fail"];
-    args.extend(["-p", targets.package]);
+    let mut args = vec!["--workspace", "--locked", "--retries", "0"];
+    args.extend(["--no-tests", "fail"]);
     for name in targets.names {
         args.extend(["--test", *name]);
     }
@@ -354,21 +358,31 @@ mod tests {
     }
 
     #[test]
-    fn should_name_only_targets_that_exist_when_a_stage_has_its_own() {
+    fn should_find_one_target_of_that_name_when_a_stage_has_its_own() {
         // given
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let crates: Vec<_> = ["crates", "tools"]
+            .iter()
+            .filter_map(|dir| std::fs::read_dir(root.join(dir)).ok())
+            .flatten()
+            .flatten()
+            .collect();
 
         for of in OWN {
             for name in of.names {
                 // when
-                let there = ["crates", "tools"].iter().any(|dir| {
-                    let tests = root.join(dir).join(of.package).join("tests");
-                    tests.join(format!("{name}.rs")).is_file()
-                        || tests.join(name).join("main.rs").is_file()
-                });
+                let having: Vec<_> = crates
+                    .iter()
+                    .filter(|one| {
+                        let tests = one.path().join("tests");
+                        tests.join(format!("{name}.rs")).is_file()
+                            || tests.join(name).join("main.rs").is_file()
+                    })
+                    .map(|one| one.file_name().to_string_lossy().into_owned())
+                    .collect();
 
                 // then
-                assert!(there, "{} has no tests/{name}", of.package);
+                assert_eq!(having, [of.package], "tests/{name}");
             }
         }
     }

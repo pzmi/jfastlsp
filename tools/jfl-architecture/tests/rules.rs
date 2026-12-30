@@ -419,6 +419,10 @@ const fn case(rule: &'static str, at: &'static str, change: fn(&mut World)) -> C
 
 const TEST_FILE: &str = "crates/kit/tests/good.rs";
 
+/// The one form of the gate's own profile that manifests.rs allows.
+const DEV: &str =
+    "\n[profile.dev]\ndebug = \"line-tables-only\"\n\n[profile.dev.package.\"*\"]\ndebug = false\n";
+
 fn cases() -> Vec<Case> {
     vec![
         // The policy and the inventory.
@@ -940,6 +944,38 @@ fn cases() -> Vec<Case> {
             );
         }),
         case("ARCH-not-a-member", "Cargo.toml", |w| {
+            // The one form of FND-24, and a key more.
+            w.edit(
+                "Cargo.toml",
+                "[workspace.lints.rust]",
+                &format!("{DEV}\n[workspace.lints.rust]"),
+            );
+            w.edit(
+                "Cargo.toml",
+                "\n[profile.dev]\n",
+                "\n[profile.dev]\ndebug-assertions = false\n",
+            );
+        }),
+        case("ARCH-not-a-member", "Cargo.toml", |w| {
+            w.edit(
+                "Cargo.toml",
+                "[workspace.lints.rust]",
+                &format!("{DEV}\n[workspace.lints.rust]"),
+            );
+            w.edit(
+                "Cargo.toml",
+                "\ndebug = false\n",
+                "\ndebug = false\nopt-level = 3\n",
+            );
+        }),
+        case("ARCH-not-a-member", "Cargo.toml", |w| {
+            w.edit(
+                "Cargo.toml",
+                "[workspace.lints.rust]",
+                "[profile.test]\ndebug = false\n\n[workspace.lints.rust]",
+            );
+        }),
+        case("ARCH-not-a-member", "Cargo.toml", |w| {
             w.edit(
                 "Cargo.toml",
                 "\"tools/orc\"]",
@@ -986,6 +1022,25 @@ fn cases() -> Vec<Case> {
 fn should_find_nothing_when_the_synthetic_workspace_is_clean() -> TestResult {
     // given
     let world = baseline();
+
+    // when
+    let findings = world.findings()?;
+
+    // then
+    let report: Vec<String> = findings.iter().map(ToString::to_string).collect();
+    assert!(report.is_empty(), "{}", report.join("\n"));
+    Ok(())
+}
+
+#[test]
+fn should_find_nothing_when_the_dev_profile_only_has_less_debug_information() -> TestResult {
+    // given
+    let mut world = baseline();
+    world.edit(
+        "Cargo.toml",
+        "[workspace.lints.rust]",
+        &format!("{DEV}\n[workspace.lints.rust]"),
+    );
 
     // when
     let findings = world.findings()?;

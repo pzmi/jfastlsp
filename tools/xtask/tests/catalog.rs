@@ -27,7 +27,7 @@ const QUICK_STAGES: &str = "fmt-check architecture clippy unit-tests script-test
 /// prefix on cargo, which xtask sets on every cargo of the gate: `CARGO_ENV` in catalog.rs).
 const FROZEN: &str = r#"[
   {"id": "fmt-check", "command": "cargo fmt --all --check", "quick": true, "check": true},
-  {"id": "architecture", "command": "cargo nextest run --locked --retries 0 --no-tests fail -p jfl-architecture --test architecture --test rules --test ci_lockstep --test gate_config --test workflow_yaml", "quick": true, "check": true},
+  {"id": "architecture", "command": "cargo nextest run --workspace --locked --retries 0 --no-tests fail --test architecture --test rules --test ci_lockstep --test gate_config --test workflow_yaml", "quick": true, "check": true},
   {"id": "clippy", "command": "bash scripts/clippy-lists.sh --check, then cargo clippy --workspace --all-targets --locked -- -D warnings (failing on a `does not refer to a` warning)", "quick": true, "check": true},
   {"id": "nostd", "command": "cargo build --locked -p <each pure crate of architecture.toml> --target x86_64-unknown-none", "quick": false, "check": true},
   {"id": "docs", "command": "bash scripts/adr-index.sh check doc/adr", "quick": false, "check": true},
@@ -35,7 +35,7 @@ const FROZEN: &str = r#"[
   {"id": "integration-tests", "command": "cargo nextest run --workspace --locked --retries 0 --no-tests fail --test * -E not (binary_id(jfl-architecture::architecture) | binary_id(jfl-architecture::rules) | binary_id(jfl-architecture::ci_lockstep) | binary_id(jfl-architecture::gate_config) | binary_id(jfl-architecture::workflow_yaml) | binary_id(jfl-cli::lsp_transcripts) | binary_id(jfl-cli::lsp_daemon))", "quick": false, "check": true},
   {"id": "doctests", "command": "cargo test --workspace --locked --doc", "quick": false, "check": true},
   {"id": "script-tests", "command": "bash scripts/test-*.sh, each in name order", "quick": true, "check": true},
-  {"id": "lsp-conformance", "command": "cargo nextest run --locked --retries 0 --no-tests fail -p jfl-cli --test lsp_transcripts --test lsp_daemon", "quick": false, "check": true},
+  {"id": "lsp-conformance", "command": "cargo nextest run --workspace --locked --retries 0 --no-tests fail --test lsp_transcripts --test lsp_daemon", "quick": false, "check": true},
   {"id": "formal-typecheck", "command": "quint typecheck <each model of formal/models.toml> (an unregistered formal/**/*.qnt fails)", "quick": false, "check": true},
   {"id": "formal-test", "command": "quint test --backend typescript --main <main> <each model of formal/models.toml> (a model without a test fails)", "quick": false, "check": true},
   {"id": "formal-freshness", "command": "quint run --backend typescript --mbt --seed <seed> <each trace of formal/traces/regression/manifest.toml>, equal byte for byte to the committed trace outside its #meta", "quick": false, "check": true},

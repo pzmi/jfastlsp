@@ -274,6 +274,8 @@ present but empty list `ARCH-empty-selector`; a name that is not a workspace cra
 `ARCH-missing-crate`. A workspace member in no category, a production crate without a role, or a
 member without a `[dependencies.normal]` row fails `ARCH-missing-member`; a crate directory under
 `crates/` or `tools/` left out of `members`, or a glob in `members`, fails `ARCH-not-a-member`.
+So does a `[profile.dev]` of another form than the one that `manifests.rs` names, which only leaves debug information out, and
+any `[profile.test]`: neither may change what the gate's code does.
 An exception citing an ADR file that does not exist, or an exception that no longer matches
 anything, fails `ARCH-lint-suppression`; a row names exactly one lint, and every lint of an
 attribute needs its own row. The edge table itself follows the layer law (pure on pure, the

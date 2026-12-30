@@ -1111,8 +1111,19 @@ foundation piece by piece (ADR 0035).
   - [x] each architecture test runs once: every test binary belongs to exactly one stage. The five targets of `architecture` ran in
     `integration-tests` too, about 30 s a gate. Of 1,266 tests in `tests/` directories the stages ran 1,254, 83 and 12 before, and
     run 1,171, 83 and 12 now, each name once and none lost (`cargo nextest list`, sorted and compared, 2026-12-30)
-  - [ ] less debug information in development and test builds, in one pinned form; a panic still names file and line
-  - [ ] what two stages build alike is built once
+  - [x] less debug information in development and test builds, in one pinned form; a panic still names file and line, and a backtrace
+    those of our crates. Seconds, four build jobs, and the size of the build directory:
+
+    | `debug` | all tests, cold | clippy after it | size | a change in `jfl-adapter-gradle` | in `jfl-lang-java` | in `jfl-domain` |
+    |---|---|---|---|---|---|---|
+    | full (before) | 183 | 35 | 9.0 GB | 26 | 29 | 62 |
+    | lines | 114 | 37 | 3.9 GB | 24 | 25 | 65 |
+    | lines, none for dependencies (now) | 97 | 32 | 3.3 GB | 21 | 22 | 68 |
+    | the same, incremental | 110 | 28 | 6.0 GB, 7.4 after the changes | 6 | 6 | 15 |
+
+    So a lane that builds the same tree again and again gains more from incremental builds than from all the rest; the size allows it now
+  - [x] what two stages build alike is built once: `architecture` and `lsp-conformance` select their tests from the whole workspace, not
+    with `-p`, which chose other features for the dependencies. `lsp-conformance` built for 28 s and builds for 1 s
   - [ ] the local gate builds in a warm tree at a fixed path; it is cleaned by a flag, and by itself when the lock file, the
     toolchain or the gate's configuration changed
   - [ ] too little free disk is refused with how much is missing, and a warm target directory has an upper bound
