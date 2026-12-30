@@ -40,6 +40,11 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: none
+          # The fixtures of the architecture tests are 14 small workspaces that break its rules on purpose; none
+          # is built into anything. CodeQL loads each workspace by itself, the standard library included.
+          config: |
+            paths-ignore:
+              - tools/jfl-architecture/fixtures
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}

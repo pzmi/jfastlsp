@@ -140,7 +140,7 @@ Not in `required`:
 | Workflow | Trigger | Runs |
 |:--|:--|:--|
 | `security.yml` | weekly, dispatch | `just check-only deny` (new advisories can fail an unchanged tree), `just check-only secrets` (gitleaks over the full history), `just workflows-online` (zizmor's online audits) |
-| `codeql.yml` | push of a candidate and to `main`, pull request, weekly, dispatch | CodeQL for Rust and Actions (`build-mode: none`), results in code scanning; green says that the analysis ran, not that it found nothing. `main` moves only when it is green on the candidate (ADR 0050); it runs again on `main`, from whose analysis code scanning keeps its list |
+| `codeql.yml` | push of a candidate and to `main`, pull request, weekly, dispatch | CodeQL for Rust and Actions (`build-mode: none`), without the fixtures of the architecture tests, results in code scanning; green says that the analysis ran, not that it found nothing. `main` moves only when it is green on the candidate (ADR 0050); it runs again on `main`, from whose analysis code scanning keeps its list |
 | `scorecard.yml` | push to `main`, weekly, dispatch | OpenSSF Scorecard, SARIF to code scanning, results published |
 | `.github/dependabot.yml` | weekly | cargo and github-actions, minor and patch grouped, a 7-day cooldown |
 | `macos.yml` | nightly, dispatch; disabled since 2026-12-21 (the owner) | `just platform-tests` on `macos-15` (see "Reported checks") |
