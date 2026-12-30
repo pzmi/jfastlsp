@@ -4,7 +4,7 @@ Date: 2026-11-16
 
 ## Status
 
-Accepted (owner, 2026-11-16); amended 2026-11-16 (accepted by the owner on 2026-11-17).
+Superseded by [0050](0050-the-gate-runs-on-github-before-main-moves.md), on 2026-12-29.
 
 ## Context
 

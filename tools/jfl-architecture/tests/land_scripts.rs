@@ -183,9 +183,14 @@ impl Lab {
         Ok(())
     }
 
-    /// land.sh as the lab's author (the scratch repositories are not the owner's).
+    /// `land.sh --local` as the lab's author (the scratch repositories are not the owner's).
     fn land(&self, args: &[&str]) -> Result<Output, Box<dyn Error>> {
-        let mut all = vec!["--author", "Ann Author <ann@example.test>"];
+        let mut all = vec![
+            "--local",
+            "--allow-gate-change",
+            "--author",
+            "Ann Author <ann@example.test>",
+        ];
         all.extend_from_slice(args);
         self.land_raw(&all)
     }
@@ -683,15 +688,25 @@ fn should_check_the_event_s_range_when_dco_check_runs_for_a_github_event() -> Te
     // when
     let push_last = dco_event(&lab, ["push", &middle, "", &head])?;
     let push_all = dco_event(&lab, ["push", &base, "", &head])?;
-    let first_push = dco_event(&lab, ["push", zero, "", &head])?;
+    let candidate = dco_event(&lab, ["push", zero, "", &head])?;
+    let forced = dco_event(&lab, ["push", &"1".repeat(40), "", &head])?;
     let pull_request = dco_event(&lab, ["pull_request", "", &base, &head])?;
     let dispatch = dco_event(&lab, ["workflow_dispatch", "", "", &head])?;
 
+    // `main` made anew has no commit that origin/main lacks; then a candidate on top of the unsigned one
+    let recreated = dco_event(&lab, ["push", zero, "", &base])?;
+    lab.git("work", &["update-ref", "refs/remotes/origin/main", &middle])?;
+    let signed_candidate = dco_event(&lab, ["push", zero, "", &head])?;
+
     // then
     assert!(succeeded(&push_last)?.contains("1 commit(s)"));
+    assert!(printed(&candidate).contains("has no 'Signed-off-by"));
+    assert!(!recreated.status.success(), "{}", printed(&recreated));
+    assert!(succeeded(&signed_candidate)?.contains("1 commit(s) in origin/main.."));
     assert!(!push_all.status.success(), "{}", printed(&push_all));
-    assert!(!first_push.status.success(), "{}", printed(&first_push));
-    assert!(printed(&first_push).contains("is not a commit here"));
+    assert!(!candidate.status.success(), "{}", printed(&candidate));
+    assert!(!forced.status.success(), "{}", printed(&forced));
+    assert!(printed(&forced).contains("is not a commit here"));
     assert!(!pull_request.status.success(), "{}", printed(&pull_request));
     assert!(succeeded(&dispatch)?.contains("1 commit(s)"));
     Ok(())
@@ -1016,7 +1031,7 @@ fn should_refuse_a_commit_when_it_is_not_authored_by_the_owner_identity() -> Tes
     let sha = lab.lane_commit("lane", &[("b.txt", "b\n")], "T1: add b")?;
 
     // when
-    let output = lab.land_raw(&["--allow-unsigned", &sha])?;
+    let output = lab.land_raw(&["--local", "--allow-unsigned", &sha])?;
 
     // then
     assert_refused_and_clean(&lab, &output, &before, "not the owner identity")
@@ -1465,4 +1480,738 @@ fn should_refuse_to_land_when_the_gate_s_target_dir_is_the_tree_check_s_own() ->
         );
     }
     Ok(())
+}
+
+/// GitHub's side of a landing (FND-23): `land.sh` without `--local`, against the lab's bare origin and a
+/// stand-in for `gh` that answers from files.
+mod github {
+    use super::*;
+
+    const REPO: &str = "ann/lab";
+
+    /// The stand-in for `gh api`. It notes each call, and answers the runs of a commit from `runs.<n>` for
+    /// the n-th question and from the last one after that, a run's jobs from `jobs`, and a job's log with a
+    /// line. `<SHA>` in a file is the commit that was asked about. `on-runs.<n>` is run before that answer.
+    /// Whatever else is asked is an error.
+    const FAKE_GH: &str = r#"#!/usr/bin/env bash
+set -euo pipefail
+d="$LAB/gh"
+echo "$*" >>"$d/calls"
+[ "$1" = api ] || { echo "fake gh: unexpected $*" >&2; exit 2; }
+case "$*" in
+  "api repos/ann/lab/actions/runs?head_sha="*"&per_page=100")
+    sha="${2#*head_sha=}"; sha="${sha%%&*}"
+    n=$(($(cat "$d/asked" 2>/dev/null || echo 0) + 1)); echo "$n" >"$d/asked"; echo "$sha" >"$d/sha"
+    [ ! -e "$d/on-runs.$n" ] || bash "$d/on-runs.$n" >&2
+    while [ ! -e "$d/runs.$n" ] && [ "$n" -gt 1 ]; do n=$((n - 1)); done
+    sed "s/<SHA>/$sha/g" "$d/runs.$n" ;;
+  "api repos/ann/lab/actions/runs/"*"/jobs?per_page=100")
+    id="${2#*runs/}"; sed "s/<SHA>/$(cat "$d/sha")/g" "$d/jobs.${id%%/*}" ;;
+  "api repos/ann/lab/actions/jobs/"*"/logs") echo "the log of ${2}" ;;
+  "api --method POST repos/ann/lab/actions/runs/"*"/cancel --silent") ;;
+  "api --method POST repos/ann/lab/actions/workflows/"*) [ ! -e "$d/no-dispatch" ] || exit 1 ;;
+  *) echo "fake gh: unexpected $*" >&2; exit 2 ;;
+esac
+"#;
+
+    /// `sleep` without the wait: the lab's time is the number of questions. With `interrupt` it stops the
+    /// landing that waits for it, and is then a real wait, which the landing has to end.
+    const FAKE_SLEEP: &str = r#"#!/usr/bin/env bash
+if [ -e "$LAB/interrupt" ]; then kill -TERM "$PPID"; exec /bin/sleep "$1"; fi
+"#;
+
+    /// A run or a job that ended in `success`, one that ended otherwise, and one that is not over.
+    fn ended(conclusion: Option<&str>) -> String {
+        conclusion.map_or("null".to_owned(), |c| format!("\"{c}\""))
+    }
+
+    fn run(id: u32, file: &str, conclusion: Option<&str>) -> String {
+        let status = if conclusion.is_some() {
+            "completed"
+        } else {
+            "in_progress"
+        };
+        format!(
+            r#"{{"id": {id}, "path": ".github/workflows/{file}.yml", "event": "push", "head_sha": "<SHA>",
+              "head_branch": "candidate/7", "head_repository": {{"full_name": "{REPO}"}},
+              "status": "{status}", "conclusion": {}, "run_attempt": 1}}"#,
+            ended(conclusion)
+        )
+    }
+
+    fn page(key: &str, items: &[String]) -> String {
+        format!(
+            r#"{{"total_count": {}, "{key}": [{}]}}"#,
+            items.len(),
+            items.join(", ")
+        )
+    }
+
+    fn jobs(items: &[(u32, &str, Option<&str>)]) -> String {
+        let items: Vec<String> = items
+            .iter()
+            .map(|(id, name, conclusion)| {
+                format!(
+                    r#"{{"id": {id}, "name": "{name}", "head_sha": "<SHA>", "conclusion": {}, "steps": [{{}}]}}"#,
+                    ended(*conclusion)
+                )
+            })
+            .collect();
+        page("jobs", &items)
+    }
+
+    const OK: Option<&str> = Some("success");
+
+    /// A lab with one commit to land, whose candidate is green at the first question.
+    struct Landing {
+        lab: Lab,
+        sha: String,
+        before: String,
+    }
+
+    impl Landing {
+        fn new(case: &str, files: &[(&str, &str)]) -> Result<Self, Box<dyn Error>> {
+            let lab = Lab::new(case)?;
+            lab.seed(&[])?;
+            fs::create_dir_all(lab.base.join("gh"))?;
+            fs::write(lab.base.join("bin/gh"), FAKE_GH)?;
+            fs::write(lab.base.join("bin/sleep"), FAKE_SLEEP)?;
+            succeeded(&lab.run("chmod", &["+x", "bin/gh", "bin/sleep"], &lab.base)?)?;
+            // A cache of the lab's own keeps the logs apart; the xtask of the tree check is built once for all.
+            let cache = std::env::var_os("XDG_CACHE_HOME")
+                .map(PathBuf::from)
+                .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cache")))
+                .ok_or("no HOME")?
+                .join("jfastlsp/land-xtask");
+            fs::create_dir_all(&cache)?;
+            fs::create_dir_all(lab.base.join("cache/jfastlsp"))?;
+            std::os::unix::fs::symlink(cache, lab.base.join("cache/jfastlsp/land-xtask"))?;
+            let sha = lab.lane_commit("lane", files, "T1: add b")?;
+            let before = lab.origin_head()?;
+            let landing = Self { lab, sha, before };
+            landing.runs(1, &[(1, "ci", OK), (2, "bench", OK), (3, "codeql", OK)])?;
+            landing.answer("jobs.1", &jobs(&[(10, "DCO", OK), (11, "Required", OK)]))?;
+            landing.answer(
+                "jobs.2",
+                &jobs(&[
+                    (20, "Regression gate", OK),
+                    (21, "Precision against javac", OK),
+                    (22, "Store the history", Some("skipped")),
+                ]),
+            )?;
+            landing.answer(
+                "jobs.3",
+                &jobs(&[(30, "Analyze (rust)", OK), (31, "Analyze (actions)", OK)]),
+            )?;
+            Ok(landing)
+        }
+
+        fn answer(&self, name: &str, text: &str) -> TestResult {
+            Ok(fs::write(self.lab.base.join("gh").join(name), text)?)
+        }
+
+        /// What the `n`-th question for the runs is answered with, and each after it.
+        fn runs(&self, n: u32, runs: &[(u32, &str, Option<&str>)]) -> TestResult {
+            let items: Vec<String> = runs.iter().map(|(id, f, c)| run(*id, f, *c)).collect();
+            self.answer(&format!("runs.{n}"), &page("workflow_runs", &items))
+        }
+
+        fn command(&self, args: &[&str]) -> Command {
+            let mut command = self.lab.command("bash", &self.lab.dir("work"));
+            command
+                .arg(script("land.sh"))
+                .args(["--author", "Ann Author <ann@example.test>"])
+                .args(["--allow-unsigned", "--repo", REPO])
+                .args(args)
+                .arg(&self.sha)
+                .env("LAB", &self.lab.base)
+                .env("XDG_CACHE_HOME", self.lab.base.join("cache"));
+            command
+        }
+
+        fn land(&self, args: &[&str]) -> Result<Output, Box<dyn Error>> {
+            Ok(self.command(args).output()?)
+        }
+
+        fn calls(&self) -> Result<String, Box<dyn Error>> {
+            Ok(fs::read_to_string(self.lab.base.join("gh/calls")).unwrap_or_default())
+        }
+
+        /// The branches of origin that are not `main`, with the commit of each.
+        fn candidates(&self) -> Result<Vec<(String, String)>, Box<dyn Error>> {
+            let lines = self
+                .lab
+                .git_out("work", &["ls-remote", "origin", "refs/heads/candidate/*"])?;
+            let pairs = lines.lines().filter_map(|line| line.split_once('\t'));
+            Ok(pairs
+                .map(|(tip, name)| (name.replace("refs/heads/", ""), tip.to_owned()))
+                .collect())
+        }
+
+        fn names(&self) -> Result<Vec<String>, Box<dyn Error>> {
+            Ok(self
+                .candidates()?
+                .into_iter()
+                .map(|(name, _)| name)
+                .collect())
+        }
+
+        /// Another commit to land, on `main` as it is now.
+        fn next(&mut self, lane: &str, file: &str) -> TestResult {
+            self.sha = self
+                .lab
+                .lane_commit(lane, &[(file, "n\n")], &format!("T: {lane}"))?;
+            self.before = self.lab.origin_head()?;
+            Ok(())
+        }
+
+        /// The program `name`, before the real one on PATH.
+        fn program(&self, name: &str, body: &str) -> TestResult {
+            let text = format!(
+                "#!/usr/bin/env bash\nPATH=\"${{PATH//\"${{0%/*}}:\"/}}\"\n{body}\nexec {name} \"$@\"\n"
+            );
+            let path = self.lab.base.join("bin").join(name);
+            fs::write(&path, text)?;
+            fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
+            Ok(())
+        }
+
+        /// The landing was refused, saying `needle`: `main` is where it was.
+        fn assert_refused(&self, output: &Output, needle: &str) -> TestResult {
+            let text = printed(output);
+            assert!(!output.status.success(), "{text}");
+            assert!(text.contains(needle), "{needle}:\n{text}");
+            assert_eq!(self.lab.origin_head()?, self.before, "{text}");
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn should_move_main_to_the_very_commit_when_its_candidate_is_green() -> TestResult {
+        // given: the first two questions find nothing yet and then runs that are not over
+        let landing = Landing::new("github-green", &[("doc/b.md", "b\n")])?;
+        landing.runs(3, &[(1, "ci", OK), (2, "bench", OK), (3, "codeql", OK)])?;
+        landing.runs(1, &[])?;
+        landing.runs(2, &[(1, "ci", None), (2, "bench", OK), (3, "codeql", OK)])?;
+
+        // when
+        let output = landing.land(&[])?;
+
+        // then
+        let text = succeeded(&output)?;
+        let head = landing.lab.origin_head()?;
+        assert!(
+            text.contains(&format!("{head} is pushed to candidate/1;")),
+            "{text}"
+        );
+        assert!(text.contains("ci.yml has not started"), "{text}");
+        assert!(text.contains("ci.yml is in_progress"), "{text}");
+        assert!(text.contains(&format!("landed {head}")), "{text}");
+        assert_eq!(
+            landing.candidates()?,
+            [("candidate/1".to_owned(), head.clone())]
+        );
+        assert!(!text.contains("delete"), "{text}");
+        let calls = landing.calls()?;
+        assert!(calls.contains(&format!("head_sha={head}&")), "{calls}");
+        assert!(!calls.contains("dispatches"), "{calls}");
+        Ok(())
+    }
+
+    #[test]
+    fn should_name_the_job_and_keep_its_log_when_the_candidate_is_red() -> TestResult {
+        // given: the job has failed and the other workflows still run
+        let landing = Landing::new("github-red", &[("doc/b.md", "b\n")])?;
+        // The last two are not of this push, and not over either.
+        let another =
+            |id: u32, event: &str| run(id, "ci", None).replace("\"push\"", &format!("\"{event}\""));
+        let runs = [
+            run(1, "ci", None),
+            run(2, "bench", None),
+            run(3, "codeql", OK),
+            another(8, "workflow_dispatch"),
+            another(9, "pull_request"),
+        ];
+        landing.answer("runs.1", &page("workflow_runs", &runs))?;
+        landing.answer(
+            "jobs.1",
+            &jobs(&[(10, "DCO", Some("failure")), (11, "Required", None)]),
+        )?;
+
+        // when
+        let output = landing.land(&[])?;
+
+        // then
+        landing.assert_refused(&output, "job `DCO` ended `failure`")?;
+        landing.assert_refused(&output, "candidate/1 stays on origin with")?;
+        let logs: Vec<_> = fs::read_dir(landing.lab.base.join("cache/jfastlsp/land-logs"))?
+            .collect::<Result<_, _>>()?;
+        let [log] = logs.as_slice() else {
+            return Err(format!("logs kept: {logs:?}").into());
+        };
+        assert!(fs::read_to_string(log.path())?.contains("jobs/10/logs"));
+        let calls = landing.calls()?;
+        for id in [1, 2] {
+            assert!(calls.contains(&format!("runs/{id}/cancel")), "{calls}");
+        }
+        for id in [3, 8, 9] {
+            assert!(!calls.contains(&format!("runs/{id}/cancel")), "{calls}");
+        }
+        assert!(!calls.contains("rerun"), "{calls}");
+        Ok(())
+    }
+
+    #[test]
+    fn should_leave_main_when_a_run_is_skipped_cancelled_missing_or_another_s() -> TestResult {
+        // given
+        let green = [(1, "ci", OK), (2, "bench", OK), (3, "codeql", OK)];
+        let landing = Landing::new("github-not-green", &[("doc/b.md", "b\n")])?;
+        let with = |change: &dyn Fn(&str) -> String| {
+            let items: Vec<String> = green
+                .iter()
+                .map(|(id, file, c)| {
+                    let run = run(*id, file, *c);
+                    if *id == 1 { change(&run) } else { run }
+                })
+                .collect();
+            page("workflow_runs", &items)
+        };
+        let ended = |c: &str| {
+            let to = format!("\"conclusion\": \"{c}\"");
+            with(&move |run| run.replace("\"conclusion\": \"success\"", &to))
+        };
+        let missing = "ci.yml has not started";
+        let cases = [
+            (ended("skipped"), "ci.yml ended `skipped`"),
+            (ended("cancelled"), "ci.yml ended `cancelled`"),
+            (
+                with(&|run| run.replace("<SHA>\"", &format!("{}\"", "2".repeat(40)))),
+                missing,
+            ),
+            (
+                with(&|run| run.replace("\"push\"", "\"workflow_dispatch\"")),
+                missing,
+            ),
+            (
+                with(&|run| run.replace("\"push\"", "\"pull_request\"")),
+                missing,
+            ),
+            (with(&|run| run.replace(REPO, "fork/lab")), missing),
+        ];
+
+        for (runs, needle) in cases {
+            // when
+            landing.answer("runs.1", &runs)?;
+            let output = landing.land(&["--limit", "1"])?;
+
+            // then: what is missing is waited for up to the limit, and never taken for green
+            landing.assert_refused(&output, needle)?;
+            if needle == missing {
+                landing.assert_refused(&output, "not green after 1 seconds")?;
+            }
+        }
+        // Each try has a commit of its own, on top of none that was refused.
+        assert_eq!(
+            landing.names()?,
+            (1..=6)
+                .map(|n| format!("candidate/{n}"))
+                .collect::<Vec<_>>()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn should_give_up_when_github_s_answer_cannot_be_read() -> TestResult {
+        // given
+        let landing = Landing::new("github-unread", &[("doc/b.md", "b\n")])?;
+        landing.answer("runs.1", "<html>")?;
+
+        // when
+        let output = landing.land(&[])?;
+
+        // then
+        landing.assert_refused(&output, "could not be read 10 times in a row")
+    }
+
+    #[test]
+    fn should_start_again_once_when_main_moves_under_the_candidate() -> TestResult {
+        // given: another commit lands while the first candidate is looked at. `late` has it answered green at
+        // that very moment, so that only the push finds out
+        for (case, late) in [("github-moved", false), ("github-moved-late", true)] {
+            let landing = Landing::new(case, &[("doc/b.md", "b\n")])?;
+            let lab = &landing.lab;
+            lab.clone_origin("other")?;
+            lab.write("other", &[("raced.txt", "r\n")])?;
+            lab.git("other", &["add", "."])?;
+            lab.git("other", &["commit", "-q", "-s", "-m", "other: raced"])?;
+            landing.answer(
+                "on-runs.1",
+                &format!(
+                    "git -C '{}' push -q origin HEAD:main\n",
+                    lab.dir("other").display()
+                ),
+            )?;
+            if !late {
+                landing.runs(2, &[(1, "ci", OK), (2, "bench", OK), (3, "codeql", OK)])?;
+                landing.runs(1, &[(1, "ci", None), (2, "bench", OK), (3, "codeql", OK)])?;
+            }
+
+            // when
+            let output = landing.land(&[])?;
+
+            // then
+            let text = succeeded(&output)?;
+            assert_eq!(text.matches("redoing").count(), 1, "{text}");
+            assert_eq!(
+                text.matches(" is pushed to candidate/").count(),
+                2,
+                "{text}"
+            );
+            // A verdict for each, and two looks at what is left to cancel of the first: a landing that is not
+            // `late` sees that main moved before it asks for a second verdict on the first.
+            assert_eq!(landing.calls()?.matches("head_sha=").count(), 4);
+            lab.git("work", &["fetch", "-q", "origin"])?;
+            assert_eq!(lab.origin_subjects()?, "T1: add b\nother: raced\ninit");
+            assert_eq!(landing.names()?, ["candidate/1", "candidate/2"]);
+            assert!(
+                text.contains("candidate/1 is left from a candidate"),
+                "{text}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn should_cancel_the_runs_and_name_the_branch_when_it_is_interrupted() -> TestResult {
+        // given: a candidate that is not over, and a landing that is stopped while it waits
+        let landing = Landing::new("github-interrupted", &[("doc/b.md", "b\n")])?;
+        landing.runs(1, &[(1, "ci", None), (2, "bench", OK), (3, "codeql", OK)])?;
+        fs::write(landing.lab.base.join("interrupt"), "")?;
+
+        // when
+        let output = landing.land(&[])?;
+
+        // then
+        assert_eq!(output.status.code(), Some(143));
+        landing.assert_refused(&output, "is pushed to candidate/1; waiting")?;
+        landing.assert_refused(&output, "candidate/1 stays on origin with")?;
+        assert!(landing.calls()?.contains("runs/1/cancel"));
+        Ok(())
+    }
+
+    #[test]
+    fn should_push_nothing_anywhere_when_the_scan_finds_a_secret() -> TestResult {
+        // given: a token of a known shape, made here so that this file holds none
+        let token = format!("ghp_{}", "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8");
+        let landing = Landing::new(
+            "github-secret",
+            &[("doc/b.md", &format!("t = \"{token}\"\n"))],
+        )?;
+
+        // when
+        let output = landing.land(&[])?;
+
+        // then
+        landing.assert_refused(&output, "nothing was pushed anywhere")?;
+        assert_eq!(landing.candidates()?, []);
+        assert_eq!(landing.calls()?, "");
+        Ok(())
+    }
+
+    /// What `gh` does before its first answer: it ends the landing, whose pid the test writes, and hangs.
+    const TERMINATE: &str = "until [ -s \"$LAB/pid\" ]; do /bin/sleep 0.05; done\n\
+                             kill -TERM \"$(cat \"$LAB/pid\")\"\n/bin/sleep 20\n: >\"$LAB/woke\"\n";
+
+    #[test]
+    fn should_stop_at_once_when_it_is_told_to_while_a_call_hangs() -> TestResult {
+        // given
+        let landing = Landing::new("github-hangs-stopped", &[("doc/b.md", "b\n")])?;
+        landing.runs(1, &[(1, "ci", None), (2, "bench", OK), (3, "codeql", OK)])?;
+        landing.answer("on-runs.1", TERMINATE)?;
+
+        // when
+        let mut command = landing.command(&[]);
+        let child = command
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()?;
+        fs::write(landing.lab.base.join("pid"), child.id().to_string())?;
+        let output = child.wait_with_output()?;
+
+        // then: what hung was ended, and not waited for
+        assert_eq!(output.status.code(), Some(143), "{}", printed(&output));
+        assert!(!landing.lab.base.join("woke").try_exists()?);
+        landing.assert_refused(&output, "is pushed to candidate/1; waiting")?;
+        assert!(landing.calls()?.contains("runs/1/cancel"));
+        Ok(())
+    }
+
+    #[test]
+    fn should_ask_again_when_a_call_outlives_its_deadline() -> TestResult {
+        // given: a `timeout` that is in a hurry, and a first answer that never comes
+        let landing = Landing::new("github-hangs", &[("doc/b.md", "b\n")])?;
+        let hurry = "#!/usr/bin/env bash\n[ \"$1 $2 $3\" = '-k 5 120' ] || exit 2\nshift 3\n\
+                     case \"$*\" in *verdict*) for_s=5 ;; *) for_s=120 ;; esac\n\
+                     exec /usr/bin/timeout -k 1 \"$for_s\" \"$@\"\n";
+        let bin = landing.lab.base.join("bin/timeout");
+        fs::write(&bin, hurry)?;
+        succeeded(
+            &landing
+                .lab
+                .run("chmod", &["+x", "bin/timeout"], &landing.lab.base)?,
+        )?;
+        landing.answer("on-runs.1", "exec /bin/sleep 600\n")?;
+
+        // when
+        let output = landing.land(&[])?;
+
+        // then
+        succeeded(&output)?;
+        assert_eq!(landing.calls()?.matches("head_sha=").count(), 2);
+        assert_ne!(landing.lab.origin_head()?, landing.before);
+        Ok(())
+    }
+
+    #[test]
+    fn should_say_that_it_landed_when_the_answer_to_the_last_push_is_lost() -> TestResult {
+        // given
+        let landing = Landing::new("github-answer-lost", &[("doc/b.md", "b\n")])?;
+        landing.program(
+            "git",
+            "case \"$*\" in \"push \"*) git \"$@\"; exit 1 ;; esac",
+        )?;
+
+        // when
+        let output = landing.land(&[])?;
+        fs::remove_file(landing.lab.base.join("bin/git"))?;
+
+        // then
+        let text = succeeded(&output)?;
+        let head = landing.lab.origin_head()?;
+        assert_ne!(head, landing.before);
+        assert!(text.contains(&format!("landed {head}")), "{text}");
+        assert!(!text.contains("redoing"), "{text}");
+        assert_eq!(landing.names()?, ["candidate/1"]);
+        Ok(())
+    }
+
+    #[test]
+    fn should_use_a_branch_again_when_what_was_on_it_has_landed() -> TestResult {
+        // given: one that landed, one that is red, and a branch that has no number
+        let mut landing = Landing::new("github-branches", &[("doc/b.md", "b\n")])?;
+        succeeded(&landing.land(&[])?)?;
+        landing.next("red", "doc/c.md")?;
+        let red = [(10, "DCO", Some("failure")), (11, "Required", None)];
+        landing.answer("jobs.1", &jobs(&red))?;
+        let refused = landing.land(&[])?;
+        landing.assert_refused(&refused, "is pushed to candidate/1; waiting")?;
+        let of_the_red = landing.candidates()?;
+        let odd = format!("{}:refs/heads/candidate/01", landing.sha);
+        landing.lab.git("work", &["push", "-q", "origin", &odd])?;
+        landing.answer("jobs.1", &jobs(&[(10, "DCO", OK), (11, "Required", OK)]))?;
+
+        for lane in ["third", "fourth"] {
+            // when
+            landing.next(lane, &format!("doc/{lane}.md"))?;
+            let output = landing.land(&[])?;
+
+            // then
+            let text = succeeded(&output)?;
+            let head = landing.lab.origin_head()?;
+            for left in ["01", "1"] {
+                let said = format!("candidate/{left} is left from a candidate");
+                assert!(text.contains(&said), "{text}");
+            }
+            assert!(!text.contains("candidate/2 is left"), "{text}");
+            let there = landing.candidates()?;
+            assert_eq!(there.len(), 3, "{there:?}");
+            assert!(there.contains(&("candidate/2".to_owned(), head)));
+            assert!(of_the_red.iter().all(|one| there.contains(one)));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn should_refuse_a_commit_when_it_was_a_candidate_before() -> TestResult {
+        // given: a clock that stands still, so that the second try makes the same commit
+        let landing = Landing::new("github-same-commit", &[("doc/b.md", "b\n")])?;
+        landing.answer("jobs.1", &jobs(&[(10, "DCO", Some("failure"))]))?;
+        let again = || {
+            let mut command = landing.command(&[]);
+            command.env("GIT_COMMITTER_DATE", "2026-12-30T00:00:00Z");
+            command.output()
+        };
+        let red = again()?;
+        landing.answer("jobs.1", &jobs(&[(10, "DCO", OK), (11, "Required", OK)]))?;
+
+        // when
+        let same = again()?;
+        let another = landing.land(&[])?;
+
+        // then
+        assert!(printed(&red).contains("job `DCO` ended `failure`"));
+        assert!(!same.status.success());
+        assert!(
+            printed(&same).contains("is at candidate/1 already, so a push of it starts no run")
+        );
+        assert!(succeeded(&another)?.contains("is pushed to candidate/2; waiting"));
+        assert_eq!(landing.names()?, ["candidate/1", "candidate/2"]);
+        Ok(())
+    }
+
+    #[test]
+    fn should_force_nothing_when_another_landing_takes_the_branch_first() -> TestResult {
+        // given: the other one pushes between the look at the branches and the push
+        let landing = Landing::new("github-two-landings", &[("doc/b.md", "b\n")])?;
+        let other = landing
+            .lab
+            .lane_commit("other", &[("doc/o.md", "o\n")], "T2: other")?;
+        landing.program(
+            "git",
+            &format!(
+                "case \"$*\" in \"ls-remote origin refs/heads/candidate/\"*) git \"$@\"; \
+                 git push -q origin {other}:refs/heads/candidate/1; exit ;; esac"
+            ),
+        )?;
+
+        // when
+        let output = landing.land(&[])?;
+        fs::remove_file(landing.lab.base.join("bin/git"))?;
+
+        // then
+        landing.assert_refused(&output, "cannot push candidate/1; when another landing")?;
+        assert!(!printed(&output).contains("stays on origin"));
+        assert_eq!(landing.candidates()?, [("candidate/1".to_owned(), other)]);
+        assert_eq!(landing.calls()?, "");
+        Ok(())
+    }
+
+    /// A kind of file each. The first are named and need the flag, the others do not.
+    const JUDGES: [&str; 20] = [
+        ".config/gate.sha256",
+        ".github/workflows/ci.yml",
+        ".gitleaks.toml",
+        "Cargo.lock",
+        "architecture.toml",
+        "crates/jfl-cli/Cargo.toml",
+        "crates/jfl-cli/benches/precision.rs",
+        "crates/jfl-cli/build.rs",
+        "crates/jfl-cli/clippy.toml",
+        "crates/jfl-conformance/src/main.rs",
+        "crates/jfl-testkit/src/lib.rs",
+        "crates/new/src/lib.rs",
+        "deny.toml",
+        "doc/required-checks.md",
+        "doc/run.sh",
+        "fixtures.lock",
+        "justfile",
+        "scripts/secrets-check.sh",
+        "tools/jfl-bench/precision/small.json",
+        "tools/xtask/src/process.rs",
+    ];
+    const PRODUCT: [&str; 5] = [
+        "crates/jfl-cli/src/lib.rs",
+        "crates/jfl-cli/tests/a/b.json",
+        "crates/jfl-cli/queries/tags.scm",
+        "doc/adr/1.md",
+        "plugin/lsp/README.md",
+    ];
+
+    #[test]
+    fn should_name_every_file_that_may_judge_when_it_is_not_allowed_to_change() -> TestResult {
+        // given
+        let files: Vec<_> = JUDGES
+            .iter()
+            .chain(&PRODUCT)
+            .map(|file| (*file, "x\n"))
+            .collect();
+        let landing = Landing::new("github-judges", &files)?;
+
+        // when
+        let refused = landing.land(&[])?;
+        let refused_here = landing.land(&["--local"])?;
+
+        // then
+        for output in [&refused, &refused_here] {
+            landing.assert_refused(output, "then give --allow-gate-change")?;
+            let text = printed(output);
+            let named: Vec<_> = text
+                .lines()
+                .filter_map(|line| line.strip_prefix("land:   "))
+                .collect();
+            assert_eq!(named, JUDGES);
+        }
+        assert_eq!(landing.calls()?, "");
+        Ok(())
+    }
+
+    #[test]
+    fn should_ask_for_no_flag_when_a_commit_changes_the_product_alone() -> TestResult {
+        // given
+        let files = PRODUCT.map(|file| (file, "x\n"));
+        let landing = Landing::new("github-product", &files)?;
+
+        // when
+        let output = landing.land(&[])?;
+
+        // then
+        assert!(!succeeded(&output)?.contains("JUDGES"));
+        Ok(())
+    }
+
+    #[test]
+    fn should_name_where_a_file_was_when_it_is_moved_to_the_product() -> TestResult {
+        // given: a move with no other change, which `git diff` shows by its new name alone
+        let mut landing = Landing::new("github-moved-file", &[("doc/b.md", "b\n")])?;
+        let lab = &landing.lab;
+        lab.git("work", &["checkout", "-q", "-b", "moves", "main"])?;
+        fs::create_dir_all(lab.dir("work").join("crates/jfl-cli/src"))?;
+        lab.git("work", &["mv", "gate.sh", "crates/jfl-cli/src/gate.rs"])?;
+        lab.git("work", &["commit", "-q", "-s", "-m", "T2: move"])?;
+        landing.sha = lab.git_out("work", &["rev-parse", "HEAD"])?;
+        lab.git("work", &["checkout", "-q", "main"])?;
+
+        // when
+        let refused = landing.land(&[])?;
+        let allowed = landing.land(&["--allow-gate-change"])?;
+
+        // then
+        landing.lab.git("work", &["fetch", "-q", "origin"])?;
+        assert!(!refused.status.success());
+        assert!(printed(&refused).contains("land:   gate.sh\n"));
+        assert!(!printed(&refused).contains("land:   crates"));
+        assert!(succeeded(&allowed)?.contains("MAY BE PART OF WHAT JUDGES"));
+        Ok(())
+    }
+
+    #[test]
+    fn should_start_main_s_runs_when_it_landed_with_the_gate_here() -> TestResult {
+        // given: a token that may start a workflow, and one that may not
+        for (case, may) in [("github-local", true), ("github-local-refused", false)] {
+            let landing = Landing::new(case, &[("doc/b.md", "b\n")])?;
+            if !may {
+                landing.answer("no-dispatch", "")?;
+            }
+
+            // when
+            let output = landing.land(&["--local"])?;
+
+            // then
+            let text = succeeded(&output)?;
+            let said = if may { "started" } else { "start it by hand" };
+            assert_eq!(text.matches(said).count(), 4, "{text}");
+            let calls = landing.calls()?;
+            for call in [
+                "workflows/ci.yml/dispatches -f ref=main",
+                "workflows/jdk-names.yml/dispatches -f ref=main",
+                "workflows/bench.yml/dispatches -f ref=main -f inputs[job]=gate",
+                "workflows/bench.yml/dispatches -f ref=main -f inputs[job]=precision",
+            ] {
+                assert!(calls.contains(call), "{call}:\n{calls}");
+                assert!(may || text.contains(call), "{call}:\n{text}");
+            }
+            assert!(!calls.contains("head_sha"), "{calls}");
+        }
+        Ok(())
+    }
 }

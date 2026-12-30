@@ -51,7 +51,7 @@ that enforce structure, and [`tasks.md`](tasks.md) owns order. A citation "ver �
 | **Differential and oracles** | `tools/jfl-oracle` (§7) | the built `jfl`, SCIP indexes, the golden corpus, the real-corpus cases | `integration-tests` (golden corpus), `bench.yml` (real corpus), owner-run (target repository) | an answer must agree with an independent indexer, or completeness must survive an inserted caller |
 | **Fuzz** | `fuzz/` (§8) | `cargo-fuzz` on the pinned nightly | nightly | a parser must survive hostile input |
 | **Mutation** | `just mutants-diff`, `just mutation` (§9) | `cargo-mutants` | `mutants-diff` in the CI `coverage` job and before landing a large task; full weekly | the question is whether the tests can fail |
-| **Benchmark** | `crates/*/benches/`, `tools/jfl-bench`, `just bench` (§10) | divan or criterion, hyperfine, the pinned real corpus, recorded machine facts | `bench.yml` on every push to `main`; `bench-gate` from M1 | a latency, memory or throughput claim |
+| **Benchmark** | `crates/*/benches/`, `tools/jfl-bench`, `just bench` (§10) | divan or criterion, hyperfine, the pinned real corpus, recorded machine facts | `bench.yml` on every candidate, before `main` moves; `bench-gate` from M1 | a latency, memory or throughput claim |
 | **Agent evaluation** | `tools/jfl-eval` over Harbor (§11) | Claude Code trajectories, the target repository, the Multi-SWE-bench control | owner-run per milestone | the claim is about agents finishing tasks |
 
 Rules across levels:
@@ -395,7 +395,7 @@ at the end (ADR 0031, BENCH lane).
    it changes in its report and commit body.
 5. **Budgets** are plan §1.7's table. History is kept by github-action-benchmark in the
    `gh-pages` branch, one series per runner class. From M1 on, the `bench-gate` job of
-   `bench.yml`, on one fixed runner class, fails a push to `main` when a tracked metric regresses
+   `bench.yml`, on one fixed runner class, fails a candidate when a tracked metric regresses
    by more than 10 % against that class's history: a regression must reproduce in a second run
    (§1), and only a metric whose measured run-to-run spread is well inside 10 % gates: the
    in-process suite's instruction counts and the daemon's memory, with wall time, the median of
@@ -446,8 +446,8 @@ at the end (ADR 0031, BENCH lane).
 
 | Lane | Runs | Where |
 |:--|:--|:--|
-| `check` | every stage of fnd §9 | every push (CI jobs), before every commit (local) |
-| `bench.yml` | the corpus benchmarks and real-corpus cases; the >10 % gate on one fixed runner class, reporting until LSP-06 | every push to `main`, by hand |
+| `check` | every stage of fnd §9 | every candidate, before `main` moves to it (CI jobs), before every commit (local) |
+| `bench.yml` | the corpus benchmarks and real-corpus cases; the >10 % gate on one fixed runner class, reporting until LSP-06 | every candidate, by hand |
 | `formal.yml` | Apalache per model, fresh-seed conformance | weekly, by hand |
 | `fuzz.yml` | each target for a time budget | nightly, by hand |
 | `mutation.yml` | `cargo-mutants` | weekly, by hand |

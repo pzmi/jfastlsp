@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
-# Land reviewed commits on origin/main (FND-03, ADR 0002 as amended, fnd §10.2). The orchestrator's
-# one way to integrate: each commit is cherry-pickable, gated on the MERGED tree, and pushed only
-# on green. Nothing in the calling checkout moves until the push has succeeded.
+# Land reviewed commits on origin/main (FND-03, FND-23, ADR 0050, fnd §10.2). The orchestrator's
+# one way to integrate: each commit is cherry-pickable, gated on the MERGED tree, and pushed to
+# main only on green. Nothing in the calling checkout moves until that push has succeeded.
 #
-# Usage: scripts/land.sh [--no-push] [--allow-unsigned] [--author "Name <email>"]
-#                        [--remote NAME] [--branch NAME] SHA...
+# The gate runs on GitHub before main moves (FND-23, ADR 0050): the merged commit goes to the
+# branch candidate/<n>, and main moves to that same commit once CI, Benchmarks and
+# CodeQL are green on it. `--local` runs the whole gate here instead, for when Actions is down.
+#
+# Usage: scripts/land.sh [--local] [--no-push] [--allow-unsigned] [--allow-gate-change]
+#                        [--author "Name <email>"] [--remote NAME] [--branch NAME]
+#                        [--repo OWNER/NAME] [--limit SECONDS] SHA...
 #
 #   1. refuse a dirty checkout (modified, staged or untracked files), fetch the remote;
 #   2. make a temporary worktree at <remote>/<branch>, cherry-pick each SHA in order, keeping its
@@ -27,15 +32,36 @@
 #      justfile's `mise bin-paths`, and any cargo command runs a configured rustc-wrapper or a
 #      toolchain `path`), never trusting the tree for mise (FND-09); a commit that widens that
 #      check's allowlists lands only once this checkout has it (land it by hand, doc/sdlc.md);
-#      then run `just check` on the merged tree. The gate is not a sandbox: it compiles and runs
-#      the tree's build scripts, proc-macros and tests with this user's privileges, so review
-#      before landing is the control for code (fnd §3.6). A gate that left the tree changed
-#      aborts (what was gated must be what is pushed);
-#   6. push the result to <remote> <branch>, never forced; on a non-fast-forward fetch and redo
-#      everything (cherry-pick and gate included) once.
+#      name every file that the commits change and that may be part of what judges them, and refuse
+#      them without --allow-gate-change, which says that a review read this as a change of what
+#      judges: a candidate runs its own workflow files, recipes and scripts. What passes without it is
+#      a short list (PRODUCT below), so a new kind of file is named. The tests below crates/ are on
+#      that list and can be weakened as well: only review sees that;
+#   6. scan the repository for secrets with THIS checkout's script (a candidate branch is public
+#      before any job of its own has scanned it), push the merged commit to candidate/<n> and
+#      ask GitHub every 30 seconds, for --limit seconds (3600), what its runs say: `xtask candidate verdict`,
+#      again from THIS checkout, holds the workflows and jobs that must have succeeded, by commit
+#      id. What it cannot see is a job of the right name whose steps do nothing: ARCH-ci-lockstep
+#      and review hold those. On red, on the limit and on an interrupt main stays where it is, the
+#      log of each failed job is kept under `$XDG_CACHE_HOME/jfastlsp/land-logs` (else
+#      `~/.cache/...`), and the runs that are not over are cancelled. It never runs a job
+#      again. No branch is ever deleted or forced, for the token here may not: <n> is the first whose tip
+#      the new commit is on top of, so the branch of a candidate that landed serves the next one, and
+#      one that did not land stays, named, for the owner to delete on GitHub. A commit that was a
+#      candidate before starts no run again and is refused; each try makes a new one;
+#      or, with --local, run `just check` on the merged tree. That gate is not a sandbox: it
+#      compiles and runs the tree's build scripts, proc-macros and tests with this user's
+#      privileges, so review before landing is the control for code (fnd §3.6). A gate that left
+#      the tree changed aborts (what was gated must be what is pushed);
+#   7. push the same commit to <remote> <branch>, never forced; when <branch> moved meanwhile
+#      (seen while waiting, or by the refused push) fetch and redo everything once. A push that was taken though its answer was lost is a landing: the remote is
+#      asked. After --local no run has seen the commit, so its workflows are started
+#      on <branch>, or the commands printed.
 #
-# --no-push stops after step 5 (a dry run: the gate on what would land). In both modes the result
-# is kept as refs/land/last; after a push the local branch fast-forwards to it when it can.
+# --no-push implies --local and stops after step 6 (a dry run: the gate on what would land). The
+# result is kept as refs/land/last; after a push the local branch fast-forwards to it when it can.
+# GitHub is reached by git and by `gh api` only, which hold the token; it is never printed or kept. Each
+# such call has a deadline, so that --limit is one of real time, and an interrupt is acted on while it hangs.
 # CARGO_TARGET_DIR passes through to the gate (a fresh worktree otherwise builds from scratch), never
 # to the tree check: code the gate runs can write into its target directory, and cargo relinks no
 # binary it considers fresh, so an xtask built there could be one a gated tree left (the XT-01
@@ -44,6 +70,8 @@
 #
 # Pinned by: tools/jfl-architecture/tests/land_scripts.rs (land cases)
 set -euo pipefail
+# With it gh would print its requests.
+unset GH_DEBUG
 
 # The same `just` as the Stop hook (.claude/hooks/stop-gate.sh): the first on PATH, with the
 # bootstrap's ~/.local/bin only as the last resort. The justfile runs the stages' tools from their
@@ -56,7 +84,25 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 remote=origin
 branch=main
 push=1
+local_gate=0
 allow_unsigned=0
+allow_gate_change=0
+repo=""
+# Seconds between two looks at a candidate's runs, those that all of them may take, how many looks in a
+# row may fail to read an answer, and the seconds that one call over the network may take.
+POLL=30
+limit=3600
+UNREADABLE=10
+DEADLINE=120
+# What a commit may change without being read as a change of what judges it: the product with its tests and
+# data, the plugin that is shipped (nothing of it is run here), and prose. Not prose is required-checks.md, which
+# holds the jobs. Every other path is named: tools, scripts, recipes, workflows, pins and lock files, manifests,
+# build scripts, lint and dependency policy, benchmarks (one is `precision`'s judge), fixtures.lock with each
+# golden that moves, and the crates that are not production in this checkout's architecture.toml: conformance is a
+# stage's own program. If that list cannot be read, every crate is named.
+production="$(sed -n 's/^production = \[\(.*\)\]$/\1/p' "$here/../architecture.toml" | tr -d '" ' | tr ',' '|')"
+PRODUCT="^(crates/(${production:-none})/(src|tests|queries|jdk|gradle)/.+|plugin/.+|doc/.+[.]md)\$"
+NOT_PROSE='doc/required-checks.md'
 owner="Patryk Żmigrodzki <pzmi@users.noreply.github.com>"
 requested=()
 
@@ -65,11 +111,14 @@ usage() { sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --no-push) push=0 ;;
+    --local) local_gate=1 ;;
+    --no-push) push=0 local_gate=1 ;;
     --allow-unsigned) allow_unsigned=1 ;;
-    --remote | --branch | --author)
+    --allow-gate-change) allow_gate_change=1 ;;
+    --remote | --branch | --author | --repo | --limit)
       [ $# -ge 2 ] || usage
-      case "$1" in --remote) remote="$2" ;; --branch) branch="$2" ;; *) owner="$2" ;; esac
+      case "$1" in --remote) remote="$2" ;; --branch) branch="$2" ;; --repo) repo="$2" ;;
+        --limit) limit="$2" ;; *) owner="$2" ;; esac
       shift ;;
     -h | --help) usage ;;
     -*) echo "land: unknown option $1" >&2; usage ;;
@@ -78,6 +127,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 [ "${#requested[@]}" -gt 0 ] || usage
+[[ "$limit" =~ ^[1-9][0-9]{0,4}$ ]] || usage
 
 root="$(git rev-parse --show-toplevel)"
 cd "$root"
@@ -99,17 +149,120 @@ for ref in "${requested[@]}"; do
   commits+=("$sha")
 done
 
+# The repository on GitHub, from the remote's address when --repo does not name it.
+if [ -z "$repo" ]; then
+  address="$(git remote get-url "$remote" 2>/dev/null)" || die "no remote $remote"
+  case "$address" in
+    https://github.com/* | ssh://git@github.com/* | git@github.com:*)
+      repo="${address#*github.com?}"
+      repo="${repo%.git}" ;;
+  esac
+fi
+if [ "$local_gate" -eq 0 ]; then
+  [[ "$repo" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] ||
+    die "$remote is no repository of github.com; name it with --repo OWNER/NAME, or run the gate here with --local"
+  command -v gh >/dev/null 2>&1 || die "gh is missing, and GitHub's runs are read with it; --local runs the gate here"
+fi
+
+# Runs a command that uses the network, with its standard output in the file $1 and for at most DEADLINE
+# seconds. In the background, for bash acts on a signal only once what it runs in the foreground has
+# ended. A machine without `timeout` (macOS) has no deadline.
+net() {
+  local out="$1" bound=()
+  shift
+  if command -v timeout >/dev/null 2>&1; then bound=(timeout -k 5 "$DEADLINE"); fi
+  ${bound[@]+"${bound[@]}"} "$@" >"$out" &
+  wait "$!"
+}
+# This checkout's xtask on GitHub's answers, built before by `check_tree`.
+asks() { net "$1" env CARGO_TARGET_DIR="$land_target" bash "$here/xtask.sh" candidate "${@:2}"; }
+
 work=""
+# The commit that is a candidate now, and its branch.
+candidate=""
+place=""
+pushing=""
+# Cancels the runs of the candidate $1 that are not over. 0 when there was one, or none could be read.
+cancel_runs() {
+  local id some=1
+  if ! asks "$work/left" unfinished "$repo" "$1"; then
+    echo "land: could not read which runs of $1 are left; cancel them by hand" >&2
+    return 0
+  fi
+  while read -r id; do
+    [ -n "$id" ] || continue
+    some=0
+    net /dev/null gh api --method POST "repos/$repo/actions/runs/$id/cancel" --silent 2>/dev/null ||
+      echo "land: could not cancel run $id of $1; cancel it by hand" >&2
+  done <"$work/left"
+  return "$some"
+}
+# Ends a candidate that has not landed. Its runs are asked for twice when there is none, for GitHub lists a
+# run some seconds after the push that starts it. Never fails: a landing that ends must end, so what
+# could not be done is said.
+drop_candidate() {
+  local sha="$candidate"
+  [ -n "$sha" ] || return 0
+  candidate=""
+  if ! cancel_runs "$sha"; then
+    sleep 10 || true
+    cancel_runs "$sha" ||
+      echo "land: no run of $sha was left to cancel; one that GitHub starts only now goes on to its end, and nothing reads it" >&2
+  fi
+  echo "land: $place stays on $remote with $sha, which has not landed; the owner can delete it on GitHub" >&2
+}
+# Whether the branch $1 is at $2 on the remote now.
+is_at() {
+  local now
+  net "$work/at" git ls-remote "$remote" "refs/heads/$1" && read -r now _ <"$work/at" && [ "$now" = "$2" ]
+}
+# Chooses the branch of the candidate $1, into `place`: the lowest number whose tip $1 is on top of, so
+# that a plain push moves it, or the lowest that is free. A tip that is not here is no ancestor.
+choose_place() {
+  local sha="$1" tip ref n best="" free=1 taken=" "
+  net "$work/places" git ls-remote "$remote" "refs/heads/candidate/*" || die "cannot list the candidates on $remote"
+  while read -r tip ref; do
+    n="${ref#refs/heads/candidate/}"
+    [ "$tip" != "$sha" ] || die "$sha is at candidate/$n already, so a push of it starts no run; land again, which makes a new commit"
+    [[ "$n" =~ ^[1-9][0-9]{0,5}$ ]] || continue
+    taken+="$n "
+    if git merge-base --is-ancestor "$tip" "$sha" 2>/dev/null && { [ -z "$best" ] || [ "$n" -lt "$best" ]; }; then best="$n"; fi
+  done <"$work/places"
+  while [[ "$taken" == *" $free "* ]]; do free=$((free + 1)); done
+  place="candidate/${best:-$free}"
+}
+# Names the branches of candidates that never landed, as `choose_place` listed them, now that $1 has.
+left_behind() {
+  local tip ref
+  while read -r tip ref; do
+    git merge-base --is-ancestor "$tip" "$1" 2>/dev/null ||
+      echo "land: ${ref#refs/heads/} is left from a candidate that did not land; the owner can delete it on GitHub" >&2
+  done <"$work/places"
+}
 cleanup() {
+  local waiting
+  # A second interrupt does not stop the clean-up, whose calls have a deadline.
+  trap '' INT TERM HUP
+  for waiting in $(jobs -p); do kill "$waiting" 2>/dev/null || true; done
+  if [ -n "$pushing" ] && is_at "$branch" "$pushing"; then echo "land: stopped, and $pushing has landed on $remote/$branch" >&2; fi
+  pushing=""
+  drop_candidate
   if [ -n "$work" ]; then
     git -C "$root" worktree remove --force "$work/tree" >/dev/null 2>&1 || true
     rm -rf "$work"
   fi
 }
 trap cleanup EXIT
+# An interrupt ends the script by `exit`, so that the EXIT trap always runs.
+on_signals() {
+  trap 'exit 130' INT
+  trap 'exit 143' TERM HUP
+}
+on_signals
 
-# Resolve the two conflicts land.sh may resolve, in the worktree $1 (cherry-pick of $2); abort on
-# any other. Every command is checked: this runs where `set -e` is off.
+# This checkout's own xtask, built where no gated code can write (see check_tree).
+ours() { CARGO_TARGET_DIR="$land_target" bash "$here/xtask.sh" "$@"; }
+
 # The landing checkout's own xtask (`tool-config`, scripts/xtask.sh) on the tree $1 after the
 # cherry-pick of $2, before anything there runs: mise runs code from a trusted configuration as it
 # loads it, and cargo (even the `cargo update` that resolves a Cargo.lock conflict) runs a
@@ -117,10 +270,12 @@ trap cleanup EXIT
 # xtask is built from this checkout and from outside the tree, so the tree steers nothing of it,
 # into $land_target, which no gate is given, so no gated code left the binary it runs (XT-02).
 check_tree() {
-  CARGO_TARGET_DIR="$land_target" bash "$here/xtask.sh" tool-config "$1" >&2 ||
+  ours tool-config "$1" >&2 ||
     die "the tree after the cherry-pick of $2 has tool configuration outside its allowlist (above); nothing in it was run"
 }
 
+# Resolve the two conflicts land.sh may resolve, in the worktree $1 (cherry-pick of $2); abort on
+# any other. Every command is checked: this runs where `set -e` is off.
 resolve_conflicts() {
   local tree="$1" file others=() lock=0 index=0 files
   check_tree "$tree" "$2"
@@ -160,11 +315,77 @@ resolve_conflicts() {
   GIT_EDITOR=true git -C "$tree" cherry-pick --continue >/dev/null 2>&1 || die "could not continue the cherry-pick of $2"
 }
 
+# Keeps the log of the job $1, named $2, of the candidate $3.
+keep_log() {
+  local logs="$cache_base/jfastlsp/land-logs"
+  if mkdir -p "$logs" && net "$work/log" gh api "repos/$repo/actions/jobs/$1/logs" 2>/dev/null &&
+    mv "$work/log" "$logs/$3-$1.log"; then
+    echo "land: the log of '$2': $logs/$3-$1.log" >&2
+  else
+    echo "land: '$2' has no log that can be read: https://github.com/$repo/actions" >&2
+  fi
+}
+
+# Pushes $1 (on top of $2, from the worktree $3) to a candidate branch and waits for its runs: 0
+# when all that must be is green, 10 when $branch moved meanwhile; anything else aborts.
+gate_on_github() {
+  local sha="$1" base="$2" tree="$3" since=$SECONDS unread=0 rc now id name
+  git -C "$tree" diff --name-only --no-renames "$base" "$sha" >"$work/changed" || die "cannot list what the commits change"
+  ours candidate secrets "$tree" >&2 || die "the secrets scan is not clean (above); nothing was pushed anywhere"
+  choose_place "$sha"
+  candidate="$sha"
+  # Never forced: of two landings that chose the same branch the second is refused.
+  if ! net /dev/null git push --quiet "$remote" "$sha:refs/heads/$place" && ! is_at "$place" "$sha"; then
+    candidate=""
+    die "cannot push $place; when another landing has just taken it, run land.sh once more"
+  fi
+  echo "land: $sha is pushed to $place; waiting for its runs: https://github.com/$repo/commit/$sha/checks" >&2
+  while :; do
+    # A failure to read is not a moved branch: the push at the end, a fast-forward or refused, decides.
+    if net "$work/main" git ls-remote "$remote" "refs/heads/$branch" && read -r now _ <"$work/main" && [ "$now" != "$base" ]; then
+      return 10
+    fi
+    rc=0
+    asks "$work/failed" verdict "$repo" "$sha" "$work/changed" || rc=$?
+    case "$rc" in
+      0) return 0 ;;
+      3) unread=0 ;;
+      4 | 124 | 137) # the last two: its deadline
+        unread=$((unread + 1))
+        [ "$unread" -lt "$UNREADABLE" ] || die "GitHub's answer could not be read $unread times in a row (above); $branch was not moved" ;;
+      *)
+        while read -r id name; do
+          [ -z "$id" ] || keep_log "$id" "$name" "$sha"
+        done <"$work/failed"
+        die "$sha is not green (above); $branch was not moved" ;;
+    esac
+    [ $((SECONDS - since)) -lt "$limit" ] || die "$sha is not green after $limit seconds (above: what is missing); $branch was not moved"
+    # In the background, so that an interrupt does not wait for its end.
+    sleep "$POLL" &
+    wait "$!" || true
+  done
+}
+
+# After --local no run has seen what landed, and a push to $branch starts none of the gate's: start
+# them there, the JDK's names too, whether the commits touch them or not.
+start_runs() {
+  local call args
+  for call in "ci.yml" "bench.yml gate" "bench.yml precision" "jdk-names.yml"; do
+    args=(--method POST "repos/${repo:-OWNER/NAME}/actions/workflows/${call%% *}/dispatches" -f "ref=$branch")
+    case "$call" in *" "*) args+=(-f "inputs[job]=${call#* }") ;; esac
+    if [ -n "$repo" ] && net /dev/null gh api "${args[@]}" --silent 2>/dev/null; then
+      echo "land: started $call on $branch; nothing on GitHub had checked this commit" >&2
+    else
+      echo "land: nothing on GitHub has checked this commit; start it by hand: gh api ${args[*]}" >&2
+    fi
+  done
+}
+
 # One try: 0 landed, 10 the push lost a race (fetch and retry), anything else aborted. Called in a
 # `||` list, where `set -e` is off, so every command that can fail carries its own `|| die`.
 attempt() {
-  local base tree head sha n why who changed
-  git fetch --quiet "$remote" || die "cannot fetch $remote"
+  local base tree head sha n why who changed gate file rc now
+  net /dev/null git fetch --quiet "$remote" || die "cannot fetch $remote"
   base="$(git rev-parse --verify --quiet "refs/remotes/$remote/$branch^{commit}")" ||
     die "$remote/$branch does not exist"
   work="$(mktemp -d "${TMPDIR:-/tmp}/land.XXXXXX")" || die "cannot make a temporary directory"
@@ -187,8 +408,25 @@ attempt() {
       die "$(git -C "$tree" log -1 --format=%h "$sha") is not signed (the environment signs; --allow-unsigned waives this)"
     fi
   done
-  echo "land: just check on the merged tree ($(git -C "$tree" rev-parse --short "$head"))" >&2
-  (cd "$tree" && just check) || die "just check failed; nothing was pushed"
+  # Both names of a file that was moved; one with a character that git quotes is not on the list.
+  changed="$(git -C "$tree" diff --name-only --no-renames "$base" "$head")" ||
+    die "cannot list what the commits change"
+  gate="$(while IFS= read -r file; do
+    if ! [[ "$file" =~ $PRODUCT ]] || [ "$file" = "$NOT_PROSE" ]; then echo "land:   $file"; fi
+  done <<<"$changed")"
+  if [ -n "$gate" ]; then
+    echo "land: THESE COMMITS CHANGE FILES THAT MAY BE PART OF WHAT JUDGES THEM:" >&2
+    echo "$gate" >&2
+    [ "$allow_gate_change" -eq 1 ] || die "have the files above reviewed as a change of what judges, then give --allow-gate-change"
+  fi
+  if [ "$local_gate" -eq 1 ]; then
+    echo "land: just check on the merged tree ($(git -C "$tree" rev-parse --short "$head"))" >&2
+    (cd "$tree" && just check) || die "just check failed; nothing was pushed"
+  else
+    rc=0
+    gate_on_github "$head" "$base" "$tree" || rc=$?
+    [ "$rc" -eq 0 ] || return "$rc"
+  fi
   changed="$(git -C "$tree" status --porcelain)" || die "cannot read the gated tree's status"
   [ "$(git -C "$tree" rev-parse HEAD)" = "$head" ] && [ -z "$changed" ] ||
     die "the gate changed the tree, so what was gated is not what would be pushed: $(tr '\n' ' ' <<<"$changed")"
@@ -197,12 +435,23 @@ attempt() {
     echo "land: --no-push: green on $head (kept as refs/land/last); nothing pushed"
     return 0
   fi
-  if ! git push --quiet "$remote" "$head:refs/heads/$branch"; then
-    git fetch --quiet "$remote" || die "cannot fetch $remote after the refused push"
-    [ "$(git rev-parse "refs/remotes/$remote/$branch")" = "$base" ] || return 10
-    die "the push to $remote $branch was refused"
+  pushing="$head"
+  if ! net /dev/null git push --quiet "$remote" "$head:refs/heads/$branch"; then
+    net /dev/null git fetch --quiet "$remote" || die "cannot fetch $remote after the push that failed"
+    now="$(git rev-parse "refs/remotes/$remote/$branch")" || die "cannot read $remote/$branch"
+    if [ "$now" != "$head" ]; then
+      pushing=""
+      [ "$now" = "$base" ] || return 10
+      die "the push to $remote $branch was refused"
+    fi
+    echo "land: the push failed here, and $remote has it all the same" >&2
   fi
+  pushing=""
   echo "land: landed $head on $remote/$branch"
+  if [ "$local_gate" -eq 1 ]; then start_runs; else
+    candidate=""
+    left_behind "$head"
+  fi
   if git merge-base --is-ancestor "refs/heads/$branch" "$head" 2>/dev/null; then
     if [ "$(git symbolic-ref --quiet --short HEAD || true)" = "$branch" ]; then
       git merge --ff-only --quiet "$head" || true
@@ -218,6 +467,7 @@ attempt || rc=$?
 if [ "$rc" -eq 10 ]; then
   echo "land: $remote/$branch moved; redoing the cherry-pick and the gate once" >&2
   cleanup
+  on_signals
   work=""
   rc=0
   attempt || rc=$?

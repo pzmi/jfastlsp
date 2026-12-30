@@ -36,9 +36,9 @@
 //!   omits an input of [`REQUIRED_INPUTS`];
 //! - `required-checks.md`'s table under "## The checks" and `ci.yml` disagreeing on a job's id,
 //!   display name, runner or the `just` invocations it runs, in order;
-//! - `on:` other than exactly [`TRIGGERS`]: `push` to `main` with no other filter, and bare
-//!   `pull_request` and `workflow_dispatch` (a `paths-ignore`, a `branches-ignore` or a dropped
-//!   `push` would let a landed commit skip CI; FND-08);
+//! - `on:` other than exactly [`TRIGGERS`]: `push` to a candidate branch with no other filter, bare
+//!   `pull_request` and `workflow_dispatch`, and the weekly run on `main` (a `paths-ignore`, a
+//!   `branches-ignore` or a dropped `push` would keep a commit from CI; FND-08, FND-23);
 //! - in [`NIGHTLY`] (the macOS job, reported and not blocking since BOOT-04): the same job, step,
 //!   action, `env:`, shell and `run:` rules as `ci.yml`; an `on:` other than `schedule` (one or
 //!   more `cron` entries) and a bare `workflow_dispatch`, so it can never gate a push; a job named
@@ -272,9 +272,9 @@ pub fn install_args_problem(job: &str, value: &str) -> Option<String> {
     None
 }
 
-/// `ci.yml`'s `on:`, exactly (FND-08): every push to `main` runs, with no path or branch filter,
-/// and every pull request and manual dispatch, unfiltered.
-pub const TRIGGERS: &str = "push:\n  branches: [main]\npull_request:\nworkflow_dispatch:\n";
+/// `ci.yml`'s `on:`, exactly (FND-08, FND-23): every push of a candidate runs, with no path filter, and
+/// every pull request and manual dispatch, unfiltered; and `main` weekly, whose runs save the caches.
+pub const TRIGGERS: &str = "push:\n  branches: [\"candidate/**\"]\npull_request:\nschedule:\n  - cron: \"53 3 * * 0\"\nworkflow_dispatch:\n";
 
 /// Runs the rule over the four files of `tree` and the stage catalog `catalog` (the JSON of
 /// `xtask list --json`).
@@ -350,7 +350,7 @@ pub fn check_files(
     let triggers: Option<Value> = serde_norway::from_str(TRIGGERS).ok();
     if root.get("on").is_none() || root.get("on") != triggers.as_ref() {
         wf(format!(
-            "`on:` must be exactly ci.rs's TRIGGERS (push to main with no filter, pull_request, workflow_dispatch), not {}",
+            "`on:` must be exactly ci.rs's TRIGGERS (push to candidate/** with no other filter, pull_request, weekly, workflow_dispatch), not {}",
             root.get("on")
                 .map(scalar)
                 .unwrap_or_default()
