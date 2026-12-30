@@ -162,6 +162,20 @@ pub fn class(class: &ClassFile) -> Vec<u8> {
         .collect();
     let descriptor = pool.utf8("()V");
     let attribute = pool.utf8("Unread");
+    let nested = pool.utf8("InnerClasses");
+    let elsewhere = pool.class("elsewhere/Outer");
+    // The nested class, the class around it, its simple name, its access: another class's member, a local class and an anonymous
+    // one, which are no members of this class, and then its own.
+    let mut inner = vec![
+        [elsewhere, elsewhere, pool.utf8("Foreign"), 1],
+        [elsewhere, 0, pool.utf8("Local"), 0],
+        [elsewhere, 0, 0, 0],
+    ];
+    for member in class.types {
+        let whole = pool.class(&format!("{}${}", class.name, member.name));
+        let access = if member.private { 2 } else { 1 };
+        inner.push([whole, this, pool.utf8(member.name), access]);
+    }
     let (superclass, interfaces) = supertypes.split_first().unwrap_or((&0, &[]));
     let mut rest = Vec::new();
     for n in [0x21, this, *superclass, two(interfaces.len())] {
@@ -181,7 +195,13 @@ pub fn class(class: &ClassFile) -> Vec<u8> {
     };
     members(class.fields);
     members(class.methods);
-    rest.extend(0_u16.to_be_bytes());
+    rest.extend(2_u16.to_be_bytes());
+    for (name, content) in [(attribute, &[][..]), (nested, &inner[..])] {
+        rest.extend(name.to_be_bytes());
+        rest.extend(four(content.len().saturating_mul(8).saturating_add(2)).to_be_bytes());
+        rest.extend(two(content.len()).to_be_bytes());
+        rest.extend(content.iter().flatten().flat_map(|n| n.to_be_bytes()));
+    }
     let mut out = vec![0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 65];
     out.extend(pool.count.saturating_add(1).to_be_bytes());
     out.extend(pool.bytes);

@@ -1,4 +1,4 @@
-//! A class file's supertypes and the names of its members (JVMS 4.1 to 4.7).
+//! A class file's supertypes and the names of its members (JVMS 4.1 to 4.7), its member types from `InnerClasses` (4.7.6).
 
 use std::collections::BTreeSet;
 
@@ -103,6 +103,18 @@ impl<'b> Pool<'b> {
         }
     }
 
+    /// Whether the constant is this text, or a class of this name.
+    fn is(&self, at: u16, name: &str) -> bool {
+        let text = |at: u16| self.constants.get(usize::from(at));
+        match text(at) {
+            Some(Constant::Class(at)) => {
+                matches!(text(*at), Some(Constant::Utf8(bytes)) if *bytes == name.as_bytes())
+            }
+            Some(Constant::Utf8(bytes)) => *bytes == name.as_bytes(),
+            _ => false,
+        }
+    }
+
     fn class(&self, at: u16) -> Option<&'b str> {
         match self.constants.get(usize::from(at))? {
             Constant::Class(name) => self.name(*name),
@@ -159,18 +171,60 @@ fn names(
     for _ in 0..from.u2()? {
         keep(pool.class(from.u2()?)?, &mut out.supertypes)?;
     }
-    for names in [&mut out.fields, &mut out.methods] {
+    for (names, mut private) in [
+        (&mut out.fields, Some(&mut out.private_fields)),
+        (&mut out.methods, None),
+    ] {
         for _ in 0..from.u2()? {
             let access = from.u2()?;
             let name = pool.name(from.u2()?)?;
             from.take(2)?;
             from.skip_attributes()?;
             // `<init>` and `<clinit>` are no names that a call writes.
-            if access & PRIVATE == 0 && !name.starts_with('<') {
-                keep(name, names)?;
+            if access & PRIVATE == 0 {
+                if !name.starts_with('<') {
+                    keep(name, names)?;
+                }
+            } else if let Some(private) = &mut private {
+                keep(name, private)?;
             }
         }
     }
-    from.skip_attributes()?;
+    for _ in 0..from.u2()? {
+        let attribute = from.u2()?;
+        let len = usize::try_from(from.u4()?).ok()?;
+        let mut within = Reader {
+            bytes: from.take(len)?,
+            at: 0,
+        };
+        if pool.is(attribute, "InnerClasses") {
+            member_types(&mut within, &pool, name, out, keep)?;
+        }
+    }
     (from.at == bytes.len()).then_some(())
+}
+
+/// The member types of the class `of`. The attribute has every nested class that the file names: those of other classes, and
+/// local and anonymous ones, which have no class around them or no name.
+fn member_types<'b>(
+    from: &mut Reader<'b>,
+    pool: &Pool<'b>,
+    of: &str,
+    out: &mut LibraryType,
+    keep: &mut impl FnMut(&str, &mut BTreeSet<Box<str>>) -> Option<()>,
+) -> Option<()> {
+    for _ in 0..from.u2()? {
+        from.take(2)?;
+        let (outer, name, access) = (from.u2()?, from.u2()?, from.u2()?);
+        if outer == 0 || name == 0 || !pool.is(outer, of) {
+            continue;
+        }
+        let names = if access & PRIVATE == 0 {
+            &mut out.member_types
+        } else {
+            &mut out.private_types
+        };
+        keep(pool.name(name)?, names)?;
+    }
+    (from.at == from.bytes.len()).then_some(())
 }

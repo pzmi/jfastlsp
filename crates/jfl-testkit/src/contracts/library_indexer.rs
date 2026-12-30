@@ -1,5 +1,6 @@
 //! The `library_indexer` contract (ver §5, plan §5.8): the packages of a JAR's class files and the types in them; of a type asked for its
-//! supertypes and the names of its members, never a private one's or a constructor's; every version of a type together;
+//! supertypes and the names of its members, a private field's and member type's apart, never a private method's or a
+//! constructor's; whether a file has a digest; every version of a type together;
 //! a type that is not there is not named, and one of which a version is broken is said to be unread; a file that is no
 //! JAR is refused; caps are kept. Checked the same way against [`crate::fakes::library_indexer::TextIndexer`] and
 //! against `jfl-adapter-classfile` (`crates/jfl-adapter-classfile/tests/contract.rs`).
@@ -7,7 +8,7 @@
 use std::collections::BTreeSet;
 
 use jfl_application::library_indexer::{
-    Allowance, JarCaps, LibraryError, LibraryIndexer, LibraryType, LibraryTypes,
+    Allowance, JarCaps, JarDigest, LibraryError, LibraryIndexer, LibraryType, LibraryTypes,
 };
 
 use crate::fakes::library_files::MemoryFile;
@@ -43,6 +44,8 @@ pub struct ClassFile {
     pub fields: &'static [Member],
     /// The methods.
     pub methods: &'static [Member],
+    /// The member types, by their simple names.
+    pub types: &'static [Member],
 }
 
 /// The indexer under test, and how a JAR that it reads is made.
@@ -55,6 +58,9 @@ pub trait Fixture {
 
     /// The bytes of a JAR of these class files.
     fn jar(&self, classes: &[ClassFile]) -> Vec<u8>;
+
+    /// The digests that the indexer finds in a file of these bytes.
+    fn digests(&self, bytes: &[u8]) -> [JarDigest; 2];
 }
 
 const fn open(name: &'static str) -> Member {
@@ -84,6 +90,7 @@ const KEPT: ClassFile = ClassFile {
         open("check"),
         private("hidden"),
     ],
+    types: &[open("In"), private("Own")],
 };
 
 const NESTED: ClassFile = ClassFile {
@@ -92,6 +99,7 @@ const NESTED: ClassFile = ClassFile {
     supertypes: &[OBJECT],
     fields: &[],
     methods: &[open("inside")],
+    types: &[],
 };
 
 const LATER: ClassFile = ClassFile {
@@ -100,6 +108,7 @@ const LATER: ClassFile = ClassFile {
     supertypes: &["lib/Base", "java/io/Closeable"],
     fields: &[],
     methods: &[open("close")],
+    types: &[],
 };
 
 const BROKEN: ClassFile = ClassFile {
@@ -108,6 +117,7 @@ const BROKEN: ClassFile = ClassFile {
     supertypes: &[],
     fields: &[],
     methods: &[],
+    types: &[],
 };
 
 const UNNAMED: ClassFile = ClassFile {
@@ -116,13 +126,14 @@ const UNNAMED: ClassFile = ClassFile {
     supertypes: &[OBJECT],
     fields: &[],
     methods: &[],
+    types: &[],
 };
 
 type Case<F> = fn(&F) -> Result<(), String>;
 
 /// Runs every case; an empty list is a pass.
 pub fn check<F: Fixture>(fixture: &F) -> Vec<Violation> {
-    let cases: [(&'static str, Case<F>); 10] = [
+    let cases: [(&'static str, Case<F>); 11] = [
         ("names_the_packages", names_the_packages),
         ("names_the_types_of_packages", names_the_types_of_packages),
         ("names_no_type_or_refuses", names_no_type_or_refuses),
@@ -130,6 +141,7 @@ pub fn check<F: Fixture>(fixture: &F) -> Vec<Violation> {
         ("reads_a_type_s_names", reads_a_type_s_names),
         ("joins_the_versions_of_a_type", joins_the_versions_of_a_type),
         ("says_what_it_could_not_read", says_what_it_could_not_read),
+        ("knows_a_file_by_its_digest", knows_a_file_by_its_digest),
         ("refuses_what_is_no_jar", refuses_what_is_no_jar),
         ("keeps_the_caps", keeps_the_caps),
         (
@@ -270,13 +282,17 @@ fn refuses_an_odd_entry<F: Fixture>(fx: &F) -> Result<(), String> {
     want("another file", &ask("lib//C.txt"), &[Ok(1), Ok(1), Ok(1)])
 }
 
-/// Supertypes and members by name, those that are private and the constructors left out; nothing for a type that the
+/// Supertypes and members by name; private fields and member types apart from the rest; private methods and constructors
+/// left out, and nested classes that are no members of it; nothing for a type that the
 /// JAR does not have.
 fn reads_a_type_s_names<F: Fixture>(fx: &F) -> Result<(), String> {
     let kept = LibraryType {
         supertypes: set(&["lib/Base", "java/lang/Runnable"]),
         methods: set(&["check"]),
         fields: set(&["size"]),
+        member_types: set(&["In"]),
+        private_fields: set(&["secret"]),
+        private_types: set(&["Own"]),
     };
     let caps = JarCaps::default();
     let read = ask(fx, &[KEPT, NESTED], &["lib/Kept", "lib/None"], caps);
@@ -284,7 +300,7 @@ fn reads_a_type_s_names<F: Fixture>(fx: &F) -> Result<(), String> {
     let nested = LibraryType {
         supertypes: set(&[OBJECT]),
         methods: set(&["inside"]),
-        fields: BTreeSet::new(),
+        ..LibraryType::default()
     };
     let read = ask(fx, &[KEPT, NESTED], &["lib/Kept$In"], caps);
     want("a nested class", &read, &Ok(one("lib/Kept$In", nested)))
@@ -296,6 +312,9 @@ fn joins_the_versions_of_a_type<F: Fixture>(fx: &F) -> Result<(), String> {
         supertypes: set(&["lib/Base", "java/lang/Runnable", "java/io/Closeable"]),
         methods: set(&["check", "close"]),
         fields: set(&["size"]),
+        member_types: set(&["In"]),
+        private_fields: set(&["secret"]),
+        private_types: set(&["Own"]),
     };
     let read = ask(fx, &[KEPT, LATER], &["lib/Kept"], JarCaps::default());
     want("both versions", &read, &Ok(one("lib/Kept", both)))
@@ -309,6 +328,31 @@ fn says_what_it_could_not_read<F: Fixture>(fx: &F) -> Result<(), String> {
     want("unread", &read.unread, &set(&["lib/Kept"]))?;
     let types: Vec<&str> = read.types.keys().map(|name| &**name).collect();
     want("read", &types, &vec!["lib/Kept$In"])
+}
+
+/// Its own and no other's, by either kind; a file that is no JAR has one too. A byte more or another byte is another file.
+fn knows_a_file_by_its_digest<F: Fixture>(fx: &F) -> Result<(), String> {
+    let bytes = fx.jar(&[KEPT, NESTED]);
+    let longer = [&bytes[..], b" "].concat();
+    let has = |bytes: &[u8], digest: &JarDigest, given: Allowance| {
+        let jar = MemoryFile::new(bytes);
+        fx.indexer().has_digest(&jar, digest, &mut given.clone())
+    };
+    for digest in fx.digests(&bytes) {
+        want("its own", &has(&bytes, &digest, plenty()), &Ok(true))?;
+        want("a byte more", &has(&longer, &digest, plenty()), &Ok(false))?;
+        want("nothing", &has(b"", &digest, plenty()), &Ok(false))?;
+        let less = Allowance::new(0, 1);
+        want(
+            "a byte allowed",
+            &has(&bytes, &digest, less),
+            &Err(LibraryError::Spent),
+        )?;
+    }
+    for digest in fx.digests(b"no archive") {
+        want("no JAR", &has(b"no archive", &digest, plenty()), &Ok(true))?;
+    }
+    Ok(())
 }
 
 /// An empty file and one of text.

@@ -14,6 +14,8 @@ jfl-domain = { path = "../jfl-domain" }
 jfl-application = { path = "../jfl-application" }
 rawzip = { version = "0.5.3", default-features = false, features = ["std"] }
 miniz_oxide = { version = "0.9.1", default-features = false }
+sha1 = "0.11.0"
+sha2 = "0.11.3"
 
 [dev-dependencies]
 miniz_oxide = { version = "0.9.1", default-features = false, features = ["with-alloc"] }

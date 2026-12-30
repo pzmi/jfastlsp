@@ -315,6 +315,7 @@ const fn library(entry: &'static str, name: &'static str, checks: bool) -> Class
         supertypes: &["java/lang/Object"],
         fields: &[],
         methods: if checks { CHECK } else { &[] },
+        types: &[],
     }
 }
 

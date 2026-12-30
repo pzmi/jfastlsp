@@ -4,9 +4,11 @@ use std::collections::BTreeSet;
 
 use jfl_application::library_files::ReadAt;
 use jfl_application::library_indexer::{
-    Allowance, JarCaps, LibraryError, LibraryIndexer, LibraryType, LibraryTypes, cost_of_name,
-    cost_of_type,
+    Allowance, JarCaps, JarDigest, LibraryError, LibraryIndexer, LibraryType, LibraryTypes,
+    cost_of_name, cost_of_type,
 };
+
+use jfl_application::project_model::Sha256;
 
 use crate::contracts::library_indexer::{ClassFile, Member};
 
@@ -32,6 +34,7 @@ pub fn text(classes: &[ClassFile]) -> String {
             class.supertypes.join(" "),
             members(class.fields),
             members(class.methods),
+            members(class.types),
         ];
         out.push('\n');
         out.push_str(&parts.join("\t"));
@@ -43,13 +46,7 @@ pub fn text(classes: &[ClassFile]) -> String {
 type Line = (String, Vec<String>);
 
 fn lines(jar: &dyn ReadAt, caps: JarCaps, left: &mut Allowance) -> Result<Vec<Line>, LibraryError> {
-    left.take_bytes(jar.size())?;
-    let mut bytes = vec![0; usize::try_from(jar.size()).map_err(|_| LibraryError::TooLarge)?];
-    let read = jar
-        .read_at(&mut bytes, 0)
-        .map_err(LibraryError::Unreadable)?;
-    bytes.truncate(read);
-    let text = String::from_utf8(bytes).map_err(|_| LibraryError::Malformed)?;
+    let text = String::from_utf8(all_of(jar, left)?).map_err(|_| LibraryError::Malformed)?;
     let rest = text.strip_prefix(HEAD).ok_or(LibraryError::Malformed)?;
     let lines: Vec<Line> = rest
         .lines()
@@ -82,7 +79,47 @@ fn type_of(entry: &str) -> Option<&str> {
     }
 }
 
+/// What the fake takes for the digests of these bytes: their length and a sum of them, in the first bytes of each.
+#[must_use]
+pub fn digests(bytes: &[u8]) -> [JarDigest; 2] {
+    let sum = bytes.iter().fold(7_u64, |sum, &byte| {
+        sum.wrapping_mul(31).wrapping_add(byte.into())
+    });
+    let fill = |to: &mut [u8]| {
+        let from = sum
+            .to_be_bytes()
+            .into_iter()
+            .chain(bytes.len().to_be_bytes());
+        for (to, from) in to.iter_mut().zip(from) {
+            *to = from;
+        }
+    };
+    let (mut sha1, mut sha256) = ([0; 20], [0; 32]);
+    fill(&mut sha1);
+    fill(&mut sha256);
+    [JarDigest::Sha1(sha1), JarDigest::Sha256(Sha256(sha256))]
+}
+
+fn all_of(jar: &dyn ReadAt, left: &mut Allowance) -> Result<Vec<u8>, LibraryError> {
+    left.take_bytes(jar.size())?;
+    let mut bytes = vec![0; usize::try_from(jar.size()).map_err(|_| LibraryError::TooLarge)?];
+    let read = jar
+        .read_at(&mut bytes, 0)
+        .map_err(LibraryError::Unreadable)?;
+    bytes.truncate(read);
+    Ok(bytes)
+}
+
 impl LibraryIndexer for TextIndexer {
+    fn has_digest(
+        &self,
+        jar: &dyn ReadAt,
+        digest: &JarDigest,
+        left: &mut Allowance,
+    ) -> Result<bool, LibraryError> {
+        Ok(digests(&all_of(jar, left)?).contains(digest))
+    }
+
     fn packages(
         &self,
         jar: &dyn ReadAt,
@@ -141,7 +178,7 @@ impl LibraryIndexer for TextIndexer {
             let mut all = LibraryType::default();
             let mut whole = versions.len() <= caps.versions;
             for (_, parts) in versions {
-                let [of, supertypes, fields, methods] = parts.as_slice() else {
+                let [of, supertypes, fields, methods, types] = parts.as_slice() else {
                     whole = false;
                     continue;
                 };
@@ -153,12 +190,21 @@ impl LibraryIndexer for TextIndexer {
                         of.split_whitespace().filter(open).map(Into::into).collect();
                     names
                 };
+                let private = |of: &str| {
+                    let names: Vec<Box<str>> = of
+                        .split_whitespace()
+                        .filter_map(|name| Some(name.strip_prefix('-')?.into()))
+                        .collect();
+                    names
+                };
                 all.supertypes.extend(names(supertypes));
                 all.fields.extend(names(fields));
                 all.methods.extend(names(methods));
+                all.member_types.extend(names(types));
+                all.private_fields.extend(private(fields));
+                all.private_types.extend(private(types));
             }
-            let mut names = all.supertypes.iter().chain(&all.fields).chain(&all.methods);
-            whole &= names.all(|name| name.len() <= caps.name);
+            whole &= all.names().all(|name| name.len() <= caps.name);
             if whole {
                 left.take_names(cost_of_type(name, &all))?;
                 out.types.insert(name.clone(), all);
@@ -172,7 +218,9 @@ impl LibraryIndexer for TextIndexer {
 
 #[cfg(test)]
 mod tests {
-    use super::{TextIndexer, text};
+    use jfl_application::library_indexer::JarDigest;
+
+    use super::{TextIndexer, digests, text};
     use crate::contracts::library_indexer::{ClassFile, Fixture, check};
 
     impl Fixture for TextIndexer {
@@ -184,6 +232,10 @@ mod tests {
 
         fn jar(&self, classes: &[ClassFile]) -> Vec<u8> {
             text(classes).into_bytes()
+        }
+
+        fn digests(&self, bytes: &[u8]) -> [JarDigest; 2] {
+            digests(bytes)
         }
     }
 

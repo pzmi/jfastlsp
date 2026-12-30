@@ -30,6 +30,10 @@ const A: ClassFile = ClassFile {
         name: "method",
         private: false,
     }],
+    types: &[Member {
+        name: "Own",
+        private: true,
+    }],
 };
 
 fn wanted() -> BTreeSet<Box<str>> {

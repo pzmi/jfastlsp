@@ -154,7 +154,9 @@ jfl-application = { thiserror = ["default"], unicode-normalization = ["std"] }
 # only mount-table change signal, taken on the consumer's thread (no thread, no sleep, no wait);
 # the feature jfl-process and jfl-adapter-ipc already use. memchr (LSP-09): a name's bytes found in a file
 # not indexed yet; Unlicense OR MIT, no build script, in the graph already (ignore).
-jfl-adapter-classfile = { miniz_oxide = [], rawzip = ["std"] }
+# jfl-adapter-classfile (PROJ-03): sha1 and sha2 tell whether a JAR is the one that a project's model names, by the digest in Gradle's
+# cache or by our script's. Both RustCrypto, MIT OR Apache-2.0, no build script; sha1's own dependencies are sha2's.
+jfl-adapter-classfile = { miniz_oxide = [], rawzip = ["std"], sha1 = ["default"], sha2 = ["default"] }
 jfl-adapter-fs = { ignore = ["default"], memchr = ["std"], notify = ["default"], rustix = ["event", "fs", "std"] }
 # jfl-lang-java (PROJ-06): memchr finds a value's name in a file's text before the file is parsed, once per value and file
 # (references of a field with common accessors read hundreds); in the graph already (jfl-adapter-fs), no build script.

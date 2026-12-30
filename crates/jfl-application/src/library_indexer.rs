@@ -10,6 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::library_files::ReadAt;
+use crate::project_model::Sha256;
 use crate::source_tree::SourceTreeError;
 
 /// The most that is read of one JAR.
@@ -49,17 +50,13 @@ pub const fn cost_of_name(name: &str) -> usize {
     name.len().saturating_add(64)
 }
 
-/// What a type's names cost, with the nodes of its three sets.
+/// What a type's names cost, with the nodes of its six sets.
 #[must_use]
 pub fn cost_of_type(name: &str, of: &LibraryType) -> usize {
-    [&of.supertypes, &of.methods, &of.fields]
-        .into_iter()
-        .flatten()
-        .map(|name| cost_of_name(name))
-        .fold(
-            cost_of_name(name).saturating_add(600),
-            usize::saturating_add,
-        )
+    of.names().map(|name| cost_of_name(name)).fold(
+        cost_of_name(name).saturating_add(1200),
+        usize::saturating_add,
+    )
 }
 
 /// What a call may still take: names, by [their cost](cost_of_name), and bytes, those of the file that it reads and
@@ -140,6 +137,62 @@ pub struct LibraryType {
     pub methods: BTreeSet<Box<str>>,
     /// The fields that are not private.
     pub fields: BTreeSet<Box<str>>,
+    /// The member types that are not private, by their simple names.
+    pub member_types: BTreeSet<Box<str>>,
+    /// The private fields, kept apart: no use below the class can mean one, and yet javac looks no further up than the first
+    /// class that has the name, private or not. The name is then the enclosing class's, or an error (JLS 8.2, 8.3), so a proof
+    /// may not go past one either. A likely answer may (PROJ-11).
+    pub private_fields: BTreeSet<Box<str>>,
+    /// The private member types, for the same reason (JLS 8.5). A private method ends no search and is in no set.
+    pub private_types: BTreeSet<Box<str>>,
+}
+
+impl LibraryType {
+    /// Every name, those of all six sets.
+    pub fn names(&self) -> impl Iterator<Item = &Box<str>> {
+        [
+            &self.supertypes,
+            &self.methods,
+            &self.fields,
+            &self.member_types,
+            &self.private_fields,
+            &self.private_types,
+        ]
+        .into_iter()
+        .flatten()
+    }
+}
+
+/// The digest by which a project's model names a JAR.
+///
+/// It says that a file is the one that the build had. SHA-1 is no protection against a JAR that was made to collide.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum JarDigest {
+    /// The one in a path of Gradle's cache.
+    Sha1([u8; 20]),
+    /// The one that our script writes for a JAR that lies elsewhere.
+    Sha256(Sha256),
+}
+
+impl JarDigest {
+    /// The SHA-1 that a directory of Gradle's cache is named by: `files-2.1/<group>/<module>/<version>/<SHA-1>/<file>`. Zeros at
+    /// its front may be missing, as Gradle wrote it for years; `None` for anything else.
+    #[must_use]
+    pub fn of_cache_directory(name: &str) -> Option<Self> {
+        let digit = |byte: u8| match byte {
+            b'0'..=b'9' => byte.checked_sub(b'0'),
+            b'a'..=b'f' => byte.checked_sub(b'a')?.checked_add(10),
+            _ => None,
+        };
+        let mut digits = name.bytes().rev();
+        let mut out = [0; 20];
+        for byte in out.iter_mut().rev() {
+            let low = digits.next().map_or(Some(0), digit)?;
+            let high = digits.next().map_or(Some(0), digit)?;
+            *byte = high << 4 | low;
+        }
+        (!name.is_empty() && digits.next().is_none()).then_some(Self::Sha1(out))
+    }
 }
 
 /// What a JAR says of the types asked for.
@@ -155,6 +208,15 @@ pub struct LibraryTypes {
 ///
 /// Pinned by: the `library_indexer` contract suite (`jfl_testkit::contracts::library_indexer`).
 pub trait LibraryIndexer: Send + Sync + 'static {
+    /// Whether the bytes of the whole file have this digest. It is asked of the open file whose types are then read, so that
+    /// no other file at the same path is taken for it. Its bytes are taken from `left` first.
+    fn has_digest(
+        &self,
+        jar: &dyn ReadAt,
+        digest: &JarDigest,
+        left: &mut Allowance,
+    ) -> Result<bool, LibraryError>;
+
     /// The packages with a class file, as class files write them (`java/util`); the unnamed one is left out, for no
     /// import names a type of it.
     fn packages(
@@ -188,4 +250,26 @@ pub trait LibraryIndexer: Send + Sync + 'static {
         caps: JarCaps,
         left: &mut Allowance,
     ) -> Result<LibraryTypes, LibraryError>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::JarDigest;
+
+    #[test]
+    fn should_read_a_digest_when_the_directory_is_named_as_gradle_names_one() {
+        // given
+        let whole = "00a1".to_owned() + &"0".repeat(35) + "f";
+        let (short, long) = (whole.trim_start_matches('0'), format!("0{whole}"));
+        let upper = whole.to_uppercase();
+        let mut want = [0; 20];
+        want[1] = 0xa1;
+        want[19] = 0x0f;
+        // when
+        let read = [&*whole, short, &long, &upper, "", "1.2.3", "g"];
+        let read = read.map(JarDigest::of_cache_directory);
+        // then
+        let want = Some(JarDigest::Sha1(want));
+        assert_eq!(read, [want, want, None, None, None, None, None]);
+    }
 }

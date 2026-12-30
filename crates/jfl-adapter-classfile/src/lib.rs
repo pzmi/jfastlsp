@@ -14,12 +14,13 @@
 
 mod archive;
 mod class;
+mod digest;
 
 use std::collections::BTreeSet;
 
 use jfl_application::library_files::ReadAt;
 use jfl_application::library_indexer::{
-    Allowance, JarCaps, LibraryError, LibraryIndexer, LibraryTypes,
+    Allowance, JarCaps, JarDigest, LibraryError, LibraryIndexer, LibraryTypes,
 };
 
 /// [`LibraryIndexer`] over JARs. It holds nothing.
@@ -27,6 +28,15 @@ use jfl_application::library_indexer::{
 pub struct JarIndexer;
 
 impl LibraryIndexer for JarIndexer {
+    fn has_digest(
+        &self,
+        jar: &dyn ReadAt,
+        digest: &JarDigest,
+        left: &mut Allowance,
+    ) -> Result<bool, LibraryError> {
+        digest::has(jar, digest, left)
+    }
+
     fn packages(
         &self,
         jar: &dyn ReadAt,

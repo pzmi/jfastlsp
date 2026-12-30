@@ -8406,7 +8406,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
   option; kmp-lsp's JAR indexer and ktlsp's `jar.rs` read for layout.
 - **Accept:**
   - [x] 1a: the names of a JAR's types, and a broken JAR told apart from one with no such type (contract suite, for the fake and the adapter)
-  - [ ] 1b: a private field and a private member type each stop a proof (a case each, compared with javac)
+  - [x] 1b: a file told by its digest, either kind (contract suite, known digests); private fields and member types kept apart, in a class file of javac's. That each stops a proof is a case of PROJ-08, which has the proof
   - [ ] 1c: two views using the same JAR share what was read of it (test); its cost on one worktree of large, in time and memory
   - [ ] second step: API summaries of the fixture JARs match goldens
   - [ ] property tests: arbitrary bytes as a class file, a zip or a jimage never panic and stay within bounds; a zip bomb is refused
@@ -8722,6 +8722,7 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Reuse considered:** the trial of PROJ-07's walk, PROJ-03's `LibraryStore`, the envelope's `evidence` field.
 - **Accept:**
   - [ ] the differential with javac on fixture builds: two source sets with two versions of one JAR, a test base in a JAR, and each refusal
+  - [ ] a private field and a private member type of a library's class, each between the use and a member of that name in a type of the view above: no proof, as javac, which stops at the first (it says `report.access`, or binds the name in the enclosing class; tried 2026-12-30)
   - [ ] without a model, with JARs in Gradle's cache: no `exact` and no `complete` that rests on one (test)
   - [ ] a changed build file ends the proofs that rest on the old model, until the new one is there (test)
   - [ ] imports proved without a model against the model's class path, on the four corpora: how many were compared, how many contradicted, and what follows

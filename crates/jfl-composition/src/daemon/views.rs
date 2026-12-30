@@ -1405,6 +1405,7 @@ mod tests {
             supertypes: &["java/lang/Object"],
             fields: &[],
             methods,
+            types: &[],
         };
         let text = "package a;\nclass Main extends lib.Kept { void check(Main m) {} void use() { check(this); } }\n";
         let scratch = jfl_testkit::fixtures::ScratchDir::new(&std::env::temp_dir(), "jfl-views");

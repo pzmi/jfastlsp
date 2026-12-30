@@ -24,6 +24,7 @@ const fn of(
         supertypes,
         fields: &[],
         methods,
+        types: &[],
     }
 }
 

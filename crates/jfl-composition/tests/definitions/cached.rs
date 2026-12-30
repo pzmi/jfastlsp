@@ -7,7 +7,7 @@ use std::sync::Arc;
 use jfl_application::QueryCache;
 use jfl_application::library_files::ReadAt;
 use jfl_application::library_indexer::{
-    Allowance, JarCaps, LibraryError, LibraryIndexer, LibraryType, LibraryTypes,
+    Allowance, JarCaps, JarDigest, LibraryError, LibraryIndexer, LibraryType, LibraryTypes,
 };
 use jfl_application::library_names::{LibraryNames, LibraryReader};
 use jfl_domain::FileUri;
@@ -43,6 +43,7 @@ const fn library(
         supertypes,
         fields,
         methods,
+        types: &[],
     }
 }
 
@@ -359,6 +360,16 @@ struct Every {
 }
 
 impl LibraryIndexer for Every {
+    /// No question here asks for it.
+    fn has_digest(
+        &self,
+        _: &dyn ReadAt,
+        _: &JarDigest,
+        _: &mut Allowance,
+    ) -> Result<bool, LibraryError> {
+        Ok(false)
+    }
+
     fn packages(
         &self,
         _: &dyn ReadAt,
@@ -390,6 +401,7 @@ impl LibraryIndexer for Every {
             supertypes: BTreeSet::new(),
             methods: self.names.clone(),
             fields: self.names.clone(),
+            ..LibraryType::default()
         };
         Ok(LibraryTypes {
             types: wanted
