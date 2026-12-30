@@ -20,12 +20,12 @@ use jfl_protocol::messages::{
     DiagnosticsResult, DidChange, DidChangeParams, DidClose, DidCloseParams, DidOpen,
     DidOpenParams, DiskSeen, DocumentSymbols, DocumentSymbolsParams, DocumentSymbolsResult,
     Handshake, HandshakeParams, HandshakeResult, Hover, HoverResult, LibrariesStatus, ModelState,
-    ModelsStatus, NOTIFICATION_METHODS, PositionParams, PublishDiagnostics,
-    PublishDiagnosticsParams, REQUEST_METHODS, ReferenceSummary, References, ReferencesParams,
-    ServerInfo, Severity, Status, StatusParams, StatusResult, Stop, StopParams, StopResult,
-    SymbolFilter, SymbolKind, Symbols, SymbolsParams, SymbolsResult, Sync, SyncParams, SyncResult,
-    ViewStatus, WatchDiagnostics, WatchDiagnosticsParams, WireCountsReason, WireDiagnostic,
-    WireDocumentSymbol, WireSymbol, WorktreeModels,
+    ModelsStatus, NOTIFICATION_METHODS, NamedLibraries, NamedPath, NamedPaths, PositionParams,
+    PublishDiagnostics, PublishDiagnosticsParams, REQUEST_METHODS, ReferenceSummary, References,
+    ReferencesParams, ServerInfo, Severity, Status, StatusParams, StatusResult, Stop, StopParams,
+    StopResult, SymbolFilter, SymbolKind, Symbols, SymbolsParams, SymbolsResult, Sync, SyncParams,
+    SyncResult, ViewStatus, WatchDiagnostics, WatchDiagnosticsParams, WireCountsReason,
+    WireDiagnostic, WireDocumentSymbol, WireSymbol, WorktreeModels,
 };
 use jfl_protocol::{
     ClaimedCompleteness, DocumentUri, ErrorCode, ErrorObject, Method, Notify, Outcome,
@@ -903,6 +903,31 @@ fn should_match_the_golden_when_diagnostics_status_sync_and_stop_are_encoded() {
             passed_over: 3,
             cut: false,
             failed_runs: 0,
+            unread_aars: 4,
+            named: Some(NamedLibraries {
+                imports: Some("an import may be likely".into()),
+                unread: NamedPaths {
+                    first: vec![NamedPath {
+                        path: "/m2/a/a-1.0.jar".into(),
+                        because: "it is empty".into(),
+                    }],
+                    more: 0,
+                },
+                copies: NamedPaths {
+                    first: vec![NamedPath {
+                        path: "/m2/own/own-1.0.jar".into(),
+                        because: "it has p.T, as this repository does".into(),
+                    }],
+                    more: 7,
+                },
+                not_followed: NamedPaths {
+                    first: vec![NamedPath {
+                        path: "/m2/l".into(),
+                        because: "it is a link, which is not followed".into(),
+                    }],
+                    more: 0,
+                },
+            }),
         }),
         models: Some(ModelsStatus {
             command: Some(

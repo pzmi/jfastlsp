@@ -1491,8 +1491,16 @@ mod tests {
         until(&mut views, 2).unwrap();
         let second = ask(&mut views);
         imports.push(import(&mut views));
+        let params = serde_json::json!({"worktree": null});
+        let named = answered(&runtime, &mut views, messages::Status::NAME, params);
+        let named = &named["result"]["libraries"]["named"];
 
-        // then: an import is proved while each JAR is known to have no class of the name
+        // then: the status names the JAR that made the import likely
+        let copy = cache.join("2/a.jar");
+        assert_eq!(named["copies"]["first"][0]["path"], copy.to_str().unwrap());
+        assert_eq!(named["imports"], jfl_application::library_report::IMPORTS);
+        assert_eq!(named["unread"]["first"], serde_json::json!([]));
+        // and an import is proved while each JAR is known to have no class of the name
         assert_eq!(imports, [[0, 1], [1, 0], [0, 1]]);
         assert_eq!(unread, (None, 1));
         assert_eq!((first, fetched, second), (1, (1, Some(1)), 0));

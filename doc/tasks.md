@@ -236,6 +236,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | PROJ-01 | The Gradle model, from an init script that the user runs, then `jfl`, in two slices | — (after PROJ-11 by the lane's order) | deep | L |  | any |
 | PROJ-13 | The models' upkeep: those of deleted worktrees go, a look has an end, its memory a bound | PROJ-01's S1 | standard | S |  | any |
 | PROJ-14 | The Gradle script: what it still misses in a build file's plugins, and what it is too strict about | PROJ-13 | standard | S |  | any |
+| PROJ-15 | The versions of a Maven build's own modules, read from its `pom.xml` files (low priority: when a real case turns up) | PREC-26, the owner's ADR | deep | M |  | any |
 | PROJ-02 | Modules, visibility and `EnvironmentKey` in the envelope, in two steps (the first right after PREC-23) | PROJ-01 | deep | M |  | PROJ-08 |
 | PROJ-08 | A proof goes on through a supertype in a third-party JAR | PROJ-01's S1, PROJ-03 | deep | M |  | PROJ-02, PROJ-09 |
 | PROJ-09 | Generated sources found on disk, possibly stale, never a proof | IDX-52, PREC-01 | deep | M |  | PROJ-08 |
@@ -7944,7 +7945,7 @@ step no longer does.
   - **Gradle's own API** is in no cache. A class in one of its packages is likely wherever it is imported from, whatever the build's text says: `gradle_api`, made by `scripts/gradle-packages.sh`;
   - **a JAR that is refused may have any class** of its packages, or any at all where these are not known. So one broken download costs as much as a cache with all of the repository's own JARs, and it has to be named: PREC-29;
   - **`Enum` and `Record`:** a field or a member type that the type declares itself hides the inherited one (javac agrees) and stays `exact`. A method stays likely, declared or not;
-  - **both caches are asked alike.** Maven's own modules lie in `~/.m2/repository` after an `install`, so a Maven build is likely nearly everywhere; whether that is wanted is for the owner. The rule is in one place, `LibraryNames::copy_of`.
+  - **both caches are asked alike.** Maven's own modules lie in `~/.m2/repository` after an `install`, so a Maven build is likely nearly everywhere. It stays so; what could give some back is PROJ-15. The rule is in one place, `LibraryNames::copy_of`.
 - **Measured** (2026-12-30; `doc/bench/README.md`, "PREC-26"): `Enum`'s and `Record`'s members cost 1.07 points of the definitions proved on small and 2.02 on lombok, above the 0.3 at which the coordinator was to be told; the ten pins that move are approved. Large was not run.
 - **`definitions_complete` falls by a decision of the same kind as PREC-21's** (ADR 0049), so the checkpoint lists the two together and apart from the falls that prevent a wrong `complete`, in points: lombok 1.49 and 1.43, 2.92 in all; small 0.05 and 0.81, 0.86 in all.
   **Another fall of this figure on lombok goes to the owner before it lands.**
@@ -8045,19 +8046,25 @@ step no longer does.
   - and one sentence: that imports are likely for it until the build's model says what is compiled against, which a model does once PROJ-02 confirms this premise.
 - **Not in scope:** what an answer says. Paths of the user's machine go into `status` alone, never into a log.
 - **An empty file, or one with no record at its end, stays unknown** (tried 2026-12-30, javac 21.0.13): javac does not pass over it, before or behind a good JAR with the class, but ends with an error (`zip file is empty`, `zip END header not found`). So it says nothing of what the build compiles against once the file is mended.
-- **At intake:** whether the result of the last look, stored, can shorten the time after a restart of the daemon in which every import out of a source root is likely (`AwaitedJars`); PROJ-11 keeps it in memory alone.
+- **A look stored over a restart: not worth it** (answered 2026-12-30, not built). The imports wait for the whole first look, 2.1 to 2.4 s for 1,237 to 1,255 JARs on small and 4.6 to 6.2 s on lombok, with files in memory (`doc/bench/README.md`, "PREC-26"), and nearly all of that reads class files for the
+  supertypes, on which no import rests: with the views' packages asked for or not it takes the same time. The JARs' directories, which answer the imports, take 0.11 to 0.17 s of it (PROJ-11).
+  - **For a stored table to be true** each start would list the caches again, since a new JAR may have any class, and find each JAR's path, size, times and inode as they were; the roots, the views' packages, the reader's version and its caps would have to be the same; and the file would be one more untrusted input.
+  - **What is left to save** on a warm disk is then under 0.2 s of the imports' wait, once **the classes are handed out before the supertypes are read**. That needs no file and is the better step: a card of its own, if the wait is to be shorter. A cold disk was not measured.
+- **Only an empty file and one with no end record are said to be safe to delete** (`LibraryError::NoArchive`), the two that javac was seen to refuse. Whatever else we refuse, Java may read.
+- **AARs are counted** (`unread_aars`) as the listing passes them; reading them is PREC-30.
+- **With it:** a field among the implementations of a method names its premise, as a definition does.
 - **Reuse considered:** `LibraryCounts` and `LibrariesStatus`; the reader knows each JAR's path and its `LibraryError`, and keeps its classes in the views' packages (`Jar`).
 - **Accept:**
-  - [ ] golden first: `status` with one JAR of each kind, and with more than are listed
-  - [ ] a name leaves when the JAR is mended or gone and the caches were looked at again
-  - [ ] a hostile cache cannot make `status` large: the number and the length of what is listed have a cap (test)
+  - [x] golden first: `status` with one JAR of each kind, and with more than are listed
+  - [x] a name leaves when the JAR is mended or gone and the caches were looked at again
+  - [x] a hostile cache cannot make `status` large: the number and the length of what is listed have a cap (test)
 - **Impact:** `status` (additive, a protocol minor).
 
 #### PREC-30: An AAR in the caches is asked for its classes as a JAR is
 - **Depends on:** PREC-29. **Model:** deep. **Size:** S. **Parallel with:** any that does not touch the readers of JARs. Right after PREC-29 and before PROJ-12: this may be a wrong `exact`.
 - **Cites:** plan §2.1, §5.8, §11; ver §7; ADR 0014, ADR 0049.
 - **Why** (review of PREC-26): an Android library is published as an AAR, a ZIP with the classes in a `classes.jar` inside it. The listing takes `*.jar` alone, so where a cached AAR has a class of the view's full name an import from another source root stays `exact`,
-  which PREC-26 refuses for a JAR, and `status` counts nothing.
+  which PREC-26 refuses for a JAR. `status` counts such files (`unread_aars`) and says no more.
 - **Scope:** list `*.aar` too, and ask its `classes.jar` and the JARs in its `libs/` for the classes they have, as a JAR is asked and under its caps. The inner archive is mostly deflated, so its directory is reached only by unpacking it: bounded, in memory, nothing on disk.
   **Where that costs too much,** an AAR counts as a JAR that was refused: it may have any class, and imports are likely. Never passed over in silence.
 - **To measure first:** the first look with many AARs, unpacked and not. An AAR counted as refused makes every import of an Android repository likely, so unpacking is worth a price.
@@ -8082,14 +8089,14 @@ step no longer does.
 #### PREC-32: The premise is named wherever an answer waits for it
 - **Depends on:** PREC-26. **Model:** standard. **Size:** S. **Parallel with:** any that does not touch `implementations.rs`.
 - **Cites:** plan §2.1; ADR 0049.
-- **Why** (review of PREC-26): in three places an answer is less because of a premise and does not say which, so before the first look at the caches has ended it does not say to ask again. Nothing false is said.
+- **Why** (review of PREC-26): in two places an answer is less because of a premise and does not say which, so before the first look at the caches has ended it does not say to ask again. Nothing false is said.
 - **Scope:**
   - an override that needs a parameter's type (`hook(In)`), which says only that it is not proved;
   - a list that is incomplete with `ImplicitUses` alone, since the class has subtypes in another source root;
-  - the field whose accessor Lombok writes, among the implementations of a method.
-- **Reuse considered:** `Lookup::granting`, and `how_led`, which names it for a definition.
+- **Done by PREC-29:** the field whose accessor Lombok writes, among the implementations of a method.
+- **Reuse considered:** `Lookup::granting`, and `how_led`, which names it for a definition and for that field.
 - **Accept:**
-  - [ ] each of the three names the premise, and names none where none is asked for (tests); no place comes or goes
+  - [ ] each of the two names the premise, and names none where none is asked for (tests); no place comes or goes
 - **Impact:** the text of reasons.
 
 #### PREC-13: A value's type is known and its member is not: the type's own are likely
@@ -8516,6 +8523,23 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
   - [ ] a level, an argument, a source directory and an idle rule, each from another project's class path: a reason, on both versions (fixtures), or the premise in PROJ-08 with what the reason would cost
   - [ ] every archive on a class path below the root is in the sum (test)
 - **Impact:** the script's number; the goldens; no protocol change.
+
+#### PROJ-15: The versions of a Maven build's own modules, read from its `pom.xml` files
+- **Depends on:** PREC-26; the owner's decision, by a new ADR. **Model:** deep. **Size:** M. **Parallel with:** any.
+- **Low priority:** taken up only when a Maven user or a real case turns up.
+- **Cites:** plan §2.1, §5.8, §11; ADR 0014, ADR 0015, ADR 0049.
+- **Why:** after an `install` the repository's own modules lie in `~/.m2/repository`, so nearly every import between modules of a Maven build is likely (PREC-26), and no Gradle model will confirm one. It stays strict until this is decided.
+- **Scope:** a small bounded reader of the worktree's own `pom.xml` files: modules, parents inside the worktree, properties and managed versions. Maven is not run. An import of a sibling module may be `exact` only where the version of the dependency resolves, from those files alone, to
+  the sibling's own version. Everything else stays likely: a parent or a managed version from outside, a range, a profile, a property that is not there. **The premise** it adds: the build is run as a whole, and not with `-pl` alone, which takes the siblings from the cache.
+- **Two short cuts are refused:**
+  - **to ignore a copy with this worktree's own coordinates:** a module may depend on a released older version of its sibling, and then the `exact` is wrong;
+  - **to ignore a copy unless the build files name it:** it gives Maven nothing, for they always name it.
+- **Reuse considered:** `Premise` and `LibraryNames::copy_of`; an XML reader is to be weighed at intake (plan §16).
+- **Accept:**
+  - [ ] the ADR is Accepted before any code
+  - [ ] a dependency on the sibling's own version is `exact`; one on a released older version, and each case that does not resolve, is likely (tests)
+  - [ ] a hostile `pom.xml`, one that names itself as its parent or is over a cap among them: no panic, bounded, and likely
+- **Impact:** more `exact` in Maven builds of several modules.
 
 #### PROJ-02: Modules, visibility and `EnvironmentKey` in the envelope
 - **Depends on:** PROJ-01. **Model:** deep. **Size:** M. **Parallel with:** PROJ-08.

@@ -784,7 +784,7 @@ pub struct ViewStatus {
 
 /// The cached JARs in `jfl/status` (PROJ-11): how much of them is known. By them a likely definition may be withheld;
 /// no answer is `exact` or `complete` by one.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LibrariesStatus {
     /// JARs found in the local caches of Gradle and Maven.
     pub jars: u32,
@@ -803,6 +803,45 @@ pub struct LibrariesStatus {
     pub cut: bool,
     /// Runs that broke, since the daemon started: what the last one that ended found is kept, and the next change reads again.
     pub failed_runs: u32,
+    /// Android's archives (`*.aar`) in the caches. None is read, so an import of a class that one of them has too may be `exact`
+    /// all the same (plan §2.1). 0 from a daemon older than 1.11.
+    #[serde(default)]
+    pub unread_aars: u32,
+    /// The JARs and links that a user can do something about; absent from a daemon older than 1.11, and before a run ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub named: Option<NamedLibraries>,
+}
+
+/// What `jfl/status` names of the caches (PREC-29), as the last run found them. The texts hold printable characters
+/// alone, and are cut.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NamedLibraries {
+    /// What that means for imports, in a sentence; `null` where it makes none likely.
+    pub imports: Option<String>,
+    /// JARs that could not be read, or not wholly: [`LibrariesStatus::unread_jars`] of them.
+    pub unread: NamedPaths,
+    /// JARs that have a class which a view declares too.
+    pub copies: NamedPaths,
+    /// Links that are not followed, and what of the caches could not be listed.
+    pub not_followed: NamedPaths,
+}
+
+/// The first few paths of a kind.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NamedPaths {
+    /// Each with what is said of it.
+    pub first: Vec<NamedPath>,
+    /// How many more there are.
+    pub more: u32,
+}
+
+/// A path in a cache.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NamedPath {
+    /// The path, for a person: a character that does not print is written by its number.
+    pub path: String,
+    /// What is wrong with it, or what it has.
+    pub because: String,
 }
 
 /// How the Gradle model of a build stands (PROJ-01).

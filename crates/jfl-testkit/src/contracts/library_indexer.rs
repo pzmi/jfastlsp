@@ -246,8 +246,8 @@ fn names_no_type_or_refuses<F: Fixture>(fx: &F) -> Result<(), String> {
     let named = fx.jar(&[KEPT, NESTED]);
     want("no unnamed package", &ask(&named, "", caps), &none)?;
     want("no class file", &ask(&fx.jar(&[]), "lib", caps), &none)?;
-    let malformed = Err(LibraryError::Malformed);
-    want("no JAR", &ask(b"no archive", "lib", caps), &malformed)?;
+    let refused = Err(LibraryError::NoArchive);
+    want("no JAR", &ask(b"no archive", "lib", caps), &refused)?;
     for caps in [JarCaps { entries: 2, ..caps }, JarCaps { name: 8, ..caps }] {
         let refused = ask(&jar, "lib", caps);
         want(&format!("{caps:?}"), &refused, &Err(LibraryError::TooLarge))?;
@@ -360,7 +360,7 @@ fn refuses_what_is_no_jar<F: Fixture>(fx: &F) -> Result<(), String> {
     for bytes in [&b""[..], b"no archive, whatever its name says"] {
         let jar = MemoryFile::new(bytes);
         let caps = JarCaps::default();
-        let refused = Err(LibraryError::Malformed);
+        let refused = Err(LibraryError::NoArchive);
         want(
             "packages",
             &fx.indexer().packages(&jar, caps, &mut plenty()),
@@ -369,7 +369,7 @@ fn refuses_what_is_no_jar<F: Fixture>(fx: &F) -> Result<(), String> {
         let types = fx
             .indexer()
             .types(&jar, &set(&["lib/Kept"]), caps, &mut plenty());
-        want("types", &types, &Err(LibraryError::Malformed))?;
+        want("types", &types, &Err(LibraryError::NoArchive))?;
     }
     Ok(())
 }

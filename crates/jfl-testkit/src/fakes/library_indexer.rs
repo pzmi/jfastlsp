@@ -46,8 +46,8 @@ pub fn text(classes: &[ClassFile]) -> String {
 type Line = (String, Vec<String>);
 
 fn lines(jar: &dyn ReadAt, caps: JarCaps, left: &mut Allowance) -> Result<Vec<Line>, LibraryError> {
-    let text = String::from_utf8(all_of(jar, left)?).map_err(|_| LibraryError::Malformed)?;
-    let rest = text.strip_prefix(HEAD).ok_or(LibraryError::Malformed)?;
+    let text = String::from_utf8(all_of(jar, left)?).map_err(|_| LibraryError::NoArchive)?;
+    let rest = text.strip_prefix(HEAD).ok_or(LibraryError::NoArchive)?;
     let lines: Vec<Line> = rest
         .lines()
         .filter_map(|line| {

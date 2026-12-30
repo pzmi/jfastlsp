@@ -1242,11 +1242,16 @@ fn accessed(
     site: &ReferenceSite,
     syntax: &SiteSyntax,
 ) -> Option<Accessed> {
-    let led = rules.accessed(lookup, file, site, syntax);
+    led(lookup, |lookup| rules.accessed(lookup, file, site, syntax))
+}
+
+/// What `ask` finds, or finds given a premise about the build, which it then rests on.
+fn led(lookup: &Lookup<'_>, ask: impl Fn(&Lookup<'_>) -> Option<Accessed>) -> Option<Accessed> {
+    let led = ask(lookup);
     if led.is_some() || lookup.cut() || lookup.leans_on().is_none() {
         return led;
     }
-    let (led, premise) = lookup.granted(|given| rules.accessed(given, file, site, syntax))?;
+    let (led, premise) = lookup.granted(ask)?;
     Some(Accessed {
         evidence: led.evidence.max(Evidence::Build(premise)),
         ..led

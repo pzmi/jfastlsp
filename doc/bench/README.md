@@ -1371,6 +1371,8 @@ The pins, old and new. Small: `definitions_proved` 59.65, 58.43; `references_pro
 
 So whoever has the repository's own modules in a cache gets nearly every import out of a source root as likely until the model says what the build takes. The made JARs lie in Gradle's `modules-2`; `~/.m2/repository` is asked by the same rule, so `publishToMavenLocal` and `mvn install` cost the same, and a Maven build of several modules has that after its first `install`. **One JAR that cannot be read costs as much**, since it may have any class; one of which only the packages are known costs those. Of the 683 different JARs on this machine (two versions of Gradle, Maven and the corpora; no build's cache is here) none is refused but two empty files, a test's data, and the largest is a twentieth of our caps or less in its directory and a sixth in its entries. PREC-29 names such a JAR in `status`.
 
+**How long the first look takes** (PREC-29; the same made caches, 1,237 to 1,276 JARs, files in memory, one job at a time, six looks each by a loop in the bench that is not committed): small 2.1 to 2.4 s, lombok 4.6 to 6.2 s, medium 4.8 to 5.5 s. A look not asked for the views' packages, on which alone the imports rest, takes as long: nearly all of it reads class files for supertypes.
+
 Third-party JARs cost medium 0.12 points, for some have a class of its full name; small and lombok nothing.
 
 **The list of Gradle's own packages costs nothing here:** no corpus of the three declares a class in one of them.

@@ -8,6 +8,7 @@ use core::future::Future;
 
 use jfl_domain::{FileUri, RelPath};
 
+use crate::library_report::NAMED;
 use crate::source_tree::{FileStat, SourceTreeError};
 
 /// The most that one listing reads.
@@ -49,10 +50,47 @@ pub struct LibraryFile {
 pub struct LibraryListing {
     /// Each `*.jar` but those of sources and of Javadoc, by path.
     pub files: Vec<LibraryFile>,
-    /// Links, and what could not be read or named: a JAR may be missing for each.
+    /// Android's archives, which are not listed: each has classes in a JAR inside it, which nobody reads (PREC-30).
+    pub aars: u64,
+    /// Links, and what could not be read or named: a JAR may be missing for each. Counted by [`Self::pass_over`].
     pub passed_over: u64,
+    /// The first of them, by their paths below the root (the root itself has none).
+    pub first_passed_over: Vec<(String, PassedOver)>,
     /// A cap ended the listing: more JARs may be there.
     pub cut: bool,
+}
+
+impl LibraryListing {
+    /// Counts what is at `path`, and keeps the path of the first few.
+    pub fn pass_over(&mut self, path: &str, what: PassedOver) {
+        self.passed_over = self.passed_over.saturating_add(1);
+        if self.first_passed_over.len() < NAMED {
+            self.first_passed_over.push((path.to_owned(), what));
+        }
+    }
+}
+
+/// Why something of a cache is passed over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PassedOver {
+    /// It is a link.
+    Link,
+    /// It could not be read, or not to its end.
+    Unreadable,
+    /// It is a directory with a name in it that is no text, or a file whose path is none that can be asked for.
+    Unnamed,
+}
+
+impl PassedOver {
+    /// It in words.
+    #[must_use]
+    pub const fn text(self) -> &'static str {
+        match self {
+            Self::Link => "it is a link, which is not followed",
+            Self::Unreadable => "it could not be read, or not to its end",
+            Self::Unnamed => "it is or has a name that jfl cannot ask for",
+        }
+    }
 }
 
 /// Whether `name` is of a JAR that holds classes, as the caches name them.
@@ -61,6 +99,13 @@ pub fn is_library(name: &str) -> bool {
     name.strip_suffix(".jar").is_some_and(|stem| {
         !stem.is_empty() && !stem.ends_with("-sources") && !stem.ends_with("-javadoc")
     })
+}
+
+/// Whether `name` is of an Android library's archive.
+#[must_use]
+pub fn is_aar(name: &str) -> bool {
+    name.strip_suffix(".aar")
+        .is_some_and(|stem| !stem.is_empty())
 }
 
 /// An open file, read at positions.

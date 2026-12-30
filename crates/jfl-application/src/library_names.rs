@@ -24,11 +24,12 @@ use std::sync::Arc;
 use jfl_domain::{FileUri, RelPath};
 
 use crate::blocking::{BlockingPool, Interrupted};
-use crate::library_files::{LibraryCaps, LibraryFile, LibraryFiles, ReadAt as _};
+use crate::library_files::{LibraryCaps, LibraryFile, LibraryFiles, PassedOver, ReadAt as _};
 use crate::library_indexer::{
     Allowance, JarCaps, LibraryError, LibraryIndexer, LibraryType, LibraryTypes, cost_of_name,
     cost_of_type,
 };
+use crate::library_report::{self, IMPORTS, LibraryReport, Missing, NAMED, Named, NamedFew, shown};
 use crate::source_tree::{FileStat, SourceTreeError};
 
 /// Above every type, and in no library: a walk ends there.
@@ -92,6 +93,8 @@ pub struct LibraryCounts {
     pub whole_types: usize,
     /// Types of which a version could not be read.
     pub unread_types: usize,
+    /// Android's archives found, none of which is read (PREC-30).
+    pub unread_aars: u64,
     /// Links and unreadable directories in the caches, not followed.
     pub passed_over: u64,
     /// Whether a cap of the whole run, or of a listing, left something out.
@@ -300,6 +303,8 @@ pub(crate) struct Jar {
     added: usize,
     /// It could not be read, or is over a share: it is asked no more, and the next run starts anew with it.
     pub(crate) failed: bool,
+    /// What of it is not known since the last run, and why: the first that failed, which is the worst.
+    missing: Option<(Missing, LibraryError)>,
 }
 
 /// The JARs of a run by what tells one from another: a JAR with the same key was read before.
@@ -316,6 +321,8 @@ pub struct LibraryReader<F, I> {
     roots: Vec<FileUri>,
     caps: RunCaps,
     jars: Jars<JarAt>,
+    /// What the last listing of the roots passed over, and how much that was.
+    passed_over: NamedFew,
 }
 
 fn cost_of(names: &Names) -> usize {
@@ -324,6 +331,12 @@ fn cost_of(names: &Names) -> usize {
 }
 
 impl Jar {
+    /// Gives it up for this run.
+    fn fail(&mut self, missing: Missing, error: LibraryError) {
+        self.failed = true;
+        self.missing.get_or_insert((missing, error));
+    }
+
     /// The types of `names` that this JAR may have and was not asked for.
     fn unasked<'n>(&self, names: &ByPackage<'n>) -> Vec<&'n str> {
         let packages = self.said.packages.iter().flatten();
@@ -434,6 +447,7 @@ impl<K: Clone + Ord> Run<K> {
             });
             jar.bytes = 0;
             jar.added = 0;
+            jar.missing = None;
             run.names = run.names.saturating_sub(jar.kept);
             run.jars.insert(at, jar);
         }
@@ -475,7 +489,9 @@ impl<K: Clone + Ord> Run<K> {
     fn classes(mut self) -> (Self, Vec<(K, Names)>) {
         for said in std::mem::take(&mut self.listed) {
             if let Some(jar) = self.jars.get_mut(&said.at) {
-                jar.failed = said.answer.is_err();
+                if let Err(error) = &said.answer {
+                    jar.fail(Missing::All, *error);
+                }
                 Arc::make_mut(&mut jar.said).packages = said.answer.ok();
             }
         }
@@ -489,10 +505,17 @@ impl<K: Clone + Ord> Run<K> {
     /// Takes in what the JARs said of their classes. A refused one may have any in these packages, and the next run asks again.
     fn take_classes(mut self, all: Vec<Answer<K, Names>>) -> Self {
         for said in all {
-            if let (Some(jar), Ok(classes)) = (self.jars.get_mut(&said.at), said.answer) {
-                jar.listed.extend(said.asked.iter().cloned());
-                let tops = classes.iter().map(|name| Box::from(top_of(name)));
-                jar.classes.extend(tops);
+            let Some(jar) = self.jars.get_mut(&said.at) else {
+                continue;
+            };
+            match said.answer {
+                Ok(classes) => {
+                    jar.listed.extend(said.asked.iter().cloned());
+                    let tops = classes.iter().map(|name| Box::from(top_of(name)));
+                    jar.classes.extend(tops);
+                }
+                // Its types may be read all the same.
+                Err(error) => jar.missing = Some((Missing::Classes, error)),
             }
         }
         self
@@ -521,18 +544,22 @@ impl<K: Clone + Ord> Run<K> {
             let Some(jar) = self.jars.get_mut(&said.at) else {
                 continue;
             };
+            let mut failed = None;
             let so_far = Arc::make_mut(&mut jar.said);
             match said.answer {
                 Ok(mut read) => {
                     so_far.read.types.append(&mut read.types);
                     so_far.read.unread.append(&mut read.unread);
                 }
-                Err(_) => {
-                    jar.failed = true;
+                Err(error) => {
                     self.unread.extend(said.asked.iter().cloned());
+                    failed = Some(error);
                 }
             }
             so_far.asked.extend(said.asked.iter().cloned());
+            if let Some(error) = failed {
+                jar.fail(Missing::Members, error);
+            }
         }
         loop {
             if self.depth > 0 {
@@ -582,7 +609,7 @@ impl<K: Clone + Ord> Run<K> {
                 .collect();
             jar.added = jar.added.saturating_add(new.len());
             if jar.added > self.caps.types_of_jar {
-                jar.failed = true;
+                jar.fail(Missing::Members, LibraryError::Spent);
             } else {
                 above.extend(new.into_iter().cloned());
             }
@@ -610,7 +637,7 @@ impl<K: Clone + Ord> Run<K> {
             let of_jar = self.caps.names_of_jar.saturating_sub(jar.kept);
             if jar.failed || cost > of_jar || cost > self.names {
                 self.counts.cut |= !jar.failed && cost <= of_jar;
-                jar.failed = true;
+                jar.fail(Missing::Members, LibraryError::Spent);
                 self.unread.extend(names.into_iter().map(Box::from));
                 continue;
             }
@@ -759,6 +786,7 @@ impl<F: LibraryFiles, I: LibraryIndexer> LibraryReader<F, I> {
             roots,
             caps: RunCaps::default(),
             jars: Jars::new(),
+            passed_over: NamedFew::default(),
         }
     }
 
@@ -784,18 +812,46 @@ impl<F: LibraryFiles, I: LibraryIndexer> LibraryReader<F, I> {
         let wanted = wanted.into();
         let mut counts = LibraryCounts::default();
         let mut jars = Vec::new();
+        // Listings that a cap ended, which are named too.
+        let mut listings_cut = 0_u64;
+        let mut passed = Vec::new();
         for (at, root) in self.roots.iter().enumerate() {
+            let named = |(below, what): &(String, PassedOver)| Named {
+                path: path_of(root, below),
+                because: what.text().to_owned(),
+            };
             match self.files.list(root, LibraryCaps::default()).await {
                 Ok(listing) => {
                     counts.passed_over = counts.passed_over.saturating_add(listing.passed_over);
+                    counts.unread_aars = counts.unread_aars.saturating_add(listing.aars);
                     counts.cut |= listing.cut;
+                    passed.extend(listing.first_passed_over.iter().map(named));
+                    if listing.cut {
+                        passed.push(Named {
+                            path: path_of(root, ""),
+                            because: "it holds more than jfl lists".to_owned(),
+                        });
+                        listings_cut = listings_cut.saturating_add(1);
+                    }
                     let files = listing.files.into_iter();
                     jars.extend(files.map(|LibraryFile { path, stat }| (at, path, stat)));
                 }
                 Err(SourceTreeError::RootNotFound) => {}
-                Err(_) => counts.passed_over = counts.passed_over.saturating_add(1),
+                Err(_) => {
+                    counts.passed_over = counts.passed_over.saturating_add(1);
+                    passed.push(named(&(String::new(), PassedOver::Unreadable)));
+                }
             }
         }
+        passed.truncate(NAMED);
+        let named = u64::try_from(passed.len()).unwrap_or(u64::MAX);
+        self.passed_over = NamedFew {
+            first: passed,
+            more: counts
+                .passed_over
+                .saturating_add(listings_cut)
+                .saturating_sub(named),
+        };
         let (before, caps) = (std::mem::take(&mut self.jars), self.caps);
         let begin = pool.run(move || Run::begin(before, jars, (wanted, caps, counts)));
         let (run, new) = begin.await?;
@@ -811,6 +867,86 @@ impl<F: LibraryFiles, I: LibraryIndexer> LibraryReader<F, I> {
         let (jars, names) = pool.run(move || run.end()).await?;
         self.jars = jars;
         Ok(names)
+    }
+
+    /// Those of `types` that a JAR has a class of, by the last run: names as class files write them, each of a type at the top of
+    /// a file.
+    #[must_use]
+    pub fn copied(&self, types: impl IntoIterator<Item = String>) -> Names {
+        let classes = self.jars.values().flat_map(|jar| &jar.classes);
+        let classes: BTreeSet<&str> = classes.map(|name| &**name).collect();
+        if classes.is_empty() {
+            return Names::new();
+        }
+        let types = types.into_iter();
+        let copied = types.filter(|name| classes.contains(top_of(name)));
+        copied.map(|name| top_of(&name).into()).collect()
+    }
+
+    /// What the last run found that a user can do something about; `copied` are the views' types that JARs have too
+    /// ([`Self::copied`]). It goes over all JARs: call it on the pool.
+    ///
+    /// Pinned by: `tests/library_report.rs`.
+    #[must_use]
+    pub fn report(&self, copied: &Names) -> LibraryReport {
+        let path = |(root, below, _): &JarAt| {
+            let root = self.roots.get(*root);
+            root.map_or_else(String::new, |root| path_of(root, below.as_str()))
+        };
+        let missing = |of: Missing| {
+            let jars = self.jars.iter();
+            jars.filter_map(move |(at, jar)| {
+                let (missing, error) = jar.missing?;
+                (missing == of).then_some((at, missing, error))
+            })
+        };
+        let unread = missing(Missing::All)
+            .chain(missing(Missing::Classes))
+            .chain(missing(Missing::Members));
+        let unread = unread.map(|(at, missing, error)| Named {
+            path: path(at),
+            because: library_report::unread(missing, error),
+        });
+        let copies = self.jars.iter().filter_map(|(at, jar)| {
+            let mut own = jar.classes.iter().filter(|name| copied.contains(*name));
+            let first = shown(&own.next()?.replace('/', "."));
+            let because = match own.count() {
+                0 => format!("it has a copy of a class of this repository, {first}: {LIKELY}"),
+                more => {
+                    format!("it has a copy of classes of this repository, {first} and {more} more: {LIKELY}")
+                }
+            };
+            Some(Named {
+                path: path(at),
+                because,
+            })
+        });
+        let copies = NamedFew::of(copies);
+        let is_likely = !copies.first.is_empty()
+            || !self.passed_over.first.is_empty()
+            || missing(Missing::All)
+                .chain(missing(Missing::Classes))
+                .next()
+                .is_some();
+        LibraryReport {
+            imports: is_likely.then_some(IMPORTS),
+            unread: NamedFew::of(unread),
+            copies,
+            not_followed: self.passed_over.clone(),
+        }
+    }
+}
+
+/// What a copy means, whatever builds the repository.
+const LIKELY: &str = "imports of it from another source root are likely";
+
+/// The path of what is at `below` in the cache at `root`, for `status`.
+fn path_of(root: &FileUri, below: &str) -> String {
+    let root = root.path();
+    if below.is_empty() {
+        shown(root)
+    } else {
+        shown(&format!("{root}/{below}"))
     }
 }
 

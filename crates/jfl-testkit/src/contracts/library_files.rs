@@ -5,7 +5,10 @@
 //! `jfl-adapter-fs` (`crates/jfl-adapter-fs/tests/library.rs`).
 
 use jfl_application::SourceTreeError;
-use jfl_application::library_files::{LibraryCaps, LibraryFiles, LibraryListing, ReadAt as _};
+use jfl_application::library_files::{
+    LibraryCaps, LibraryFiles, LibraryListing, PassedOver, ReadAt as _,
+};
+use jfl_application::library_report::NAMED;
 use jfl_domain::{FileUri, RelPath};
 
 use crate::exec::block_on;
@@ -108,6 +111,7 @@ fn lists_jars_of_classes<F: Fixture>(fx: &F) -> Result<(), String> {
     fx.write("org.a/a/1.0/01/a-1.0-javadoc.jar", b"j")?;
     fx.write("org.a/a/1.0/23/a-1.0.pom", b"p")?;
     fx.write("top.jar", b"top")?;
+    fx.write("org.a/c/1.0/45/c-1.0.aar", b"c")?;
     let listing = list(fx, &fx.root(), LibraryCaps::default())?;
     let sizes: Vec<_> = listing
         .files
@@ -120,6 +124,7 @@ fn lists_jars_of_classes<F: Fixture>(fx: &F) -> Result<(), String> {
         ("top.jar", 3),
     ];
     want("listed", &sizes, &all)?;
+    want("Android's archives", &listing.aars, &1)?;
     want(
         "passed over, cut",
         &(listing.passed_over, listing.cut),
@@ -131,7 +136,7 @@ fn lists_jars_of_classes<F: Fixture>(fx: &F) -> Result<(), String> {
     want("no root", &none, &Err(SourceTreeError::RootNotFound))
 }
 
-/// A linked directory and a linked JAR, inside the root and out of it, are counted, neither listed nor opened.
+/// A linked directory and a linked JAR, inside the root and out of it, are counted and the first few named, neither listed nor opened.
 fn follows_no_link_below_the_root<F: Fixture>(fx: &F) -> Result<(), String> {
     fx.write("d/e/a.jar", b"a")?;
     fx.link_inside("alias", "d")?;
@@ -140,6 +145,16 @@ fn follows_no_link_below_the_root<F: Fixture>(fx: &F) -> Result<(), String> {
     let listing = list(fx, &fx.root(), LibraryCaps::default())?;
     want("listed", &paths(&listing), &vec!["d/e/a.jar"])?;
     want("passed over", &listing.passed_over, &3)?;
+    let mut named = listing.first_passed_over;
+    named.sort_by(|a, b| a.0.cmp(&b.0));
+    let links = ["alias", "alias.jar", "escape"].map(|at| (at.to_owned(), PassedOver::Link));
+    want("named", &named, &links.to_vec())?;
+    for n in 0..NAMED {
+        fx.link_inside(&format!("more-{n}"), "d")?;
+    }
+    let many = list(fx, &fx.root(), LibraryCaps::default())?;
+    let (named, all) = (many.first_passed_over.len(), many.passed_over);
+    want("named of many", &(named, all), &(NAMED, 8))?;
     for path in ["alias/e/a.jar", "alias.jar", "escape/outside.jar"] {
         let opened = block_on(fx.files().open(&fx.root(), &rel(path)?)).map(|f| f.size());
         want(path, &opened, &Err(SourceTreeError::NotFound))?;

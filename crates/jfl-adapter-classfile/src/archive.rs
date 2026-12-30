@@ -39,6 +39,7 @@ impl ReaderAt for Positions<'_> {
 
 fn refused(error: &Error) -> LibraryError {
     match error.kind() {
+        ErrorKind::MissingEndOfCentralDirectory => LibraryError::NoArchive,
         // An archive that says it goes on past the file's end is broken; the disk is not.
         ErrorKind::IO(e) if e.kind() != io::ErrorKind::UnexpectedEof => {
             LibraryError::Unreadable(SourceTreeError::Io(e.kind()))

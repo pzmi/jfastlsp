@@ -113,6 +113,10 @@ impl Allowance {
 /// Why nothing is known of a JAR.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum LibraryError {
+    /// It is empty, or nothing in it ends an archive: Java opens no such file, and javac ends with an error where one is on the
+    /// class path (21.0.13, tried 2026-12-30: before and behind a JAR with the class asked for).
+    #[error("no archive")]
+    NoArchive,
     /// It is not a ZIP archive, or its central directory is broken.
     #[error("not a readable archive")]
     Malformed,

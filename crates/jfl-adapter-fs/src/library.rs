@@ -7,7 +7,7 @@ use std::fs::File;
 use std::os::unix::fs::FileExt as _;
 
 use jfl_application::library_files::{
-    LibraryCaps, LibraryFile, LibraryFiles, LibraryListing, ReadAt, is_library,
+    LibraryCaps, LibraryFile, LibraryFiles, LibraryListing, PassedOver, ReadAt, is_aar, is_library,
 };
 use jfl_application::{BlockingPool, FileStat, SourceTreeError};
 use jfl_domain::{FileUri, RelPath};
@@ -102,17 +102,17 @@ fn list(root: &Root, caps: LibraryCaps) -> LibraryListing {
     while let Some((path, depth)) = left.pop() {
         read = read.saturating_add(1);
         let Ok(entries) = root.directory(&path).and_then(|dir| Ok(Dir::new(dir)?)) else {
-            out.passed_over = out.passed_over.saturating_add(1);
+            out.pass_over(&path, PassedOver::Unreadable);
             continue;
         };
         for entry in entries {
             let Ok(entry) = entry else {
                 // Nothing says what the rest of the directory holds.
-                out.passed_over = out.passed_over.saturating_add(1);
+                out.pass_over(&path, PassedOver::Unreadable);
                 break;
             };
             let Ok(name) = entry.file_name().to_str() else {
-                out.passed_over = out.passed_over.saturating_add(1);
+                out.pass_over(&path, PassedOver::Unnamed);
                 continue;
             };
             if name == "." || name == ".." {
@@ -145,6 +145,7 @@ fn list(root: &Root, caps: LibraryCaps) -> LibraryListing {
                     out.cut = true;
                 }
                 FileType::Directory => left.push((below, depth.saturating_add(1))),
+                FileType::RegularFile if is_aar(name) => out.aars = out.aars.saturating_add(1),
                 FileType::RegularFile if !is_library(name) => {}
                 FileType::RegularFile if out.files.len() >= caps.files => {
                     out.cut = true;
@@ -156,11 +157,10 @@ fn list(root: &Root, caps: LibraryCaps) -> LibraryListing {
                         path,
                         stat: below_stat(&stat),
                     }),
-                    _ => out.passed_over = out.passed_over.saturating_add(1),
+                    _ => out.pass_over(&below, PassedOver::Unnamed),
                 },
-                FileType::Symlink | FileType::Unknown => {
-                    out.passed_over = out.passed_over.saturating_add(1);
-                }
+                FileType::Symlink => out.pass_over(&below, PassedOver::Link),
+                FileType::Unknown => out.pass_over(&below, PassedOver::Unreadable),
                 _ => {}
             }
         }

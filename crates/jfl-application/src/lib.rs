@@ -49,6 +49,7 @@ pub mod languages;
 pub mod library_files;
 pub mod library_indexer;
 pub mod library_names;
+pub mod library_report;
 pub mod lombok_config;
 pub mod names;
 pub mod other_names;

@@ -19,11 +19,12 @@ use jfl_adapter_classfile::JarIndexer;
 use jfl_adapter_fs::{FsConfig, FsLibraryFiles};
 use jfl_application::languages::BUILD_SCRIPT_SUFFIXES;
 use jfl_application::library_names::{LibraryNames, LibraryReader, Wanted};
+use jfl_application::library_report::{LibraryReport, NamedFew};
 use jfl_application::{
     BlockingPool as _, FileSeen, GitObserved, NameResolvers, Published, QueryCache, Summary,
 };
 use jfl_domain::{FileUri, Generation, ObjectId, RelPath, SyntaxKey};
-use jfl_protocol::messages::LibrariesStatus;
+use jfl_protocol::messages::{LibrariesStatus, NamedLibraries, NamedPath, NamedPaths};
 use tokio::task::JoinSet;
 
 use super::ports::TokioPool;
@@ -67,6 +68,7 @@ struct Done {
     reader: Reader,
     wanted: Vec<(FileUri, Arc<Wanted>)>,
     names: LibraryNames,
+    report: LibraryReport,
 }
 
 /// The JARs' table, and what fills it.
@@ -130,8 +132,8 @@ impl Libraries {
     }
 
     /// How much is known; `None` before the first run ended.
-    pub(super) const fn status(&self) -> Option<LibrariesStatus> {
-        self.status
+    pub(super) fn status(&self) -> Option<LibrariesStatus> {
+        self.status.clone()
     }
 
     /// Takes what a run found, if one ended, for the definitions of `cache`. It waits for nothing.
@@ -144,12 +146,12 @@ impl Libraries {
         let Some(ended) = self.running.try_join_next() else {
             return;
         };
-        let failed_runs = self.status.map_or(0, |status| status.failed_runs);
+        let failed_runs = self.status.as_ref().map_or(0, |status| status.failed_runs);
         let Ok(Some(done)) = ended else {
             self.reader = Some(reader(&self.pool, &self.roots));
             self.status = Some(LibrariesStatus {
                 failed_runs: failed_runs.saturating_add(1),
-                ..self.status.unwrap_or_default()
+                ..self.status.take().unwrap_or_default()
             });
             return;
         };
@@ -169,6 +171,8 @@ impl Libraries {
             passed_over: u32::try_from(counts.passed_over).unwrap_or(u32::MAX),
             cut: counts.cut,
             failed_runs,
+            unread_aars: u32::try_from(counts.unread_aars).unwrap_or(u32::MAX),
+            named: Some(named(done.report)),
         });
         // The last table may take a while to let go of.
         let last = cache.set_libraries(Arc::new(done.names));
@@ -222,6 +226,9 @@ impl Libraries {
         let Some(mut reader) = self.reader.take() else {
             return;
         };
+        let views = self.views.keys();
+        let views = views.filter_map(|root| engine.registry().view(root));
+        let views: Vec<Index> = views.map(|view| Arc::clone(&view.published)).collect();
         let is_due = |root: &FileUri| due.iter().any(|(due, _)| due == root);
         let others = self.views.iter().filter(|(root, _)| !is_due(root));
         let mut others: Vec<Arc<Wanted>> =
@@ -247,10 +254,17 @@ impl Libraries {
                 });
                 let (wanted, all) = asked.await.ok()?;
                 let names = reader.read(&pool, all).await.ok()?;
+                let made = pool.run(move || {
+                    let copied = reader.copied(views.iter().flat_map(top_types));
+                    let report = reader.report(&copied);
+                    (reader, report)
+                });
+                let (reader, report) = made.await.ok()?;
                 Some(Done {
                     reader,
                     wanted,
                     names,
+                    report,
                 })
             },
             self.pool.handle(),
@@ -262,6 +276,45 @@ impl Libraries {
 fn reader(pool: &TokioPool, roots: &[FileUri]) -> Reader {
     let files = FsLibraryFiles::new(pool.clone(), FsConfig::default());
     LibraryReader::new(files, JarIndexer, roots.to_vec())
+}
+
+/// `report` as the protocol has it.
+fn named(report: LibraryReport) -> NamedLibraries {
+    let paths = |few: NamedFew| {
+        let first = few.first.into_iter().map(|named| NamedPath {
+            path: named.path,
+            because: named.because,
+        });
+        NamedPaths {
+            first: first.collect(),
+            more: u32::try_from(few.more).unwrap_or(u32::MAX),
+        }
+    };
+    NamedLibraries {
+        imports: report.imports.map(str::to_owned),
+        unread: paths(report.unread),
+        copies: paths(report.copies),
+        not_followed: paths(report.not_followed),
+    }
+}
+
+/// The types at the top of the files of `index` that are in a package, named as class files name them.
+fn top_types(index: &Index) -> impl Iterator<Item = String> {
+    let summaries = index
+        .index
+        .values()
+        .filter_map(|entry| match &entry.summary {
+            Some(Summary::Indexed { summary, .. }) => Some(summary),
+            _ => None,
+        });
+    summaries.flat_map(|summary| {
+        let package = summary.package().map(|package| package.replace('.', "/"));
+        let types = summary.declarations();
+        let types = types.filter(|(_, d)| d.parent.is_none() && d.kind.is_type());
+        types.filter_map(move |(_, d)| {
+            Some(format!("{}/{}", package.as_ref()?, summary.str(d.name)))
+        })
+    })
 }
 
 /// The build scripts of `index`, by the keys of what they say.

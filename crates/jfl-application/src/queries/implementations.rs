@@ -84,7 +84,9 @@ use super::{
     Sources, bind, convert,
 };
 use crate::other_names::TypeNames;
-use crate::resolver::{Clause, NameResolver, NameResolvers, OVERRIDE_NOT_PROVED, TypeUses};
+use crate::resolver::{
+    Accessed, Clause, NameResolver, NameResolvers, OVERRIDE_NOT_PROVED, TypeUses,
+};
 use crate::scope_facts::SiteSyntax;
 use crate::view_service;
 
@@ -628,7 +630,7 @@ async fn collect<S: Sources, D: Deadline>(
         }
     }
     // The fields whose generated accessors take the place of one of the methods in a type found below.
-    let mut accessed: BTreeMap<Hit, (String, Vec<Hit>)> = BTreeMap::new();
+    let mut accessed: BTreeMap<Hit, (Accessed, Vec<Hit>)> = BTreeMap::new();
     let mut accessors_cut = false;
     'accessors: for &method in &methods {
         let language = snapshot.file(method.file).map(|f| f.summary.language());
@@ -637,13 +639,17 @@ async fn collect<S: Sources, D: Deadline>(
         };
         for &class in found.keys() {
             let lookup = Lookup::new(snapshot, Some(deadline));
-            let by = lookup.granting(|given| rules.implemented_by(given, class, method));
+            let by = super::led(&lookup, |lookup| {
+                rules.implemented_by(lookup, class, method)
+            });
             if lookup.cut() {
                 accessors_cut = true;
                 break 'accessors;
             }
             if let Some(by) = by {
-                let (_, classes) = accessed.entry(by.field).or_insert((by.how, Vec::new()));
+                let evidence = by.evidence;
+                let (led, classes) = accessed.entry(by.field).or_insert((by, Vec::new()));
+                led.evidence = led.evidence.max(evidence);
                 classes.push(class);
             }
         }
@@ -1140,15 +1146,16 @@ async fn collect<S: Sources, D: Deadline>(
             )),
         );
     }
-    for (&field, (how, classes)) in &mut accessed {
+    for (field, (mut led, classes)) in accessed {
         let Some(d) = snapshot.decl(field) else {
             continue;
         };
         // Found below the method's type by name, as a written method is.
         let below = classes.iter().any(|class| exact_types.contains(class));
-        if !below && !how.ends_with(OVERRIDE_NOT_PROVED) {
-            how.push_str(OVERRIDE_NOT_PROVED);
+        if !below && !led.how.ends_with(OVERRIDE_NOT_PROVED) {
+            led.how.push_str(OVERRIDE_NOT_PROVED);
         }
+        let how = super::how_led(snapshot, led);
         let why = Why::with_detail(Reason::GeneratedMember, how.as_str());
         add(locate(field, d.name_range), Some(why));
     }

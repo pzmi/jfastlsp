@@ -443,3 +443,25 @@ fn should_lead_to_the_field_when_the_class_of_a_generated_accessor_is_likely() {
     });
     assert_eq!(listed, [2, 2]);
 }
+
+#[test]
+fn should_name_the_premise_when_a_field_is_among_the_implementations_of_a_method() {
+    // given: a class inherits from another source root the getter that takes the place of a method, and a JAR has that class above it
+    let above = "package p;\nimport lombok.Getter;\npublic class T { @Getter private int n; }\n";
+    let user =
+        "package q;\nimport p.T;\ninterface Q { int getN(); }\nclass U extends T implements Q {}\n";
+    let mut world = world(&[(LIB, above), (USER, user)]);
+    let at = last(&world, USER, "getN");
+    let copy = knowing(jars(&[&[SAME]]));
+    // when
+    let [without, with] = [&cache(), &copy].map(|cache| world.impls(USER, at, cache));
+    // then: the same field, and what it waits for
+    let said = |of: &Envelope| -> Vec<_> {
+        let fields = of.possible().iter();
+        let fields = fields.filter(|hit| hit.location.uri.path().ends_with(LIB));
+        fields
+            .map(|hit| hit.why.to_string().contains(Premise::NoCopy.text()))
+            .collect()
+    };
+    assert_eq!([said(&without), said(&with)], [[false], [true]], "{with:?}");
+}

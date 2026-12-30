@@ -999,7 +999,9 @@ type holds is known.
 **The cached JARs' names** (PROJ-11). Beside the views and part of no generation, the daemon keeps a table: for the library types that a view's types have above them, the names and supertypes in
 any cached version; and for the packages that the views declare, the types that a JAR has there, by its directory alone (PREC-26). The choice of likely definitions reads it (§2.5), and so does a name that leads
 into another source root: it is likely where a JAR has the class (§2.1). A background job fills it once a view is wholly read, and again when its `HEAD` or a build script changed; one that fetches a new version alone
-starts none. It looks in `caches/modules-2/files-2.1` under `GRADLE_USER_HOME` (else `~/.gradle`) and in `~/.m2/repository`, writes nothing there and follows no link below them. `status` counts what was read and what was not.
+starts none. It looks in `caches/modules-2/files-2.1` under `GRADLE_USER_HOME` (else `~/.gradle`) and in `~/.m2/repository`, writes nothing there and follows no link below them. `status` counts what was read and what was not,
+and names the first five of each kind that makes imports likely, by path and with the reason: JARs that could not be read, JARs with a class that a view declares, and links and directories passed over (PREC-29). It counts the AARs, of which none is read (PREC-30). A file that Java refuses as well is said to be safe
+to delete. Each name is written in printable characters alone and cut at 512 bytes, since whoever writes a cache chooses it, and no path goes into a log.
 What a run keeps, reads and walks is counted against caps, of one JAR and in all; a request makes one look in the finished table. A JAR over its share is unread, and the types that it may have are not known whole;
 one whose packages are not known may have any type, and then no type is known whole. What is not known falls back to PREC-18's rule, and for the classes of the views to a likely answer:
 a JAR of which nothing is known may have any.

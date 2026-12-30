@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use jfl_application::library_files::{
-    LibraryCaps, LibraryFile, LibraryFiles, LibraryListing, ReadAt, is_library,
+    LibraryCaps, LibraryFile, LibraryFiles, LibraryListing, PassedOver, ReadAt, is_aar, is_library,
 };
 use jfl_application::{FileStat, MTime, SourceTreeError};
 use jfl_domain::{FileUri, RelPath};
@@ -195,7 +195,8 @@ impl LibraryFiles for MemoryLibraryFiles {
             }
             let name = path.rsplit('/').next().unwrap_or(path);
             match entry {
-                Entry::Link => out.passed_over = out.passed_over.saturating_add(1),
+                Entry::Link => out.pass_over(path, PassedOver::Link),
+                Entry::File(_) if is_aar(name) => out.aars = out.aars.saturating_add(1),
                 Entry::File(_) if !is_library(name) => {}
                 Entry::File(_) if out.files.len() >= caps.files => {
                     out.cut = true;
