@@ -8,11 +8,11 @@ use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use jfl_adapter_classfile::JarIndexer;
-use jfl_application::SourceTreeError;
 use jfl_application::library_files::ReadAt;
 use jfl_application::library_indexer::{
     Allowance, JarCaps, LibraryError, LibraryIndexer as _, LibraryTypes,
 };
+use jfl_application::{FileStat, SourceTreeError};
 use jfl_testkit::contracts::library_indexer::{ClassFile, Member};
 use jfl_testkit::fakes::library_files::MemoryFile;
 use proptest::prelude::*;
@@ -213,6 +213,29 @@ fn should_name_no_types_when_an_entry_or_the_end_of_the_archive_cannot_be_read()
     assert_eq!(cut, Vec::<usize>::new());
 }
 
+#[test]
+fn should_say_that_the_type_is_unread_when_a_member_type_has_no_class_around_it() {
+    // given: a class file that ends with the entry of its one member type, in the last of its attributes with four entries
+    let whole = class(&A);
+    let end = whole.len();
+    let [outer, attribute] = [end - 6, end - 4 * 8 - 2 - 4 - 2];
+    let this = [whole[outer], whole[outer + 1]];
+    let name = [whole[attribute], whole[attribute + 1]];
+    assert!(!unread(&jar(&[deflated(A.entry, whole.clone())])));
+    for (what, at, index) in [
+        ("a number past the pool", outer, [0xFF, 0xFF]),
+        ("a text", outer, name),
+        ("an attribute named by a class", attribute, this),
+    ] {
+        let mut broken = whole.clone();
+        broken[at..at + 2].copy_from_slice(&index);
+        // when
+        let is_unread = unread(&jar(&[deflated(A.entry, broken)]));
+        // then
+        assert!(is_unread, "{what}");
+    }
+}
+
 /// The bytes of a last record without a comment, and what stands before it.
 fn end_of(bytes: &[u8]) -> (&[u8], [u8; 22]) {
     let (before, end) = bytes.split_last_chunk().unwrap_or((bytes, &[0; 22]));
@@ -373,6 +396,10 @@ struct Counted {
 impl ReadAt for Counted {
     fn size(&self) -> u64 {
         self.file.size()
+    }
+
+    fn stat(&self) -> Result<FileStat, SourceTreeError> {
+        self.file.stat()
     }
 
     fn read_at(&self, to: &mut [u8], at: u64) -> Result<usize, SourceTreeError> {

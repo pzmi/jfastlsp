@@ -9,12 +9,12 @@ use std::os::unix::fs::FileExt as _;
 use jfl_application::library_files::{
     LibraryCaps, LibraryFile, LibraryFiles, LibraryListing, ReadAt, is_library,
 };
-use jfl_application::{BlockingPool, SourceTreeError};
+use jfl_application::{BlockingPool, FileStat, SourceTreeError};
 use jfl_domain::{FileUri, RelPath};
 use rustix::fs::{Dir, FileType};
 
 use crate::beneath::Root;
-use crate::file::{below_stat, map_io, regular};
+use crate::file::{below_stat, file_stat, map_io, regular};
 use crate::{FsConfig, open_root};
 
 /// [`LibraryFiles`] over the filesystem; its blocking jobs run on `P`.
@@ -41,6 +41,13 @@ pub struct FsLibraryFile {
 impl ReadAt for FsLibraryFile {
     fn size(&self) -> u64 {
         self.size
+    }
+
+    fn stat(&self) -> Result<FileStat, SourceTreeError> {
+        self.file
+            .metadata()
+            .map(|meta| file_stat(&meta))
+            .map_err(|e| map_io(&e))
     }
 
     fn read_at(&self, to: &mut [u8], at: u64) -> Result<usize, SourceTreeError> {

@@ -1,7 +1,8 @@
 //! [`LibraryFiles`] in memory: a map of paths to files and links.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use jfl_application::library_files::{
     LibraryCaps, LibraryFile, LibraryFiles, LibraryListing, ReadAt, is_library,
@@ -12,7 +13,7 @@ use jfl_domain::{FileUri, RelPath};
 /// What is at a path.
 #[derive(Debug, Clone)]
 enum Entry {
-    File(Arc<[u8]>),
+    File(MemoryFile),
     Link,
 }
 
@@ -21,12 +22,25 @@ enum Entry {
 pub struct MemoryLibraryFiles {
     roots: Mutex<BTreeMap<String, BTreeMap<String, Entry>>>,
     linked: Mutex<BTreeMap<String, String>>,
+    writes: AtomicU64,
 }
 
 impl MemoryLibraryFiles {
-    /// Writes the file `path` below `root`, and the root with it.
+    /// Writes the file `path` below `root`, and the root with it. Each write makes another file.
     pub fn write(&self, root: &FileUri, path: &str, bytes: &[u8]) {
-        self.put(root, path, Entry::File(bytes.into()));
+        let inode = self.writes.fetch_add(1, Ordering::Relaxed);
+        let file = MemoryFile::numbered(bytes, inode);
+        self.put(root, path, Entry::File(file));
+    }
+
+    /// Writes over the file `path` below `root`, at `at`: it stays the same file, and one that is open has the new bytes too.
+    /// Nothing is there: nothing is written.
+    pub fn write_over(&self, root: &FileUri, path: &str, bytes: &[u8], at: MTime) {
+        let roots = self.roots.lock().unwrap_or_else(PoisonError::into_inner);
+        let entry = roots.get(root.path()).and_then(|entries| entries.get(path));
+        if let Some(Entry::File(file)) = entry {
+            file.write_over(bytes, at);
+        }
     }
 
     /// Makes `path` below `root` a link, wherever to.
@@ -72,26 +86,78 @@ fn below<'p>(directory: &str, path: &'p str) -> Option<&'p str> {
     path.strip_prefix(directory)
 }
 
-/// A file of the fake, open: it keeps its bytes whatever is written since.
+/// The bytes of a file and what a stat says of it.
+#[derive(Debug)]
+struct Content {
+    bytes: Arc<[u8]>,
+    stat: FileStat,
+}
+
+/// A file of the fake, open: it stays the same one when another takes its place, and has what is written over it.
 #[derive(Debug, Clone)]
-pub struct MemoryFile(Arc<[u8]>);
+pub struct MemoryFile {
+    content: Arc<Mutex<Content>>,
+    /// Its length when it was opened.
+    size: u64,
+}
 
 impl MemoryFile {
     /// A file of these bytes.
     #[must_use]
     pub fn new(bytes: &[u8]) -> Self {
-        Self(bytes.into())
+        Self::numbered(bytes, 0)
+    }
+
+    fn numbered(bytes: &[u8], inode: u64) -> Self {
+        let never = MTime { secs: 0, nanos: 0 };
+        let stat = FileStat {
+            size: u64::try_from(bytes.len()).unwrap_or(u64::MAX),
+            mtime: never,
+            inode,
+            ctime: never,
+            links: 1,
+        };
+        let bytes = bytes.into();
+        Self {
+            content: Arc::new(Mutex::new(Content { bytes, stat })),
+            size: stat.size,
+        }
+    }
+
+    fn content(&self) -> MutexGuard<'_, Content> {
+        self.content.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn write_over(&self, bytes: &[u8], at: MTime) {
+        let mut content = self.content();
+        content.bytes = bytes.into();
+        content.stat.size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+        content.stat.mtime = at;
+        content.stat.ctime = at;
+    }
+
+    /// The same file, opened now.
+    fn opened(&self) -> Self {
+        Self {
+            content: Arc::clone(&self.content),
+            size: self.content().stat.size,
+        }
     }
 }
 
 impl ReadAt for MemoryFile {
     fn size(&self) -> u64 {
-        u64::try_from(self.0.len()).unwrap_or(u64::MAX)
+        self.size
+    }
+
+    fn stat(&self) -> Result<FileStat, SourceTreeError> {
+        Ok(self.content().stat)
     }
 
     fn read_at(&self, to: &mut [u8], at: u64) -> Result<usize, SourceTreeError> {
         let from = usize::try_from(at).unwrap_or(usize::MAX);
-        let rest = self.0.get(from..).unwrap_or_default();
+        let bytes = Arc::clone(&self.content().bytes);
+        let rest = bytes.get(from..).unwrap_or_default();
         let read = to.iter_mut().zip(rest).map(|(to, from)| *to = *from);
         Ok(read.count())
     }
@@ -135,16 +201,12 @@ impl LibraryFiles for MemoryLibraryFiles {
                     out.cut = true;
                     break;
                 }
-                Entry::File(bytes) => {
+                Entry::File(file) => {
                     let path = RelPath::new(path).map_err(|_| SourceTreeError::NotFound)?;
-                    let stat = FileStat {
-                        size: u64::try_from(bytes.len()).unwrap_or(u64::MAX),
-                        mtime: MTime { secs: 0, nanos: 0 },
-                        inode: 0,
-                        ctime: MTime { secs: 0, nanos: 0 },
-                        links: 1,
-                    };
-                    out.files.push(LibraryFile { path, stat });
+                    out.files.push(LibraryFile {
+                        path,
+                        stat: file.stat()?,
+                    });
                 }
             }
         }
@@ -154,7 +216,7 @@ impl LibraryFiles for MemoryLibraryFiles {
     async fn open(&self, root: &FileUri, path: &RelPath) -> Result<Self::File, SourceTreeError> {
         let entries = self.entries(root)?;
         match entries.get(path.as_str()) {
-            Some(Entry::File(bytes)) => Ok(MemoryFile(Arc::clone(bytes))),
+            Some(Entry::File(file)) => Ok(file.opened()),
             None if entries
                 .keys()
                 .any(|at| below(path.as_str(), at).is_some_and(|rest| rest.starts_with('/'))) =>
@@ -170,6 +232,7 @@ impl LibraryFiles for MemoryLibraryFiles {
 mod tests {
     use super::MemoryLibraryFiles;
     use crate::contracts::library_files::{Fixture, check};
+    use jfl_application::MTime;
     use jfl_domain::FileUri;
 
     struct Memory(MemoryLibraryFiles);
@@ -196,6 +259,12 @@ mod tests {
 
         fn write(&self, path: &str, bytes: &[u8]) -> Result<(), String> {
             self.0.write(&self.root(), path, bytes);
+            Ok(())
+        }
+
+        fn write_over(&self, path: &str, bytes: &[u8]) -> Result<(), String> {
+            let at = MTime { secs: 1, nanos: 0 };
+            self.0.write_over(&self.root(), path, bytes, at);
             Ok(())
         }
 

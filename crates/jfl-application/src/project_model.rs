@@ -31,7 +31,7 @@ pub mod tasks;
 
 /// A SHA-256 digest, as the init script writes it: the JVM that runs it has no other in common
 /// with us.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Sha256(pub [u8; 32]);
 
 /// Where a file or directory that a model names is.

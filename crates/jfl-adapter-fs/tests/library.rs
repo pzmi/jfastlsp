@@ -55,6 +55,10 @@ impl Fixture for Real {
         write(&self.root, path, bytes)
     }
 
+    fn write_over(&self, path: &str, bytes: &[u8]) -> Result<(), String> {
+        fs::write(self.root.join(path), bytes).map_err(|e| e.to_string())
+    }
+
     fn remove(&self, path: &str) -> Result<(), String> {
         let full = self.root.join(path);
         if full.is_dir() {

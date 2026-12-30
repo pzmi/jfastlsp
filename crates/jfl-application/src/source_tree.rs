@@ -853,7 +853,7 @@ pub struct MTime {
 /// system clock: set back, an old `ctime` can come again, and an equal stat then says no more than
 /// size, mtime and inode do (ADR 0041). A filesystem that keeps none (FAT, exFAT) is not watched
 /// ([`FsKind`]). It is no proof against a writable `mmap` (ADR 0037).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct FileStat {
     /// Length in bytes.
     pub size: u64,

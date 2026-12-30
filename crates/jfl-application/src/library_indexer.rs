@@ -166,7 +166,7 @@ impl LibraryType {
 /// The digest by which a project's model names a JAR.
 ///
 /// It says that a file is the one that the build had. SHA-1 is no protection against a JAR that was made to collide.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum JarDigest {
     /// The one in a path of Gradle's cache.
     Sha1([u8; 20]),
@@ -208,8 +208,8 @@ pub struct LibraryTypes {
 ///
 /// Pinned by: the `library_indexer` contract suite (`jfl_testkit::contracts::library_indexer`).
 pub trait LibraryIndexer: Send + Sync + 'static {
-    /// Whether the bytes of the whole file have this digest. It is asked of the open file whose types are then read, so that
-    /// no other file at the same path is taken for it. Its bytes are taken from `left` first.
+    /// Whether the bytes of the whole file have this digest. It is asked of an open file, and what is read later at the same
+    /// path is of that file only while [`ReadAt::stat`] says the same. Its bytes are taken from `left` first.
     fn has_digest(
         &self,
         jar: &dyn ReadAt,

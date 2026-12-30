@@ -68,6 +68,9 @@ pub trait ReadAt: Send + Sync {
     /// Its length when it was opened.
     fn size(&self) -> u64;
 
+    /// What tells it from another file, and from itself before a write, as it is now: what a listing says of it. It blocks.
+    fn stat(&self) -> Result<FileStat, SourceTreeError>;
+
     /// Reads from `at` into `to`; how many bytes, 0 at the end of the file and past it. It blocks: call it on a
     /// [`BlockingPool`](crate::BlockingPool).
     fn read_at(&self, to: &mut [u8], at: u64) -> Result<usize, SourceTreeError>;

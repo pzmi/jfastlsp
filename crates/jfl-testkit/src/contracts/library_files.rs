@@ -1,6 +1,6 @@
 //! The `library_files` contract (ver §5, plan §11): a listing names the JARs of classes below a root and stats each; no
 //! link below the root is followed, by a listing or an open, whether it was there when the JAR was listed or came
-//! since; a root that is itself a link is; a file is read at positions and says 0 past its end; each cap ends the
+//! since; a root that is itself a link is; a file is read at positions and says 0 past its end; open, it says of itself what the listing said, and what it is after a write; each cap ends the
 //! listing and is said. Checked the same way against [`crate::fakes::library_files::MemoryLibraryFiles`] and against
 //! `jfl-adapter-fs` (`crates/jfl-adapter-fs/tests/library.rs`).
 
@@ -36,6 +36,9 @@ pub trait Fixture {
     /// Writes the file `path` below the root, with its directories.
     fn write(&self, path: &str, bytes: &[u8]) -> Result<(), String>;
 
+    /// Writes over the file `path` below the root, which stays the same file.
+    fn write_over(&self, path: &str, bytes: &[u8]) -> Result<(), String>;
+
     /// Removes the file or the directory `path` below the root, with what is in it.
     fn remove(&self, path: &str) -> Result<(), String>;
 
@@ -50,7 +53,7 @@ type Case<F> = fn(&F) -> Result<(), String>;
 
 /// Runs every case, each on a fixture of its own; an empty list is a pass.
 pub fn check<F: Fixture>(make: impl Fn() -> Result<F, String>) -> Vec<Violation> {
-    let cases: [(&'static str, Case<F>); 6] = [
+    let cases: [(&'static str, Case<F>); 7] = [
         ("lists_jars_of_classes", lists_jars_of_classes),
         (
             "follows_no_link_below_the_root",
@@ -61,6 +64,7 @@ pub fn check<F: Fixture>(make: impl Fn() -> Result<F, String>) -> Vec<Violation>
             refuses_a_link_made_since_the_listing,
         ),
         ("reads_at_positions", reads_at_positions),
+        ("knows_an_open_file_again", knows_an_open_file_again),
         ("says_that_a_cap_was_reached", says_that_a_cap_was_reached),
         (
             "follows_a_root_that_is_a_link",
@@ -177,6 +181,34 @@ fn reads_at_positions<F: Fixture>(fx: &F) -> Result<(), String> {
         want(&format!("at {at}"), &to.as_slice(), &bytes)?;
     }
     Ok(())
+}
+
+/// An open file says of itself what the listing said, and something else once it is another file or was written over; its
+/// length stays the one that it was opened with.
+fn knows_an_open_file_again<F: Fixture>(fx: &F) -> Result<(), String> {
+    let now = || {
+        let file = block_on(fx.files().open(&fx.root(), &rel("a.jar")?));
+        let of_open = file.and_then(|file| file.stat());
+        let listing = list(fx, &fx.root(), LibraryCaps::default())?;
+        let listed = listing.files.first().map(|file| file.stat);
+        want("an open file", &of_open.ok(), &listed)?;
+        listed.ok_or_else(|| "listed nothing".to_owned())
+    };
+    fx.write("a.jar", b"one")?;
+    let first = now()?;
+    fx.remove("a.jar")?;
+    fx.write("a.jar", b"other")?;
+    if now()? == first {
+        return Err(format!("another file is taken for the first: {first:?}"));
+    }
+    let file = block_on(fx.files().open(&fx.root(), &rel("a.jar")?)).map_err(|e| e.to_string())?;
+    let before = file.stat();
+    fx.write_over("a.jar", b"longer")?;
+    if file.stat() == before {
+        return Err(format!("a file written over is as it was: {before:?}"));
+    }
+    want("its stat's length", &file.stat().map(|s| s.size), &Ok(6))?;
+    want("its length when opened", &file.size(), &5)
 }
 
 /// Each cap ends the listing, which says so; at the cap itself nothing is missing.

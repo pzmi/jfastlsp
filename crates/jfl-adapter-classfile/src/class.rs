@@ -103,18 +103,6 @@ impl<'b> Pool<'b> {
         }
     }
 
-    /// Whether the constant is this text, or a class of this name.
-    fn is(&self, at: u16, name: &str) -> bool {
-        let text = |at: u16| self.constants.get(usize::from(at));
-        match text(at) {
-            Some(Constant::Class(at)) => {
-                matches!(text(*at), Some(Constant::Utf8(bytes)) if *bytes == name.as_bytes())
-            }
-            Some(Constant::Utf8(bytes)) => *bytes == name.as_bytes(),
-            _ => false,
-        }
-    }
-
     fn class(&self, at: u16) -> Option<&'b str> {
         match self.constants.get(usize::from(at))? {
             Constant::Class(name) => self.name(*name),
@@ -197,7 +185,7 @@ fn names(
             bytes: from.take(len)?,
             at: 0,
         };
-        if pool.is(attribute, "InnerClasses") {
+        if pool.name(attribute)? == "InnerClasses" {
             member_types(&mut within, &pool, name, out, keep)?;
         }
     }
@@ -205,7 +193,8 @@ fn names(
 }
 
 /// The member types of the class `of`. The attribute has every nested class that the file names: those of other classes, and
-/// local and anonymous ones, which have no class around them or no name.
+/// local and anonymous ones, which have no class around them or no name. One around it that is no class
+/// breaks the file: the member could be this class's.
 fn member_types<'b>(
     from: &mut Reader<'b>,
     pool: &Pool<'b>,
@@ -216,7 +205,7 @@ fn member_types<'b>(
     for _ in 0..from.u2()? {
         from.take(2)?;
         let (outer, name, access) = (from.u2()?, from.u2()?, from.u2()?);
-        if outer == 0 || name == 0 || !pool.is(outer, of) {
+        if outer == 0 || pool.class(outer)? != of || name == 0 {
             continue;
         }
         let names = if access & PRIVATE == 0 {

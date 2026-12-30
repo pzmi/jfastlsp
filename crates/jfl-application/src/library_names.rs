@@ -23,7 +23,7 @@ use std::sync::Arc;
 use jfl_domain::{FileUri, RelPath};
 
 use crate::blocking::{BlockingPool, Interrupted};
-use crate::library_files::{LibraryCaps, LibraryFile, LibraryFiles};
+use crate::library_files::{LibraryCaps, LibraryFile, LibraryFiles, ReadAt as _};
 use crate::library_indexer::{
     Allowance, JarCaps, LibraryError, LibraryIndexer, LibraryType, LibraryTypes, cost_of_name,
     cost_of_type,
@@ -173,15 +173,21 @@ impl LibraryNames {
 /// Types by their packages.
 type ByPackage<'n> = BTreeMap<&'n str, Vec<&'n str>>;
 
-/// What is kept of a JAR for the next run.
-#[derive(Debug)]
-struct Jar {
-    stat: FileStat,
+/// What a JAR said so far.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Said {
     /// Its packages; `None` for one whose directory could not be read.
-    packages: Option<Names>,
+    pub(crate) packages: Option<Names>,
     /// The types it was asked for.
-    asked: Names,
-    read: LibraryTypes,
+    pub(crate) asked: Names,
+    pub(crate) read: LibraryTypes,
+}
+
+/// What is kept of a JAR for the next run.
+#[derive(Debug, Default)]
+pub(crate) struct Jar {
+    /// Shared with the tables made of it.
+    pub(crate) said: Arc<Said>,
     /// What the names above cost.
     kept: usize,
     /// Bytes read of it in this run.
@@ -189,13 +195,14 @@ struct Jar {
     /// Types that it added to those asked for in this run.
     added: usize,
     /// It could not be read, or is over a share: it is asked no more, and the next run starts anew with it.
-    failed: bool,
+    pub(crate) failed: bool,
 }
 
-/// Where a JAR is: the cache, by its place among the roots, and the path below it.
-type JarAt = (usize, RelPath);
+/// The JARs of a run by what tells one from another: a JAR with the same key was read before.
+pub(crate) type Jars<K> = BTreeMap<K, Jar>;
 
-type Jars = BTreeMap<JarAt, Jar>;
+/// A JAR of a cache: the cache, by its place among the roots, the path below it, and what tells it from another file there.
+type JarAt = (usize, RelPath, FileStat);
 
 /// Fills the table, and keeps what it read of each JAR until the JAR changes or nothing asks for it.
 #[derive(Debug)]
@@ -204,7 +211,7 @@ pub struct LibraryReader<F, I> {
     indexer: Arc<I>,
     roots: Vec<FileUri>,
     caps: RunCaps,
-    jars: Jars,
+    jars: Jars<JarAt>,
 }
 
 fn cost_of(names: &Names) -> usize {
@@ -213,48 +220,41 @@ fn cost_of(names: &Names) -> usize {
 }
 
 impl Jar {
-    fn new(stat: FileStat) -> Self {
-        Self {
-            stat,
-            packages: None,
-            asked: Names::new(),
-            read: LibraryTypes::default(),
-            kept: 0,
-            bytes: 0,
-            added: 0,
-            failed: false,
-        }
-    }
-
     /// The types of `names` that this JAR may have and was not asked for.
     fn unasked<'n>(&self, names: &ByPackage<'n>) -> Vec<&'n str> {
-        let packages = self.packages.iter().flatten();
+        let packages = self.said.packages.iter().flatten();
         packages
             .filter_map(|package| names.get(&**package))
             .flatten()
             .copied()
-            .filter(|name| !self.asked.contains(*name))
+            .filter(|name| !self.said.asked.contains(*name))
             .collect()
     }
 
     /// Lets go of what is not in `known`, and counts again what is kept.
     fn retain(&mut self, known: &HashSet<&str>) {
-        self.asked.retain(|name| known.contains(&**name));
-        self.read.types.retain(|name, _| known.contains(&**name));
-        let types = self.read.types.iter();
+        let said = &self.said;
+        let mut names = said.asked.iter().chain(said.read.types.keys());
+        // A table may have it still, and it is copied only where something goes.
+        if names.any(|name| !known.contains(&**name)) {
+            let said = Arc::make_mut(&mut self.said);
+            said.asked.retain(|name| known.contains(&**name));
+            said.read.types.retain(|name, _| known.contains(&**name));
+        }
+        let types = self.said.read.types.iter();
         let types = types.fold(0_usize, |sum, (name, of)| {
             sum.saturating_add(cost_of_type(name, of))
         });
-        let names = self.packages.as_ref().map_or(0, cost_of);
-        self.kept = [cost_of(&self.asked), types]
+        let names = self.said.packages.as_ref().map_or(0, cost_of);
+        self.kept = [cost_of(&self.said.asked), types]
             .into_iter()
             .fold(names, usize::saturating_add);
     }
 }
 
 /// What a JAR was asked, what it said, and what was left of what it was given.
-struct Said<T> {
-    at: JarAt,
+struct Answer<K, T> {
+    at: K,
     asked: Arc<Names>,
     given: Allowance,
     left: Allowance,
@@ -262,9 +262,9 @@ struct Said<T> {
 }
 
 /// A run under way. Its methods that take as long as there are JARs or names are called on the pool alone.
-struct Run {
+pub(crate) struct Run<K> {
     caps: RunCaps,
-    jars: Jars,
+    jars: Jars<K>,
     /// What all JARs may still keep and read.
     names: usize,
     bytes: u64,
@@ -277,18 +277,18 @@ struct Run {
     unread: Names,
     /// Whether a JAR may be somewhere that was not seen: then no type is known whole.
     blind: bool,
-    listed: Vec<Said<Names>>,
-    said: Vec<Said<LibraryTypes>>,
+    listed: Vec<Answer<K, Names>>,
+    said: Vec<Answer<K, LibraryTypes>>,
     counts: LibraryCounts,
 }
 
-impl Run {
+impl<K: Clone + Ord> Run<K> {
     /// Takes over what is kept of the JARs that are as they were; the others are to be opened.
-    fn begin(
-        mut before: Jars,
-        listed: Vec<(usize, Vec<LibraryFile>)>,
+    pub(crate) fn begin(
+        mut before: Jars<K>,
+        jars: Vec<K>,
         (wanted, caps, counts): (Names, RunCaps, LibraryCounts),
-    ) -> (Self, Vec<JarAt>) {
+    ) -> (Self, Vec<K>) {
         let mut run = Self {
             caps,
             jars: Jars::new(),
@@ -305,27 +305,24 @@ impl Run {
             counts,
         };
         let mut new = Vec::new();
-        for (root, files) in listed {
-            for LibraryFile { path, stat } in files {
-                let at = (root, path);
-                let same = before
-                    .remove(&at)
-                    .filter(|jar| jar.stat == stat && !jar.failed && jar.packages.is_some());
-                let mut jar = same.unwrap_or_else(|| {
-                    new.push(at.clone());
-                    Jar::new(stat)
-                });
-                jar.bytes = 0;
-                jar.added = 0;
-                run.names = run.names.saturating_sub(jar.kept);
-                run.jars.insert(at, jar);
-            }
+        for at in jars {
+            let same = before
+                .remove(&at)
+                .filter(|jar| !jar.failed && jar.said.packages.is_some());
+            let mut jar = same.unwrap_or_else(|| {
+                new.push(at.clone());
+                Jar::default()
+            });
+            jar.bytes = 0;
+            jar.added = 0;
+            run.names = run.names.saturating_sub(jar.kept);
+            run.jars.insert(at, jar);
         }
         (run, new)
     }
 
     /// What a call on the JAR at `at` may take.
-    fn allowance(&self, at: &JarAt) -> Allowance {
+    fn allowance(&self, at: &K) -> Allowance {
         let (kept, bytes) = self
             .jars
             .get(at)
@@ -338,7 +335,7 @@ impl Run {
 
     /// Counts what a call took of the JAR at `at`, and whether it was refused more by what is left of the whole run. The names
     /// of an answer that failed are not kept.
-    fn count<T>(&mut self, said: &Said<T>) {
+    fn count<T>(&mut self, said: &Answer<K, T>) {
         let took = said.given.less(said.left);
         let names = if said.answer.is_ok() { took.names() } else { 0 };
         self.names = self.names.saturating_sub(names);
@@ -356,28 +353,29 @@ impl Run {
     }
 
     /// Takes in what the last calls said, and says what each JAR is to be asked now; nothing once the run is over.
-    fn step(mut self) -> (Self, Vec<(JarAt, Names)>) {
+    fn step(mut self) -> (Self, Vec<(K, Names)>) {
         for said in std::mem::take(&mut self.listed) {
             if let Some(jar) = self.jars.get_mut(&said.at) {
                 jar.failed = said.answer.is_err();
-                jar.packages = said.answer.ok();
+                Arc::make_mut(&mut jar.said).packages = said.answer.ok();
             }
         }
         for said in std::mem::take(&mut self.said) {
             let Some(jar) = self.jars.get_mut(&said.at) else {
                 continue;
             };
+            let so_far = Arc::make_mut(&mut jar.said);
             match said.answer {
                 Ok(mut read) => {
-                    jar.read.types.append(&mut read.types);
-                    jar.read.unread.append(&mut read.unread);
+                    so_far.read.types.append(&mut read.types);
+                    so_far.read.unread.append(&mut read.unread);
                 }
                 Err(_) => {
                     jar.failed = true;
                     self.unread.extend(said.asked.iter().cloned());
                 }
             }
-            jar.asked.extend(said.asked.iter().cloned());
+            so_far.asked.extend(said.asked.iter().cloned());
         }
         loop {
             if self.depth > 0 {
@@ -411,7 +409,7 @@ impl Run {
     fn climb(&mut self) {
         let mut above = Names::new();
         for jar in self.jars.values_mut() {
-            let types = &jar.read.types;
+            let types = &jar.said.read.types;
             // Whichever is shorter is gone over.
             let few = self.next.len() < types.len();
             let by_name = few.then(|| self.next.iter().filter_map(|name| types.get(name)));
@@ -437,7 +435,7 @@ impl Run {
     }
 
     /// What each JAR is asked in this round. The question is kept as well, and so is counted.
-    fn plan(&mut self) -> Vec<(JarAt, Names)> {
+    fn plan(&mut self) -> Vec<(K, Names)> {
         let mut by_package = ByPackage::new();
         for name in &self.next {
             if let Some((package, _)) = name.rsplit_once('/') {
@@ -467,19 +465,19 @@ impl Run {
     }
 
     /// The table, and what is kept for the next run.
-    fn end(mut self) -> (Jars, LibraryNames) {
+    fn end(mut self) -> (Jars<K>, LibraryNames) {
         let mut read: HashMap<&str, Vec<&LibraryType>> = HashMap::new();
         let mut unread: HashSet<&str> = self.unread.iter().map(|name| &**name).collect();
         for jar in self.jars.values() {
-            self.blind |= jar.packages.is_none();
+            self.blind |= jar.said.packages.is_none();
             let failed = usize::from(jar.failed);
             self.counts.unread_jars = self.counts.unread_jars.saturating_add(failed);
-            for (name, of) in &jar.read.types {
+            for (name, of) in &jar.said.read.types {
                 if self.known.contains(name) {
                     read.entry(name).or_default().push(of);
                 }
             }
-            let left_out = jar.read.unread.iter().map(|name| &**name);
+            let left_out = jar.said.read.unread.iter().map(|name| &**name);
             unread.extend(left_out.filter(|name| self.known.contains(*name)));
         }
         let mut table = Table {
@@ -512,11 +510,21 @@ impl Run {
             types,
             counts: self.counts,
         };
+        (self.kept(), names)
+    }
+
+    /// Whether a cap of the whole run left something out.
+    pub(crate) const fn cut(&self) -> bool {
+        self.counts.cut
+    }
+
+    /// The JARs, without what was asked in an earlier run and not in this one.
+    pub(crate) fn kept(mut self) -> Jars<K> {
         let known: HashSet<&str> = self.known.iter().map(|name| &**name).collect();
         for jar in self.jars.values_mut() {
             jar.retain(&known);
         }
-        (self.jars, names)
+        self.jars
     }
 }
 
@@ -613,27 +621,70 @@ impl<F: LibraryFiles, I: LibraryIndexer> LibraryReader<F, I> {
         wanted: Names,
     ) -> Result<LibraryNames, Interrupted> {
         let mut counts = LibraryCounts::default();
-        let mut listed = Vec::new();
+        let mut jars = Vec::new();
         for (at, root) in self.roots.iter().enumerate() {
             match self.files.list(root, LibraryCaps::default()).await {
                 Ok(listing) => {
                     counts.passed_over = counts.passed_over.saturating_add(listing.passed_over);
                     counts.cut |= listing.cut;
-                    listed.push((at, listing.files));
+                    let files = listing.files.into_iter();
+                    jars.extend(files.map(|LibraryFile { path, stat }| (at, path, stat)));
                 }
                 Err(SourceTreeError::RootNotFound) => {}
                 Err(_) => counts.passed_over = counts.passed_over.saturating_add(1),
             }
         }
         let (before, caps) = (std::mem::take(&mut self.jars), self.caps);
-        let begin = pool.run(move || Run::begin(before, listed, (wanted, caps, counts)));
-        let (mut run, new) = begin.await?;
+        let begin = pool.run(move || Run::begin(before, jars, (wanted, caps, counts)));
+        let (run, new) = begin.await?;
+        let ports = Ports {
+            files: &self.files,
+            indexer: &self.indexer,
+        };
+        let place = |(root, path, stat): &JarAt| {
+            let root = self.roots.get(*root)?.clone();
+            Some((root, path.clone(), *stat))
+        };
+        let run = ports.fill(pool, run, new, place).await?;
+        let (jars, names) = pool.run(move || run.end()).await?;
+        self.jars = jars;
+        Ok(names)
+    }
+}
+
+/// What a run reads the JARs with.
+pub(crate) struct Ports<'r, F, I> {
+    pub(crate) files: &'r F,
+    pub(crate) indexer: &'r Arc<I>,
+}
+
+impl<F: LibraryFiles, I: LibraryIndexer> Ports<'_, F, I> {
+    /// Asks the JARs `new` for their packages, and then all for the types of `run`, round by round. `place` says where a JAR
+    /// is, and what its file must still be.
+    pub(crate) async fn fill<P, K>(
+        &self,
+        pool: &P,
+        mut run: Run<K>,
+        new: Vec<K>,
+        place: impl Fn(&K) -> Option<(FileUri, RelPath, FileStat)>,
+    ) -> Result<Run<K>, Interrupted>
+    where
+        P: BlockingPool,
+        K: Clone + Ord + Send + 'static,
+    {
         for at in new {
             let given = run.allowance(&at);
             let packages = |indexer: &I, file: &F::File, left: &mut Allowance| {
                 indexer.packages(file, JarCaps::default(), left)
             };
-            let said = self.ask(pool, (at, Arc::default(), given), packages).await;
+            let (left, answer) = self.ask(pool, place(&at), given, packages).await;
+            let said = Answer {
+                at,
+                asked: Arc::default(),
+                given,
+                left,
+                answer,
+            };
             run.count(&said);
             run.listed.push(said);
         }
@@ -641,7 +692,7 @@ impl<F: LibraryFiles, I: LibraryIndexer> LibraryReader<F, I> {
             let plan;
             (run, plan) = pool.run(move || run.step()).await?;
             if plan.is_empty() {
-                break;
+                return Ok(run);
             }
             for (at, asked) in plan {
                 let given = run.allowance(&at);
@@ -650,48 +701,51 @@ impl<F: LibraryFiles, I: LibraryIndexer> LibraryReader<F, I> {
                 let types = move |indexer: &I, file: &F::File, left: &mut Allowance| {
                     indexer.types(file, &wanted, JarCaps::default(), left)
                 };
-                let said = self.ask(pool, (at, asked, given), types).await;
+                let (left, answer) = self.ask(pool, place(&at), given, types).await;
+                let said = Answer {
+                    at,
+                    asked,
+                    given,
+                    left,
+                    answer,
+                };
                 run.count(&said);
                 run.said.push(said);
             }
         }
-        let (jars, names) = pool.run(move || run.end()).await?;
-        self.jars = jars;
-        Ok(names)
     }
 
-    /// Opens the JAR at `at` and has `call` read it.
+    /// Opens the JAR at `place` and has `call` read it. A file that is not the one it is to be, before the call or after it, is
+    /// gone: what was read may be of two files.
     async fn ask<P: BlockingPool, T: Send + 'static>(
         &self,
         pool: &P,
-        (at, asked, given): (JarAt, Arc<Names>, Allowance),
+        place: Option<(FileUri, RelPath, FileStat)>,
+        given: Allowance,
         call: impl FnOnce(&I, &F::File, &mut Allowance) -> Result<T, LibraryError> + Send + 'static,
-    ) -> Said<T> {
+    ) -> (Allowance, Result<T, LibraryError>) {
         let gone = LibraryError::Unreadable(SourceTreeError::NotFound);
-        let file = match self.roots.get(at.0) {
-            Some(root) => self.files.open(root, &at.1).await,
-            None => Err(SourceTreeError::NotFound),
+        let Some((root, path, stat)) = place else {
+            return (given, Err(gone));
         };
-        let (left, answer) = match file {
-            Ok(file) => {
-                let indexer = Arc::clone(&self.indexer);
-                let job = pool.run(move || {
-                    let mut left = given;
-                    let answer = call(&indexer, &file, &mut left);
-                    (left, answer)
-                });
-                // One that broke may have taken all.
-                let broke = (Allowance::default(), Err(gone));
-                job.await.unwrap_or(broke)
+        let file = match self.files.open(&root, &path).await {
+            Ok(file) => file,
+            Err(error) => return (given, Err(LibraryError::Unreadable(error))),
+        };
+        let indexer = Arc::clone(self.indexer);
+        let job = pool.run(move || {
+            let mut left = given;
+            if file.stat() != Ok(stat) {
+                return (left, Err(gone));
             }
-            Err(error) => (given, Err(LibraryError::Unreadable(error))),
-        };
-        Said {
-            at,
-            asked,
-            given,
-            left,
-            answer,
-        }
+            let answer = call(&indexer, &file, &mut left);
+            if file.stat() == Ok(stat) {
+                (left, answer)
+            } else {
+                (left, Err(gone))
+            }
+        });
+        // One that broke may have taken all.
+        job.await.unwrap_or((Allowance::default(), Err(gone)))
     }
 }

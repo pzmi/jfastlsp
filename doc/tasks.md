@@ -8466,7 +8466,8 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
     named, and is no protection against a JAR made to collide. Member types; and private fields and private member types, kept apart from the rest, for javac stops at the first class that has the name, private or not,
     and a proof that goes past it could be wrong. PROJ-11's likely answers do not change;
   - **1c.** the table by digest: what each JAR of a class path has, in memory, once for all views, filled in the background and dropped when the file changes. A JAR that is missing, over a cap or of another digest is unknown,
-    never empty. No answer uses it before PROJ-08.
+    never empty. No answer uses it before PROJ-08, and nothing in the daemon fills it before then either: the class paths come from the model (PROJ-01), and PROJ-08 brings the task that reads them.
+    A JAR that changes after a run is seen by the next run, by its file's size, times and inode, and one that was written less than 2 s before is unknown to it; that it is still the same **for the answer at hand** is PROJ-08's to check.
 - **Left out of the first step, and what brings each back:**
   - **multi-release selection by `--release`:** the versions of a type count together, so a name in any of them refuses a proof, which is safe. It comes when PROJ-08 counts how many proofs that refuses and they are worth it;
   - **the `LibraryStore` on disk:** its key is the digest, so the whole JAR is read after a restart either way. It comes when 1c's measurement says that one worktree of large needs more than 2 s of background work after a restart, or
@@ -8493,7 +8494,9 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **Accept:**
   - [x] 1a: the names of a JAR's types, and a broken JAR told apart from one with no such type (contract suite, for the fake and the adapter)
   - [x] 1b: a file told by its digest, either kind (contract suite, known digests); private fields and member types kept apart, in a class file of javac's. That each stops a proof is a case of PROJ-08, which has the proof
-  - [ ] 1c: two views using the same JAR share what was read of it (test); its cost on one worktree of large, in time and memory
+  - [x] 1c: two views using the same JAR share what was read of it (test); its cost, measured on a stand-in, for the JARs of large are not on this machine: 486 real JARs (390 MB) of other builds and 5,689 types spread over them, about as many as large asks for,
+    take 1.0 s the first time, a third of it hashing, 0.04 s when nothing changed, and 13 MB (release build, one thread, 4-CPU VM, files in the page cache). Under both limits that would bring the store on disk. **To measure again on large's own class path with PROJ-08**, a cold disk included
+  - [ ] with PROJ-08: what happens past the caps. Four times as many types (23,894) are over the 64 MB of names, and then 251 of the 486 JARs are unknown as a whole, those with most of the types among them, and are read again in every run. It is safe, and it is a cliff: weigh keeping what an earlier round read of a JAR
   - [ ] second step: API summaries of the fixture JARs match goldens
   - [ ] property tests: arbitrary bytes as a class file, a zip or a jimage never panic and stay within bounds; a zip bomb is refused
   - [ ] contract suite green for fake and adapter
@@ -8796,6 +8799,13 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **With the first proof come** the hover's line, only where the missing thing is one that the model could give, and the sentence of the plugin's skill with the command (left here by PROJ-01).
 - **What a JAR on the class path leads to besides its own class files, each refused or followed, with a case** (the review of `type_names`, 2026-12-30, tried with javac 21):
   a `Class-Path:` in its manifest, by which javac looks in another JAR too; a `.java` file in it, which gives javac the type when no `-sourcepath` is given.
+- **The table by digest is filled in the background,** once for all views and with the class paths of the model (PROJ-03's 1c has the reader, `class_path::ClassPathReader`); a proof asks again whether a JAR's file is the one that was read, as it does for the model.
+- **What the digest says is of the names too only if the file stayed the same:** a JAR written to in place, at the same length, between the two reads is seen by neither. `ClassPathReader` compares the file's stat before the digest with the one after the names, **and takes neither while the file's times are less than 2 s old**: a write moves them before its bytes are there, so
+  the stat may be the last one while the bytes are still the old ones (the review of 1c: 150 wrong of 495,492 runs beside a constant writer, and kept by digest one stays wrong for every copy). Whoever reads a JAR another way, or asks whether it is still the one that was read, does the same.
+- **A reason to run again:** a JAR that was just built is unknown to the run that comes at once, and no event need follow. `ClassPathNames::again` says how many there are, for another run at least 2 s later; it leaves out a JAR that changed
+  later in the run, once it was hashed, and an untouched copy with the digest of one that it counts. **The reruns need a bound:** a JAR dated in the future stays unknown and is counted at every run. `ClassPathNames::cut` says that a cap left something out: the next run may
+  still know more, for it does not hash again what this one did, and another is no use once a cut run hashed nothing new and knew no more than the one before.
+- **A name in `fields` or `member_types` stops the search and is no proof that it can be used:** a package-private one stops javac as a private one does when the use is in another package ("not public"), and it is mixed with the usable ones there. So a name found means "no further up", never "it is this one" (the review of PROJ-03, tried with javac 21).
 - **A JAR that is refused is not an empty one:** nothing is known of it, so no type is said not to be there, and no proof goes past it.
 - **Refused, each a case:** a model that is not current, or a source set for which it makes no claim (PROJ-01); a JAR that is missing, unreadable, over the caps or of another digest; a type that two entries of the
   class path hold with different members, a module of the build being an entry too; a supertype that is on no entry; a file in no compile task, or in two with different class paths; an interface of the view and a
