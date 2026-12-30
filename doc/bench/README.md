@@ -1510,7 +1510,7 @@ deadline: asked again for each site, 2,265 uses of `setState` on large took 2.3 
 - **The table of PREC-01 differs** by its sample, by javac's libraries on small, and by counting an answer whatever it said.
 - **Beside `bench-complete`**, whose groups have as many draws of each kind: here a share is of the declarations as they are, and only used ones.
 
-`just precision small plant` spoils an answer of each kind: eleven wrong proofs and six false `complete` are listed, and it fails. The eleven: a definition with a wrong place beside the right one, one at a variable, one that holds only with Lombok and one at a static import's name, with a place that it does not name; in each of two references lists a use of the JDK's, one of a package (a row like a variable's) and an import of other members; and in one of them the use that holds only with Lombok. The six: a definition, one at a static import's name without one of its members, two lists without a use and two without an import. A likely answer of another place, at a static import's name, is listed too (PREC-19).
+`just precision small plant` spoils an answer of each kind: eleven wrong proofs and six false `complete` are listed, and it fails. The eleven: a definition with a wrong place beside the right one, one at a variable, one that holds only with Lombok and one at a static import's name, with a place that it does not name; in each of two references lists a use of the JDK's, one of a package (a row like a variable's) and an import of other members; and in one of them the use that holds only with Lombok. The six: a definition, one at a static import's name without one of its members, two lists without a use and two without an import. A likely answer of another place, at a static import's name, is listed too (PREC-19). One more is within the allowance of `likely_wrong`, so the run itself says whether it listed these three counts, and names them when it did not.
 
 #### Generated code beside the answer (IDX-52)
 
@@ -2159,7 +2159,7 @@ Run the recipe before landing a change to the resolver, the envelope or the tran
 | A slowdown that reproduces | `main`, `plant` `always` | red: `definition` +19.5 % in both runs, nothing stored (run 51004009201) |
 | A slow run that does not | `main`, `plant` `once` | green after the second run, nothing stored (run 51005562018) |
 | The cold index (LSP-06) | `main`, `job` `cold-index` | the "view open, empty store, page cache dropped" lines of each size; the settle's "MiB read" says whether the cache was cold |
-| The usefulness against javac (PREC-02) | any branch, `job` `precision` | green, "no figure worse than its pin" |
+| The usefulness against javac (PREC-02) | any branch, `job` `precision` | green, "no figure worse than its pin by more than its allowance" |
 | jdtls on medium (BENCH-03) | `main`, `job` `jdtls` | the `jdtls-medium` artifact |
 
 `plant` makes the counted program ask `definition` for six rounds in place of five; no other run passes it.

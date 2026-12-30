@@ -7,6 +7,7 @@
 //! allowance of a pin is what a change may cost without a word; it is not for noise.
 //!
 //! - A figure worse than its pin by more than the allowance fails, and so does one that is gone.
+//! - One that is worse within its allowance passes and is named, so that nobody reads green as "no worse".
 //! - A better one passes and says which line to write: a pin left behind would let the next drop
 //!   back to it pass unseen.
 //! - A figure whose pin says `same` is not of the product but of the measurement (how much was
@@ -54,6 +55,8 @@ pub type Pins = BTreeMap<String, Pin>;
 pub struct Judged {
     /// What fails.
     pub failures: Vec<String>,
+    /// What got worse by no more than the allowance.
+    pub within: Vec<String>,
     /// What got better by more than the allowance, with the line to write.
     pub rises: Vec<String>,
 }
@@ -97,6 +100,9 @@ pub fn judge(pins: &Pins, figures: &BTreeMap<String, f64>) -> Result<Judged> {
                 "{name}: {value}, worse than its pin {} by more than {}",
                 held.pin, held.allowance
             ));
+        } else if drop > ROUNDING {
+            out.within
+                .push(format!("{name}: {value}, pinned at {}", held.pin));
         } else if -drop > allowed {
             let moved = Pin {
                 pin: *value,
@@ -139,18 +145,27 @@ mod tests {
     }
 
     #[test]
-    fn should_pass_silently_when_every_figure_is_within_its_allowance() {
+    fn should_pass_and_name_what_is_worse_when_every_figure_is_within_its_allowance() {
         // given
         let edges = [
-            figures(100.0, 40.0, 2.0, 0.0),
-            figures(100.0, 39.5, 2.5, 0.0),
-            figures(100.0, 40.5, 1.5, 0.0),
+            (figures(100.0, 40.0, 2.0, 0.0), &[][..]),
+            (
+                figures(100.0, 39.5, 2.5, 0.0),
+                &["proved: 39.5, pinned at 40", "wrong: 2.5, pinned at 2"],
+            ),
+            (figures(100.0, 40.5, 1.5, 0.0), &[]),
         ];
-        for figures in edges {
+        for (figures, within) in edges {
             // when
             let judged = judge(&pins(), &figures).unwrap();
             // then
-            assert_eq!(judged, Judged::default(), "{figures:?}");
+            assert_eq!(judged.within, within, "{figures:?}");
+            assert!(
+                judged.failures.is_empty(),
+                "{figures:?}: {:?}",
+                judged.failures
+            );
+            assert!(judged.rises.is_empty(), "{figures:?}: {:?}", judged.rises);
         }
     }
 

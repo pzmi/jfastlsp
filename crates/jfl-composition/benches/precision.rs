@@ -71,7 +71,7 @@
 //!
 //! `--plant` spoils one answer of each kind that must never be, so the run has to list them. At the names in static imports of several members: a
 //! proof with a wrong place beside the right ones, a `complete` without one member and a likely answer of another place; and in the references a proof at an
-//! import of others and a `complete` list without its import.
+//! import of others and a `complete` list without its import. The run with the plant fails either way, and says whether it listed them all ([`PLANTED`]).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
@@ -1532,6 +1532,10 @@ fn parts(
     Ok(compared)
 }
 
+/// What `--plant` spoils where Lombok is not on: wrong proofs, false `complete`, and likely answers of another place than an import's
+/// members. One more of the last is within its pin's allowance, so without this a judge that no longer saw it would go unnoticed.
+const PLANTED: [usize; 3] = [11, 6, 1];
+
 /// Asks and reports, over the settled view of `checkout`, against `bindings`; the figures go to `out` as JSON. `known` has the
 /// hashes of the proofs that were there before, of those that javac does not judge in full.
 pub(super) fn report(
@@ -1846,6 +1850,15 @@ pub(super) fn report(
         for line in lines {
             println!("    {line}");
         }
+    }
+    if plant && !by_lombok {
+        let listed = [&run.wrong_proofs, &run.false_complete, &imported.wrong].map(Vec::len);
+        if listed != PLANTED {
+            return Err(format!(
+                "--plant: listed {listed:?} wrong proofs, false `complete` and likely places of an import, not {PLANTED:?}"
+            ));
+        }
+        println!("  --plant: every planted fault is listed");
     }
     // Lombok's files are the largest, and it would take four minutes there.
     let parts = if by_lombok {

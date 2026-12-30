@@ -522,8 +522,11 @@ fn cmd_precision(p: Parsed) -> Result<()> {
             "::warning title=precision (better)::move the pin in {pins} in the same commit: {line}"
         );
     }
+    for line in &judged.within {
+        println!("precision: worse, within its allowance: {line}");
+    }
     if judged.failures.is_empty() {
-        println!("precision: no figure worse than its pin");
+        println!("precision: no figure worse than its pin by more than its allowance");
         return Ok(());
     }
     Err(BenchError::new(format!(

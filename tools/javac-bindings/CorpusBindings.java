@@ -897,7 +897,11 @@ public final class CorpusBindings {
     }
 
     /** Whether javac takes the parameters of the two, as `in` has them, for the same though a type among them is unknown and they are
-     * not alike: then neither is known to stand in the other's place. */
+     * not alike: then neither is known to stand in the other's place.
+     *
+     * <p>They are alike when their texts are, which has two edges. One type written in two ways ({@code Foo} and {@code lib.Foo}, unknown
+     * both) leaves an override out of what is judged. Two unknown types of one simple name are taken for one, so such a call is still
+     * judged by javac's guess. */
     private boolean isTakenForSame(Symbol one, Symbol other, Symbol.TypeSymbol in) {
       Type written = types.memberType(in.type, one);
       Type above = types.memberType(in.type, other);
