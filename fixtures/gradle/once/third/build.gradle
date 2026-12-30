@@ -1,0 +1,3 @@
+plugins { id 'java' }
+dependencies { implementation 'com.made:lib:1.0' }
+configurations.compileClasspath.resolutionStrategy.eachDependency { useVersion(rootProject.ext.found()) }

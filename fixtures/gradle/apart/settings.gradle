@@ -1,0 +1,2 @@
+rootProject.name='apart'
+include 'asks', 'consistent', 'chosen', 'added', 'put', 'taken', 'changed', 'through', 'plain', 'ruled'

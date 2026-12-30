@@ -16,7 +16,7 @@ use crate::shape;
 /// The shape that this reader knows; the script's `FORMAT`.
 pub const FORMAT: u32 = 1;
 /// The script's `SCRIPT`: a model of an older script may lack what a claim now rests on.
-pub const SCRIPT: u32 = 1;
+pub const SCRIPT: u32 = 2;
 
 const NANOS: i64 = 1_000_000_000;
 
@@ -203,6 +203,9 @@ fn reason(raw: shape::Why) -> Result<Reason, ModelRefused> {
             shape::Kind::Arguments => NoClaim::Arguments,
             shape::Kind::Sourcepath => NoClaim::SourcePath,
             shape::Kind::Executable => NoClaim::Executable,
+            shape::Kind::Jvm => NoClaim::JvmArguments,
+            shape::Kind::Metadata => NoClaim::Metadata,
+            shape::Kind::Resolved => NoClaim::Resolved,
             shape::Kind::Error => NoClaim::Error,
             shape::Kind::Command => NoClaim::Command,
             shape::Kind::Properties => NoClaim::Properties,

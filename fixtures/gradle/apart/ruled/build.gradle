@@ -1,0 +1,5 @@
+plugins { id 'java' }
+repositories { maven { url = rootProject.file('../repo') } }
+// A fixed version by a rule, which cannot be told from one that was found elsewhere.
+dependencies { implementation 'com.made:lib:1.0' }
+configurations.all { resolutionStrategy.eachDependency { useVersion('1.1') } }

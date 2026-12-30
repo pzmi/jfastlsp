@@ -1,0 +1,4 @@
+plugins { id 'java' }
+repositories { maven { url = rootProject.file('../repo') } }
+// Asked for at the last moment, in the version that another project's class path has.
+configurations.implementation.withDependencies { it.add(project.dependencies.create('com.made:lib:' + project(':asks').configurations.compileClasspath.incoming.resolutionResult.allComponents.find { it.moduleVersion.name == 'lib' }.moduleVersion.version)) }

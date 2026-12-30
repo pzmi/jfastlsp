@@ -116,6 +116,19 @@
       "com.made:absent:1.0"
      ],
      "reason": "unresolved"
+    },
+    {
+     "of": [
+      ":changingflag:compileClasspath: com.made:late:1.0",
+      ":changingflag:testCompileClasspath: com.made:late:1.0",
+      ":dynamic:compileClasspath: com.made:lib:1.+",
+      ":dynamic:testCompileClasspath: com.made:lib:1.+",
+      ":locked:compileClasspath: com.made:lib:1.+",
+      ":locked:testCompileClasspath: com.made:lib:1.+",
+      ":snapshot:compileClasspath: com.made:snap:1.0-SNAPSHOT",
+      ":snapshot:testCompileClasspath: com.made:snap:1.0-SNAPSHOT"
+     ],
+     "reason": "resolved"
     }
    ]
   },
@@ -162,6 +175,19 @@
       "com.made:absent:1.0"
      ],
      "reason": "unresolved"
+    },
+    {
+     "of": [
+      ":changingflag:compileClasspath: com.made:late:1.0",
+      ":changingflag:testCompileClasspath: com.made:late:1.0",
+      ":dynamic:compileClasspath: com.made:lib:1.+",
+      ":dynamic:testCompileClasspath: com.made:lib:1.+",
+      ":locked:compileClasspath: com.made:lib:1.+",
+      ":locked:testCompileClasspath: com.made:lib:1.+",
+      ":snapshot:compileClasspath: com.made:snap:1.0-SNAPSHOT",
+      ":snapshot:testCompileClasspath: com.made:snap:1.0-SNAPSHOT"
+     ],
+     "reason": "resolved"
     }
    ]
   },
@@ -195,7 +221,7 @@
    "why": [
     {
      "of": [
-      "com.made:lib:1.0"
+      "com.made:late:1.0"
      ],
      "reason": "changing"
     }
@@ -233,7 +259,7 @@
    "why": [
     {
      "of": [
-      "com.made:lib:1.0"
+      "com.made:late:1.0"
      ],
      "reason": "changing"
     }
@@ -243,7 +269,7 @@
    "args": [],
    "bootstrap": false,
    "classpath": [
-    7
+    10
    ],
    "encoding": null,
    "generated": "core/build/generated/sources/annotationProcessor/java/main",
@@ -273,8 +299,8 @@
    "bootstrap": false,
    "classpath": [
     0,
-    10,
-    7
+    11,
+    10
    ],
    "encoding": null,
    "generated": "core/build/generated/sources/annotationProcessor/java/test",
@@ -303,7 +329,7 @@
    "args": [],
    "bootstrap": false,
    "classpath": [
-    11
+    12
    ],
    "encoding": null,
    "generated": "dynamic/build/generated/sources/annotationProcessor/java/main",
@@ -339,9 +365,9 @@
    "args": [],
    "bootstrap": false,
    "classpath": [
-    12,
     13,
-    11
+    14,
+    12
    ],
    "encoding": null,
    "generated": "dynamic/build/generated/sources/annotationProcessor/java/test",
@@ -405,7 +431,7 @@
    "args": [],
    "bootstrap": false,
    "classpath": [
-    14
+    7
    ],
    "encoding": null,
    "generated": null,
@@ -434,6 +460,19 @@
       "/work/repo/com/made/late/1.0/late-1.0.jar"
      ],
      "reason": "origin"
+    },
+    {
+     "of": [
+      ":changingflag:compileClasspath: com.made:late:1.0",
+      ":changingflag:testCompileClasspath: com.made:late:1.0",
+      ":dynamic:compileClasspath: com.made:lib:1.+",
+      ":dynamic:testCompileClasspath: com.made:lib:1.+",
+      ":locked:compileClasspath: com.made:lib:1.+",
+      ":locked:testCompileClasspath: com.made:lib:1.+",
+      ":snapshot:compileClasspath: com.made:snap:1.0-SNAPSHOT",
+      ":snapshot:testCompileClasspath: com.made:snap:1.0-SNAPSHOT"
+     ],
+     "reason": "resolved"
     }
    ]
   },
@@ -587,7 +626,7 @@
    "args": [],
    "bootstrap": false,
    "classpath": [
-    14
+    7
    ],
    "encoding": null,
    "generated": "lateafter/build/generated/sources/annotationProcessor/java/main",
@@ -616,6 +655,19 @@
       "/work/repo/com/made/late/1.0/late-1.0.jar"
      ],
      "reason": "origin"
+    },
+    {
+     "of": [
+      ":changingflag:compileClasspath: com.made:late:1.0",
+      ":changingflag:testCompileClasspath: com.made:late:1.0",
+      ":dynamic:compileClasspath: com.made:lib:1.+",
+      ":dynamic:testCompileClasspath: com.made:lib:1.+",
+      ":locked:compileClasspath: com.made:lib:1.+",
+      ":locked:testCompileClasspath: com.made:lib:1.+",
+      ":snapshot:compileClasspath: com.made:snap:1.0-SNAPSHOT",
+      ":snapshot:testCompileClasspath: com.made:snap:1.0-SNAPSHOT"
+     ],
+     "reason": "resolved"
     }
    ]
   },
@@ -715,7 +767,7 @@
    "args": [],
    "bootstrap": false,
    "classpath": [
-    14
+    7
    ],
    "encoding": null,
    "generated": "lateready/build/generated/sources/annotationProcessor/java/main",
@@ -744,6 +796,19 @@
       "/work/repo/com/made/late/1.0/late-1.0.jar"
      ],
      "reason": "origin"
+    },
+    {
+     "of": [
+      ":changingflag:compileClasspath: com.made:late:1.0",
+      ":changingflag:testCompileClasspath: com.made:late:1.0",
+      ":dynamic:compileClasspath: com.made:lib:1.+",
+      ":dynamic:testCompileClasspath: com.made:lib:1.+",
+      ":locked:compileClasspath: com.made:lib:1.+",
+      ":locked:testCompileClasspath: com.made:lib:1.+",
+      ":snapshot:compileClasspath: com.made:snap:1.0-SNAPSHOT",
+      ":snapshot:testCompileClasspath: com.made:snap:1.0-SNAPSHOT"
+     ],
+     "reason": "resolved"
     }
    ]
   },
@@ -781,7 +846,7 @@
    "args": [],
    "bootstrap": false,
    "classpath": [
-    7
+    10
    ],
    "encoding": null,
    "generated": "locked/build/generated/sources/annotationProcessor/java/main",
@@ -819,7 +884,7 @@
    "classpath": [
     26,
     27,
-    7
+    10
    ],
    "encoding": null,
    "generated": "locked/build/generated/sources/annotationProcessor/java/test",
@@ -996,6 +1061,19 @@
       "/gradle-home/caches/8.14.3/generated-gradle-jars/gradle-test-kit-8.14.3.jar"
      ],
      "reason": "origin"
+    },
+    {
+     "of": [
+      ":changingflag:compileClasspath: com.made:late:1.0",
+      ":changingflag:testCompileClasspath: com.made:late:1.0",
+      ":dynamic:compileClasspath: com.made:lib:1.+",
+      ":dynamic:testCompileClasspath: com.made:lib:1.+",
+      ":locked:compileClasspath: com.made:lib:1.+",
+      ":locked:testCompileClasspath: com.made:lib:1.+",
+      ":snapshot:compileClasspath: com.made:snap:1.0-SNAPSHOT",
+      ":snapshot:testCompileClasspath: com.made:snap:1.0-SNAPSHOT"
+     ],
+     "reason": "resolved"
     }
    ]
   },
@@ -1003,7 +1081,7 @@
    "args": [],
    "bootstrap": false,
    "classpath": [
-    7,
+    10,
     52
    ],
    "encoding": null,
@@ -1035,7 +1113,7 @@
    "classpath": [
     53,
     54,
-    7,
+    10,
     52
    ],
    "encoding": null,
@@ -1428,9 +1506,9 @@
    "size": 1
   },
   {
-   "library": "com.made:lib:1.0",
+   "library": "com.made:late:1.0",
    "mtime": 1,
-   "path": "/work/repo/com/made/lib/1.0/lib-1.0.jar",
+   "path": "/work/repo/com/made/late/1.0/late-1.0.jar",
    "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
    "size": 1
   },
@@ -1446,6 +1524,13 @@
    "module": ":changingflag",
    "path": "changingflag/build/resources/main",
    "set": "main"
+  },
+  {
+   "library": "com.made:lib:1.0",
+   "mtime": 1,
+   "path": "/work/repo/com/made/lib/1.0/lib-1.0.jar",
+   "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+   "size": 1
   },
   {
    "absent": true,
@@ -1472,12 +1557,6 @@
    "module": ":dynamic",
    "path": "dynamic/build/resources/main",
    "set": "main"
-  },
-  {
-   "mtime": 1,
-   "path": "/work/repo/com/made/late/1.0/late-1.0.jar",
-   "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-   "size": 1
   },
   {
    "absent": true,
@@ -1849,7 +1928,7 @@
   },
   {
    "path": "changingflag/build.gradle",
-   "sha256": "d224d1062839469ba51a720cf27097118feac8c698d460942794bf139ecd072e"
+   "sha256": "9096b591e640fd5983dd85c56ee0a5169b650786a560304fc653ae6df52fc0aa"
   },
   {
    "path": "core/build.gradle",
@@ -1976,7 +2055,7 @@
   "viaplugin"
  ],
  "root": "/work/multi",
- "script": 1,
+ "script": 2,
  "user": [],
  "why": []
 }

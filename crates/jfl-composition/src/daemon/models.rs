@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use jfl_adapter_git::{GitConfig, GitRepoProbe};
 use jfl_adapter_gradle::{DiskModels, script};
-use jfl_application::project_model::current::{Looker, MAX_REASONS, Stale, Standing};
+use jfl_application::project_model::current::{JARS_LIMIT, Looker, MAX_REASONS, Stale, Standing};
 use jfl_application::project_model::reader::{BuildModelState, ModelReader, Models, ViewModels};
 use jfl_application::{ModelRefused, NoClaim, Place, Reason, ServiceConfig, WallClock as _};
 use jfl_domain::{FileUri, RelPath};
@@ -183,13 +183,18 @@ impl GradleModels {
         self.rest_until = None;
     }
 
-    /// What is known, of `worktree` alone when it is given.
+    /// What is known, of `worktree` alone when it is given. One that no look has ended for yet is said to wait.
+    ///
+    /// Pinned by: `daemon::models::tests::should_say_that_a_worktree_waits_when_it_was_not_looked_at`.
     pub(super) fn status(&self, worktree: Option<&DocumentUri>) -> ModelsStatus {
         let asked = |root: &FileUri| worktree.is_none_or(|one| *one == DocumentUri::from(root));
-        let worktrees = self.found.iter().filter(|(root, _)| asked(root));
-        let worktrees = worktrees.map(|(root, view)| {
+        let worktrees = self.open.iter().filter(|root| asked(root));
+        let worktrees = worktrees.map(|root| {
             let looked_at_ms = self.looked_at_ms.get(root).copied().unwrap_or(0);
-            told_of(root, view, looked_at_ms)
+            match self.found.get(root) {
+                Some(view) => told_of(root, view, looked_at_ms),
+                None => waiting(root),
+            }
         });
         ModelsStatus {
             command: self.command.clone(),
@@ -216,6 +221,16 @@ fn reader(pool: &TokioPool, state: &Path) -> Reader {
         looker,
         GitRepoProbe::new(pool.clone(), GitConfig::default()),
     )
+}
+
+fn waiting(root: &FileUri) -> WorktreeModels {
+    WorktreeModels {
+        worktree: root.into(),
+        looked_at_ms: 0,
+        builds: Vec::new(),
+        builds_left_out: 0,
+        unread: Some("not looked at yet".to_owned()),
+    }
 }
 
 fn told_of(root: &FileUri, view: &ViewModels, looked_at_ms: u64) -> WorktreeModels {
@@ -254,12 +269,16 @@ fn told_of_build(at: &FileUri, model: &BuildModelState) -> BuildModelStatus {
     };
     match model {
         BuildModelState::Missing => missing,
-        BuildModelState::Refused { of, why } => BuildModelStatus {
-            state: ModelState::Refused,
-            made_in: Some(of.into()),
-            because: refusal(why),
-            ..missing
-        },
+        BuildModelState::Refused { of, why } => {
+            let (because, more) = refusal(why);
+            BuildModelStatus {
+                state: ModelState::Refused,
+                made_in: Some(of.into()),
+                because,
+                more_reasons: count(more),
+                ..missing
+            }
+        }
         BuildModelState::Read {
             tasks,
             standing,
@@ -274,7 +293,8 @@ fn told_of_build(at: &FileUri, model: &BuildModelState) -> BuildModelStatus {
                     *more,
                 ),
             };
-            because.extend(model.no_claim.iter().take(MAX_REASONS).map(no_claim));
+            let (of_all, more_of_all) = no_claims(&model.no_claim);
+            because.extend(of_all);
             BuildModelStatus {
                 state,
                 made_in: Some((&model.root).into()),
@@ -284,19 +304,26 @@ fn told_of_build(at: &FileUri, model: &BuildModelState) -> BuildModelStatus {
                 without_a_claim: count(tasks.without_a_claim()),
                 changed_jars: count(*changed_jars),
                 because,
-                more_reasons: count(more),
+                more_reasons: count(more.saturating_add(more_of_all)),
                 ..missing
             }
         }
     }
 }
 
-fn refusal(why: &ModelRefused) -> Vec<String> {
+/// Why in words, and how many reasons more there are.
+fn refusal(why: &ModelRefused) -> (Vec<String>, usize) {
     match why {
-        ModelRefused::Bare(reasons) => reasons.iter().take(MAX_REASONS).map(no_claim).collect(),
-        ModelRefused::OtherVersion => vec![format!("{why}: make it again")],
-        _ => vec![why.to_string()],
+        ModelRefused::Bare(reasons) => no_claims(reasons),
+        ModelRefused::OtherVersion => (vec![format!("{why}: make it again")], 0),
+        _ => (vec![why.to_string()], 0),
     }
+}
+
+/// The first of `reasons` in words, and how many more there are.
+fn no_claims(reasons: &[Reason]) -> (Vec<String>, usize) {
+    let told = reasons.iter().take(MAX_REASONS).map(no_claim).collect();
+    (told, reasons.len().saturating_sub(MAX_REASONS))
 }
 
 fn shown(place: &Place) -> &str {
@@ -307,7 +334,7 @@ fn shown(place: &Place) -> &str {
     }
 }
 
-/// Why no task of the model says anything, in words.
+/// Why no task of the model says anything, in words: of what it is about the first few, and how many more there are.
 fn no_claim(why: &Reason) -> String {
     let what = match why.why {
         NoClaim::Changing => {
@@ -322,10 +349,20 @@ fn no_claim(why: &Reason) -> String {
             "nothing rests on it: your own Gradle settings changed while it was made, or are too many"
         }
         NoClaim::Wrapper => "nothing rests on it: another Gradle made it than the wrapper asks for",
+        NoClaim::Metadata => {
+            "nothing rests on it: rules may say of the build's plugins that their versions change"
+        }
+        NoClaim::Resolved => {
+            "nothing rests on it: the build looked up, while it was configured, what has a version that may change"
+        }
         _ => "nothing rests on it",
     };
     let of: Vec<&str> = why.of.iter().take(MAX_REASONS).map(|of| &**of).collect();
-    format!("{what} ({})", of.join(", "))
+    let more = match why.of.len().saturating_sub(MAX_REASONS) {
+        0 => String::new(),
+        more => format!(", and {more} more"),
+    };
+    format!("{what} ({}{more})", of.join(", "))
 }
 
 /// `why` in words, its paths from the build's root.
@@ -347,6 +384,10 @@ fn reason(why: &Stale) -> String {
             )
         }
         Stale::Link(path) => format!("{path} is a link, and what it leads to is not compared"),
+        Stale::JarsLeftOut(jars) => format!(
+            "{jars} of the JARs here are not compared: together they are more than {} GiB",
+            JARS_LIMIT >> 30
+        ),
         Stale::Unnamed(files) => format!("{files} files have a name that is not UTF-8"),
         Stale::Settings(uri) => format!("your own Gradle settings changed: {}", uri.path()),
     }
@@ -423,6 +464,59 @@ mod tests {
     }
 
     #[test]
+    fn should_say_that_a_worktree_waits_when_it_was_not_looked_at() {
+        // given
+        let scratch = ScratchDir::new(&std::env::temp_dir(), "jfl-models").unwrap();
+        let runtime = super::super::ports::runtime().unwrap();
+        let entered = runtime.enter();
+        let pool = TokioPool::current().unwrap();
+        drop(entered);
+        let (mut models, _) = GradleModels::new(pool, scratch.path());
+        let view = FileUri::from_path("/none").unwrap();
+        models.asked(&view);
+
+        // when
+        let told = models.status(None).worktrees;
+        let of_another = models.status(Some(&FileUri::from_path("/other").unwrap().into()));
+        models.forget(&view);
+        let closed = models.status(None).worktrees;
+
+        // then
+        assert_eq!(told.len(), 1);
+        assert_eq!(
+            (&told[0].worktree, told[0].looked_at_ms),
+            (&(&view).into(), 0)
+        );
+        assert_eq!(told[0].unread.as_deref(), Some("not looked at yet"));
+        assert_eq!((of_another.worktrees, closed), (vec![], vec![]));
+    }
+
+    #[test]
+    fn should_say_how_many_more_there_are_when_not_all_are_named() {
+        // given
+        let reason = || Reason {
+            why: NoClaim::Rule,
+            of: (0..MAX_REASONS + 2).map(|n| n.to_string().into()).collect(),
+        };
+        let reasons: Box<[Reason]> = (0..MAX_REASONS + 3).map(|_| reason()).collect();
+        let refused = BuildModelState::Refused {
+            of: FileUri::from_path("/r").unwrap(),
+            why: ModelRefused::Bare(reasons),
+        };
+
+        // when
+        let told = told_of_build(&FileUri::from_path("/r").unwrap(), &refused);
+
+        // then
+        assert_eq!((told.because.len(), told.more_reasons), (MAX_REASONS, 3));
+        assert!(
+            told.because[0].ends_with("(0, 1, 2, 3, 4, 5, 6, 7, and 2 more)"),
+            "{:?}",
+            told.because
+        );
+    }
+
+    #[test]
     fn should_rest_the_longer_when_a_look_took_long() {
         // given
         let took = [0, 100, 1_000].map(Duration::from_millis);
@@ -467,6 +561,10 @@ mod tests {
             (
                 Stale::Link(file()),
                 "a/build.gradle is a link, and what it leads to is not compared",
+            ),
+            (
+                Stale::JarsLeftOut(3),
+                "3 of the JARs here are not compared: together they are more than 2 GiB",
             ),
             (Stale::Unnamed(2), "2 files have a name that is not UTF-8"),
             (
@@ -565,7 +663,7 @@ mod tests {
             assert_eq!(
                 told.map(|told| told.because.concat()),
                 [
-                    "nothing rests on it: it was made with more on the command line (-Pbelow, -Pinc, -Pname, -Pwhere, -Dz, another init script, an included build, tasks left out)",
+                    "nothing rests on it: it was made with more on the command line (-Pbelow, -Pinc, -Pname, -Pwhere, -Dz, another init script, an included build, tasks left out, and 1 more)",
                     "nothing rests on it: Gradle had properties from elsewhere than its files (below, inc, name, where)",
                 ]
             );
@@ -593,6 +691,8 @@ mod tests {
                     "nothing rests on it: your own Gradle settings changed while it was made, or are too many (/gradle-home/init.gradle)".to_owned(),
                     format!("nothing rests on it: the build's plugins have versions that may change (com.made:auto:1.+, com.made:late:[1.0,2.0), com.made:lib:[1.0,2.0), com.made:proc:1.+{tool})"),
                     "nothing rests on it: a rule chose the version of the build's plugins (com.made:pinned:1.0)".to_owned(),
+                    "nothing rests on it: the build looked up, while it was configured, what has a version that may change (:lazily:detachedConfiguration1: com.made:lib:1.+, :lazily:detachedConfiguration2: com.made:lib:1.+, :lazily:detachedConfiguration3: com.made:lib:1.+, :lazily:detachedConfiguration4: com.made:lib:1.+, :lazily:detachedConfiguration5: com.made:lib:1.+, :sub:detachedConfiguration1: com.made:lib:1.+)".to_owned(),
+                    "nothing rests on it: rules may say of the build's plugins that their versions change (the settings)".to_owned(),
                     format!("nothing rests on it: another Gradle made it than the wrapper asks for ({asked}, gradle-{ran})"),
                 ]
             );
@@ -608,7 +708,7 @@ mod tests {
         ];
 
         // when
-        let said = whys.map(|why| refusal(&why).concat());
+        let said = whys.map(|why| refusal(&why).0.concat());
 
         // then
         assert!(said[0].ends_with(": make it again"), "{said:?}");

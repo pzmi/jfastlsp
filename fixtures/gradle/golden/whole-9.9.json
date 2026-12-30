@@ -67,7 +67,76 @@
   {
    "args": [],
    "bootstrap": false,
-   "classpath": [],
+   "classpath": [
+    3
+   ],
+   "encoding": null,
+   "generated": "lazily/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "lazily/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "lazily/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":lazily:compileJava",
+   "why": [
+    {
+     "of": [
+      ":sub:compileClasspath: com.made:pinned:2.0",
+      ":sub:testCompileClasspath: com.made:pinned:2.0"
+     ],
+     "reason": "resolved"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    4,
+    5
+   ],
+   "encoding": null,
+   "generated": "lazily/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "lazily/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "lazily/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":lazily:compileTestJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    6
+   ],
    "encoding": null,
    "generated": "sub/build/generated/sources/annotationProcessor/java/main",
    "jdk": {
@@ -89,14 +158,22 @@
    "stray": [],
    "target": "21",
    "task": ":sub:compileJava",
-   "why": []
+   "why": [
+    {
+     "of": [
+      "com.made:pinned:2.0"
+     ],
+     "reason": "changing"
+    }
+   ]
   },
   {
    "args": [],
    "bootstrap": false,
    "classpath": [
-    3,
-    4
+    7,
+    8,
+    6
    ],
    "encoding": null,
    "generated": "sub/build/generated/sources/annotationProcessor/java/test",
@@ -119,7 +196,14 @@
    "stray": [],
    "target": "21",
    "task": ":sub:compileTestJava",
-   "why": []
+   "why": [
+    {
+     "of": [
+      "com.made:pinned:2.0"
+     ],
+     "reason": "changing"
+    }
+   ]
   }
  ],
  "files": [
@@ -139,6 +223,30 @@
    "module": ":app",
    "path": "app/build/resources/main",
    "set": "main"
+  },
+  {
+   "absent": true,
+   "path": "lazily/for-lib-1.1.jar"
+  },
+  {
+   "absent": true,
+   "madeBy": ":lazily:compileJava",
+   "module": ":lazily",
+   "path": "lazily/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":lazily",
+   "path": "lazily/build/resources/main",
+   "set": "main"
+  },
+  {
+   "library": "com.made:pinned:2.0",
+   "mtime": 1,
+   "path": "/work/repo/com/made/pinned/2.0/pinned-2.0.jar",
+   "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+   "size": 1
   },
   {
    "absent": true,
@@ -183,18 +291,23 @@
    "sha256": "3b15b7e9cf583c37e77190597689779152956465d40b7de4409860c954071b22"
   },
   {
+   "path": "lazily/build.gradle",
+   "sha256": "3c2fd9bded3541a388192eecce2a5fbb5ebf1be38a0b7bf9036cc0c778b7cc81"
+  },
+  {
    "path": "settings.gradle",
-   "sha256": "ca465f79c9fc3976b4ff168f4fd4e7837d1eee4d61134df6749fe736c1baa5a8"
+   "sha256": "975b0c3304d4fd8609d456443589738e438250661512ded03dac011ea7fc435d"
   }
  ],
  "made": 0,
  "projects": [
   "app",
   "buildSrc",
+  "lazily",
   "sub"
  ],
  "root": "/work/whole",
- "script": 1,
+ "script": 2,
  "user": [
   {
    "path": "/gradle-home/init.gradle",
@@ -226,6 +339,23 @@
     "com.made:pinned:1.0"
    ],
    "reason": "rule"
+  },
+  {
+   "of": [
+    ":lazily:detachedConfiguration1: com.made:lib:1.+",
+    ":lazily:detachedConfiguration2: com.made:lib:1.+",
+    ":lazily:detachedConfiguration3: com.made:lib:1.+",
+    ":lazily:detachedConfiguration4: com.made:lib:1.+",
+    ":lazily:detachedConfiguration5: com.made:lib:1.+",
+    ":sub:detachedConfiguration1: com.made:lib:1.+"
+   ],
+   "reason": "resolved"
+  },
+  {
+   "of": [
+    "the settings"
+   ],
+   "reason": "metadata"
   },
   {
    "of": [

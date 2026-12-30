@@ -851,12 +851,13 @@ pub struct WorktreeModels {
     /// The worktree.
     pub worktree: DocumentUri,
     /// When it was last looked at, in milliseconds since the Unix epoch: what is said here was so then.
+    /// 0 when it was not looked at yet, which `unread` then says.
     pub looked_at_ms: u64,
     /// Its builds: a directory with a settings file each, but for those that another includes.
     pub builds: Vec<BuildModelStatus>,
     /// How many more builds there are, of which nothing is said.
     pub builds_left_out: u32,
-    /// Why nothing is known of its builds; `null` when something is.
+    /// Why nothing is known of its builds, one that waits to be looked at among them; `null` when something is.
     pub unread: Option<String>,
 }
 
@@ -867,7 +868,7 @@ pub struct ModelsStatus {
     /// What makes a model, or makes it again, when the user runs it in the build's root: it runs the
     /// build's own scripts. `null` when the script could not be written.
     pub command: Option<String>,
-    /// The worktrees that were looked at.
+    /// The open worktrees.
     pub worktrees: Vec<WorktreeModels>,
     /// Looks that broke, since the daemon started: what the last one that ended found is kept.
     pub failed_runs: u32,

@@ -1,0 +1,4 @@
+plugins { id 'java' }
+repositories { maven { url = rootProject.file('../repo') } }
+dependencies { implementation 'com.made:lib:1.0' }
+configurations.compileClasspath.resolutionStrategy.eachDependency { useVersion(project(':asks').configurations.compileClasspath.incoming.resolutionResult.allComponents.find { it.moduleVersion.name == 'lib' }.moduleVersion.version) }

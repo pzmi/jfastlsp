@@ -1,0 +1,2 @@
+plugins { id 'java' }
+configurations.implementation.dependencies.addLater(provider { project.dependencies.create('com.made:lib:' + rootProject.ext.versionIn(':three')) })

@@ -1,0 +1,4 @@
+plugins { id 'java' }
+// The compiler's own JVM: what brings classes to it, a property that may be a secret, and in the tests' task what does no harm.
+compileJava { options.fork = true; options.forkOptions.jvmArgs = ['-Dkey=secret', '--patch-module=jdk.compiler=secret']; options.forkOptions.jvmArgumentProviders.add({ ['-javaagent:secret.jar'] } as CommandLineArgumentProvider) }
+compileTestJava { options.fork = true; options.forkOptions.memoryMaximumSize = '256m'; options.forkOptions.jvmArgs = ['-Xmx256m', '--add-opens', 'jdk.compiler/com.sun.tools.javac.code=ALL-UNNAMED', '--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED'] }

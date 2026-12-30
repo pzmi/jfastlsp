@@ -132,11 +132,13 @@ mount-tests: _preflight
 # Our init script under both pinned versions of Gradle (PROJ-01, ADR 0048), Linux only: the fixture builds of
 # fixtures/gradle, offline, one at a time, against their goldens. Outside `check`, which reads the goldens
 # without a JVM: ci.yml's `gradle` job runs it (doc/required-checks.md). The JDK is the pinned one, never the
-# machine's. `write` takes what the run made as the goldens, to be read as a diff. `just gradle-tests`.
-gradle-tests mode="check": _preflight
+# machine's. `write` takes what the run made as the goldens, to be read as a diff. CI gives each version a runner
+# of its own (`just gradle-tests check 9.9.1`). `just gradle-tests`.
+gradle-tests mode="check" versions="8.14.3 9.9.1": _preflight
     #!/usr/bin/env bash
     set -euo pipefail
     mode={{quote(mode)}}
+    versions={{quote(versions)}}
     case "$mode" in check|write) ;; *) echo "gradle-tests: mode must be check or write" >&2; exit 2 ;; esac
     tools="${CARGO_TARGET_DIR:-target}/tmp/jfl-gradle"
     rm -rf "$tools"
@@ -144,7 +146,7 @@ gradle-tests mode="check": _preflight
     trap 'rm -rf "$tools"' EXIT
     jdk="$(mise where java)"
     ln -s "$jdk" "$tools/jdk"
-    for version in 8.14.3 9.9.1; do
+    for version in $versions; do
       zip="$(bash scripts/gradle-fetch.sh "$version")"
       unzip -q "$zip" -d "$tools"
     done

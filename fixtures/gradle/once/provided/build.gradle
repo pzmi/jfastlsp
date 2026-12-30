@@ -1,0 +1,2 @@
+plugins { id 'java' }
+dependencies { implementation(provider { 'com.made:lib:' + rootProject.ext.versionIn(':one') }) }

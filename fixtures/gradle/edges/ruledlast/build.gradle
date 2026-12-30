@@ -1,0 +1,6 @@
+plugins { id 'java' }
+repositories { maven { url = rootProject.file('../repo') } }
+// The last rule asks for a range, and finds the version that the one before it gave.
+dependencies { implementation 'com.made:lib:1.0' }
+configurations.all { resolutionStrategy.eachDependency { useVersion('1.1') } }
+configurations.compileClasspath.incoming.beforeResolve { configurations.compileClasspath.resolutionStrategy.eachDependency { useVersion('1.+') } }

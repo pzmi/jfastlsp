@@ -1,0 +1,3 @@
+plugins { id 'java' }
+repositories { maven { url = rootProject.file('../repo') } }
+compileJava.classpath += files(provider { file('for-' + project(':asks').configurations.compileClasspath.files*.name.first()) })

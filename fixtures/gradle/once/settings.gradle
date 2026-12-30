@@ -1,0 +1,2 @@
+rootProject.name='once'
+include 'first', 'second', 'third', 'fourth', 'one', 'two', 'three', 'provided', 'bound', 'later'

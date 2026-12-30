@@ -586,6 +586,20 @@
       "/work/repo/com/made/late/1.0/late-1.0.jar"
      ],
      "reason": "origin"
+    },
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 13 more"
+     ],
+     "reason": "resolved"
     }
    ]
   },
@@ -715,6 +729,20 @@
       "com.made:lib:1.+"
      ],
      "reason": "changing"
+    },
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 13 more"
+     ],
+     "reason": "resolved"
     }
    ]
   },
@@ -808,6 +836,20 @@
       "/work/repo/com/made/lib/1.1/lib-1.1.jar"
      ],
      "reason": "origin"
+    },
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 13 more"
+     ],
+     "reason": "resolved"
     }
    ]
   },
@@ -942,6 +984,20 @@
       "com.made:lib:1.+"
      ],
      "reason": "changing"
+    },
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 13 more"
+     ],
+     "reason": "resolved"
     }
    ]
   },
@@ -982,6 +1038,210 @@
     9
    ],
    "encoding": null,
+   "generated": "enforced/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "enforced/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "enforced/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":enforced:compileJava",
+   "why": [
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 13 more"
+     ],
+     "reason": "resolved"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    18,
+    19,
+    9
+   ],
+   "encoding": null,
+   "generated": "enforced/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "enforced/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "enforced/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":enforced:compileTestJava",
+   "why": [
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 13 more"
+     ],
+     "reason": "resolved"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    9
+   ],
+   "encoding": null,
+   "generated": "enforcedrange/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "enforcedrange/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "enforcedrange/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":enforcedrange:compileJava",
+   "why": [
+    {
+     "of": [
+      "com.made:lib:1.+"
+     ],
+     "reason": "changing"
+    },
+    {
+     "of": [
+      "com.made:lib:1.1"
+     ],
+     "reason": "rule"
+    },
+    {
+     "of": [
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      ":metadatalate:compileClasspath: com.made:lib:1.0",
+      ":metadatalate:testCompileClasspath: com.made:lib:1.0",
+      "and 11 more"
+     ],
+     "reason": "resolved"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    20,
+    21,
+    9
+   ],
+   "encoding": null,
+   "generated": "enforcedrange/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "enforcedrange/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "enforcedrange/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":enforcedrange:compileTestJava",
+   "why": [
+    {
+     "of": [
+      "com.made:lib:1.+"
+     ],
+     "reason": "changing"
+    },
+    {
+     "of": [
+      "com.made:lib:1.1"
+     ],
+     "reason": "rule"
+    },
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      ":metadatalate:compileClasspath: com.made:lib:1.0",
+      ":metadatalate:testCompileClasspath: com.made:lib:1.0",
+      "and 11 more"
+     ],
+     "reason": "resolved"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    9
+   ],
+   "encoding": null,
    "generated": "explained/build/generated/sources/annotationProcessor/java/main",
    "jdk": {
     "home": "/jdk",
@@ -1008,6 +1268,20 @@
       "/work/repo/com/made/lib/1.1/lib-1.1.jar"
      ],
      "reason": "origin"
+    },
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 13 more"
+     ],
+     "reason": "resolved"
     }
    ]
   },
@@ -1015,8 +1289,8 @@
    "args": [],
    "bootstrap": false,
    "classpath": [
-    18,
-    19
+    22,
+    23
    ],
    "encoding": null,
    "generated": "explained/build/generated/sources/annotationProcessor/java/test",
@@ -1059,7 +1333,7 @@
    "otherArgs": false,
    "output": "fixed/build/classes/java/main",
    "processors": [
-    20
+    24
    ],
    "release": null,
    "roots": [
@@ -1076,8 +1350,8 @@
    "args": [],
    "bootstrap": false,
    "classpath": [
-    21,
-    22,
+    25,
+    26,
     9
    ],
    "encoding": null,
@@ -1136,6 +1410,20 @@
       "com.made:lib:1.1"
      ],
      "reason": "rule"
+    },
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      ":metadatalate:compileClasspath: com.made:lib:1.0",
+      "and 12 more"
+     ],
+     "reason": "resolved"
     }
    ]
   },
@@ -1143,8 +1431,8 @@
    "args": [],
    "bootstrap": false,
    "classpath": [
-    23,
-    24,
+    27,
+    28,
     9
    ],
    "encoding": null,
@@ -1174,6 +1462,110 @@
       "com.made:lib:1.1"
      ],
      "reason": "rule"
+    },
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      ":metadatalate:compileClasspath: com.made:lib:1.0",
+      "and 12 more"
+     ],
+     "reason": "resolved"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    9
+   ],
+   "encoding": null,
+   "generated": "forcedfixed/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "forcedfixed/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "forcedfixed/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":forcedfixed:compileJava",
+   "why": [
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 13 more"
+     ],
+     "reason": "resolved"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    29,
+    30,
+    9
+   ],
+   "encoding": null,
+   "generated": "forcedfixed/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "forcedfixed/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "forcedfixed/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":forcedfixed:compileTestJava",
+   "why": [
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 13 more"
+     ],
+     "reason": "resolved"
     }
    ]
   },
@@ -1209,8 +1601,8 @@
    "args": [],
    "bootstrap": false,
    "classpath": [
-    25,
-    26
+    31,
+    32
    ],
    "encoding": null,
    "generated": "generated/build/generated/sources/annotationProcessor/java/test",
@@ -1268,8 +1660,8 @@
    "args": [],
    "bootstrap": false,
    "classpath": [
-    27,
-    28
+    33,
+    34
    ],
    "encoding": null,
    "generated": "harmless/build/generated/sources/annotationProcessor/java/test",
@@ -1327,6 +1719,20 @@
       "/work/repo/com/made/late/1.0/late-1.0.jar"
      ],
      "reason": "origin"
+    },
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 13 more"
+     ],
+     "reason": "resolved"
     }
    ]
   },
@@ -1334,8 +1740,8 @@
    "args": [],
    "bootstrap": false,
    "classpath": [
-    29,
-    30
+    35,
+    36
    ],
    "encoding": null,
    "generated": "hastask/build/generated/sources/annotationProcessor/java/test",
@@ -1363,8 +1769,138 @@
   {
    "args": [],
    "bootstrap": false,
+   "classpath": [],
+   "encoding": null,
+   "generated": "jdkhome/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "jdkhome/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "jdkhome/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":jdkhome:compileJava",
+   "why": [
+    {
+     "of": [
+      "/jdk"
+     ],
+     "reason": "executable"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
    "classpath": [
-    31
+    37,
+    38
+   ],
+   "encoding": null,
+   "generated": "jdkhome/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "jdkhome/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "jdkhome/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":jdkhome:compileTestJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [],
+   "encoding": null,
+   "generated": "jvmargs/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "jvmargs/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "jvmargs/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":jvmargs:compileJava",
+   "why": [
+    {
+     "of": [
+      "-D",
+      "--patch-module",
+      "-javaagent"
+     ],
+     "reason": "jvm"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    39,
+    40
+   ],
+   "encoding": null,
+   "generated": "jvmargs/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "jvmargs/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "jvmargs/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":jvmargs:compileTestJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    41
    ],
    "encoding": null,
    "generated": "later/build/generated/sources/annotationProcessor/java/main",
@@ -1400,10 +1936,10 @@
    "args": [],
    "bootstrap": false,
    "classpath": [
-    32,
-    33,
-    31,
-    34
+    42,
+    43,
+    41,
+    44
    ],
    "encoding": null,
    "generated": "later/build/generated/sources/annotationProcessor/java/test",
@@ -1439,7 +1975,7 @@
    "args": [],
    "bootstrap": false,
    "classpath": [
-    35
+    45
    ],
    "encoding": null,
    "generated": "libs/build/generated/sources/annotationProcessor/java/main",
@@ -1468,9 +2004,9 @@
    "args": [],
    "bootstrap": false,
    "classpath": [
-    36,
-    37,
-    35
+    46,
+    47,
+    45
    ],
    "encoding": null,
    "generated": "libs/build/generated/sources/annotationProcessor/java/test",
@@ -1494,6 +2030,300 @@
    "target": "21",
    "task": ":libs:compileTestJava",
    "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    48
+   ],
+   "encoding": null,
+   "generated": "metadata/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "metadata/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "metadata/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":metadata:compileJava",
+   "why": [
+    {
+     "of": [
+      "com.made:lib:1.0"
+     ],
+     "reason": "changing"
+    },
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      ":metadatalate:compileClasspath: com.made:lib:1.0",
+      "and 12 more"
+     ],
+     "reason": "resolved"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    49,
+    50,
+    48
+   ],
+   "encoding": null,
+   "generated": "metadata/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "metadata/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "metadata/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":metadata:compileTestJava",
+   "why": [
+    {
+     "of": [
+      "com.made:lib:1.0"
+     ],
+     "reason": "changing"
+    },
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadatalate:compileClasspath: com.made:lib:1.0",
+      "and 12 more"
+     ],
+     "reason": "resolved"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    48
+   ],
+   "encoding": null,
+   "generated": "metadataelse/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "metadataelse/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "metadataelse/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":metadataelse:compileJava",
+   "why": [
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 13 more"
+     ],
+     "reason": "resolved"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    51,
+    52,
+    48
+   ],
+   "encoding": null,
+   "generated": "metadataelse/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "metadataelse/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "metadataelse/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":metadataelse:compileTestJava",
+   "why": [
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 13 more"
+     ],
+     "reason": "resolved"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    48
+   ],
+   "encoding": null,
+   "generated": "metadatalate/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "metadatalate/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "metadatalate/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":metadatalate:compileJava",
+   "why": [
+    {
+     "of": [
+      "com.made:lib:1.0"
+     ],
+     "reason": "metadata"
+    },
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 12 more"
+     ],
+     "reason": "resolved"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    53,
+    54,
+    48
+   ],
+   "encoding": null,
+   "generated": "metadatalate/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "metadatalate/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "metadatalate/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":metadatalate:compileTestJava",
+   "why": [
+    {
+     "of": [
+      "com.made:lib:1.0"
+     ],
+     "reason": "metadata"
+    },
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 12 more"
+     ],
+     "reason": "resolved"
+    }
+   ]
   },
   {
    "args": [],
@@ -1532,6 +2362,20 @@
       "makers: GradleException"
      ],
      "reason": "error"
+    },
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 13 more"
+     ],
+     "reason": "resolved"
     }
    ]
   },
@@ -1572,6 +2416,20 @@
       "makers: GradleException"
      ],
      "reason": "error"
+    },
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 13 more"
+     ],
+     "reason": "resolved"
     }
    ]
   },
@@ -1606,8 +2464,8 @@
    "args": [],
    "bootstrap": false,
    "classpath": [
-    38,
-    39
+    55,
+    56
    ],
    "encoding": null,
    "generated": "othertask/build/generated/sources/annotationProcessor/java/test",
@@ -1672,8 +2530,8 @@
    "args": [],
    "bootstrap": false,
    "classpath": [
-    40,
-    41,
+    57,
+    58,
     9
    ],
    "encoding": null,
@@ -1722,7 +2580,7 @@
    "otherArgs": false,
    "output": "processor/build/classes/java/main",
    "processors": [
-    20
+    24
    ],
    "release": null,
    "roots": [
@@ -1739,6 +2597,20 @@
       "/work/repo/com/made/proc/1.0/proc-1.0.jar"
      ],
      "reason": "origin"
+    },
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 13 more"
+     ],
+     "reason": "resolved"
     }
    ]
   },
@@ -1746,8 +2618,8 @@
    "args": [],
    "bootstrap": false,
    "classpath": [
-    42,
-    43
+    59,
+    60
    ],
    "encoding": null,
    "generated": "processor/build/generated/sources/annotationProcessor/java/test",
@@ -1803,8 +2675,8 @@
    "args": [],
    "bootstrap": false,
    "classpath": [
-    44,
-    45
+    61,
+    62
    ],
    "encoding": null,
    "generated": "provider/build/generated/sources/annotationProcessor/java/test",
@@ -1862,6 +2734,20 @@
       "com.made:lib:1.1"
      ],
      "reason": "rule"
+    },
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 12 more"
+     ],
+     "reason": "resolved"
     }
    ]
   },
@@ -1869,8 +2755,8 @@
    "args": [],
    "bootstrap": false,
    "classpath": [
-    46,
-    47,
+    63,
+    64,
     9
    ],
    "encoding": null,
@@ -1900,6 +2786,491 @@
       "com.made:lib:1.1"
      ],
      "reason": "rule"
+    },
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 12 more"
+     ],
+     "reason": "resolved"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    9
+   ],
+   "encoding": null,
+   "generated": "ruledchanging/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "ruledchanging/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "ruledchanging/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":ruledchanging:compileJava",
+   "why": [
+    {
+     "of": [
+      "com.made:lib:1.1"
+     ],
+     "reason": "changing"
+    },
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 12 more"
+     ],
+     "reason": "resolved"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    65,
+    66,
+    9
+   ],
+   "encoding": null,
+   "generated": "ruledchanging/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "ruledchanging/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "ruledchanging/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":ruledchanging:compileTestJava",
+   "why": [
+    {
+     "of": [
+      "com.made:lib:1.1"
+     ],
+     "reason": "changing"
+    },
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 12 more"
+     ],
+     "reason": "resolved"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    9
+   ],
+   "encoding": null,
+   "generated": "ruledearly/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "ruledearly/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "ruledearly/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":ruledearly:compileJava",
+   "why": [
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 13 more"
+     ],
+     "reason": "resolved"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    67,
+    68,
+    48
+   ],
+   "encoding": null,
+   "generated": "ruledearly/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "ruledearly/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "ruledearly/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":ruledearly:compileTestJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    9
+   ],
+   "encoding": null,
+   "generated": "ruledfixed/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "ruledfixed/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "ruledfixed/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":ruledfixed:compileJava",
+   "why": [
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 13 more"
+     ],
+     "reason": "resolved"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    69,
+    70,
+    9
+   ],
+   "encoding": null,
+   "generated": "ruledfixed/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "ruledfixed/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "ruledfixed/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":ruledfixed:compileTestJava",
+   "why": [
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 13 more"
+     ],
+     "reason": "resolved"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    9
+   ],
+   "encoding": null,
+   "generated": "ruledlast/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "ruledlast/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "ruledlast/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":ruledlast:compileJava",
+   "why": [
+    {
+     "of": [
+      "com.made:lib:1.1"
+     ],
+     "reason": "rule"
+    },
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 12 more"
+     ],
+     "reason": "resolved"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    71,
+    72,
+    9
+   ],
+   "encoding": null,
+   "generated": "ruledlast/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "ruledlast/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "ruledlast/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":ruledlast:compileTestJava",
+   "why": [
+    {
+     "of": [
+      "com.made:lib:1.1"
+     ],
+     "reason": "rule"
+    },
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 13 more"
+     ],
+     "reason": "resolved"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    73
+   ],
+   "encoding": null,
+   "generated": "ruledsnapshot/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "ruledsnapshot/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "ruledsnapshot/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":ruledsnapshot:compileJava",
+   "why": [
+    {
+     "of": [
+      "com.made:snap:1.0-SNAPSHOT"
+     ],
+     "reason": "changing"
+    },
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 12 more"
+     ],
+     "reason": "resolved"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    74,
+    75,
+    73
+   ],
+   "encoding": null,
+   "generated": "ruledsnapshot/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "ruledsnapshot/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "ruledsnapshot/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":ruledsnapshot:compileTestJava",
+   "why": [
+    {
+     "of": [
+      "com.made:snap:1.0-SNAPSHOT"
+     ],
+     "reason": "changing"
+    },
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 12 more"
+     ],
+     "reason": "resolved"
     }
    ]
   },
@@ -1936,6 +3307,20 @@
       "com.made:lib:1.1"
      ],
      "reason": "rule"
+    },
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 12 more"
+     ],
+     "reason": "resolved"
     }
    ]
   },
@@ -1943,8 +3328,8 @@
    "args": [],
    "bootstrap": false,
    "classpath": [
-    48,
-    49,
+    76,
+    77,
     9
    ],
    "encoding": null,
@@ -1974,8 +3359,169 @@
       "com.made:lib:1.1"
      ],
      "reason": "rule"
+    },
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 12 more"
+     ],
+     "reason": "resolved"
     }
    ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    78
+   ],
+   "encoding": null,
+   "generated": "substitutedfixed/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "substitutedfixed/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "substitutedfixed/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":substitutedfixed:compileJava",
+   "why": [
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 13 more"
+     ],
+     "reason": "resolved"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    79,
+    80,
+    78
+   ],
+   "encoding": null,
+   "generated": "substitutedfixed/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "substitutedfixed/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "substitutedfixed/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":substitutedfixed:compileTestJava",
+   "why": [
+    {
+     "of": [
+      ":enforcedrange:compileClasspath: com.made:lib:1.+",
+      ":enforcedrange:compileClasspath: com.made:lib:1.1",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.+",
+      ":enforcedrange:testCompileClasspath: com.made:lib:1.1",
+      ":forced:compileClasspath: com.made:lib:1.1",
+      ":forced:testCompileClasspath: com.made:lib:1.1",
+      ":metadata:compileClasspath: com.made:lib:1.0",
+      ":metadata:testCompileClasspath: com.made:lib:1.0",
+      "and 13 more"
+     ],
+     "reason": "resolved"
+    }
+   ]
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [],
+   "encoding": null,
+   "generated": "tool/build/generated/sources/annotationProcessor/java/main",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "tool/build/classes/java/main",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "tool/src/main/java"
+   ],
+   "set": "main",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":tool:compileJava",
+   "why": []
+  },
+  {
+   "args": [],
+   "bootstrap": false,
+   "classpath": [
+    81,
+    82
+   ],
+   "encoding": null,
+   "generated": "tool/build/generated/sources/annotationProcessor/java/test",
+   "jdk": {
+    "home": "/jdk",
+    "vendor": "made",
+    "version": "21"
+   },
+   "modular": false,
+   "only": null,
+   "otherArgs": false,
+   "output": "tool/build/classes/java/test",
+   "processors": [],
+   "release": null,
+   "roots": [
+    "tool/src/test/java"
+   ],
+   "set": "test",
+   "source": "21",
+   "stray": [],
+   "target": "21",
+   "task": ":tool:compileTestJava",
+   "why": []
   },
   {
    "args": [],
@@ -2008,8 +3554,8 @@
    "args": [],
    "bootstrap": false,
    "classpath": [
-    50,
-    51
+    83,
+    84
    ],
    "encoding": "UTF-8",
    "generated": "typed/build/generated/sources/annotationProcessor/java/test",
@@ -2155,6 +3701,32 @@
   },
   {
    "absent": true,
+   "madeBy": ":enforced:compileJava",
+   "module": ":enforced",
+   "path": "enforced/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":enforced",
+   "path": "enforced/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "madeBy": ":enforcedrange:compileJava",
+   "module": ":enforcedrange",
+   "path": "enforcedrange/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":enforcedrange",
+   "path": "enforcedrange/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
    "madeBy": ":explained:compileJava",
    "module": ":explained",
    "path": "explained/build/classes/java/main",
@@ -2201,6 +3773,19 @@
   },
   {
    "absent": true,
+   "madeBy": ":forcedfixed:compileJava",
+   "module": ":forcedfixed",
+   "path": "forcedfixed/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":forcedfixed",
+   "path": "forcedfixed/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
    "madeBy": ":generated:compileJava",
    "module": ":generated",
    "path": "generated/build/classes/java/main",
@@ -2236,6 +3821,32 @@
    "absent": true,
    "module": ":hastask",
    "path": "hastask/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "madeBy": ":jdkhome:compileJava",
+   "module": ":jdkhome",
+   "path": "jdkhome/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":jdkhome",
+   "path": "jdkhome/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "madeBy": ":jvmargs:compileJava",
+   "module": ":jvmargs",
+   "path": "jvmargs/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":jvmargs",
+   "path": "jvmargs/build/resources/main",
    "set": "main"
   },
   {
@@ -2276,6 +3887,52 @@
    "absent": true,
    "module": ":libs",
    "path": "libs/build/resources/main",
+   "set": "main"
+  },
+  {
+   "library": "com.made:lib:1.0",
+   "mtime": 1,
+   "path": "/work/repo/com/made/lib/1.0/lib-1.0.jar",
+   "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+   "size": 1
+  },
+  {
+   "absent": true,
+   "madeBy": ":metadata:compileJava",
+   "module": ":metadata",
+   "path": "metadata/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":metadata",
+   "path": "metadata/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "madeBy": ":metadataelse:compileJava",
+   "module": ":metadataelse",
+   "path": "metadataelse/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":metadataelse",
+   "path": "metadataelse/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "madeBy": ":metadatalate:compileJava",
+   "module": ":metadatalate",
+   "path": "metadatalate/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":metadatalate",
+   "path": "metadatalate/build/resources/main",
    "set": "main"
   },
   {
@@ -2345,6 +4002,78 @@
   },
   {
    "absent": true,
+   "madeBy": ":ruledchanging:compileJava",
+   "module": ":ruledchanging",
+   "path": "ruledchanging/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":ruledchanging",
+   "path": "ruledchanging/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "madeBy": ":ruledearly:compileJava",
+   "module": ":ruledearly",
+   "path": "ruledearly/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":ruledearly",
+   "path": "ruledearly/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "madeBy": ":ruledfixed:compileJava",
+   "module": ":ruledfixed",
+   "path": "ruledfixed/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":ruledfixed",
+   "path": "ruledfixed/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "madeBy": ":ruledlast:compileJava",
+   "module": ":ruledlast",
+   "path": "ruledlast/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":ruledlast",
+   "path": "ruledlast/build/resources/main",
+   "set": "main"
+  },
+  {
+   "library": "com.made:snap:1.0-SNAPSHOT",
+   "mtime": 1,
+   "path": "/work/repo/com/made/snap/1.0-SNAPSHOT/snap-1.0-SNAPSHOT.jar",
+   "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+   "size": 1
+  },
+  {
+   "absent": true,
+   "madeBy": ":ruledsnapshot:compileJava",
+   "module": ":ruledsnapshot",
+   "path": "ruledsnapshot/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":ruledsnapshot",
+   "path": "ruledsnapshot/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
    "madeBy": ":substituted:compileJava",
    "module": ":substituted",
    "path": "substituted/build/classes/java/main",
@@ -2354,6 +4083,39 @@
    "absent": true,
    "module": ":substituted",
    "path": "substituted/build/resources/main",
+   "set": "main"
+  },
+  {
+   "library": "com.made:pinned:1.0",
+   "mtime": 1,
+   "path": "/work/repo/com/made/pinned/1.0/pinned-1.0.jar",
+   "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+   "size": 1
+  },
+  {
+   "absent": true,
+   "madeBy": ":substitutedfixed:compileJava",
+   "module": ":substitutedfixed",
+   "path": "substitutedfixed/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":substitutedfixed",
+   "path": "substitutedfixed/build/resources/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "madeBy": ":tool:compileJava",
+   "module": ":tool",
+   "path": "tool/build/classes/java/main",
+   "set": "main"
+  },
+  {
+   "absent": true,
+   "module": ":tool",
+   "path": "tool/build/resources/main",
    "set": "main"
   },
   {
@@ -2411,6 +4173,14 @@
    "sha256": "0d239e201f2e65dba0e0543216c0f576ef013dd8785f9e6335c072b3c95de6c6"
   },
   {
+   "path": "enforced/build.gradle",
+   "sha256": "7c5725d568882c4b38f460bfae61bf7cc7b114a6e60014c233fb8733f94d2e21"
+  },
+  {
+   "path": "enforcedrange/build.gradle",
+   "sha256": "c4952985ec850d2f1d73a5435cf4ab4b0e8e98a163610b9ecba8855c2bb25f5b"
+  },
+  {
    "path": "explained/build.gradle",
    "sha256": "6d36b58048d19ee8a96073e74c916632fd17816e328c0302af99308ed14ac2b2"
   },
@@ -2421,6 +4191,10 @@
   {
    "path": "forced/build.gradle",
    "sha256": "027b733b3bce105cb3d3762db7e88c9257700b883f1f511d9e91581fc6c7cd24"
+  },
+  {
+   "path": "forcedfixed/build.gradle",
+   "sha256": "ad42ec6898085e37bef1692d1a85ca60ed0a25546c3ef5c66facf3033541516a"
   },
   {
    "path": "generated/build.gradle",
@@ -2435,6 +4209,14 @@
    "sha256": "820eb2523c026e0dd89b0aa63943968164bd090c66bc6f190cdd599e9a23456a"
   },
   {
+   "path": "jdkhome/build.gradle",
+   "sha256": "36d7dce68b08a06d80087f2f43b6beac7e218d2f0778679ac486530e09aeaf0f"
+  },
+  {
+   "path": "jvmargs/build.gradle",
+   "sha256": "1505b035131164c3ba302af2106c68515d36017003f11e9412ff4e1ac1bab2da"
+  },
+  {
    "path": "later/build.gradle",
    "sha256": "2babe712bf046049ff4cbddc8bf689691bd67b39cfc1b5734e8f1ebcdf121f86"
   },
@@ -2447,12 +4229,32 @@
    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
   },
   {
+   "path": "metadata/build.gradle",
+   "sha256": "a7561dbb6d5c3208733790b4b8ef9d41a1e4c7856dfc5682f49515ec5ec5f1b0"
+  },
+  {
+   "path": "metadataelse/build.gradle",
+   "sha256": "7030e35dcde023865bb8b51217703519c90b7487132fe6316c21187d6f2e96aa"
+  },
+  {
+   "path": "metadatalate/build.gradle",
+   "sha256": "1a8ce5bd4a95522f9da05c2c40c55e2a940f5587c24ab5841493d408e9b0302d"
+  },
+  {
    "path": "odd/build.gradle",
    "sha256": "1f49a75c4650adf520675b6f2e68536edaef3391324fb819f8f424530176182c"
   },
   {
    "path": "othertask/build.gradle",
    "sha256": "b0607bc931b0dd95884bd2d4ce2aeb860dfda21cacd4c9d850261891ab48e412"
+  },
+  {
+   "path": "platform/build.gradle",
+   "sha256": "4ac84886386392c1d4b657c34aed21df5d28dd95a77660a44e8424e1825e7655"
+  },
+  {
+   "path": "platformrange/build.gradle",
+   "sha256": "56ca544baba134bc9cd649575b1d01e7e7526ef93a7c65a141b40f42bb2c6d94"
   },
   {
    "path": "preferred/build.gradle",
@@ -2471,12 +4273,40 @@
    "sha256": "1a3bbf60d127f69fe16e0084d63eff0283795e84def2e7a434c9a902bb619b29"
   },
   {
+   "path": "ruledchanging/build.gradle",
+   "sha256": "85b99b67222165c015f302321dbb50d18a09175eb2cbe707ab8b566a17103e6a"
+  },
+  {
+   "path": "ruledearly/build.gradle",
+   "sha256": "e51e2871a8c2827d6b303a63460410787949f90d48277164e5863817af5b5dd2"
+  },
+  {
+   "path": "ruledfixed/build.gradle",
+   "sha256": "d78621fc1bd587deef4c606e2d2fee7e5da894702ebdb7b964d7348c73e12b5e"
+  },
+  {
+   "path": "ruledlast/build.gradle",
+   "sha256": "092a26290c983f78b8e765095d41b78e6dc24ee7acc8e583c106541195a4a2f6"
+  },
+  {
+   "path": "ruledsnapshot/build.gradle",
+   "sha256": "3ccfb0494fa804eb09051d273da37a989530d5bf92f0051957805d8156735fe0"
+  },
+  {
    "path": "settings.gradle",
-   "sha256": "101d3e34ebead7176e57136847bfd2fad697ff9afa736575e3122f856f6708e2"
+   "sha256": "58a3ea048c19959dcada6e71f438513ea6e110cfec28ff9b01683a63e1deeacf"
   },
   {
    "path": "substituted/build.gradle",
    "sha256": "3e01d1b291bf27558166af6db4f8296756172e2dc85283de06252d5e474836bf"
+  },
+  {
+   "path": "substitutedfixed/build.gradle",
+   "sha256": "3786759224cd72fddd04b510e6d7504b9eab402eef3c5243ed9b3c5a99643424"
+  },
+  {
+   "path": "tool/build.gradle",
+   "sha256": "bbe0e9635bf33104ef9f1e8e3bbab0a7a53b5691caa0ae408648d99ee00ed07b"
   },
   {
    "path": "typed/build.gradle",
@@ -2493,25 +4323,53 @@
   "detached",
   "dolast",
   "elsewhere",
+  "enforced",
+  "enforcedrange",
   "explained",
   "fixed",
   "forced",
+  "forcedfixed",
   "generated",
   "harmless",
   "hastask",
+  "jdkhome",
+  "jvmargs",
   "later",
   "libs",
+  "metadata",
+  "metadataelse",
+  "metadatalate",
   "odd",
   "othertask",
+  "platform",
+  "platformrange",
   "preferred",
   "processor",
   "provider",
   "ruled",
+  "ruledchanging",
+  "ruledearly",
+  "ruledfixed",
+  "ruledlast",
+  "ruledsnapshot",
   "substituted",
+  "substitutedfixed",
+  "tool",
   "typed"
  ],
  "root": "/work/edges",
- "script": 1,
+ "script": 2,
  "user": [],
- "why": []
+ "why": [
+  {
+   "of": [
+    ":custom:extra: com.made:lib:1.+",
+    ":detached:detachedConfiguration1: com.made:lib:1.+",
+    ":elsewhere:extra: com.made:lib:1.+",
+    ":explained:detachedConfiguration1: com.made:lib:1.+",
+    ":processor:detachedConfiguration1: com.made:proc:1.+"
+   ],
+   "reason": "resolved"
+  }
+ ]
 }

@@ -54,7 +54,7 @@
 /work/multi/changingflag/build/generated/sources/annotationProcessor/java/main
 -XDuseUnsharedTable=true
 -classpath
-/work/repo/com/made/lib/1.0/lib-1.0.jar
+/work/repo/com/made/late/1.0/late-1.0.jar
 /work/multi/changingflag/src/main/java/m/changingflag/Main_changingflag.java
 == javac
 --release

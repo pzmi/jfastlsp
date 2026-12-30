@@ -1,0 +1,5 @@
+plugins { id 'java' }
+repositories { maven { url = rootProject.file('../repo') } }
+dependencies { implementation 'com.made:lib:1.0' }
+// Left out for what another project's class path has.
+compileJava.classpath = configurations.compileClasspath.filter { project(':asks').configurations.compileClasspath.incoming.resolutionResult.allComponents.find { it.moduleVersion.name == 'lib' }.moduleVersion.version == '1.0' }

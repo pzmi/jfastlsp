@@ -25,6 +25,8 @@
 //!   mise-action `install_args` that is not `--locked` followed by distinct tools of
 //!   [`CI_TOOLS`] (FORMAL-01: each job installs what it runs; Apalache only in `formal.yml`, and the
 //!   JDK there and in the job of [`JOB_TOOLS`]);
+//! - a `strategy:` on a job other than [`GRADLE_JOB`], or another there than [`GRADLE_STRATEGY`]; and in that job
+//!   anything but one step that runs `gradle-tests`, exactly [`GRADLE_RUN`];
 //! - a `working-directory` on a step, a job's or the workflow's defaults;
 //! - a shell other than `bash`, or a workflow whose `defaults.run.shell` is not `bash` (only an
 //!   explicit `bash` runs with `-o pipefail`);
@@ -92,7 +94,7 @@ pub enum Level {
 /// `BASH_ENV`, `PATH`, `CI`, `JUST_*` and the build's own variables are refused by construction.
 /// The colour changes no result; `ci` is a nextest profile `_preflight` accepts; the step
 /// variables carry the event's fields and the job token to the one recipe that reads them.
-pub const ALLOWED_ENV: [(&str, &str, Level); 8] = [
+pub const ALLOWED_ENV: [(&str, &str, Level); 9] = [
     ("CARGO_TERM_COLOR", "always", Level::Workflow),
     ("NEXTEST_PROFILE", "ci", Level::Workflow),
     ("GITHUB_TOKEN", "${{ github.token }}", Level::Step),
@@ -109,6 +111,7 @@ pub const ALLOWED_ENV: [(&str, &str, Level); 8] = [
         Level::Step,
     ),
     ("RESULTS", "${{ join(needs.*.result, ' ') }}", Level::Step),
+    ("GRADLE", "${{ matrix.gradle }}", Level::Step),
 ];
 
 /// What `platform-tests` runs on Linux arm64 and macOS (fnd §7.2 rule 4): `jfl lsp`'s transcripts
@@ -156,12 +159,12 @@ echo "required: every job succeeded ($RESULTS)"
 /// An action input a job may set, with the only value allowed (`None`: any).
 pub type Input = (&'static str, Option<&'static str>);
 
-/// What the cache of Gradle's archives holds, and its key: another digest is another key.
+/// What the cache of Gradle's archives holds, and its key: another version or digest is another key.
 const GRADLE_CACHE: [Input; 2] = [
     ("path", Some("~/.cache/jfastlsp/gradle")),
     (
         "key",
-        Some("gradle-${{ hashFiles('scripts/gradle-fetch.sh') }}"),
+        Some("gradle-${{ matrix.gradle }}-${{ hashFiles('scripts/gradle-fetch.sh') }}"),
     ),
 ];
 
@@ -238,6 +241,14 @@ pub const CI_TOOLS: [&str; 13] = [
 
 /// The job that runs Gradle over the fixture builds (`just gradle-tests`, PROJ-01).
 pub const GRADLE_JOB: &str = "gradle";
+
+/// The `strategy:` of [`GRADLE_JOB`], exactly: a runner for each version that `just gradle-tests` runs without being told
+/// one (PROJ-13). The job of a version that is not here would test nothing of it, and no check would say so.
+pub const GRADLE_STRATEGY: &str = "fail-fast: false\nmatrix:\n  gradle: [\"8.14.3\", \"9.9.1\"]\n";
+
+/// The one `run:` of [`GRADLE_JOB`] that runs `gradle-tests`, exactly: each runner its own version. With one version named,
+/// or the default, both runners would be green and say nothing of what the matrix promises (PROJ-13).
+pub const GRADLE_RUN: &str = "just gradle-tests check \"$GRADLE\"";
 
 /// Tools of mise.toml that one job alone may install beside [`CI_TOOLS`]: (job id, tool).
 pub const JOB_TOOLS: [(&str, &str); 1] = [(GRADLE_JOB, "java")];
@@ -589,6 +600,14 @@ fn read_job(
     if body.get("continue-on-error").is_some() {
         wf(format!("job `{id}` has `continue-on-error`"));
     }
+    let strategy: Option<Value> = (id == GRADLE_JOB)
+        .then(|| serde_norway::from_str(GRADLE_STRATEGY).ok())
+        .flatten();
+    if body.get("strategy") != strategy.as_ref() {
+        wf(format!(
+            "job `{id}` must have the `strategy:` of GRADLE_STRATEGY in ci.rs when it is `{GRADLE_JOB}`, and none otherwise"
+        ));
+    }
     if body.get("uses").is_some() {
         wf(format!(
             "job `{id}` calls a reusable workflow, which the lockstep cannot read"
@@ -620,6 +639,18 @@ fn read_job(
         wf(format!("job `{id}` has no steps"));
         return job;
     };
+    if id == GRADLE_JOB {
+        let runs = steps.iter().filter_map(|s| s.get("run")?.as_str());
+        let of: Vec<&str> = runs
+            .map(str::trim)
+            .filter(|run| run.contains("gradle-tests"))
+            .collect();
+        if of != [GRADLE_RUN] {
+            wf(format!(
+                "job `{id}` must run `gradle-tests` once, as `{GRADLE_RUN}`: each runner its own version"
+            ));
+        }
+    }
     let mut toolchain = false;
     for (index, step) in steps.iter().enumerate() {
         let label = step.get("name").and_then(Value::as_str).map_or_else(

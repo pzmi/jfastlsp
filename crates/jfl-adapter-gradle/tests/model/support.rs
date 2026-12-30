@@ -99,6 +99,9 @@ fn reasons(of: &[Reason]) -> Value {
         NoClaim::Rule => "rule",
         NoClaim::SourcePath => "sourcepath",
         NoClaim::Executable => "executable",
+        NoClaim::JvmArguments => "jvm",
+        NoClaim::Metadata => "metadata",
+        NoClaim::Resolved => "resolved",
         NoClaim::Error => "error",
         NoClaim::Arguments => "arguments",
         NoClaim::Command => "command",
@@ -147,7 +150,7 @@ pub(crate) fn written(model: &ProjectModel, on: &RunInputs) -> Value {
     });
     json!({
         "format": 1,
-        "script": 1,
+        "script": 2,
         "gradle": model.gradle,
         "root": model.root.path(),
         "made": model.made_ms,

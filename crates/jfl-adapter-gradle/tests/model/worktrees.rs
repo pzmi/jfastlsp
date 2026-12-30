@@ -76,6 +76,8 @@ mod tests {
         let golden = fs::read(fixture("golden/edges-9.9.json")).unwrap();
         let (mut model, mut inputs) = parse(&golden).unwrap();
         (model.projects, model.entries) = (Box::default(), Box::default());
+        // What other projects of the build look up themselves.
+        model.no_claim = Box::default();
         model.root = one.clone();
         inputs.inputs = Box::new([Input {
             path: path("build.gradle"),

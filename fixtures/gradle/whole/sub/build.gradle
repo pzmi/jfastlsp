@@ -1,1 +1,5 @@
 plugins { id 'java' }
+repositories { maven { url = rootProject.file('../repo') } }
+dependencies { implementation 'com.made:pinned:2.0' }
+// Resolved while the build is configured: what it finds may decide anything.
+configurations.detachedConfiguration(dependencies.create('com.made:lib:1.+')).files

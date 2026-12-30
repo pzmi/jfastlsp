@@ -187,10 +187,15 @@ jobs:
 
   # The init script that the user's Gradle runs (PROJ-01, ADR 0048), under both pinned versions, over the
   # synthetic builds of fixtures/gradle. scripts/gradle-fetch.sh checks each distribution before it is unpacked.
+  # A runner for each version: with both, this would be the longest job by minutes (PROJ-13).
   gradle:
-    name: Gradle 8 and 9 (Linux)
+    name: Gradle ${{ matrix.gradle }} (Linux)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        gradle: ["8.14.3", "9.9.1"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -211,21 +216,24 @@ jobs:
         with:
           key: mise-${{ hashFiles('mise.lock') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # 260 MB that Gradle's server is asked for once, not at each push. The script holds the digests, so another
+      # 130 MB that Gradle's server is asked for once, not at each push. The script holds the digests, so another
       # version or digest is another key, and it checks what the cache gives as it checks a download.
       - name: Gradle's archives
         id: gradle
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/jfastlsp/gradle
-          key: gradle-${{ hashFiles('scripts/gradle-fetch.sh') }}
-      - run: just gradle-tests
+          key: gradle-${{ matrix.gradle }}-${{ hashFiles('scripts/gradle-fetch.sh') }}
+      - name: The init script under this version
+        env:
+          GRADLE: ${{ matrix.gradle }}
+        run: just gradle-tests check "$GRADLE"
       - name: Keep Gradle's archives
         if: github.ref == 'refs/heads/main' && steps.gradle.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/jfastlsp/gradle
-          key: gradle-${{ hashFiles('scripts/gradle-fetch.sh') }}
+          key: gradle-${{ matrix.gradle }}-${{ hashFiles('scripts/gradle-fetch.sh') }}
 
   formal:
     name: Formal models (Quint)

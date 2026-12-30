@@ -1,0 +1,4 @@
+plugins { id 'java' }
+repositories { maven { url = rootProject.file('../repo') } }
+dependencies { implementation 'com.made:lib:1.0'; components.withModule('com.made:lib') { changing = true } }
+configurations.all { resolutionStrategy.eachDependency { useVersion('1.1') } }

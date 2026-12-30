@@ -129,6 +129,17 @@ impl FakeModels {
         });
     }
 
+    /// The stat of the file at `uri` gives this size, as after another write.
+    pub fn set_size(&self, uri: &FileUri, size: u64) {
+        self.with(|state| {
+            let stat = FileStat {
+                size,
+                ..state.stamped()
+            };
+            state.stats.insert(uri.clone(), stat);
+        });
+    }
+
     /// The file at `uri` now holds this, and its stat does not tell.
     pub fn set_file_unseen(&self, uri: FileUri, holds: (Content, Box<str>)) {
         self.with(|state| state.files.insert(uri, holds));

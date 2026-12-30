@@ -162,8 +162,8 @@ pub enum NoClaim {
     /// A file outside the build's root that the source set's own configuration did not give: which one it is, and by what
     /// version, nobody says.
     Origin,
-    /// A rule of the build, a substitution or a forced version chose a module: what it asked for is not to be seen, and may be
-    /// a version that changes.
+    /// A rule of the build, a substitution or a forced version chose a module, and not one fixed version: or that it did is
+    /// not certain.
     Rule,
     /// A module that does not resolve.
     Unresolved,
@@ -173,8 +173,14 @@ pub enum NoClaim {
     SourcePath,
     /// An argument that is not on the script's short list of those that leave alone where `javac` finds a class.
     Arguments,
-    /// Another program than the JDK's `javac` is run.
+    /// Another program than the JDK's `javac` is run, or that of another JDK.
     Executable,
+    /// The JVM that `javac` runs in has an argument that is not on the script's short list of those that do no harm.
+    JvmArguments,
+    /// A rule on what modules say of themselves may call one a changing version, and what it said of these is not known.
+    Metadata,
+    /// The build itself resolved something whose version may change, and may have decided by what it found.
+    Resolved,
     /// Something could not be read.
     Error,
     /// Of the whole run: the command line gave it more than the task, properties or another script. Only in

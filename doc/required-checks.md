@@ -50,7 +50,7 @@ without a row, a row without a job, or any difference fails the `architecture` s
 | `tests` | Tests (Linux x86-64) | `ubuntu-24.04` | `check-only unit-tests integration-tests doctests script-tests lsp-conformance` |
 | `linux-arm` | Linux (arm64) | `ubuntu-24.04-arm` | `platform-tests` |
 | `mounts` | Mount tests (Linux, user namespace) | `ubuntu-24.04` | `mount-tests` |
-| `gradle` | Gradle 8 and 9 (Linux) | `ubuntu-24.04` | `gradle-tests` |
+| `gradle` | Gradle ${{ matrix.gradle }} (Linux) | `ubuntu-24.04` | `gradle-tests check` with the runner's version, one runner for 8.14.3 and one for 9.9.1 |
 | `formal` | Formal models (Quint) | `ubuntu-24.04` | `doctor`, then `check-only formal-typecheck formal-test formal-freshness conformance-replay` |
 | `security` | Security | `ubuntu-24.04` | `check-only secrets workflows`, then `workflows-verify` |
 | `dco` | DCO | `ubuntu-24.04` | `dco-event` over the commits the event brought (a candidate's commits that main lacks; a pull request's base..head; the commit itself on a manual or weekly run; a push that brings none, or a force-push, fails) |
@@ -66,7 +66,7 @@ gate may not be allowed to make; the `mounts` job runs it after its one extra se
 `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` (Ubuntu 24.04's AppArmor refuses
 an unprivileged user namespace otherwise), which `ci.rs` allows in that job only. `gradle-tests` is
 the third such recipe (PROJ-01): it runs our init script in the synthetic builds of `fixtures/gradle`
-under Gradle 8.14.3 and 9.9.1, about 260 MB that `scripts/gradle-fetch.sh` downloads once and CI
+under Gradle 8.14.3 and 9.9.1, each on a runner of its own (`GRADLE_STRATEGY` of `ci.rs`, the only `strategy:` it allows; both on one would be the longest job by minutes, PROJ-13), about 130 MB each that `scripts/gradle-fetch.sh` downloads once and CI
 then keeps in its cache, checked against pinned SHA-256 digests however they came, on the pinned JDK, which `ci.rs` lets that job alone install; `check`
 reads the goldens that it compares with. `workflows-verify` (pinact's
 version-comment check) and `dco-event` need the GitHub API or the pushed range, so they are

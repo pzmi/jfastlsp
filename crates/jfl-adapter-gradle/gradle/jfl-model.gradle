@@ -13,11 +13,13 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.ConcurrentSkipListSet
 import java.util.concurrent.TimeUnit
 import org.gradle.api.artifacts.Configuration
 import org.gradle.api.artifacts.DependencyResolutionListener
+import org.gradle.api.artifacts.FileCollectionDependency
 import org.gradle.api.artifacts.ResolvableDependencies
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.component.ModuleComponentSelector
@@ -26,11 +28,13 @@ import org.gradle.api.artifacts.result.ResolvedDependencyResult
 import org.gradle.api.artifacts.result.UnresolvedDependencyResult
 
 @Field final int FORMAT = 1
-@Field final int SCRIPT = 1
+@Field final int SCRIPT = 2
 
 class JflModel {
     // A file over this size is listed by its size alone: no build reads its settings from one.
     static final long DIGEST_LIMIT = 8L * 1024 * 1024, JAR_LIMIT = 1024L * 1024 * 1024
+    // How many of other projects' class paths a reason names: each task of a large build may have all of them.
+    static final int NAMED_OTHERS = 8
     // The user's `init.d` scripts that are compared; `jfl` takes more for a change.
     static final int INIT_SCRIPTS = 64
 
@@ -142,32 +146,153 @@ class JflModel {
 
     static boolean dynamic(String v) { v && (v.contains('+') || v.startsWith('latest.') || v =~ /^[\[\](]/) }
 
-    // The versions in a resolved graph that may change without a build file changing.
-    static void floating(result, Set changing, Set ruled) {
+    // The versions in a resolved graph that may change without a build file changing. `asked` is what `watched` saw of it.
+    static void floating(result, Set changing, Set ruled, Map asked) {
         result.allDependencies.each { d ->
             def q = d.requested
             if (q instanceof ModuleComponentSelector && [q.version, q.versionConstraint.preferredVersion].any { dynamic(it) }) changing << q.displayName
-            // A rule of the build or a forced version chose it, and may ask for a range that is seen nowhere here.
-            if (d instanceof ResolvedDependencyResult && d.selected.id instanceof ModuleComponentIdentifier &&
-                d.selected.selectionReason.with { selectedByRule || forced }) ruled << d.selected.id.displayName
-            if (d instanceof ResolvedDependencyResult && d.selected.id instanceof ModuleComponentIdentifier &&
-                d.selected.id.version.endsWith('-SNAPSHOT')) changing << d.selected.id.displayName
+            if (d instanceof ResolvedDependencyResult && d.selected.id instanceof ModuleComponentIdentifier && d.selected.id.version.endsWith('-SNAPSHOT')) changing << d.selected.id.displayName
+        }
+        // A rule of the build, a forced version or an enforced platform chose it, which may have asked for a range that the graph does not show.
+        result.allComponents.findAll { it.id instanceof ModuleComponentIdentifier && it.selectionReason.with { selectedByRule || forced } }.each {
+            if (!asked?.sure || !fixed(it, asked.targets)) ruled << it.id.displayName
         }
     }
 
+    // Whether all that asked for `component` asked for a fixed version in the end, and one of them for the one that was chosen.
+    static boolean fixed(component, Map targets) {
+        def ends = component.dependents.collect { d -> def q = d.requested; q instanceof ModuleComponentSelector ? targets["$q.group:$q.module:$q.version".toString()] : null }
+        ends && ends.every { it } && ends.every { of -> of.every { !dynamic(it[2]) } } &&
+            ends.any { of -> of.any { it.join(':') == component.moduleVersion.toString() } }
+    }
+
+    // The set of a configuration's rules, which Gradle never changes but puts another in its place: while it is the one that was
+    // there when ours was added, ours is the last. Where Gradle keeps it is its own matter, so what throws here is a reason, and
+    // so is a field that holds nothing or that adding ours did not change (`watched`).
+    static Object lastRule(conf) { hidden(hidden(conf.resolutionStrategy, 'dependencySubstitutions'), 'substitutionRules') }
+
+    // Adds a rule to `conf`, about to be resolved, that changes nothing and tells what the build's own rules made of each version
+    // that was asked for: group, name and version.
+    static void watched(conf, Map all) {
+        def of = all[conf.incoming]
+        try {
+            if (of?.sure != null || (of != null && lastRule(conf).is(of.last))) return
+            of = [conf: conf, targets: new ConcurrentHashMap()]
+            def before = lastRule(conf)
+            conf.resolutionStrategy.eachDependency { d ->
+                of.targets.computeIfAbsent("$d.requested.group:$d.requested.name:${d.requested.version ?: ''}".toString()) { ConcurrentHashMap.newKeySet() } << [d.target.group, d.target.name, d.target.version ?: '']
+            }
+            of.last = lastRule(conf)
+            if (of.last == null || of.last.is(before)) of.sure = false
+            all[conf.incoming] = of
+        } catch (Exception | LinkageError e) { all.remove(conf.incoming) }
+    }
+
+    // Whether that rule was still the last. To be asked when `conf` was just resolved: Gradle lets go of the rules then.
+    static void settle(Map asked) {
+        if (asked == null || asked.sure != null) return
+        try { asked.sure = lastRule(asked.conf).is(asked.last) } catch (Exception | LinkageError e) { asked.sure = false }
+    }
+
+    // Of a configuration that something in the build resolved, by whatever name: what in it may change, or was chosen by a rule,
+    // and the names of its modules, of which the build may call one changing elsewhere (`write` compares them).
+    static Map loose(ResolvableDependencies r, Map asked, Closure said) {
+        try {
+            def of = [] as TreeSet
+            floating(r.resolutionResult, of, of, asked)
+            of.addAll(changing(r.dependencies))
+            def rules = said(modules(r.resolutionResult))
+            of.addAll(rules.changing + rules.unasked)
+            [items: of as List, names: named(r.resolutionResult)]
+        } catch (Exception | LinkageError e) { [items: [message(e)], names: []] }
+    }
+
+    static Set modules(result) { result.allComponents.findAll { it.id instanceof ModuleComponentIdentifier }.collect { it.moduleVersion.toString() } as TreeSet }
+
+    // Each module of a graph, and each that was asked for, which a rule may have put another in place of: with its version, and
+    // by its name alone, for one that is called changing without a version, or with one that may change.
+    static Set named(result) {
+        def of = [] as TreeSet, add = { g, n, v -> of << "$g:$n".toString(); if (v) of << "$g:$n:$v".toString() }
+        result.allComponents.each { if (it.id instanceof ModuleComponentIdentifier) add(it.id.group, it.id.module, it.id.version) }
+        result.allDependencies.each { def q = it.requested; if (q instanceof ModuleComponentSelector) add(q.group, q.module, q.version) }
+        of
+    }
+
+    // Those that a build file calls changing (`changing = true`). A graph that has them through a project does not show it.
+    static List changing(dependencies) { dependencies.toList().findAll { it.hasProperty('changing') && it.changing }.collect { "${it.group}:${it.name}:${it.version}".toString() } }
+
+    // `items`, and which of the modules `names` the build calls changing somewhere, where no item says so already.
+    static List joined(Collection items, Collection names, Set changing) {
+        (items.toList() + names.toList().findAll { n -> n in changing && !items.any { it == n || it.startsWith(n + ':') } }).unique().sort()
+    }
+
+    // What a configuration asks for as text, before anything of a class path is resolved: a build may add to it at that moment.
+    static List declared(conf) {
+        def one = { d -> d instanceof FileCollectionDependency ? d.files.files*.path.sort().join(' ') : [d.group, d.name, d.version, d.hasProperty('versionConstraint') ? d.versionConstraint.toString() : '', d.hasProperty('changing') && d.changing,
+            d.hasProperty('excludeRules') ? d.excludeRules.collect { "$it.group:$it.module".toString() }.sort() : ''].join(' ') }
+        conf.allDependencies.toList().collect(one).sort() + ['constraints'] + conf.allDependencyConstraints.toList().collect(one).sort() + ['excludes'] + conf.excludeRules.collect { "$it.group:$it.module".toString() }.sort()
+    }
+
+    // Whether anything but what `conf` asks for had a say in what it found: a rule, a forced version, another configuration's
+    // versions, a dependency added at the last moment. What that rests on may be another class path, resolved before and in silence.
+    static boolean steered(conf, List before) {
+        try {
+            before == null || before != declared(conf) || conf.consistentResolutionSource != null ||
+                conf.incoming.resolutionResult.allComponents.any { it.selectionReason.with { selectedByRule || forced } }
+        } catch (Exception | LinkageError e) { true }
+    }
+
+    // The configurations of a project that its source sets compile with.
+    static List ownOf(project) {
+        def names = project.extensions.findByName('sourceSets')?.collectMany { [it.compileClasspathConfigurationName, it.annotationProcessorConfigurationName] } ?: []
+        names.collect { project.configurations.findByName(it) }.findAll { it?.canBeResolved }
+    }
+
+    // --- Rules on what a module says of itself (`dependencies.components`). One may call a module changing, which a resolved graph
+    // does not show; so a rule of ours comes after them, which changes nothing and is told. Only where there are others: the
+    // rules of a project take the place of the settings', and may be forbidden. Whether there are, Gradle does not say, and
+    // its own classes are asked: a version that keeps them elsewhere throws here, and that is a reason to claim nothing.
+
+    static Object hidden(Object o, String name) {
+        for (Class c = o.getClass(); c != null; c = c.superclass) {
+            def f = c.declaredFields.find { it.name == name }
+            if (f) { f.accessible = true; return f.get(o) }
+        }
+        throw new NoSuchFieldException(name)
+    }
+
+    static int rules(components) { ((Collection) hidden(hidden(components, 'metadataRuleContainer'), 'rules')).size() }
+
+    // Before Gradle 9 those of the settings are kept as they were written.
+    static int rulesOf(settings) {
+        def all = settings.dependencyResolutionManagement
+        try { ((Collection) hidden(all, 'componentMetadataRulesActions')).size() } catch (NoSuchFieldException e) { rules(all.components) }
+    }
+
+    // Asks to be told of each module that the rules of `components` are asked about: whether it is a changing one.
+    static Map told(components, Closure count) {
+        def of = [modules: new ConcurrentHashMap(), rules: count()]
+        if (of.rules) {
+            components.all { d -> of.modules.merge(d.id.toString(), d.changing, { a, b -> a || b }) }
+            of.rules = count()
+        }
+        of
+    }
+
     // Of one configuration: which component each file comes from, what may change without a build file changing, what is missing.
-    static Map origins(conf) {
-        def files = [:], changing = [] as TreeSet, ruled = [] as TreeSet, unresolved = [] as TreeSet
+    static Map origins(conf, Map asked) {
+        def files = [:], given = [] as Set, changing = [] as TreeSet, ruled = [] as TreeSet, unresolved = [] as TreeSet
         conf.incoming.artifactView { it.lenient(true) }.artifacts.each { a ->
             def id = a.id.componentIdentifier
             def of = id instanceof ProjectComponentIdentifier ? [module: id.buildTreePath] : id instanceof ModuleComponentIdentifier ? [library: id.displayName] : null
             if (of) files[a.file.path] = of
+            given << a.file.path
         }
         def result = conf.incoming.resolutionResult
-        floating(result, changing, ruled)
+        floating(result, changing, ruled, asked)
         result.allDependencies.each { if (it instanceof UnresolvedDependencyResult) unresolved << it.attempted.displayName }
-        conf.allDependencies.each { if (it.hasProperty('changing') && it.changing) changing << "${it.group}:${it.name}:${it.version}".toString() }
-        [files: files, changing: changing, ruled: ruled, unresolved: unresolved]
+        changing.addAll(JflModel.changing(conf.allDependencies))
+        [files: files, given: given, changing: changing, ruled: ruled, unresolved: unresolved, modules: modules(result), names: named(result)]
     }
 
     // The arguments that leave alone where `javac` finds a class. A task claims something only when each of its is one of these;
@@ -216,6 +341,26 @@ class JflModel {
         [kept: kept, reasons: reasons as List, other: other, levels: levels]
     }
 
+    // The same for the JVM that the compiler runs in, where an argument may bring other classes than the JDK's: those that do not.
+    static final List SAFE_JVM = [
+        ~/-Xm[sx]\d+[kKmMgG]?/, ~/-Xss\d+[kKmMgG]?/, ~/-XX:(Max)?MetaspaceSize=\d+[kKmMgG]?/, ~/-XX:ReservedCodeCacheSize=\d+[kKmMgG]?/,   // how much memory
+        ~/-XX:\+Use(G1|Parallel|Serial|Z)GC/, ~/-XX:TieredStopAtLevel=\d/, ~/-XX:[+-]HeapDumpOnOutOfMemoryError/, ~/-XX:HeapDumpPath=.*/,   // how it runs
+        ~/-Dfile\.encoding=.*/, ~/-Duser\.(language|country|variant|timezone)=.*/,   // how sources without an encoding are read, and messages
+        ~/--add-(opens|exports)=.*/,                 // what Error Prone may call: opens the JDK's packages, brings none
+    ]
+    static final List NAMED_JVM = ['-javaagent', '-agentlib', '-agentpath', '-Xbootclasspath', '--patch-module', '--upgrade-module-path', '--module-path', '-p',
+        '-classpath', '-cp', '--class-path', '--add-modules', '--limit-modules', '--add-reads', '-Djava.endorsed.dirs', '-Djava.ext.dirs', '-D', '-XX', '@']
+
+    static List jvmArguments(List<String> all) {
+        def reasons = [] as LinkedHashSet
+        for (def i = all.iterator(); i.hasNext();) {
+            def a = i.next()
+            if (a in ['--add-opens', '--add-exports']) { if (i.hasNext()) i.next(); continue }
+            if (!SAFE_JVM.any { a ==~ it }) reasons << (NAMED_JVM.find { a.startsWith(it) } ?: 'an argument that jfl does not know')
+        }
+        reasons as List
+    }
+
     static String path(t) { (t.project.buildTreePath == ':' ? '' : t.project.buildTreePath) + ':' + t.name }
 
     // Whether some file below the roots is not compiled, now or if it were added: the sources are then listed one by one.
@@ -224,12 +369,12 @@ class JflModel {
         set.java.srcDirs.any { d -> d.directory && project.fileTree(d) { include '**/*.java' }.files.any { !(it in sources) } }
     }
 
-    static Map compile(project, t, Map known, Collection below) {
+    static Map compile(project, t, Map known, Collection below, Map declared, Map watched, Closure said) {
         def why = [], sets = project.extensions.findByName('sourceSets')
         // What cannot be read is a reason to claim nothing for this task, and no reason to lose the others.
         def read = { String what, Closure c -> try { c() } catch (Exception | LinkageError e) { why << [reason: 'error', of: ["$what: ${message(e)}".toString()]]; null } }
         def set = sets?.find { it.compileJavaTaskName == t.name }
-        def about = [:], changing = [] as TreeSet, ruled = [] as TreeSet, unresolved = [] as TreeSet
+        def about = [:], changing = [] as TreeSet, ruled = [] as TreeSet, unresolved = [] as TreeSet, modules = [] as TreeSet, names = [] as TreeSet
         def classpath = read('classpath') { t.classpath.files*.path } ?: [], processors = read('processors') { t.options.annotationProcessorPath?.files*.path } ?: []
         // What may change in every configuration that gave one of the files, whoever put it on the class path. But where a file
         // outside the root comes from only the set's own configuration says: another may hold the same file, by a fixed version.
@@ -237,8 +382,8 @@ class JflModel {
             def given = (classpath + processors) as Set, own = [set?.compileClasspathConfigurationName, set?.annotationProcessorConfigurationName]
             def outputs = (sets?.collectMany { it.output.classesDirs.files + [it.output.resourcesDir] } ?: []).findAll { it }*.path as Set, foreign = [] as LinkedHashSet
             project.configurations.toList().findAll { it.canBeResolved && (it.name in own || it.state == Configuration.State.RESOLVED) }.each { conf ->
-                def of = known.computeIfAbsent(conf.name) { origins(conf) }
-                if (conf.name in own || of.files.keySet().any { it in given }) { about.putAll(of.files.collectEntries { k, v -> [k, [:] + v] }); changing.addAll(of.changing); ruled.addAll(of.ruled); unresolved.addAll(of.unresolved) }
+                def of = known.computeIfAbsent(conf.name) { origins(conf, watched[conf.incoming]) }
+                if (conf.name in own || of.files.keySet().any { it in given }) { about.putAll(of.files.collectEntries { k, v -> [k, [:] + v] }); changing.addAll(of.changing); ruled.addAll(of.ruled); unresolved.addAll(of.unresolved); modules.addAll(of.modules); names.addAll(of.names) }
             }
             [classpath, processors].eachWithIndex { files, i ->
                 def ours = known[own[i]]?.files ?: [:]
@@ -246,6 +391,18 @@ class JflModel {
             }
             if (foreign) why << [reason: 'origin', of: foreign as List]
         }
+        // Whether something may have decided the class path that this script cannot name (`steered`): then it matters what else the
+        // build found. A file that no configuration of the set gave was put there by the build, wherever it is, and one that is
+        // missing was taken away.
+        def confs = [set?.compileClasspathConfigurationName, set?.annotationProcessorConfigurationName].collect { it ? project.configurations.findByName(it) : null }.findAll { it }
+        def bent = read('what decides') {
+            def outputs = (sets?.collectMany { it.output.classesDirs.files + [it.output.resourcesDir] } ?: []).findAll { it }*.path as Set, ours = confs.collectMany { known[it.name]?.given ?: [] } as Set, all = (classpath + processors) as Set
+            all.any { !(it in ours) && !(it in outputs) } || ours.any { !(it in all) } || confs.any { steered(it, declared[it.incoming]) }
+        }
+        def rules = read('component metadata rules') { said(modules) }
+        if (rules) changing.addAll(rules.changing)
+        bent = bent != false || rules?.own != false
+        if (rules?.unasked) why << [reason: 'metadata', of: rules.unasked]
         read('makers') { t.classpath.buildDependencies.getDependencies(t).each { m -> m.outputs.files.files.each { about.computeIfAbsent(it.path) { [:] }.madeBy = path(m) } } }
         // Which source set a directory of classes belongs to: known here, and asked by the tasks of other modules too. A directory
         // that the build adds to a set's output holds what no source of the set says.
@@ -268,14 +425,18 @@ class JflModel {
             jdk: read('jdk') { t.javaCompiler.orNull?.metadata?.with { [home: installationPath.asFile.path, version: javaRuntimeVersion, vendor: vendor.toString()] } }]
         if (changing) why << [reason: 'changing', of: changing as List]
         if (unresolved) why << [reason: 'unresolved', of: unresolved as List]
+        ruled.removeAll(changing)
         if (ruled) why << [reason: 'rule', of: ruled as List]
         if (args.reasons) why << [reason: 'arguments', of: args.reasons]
         if (t.actions.size() > 1) why << [reason: 'actions', of: []]
         def sourcepath = read('sourcepath') { t.options.sourcepath?.files*.path }
         if (sourcepath) why << [reason: 'sourcepath', of: sourcepath]
-        def executable = t.options.fork ? read('executable') { t.options.forkOptions.executable } : null
-        if (executable) why << [reason: 'executable', of: [executable]]
-        r + [why: why, about: about]
+        def fork = t.options.forkOptions, executable = [t.options.fork ? read('executable') { fork.executable } : null, read('javaHome') { fork.javaHome?.path }].findAll { it }
+        if (executable) why << [reason: 'executable', of: executable]
+        // Asked of a task that does not fork too: one with another JDK than Gradle's own runs in a JVM with these.
+        def jvm = jvmArguments(read('jvmArgs') { ((fork.jvmArgs ?: []) + fork.jvmArgumentProviders.collectMany { it.asArguments() as List })*.toString() } ?: [])
+        if (jvm) why << [reason: 'jvm', of: jvm]
+        r + [why: why, about: about, names: names, bent: bent, own: confs*.incoming]
     }
 
     static Collection spellings(File root) { [root.path, root.toPath().toRealPath().toString()] as LinkedHashSet }
@@ -328,16 +489,29 @@ class JflModel {
                 files << x; files.size() - 1
             }
         }
+        // What the build found beside a project's own class paths decides on the whole run: Gradle tells of a resolution once, so
+        // which class path asked for it is not known. What one class path found decides on each other that is `bent`.
+        def heard = run.heard.collect { it + [items: JflModel.joined(it.items, it.names, run.changing).collect { i -> "$it.path: $i".toString() }] }.findAll { it.items }
+        def resolved = heard.findAll { !it.own }.collectMany { it.items }.unique().sort(), found = heard.findAll { it.own }
+        run.compiles.each { c ->
+            def named = c.why.find { it.reason == 'changing' }, all = JflModel.joined(named?.of ?: [], c.names, run.changing)
+            if (named) named.of = all else if (all) c.why << [reason: 'changing', of: all]
+            def others = c.bent ? found.findAll { f -> !c.own.any { it.is(f.of) } }.collectMany { it.items }.unique().sort() : []
+            if (others) c.why << [reason: 'resolved', of: others.take(NAMED_OTHERS) + (others.size() > NAMED_OTHERS ? ["and ${others.size() - NAMED_OTHERS} more".toString()] : [])]
+        }
         def compiles = run.compiles.sort { it.task }.collect { c ->
-            c.findAll { it.key != 'about' } + [task: clean(c.task), set: clean(c.set), why: cleaned(c.why), classpath: c.classpath.collect(number), processors: c.processors.collect(number),
+            c.findAll { !(it.key in ['about', 'names', 'bent', 'own']) } + [task: clean(c.task), set: clean(c.set), why: cleaned(c.why), classpath: c.classpath.collect(number), processors: c.processors.collect(number),
                 roots: c.roots.collect(rel), stray: c.stray.collect(rel).sort(), only: c.only?.collect(rel)?.sort(), generated: rel(c.generated), output: rel(c.output)]
         }
         def user = userFiles(run.home), why = [], scripts = settings(run.home)
         def late = (run.user.keySet() + user.keySet()).findAll { run.user[it] != user[it] }.sort()
         if ((scripts.listFiles()?.length ?: 0) > INIT_SCRIPTS) late << scripts.path
         if (late) why << [reason: 'settings', of: late]
-        if (run.logic) why << [reason: 'changing', of: run.logic as List]
+        def logic = JflModel.joined(run.logic, run.logicNames, run.changing)
+        if (logic) why << [reason: 'changing', of: logic]
         if (run.ruled) why << [reason: 'rule', of: run.ruled as List]
+        if (resolved) why << [reason: 'resolved', of: resolved]
+        if (run.metadata) why << [reason: 'metadata', of: run.metadata as List]
         def other = otherGradle(root, gradle)
         if (other) why << [reason: 'wrapper', of: other]
         // One that is there and holds no file that Git lists is a repository of its own, or behind a link.
@@ -353,7 +527,8 @@ def top = gradle
 while (top.parent != null) top = top.parent
 if (top.is(gradle)) {
     def home = gradle.gradleUserHomeDir
-    gradle.ext.jflRun = [home: home, root: null, before: [:], user: [:], bare: [], logic: new ConcurrentSkipListSet(), ruled: new ConcurrentSkipListSet(),
+    gradle.ext.jflRun = [home: home, root: null, before: [:], user: [:], bare: [], logic: new ConcurrentSkipListSet(), ruled: new ConcurrentSkipListSet(), metadata: new ConcurrentSkipListSet(),
+        heard: new ConcurrentLinkedQueue(), changing: new ConcurrentSkipListSet(), logicNames: new ConcurrentSkipListSet(),
         projects: new ConcurrentLinkedQueue(), builds: new ConcurrentLinkedQueue(), compiles: new ConcurrentLinkedQueue()]
 }
 def run = top.ext.jflRun
@@ -369,15 +544,74 @@ if (asked) {
         run.environment = System.getenv().keySet().findAll { it.startsWith('ORG_GRADLE_PROJECT_') }.collect { it - 'ORG_GRADLE_PROJECT_' }
     }
     // A plugin whose version may change gives every task what it likes, and no build file says so.
-    def look = { r -> try { JflModel.floating(r.resolutionResult, run.logic, run.ruled) } catch (Exception e) { run.logic << JflModel.message(e) } }
-    def watch = { it.incoming.afterResolve(look) }
+    def logicOf = Collections.newSetFromMap(Collections.synchronizedMap(new IdentityHashMap()))
+    def watched = Collections.synchronizedMap(new IdentityHashMap())
+    def look = { r -> JflModel.settle(watched[r]); try { JflModel.floating(r.resolutionResult, run.logic, run.ruled, watched[r]); run.logic.addAll(JflModel.changing(r.dependencies)); run.logicNames.addAll(JflModel.named(r.resolutionResult)) } catch (Exception e) { run.logic << JflModel.message(e) } }
+    def watch = { conf -> conf.incoming.beforeResolve { JflModel.watched(conf, watched) }; conf.incoming.afterResolve(look); logicOf << conf.incoming }
+    def settings = null, projects = new ConcurrentHashMap()
+    // What each configuration of a source set asks for, before the first class path of the build is asked for: what is resolved to
+    // know it, or on the way, is then none of a class path's own, so `declared` is there only once all of it is known: a version
+    // by a provider may be one that another project's class path has.
+    def declared = null
+    def declare = {
+        if (declared != null) return
+        def of = Collections.synchronizedMap(new IdentityHashMap())
+        gradle.rootProject.allprojects { q -> JflModel.ownOf(q).each { try { of[it.incoming] = JflModel.declared(it) } catch (Exception | LinkageError e) { } } }
+        declared = of
+    }
+    // What the rules in force for the project `p` said of these modules, and those that ours was not asked about: a configuration
+    // was resolved before it was there, or a rule came after it.
+    def toldOf = new ConcurrentHashMap()
+    // Only so do a project's own rules count, and only then is ours added to them: Gradle warns of each that it passes over.
+    def preferred = { settings.dependencyResolutionManagement.rulesMode.get().name() == 'PREFER_PROJECT' }
+    def said = { p, Set modules -> try {
+        def rules = p == null || !preferred() ? 0 : JflModel.rules(p.dependencies.components), own = rules > 0, of = toldOf[own ? p.path : '']
+        if (of?.error) return [own: own, changing: [], unasked: [of.error]]
+        def now = own ? rules : JflModel.rulesOf(settings)
+        if (!now && !of?.rules) return [own: own, changing: [], unasked: []]
+        if (of == null || now != of.rules) return [own: own, changing: [], unasked: modules as List]
+        [own: own, changing: modules.findAll { of.modules[it] }, unasked: now ? modules.findAll { of.modules[it] == null } as List : []]
+    } catch (Exception | LinkageError e) { [own: true, changing: [], unasked: [JflModel.message(e)]] } }
+    def projectOf = { r -> projects.values().find { r.path in ["$it.path:$r.name", "$it.buildTreePath:$r.name"]*.toString()*.replace('::', ':') } }
+    def saidOf = { r -> { Set of -> said(projectOf(r), of) } }
     // Those of a project's or the settings' `buildscript`, by whatever name. And by this name those of a script that is applied,
     // which has a `buildscript` of its own that no project knows.
     gradle.addListener(new DependencyResolutionListener() {
-        void beforeResolve(ResolvableDependencies r) {}
-        void afterResolve(ResolvableDependencies r) { if (r.name == 'classpath') look(r) }
+        // One that no name leads to, a detached one, is not watched: what a rule chose in it stays a reason.
+        void beforeResolve(ResolvableDependencies r) {
+            def conf = projectOf(r)?.configurations?.findByName(r.name)
+            if (conf != null && conf.incoming.is(r)) JflModel.watched(conf, watched)
+        }
+        // Any other that the build resolves itself: by what it finds it may decide the class paths, and Gradle tells of it once,
+        // however many ask. So it counts for the whole run, but for a class path of a source set once the build is configured
+        // and class paths are asked for (`declare`), by whichever project comes first, or by Gradle for the order of its tasks: those
+        // `write` compares. What a task resolves when it runs is not among them, for here none does.
+        void afterResolve(ResolvableDependencies r) {
+            JflModel.settle(watched[r])
+            if (r in logicOf) return   // of a buildscript or of `buildSrc`, and looked at there
+            if (r.name == 'classpath') look(r)
+            else {
+                def p = declared == null ? null : projectOf(r)
+                run.heard << [of: r, path: r.path, own: p != null && JflModel.ownOf(p).any { it.incoming.is(r) }] + JflModel.loose(r, watched[r], saidOf(r))
+            }
+        }
     })
+    // Buildscripts and `buildSrc`, whose class paths are not asked about task by task.
+    gradle.projectsEvaluated { g ->
+        if (run.bare) return
+        def rules = { String of, handler -> try { if (JflModel.rules(handler)) run.metadata << of } catch (Exception | LinkageError e) { run.metadata << "$of: ${JflModel.message(e)}".toString() } }
+        rules('the settings', settings.buildscript.dependencies.components)
+        g.rootProject.allprojects { p ->
+            if (preferred()) try { toldOf[p.path] = JflModel.told(p.dependencies.components) { JflModel.rules(p.dependencies.components) } } catch (Exception | LinkageError e) { toldOf[p.path] = [error: JflModel.message(e)] }
+            rules(p.buildTreePath, p.buildscript.dependencies.components)
+            if (gradle.parent != null && p.rootDir.name == 'buildSrc') rules(p.buildTreePath, p.dependencies.components)
+        }
+    }
+    gradle.settingsEvaluated { s ->
+        if (!run.bare) try { toldOf[''] = JflModel.told(s.dependencyResolutionManagement.components) { JflModel.rulesOf(s) } } catch (Exception | LinkageError e) { toldOf[''] = [error: JflModel.message(e)] }
+    }
     gradle.beforeSettings { s ->
+        settings = s
         run.builds << s.settingsDir
         s.buildscript.configurations.configureEach(watch)
         if (top.is(gradle)) {
@@ -399,14 +633,15 @@ if (asked) {
             return
         }
         run.projects << p.projectDir
+        projects[p.path] = p
         p.buildscript.configurations.configureEach(watch)
         if (gradle.parent != null && p.rootDir.name == 'buildSrc') p.configurations.configureEach(watch)
         def part = p.tasks.register('jflModelPart') {
             notCompatibleWithConfigurationCache('reads the build once, for jfl')
             outputs.upToDateWhen { false }
             // A task whose class path does not resolve would stop the run: it stays out of the graph, and says why.
-            dependsOn(p.provider { p.tasks.withType(JavaCompile).toList().findAll { t -> try { t.classpath.buildDependencies.getDependencies(t); t.classpath.files; true } catch (Exception e) { false } } })
-            doLast { def known = [:]; p.tasks.withType(JavaCompile).toList().each { run.compiles << JflModel.compile(p, it, known, JflModel.spellings(run.root)) } }
+            dependsOn(p.provider { declare(); p.tasks.withType(JavaCompile).toList().findAll { t -> try { t.classpath.buildDependencies.getDependencies(t); t.classpath.files; true } catch (Exception e) { false } } })
+            doLast { def known = [:]; p.tasks.withType(JavaCompile).toList().each { run.compiles << JflModel.compile(p, it, known, JflModel.spellings(run.root), declared, watched) { said(p, it) } } }
         }
         if (p != p.rootProject) { p.tasks.register('jflModel') { dependsOn(':jflModel') }; return }
         p.tasks.register('jflModel') {
@@ -419,5 +654,12 @@ if (asked) {
     }
     // Build logic (`buildSrc`, a build with plugins) is compiled and run in graphs of its own, which have no `jflModel`.
     def ours = { it.name == 'jflModel' || it.name == 'jflModelPart' }
-    gradle.taskGraph.whenReady { g -> if (g.allTasks.any(ours)) g.allTasks.each { if (!ours(it)) it.enabled = false } }
+    gradle.taskGraph.whenReady { g ->
+        if (g.allTasks.any(ours)) g.allTasks.each { if (!ours(it)) it.enabled = false }
+        // What any build file calls changing, build logic's too, once the class paths are asked for: another project may have it on
+        // its own, through this one.
+        if (!run.bare) gradle.rootProject.allprojects { p -> try {
+            p.configurations.toList().each { c -> c.dependencies.toList().each { if (it.hasProperty('changing') && it.changing) run.changing << "$it.group:$it.name${it.version && !JflModel.dynamic(it.version) ? ":$it.version" : ''}".toString() } }
+        } catch (Exception | LinkageError e) { run.logic << "$p.buildTreePath: ${JflModel.message(e)}".toString() } }
+    }
 }

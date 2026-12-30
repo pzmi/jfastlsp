@@ -1,0 +1,2 @@
+plugins { id 'java-platform' }
+dependencies { constraints { api 'com.made:lib:1.+' } }

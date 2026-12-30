@@ -1,0 +1,11 @@
+buildscript {
+    repositories { maven { url = uri('../repo') } }
+    dependencies { classpath('com.made:pinned:1.0') { changing = true } }
+}
+allprojects { repositories { maven { url = rootProject.file('../repo') } } }
+// Gradle tells of each once, to the first of the two that ask.
+configurations { versions; chosen }
+dependencies { versions 'com.made:lib:1.+'; chosen 'com.made:lib:[1.0,2.0)' }
+ext.found = { configurations.chosen.incoming.resolutionResult.allComponents.find { it.moduleVersion.name == 'lib' }.moduleVersion.version }
+// The version that the class path of the project `of` has, which nothing but this may have asked for yet.
+ext.versionIn = { of -> project(of).configurations.compileClasspath.incoming.resolutionResult.allComponents.find { it.moduleVersion.name == 'lib' }.moduleVersion.version }

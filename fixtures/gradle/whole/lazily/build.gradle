@@ -1,0 +1,4 @@
+plugins { id 'java' }
+repositories { maven { url = rootProject.file('../repo') } }
+// The version that is found decides the class path, and the file that was asked for is not on it.
+compileJava.classpath += files(provider { file('for-' + configurations.detachedConfiguration(dependencies.create('com.made:lib:1.+')).files*.name.first()) })

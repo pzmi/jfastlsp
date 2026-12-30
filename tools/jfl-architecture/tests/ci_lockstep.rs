@@ -446,6 +446,28 @@ fn should_fail_lockstep_when_an_action_or_its_input_is_not_allowed() -> TestResu
             "          path: target\n",
             "input `path` must be `~/.cache/jfastlsp/gradle`",
         ),
+        // A version less, and a matrix elsewhere.
+        (
+            "        gradle: [\"8.14.3\", \"9.9.1\"]\n",
+            "        gradle: [\"9.9.1\"]\n",
+            "job `gradle` must have the `strategy:` of GRADLE_STRATEGY",
+        ),
+        // Both runners green, and one version or another matrix than the one above never run.
+        (
+            "        run: just gradle-tests check \"$GRADLE\"\n",
+            "        run: just gradle-tests check 9.9.1\n",
+            "job `gradle` must run `gradle-tests` once, as `just gradle-tests check \"$GRADLE\"`",
+        ),
+        (
+            "        run: just gradle-tests check \"$GRADLE\"\n",
+            "        run: just gradle-tests\n",
+            "job `gradle` must run `gradle-tests` once",
+        ),
+        (
+            "    name: Required\n",
+            "    name: Required\n    strategy:\n      fail-fast: false\n",
+            "job `required` must have the `strategy:` of GRADLE_STRATEGY in ci.rs when it is `gradle`, and none",
+        ),
         // Saved from main only, and that `if:` is no other step's.
         (
             "        if: github.ref == 'refs/heads/main' && steps.gradle.outputs.cache-hit != 'true'\n",

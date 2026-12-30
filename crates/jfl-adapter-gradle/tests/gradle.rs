@@ -1,4 +1,4 @@
-//! The init script under a real Gradle, both pinned versions (PROJ-01, ADR 0048): what `tests/model/goldens.rs` reads
+//! The init script under a real Gradle, each pinned version (PROJ-01, ADR 0048): what `tests/model/goldens.rs` reads
 //! is what a run writes today, and the run starts no program that the repository brings.
 //!
 //! The target compiles to nothing without the `gradle-tests` feature, and `just gradle-tests` puts Gradle and the JDK
@@ -20,6 +20,15 @@ mod run {
     /// Where `just gradle-tests` puts `gradle-<version>/` and the link `jdk`, and takes what was made from `made/`.
     fn tools() -> PathBuf {
         Path::new(env!("CARGO_TARGET_TMPDIR")).join("jfl-gradle")
+    }
+
+    /// The versions of Gradle that are there, of the two that are pinned: `just gradle-tests` unpacks both unless it is told
+    /// one, and ci.yml's `gradle` job tells each of its two runners one (`GRADLE_STRATEGY` of `tools/jfl-architecture`).
+    pub(crate) fn versions() -> Vec<&'static str> {
+        let there = |version: &&str| tools().join(format!("gradle-{version}")).is_dir();
+        let versions: Vec<_> = ["8.14.3", "9.9.1"].into_iter().filter(there).collect();
+        assert!(!versions.is_empty(), "no Gradle: run `just gradle-tests`");
+        versions
     }
 
     fn fixture(path: &str) -> PathBuf {
@@ -95,6 +104,13 @@ mod run {
 
         fn state(&self) -> PathBuf {
             self.at("state")
+        }
+
+        /// Leaves only `modules` in the build.
+        pub(crate) fn only(&self, modules: &[&str]) {
+            let modules = modules.join("', '");
+            let settings = format!("rootProject.name='{}'\ninclude '{modules}'\n", self.build);
+            self.write("settings.gradle", &settings);
         }
 
         /// Writes a file of the build.
@@ -196,6 +212,22 @@ mod run {
             let script = self.state().join(jfl_adapter_gradle::script::FILE);
             let args = ["-I", text(&script), "--no-configuration-cache", "jflModel"];
             self.gradle(&self.jdk, path, env, &[&args, more].concat());
+        }
+
+        /// Our script as it would be under a Gradle that has none of these private fields.
+        pub(crate) fn without_fields(&self, fields: &[&str]) {
+            let mut script = jfl_adapter_gradle::script::SCRIPT.to_owned();
+            for field in fields {
+                let named = format!(", '{field}')");
+                assert!(script.contains(&named), "{field}");
+                script = script.replace(&named, &format!(", '{field}Moved')"));
+            }
+            self.write_script(&script);
+        }
+
+        /// Another text in the place of our script.
+        pub(crate) fn write_script(&self, text_of: &str) {
+            fs::write(self.state().join(jfl_adapter_gradle::script::FILE), text_of).unwrap();
         }
 
         /// The model's text, of which there is one.
@@ -351,7 +383,7 @@ mod daemon_or_jvm {
     use jfl_testkit::fixtures;
     use serde_json::Value;
 
-    use crate::run::{Work, golden, pretty, sources_sorted};
+    use crate::run::{Work, golden, pretty, sources_sorted, versions};
 
     const WRITE: &str = "read the diff that `just gradle-tests write` makes of the goldens";
 
@@ -407,48 +439,30 @@ mod daemon_or_jvm {
     }
 
     #[test]
-    fn should_make_the_goldens_of_the_modules_when_gradle_8_runs() {
-        // given
-        let work = Work::new("multi", "8.14.3");
+    fn should_make_the_goldens_of_the_modules_when_gradle_runs() {
+        let mut different = Vec::new();
+        for version in versions() {
+            // given
+            let work = Work::new("multi", version);
 
-        // when
-        let different = differences(&work, "multi", "8.14.3");
-
-        // then
-        assert_eq!(different, [""; 0], "{WRITE}");
-    }
-
-    #[test]
-    fn should_make_the_goldens_of_the_edges_when_gradle_8_runs() {
-        // given
-        let work = Work::new("edges", "8.14.3");
-
-        // when
-        let different = differences(&work, "edges", "8.14.3");
+            // when
+            different.extend(differences(&work, "multi", version));
+        }
 
         // then
         assert_eq!(different, [""; 0], "{WRITE}");
     }
 
     #[test]
-    fn should_make_the_goldens_of_the_modules_when_gradle_9_runs() {
-        // given
-        let work = Work::new("multi", "9.9.1");
+    fn should_make_the_goldens_of_the_edges_when_gradle_runs() {
+        let mut different = Vec::new();
+        for version in versions() {
+            // given
+            let work = Work::new("edges", version);
 
-        // when
-        let different = differences(&work, "multi", "9.9.1");
-
-        // then
-        assert_eq!(different, [""; 0], "{WRITE}");
-    }
-
-    #[test]
-    fn should_make_the_goldens_of_the_edges_when_gradle_9_runs() {
-        // given
-        let work = Work::new("edges", "9.9.1");
-
-        // when
-        let different = differences(&work, "edges", "9.9.1");
+            // when
+            different.extend(differences(&work, "edges", version));
+        }
 
         // then
         assert_eq!(different, [""; 0], "{WRITE}");
@@ -457,39 +471,42 @@ mod daemon_or_jvm {
     /// A `PATH` may hold `.`, `bin`, or the repository's directories themselves or through a link.
     #[test]
     fn should_start_no_git_of_the_repository_when_the_path_leads_there() {
-        // given
-        let work = Work::new("edges", "9.9.1");
-        let started = work.at("started");
-        let git = format!(
-            "#!/bin/sh\n: > '{}'\nexec /usr/bin/git \"$@\"\n",
-            started.display()
-        );
-        std::fs::create_dir(work.root().join("bin")).unwrap();
-        for path in ["git", "bin/git"] {
-            fixtures::executable(&work.root().join(path), &git).unwrap();
+        for version in versions() {
+            // given
+            let work = Work::new("edges", version);
+            work.only(&["fixed"]);
+            let started = work.at("started");
+            let git = format!(
+                "#!/bin/sh\n: > '{}'\nexec /usr/bin/git \"$@\"\n",
+                started.display()
+            );
+            std::fs::create_dir(work.root().join("bin")).unwrap();
+            for path in ["git", "bin/git"] {
+                fixtures::executable(&work.root().join(path), &git).unwrap();
+            }
+            let link = work.at("link");
+            fixtures::symlink(&work.root().join("bin"), &link).unwrap();
+            let root = work.root();
+            let shown = |path: &Path| path.display().to_string();
+            let path = format!(
+                ".:bin:{}/bin:{}:{}:",
+                shown(&root),
+                shown(&link),
+                shown(&root)
+            );
+
+            // when
+            work.make_model(&path);
+            let by_ours = started.exists();
+            let plain = work.at("plain.gradle");
+            let text = "gradle.beforeSettings { s -> println s.providers.exec { commandLine 'git', '--version' }.standardOutput.asText.get() }\n";
+            std::fs::write(&plain, text).unwrap();
+            work.gradle_with_the_jdk(&path, &["-I", plain.to_str().unwrap(), "help"]);
+
+            // then: a script that names `git` alone does start it, so the trap was one
+            assert!(work.model().contains("\"compiles\""));
+            assert_eq!((by_ours, started.exists()), (false, true));
         }
-        let link = work.at("link");
-        fixtures::symlink(&work.root().join("bin"), &link).unwrap();
-        let root = work.root();
-        let shown = |path: &Path| path.display().to_string();
-        let path = format!(
-            ".:bin:{}/bin:{}:{}:",
-            shown(&root),
-            shown(&link),
-            shown(&root)
-        );
-
-        // when
-        work.make_model(&path);
-        let by_ours = started.exists();
-        let plain = work.at("plain.gradle");
-        let text = "println providers.exec { commandLine 'git', '--version' }.standardOutput.asText.get()\n";
-        std::fs::write(&plain, text).unwrap();
-        work.gradle_with_the_jdk(&path, &["-I", plain.to_str().unwrap(), "help"]);
-
-        // then: a script that names `git` alone does start it, so the trap was one
-        assert!(work.model().contains("\"compiles\""));
-        assert_eq!((by_ours, started.exists()), (false, true));
     }
 
     /// The build `whole`, with `sub` a repository of its own, which Git does not look into.
@@ -506,7 +523,7 @@ mod daemon_or_jvm {
     fn should_say_why_nothing_rests_on_the_model_when_what_the_whole_run_had_may_change() {
         // given
         let mut different = Vec::new();
-        for version in ["8.14.3", "9.9.1"] {
+        for version in versions() {
             let work = whole(version);
             if version.starts_with('9') {
                 // An address with no file, whose last part is who may read it.
@@ -549,7 +566,7 @@ mod daemon_or_jvm {
     fn should_write_the_names_of_properties_alone_when_the_run_was_no_plain_one() {
         // given: a `secret` in every place of the command line, then in the environment
         let mut different = Vec::new();
-        for version in ["8.14.3", "9.9.1"] {
+        for version in versions() {
             for how in ["command", "environment"] {
                 let work = whole(version);
                 for dir in ["secret/out", "secret/inc", "secret/given"] {
@@ -598,22 +615,234 @@ mod daemon_or_jvm {
         assert_eq!(different, [""; 0], "{WRITE}");
     }
 
+    /// The goldens of the edges say that all of these claim something with the fields that this Gradle has.
+    #[test]
+    fn should_keep_the_reason_when_gradle_has_a_private_field_elsewhere() {
+        const RULES: &str = "componentMetadataRulesActions";
+        const ELSE: &str = ":metadataelse:compileJava";
+        const FIXED: &str = ":ruledfixed:compileJava";
+        let both = [(ELSE, "metadata"), (FIXED, "rule")];
+        let there = versions();
+        let cases = [
+            ("8.14.3", &[RULES] as &[_], &[(FIXED, "metadata")] as &[_]),
+            (
+                "8.14.3",
+                &["metadataRuleContainer", "dependencySubstitutions"],
+                &both,
+            ),
+            ("8.14.3", &["rules", "substitutionRules"], &both),
+            (
+                "9.9.1",
+                &["metadataRuleContainer", "dependencySubstitutions"],
+                &both,
+            ),
+            ("9.9.1", &["rules", "substitutionRules"], &both),
+        ];
+        for (version, fields, expected) in cases {
+            if !there.contains(&version) {
+                continue;
+            }
+            // given
+            let work = Work::new("edges", version);
+            work.only(&["metadataelse", "ruledfixed"]);
+            work.without_fields(fields);
+
+            // when
+            work.make_model("");
+
+            // then
+            let model: Value = serde_json::from_str(&work.model()).unwrap();
+            for (task, reason) in expected {
+                let mut tasks = model["compiles"].as_array().unwrap().iter();
+                let why = &tasks.find(|of| of["task"] == *task).unwrap()["why"];
+                let mut reasons = why.as_array().unwrap().iter();
+                assert!(
+                    reasons.any(|why| why["reason"] == *reason),
+                    "{version}, {fields:?}: {task} for {why}"
+                );
+            }
+        }
+    }
+
+    /// Of what `why` of the model or of one task holds, the items of each reason.
+    fn reasons(why: &Value) -> Vec<(String, Vec<String>)> {
+        let text = |of: &Value| of.as_str().unwrap().to_owned();
+        let items = |of: &Value| of.as_array().unwrap().iter().map(text).collect();
+        let all = why.as_array().unwrap().iter();
+        all.map(|why| (text(&why["reason"]), items(&why["of"])))
+            .collect()
+    }
+
+    /// The reasons of the whole run, and of the task `:<module>:compileJava`.
+    fn why(model: &Value, module: Option<&str>) -> Vec<(String, Vec<String>)> {
+        let Some(module) = module else {
+            return reasons(&model["why"]);
+        };
+        let task = format!(":{module}:compileJava");
+        let mut tasks = model["compiles"].as_array().unwrap().iter();
+        reasons(&tasks.find(|of| of["task"] == *task).unwrap()["why"])
+    }
+
+    fn one(reason: &str, items: &[&str]) -> Vec<(String, Vec<String>)> {
+        let items = items.iter().map(|item| (*item).to_owned()).collect();
+        vec![(reason.to_owned(), items)]
+    }
+
+    /// Another project's class path is read before, and Gradle is silent the second time: it is a reason for each that
+    /// something steered, and for none that rests on what it asks for alone.
+    #[test]
+    fn should_name_another_project_s_class_path_when_it_may_have_decided_this_one() {
+        for version in versions() {
+            // given
+            let work = Work::new("apart", version);
+
+            // when
+            work.make_model("");
+
+            // then
+            let model: Value = serde_json::from_str(&work.model()).unwrap();
+            let asked = ["com.made:lib:1.+"];
+            let found = [
+                ":asks:compileClasspath: com.made:lib:1.+",
+                ":asks:testCompileClasspath: com.made:lib:1.+",
+                ":changed:compileClasspath: com.made:pinned:1.0",
+                ":changed:testCompileClasspath: com.made:pinned:1.0",
+                ":through:compileClasspath: com.made:pinned:1.0",
+                ":through:testCompileClasspath: com.made:pinned:1.0",
+            ];
+            assert_eq!(why(&model, None), [], "{version}");
+            assert_eq!(why(&model, Some("plain")), [], "{version}");
+            assert_eq!(why(&model, Some("asks")), one("changing", &asked));
+            for module in ["consistent", "chosen", "added", "put", "taken", "ruled"] {
+                let why = why(&model, Some(module));
+                assert_eq!(why, one("resolved", &found), "{version}: {module}");
+            }
+            // `changing = true` is in no graph that has the module through a project.
+            let why = why(&model, Some("through"));
+            assert_eq!(why, one("changing", &["com.made:pinned:1.0"]), "{version}");
+        }
+    }
+
+    /// What is told to the first project alone is a reason for the whole run; and so is a plugin that is called changing.
+    #[test]
+    fn should_count_it_for_the_whole_run_when_projects_share_what_gradle_resolves_once() {
+        for version in versions() {
+            // given
+            let work = Work::new("once", version);
+
+            // when
+            work.make_model("");
+
+            // then
+            let model: Value = serde_json::from_str(&work.model()).unwrap();
+            let expected = [
+                one("changing", &["com.made:pinned:1.0"]),
+                one(
+                    "resolved",
+                    &[
+                        ":chosen: com.made:lib:[1.0,2.0)",
+                        // A provider asked for these before it was known what each class path rests on.
+                        ":one:compileClasspath: com.made:lib:1.+",
+                        ":three:compileClasspath: com.made:lib:1.+",
+                        ":two:compileClasspath: com.made:lib:1.+",
+                        ":versions: com.made:lib:1.+",
+                    ],
+                ),
+            ];
+            assert_eq!(why(&model, None), expected.concat(), "{version}");
+        }
+    }
+
+    /// Fixed versions by a rule, by force, a substitution and an enforced platform, where nothing in the build may change. The
+    /// settings' metadata rules are preferred here, so that Gradle warns of a project's; it must not of one of ours.
+    #[test]
+    fn should_claim_and_print_nothing_of_its_own_when_every_version_is_fixed() {
+        const MODULES: [&str; 7] = [
+            "ruledfixed",
+            "ruledearly",
+            "forcedfixed",
+            "substitutedfixed",
+            "platform",
+            "enforced",
+            "metadataelse",
+        ];
+        for version in versions() {
+            // given
+            let work = Work::new("edges", version);
+            work.only(&MODULES);
+            let settings = std::fs::read_to_string(work.root().join("settings.gradle")).unwrap();
+            let prefer =
+                "dependencyResolutionManagement { rulesMode = RulesMode.PREFER_SETTINGS }\n";
+            work.write("settings.gradle", &format!("{settings}{prefer}"));
+
+            // when
+            work.make_model("");
+
+            // then
+            let model: Value = serde_json::from_str(&work.model()).unwrap();
+            assert_eq!(why(&model, None), [], "{version}");
+            for module in MODULES.iter().filter(|module| **module != "platform") {
+                assert_eq!(why(&model, Some(module)), [], "{version}: {module}");
+            }
+            let output = work.output();
+            assert!(!output.contains("Deprecated"), "{version}: {output}");
+            let warned: Vec<&str> = output.lines().filter(|l| l.contains("rule '")).collect();
+            assert!(
+                !warned.is_empty(),
+                "{version}: no warning of the build's own rule: {output}"
+            );
+            let ours = |line: &&&str| line.contains(jfl_adapter_gradle::script::FILE);
+            assert_eq!(warned.iter().find(ours), None, "{version}");
+        }
+    }
+
+    /// A field that is there and holds nothing, or is not changed by a rule that is added, says nothing of which rule is last.
+    #[test]
+    fn should_keep_the_reason_when_the_private_field_of_the_rules_is_empty_or_stays_the_same() {
+        const HIDDEN: &str = "    static Object hidden(Object o, String name) {\n";
+        for version in versions() {
+            for value in ["null", "JflModel"] {
+                // given
+                let work = Work::new("edges", version);
+                work.only(&["ruledlast"]);
+                let same =
+                    format!("{HIDDEN}        if (name == 'substitutionRules') return {value}\n");
+                let script = jfl_adapter_gradle::script::SCRIPT.replacen(HIDDEN, &same, 1);
+                assert_ne!(script, jfl_adapter_gradle::script::SCRIPT);
+                work.write_script(&script);
+
+                // when
+                work.make_model("");
+
+                // then
+                let model: Value = serde_json::from_str(&work.model()).unwrap();
+                let why = why(&model, Some("ruledlast"));
+                let rule = why.iter().find(|(reason, _)| reason == "rule");
+                let expected = one("rule", &["com.made:lib:1.1"]);
+                assert_eq!(rule, expected.first(), "{version}: {value}");
+            }
+        }
+    }
+
     #[test]
     fn should_say_what_changed_when_a_build_writes_its_own_files() {
-        // given
-        let work = Work::new("edges", "9.9.1");
-        let settings = std::fs::read_to_string(work.root().join("settings.gradle")).unwrap();
-        let writes = "new File(rootDir, 'late.properties').text = 'a=1'\nnew File(rootDir, 'typed/build.gradle') << '//x\\n'\n";
-        work.write("settings.gradle", &format!("{settings}\n{writes}"));
+        for version in versions() {
+            // given
+            let work = Work::new("edges", version);
+            work.only(&["typed"]);
+            let settings = std::fs::read_to_string(work.root().join("settings.gradle")).unwrap();
+            let writes = "new File(rootDir, 'late.properties').text = 'a=1'\nnew File(rootDir, 'typed/build.gradle') << '//x\\n'\n";
+            work.write("settings.gradle", &format!("{settings}\n{writes}"));
 
-        // when
-        work.make_model("");
+            // when
+            work.make_model("");
 
-        // then
-        let model: Value = serde_json::from_str(&work.model()).unwrap();
-        assert_eq!(
-            model["changed"],
-            serde_json::json!(["late.properties", "typed/build.gradle"])
-        );
+            // then
+            let model: Value = serde_json::from_str(&work.model()).unwrap();
+            assert_eq!(
+                model["changed"],
+                serde_json::json!(["late.properties", "typed/build.gradle"])
+            );
+        }
     }
 }

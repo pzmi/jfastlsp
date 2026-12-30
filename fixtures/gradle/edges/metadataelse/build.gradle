@@ -1,0 +1,4 @@
+plugins { id 'java' }
+repositories { maven { url = rootProject.file('../repo') } }
+// A rule for another module says nothing of this one.
+dependencies { implementation 'com.made:lib:1.0'; components.withModule('com.made:pinned') { changing = true } }

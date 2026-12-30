@@ -17,7 +17,8 @@
 //!    class path, whether or not Git lists it.
 //!
 //! One that counts and is a symbolic link makes the model not current: what it leads to is not compared. So does a
-//! project whose directory holds no file that Git lists, a repository of its own or one behind a link.
+//! project whose directory holds no file that Git lists, a repository of its own or one behind a link; and so do JARs that
+//! are more than [`JARS_LIMIT`] together, of which some are not read.
 //!
 //! What it cannot see is the premise of ADR 0048: an environment variable, the network, an ignored
 //! file, a name that the build computes, a file above the root, one in a source root that rule 4 leaves out.
@@ -42,6 +43,11 @@ use crate::views::FileSeen;
 const BATCH: usize = 32;
 /// How many files one job stats.
 const STAT_BATCH: usize = 1024;
+/// How many bytes of JARs a look reads in one worktree. They are taken by path, the known ones too, so that every look at the
+/// same files leaves out the same.
+///
+/// Pinned by: `crates/jfl-application/tests/project_model/looks.rs`.
+pub const JARS_LIMIT: u64 = 2 * 1024 * 1024 * 1024;
 /// The most reasons kept; [`Standing::NotCurrent`] counts the rest.
 pub const MAX_REASONS: usize = 8;
 
@@ -65,6 +71,8 @@ pub enum Stale {
     ProjectElsewhere(Place),
     /// The file is a symbolic link, and what it leads to is not compared.
     Link(RelPath),
+    /// So many JARs are not compared: with them it would be more than [`JARS_LIMIT`].
+    JarsLeftOut(u64),
     /// So many files have a name that is no text, so that what they are is not known.
     Unnamed(u64),
     /// A file of the user's own Gradle settings changed, came or went.
@@ -187,6 +195,9 @@ struct Mark([u8; 16]);
 
 impl Mark {
     const NOTHING: Self = Self([0; 16]);
+    /// Of a JAR over [`JARS_LIMIT`].
+    const LEFT_OUT: Self = Self(*b"a jar left out  ");
+    const A_LINK: [u8; 8] = *b"a link: ";
 
     fn of(content: Option<&Content>) -> Self {
         let mut mark = [0; 16];
@@ -200,7 +211,7 @@ impl Mark {
             Some(other) => {
                 let (kind, value) = match other {
                     Content::Size(size) => (*b"a size: ", *size),
-                    Content::Link(target) => (*b"a link: ", hash(target)),
+                    Content::Link(target) => (Self::A_LINK, hash(target)),
                     Content::Digest(_) => return Self::NOTHING,
                 };
                 for (to, from) in mark
@@ -212,6 +223,10 @@ impl Mark {
             }
         }
         Self(mark)
+    }
+
+    fn is_link(self) -> bool {
+        self.0.starts_with(&Self::A_LINK)
     }
 }
 
@@ -264,6 +279,7 @@ impl Seen {
 struct Now {
     file: SeenFile,
     known: bool,
+    size: u64,
 }
 
 impl Now {
@@ -277,6 +293,27 @@ impl Now {
                 holds: was.map_or(Mark::NOTHING, |was| was.holds),
             },
             known: was.is_some(),
+            size: seen.stat.map_or(0, |stat| stat.size),
+        }
+    }
+}
+
+/// Leaves out of `files`, which are at `paths`, the JARs with which it would be more than [`JARS_LIMIT`]. One that was left out
+/// before and is not now is not known.
+fn leave_jars_out(paths: &[RelPath], files: &mut [Now]) {
+    let mut sum = 0_u64;
+    let jars = paths.iter().zip(files);
+    for (_, now) in jars.filter(|(path, _)| path.file_name().ends_with(".jar")) {
+        let with = sum.saturating_add(now.size);
+        let was_out = now.file.holds == Mark::LEFT_OUT;
+        if with > JARS_LIMIT {
+            now.known &= was_out;
+            now.file.holds = Mark::LEFT_OUT;
+        } else {
+            if was_out {
+                (now.known, now.file.holds) = (false, Mark::NOTHING);
+            }
+            sum = with;
         }
     }
 }
@@ -352,6 +389,7 @@ impl<S: ProjectModelSource, C: WallClock, P: BlockingPool> Looker<S, C, P> {
         };
         let rest = self.pool.run(of_rest).await?;
         let mut others = self.stats(root, &rest, was).await?;
+        leave_jars_out(&rest, &mut others);
         let count = files.len().saturating_add(others.len());
         if same_code && was.files.len() == count && others.iter().all(|now| now.known) {
             return Ok(Arc::clone(was));
@@ -390,7 +428,7 @@ impl<S: ProjectModelSource, C: WallClock, P: BlockingPool> Looker<S, C, P> {
         Ok(all)
     }
 
-    /// Reads those of `paths` that are not known.
+    /// Reads those of `paths` that are not known and not left out.
     async fn read(
         &self,
         root: &FileUri,
@@ -400,7 +438,7 @@ impl<S: ProjectModelSource, C: WallClock, P: BlockingPool> Looker<S, C, P> {
         let mut unknown: Vec<(&RelPath, &mut Now)> = paths
             .iter()
             .zip(files)
-            .filter(|(_, now)| !now.known)
+            .filter(|(_, now)| !now.known && now.file.holds != Mark::LEFT_OUT)
             .collect();
         for batch in unknown.chunks_mut(BATCH) {
             let asked: Arc<[RelPath]> = batch.iter().map(|(path, _)| (*path).clone()).collect();
@@ -519,6 +557,15 @@ pub fn standing(
             seen.holds(path),
         ));
     }
+    let jars = model.entries.iter().filter_map(PathEntry::compared_inside);
+    let known = jars.map(|(path, _)| path).chain(was.keys().copied());
+    let left_out = known.filter(|path| seen.holds(path) == Mark::LEFT_OUT);
+    let left_out = left_out.collect::<BTreeSet<_>>().len();
+    stale.extend(
+        Some(u64::try_from(left_out).unwrap_or(u64::MAX))
+            .filter(|n| *n > 0)
+            .map(Stale::JarsLeftOut),
+    );
     Standing::of(stale)
 }
 
@@ -530,7 +577,10 @@ fn difference(path: &RelPath, was: Option<&Content>, now: Mark) -> Option<Stale>
         (Some(_), Mark::NOTHING) => Some(Stale::Removed(path.clone())),
         // By presence alone (rule 3).
         _ if path.file_name() == "module-info.java" => None,
-        (Some(Content::Link(_)), _) => Some(Stale::Link(path.clone())),
+        // Counted by themselves.
+        (_, Mark::LEFT_OUT) => None,
+        // Of a JAR on a class path the script has the digest of what the link leads to.
+        (_, now) if now.is_link() => Some(Stale::Link(path.clone())),
         (Some(Content::Size(_)), _) => Some(Stale::TooLarge(path.clone())),
         (was, now) => (Mark::of(was) != now).then(|| Stale::Changed(path.clone())),
     }

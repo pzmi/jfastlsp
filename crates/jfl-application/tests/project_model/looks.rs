@@ -8,7 +8,7 @@ mod tests {
     use std::time::Duration;
 
     use jfl_application::project_model::current::{
-        Listed, Looker, Seen, Stale, Standing, standing,
+        JARS_LIMIT, Listed, Looker, Seen, Stale, Standing, standing,
     };
     use jfl_application::{Content, Input, ProjectModel, RunInputs, Sha256};
     use jfl_domain::{FileUri, RelPath};
@@ -137,6 +137,40 @@ mod tests {
         assert_eq!(build.stale(&inputs, &first), []);
         let changed = Stale::Changed(path("gradle.properties"));
         assert_eq!(build.stale(&inputs, &third), [changed]);
+    }
+
+    /// `b.jar` does not fit beside `a.jar`, and `c.jar` does.
+    #[test]
+    fn should_leave_out_the_same_jars_at_every_look_when_together_they_are_too_many_bytes() {
+        // given
+        let files = [("a.jar", "a"), ("b.jar", "b"), ("c.jar", "c")];
+        let mut build = Build::new(&files);
+        let inputs = build.inputs(&files);
+        let size = |build: &Build, jar, size| build.looker.source.set_size(&at(jar), size);
+        size(&build, "a.jar", JARS_LIMIT - 1);
+        size(&build, "b.jar", 2);
+
+        // when
+        let (first, read_first) = build.look(None);
+        let (second, read_second) = build.look(Some(&first));
+        size(&build, "a.jar", JARS_LIMIT - 3);
+        let (third, read_third) = build.look(Some(&second));
+        size(&build, "a.jar", JARS_LIMIT + 1);
+        build.write("c.jar", "d");
+        let (fourth, read_fourth) = build.look(Some(&third));
+
+        // then: one that fits again is read, though it did not change
+        assert_eq!(
+            [read_first, read_second, read_third, read_fourth],
+            [2, 0, 2, 1]
+        );
+        assert!(Arc::ptr_eq(&first, &second));
+        assert_eq!(build.stale(&inputs, &first), [Stale::JarsLeftOut(1)]);
+        assert_eq!(build.stale(&inputs, &third), []);
+        assert_eq!(
+            build.stale(&inputs, &fourth),
+            [Stale::Changed(path("c.jar")), Stale::JarsLeftOut(1)]
+        );
     }
 
     #[test]

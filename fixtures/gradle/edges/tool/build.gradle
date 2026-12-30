@@ -1,0 +1,6 @@
+plugins { id 'java' }
+repositories { maven { url = rootProject.file('../repo') } }
+// Resolved when its task runs, if ever: it decides no class path.
+configurations { tool }
+dependencies { tool 'com.made:lib:1.+' }
+tasks.register('format') { doLast { configurations.tool.files } }

@@ -144,6 +144,13 @@ mod tests {
         .collect()
     }
 
+    /// Takes from `model` what the whole run says against every task, and gives it back: what each task says for itself is
+    /// seen only so.
+    fn one_by_one(model: &mut ProjectModel) -> Vec<NoClaim> {
+        let whole = std::mem::take(&mut model.no_claim);
+        whole.iter().map(|reason| reason.why).collect()
+    }
+
     #[test]
     fn should_say_what_javac_was_given_when_a_task_is_modelled() {
         for (build, model) in models() {
@@ -243,7 +250,7 @@ mod tests {
 
     #[test]
     fn should_claim_nothing_when_a_task_has_an_entry_that_is_not_compared() {
-        for (build, model) in models() {
+        for (build, mut model) in models() {
             // given: one that a task makes, a bootstrap class path; those with a reason of the script's own are not among them
             let expected: &[&str] = match build {
                 "multi" => &[
@@ -254,12 +261,18 @@ mod tests {
                 ],
                 _ => &[":bootpath:compileJava"],
             };
+            let whole = one_by_one(&mut model);
             let model = Arc::new(model);
 
             // when
             let tasks = CompileTasks::of(Arc::clone(&model), &[]);
 
-            // then
+            // then: the projects of `edges` that resolve a range themselves count for the whole run
+            let resolved: &[NoClaim] = match build {
+                "multi" => &[],
+                _ => &[NoClaim::Resolved],
+            };
+            assert_eq!(whole, resolved);
             let silent = model.compiles.iter().filter(|task| {
                 let file = task.stray.first().or(task.roots.first()).unwrap();
                 let Place::Inside(at) = file else {
@@ -278,7 +291,6 @@ mod tests {
             });
             let names: Vec<&str> = silent.map(|task| &*task.task).collect();
             assert_eq!(names, expected, "{build} on Gradle {}", model.gradle);
-            assert_eq!(&*model.no_claim, []);
         }
     }
 
@@ -375,20 +387,37 @@ mod tests {
     {
         for gradle in GRADLES {
             // given: `fixed` shares its JAR with tasks that have it from elsewhere
-            let (model, _) = parse(&golden("edges", gradle)).unwrap();
+            let (mut model, _) = parse(&golden("edges", gradle)).unwrap();
+            one_by_one(&mut model);
+            // Another project's class path has a range here, which counts against each that a rule steered.
+            for task in &mut model.compiles {
+                let own = std::mem::take(&mut task.no_claim).into_iter();
+                task.no_claim = own.filter(|of| of.why != NoClaim::Resolved).collect();
+            }
             let model = Arc::new(model);
 
             // when
             let tasks = CompileTasks::of(Arc::clone(&model), &[]);
 
             // then
-            for (module, release) in [("fixed", None), ("harmless", Some(17))] {
+            for (module, jars, release) in [
+                ("fixed", 1, None),
+                ("harmless", 0, Some(17)),
+                // A tool that only its own task resolves.
+                ("tool", 0, None),
+                // One fixed version, by a rule, by force, a substitution and an enforced platform.
+                ("ruledfixed", 1, None),
+                ("ruledearly", 1, None),
+                ("forcedfixed", 1, None),
+                ("substitutedfixed", 1, None),
+                ("enforced", 1, None),
+            ] {
                 let file = RelPath::new(&format!("{module}/src/main/java/A.java")).unwrap();
                 let TaskOf::One(task) = tasks.task(&file) else {
                     panic!("{module}")
                 };
                 assert_eq!(task.release, release);
-                assert_eq!(task.class_path.len(), usize::from(module == "fixed"));
+                assert_eq!(task.class_path.len(), jars, "{module}");
             }
         }
     }
@@ -428,6 +457,21 @@ mod tests {
                     (":custom:compileCustom", NoClaim::Changing),
                     // `fixed` has the same JAR by its own configuration, and `explained` by another of its own.
                     (":detached:compileJava", NoClaim::Origin),
+                    // Steered, though to a fixed version, and another project's class path has a range.
+                    (":enforced:", NoClaim::Resolved),
+                    (":forcedfixed:", NoClaim::Resolved),
+                    (":metadataelse:", NoClaim::Resolved),
+                    (":ruledearly:compileJava", NoClaim::Resolved),
+                    (":ruledfixed:", NoClaim::Resolved),
+                    (":substitutedfixed:", NoClaim::Resolved),
+                    (":enforcedrange:", NoClaim::Rule),
+                    (":jdkhome:compileJava", NoClaim::Executable),
+                    (":jvmargs:compileJava", NoClaim::JvmArguments),
+                    (":metadata:", NoClaim::Changing),
+                    (":metadatalate:", NoClaim::Metadata),
+                    (":ruledchanging:", NoClaim::Changing),
+                    (":ruledlast:", NoClaim::Rule),
+                    (":ruledsnapshot:", NoClaim::Changing),
                     (":dolast:compileJava", NoClaim::Actions),
                     (":elsewhere:compileJava", NoClaim::Changing),
                     (":explained:compileJava", NoClaim::Origin),

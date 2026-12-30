@@ -1,0 +1,4 @@
+plugins { id 'java' }
+repositories { maven { url = rootProject.file('../repo') } }
+// Its own class path rests on a range: a reason for itself, and for each other that may have looked at what it found.
+dependencies { implementation 'com.made:lib:1.+' }

@@ -1468,7 +1468,7 @@ mod tests {
             serde_json::json!({"path": path, "sha256": hex})
         });
         serde_json::json!({
-            "format": 1, "script": 1, "gradle": "9.9.1", "root": root, "made": 7, "home": "/none",
+            "format": 1, "script": 2, "gradle": "9.9.1", "root": root, "made": 7, "home": "/none",
             "builds": [], "projects": [], "why": [], "inputs": inputs.collect::<Vec<_>>(), "user": [],
             "changed": [], "files": [], "compiles": [],
         })

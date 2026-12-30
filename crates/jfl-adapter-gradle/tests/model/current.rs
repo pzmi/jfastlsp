@@ -282,6 +282,33 @@ mod tests {
         }
     }
 
+    /// The script follows the link, and has the digest of what it leads to.
+    #[test]
+    fn should_say_that_a_jar_is_a_link_when_it_is_one() {
+        // given
+        let (mut model, here) = (model(), Checkout::new());
+        write(here.dir.path(), "lib/there", "jar");
+        let link = here.dir.path().join("lib/linked.jar");
+        jfl_testkit::fixtures::symlink(Path::new("there"), &link).unwrap();
+        model.0.entries = Box::new([PathEntry {
+            place: Place::Inside(path("lib/linked.jar")),
+            origin: Origin::Unknown,
+            made_by: None,
+            jar: Some(JarStat {
+                size: 3,
+                mtime: MTime { secs: 1, nanos: 0 },
+                sha256: Some(digest(b"jar")),
+            }),
+            absent: false,
+        }]);
+
+        // when
+        let standing = here.standing(&model);
+
+        // then
+        assert_eq!(standing, because(Stale::Link(path("lib/linked.jar"))));
+    }
+
     /// `lib/kept.jar` is listed by Git and `lib/ignored.jar` is not; both are on a class path.
     #[test]
     fn should_not_be_current_when_a_jar_below_the_root_is_another_or_new() {
