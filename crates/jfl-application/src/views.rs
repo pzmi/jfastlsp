@@ -25,11 +25,13 @@
 //!   delivers it back with [`Event::Cookie`] (with its stamp), or calls [`ViewRegistry::cookie_lost`] when its
 //!   deadline passes first. A summary read after the cookie ([`Stamp`]s on one clock with cookie
 //!   writes) asks for a second one ([`ViewRegistry::request_recookie`]), two at most.
+//! - **The mark** ([`Mark`], `formal/looks.qnt`): what is read of a worktree apart from the view, by a look that
+//!   no request waits for, is known unchanged by it.
 //! - **The pin re-stats `HEAD` and the index** ([`ViewRegistry::request_pin`]); for a linked
 //!   worktree they live under the common directory's `worktrees/<name>/`.
 //!
-//! Pinned by: `jfl-conformance`'s `views` driver (`crates/jfl-conformance/src/views.rs`), which
-//! replays every regression and generated trace of the model, and `tests/views.rs`.
+//! Pinned by: `jfl-conformance`'s `views` and `looks` drivers (`crates/jfl-conformance/src/`), which
+//! replay every regression and generated trace of the two models, and `tests/views.rs`.
 
 use core::fmt;
 use std::collections::{BTreeMap, BTreeSet};
@@ -274,6 +276,8 @@ pub struct ViewState<D, G, K> {
     pub published: Arc<Published<D, G, K>>,
     /// The generation the last publish replaced (0 before the first).
     pub replaced: Generation,
+    /// Its latest mark.
+    pub mark: Mark,
     /// Its `sync`.
     pub sync: SyncState,
 }
@@ -312,6 +316,17 @@ pub struct Pin<D, G, K> {
     /// The root of the view whose state the completeness was computed from (the view's own, so
     /// never another view's at the same generation number: plan §4.5).
     pub complete_view: FileUri,
+    /// The view's mark, when everything that changed before the request started has been heard: its cookie came back and
+    /// the view is watched and certain.
+    pub mark: Option<Mark>,
+}
+
+impl<D, G, K> Pin<D, G, K> {
+    /// Whether what a look found that started at `look` was so at some moment between the request's start and its pin.
+    #[must_use]
+    pub fn holds_for(&self, look: Mark) -> bool {
+        self.mark == Some(look)
+    }
 }
 
 /// One request.
@@ -336,6 +351,25 @@ pub struct Request<D, G, K> {
     pub pin: Option<Pin<D, G, K>>,
 }
 
+/// A moment in what a view has heard. Whoever reads files that are not the view's, or not its tables', takes the view's mark
+/// before it reads ([`ViewRegistry::look_start`]): what it found holds for each request whose pin has the same mark
+/// ([`Pin::holds_for`]). A view gets another with everything that may have changed such a file: [`Event::Inputs`], an
+/// overflow, a lost watch. A registry gives none twice, so none is ever that of another view, nor of one that was at the
+/// same root before.
+///
+/// Pinned by: `jfl-conformance`'s `looks` driver and
+/// `tests/views.rs::should_give_no_mark_twice_when_views_are_opened_and_closed`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Mark(u64);
+
+impl Mark {
+    /// Its number: the first view opened has 1.
+    #[must_use]
+    pub const fn number(self) -> u64 {
+        self.0
+    }
+}
+
 /// One delivered watcher event, in the order the view's event stream delivered it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
@@ -348,6 +382,12 @@ pub enum Event {
     },
     /// `view`'s `HEAD` or index changed (only a main worktree's watch can see them).
     Git {
+        /// The view.
+        view: FileUri,
+    },
+    /// Something changed in `view`'s worktree that a look may have read ([`Mark`]). A file of the view that is
+    /// such a one too has its [`Event::File`] beside it.
+    Inputs {
         /// The view.
         view: FileUri,
     },
@@ -453,6 +493,8 @@ pub enum ViewError {
 pub struct ViewRegistry<D, G, K> {
     views: BTreeMap<FileUri, ViewState<D, G, K>>,
     requests: BTreeMap<RequestId, Request<D, G, K>>,
+    /// The number of the last mark given.
+    marks: u64,
 }
 
 impl<D, G, K> Default for ViewRegistry<D, G, K> {
@@ -460,8 +502,15 @@ impl<D, G, K> Default for ViewRegistry<D, G, K> {
         Self {
             views: BTreeMap::new(),
             requests: BTreeMap::new(),
+            marks: 0,
         }
     }
+}
+
+/// A mark that was never given. A daemon does not count to the end of a `u64`.
+const fn next_mark(marks: &mut u64) -> Mark {
+    *marks = marks.saturating_add(1);
+    Mark(*marks)
 }
 
 fn next(generation: Generation, by: u64) -> Result<Generation, ViewError> {
@@ -513,6 +562,7 @@ impl<D: FileObserved, G: Observed, K: Clone + Eq + fmt::Debug> ViewRegistry<D, G
             build: None,
             published: Arc::new(Published::new(Generation(1), git, index)),
             replaced: Generation(0),
+            mark: next_mark(&mut self.marks),
             sync: SyncState::default(),
         };
         self.views.insert(root, view);
@@ -585,6 +635,10 @@ impl<D: FileObserved, G: Observed, K: Clone + Eq + fmt::Debug> ViewRegistry<D, G
                 self.view_mut(&view)?.dirty.insert(path);
             }
             Event::Git { view } => self.view_mut(&view)?.rescan = true,
+            Event::Inputs { view } => {
+                let view = self.views.get_mut(&view).ok_or(ViewError::UnknownView)?;
+                view.mark = next_mark(&mut self.marks);
+            }
             Event::Cookie { id, at } => {
                 let request = self.request_mut(id)?;
                 if request.cookie == Cookie::Queued && request.cookie_at == at {
@@ -601,6 +655,7 @@ impl<D: FileObserved, G: Observed, K: Clone + Eq + fmt::Debug> ViewRegistry<D, G
         for view in self.views.values_mut() {
             view.rescan = true;
             view.certain = false;
+            view.mark = next_mark(&mut self.marks);
             if let Some(build) = view.build.as_mut() {
                 build.certifies = false;
             }
@@ -617,10 +672,11 @@ impl<D: FileObserved, G: Observed, K: Clone + Eq + fmt::Debug> ViewRegistry<D, G
     /// The view's watch is lost (an `add_watch` error, `IN_IGNORED`, `IN_DELETE_SELF`,
     /// `IN_UNMOUNT`, FSEvents' `RootChanged` or `EventIdsWrapped`): later changes raise no event.
     pub fn watch_lost(&mut self, root: &FileUri) -> Result<(), ViewError> {
-        let view = self.view_mut(root)?;
+        let view = self.views.get_mut(root).ok_or(ViewError::UnknownView)?;
         if !view.watched {
             return Err(ViewError::WatchState);
         }
+        view.mark = next_mark(&mut self.marks);
         view.watched = false;
         view.certain = false;
         view.rescan = true;
@@ -628,6 +684,19 @@ impl<D: FileObserved, G: Observed, K: Clone + Eq + fmt::Debug> ViewRegistry<D, G
             build.certifies = false;
         }
         Ok(())
+    }
+
+    /// The mark of a look that starts now at files of the worktree of `root` ([`Mark`]). Refused
+    /// ([`ViewError::WatchState`]) while a change would raise no event, or may have raised none since the last full scan.
+    ///
+    /// Pinned by: `tests/views.rs::should_refuse_a_look_when_a_change_may_go_unheard`.
+    pub fn look_start(&self, root: &FileUri) -> Result<Mark, ViewError> {
+        let view = self.view(root).ok_or(ViewError::UnknownView)?;
+        if view.watched && view.certain {
+            Ok(view.mark)
+        } else {
+            Err(ViewError::WatchState)
+        }
     }
 
     /// The view's watch is established again: watch, then scan.
@@ -1106,6 +1175,8 @@ impl<D: FileObserved, G: Observed, K: Clone + Eq + fmt::Debug> ViewRegistry<D, G
         let generation = Arc::clone(&view.published);
         let restat = generation.git.proves_unchanged(git);
         let (completeness, complete_view) = completeness_at(request, view, restat);
+        let heard = request.cookie == Cookie::Delivered && view.watched && view.certain;
+        let mark = heard.then_some(view.mark);
         let root = request.view.clone();
         if !restat {
             self.view_mut(&root)?.rescan = true;
@@ -1116,6 +1187,7 @@ impl<D: FileObserved, G: Observed, K: Clone + Eq + fmt::Debug> ViewRegistry<D, G
             generation,
             completeness,
             complete_view,
+            mark,
         }))
     }
 

@@ -16,6 +16,7 @@ use std::path::Path;
 use crate::HarnessError;
 use crate::daemon;
 use crate::diagnostics;
+use crate::looks;
 use crate::replay::Replayer;
 use crate::smoke;
 use crate::views;
@@ -39,7 +40,7 @@ pub struct Entry {
 }
 
 /// Every driver.
-pub const DRIVERS: [Entry; 4] = [
+pub const DRIVERS: [Entry; 5] = [
     Entry {
         model: "smoke",
         driver: smoke::driver,
@@ -49,6 +50,11 @@ pub const DRIVERS: [Entry; 4] = [
         model: "views",
         driver: views::driver,
         control: views::control,
+    },
+    Entry {
+        model: "looks",
+        driver: looks::driver,
+        control: looks::control,
     },
     Entry {
         model: "daemon",

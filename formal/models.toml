@@ -30,6 +30,14 @@ main = "views"
 steps = 5
 sim_steps = 30
 
+# When an answer may rest on what a background look found of the build (PROJ-02, doc/formal-models.md, which says why it
+# is apart from `views` and holds the measured budget). Its driver: crates/jfl-conformance/src/looks.rs.
+[models.looks]
+file = "formal/looks.qnt"
+main = "looks"
+steps = 8
+sim_steps = 30
+
 # The daemon lifecycle: the lock, the socket, spawn, reconnect and overlays (FORMAL-04, plan §5.2,
 # §7.2, doc/formal-models.md, which holds the measured budget). Its driver lands with IDX-12.
 [models.daemon]

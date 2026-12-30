@@ -268,3 +268,67 @@ step = "createdFileMakesStale"
 invariant = "allInvariants"
 max_steps = 10
 seed = "0x3"
+
+# The looks model's scenarios (PROJ-02, doc/formal-models.md), replayed through crates/jfl-conformance/src/looks.rs.
+[traces.looks-then-a-write]
+model = "looks"
+main = "looks"
+init = "init"
+step = "lookThenAWrite"
+invariant = "allInvariants"
+max_steps = 18
+seed = "0x3"
+
+[traces.looks-write-after-the-cookie]
+model = "looks"
+main = "looks"
+init = "init"
+step = "writeAfterTheCookieLeavesTheAnswerOfItsMoment"
+invariant = "allInvariants"
+max_steps = 9
+seed = "0x3"
+
+[traces.looks-write-during-a-look]
+model = "looks"
+main = "looks"
+init = "init"
+step = "writeDuringALook"
+invariant = "allInvariants"
+max_steps = 8
+seed = "0x3"
+
+[traces.looks-write-while-unwatched]
+model = "looks"
+main = "looks"
+init = "init"
+step = "writeWhileUnwatched"
+invariant = "allInvariants"
+max_steps = 10
+seed = "0x3"
+
+[traces.looks-overflow]
+model = "looks"
+main = "looks"
+init = "init"
+step = "overflowAfterALook"
+invariant = "allInvariants"
+max_steps = 9
+seed = "0x3"
+
+[traces.looks-replaced]
+model = "looks"
+main = "looks"
+init = "init"
+step = "replacedAfterALook"
+invariant = "allInvariants"
+max_steps = 10
+seed = "0x3"
+
+[traces.looks-mount]
+model = "looks"
+main = "looks"
+init = "init"
+step = "mountAfterALook"
+invariant = "allInvariants"
+max_steps = 8
+seed = "0x3"

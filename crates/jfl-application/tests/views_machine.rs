@@ -306,7 +306,8 @@ mod machine {
                             }
                             None => false,
                         },
-                        Event::Git { .. } => true,
+                        // No operation makes one: the looks driver has them.
+                        Event::Git { .. } | Event::Inputs { .. } => true,
                     };
                     agree("deliver", expect, self.registry.deliver(event).is_ok())?;
                 }

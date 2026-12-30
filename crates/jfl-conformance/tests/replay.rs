@@ -13,6 +13,7 @@ use jfl_conformance::HarnessError;
 use jfl_conformance::cli;
 use jfl_conformance::daemon;
 use jfl_conformance::diagnostics;
+use jfl_conformance::looks;
 use jfl_conformance::manifest;
 use jfl_conformance::registry;
 use jfl_conformance::replay::{self, Context, Failure};
@@ -424,6 +425,7 @@ fn should_refuse_the_registry_when_a_model_has_no_driver() -> TestResult {
     let one_more = vec![
         "smoke".to_owned(),
         "views".to_owned(),
+        "looks".to_owned(),
         "daemon".to_owned(),
         "diagnostics".to_owned(),
         "unmodelled".to_owned(),
@@ -461,7 +463,7 @@ fn should_refuse_the_registry_when_a_model_has_no_driver() -> TestResult {
     );
     assert!(
         registry::check(&["smoke".to_owned(), "views".to_owned()]).is_err(),
-        "daemon has a driver, so registered"
+        "looks and daemon have drivers, so registered"
     );
     assert!(
         registry::check(&["smoke".to_owned(), "views".to_owned(), "daemon".to_owned()]).is_err(),
@@ -963,6 +965,49 @@ fn should_diverge_at_the_removal_when_the_views_control_closes_at_once() -> Test
     let at = divergence_when_made_again(control)?;
     // then: the registry refuses to close a view a request waits on
     assert_eq!(at, (2, "turnRoot".to_owned()));
+    Ok(())
+}
+
+/// The step and the action at which `control` diverges on the looks regression trace `name`, to which the driver conforms.
+fn looks_divergence(
+    name: &str,
+    control: replay::Replayer,
+) -> Result<(usize, String), Box<dyn std::error::Error>> {
+    let file = format!("formal/traces/regression/looks-{name}.itf.json");
+    let text = fs::read_to_string(root().join(&file))?;
+    let context = Context {
+        model: "looks",
+        seed: "0x3",
+        trace: &file,
+    };
+    let conformed = replay::replay(looks::driver(), &context, trace::parse(&file, &text)?);
+    assert!(conformed.is_ok(), "{file}: {conformed:?}");
+    match replay::replay(control, &context, trace::parse(&file, &text)?) {
+        Err(Failure::Diverged(divergence)) => Ok((divergence.step, divergence.action)),
+        other => Err(format!("{file}: the looks control did not diverge: {other:?}").into()),
+    }
+}
+
+#[test]
+fn should_diverge_at_the_end_of_the_look_when_the_looks_control_takes_its_mark_late() -> TestResult
+{
+    // given
+    let control = looks::control();
+    // when
+    let at = looks_divergence("write-during-a-look", control)?;
+    // then: a start, a read, a write, its event, and the end
+    assert_eq!(at, (5, "lookEnd".to_owned()));
+    Ok(())
+}
+
+#[test]
+fn should_diverge_at_the_event_when_the_looks_control_tells_the_registry_nothing() -> TestResult {
+    // given
+    let control = looks::control_not_telling();
+    // when
+    let at = looks_divergence("write-during-a-look", control)?;
+    // then
+    assert_eq!(at, (4, "deliver".to_owned()));
     Ok(())
 }
 

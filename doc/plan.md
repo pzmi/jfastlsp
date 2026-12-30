@@ -1239,6 +1239,11 @@ models state the design, the state-machine tests the implementation, and both ar
 - **Driver:** `jfl-application`'s view registry over the testkit's scripted source tree, repo
   probe and store (IDX-09). **Negative control:** publishing before the last summary is stored.
 
+**`looks.qnt`** (PROJ-02) is a small model beside it, over the same view registry: when an answer may rest on what a background
+look found of the build. **Stimuli:** a build file written, its event delivered or dropped, a watch lost, a mount, a worktree
+replaced, a look's start, read and end, a request's start and pin. **Invariant:** `RestsOnWhatIs`. **Negative control:** a look that
+takes its mark when it ends. [`formal-models.md`](formal-models.md) says why it is apart.
+
 ### 7.2 `daemon.qnt`: daemon lifecycle
 
 - **Stimuli:** a state directory clean or with a stale socket from a crash; proxy connect

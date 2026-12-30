@@ -23,6 +23,7 @@ pub mod cli;
 pub mod daemon;
 pub mod diagnostics;
 pub mod driver;
+pub mod looks;
 pub mod manifest;
 pub mod registry;
 pub mod replay;

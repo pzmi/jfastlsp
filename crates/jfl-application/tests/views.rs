@@ -907,3 +907,65 @@ fn should_start_from_generation_one_when_a_closed_view_is_opened_again() -> Test
     assert!(view.certain && !view.rescan && view.dirty.is_empty());
     Ok(())
 }
+
+#[test]
+fn should_give_no_mark_twice_when_views_are_opened_and_closed() -> TestResult {
+    // given
+    let (mut registry, _) = opened()?;
+    let other = FileUri::from_path("/w/other").map_err(|e| e.to_string())?;
+    let mark = |registry: &Registry, root: &FileUri| registry.look_start(root).map_err(err);
+    let first = mark(&registry, &root()?)?;
+
+    // when: another view is opened, one is told of a change, and the first is opened again
+    registry
+        .open(other.clone(), true, git(1), [])
+        .map_err(err)?;
+    let beside = mark(&registry, &other)?;
+    let event = Event::Inputs { view: root()? };
+    registry.deliver(event).map_err(err)?;
+    let changed = mark(&registry, &root()?)?;
+    let beside_still = mark(&registry, &other)?;
+    registry.close(&root()?).map_err(err)?;
+    registry.open(root()?, true, git(1), []).map_err(err)?;
+    let again = mark(&registry, &root()?)?;
+
+    // then
+    let numbers = [first, beside, changed, again].map(|mark| mark.number());
+    assert_eq!(numbers, [1, 2, 3, 4]);
+    assert_eq!(beside_still, beside);
+    Ok(())
+}
+
+#[test]
+fn should_refuse_a_look_when_a_change_may_go_unheard() -> TestResult {
+    // given
+    let (mut registry, store) = opened()?;
+    let at = root()?;
+    let started = |registry: &Registry| registry.look_start(&at).is_ok();
+
+    // when: the watch is lost, it is up again, and a full scan is published
+    let before = started(&registry);
+    registry.watch_lost(&at).map_err(err)?;
+    let lost = started(&registry);
+    registry.watch_restored(&at).map_err(err)?;
+    let restored = started(&registry);
+    let listed = BTreeSet::from([rel("A.java")?, rel("B.java")?]);
+    let unchanged = |p: &RelPath| match p.as_str() {
+        "A.java" => seen(10, 1, 100),
+        _ => seen(20, 2, 100),
+    };
+    registry
+        .reconcile_start(&at, Some(&listed), unchanged, || git(1))
+        .map_err(err)?;
+    registry.publish(&at, &store).map_err(err)?;
+    let scanned = started(&registry);
+    let unknown = FileUri::from_path("/w/none").map_err(|e| e.to_string())?;
+
+    // then
+    assert_eq!(
+        [before, lost, restored, scanned],
+        [true, false, false, true]
+    );
+    assert_eq!(registry.look_start(&unknown), Err(ViewError::UnknownView));
+    Ok(())
+}
