@@ -160,6 +160,10 @@ lowest level that can fail for its reason (a higher one is MEDIUM naming the lev
 tempdirs; real objects or testkit fakes, no mocking frameworks; property regressions committed
 with their seed; goldens (Java corpus, LSP transcripts, `--json`) never rewritten to get green.
 Missing tests for a new branch is MEDIUM.
+Where the commit touches a rule by which an answer is `exact` or `complete`, or a parser, run
+`just force-conditions <range> [path]` (ver §9; about a minute for each survivor, 12 minutes a run) and read
+its survivors: one that can make an answer wrong is a missing test, MEDIUM; one that only saves work
+is none. It tries conditions, never a statement that is left out: look for those by hand.
 
 **Supply chain** (fnd §7): a new dependency added with `cargo add`, justified in the commit
 message, in the crate's external allowlist, licence accepted by `deny.toml`, no git or foreign

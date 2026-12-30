@@ -151,9 +151,8 @@ resetting the worktree"; never discard its uncommitted change without reading it
    For the socket, the lock, `jfl-process`, the Gradle model (trusted code) and every parser of
    untrusted input, the review finishes before `land` starts, never alongside it.
 3. Land one commit, or a few reviewed ones in one call; the next landing starts after this one ended.
-   Before landing a task sized `L`, or one touching `jfl-domain`, `jfl-protocol` or
-   `jfl-application`, run `just mutants-diff` in its worktree once FND-06 has landed (20-minute
-   cap; fnd §9). Then: `scripts/land.sh <sha>` (`--no-push` for a dry run). It refuses a dirty
+   The review of a commit that touches a rule by which an answer is `exact` or `complete`, or a
+   parser, runs `just force-conditions <range>` first (fnd §9; the review skill says how). Then: `scripts/land.sh <sha>` (`--no-push` for a dry run). It refuses a dirty
    checkout, fetches, works in a temporary worktree at `origin/main`, cherry-picks, resolves only
    `Cargo.lock` and the ADR index, aborts on any other conflict, pushes the merged commit to
    `candidate/<n>`, waits for CI, CodeQL and Benchmarks on it, and moves `main` only when all are
