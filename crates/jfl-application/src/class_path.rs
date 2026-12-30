@@ -196,7 +196,7 @@ impl<F: LibraryFiles, I: LibraryIndexer, C: WallClock> ClassPathReader<F, I, C> 
         let before = std::mem::take(&mut self.jars);
         let digests: Vec<JarDigest> = places.keys().copied().collect();
         let counts = LibraryCounts::default();
-        let begin = pool.run(move || Run::begin(before, digests, (wanted, caps, counts)));
+        let begin = pool.run(move || Run::begin(before, digests, (wanted.into(), caps, counts)));
         let (run, new) = begin.await?;
         let ports = Ports {
             files: &self.files,

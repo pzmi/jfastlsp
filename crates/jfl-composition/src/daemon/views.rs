@@ -376,9 +376,12 @@ impl Views {
                 error.kind()
             ));
         }
+        let cache = QueryCache::new(languages::resolvers());
+        let libraries = Libraries::new(pool.clone(), libraries);
+        libraries.await_in(&cache);
         Ok(Self {
             engine,
-            cache: QueryCache::new(languages::resolvers()),
+            cache,
             queries: QueryConfig::default(),
             clock: SystemClock,
             opened: BTreeSet::new(),
@@ -386,7 +389,7 @@ impl Views {
             unknown_ignores: BTreeSet::new(),
             settle: false,
             write_back: false,
-            libraries: Libraries::new(pool.clone(), libraries),
+            libraries,
             models,
         })
     }
@@ -1409,7 +1412,7 @@ mod tests {
 
     #[test]
     fn should_read_the_cached_jars_again_when_the_view_is_at_another_commit() {
-        // given: a class below a library type, and a cache with a version that has no `check`
+        // given: a class below a library type, a type that another module imports, and a cache with a version that has no `check`
         const CHECK: &[Member] = &[Member {
             name: "check",
             private: false,
@@ -1427,7 +1430,16 @@ mod tests {
         let scratch = scratch.unwrap();
         let base = std::fs::canonicalize(scratch.path()).unwrap();
         let (root, cache) = (base.join("wt"), base.join("cache"));
-        let files = [("a/Main.java", text.as_bytes())];
+        let files: [(&str, &[u8]); 3] = [
+            ("a/Main.java", text.as_bytes()),
+            ("m/src/p/T.java", b"package p;\npublic class T {}\n"),
+            ("n/src/q/U.java", b"package q;\nimport p.T;\nclass U {}\n"),
+        ];
+        let copy = ClassFile {
+            entry: "p/T.class",
+            name: "p/T",
+            ..version(&[])
+        };
         let repo = jfl_testkit::fixtures::git::Repo::init(&root, &files).unwrap();
         jar::write(&cache.join("1/a.jar"), &[version(&[])]).unwrap();
         let runtime = super::super::ports::runtime().unwrap();
@@ -1445,6 +1457,13 @@ mod tests {
             }
             answer["result"]["possible"].as_array().unwrap().len()
         };
+        // How the import is known: its proved places, and the others.
+        let import = |views: &mut Views| {
+            let params = serde_json::json!({"uri": format!("file://{}/n/src/q/U.java", root.display()),
+                "line": 1, "col": 9, "position_encoding": "utf-16"});
+            let answer = answered(&runtime, views, messages::Definition::NAME, params);
+            ["exact", "possible"].map(|of| answer["result"][of].as_array().unwrap().len())
+        };
         let status = |views: &mut Views| {
             let params = serde_json::json!({"worktree": null});
             let answer = answered(&runtime, views, messages::Status::NAME, params);
@@ -1459,18 +1478,22 @@ mod tests {
         };
 
         // when: another version is fetched, and then a commit is made
+        let mut imports = vec![import(&mut views)];
         let unread = (status(&mut views), ask(&mut views));
         until(&mut views, 1).unwrap();
         let first = ask(&mut views);
-        jar::write(&cache.join("2/a.jar"), &[version(CHECK)]).unwrap();
+        imports.push(import(&mut views));
+        jar::write(&cache.join("2/a.jar"), &[version(CHECK), copy]).unwrap();
         let fetched = (ask(&mut views), status(&mut views));
         repo.git(&["commit", "--quiet", "--allow-empty", "--message", "another"])
             .unwrap();
         ask(&mut views);
         until(&mut views, 2).unwrap();
         let second = ask(&mut views);
+        imports.push(import(&mut views));
 
-        // then
+        // then: an import is proved while each JAR is known to have no class of the name
+        assert_eq!(imports, [[0, 1], [1, 0], [0, 1]]);
         assert_eq!(unread, (None, 1));
         assert_eq!((first, fetched, second), (1, (1, Some(1)), 0));
     }

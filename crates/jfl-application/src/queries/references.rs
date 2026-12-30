@@ -299,7 +299,7 @@ pub async fn references_name<S: Sources, D: Deadline>(
     let lookup = Lookup::new(snapshot, None);
     let known = target.zip(rules);
     let only_here = known.is_some_and(|(hit, rules)| rules.reach(&lookup, hit) == Reach::File);
-    let accessors = known.map(|(hit, rules)| rules.accessors(&lookup, hit));
+    let accessors = known.map(|(hit, rules)| lookup.granting(|given| rules.accessors(given, hit)));
     Ok(match accessors.filter(|accessors| accessors.possible) {
         Some(accessors) => ListName::Accessed {
             field: (!only_here).then_some(name),

@@ -399,6 +399,7 @@ impl QueryCache {
             if let Some((held, snapshot)) = views.get(&answer.view)
                 && held.ptr_eq(&generation)
             {
+                snapshot.set_libraries(self.libraries());
                 return Some(Arc::clone(snapshot));
             }
             views.remove(&answer.view)
@@ -436,6 +437,7 @@ impl QueryCache {
                 .with_others(answer.other_sources(), self.resolvers.generators())
                 .with_settings(answer.settings()),
         );
+        snapshot.set_libraries(self.libraries());
         self.builds.fetch_add(1, Ordering::Relaxed);
         if updated {
             self.updates.fetch_add(1, Ordering::Relaxed);
@@ -843,7 +845,7 @@ async fn bind<S: Sources, D: Deadline>(
     };
     let accessed = match (cursor, &syntax, proved) {
         (Cursor::Site(site), Some(syntax), None) => {
-            rules.accessed(&lookup, request_file, &site, syntax)
+            accessed(rules, &lookup, request_file, &site, syntax)
         }
         _ => None,
     };
@@ -1171,10 +1173,11 @@ fn admit(
 
 /// What the scope rules bind `site` to ([`NameResolver::resolve_site`]), given the premises about the build too that they asked
 /// for: without them a name may be bound past the type that has it, to a declaration further out. [`admit`] takes none of it for
-/// a proof.
+/// a proof. It is asked once: a lookup that asks for no premise finds the same with them, and of one that does this is the answer.
 ///
 /// Pinned by: `jfl-composition`'s
-/// `tests/definitions/builds.rs::should_offer_the_same_place_when_a_name_leads_into_another_build`.
+/// `tests/definitions/builds.rs::should_offer_the_same_place_when_a_name_leads_into_another_build` and
+/// `should_offer_what_the_inner_class_inherits_when_the_outer_one_has_the_name_too` there.
 fn resolve(
     rules: &dyn NameResolver,
     lookup: &Lookup<'_>,
@@ -1182,16 +1185,15 @@ fn resolve(
     site: &ReferenceSite,
     cap: usize,
 ) -> Outcome {
-    let found = rules.resolve_site(lookup, file, text, site, cap);
-    if lookup.cut() || lookup.leans_on().is_none() {
-        return found;
-    }
-    let given = lookup.granted(|given| Some(rules.resolve_site(given, file, text, site, cap)));
-    given.map_or(found, |(given, _)| given)
+    lookup.granting(|given| rules.resolve_site(given, file, text, site, cap))
 }
 
-/// Which of `sites` of `file` [`prove`] is worth asking for ([`NameResolver::provable`]), given the premises about the build too
-/// that it asked for.
+/// Which of `sites` of `file` [`prove`] is worth asking for ([`NameResolver::provable`]), given each premise about the build
+/// that it asks for: one that is refused only takes a proof away. It decides nothing itself, for [`prove`] asks without them
+/// first.
+///
+/// Pinned by: `jfl-composition`'s
+/// `tests/definitions/copies.rs::should_know_a_name_as_likely_when_a_later_enum_or_record_may_have_it`.
 fn provable(
     rules: &dyn NameResolver,
     lookup: &Lookup<'_>,
@@ -1200,16 +1202,7 @@ fn provable(
     text: &str,
     target: Option<Hit>,
 ) -> Vec<bool> {
-    let mut answers = rules.provable(lookup, file, sites, text, target);
-    if lookup.cut() || lookup.leans_on().is_none() || !answers.contains(&false) {
-        return answers;
-    }
-    let given = lookup.granted(|given| Some(rules.provable(given, file, sites, text, target)));
-    let given = given.map(|(answers, _)| answers).unwrap_or_default();
-    for (answer, given) in answers.iter_mut().zip(given) {
-        *answer |= given;
-    }
-    answers
+    lookup.granting(|given| rules.provable(given, file, sites, text, target))
 }
 
 /// What `site` of `file` is proved bound to ([`NameResolver::prove`]). **Every query asks for a proof here.** Where a tool may
@@ -1234,6 +1227,29 @@ fn prove(
     Some(Proof {
         evidence: proof.evidence.max(Evidence::Build(premise)),
         ..proof
+    })
+}
+
+/// What the call `site` of `file` leads to ([`NameResolver::accessed`]), as [`prove`] asks for a proof: what is found given a
+/// premise about the build rests on it. So a field stays in the answer where its class is only likely.
+///
+/// Pinned by: `jfl-composition`'s
+/// `tests/definitions/copies.rs::should_lead_to_the_field_when_the_class_of_a_generated_accessor_is_likely`.
+fn accessed(
+    rules: &dyn NameResolver,
+    lookup: &Lookup<'_>,
+    file: u32,
+    site: &ReferenceSite,
+    syntax: &SiteSyntax,
+) -> Option<Accessed> {
+    let led = rules.accessed(lookup, file, site, syntax);
+    if led.is_some() || lookup.cut() || lookup.leans_on().is_none() {
+        return led;
+    }
+    let (led, premise) = lookup.granted(|given| rules.accessed(given, file, site, syntax))?;
+    Some(Accessed {
+        evidence: led.evidence.max(Evidence::Build(premise)),
+        ..led
     })
 }
 

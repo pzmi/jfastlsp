@@ -206,17 +206,28 @@ Every navigation query returns one envelope (ADR 0014):
   it. One is that classes are as they are written, where a tool of the build may change them (below). One is that another build of the worktree
   is compiled together with this one (PREC-23), wherever a name leads by a qualified name (an import, a full name, a supertype) from a file of one build into
   a file of another: a sample is mostly compiled against a published version of the library beside it, and `includeBuild` is not read. The nearest directory
-  with a `settings.gradle` or `settings.gradle.kts`, a link too, is a build, as is its `buildSrc`. The last is the standard source layout: a module's tests (`X/src/test/java`) are compiled against its main sources
+  with a `settings.gradle` or `settings.gradle.kts`, a link too, is a build, as is its `buildSrc`.
+  **Four say that a name means the file here and no other class of its name** (PREC-26), wherever one leads by a qualified name into another source root:
+  that the build does not take the class of that name which a cached JAR has (`~/.gradle/caches/modules-2`, `~/.m2/repository`; §5.8): a published version of the repository's
+  own library, or a copy; that no JAR has it which was refused, or, until the first look at the caches has ended, any (the reason then says to ask again); that Gradle's own API does not bring it,
+  for a class in one of the packages that this API is known to have; and that a file below a `resources` directory is compiled at all, wherever it is used from but its own directory.
+  One is that `Enum` and `Record` have the members that `jfl` lists, for what a name in an `enum` or a `record` means that a later JDK may add to them; a field or a member type that the type
+  declares itself hides it (JLS 8.3, 8.5) and is proved. The last is the standard source layout: a module's tests (`X/src/test/java`) are compiled against its main sources
   (`X/src/main/java`). It fails where a main file is excluded from compilation; where tests run against a published JAR of the module; where the test
   compilation generates a type of the same name, or takes one from a source directory outside the view; and where a library's class of that name
   comes before main's output. The project model confirms it (PROJ-02).
   **Known limits**, each of which can make an `exact` or a `complete` wrong and is not noticed:
   - the view's files are what is compiled. An import means the view's type of that name, an exception to the rule above that the owner granted (ADR 0049): `exact` says that by Java's rules and
-    this repository's files this is the declaration, provided that the class of that full name which the build compiles against is the repository's own. Two known bad cases will be refused: a cached JAR with a class of that name, and
-    a declaring file below a `resources` directory (PREC-26). One into another build of the worktree is refused already, but for four builds that are
+    this repository's files this is the declaration, provided that the class of that full name which the build compiles against is the repository's own. What speaks against it in reach is asked (above, PREC-26). It is not seen where the library
+    was never downloaded to this machine, so a fresh clone has the exception with no check; where a build fetched the JAR after the last look at the caches; where the JAR is outside the two caches; and where a JAR
+    of the caches names another in its manifest's `Class-Path:`, which is not followed. One into another build of the worktree is refused, but for four builds that are
     not told from what is around them: one that has only a `pom.xml`, which does not say whether a parent builds it with the rest; one whose `settings.gradle` Git ignores; one with a `settings.gradle.dcl`; and an included build with no settings file
     of its own (PREC-28). The files of one directory are compiled together;
-  - `Object`, `Enum` and `Record` have the members that `jfl` lists; what rests on the last two will be likely (PREC-26);
+  - **the build names the files of a source root together to the compiler, and leaves none out for a JAR's copy:** a class that is compiled wins over one on the class path, so an import inside one source root
+    does not ask the JARs. javac 21 does so, and Gradle 8.14.3 and 9.9.1 with a full and an incremental compilation (2026-12-30); Maven by its documentation, not run. A file that is only found by `-sourcepath` loses to a newer JAR
+    unless `-Xprefer:source` is given;
+  - Gradle's own API brings the packages that it does in 8.14.3 and 9.9.1 (`jfl-application`'s `gradle_api`): a library that another version bundles is not known;
+  - `Object` has the members that `jfl` lists;
   - a tool other than Lombok that changes written classes and gives no sign in the view (below): a plugin that Java code, a version catalog,
     a machine's settings or a convention plugin from elsewhere turns on; one that shows only in an import of a Java file that is not read (Manifold, in a file in another encoding); a processor that reaches into javac and is not known; a tool that
     rewrites class files which other code is compiled against;
@@ -985,10 +996,12 @@ type holds is known.
   Gradle's cache without a model decides which likely answer is withheld (PROJ-11), and never gives `exact` or `complete`.
 
 **The cached JARs' names** (PROJ-11). Beside the views and part of no generation, the daemon keeps a table: for the library types that a view's types have above them, the names and supertypes in
-any cached version. Only the choice of likely definitions reads it (§2.5). A background job fills it once a view is wholly read, and again when its `HEAD` or a build script changed; one that fetches a new version alone
+any cached version; and for the packages that the views declare, the types that a JAR has there, by its directory alone (PREC-26). The choice of likely definitions reads it (§2.5), and so does a name that leads
+into another source root: it is likely where a JAR has the class (§2.1). A background job fills it once a view is wholly read, and again when its `HEAD` or a build script changed; one that fetches a new version alone
 starts none. It looks in `caches/modules-2/files-2.1` under `GRADLE_USER_HOME` (else `~/.gradle`) and in `~/.m2/repository`, writes nothing there and follows no link below them. `status` counts what was read and what was not.
 What a run keeps, reads and walks is counted against caps, of one JAR and in all; a request makes one look in the finished table. A JAR over its share is unread, and the types that it may have are not known whole;
-one whose packages are not known may have any type, and then no type is known whole. What is not known falls back to PREC-18's rule.
+one whose packages are not known may have any type, and then no type is known whole. What is not known falls back to PREC-18's rule, and for the classes of the views to a likely answer:
+a JAR of which nothing is known may have any.
 
 The detail (ADR 0023 recorded it; retired into this section and §16 on 2026-11-24):
 

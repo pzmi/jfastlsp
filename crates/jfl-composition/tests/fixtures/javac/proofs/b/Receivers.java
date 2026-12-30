@@ -442,13 +442,13 @@ class Receivers {
         ONE;
 
         int of(Purse purse) {
-            return purse.count(42); // proves: count
+            return purse.count(42); // refuses: count (a later `Enum` may have one)
         }
     }
 
     record Pair(Purse left) {
         int of(Purse purse) {
-            return purse.count(43); // proves: count
+            return purse.count(43); // refuses: count (a later `Record` may have one)
         }
     }
 

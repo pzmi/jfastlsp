@@ -32,6 +32,8 @@ mod class_tools;
 #[cfg(test)]
 mod compact;
 #[cfg(test)]
+mod copies;
+#[cfg(test)]
 mod erased_generator;
 #[cfg(test)]
 mod generated;

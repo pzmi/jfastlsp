@@ -338,6 +338,32 @@ fn should_say_hover_tells_a_likely_definition_when_the_lsp_plugin_s_skill_guides
 }
 
 #[test]
+fn should_say_the_words_of_every_premise_when_the_lsp_plugin_s_skill_guides_an_agent() {
+    // given: what of each premise the skill quotes
+    use jfl_domain::Premise;
+    let quoted = [
+        (Premise::StandardLayout, "standard source layout"),
+        (Premise::WrittenClasses, "classes as written"),
+        (Premise::OneBuild, "another build of this worktree"),
+        (Premise::JdkMembers, "Enum"),
+        (Premise::Resources, "resources"),
+        (Premise::GradleApi, "Gradle's own API"),
+        (Premise::UnreadJars, "a JAR that was not read"),
+        (Premise::AwaitedJars, "ask again shortly"),
+        (
+            Premise::NoCopy,
+            "a published copy of this class is on this machine",
+        ),
+    ];
+    for (premise, words) in quoted {
+        // when
+        let said = [SKILL, premise.text()].map(|text| text.contains(words));
+        // then
+        assert_eq!(said, [true, true], "{words}");
+    }
+}
+
+#[test]
 fn should_state_the_server_s_default_limit_when_the_lsp_plugin_s_skill_guides_an_agent() {
     // given
     let limit = DEFAULT_REFERENCES_LIMIT.unwrap().get();

@@ -306,7 +306,7 @@ class ReceiverFields {
         }
 
         int field() {
-            return LAST.tint(2); // proves: tint
+            return LAST.tint(2); // refuses: tint (a later `Enum` may have one)
         }
     }
 
@@ -322,7 +322,7 @@ class ReceiverFields {
         }
 
         int behindThis() {
-            return this.purse.count(4); // proves: count
+            return this.purse.count(4); // refuses: count (a later `Record` may have one)
         }
     }
 

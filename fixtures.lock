@@ -49,7 +49,7 @@ f4bcdfd6c1ed0a72ea41356faf35effe9eb4a88e371d358918a342d0b6944d66  crates/jfl-com
 fa64df4f70481ae138d357aa449455b6f91ac7c4192050655ac18eafc4e46319  crates/jfl-composition/tests/fixtures/javac/lent.tsv
 f87432a710e9977722ee3d85685531d1c85f648670fa48b371d28d9e806ec8c1  crates/jfl-composition/tests/fixtures/javac/lombok-fields.txt
 cff2c5513688867e317a2405e1a9b502acd101b60e49826d4fa82e74e3673f45  crates/jfl-composition/tests/fixtures/javac/programs.tsv
-aa78924bdf6cf55a3dd50ee178df9897f387528c24c687b724f13fae7461cbf6  crates/jfl-composition/tests/fixtures/javac/proofs.tsv
+ac3177b77dae8983b6bfe0c1822b3f34310fae02a85a582c9698f651bff47f50  crates/jfl-composition/tests/fixtures/javac/proofs.tsv
 007884aa97397409f1b2a864e99de5e01a9fc9357d3bd4a479ca31ccfbe2f695  crates/jfl-composition/tests/fixtures/javac/proofs/a/Climb.java
 64dd271167c04ba23c614a0292f870d3d3d2d4426675741e142d9b4ccc375532  crates/jfl-composition/tests/fixtures/javac/proofs/a/Coin.java
 f96f5b7256c80b66c9dacd0c194a760298719954e3446fe52f5999e205ec4b39  crates/jfl-composition/tests/fixtures/javac/proofs/a/Crate.java
@@ -77,7 +77,7 @@ ea33b3e4aa58766b71694c50b23b04c92270f4cdcb23e6613e3ed339117e2ba9  crates/jfl-com
 70719b5294030e40e07acaab0c984becd5061584234f9bf1935e587601e7c5da  crates/jfl-composition/tests/fixtures/javac/proofs/b/Fields.java
 f6c162f8ebd582c9195ba10888809de5edb919b011f058e7ee66369be0d26a25  crates/jfl-composition/tests/fixtures/javac/proofs/b/Heirs.java
 5402cc1482cea128a334623964a0e3316e52b6597940fd8d8cee6aae23c73458  crates/jfl-composition/tests/fixtures/javac/proofs/b/Imports.java
-b9f3cac2d9fec6f183322a1d2b86250bfbdb17eda43e8116f542cafbf8c8a873  crates/jfl-composition/tests/fixtures/javac/proofs/b/Initializers.java
+fd521d0db84f03993ece0ed795db3bffba9f66443f8638c98e7b371fc96260b4  crates/jfl-composition/tests/fixtures/javac/proofs/b/Initializers.java
 f7c8d8f50d66d8356f922f8066c34e03788afa3ebc6caa1722f747a800de10ff  crates/jfl-composition/tests/fixtures/javac/proofs/b/Labels.java
 60fd279643e00d4287917b87bed6ccbff1e9e6c2e7fe67bfe8435486c8fedc1d  crates/jfl-composition/tests/fixtures/javac/proofs/b/Lambdas.java
 139c7c6152416d1e4c3885aa8efe169366dd222c8934fe6b2096ceeeb2e6c129  crates/jfl-composition/tests/fixtures/javac/proofs/b/Members.java
@@ -91,11 +91,11 @@ c36cc7c5fef1912a6e8f30ddaacc990ce1852edb62ad757adc8342610364cac9  crates/jfl-com
 ae343461c9a168422efee177db6729168e7fd21f080ab1543c695bf98649fc7e  crates/jfl-composition/tests/fixtures/javac/proofs/b/OutOfScope.java
 de1d4789297d273388005d2d6259beb72b8099a7bc17042018b953e64311d554  crates/jfl-composition/tests/fixtures/javac/proofs/b/Places.java
 a58ad905d5bea41b35a96396ca6cdfdf4f1982c87588b386dc3b7bafdd8dba16  crates/jfl-composition/tests/fixtures/javac/proofs/b/Qualified.java
-8f80bd12e655cbf284f49ac6a9f9c8f921207e81970214dc1ef5b77adfe2be2a  crates/jfl-composition/tests/fixtures/javac/proofs/b/ReceiverFields.java
+37af9bd9bc30162f6e55d6330d1b3c49c3ee7161c6b5c4bac25ed9f2bd042dde  crates/jfl-composition/tests/fixtures/javac/proofs/b/ReceiverFields.java
 b166d667ae01cb5a08415e62db1055b605c8001a29c38098cb43835177bc295b  crates/jfl-composition/tests/fixtures/javac/proofs/b/ReceiverMade.java
-ac9acea9940122065d8e02463c90530a91a8eb5ac17e289cc3553c37ffbf87b2  crates/jfl-composition/tests/fixtures/javac/proofs/b/ReceiverMembers.java
+befa0e7d4f9af9080da866ab775a31b6b3896c02a26147b7e43de40dbc544db9  crates/jfl-composition/tests/fixtures/javac/proofs/b/ReceiverMembers.java
 55f1268bcb619e1f2375d22376c0f4a161bb07ba72e377bfb786d12f1a01cd46  crates/jfl-composition/tests/fixtures/javac/proofs/b/ReceiverPlaces.java
-0169f8fe8341b8c3dba49d99014a6362410656bb64ffffe59d8f5395ffa95178  crates/jfl-composition/tests/fixtures/javac/proofs/b/Receivers.java
+8637cfac24a6bffc59008fbc7b2a5c7f8d332c8f7ec177e98d94237945b7e22a  crates/jfl-composition/tests/fixtures/javac/proofs/b/Receivers.java
 09a235e8220c775994d32290714678f42a433fc88b392dee6d024c6c237f2e56  crates/jfl-composition/tests/fixtures/javac/proofs/b/Statics.java
 87bce511c57046ed9c2ea045281405223c61f86a3a940a2568b996251c67200a  crates/jfl-composition/tests/fixtures/javac/proofs/b/Switches.java
 24b59b0d89b7e95e521a5d129c579d5513eafd70a29ce7045310d14070c10699  crates/jfl-composition/tests/fixtures/javac/proofs/b/ThisNames.java

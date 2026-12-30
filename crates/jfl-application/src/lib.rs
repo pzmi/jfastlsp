@@ -41,6 +41,7 @@ pub mod class_path;
 pub mod class_tools;
 pub mod clock;
 pub mod diagnostics;
+mod gradle_api;
 mod groovy_comments;
 pub mod hints;
 mod kotlin_comments;

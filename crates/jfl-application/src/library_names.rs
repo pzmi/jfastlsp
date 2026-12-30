@@ -2,7 +2,8 @@
 //! and the run that fills it.
 //!
 //! **What it is for:** a likely definition is withheld where a library type above has the name
-//! ([`crate::resolver::NameResolver::may_fit`]). Nothing else is given it, so no answer is `exact` or `complete` by it:
+//! ([`crate::resolver::NameResolver::may_fit`]), and an import is likely where a JAR has a class of the view's name too
+//! ([`LibraryNames::copy_of`], PREC-26). It only takes away, so no answer is `exact` or `complete` by it:
 //! the version that a module compiles with need not be in the cache (ADR 0047).
 //!
 //! **Every cached version together:** which one a build takes is not known here, so a type has the names of all.
@@ -117,6 +118,37 @@ pub enum Held {
     Unknown,
 }
 
+/// What is known of a class of the view in the JARs ([`LibraryNames::copy_of`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Copy {
+    /// One has a class of its name.
+    There,
+    /// Each is read, and none has.
+    None,
+    /// One may have it that is not read for it.
+    Unknown,
+    /// None is read yet: the first look at the caches has not ended.
+    Awaited,
+}
+
+/// What a run is asked for, names as class files write them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Wanted {
+    /// The types that the views' types extend, whose members are asked for ([`LibraryNames::held`]).
+    pub types: Names,
+    /// The packages of the views, whose classes are asked for ([`LibraryNames::copy_of`]).
+    pub packages: Names,
+}
+
+impl From<Names> for Wanted {
+    fn from(types: Names) -> Self {
+        Self {
+            types,
+            packages: Names::new(),
+        }
+    }
+}
+
 /// The names of a type and of all above it, as places in [`LibraryNames::names`], sorted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Above {
@@ -130,10 +162,79 @@ struct Above {
 pub struct LibraryNames {
     names: BTreeMap<Box<str>, u32>,
     types: BTreeMap<Box<str>, Above>,
+    copies: Copies,
     counts: LibraryCounts,
+}
+/// The classes that the JARs have in the packages of the views.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Copies {
+    /// Each by the type at the top of its file ([`top_of`]).
+    classes: Names,
+    /// The packages that were asked for.
+    asked: Names,
+    /// The packages that some JAR has.
+    packages: Names,
+    /// The packages of the JARs that could not be read for them.
+    unread: Names,
+    /// Whether a JAR may be there of which nothing is known.
+    blind: bool,
+    /// Whether that is so because no look has ended.
+    awaited: bool,
+}
+
+/// `name` without what follows its first `$`: the type at the top, for a member type and for a class whose own name has the sign.
+fn top_of(name: &str) -> &str {
+    let simple = name.rfind('/').map_or(0, |at| at.saturating_add(1));
+    let after_first = name.char_indices().filter(|(at, _)| *at > simple);
+    let end = after_first.into_iter().find(|(_, c)| *c == '$');
+    end.and_then(|(at, _)| name.get(..at)).unwrap_or(name)
 }
 
 impl LibraryNames {
+    /// The table before the first run over caches that are there: any JAR may be in them.
+    #[must_use]
+    pub fn awaited() -> Self {
+        Self {
+            copies: Copies {
+                blind: true,
+                awaited: true,
+                ..Copies::default()
+            },
+            ..Self::default()
+        }
+    }
+
+    /// Whether no JAR has a class that a view may have too, whatever its name.
+    #[must_use]
+    pub fn has_no_class(&self) -> bool {
+        !self.copies.blind && self.copies.packages.is_empty()
+    }
+
+    /// Whether a JAR has a class of the name `top`, a type at the top of a file, in `package` (`a/b`; a type in none cannot be
+    /// named from another package). Where a JAR is refused,
+    /// it may have any, or any in the packages that it is known to have; so may each that has a package which is new in the
+    /// view since the run. A class whose name has a `$` stands for each that begins as it does.
+    ///
+    /// Pinned by: `tests/library_names.rs::should_tell_a_copy_from_none_and_from_not_known_when_a_class_is_asked_for`.
+    #[must_use]
+    pub fn copy_of(&self, package: &str, top: &str) -> Copy {
+        let copies = &self.copies;
+        if !copies.blind && !copies.packages.contains(package) {
+            return Copy::None;
+        }
+        let name = format!("{package}/{top}");
+        if copies.classes.contains(top_of(&name)) {
+            Copy::There
+        } else if copies.awaited {
+            Copy::Awaited
+        } else if copies.blind || copies.unread.contains(package) || !copies.asked.contains(package)
+        {
+            Copy::Unknown
+        } else {
+            Copy::None
+        }
+    }
+
     /// Whether the type `of`, one of those that the run was asked for, or a type above it has a member `name`. It looks each
     /// up once, whatever is above.
     ///
@@ -188,6 +289,9 @@ pub(crate) struct Said {
 pub(crate) struct Jar {
     /// Shared with the tables made of it.
     pub(crate) said: Arc<Said>,
+    /// The packages of the views that it was asked for, and its classes there ([`top_of`]).
+    listed: Names,
+    classes: Names,
     /// What the names above cost.
     kept: usize,
     /// Bytes read of it in this run.
@@ -231,8 +335,22 @@ impl Jar {
             .collect()
     }
 
-    /// Lets go of what is not in `known`, and counts again what is kept.
-    fn retain(&mut self, known: &HashSet<&str>) {
+    /// The packages of `packages` that this JAR has and was not asked for.
+    fn unlisted(&self, packages: &Names) -> Names {
+        let own = self.said.packages.iter().flatten();
+        own.filter(|package| packages.contains(*package) && !self.listed.contains(*package))
+            .cloned()
+            .collect()
+    }
+
+    /// Lets go of what is not in `known` or in a package of `packages`, and counts again what is kept.
+    fn retain(&mut self, known: &HashSet<&str>, packages: &Names) {
+        self.listed.retain(|package| packages.contains(package));
+        let listed = &self.listed;
+        self.classes.retain(|name| {
+            let package = name.rsplit_once('/').map_or("", |(package, _)| package);
+            listed.contains(package)
+        });
         let said = &self.said;
         let mut names = said.asked.iter().chain(said.read.types.keys());
         // A table may have it still, and it is copied only where something goes.
@@ -246,7 +364,8 @@ impl Jar {
             sum.saturating_add(cost_of_type(name, of))
         });
         let names = self.said.packages.as_ref().map_or(0, cost_of);
-        self.kept = [cost_of(&self.said.asked), types]
+        let copies = cost_of(&self.listed).saturating_add(cost_of(&self.classes));
+        self.kept = [cost_of(&self.said.asked), types, copies]
             .into_iter()
             .fold(names, usize::saturating_add);
     }
@@ -268,7 +387,7 @@ pub(crate) struct Run<K> {
     /// What all JARs may still keep and read.
     names: usize,
     bytes: u64,
-    wanted: Names,
+    wanted: Wanted,
     /// The types asked for so far, and those of the round under way.
     known: Names,
     next: Names,
@@ -287,14 +406,14 @@ impl<K: Clone + Ord> Run<K> {
     pub(crate) fn begin(
         mut before: Jars<K>,
         jars: Vec<K>,
-        (wanted, caps, counts): (Names, RunCaps, LibraryCounts),
+        (wanted, caps, counts): (Wanted, RunCaps, LibraryCounts),
     ) -> (Self, Vec<K>) {
         let mut run = Self {
             caps,
             jars: Jars::new(),
             names: caps.names,
             bytes: caps.bytes,
-            next: wanted.clone(),
+            next: wanted.types.clone(),
             wanted,
             known: Names::new(),
             depth: 0,
@@ -352,14 +471,52 @@ impl<K: Clone + Ord> Run<K> {
         }
     }
 
-    /// Takes in what the last calls said, and says what each JAR is to be asked now; nothing once the run is over.
-    fn step(mut self) -> (Self, Vec<(K, Names)>) {
+    /// Takes in the packages of the JARs that are new, and says which packages of the views each JAR is to be asked for.
+    fn classes(mut self) -> (Self, Vec<(K, Names)>) {
         for said in std::mem::take(&mut self.listed) {
             if let Some(jar) = self.jars.get_mut(&said.at) {
                 jar.failed = said.answer.is_err();
                 Arc::make_mut(&mut jar.said).packages = said.answer.ok();
             }
         }
+        let packages = &self.wanted.packages;
+        let jars = self.jars.iter().filter(|(_, jar)| !jar.failed);
+        let plan = jars.map(|(at, jar)| (at.clone(), jar.unlisted(packages)));
+        let plan = plan.filter(|(_, packages)| !packages.is_empty()).collect();
+        (self, plan)
+    }
+
+    /// Takes in what the JARs said of their classes. A refused one may have any in these packages, and the next run asks again.
+    fn take_classes(mut self, all: Vec<Answer<K, Names>>) -> Self {
+        for said in all {
+            if let (Some(jar), Ok(classes)) = (self.jars.get_mut(&said.at), said.answer) {
+                jar.listed.extend(said.asked.iter().cloned());
+                let tops = classes.iter().map(|name| Box::from(top_of(name)));
+                jar.classes.extend(tops);
+            }
+        }
+        self
+    }
+
+    /// What the JARs have of the views' packages.
+    fn copies(&self) -> Copies {
+        let mut copies = Copies {
+            asked: self.wanted.packages.clone(),
+            blind: self.blind,
+            ..Copies::default()
+        };
+        for jar in self.jars.values() {
+            copies
+                .packages
+                .extend(jar.said.packages.iter().flatten().cloned());
+            copies.classes.extend(jar.classes.iter().cloned());
+            copies.unread.extend(jar.unlisted(&self.wanted.packages));
+        }
+        copies
+    }
+
+    /// Takes in what the last calls said, and says what each JAR is to be asked now; nothing once the run is over.
+    fn step(mut self) -> (Self, Vec<(K, Names)>) {
         for said in std::mem::take(&mut self.said) {
             let Some(jar) = self.jars.get_mut(&said.at) else {
                 continue;
@@ -470,7 +627,8 @@ impl<K: Clone + Ord> Run<K> {
         let mut unread: HashSet<&str> = self.unread.iter().map(|name| &**name).collect();
         for jar in self.jars.values() {
             self.blind |= jar.said.packages.is_none();
-            let failed = usize::from(jar.failed);
+            let failed = jar.failed || !jar.unlisted(&self.wanted.packages).is_empty();
+            let failed = usize::from(failed);
             self.counts.unread_jars = self.counts.unread_jars.saturating_add(failed);
             for (name, of) in &jar.said.read.types {
                 if self.known.contains(name) {
@@ -480,6 +638,7 @@ impl<K: Clone + Ord> Run<K> {
             let left_out = jar.said.read.unread.iter().map(|name| &**name);
             unread.extend(left_out.filter(|name| self.known.contains(*name)));
         }
+        let copies = self.copies();
         let mut table = Table {
             read,
             unread,
@@ -487,7 +646,7 @@ impl<K: Clone + Ord> Run<K> {
             steps: self.caps.steps,
         };
         let mut types = BTreeMap::new();
-        for name in &self.wanted {
+        for name in &self.wanted.types {
             if !table.read.contains_key(&**name) {
                 continue;
             }
@@ -508,6 +667,7 @@ impl<K: Clone + Ord> Run<K> {
         let names = LibraryNames {
             names: ids.map(|(name, id)| (name.into(), id)).collect(),
             types,
+            copies,
             counts: self.counts,
         };
         (self.kept(), names)
@@ -522,7 +682,7 @@ impl<K: Clone + Ord> Run<K> {
     pub(crate) fn kept(mut self) -> Jars<K> {
         let known: HashSet<&str> = self.known.iter().map(|name| &**name).collect();
         for jar in self.jars.values_mut() {
-            jar.retain(&known);
+            jar.retain(&known, &self.wanted.packages);
         }
         self.jars
     }
@@ -609,8 +769,9 @@ impl<F: LibraryFiles, I: LibraryIndexer> LibraryReader<F, I> {
         self
     }
 
-    /// What the caches say of the types `wanted` and of all above them, its blocking jobs on `pool`: one JAR a job, so a
-    /// disk that hangs keeps one thread. Between the jobs it only counts what the last one took.
+    /// What the caches say of the types `wanted` and of all above them, and which classes they have in the packages
+    /// `wanted`, its blocking jobs on `pool`: one JAR a job, so a disk that hangs keeps one thread. Between the jobs it only
+    /// counts what the last one took.
     ///
     /// [`Interrupted`] when a job broke that is not of one JAR: what was kept is then gone, and the next run reads anew.
     ///
@@ -618,8 +779,9 @@ impl<F: LibraryFiles, I: LibraryIndexer> LibraryReader<F, I> {
     pub async fn read<P: BlockingPool>(
         &mut self,
         pool: &P,
-        wanted: Names,
+        wanted: impl Into<Wanted>,
     ) -> Result<LibraryNames, Interrupted> {
+        let wanted = wanted.into();
         let mut counts = LibraryCounts::default();
         let mut jars = Vec::new();
         for (at, root) in self.roots.iter().enumerate() {
@@ -659,7 +821,8 @@ pub(crate) struct Ports<'r, F, I> {
 }
 
 impl<F: LibraryFiles, I: LibraryIndexer> Ports<'_, F, I> {
-    /// Asks the JARs `new` for their packages, and then all for the types of `run`, round by round. `place` says where a JAR
+    /// Asks the JARs `new` for their packages, then all for the classes they have in the packages of `run`, and then for its
+    /// types, round by round. `place` says where a JAR
     /// is, and what its file must still be.
     pub(crate) async fn fill<P, K>(
         &self,
@@ -688,6 +851,28 @@ impl<F: LibraryFiles, I: LibraryIndexer> Ports<'_, F, I> {
             run.count(&said);
             run.listed.push(said);
         }
+        let plan;
+        (run, plan) = pool.run(move || run.classes()).await?;
+        let mut classes_said = Vec::new();
+        for (at, asked) in plan {
+            let given = run.allowance(&at);
+            let asked = Arc::new(asked);
+            let wanted = Arc::clone(&asked);
+            let classes = move |indexer: &I, file: &F::File, left: &mut Allowance| {
+                indexer.type_names(file, &wanted, JarCaps::default(), left)
+            };
+            let (left, answer) = self.ask(pool, place(&at), given, classes).await;
+            let said = Answer {
+                at,
+                asked,
+                given,
+                left,
+                answer,
+            };
+            run.count(&said);
+            classes_said.push(said);
+        }
+        run = pool.run(move || run.take_classes(classes_said)).await?;
         loop {
             let plan;
             (run, plan) = pool.run(move || run.step()).await?;

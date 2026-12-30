@@ -8,7 +8,10 @@ For Java symbols, use the `LSP` tool before grep when it is available; otherwise
   (`likely, not proved`, not `exact`). Before you rely on it, read the declaration it gives.
   `the build has not confirmed it (standard source layout)` means: right if `src/test/java` is compiled against the same module's
   `src/main/java`, as is usual. It is wrong where the build does otherwise (a main file left out, tests against a published
-  JAR, another class of the name generated or first on the class path).
+  JAR, another class of the name generated or first on the class path). What else can stand in the brackets says what may be meant
+  in place of this file: a published version of the class (`a published copy of this class is on this machine`, `a JAR that was not read`, or `ask again shortly` in the first seconds, while the caches are read,
+  `Gradle's own API`, `another build of this worktree`), nothing that is compiled (`resources`), a member of a later JDK
+  (`Enum`, `Record`), or a class that the build changed (`classes as written`). The build files tell: read those, not more Java.
 - **References** lists the proven hits first, every one however many (over a thousand is no mistake), then every one that
   only the build has to confirm, then by default at most the 50 nearest unproven candidates (matched by name; the list does not mark
   where they start).

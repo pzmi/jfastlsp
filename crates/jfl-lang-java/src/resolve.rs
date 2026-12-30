@@ -63,7 +63,7 @@ use std::collections::BTreeSet;
 use jfl_application::queries::snapshot::{FileEntry, Hit, Lookup, Outcome, Unproved};
 use jfl_application::resolver::{Accessors, AddedMembers, AddedTo};
 use jfl_domain::{
-    DeclId, DeclKind, Import, MAX_LIKELY, Modifiers, RefShape, ReferenceSite, last_segment,
+    DeclId, DeclKind, Import, MAX_LIKELY, Modifiers, Premise, RefShape, ReferenceSite, last_segment,
 };
 
 use crate::processors::METHODS_OF_OBJECT;
@@ -186,6 +186,10 @@ pub(crate) struct Members {
     /// A type outside the index (a library supertype, an implicit one such as `Object`) may hold
     /// more members of this name.
     pub(crate) outside: bool,
+    /// `outside`, but for what a later JDK may add to `Enum` and `Record` ([`Premise::JdkMembers`]).
+    pub(crate) outside_today: bool,
+    /// A later JDK may add one.
+    later: bool,
     /// A type that was looked into is of a file with a syntax error, so a member may be another type's
     /// ([`jfl_application::queries::snapshot::Snapshot::may_lack`]). `outside` says no less then.
     pub(crate) broken: bool,
@@ -253,6 +257,8 @@ impl Resolver<'_, '_> {
                 h.file == owner.file && self.decl(**h).and_then(|d| d.parent) == Some(owner.decl)
             })
             .count();
+        out.outside_today = out.outside;
+        out.outside |= out.later;
         out
     }
 
@@ -368,7 +374,12 @@ impl Resolver<'_, '_> {
                 DeclKind::Enum | DeclKind::Record | DeclKind::Annotation
             )
         {
-            out.outside |= implicit(d.kind, name, member);
+            let listed = implicit(d.kind, name, member);
+            // A later JDK may add a member to these two (`describeConstable` came with 12). A field or a member type that the
+            // type declares itself hides it, and returned above.
+            let may_grow = matches!(d.kind, DeclKind::Enum | DeclKind::Record);
+            out.outside |= listed;
+            out.later |= !listed && may_grow && self.refuses(Premise::JdkMembers);
         }
         let scope = self.around(owner);
         let deeper = walk.depth.saturating_add(1);
@@ -1026,7 +1037,8 @@ impl Resolver<'_, '_> {
     /// Whether the type that `file` names by its qualified name, in an import or in full, may be another than `hit`, the one
     /// of the view. **Every lookup by a qualified name asks here** before it proves anything.
     ///
-    /// It may where the two files are of two builds ([`Lookup::may_be_of_another_build`]), and where a file of the view that
+    /// It may where the two files are of two builds ([`Lookup::may_be_of_another_build`]), where a library's class is meant for
+    /// all that is known here ([`Lookup::may_be_a_library_s`]), and where a file of the view that
     /// the tables do not hold may declare the type too, a second one, which a build may compile `file` against:
     ///
     /// - **A Java file without a whole summary**, unreadable, still to be read or with a syntax error, by its name alone. What a file of another
@@ -1041,16 +1053,10 @@ impl Resolver<'_, '_> {
     /// name says nothing of its types, and a file of the projects that `buildSrc` compiles too (`srcDir("../shared")`),
     /// where a type may be the one that `buildSrc` declares.
     ///
-    /// Pinned by: `jfl-composition`'s `tests/definitions/unread.rs` and `tests/definitions/builds.rs`.
+    /// Pinned by: `jfl-composition`'s `tests/definitions/unread.rs`, `tests/definitions/builds.rs` and
+    /// `tests/definitions/copies.rs`.
     pub(crate) fn may_be_another(&self, file: u32, hit: Hit) -> bool {
         if self.may_be_of_another_build(file, hit.file) {
-            return true;
-        }
-        let others = self.others();
-        if !others.has_unread() && others.total() == 0 {
-            return false;
-        }
-        if others.has_unread() && self.package(hit.file) == self.package(file) {
             return true;
         }
         let mut top = self.decl(hit);
@@ -1064,6 +1070,16 @@ impl Resolver<'_, '_> {
             return true;
         };
         let name = f.summary.str(top.name);
+        if self.may_be_a_library_s(file, hit.file, name) {
+            return true;
+        }
+        let others = self.others();
+        if !others.has_unread() && others.total() == 0 {
+            return false;
+        }
+        if others.has_unread() && self.package(hit.file) == self.package(file) {
+            return true;
+        }
         others.has_unread_named(&format!("{name}.java"), &f.path)
             || others.seen_to_declare(&by.path, self.package(hit.file), name, || !self.step())
     }
@@ -1192,6 +1208,7 @@ impl Resolver<'_, '_> {
                 own: 0,
                 outside: generated,
                 broken: self.may_lack(owner.file),
+                ..Members::default()
             },
             arity,
         )

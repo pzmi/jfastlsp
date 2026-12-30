@@ -4,7 +4,8 @@
 //! One job at a time reads them, a task of the daemon's runtime whose work runs on the blocking pool, but for
 //! counting between two JARs, so no request, tick or shutdown waits for a disk or a long list. It is started once every file of a view is read, and again when the
 //! view's `HEAD` or one of its build scripts changed. What it found is taken before the next request and on each tick.
-//! Until then, and for what it does not know, definitions are as they are with no JAR.
+//! Until then a likely definition is as it is with no JAR, and an import that leaves its source root is likely: a JAR may
+//! have the class (PREC-26).
 //!
 //! **A build that fetches a new version** changes neither, so its JARs are read with the next such change. Nothing
 //! watches the caches and no timer reads them.
@@ -17,7 +18,7 @@ use std::sync::Arc;
 use jfl_adapter_classfile::JarIndexer;
 use jfl_adapter_fs::{FsConfig, FsLibraryFiles};
 use jfl_application::languages::BUILD_SCRIPT_SUFFIXES;
-use jfl_application::library_names::{LibraryNames, LibraryReader, Names};
+use jfl_application::library_names::{LibraryNames, LibraryReader, Wanted};
 use jfl_application::{
     BlockingPool as _, FileSeen, GitObserved, NameResolvers, Published, QueryCache, Summary,
 };
@@ -58,13 +59,13 @@ struct Seen {
     /// What the last run it was due for was made on.
     basis: Option<Basis>,
     /// `None` before a run that ended well read it: the next run does.
-    wanted: Option<Arc<Names>>,
+    wanted: Option<Arc<Wanted>>,
 }
 
 /// What a run gives back.
 struct Done {
     reader: Reader,
-    wanted: Vec<(FileUri, Arc<Names>)>,
+    wanted: Vec<(FileUri, Arc<Wanted>)>,
     names: LibraryNames,
 }
 
@@ -119,6 +120,13 @@ impl Libraries {
     /// Lets go of the view of `root`, which is closed.
     pub(super) fn forget(&mut self, root: &FileUri) {
         self.views.remove(root);
+    }
+
+    /// Tells the queries of `cache` that JARs are there to be read, if there are caches.
+    pub(super) fn await_in(&self, cache: &QueryCache) {
+        if self.reader.is_some() {
+            cache.set_libraries(Arc::new(LibraryNames::awaited()));
+        }
     }
 
     /// How much is known; `None` before the first run ended.
@@ -216,7 +224,7 @@ impl Libraries {
         };
         let is_due = |root: &FileUri| due.iter().any(|(due, _)| due == root);
         let others = self.views.iter().filter(|(root, _)| !is_due(root));
-        let mut others: Vec<Arc<Names>> =
+        let mut others: Vec<Arc<Wanted>> =
             others.filter_map(|(_, seen)| seen.wanted.clone()).collect();
         // Each once: many views have the same.
         others.sort_by_key(Arc::as_ptr);
@@ -230,7 +238,11 @@ impl Libraries {
                         (root, shared(&mut kept, wanted(&index, &*resolvers)))
                     };
                     let wanted: Vec<_> = due.into_iter().map(of).collect();
-                    let all: Names = kept.iter().flat_map(|n| n.iter().cloned()).collect();
+                    let mut all = Wanted::default();
+                    for of in &kept {
+                        all.types.extend(of.types.iter().cloned());
+                        all.packages.extend(of.packages.iter().cloned());
+                    }
                     (wanted, all)
                 });
                 let (wanted, all) = asked.await.ok()?;
@@ -270,7 +282,7 @@ fn scripts(index: &Index) -> BTreeMap<RelPath, Option<SyntaxKey>> {
 /// `names`, or those of `kept` that are the same: the worktrees of a repository ask for much the same types.
 ///
 /// Pinned by: `daemon::libraries::tests::should_keep_the_names_once_when_two_views_ask_for_the_same`.
-fn shared(kept: &mut Vec<Arc<Names>>, names: Names) -> Arc<Names> {
+fn shared(kept: &mut Vec<Arc<Wanted>>, names: Wanted) -> Arc<Wanted> {
     if let Some(same) = kept.iter().find(|kept| ***kept == names) {
         return Arc::clone(same);
     }
@@ -279,8 +291,8 @@ fn shared(kept: &mut Vec<Arc<Names>>, names: Names) -> Arc<Names> {
     names
 }
 
-/// The library types that the files of `index` ask for.
-fn wanted(index: &Index, resolvers: &dyn NameResolvers) -> Names {
+/// The library types that the files of `index` ask for, and their packages.
+fn wanted(index: &Index, resolvers: &dyn NameResolvers) -> Wanted {
     let summaries = index
         .index
         .values()
@@ -288,10 +300,20 @@ fn wanted(index: &Index, resolvers: &dyn NameResolvers) -> Names {
             Some(Summary::Indexed { summary, .. }) => Some(summary),
             _ => None,
         });
-    summaries
-        .flat_map(|summary| resolvers.library_types(summary))
-        .map(String::into_boxed_str)
-        .collect()
+    let mut wanted = Wanted::default();
+    let mut last = None;
+    for summary in summaries {
+        let types = resolvers.library_types(summary).into_iter();
+        wanted.types.extend(types.map(String::into_boxed_str));
+        // The files of a directory follow each other, and mostly name one package.
+        let package = summary.package();
+        if last != package {
+            let new = package.map(|package| package.replace('.', "/").into());
+            wanted.packages.extend(new);
+            last = package;
+        }
+    }
+    wanted
 }
 
 #[cfg(test)]
@@ -331,7 +353,11 @@ mod tests {
         let asked = [["lib/A", "lib/B"], ["lib/A", "lib/B"], ["lib/A", "lib/C"]];
         let mut kept = Vec::new();
         // when
-        let views = asked.map(|names| shared(&mut kept, names.map(Box::from).into()));
+        let views = asked.map(|types| {
+            let packages = ["p"].map(Box::from).into();
+            let types = types.map(Box::from).into();
+            shared(&mut kept, Wanted { types, packages })
+        });
         // then
         let [one, same, other] = &views;
         assert!(Arc::ptr_eq(one, same) && !Arc::ptr_eq(one, other));

@@ -68,7 +68,7 @@ class Initializers extends Places {
     enum Money {
         PENNY(Metal.DENSITY); // refuses: DENSITY (the arguments of an enum's constant)
 
-        static final int COUNT = LIMIT + 61; // proves: LIMIT
+        static final int COUNT = LIMIT + 61; // refuses: LIMIT (a later `Enum` may have one)
         final int weight;
 
         static {

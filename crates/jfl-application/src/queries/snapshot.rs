@@ -13,8 +13,8 @@
 use core::fmt;
 use core::ops::{Deref, Range};
 use std::collections::{BTreeSet, HashMap};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
+use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
 use jfl_domain::{
     ByteRange, DeclId, DeclKind, Declaration, Evidence, FileSummary, Modifiers, Premise,
@@ -24,6 +24,8 @@ use jfl_domain::{
 use super::Deadline;
 use super::generators::Reached;
 use crate::accessors::may_be_accessor;
+use crate::gradle_api;
+use crate::library_names::{Copy, LibraryNames};
 use crate::lombok_config::Settings;
 use crate::resolver::{
     Added, AddedMembers, AddedTo, ClassChange, FileFacts, Generator, KnownGenerator, Unwritten,
@@ -118,6 +120,8 @@ pub struct Snapshot {
     settings: Settings,
     /// The premises about the build that its model confirms: none, before PROJ-02 reads one.
     confirmed: Vec<Premise>,
+    /// What the cached JARs say, which is no part of the generation ([`Snapshot::set_libraries`]).
+    libraries: RwLock<Arc<LibraryNames>>,
 }
 
 /// Every type by the names of the view its clause writes.
@@ -261,8 +265,8 @@ pub struct Lookup<'s> {
     cut: AtomicBool,
     /// Whether a premise about the build is granted ([`Lookup::granted`]).
     given: bool,
-    /// Whether [`Premise::WrittenClasses`] was asked for, and [`Premise::OneBuild`] ([`Lookup::leans_on`]).
-    asked: [AtomicBool; 2],
+    /// The premises that were asked for, a bit for each of [`ASKED`] ([`Lookup::leans_on`]).
+    asked: AtomicU8,
 }
 
 impl fmt::Debug for Lookup<'_> {
@@ -272,6 +276,35 @@ impl fmt::Debug for Lookup<'_> {
             .field("cut", &self.cut)
             .finish_non_exhaustive()
     }
+}
+
+/// The premises that a lookup asks for ([`Lookup::refuses`]); the standard layout is known by the evidence of a proof.
+const ASKED: [Premise; 8] = [
+    Premise::WrittenClasses,
+    Premise::OneBuild,
+    Premise::JdkMembers,
+    Premise::Resources,
+    Premise::GradleApi,
+    Premise::UnreadJars,
+    Premise::AwaitedJars,
+    Premise::NoCopy,
+];
+
+/// The directory below which the package `package` has its files in `directory`: `src/main/java` for `src/main/java/a/b` and
+/// `a.b`. `None` where the directory is not named so.
+fn source_root<'d>(directory: &'d str, package: &str) -> Option<&'d str> {
+    if package.is_empty() {
+        return Some(directory);
+    }
+    let mut rest = directory;
+    for segment in package.rsplit('.') {
+        let (above, last) = rest.rsplit_once('/').unwrap_or(("", rest));
+        if last != segment {
+            return None;
+        }
+        rest = above;
+    }
+    Some(rest)
 }
 
 /// How many lookups pass between two readings of the deadline: each lookup is a few binary
@@ -304,7 +337,7 @@ impl<'s> Lookup<'s> {
             deadline,
             cut: AtomicBool::new(false),
             given: false,
-            asked: [const { AtomicBool::new(false) }; 2],
+            asked: AtomicU8::new(0),
         }
     }
 
@@ -312,6 +345,16 @@ impl<'s> Lookup<'s> {
     /// that it asked for: it proves nothing before the build says so. `None` when nothing was found, when none was asked for,
     /// and when the deadline cut it short, which then cuts this lookup too.
     pub(super) fn granted<T>(&self, ask: impl FnOnce(&Self) -> Option<T>) -> Option<(T, Premise)> {
+        let (found, premise) = self.granting(|given| (ask(given), given.leans_on()));
+        if self.cut() {
+            return None;
+        }
+        found.zip(premise)
+    }
+
+    /// What `ask` finds, with a budget of its own, given each premise about the build that a lookup asks for. The deadline that
+    /// cuts it short cuts this lookup too.
+    pub(super) fn granting<T>(&self, ask: impl FnOnce(&Self) -> T) -> T {
         let given = Self {
             given: true,
             ..Self::with_budget(self.snapshot, self.deadline, self.budget)
@@ -319,30 +362,29 @@ impl<'s> Lookup<'s> {
         let found = ask(&given);
         if given.cut() {
             self.cut.store(true, Ordering::Relaxed);
-            return None;
         }
-        found.zip(given.leans_on())
+        found
     }
 
     /// The greatest premise about the build that this lookup asked for, granted or not.
     pub(super) fn leans_on(&self) -> Option<Premise> {
-        let [written, one_build] = &self.asked;
-        if one_build.load(Ordering::Relaxed) {
-            Some(Premise::OneBuild)
-        } else {
-            let asked = written.load(Ordering::Relaxed);
-            asked.then_some(Premise::WrittenClasses)
-        }
+        let asked = self.asked.load(Ordering::Relaxed);
+        let of = |(bit, premise): (u32, &Premise)| (asked >> bit & 1 == 1).then_some(*premise);
+        (0..).zip(&ASKED).filter_map(of).max()
+    }
+
+    /// Notes that `premise` is asked for. Whether it is refused: it is not where the lookup is given each ([`Lookup::granting`]).
+    pub fn refuses(&self, premise: Premise) -> bool {
+        let bits = (0..).zip(&ASKED).filter(|(_, asked)| **asked == premise);
+        let bits = bits.fold(0, |bits, (bit, _)| bits | 1_u8 << bit);
+        self.asked.fetch_or(bits, Ordering::Relaxed);
+        !self.given
     }
 
     /// [`Snapshot::may_lack`], unless classes are taken as they are written ([`Lookup::granted`]).
     pub fn may_lack(&self, file: u32) -> bool {
         self.snapshot.is_misread(file)
-            || (self.snapshot.is_altered(file) && {
-                let [written, _] = &self.asked;
-                written.store(true, Ordering::Relaxed);
-                !self.given
-            })
+            || (self.snapshot.is_altered(file) && self.refuses(Premise::WrittenClasses))
     }
 
     /// Whether what `file` names by its qualified name may be another class than the one that the file `named` declares, since
@@ -353,10 +395,56 @@ impl<'s> Lookup<'s> {
     pub fn may_be_of_another_build(&self, file: u32, named: u32) -> bool {
         let paths = self.snapshot.file(file).zip(self.snapshot.file(named));
         let one = paths.is_some_and(|(a, b)| self.others().are_of_one_build(&a.path, &b.path));
-        !one && {
-            let [_, one_build] = &self.asked;
-            one_build.store(true, Ordering::Relaxed);
-            !self.given
+        !one && self.refuses(Premise::OneBuild)
+    }
+
+    /// Whether what `file` names by its qualified name may be a library's class and not the one of the file `named`, whose
+    /// type at the top is `top`: something in reach says so (ADR 0049). Unless the build is taken to compile against the
+    /// view's ([`Lookup::granted`]).
+    ///
+    /// - **The file is below a `resources` directory,** and is mostly data for a test. A file beside it is compiled with it.
+    /// - **A JAR in a cache has the class,** or is not read for it. A class that is being compiled wins over one on the class
+    ///   path, so a file of the same source root is not asked for.
+    /// - **Gradle's own API may have it** ([`gradle_api`]), which is in no cache.
+    ///
+    /// Pinned by: `jfl-composition`'s `tests/definitions/copies.rs`.
+    pub fn may_be_a_library_s(&self, file: u32, named: u32, top: &str) -> bool {
+        let Some((by, of)) = self.snapshot.file(file).zip(self.snapshot.file(named)) else {
+            return true;
+        };
+        let (from, to) = (by.path.directory(), of.path.directory());
+        if from == to {
+            return false;
+        }
+        if to.split('/').any(|segment| segment == "resources") && self.refuses(Premise::Resources) {
+            return true;
+        }
+        let package = self.snapshot.package(named);
+        let of_gradle = gradle_api::may_have(package);
+        let copy = {
+            let libraries = &self.snapshot.libraries;
+            let libraries = libraries.read().unwrap_or_else(PoisonError::into_inner);
+            if libraries.has_no_class() {
+                Copy::None
+            } else {
+                libraries.copy_of(&package.replace('.', "/"), top)
+            }
+        };
+        if !of_gradle && copy == Copy::None {
+            return false;
+        }
+        let root = source_root(to, package);
+        if root.is_some() && source_root(from, self.snapshot.package(file)) == root {
+            return false;
+        }
+        if of_gradle && self.refuses(Premise::GradleApi) {
+            return true;
+        }
+        match copy {
+            Copy::None => false,
+            Copy::There => self.refuses(Premise::NoCopy),
+            Copy::Unknown => self.refuses(Premise::UnreadJars),
+            Copy::Awaited => self.refuses(Premise::AwaitedJars),
         }
     }
 
@@ -552,6 +640,7 @@ impl Snapshot {
             known: Vec::new(),
             settings: Settings::default(),
             confirmed: Vec::new(),
+            libraries: RwLock::default(),
         };
         let every: Vec<u32> = (0_u32..).take(snapshot.files.len()).collect();
         snapshot.insert(&every);
@@ -1277,6 +1366,22 @@ impl Snapshot {
         match evidence {
             Evidence::Language => None,
             Evidence::Build(premise) => (!self.confirmed.contains(&premise)).then_some(premise),
+        }
+    }
+
+    /// What the cached JARs say from now on. They change with no generation, so it is said anew to each query.
+    pub fn set_libraries(&self, libraries: Arc<LibraryNames>) {
+        let held = self
+            .libraries
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        let is_same = Arc::ptr_eq(&held, &libraries);
+        drop(held);
+        if !is_same {
+            *self
+                .libraries
+                .write()
+                .unwrap_or_else(PoisonError::into_inner) = libraries;
         }
     }
 

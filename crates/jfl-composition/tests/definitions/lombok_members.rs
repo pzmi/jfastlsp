@@ -696,6 +696,8 @@ fn should_refuse_a_call_when_lombok_may_write_its_method_nearer_than_the_written
     for (shows, above, class, member) in cases {
         for on_class in ["@Getter", "@Data", "@lombok.Getter @ToString", ""] {
             let code = format!("{member}\n{CALLS}");
+            // A later `Enum` may have any of these names, so none is proved in an enum (PREC-26).
+            let known = !class.starts_with("enum");
             // when
             let wrong = wrong(
                 &accessor(above, on_class, class, &code),
@@ -704,15 +706,15 @@ fn should_refuse_a_call_when_lombok_may_write_its_method_nearer_than_the_written
                         "p/A.java",
                         "return getCode();",
                         "getCode",
-                        on_class.is_empty(),
+                        known && on_class.is_empty(),
                     ),
                     (
                         "p/A.java",
                         "return this.getCode() ;",
                         "getCode",
-                        on_class.is_empty(),
+                        known && on_class.is_empty(),
                     ),
-                    ("p/A.java", "return other();", "other", true),
+                    ("p/A.java", "return other();", "other", known),
                 ],
             );
             said.extend(

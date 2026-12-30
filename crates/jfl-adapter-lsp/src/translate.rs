@@ -459,7 +459,9 @@ fn lacking(because: &[String], words: &[&str]) -> Vec<String> {
 /// The `window/showMessage` params that say a `textDocument/implementation` list was cut at the most candidates a
 /// query looks at (LSP-21), or may lack a local class whose names are spelled with Unicode escapes (LSP-22), or one of a file whose members have no known type (PREC-20), or a subtype that only a tool of the build makes one (PREC-22): hover
 /// counts references alone, so nothing else says it. That a subtype may be in another language or generated is not
-/// said: in a repository where it may be, it may at nearly every list. As [`references_message`] otherwise.
+/// said: in a repository where it may be, it may at nearly every list. That a tool of the build may change classes is, though it
+/// too is said at every list of such a view: few builds have one, and an empty list may then be wrong. As [`references_message`]
+/// otherwise.
 ///
 /// Pinned by: `translate::tests::should_say_what_symbols_and_implementations_lack_when_they_were_cut`.
 #[must_use]
@@ -1917,7 +1919,7 @@ mod tests {
                      local classes of 1 file could not be followed (a Unicode escape); it is not \
                      whole: 1 file with a member outside any type: which type has which member there is \
                      not known; it is not whole: 1 file with classes that a tool of the build may change \
-                     (a javac plugin or AspectJ)"
+                     (a javac plugin, AspectJ, or a build file that is not read)"
                         .to_owned()
                 ),
                 None

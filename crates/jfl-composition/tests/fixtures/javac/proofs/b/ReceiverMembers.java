@@ -180,7 +180,7 @@ public class ReceiverMembers {
     }
 
     int component(Pair pair) {
-        return pair.left(); // proves: left
+        return pair.left(); // refuses: left (a later `Record` may have one)
     }
 
     int componentsField(Pair pair) {
@@ -188,7 +188,7 @@ public class ReceiverMembers {
     }
 
     int besideAComponent(Pair pair) {
-        return pair.right(1); // proves: right
+        return pair.right(1); // refuses: right (a later `Record` may have one)
     }
 
     enum Suit {
@@ -205,7 +205,7 @@ public class ReceiverMembers {
     }
 
     int ofAnEnum(Suit suit) {
-        return suit.worth(1); // proves: worth
+        return suit.worth(1); // refuses: worth (a later `Enum` may have one)
     }
 
     int ofEveryEnum(Suit suit) {

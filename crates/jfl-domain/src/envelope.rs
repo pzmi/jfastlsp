@@ -492,8 +492,8 @@ pub enum IncompleteReason {
         files: u32,
     },
     /// A tool of the build may change the classes of files while it compiles them: a plugin of javac, or AspectJ where a
-    /// declaration of the view adds a member or a supertype to a class. A use or a type below may be in no file
-    /// (references and implementations, PREC-22).
+    /// declaration of the view adds a member or a supertype to a class. A build file that is not read yet, or cannot be, may
+    /// turn one on. A use or a type below may be in no file (references and implementations, PREC-22).
     ClassesMayBeChanged {
         /// How many files.
         files: u32,
@@ -771,8 +771,7 @@ pub const MEMBERS_UNPLACED: &str =
     "with a member outside any type: which type has which member there is not known";
 
 /// The words of [`IncompleteReason::ClassesMayBeChanged`] after its count, known the same way.
-pub const CLASSES_MAY_BE_CHANGED: &str =
-    "with classes that a tool of the build may change (a javac plugin or AspectJ)";
+pub const CLASSES_MAY_BE_CHANGED: &str = "with classes that a tool of the build may change (a javac plugin, AspectJ, or a build file that is not read)";
 
 /// The words of [`IncompleteReason::NamedInUnindexable`] after its count: how a carrier that gets only the
 /// reason's text knows it (LSP-09).
@@ -948,6 +947,20 @@ pub enum Premise {
     /// Two builds of one worktree are compiled together, so that a name in one means the other's file and not a published
     /// version of it.
     OneBuild,
+    /// A class of an `enum` or a `record` inherits what `java.lang.Enum` and `java.lang.Record` are known to have, and a
+    /// later JDK added nothing to them.
+    JdkMembers,
+    /// A file below a `resources` directory is compiled, and is no data for a test.
+    Resources,
+    /// Gradle's own API, which build logic compiles with, brings no class of a package that it is known to have.
+    GradleApi,
+    /// The JARs in the caches of this machine that are not read have no class of the name.
+    UnreadJars,
+    /// The same before the first look at the caches has ended: asked again after it, the answer rests on what they have.
+    AwaitedJars,
+    /// The build compiles against the repository's own file, though a JAR in a cache of this machine has a class of its full
+    /// name: an older published version, or a copy.
+    NoCopy,
 }
 
 impl Premise {
@@ -958,6 +971,18 @@ impl Premise {
             Self::StandardLayout => "standard source layout",
             Self::WrittenClasses => "classes as written, which a tool of the build may change",
             Self::OneBuild => "sources of another build of this worktree",
+            Self::JdkMembers => "members of `Enum` and `Record` in the JDKs so far",
+            Self::Resources => "file below a `resources` directory, which may be data",
+            Self::GradleApi => "file of this repository, where Gradle's own API may have the class",
+            Self::UnreadJars => {
+                "file of this repository, where a JAR that was not read may have the class"
+            }
+            Self::AwaitedJars => {
+                "file of this repository, while the JARs in the caches are not read yet: ask again shortly"
+            }
+            Self::NoCopy => {
+                "file of this repository, though a published copy of this class is on this machine"
+            }
         }
     }
 
@@ -2131,7 +2156,7 @@ mod tests {
                 "4 files have syntax errors",
                 "5 files in other languages not indexed",
                 "1 file with a member outside any type: which type has which member there is not known",
-                "1 file with classes that a tool of the build may change (a javac plugin or AspectJ)",
+                "1 file with classes that a tool of the build may change (a javac plugin, AspectJ, or a build file that is not read)",
             ]
         );
         assert_eq!(

@@ -135,7 +135,10 @@ pub(crate) fn implicit(resolver: &Resolver<'_, '_>, hit: Hit, d: &Declaration) -
         DeclKind::Method if !private && !d.modifiers.contains(Modifiers::STATIC) => owner
             .is_none_or(|owner| {
                 resolver.may_lack(hit.file)
-                    || resolver.members(owner, name, Member::Method).outside
+                    // A method that a later `Enum` or `Record` has too is called by its name in the view's files. Pinned by:
+                    // `jfl-composition`'s
+                    // `tests/definitions/copies.rs::should_keep_a_list_complete_when_a_later_enum_or_record_may_have_the_method`.
+                    || resolver.members(owner, name, Member::Method).outside_today
                     || lent(resolver, owner, hit, d, name)
             }),
         DeclKind::Constructor => owner_kind == Some(DeclKind::Enum) || resolver.applicable(hit, 0),

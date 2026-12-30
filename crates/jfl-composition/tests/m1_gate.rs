@@ -408,7 +408,7 @@ mod checks {
     );
 
     #[rustfmt::skip]
-    const PROVED: [Proof; 23] = [
+    const PROVED: [Proof; 20] = [
         ("def.inherited-method.json", &[("billing/Billing.java", 32, 26)],
             Some("com.acme.billing.Billing#standard()"), true),
         ("def.probe.field-beside-patterns.json", &[("probe/Patterns.java", 6, 8)],
@@ -437,12 +437,9 @@ mod checks {
             &[("refs/Audit.java", 3, 20), ("refs/Audit.java", 10, 19), ("refs/Audit.java", 14, 13),
                 ("refs/Clerk.java", 9, 18), ("refs/Clerk.java", 24, 17)], None, true),
         ("refs.gate.constructor.json", &[("refs/Clerk.java", 9, 36)], None, true),
-        ("refs.gate.enum-constant.json", &[("refs/Entry.java", 9, 30)], None, true),
         ("refs.gate.private-field.json",
             &[("refs/Tally.java", 19, 8), ("refs/Tally.java", 34, 15)], None, true),
-        ("refs.gate.enum.json", &[("refs/Entry.java", 9, 25)], None, true),
         ("refs.gate.private-method.json", &[("billing/Billing.java", 13, 8)], None, true),
-        ("refs.gate.record-component.json", &[("refs/Entry.java", 5, 27)], None, false),
         ("refs.gate.static-method.json",
             &[("shop/Checkout.java", 11, 15), ("shop/Discount.java", 7, 15), ("shop/Shop.java", 10, 44)], None, true),
         ("refs.kotlin-caller.json",
@@ -478,6 +475,15 @@ mod checks {
         ("refs.kotlin-caller-of-final.json", "money/Money.java", 8, 13),
     ];
 
+    /// Candidates of a golden that the daemon would prove, were it known that no later JDK gives `Record` a member of the
+    /// name (PREC-26): the golden, the file under `com/acme/`, and the 0-based line and column of the start.
+    #[rustfmt::skip]
+    const LIKELY: [(&str, &str, u32, u32); 3] = [
+        ("refs.gate.enum-constant.json", "refs/Entry.java", 9, 30),
+        ("refs.gate.enum.json", "refs/Entry.java", 9, 25),
+        ("refs.gate.record-component.json", "refs/Entry.java", 5, 27),
+    ];
+
     /// Whether `hit` starts there, in the file under `com/acme/`.
     fn starts_at(hit: &Value, file: &str, line: u32, column: u32) -> bool {
         let uri = hit["uri"].as_str().unwrap();
@@ -507,7 +513,7 @@ mod checks {
     const GONE: [(&str, &str, u32, u32); 1] = [("refs.gate.unproved-use.json", "refs/Clerk.java", 14, 14)];
 
     /// The answer a real daemon owes for the golden `name`: the golden itself, but for the
-    /// [`PROVED`], [`CORRECTED`], [`ANOTHERS`] and [`GONE`] locations.
+    /// [`PROVED`], [`CORRECTED`], [`ANOTHERS`], [`LIKELY`] and [`GONE`] locations.
     pub(crate) fn owed(name: &str, golden: &Value) -> Value {
         let mut owed = golden.clone();
         if let Some((_, file, range, symbol)) = CORRECTED.iter().find(|c| c.0 == name) {
@@ -525,6 +531,15 @@ mod checks {
             let hit = hits.iter_mut().find(|h| starts_at(h, file, *line, *column));
             hit.unwrap()["why"] =
                 json!("matched by name (the syntax-tree resolver binds it to another declaration)");
+        }
+        for (_, file, line, column) in LIKELY.iter().filter(|a| a.0 == name) {
+            let hits = owed["possible"].as_array_mut().unwrap();
+            let hit = hits.iter_mut().find(|h| starts_at(h, file, *line, *column));
+            let hit = hit.unwrap();
+            hit["reason"] = json!("build_unconfirmed");
+            hit["why"] = json!(
+                "the build has not confirmed it (members of `Enum` and `Record` in the JDKs so far)"
+            );
         }
         let Some((_, proved, target, complete)) = PROVED.iter().find(|p| p.0 == name) else {
             return owed;

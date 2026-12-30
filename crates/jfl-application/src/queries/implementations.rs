@@ -637,7 +637,7 @@ async fn collect<S: Sources, D: Deadline>(
         };
         for &class in found.keys() {
             let lookup = Lookup::new(snapshot, Some(deadline));
-            let by = rules.implemented_by(&lookup, class, method);
+            let by = lookup.granting(|given| rules.implemented_by(given, class, method));
             if lookup.cut() {
                 accessors_cut = true;
                 break 'accessors;

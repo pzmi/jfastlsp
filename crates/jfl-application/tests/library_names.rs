@@ -3,8 +3,9 @@
 use std::collections::BTreeSet;
 
 use given::{read, root};
+use jfl_application::library_files::LibraryFiles;
 use jfl_application::library_names::{
-    Held, LibraryCounts, LibraryMember, LibraryNames, LibraryReader, RunCaps,
+    Copy, Held, LibraryCounts, LibraryMember, LibraryNames, LibraryReader, RunCaps, Wanted,
 };
 use jfl_testkit::contracts::library_indexer::{ClassFile, Member};
 use jfl_testkit::exec::{InlinePool, block_on};
@@ -66,7 +67,8 @@ fn leaked(names: Vec<String>) -> &'static [&'static str] {
 #[cfg(test)]
 mod given {
     use super::{
-        InlinePool, LibraryNames, LibraryReader, MemoryLibraryFiles, RunCaps, TextIndexer,
+        InlinePool, LibraryFiles, LibraryNames, LibraryReader, MemoryLibraryFiles, RunCaps,
+        TextIndexer, Wanted,
     };
     use super::{block_on, wanted};
     use jfl_domain::FileUri;
@@ -79,6 +81,18 @@ mod given {
         let roots = vec![root("/gone"), root("/cache"), root("/other")];
         let mut reader = LibraryReader::new(files, TextIndexer, roots).with_caps(caps);
         block_on(reader.read(&InlinePool, wanted(asked))).unwrap()
+    }
+
+    /// What the JARs of `files` say of the classes of the packages `asked`, by `reader`'s next run.
+    pub(crate) fn copies<F: LibraryFiles>(
+        reader: &mut LibraryReader<F, TextIndexer>,
+        asked: &[&str],
+    ) -> LibraryNames {
+        let wanted = Wanted {
+            packages: wanted(asked),
+            ..Wanted::default()
+        };
+        block_on(reader.read(&InlinePool, wanted)).unwrap()
     }
 }
 
@@ -412,4 +426,92 @@ mod opened {
             self.files.open(root, path).await
         }
     }
+}
+
+#[test]
+fn should_tell_a_copy_from_none_and_from_not_known_when_a_class_is_asked_for() {
+    // given: a JAR with two packages, a member type, and a class with the sign in its own name
+    let member = of("lib/D$In.class", "lib/D$In", &["java/lang/Object"], &[]);
+    let sign = of("lib/$S$1.class", "lib/$S$1", &["java/lang/Object"], &[]);
+    let files = MemoryLibraryFiles::default();
+    let jar = text(&[NEW, member, sign, UP]);
+    files.write(&root("/cache"), "a.jar", jar.as_bytes());
+    let mut reader = LibraryReader::new(files, TextIndexer, vec![root("/cache")]);
+    // when
+    let names = given::copies(&mut reader, &["lib", "none"]);
+    // then
+    let cases = [
+        ("lib", "A", Copy::There),
+        ("lib", "D", Copy::There),
+        ("lib", "$S", Copy::There),
+        ("lib", "In", Copy::None),
+        ("none", "A", Copy::None),
+        // no JAR has the package, though nobody asked
+        ("other", "A", Copy::None),
+        // one has it
+        ("up", "None", Copy::Unknown),
+    ];
+    for (package, top, want) in cases {
+        assert_eq!(names.copy_of(package, top), want, "{package} {top}");
+    }
+    let awaited = LibraryNames::awaited();
+    assert_eq!(awaited.copy_of("none", "A"), Copy::Awaited);
+    assert!(!awaited.has_no_class() && LibraryNames::default().has_no_class());
+}
+
+#[test]
+fn should_follow_the_jars_when_a_class_comes_or_goes_between_two_runs() {
+    // given: one reader, which keeps what it read of a JAR that did not change
+    let files = std::sync::Arc::new(MemoryLibraryFiles::default());
+    files.write(&root("/cache"), "a.jar", text(&[APART]).as_bytes());
+    let opened = opened::Opened::new(std::sync::Arc::clone(&files));
+    let counted = opened.clone();
+    let mut reader = LibraryReader::new(opened, TextIndexer, vec![root("/cache")]);
+    let (mut got, mut times) = (Vec::new(), Vec::new());
+    // when: asked for another package first; then a second JAR comes, and goes
+    for step in 0..4 {
+        match step {
+            2 => files.write(&root("/cache"), "b.jar", text(&[NEW]).as_bytes()),
+            3 => files.remove(&root("/cache"), "b.jar"),
+            _ => {}
+        }
+        let asked: &[&str] = if step == 0 { &["up"] } else { &["lib"] };
+        let names = given::copies(&mut reader, asked);
+        got.push([names.copy_of("lib", "A"), names.copy_of("lib", "C")]);
+        times.push(counted.take());
+    }
+    // then
+    let want = [
+        [Copy::Unknown, Copy::Unknown],
+        [Copy::None, Copy::There],
+        [Copy::There, Copy::There],
+        [Copy::None, Copy::There],
+    ];
+    assert_eq!(got, want);
+    // and a JAR is opened for its packages, and once for the classes of each
+    assert_eq!(times, [1, 1, 2, 0]);
+}
+
+#[test]
+fn should_take_a_jar_as_having_the_class_when_the_jar_is_refused() {
+    // given: a JAR that is over its share once its packages are known, and one of which nothing is known
+    let files = std::sync::Arc::new(MemoryLibraryFiles::default());
+    files.write(&root("/cache"), "a.jar", text(&[NEW]).as_bytes());
+    let short = RunCaps {
+        names_of_jar: 100,
+        ..RunCaps::default()
+    };
+    let opened = opened::Opened::new(std::sync::Arc::clone(&files));
+    let roots = vec![root("/cache")];
+    let mut reader = LibraryReader::new(opened, TextIndexer, roots).with_caps(short);
+    // when
+    let one = given::copies(&mut reader, &["lib", "none"]);
+    files.write(&root("/cache"), "b.jar", b"none");
+    let two = given::copies(&mut reader, &["lib", "none"]);
+    // then: the first may have a class of its own packages alone, and `status` counts both
+    let of = |names: &LibraryNames| [names.copy_of("lib", "C"), names.copy_of("none", "A")];
+    assert_eq!(of(&one), [Copy::Unknown, Copy::None]);
+    assert_eq!(one.counts().unread_jars, 1);
+    assert_eq!(of(&two), [Copy::Unknown, Copy::Unknown]);
+    assert_eq!(two.counts().unread_jars, 2);
 }

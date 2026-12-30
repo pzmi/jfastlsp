@@ -66,7 +66,7 @@ pub(super) struct Found {
 impl Calls {
     /// The calls to look for; `None` where no accessor of `target` is known.
     pub(super) fn of(rules: &dyn NameResolver, lookup: &Lookup<'_>, target: Hit) -> Option<Self> {
-        let accessors = rules.accessors(lookup, target);
+        let accessors = lookup.granting(|given| rules.accessors(given, target));
         let package = lookup.file(target.file)?.summary.package().unwrap_or("");
         (!accessors.members.is_empty()).then(|| Self {
             target,
@@ -193,7 +193,8 @@ impl<S: Sources, D: Deadline> Job<'_, S, D> {
                 continue;
             };
             let lookup = Lookup::new(snapshot, Some(self.deadline));
-            let may = rules.may_lead(&lookup, file, &sites, &text.text, target);
+            let may =
+                lookup.granting(|given| rules.may_lead(given, file, &sites, &text.text, target));
             let sites = sites.into_iter().zip(may).filter(|(_, may)| *may);
             work.push(Work {
                 file,
@@ -260,7 +261,7 @@ impl<S: Sources, D: Deadline> Job<'_, S, D> {
             let proved = super::prove(rules, &lookup, file, &site, &syntax);
             let led = match proved {
                 Some(_) => None,
-                None => rules.accessed(&lookup, file, &site, &syntax),
+                None => super::accessed(rules, &lookup, file, &site, &syntax),
             };
             if lookup.cut() {
                 return None;

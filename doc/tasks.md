@@ -213,12 +213,13 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | PREC-20 | Nothing is proved from what a file with a syntax error may lack | PREC-15 | deep | M |  | — |
 | PREC-21 | No `exact` rests on the standard source layout alone (ADR 0049) | PREC-20 | deep | M |  | — |
 | PREC-22 | Nothing is proved where a tool other than Lombok changes written classes (right after PREC-21) | PREC-21 | deep | S |  | — |
-| PREC-26 | An import is likely where a cached JAR or a `resources` directory speaks against it, and `Enum`'s and `Record`'s members (after PREC-22, before PREC-23) | PREC-21, PROJ-11 | deep | M |  | — |
-| PREC-23 | An import into another build of the same worktree is refused (after PREC-26) | PREC-21 | deep | S |  | — |
+| PREC-26 | An import is likely where a cached JAR or a `resources` directory speaks against it, and `Enum`'s and `Record`'s members | PREC-21, PROJ-11 | deep | M |  | — |
+| PREC-23 | An import into another build of the same worktree is refused | PREC-21 | deep | S |  | — |
 | PREC-24 | The mark of a broken file is javac's parser's, also where it costs nothing | PREC-20 | standard | S |  | any |
 | PREC-25 | `status` names the files with a syntax error | PREC-20 | standard | S |  | any |
 | PREC-27 | A static import's name with more than five overloads leads somewhere | PREC-19 | standard | S |  | any that does not touch `likely_definition` |
 | PREC-28 | A build that another includes is known without a settings file of its own (after PROJ-08) | PREC-23 | standard | S |  | any that does not touch `source_tree` |
+| PREC-29 | `status` names the cached JARs that make imports likely (right after PREC-26) | PREC-26 | standard | S |  | any that does not change the protocol |
 | PREC-06 | Prove inside lambdas, `switch` and initializers | PREC-05 | deep | S |  | the memory lane |
 | PREC-07 | Uses proved to be another declaration's come last | PREC-03 | deep | S |  | the memory lane |
 | PREC-08 | Implementations that extend another type of the name come last; the lane's last measurement | PREC-04, PREC-07 | deep | S |  | the memory lane |
@@ -7376,7 +7377,7 @@ Measured at e0a58e7 on 2026-12-23, in the sandbox under load, on uses that javac
 **The order from 2026-12-25** (the orchestrator, by the measurement below): PREC-10 and PREC-11, then PREC-05, PREC-13, PREC-06, PROJ-06's second step, PROJ-03, PROJ-04
 and PROJ-07, then **a new measurement** before anything else is chosen among libraries' supertypes (PROJ-08), overloads told apart by their arguments' types and
 receivers that are calls. The last two have no card. PREC-07 and PREC-08 order what is not proved and are not in it.
-**Since 2026-12-29** what is wrong comes before what is missing: PREC-20, PREC-21, PREC-22, PREC-26, PREC-23. Then what the Gradle model gives back: PROJ-02's first step and PROJ-08, and after them PROJ-12.
+**Since 2026-12-29** what is wrong comes before what is missing: PREC-20, PREC-21, PREC-22, PREC-23, PREC-26. Then what the Gradle model gives back: PROJ-02's first step and PROJ-08, and after them PROJ-12.
 
 What stops a proof was counted at 75c8de5: 60,000 uses drawn evenly from all files of each repository, of which javac binds 37,202 (fineract), 39,773 (small) and 40,914 (medium) to a
 declaration of the view. Per cent of those proved by definition, each row on top of the one above, and the points it adds:
@@ -7914,7 +7915,7 @@ step no longer does.
 - **Impact:** fewer `exact` and `complete` in repositories with such a tool, none elsewhere.
 
 #### PREC-26: An import is likely where a cached JAR or a `resources` directory speaks against it, and `Enum`'s and `Record`'s members
-- **Depends on:** PREC-21, PROJ-11. **Model:** deep. **Size:** M. **Parallel with:** none that touches `resolve.rs`. After PREC-22 and before PREC-23.
+- **Depends on:** PREC-21, PROJ-11. **Model:** deep. **Size:** M. **Parallel with:** none that touches `resolve.rs`. After PREC-23.
 - **Cites:** plan §2.1, §5.7, §5.8, §11; ver §7; ADR 0014, ADR 0047, ADR 0049.
 - **Decided by the owner, 2026-12-29** (ADR 0049, "Yes, use the middle way"): an import of a full name that the view declares once stays `exact` inside one build without a model, except in the two cases below. The files of one directory and `Object`'s members stay `exact`.
 - **Why:** the build may compile the importing file against another class of that name, and then the `exact` is wrong. In these two cases something in reach says so.
@@ -7926,23 +7927,35 @@ step no longer does.
 - **The JARs only take away.** The reader is PROJ-11's; no `exact`, no `complete` and no candidate comes from a JAR. A request looks once in a table in memory and reads no file.
 - **What the reader lacks for it:** it keeps the packages of each JAR, and names of the types above the view's. Here it has to say which of the names that the view declares a JAR has. The JAR's directory lists its classes, so none is opened for this, and only names of packages that the view declares are kept. Under PROJ-11's caps.
 - **Until the first look at the caches has ended, an import is likely**, for nobody has asked yet; with no cache that is at once. The look follows the settling of the view: 0.11 to 0.17 s for the directories of 1,237 JARs with files in memory (PROJ-11), not measured on a cold disk.
-  A later look leaves the table before it in force until it ends. `status` says whether the first has ended. **At intake:** how many answers this touches after a start, and whether they are better `exact` in that time; the coordinator decides on the figure.
-- **What it does not see,** each in plan §2.1: a library that this machine never downloaded, so a fresh clone and a cloud session have the exception with no check; a JAR that is unread or over the caps, which counts as having no class (one empty JAR would otherwise make every import likely) and is counted in `status`;
-  a JAR outside the two caches. A table read before a build fetched a new version stays until the next look.
+  A later look leaves the table before it in force until it ends. `status` says whether the first has ended, and the reason of an answer in that time says to ask again. **It stays so** (2026-12-30): an `exact` that is likely two seconds later was one without a ground.
+- **What it does not see,** each in plan §2.1: a library that this machine never downloaded, so a fresh clone and a cloud session have the exception with no check; a JAR outside the two caches. A table read before a build fetched a new version stays until the next look.
 - **The answer then depends on the machine:** the same commit is `exact` on one and likely on another. The reason names the premise, so it can be told.
 - **To measure first:** what each of the three costs on the four sizes, apart from one another, before any pin moves. **Above 0.3 points of `definitions_proved` or `references_proved` on one size: stop, and tell the coordinator.**
   Two things may make it dear: a repository whose own published JARs are in the cache, for a tool or an older version of itself, has nearly all its types in one; and enums are common. The corpora have no cache of their own, so each size is measured with two
   made for it and both are reported: one with third-party JARs alone, and one that also has the repository's own published JARs of an older version.
 - **Left by the review of PREC-22, its texts:** `ClassesMayBeChanged` is said too while a build file is only not read yet, or cannot be read, and the reason should tell those apart; `implementation_message` says it at every list of such a view, against its own doc; the
   plugin's `SKILL.md` explains `the build has not confirmed it` by the source layout alone. This card adds premises to the same texts.
+- **Decided at intake** (2026-12-30), after the measurement below:
+  - **strict:** any JAR of the two caches with a class of the full name makes the import likely, the repository's own older ones included. A rule that lets some through would let through a module compiled against an old release of its own build, which is what the check is for;
+  - **an import inside one source root does not ask the JARs:** a class that is compiled wins over one on the class path (plan §2.1 names the premise, and `-sourcepath` as its limit);
+  - **Gradle's own API** is in no cache. A class in one of its packages is likely wherever it is imported from, whatever the build's text says: `gradle_api`, made by `scripts/gradle-packages.sh`;
+  - **a JAR that is refused may have any class** of its packages, or any at all where these are not known. So one broken download costs as much as a cache with all of the repository's own JARs, and it has to be named: PREC-29;
+  - **`Enum` and `Record`:** a field or a member type that the type declares itself hides the inherited one (javac agrees) and stays `exact`. A method stays likely, declared or not;
+  - **both caches are asked alike.** Maven's own modules lie in `~/.m2/repository` after an `install`, so a Maven build is likely nearly everywhere; whether that is wanted is for the owner. The rule is in one place, `LibraryNames::copy_of`.
+- **Measured** (2026-12-30; `doc/bench/README.md`, "PREC-26"): `Enum`'s and `Record`'s members cost 1.07 points of the definitions proved on small and 2.02 on lombok, above the 0.3 at which the coordinator was to be told; the ten pins that move are approved. Large was not run.
+- **`definitions_complete` falls by a decision of the same kind as PREC-21's** (ADR 0049), so the checkpoint lists the two together and apart from the falls that prevent a wrong `complete`, in points: lombok 1.49 and 1.43, 2.92 in all; small 0.05 and 0.81, 0.86 in all.
+  **Another fall of this figure on lombok goes to the owner before it lands.**
+- **Which caps could refuse a sound JAR** (2026-12-30, by a script that follows the reader's rules, over the 683 different JARs on the machine that measured: those of two versions of Gradle, of Maven and of the corpora; a build's cache is not among them): none is refused but two empty files, which are a test's data.
+  The largest directory has 3.1 MB and 31,133 entries, where the caps are 64 MB and 200,000; the most names of packages cost 0.11 MB of the 16 MB for one JAR. On average a JAR has 36 KB of directory and 1.4 KB of such names, so the 2 GB and 64 MB of a run, and the 50,000 JARs of a listing, are reached at some 45,000 JARs.
+  A cap that ends the later rounds, for supertypes, takes nothing from the imports. A link in a cache, or a directory that cannot be read, costs the same as a refused JAR.
 - **Reuse considered:** PROJ-11's `LibraryFiles`, `LibraryIndexer` and table; PREC-21's `Premise` and `Snapshot::unconfirmed`.
 - **Accept:**
-  - [ ] a case that fails today for each refusal, a wrong `exact` and a wrong `complete`: a cached JAR with the name, a declaring file below `resources`, a name that `Enum` or `Record` may have; and one for each way in
-  - [ ] with no cache, and with a cache that lacks the name, an import answers as before (test); no answer is `exact` or `complete` because of a JAR (test)
-  - [ ] before the first look ends, and when a later look finds the name or no longer does, the answers follow (test)
-  - [ ] a request opens no JAR (test)
-  - [ ] `just precision` on the four sizes before and after, each cost apart; no wrong proof, no wrong `complete`
-  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+  - [x] a case that fails today for each refusal, a wrong `exact` and a wrong `complete`: a cached JAR with the name, a declaring file below `resources`, a name that `Enum` or `Record` may have; and one for each way in
+  - [x] with no cache, and with a cache that lacks the name, an import answers as before (test); no answer is `exact` or `complete` because of a JAR (test)
+  - [x] before the first look ends, and when a later look finds the name or no longer does, the answers follow (test)
+  - [x] a request opens no JAR: a query is given the table (`QueryCache::set_libraries`) and has no port to a file of a cache
+  - [ ] `just precision` on the four sizes before and after, each cost apart; no wrong proof, no wrong `complete`: small, lombok and medium done, large not run
+  - [x] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** fewer `exact`, the same places; `--json` schema (additive: values of a reason's text; `status`).
 
 #### PREC-23: An import into another build of the same worktree is refused
@@ -8018,6 +8031,24 @@ step no longer does.
   - [ ] a view of each: a literal path, one in a comment, a computed one; and an ignored settings file and a `settings.gradle.dcl`, either known or still named as a limit
   - [ ] `just precision` on small before and after
 - **Impact:** fewer `exact` from an included build into the rest.
+
+#### PREC-29: `status` names the cached JARs that make imports likely
+- **Depends on:** PREC-26. **Model:** standard. **Size:** S. **Parallel with:** any that does not change the protocol. Right after PREC-26.
+- **Cites:** plan §2.1, §5.8; ADR 0014, ADR 0049.
+- **Why:** one JAR that cannot be read, a broken download say, makes every import out of a source root likely: 32 points of the definitions proved on small, 23 on lombok. `status` counts such JARs (`unread_jars`) and does not say which, so nobody can delete one. The same for a JAR with classes of the repository's own.
+- **Scope:** in `status`, each the first few by path and how many more:
+  - JARs that cannot be read, with the reason in words (no archive, over a cap, no permission), and links and directories in a cache that are not followed;
+  - JARs that have a class which a view declares, by its full name. That a JAR has the package alone is not enough;
+  - and one sentence: that imports are likely for it until the build's model says what is compiled against, which a model does once PROJ-02 confirms this premise.
+- **Not in scope:** what an answer says. Paths of the user's machine go into `status` alone, never into a log.
+- **An empty file, or one with no record at its end, stays unknown** (tried 2026-12-30, javac 21.0.13): javac does not pass over it, before or behind a good JAR with the class, but ends with an error (`zip file is empty`, `zip END header not found`). So it says nothing of what the build compiles against once the file is mended.
+- **At intake:** whether the result of the last look, stored, can shorten the time after a restart of the daemon in which every import out of a source root is likely (`AwaitedJars`); PROJ-11 keeps it in memory alone.
+- **Reuse considered:** `LibraryCounts` and `LibrariesStatus`; the reader knows each JAR's path and its `LibraryError`, and keeps its classes in the views' packages (`Jar`).
+- **Accept:**
+  - [ ] golden first: `status` with one JAR of each kind, and with more than are listed
+  - [ ] a name leaves when the JAR is mended or gone and the caches were looked at again
+  - [ ] a hostile cache cannot make `status` large: the number and the length of what is listed have a cap (test)
+- **Impact:** `status` (additive, a protocol minor).
 
 #### PREC-13: A value's type is known and its member is not: the type's own are likely
 - **Depends on:** PREC-05, PREC-01. **Model:** deep. **Size:** S. **Parallel with:** IDX-37.
@@ -8279,7 +8310,7 @@ rewrites, ends a proof today; this lane lets it go on where what stands behind i
 3. **PREC-18, PROJ-11, PREC-19, PROJ-03's first step, PROJ-01's S1, PROJ-02's first step, PROJ-08, PROJ-07, the rest of PROJ-02, PROJ-01's S2** (2026-12-29), third-party JARs and the JDK: first fewer wrong likely definitions, by the call's arguments and
    then by the JARs of the cache, then a judge that has the libraries, and last the Gradle model and the proofs. The largest gain, where a repository extends libraries, and the most work.
    **PROJ-07, the JDK, moved here from step 2** (the owner, 2026-12-29): its table proves only where a current model shows that the task's `java.*` is the JDK's, so it comes right after the first proof on a model.
-   **PREC-21, PREC-22, PREC-26 and PREC-23 come first** (2026-12-29): what is wrong before what is missing.
+   **PREC-21, PREC-22, PREC-23 and PREC-26 come first** (2026-12-29): what is wrong before what is missing.
    **Then PROJ-02's first step and PROJ-08, and PROJ-12 after them** (2026-12-30): a model that says so turns what those cards made likely into `exact` again, and until then a user gains little by having one.
 4. **PROJ-09**, generated sources on disk: more places found, nothing more proved. Then **PROJ-05**, and the gate.
 

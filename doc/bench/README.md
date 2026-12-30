@@ -1343,6 +1343,42 @@ The pins of lombok that move are in the commit, with the owner's word (2026-12-2
 The 14 at uses that javac cannot bind are in two files of one of these samples and lead the same way. Two pins of small move for it, `imports_proved` and `exact_at_unbound_uses`; the fall is the rule's (ADR 0049). `just bench-complete` holds its pins on small and on `medium-without-aspectj`. Large is not run. `just bench jfl-instructions small`: definition +0.22 %,
 hover +0.25 %, references +0.24 %, the other five within 0.01 %. A second try for each name that asked for a premise, though the first bound it, adds nothing to that.
 
+**PREC-26: a name is likely where something in reach says that it may mean another class than the view's** (2026-12-30; the same machine, other lanes computing beside it). `just precision` before and after, in %, with no JAR cached, as every suite runs. All of it is the rule for `Enum` and `Record`, whose members a later JDK may add to:
+
+| | small | lombok | medium |
+|:--|--:|--:|--:|
+| definitions proved | 59.50, 58.43 | 66.30, 64.28 | 64.33, 64.15 |
+| definitions `complete` | 39.43, 38.72 | 41.23, 39.97 | 0, 0 |
+| used declarations' uses proved | 57.31, 56.34 | 64.07, 62.08 | 60.31, 60.13 |
+| common methods' uses proved | 31.23, 30.98 | 24.95, 21.67 | 23.30, 23.18 |
+| names in imports proved | 57.84, 57.84 | 82.17, 82.17 | 92.46, 92.46 |
+| lists of references `complete` | 85.92, 85.92 | 20.73, 20.73 | 0, 0 |
+
+0 wrong before and after. **javac calls every withdrawn proof right that it can judge:** about 1,100 definitions on small and 2,830 on lombok, for none of the proofs before was wrong. The places stay in the answers, as likely. `jfl`'s list has the members of the JDKs so far, so none of these was wrong with one of them: this is the price of a promise about later ones.
+
+The pins, old and new. Small: `definitions_proved` 59.65, 58.43; `references_proved` 57.45, 56.34; `common_methods_proved` 31.23, 30.98; `definitions_complete` 39.53, 38.72. Lombok: `definitions_proved` 66.3, 64.28; `references_proved` 64.07, 62.08; `common_methods_proved` 24.95, 21.67; `definitions_complete` 41.4, 39.97; `definitions_by_layout` 2.39, 2.34; `references_by_layout` 2.35, 2.3. And one count of small, of the proofs where javac binds nothing: `exact_at_unbound_uses` 1047, 1043.
+
+**`definitions_complete` falls here as it did for PREC-21, by the owner's decision in ADR 0049 and not to prevent a wrong `complete`,** so it is no row of the table under "When `precision` is red". The two together, in points: lombok 1.49 and 1.43, 2.92; small 0.05 and 0.81, 0.86. Another fall of it on lombok goes to the owner first.
+
+**What cached JARs cost.** No corpus has a cache of its own, so two were made for each: 1,237 files of six third-party JARs repeated, and the same with the repository's own modules besides, as a published older version would have them (a JAR for each `src/main/java`, its classes by name alone). "Not read" is a table that knows of no JAR what it has: so it is before the first look has ended, and with one JAR whose directory cannot be read. Definitions proved, then names in imports proved, in %:
+
+| | small | lombok | medium |
+|:--|--:|--:|--:|
+| no cache | 58.43, 57.84 | 64.28, 82.17 | 64.15, 92.46 |
+| third-party JARs alone, the usual case | 58.43, 57.84 | 64.28, 82.17 | 64.03, 92.20 |
+| the repository's own published JARs too | 26.19, 10.70 | 40.93, 35.11 | 37.18, 20.67 |
+| not read | 26.09, 10.42 | 40.93, 35.11 | not run |
+
+So whoever has the repository's own modules in a cache gets nearly every import out of a source root as likely until the model says what the build takes. The made JARs lie in Gradle's `modules-2`; `~/.m2/repository` is asked by the same rule, so `publishToMavenLocal` and `mvn install` cost the same, and a Maven build of several modules has that after its first `install`. **One JAR that cannot be read costs as much**, since it may have any class; one of which only the packages are known costs those. Of the 683 different JARs on this machine (two versions of Gradle, Maven and the corpora; no build's cache is here) none is refused but two empty files, a test's data, and the largest is a twentieth of our caps or less in its directory and a sixth in its entries. PREC-29 names such a JAR in `status`.
+
+Third-party JARs cost medium 0.12 points, for some have a class of its full name; small and lombok nothing.
+
+**The list of Gradle's own packages costs nothing here:** no corpus of the three declares a class in one of them.
+
+**Until the first look has ended every import out of a source root is likely,** with the figures of "not read", and the reason says to ask again. It begins once the view is read. One thread, files the system had read before, a busy machine: 2.1 s with 1,255 JARs for what small asks, 2.3 to 2.4 s with 1,237; for what lombok asks 4.7 to 7.0 s with 1,276. Most of that is the made cache's: one of its six JARs is very large. A cold disk was not measured. For what medium asks it took 4.8 to 5.5 s with 1,237 to 1,260 and ended at the 2 GB of a run, with the classes known and the types above the view's not, for the large JAR is there 206 times; the average JAR here has a directory of 36 KB. The names of the classes add nothing to it that can be told from noise (small, three looks each: 2.11, 2.12 and 2.12 s without, 2.13, 2.14 and 2.14 s with them).
+
+`just bench jfl-instructions small`, against the commit before: definition +0.45 %, hover +0.52 %, references +0.44 %; symbols, the index, the walk, opening and the tables of names within 0.05 %. The premises make no second pass now but for a proof that failed: the scope rules, and the question which names are worth a proof, are asked once, with each premise granted.
+
 **PREC-22: nothing is proved where a tool other than Lombok changes written classes** (2026-12-29; the same machine, other lanes computing beside it). Of the corpora only medium shows a sign, in one project that AspectJ compiles. `just precision medium`, before and after, in %:
 
 | | before | after |
