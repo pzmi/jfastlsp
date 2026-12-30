@@ -161,7 +161,7 @@ on it). The product's models:
 | Model | Invariants | Model task | Driver task |
 |:--|:--|:--|:--|
 | `views.qnt` | `NoMixedGeneration`, `GenerationsIncrease`, `AtomicPublish`, `FreshAfterStat`, `CompleteIsHonest`, `NoCrossView`, `SyncIsBarrier` | FORMAL-03 | IDX-09 |
-| `looks.qnt` | `RestsOnWhatIs`, `MarksAreGivenOnce` | PROJ-02 | PROJ-02 |
+| `looks.qnt` | `RestsOnWhatWas`, `MarksAreGivenOnce`, `WhyItHolds` | PROJ-02 | PROJ-02 |
 | `daemon.qnt` | `AtMostOneOwner`, `ServedOnlyByOwner`, `NoGhostBuffers`, `ShutdownReleases`, `OwnerReachable`, `ReconnectRestores`; liveness `EventuallyServed`, checked by the `Progress` simulation `formal-verify` runs from the `progress` entry (Apalache cannot reach its counterexamples) | FORMAL-04 | IDX-12 |
 | `diagnostics.qnt` | `NeverOlderOverNewer`, `PublishedMatchesVersion`, `ClosedPublishesNothing`, `FreshAfterEdit`; liveness `EventuallyUpToDate`, checked by the `Progress` simulation of its `progress` entry | FORMAL-05 | LSP-04 |
 

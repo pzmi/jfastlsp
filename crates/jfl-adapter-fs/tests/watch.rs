@@ -222,6 +222,66 @@ fn should_watch_a_new_directory_on_the_pool_before_its_hint_when_next_ready_is_d
     assert_eq!(seen.last(), Some(&written), "{seen:?}");
 }
 
+/// What an answer rests on of a build file (`doc/formal-models.md`, `looks`): the event of a write comes before that
+/// of a cookie written after it, and not only once the writer closes the file. inotify does so at each write. Of
+/// FSEvents it is not known before this ran on a Mac (`just platform-tests`): where it fails there, a build file's own stat has
+/// to say that it is unchanged, and not the watch.
+#[test]
+fn should_hint_a_write_before_a_later_cookie_when_the_file_is_still_open() {
+    use std::fs::OpenOptions;
+    use std::io::Write as _;
+    use std::time::Duration;
+
+    use jfl_application::source_tree::{Hint, Hints, cookie_name};
+    use jfl_testkit::poll::wait_until;
+
+    /// A deadline no healthy watcher comes near; a passing test returns at the hint.
+    const GENEROUS: Duration = Duration::from_secs(20);
+
+    // given: a watch that has handed out all that it had to say of before
+    let scratch = Scratch::new("watched-open-file");
+    let root = scratch.path().join("root");
+    write(&root, ".git/HEAD", b"").unwrap();
+    write(&root, "build.gradle", b"// a\n").unwrap();
+    let adapter = FsSourceTree::new(InlinePool, FsConfig::default());
+    let mut watch = block_on(adapter.watch(&uri(&root))).unwrap();
+    let mut until_cookie = |stamp| {
+        let cookie = cookie_name("t", stamp, 0).unwrap();
+        block_on(adapter.write_cookie(&uri(&root), &cookie)).unwrap();
+        let cookie = Hint::Changed(cookie);
+        let mut seen = Vec::new();
+        wait_until(GENEROUS, "the cookie's hint", || {
+            while let Some(hint) = watch.try_next() {
+                if hint == cookie {
+                    return true;
+                }
+                seen.push(hint);
+            }
+            false
+        })
+        .unwrap();
+        seen
+    };
+    until_cookie(1);
+
+    // when: a write, whose file stays open while the cookie is written and comes back
+    let path = root.join("build.gradle");
+    let mut open = OpenOptions::new().append(true).open(path).unwrap();
+    open.write_all(b"// b\n").unwrap();
+    let before_the_cookie = until_cookie(2);
+    drop(open);
+
+    // then
+    let written = |hint: &Hint| match hint {
+        Hint::Changed(path) => path.as_str() == "build.gradle",
+        Hint::Rescan(_) => true,
+    };
+    assert!(
+        before_the_cookie.iter().any(written),
+        "{before_the_cookie:?}"
+    );
+}
+
 /// Batches of directories registered in one call (inotify; under FSEvents one stream covers the
 /// root and nothing is registered this way).
 #[cfg(test)]

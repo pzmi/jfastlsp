@@ -112,7 +112,7 @@ pub use view_service::{
     ViewService,
 };
 pub use views::{
-    Build, Cookie, Entry, Event, FileObserved, FileSeen, GitSeen, Mark, Observed, Pin, Published,
-    Request, RequestId, RequestPhase, Stamp, Started, Stored, SyncPhase, SyncState, ViewError,
-    ViewRegistry, ViewState,
+    Build, Cookie, Entry, Event, FileObserved, FileSeen, GitSeen, Look, Mark, Observed, Pin,
+    Published, Request, RequestId, RequestPhase, Stamp, Started, Stored, SyncPhase, SyncState,
+    ViewError, ViewRegistry, ViewState,
 };

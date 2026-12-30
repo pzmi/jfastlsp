@@ -278,6 +278,8 @@ pub struct ViewState<D, G, K> {
     pub replaced: Generation,
     /// Its latest mark.
     pub mark: Mark,
+    /// The last look at its worktree that ended.
+    pub look: Option<Look>,
     /// Its `sync`.
     pub sync: SyncState,
 }
@@ -316,17 +318,12 @@ pub struct Pin<D, G, K> {
     /// The root of the view whose state the completeness was computed from (the view's own, so
     /// never another view's at the same generation number: plan §4.5).
     pub complete_view: FileUri,
-    /// The view's mark, when everything that changed before the request started has been heard: its cookie came back and
-    /// the view is watched and certain.
-    pub mark: Option<Mark>,
-}
-
-impl<D, G, K> Pin<D, G, K> {
-    /// Whether what a look found that started at `look` was so at some moment between the request's start and its pin.
-    #[must_use]
-    pub fn holds_for(&self, look: Mark) -> bool {
-        self.mark == Some(look)
-    }
+    /// The look on whose findings the answer may rest: what it read and the pinned generation were both what the disk held
+    /// when the request's latest cookie was written. It is the last one that had ended when the request started, if the
+    /// view still has its mark and the answer is complete as far as the registry knows.
+    ///
+    /// Pinned by: `jfl-conformance`'s `looks` driver.
+    pub look: Option<Look>,
 }
 
 /// One request.
@@ -347,13 +344,15 @@ pub struct Request<D, G, K> {
     pub cookie_at: Stamp,
     /// How many cookies it wrote (two at most).
     pub cookies: u8,
+    /// The last look at its view's worktree that had ended when it started: a later one may have read what was written after
+    /// the request's cookie, of which its sources may have nothing.
+    pub look: Option<Look>,
     /// What it pinned.
     pub pin: Option<Pin<D, G, K>>,
 }
 
 /// A moment in what a view has heard. Whoever reads files that are not the view's, or not its tables', takes the view's mark
-/// before it reads ([`ViewRegistry::look_start`]): what it found holds for each request whose pin has the same mark
-/// ([`Pin::holds_for`]). A view gets another with everything that may have changed such a file: [`Event::Inputs`], an
+/// before it reads ([`ViewRegistry::look_start`]) and gives it back when it ends ([`ViewRegistry::look_end`]). A view gets another with everything that may have changed such a file: [`Event::Inputs`], an
 /// overflow, a lost watch. A registry gives none twice, so none is ever that of another view, nor of one that was at the
 /// same root before.
 ///
@@ -368,6 +367,13 @@ impl Mark {
     pub const fn number(self) -> u64 {
         self.0
     }
+}
+
+/// A look at files that are not the view's, which has ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Look {
+    number: u64,
+    mark: Mark,
 }
 
 /// One delivered watcher event, in the order the view's event stream delivered it.
@@ -495,6 +501,8 @@ pub struct ViewRegistry<D, G, K> {
     requests: BTreeMap<RequestId, Request<D, G, K>>,
     /// The number of the last mark given.
     marks: u64,
+    /// The looks that ended.
+    looks: u64,
 }
 
 impl<D, G, K> Default for ViewRegistry<D, G, K> {
@@ -503,6 +511,7 @@ impl<D, G, K> Default for ViewRegistry<D, G, K> {
             views: BTreeMap::new(),
             requests: BTreeMap::new(),
             marks: 0,
+            looks: 0,
         }
     }
 }
@@ -563,6 +572,7 @@ impl<D: FileObserved, G: Observed, K: Clone + Eq + fmt::Debug> ViewRegistry<D, G
             published: Arc::new(Published::new(Generation(1), git, index)),
             replaced: Generation(0),
             mark: next_mark(&mut self.marks),
+            look: None,
             sync: SyncState::default(),
         };
         self.views.insert(root, view);
@@ -697,6 +707,21 @@ impl<D: FileObserved, G: Observed, K: Clone + Eq + fmt::Debug> ViewRegistry<D, G
         } else {
             Err(ViewError::WatchState)
         }
+    }
+
+    /// The look that started with `mark` at the worktree of `root` has ended: what it is known by at the pins of the requests
+    /// that start from now on ([`Pin::look`]).
+    ///
+    /// Pinned by: `tests/views.rs::should_rest_on_the_look_that_had_ended_when_the_request_started`.
+    pub fn look_end(&mut self, root: &FileUri, mark: Mark) -> Result<Look, ViewError> {
+        let view = self.views.get_mut(root).ok_or(ViewError::UnknownView)?;
+        self.looks = self.looks.saturating_add(1);
+        let look = Look {
+            number: self.looks,
+            mark,
+        };
+        view.look = Some(look);
+        Ok(look)
     }
 
     /// The view's watch is established again: watch, then scan.
@@ -1099,6 +1124,7 @@ impl<D: FileObserved, G: Observed, K: Clone + Eq + fmt::Debug> ViewRegistry<D, G
             view.rescan = true;
         }
         let write_cookie = view.watched;
+        let look = view.look;
         self.requests.insert(
             id,
             Request {
@@ -1113,6 +1139,7 @@ impl<D: FileObserved, G: Observed, K: Clone + Eq + fmt::Debug> ViewRegistry<D, G
                 },
                 cookie_at: now,
                 cookies: u8::from(write_cookie),
+                look,
                 pin: None,
             },
         );
@@ -1175,8 +1202,10 @@ impl<D: FileObserved, G: Observed, K: Clone + Eq + fmt::Debug> ViewRegistry<D, G
         let generation = Arc::clone(&view.published);
         let restat = generation.git.proves_unchanged(git);
         let (completeness, complete_view) = completeness_at(request, view, restat);
-        let heard = request.cookie == Cookie::Delivered && view.watched && view.certain;
-        let mark = heard.then_some(view.mark);
+        // Complete: the generation is what the disk held at the latest cookie, and every event of before was heard.
+        let look = request
+            .look
+            .filter(|look| completeness.is_complete() && look.mark == view.mark);
         let root = request.view.clone();
         if !restat {
             self.view_mut(&root)?.rescan = true;
@@ -1187,7 +1216,7 @@ impl<D: FileObserved, G: Observed, K: Clone + Eq + fmt::Debug> ViewRegistry<D, G
             generation,
             completeness,
             complete_view,
-            mark,
+            look,
         }))
     }
 

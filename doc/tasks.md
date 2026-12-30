@@ -8451,7 +8451,10 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
 - **The first step is three commits** (coordinator, 2026-12-30), each landed alone:
   - **1a.** how an answer knows that what it rests on is unchanged, in `formal/looks.qnt`, the view registry's marks and their driver (`doc/formal-models.md`, `looks`). No answer changes;
   - **1b.** the watch says that something of the build may have changed, which it drops today for every file that is neither Java nor known to it, and the look at the model carries the view's mark. What counts is whatever is not known to be
-    harmless, never a list of names. Many such events make one hint and no rescan. What lies outside the root is stat'ed off the loop, only for an answer that would rest on it, with a deadline. In doubt an answer stays likely;
+    harmless, never a list of names. Many such events make one hint and no rescan. The mark speaks for a file only while a live watch covers it.
+    Whatever else the model rests on is stat'ed off the loop, only for an answer that would rest on it, with a deadline, or the answer does not rest on the model: what lies outside the root, and below it a nested repository (a submodule used as an included build),
+    a build's output, which is not watched, what a link leads to, and a file with another name elsewhere (a hard link). That stat comes after the answer's cookie was written, against what a look
+    recorded that had ended before the request started. The mark is read at the pin, after `untold`. Each build and the facts of its JARs have their own look and slot, and none is kept across a restart. In doubt an answer stays likely;
   - **1c.** the rule for each source set, with the hover's line, `status` and the skill's sentence. The owner sees the premises before it lands.
 - With a project model: per-module views of the index, module visibility (which modules can see
   which; main never sees test), `complete` over the modules that can see the target's module,

@@ -969,3 +969,115 @@ fn should_refuse_a_look_when_a_change_may_go_unheard() -> TestResult {
     assert_eq!(registry.look_start(&unknown), Err(ViewError::UnknownView));
     Ok(())
 }
+
+#[test]
+fn should_rest_on_the_look_that_had_ended_when_the_request_started() -> TestResult {
+    // given: a look that ended
+    let (mut registry, _) = opened()?;
+    let at = root()?;
+    let mark = registry.look_start(&at).map_err(err)?;
+    let first = registry.look_end(&at, mark).map_err(err)?;
+    let start = |registry: &mut Registry, id: u64| {
+        let (id, now) = (RequestId(id), Stamp(id));
+        let seen = seen(10, 1, 100);
+        registry
+            .request_start(id, &file("A.java")?, &seen, &git(1), now)
+            .map_err(err)?;
+        registry.deliver(Event::Cookie { id, at: now }).map_err(err)
+    };
+    let pin = |registry: &mut Registry, id: u64| {
+        let pin = registry.request_pin(RequestId(id), &git(1)).map_err(err)?;
+        Ok::<_, String>(pin.look)
+    };
+
+    // when: another ends with the same mark after a request started; and later something is heard before a pin
+    start(&mut registry, 1)?;
+    let second = registry.look_end(&at, mark).map_err(err)?;
+    let of_first = pin(&mut registry, 1)?;
+    start(&mut registry, 2)?;
+    let of_second = pin(&mut registry, 2)?;
+    start(&mut registry, 3)?;
+    registry
+        .deliver(Event::Inputs { view: at.clone() })
+        .map_err(err)?;
+    let heard = pin(&mut registry, 3)?;
+
+    // then
+    assert_eq!(
+        [of_first, of_second, heard],
+        [Some(first), Some(second), None]
+    );
+    assert_ne!(first, second);
+    Ok(())
+}
+
+/// A cookie that did not come back proves nothing, whatever took it: the event of a write may still be queued,
+/// and the look's mark still stands.
+#[test]
+fn should_rest_on_no_look_when_the_cookie_did_not_come_back() -> TestResult {
+    // given
+    let (mut registry, _) = opened()?;
+    let at = root()?;
+    let mark = registry.look_start(&at).map_err(err)?;
+    let look = registry.look_end(&at, mark).map_err(err)?;
+    let mut looks = Vec::new();
+
+    // when: one request's cookie comes back, the other's wait ends
+    for (id, lost) in [(1, false), (2, true)] {
+        let (id, now) = (RequestId(id), Stamp(id));
+        registry
+            .request_start(id, &file("A.java")?, &seen(10, 1, 100), &git(1), now)
+            .map_err(err)?;
+        if lost {
+            registry.cookie_lost(id).map_err(err)?;
+        } else {
+            registry
+                .deliver(Event::Cookie { id, at: now })
+                .map_err(err)?;
+        }
+        looks.push(registry.request_pin(id, &git(1)).map_err(err)?.look);
+    }
+
+    // then
+    assert_eq!(looks, [Some(look), None]);
+    Ok(())
+}
+
+#[test]
+fn should_keep_each_view_s_look_when_something_is_heard_in_another() -> TestResult {
+    // given: two views, a look at each
+    let (mut registry, _) = opened()?;
+    let mut roots = vec![root()?];
+    let other = FileUri::from_path("/other").map_err(|e| e.to_string())?;
+    let files = [(rel("A.java")?, seen(10, 1, 100), 7)];
+    registry
+        .open(other.clone(), true, git(1), files)
+        .map_err(err)?;
+    roots.push(other.clone());
+    let mut ended = Vec::new();
+    for at in &roots {
+        let mark = registry.look_start(at).map_err(err)?;
+        ended.push(registry.look_end(at, mark).map_err(err)?);
+    }
+
+    // when
+    registry
+        .deliver(Event::Inputs { view: other })
+        .map_err(err)?;
+    let mut pinned = Vec::new();
+    for (at, id) in roots.iter().zip([1, 2]) {
+        let (id, now) = (RequestId(id), Stamp(id));
+        let file = at.join(&rel("A.java")?).map_err(|e| e.to_string())?;
+        registry
+            .request_start(id, &file, &seen(10, 1, 100), &git(1), now)
+            .map_err(err)?;
+        registry
+            .deliver(Event::Cookie { id, at: now })
+            .map_err(err)?;
+        pinned.push(registry.request_pin(id, &git(1)).map_err(err)?.look);
+    }
+
+    // then
+    assert_eq!(pinned, [ended.first().copied(), None]);
+    Ok(())
+}

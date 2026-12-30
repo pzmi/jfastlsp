@@ -848,24 +848,32 @@ fixes how the answer knows that the look still holds.
 
 - **The budget.** `apalache (views)` took 43 min 44 s of its job's 60, and the split of that job is due before the next transition is
   added to `views.qnt` (`views`, Budget). This adds three transitions and a number to each view and request.
-- **What a look reads is not the view's.** No generation holds it, no publish waits for it, and no invariant of `views` speaks of it.
+- **What a look reads is not the view's.** No generation holds it and no publish waits for it. `views` says that a complete answer's
+  sources are of one moment; what is asked here is whether the build is of the same one.
 - **They meet in the registry alone.** Both drivers run the real `ViewRegistry`: a change of how it takes an event, a cookie, a lost
   watch or a pin has to satisfy both models.
 
 ### The world
 
-One worktree with one build file, which stands for everything that a look reads below the root. Two requests. One look at a time, which
-may outlive the view that it began on.
+One worktree with one build file, which stands for everything that a look reads and a watch covers, and one source file of the view,
+from which the answers are worked out. Two requests. One look at a time, which may outlive the view that it began on.
 
-Not modelled: **which events are of such a file** (here every write is of the build file; the view service decides it, and has to take
-for one whatever it does not know to be harmless), and **what a look reads outside the root**, of which no watch hears: an answer that
-would rest on the model stats those files itself.
+Not modelled: **which events are of such a file** (the view service decides it, and has to take for one whatever it does not know to be
+harmless), and **what a look reads where no watch hears**: outside the root, and below it a nested repository, a directory that Git
+ignores, a link's target, a hard link's other name. The mark speaks for a file only while a live watch covers it; an answer that
+would rest on any other stats it itself, or does not rest on the look.
 
 **A write is one step, the moment its bytes are there.** The kernel moves a file's times before that, so a look that reads during a write
 may have the old bytes under the new times. The event is raised after the bytes, so that look's mark is of before it, as with any write
 during a look; and a look that starts after the bytes reads them, whether their event has come or not (`lateEventEndsALookTest`). The
 times alone are no proof, so what a look keeps for the next by a file's times it keeps only if they were settled (`FileSeen`). A
-program that writes through a mapping raises no event for the bytes, only for the close of the file: that is not seen.
+program that writes through a mapping raises no event for the bytes, only for the close of the file: until then that is not seen.
+
+**That the event comes with the bytes is established for inotify** (`crates/jfl-adapter-fs/tests/watch.rs`,
+`should_hint_a_write_before_a_later_cookie_when_the_file_is_still_open`), **and not for FSEvents,** which may tell of new content only when the
+writer closes the file. Then a file held open has new bytes, no event is raised, the cookie comes back and the mark still stands. Until
+that test has passed on a Mac no answer there may rest on the mark alone: the build files are stat'ed after the cookie as those are
+that no watch covers.
 
 ### Design decisions the model fixes
 
@@ -874,45 +882,62 @@ program that writes through a mapping raises no event for the bytes, only for th
 - **No mark is given twice** in a registry, not to a view opened again at the same path either. The model numbers one view's marks on
   across its openings.
 - **A look takes the mark before it reads**, and only on a view that is watched and certain.
-- **A request takes the mark at its pin**, and only if its cookie came back and the view is watched and certain. Its answer may rest on
-  the last look exactly if the two marks are the same.
-- **What the answer then says is true of some moment between the request's start and its pin**, as a `complete` answer is in `views`. A
-  change made after the cookie came back may go unheard until the answer is given.
+- **A request remembers the look that had ended when it started**, and its answer rests on no later one. A look that ends while the
+  answer is worked out may have read what was written after the request's cookie, of which the view has heard nothing. A file is
+  deleted, then its exclude in the build file: the old sources with the new build would prove what was never so. The price: a request
+  that comes while a look runs, after a change, stays likely.
+- **The answer may rest on that look if at the pin** the view still has its mark, and the answer is complete as far as the registry
+  knows (`views`, `CompleteIsHonest`): the latest cookie came back, the view is watched and certain, what it heard of is read, and it
+  read nothing after that cookie was written.
+- **"Complete" is here what the registry says of the pin,** which is about what is fresh, not about what can be read: a file that is not UTF-8,
+  too large or unreadable, a directory that a scan could not list and another language's file withhold `complete` from the answer in the
+  view service, after the pin, and make nothing likely here. Likely stays an answer while the view is read for the first time or
+  scanned again, one whose cookies did not come back in time, one given while files go on changing, and every answer of a view that is
+  not watched.
+- **Then build and sources are of one moment:** when the request's latest cookie was written. A change made after it may go unheard
+  until the answer is given.
 
 ### Which call each action stands for
 
 | Action | The registry's call, or whose it is |
 |:--|:--|
 | `deliver` of a build file's event | `deliver(Event::Inputs)` |
+| `deliver` of the source file's | `deliver(Event::File)` |
 | `deliver` of a cookie | `deliver(Event::Cookie)` |
 | `dropEvent` | `overflow`, and `cookie_lost` if the lost event was a cookie |
 | `watchLost`, `mountNoticed` | `watch_lost` |
 | `watchRestored` | `watch_restored` |
-| `scan` | `reconcile_start` with a full listing, then `publish` |
+| `scan` | `reconcile_start` with a full listing, `summarised` for what changed, `publish` |
+| `reread` | the same without a listing: a build of what was delivered |
 | `turnView` | `close`, or `open` |
-| `lookStart` | `look_start` |
-| `requestStart`, `finish` | `request_start`; `finish`, then `forget` |
-| `requestPin` | `request_pin`, then `Pin::holds_for` with the last look's mark |
-| `write`, `mountChange`, `turnRoot` | none: the scripted disk and queue |
-| `lookRead`, `lookEnd` | none: the look is the daemon's |
+| `lookStart`, `lookEnd` | `look_start`, `look_end` |
+| `requestStart`, `requestRecookie` | `request_start`, `request_recookie` |
+| `cookieLate` | `cookie_lost`: the deadline of the wait, or a write that failed |
+| `requestPin` | `request_pin`, whose `Pin::look` says on which look the answer rests |
+| `finish` | `finish`, then `forget` |
+| `write`, `edit`, `mountChange`, `turnRoot` | none: the scripted disk and queue |
+| `lookRead` | none: the look is the daemon's |
 
 ### What is simpler than in `views`
 
-- **The queue** holds the build file's events and cookies alone, in order, each delivered once; `views` has every file's, and repeats.
-- **The cookie** is one per request: no second one, no `sync`, no request given up while it waits.
-- **A full scan is one step** that makes the view certain. A look takes nothing from it, so what may come between its parts is
-  left to `views`.
+- **The queue** holds the events of two files and the cookies, in order, each delivered once; `views` has more files, and repeats.
+- **The cookies** are at most two for each request, as there; no `sync`, and no request given up while it waits.
+- **A build is one step,** of a full scan or of a delivered change: what may come between its parts is left to `views`.
+- **The driver's requests name a second file,** which never changes: what a request waits for besides its cookie is left to `views` too.
 - **The pin always succeeds:** `HEAD` and the index do not change here.
 
 ### Observation
 
-`LooksState`: the disk, the queue, the view (`root`, `watched`, `certain`, `mark`), both looks and both requests. The view's
-fields but `root`, and a request's `phase` and `cookie`, are the registry's; `rests` is its `holds_for`. The
-rest is the driver's record.
+`LooksState`: the disk, the queue, the view, both looks and both requests. The view's fields but `root`, a request's `phase` and
+cookies, and whether its answer `rests` on a look are the registry's. The rest is the driver's record.
 
 ### Invariants
 
-- `RestsOnWhatIs`: an answer that rests on a look rests on what the build file held at some moment between the request's start and its pin.
+- `WhyItHolds`: why `RestsOnWhatWas` survives every step: a look with the view's mark read what the
+  disk holds, or its change is still queued; the view's sources likewise; and for a waiting request both are of its latest cookie's
+  moment, or what says that they are not is queued before that cookie.
+- `RestsOnWhatWas`: an answer that rests on a look has the build and the sources that the disk held when the request's latest cookie
+  was written.
 - `MarksAreGivenOnce`: no look has a mark that its view has yet to get.
 
 ### Scenarios and regression traces
@@ -923,21 +948,26 @@ Each trace `looks-…` is a scripted step with one action enabled in every state
 |:--|:--|
 | `looks-then-a-write` | an answer rests on a look; after a write none does, until a new look |
 | `looks-write-after-the-cookie` | a write heard while the answer is worked out, after its cookie, leaves it the answer of its moment |
+| `looks-after-the-cookie` | the source and the build file are written after the cookie, and a look starts and ends before the pin: the marks are the same, and the answer does not rest on it |
+| `looks-late-cookie` | a write after a look, and the wait for the cookie ends before either is heard: the mark still stands, and the answer does not rest on the look |
+| `looks-source-read-after-the-cookie` | an edit is read after the cookie: the second one proves the build unchanged up to it |
 | `looks-write-during-a-look` | a write between a look's read and its end |
 | `looks-write-while-unwatched` | a write that nothing heard, with the view certain again after it |
 | `looks-overflow` | a write whose event was dropped |
 | `looks-replaced` | the worktree is moved away and another made at its path |
 | `looks-mount` | a filesystem mounted over the build file |
 
-Six more tests hold what is refused or has no trace: a look while unwatched or before the full scan, an answer without a watch, an event
-that comes after the look has read its change, a write heard before the pin, and a look that outlives its view.
+More tests hold what is refused or has no trace: a look while unwatched or before the full scan, an answer without a watch, one whose
+sources have a change to be read or were read after its last cookie, a second cookie without need, an event that comes after the look
+has read its change, a write heard before the pin, and a look that outlives its view.
 
 ### Broken-model controls
 
-Each must violate `RestsOnWhatIs`: a look that takes its mark at its end, a pin that does not wait for its cookie, an overflow and a
-lost watch that give no new mark, a look started without a watch, a view opened again that counts from 1, a build file's event
-taken for harmless, and a cookie handed out before the mount table was read. The driver has two of its own: `control` (the mark at the look's end) and
-`control_not_telling` (the registry is not told of the event), each pinned at its step by `tests/replay.rs`.
+Each must violate `RestsOnWhatWas`: a look that takes its mark at its end; a pin that does not wait for its cookie, takes a late one for good, takes the newest look,
+or takes sources read after the cookie or with a change unread; an overflow and a lost watch that give no new mark; a look started
+without a watch; a view opened again that counts from 1; a build file's event taken for harmless; and a cookie handed out before the
+mount table was read. The driver has three of its own, each pinned at its step by `tests/replay.rs`: `control` (the mark at the look's
+end), `control_not_telling` (the registry is not told of the event) and `control_newest` (the newest look at the pin).
 
 ### Budget
 
@@ -945,11 +975,18 @@ Measured in the sandbox (4 CPUs, 2026-12-30), Quint 0.33.1 on the TypeScript bac
 
 | Check | Bound | Time |
 |:--|:--|:--|
-| `formal-verify looks apalache` | `steps = 8` | 102 s; 20 s at 6 and 31 s at 7. At 9 it was stopped after 480 s |
-| `formal-verify looks simulation` | 20000 samples of `sim_steps` (30) | 59 s |
+| `formal-verify looks apalache` | `steps = 5` | 225 s; at 6 it was stopped after 6 min |
+| `formal-verify looks simulation` | 20000 samples of `sim_steps` (30) | 112 s |
+| by hand: Apalache, one step from any state that satisfies `allInvariants` | 1 | 45 s |
 
-Length 8 reaches four of the controls' runs (the mark at the end, no cookie, the unheeded event, the missed mount). The other four take 9
-steps or more (a scan or a new view lies on the way): the tests and the simulation hold those.
+`WhyItHolds` costs most of the time: without it 8 steps took 102 s. It is there for the last line. **The invariants are inductive:** from
+every state in which they hold, reachable or not, no step leads to one in which they do not. With what holds at `init` that is so after
+any number of steps, within these bounds: at most four queued events, versions up to `MAX_VER`, marks up to `MAX_MARK`, three directories
+one after another, and two requests with two cookies each. Six variants were each refused: the newest look at the pin, a late cookie
+taken for good, a pin with a change unread, one with sources read after the cookie, an overflow without a new mark, and a view opened
+again that counts from 1. It is a run by hand until `formal-verify` has it as a part.
+
+Five steps reach few of the controls' runs (a scan or a new view lies on the way): the tests and the simulation hold the others.
 
 ## `daemon`: the lock, the socket, spawn, reconnect and overlays
 

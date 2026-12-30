@@ -35,7 +35,7 @@ sim_steps = 30
 [models.looks]
 file = "formal/looks.qnt"
 main = "looks"
-steps = 8
+steps = 5
 sim_steps = 30
 
 # The daemon lifecycle: the lock, the socket, spawn, reconnect and overlays (FORMAL-04, plan §5.2,

@@ -332,3 +332,30 @@ step = "mountAfterALook"
 invariant = "allInvariants"
 max_steps = 8
 seed = "0x3"
+
+[traces.looks-after-the-cookie]
+model = "looks"
+main = "looks"
+init = "init"
+step = "lookAfterTheCookie"
+invariant = "allInvariants"
+max_steps = 8
+seed = "0x3"
+
+[traces.looks-source-read-after-the-cookie]
+model = "looks"
+main = "looks"
+init = "init"
+step = "sourceReadAfterTheCookie"
+invariant = "allInvariants"
+max_steps = 11
+seed = "0x3"
+
+[traces.looks-late-cookie]
+model = "looks"
+main = "looks"
+init = "init"
+step = "lateCookieAfterAWrite"
+invariant = "allInvariants"
+max_steps = 7
+seed = "0x3"

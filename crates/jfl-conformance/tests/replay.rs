@@ -1011,6 +1011,17 @@ fn should_diverge_at_the_event_when_the_looks_control_tells_the_registry_nothing
     Ok(())
 }
 
+#[test]
+fn should_diverge_at_the_pin_when_the_looks_control_takes_the_newest_look() -> TestResult {
+    // given
+    let control = looks::control_newest();
+    // when
+    let at = looks_divergence("after-the-cookie", control)?;
+    // then: a start, its cookie, two writes, the three steps of a look, and the pin
+    assert_eq!(at, (8, "requestPin".to_owned()));
+    Ok(())
+}
+
 /// The daemon regression traces with a shutdown, and the step of the first shutdown step in each.
 const DAEMON_SHUTDOWNS: [(&str, usize, &str); 3] = [
     (
