@@ -49,8 +49,9 @@ fn printed(output: &Output) -> String {
 }
 
 /// A fake `quint` that logs its arguments and, for `run`, writes `$FAKE_DIR/trace` (its `STAMP`
-/// replaced by the call's number, so `#meta` differs per call) to each `--out-itf` file
-/// (`{seq}` from 0 to `--n-traces` - 1); in the `drift` mode a second call writes another state;
+/// replaced by the call's process id, so `#meta` differs per call) to each `--out-itf` file
+/// (`{seq}` from 0 to `--n-traces` - 1); in the `drift` mode the second generation, the one below
+/// `again/`, writes another state, and in the `one` mode the run for `smoke-second` does;
 /// it exits with `$FAKE_DIR/quint-exit` (0 when absent).
 const QUINT: &str = r##"#!/bin/sh
 echo "quint $*" >> "$FAKE_DIR/log"
@@ -64,15 +65,14 @@ for a in "$@"; do
   prev="$a"
 done
 [ -n "$out" ] || exit 9
-calls=$(cat "$FAKE_DIR/calls" 2>/dev/null || echo 0); calls=$((calls + 1)); echo "$calls" > "$FAKE_DIR/calls"
 i=0
 while [ "$i" -lt "$n" ]; do
   file=$(printf '%s' "$out" | sed "s/{seq}/$i/")
   drift='s/x/x/'
-  if [ "$(cat "$FAKE_DIR/mode" 2>/dev/null)" = drift ] && [ "$calls" -gt 1 ]; then
-    drift='s/"#bigint":"6"/"#bigint":"7"/'
-  fi
-  sed -e "s/STAMP/$calls/" -e "$drift" "$FAKE_DIR/trace" > "$file"
+  case "$(cat "$FAKE_DIR/mode" 2>/dev/null):$file" in
+    drift:*/again/* | one:*/smoke-second.itf.json) drift='s/"#bigint":"6"/"#bigint":"7"/' ;;
+  esac
+  sed -e "s/STAMP/$$/" -e "$drift" "$FAKE_DIR/trace" > "$file"
   i=$((i + 1))
 done
 exit "$(cat "$FAKE_DIR/quint-exit" 2>/dev/null || echo 0)"
@@ -252,6 +252,35 @@ fn should_fail_freshness_when_a_regression_trace_is_stale() -> TestResult {
         text.contains("regenerate it (and review the diff) with: quint run"),
         "{text}"
     );
+    Ok(())
+}
+
+#[test]
+fn should_name_the_stale_trace_alone_when_several_are_regenerated_side_by_side() -> TestResult {
+    // given: three traces, and Quint now generates another last state for the second
+    let world = World::new("one-stale")?;
+    let manifest = world.repo.join("formal/traces/regression/manifest.toml");
+    let one = fs::read_to_string(&manifest)?;
+    let mut all = one.clone();
+    for name in ["smoke-second", "smoke-third"] {
+        all.push_str(&one.replace("smoke-counts-up", name));
+        fs::copy(
+            repo_root().join(COMMITTED),
+            world.repo.join(COMMITTED.replace("smoke-counts-up", name)),
+        )?;
+    }
+    fs::write(&manifest, all)?;
+    world.set("mode", "one")?;
+
+    // when
+    let output = world.xtask(&["check-only", "formal-freshness"])?;
+
+    // then
+    assert_eq!(output.status.code(), Some(1), "{}", printed(&output));
+    let text = printed(&output);
+    assert_eq!(text.matches(" is stale: ").count(), 1, "{text}");
+    assert!(text.contains("smoke-second.itf.json is stale: "), "{text}");
+    assert_eq!(world.calls().matches("quint run ").count(), 3, "{text}");
     Ok(())
 }
 

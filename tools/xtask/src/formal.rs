@@ -38,7 +38,7 @@ use std::path::{Path, PathBuf};
 
 use regex::Regex;
 
-use crate::process::{Call, Context, on_path};
+use crate::process::{Call, Context, on_path, side_by_side};
 use crate::tools::{Found, probe};
 use crate::versions::Tool;
 
@@ -436,14 +436,18 @@ pub(crate) fn typecheck(context: &Context) -> i32 {
     if let Err(code) = require(context, stage, &["node", "quint"]) {
         return code;
     }
-    for model in models {
-        let code = Call::new("quint", &["typecheck", &model.file]).run(context);
-        if code != 0 {
-            eprintln!("{stage}: {} does not typecheck", model.file);
-            return code;
-        }
+    let calls: Vec<Call> = models
+        .iter()
+        .map(|model| Call::new("quint", &["typecheck", &model.file]))
+        .collect();
+    let Err(failed) = side_by_side(&calls, context) else {
+        return 0;
+    };
+    print!("{}", String::from_utf8_lossy(&failed.stdout));
+    if let Some(model) = models.get(failed.at) {
+        eprintln!("{stage}: {} does not typecheck", model.file);
     }
-    0
+    failed.code
 }
 
 /// The `formal-test` stage.
@@ -456,30 +460,31 @@ pub(crate) fn test(context: &Context) -> i32 {
     if let Err(code) = require(context, stage, &["node", "quint"]) {
         return code;
     }
-    for model in models {
-        let call = Call::new(
-            "quint",
-            &[
+    let calls: Vec<Call> = models
+        .iter()
+        .map(|model| {
+            let main = model.main.as_str();
+            let args = [
                 "test",
                 "--backend",
                 "typescript",
                 "--main",
-                &model.main,
+                main,
                 &model.file,
-            ],
-        );
-        let (code, stdout) = match call.output(context) {
-            Ok(result) => result,
-            Err(message) => {
-                eprintln!("{message}");
-                return 1;
-            }
-        };
-        let text = String::from_utf8_lossy(&stdout);
-        print!("{text}");
-        if code != 0 {
-            return code;
+            ];
+            Call::new("quint", &args)
+        })
+        .collect();
+    let outputs = match side_by_side(&calls, context) {
+        Ok(outputs) => outputs,
+        Err(failed) => {
+            print!("{}", String::from_utf8_lossy(&failed.stdout));
+            return failed.code;
         }
+    };
+    for (model, stdout) in models.iter().zip(&outputs) {
+        let text = String::from_utf8_lossy(stdout);
+        print!("{text}");
         if passing(&text) == 0 {
             eprintln!(
                 "{stage}: {} ran no test; every model has at least one (a `run <name>Test`), and zero tests is not green",

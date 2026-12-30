@@ -1117,6 +1117,11 @@ foundation piece by piece (ADR 0035).
     toolchain or the gate's configuration changed
   - [ ] too little free disk is refused with how much is missing, and a warm target directory has an upper bound
   - [ ] the slowest tests of the gate are faster and still catch what they caught
+    - [x] `test-secrets.sh` runs its cases in four lanes, each case in a directory of its own: 104 s before, 37 s now, on the same
+      machine with other work beside it. A fault in `secrets-check.sh` for each lane still fails it, by its own name
+    - [x] the four stages of the models start up to four Quint processes at once; `formal-freshness` started 26 one after the other.
+      Nothing is kept from an earlier run, so every trace is still made anew and compared. Before and now, alone: freshness 130 s and
+      67 s, replay 55 and 42, tests 15 and 11, typecheck 14 and 8
   - [ ] GitHub: the tests in two parts, and what the longest jobs wait for; a result of a check is never cached
     - [x] `precision` in three jobs. A landing waits for the longest job, and that was this one: on 36b6eba it took 580 s, 170 for
       small, 323 with Lombok and 55 for the lists on medium, one after the other. Next came CodeQL (354), the tests (348), Linux arm64

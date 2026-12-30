@@ -26,13 +26,13 @@
 //! violated while generating included) or a replay that is not green fails it.
 
 use std::hash::{BuildHasher as _, RandomState};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use regex::Regex;
 
 use crate::catalog;
 use crate::formal::{self, Model};
-use crate::process::{Call, Context};
+use crate::process::{Call, Context, side_by_side};
 
 /// The committed regression traces, relative to the working directory.
 pub(crate) const DIR: &str = "formal/traces/regression";
@@ -337,13 +337,8 @@ pub(crate) fn freshness(context: &Context) -> i32 {
             return 1;
         }
     };
-    let mut stale = Vec::new();
-    for trace in &traces {
-        let Some(model) = models.iter().find(|m| m.name == trace.model) else {
-            continue;
-        };
-        let committed = format!("{DIR}/{}{SUFFIX}", trace.name);
-        let fresh = scratch.join(format!("{}{SUFFIX}", trace.name));
+    let regenerate = |trace: &Regression, out: &Path| {
+        let file = models.iter().find(|m| m.name == trace.model)?.file.as_str();
         let max_steps = trace.max_steps.to_string();
         let flags = [
             "--main",
@@ -359,20 +354,40 @@ pub(crate) fn freshness(context: &Context) -> i32 {
             "--seed",
             trace.seed.as_str(),
         ];
-        let code = quint_run(&model.file, &fresh, &flags).run(context);
-        if code != 0 {
-            eprintln!(
-                "{stage}: quint run failed for {committed} (exit {code}); kept {}",
-                scratch.display()
-            );
-            return code;
-        }
+        Some(quint_run(file, out, &flags))
+    };
+    let mut runs = Vec::with_capacity(traces.len());
+    for trace in &traces {
+        let committed = format!("{DIR}/{}{SUFFIX}", trace.name);
+        let fresh = scratch.join(format!("{}{SUFFIX}", trace.name));
+        let (Some(run), Some(again)) = (
+            regenerate(trace, &fresh),
+            regenerate(trace, Path::new(&committed)),
+        ) else {
+            eprintln!("{stage}: {committed}: its model is not registered");
+            return 1;
+        };
+        runs.push((trace, committed, fresh, run, again));
+    }
+    let calls: Vec<Call> = runs.iter().map(|(_, _, _, run, _)| run.clone()).collect();
+    if let Err(failed) = side_by_side(&calls, context) {
+        print!("{}", String::from_utf8_lossy(&failed.stdout));
+        let committed = runs.get(failed.at).map_or("", |(_, name, ..)| name);
+        eprintln!(
+            "{stage}: quint run failed for {committed} (exit {}); kept {}",
+            failed.code,
+            scratch.display()
+        );
+        return failed.code;
+    }
+    let mut stale = Vec::new();
+    for (trace, committed, fresh, _, again) in &runs {
         let read = |path: &Path| {
             std::fs::read_to_string(path)
                 .map_err(|e| format!("cannot read {}: {e}", path.display()))
         };
-        let verdict = read(Path::new(&committed)).and_then(|old| {
-            let new = read(&fresh)?;
+        let verdict = read(Path::new(committed)).and_then(|old| {
+            let new = read(fresh)?;
             let new = strip_meta(&new).map_err(|e| format!("Quint's new trace: {e}"))?;
             let old = strip_meta(&old).map_err(|e| format!("the committed trace: {e}"))?;
             Ok(old == new)
@@ -387,9 +402,9 @@ pub(crate) fn freshness(context: &Context) -> i32 {
             Err(why) => format!("{committed} cannot be compared: {why}"),
         };
         stale.push(problem);
-        let line = quint_run(&model.file, Path::new(&committed), &flags).display();
         stale.push(format!(
-            "  regenerate it (and review the diff) with: {line}"
+            "  regenerate it (and review the diff) with: {}",
+            again.display()
         ));
     }
     if !stale.is_empty() {
@@ -538,9 +553,9 @@ fn generate_and_replay(
 ) -> i32 {
     let stage = "conformance-replay";
     let traces = run.traces.to_string();
+    let (mut calls, mut runs) = (Vec::new(), Vec::new());
     for model in models {
         let steps = run.steps.unwrap_or(model.sim_steps).to_string();
-        let mut runs: Vec<PathBuf> = Vec::new();
         for pass in ["run", "again"] {
             let dir = scratch.join(pass).join(&model.name);
             if let Err(e) = std::fs::create_dir_all(&dir) {
@@ -565,24 +580,31 @@ fn generate_and_replay(
                 "--seed",
                 seed,
             ];
-            let code = quint_run(
+            calls.push(quint_run(
                 &model.file,
                 &dir.join(format!("trace_{{seq}}{SUFFIX}")),
                 &flags,
-            )
-            .run(context);
-            if code != 0 {
-                eprintln!(
-                    "{stage}: {}: quint run failed (exit {code}): an invariant violated, or the model does not run",
-                    model.name
-                );
-                return code;
-            }
-            runs.push(dir);
+            ));
+            runs.push((model, dir));
         }
-        if let [first, second] = runs.as_slice()
-            && let Err(why) = same_run(first, second)
-        {
+    }
+    if let Err(failed) = side_by_side(&calls, context) {
+        print!("{}", String::from_utf8_lossy(&failed.stdout));
+        let name = runs
+            .get(failed.at)
+            .map_or("", |(model, _)| model.name.as_str());
+        eprintln!(
+            "{stage}: {name}: quint run failed (exit {}): an invariant violated, or the model does not run",
+            failed.code
+        );
+        return failed.code;
+    }
+    for model in models {
+        let (first, second) = (
+            scratch.join("run").join(&model.name),
+            scratch.join("again").join(&model.name),
+        );
+        if let Err(why) = same_run(&first, &second) {
             eprintln!(
                 "{stage}: {}: the seed {seed} does not reproduce the run: {why}",
                 model.name

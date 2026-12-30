@@ -7,11 +7,12 @@
 //! a stage needs is checked right before that stage, as the justfile's `_require` was; and every
 //! child gets [`Stage::removed`] taken out of its environment.
 
+use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// One gate stage.
@@ -224,6 +225,69 @@ impl Stage {
     }
 }
 
+/// The most programs [`side_by_side`] has running at once: a runner of GitHub has four processors.
+const AT_ONCE: usize = 4;
+
+/// What stopped [`side_by_side`].
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Failed {
+    /// The index of the first call, in their order, that did not exit 0.
+    pub(crate) at: usize,
+    /// Its exit code; 1 when it could not start or ended by a signal.
+    pub(crate) code: i32,
+    /// What it wrote to stdout.
+    pub(crate) stdout: Vec<u8>,
+}
+
+/// Runs calls that do not depend on one another, as many at once as there are processors and at most
+/// [`AT_ONCE`], and returns the stdout of each, in the order of `calls`; stderr streams through. After the
+/// first that fails no other starts, and those that run are waited for, so nothing outlives the stage.
+/// Pinned by `should_name_the_first_that_fails_and_start_no_more_when_calls_run_side_by_side` and
+/// `should_return_every_output_in_order_when_the_first_call_waits_for_a_later_one`.
+pub(crate) fn side_by_side(calls: &[Call], context: &Context) -> Result<Vec<Vec<u8>>, Failed> {
+    let most = std::thread::available_parallelism().map_or(1, |n| n.get().min(AT_ONCE));
+    at_most(most, calls, context)
+}
+
+fn at_most(most: usize, calls: &[Call], context: &Context) -> Result<Vec<Vec<u8>>, Failed> {
+    let start = |call: &Call| {
+        let mut command = call.command(context);
+        command.stdin(Stdio::null()).stdout(Stdio::piped());
+        command
+            .spawn()
+            .map_err(|err| eprintln!("xtask: cannot run {}: {err}", call.program))
+    };
+    let end = |child: Result<Child, ()>| {
+        child.and_then(|child| {
+            child
+                .wait_with_output()
+                .map_err(|err| eprintln!("xtask: cannot wait for a program: {err}"))
+        })
+    };
+    let mut waiting = calls.iter();
+    let mut running: VecDeque<_> = waiting.by_ref().take(most.max(1)).map(start).collect();
+    let mut outputs = Vec::with_capacity(calls.len());
+    while let Some(child) = running.pop_front() {
+        let (code, stdout) = match end(child) {
+            Ok(output) => (output.status.code().unwrap_or(1), output.stdout),
+            Err(()) => (1, Vec::new()),
+        };
+        if code != 0 {
+            for child in running {
+                let _ = end(child);
+            }
+            return Err(Failed {
+                at: outputs.len(),
+                code,
+                stdout,
+            });
+        }
+        outputs.push(stdout);
+        running.extend(waiting.next().map(start));
+    }
+    Ok(outputs)
+}
+
 /// Echoes `stderr` line by line and says whether a line contained `needle`. Reads to the end
 /// whatever the stream holds (a line that is not UTF-8 is decoded lossily), so the child never
 /// blocks on a full pipe. Pinned by `should_fail_when_denied_text_follows_invalid_utf8_on_stderr`.
@@ -348,6 +412,77 @@ mod tests {
         // then
         assert_eq!(code, 7);
         assert!(!marker.exists(), "the stage after the failure ran");
+    }
+
+    #[test]
+    fn should_return_every_output_in_order_when_the_first_call_waits_for_a_later_one() {
+        // given: the first ends once the second has written to the pipe, so one after the other they never end
+        let scripts = Scripts::new("beside");
+        let pipe = scripts.0.join("pipe");
+        let made = Command::new("mkfifo").arg(&pipe).status();
+        let calls = [
+            scripts.call(
+                "first",
+                &format!("read -r word <'{}'\necho \"first $word\"\n", pipe.display()),
+            ),
+            scripts.call(
+                "second",
+                &format!("echo heard >'{}'\necho second\n", pipe.display()),
+            ),
+            scripts.call("third", "echo third\n"),
+        ];
+
+        // when
+        let outputs = at_most(2, &calls, &context());
+
+        // then
+        assert!(made.is_ok_and(|status| status.success()));
+        let expected =
+            ["first heard\n", "second\n", "third\n"].map(|text| text.as_bytes().to_vec());
+        assert_eq!(outputs, Ok(expected.to_vec()));
+    }
+
+    #[test]
+    fn should_name_the_first_that_fails_and_start_no_more_when_calls_run_side_by_side() {
+        // given: two fail while they run together, and one more waits
+        let scripts = Scripts::new("beside-fails");
+        let marker = scripts.0.join("ran");
+        let calls = [
+            scripts.call("ok", "exit 0\n"),
+            scripts.call("bad", "echo why\nexit 7\n"),
+            scripts.call("worse", "exit 9\n"),
+            scripts.call("later", &format!("touch '{}'\n", marker.display())),
+        ];
+
+        // when
+        let outputs = at_most(2, &calls, &context());
+
+        // then
+        let expected = Failed {
+            at: 1,
+            code: 7,
+            stdout: b"why\n".to_vec(),
+        };
+        assert_eq!(outputs, Err(expected));
+        assert!(!marker.exists(), "a call started after the failure");
+    }
+
+    #[test]
+    fn should_fail_when_one_of_the_calls_cannot_start() {
+        // given
+        let calls = [
+            Call::new("true", &[]),
+            Call::new("xtask-no-such-program", &[]),
+        ];
+
+        // when
+        let outputs = side_by_side(&calls, &context());
+
+        // then
+        assert_eq!(
+            outputs.map_err(|failed| (failed.at, failed.code)),
+            Err((1, 1))
+        );
     }
 
     #[test]
