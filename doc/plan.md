@@ -203,14 +203,19 @@ Every navigation query returns one envelope (ADR 0014):
 - **`exact`**: bound to the target with evidence (the resolver or the compiler).
   **A premise about the build that is not checked proves nothing** (ADR 0049, PREC-21): what the rules bind given such a
   premise is `possible` with the reason `the build has not confirmed it (<premise>)`, likely as a definition, and nothing is `complete` because of
-  it. One is that classes are as they are written, where a tool of the build may change them (below); the other is the standard source layout: a module's tests (`X/src/test/java`) are compiled against its main sources
+  it. One is that classes are as they are written, where a tool of the build may change them (below). One is that another build of the worktree
+  is compiled together with this one (PREC-23), wherever a name leads by a qualified name (an import, a full name, a supertype) from a file of one build into
+  a file of another: a sample is mostly compiled against a published version of the library beside it, and `includeBuild` is not read. The nearest directory
+  with a `settings.gradle` or `settings.gradle.kts`, a link too, is a build, as is its `buildSrc`. The last is the standard source layout: a module's tests (`X/src/test/java`) are compiled against its main sources
   (`X/src/main/java`). It fails where a main file is excluded from compilation; where tests run against a published JAR of the module; where the test
   compilation generates a type of the same name, or takes one from a source directory outside the view; and where a library's class of that name
   comes before main's output. The project model confirms it (PROJ-02).
   **Known limits**, each of which can make an `exact` or a `complete` wrong and is not noticed:
   - the view's files are what is compiled. An import means the view's type of that name, an exception to the rule above that the owner granted (ADR 0049): `exact` says that by Java's rules and
     this repository's files this is the declaration, provided that the class of that full name which the build compiles against is the repository's own. Two known bad cases will be refused: a cached JAR with a class of that name, and
-    a declaring file below a `resources` directory (PREC-26); and an import into another build of the worktree (PREC-23). The files of one directory are compiled together;
+    a declaring file below a `resources` directory (PREC-26). One into another build of the worktree is refused already, but for four builds that are
+    not told from what is around them: one that has only a `pom.xml`, which does not say whether a parent builds it with the rest; one whose `settings.gradle` Git ignores; one with a `settings.gradle.dcl`; and an included build with no settings file
+    of its own (PREC-28). The files of one directory are compiled together;
   - `Object`, `Enum` and `Record` have the members that `jfl` lists; what rests on the last two will be likely (PREC-26);
   - a tool other than Lombok that changes written classes and gives no sign in the view (below): a plugin that Java code, a version catalog,
     a machine's settings or a convention plugin from elsewhere turns on; one that shows only in an import of a Java file that is not read (Manifold, in a file in another encoding); a processor that reaches into javac and is not known; a tool that

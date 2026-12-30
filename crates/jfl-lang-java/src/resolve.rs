@@ -1023,8 +1023,11 @@ impl Resolver<'_, '_> {
         (!self.may_be_another(file, one)).then_some(one)
     }
 
-    /// Whether a file of the view that the tables do not hold may declare the type that an import of `file` names,
-    /// for which `hit` is taken: a second one, which a build may compile `file` against.
+    /// Whether the type that `file` names by its qualified name, in an import or in full, may be another than `hit`, the one
+    /// of the view. **Every lookup by a qualified name asks here** before it proves anything.
+    ///
+    /// It may where the two files are of two builds ([`Lookup::may_be_of_another_build`]), and where a file of the view that
+    /// the tables do not hold may declare the type too, a second one, which a build may compile `file` against:
     ///
     /// - **A Java file without a whole summary**, unreadable, still to be read or with a syntax error, by its name alone. What a file of another
     ///   package imports is a public top-level type or inside one, and javac refuses a public type `T` in a file of
@@ -1038,8 +1041,11 @@ impl Resolver<'_, '_> {
     /// name says nothing of its types, and a file of the projects that `buildSrc` compiles too (`srcDir("../shared")`),
     /// where a type may be the one that `buildSrc` declares.
     ///
-    /// Pinned by: `jfl-composition`'s `tests/definitions/unread.rs`.
+    /// Pinned by: `jfl-composition`'s `tests/definitions/unread.rs` and `tests/definitions/builds.rs`.
     pub(crate) fn may_be_another(&self, file: u32, hit: Hit) -> bool {
+        if self.may_be_of_another_build(file, hit.file) {
+            return true;
+        }
         let others = self.others();
         if !others.has_unread() && others.total() == 0 {
             return false;

@@ -945,6 +945,9 @@ pub enum Premise {
     StandardLayout,
     /// A class has the members and the supertypes that its file writes: no tool changes it while it is compiled.
     WrittenClasses,
+    /// Two builds of one worktree are compiled together, so that a name in one means the other's file and not a published
+    /// version of it.
+    OneBuild,
 }
 
 impl Premise {
@@ -954,6 +957,7 @@ impl Premise {
         match self {
             Self::StandardLayout => "standard source layout",
             Self::WrittenClasses => "classes as written, which a tool of the build may change",
+            Self::OneBuild => "sources of another build of this worktree",
         }
     }
 
@@ -2091,6 +2095,7 @@ mod tests {
         let reasons = [
             IncompleteReason::TargetUnresolved,
             IncompleteReason::TargetUnconfirmed(Premise::StandardLayout),
+            IncompleteReason::TargetUnconfirmed(Premise::OneBuild),
             IncompleteReason::TargetNotIndexed,
             IncompleteReason::ResultsCapped { limit: 100 },
             IncompleteReason::ImplicitUses,
@@ -2113,6 +2118,7 @@ mod tests {
             [
                 "target not resolved from syntax",
                 "target known only by the standard source layout",
+                "target known only by the sources of another build of this worktree",
                 "target declared outside the indexed sources",
                 "results capped at 100",
                 "the target may be used without its name",

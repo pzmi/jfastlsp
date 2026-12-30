@@ -5,7 +5,7 @@
 use jfl_application::QueryCache;
 
 use super::given::World;
-use super::layout::{UNREADABLE, last};
+use super::layout::{Known, UNREADABLE, known, last};
 
 const T: &str = "package p;\npublic class T {\n  public static class N {}\n  public static int f;\n  public static int g() { return 1; }\n  protected int h;\n}\n";
 
@@ -229,7 +229,10 @@ fn should_ask_a_file_of_another_language_for_an_import_only_when_the_importing_f
                 let mut world = World::new(files.to_vec());
                 let mut says = [false; 3];
                 for at in order {
-                    says[at] = proved(&mut world, users[at], "{ T");
+                    let place = last(&world, users[at], "{ T");
+                    let answer = world.def(users[at], place, &cache());
+                    // `buildSrc` and the included build are builds of their own, so there it is likely (`builds.rs`).
+                    says[at] = known(&answer) != Known::No;
                 }
                 // then
                 let text = String::from_utf8_lossy(text);
@@ -546,14 +549,21 @@ fn should_not_take_two_methods_for_one_when_a_type_of_the_package_may_shadow_the
         let text = String::from_utf8_lossy(text);
         assert_eq!(says, (overrides, all), "below in {tests}, {path}: {text}");
     }
-    // when: only the overridden method's file is one that sees the other `Date`
-    let base = "buildSrc/src/main/java/q/Base.java";
+    // when: only the overridden method's file is one that sees the other `Date`, inside one build: `k` has no settings file, so
+    // its `buildSrc` is no build of its own, and is still build logic. Then the same with a file of a plain module, which sees
+    // no more than the class below it
     let date = "buildSrc/src/main/groovy/q/D.groovy";
-    let overrides = [b"package q\nclass Date {}\n", b"package q\nclass Data {}\n"].map(|text| {
-        let mut world = view(base, test, date, text);
-        let at = last(&world, base, "void accept");
-        !world.impls(base, at, &cache()).exact().is_empty()
-    });
-    // then
-    assert_eq!(overrides, [false, true]);
+    for (base, want) in [
+        ("k/buildSrc/src/main/java/q/Base.java", [false, true]),
+        ("k/src/main/java/q/Base.java", [true, true]),
+    ] {
+        let overrides =
+            [b"package q\nclass Date {}\n", b"package q\nclass Data {}\n"].map(|text| {
+                let mut world = view(base, test, date, text);
+                let at = last(&world, base, "void accept");
+                !world.impls(base, at, &cache()).exact().is_empty()
+            });
+        // then
+        assert_eq!(overrides, want, "{base}");
+    }
 }

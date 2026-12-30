@@ -24,6 +24,8 @@ mod accessors;
 #[cfg(test)]
 mod broken;
 #[cfg(test)]
+mod builds;
+#[cfg(test)]
 mod cached;
 #[cfg(test)]
 mod class_tools;

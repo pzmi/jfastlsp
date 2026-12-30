@@ -147,8 +147,8 @@ use crate::scope_facts::SiteSyntax;
 use crate::shared_summaries::SharedSummaries;
 use crate::source_tree::{
     Above, BUILD_FILES, Exclusion, FileStat, FsKind, Hint, Hints, Links, ListMode, MTime,
-    OtherSources, Rescan, RescanReason, RescanReasons, RootsSeen, Skipped, SourceTree,
-    SourceTreeError, WatchErrorKind, cookie_name, cookie_stamp, is_cookie,
+    OtherSources, Rescan, RescanReason, RescanReasons, RootsSeen, SETTINGS_FILES, Skipped,
+    SourceTree, SourceTreeError, WatchErrorKind, cookie_name, cookie_stamp, is_cookie,
 };
 use crate::summary_store::SummaryStore;
 use crate::syntax_indexer::{MAX_SOURCE_BYTES, SyntaxIndexers, strip_bom};
@@ -412,6 +412,10 @@ pub struct Answer {
     ///
     /// Pinned by: `tests/view_service.rs::should_not_know_the_settings_when_a_config_may_be_where_it_cannot_look`.
     pub settings_unseen: bool,
+    /// The directories whose Gradle settings file is a link, which has no entry: each is a build like any other.
+    ///
+    /// Pinned by: `tests/view_service.rs::should_know_a_build_when_its_settings_file_is_a_link`.
+    pub linked_builds: Arc<Vec<RelPath>>,
     /// Each cookie's round trip, written to delivered (at most two).
     pub cookie_round_trips: Vec<Duration>,
 }
@@ -444,7 +448,9 @@ impl Answer {
                 Some(Summary::Absent | Summary::Other { .. } | Summary::Settings(_)) => false,
             })
             .map(|(path, _)| path);
-        OtherSources::new(files, self.unlisted_others).with_unread(unread)
+        OtherSources::new(files, self.unlisted_others)
+            .with_builds(&self.linked_builds)
+            .with_unread(unread)
     }
 
     /// What the `lombok.config`s of the pinned generation and those above its root may say. Walks the generation,
@@ -495,6 +501,8 @@ struct Opened<W> {
     settings_above: Arc<Above>,
     /// Whether the last scan found a `lombok.config` it cannot read: a link.
     settings_hidden: bool,
+    /// See [`Answer::linked_builds`].
+    linked_builds: Arc<Vec<RelPath>>,
     /// The roots of other views below this one, as the last scan skipped them (nested worktrees
     /// and repositories, agent worktrees, links) or as they were opened since: their files are
     /// never this view's.
@@ -830,6 +838,7 @@ struct Scan {
     unlisted_others: u32,
     settings_above: Above,
     settings_hidden: bool,
+    linked_builds: Vec<RelPath>,
     unheard: Unheard,
     /// Every directory it admitted.
     dirs: Vec<RelPath>,
@@ -1747,6 +1756,10 @@ where
         let mut settings_hidden = listing.skipped.iter().any(|skipped| {
             skipped.why == Exclusion::Symlink && is_settings_name(skipped.path.file_name())
         });
+        let links = listing.skipped.iter().filter(|skipped| {
+            skipped.why == Exclusion::Symlink && SETTINGS_FILES.contains(&skipped.path.file_name())
+        });
+        let linked_builds = links.filter_map(|link| link.path.parent()).collect();
         let mut stats = BTreeMap::new();
         let mut paths = BTreeSet::new();
         for file in listing.files.iter().chain(&listing.other) {
@@ -1832,6 +1845,7 @@ where
             unlisted_others: u32::try_from(unkept).unwrap_or(u32::MAX),
             settings_above: self.settings_above(&worktree.root).await,
             settings_hidden,
+            linked_builds,
             unheard,
             dirs: listing.dirs,
         })
@@ -2223,6 +2237,7 @@ where
                 unlisted_others: scan.unlisted_others,
                 settings_above: Arc::new(scan.settings_above),
                 settings_hidden: scan.settings_hidden,
+                linked_builds: Arc::new(scan.linked_builds),
                 nested: scan.nested,
                 counts: (Generation(0), 0, 0),
                 tally: (0, 0),
@@ -2782,6 +2797,7 @@ where
                 opened.unlisted_others = scan.unlisted_others;
                 opened.settings_above = Arc::new(scan.settings_above);
                 opened.settings_hidden = scan.settings_hidden;
+                opened.linked_builds = Arc::new(scan.linked_builds);
                 opened.nested = scan.nested;
                 opened.unheard = scan.unheard;
                 if let Some(watch) = &opened.watch {
@@ -3183,6 +3199,7 @@ where
                 },
             );
             let unlisted_others = self.views.get(&root).map_or(0, |o| o.unlisted_others);
+            let linked_builds = self.views.get(&root).map(|o| Arc::clone(&o.linked_builds));
             let (settings_above, settings_unseen) = self.views.get(&root).map_or_else(
                 || (Arc::new(Ok(Vec::new())), true),
                 |o| {
@@ -3225,6 +3242,7 @@ where
                 unlisted_others,
                 settings_above,
                 settings_unseen,
+                linked_builds: linked_builds.unwrap_or_default(),
                 cookie_round_trips: round_trips,
             });
         }

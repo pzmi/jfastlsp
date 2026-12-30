@@ -2990,6 +2990,34 @@ fn should_not_know_the_settings_when_a_link_takes_a_config_s_place() {
 }
 
 #[test]
+fn should_know_a_build_when_its_settings_file_is_a_link() {
+    // given: a sample whose settings file is added as a link, then a file, then gone
+    let world = World::new(&[("A.java", b"class A {}"), ("s/B.java", b"class B {}")]);
+    let mut service = world.service();
+    let mut answers = vec![ask_view(&mut service)];
+    // when
+    for step in 0..3 {
+        match step {
+            0 => world.tree.link("m/s/settings.gradle", false).unwrap(),
+            1 => {
+                world.tree.remove("m/s/settings.gradle").unwrap();
+                world.tree.write("m/s/settings.gradle", b"").unwrap();
+            }
+            _ => world.tree.remove("m/s/settings.gradle").unwrap(),
+        }
+        answers.push(ask_view(&mut service));
+    }
+    // then
+    let [a, b] = ["A.java", "s/B.java"].map(|path| RelPath::new(path).unwrap());
+    let one = |answer: &Answer| answer.other_sources().are_of_one_build(&a, &b);
+    let seen: Vec<bool> = answers.iter().map(one).collect();
+    assert_eq!(seen, [true, false, false, true]);
+    // and a snapshot is kept by the generation, so the link has made a new one
+    let generations: Vec<_> = answers.iter().map(|a| a.generation.generation).collect();
+    assert!(generations.is_sorted_by(|a, b| a < b), "{generations:?}");
+}
+
+#[test]
 fn should_take_a_config_for_one_that_may_say_anything_when_it_cannot_be_read() {
     // given
     let long = vec![b' '; jfl_application::lombok_config::MAX_CONFIG_BYTES + 1];

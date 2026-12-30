@@ -1328,6 +1328,21 @@ file out, or compiles another in its place, is what neither sees. So the figure 
 
 The pins of lombok that move are in the commit, with the owner's word (2026-12-29: "Yes, make them likely until Gradle confirms"). Small's figures stay within their allowances, and its pins stay. `lombok.known` loses 20 proofs at uses that javac cannot bind, and gains none.
 
+**PREC-23: nothing is proved from one build of a worktree into another** (2026-12-30; the same machine, other lanes computing beside it). `just precision`: lombok and medium have no such proof, and no figure of theirs is worse than its pin. Small, before and after, in %:
+
+| | before | after |
+|:--|--:|--:|
+| definitions proved | 59.57 | 59.50 |
+| names in imports proved | 58.20 | 57.84 |
+| uses of used declarations proved | 57.37 | 57.31 |
+| lists of references `complete` | 85.92 | 85.92 |
+| definitions answered right | 78.28 | 78.28 |
+| proofs at uses that javac cannot bind | 1,061 | 1,047 |
+
+0 wrong. The two runs were compared use by use: 72 proofs are lost, 40 of them names in imports, and none is new. All 72 lead out of one of four samples, each a build of its own, into the library's build. javac, which is given both at once here, says that all 72 were right; a sample's own build takes the library as a published JAR.
+The 14 at uses that javac cannot bind are in two files of one of these samples and lead the same way. Two pins of small move for it, `imports_proved` and `exact_at_unbound_uses`; the fall is the rule's (ADR 0049). `just bench-complete` holds its pins on small and on `medium-without-aspectj`. Large is not run. `just bench jfl-instructions small`: definition +0.22 %,
+hover +0.25 %, references +0.24 %, the other five within 0.01 %. A second try for each name that asked for a premise, though the first bound it, adds nothing to that.
+
 **PREC-22: nothing is proved where a tool other than Lombok changes written classes** (2026-12-29; the same machine, other lanes computing beside it). Of the corpora only medium shows a sign, in one project that AspectJ compiles. `just precision medium`, before and after, in %:
 
 | | before | after |

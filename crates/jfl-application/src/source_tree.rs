@@ -390,6 +390,21 @@ impl OtherSources {
         }
     }
 
+    /// With the builds in `directories` too, whose settings file has no entry.
+    #[must_use]
+    pub fn with_builds(mut self, directories: &[RelPath]) -> Self {
+        if directories.is_empty() {
+            return self;
+        }
+        self.build_roots.extend(directories.iter().cloned());
+        self.build_roots.sort_unstable();
+        self.build_roots.dedup();
+        for file in self.files.iter_mut().chain(&mut self.builds) {
+            file.build_logic |= in_build_src(&file.path, &self.build_roots);
+        }
+        self
+    }
+
     /// These and the view's other files that have no summary, or one that a syntax error may have left without a type, in
     /// path order, those of [`Self::new`]'s languages and a `lombok.config` left out: what one of them declares may be
     /// in no table.
@@ -546,6 +561,32 @@ impl OtherSources {
                     .strip_prefix(root.as_str())
                     .is_some_and(|rest| rest.starts_with('/'))
             })
+    }
+
+    /// Whether `a` and `b` are of one Gradle build: the nearest directory at or above each that holds a [`SETTINGS_FILES`]
+    /// file is the same, the view's root standing for the last. A `buildSrc` is a build by itself, with such a file or
+    /// without. A build that has only a `pom.xml` is not told from what is around it.
+    ///
+    /// Pinned by: `source_tree::tests::should_tell_two_builds_apart_when_a_settings_file_stands_between_them`.
+    #[must_use]
+    pub fn are_of_one_build(&self, a: &RelPath, b: &RelPath) -> bool {
+        self.build_of(a) == self.build_of(b)
+    }
+
+    /// The directory of the build that `path` is of, and whether it is that build's `buildSrc`.
+    fn build_of(&self, path: &RelPath) -> (&str, bool) {
+        let below = |root: &str| {
+            let rest = path.as_str().strip_prefix(root)?;
+            rest.strip_prefix('/')
+        };
+        let nearest = self
+            .build_roots
+            .iter()
+            .filter_map(|root| Some((root.as_str(), below(root.as_str())?)))
+            .max_by_key(|(root, _)| root.len());
+        let (root, rest) = nearest.unwrap_or(("", path.as_str()));
+        let logic = rest.strip_prefix(BUILD_SRC_DIR);
+        (root, logic.is_some_and(|rest| rest.starts_with('/')))
     }
 
     /// How many of these files can see a declaration in `path`, or declare what a name in
@@ -1906,6 +1947,47 @@ mod tests {
         assert_eq!(aspects.aspects_seen_from(&build_src), 2);
         // the one without an entry may be an aspect
         assert_eq!(others.aspects_seen_from(&build_src), 1);
+    }
+
+    #[test]
+    fn should_tell_two_builds_apart_when_a_settings_file_stands_between_them() {
+        // given: a sample with another inside it, one whose name starts as the first one's, and a fixture's settings file
+        let listed = [
+            "settings.gradle",
+            "samples/one/settings.gradle",
+            "samples/one/in/settings.gradle.kts",
+            "samples/one-more/settings.gradle",
+            "lib/src/test/resources/it/settings.gradle",
+        ];
+        let listed = listed.map(rel);
+        let others = OtherSources::new(listed.iter().map(|path| (path, None)), 0);
+        let java = |directory: &str| rel(&format!("{directory}/src/main/java/a/A.java"));
+        let groups = [
+            vec![
+                java("lib"),
+                java("samples/two"),
+                java("lib/src/main/java/buildSrc"),
+            ],
+            vec![java("samples/one"), java("samples/one/lib")],
+            vec![java("samples/one/in"), java("samples/one/in/lib")],
+            vec![java("samples/one-more")],
+            vec![java("lib/src/test/resources/it")],
+            vec![java("buildSrc"), java("buildSrc/lib")],
+            vec![java("samples/one/buildSrc")],
+        ];
+        for (at, group) in groups.iter().enumerate() {
+            for (other, paths) in groups.iter().enumerate() {
+                // when
+                let pairs = group.iter().flat_map(|a| paths.iter().map(move |b| (a, b)));
+                let one: Vec<bool> = pairs.map(|(a, b)| others.are_of_one_build(a, b)).collect();
+                // then
+                let same = at == other;
+                assert!(one.iter().all(|one| *one == same), "{group:?} {paths:?}");
+            }
+        }
+        let none = OtherSources::default();
+        assert!(none.are_of_one_build(&java("a"), &java("samples/one")));
+        assert!(!none.are_of_one_build(&java("a"), &java("buildSrc")));
     }
 
     #[test]

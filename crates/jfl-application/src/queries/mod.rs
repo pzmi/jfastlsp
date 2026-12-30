@@ -829,7 +829,13 @@ async fn bind<S: Sources, D: Deadline>(
             None,
         ),
         Cursor::Site(site) => (
-            rules.resolve_site(&lookup, request_file, &own.text, &site, config.candidates),
+            resolve(
+                rules,
+                &lookup,
+                (request_file, &own.text),
+                &site,
+                config.candidates,
+            ),
             syntax
                 .as_ref()
                 .and_then(|syntax| prove(rules, &lookup, request_file, &site, syntax)),
@@ -1163,8 +1169,29 @@ fn admit(
     }
 }
 
-/// Which of `sites` of `file` [`prove`] is worth asking for ([`NameResolver::provable`]), by the classes as they are written
-/// too where a tool may change them.
+/// What the scope rules bind `site` to ([`NameResolver::resolve_site`]), given the premises about the build too that they asked
+/// for: without them a name may be bound past the type that has it, to a declaration further out. [`admit`] takes none of it for
+/// a proof.
+///
+/// Pinned by: `jfl-composition`'s
+/// `tests/definitions/builds.rs::should_offer_the_same_place_when_a_name_leads_into_another_build`.
+fn resolve(
+    rules: &dyn NameResolver,
+    lookup: &Lookup<'_>,
+    (file, text): (u32, &str),
+    site: &ReferenceSite,
+    cap: usize,
+) -> Outcome {
+    let found = rules.resolve_site(lookup, file, text, site, cap);
+    if lookup.cut() || lookup.leans_on().is_none() {
+        return found;
+    }
+    let given = lookup.granted(|given| Some(rules.resolve_site(given, file, text, site, cap)));
+    given.map_or(found, |(given, _)| given)
+}
+
+/// Which of `sites` of `file` [`prove`] is worth asking for ([`NameResolver::provable`]), given the premises about the build too
+/// that it asked for.
 fn provable(
     rules: &dyn NameResolver,
     lookup: &Lookup<'_>,
@@ -1174,23 +1201,24 @@ fn provable(
     target: Option<Hit>,
 ) -> Vec<bool> {
     let mut answers = rules.provable(lookup, file, sites, text, target);
-    if lookup.cut() || lookup.altered_files() == 0 || !answers.contains(&false) {
+    if lookup.cut() || lookup.leans_on().is_none() || !answers.contains(&false) {
         return answers;
     }
-    let written =
-        lookup.as_written(|written| Some(rules.provable(written, file, sites, text, target)));
-    for (answer, written) in answers.iter_mut().zip(written.unwrap_or_default()) {
-        *answer |= written;
+    let given = lookup.granted(|given| Some(rules.provable(given, file, sites, text, target)));
+    let given = given.map(|(answers, _)| answers).unwrap_or_default();
+    for (answer, given) in answers.iter_mut().zip(given) {
+        *answer |= given;
     }
     answers
 }
 
 /// What `site` of `file` is proved bound to ([`NameResolver::prove`]). **Every query asks for a proof here.** Where a tool may
-/// change the classes that the proof goes by, nothing is proved, and what they give as they are written rests on that
-/// premise ([`Premise::WrittenClasses`]).
+/// change the classes that the proof goes by ([`Premise::WrittenClasses`]), or it goes from one build of the worktree into
+/// another ([`Premise::OneBuild`]), nothing is proved, and what is found given that premise rests on it.
 ///
 /// Pinned by: `jfl-composition`'s
-/// `tests/definitions/class_tools.rs::should_prove_nothing_by_a_class_when_a_tool_of_the_build_may_change_it`.
+/// `tests/definitions/class_tools.rs::should_prove_nothing_by_a_class_when_a_tool_of_the_build_may_change_it` and
+/// `tests/definitions/builds.rs`.
 fn prove(
     rules: &dyn NameResolver,
     lookup: &Lookup<'_>,
@@ -1199,12 +1227,12 @@ fn prove(
     syntax: &SiteSyntax,
 ) -> Option<Proof> {
     let proof = rules.prove(lookup, file, site, syntax);
-    if proof.is_some() || lookup.cut() || lookup.altered_files() == 0 {
+    if proof.is_some() || lookup.cut() || lookup.leans_on().is_none() {
         return proof;
     }
-    let proof = lookup.as_written(|written| rules.prove(written, file, site, syntax))?;
+    let (proof, premise) = lookup.granted(|given| rules.prove(given, file, site, syntax))?;
     Some(Proof {
-        evidence: Evidence::Build(Premise::WrittenClasses),
+        evidence: proof.evidence.max(Evidence::Build(premise)),
         ..proof
     })
 }

@@ -183,6 +183,8 @@ impl Resolver<'_, '_> {
                 let declared = self.types_qualified(owner);
                 let (held, owner) = match declared.as_slice() {
                     [] => (asked.of(binary(owner)), None),
+                    // The version that is compiled against may have the method.
+                    [one] if self.may_be_of_another_build(file, one.file) => (Held::Unknown, None),
                     [one] => (self.above(*one, asked), Some(*one)),
                     _ => (Held::Unknown, None),
                 };

@@ -40,9 +40,9 @@ use ignore::{DirEntry, ParallelVisitor, ParallelVisitorBuilder, WalkBuilder, Wal
 use jfl_application::NameRules;
 use jfl_application::languages::indexed_language_of_bytes;
 use jfl_application::source_tree::{
-    BUILD_FILES, Exclusion, GitEntry, GitMarker, ListMode, ListedFile, Listing, NameCase, Skipped,
-    Unlisted, UnlistedReason, exclusion, is_git_metadata, is_other_source_name, is_settings_name,
-    nested_root,
+    BUILD_FILES, Exclusion, GitEntry, GitMarker, ListMode, ListedFile, Listing, NameCase,
+    SETTINGS_FILES, Skipped, Unlisted, UnlistedReason, exclusion, is_git_metadata,
+    is_other_source_name, is_settings_name, nested_root,
 };
 use jfl_domain::RelPath;
 
@@ -384,7 +384,9 @@ fn keep(entry: &DirEntry, root: &Path, case: NameCase, skipped: &Mutex<Vec<Skipp
     let path = entry.path();
     let why = if file_type.is_symlink() {
         let reported = is_indexed_name(name)
-            || name.to_str().is_some_and(is_settings_name)
+            || name
+                .to_str()
+                .is_some_and(|name| is_settings_name(name) || SETTINGS_FILES.contains(&name))
             || fs::metadata(path).is_ok_and(|m| m.is_dir());
         if !reported {
             return false;

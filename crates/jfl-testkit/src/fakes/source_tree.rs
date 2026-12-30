@@ -24,9 +24,9 @@ use jfl_application::hints::{HintQueue, HintSink, hint_queue};
 use jfl_application::names::composed;
 use jfl_application::source_tree::{
     Above, BUILD_FILES, Exclusion, FileStat, FsKind, GitEntry, HintSubject, Links, ListMode,
-    ListedFile, Listing, LookAbove, MTime, NameCase, ReadBytes, RescanReason, RootsSeen, Skipped,
-    SourceTree, SourceTreeError, Unlisted, UnlistedReason, WatchErrorKind, exclusion,
-    hint_excluded, hinted_path, is_cookie_name, is_git_metadata, is_indexed_file_name,
+    ListedFile, Listing, LookAbove, MTime, NameCase, ReadBytes, RescanReason, RootsSeen,
+    SETTINGS_FILES, Skipped, SourceTree, SourceTreeError, Unlisted, UnlistedReason, WatchErrorKind,
+    exclusion, hint_excluded, hinted_path, is_cookie_name, is_git_metadata, is_indexed_file_name,
     is_other_source_name, is_settings_name,
 };
 use jfl_application::{DirId, NameForm, NameRules, RootSeen};
@@ -840,9 +840,12 @@ fn walk(
                 why: UnlistedReason::NonUtf8Name,
             }),
             Entry::Link { to_dir, .. } => {
-                if let Some(path) = under(base, key)
-                    .filter(|_| *to_dir || is_indexed_file_name(name) || is_settings_name(name))
-                {
+                if let Some(path) = under(base, key).filter(|_| {
+                    *to_dir
+                        || is_indexed_file_name(name)
+                        || is_settings_name(name)
+                        || SETTINGS_FILES.contains(&name)
+                }) {
                     listing.skipped.push(Skipped {
                         path,
                         why: Exclusion::Symlink,

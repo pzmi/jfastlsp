@@ -259,8 +259,10 @@ pub struct Lookup<'s> {
     deadline: Option<&'s dyn Deadline>,
     /// Whether the deadline passed during the resolution.
     cut: AtomicBool,
-    /// Whether every class is taken to be as its file writes it ([`Lookup::as_written`]).
-    written: bool,
+    /// Whether a premise about the build is granted ([`Lookup::granted`]).
+    given: bool,
+    /// Whether [`Premise::WrittenClasses`] was asked for, and [`Premise::OneBuild`] ([`Lookup::leans_on`]).
+    asked: [AtomicBool; 2],
 }
 
 impl fmt::Debug for Lookup<'_> {
@@ -301,31 +303,60 @@ impl<'s> Lookup<'s> {
             budget,
             deadline,
             cut: AtomicBool::new(false),
-            written: false,
+            given: false,
+            asked: [const { AtomicBool::new(false) }; 2],
         }
     }
 
-    /// What `ask` finds, with a budget of its own, where no tool changes a class ([`Snapshot::is_altered`]): it proves nothing
-    /// before the build says so. `None` when the deadline cut it short, which then cuts this lookup too.
-    pub(super) fn as_written<T>(&self, ask: impl FnOnce(&Self) -> Option<T>) -> Option<T> {
-        let written = Self {
-            written: true,
+    /// What `ask` finds, with a budget of its own, given each premise about the build that a lookup asks for, and the greatest
+    /// that it asked for: it proves nothing before the build says so. `None` when nothing was found, when none was asked for,
+    /// and when the deadline cut it short, which then cuts this lookup too.
+    pub(super) fn granted<T>(&self, ask: impl FnOnce(&Self) -> Option<T>) -> Option<(T, Premise)> {
+        let given = Self {
+            given: true,
             ..Self::with_budget(self.snapshot, self.deadline, self.budget)
         };
-        let found = ask(&written);
-        if written.cut() {
+        let found = ask(&given);
+        if given.cut() {
             self.cut.store(true, Ordering::Relaxed);
             return None;
         }
-        found
+        found.zip(given.leans_on())
     }
 
-    /// [`Snapshot::may_lack`], as this lookup takes the classes ([`Lookup::as_written`]).
-    pub fn may_lack(&self, file: u32) -> bool {
-        if self.written {
-            self.snapshot.is_misread(file)
+    /// The greatest premise about the build that this lookup asked for, granted or not.
+    pub(super) fn leans_on(&self) -> Option<Premise> {
+        let [written, one_build] = &self.asked;
+        if one_build.load(Ordering::Relaxed) {
+            Some(Premise::OneBuild)
         } else {
-            self.snapshot.may_lack(file)
+            let asked = written.load(Ordering::Relaxed);
+            asked.then_some(Premise::WrittenClasses)
+        }
+    }
+
+    /// [`Snapshot::may_lack`], unless classes are taken as they are written ([`Lookup::granted`]).
+    pub fn may_lack(&self, file: u32) -> bool {
+        self.snapshot.is_misread(file)
+            || (self.snapshot.is_altered(file) && {
+                let [written, _] = &self.asked;
+                written.store(true, Ordering::Relaxed);
+                !self.given
+            })
+    }
+
+    /// Whether what `file` names by its qualified name may be another class than the one that the file `named` declares, since
+    /// the two are of two builds ([`OtherSources::are_of_one_build`]): a sample is mostly compiled against a published version
+    /// of the library beside it. Unless the two are taken to be compiled together ([`Lookup::granted`]).
+    ///
+    /// Pinned by: `jfl-composition`'s `tests/definitions/builds.rs`.
+    pub fn may_be_of_another_build(&self, file: u32, named: u32) -> bool {
+        let paths = self.snapshot.file(file).zip(self.snapshot.file(named));
+        let one = paths.is_some_and(|(a, b)| self.others().are_of_one_build(&a.path, &b.path));
+        !one && {
+            let [_, one_build] = &self.asked;
+            one_build.store(true, Ordering::Relaxed);
+            !self.given
         }
     }
 

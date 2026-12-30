@@ -376,7 +376,7 @@ fn counts_other_jvm_sources<F: Factory>(factory: &F, _: Duration) -> Result<(), 
 }
 
 /// A `lombok.config` is listed whether Git ignores it or not, since Lombok reads it (IDX-68), but for one that a rule
-/// keeps out with its directory; one that is a link is named and not followed.
+/// keeps out with its directory; one that is a link is named and not followed, as a Gradle settings file is (PREC-23).
 fn lists_every_config<F: Factory>(factory: &F, _: Duration) -> Result<(), String> {
     let fx = factory.fixture(ROOMY)?;
     fx.write("a/A.java", b"class A {}")?;
@@ -386,13 +386,15 @@ fn lists_every_config<F: Factory>(factory: &F, _: Duration) -> Result<(), String
     fx.write("b/my-lombok.config", b"")?;
     fx.write("gen/lombok.config", b"")?;
     fx.link_inside("b/lombok.config", "lombok.config")?;
+    fx.link_inside("b/settings.gradle", "a/A.java")?;
     let listing = list(&fx, ListMode::Paths)?;
     expect_files(&listing, &["a/A.java"])?;
     let other: Vec<&str> = listing.other.iter().map(|f| f.path.as_str()).collect();
     if other != ["a/Lombok.Config", "lombok.config"] {
         return Err(format!("listed the configs {other:?}"));
     }
-    expect_skipped(&listing, &[("b/lombok.config", Exclusion::Symlink)])
+    let links = ["b/lombok.config", "b/settings.gradle"].map(|path| (path, Exclusion::Symlink));
+    expect_skipped(&listing, &links)
 }
 
 /// A file above the root is read in each directory, the nearest first, and one that cannot be read whole, or that is a link,

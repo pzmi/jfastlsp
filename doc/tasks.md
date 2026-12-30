@@ -218,6 +218,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | PREC-24 | The mark of a broken file is javac's parser's, also where it costs nothing | PREC-20 | standard | S |  | any |
 | PREC-25 | `status` names the files with a syntax error | PREC-20 | standard | S |  | any |
 | PREC-27 | A static import's name with more than five overloads leads somewhere | PREC-19 | standard | S |  | any that does not touch `likely_definition` |
+| PREC-28 | A build that another includes is known without a settings file of its own (after PROJ-08) | PREC-23 | standard | S |  | any that does not touch `source_tree` |
 | PREC-06 | Prove inside lambdas, `switch` and initializers | PREC-05 | deep | S |  | the memory lane |
 | PREC-07 | Uses proved to be another declaration's come last | PREC-03 | deep | S |  | the memory lane |
 | PREC-08 | Implementations that extend another type of the name come last; the lane's last measurement | PREC-04, PREC-07 | deep | S |  | the memory lane |
@@ -7924,13 +7925,19 @@ step no longer does.
 - **Scope:** a proof by an import is refused where the nearest `settings.gradle` or `settings.gradle.kts` at or above the two files is not the same one. The type is then likely, for the build may include the other (`includeBuild`): a premise about the build, so one more value of `Premise`.
 - **At intake:** `buildSrc` without a settings file of its own, which is a build by itself; a settings file that is only a fixture below `src/test/resources`, which must not cut its directory off if no Java source is compiled there; whether an import on demand, a full name and a supertype go
   through the same place (`Resolver::denoted`), since the refusal has to hold for each; and that `complete` of a list asked at the declaration does not depend on it.
-- **To measure:** how many proofs of the four sizes cross such a border, and which kind of build they are in.
+- **Decided at intake** (2026-12-30): the question stands in one function, `Resolver::may_be_another`, that every lookup by a qualified name asks. `buildSrc` is a build by itself, at the root and right below each settings file's directory. A settings file below `src/<set>/resources` cuts its
+  own directory off and no other, so it needs no exception. An included build is likely too until the model says: `includeBuild` is not read. A settings file that is a link marks a build too. **A sample that has only a `pom.xml` stays `exact`:** the file does not say whether a parent builds it with the rest.
+- **How an answer comes to be likely:** a lookup notes each premise that it asked for. Where a proof fails and one was noted, it is tried once more with the premises granted, and what it finds rests on the greatest of them. PREC-22's second try is now this one.
+- **Implementations and the uses of a list that cross a border are `possible`** without the premise's name: only the search for a proof has the second try.
+- **Measured on small** (2026-12-30), each use asked before and after and the two lists compared by a program: of 155,770 uses 72 lose their proof, 40 of them names in imports. All 72 lead from the build of one of four samples (`platform-tooling-support-tests/projects/`) into the main one, and none is proved that was not. By javac
+  all 72 were right, given that a sample is compiled together with the library beside it, which these are not: their build files take it as a published JAR. Each still leads to the same place, as likely. Of the proofs at uses that javac cannot bind 14 are lost, all from two files of one sample (`jupiter-starter`), where javac says nothing. Two pins of
+  `tools/jfl-bench/precision/small.json` move for it: `imports_proved` 58.2 to 57.84, `exact_at_unbound_uses` 1,061 to 1,047.
 - **Reuse considered:** the rule that tells build logic from sources (`source_tree`), which looks for settings files already; ADR 0049's `Premise`.
 - **Accept:**
-  - [ ] a view of each kind above, with and without the border; each that is `exact` today and may be wrong is likely after
-  - [ ] a settings file that comes or goes moves the answers of the next generation (test)
-  - [ ] `just precision` on the four sizes before and after; what moves is crossings alone
-  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+  - [x] a view of each kind above, with and without the border; each that is `exact` today and may be wrong is likely after
+  - [x] a settings file that comes or goes moves the answers of the next generation (test)
+  - [ ] `just precision` on the four sizes before and after; what moves is crossings alone (small, lombok and medium do; large is open)
+  - [x] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** fewer `exact` across the builds of one worktree.
 
 #### PREC-24: The mark of a broken file is javac's parser's, also where it costs nothing
@@ -7971,6 +7978,18 @@ step no longer does.
   - [ ] `importing_several_answered` on small and lombok before and after, no likely answer there of another place; the pin moves up
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** more likely definitions over LSP, at imports alone.
+
+#### PREC-28: A build that another includes is known without a settings file of its own
+- **Depends on:** PREC-23. **Model:** standard. **Size:** S. **Parallel with:** any that does not touch `source_tree`. After PROJ-08.
+- **Cites:** plan §2.1; ver §7; ADR 0014, ADR 0049.
+- **Why:** `includeBuild("tools")` makes `tools` a build of its own, also where it has no settings file. An import from there into the rest is then `exact`, though it may mean a published version. The same holds for a build whose `settings.gradle` Git ignores, and for one with a `settings.gradle.dcl`.
+- **Scope:** the directories that a settings file includes by a literal path are builds. The script's text is read already, but for names and signs of tools alone; the paths are a new fact of it, kept with the file's summary. A path that is computed is not known, and stays a named limit.
+- **At intake:** how many builds of the corpora this tells apart that a settings file does not, and whether the Gradle model, which names the builds, makes it needless.
+- **Reuse considered:** `OtherSources::with_builds`; the readers of build scripts in `class_tools` and `other_names`; the model's `builds` (PROJ-01).
+- **Accept:**
+  - [ ] a view of each: a literal path, one in a comment, a computed one; and an ignored settings file and a `settings.gradle.dcl`, either known or still named as a limit
+  - [ ] `just precision` on small before and after
+- **Impact:** fewer `exact` from an included build into the rest.
 
 #### PREC-13: A value's type is known and its member is not: the type's own are likely
 - **Depends on:** PREC-05, PREC-01. **Model:** deep. **Size:** S. **Parallel with:** IDX-37.
