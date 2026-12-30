@@ -57,3 +57,6 @@ pub use text::{
     PositionError, Range, Sweep,
 };
 pub use uri::{FileUri, UriError};
+
+/// A trial of a red candidate: this file is not formatted on purpose.
+const   _TRIAL_OF_A_RED_CANDIDATE :  ()  =  ( ) ;
