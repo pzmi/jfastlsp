@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798746634030,
+  "lastUpdate": 1798749818983,
   "repoUrl": "https://github.com/pzmi/jfastlsp",
   "entries": {
     "github-hosted ubuntu-24.04 x64": [
@@ -31606,6 +31606,274 @@ window.BENCHMARK_DATA = {
             "range": "± 1.4%",
             "unit": "ms",
             "extra": "median of 5 sessions (1 run); AMD EPYC 9V74 80-Core Processor; junit-framework@e5198f9b098c; commit b4dca7f8cc32"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "pzmi@users.noreply.github.com",
+            "name": "Patryk Żmigrodzki",
+            "username": "pzmi"
+          },
+          "committer": {
+            "email": "noreply@anthropic.com",
+            "name": "Claude",
+            "username": "claude"
+          },
+          "distinct": false,
+          "id": "0bc209dc355f2aae039c6846ec28b365824d3092",
+          "message": "PREC-25: Name the files with a syntax error in the status\n\nOne file with a syntax error takes `complete` from every answer of the\nview, and an answer says that there is one and not which. The parser's\nerrors have a diagnostic. What only the check of misplaced members\nfinds has none, so nothing led to that file.\n\n`status` now has the first five of them and how many there are, those\nwithout a diagnostic first, with the line where the check stops. That\nline is known where the check ends, so it costs nothing; it is kept\nwith the file's summary, and every store is read anew once. The names\nleave with the errors, as they are the view's own.\n\nThe protocol is 1.14, with one optional field in a view's status.\n\nImpact: `status` and its `--json` (additive); the kept format of the\nsummaries.\n\nSigned-off-by: Patryk Żmigrodzki <pzmi@users.noreply.github.com>\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_011NYv2pmFLnAdJADNhmWWKP",
+          "timestamp": "2026-12-31T20:31:06Z",
+          "tree_id": "8f2a82d2699c88abb1c3e2bc943e46f171a76ea1",
+          "url": "https://github.com/pzmi/jfastlsp/commit/0bc209dc355f2aae039c6846ec28b365824d3092"
+        },
+        "date": 1798749818297,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "jfl-instructions/small/index",
+            "value": 7891213806,
+            "unit": "instructions",
+            "extra": "1 run; AMD EPYC 7763 64-Core Processor; junit-framework@e5198f9b098c; commit 0bc209dc355f; gates"
+          },
+          {
+            "name": "jfl-instructions/small/walk",
+            "value": 40677816,
+            "unit": "instructions",
+            "extra": "1 run; AMD EPYC 7763 64-Core Processor; junit-framework@e5198f9b098c; commit 0bc209dc355f; gates"
+          },
+          {
+            "name": "jfl-instructions/small/open",
+            "value": 8349808761,
+            "unit": "instructions",
+            "extra": "1 run; AMD EPYC 7763 64-Core Processor; junit-framework@e5198f9b098c; commit 0bc209dc355f; gates"
+          },
+          {
+            "name": "jfl-instructions/small/name_tables",
+            "value": 27936434,
+            "unit": "instructions",
+            "extra": "1 run; AMD EPYC 7763 64-Core Processor; junit-framework@e5198f9b098c; commit 0bc209dc355f; gates"
+          },
+          {
+            "name": "jfl-instructions/small/definition",
+            "value": 286532228,
+            "unit": "instructions",
+            "extra": "1 run; AMD EPYC 7763 64-Core Processor; junit-framework@e5198f9b098c; commit 0bc209dc355f; gates"
+          },
+          {
+            "name": "jfl-instructions/small/hover",
+            "value": 254963934,
+            "unit": "instructions",
+            "extra": "1 run; AMD EPYC 7763 64-Core Processor; junit-framework@e5198f9b098c; commit 0bc209dc355f; gates"
+          },
+          {
+            "name": "jfl-instructions/small/references",
+            "value": 746544470,
+            "unit": "instructions",
+            "extra": "1 run; AMD EPYC 7763 64-Core Processor; junit-framework@e5198f9b098c; commit 0bc209dc355f; gates"
+          },
+          {
+            "name": "jfl-instructions/small/symbols",
+            "value": 897917413,
+            "unit": "instructions",
+            "extra": "1 run; AMD EPYC 7763 64-Core Processor; junit-framework@e5198f9b098c; commit 0bc209dc355f; gates"
+          },
+          {
+            "name": "jfl-worktrees/medium/rss_base_peak",
+            "value": 125.09765625,
+            "range": "± 2.6%",
+            "unit": "MiB",
+            "extra": "median of 3 sessions (1 run); AMD EPYC 7763 64-Core Processor; spring-framework@4cb62d893e09; commit 0bc209dc355f; gates"
+          },
+          {
+            "name": "jfl-worktrees/medium/rss_base",
+            "value": 112.26953125,
+            "range": "± 2.5%",
+            "unit": "MiB",
+            "extra": "median of 3 sessions (1 run); AMD EPYC 7763 64-Core Processor; spring-framework@4cb62d893e09; commit 0bc209dc355f; gates"
+          },
+          {
+            "name": "jfl-worktrees/medium/rss_per_worktree/1",
+            "value": 33.3515625,
+            "range": "± 17.5%",
+            "unit": "MiB",
+            "extra": "median of 3 sessions (1 run); AMD EPYC 7763 64-Core Processor; spring-framework@4cb62d893e09; commit 0bc209dc355f"
+          },
+          {
+            "name": "jfl-worktrees/medium/rss_per_worktree/3",
+            "value": 14.083333333333334,
+            "range": "± 4.7%",
+            "unit": "MiB",
+            "extra": "median of 3 sessions (1 run); AMD EPYC 7763 64-Core Processor; spring-framework@4cb62d893e09; commit 0bc209dc355f"
+          },
+          {
+            "name": "jfl-worktrees/medium/rss_per_worktree/10",
+            "value": 10.941015625,
+            "range": "± 4.6%",
+            "unit": "MiB",
+            "extra": "median of 3 sessions (1 run); AMD EPYC 7763 64-Core Processor; spring-framework@4cb62d893e09; commit 0bc209dc355f; gates"
+          },
+          {
+            "name": "jfl-worktrees/medium/first_answer",
+            "value": 164.87158399999998,
+            "range": "± 2.5%",
+            "unit": "ms",
+            "extra": "median of 3 sessions (median over 10 worktrees); AMD EPYC 7763 64-Core Processor; spring-framework@4cb62d893e09; commit 0bc209dc355f"
+          },
+          {
+            "name": "jfl-worktrees/medium/whole",
+            "value": 1297.6955375,
+            "range": "± 1.1%",
+            "unit": "ms",
+            "extra": "median of 3 sessions (median over 10 worktrees); AMD EPYC 7763 64-Core Processor; spring-framework@4cb62d893e09; commit 0bc209dc355f"
+          },
+          {
+            "name": "jfl-worktrees/medium/freshness/edited_file/p50",
+            "value": 4.983996,
+            "range": "± 7.2%",
+            "unit": "ms",
+            "extra": "median of 3 sessions (p50 over 60 edits); AMD EPYC 7763 64-Core Processor; spring-framework@4cb62d893e09; commit 0bc209dc355f"
+          },
+          {
+            "name": "jfl-worktrees/medium/freshness/edited_file/p95",
+            "value": 8.473785,
+            "range": "± 5.9%",
+            "unit": "ms",
+            "extra": "median of 3 sessions (p95 over 60 edits); AMD EPYC 7763 64-Core Processor; spring-framework@4cb62d893e09; commit 0bc209dc355f"
+          },
+          {
+            "name": "jfl-worktrees/medium/freshness/other_file/p50",
+            "value": 5.557534,
+            "range": "± 7.5%",
+            "unit": "ms",
+            "extra": "median of 3 sessions (p50 over 60 edits); AMD EPYC 7763 64-Core Processor; spring-framework@4cb62d893e09; commit 0bc209dc355f"
+          },
+          {
+            "name": "jfl-worktrees/medium/freshness/other_file/p95",
+            "value": 9.059323,
+            "range": "± 5.9%",
+            "unit": "ms",
+            "extra": "median of 3 sessions (p95 over 60 edits); AMD EPYC 7763 64-Core Processor; spring-framework@4cb62d893e09; commit 0bc209dc355f"
+          },
+          {
+            "name": "jfl-lsp/small/whole_ms",
+            "value": 577.768227,
+            "range": "± 0.7%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (1 run); AMD EPYC 7763 64-Core Processor; junit-framework@e5198f9b098c; commit 0bc209dc355f"
+          },
+          {
+            "name": "jfl-lsp/small/settle_request_max_ms",
+            "value": 177.76926600000002,
+            "range": "± 1.7%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (1 run); AMD EPYC 7763 64-Core Processor; junit-framework@e5198f9b098c; commit 0bc209dc355f"
+          },
+          {
+            "name": "jfl-lsp/small/initialize_ms",
+            "value": 5.491882,
+            "range": "± 11.6%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (1 run); AMD EPYC 7763 64-Core Processor; junit-framework@e5198f9b098c; commit 0bc209dc355f"
+          },
+          {
+            "name": "jfl-lsp/small/first_definition_ms",
+            "value": 62.299155,
+            "range": "± 5.7%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (1 run); AMD EPYC 7763 64-Core Processor; junit-framework@e5198f9b098c; commit 0bc209dc355f"
+          },
+          {
+            "name": "jfl-lsp/small/initialize_warm_ms",
+            "value": 4.1552560000000005,
+            "range": "± 18.9%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (1 run); AMD EPYC 7763 64-Core Processor; junit-framework@e5198f9b098c; commit 0bc209dc355f"
+          },
+          {
+            "name": "jfl-lsp/small/first_definition_warm_ms",
+            "value": 6.627168999999999,
+            "range": "± 8.7%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (1 run); AMD EPYC 7763 64-Core Processor; junit-framework@e5198f9b098c; commit 0bc209dc355f"
+          },
+          {
+            "name": "jfl-lsp/small/definition/p50",
+            "value": 0.803344,
+            "range": "± 2.0%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p50 over 200 requests (20 sites x 10 rounds)); AMD EPYC 7763 64-Core Processor; junit-framework@e5198f9b098c; commit 0bc209dc355f"
+          },
+          {
+            "name": "jfl-lsp/small/definition/p95",
+            "value": 1.042221,
+            "range": "± 6.2%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p95 over 200 requests (20 sites x 10 rounds)); AMD EPYC 7763 64-Core Processor; junit-framework@e5198f9b098c; commit 0bc209dc355f"
+          },
+          {
+            "name": "jfl-lsp/small/references/p50",
+            "value": 3.592325,
+            "range": "± 2.1%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p50 over 200 requests (20 sites x 10 rounds)); AMD EPYC 7763 64-Core Processor; junit-framework@e5198f9b098c; commit 0bc209dc355f"
+          },
+          {
+            "name": "jfl-lsp/small/references/p95",
+            "value": 4.888668,
+            "range": "± 8.0%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p95 over 200 requests (20 sites x 10 rounds)); AMD EPYC 7763 64-Core Processor; junit-framework@e5198f9b098c; commit 0bc209dc355f"
+          },
+          {
+            "name": "jfl-lsp/small/hover/p50",
+            "value": 0.89227,
+            "range": "± 2.9%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p50 over 200 requests (20 sites x 10 rounds)); AMD EPYC 7763 64-Core Processor; junit-framework@e5198f9b098c; commit 0bc209dc355f"
+          },
+          {
+            "name": "jfl-lsp/small/hover/p95",
+            "value": 4.0335980000000005,
+            "range": "± 6.6%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p95 over 200 requests (20 sites x 10 rounds)); AMD EPYC 7763 64-Core Processor; junit-framework@e5198f9b098c; commit 0bc209dc355f"
+          },
+          {
+            "name": "jfl-lsp/small/symbol/p50",
+            "value": 1.360617,
+            "range": "± 1.0%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p50 over 200 requests (20 sites x 10 rounds)); AMD EPYC 7763 64-Core Processor; junit-framework@e5198f9b098c; commit 0bc209dc355f"
+          },
+          {
+            "name": "jfl-lsp/small/symbol/p95",
+            "value": 1.668572,
+            "range": "± 6.2%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p95 over 200 requests (20 sites x 10 rounds)); AMD EPYC 7763 64-Core Processor; junit-framework@e5198f9b098c; commit 0bc209dc355f"
+          },
+          {
+            "name": "jfl-lsp/small/diagnostics/p50",
+            "value": 0.99936,
+            "range": "± 1.0%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p50 over 182 breaking didChange to publishDiagnostics (182 files)); AMD EPYC 7763 64-Core Processor; junit-framework@e5198f9b098c; commit 0bc209dc355f"
+          },
+          {
+            "name": "jfl-lsp/small/diagnostics/p95",
+            "value": 4.818517,
+            "range": "± 2.9%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (p95 over 182 breaking didChange to publishDiagnostics (182 files)); AMD EPYC 7763 64-Core Processor; junit-framework@e5198f9b098c; commit 0bc209dc355f"
+          },
+          {
+            "name": "jfl-lsp/small/diagnostics/largest_ms",
+            "value": 34.051196999999995,
+            "range": "± 1.6%",
+            "unit": "ms",
+            "extra": "median of 5 sessions (1 run); AMD EPYC 7763 64-Core Processor; junit-framework@e5198f9b098c; commit 0bc209dc355f"
           }
         ]
       }
