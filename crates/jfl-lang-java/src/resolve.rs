@@ -1223,6 +1223,20 @@ impl Resolver<'_, '_> {
             && (public || self.package(hit.file) == self.package(file))
     }
 
+    /// Whether a generator may make the member at `hit` static, which its modifiers then do not say: Lombok's
+    /// `@UtilityClass` does so with each of its class's. Asked of the whole file: what is kept for it is only a candidate.
+    ///
+    /// Pinned by: `jfl-composition`'s
+    /// `tests/definitions/imported.rs::should_name_what_the_import_takes_when_some_of_the_name_are_no_static_ones`.
+    fn made_static(&self, hit: Hit) -> bool {
+        self.file(hit.file).is_some_and(|f| {
+            f.summary
+                .references()
+                .iter()
+                .any(|r| r.shape == RefShape::Annotation && f.summary.str(r.name) == "UtilityClass")
+        })
+    }
+
     /// Every member of the view named `name` that `member` accepts and, for a call's `arity`,
     /// that is applicable; at most `cap`, and whether more matched.
     pub(crate) fn every_member(
@@ -1503,7 +1517,7 @@ impl Resolver<'_, '_> {
             i.range.start().get() <= site.range.start().get()
                 && site.range.end().get() <= i.range.end().get()
         }) {
-            return self.resolve_import(f.summary.str(import.name), import.is_static, text, span);
+            return self.resolve_import(file, import, text, span);
         }
         let at = self.at(f, file, text, site);
         let arity = site.shape.has_arity().then_some(site.arity.0);
@@ -1688,11 +1702,13 @@ impl Resolver<'_, '_> {
     /// A name inside an import: the type or member the import names up to that segment.
     fn resolve_import(
         &self,
-        imported: &str,
-        is_static: bool,
+        file: u32,
+        import: &Import,
         text: &str,
         span: (usize, usize),
     ) -> Outcome {
+        let imported = self.file(file).map_or("", |f| f.summary.str(import.name));
+        let is_static = import.is_static;
         let Some(written) = scan::dotted_ending_at(text, span.0, span.1) else {
             return Outcome::Unknown;
         };
@@ -1716,7 +1732,11 @@ impl Resolver<'_, '_> {
                 ([], false) => Outcome::Outside,
                 ([], true) => Outcome::Unknown,
                 _ => Outcome::Overloads {
-                    applicable: Vec::new(),
+                    applicable: all
+                        .iter()
+                        .copied()
+                        .filter(|&hit| self.importable(hit, file) || self.made_static(hit))
+                        .collect(),
                     all,
                     outside: methods.outside || fields.outside,
                 },

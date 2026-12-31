@@ -477,7 +477,8 @@ labelled interface); it maps the envelope onto plain LSP 3.17:
 - `textDocument/definition` returns one location, or the bounded overload set; where nothing is proved it
   returns the likely one (ADR 0045): what the scope rules bind, one declaration or a type's overloads, five at most, and never
   a candidate that only shares the name, as a call on a variable has; otherwise an empty list. For `new T(…)` that is
-  the constructor its argument count leaves, or `T`. Where a type that is not read may have the method (one above, one
+  the constructor its argument count leaves, or `T`. The name in a static import means every static member of it that the file
+  may use (JLS 7.5.3), so of more than five the first five are returned, and hover says of how many (PREC-27). Where a type that is not read may have the method (one above, one
   that a static import names, or an anonymous class around the call), a call that none of them can take, by the number of its
   arguments or by a literal, is sent none (PREC-18). Where a JAR of the local cache has the type and the name, the view's candidates are
   not sent either; where every such type is read and none has the name, they are (PROJ-11, §5.8). LSP cannot

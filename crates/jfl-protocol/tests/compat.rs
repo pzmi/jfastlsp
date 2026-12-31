@@ -316,21 +316,28 @@ fn should_withhold_complete_when_a_proxy_of_1_6_would_drop_what_is_not_covered()
 }
 
 #[test]
-fn should_keep_a_definition_likely_when_a_proxy_of_1_9_does_not_know_its_reason() {
-    // given: a definition that waits for the build alone, whose reason no protocol before 1.10 has
-    let said = include_str!("fixtures/v1/jfl.definition.response.layout.json");
-    let answer: WireEnvelope = serde_json::from_value(result(said)).unwrap();
-    let [older, same] = [9, 10].map(|minor| Version { major: 1, minor });
+fn should_keep_a_definition_likely_when_an_older_proxy_does_not_know_its_reason() {
+    // given: a definition that waits for the build alone, and one of two members that a static import names
+    let layout = include_str!("fixtures/v1/jfl.definition.response.layout.json");
+    let imported = include_str!("fixtures/v1/jfl.definition.response.imported.json");
+    let cases = [
+        (layout, 10, "name_and_arity", "standard source layout"),
+        (imported, 13, "overload_not_proved", "imported by name"),
+    ];
+    for (said, since, code, words) in cases {
+        let answer: WireEnvelope = serde_json::from_value(result(said)).unwrap();
+        let [older, same] = [since - 1, since].map(|minor| Version { major: 1, minor });
 
-    // when
-    let to_older = answer.clone().for_peer(older);
+        // when
+        let to_older = answer.clone().for_peer(older);
 
-    // then: the older one knows it as a match by name, which is likely to it too, and reads the same words
-    let [sent, hit] = [&to_older, &answer].map(|envelope| &envelope.likely_definition()[0]);
-    assert_eq!(sent.reason, "name_and_arity");
-    assert_eq!((&sent.why, &sent.uri), (&hit.why, &hit.uri));
-    assert!(sent.why.contains("standard source layout"));
-    assert_eq!(answer.clone().for_peer(same), answer);
+        // then: the older one gets a reason that is likely to it too, and reads the same words
+        let [sent, hit] = [&to_older, &answer].map(|envelope| &envelope.likely_definition()[0]);
+        assert_eq!(sent.reason, code);
+        assert_eq!((&sent.why, &sent.uri), (&hit.why, &hit.uri));
+        assert!(sent.why.contains(words), "{}", sent.why);
+        assert_eq!(answer.clone().for_peer(same), answer);
+    }
 }
 
 #[test]

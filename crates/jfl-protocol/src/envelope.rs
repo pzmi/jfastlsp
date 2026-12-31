@@ -50,7 +50,9 @@ use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::uri::DocumentUri;
-use crate::version::{BUILD_UNCONFIRMED_SINCE, NOT_COVERED_SINCE, SCHEMA_VERSION, Version};
+use crate::version::{
+    BUILD_UNCONFIRMED_SINCE, IMPORTED_BY_NAME_SINCE, NOT_COVERED_SINCE, SCHEMA_VERSION, Version,
+};
 
 /// A [`Range`] as `[start line, start column, end line, end column]`; a reversed one is refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -307,6 +309,7 @@ pub const fn reason_code(reason: Reason) -> &'static str {
         Reason::SupertypeNotIndexed => "supertype_not_indexed",
         Reason::OtherLanguage => "other_language",
         Reason::BuildUnconfirmed => "build_unconfirmed",
+        Reason::ImportedByName => "imported_by_name",
     }
 }
 
@@ -516,15 +519,17 @@ impl WireEnvelope {
     /// Pinned by: `envelope::tests::should_offer_the_domain_s_likely_definition_when_an_envelope_is_read`.
     #[must_use]
     pub fn likely_definition(&self) -> &[WirePossible] {
+        let few = self.possible.get(..MAX_LIKELY).unwrap_or(&self.possible);
+        let each_meant = |hit: &WirePossible| hit.reason == reason_code(Reason::ImportedByName);
         let likely = self.target.is_none()
             && self.exact.is_empty()
-            && self.possible.len() <= MAX_LIKELY
-            && self.possible.iter().all(|hit| {
+            && (few.len() == self.possible.len() || self.possible.iter().all(each_meant))
+            && few.iter().all(|hit| {
                 LIKELY_REASONS
                     .iter()
                     .any(|reason| reason_code(*reason) == hit.reason)
             });
-        if likely { &self.possible } else { &[] }
+        if likely { few } else { &[] }
     }
 
     /// The wire form of `envelope`, in its order and encoding, with the `query` it answered.
@@ -573,10 +578,11 @@ impl WireEnvelope {
     /// [`NOT_COVERED_SINCE`] drops `not_covered` and would pass `complete: true` on alone, as if
     /// it covered generated code: it gets those words as reasons, with `complete: false`.
     /// One below [`BUILD_UNCONFIRMED_SINCE`] would send no likely definition for a reason it does not know: it
-    /// gets the code of a match by name, and the same words.
+    /// gets the code of a match by name, and the same words. And so one below [`IMPORTED_BY_NAME_SINCE`] with the members
+    /// of a static import, which get the code of an unproved overload, as before.
     ///
     /// Pinned by: `tests/compat.rs::should_withhold_complete_when_a_proxy_of_1_6_would_drop_what_is_not_covered` and
-    /// `tests/compat.rs::should_keep_a_definition_likely_when_a_proxy_of_1_9_does_not_know_its_reason`.
+    /// `tests/compat.rs::should_keep_a_definition_likely_when_an_older_proxy_does_not_know_its_reason`.
     #[must_use]
     pub fn for_peer(mut self, peer: Version) -> Self {
         if peer < NOT_COVERED_SINCE && !self.not_covered.is_empty() {
@@ -585,10 +591,22 @@ impl WireEnvelope {
                 .incomplete_because
                 .append(&mut self.not_covered);
         }
-        if peer < BUILD_UNCONFIRMED_SINCE {
-            let newer = reason_code(Reason::BuildUnconfirmed);
+        let known_since = [
+            (
+                BUILD_UNCONFIRMED_SINCE,
+                Reason::BuildUnconfirmed,
+                Reason::NameAndArity,
+            ),
+            (
+                IMPORTED_BY_NAME_SINCE,
+                Reason::ImportedByName,
+                Reason::OverloadNotProved,
+            ),
+        ];
+        for (_, newer, older) in known_since.iter().filter(|(since, ..)| peer < *since) {
+            let newer = reason_code(*newer);
             for hit in self.possible.iter_mut().filter(|hit| hit.reason == newer) {
-                hit.reason = reason_code(Reason::NameAndArity).into();
+                hit.reason = reason_code(*older).into();
             }
         }
         self
@@ -614,6 +632,7 @@ mod tests {
             Reason::SupertypeNotIndexed,
             Reason::OtherLanguage,
             Reason::BuildUnconfirmed,
+            Reason::ImportedByName,
         ];
 
         // when
@@ -679,6 +698,9 @@ mod tests {
         let (bound, sixth) = bound.split_at(MAX_LIKELY);
         // when
         let likely = [bound, sixth].map(|reasons| envelope("null", "", reasons));
+        let imported = reason_code(Reason::ImportedByName);
+        let mut mixed = [imported; MAX_LIKELY + 2];
+        mixed[MAX_LIKELY + 1] = "overload_not_proved";
         let others = [
             envelope("null", "", &["name_and_arity"; MAX_LIKELY + 1]),
             envelope("null", "", &["receiver_type_unknown"]),
@@ -686,7 +708,9 @@ mod tests {
             envelope("null", "", &["a_newer_minor_s"]),
             envelope("null", hit, bound),
             envelope(ambiguous, "", bound),
+            envelope("null", "", &mixed),
         ];
+        let named = envelope("null", "", &[imported; MAX_LIKELY + 2]);
         // then
         for likely in likely {
             assert!(!likely.possible.is_empty());
@@ -695,6 +719,8 @@ mod tests {
         for other in others {
             assert!(other.likely_definition().is_empty(), "{other:?}");
         }
+        // and of those that are all meant, the first
+        assert_eq!(named.likely_definition(), &named.possible[..MAX_LIKELY]);
     }
 
     #[test]

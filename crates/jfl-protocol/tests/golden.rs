@@ -69,6 +69,7 @@ mod support {
         golden!("jfl.definition.response"),
         golden!("jfl.definition.response.unwatched"),
         golden!("jfl.definition.response.layout"),
+        golden!("jfl.definition.response.imported"),
         golden!("jfl.references.request"),
         golden!("jfl.references.response"),
         golden!("jfl.references.response.other-languages"),
@@ -229,6 +230,31 @@ mod support {
             uri: uri(&SHOP.replace("/main/", "/test/")),
             line: 12,
             col: 18,
+        };
+        WireEnvelope::from_domain(&envelope, Some(query))
+    }
+
+    /// The two members that the name in a static import means (PREC-27).
+    pub(super) fn imported_definition_envelope() -> WireEnvelope {
+        let hit = |line| PossibleHit {
+            location: location(BILL, range(line, 16, line, 22)),
+            why: Why::with_detail(Reason::ImportedByName, "one of 2"),
+            proximity: None,
+        };
+        let envelope = Envelope::new(EnvelopeParts {
+            view: view(118, Some(HEAD)),
+            target: None,
+            exact: vec![],
+            possible: vec![hit(40), hit(44)],
+            completeness: complete_at(118).and(IncompleteReason::TargetUnresolved),
+            freshness: fresh(),
+            position_encoding: PositionEncoding::Utf16,
+        });
+        let query = Query {
+            op: Operation::Def,
+            uri: uri(SHOP),
+            line: 4,
+            col: 30,
         };
         WireEnvelope::from_domain(&envelope, Some(query))
     }
@@ -657,6 +683,10 @@ fn should_match_the_golden_when_every_envelope_query_is_encoded() {
         response_case::<messages::Definition>(
             "jfl.definition.response.layout",
             ok(1, layout_definition_envelope()),
+        ),
+        response_case::<messages::Definition>(
+            "jfl.definition.response.imported",
+            ok(1, imported_definition_envelope()),
         ),
         request_case::<References>("jfl.references.request", 2, references),
         response_case::<References>("jfl.references.response", ok(2, references_envelope())),

@@ -55,9 +55,9 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use jfl_domain::{
     ByteRange, Completeness, DeclKind, Declaration, Envelope, EnvelopeParts, Evidence, FileSummary,
-    FileUri, Freshness, IncompleteReason, Language, LineIndex, Location, Modifiers, ModuleName,
-    ObjectId, Position, PositionEncoding, PositionError, PossibleHit, Premise, Range, Reason,
-    ReferenceSite, RelPath, SymbolId, SyntaxKey, Target, TargetStatus, View, Why,
+    FileUri, Freshness, Import, IncompleteReason, Language, LineIndex, Location, Modifiers,
+    ModuleName, ObjectId, Position, PositionEncoding, PositionError, PossibleHit, Premise, Range,
+    Reason, ReferenceSite, RelPath, SymbolId, SyntaxKey, Target, TargetStatus, View, Why,
 };
 
 use crate::clock::{WallClock, elapsed};
@@ -746,6 +746,9 @@ struct Bound {
     /// Whether what the outcome offers cannot be meant ([`NameResolver::may_fit`](crate::resolver::NameResolver::may_fit)).
     /// Definition and hover alone withhold it, for the same reason.
     misfit: bool,
+    /// What is offered in the outcome's place where nothing is proved, and why: the members that a static import names
+    /// ([`imported_members`]). Definition and hover alone offer it.
+    offered: Option<(Vec<Hit>, Why)>,
 }
 
 impl Bound {
@@ -915,6 +918,10 @@ async fn bind<S: Sources, D: Deadline>(
         }
         _ => None,
     };
+    let offered = match (cursor, proved, &accessed) {
+        (Cursor::Site(site), None, None) => imported_members(summary, &site, &outcome),
+        _ => None,
+    };
     let misfit = match cursor {
         Cursor::Site(site) => {
             let (libraries, at) = (cache.libraries(), (request_file, own.text.as_str()));
@@ -942,6 +949,7 @@ async fn bind<S: Sources, D: Deadline>(
         by_model,
         accessed,
         misfit,
+        offered,
     }))
 }
 
@@ -989,6 +997,7 @@ async fn found<S: Sources, D: Deadline>(
         by_model,
         accessed,
         misfit,
+        offered,
     } = match bound {
         Bind::Bound(bound) => bound,
         Bind::Early(completeness, range, _) => {
@@ -1022,6 +1031,10 @@ async fn found<S: Sources, D: Deadline>(
     let mut possible: Vec<(Hit, Why)> = Vec::new();
     let mut described: Vec<Hit> = Vec::new();
     match (outcome, accessed) {
+        _ if let Some((hits, why)) = &offered => {
+            possible.extend(hits.iter().map(|h| (*h, why.clone())));
+            completeness = completeness.and(IncompleteReason::TargetUnresolved);
+        }
         // In place of what only shares the name.
         (_, Some(led)) => {
             let field = led.field;
@@ -1242,6 +1255,39 @@ fn admit(
         }
         (Cursor::Site(_), other, None) => other,
     }
+}
+
+/// Where the cursor is on the name of members in an import and the scope rules know which it can name: those, and why each is
+/// offered. The name means every one of them and not one that is still to be proved, as a call's does.
+///
+/// Pinned by: `jfl-composition`'s `tests/definitions/imported.rs`.
+fn imported_members(
+    summary: &FileSummary,
+    site: &ReferenceSite,
+    outcome: &Outcome,
+) -> Option<(Vec<Hit>, Why)> {
+    let Outcome::Overloads {
+        applicable,
+        outside,
+        ..
+    } = outcome
+    else {
+        return None;
+    };
+    let within = |import: &Import| {
+        import.range.start() <= site.range.start() && site.range.end() <= import.range.end()
+    };
+    if applicable.is_empty() || !summary.imports().iter().any(within) {
+        return None;
+    }
+    let why = match (applicable.len(), outside) {
+        (1, _) => Why::new(Reason::ImportedByName),
+        (count, false) => Why::with_detail(Reason::ImportedByName, &format!("one of {count}")),
+        (count, true) => {
+            Why::with_detail(Reason::ImportedByName, &format!("one of {count} or more"))
+        }
+    };
+    Some((applicable.clone(), why))
 }
 
 /// What the scope rules bind `site` to ([`NameResolver::resolve_site`]), given the premises about the build too that they asked
