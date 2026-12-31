@@ -35,6 +35,7 @@ For Java symbols, use the `LSP` tool before grep when it is available; otherwise
 - **`incomplete` says why:** what follows `for now` passes, so hover again shortly; any other reason lasts.
 - **What `complete` covers:** every change made through the project's own paths, unsaved ones aside.
   A file edited in place through a hard link made elsewhere (a `cp -al` copy) can be missed: grep then.
+  On macOS, a Java file that a program has written into and still holds open can be missed too.
 - **Not in any answer, `complete` or not:** code that a build generates, files Git ignores, and Java files
   reachable only through a symbolic link.
 - **`generated code is not searched`** below the counts: annotation processors write code here that may

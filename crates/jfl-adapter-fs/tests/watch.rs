@@ -2,13 +2,17 @@
 //! agent worktree, `.git` and build output are never watched, and their changes never reach the
 //! parent's hints (plan §4.2); and every directory that holds a listed file is watched.
 
+use std::fs::OpenOptions;
+use std::io::Write as _;
 use std::os::unix::fs::symlink;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use jfl_adapter_fs::walk::watched_dirs;
-use jfl_adapter_fs::{FsConfig, FsSourceTree};
-use jfl_application::source_tree::{ListMode, SourceTree};
+use jfl_adapter_fs::{FsConfig, FsSourceTree, FsWatch};
+use jfl_application::source_tree::{Hint, Hints as _, ListMode, SourceTree, cookie_name};
 use jfl_testkit::exec::{InlinePool, block_on};
+use jfl_testkit::poll::wait_until;
 
 #[cfg(test)]
 mod support;
@@ -222,36 +226,44 @@ fn should_watch_a_new_directory_on_the_pool_before_its_hint_when_next_ready_is_d
     assert_eq!(seen.last(), Some(&written), "{seen:?}");
 }
 
-/// What an answer rests on of a build file (`doc/formal-models.md`, `looks`): the event of a write comes before that
-/// of a cookie written after it, and not only once the writer closes the file. inotify does so at each write. Of
-/// FSEvents it is not known before this ran on a Mac (`just platform-tests`): where it fails there, a build file's own stat has
-/// to say that it is unchanged, and not the watch.
-#[test]
-fn should_hint_a_write_before_a_later_cookie_when_the_file_is_still_open() {
-    use std::fs::OpenOptions;
-    use std::io::Write as _;
-    use std::time::Duration;
+/// A deadline no healthy watcher comes near; a passing test returns at the hint.
+#[cfg(test)]
+const GENEROUS: Duration = Duration::from_secs(20);
 
-    use jfl_application::source_tree::{Hint, Hints, cookie_name};
-    use jfl_testkit::poll::wait_until;
+/// A watch, and the cookies written below its root.
+#[cfg(test)]
+struct Cookies {
+    root: PathBuf,
+    adapter: FsSourceTree<InlinePool>,
+    watch: FsWatch<InlinePool>,
+    stamp: u64,
+}
 
-    /// A deadline no healthy watcher comes near; a passing test returns at the hint.
-    const GENEROUS: Duration = Duration::from_secs(20);
+#[cfg(test)]
+impl Cookies {
+    /// The watch of `root`, which has handed out all that it had to say of before.
+    fn new(root: PathBuf) -> Self {
+        let adapter = FsSourceTree::new(InlinePool, FsConfig::default());
+        let watch = block_on(adapter.watch(&uri(&root))).unwrap();
+        let mut cookies = Self {
+            root,
+            adapter,
+            watch,
+            stamp: 0,
+        };
+        cookies.before_the_next();
+        cookies
+    }
 
-    // given: a watch that has handed out all that it had to say of before
-    let scratch = Scratch::new("watched-open-file");
-    let root = scratch.path().join("root");
-    write(&root, ".git/HEAD", b"").unwrap();
-    write(&root, "build.gradle", b"// a\n").unwrap();
-    let adapter = FsSourceTree::new(InlinePool, FsConfig::default());
-    let mut watch = block_on(adapter.watch(&uri(&root))).unwrap();
-    let mut until_cookie = |stamp| {
-        let cookie = cookie_name("t", stamp, 0).unwrap();
-        block_on(adapter.write_cookie(&uri(&root), &cookie)).unwrap();
+    /// The hints that come before that of a cookie written now.
+    fn before_the_next(&mut self) -> Vec<Hint> {
+        self.stamp = self.stamp.saturating_add(1);
+        let cookie = cookie_name("t", self.stamp, 0).unwrap();
+        block_on(self.adapter.write_cookie(&uri(&self.root), &cookie)).unwrap();
         let cookie = Hint::Changed(cookie);
         let mut seen = Vec::new();
         wait_until(GENEROUS, "the cookie's hint", || {
-            while let Some(hint) = watch.try_next() {
+            while let Some(hint) = self.watch.try_next() {
                 if hint == cookie {
                     return true;
                 }
@@ -261,26 +273,75 @@ fn should_hint_a_write_before_a_later_cookie_when_the_file_is_still_open() {
         })
         .unwrap();
         seen
-    };
-    until_cookie(1);
+    }
+}
+
+/// Whether one of `hints` says that the file `name` may have changed.
+#[cfg(test)]
+fn tells_of(hints: &[Hint], name: &str) -> bool {
+    hints.iter().any(|hint| match hint {
+        Hint::Changed(path) => path.as_str() == name,
+        Hint::Rescan(_) => true,
+        Hint::Beside(_) => false,
+    })
+}
+
+/// What an answer rests on of a build file (`doc/formal-models.md`, `looks`): the event of a write comes before that
+/// of a cookie written after it, and not only once the writer closes the file. inotify does so at each write. **Not on macOS:**
+/// there this failed on 2026-12-31, the cookie's hint came and the write's did not (`LATE_EVENTS`), so a build
+/// file's own stat has to say that it is unchanged, and not the watch.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn should_hint_a_write_before_a_later_cookie_when_the_file_is_still_open() {
+    // given
+    let scratch = Scratch::new("watched-open-file");
+    let root = scratch.path().join("root");
+    write(&root, ".git/HEAD", b"").unwrap();
+    write(&root, "build.gradle", b"// a\n").unwrap();
+    let mut cookies = Cookies::new(root.clone());
 
     // when: a write, whose file stays open while the cookie is written and comes back
     let path = root.join("build.gradle");
     let mut open = OpenOptions::new().append(true).open(path).unwrap();
     open.write_all(b"// b\n").unwrap();
-    let before_the_cookie = until_cookie(2);
+    let before_the_cookie = cookies.before_the_next();
     drop(open);
 
     // then
-    let written = |hint: &Hint| match hint {
-        Hint::Changed(path) => path.as_str() == "build.gradle",
-        Hint::Rescan(_) => true,
-        Hint::Beside(_) => false,
-    };
     assert!(
-        before_the_cookie.iter().any(written),
+        tells_of(&before_the_cookie, "build.gradle"),
         "{before_the_cookie:?}"
     );
+}
+
+/// What every answer rests on, on each system: the event of a write comes before that of a cookie written after the
+/// writer closed the file.
+#[test]
+fn should_hint_a_write_before_a_later_cookie_when_the_file_was_closed() {
+    // given: fifty files
+    let scratch = Scratch::new("watched-closed-file");
+    let root = scratch.path().join("root");
+    write(&root, ".git/HEAD", b"").unwrap();
+    let names: Vec<String> = (0..50).map(|i| format!("a/A{i}.java")).collect();
+    for name in &names {
+        write(&root, name, b"class A {}\n").unwrap();
+    }
+    let mut cookies = Cookies::new(root.clone());
+
+    // when: each is appended to in place and closed, and then a cookie is written
+    let untold: Vec<&String> = names
+        .iter()
+        .filter(|name| {
+            let path = root.join(name);
+            let mut open = OpenOptions::new().append(true).open(path).unwrap();
+            open.write_all(b"// b\n").unwrap();
+            drop(open);
+            !tells_of(&cookies.before_the_next(), name)
+        })
+        .collect();
+
+    // then
+    assert!(untold.is_empty(), "{untold:?}");
 }
 
 /// Batches of directories registered in one call (inotify; under FSEvents one stream covers the

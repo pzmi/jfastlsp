@@ -119,3 +119,4 @@ for the owner's decisions.
 | [0048](0048-the-gradle-model-comes-from-our-own-init-script-which-the-user-runs-first.md) | The Gradle model comes from our own init script, which the user runs first | Accepted (owner, 2026-12-29) |
 | [0049](0049-a-premise-about-the-build-makes-an-answer-likely-never-exact.md) | A premise about the build makes an answer likely, never exact | Accepted (owner, 2026-12-29) |
 | [0050](0050-the-gate-runs-on-github-before-main-moves.md) | The gate runs on GitHub before main moves | Accepted (owner, 2026-12-29) |
+| [0051](0051-on-macos-complete-rests-on-a-stat-of-every-file.md) | On macOS `complete` rests on a stat of every file | Proposed |

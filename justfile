@@ -393,6 +393,16 @@ bench-fs corpus="small" cold="warm": _preflight
     { printf '%s\n%s\n' {{quote(cold)}} "$root"; git -C "$root" ls-files -z -- '*.java'; } \
       | {{cargo}} bench --locked -p jfl-adapter-fs --bench walk
 
+# What a watch and a stat say of a file that a program still holds open, and the time to stat every file that Git lists in
+# `checkout`, by 1, 4 and 8 threads: what a Mac's FSEvents leaves open. Writes in a scratch directory of its own
+# alone, and prints counts and times, no path and no name. Under two minutes. `just bench-open-files ~/src/some-checkout`.
+bench-open-files checkout:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    root="$(git -C {{quote(checkout)}} rev-parse --show-toplevel)"
+    { printf '%s\n' "$root"; git -C "$root" ls-files -z -co --exclude-standard; } \
+      | {{cargo}} bench --quiet --locked -p jfl-composition --bench open_files
+
 # jfl-adapter-git's cost per call in process (IDX-05, divan): `resolve` cold and cached, the stat
 # set alone, and each `git` command of the reconcile path (`rev-parse`, `diff --name-only` between
 # two pinned trees 100 files apart, `status -z`, `ls-files -z`) on the pinned corpus's checkout

@@ -85,6 +85,10 @@ harness = false
 name = "daemon"
 harness = false
 
+[[bench]]
+name = "open_files"
+harness = false
+
 [dev-dependencies]
 jfl-testkit = { path = "../jfl-testkit" }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }

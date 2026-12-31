@@ -67,6 +67,7 @@ What is known not to work yet:
   name in sight, the counts stay `incomplete`.
 - Java files reachable only through a symbolic link inside the worktree are not in jfl's answers, even
   when the answer says `complete`.
+- On macOS an answer can say `complete` without what a program has written into a Java file that it still holds open.
 - `goToDefinition` often has no answer until type resolution exists.
 
 ## Design
