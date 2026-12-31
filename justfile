@@ -298,7 +298,12 @@ bench-gate class mode="report" plant="none" history="" out="target/bench-gate": 
     bash scripts/bench-corpus.sh fetch medium
     mkdir -p "$out"
     if [ -z "$history" ] && [ -n "$(git ls-remote --heads origin gh-pages)" ]; then
-      git fetch --quiet --depth 1 origin gh-pages
+      # `--depth` makes the whole clone shallow, with every worktree of it, and what reads the history then
+      # refuses it (`secrets`). So only a clone that is shallow already, as CI's is, fetches so.
+      shallow="$(git rev-parse --is-shallow-repository)"
+      depth=()
+      if [ "$shallow" = true ]; then depth=(--depth 1); fi
+      git fetch --quiet ${depth[@]+"${depth[@]}"} origin gh-pages
       if git cat-file -e FETCH_HEAD:dev/bench/data.js; then
         history="$out/data.js"
         git show FETCH_HEAD:dev/bench/data.js >"$history"
