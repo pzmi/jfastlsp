@@ -186,7 +186,7 @@ answer be `exact`: it says what must hold.
 They bind every session. They are the orchestrator's operating rules from the start of the
 project, not incidents of this repository; an incident here adds a dated line.
 
-1. **Review every task commit before landing it**, not only at ⛳; a commit whose files `land.sh`
+1. **Review every task commit before landing it**, not only at ⛳, by whom its card's `Review:` class says (sdlc §2, step 4); a commit whose files `land.sh`
    names gets `--allow-gate-change` only after a review that read it as a change of what judges; for the socket, the lock,
    `jfl-process`, the Gradle model and parsers, the review finishes before `land` starts.
 2. **Gate commands keep their exit codes**: `set -o pipefail`, no `| tail` inside an `&&` chain.

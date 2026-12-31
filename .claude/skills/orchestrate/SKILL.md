@@ -142,8 +142,9 @@ resetting the worktree"; never discard its uncommitted change without reading it
    with `git -C <wt> log -1 --format=%B` / `show --stat` (subject, `Impact:` line, trailer block
    last and ordered, author identity). An agent that changed git config, signing, hooks or
    harness settings beyond its brief is stopped and the change reverted before anything lands.
-2. **Review every task commit before landing it**, not only at ⛳: a read-only `/review`
-   subagent over that commit (it reads `.claude/skills/review/SKILL.md`). HIGH and MEDIUM
+2. **Review every task commit before landing it**, not only at ⛳, by its card's `Review:` class or a higher one
+   where the diff asks for it (`doc/sdlc.md` §2 step 4). Class A: a read-only `/review` subagent over that commit, not
+   its author (it reads `.claude/skills/review/SKILL.md`). Classes B and C: you read the whole diff yourself. HIGH and MEDIUM
    findings go back to the task's agent by `SendMessage`; land only a clean or fixed commit.
    One review round per commit: LOWs go onto the cards they belong to and never block; a focused
    re-verify of only the blocking findings by the same reviewer is allowed for a
@@ -151,8 +152,7 @@ resetting the worktree"; never discard its uncommitted change without reading it
    For the socket, the lock, `jfl-process`, the Gradle model (trusted code) and every parser of
    untrusted input, the review finishes before `land` starts, never alongside it.
 3. Land one commit, or a few reviewed ones in one call; the next landing starts after this one ended.
-   The review of a commit that touches a rule by which an answer is `exact` or `complete`, or a
-   parser, runs `just force-conditions <range>` first (fnd §9; the review skill says how). Then: `scripts/land.sh <sha>` (`--no-push` for a dry run). It refuses a dirty
+   The review of a class A commit runs `just force-conditions <range>` first (fnd §9; the review skill says how). Then: `scripts/land.sh <sha>` (`--no-push` for a dry run). It refuses a dirty
    checkout, fetches, works in a temporary worktree at `origin/main`, cherry-picks, resolves only
    `Cargo.lock` and the ADR index, aborts on any other conflict, pushes the merged commit to
    `candidate/<n>`, waits for CI, CodeQL and Benchmarks on it, and moves `main` only when all are
