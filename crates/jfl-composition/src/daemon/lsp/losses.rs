@@ -304,6 +304,8 @@ impl Daemon for Partial {
                 references: counted.then(|| ReferenceCounts {
                     exact: 1,
                     possible: 0,
+                    unread: 0,
+                    unconfirmed: 0,
                     complete: matches!(told, Told::Beside(_)),
                     reasons: match &told {
                         Told::Short(why) => vec![CountsReason {

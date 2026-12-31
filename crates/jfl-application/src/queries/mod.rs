@@ -1582,10 +1582,19 @@ pub async fn hover<S: Sources, D: Deadline>(
                 bound,
             )
             .await;
-            Some(ReferenceCounts::of_collected(
-                &collected,
-                pinned.answer.progress,
-            ))
+            let counts = ReferenceCounts::of_collected(&collected, pinned.answer.progress);
+            // An agent that has asked for the list reads its numbers here, for the list does not say what is proved.
+            let list = match bound.cursor {
+                Cursor::Declaration(decl) => bound.snapshot.listed(Hit {
+                    file: bound.request_file,
+                    decl,
+                }),
+                Cursor::Site(_) => None,
+            };
+            Some(match list {
+                Some(list) => counts.listed(list),
+                None => counts,
+            })
         }
         _ => None,
     };

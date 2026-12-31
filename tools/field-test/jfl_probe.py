@@ -32,9 +32,11 @@ TOKEN = re.compile(
     r'"""(?:\\.|[^\\])*?"""|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|//[^\n]*|/\*.*?\*/', re.S
 )
 TYPE = re.compile(r"\b(?:class|interface|enum|record)\s+([A-Z][A-Za-z0-9_]{5,})\b")
+# What hover says of a declaration's references: what it checked, and how many places in other files it did not.
 COUNTS = re.compile(
-    r"references: (\d+) exact, (\d+) possible, (?:(complete)|incomplete(?:( for now)?: (.*?))?)"
-    r"(?: \(textDocument/references may cut .*)?$",
+    r"references: (?:(\d+) (?:proved|exact))?(?:, )?(?:(\d+) only the build has to confirm)?(?:, )?(?:(\d+) possible)?"
+    r"(?: in this file)?(?:[,;] )?(?:(\d+) places? with this name in other files, not checked; )?"
+    r"(?:(complete)|incomplete(?:( for now)?: (.*?))?)(?: \(textDocument/references .*)?$",
     re.M,
 )
 STATUS = re.compile(r"incomplete: (.*?)\)`")
@@ -233,12 +235,12 @@ def why_incomplete(text):
     """The kinds of reason a hover gives for its counts: (lasting, for now). None when it gives
     none: the counts are complete, or `jfl` is older than the reasons."""
     counts = COUNTS.search(text)
-    if not counts or not counts[5]:
+    if not counts or not counts[7]:
         return None
-    if counts[4]:
-        lasting, passing = "", counts[5]
+    if counts[6]:
+        lasting, passing = "", counts[7]
     else:
-        lasting, _, passing = counts[5].partition("; for now: ")
+        lasting, _, passing = counts[7].partition("; for now: ")
     status = STATUS.search(text)
     above = {kind_of(r) for r in status[1].split("; ")} if status else set()
 
@@ -340,7 +342,8 @@ class Lsp:
         found = COUNTS.search(text)
         if not found:
             return None
-        return int(found[1]), int(found[2]), bool(found[3]), why_incomplete(text)
+        proved, *possible = (int(n or 0) for n in found.group(1, 2, 3, 4))
+        return proved, sum(possible), bool(found[5]), why_incomplete(text)
 
     def ready(self, path, where):
         """Whether the worktree is indexed and up to date. Answers can still be incomplete then,

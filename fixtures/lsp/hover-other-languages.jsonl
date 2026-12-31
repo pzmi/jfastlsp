@@ -6,7 +6,7 @@
 {"send": {"jsonrpc": "2.0", "id": 3, "method": "shutdown"}}
 {"send": {"jsonrpc": "2.0", "method": "exit"}}
 {"expect": {"jsonrpc": "2.0", "id": 1, "result": {"capabilities": {"positionEncoding": "utf-16", "textDocumentSync": {"openClose": true, "change": 2}, "definitionProvider": true, "referencesProvider": true, "hoverProvider": true, "documentSymbolProvider": true, "implementationProvider": true}, "serverInfo": {"name": "jfl", "version": "<any>"}}}}
-{"expect": {"jsonrpc": "2.0", "id": 2, "result": {"contents": {"kind": "markdown", "value": "```java\npublic void press()\n```\n\n`exact`\n\nreferences: 0 exact, 2 possible, complete\n\nmodule `:`"}, "range": {"start": {"line": 3, "character": 16}, "end": {"line": 3, "character": 21}}}}}
-{"expect": {"jsonrpc": "2.0", "id": 4, "result": {"contents": {"kind": "markdown", "value": "```java\npublic final class Stamp\n```\n\n`exact`\n\nreferences: 0 exact, 2 possible, incomplete: 1 file in other languages not indexed\n\nmodule `:`"}, "range": {"start": {"line": 2, "character": 19}, "end": {"line": 2, "character": 24}}}}}
+{"expect": {"jsonrpc": "2.0", "id": 2, "result": {"contents": {"kind": "markdown", "value": "```java\npublic void press()\n```\n\n`exact`\n\nreferences: 2 places with this name in other files, not checked; complete (textDocument/references checks them and lists the proved first)\n\nmodule `:`"}, "range": {"start": {"line": 3, "character": 16}, "end": {"line": 3, "character": 21}}}}}
+{"expect": {"jsonrpc": "2.0", "id": 4, "result": {"contents": {"kind": "markdown", "value": "```java\npublic final class Stamp\n```\n\n`exact`\n\nreferences: 2 places with this name in other files, not checked; incomplete: 1 file in other languages not indexed (textDocument/references checks them and lists the proved first)\n\nmodule `:`"}, "range": {"start": {"line": 2, "character": 19}, "end": {"line": 2, "character": 24}}}}}
 {"expect": {"jsonrpc": "2.0", "id": 3, "result": null}}
 {"exit": 0}

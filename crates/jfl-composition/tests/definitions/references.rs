@@ -1367,3 +1367,79 @@ fn should_parse_only_where_a_value_may_have_the_target_when_its_uses_are_asked()
     asked.sort();
     assert_eq!(asked, ["n/ByHeir.java", "n/ByT.java"]);
 }
+
+#[test]
+fn should_say_a_list_s_numbers_when_a_hover_comes_after_it() {
+    // given: a method with a use in its own file, three in another and one that only the build has to confirm
+    let main = "m/src/main/java/p/T.java";
+    let test = "m/src/test/java/p/UTest.java";
+    let texts = [
+        (
+            main,
+            "package p;\npublic class T {\n  public void run() {}\n  void own() { run(); }\n}\n",
+        ),
+        (
+            "m/src/main/java/p/U.java",
+            "package p;\nclass U {\n  void a(T t) { t.run(); t.run(); }\n  void b(Lost l) { l.run(); }\n}\n",
+        ),
+        (
+            test,
+            "package p;\nclass UTest {\n  void c(T t) { t.run(); }\n}\n",
+        ),
+    ];
+    let files = texts.map(|(path, text)| (path.to_owned(), text.as_bytes().to_vec()));
+    let mut world = World::new(files.to_vec());
+    let at = |path: &str| {
+        let (_, text) = texts.iter().find(|(p, _)| *p == path).unwrap();
+        u32::try_from(text.find("run()").unwrap()).unwrap()
+    };
+    let cache = QueryCache::new(jfl_composition::languages::resolvers());
+    let config = QueryConfig::default();
+    let count = |world: &mut World| {
+        let hover = world.hover_in(main, at(main), &config, &cache);
+        let counts = hover.references.unwrap();
+        [
+            counts.exact,
+            counts.possible,
+            counts.unread,
+            counts.unconfirmed,
+        ]
+    };
+    let list = |world: &mut World, path, include_declaration, exact_only| {
+        let query = ReferencesQuery {
+            include_declaration,
+            exact_only,
+            ..ReferencesQuery::default()
+        };
+        world.refs_asked(path, at(path), query, &cache)
+    };
+    // when
+    let first = count(&mut world);
+    list(&mut world, main, false, true);
+    let after_the_proved_alone = count(&mut world);
+    list(&mut world, test, false, false);
+    let after_one_at_a_use_that_waits = count(&mut world);
+    let whole = [false, true].map(|include_declaration| {
+        let listed = list(&mut world, main, include_declaration, false);
+        let listed = [listed.exact().len(), listed.possible().len()];
+        (listed, count(&mut world))
+    });
+    cache.set_libraries(std::sync::Arc::default());
+    let after_the_jars_changed = count(&mut world);
+    list(&mut world, main, false, false);
+    let beside = b"package p;\nclass V {}\n";
+    world
+        .tree
+        .write("m/m/src/main/java/p/V.java", beside)
+        .unwrap();
+    let after_a_file_came = count(&mut world);
+    // then: the own file's use is proved and nobody checked the others, until a whole list was made
+    let unread = [1, 4, 4, 0];
+    assert_eq!(first, unread);
+    assert_eq!(after_the_proved_alone, unread);
+    assert_eq!(after_one_at_a_use_that_waits, unread);
+    let numbers = [3, 2, 0, 1];
+    assert_eq!(whole, [([3, 2], numbers), ([4, 2], numbers)]);
+    assert_eq!(after_the_jars_changed, unread);
+    assert_eq!(after_a_file_came, unread);
+}

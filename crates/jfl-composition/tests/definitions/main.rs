@@ -364,6 +364,18 @@ mod given {
             offset: u32,
             config: &QueryConfig,
         ) -> Hover {
+            let cache = QueryCache::new(jfl_composition::languages::resolvers());
+            self.hover_in(path, offset, config, &cache)
+        }
+
+        /// The same with `cache`, which an answer before it may have filled.
+        pub(crate) fn hover_in(
+            &mut self,
+            path: &str,
+            offset: u32,
+            config: &QueryConfig,
+            cache: &QueryCache,
+        ) -> Hover {
             let position = position(self.text(path), offset);
             let answer = self.ask(path);
             let pinned = Pinned {
@@ -382,7 +394,7 @@ mod given {
                 UTF16,
                 config,
                 &ClockDeadline::new(&clock, config.references_budget),
-                &QueryCache::new(jfl_composition::languages::resolvers()),
+                cache,
             ))
             .unwrap()
         }

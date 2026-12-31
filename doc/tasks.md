@@ -198,6 +198,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | LSP-20 | Replay sessions as Claude Code has them, many and busy among them (the first field test, 2026-12-23) | LSP-14, LSP-16, LSP-17, IDX-56 | standard | S |  | any |
 | LSP-21 | Say when symbols, an outline or implementations are not whole (LSP-19's table) | LSP-19 | deep | M |  | any |
 | LSP-22 | Refuse an empty list of implementations that another language's file contradicts (LSP-21's audit) | LSP-21 | standard | S |  | any |
+| LSP-23 | Hover does not call unread uses possible (the small comparison of agents, 2026-12-31) | LSP-07, LSP-22 | standard | S |  | any |
 | LSP-25 | The answer speaks for itself: a position with no name, and what a list will hold (the small comparison of agents, 2026-12-31) | LSP-23, PREC-07 | standard | M |  | any |
 | LSP-06 | M1 gate suite and the blocking bench gate | BENCH-04, LSP-03, LSP-04, LSP-05, LSP-07, LSP-11, IDX-19, IDX-21, IDX-22, IDX-30, IDX-32, IDX-41, IDX-42, IDX-43 | deep | M | ⛳ | — |
 | PREC-01 | A likely definition over LSP (ADR 0045) | LSP-06 | deep | S |  | PREC-02, IDX-23 |
@@ -7408,6 +7409,29 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   - [x] planted faults, each caught by a named test (14): every doubt counted, a list with a hit refused, the method's name not asked, a call of it taken for one, Kotlin's `override` not asked, a closed type asked
   - [x] runs on the bench corpus: `just bench jfl-instructions small`, against 4e7276e on the same machine: `open` +0.24 %, `name_tables` +0.01 %, no other above +0.01 %; and the figures above
 - **Impact:** LSP `textDocument/implementation`: an error where `[]` was probably wrong. The names of other languages' files are read again once.
+
+#### LSP-23: Hover does not call unread uses possible
+- **Depends on:** LSP-07, LSP-22. **Model:** standard. **Size:** S. **Review:** class B. **Parallel with:** any.
+- **Cites:** plan §2.2, §2.5; ADR 0014.
+- **Why:** hover on a declaration proves only the uses in its own file and counted every other candidate as `possible`. `TestIdentifier` on small said `0 exact, 393 possible` where the list proves 259, and medium's `MethodParameter`
+  `19 exact` where the list proves 1,196. No rule of the envelope is broken, but an agent reads it as a finding. The list does not mark what is proved, so hover's number is all it sees; in the comparison it left the list and went to grep.
+- **Decided:**
+  - hover says what it checked and what it did not: `393 places with this name in other files, not checked; complete (textDocument/references checks them and lists the proved first, then at most 50 possible)`. What its own file has stands before that,
+    as `in this file`, and only where there is some. `0 proved` is said only where every place was checked;
+  - `proved` in place of `exact` in this line, since `exact` is the status line's word for the target;
+  - protocol 1.15: the reference summary has `unread` (of `possible`, those nobody checked) and `unconfirmed` (of the checked, those only the build has to confirm). `possible` still includes both, so an older client reads what it read;
+  - after a list of the same generation, hover says that list's numbers: `259 proved, 134 possible`. A snapshot keeps them for its last 64 lists: 16 bytes and a short search each, and nothing is read or proved again.
+    It keeps none of a list whose proofs were cut, that is refused as short, or of the proved alone, or that was asked for at a use which only the build has to confirm; none of a field with generated accessors, whose calls hover does not count; and none where a model of the build is
+    current, since what that says of the source sets is asked anew for each answer.
+- **Where else N could reach the agent:** the result of `textDocument/references` is a list of places with no room for a word, and as far as is known Claude Code shows no `window/showMessage`. A notice as a diagnostic would be a false
+  finding in a file. Hence hover after the list, and the skill says so. A client that asks with the declaration included has one more proved place in the list than hover counts.
+- **Golden first:** `fixtures/lsp/hover.jsonl`, `hover-other-languages.jsonl`, `references-default-limit.jsonl`, `references-limit.jsonl`, `references-no-limit.jsonl`; `jfl.hover.response.counts`.
+- **Reuse considered:** the count of unread candidates that hover already made, the per-generation snapshot, `Reason::BuildUnconfirmed`.
+- **Accept:**
+  - [x] never `0 proved` for places nobody checked: `translate::tests::should_say_what_was_not_checked_when_hover_counts_other_files`
+  - [x] a list's numbers after it, and none kept past a change: `tests/definitions/references.rs::should_say_a_list_s_numbers_when_a_hover_comes_after_it`
+  - [x] the skill says that the first N are proved and where N is told
+  - [ ] hover's instructions as before: `bench-gate` measures them on the candidate, on its fixed runner, and its figure is read before `main` moves
 
 #### LSP-25: The answer speaks for itself
 - **Depends on:** LSP-23, PREC-07. **Model:** standard. **Size:** M. **Review:** class B, golden first. **Parallel with:** any.

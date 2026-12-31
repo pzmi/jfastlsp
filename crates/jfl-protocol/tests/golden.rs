@@ -755,6 +755,8 @@ fn should_match_the_golden_when_hover_and_symbols_are_encoded() {
         references: Some(ReferenceSummary {
             exact: 12,
             possible: 3,
+            unread: None,
+            unconfirmed: None,
             complete: false,
             reasons: vec![],
             not_covered: vec![],
@@ -787,6 +789,8 @@ fn should_match_the_golden_when_hover_and_symbols_are_encoded() {
         references: Some(ReferenceSummary {
             exact: 12,
             possible: 3,
+            unread: Some(2),
+            unconfirmed: Some(1),
             complete: false,
             reasons: vec![
                 reason(IncompleteReason::PendingChanges { events: 2 }, true),
@@ -802,6 +806,8 @@ fn should_match_the_golden_when_hover_and_symbols_are_encoded() {
         references: Some(ReferenceSummary {
             exact: 0,
             possible: 0,
+            unread: None,
+            unconfirmed: None,
             complete: true,
             reasons: vec![],
             not_covered: vec![NotCovered::GeneratedCode { files: 1 }.to_string()],

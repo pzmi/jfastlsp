@@ -224,14 +224,13 @@ mod given {
         places
     }
 
-    /// The hits hover counts: the exact and the possible.
+    /// The places hover counts: those it checked, and those in other files.
     pub(crate) fn counted(hover: &Value) -> usize {
         let text = hover["contents"]["value"].as_str().unwrap();
         let counts = text.split_once("references: ").unwrap().1;
-        let (exact, rest) = counts.split_once(" exact, ").unwrap();
-        let (possible, _) = rest.split_once(" possible").unwrap();
-        let [exact, possible] = [exact, possible].map(|n| n.parse::<usize>().unwrap());
-        exact.checked_add(possible).unwrap()
+        let counts = counts.split_once("complete").unwrap().0;
+        let numbers = counts.split([' ', ',', ';']);
+        numbers.filter_map(|word| word.parse::<usize>().ok()).sum()
     }
 }
 

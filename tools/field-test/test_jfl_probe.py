@@ -17,6 +17,7 @@ from pathlib import Path
 # Importing the probe leaves no `__pycache__` in the checkout.
 sys.dont_write_bytecode = True
 from jfl_probe import (  # noqa: E402
+    COUNTS,
     OTHER_EXTENSIONS,
     PROCESSORS,
     Lsp,
@@ -522,8 +523,9 @@ class Reasons(unittest.TestCase):
             "3 files in other languages not indexed",
             "module : partly indexed (1 of 9)",
         )
-        head = "references: 1 exact, 2 possible, "
-        note = " (textDocument/references may cut them: it sends at most 1 possible)"
+        head = "references: 1 proved, 2 possible, "
+        note = " (textDocument/references lists at most 1 possible)"
+        unread = "references: 1 place with this name in other files, not checked; "
         texts = [
             f"`exact`\n\n{head}incomplete: {kotlin}{note}\n\nmodule `:`",
             f"`exact`\n\n{head}incomplete for now: deadline",
@@ -531,6 +533,7 @@ class Reasons(unittest.TestCase):
             f"`exact (incomplete: {partly})`\n\n{head}incomplete for now: as above; deadline",
             f"`exact`\n\n{head}incomplete",
             f"`exact`\n\n{head}complete{note}",
+            f"`exact`\n\n{unread}incomplete: {kotlin}{note}",
         ]
 
         # when
@@ -546,6 +549,30 @@ class Reasons(unittest.TestCase):
                 ([], ["deadline", "module partly indexed"]),
                 None,
                 None,
+                (["files in other languages"], []),
+            ],
+        )
+
+    def test_should_count_all_the_places_when_hover_checked_some_of_them(self):
+        # given
+        texts = [
+            "references: 12 proved, 3 possible, complete",
+            "references: 259 proved, 12 only the build has to confirm, 48 possible, complete (textDocument/references lists at most 50 possible)",
+            "references: 3 proved, 1 possible in this file; 40 places with this name in other files, not checked; complete",
+            "references: 393 places with this name in other files, not checked; incomplete for now: deadline (textDocument/references checks them)",
+        ]
+
+        # when
+        read = [COUNTS.search(text).group(1, 2, 3, 4, 5) for text in texts]
+
+        # then
+        self.assertEqual(
+            read,
+            [
+                ("12", None, "3", None, "complete"),
+                ("259", "12", "48", None, "complete"),
+                ("3", None, "1", "40", "complete"),
+                (None, None, None, "393", None),
             ],
         )
 

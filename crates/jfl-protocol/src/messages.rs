@@ -395,6 +395,15 @@ pub struct ReferenceSummary {
     pub exact: u32,
     /// Other candidates.
     pub possible: u32,
+    /// Those of `possible` that nobody checked: hover reads the declaration's own file alone. Whoever wants to know which are
+    /// proved asks for the references. Additive (LSP-23, protocol 1.15): left out when there are none, as an older daemon does.
+    ///
+    /// Pinned by: `tests/golden.rs` (`jfl.hover.response.counts`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread: Option<u32>,
+    /// Those of `possible` that were checked and that only the build has to confirm. As [`Self::unread`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unconfirmed: Option<u32>,
     /// The daemon's claim that `exact ∪ possible` holds every reference: a claim, like
     /// [`ClaimedCompleteness`], never a proof, and covered by the minor rule (module
     /// documentation).

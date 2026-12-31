@@ -30,8 +30,8 @@ use jfl_protocol::envelope::{
     WireEnvelope, WireLocation, WirePossible, WireRange, WireTargetStatus, reason_code,
 };
 use jfl_protocol::messages::{
-    self, DiagnosticSource, DocumentSymbolsResult, HoverResult, PositionParams, Severity,
-    SymbolKind, SymbolsResult, WireCountsReason, WireDiagnostic,
+    self, DiagnosticSource, DocumentSymbolsResult, HoverResult, PositionParams, ReferenceSummary,
+    Severity, SymbolKind, SymbolsResult, WireCountsReason, WireDiagnostic,
 };
 use serde_json::Value;
 
@@ -512,17 +512,16 @@ pub fn implementation(envelope: &WireEnvelope, echo: &Echo<'_>) -> Vec<Location>
 /// `textDocument/hover`'s result for the daemon's hover (plan §2.2, §2.5): `null` when nothing is
 /// at the position; otherwise Markdown with the signature, the status line as the daemon wrote it
 /// (LSP's only completeness channel), the reference summary of a declaration, the module and the
-/// Javadoc, and the hovered name's range. In `superset` `mode` with a `limit` below the summary's
-/// `possible` count, the summary says `textDocument/references` may cut its list (LSP-07): "may",
-/// since hover's count includes candidates the references query reads and can drop, so hover
-/// cannot know the cut; in `exact` mode references sends no `possible`, so nothing is said. The
-/// summary's `complete` is about the counted sites, so it stands beside the note, and `incomplete`
+/// Javadoc, and the hovered name's range. Which of the summary's candidates nobody checked, and what
+/// `textDocument/references` does with them, stands beside the counts ([`counted`], [`the_list`]). The
+/// summary's `complete` is about the counted places, and `incomplete`
 /// is followed by why ([`incomplete_counts`]). What the counts do not cover is the next line,
 /// complete or not (ADR 0043: generated code).
 ///
 /// Pinned by: `translate::tests::should_carry_the_daemon_s_status_line_when_hover_is_translated`,
 /// `translate::tests::should_say_how_the_build_can_confirm_it_below_the_status_when_the_daemon_says_so`,
 /// `translate::tests::should_say_the_list_may_be_cut_when_hover_s_counts_are_complete`,
+/// `translate::tests::should_say_what_was_not_checked_when_hover_counts_other_files`,
 /// `translate::tests::should_say_what_complete_counts_do_not_cover_when_hover_is_translated`
 /// and `crates/jfl-composition/tests/daemon.rs::should_carry_the_protocol_s_status_line_when_hover_is_asked_over_lsp`.
 #[must_use]
@@ -545,39 +544,13 @@ pub fn hover(result: &HoverResult, mode: ReferencesMode, limit: Option<Reference
     }
     parts.extend(result.to_confirm.clone());
     if let Some(counts) = &result.references {
-        let mut line = format!(
-            "references: {} exact, {} possible, {}",
-            counts.exact,
-            counts.possible,
-            if counts.complete {
-                "complete".to_owned()
-            } else {
-                incomplete_counts(&counts.reasons, status.as_deref())
-            }
-        );
-        // The session's limit may cut the list `textDocument/references` sends (LSP-07): say so
-        // where the counts are, LSP's one completeness channel. Only a bound: hover reads no
-        // other file, so it counts as possible what the references query may prove exact, and
-        // that list holds every exact one (ADR 0040).
-        if mode == ReferencesMode::Superset
-            && let Some(limit) = limit
-            && usize::try_from(counts.possible).is_ok_and(|possible| possible > limit.get())
-        {
-            // The daemon's hover does not say how many wait for the build alone, so the default's words do.
-            let (whole, of) = match limit {
-                ReferencesLimit::Default(_) => (
-                    "all it proves exact or only the build has to confirm",
-                    "other possible",
-                ),
-                ReferencesLimit::Named(_) => ("all it proves exact", "possible"),
-            };
-            line.push_str(&format!(
-                " (textDocument/references may cut them: it sends {whole}, and at \
-                 most {} {of}, nearest first: referencesLimit)",
-                limit.get()
-            ));
-        }
-        parts.push(line);
+        let complete = if counts.complete {
+            "complete".to_owned()
+        } else {
+            incomplete_counts(&counts.reasons, status.as_deref())
+        };
+        let list = the_list(counts, mode, limit).map_or_else(String::new, |of| format!(" ({of})"));
+        parts.push(format!("references: {}{complete}{list}", counted(counts)));
         // What `complete` leaves out stands right below it, or the word would be read as "unused";
         // a line of its own, so that it is not taken for one more reason of the counts.
         parts.extend(counts.not_covered.iter().cloned());
@@ -598,6 +571,70 @@ pub fn hover(result: &HoverResult, mode: ReferencesMode, limit: Option<Reference
         );
     }
     hover
+}
+
+/// The numbers of the summary: of the candidates that were checked, which are those in the declaration's own file or, once the list was
+/// asked for, all; and how many nobody checked. Never that none is proved where none was asked about: an agent takes that for a finding
+/// and turns from the list (LSP-23).
+///
+/// Pinned by: `translate::tests::should_say_what_was_not_checked_when_hover_counts_other_files`.
+fn counted(counts: &ReferenceSummary) -> String {
+    let unread = counts.unread.unwrap_or(0);
+    let unconfirmed = counts.unconfirmed.unwrap_or(0);
+    let other = counts
+        .possible
+        .saturating_sub(unread)
+        .saturating_sub(unconfirmed);
+    let all = unread == 0;
+    let checked = [
+        (counts.exact, all, "proved"),
+        (unconfirmed, false, "only the build has to confirm"),
+        (other, all, "possible"),
+    ];
+    let checked: Vec<String> = checked
+        .into_iter()
+        .filter(|&(n, always, _)| n > 0 || always)
+        .map(|(n, _, what)| format!("{n} {what}"))
+        .collect();
+    let checked = checked.join(", ");
+    if all {
+        return format!("{checked}, ");
+    }
+    let here = if checked.is_empty() {
+        checked
+    } else {
+        format!("{checked} in this file; ")
+    };
+    let places = if unread == 1 { "place" } else { "places" };
+    format!("{here}{unread} {places} with this name in other files, not checked; ")
+}
+
+/// What `textDocument/references` does with the counted ones, where that is news: it checks those that hover did not, and the session's limit may
+/// cut its list (LSP-07).
+fn the_list(
+    counts: &ReferenceSummary,
+    mode: ReferencesMode,
+    limit: Option<ReferencesLimit>,
+) -> Option<String> {
+    let unread = counts.unread.is_some_and(|unread| unread > 0);
+    let superset = mode == ReferencesMode::Superset;
+    let most = limit.filter(|_| superset).and_then(|limit| {
+        // Those that wait for the build are sent whole by the default, and count for a limit that the client names.
+        let (sent_whole, what) = match limit {
+            ReferencesLimit::Default(_) => (counts.unconfirmed.unwrap_or(0), "possible"),
+            ReferencesLimit::Named(_) => (0, "others"),
+        };
+        let left = usize::try_from(counts.possible.saturating_sub(sent_whole)).ok()?;
+        (left > limit.get()).then(|| format!("at most {} {what}", limit.get()))
+    });
+    let list = match (unread, most) {
+        (true, None) if superset => "checks them and lists the proved first".to_owned(),
+        (true, None) => "checks them and lists the proved".to_owned(),
+        (true, Some(most)) => format!("checks them and lists the proved first, then {most}"),
+        (false, Some(most)) => format!("lists {most}"),
+        (false, None) => return None,
+    };
+    Some(format!("textDocument/references {list}"))
 }
 
 /// How many of the counts' reasons of one sort (lasting, or for now) hover spells out, and the most
@@ -1409,7 +1446,7 @@ mod tests {
         assert_eq!(
             got,
             serde_json::json!({
-                "contents": {"kind": "markdown", "value": "```java\npublic Receipt charge(Money amount)\n```\n\n`exact (incomplete: module :payments not indexed)`\n\nreferences: 12 exact, 3 possible, incomplete\n\nmodule `:payments`\n\nCharges."},
+                "contents": {"kind": "markdown", "value": "```java\npublic Receipt charge(Money amount)\n```\n\n`exact (incomplete: module :payments not indexed)`\n\nreferences: 12 proved, 3 possible, incomplete\n\nmodule `:payments`\n\nCharges."},
                 "range": {"start": {"line": 40, "character": 16}, "end": {"line": 40, "character": 22}},
             })
         );
@@ -1418,7 +1455,7 @@ mod tests {
         assert_eq!(exact_mode, got);
         assert!(
             over_limit.pointer("/contents/value").and_then(Value::as_str).is_some_and(|v| v
-                .contains("references: 12 exact, 3 possible, incomplete (textDocument/references may cut them: it sends all it proves exact, and at most 2 possible, nearest first: referencesLimit)"))
+                .contains("references: 12 proved, 3 possible, incomplete (textDocument/references lists at most 2 others)"))
         );
         assert_eq!(hover(&nothing, ReferencesMode::Superset, None), Value::Null);
     }
@@ -1456,7 +1493,7 @@ mod tests {
         hover(&found, ReferencesMode::Superset, None)
             .pointer("/contents/value")
             .and_then(Value::as_str)
-            .and_then(|text| text.split_once("references: 12 exact, 3 possible, "))
+            .and_then(|text| text.split_once("references: 12 proved, 3 possible, "))
             .map(|(_, line)| line.to_owned())
             .unwrap()
     }
@@ -1526,8 +1563,59 @@ mod tests {
         assert_eq!(
             shown.pointer("/contents/value").and_then(Value::as_str),
             Some(
-                "`exact`\n\nreferences: 0 exact, 0 possible, complete\n\ngenerated code is not searched"
+                "`exact`\n\nreferences: 0 proved, 0 possible, complete\n\ngenerated code is not searched"
             )
+        );
+    }
+
+    #[test]
+    fn should_say_what_was_not_checked_when_hover_counts_other_files() {
+        // given: exact, possible, unread and unconfirmed
+        let line = |[exact, possible, unread, unconfirmed]: [u32; 4], mode, limit| {
+            let json = format!(
+                r#"{{"schema_version":{{"major":1,"minor":0}},"position_encoding":"utf-16",{VIEW},"range":[40,16,40,22],"target":null,"signature":null,"documentation":null,"module":null,"references":{{"exact":{exact},"possible":{possible},"unread":{unread},"unconfirmed":{unconfirmed},"complete":true}},"unresolved":null,"status":"exact"}}"#
+            );
+            let found: HoverResult = serde_json::from_str(&json).unwrap();
+            let shown = hover(&found, mode, limit);
+            let text = shown.pointer("/contents/value").and_then(Value::as_str);
+            let line = text.and_then(|text| text.split_once("references: "));
+            line.map(|(_, line)| line.to_owned()).unwrap()
+        };
+        let superset = ReferencesMode::Superset;
+        let by_default = DEFAULT_REFERENCES_LIMIT;
+
+        // when
+        let nothing_here = line([0, 393, 393, 0], superset, by_default);
+        let some_here = line([3, 5, 1, 1], superset, by_default);
+        let exact_mode = line([3, 60, 60, 0], ReferencesMode::Exact, by_default);
+        let listed = line([259, 60, 0, 12], superset, by_default);
+        let cut = line([259, 63, 0, 12], superset, by_default);
+        let named_limit = line([259, 60, 0, 12], superset, named(50));
+
+        // then: "0 proved" is said only where all were checked
+        assert_eq!(
+            nothing_here,
+            "393 places with this name in other files, not checked; complete (textDocument/references checks them and lists the proved first, then at most 50 possible)"
+        );
+        assert_eq!(
+            some_here,
+            "3 proved, 1 only the build has to confirm, 3 possible in this file; 1 place with this name in other files, not checked; complete (textDocument/references checks them and lists the proved first)"
+        );
+        assert_eq!(
+            exact_mode,
+            "3 proved in this file; 60 places with this name in other files, not checked; complete (textDocument/references checks them and lists the proved)"
+        );
+        assert_eq!(
+            listed,
+            "259 proved, 12 only the build has to confirm, 48 possible, complete"
+        );
+        assert_eq!(
+            cut,
+            "259 proved, 12 only the build has to confirm, 51 possible, complete (textDocument/references lists at most 50 possible)"
+        );
+        assert_eq!(
+            named_limit,
+            "259 proved, 12 only the build has to confirm, 48 possible, complete (textDocument/references lists at most 50 others)"
         );
     }
 
@@ -1574,12 +1662,12 @@ mod tests {
         assert_eq!(
             by_default.as_deref(),
             Some(
-                "`exact`\n\nreferences: 12 exact, 51 possible, complete (textDocument/references may cut them: it sends all it proves exact or only the build has to confirm, and at most 50 other possible, nearest first: referencesLimit)"
+                "`exact`\n\nreferences: 12 proved, 51 possible, complete (textDocument/references lists at most 50 possible)"
             )
         );
         assert_eq!(
             unlimited.as_deref(),
-            Some("`exact`\n\nreferences: 12 exact, 51 possible, complete")
+            Some("`exact`\n\nreferences: 12 proved, 51 possible, complete")
         );
     }
 

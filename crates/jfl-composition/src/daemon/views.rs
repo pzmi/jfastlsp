@@ -1230,6 +1230,8 @@ pub(super) fn hover_result(found: &Hover) -> HoverResult {
         references: found.references.as_ref().map(|r| ReferenceSummary {
             exact: r.exact,
             possible: r.possible,
+            unread: (r.unread > 0).then_some(r.unread),
+            unconfirmed: (r.unconfirmed > 0).then_some(r.unconfirmed),
             complete: r.complete,
             reasons: r
                 .reasons

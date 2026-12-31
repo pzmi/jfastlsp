@@ -97,7 +97,7 @@ use jfl_domain::{
 use super::accessor_calls::Calls;
 use super::generators;
 use super::others::Look;
-use super::snapshot::{Cursor, Hit, Lookup, Outcome, Snapshot};
+use super::snapshot::{Cursor, Hit, ListCounts, Lookup, Outcome, Snapshot};
 use super::{
     Bind, Bound, Deadline, Facts, FileText, Pinned, QueryCache, QueryConfig, QueryError,
     READS_IN_FLIGHT, Sources, Unbound, bind, convert, facts_of,
@@ -122,13 +122,18 @@ pub struct ReferencesQuery {
     pub proximity: bool,
 }
 
-/// A declaration's reference summary for hover (plan §2.2): `12 exact, 3 possible, complete`.
+/// A declaration's reference summary for hover (plan §2.2): `12 exact, 3 possible, complete`. Hover checks the candidates in the
+/// declaration's own file alone, unless it can say the numbers of a list that was asked for before.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReferenceCounts {
     /// References bound with evidence.
     pub exact: u32,
     /// Other candidates.
     pub possible: u32,
+    /// Those of `possible` in other files, which nobody checked.
+    pub unread: u32,
+    /// Those of `possible` that only the build has to confirm, of the checked ones.
+    pub unconfirmed: u32,
     /// Whether `exact ∪ possible` holds every reference.
     pub complete: bool,
     /// Why not, when not: the counts' own reasons, which the definition's (hover's status line) may
@@ -159,6 +164,8 @@ impl ReferenceCounts {
         Self {
             exact: count(envelope.exact().len()),
             possible: count(envelope.possible().len()),
+            unread: 0,
+            unconfirmed: count(waiting(envelope.possible())),
             complete: envelope.complete(),
             reasons: envelope
                 .incomplete_because()
@@ -171,6 +178,12 @@ impl ReferenceCounts {
             not_covered: envelope.not_covered().to_vec(),
         }
     }
+}
+
+/// How many of the hits only the build has to confirm.
+fn waiting(possible: &[PossibleHit]) -> usize {
+    let waits = |hit: &&PossibleHit| hit.why.reason() == Reason::BuildUnconfirmed;
+    possible.iter().filter(waits).count()
 }
 
 impl core::fmt::Display for ReferenceCounts {
@@ -562,6 +575,7 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
         _ => None,
     };
     let accessors = calls.as_ref().map(Calls::names);
+    let has_accessors = accessors.is_some();
     let called_elsewhere = calls.as_ref().map_or_else(Vec::new, Calls::names_elsewhere);
     let left_out = counts_only || query.exact_only;
     if left_out {
@@ -857,6 +871,7 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
     }
     possible.extend(elsewhere);
     let mut named: Option<Target> = None;
+    let mut own_listed = false;
     if let (Some(hit), Some(d)) = (target, declaration) {
         let at = locate(snapshot, root, &texts, hit.file, d.name_range, encoding);
         if let (Some(at), Ok(symbol)) = (
@@ -865,6 +880,7 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
                 .file(hit.file)
                 .map_or(Err(()), |f| f.summary.symbol_id(hit.decl).map_err(|_| ())),
         ) {
+            own_listed = true;
             // One that is only likely is named by no answer (`Target` has no such status).
             named = unconfirmed.is_none().then_some(Target {
                 symbol,
@@ -951,6 +967,28 @@ pub(super) async fn collect<S: Sources, D: Deadline>(
         completeness = completeness.and(IncompleteReason::ResultsCapped {
             limit: u32::try_from(config.references_limit).unwrap_or(u32::MAX),
         });
+    }
+    // Not a field's with accessors, whose calls hover says it does not count, nor a list that is refused for what it lacks, nor one whose
+    // proofs were cut: some of its places nobody checked. Nor one that was asked for at a use whose own target only the build has to confirm: at
+    // the declaration more is proved.
+    let all_checked = cut_proofs.values().flatten().all(Option::is_none);
+    if let Some(target) = target
+        && all_checked
+        && unconfirmed.is_none()
+        && !left_out
+        && !has_accessors
+        && !hits_missing
+        && stale == 0
+    {
+        let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+        let own = usize::from(query.include_declaration && own_listed);
+        let waits = waiting(&possible);
+        let list = ListCounts {
+            exact: count(exact.len().saturating_sub(own)),
+            unconfirmed: count(waits),
+            other: count(possible.len().saturating_sub(waits)),
+        };
+        snapshot.keep_list(target, list);
     }
     if query.exact_only && !possible.is_empty() {
         completeness = completeness.and(IncompleteReason::PossibleLeftOut {
@@ -1082,7 +1120,19 @@ impl ReferenceCounts {
         let counts = Self::of(&collected.envelope, progress);
         Self {
             possible: counts.possible.saturating_add(collected.unread),
+            unread: collected.unread,
             ..counts
+        }
+    }
+
+    /// The same with the numbers of a list, in which every candidate was checked.
+    pub(super) fn listed(self, list: ListCounts) -> Self {
+        Self {
+            exact: list.exact,
+            possible: list.unconfirmed.saturating_add(list.other),
+            unread: 0,
+            unconfirmed: list.unconfirmed,
+            ..self
         }
     }
 }

@@ -16,7 +16,7 @@ use core::ops::{Deref, Range};
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering};
-use std::sync::{Arc, OnceLock, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 
 use jfl_domain::{
     ByteOffset, ByteRange, DeclId, DeclKind, Declaration, Evidence, FileSummary, FileUri,
@@ -112,6 +112,22 @@ pub struct Snapshot {
     source_sets: Option<SourceSets>,
     /// What the cached JARs say, which is no part of the generation ([`Snapshot::set_libraries`]).
     libraries: RwLock<Arc<LibraryNames>>,
+    /// How many places the last lists of references had, for the hover that comes after one ([`Snapshot::listed`]).
+    lists: Mutex<Vec<(Hit, ListCounts)>>,
+}
+
+/// How many lists' numbers a snapshot keeps.
+const LISTS: usize = 64;
+
+/// How many places a list of references had, the declaration itself left out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ListCounts {
+    /// Those that are proved.
+    pub exact: u32,
+    /// Those that only the build has to confirm.
+    pub unconfirmed: u32,
+    /// The others.
+    pub other: u32,
 }
 
 /// A type that names a supertype: one of the tables, or one the declarations leave out.
@@ -588,6 +604,7 @@ impl Snapshot {
             settings: Settings::default(),
             source_sets: None,
             libraries: RwLock::default(),
+            lists: Mutex::default(),
         };
         (snapshot.altered, snapshot.by_aspectj_alone) = snapshot.find_altered();
         snapshot
@@ -1010,6 +1027,10 @@ impl Snapshot {
                 .libraries
                 .write()
                 .unwrap_or_else(PoisonError::into_inner) = libraries;
+            self.lists
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clear();
         }
     }
 
@@ -1034,6 +1055,31 @@ impl Snapshot {
     /// Takes what the build says of the source sets for the next answer from these tables.
     pub(super) fn set_source_sets(&mut self, sets: Option<SourceSets>) {
         self.source_sets = sets;
+        // A list's numbers hold for what was said when it was made.
+        let lists = self.lists.get_mut();
+        lists.unwrap_or_else(PoisonError::into_inner).clear();
+    }
+
+    /// Keeps the numbers of a list of `target`'s references, which was made from these tables and what they say now.
+    pub(super) fn keep_list(&self, target: Hit, counts: ListCounts) {
+        let mut lists = self.lists.lock().unwrap_or_else(PoisonError::into_inner);
+        lists.retain(|(of, _)| *of != target);
+        if lists.len() >= LISTS {
+            lists.remove(0);
+        }
+        lists.push((target, counts));
+    }
+
+    /// The numbers of the last list of `target`'s references, if it is one of the last [`LISTS`] and nothing has changed since.
+    ///
+    /// Pinned by: `jfl-composition`'s
+    /// `tests/definitions/references.rs::should_say_a_list_s_numbers_when_a_hover_comes_after_it`.
+    pub(super) fn listed(&self, target: Hit) -> Option<ListCounts> {
+        let lists = self.lists.lock().unwrap_or_else(PoisonError::into_inner);
+        lists
+            .iter()
+            .find(|(of, _)| *of == target)
+            .map(|(_, counts)| *counts)
     }
 
     /// Whether they are given.
