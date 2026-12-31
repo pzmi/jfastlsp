@@ -47,11 +47,21 @@ struct Unlisted {
     types: Arc<BTreeSet<Box<str>>>,
 }
 
+/// How a directory was.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Stood {
+    /// It was there.
+    There(FileStat),
+    /// It was not, so nothing may be there now, of whatever kind, nor a file or a link above it. The stat of the nearest directory above
+    /// says nothing: whatever comes or goes beside changes it, and `jfl` itself writes in the worktree's root before an answer (a cookie,
+    /// ADR 0037).
+    Absent,
+}
+
 /// A source directory that was walked to the bottom.
 #[derive(Debug, Clone)]
 struct Walked {
-    /// Each directory; the nearest one above where there is none yet.
-    dirs: Box<[(Box<str>, FileStat)]>,
+    dirs: Box<[(Box<str>, Stood)]>,
     files: Box<[Unlisted]>,
 }
 
@@ -123,7 +133,7 @@ impl UnlistedSources {
             let Some(Some(walked)) = self.0.get(dir) else {
                 return false;
             };
-            below.extend(walked.dirs.iter().map(|(dir, stat)| (dir, *stat)));
+            below.extend(walked.dirs.iter().map(|(dir, stood)| (dir, stood)));
             files.extend(walked.files.iter().map(|file| (&file.path, file.stat)));
         }
         if below.len().saturating_add(files.len()) > MAX_STATS {
@@ -136,10 +146,28 @@ impl UnlistedSources {
         let same = near.len() == below.len()
             && near.iter().zip(&below).all(|(now, (dir, was))| {
                 let now = now.as_ref();
-                now.is_some_and(|(at, stat)| at == *dir && stat == was)
+                now.is_some_and(|(at, stat)| match was {
+                    Stood::There(was) => at == *dir && stat == was,
+                    Stood::Absent => at != *dir,
+                })
             });
-        if !same || files.is_empty() {
-            return same;
+        if !same {
+            return false;
+        }
+        // The nearest directory is above a file and an unreadable place too.
+        let absent = below
+            .iter()
+            .filter(|(_, stood)| matches!(stood, Stood::Absent))
+            .map(|(dir, _)| RelPath::new(dir))
+            .collect::<Result<Arc<[RelPath]>, _>>();
+        let Ok(absent) = absent else {
+            return false;
+        };
+        if !absent.is_empty() && source.are_free(root, absent).await != Ok(true) {
+            return false;
+        }
+        if files.is_empty() {
+            return true;
         }
         let asked: Arc<[RelPath]> = files.keys().map(|path| (*path).clone()).collect();
         let Ok(now) = source.stats(root, asked).await else {
@@ -157,7 +185,7 @@ impl UnlistedSources {
         let of = |walked: &Walked| {
             let dirs = walked.dirs.iter();
             let dirs: usize = dirs
-                .map(|(dir, _)| dir.len().saturating_add(size_of::<(Box<str>, FileStat)>()))
+                .map(|(dir, _)| dir.len().saturating_add(size_of::<(Box<str>, Stood)>()))
                 .sum();
             let files = walked.files.iter();
             let files: usize = files
@@ -203,13 +231,21 @@ impl<S: ProjectModelSource, C: WallClock, P: BlockingPool> Walker<'_, S, C, P> {
             let at = self.clock.now();
             let below = self.source.java_below(root, dir.into()).await?;
             let settled = |stat: &FileStat| !FileSeen::new(Some(*stat), at, self.granularity).racy;
-            let below = below.filter(|below| below.dirs.iter().all(|(_, stat)| settled(stat)));
             let walked = match below {
-                Some(below) => {
+                Some(JavaBelow { dirs, .. })
+                    if let [(above, _)] = &*dirs
+                        && **above != *dir =>
+                {
+                    Some(Walked {
+                        dirs: Box::new([(dir.into(), Stood::Absent)]),
+                        files: Box::default(),
+                    })
+                }
+                Some(below) if below.dirs.iter().all(|(_, stat)| settled(stat)) => {
                     let was = last.0.get(dir).and_then(Option::as_ref);
                     self.read(root, below, &lists, was).await?
                 }
-                None => None,
+                _ => None,
             };
             sources.0.insert(dir.into(), walked);
         }
@@ -282,7 +318,11 @@ impl<S: ProjectModelSource, C: WallClock, P: BlockingPool> Walker<'_, S, C, P> {
             }));
         }
         Ok(Some(Walked {
-            dirs: below.dirs,
+            dirs: below
+                .dirs
+                .into_iter()
+                .map(|(dir, stat)| (dir, Stood::There(stat)))
+                .collect(),
             files: files.into(),
         }))
     }

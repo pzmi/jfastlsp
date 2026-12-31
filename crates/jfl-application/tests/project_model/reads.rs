@@ -490,6 +490,52 @@ mod tests {
     }
 
     #[test]
+    fn should_hold_when_what_comes_is_not_at_the_place_of_a_source_directory_that_is_not_there() {
+        // given: generated sources that no build wrote yet, in a module that something is just being written into, as `jfl`'s own
+        // cookie is into the worktree's root before each answer
+        let text = || Some((Content::Digest(digest("g")), "class Kept {}"));
+        let link = || Some((Content::Link("other".into()), ""));
+        for (what, comes, holds, want) in [
+            ("a file beside it", "app/notes.txt", text(), true),
+            (
+                "one in its parent, which was not there",
+                "app/build/log.txt",
+                text(),
+                true,
+            ),
+            (
+                "the directory",
+                "app/build/generated/p/Kept.java",
+                text(),
+                false,
+            ),
+            ("a file in its place", "app/build/generated", text(), false),
+            ("a file in its parent's place", "app/build", text(), false),
+            ("a link in its place", "app/build/generated", link(), false),
+            ("a link in its parent's place", "app/build", link(), false),
+        ] {
+            let mut world = tested();
+            world.source.models.set_dir_mtime(&uri("/r/app"), 1000);
+            let (sets, known) = asked(&mut world);
+            let held = |world: &World| block_on(sets.are_as_they_were(&world.source));
+            let before = held(&world);
+
+            // when
+            hidden(&world, comes, holds);
+            let with_it = held(&world);
+            hidden(&world, comes, None);
+            let without = held(&world);
+
+            // then
+            assert_eq!(
+                (known, before, with_it, without),
+                (true, true, want, true),
+                "{what}"
+            );
+        }
+    }
+
+    #[test]
     fn should_not_hold_when_a_source_comes_beside_one_that_git_does_not_list_and_that_is_as_it_was()
     {
         // given: a generated file that declares nothing of the name, written a while ago

@@ -390,6 +390,15 @@ fn finds_the_nearest_directory<H: Harness>(h: &mut H) -> Result<(), String> {
         "what is the same",
         &same,
         &vec![true, false, false, true, false, true],
+    )?;
+    h.link("repo/a/gone", "nowhere")?;
+    let behind: [Box<str>; 2] = ["a/gone".into(), "a/gone/c".into()];
+    let near = block_on(h.source().nearest(&root, behind.into())).map_err(|e| e.to_string())?;
+    let said: Vec<bool> = near.iter().map(Option::is_some).collect();
+    want(
+        "behind a link that leads nowhere",
+        &said,
+        &vec![false, false],
     )
 }
 

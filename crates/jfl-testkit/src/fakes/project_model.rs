@@ -206,6 +206,14 @@ fn nearest(state: &State, root: &FileUri, dir: &str) -> Option<NearDir> {
             };
             return Some((dir.into(), stat));
         }
+        // A link leads nowhere here.
+        let at = path.trim_end_matches('/');
+        let is_link = |(uri, (holds, _)): (&FileUri, &(Content, Box<str>))| {
+            uri.path() == at && matches!(holds, Content::Link(_))
+        };
+        if state.files.iter().any(is_link) {
+            return None;
+        }
         dir = dir.rsplit_once('/').map_or("", |(above, _)| above);
     }
 }
