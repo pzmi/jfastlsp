@@ -49,7 +49,7 @@ pub const INDEXED_LANGUAGES: [IndexedLanguage; 1] = [IndexedLanguage {
 
 /// The indexed language of a file of this name, by its bytes (a name that is not UTF-8 still
 /// has an extension, and a listing reports such a file as a gap of its language); `None` when
-/// no indexed language reads it. A name must hold more than the extension.
+/// no indexed language reads it. The extension alone is enough ([`source_kind`]).
 ///
 /// Pinned by: `languages::tests::should_classify_a_file_by_its_extension_when_a_listing_meets_it`.
 #[must_use]
@@ -57,9 +57,8 @@ pub fn indexed_language_of_bytes(name: &[u8]) -> Option<Language> {
     INDEXED_LANGUAGES
         .iter()
         .find(|indexed| {
-            indexed.extensions.iter().any(|extension| {
-                name.len() > extension.len() && name.ends_with(extension.as_bytes())
-            })
+            let mut extensions = indexed.extensions.iter();
+            extensions.any(|extension| name.ends_with(extension.as_bytes()))
         })
         .map(|indexed| indexed.language)
 }
@@ -206,9 +205,12 @@ pub enum SourceKind {
     Tools,
 }
 
-/// What a file of this name is, `None` when no listing rule reads it. A name must hold more than
-/// its extension (`.kt` alone is no Kotlin file, as `.java` alone is no Java file). An indexed
-/// language's extension wins over every other rule.
+/// What a file of this name is, `None` when no listing rule reads it. An indexed language's extension wins over
+/// every other rule.
+///
+/// **A name may be an extension and nothing else:** `**/*.java`, by which Gradle and Maven find sources, matches `.java`, and `javac`
+/// compiles it. A listing that leaves such a file out says nothing of it, and an answer without what it holds would be called
+/// complete. A compiler that would not take one costs no more than a `complete`.
 ///
 /// Pinned by: `languages::tests::should_classify_a_file_by_its_extension_when_a_listing_meets_it`.
 #[must_use]
@@ -225,7 +227,6 @@ pub fn source_kind(name: &str) -> Option<SourceKind> {
     let has = |suffix: &str| {
         name.len()
             .checked_sub(suffix.len())
-            .filter(|at| *at > 0)
             .and_then(|at| name.get(at..))
             .is_some_and(|end| end.eq_ignore_ascii_case(suffix))
     };
@@ -646,8 +647,16 @@ mod tests {
             ("pom.xml", Some(SourceKind::Tools)),
             ("com.sun.source.util.Plugin", Some(SourceKind::Tools)),
             ("my-pom.xml", None),
-            (".kt", None),
-            (".gradle", None),
+            // A name that is the extension alone.
+            (".java", Some(SourceKind::Indexed(Language::Java))),
+            (".JAVA", None),
+            (".kt", Some(SourceKind::Other(OtherLanguage::Kotlin))),
+            (".kts", Some(SourceKind::Other(OtherLanguage::Kotlin))),
+            (".Groovy", Some(SourceKind::Other(OtherLanguage::Groovy))),
+            (".gradle", Some(SourceKind::BuildScript)),
+            (".gradle.kts", Some(SourceKind::BuildScript)),
+            ("java", None),
+            ("kt", None),
             ("app.cljs", None),
             ("tool.py", None),
             ("beans.xml", None),
@@ -691,7 +700,10 @@ mod tests {
         assert_eq!([reading("A.java"), reading("a.xml")], [None, None]);
         let every = OTHER_JVM_EXTENSIONS.iter().map(|(extension, _)| *extension);
         let mut every = every.chain(BUILD_SCRIPT_SUFFIXES);
-        assert!(every.all(|extension| reading(&format!("a{extension}")).is_some()));
+        assert!(every.all(|extension| {
+            let named = reading(&format!("a{extension}"));
+            named.is_some() && reading(extension) == named
+        }));
     }
 
     #[test]

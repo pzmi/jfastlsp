@@ -407,7 +407,7 @@ mod tests {
         let paths = indexed_names(output).unwrap();
 
         // then
-        assert_eq!(strs(&paths), ["a/B.java", "c d/E.java"]);
+        assert_eq!(strs(&paths), [".java", "a/B.java", "c d/E.java", "x/.java"]);
         assert_eq!(paths.unrepresentable, 1);
     }
 

@@ -323,9 +323,9 @@ fn lists_java_files_once<F: Factory>(factory: &F, _: Duration) -> Result<(), Str
     fx.write("C.java", b"class C {}")?;
     fx.write("a/notes.txt", b"not java")?;
     fx.write("a/D.javax", b"not java")?;
-    fx.write("a/.java", b"no name")?;
+    fx.write("a/.java", b"class Nameless {}")?;
     let listing = list(&fx, ListMode::Paths)?;
-    expect_files(&listing, &["C.java", "a/A.java", "a/b/B.java"])?;
+    expect_files(&listing, &["C.java", "a/.java", "a/A.java", "a/b/B.java"])?;
     if listing.files.iter().any(|f| f.stat.is_some()) {
         return Err("a Paths listing carried a stat".to_owned());
     }
@@ -341,6 +341,8 @@ fn counts_other_jvm_sources<F: Factory>(factory: &F, _: Duration) -> Result<(), 
     fx.write("src/main/kotlin/a/Ledger.kt", b"fun f() {}")?;
     fx.write("src/test/groovy/a/Spec.groovy", b"class Spec {}")?;
     fx.write("web/index.JSP", b"<% %>")?;
+    fx.write("web/.kt", b"fun n() {}")?;
+    fx.write(".gradle/8.0/state.bin", b"a directory, not a script")?;
     fx.write("notes.txt", b"not a source")?;
     fx.write("build/generated/G.kt", b"fun g() {}")?;
     fx.write(".gitignore", b"gen/\n")?;
@@ -354,9 +356,10 @@ fn counts_other_jvm_sources<F: Factory>(factory: &F, _: Duration) -> Result<(), 
         "build.gradle",
         "src/main/kotlin/a/Ledger.kt",
         "src/test/groovy/a/Spec.groovy",
+        "web/.kt",
         "web/index.JSP",
     ];
-    if other != want || listing.other_count != 4 {
+    if other != want || listing.other_count != 5 {
         return Err(format!(
             "counted {other:?} ({} in all), want {want:?}",
             listing.other_count
@@ -373,7 +376,7 @@ fn counts_other_jvm_sources<F: Factory>(factory: &F, _: Duration) -> Result<(), 
             ));
         }
     }
-    if listing.other.iter().any(|f| f.stat.is_some()) || stated.other.len() != 4 {
+    if listing.other.iter().any(|f| f.stat.is_some()) || stated.other.len() != 5 {
         return Err("the stats of other languages' files do not follow the mode".to_owned());
     }
     Ok(())

@@ -711,10 +711,8 @@ impl FakeRepoProbe {
             let name = |path: &[u8]| -> Vec<u8> {
                 path.rsplit(|b| *b == b'/').next().unwrap_or(path).to_vec()
             };
-            let (files, unrepresentable) = convert(tree.index.keys().filter(|path| {
-                let name = name(path);
-                name.len() > ".java".len() && name.ends_with(b".java")
-            }));
+            let java = |path: &&Vec<u8>| name(path).ends_with(b".java");
+            let (files, unrepresentable) = convert(tree.index.keys().filter(java));
             let (other, other_unrepresentable) = convert(
                 tree.index
                     .keys()

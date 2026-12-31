@@ -168,7 +168,8 @@ def census(root):
     out = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
     names = sorted({name for name in out.split("\0") if name})
     build = [n for n in names if n.lower().endswith((".gradle", ".gradle.kts"))]
-    other = [Path(n).suffix.lower() for n in names if n not in set(build)]
+    # `os.path.splitext` finds no extension in `.kt`, a name that is one and nothing else.
+    other = [Path(f"a{Path(n).name}").suffix.lower() for n in names if n not in set(build)]
     using = dict.fromkeys(PROCESSORS, 0)
     for name in names:
         if name.endswith(".java"):

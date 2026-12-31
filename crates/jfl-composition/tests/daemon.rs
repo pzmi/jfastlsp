@@ -1606,6 +1606,62 @@ fn should_say_so_when_a_file_that_uses_the_target_cannot_be_indexed() {
     }
 }
 
+/// Gradle's `**/*.java` takes a file of the name `.java`, and `javac` compiles it; the same of another language's.
+#[test]
+fn should_count_what_a_file_uses_when_its_name_is_an_extension_alone() {
+    // given: `a.A`, and one more file that uses it: listed by Git or not, and of a language that is not indexed
+    use jfl_protocol::messages::{PositionParams, References, ReferencesParams};
+    let java = b"package a;\nclass B extends A {}\n".as_slice();
+    let kotlin = b"package a\nclass K : A()\n".as_slice();
+    let cases = [
+        ("none", None, true, 0),
+        ("listed", Some(("a/.java", java)), true, 1),
+        ("unlisted", Some(("a/.java", java)), false, 1),
+        ("kotlin", Some(("a/.kt", kotlin)), true, 1),
+        ("script", Some(("src/a/.gradle", kotlin)), false, 1),
+    ];
+    let daemons = Daemons::new();
+    for (case, beside, listed, uses) in cases {
+        let root = daemons.root().join(case);
+        let a = ("a/A.java", b"package a;\npublic class A {}\n".as_slice());
+        let tracked = beside.filter(|_| listed);
+        let files: Vec<_> = [a].into_iter().chain(tracked).collect();
+        jfl_testkit::fixtures::git::Repo::init(&root, &files).unwrap();
+        if let Some((file, text)) = beside.filter(|_| !listed) {
+            let file = root.join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        }
+        let uri = jfl_domain::FileUri::from_path(&root.join(a.0).to_string_lossy()).unwrap();
+        let at = PositionParams {
+            uri: DocumentUri::from(uri),
+            line: 1,
+            col: 13,
+            position_encoding: jfl_domain::PositionEncoding::Utf16,
+            clamp: false,
+            whole: true,
+        };
+
+        // when
+        let mut proxy = daemons.proxy(case, None);
+        let asked = ReferencesParams {
+            at,
+            exact_only: false,
+            include_declaration: false,
+            proximity: false,
+        };
+        let answer = proxy.call::<References>(asked, BUDGET).unwrap().outcome;
+
+        // then
+        let Outcome::Result(list) = answer else {
+            panic!("no list: {case}");
+        };
+        let found = list.exact.len().saturating_add(list.possible.len());
+        let whole = list.completeness.complete();
+        assert_eq!((found, whole), (uses, true), "{case}: {list:?}");
+    }
+}
+
 #[test]
 fn should_index_the_view_when_a_question_is_always_waiting() {
     // given: a worktree whose open leaves three slices to the settle, and a client that has always

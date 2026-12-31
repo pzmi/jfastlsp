@@ -535,6 +535,7 @@ fn tracked_lists_tracked_indexed_only<X: Fixture>(fx: &X) -> Result<(), String> 
         "main",
         &[
             ("src/A.java", A),
+            ("src/.java", b"class N {}\n"),
             (".gitignore", b"gen/\n"),
             ("README", b"r\n"),
         ],
@@ -549,7 +550,7 @@ fn tracked_lists_tracked_indexed_only<X: Fixture>(fx: &X) -> Result<(), String> 
     let tracked =
         block_on(fx.probe().tracked_indexed(&main)).map_err(|e: RepoProbeError| e.to_string())?;
     ensure(
-        tracked.files == rel(&["gen/G.java", "src/A.java"])
+        tracked.files == rel(&["gen/G.java", "src/.java", "src/A.java"])
             && tracked.unrepresentable == unrepresentable,
         || format!("{tracked:?}"),
     )
@@ -566,6 +567,7 @@ fn tracked_lists_other_jvm_sources<X: Fixture>(fx: &X) -> Result<(), String> {
             (".gitignore", b"gen/\n"),
             ("build.gradle", b"plugins {}\n"),
             ("web/X.JSP", b"<% %>\n"),
+            ("web/.kt", b"fun n() {}\n"),
             ("README", b"r\n"),
         ],
     )?;
@@ -578,7 +580,7 @@ fn tracked_lists_other_jvm_sources<X: Fixture>(fx: &X) -> Result<(), String> {
         block_on(fx.probe().tracked_indexed(&main)).map_err(|e: RepoProbeError| e.to_string())?;
     ensure(
         tracked.files == rel(&["src/A.java"])
-            && tracked.other == rel(&["build.gradle", "gen/L.kt", "web/X.JSP"])
+            && tracked.other == rel(&["build.gradle", "gen/L.kt", "web/.kt", "web/X.JSP"])
             && tracked.other_unrepresentable == 0,
         || format!("{tracked:?}"),
     )

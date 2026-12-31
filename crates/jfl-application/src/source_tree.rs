@@ -2667,7 +2667,7 @@ mod tests {
         let listed: Vec<bool> = names.iter().map(|n| is_indexed_file_name(n)).collect();
 
         // then
-        assert_eq!(listed, [true, false, false, false, false]);
+        assert_eq!(listed, [true, true, false, false, false]);
     }
 
     #[test]
