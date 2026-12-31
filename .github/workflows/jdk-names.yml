@@ -1,7 +1,8 @@
 # The table of the JDK's names against the JDK (PROJ-04, plan §5.8): the pinned JDK 21 for releases 8 to 21, then the
 # JDK 27 that made it, byte for byte. A candidate that touches the table, its rules or its tool starts it, besides weekly and
 # by hand. It installs JDKs, so it is outside `check` and `Required`; a red run is reported to the owner and fixed as a
-# task. scripts/jdk-names-fetch.sh checks the JDK 27's digest and tries its download once: a refusal fails the job.
+# task. A second job asks the pinned JDK what its own class files and archives say, against jfl's reader (REL-03,
+# ver §8): those of the golden corpus, then changed ones, others in each run. scripts/jdk-names-fetch.sh checks the JDK 27's digest and tries its download once: a refusal fails the job.
 name: Names of the JDK
 
 on:
@@ -59,3 +60,34 @@ jobs:
         run: just jdk-names check pinned
       - name: Every release, by the JDK 27 that made the table
         run: just jdk-names check table
+
+  class-files:
+    name: Class files against the JDK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: mise and the tools of mise.lock
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.10.10
+          sha256: 7d79972e15549b286dcf9e25ef8c4fcef3d9fd7c0332d11cdfbc7d2842c418be # linux-x64
+          install_args: --locked just java
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+          # mise.toml's [env] stays out of the gate's environment (ARCH-ci-lockstep).
+          env: false
+      - name: Rust toolchain of rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: mise-${{ hashFiles('mise.lock') }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: As javac wrote them
+        run: just class-files check
+      - name: Changed class files
+        run: just class-files fuzz "$((GITHUB_RUN_NUMBER * 100000))" 50000
+      - name: Changed archives
+        run: just class-files fuzz-jars "$((GITHUB_RUN_NUMBER * 100000))" 20000

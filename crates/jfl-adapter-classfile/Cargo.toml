@@ -9,6 +9,10 @@ readme.workspace = true
 publish = false
 description = "`LibraryIndexer` over JARs and class files: packages, and the names and supertypes of types."
 
+[features]
+# The run of `just class-files fuzz`, which needs the JDK's answers.
+long-fuzz = []
+
 [dependencies]
 jfl-domain = { path = "../jfl-domain" }
 jfl-application = { path = "../jfl-application" }

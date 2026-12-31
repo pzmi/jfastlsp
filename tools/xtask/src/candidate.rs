@@ -79,7 +79,7 @@ const WORKFLOWS: [Workflow; 4] = [
     },
     Workflow {
         path: ".github/workflows/jdk-names.yml",
-        needs: &["The table against the JDK"],
+        needs: &["The table against the JDK", "Class files against the JDK"],
         may_skip: &[],
         closed: true,
         paths: &[
@@ -667,12 +667,14 @@ mod tests {
     fn should_expect_the_jdk_s_names_only_when_the_commit_touches_them() {
         // given
         let runs = green();
-        let mut with = runs.to_vec();
-        with.push(run(
-            4,
-            "jdk-names.yml",
-            vec![job(40, "The table against the JDK", Some("failure"))],
-        ));
+        let (table, classes) = ("The table against the JDK", "Class files against the JDK");
+        let with = |jobs: &[(&str, &str)]| {
+            let jobs = (40..).zip(jobs);
+            let jobs = jobs.map(|(id, (name, end))| job(id, name, Some(end)));
+            let mut runs = runs.to_vec();
+            runs.push(run(4, "jdk-names.yml", jobs.collect()));
+            judge(&runs, &["scripts/jdk-names-fetch.sh"])
+        };
 
         // when
         let untouched = judge(&runs, &["scripts/land.sh", "tools/jdk-names.txt"]);
@@ -681,14 +683,23 @@ mod tests {
             "scripts/jdk-names-fetch.sh",
         ]
         .map(|file| judge(&runs, &["a.txt", file]));
-        let red = judge(&with, &["scripts/jdk-names-fetch.sh"]);
+        let both = with(&[(table, "success"), (classes, "success")]);
+        let short = [
+            (table, with(&[(table, "failure"), (classes, "success")])),
+            (classes, with(&[(table, "success"), (classes, "failure")])),
+            (table, with(&[(classes, "success")])),
+            (classes, with(&[(table, "success")])),
+        ];
 
         // then
         assert_eq!(untouched, Verdict::Green);
         for verdict in touched {
             assert!(matches!(verdict, Verdict::Wait(_)), "{verdict:?}");
         }
-        assert!(refusal(&red).contains("The table against the JDK"));
+        assert_eq!(both, Verdict::Green);
+        for (name, verdict) in short {
+            assert!(refusal(&verdict).contains(name), "{name}: {verdict:?}");
+        }
     }
 
     #[test]

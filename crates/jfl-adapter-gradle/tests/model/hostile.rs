@@ -7,11 +7,11 @@ mod tests {
 
     use jfl_adapter_gradle::count::BOUNDS;
     use jfl_adapter_gradle::parse::parse;
-    use jfl_application::{Bound, ModelRefused, Place, ProjectModel};
+    use jfl_application::{Bound, MTime, ModelRefused, Place, ProjectModel};
     use proptest::prelude::*;
     use serde_json::{Value, json};
 
-    use crate::support::fixture;
+    use crate::support::{fixture, written};
 
     static GOLDEN: LazyLock<Vec<u8>> =
         LazyLock::new(|| fs::read(fixture("golden/multi-9.9.json")).unwrap());
@@ -21,6 +21,130 @@ mod tests {
         let mut model: Value = serde_json::from_slice(&GOLDEN).unwrap();
         *model.pointer_mut(pointer).unwrap() = value;
         parse(model.to_string().as_bytes()).map(|(model, _)| model)
+    }
+
+    /// The pointers of every value of the golden, and what else a value may be.
+    static VALUES: LazyLock<(Vec<String>, Vec<Value>)> = LazyLock::new(|| {
+        let model: Value = serde_json::from_slice(&GOLDEN).unwrap();
+        let (mut pointers, mut values) = (Vec::new(), Vec::new());
+        let mut open = vec![(String::new(), model)];
+        while let Some((at, value)) = open.pop() {
+            match &value {
+                Value::Object(members) => {
+                    let below = members
+                        .iter()
+                        .map(|(k, v)| (format!("{at}/{k}"), v.clone()));
+                    open.extend(below);
+                }
+                Value::Array(all) => {
+                    let below = all.iter().enumerate();
+                    open.extend(below.map(|(i, v)| (format!("{at}/{i}"), v.clone())));
+                }
+                _ => {}
+            }
+            // The whole is no value of its own.
+            if !at.is_empty() {
+                pointers.push(at);
+                values.push(value);
+            }
+        }
+        let odd = [
+            "", ".", "..", "a/../b", "/", "//a", "a\u{0}", "\u{202e}", "%2e", "é", "C:\\a",
+        ];
+        values.extend(odd.map(Value::from));
+        values.extend([-1, 0, i64::MIN, i64::MAX].map(Value::from));
+        values.extend([
+            json!(u64::MAX),
+            json!(1.5),
+            json!(1e300),
+            json!([]),
+            json!({}),
+            json!(true),
+        ]);
+        (pointers, values)
+    });
+
+    /// The members of the golden's objects, each name with each of its values once.
+    static MEMBERS: LazyLock<Vec<(String, Value)>> = LazyLock::new(|| {
+        let named = VALUES.0.iter().zip(&VALUES.1).filter_map(|(at, value)| {
+            let name = at.rsplit('/').next()?;
+            let named = name.parse::<usize>().is_err() && !value.is_array() && !value.is_object();
+            named.then(|| (name.to_owned(), value.clone()))
+        });
+        let mut members: Vec<(String, Value)> = Vec::new();
+        for member in named {
+            if !members.contains(&member) {
+                members.push(member);
+            }
+        }
+        members
+    });
+
+    /// One change to a value.
+    #[derive(Debug, Clone, Copy)]
+    enum Change {
+        Other(prop::sample::Index),
+        /// The object, or the one that the value is in, has one more of the model's members, or another in its place.
+        Member(prop::sample::Index),
+        Gone,
+        Null,
+        Twice,
+    }
+
+    fn change() -> impl Strategy<Value = Change> {
+        prop_oneof![
+            4 => any::<prop::sample::Index>().prop_map(Change::Other),
+            4 => any::<prop::sample::Index>().prop_map(Change::Member),
+            1 => Just(Change::Gone),
+            1 => Just(Change::Null),
+            1 => Just(Change::Twice),
+        ]
+    }
+
+    fn apply(model: &mut Value, at: &str, change: Change) {
+        let Some((above, last)) = at.rsplit_once('/') else {
+            return;
+        };
+        let index: Option<usize> = last.parse().ok();
+        if let Change::Member(of) = change {
+            let (name, value) = of.get(&MEMBERS).clone();
+            let at = [at, above].into_iter();
+            let mut objects = at.filter(|at| model.pointer(at).is_some_and(Value::is_object));
+            if let Some(object) = objects.next().and_then(|at| model.pointer_mut(at)) {
+                object[&name] = value;
+            }
+            return;
+        }
+        match (change, model.pointer_mut(above)) {
+            (Change::Gone, Some(Value::Object(members))) => _ = members.remove(last),
+            (Change::Gone, Some(Value::Array(all))) if index.is_some_and(|i| i < all.len()) => {
+                all.remove(index.unwrap());
+            }
+            (Change::Twice, Some(Value::Array(all))) if index.is_some_and(|i| i < all.len()) => {
+                all.push(all[index.unwrap()].clone());
+            }
+            _ => {
+                // An earlier change may have taken the value away.
+                if let Some(value) = model.pointer_mut(at) {
+                    *value = match change {
+                        Change::Other(index) => index.get(&VALUES.1).clone(),
+                        _ => Value::Null,
+                    };
+                }
+            }
+        }
+    }
+
+    /// `value` without the members that say nothing: `null`, and `false`, which the script leaves out of an entry.
+    fn said(value: &Value) -> Value {
+        match value {
+            Value::Object(members) => (members.iter())
+                .filter(|(_, v)| !matches!(v, Value::Null | Value::Bool(false)))
+                .map(|(k, v)| (k.clone(), said(v)))
+                .collect(),
+            Value::Array(all) => all.iter().map(said).collect(),
+            other => other.clone(),
+        }
     }
 
     fn bad<T>(what: &'static str) -> Result<T, ModelRefused> {
@@ -107,6 +231,11 @@ mod tests {
                 "an input's content",
             ),
             (
+                "/inputs/0",
+                json!({"path": "a", "sha256": "0".repeat(64), "link": "b"}),
+                "an input's content",
+            ),
+            (
                 "/files/0",
                 json!({"path": "a", "library": "l", "module": ":m"}),
                 "an entry's origin",
@@ -114,6 +243,11 @@ mod tests {
             (
                 "/files/0",
                 json!({"path": "a", "size": 1}),
+                "an entry's size and time",
+            ),
+            (
+                "/files/0",
+                json!({"path": "a", "sha256": "0".repeat(64)}),
                 "an entry's size and time",
             ),
             (
@@ -134,6 +268,24 @@ mod tests {
 
             // then
             assert_eq!(read, bad(what), "{pointer} {value}");
+        }
+    }
+
+    #[test]
+    fn should_keep_the_time_of_a_jar_when_it_is_before_the_epoch() {
+        for (nanos, secs, of_second) in [(-1, -1, 999_999_999), (1_000_000_001, 1, 1)] {
+            // given
+            let jar = json!({"path": "a", "size": 1, "mtime": nanos});
+
+            // when
+            let read = with("/files/0", jar).unwrap();
+
+            // then
+            let mtime = MTime {
+                secs,
+                nanos: of_second,
+            };
+            assert_eq!(read.entries[0].jar.unwrap().mtime, mtime);
         }
     }
 
@@ -267,6 +419,25 @@ mod tests {
             // then
             let refused = matches!(read, Err(ModelRefused::Malformed { .. }));
             prop_assert!(refused, "{:?}", read);
+        }
+
+        #[test]
+        fn should_lose_nothing_when_a_model_with_other_values_is_taken(
+            changes in prop::collection::vec((any::<prop::sample::Index>(), change()), 1..4),
+        ) {
+            // given
+            let mut model: Value = serde_json::from_slice(&GOLDEN).unwrap();
+            for (at, change) in changes {
+                apply(&mut model, at.get(&VALUES.0), change);
+            }
+
+            // when
+            let read = parse(model.to_string().as_bytes());
+
+            // then: it is refused, or the model has every value that the text has, as it is there
+            if let Ok((read, inputs)) = read {
+                prop_assert_eq!(said(&written(&read, &inputs)), said(&model));
+            }
         }
 
         #[test]

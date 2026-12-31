@@ -2,6 +2,7 @@
 # every file under fixtures/ and under each crate's tests/fixtures/, sorted. A golden is
 # never rewritten to get green: a deliberate change moves its line here in the same commit
 # (just fixtures-lock), and review reads the line as a change of the promise.
+d2d680daedbc3483d3d2c9469bf168e77a8920ee86cf5eaf7ded7c7b6ac29835  crates/jfl-adapter-classfile/tests/fixtures/classes/Shapes.java
 20609bea12f465a9193b4b8434fe976d6e4114ad739250eb0cb0c2df4a1f7825  crates/jfl-composition/tests/fixtures/javac/accessor-implementations.txt
 8523556ee43658d7c721980c2c00582782685428b62042903986ec92b296c633  crates/jfl-composition/tests/fixtures/javac/accessors.txt
 4ced073338d47f0b7248d6367db5187779915e16bd2c4baca2a351bb98eb96dd  crates/jfl-composition/tests/fixtures/javac/broken.tsv
