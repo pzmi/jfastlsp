@@ -440,8 +440,10 @@ the testkit's fakes, and `tests/views_machine.rs` runs the registry against a re
   written at (the model's `cookieSeq`, the driver's event `seq`), and the registry ignores one
   that is not the request's latest queued cookie:
   `tests/views.rs::should_wait_for_the_second_cookie_when_a_stale_first_cookie_event_arrives`.
-- **Changes `complete=true` does not cover** (ADR 0041; the first is ADR 0037's):
+- **Changes `complete=true` does not cover** (ADR 0041; the first is ADR 0037's, the second ADR 0051's):
   - a write through a writable `mmap`;
+  - on macOS, a write into a file that the writer still holds open: its event may come after the cookie's (`LATE_EVENTS`; the model's
+    events come in the order of the writes). An interim premise of the owner's (2026-12-31, ADR 0051), which IDX-83 removes;
   - a write in place through a hard link made after the view last stat'ed the file, an ignore file
     included. `sync` sees it. `cp -al` of a whole main worktree is seen by the next request, since it
     links `.git/HEAD` too, whose `ctime` moves; of `src` alone, or of a linked worktree, it is not;
@@ -871,9 +873,9 @@ times alone are no proof, so what a look keeps for the next by a file's times it
 program that writes through a mapping raises no event for the bytes, only for the close of the file: until then that is not seen.
 
 **That the event comes with the bytes is established for inotify** (`crates/jfl-adapter-fs/tests/watch.rs`,
-`should_hint_a_write_before_a_later_cookie_when_the_file_is_still_open`), **and not for FSEvents,** which may tell of new content only when the
-writer closes the file. Then a file held open has new bytes, no event is raised, the cookie comes back and the mark still stands. Until
-that test has passed on a Mac no answer there may rest on the mark alone: the build files are stat'ed after the cookie as those are
+`should_hint_a_write_before_a_later_cookie_when_the_file_is_still_open`), **and does not hold for FSEvents:** on a Mac, on 2026-12-31, the
+cookie came back and nothing had told of a write to a file still open. Then a file held open has new bytes, no event is raised and the
+mark still stands. So no answer there may rest on the mark alone: the build files are stat'ed after the cookie as those are
 that no watch covers.
 
 ### Design decisions the model fixes

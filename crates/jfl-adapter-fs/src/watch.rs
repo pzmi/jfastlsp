@@ -126,8 +126,9 @@ const PER_DIRECTORY: bool = true;
 const PER_DIRECTORY: bool = false;
 
 /// Whether the event of a write may come after that of a later write, of a cookie for one. inotify queues each within the call
-/// that wrote; of FSEvents it is not known, and until `tests/watch.rs::`
-/// `should_hint_a_write_before_a_later_cookie_when_the_file_is_still_open` passed on a Mac it is taken to be so.
+/// that wrote (`tests/watch.rs::should_hint_a_write_before_a_later_cookie_when_the_file_is_still_open`). FSEvents does not:
+/// on a Mac, on 2026-12-31, that test saw the cookie's event and none of the write to a file still open. What
+/// holds on both is `::should_hint_a_write_before_a_later_cookie_when_the_file_was_closed`.
 #[cfg(not(target_os = "macos"))]
 pub const LATE_EVENTS: bool = false;
 /// See above.

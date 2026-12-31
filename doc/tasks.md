@@ -169,6 +169,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | IDX-80 | A watch refused because an instance or a descriptor ran out says that a limit was reached | IDX-78 | standard | XS |  | any that leaves `jfl-adapter-fs` alone |
 | IDX-81 | An annotation's element had no implementations, and the answer said `complete` | PROJ-06 | standard | XS |  | any that leaves `implementations.rs` alone |
 | IDX-82 | Lombok called an annotation's element in no answer, and the answer said `complete` | IDX-81 | standard | XS |  | any that leaves `generators.rs` alone |
+| IDX-83 | Before `complete` on macOS every file of the view is stat'ed | IDX-09 | deep | M |  | any that leaves `view_service.rs` alone |
 | IDX-57 | Implementations past the deadline in a file of many types (after M1; IDX-53) | IDX-53 | deep | S |  | any |
 | IDX-48 | Narrower rules for AspectJ files and for constructors beside Groovy (after M1; IDX-34's plan) | IDX-34 | deep | M |  | any |
 | IDX-36 | Compact summaries in memory, one block each (the memory lane, with IDX-23) | IDX-23 | deep | M |  | lane PREC, IDX-13 |
@@ -6083,6 +6084,28 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [x] each feature compiled with Lombok 1.18.38 and read back: `tests/definitions/generated.rs::should_withhold_complete_when_lombok_calls_an_annotation_s_element`, with one beside them that calls nothing
 - **Impact:** a wrong `complete` less; no protocol change, nothing stored changes.
 
+#### IDX-83: Before `complete` on macOS every file of the view is stat'ed
+- **Depends on:** IDX-09; ADR 0051 Accepted, and the figures of `just bench-open-files` on a Mac. **No product code before both.** **Model:** deep. **Size:** M. **Review:** A. **Parallel with:** any that leaves `view_service.rs` alone.
+- **Cites:** plan §4.3, §1.7, §7; ver §6; ADR 0007, ADR 0014, ADR 0037, ADR 0041, ADR 0051; IDX-31. **A wrong `complete=true`, on macOS.**
+- **Why:** on a Mac a write into a file that stayed open was not told before the cookie written after it (2026-12-31, `tests/watch.rs::should_hint_a_write_before_a_later_cookie_when_the_file_is_still_open`, which is not run there since). An answer can so be `complete`
+  without what a Java file says.
+- **What it removes:** the interim premise that the owner decided on 2026-12-31, that no program still holds open a Java file that it has written into. Its texts go with it: plan §4.3, the plugin's skill and README, the README, `doc/plugins.md` and `doc/formal-models.md`.
+- **The model first** (`formal/views.qnt`):
+  - a write whose event is held back until the file is closed, however many cookies come back meanwhile. The model as it stands then breaks `CompleteIsHonest`: a control that stays;
+  - then the sweep: after the request's cookie, a stat of every file of the view, and `complete` only when each is its summary's. The racy rule holds in it as in every stat. A file that differs asks for a new generation;
+  - a file may be written while the sweep goes on: say, in the model, of which moment the answer is then a snapshot;
+  - on Linux events come with their writes, and the model has both.
+- **Then the code,** macOS only, and only for an answer that would say `complete`: `LATE_EVENTS` chooses it, as it does for the build files. It ends within a fixed share of the request's budget, set from the Mac's figures, or the answer is not `complete`, with a reason of its own (golden first: protocol, hover, the skill).
+- **It closes a gap of ADR 0041 on macOS:** a write in place through a hard link made after the last stat. IDX-31's audit then serves Linux alone.
+- **Reuse considered:** `ViewService::stat_all`, which a rescan runs over every file; IDX-31's slices.
+- **Accept:**
+  - [ ] the figures of a Mac in `doc/bench/README.md`: when an open file's event comes, whether a stat sees the write at once, and the time to stat each file of a large view by 1, 4 and 8 threads
+  - [ ] the model breaks `CompleteIsHonest` without the sweep and holds it with it; the driver conforms
+  - [ ] a file written and still open: no `complete` without its use, on a Mac (test)
+  - [ ] a sweep that does not end in time: not `complete`, with the reason (test), and no request waits longer than its budget
+  - [ ] every text of the interim premise gone; Linux's metrics unchanged (`just bench jfl-instructions small`)
+- **Impact:** a wrong `complete` less on macOS; each `complete` answer there costs a stat of every file.
+
 #### IDX-72: A generation's first query looks at each file's names once
 - **Depends on:** IDX-68; part B also on PROJ-06's rule, whose code it shares. **Model:** deep. **Size:** M. **Review:** A. **Parallel with:** any that leaves the part's file alone.
 - **Cites:** plan §1.7, §5.5, §16; ADR 0031; IDX-18, IDX-37, IDX-52, IDX-66, IDX-68.
@@ -8621,8 +8644,8 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
       a new directory does, for it may come with a JAR in it. A JAR outside the build is not among them: with another one there the build compiles the same directories. The proof of 1c looks into the JARs of the test's class path for a second class of the name, so it asks for those itself, for each answer.
     - **What stays likely by this rule:** the answers from a change until the next look has ended, and those of a request that began before that. A Gradle run changes nothing that counts on Linux, where build output has no watch; on macOS its
       events arrive and cost one look more. **In 1c, also noticed:** a file that comes where Git does list files and the watch has none (a `bin` beside a build file), by its directory's stat; and nothing rests on a model of a build that writes where Git does not ignore it: `status` and hover say so and what to do.
-    - **What only a Mac shows:** whether FSEvents tells of a write before a later cookie (`LATE_EVENTS`, true there until `tests/watch.rs::should_hint_a_write_before_a_later_cookie_when_the_file_is_still_open` passed on one; until then every file that a look read is stat'ed for the
-      answer, 4,096 at most: a larger build stays likely there), and how long its events take. `just platform-tests` runs both that test and the `source_tree` contract suite.
+    - **What only a Mac shows:** FSEvents does not tell of a write to a file still open before a later cookie (a Mac, 2026-12-31: `tests/watch.rs::should_hint_a_write_before_a_later_cookie_when_the_file_is_still_open` failed there, and is not run there any more; `LATE_EVENTS`), so every file that a look read is stat'ed for the
+      answer, 4,096 at most: a larger build stays likely there), and how long its events take (`just bench-open-files`). `just platform-tests` runs the watch's tests and the `source_tree` contract suite.
   - **1c.** the rule for each source set, with the hover's line, `status` and the skill's sentence.
     - **The premises, accepted by the owner on 2026-12-30** for `exact`, never for `complete`, and nothing wider: the build works as it did when the command was run (environment, files outside the repository, files whose name is put together); no class of the same
       full name is where `jfl` cannot look; the build does not change what the tests are compiled against while it runs.

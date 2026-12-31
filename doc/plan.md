@@ -654,7 +654,9 @@ commit without a tree walk. `jfl sync` is the explicit barrier: it returns once 
 change is in a published generation. A request stats `HEAD` and the index again when it pins, and
 a `complete=true` answer also needs its view's watcher trusted and caught up to the request
 (ADR 0037, Accepted 2026-11-18: a cookie through the in-order event stream; git's racy-mtime rule in every
-stat). A filesystem mounted or unmounted inside a view raises no watcher event; on Linux the
+stat). **On macOS the cookie says nothing of a file that a program has written into and still holds open**: its event may come
+after the cookie's. Until IDX-83 stats every file there, `complete=true` holds on macOS under the premise that no program still
+holds open a Java file that it has written into (the owner, 2026-12-31; ADR 0051). A filesystem mounted or unmounted inside a view raises no watcher event; on Linux the
 watch reads the process's mount table (`POLLPRI` on `/proc/self/mountinfo`) before it hands out
 each hint, and a change bearing on the view's root is a lost watch: re-watch, rescan, and the
 mounted filesystem is a gap of the listing (IDX-22).
@@ -669,7 +671,7 @@ asked again whether those patterns ignore case (`core.ignoreCase`, on by default
 composes names before they are compared (`core.precomposeUnicode`, likewise), and another answer is a change of the view (IDX-43,
 IDX-46). A listed path is always spelled as the disk has it.
 
-What `complete=true` covers is every change made through the view's own paths (ADR 0041).
+What `complete=true` covers is every change made through the view's own paths (ADR 0041), on macOS under the premise above.
 That the watch hears them is checked, not assumed: each directory a listing admits has to be covered
 by the watch, or the watch counts as lost. What decides the view and can change with no event is
 stat'ed before every pin: tracked files the listing leaves out, files and ignore files with more than

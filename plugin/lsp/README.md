@@ -6,6 +6,8 @@ through Claude Code's `LSP` tool: definition, references (`exact` first, then `p
 (with jfl's completeness status line), document symbols, workspace symbols (when the client's
 `initialize` names a workspace root), implementations.
 
+On macOS, `complete` holds as long as no program still holds open a Java file that it has written into.
+
 A small skill (`skills/navigate`, `/jfl-lsp:navigate`) tells Claude how to read those answers.
 
 The plugin is configuration and that text only: it does not install `jfl`. Put the `jfl` binary on the `PATH`
