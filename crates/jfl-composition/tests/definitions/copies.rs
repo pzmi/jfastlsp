@@ -232,16 +232,63 @@ fn should_follow_a_later_look_when_the_view_stays_the_same() {
 
 #[test]
 fn should_know_a_type_as_likely_when_its_file_is_below_resources() {
-    // given: where the file is, and where it is used from
+    // given: where the file is, its package, and where it is used from
     let below = "lib/src/test/resources/x/p/T.java";
+    let inside = "lib/src/test/resources/a/src/main/java/p/T.java";
     let cases = [
-        (below, USER, Known::Likely),
-        (below, "lib/src/test/resources/x/q/U.java", Known::Likely),
-        ("resources/p/T.java", USER, Known::Likely),
-        ("lib/src/main/java/resourcesx/p/T.java", USER, Known::Proved),
+        (below, "p", USER, Known::Likely),
+        (
+            below,
+            "p",
+            "lib/src/test/resources/x/q/U.java",
+            Known::Likely,
+        ),
+        (below, "resources.x.p", USER, Known::Likely),
+        ("resources/p/T.java", "p", USER, Known::Likely),
+        (
+            "src/src/test/resources/T.java",
+            "resources",
+            USER,
+            Known::Likely,
+        ),
+        (inside, "p", USER, Known::Likely),
+        // a package of the name, below a directory of sources and below one that is not known to be
+        (
+            "lib/src/main/java/p/resources/T.java",
+            "p.resources",
+            USER,
+            Known::Proved,
+        ),
+        (
+            "src/main/java/resources/T.java",
+            "resources",
+            USER,
+            Known::Proved,
+        ),
+        (
+            "lib/main/resources/T.java",
+            "resources",
+            USER,
+            Known::Likely,
+        ),
+        // the directories are not the package's
+        (
+            "lib/src/main/java/resources/p/T.java",
+            "p",
+            USER,
+            Known::Likely,
+        ),
+        (
+            "lib/src/main/java/resourcesx/p/T.java",
+            "p",
+            USER,
+            Known::Proved,
+        ),
     ];
-    for (lib, user, want) in cases {
-        let mut one = world(&[(lib, T), (user, IMPORTS)]);
+    for (lib, package, user, want) in cases {
+        let text = T.replace("package p", &format!("package {package}"));
+        let imports = IMPORTS.replace("p.T", &format!("{package}.T"));
+        let mut one = world(&[(lib, text.as_str()), (user, imports.as_str())]);
         // when
         let answer = def(&mut one, user, "{ T", &cache());
         // then

@@ -8266,10 +8266,11 @@ step no longer does.
 - **Cites:** plan §2.1; ADR 0049.
 - **Why** (review of PREC-26): `may_be_a_library_s` looks for `resources` in the whole path, so a class in `src/main/java/com/acme/resources/` is likely wherever it is used from but its own directory. JAX-RS projects often name a package so. It costs `exact` alone and makes nothing wrong.
 - **Scope:** ask the file's source root, `source_root(to)`, for the segment and not its package's directories. A file with no source root that is known is asked as today.
+- **Decided:** a known source root ends in `src/<set>/java`. Without that, `src/test/resources/x` would be the directories of a package `resources.x` whose root is `src/test`, and its data would be proved.
 - **Reuse considered:** `source_root`, which the JARs' question uses already.
 - **Accept:**
-  - [ ] a class in a package `resources` below `src/main/java` is `exact`, and one below `src/test/resources/`, whatever its package, stays likely (tests)
-  - [ ] `just precision small`: nothing wrong, no share falls
+  - [x] a class in a package `resources` below `src/main/java` is `exact`, and one below `src/test/resources/`, whatever its package, stays likely: `tests/definitions/copies.rs::should_know_a_type_as_likely_when_its_file_is_below_resources`
+  - [x] `just precision small`: nothing wrong, no share falls; none rises either (58.43 % of the definitions proved, before and after), for small has no class that is used from elsewhere in a package of that name
 - **Impact:** more `exact` where a package has that name.
 
 #### PREC-32: The premise is named wherever an answer waits for it

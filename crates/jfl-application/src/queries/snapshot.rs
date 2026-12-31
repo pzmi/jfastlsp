@@ -260,6 +260,24 @@ fn source_root<'d>(directory: &'d str, package: &str) -> Option<&'d str> {
     Some(rest)
 }
 
+/// Whether a file of `package` in `directory` is below a directory `resources`, which may be data that nothing compiles. The package's own
+/// directories do not count where they are below `src/<set>/java`, which has a build's sources by the convention: a package may be
+/// called `resources` (PREC-31). Anywhere else they do: `src/test/resources/x` has the directories of the package `resources.x`.
+///
+/// Pinned by: `jfl-composition`'s
+/// `tests/definitions/copies.rs::should_know_a_type_as_likely_when_its_file_is_below_resources`.
+fn below_resources(directory: &str, package: &str) -> bool {
+    let of_sources = |root: &&str| {
+        let mut up = root.rsplit('/');
+        up.next() == Some("java") && up.nth(1) == Some("src")
+    };
+    let asked = source_root(directory, package).filter(of_sources);
+    asked
+        .unwrap_or(directory)
+        .split('/')
+        .any(|segment| segment == "resources")
+}
+
 /// How many lookups pass between two readings of the deadline: each lookup is a few binary
 /// searches, so the deadline is read every few microseconds of work.
 const DEADLINE_EVERY: u32 = 64;
@@ -369,7 +387,8 @@ impl<'s> Lookup<'s> {
     /// type at the top is `top`: something in reach says so (ADR 0049). Unless the build is taken to compile against the
     /// view's ([`Lookup::granted`]).
     ///
-    /// - **The file is below a `resources` directory,** and is mostly data for a test. A file beside it is compiled with it.
+    /// - **The file is below a `resources` directory** ([`below_resources`]), and is mostly data for a test. A file beside it is
+    ///   compiled with it.
     /// - **A JAR in a cache has the class,** or is not read for it. A class that is being compiled wins over one on the class
     ///   path, so a file of the same source root is not asked for.
     /// - **Gradle's own API may have it** ([`gradle_api`]), which is in no cache.
@@ -383,10 +402,10 @@ impl<'s> Lookup<'s> {
         if from == to {
             return false;
         }
-        if to.split('/').any(|segment| segment == "resources") && self.refuses(Premise::Resources) {
+        let package = self.snapshot.package(named);
+        if below_resources(to, package) && self.refuses(Premise::Resources) {
             return true;
         }
-        let package = self.snapshot.package(named);
         let of_gradle = gradle_api::may_have(package);
         let copy = {
             let libraries = self.snapshot.libraries();

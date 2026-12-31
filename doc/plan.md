@@ -210,7 +210,7 @@ Every navigation query returns one envelope (ADR 0014):
   **Four say that a name means the file here and no other class of its name** (PREC-26), wherever one leads by a qualified name into another source root:
   that the build does not take the class of that name which a cached JAR has (`~/.gradle/caches/modules-2`, `~/.m2/repository`; §5.8): a published version of the repository's
   own library, or a copy; that no JAR has it which was refused, or, until the first look at the caches has ended, any (the reason then says to ask again); that Gradle's own API does not bring it,
-  for a class in one of the packages that this API is known to have; and that a file below a `resources` directory is compiled at all, wherever it is used from but its own directory.
+  for a class in one of the packages that this API is known to have; and that a file below a `resources` directory is compiled at all, wherever it is used from but its own directory (a package's own directories below `src/<set>/java` are none, PREC-31).
   One is that `Enum` and `Record` have the members that `jfl` lists, for what a name in an `enum` or a `record` means that a later JDK may add to them; a field or a member type that the type
   declares itself hides it (JLS 8.3, 8.5) and is proved. The last is the standard source layout: a module's tests (`X/src/test/java`) are compiled against its main sources
   (`X/src/main/java`). It fails where a main file is excluded from compilation; where tests run against a published JAR of the module; where the test
