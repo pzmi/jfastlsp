@@ -10,6 +10,7 @@ publish = false
 description = "Use cases and queries, the view registry and generations, the diagnostics coordinator and the port traits."
 
 [dependencies]
+hashbrown = { version = "0.17.1", default-features = false }
 jfl-domain = { path = "../jfl-domain" }
 thiserror = "2"
 unicode-normalization = { version = "0.1.26", default-features = false, features = ["std"] }

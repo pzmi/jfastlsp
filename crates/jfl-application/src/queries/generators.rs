@@ -561,7 +561,7 @@ impl<'s> Pass<'s> {
                 return;
             };
             let reach = self.reached.at(slot);
-            for &hit in snapshot.types_at(slot) {
+            for &hit in &*snapshot.types_at(slot) {
                 let (Some(f), Some(d)) = (snapshot.file(hit.file), snapshot.decl(hit)) else {
                     continue;
                 };
@@ -941,7 +941,7 @@ fn called_through(snapshot: &Snapshot, d: &Declaration, target: Hit, owner: Hit)
             if !seen.insert(slot) {
                 continue;
             }
-            for &above in snapshot.types_at(slot) {
+            for &above in &*snapshot.types_at(slot) {
                 let used = reached.holds(slot)
                     || reached.generator(snapshot, above.file) != Generator::None;
                 if used

@@ -289,8 +289,7 @@ fn lent_to<'s>(
         if !out.above.insert(above) {
             continue;
         }
-        let declared = snapshot.types_named(above);
-        for &class in declared {
+        for &class in &*snapshot.types_named(above) {
             if roots.contains(&class)
                 || found.contains_key(&class)
                 || snapshot

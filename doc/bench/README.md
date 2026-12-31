@@ -1928,6 +1928,34 @@ The whole-index times are the loaded machine's (4.6 to 7.0 s before, 4.6 to 6.2 
 54 s in either arm, which says nothing). So the cold index was compared by instructions too: callgrind
 over a whole small run counted 1.0 million in `SharedSummaries::share` out of 9.0 billion (0.01 %).
 
+#### Worktrees and name tables (IDX-37)
+
+What a further worktree costs, before IDX-37 (01a2ac1) and after (2026-12-31, release builds, one run each, this VM; the process
+holds the view service, a watch and the name tables of every view, no daemon). The worktrees are linked ones of
+the pinned corpus, some at the pin, some with commits or edits of their own.
+
+| | Medium before | after | Large before | after |
+|:--|--:|--:|--:|--:|
+| One view, RSS | 107 MiB | 99 MiB | 472 MiB | 443 MiB |
+| Each further view, mean (range) | 22 MiB (12 to 30) | 9 MiB (6 to 13) | 90 MiB (84 to 97) | 33 MiB (22 to 50) |
+| All views, RSS (7 and 6) | 241 MiB | 151 MiB | 924 MiB | 606 MiB |
+| The highest RSS on the way | 254 MiB | 168 MiB | 961 MiB | 636 MiB |
+| 30 views, by that mean | 0.7 GiB | 0.4 GiB | 3.0 GiB | 1.4 GiB |
+
+Name tables were 80 MiB of each further large view, and are 2 to 3 now, by allocated blocks. What is left of a further view is its index, its paths
+and its watch.
+
+**Instructions** (small, `jfl-instructions`' program under callgrind, before and after, in millions): `name_tables` 35.4 and 27.8, `symbols` 889.7 and
+893.8, `definition` 285.6 and 286.0, `hover` 254.1 and 254.5, `references` 745.4 and 745.6, `open` 8,353 and 8,345, `index` and `walk` the same.
+Two ways that were dropped: names in order instead of hashed, `name_tables` 42.5; a scan of all names that pairs each with its declarations before
+the name is looked at, `symbols` 995.9.
+
+**After an edit** (medium, `bench-queries`, six runs of 20 edits of each, in turn): the first definition of the new generation takes 1.2 to 1.7 ms at p50 and
+2.4 to 3.1 at p95, against 1.3 to 1.6 and 2.5 to 3.8 before: no difference that these runs show.
+
+The parts of large's 34,976 distinct summaries, by allocated block: text 98.5 MiB, spans 29.5, imports 9.5,
+declarations 51.8, their lists 2.5, reference sites 142.7, the summaries themselves 5.3. They are held once for all six views.
+
 ### `workspace/symbol` without a rescan (LSP-10, `just bench jfl-lsp`)
 
 Measured 2026-12-22 on the same VM, release builds of LSP-06's commit and of this change, three runs

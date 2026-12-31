@@ -155,7 +155,7 @@ impl FileUri {
         if below.is_empty() {
             return None;
         }
-        Some(RelPath::from_checked(String::from(below)))
+        Some(RelPath::from_checked(below))
     }
 
     /// `self/path`; refused only when the result is longer than [`MAX_PATH_LEN`].

@@ -790,6 +790,7 @@ dependencies = [
 name = "jfl-application"
 version = "0.1.0"
 dependencies = [
+ "hashbrown 0.17.1",
  "jfl-domain",
  "jfl-testkit",
  "proptest",

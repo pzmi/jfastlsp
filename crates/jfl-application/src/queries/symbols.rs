@@ -320,7 +320,7 @@ pub async fn workspace_symbols<S: Sources, D: Deadline>(
     let mut matched = 0_usize;
     let mut capped = false;
     let mut hits_missing = false;
-    for (i, (name, hits)) in snapshot.names().enumerate() {
+    for (i, (name, slot)) in snapshot.names().enumerate() {
         if i % 4096 == 4095 && deadline.passed() {
             hits_missing = true;
             break;
@@ -337,10 +337,10 @@ pub async fn workspace_symbols<S: Sources, D: Deadline>(
             // match beyond the limit. A name with declarations always has one a query with no
             // filter lists (a constructor shares its name with its type); under a filter this
             // may call a full answer capped, never the reverse.
-            capped = true;
+            capped = capped || snapshot.declares_at(slot);
             continue;
         }
-        for &hit in hits {
+        for &hit in &*snapshot.declarations_at(slot) {
             let Some(d) = snapshot.decl(hit) else {
                 continue;
             };

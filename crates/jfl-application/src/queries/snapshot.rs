@@ -8,21 +8,24 @@
 //!
 //! What a language decides about a file when the tables are built ([`FileFacts`]: whether its
 //! types may hold members its summary lacks, whether it uses a source generator) is asked of the
-//! file's language once per file and kept per file, so an update reads only the changed files.
+//! file's language once per file and kept per file in the tables ([`super::name_table`]), so of a view that has its files from a
+//! base only the others are read.
 
 use core::fmt;
 use core::ops::{Deref, Range};
-use std::collections::{BTreeSet, HashMap};
+use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
 use jfl_domain::{
     ByteOffset, ByteRange, DeclId, DeclKind, Declaration, Evidence, FileSummary, FileUri,
-    Modifiers, Premise, RefShape, ReferenceSite, RelPath, StrId, SyntaxKey, last_segment,
+    Modifiers, Premise, RefShape, ReferenceSite, RelPath, StrId, SyntaxKey,
 };
 
 use super::Deadline;
 use super::generators::Reached;
+use super::name_table::{Base, Bases, Table, TooLarge};
 use crate::accessors::may_be_accessor;
 use crate::gradle_api;
 use crate::library_names::{Copy, LibraryNames};
@@ -65,24 +68,13 @@ pub struct FileEntry {
 
 /// A pinned generation's summaries in path order, with every declaration by simple name (a
 /// constructor under its type's) and the type declarations apart: built once per generation and
-/// shared by its queries ([`super::QueryCache`]), or made from the previous generation's by
-/// [`Snapshot::update`], which touches only the files that changed.
+/// shared by its queries ([`super::QueryCache`]), over tables that the views of nearly the same files share
+/// ([`super::name_table`]).
 #[derive(Debug)]
 pub struct Snapshot {
     files: Vec<FileEntry>,
-    /// Each distinct declaration name to its slot in `table`.
-    names: HashMap<Box<str>, u32>,
-    table: NameTable,
-    /// Per file, `(parent, child)` for every declaration with a parent, by parent: a type's
-    /// members are a binary search away, so a lookup's cost does not grow with its file.
-    children: Vec<Vec<(DeclId, DeclId)>>,
-    /// Per file, the members its types may hold that its summary lacks ([`FileFacts::adds`]).
-    adds: Vec<Added>,
-    /// Per file, the same by type ([`FileFacts::members`]).
-    members: Vec<AddedMembers>,
-    /// Per file, the source generator it uses ([`FileFacts::generator`]) and what the code put into it
-    /// may call unwritten ([`FileFacts::unwritten`]).
-    generators: Vec<(Generator, Unwritten)>,
+    /// What they declare, by name and by file, and what their language decides about each.
+    table: Table,
     /// The types that code put into a file names unwritten, each list with its file ([`FileFacts::writes`]), in no
     /// order.
     writes: Vec<(u32, &'static [&'static str])>,
@@ -100,13 +92,8 @@ pub struct Snapshot {
     by_aspectj_alone: bool,
     /// The files with a member that is in no type ([`has_loose_member`]), in order.
     compact: Vec<u32>,
-    /// The files with a syntax error, in order, each with the names that it uses outside its members ([`names_outside`]).
-    outside: Vec<(u32, Box<[StrId]>)>,
     /// How many files no resolver reads.
     unread: u32,
-    /// Every type by the types its clause names, in order, made on the first answer that looks down
-    /// a hierarchy and kept by an update ([`Snapshot::update_below`]).
-    below: OnceLock<BelowTable>,
     /// The first segments of the files' packages; made when first asked for.
     roots: OnceLock<BTreeSet<Box<str>>>,
     /// What generated code may use, made on the first answer that asks and from this generation's
@@ -127,24 +114,6 @@ pub struct Snapshot {
     libraries: RwLock<Arc<LibraryNames>>,
 }
 
-/// Every type by the names of the view its clause writes.
-#[derive(Debug)]
-struct BelowTable {
-    /// In order.
-    entries: Vec<Below>,
-    /// How many slots there were when every clause was read: a name with a later slot may be written
-    /// by a clause that has no entry for it.
-    slots: usize,
-}
-
-/// A type whose supertype clause writes a name of the view.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct Below {
-    /// The slot of the name's last segment.
-    slot: u32,
-    subtype: Subtype,
-}
-
 /// A type that names a supertype: one of the tables, or one the declarations leave out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Subtype {
@@ -161,33 +130,29 @@ pub enum Subtype {
 }
 
 /// `(parent, child)` for every declaration of `f` with a parent, by parent.
-fn parent_pairs(f: &FileEntry) -> Vec<(DeclId, DeclId)> {
+pub(super) fn parent_pairs(f: &FileSummary) -> Vec<(DeclId, DeclId)> {
     // Sized once: nearly every declaration has a parent, and a grown list keeps its room.
-    let mut pairs = Vec::with_capacity(f.summary.parts().declarations.len());
-    pairs.extend(
-        f.summary
-            .declarations()
-            .filter_map(|(id, d)| Some((d.parent?, id))),
-    );
+    let mut pairs = Vec::with_capacity(f.parts().declarations.len());
+    pairs.extend(f.declarations().filter_map(|(id, d)| Some((d.parent?, id))));
     pairs.sort_unstable();
     pairs
 }
 
 /// Whether a method or a field of `summary` stands at the top of its file, in no type that is written.
-fn has_loose_member(summary: &FileSummary) -> bool {
+pub(super) fn has_loose_member(summary: &FileSummary) -> bool {
     let mut top = summary.declarations().filter(|(_, d)| d.parent.is_none());
     top.any(|(_, d)| matches!(d.kind, DeclKind::Method | DeclKind::Field))
 }
 
 /// The names that a file with a syntax error uses outside its members, by their text and each once: a header that is broken, or a member that
-/// is cut, leaves its name behind as such a use. One behind a `.` is no declaration's. `None` for a file without an error.
+/// is cut, leaves its name behind as such a use. One behind a `.` is no declaration's. None for a file without an error.
 ///
 /// Read once for a file and not for each lookup, which would be its uses times its members each time.
 ///
 /// Pinned by: `queries::snapshot::tests::should_know_the_names_outside_the_members_when_a_file_is_broken`.
-fn names_outside(summary: &FileSummary) -> Option<Box<[StrId]>> {
+pub(super) fn names_outside(summary: &FileSummary) -> Vec<StrId> {
     if !summary.syntax_errors() {
-        return None;
+        return Vec::new();
     }
     let members = summary.declarations().filter(|(_, d)| !d.kind.is_type());
     let mut members: Vec<ByteRange> = members.map(|(_, d)| d.range).collect();
@@ -212,86 +177,13 @@ fn names_outside(summary: &FileSummary) -> Option<Box<[StrId]>> {
     names.sort_unstable();
     names.dedup();
     names.sort_by_key(|&name| summary.str(name));
-    Some(names.into())
+    names
 }
 
 /// Whether one of `names`, in the order of [`names_outside`], is the one that `is` says equal of. It is asked of few of them.
 fn is_among(names: &[StrId], mut is: impl FnMut(StrId) -> core::cmp::Ordering) -> bool {
     names.binary_search_by(|&id| is(id)).is_ok()
 }
-
-/// `file` with its `change`, unless that is none.
-fn changing(file: u32, change: ClassChange) -> Option<(u32, ClassChange)> {
-    (change != ClassChange::None).then_some((file, change))
-}
-
-/// The new index of old file `file`, if an update kept it (`kept`: old index to new).
-fn renumbered(kept: &[Option<u32>], file: u32) -> Option<u32> {
-    kept.get(usize::try_from(file).ok()?).copied().flatten()
-}
-
-/// `hits` with each file renumbered by `kept`; a hit of a file not kept is dropped (there is
-/// none: [`Snapshot::remove`] took them out first), never pointed at another file.
-fn renumber(hits: &mut Vec<Hit>, kept: &[Option<u32>]) {
-    hits.retain_mut(|hit| match renumbered(kept, hit.file) {
-        Some(file) => {
-            hit.file = file;
-            true
-        }
-        None => false,
-    });
-}
-
-/// `hits` and `more`, both in [`Hit`] order, merged in that order.
-fn merged(hits: &[Hit], more: impl Iterator<Item = Hit>) -> Vec<Hit> {
-    let mut out = Vec::with_capacity(hits.len());
-    let mut old = hits.iter().copied().peekable();
-    for hit in more {
-        while let Some(&first) = old.peek() {
-            if first > hit {
-                break;
-            }
-            out.push(first);
-            old.next();
-        }
-        out.push(hit);
-    }
-    out.extend(old);
-    out
-}
-
-/// The distinct declaration names laid out in one text, each with its declarations: what a
-/// workspace symbol scan reads front to back (a hash map's boxed keys cost a cache miss each:
-/// 8.7 ms against 2 ms on the medium corpus, `just bench-queries`). A name's slot stays when its
-/// last declaration goes (an empty slot, skipped by the scan and reused if the name comes back),
-/// so an update never moves another name; past [`MAX_EMPTY_SHARE`] empty slots the snapshot is
-/// built afresh.
-#[derive(Debug, Default)]
-struct NameTable {
-    text: String,
-    /// Per slot: its name's bytes in `text`.
-    spans: Vec<(u32, u32)>,
-    /// Per slot: its declarations.
-    slots: Vec<Slot>,
-    /// How many slots hold no declaration.
-    empty: usize,
-}
-
-/// One name's declarations, each list in [`Hit`] order (path order, then declaration order).
-#[derive(Debug, Default)]
-struct Slot {
-    hits: Vec<Hit>,
-    /// The type declarations among `hits`.
-    types: Vec<Hit>,
-}
-
-/// The share of a table's slots that may be empty before an update builds the snapshot afresh.
-const MAX_EMPTY_SHARE: usize = 2;
-
-/// The share of the files that may change (removed and added counted apart) before an update
-/// builds the snapshot afresh: past it a fresh build costs no more (a branch switch, a settle's
-/// first slices).
-const MAX_CHANGED_SHARE: usize = 2;
 
 /// One query's lookups over a [`Snapshot`], with their own budget: [`STEP_BUDGET`] lookups, and
 /// the deadline read at the first and every [`DEADLINE_EVERY`] after. A language's resolver
@@ -648,387 +540,62 @@ pub fn cursor(summary: &FileSummary, offset: u32) -> Option<Cursor> {
 }
 
 impl Snapshot {
-    /// A snapshot of `files`, in path order; `facts` tells what each file's language decides
-    /// about it ([`crate::resolver::NameResolvers::facts`]).
+    /// A snapshot of `files`, in path order, over a base of its own; `facts` tells what each file's language decides
+    /// about it ([`crate::resolver::NameResolvers::facts`]). None of the files is in it when they are too many to count:
+    /// the queries' own is made by [`super::QueryCache`], which then does not answer.
     pub fn new(files: Vec<FileEntry>, facts: &dyn Fn(&FileSummary) -> FileFacts) -> Self {
-        let children = files.iter().map(parent_pairs).collect();
-        let mut composed = Vec::new();
-        let mut passes_on = Vec::new();
-        let mut writes = Vec::new();
-        let mut makes_proxies = Vec::new();
-        let mut changes = Vec::new();
-        let mut compact = Vec::new();
-        let mut outside = Vec::new();
-        let mut members = Vec::with_capacity(files.len());
-        let (adds, generators) = (0_u32..)
-            .zip(&files)
-            .map(|(file, f)| {
-                let facts = facts(&f.summary);
-                composed.extend(facts.composed.iter().map(|&decl| Hit { file, decl }));
-                passes_on.extend(facts.passes_on.iter().map(|&decl| Hit { file, decl }));
-                writes.extend(facts.writes.iter().map(|&names| (file, names)));
-                makes_proxies.extend(facts.makes_proxies.then_some(file));
-                changes.extend(changing(file, facts.changes));
-                compact.extend(has_loose_member(&f.summary).then_some(file));
-                outside.extend(names_outside(&f.summary).map(|names| (file, names)));
-                members.push(facts.members);
-                (facts.adds, (facts.generator, facts.unwritten))
-            })
-            .unzip();
+        match Table::alone(&files, facts) {
+            Ok(table) => Self::with_table(files, table),
+            Err(TooLarge) => Self::with_table(Vec::new(), Table::default()),
+        }
+    }
+
+    /// The snapshot of `files`, in path order, over the base `held`, over another of `bases` or over a new one, and whether
+    /// the base was there. It answers every lookup as [`Snapshot::new`] of `files` would.
+    ///
+    /// Pinned by: `snapshot::tests::should_answer_as_a_fresh_build_when_a_snapshot_is_made_over_the_last_one_s_base`.
+    pub(super) fn over(
+        bases: &Bases,
+        held: Option<&Arc<Base>>,
+        files: Vec<FileEntry>,
+        facts: &dyn Fn(&FileSummary) -> FileFacts,
+    ) -> Result<(Self, bool), TooLarge> {
+        let (table, found) = bases.table(held, &files, facts)?;
+        Ok((Self::with_table(files, table), found))
+    }
+
+    /// `files` with their table.
+    fn with_table(files: Vec<FileEntry>, table: Table) -> Self {
+        let said = table.said();
+        let number = |files: &[u32]| u32::try_from(files.len()).unwrap_or(u32::MAX);
         let mut snapshot = Self {
             files,
-            names: HashMap::new(),
-            table: NameTable::default(),
-            children,
-            adds,
-            members,
-            generators,
-            writes,
-            composed,
-            passes_on,
-            makes_proxies,
-            changes,
+            table,
+            unread: number(&said.unread),
+            broken: number(&said.broken),
+            writes: said.writes,
+            composed: said.composed,
+            passes_on: said.passes_on,
+            makes_proxies: said.makes_proxies,
+            changes: said.changes,
             altered: Vec::new(),
             by_aspectj_alone: false,
-            compact,
-            outside,
-            unread: 0,
-            below: OnceLock::new(),
+            compact: said.compact,
             roots: OnceLock::new(),
             reached: OnceLock::new(),
-            broken: 0,
             others: OtherSources::default(),
             known: Vec::new(),
             settings: Settings::default(),
             source_sets: None,
             libraries: RwLock::default(),
         };
-        let every: Vec<u32> = (0_u32..).take(snapshot.files.len()).collect();
-        snapshot.insert(&every);
-        snapshot.count();
         (snapshot.altered, snapshot.by_aspectj_alone) = snapshot.find_altered();
         snapshot
     }
 
-    /// The snapshot of `files` (in path order), made from this one, which was the snapshot of an
-    /// earlier generation: only the files whose path or key differ are read; the rest keep their
-    /// declarations, renumbered when files were added or removed before them. Built afresh when
-    /// more than a `1 / MAX_CHANGED_SHARE` of the files changed, or when the table has too many
-    /// empty slots. Either way the result answers every lookup as [`Snapshot::new`] of `files`
-    /// would, a name scan's order aside (which no answer depends on). The second value says
-    /// whether it was updated rather than built afresh.
-    ///
-    /// Pinned by: `snapshot::tests::should_answer_as_a_fresh_build_when_a_snapshot_is_updated`.
-    pub fn update<'e>(
-        mut self,
-        entries: impl IntoIterator<Item = (&'e RelPath, &'e SyntaxKey, &'e Arc<FileSummary>)>,
-        facts: &dyn Fn(&FileSummary) -> FileFacts,
-    ) -> (Self, bool) {
-        // Old index to new for each file kept unchanged (its entry moved, not copied); the
-        // files gone or changed, with their old index; the new files read or changed.
-        let old_files = core::mem::take(&mut self.files);
-        let mut kept: Vec<Option<u32>> = vec![None; old_files.len()];
-        let mut old = (0_u32..).zip(old_files).peekable();
-        let mut gone: Vec<(u32, FileEntry)> = Vec::new();
-        let mut added: Vec<u32> = Vec::new();
-        let mut files: Vec<FileEntry> = Vec::with_capacity(kept.len());
-        for (path, key, summary) in entries {
-            while let Some(before) = old.next_if(|(_, f)| f.path < *path) {
-                gone.push(before);
-            }
-            let Ok(at) = u32::try_from(files.len()) else {
-                break;
-            };
-            match old.next_if(|(_, f)| f.path == *path) {
-                Some((i, mut f)) if f.key == *key => {
-                    if !Arc::ptr_eq(&f.summary, summary) {
-                        // Equal by key; hold the generation's copy, not a second one.
-                        f.summary = Arc::clone(summary);
-                    }
-                    if let Some(slot) = usize::try_from(i).ok().and_then(|i| kept.get_mut(i)) {
-                        *slot = Some(at);
-                    }
-                    files.push(f);
-                    continue;
-                }
-                Some(changed) => gone.push(changed),
-                None => {}
-            }
-            added.push(at);
-            files.push(FileEntry {
-                path: path.clone(),
-                key: *key,
-                summary: Arc::clone(summary),
-            });
-        }
-        gone.extend(old);
-        let limit = files.len().max(kept.len()) / MAX_CHANGED_SHARE;
-        if gone.len() > limit
-            || added.len() > limit
-            || self.table.empty.saturating_mul(MAX_EMPTY_SHARE) > self.table.slots.len()
-        {
-            return (Self::new(files, facts), false);
-        }
-        self.remove(&gone, kept.len());
-        renumber(&mut self.composed, &kept);
-        renumber(&mut self.passes_on, &kept);
-        self.writes
-            .retain_mut(|(file, _)| renumbered(&kept, *file).map(|new| *file = new).is_some());
-        self.changes
-            .retain_mut(|(file, _)| renumbered(&kept, *file).map(|new| *file = new).is_some());
-        self.outside
-            .retain_mut(|(file, _)| renumbered(&kept, *file).map(|new| *file = new).is_some());
-        for files in [&mut self.makes_proxies, &mut self.compact] {
-            files.retain_mut(|file| renumbered(&kept, *file).map(|new| *file = new).is_some());
-        }
-        // Whether a kept file moved: then every hit and per-file entry is renumbered, else only
-        // the changed files' entries are made again in place (an edit's common case).
-        let moved = kept.len() != files.len()
-            || kept
-                .iter()
-                .enumerate()
-                .any(|(old, new)| new.is_some_and(|n| usize::try_from(n).ok() != Some(old)));
-        if moved {
-            for slot in &mut self.table.slots {
-                renumber(&mut slot.hits, &kept);
-                renumber(&mut slot.types, &kept);
-            }
-            let mut children: Vec<Vec<(DeclId, DeclId)>> = vec![Vec::new(); files.len()];
-            let mut adds = vec![Added::Any; files.len()];
-            let mut members = vec![AddedMembers::Unknown; files.len()];
-            let mut generators = vec![(Generator::Unknown, Unwritten::default()); files.len()];
-            let mut old_children = core::mem::take(&mut self.children).into_iter();
-            let mut old_members = core::mem::take(&mut self.members).into_iter();
-            for (old, new) in kept.iter().enumerate() {
-                let pairs = old_children.next().unwrap_or_default();
-                let put = old_members.next().unwrap_or(AddedMembers::Unknown);
-                let Some(at) = new.and_then(|n| usize::try_from(n).ok()) else {
-                    continue;
-                };
-                if let Some(slot) = children.get_mut(at) {
-                    *slot = pairs;
-                }
-                if let Some(slot) = members.get_mut(at) {
-                    *slot = put;
-                }
-                if let (Some(slot), Some(&flag)) = (adds.get_mut(at), self.adds.get(old)) {
-                    *slot = flag;
-                }
-                if let (Some(slot), Some(&uses)) =
-                    (generators.get_mut(at), self.generators.get(old))
-                {
-                    *slot = uses;
-                }
-            }
-            self.children = children;
-            self.adds = adds;
-            self.members = members;
-            self.generators = generators;
-        }
-        for &file in &added {
-            let at = usize::try_from(file).unwrap_or(usize::MAX);
-            let Some(f) = files.get(at) else {
-                continue;
-            };
-            if let Some(slot) = self.children.get_mut(at) {
-                *slot = parent_pairs(f);
-            }
-            let facts = facts(&f.summary);
-            if let Some(slot) = self.adds.get_mut(at) {
-                *slot = facts.adds;
-            }
-            if let Some(slot) = self.members.get_mut(at) {
-                *slot = facts.members;
-            }
-            if let Some(slot) = self.generators.get_mut(at) {
-                *slot = (facts.generator, facts.unwritten);
-            }
-            self.writes
-                .extend(facts.writes.iter().map(|&names| (file, names)));
-            let composed = facts.composed.iter();
-            self.composed
-                .extend(composed.map(|&decl| Hit { file, decl }));
-            let passes_on = facts.passes_on.iter();
-            self.passes_on
-                .extend(passes_on.map(|&decl| Hit { file, decl }));
-            self.makes_proxies
-                .extend(facts.makes_proxies.then_some(file));
-            self.changes.extend(changing(file, facts.changes));
-            self.compact
-                .extend(has_loose_member(&f.summary).then_some(file));
-            self.outside
-                .extend(names_outside(&f.summary).map(|names| (file, names)));
-        }
-        self.compact.sort_unstable();
-        self.outside.sort_unstable_by_key(|(file, _)| *file);
-        // Files with a syntax error, counted from the changed ones (a summary is a cache miss).
-        let lost = gone
-            .iter()
-            .filter(|(_, f)| f.summary.syntax_errors())
-            .count();
-        let found = added
-            .iter()
-            .filter_map(|&at| files.get(usize::try_from(at).ok()?))
-            .filter(|f| f.summary.syntax_errors())
-            .count();
-        self.files = files;
-        self.insert(&added);
-        self.update_below(&kept, &added);
-        self.roots = OnceLock::new();
-        self.count_unread();
-        self.reached = OnceLock::new();
-        (self.altered, self.by_aspectj_alone) = self.find_altered();
-        self.broken = self
-            .broken
-            .saturating_sub(u32::try_from(lost).unwrap_or(u32::MAX))
-            .saturating_add(u32::try_from(found).unwrap_or(u32::MAX));
-        (self, true)
-    }
-
-    /// Recounts the files no resolver reads.
-    fn count_unread(&mut self) {
-        let unread = self
-            .generators
-            .iter()
-            .filter(|(uses, _)| *uses == Generator::Unknown)
-            .count();
-        self.unread = u32::try_from(unread).unwrap_or(u32::MAX);
-    }
-
-    /// Recounts the files no resolver reads and those with a syntax error.
-    fn count(&mut self) {
-        self.count_unread();
-        let broken = self
-            .files
-            .iter()
-            .filter(|f| f.summary.syntax_errors())
-            .count();
-        self.broken = u32::try_from(broken).unwrap_or(u32::MAX);
-    }
-
-    /// The slot of `name`, made (empty) when the table has none.
-    fn slot(&mut self, name: &str) -> Option<u32> {
-        if let Some(&slot) = self.names.get(name) {
-            return Some(slot);
-        }
-        let t = &mut self.table;
-        let (Ok(start), Ok(len), Ok(slot)) = (
-            u32::try_from(t.text.len()),
-            u32::try_from(name.len()),
-            u32::try_from(t.slots.len()),
-        ) else {
-            return None;
-        };
-        t.text.push_str(name);
-        t.spans.push((start, len));
-        t.slots.push(Slot::default());
-        t.empty = t.empty.saturating_add(1);
-        self.names.insert(name.into(), slot);
-        Some(slot)
-    }
-
-    /// Adds the declarations of `added` (indexes into `files`, ascending) to the table, each
-    /// list kept in [`Hit`] order: appended where it comes last (every file of a fresh build),
-    /// else merged in once per slot.
-    fn insert(&mut self, added: &[u32]) {
-        // Hits that sort before a slot's last: (slot, hit, is a type), in hit order.
-        let mut late: Vec<(u32, Hit, bool)> = Vec::new();
-        for &file in added {
-            let Some(summary) = self
-                .files
-                .get(usize::try_from(file).unwrap_or(usize::MAX))
-                .map(|f| Arc::clone(&f.summary))
-            else {
-                continue;
-            };
-            for (decl, d) in summary.declarations() {
-                let Some(slot) = self.slot(summary.str(d.name)) else {
-                    continue;
-                };
-                let hit = Hit { file, decl };
-                let is_type = d.kind.is_type();
-                let t = &mut self.table;
-                let Some(s) = t.slots.get_mut(usize::try_from(slot).unwrap_or(usize::MAX)) else {
-                    continue;
-                };
-                if s.hits.last().is_some_and(|&last| last > hit) {
-                    late.push((slot, hit, is_type));
-                    continue;
-                }
-                if s.hits.is_empty() {
-                    t.empty = t.empty.saturating_sub(1);
-                    // Most names have one declaration; a first push would make room for four.
-                    s.hits.reserve_exact(1);
-                }
-                s.hits.push(hit);
-                if is_type {
-                    if s.types.is_empty() {
-                        s.types.reserve_exact(1);
-                    }
-                    s.types.push(hit);
-                }
-            }
-        }
-        // Stable: each slot's late hits stay in hit order.
-        late.sort_by_key(|&(slot, _, _)| slot);
-        for run in late.chunk_by(|a, b| a.0 == b.0) {
-            let Some(&(slot, _, _)) = run.first() else {
-                continue;
-            };
-            let Some(s) = self
-                .table
-                .slots
-                .get_mut(usize::try_from(slot).unwrap_or(usize::MAX))
-            else {
-                continue;
-            };
-            s.hits = merged(&s.hits, run.iter().map(|&(_, hit, _)| hit));
-            s.types = merged(
-                &s.types,
-                run.iter().filter(|&&(_, _, t)| t).map(|&(_, hit, _)| hit),
-            );
-        }
-    }
-
-    /// Removes the declarations of `gone` (their indexes before an update, of `before` files)
-    /// from the table; a slot left with none stays, empty.
-    fn remove(&mut self, gone: &[(u32, FileEntry)], before: usize) {
-        if gone.is_empty() {
-            return;
-        }
-        let mut out = vec![false; before];
-        let mut touched: Vec<u32> = Vec::new();
-        for (file, f) in gone {
-            if let Some(flag) = usize::try_from(*file).ok().and_then(|at| out.get_mut(at)) {
-                *flag = true;
-            }
-            touched.extend(
-                f.summary
-                    .declarations()
-                    .filter_map(|(_, d)| self.names.get(f.summary.str(d.name)).copied()),
-            );
-        }
-        touched.sort_unstable();
-        touched.dedup();
-        let is_out = |hit: &Hit| {
-            usize::try_from(hit.file)
-                .ok()
-                .and_then(|f| out.get(f))
-                .copied()
-                .unwrap_or(false)
-        };
-        let t = &mut self.table;
-        for slot in touched {
-            let Some(s) = t.slots.get_mut(usize::try_from(slot).unwrap_or(usize::MAX)) else {
-                continue;
-            };
-            let had = !s.hits.is_empty();
-            s.hits.retain(|h| !is_out(h));
-            s.types.retain(|h| !is_out(h));
-            if had && s.hits.is_empty() {
-                t.empty = t.empty.saturating_add(1);
-            }
-        }
+    /// The base its tables are over, for the view's next snapshot.
+    pub(super) const fn base(&self) -> &Arc<Base> {
+        self.table.base()
     }
 
     /// How many files had a syntax error when summarised: their sites may be lost, so no answer
@@ -1225,11 +792,8 @@ impl Snapshot {
     /// The source generator `file` itself says it uses, and what the code put into it may call
     /// unwritten; [`Generator::Unknown`] for no file of the view.
     pub(super) fn generator(&self, file: u32) -> (Generator, Unwritten) {
-        usize::try_from(file)
-            .ok()
-            .and_then(|f| self.generators.get(f))
-            .copied()
-            .unwrap_or((Generator::Unknown, Unwritten::default()))
+        let unknown = (Generator::Unknown, Unwritten::default());
+        self.table.generator(file).unwrap_or(unknown)
     }
 
     /// The qualified names of the types that code put into some file names unwritten ([`FileFacts::writes`]), once each.
@@ -1255,16 +819,12 @@ impl Snapshot {
 
     /// The slot of the name `name`, if a type of the view has it.
     pub(super) fn type_slot(&self, name: &str) -> Option<u32> {
-        let slot = *self.names.get(name)?;
-        (!self.types_at(slot).is_empty()).then_some(slot)
+        self.table.type_slot(name)
     }
 
     /// The type declarations whose name is at `slot`.
-    pub(super) fn types_at(&self, slot: u32) -> &[Hit] {
-        usize::try_from(slot)
-            .ok()
-            .and_then(|at| self.table.slots.get(at))
-            .map_or(&[], |s| s.types.as_slice())
+    pub(super) fn types_at(&self, slot: u32) -> Cow<'_, [Hit]> {
+        self.table.types_at(slot)
     }
 
     /// Whether the top-level type around `hit` has a qualified name another type declaration of
@@ -1295,29 +855,30 @@ impl Snapshot {
             .any(|&other| other != top && self.qualified(other) == qualified)
     }
 
-    /// Every declaration of the view by simple name, each name once.
-    pub fn names(&self) -> impl Iterator<Item = (&str, &[Hit])> {
-        let t = &self.table;
-        t.spans
-            .iter()
-            .zip(&t.slots)
-            .filter(|(_, slot)| !slot.hits.is_empty())
-            .filter_map(move |(&(start, len), slot)| {
-                let at = |n: u32| usize::try_from(n).ok();
-                let name = t.text.get(at(start)?..at(start.checked_add(len)?)?)?;
-                Some((name, slot.hits.as_slice()))
-            })
+    /// Every name of the view, once, with its slot, in no order that an answer may depend on. One may have no declaration left
+    /// ([`Snapshot::declares_at`]).
+    pub(super) fn names(&self) -> impl Iterator<Item = (&str, u32)> {
+        self.table.names()
     }
 
-    /// The slot of `name`, if the view declares it.
-    fn named(&self, name: &str) -> Option<&Slot> {
-        let slot = *self.names.get(name)?;
-        self.table.slots.get(usize::try_from(slot).ok()?)
+    /// Whether the view declares the name at `slot` of [`Snapshot::names`].
+    pub(super) fn declares_at(&self, slot: u32) -> bool {
+        self.table.declares_at(slot)
+    }
+
+    /// Every declaration whose name is at `slot` of [`Snapshot::names`], in [`Hit`] order.
+    pub(super) fn declarations_at(&self, slot: u32) -> Cow<'_, [Hit]> {
+        self.table.hits_at(slot)
     }
 
     /// Every declaration of the view named `name`, in [`Hit`] order.
-    pub fn declarations_named(&self, name: &str) -> &[Hit] {
-        self.named(name).map_or(&[], |s| s.hits.as_slice())
+    pub fn declarations_named(&self, name: &str) -> Cow<'_, [Hit]> {
+        self.table.hits(name)
+    }
+
+    /// The declarations of the file `file` named `name`, in order.
+    pub fn declared_in(&self, file: u32, name: &str) -> impl ExactSizeIterator<Item = Hit> + '_ {
+        self.table.hits_in(file, name)
     }
 
     /// The file of `hit`.
@@ -1378,10 +939,7 @@ impl Snapshot {
 
     /// The declarations directly inside `owner`.
     pub fn children(&self, owner: Hit) -> impl Iterator<Item = Hit> + '_ {
-        let pairs = usize::try_from(owner.file)
-            .ok()
-            .and_then(|f| self.children.get(f))
-            .map_or(&[][..], Vec::as_slice);
+        let pairs = self.table.children(owner.file);
         let from = pairs.partition_point(|&(p, _)| p < owner.decl);
         let to = pairs.partition_point(|&(p, _)| p <= owner.decl);
         pairs
@@ -1528,11 +1086,10 @@ impl Snapshot {
     /// Whether `file`, which has a syntax error, uses `name` outside its members: something of the name may have been declared there.
     /// `false` for a file without an error.
     pub fn names_outside_members(&self, file: u32, name: &str) -> bool {
-        let at = self.outside.binary_search_by_key(&file, |(file, _)| *file);
-        let names = at.ok().and_then(|at| self.outside.get(at));
-        names
-            .zip(self.file(file))
-            .is_some_and(|((_, names), f)| is_among(names, |id| f.summary.str(id).cmp(name)))
+        self.file(file).is_some_and(|f| {
+            let is = |id| f.summary.str(id).cmp(name);
+            is_among(self.table.outside(file), is)
+        })
     }
 
     /// The members `file`'s types may hold that its summary lacks, by type ([`FileFacts::members`]). A file with a syntax error may
@@ -1546,10 +1103,7 @@ impl Snapshot {
 
     /// What `file`'s summary says of them.
     fn stored_members(&self, file: u32) -> &AddedMembers {
-        usize::try_from(file)
-            .ok()
-            .and_then(|f| self.members.get(f))
-            .unwrap_or(&AddedMembers::Unknown)
+        self.table.members(file).unwrap_or(&AddedMembers::Unknown)
     }
 
     /// Whether an accessor of a field of `class` may be named `name` ([`may_be_accessor`], with its `styled`), where a generator writes accessors there.
@@ -1583,11 +1137,7 @@ impl Snapshot {
 
     /// The members `file`'s types may hold that its summary lacks ([`FileFacts::adds`]).
     pub(super) fn adds(&self, file: u32) -> Added {
-        usize::try_from(file)
-            .ok()
-            .and_then(|f| self.adds.get(f))
-            .copied()
-            .unwrap_or(Added::Any)
+        self.table.adds(file).unwrap_or(Added::Any)
     }
 
     /// The package of `file` (`""` for the default package).
@@ -1601,7 +1151,7 @@ impl Snapshot {
     ///
     /// The first call after a file changed reads every file's package.
     ///
-    /// Pinned by: `snapshot::tests::should_answer_as_a_fresh_build_when_a_snapshot_is_updated`.
+    /// Pinned by: `snapshot::tests::should_answer_as_a_fresh_build_when_a_snapshot_is_made_over_the_last_one_s_base`.
     pub fn declares_packages_in(&self, root: &str) -> bool {
         self.roots
             .get_or_init(|| {
@@ -1626,99 +1176,22 @@ impl Snapshot {
     }
 
     /// Every type declaration of the view named `name`.
-    pub fn types_named(&self, name: &str) -> &[Hit] {
-        self.named(name).map_or(&[], |s| s.types.as_slice())
+    pub fn types_named(&self, name: &str) -> Cow<'_, [Hit]> {
+        self.table.types(name)
     }
 
     /// Every type of the view whose supertype clause writes a name with the last segment `name`,
     /// each once per time it does: the types below one of that name are among them, whatever their
-    /// clauses bind to. None for a name the view does not declare.
-    ///
-    /// The first call reads every type's clause; after an update only a changed file's are read, or
-    /// all again when it declares a type of a new name.
+    /// clauses bind to. None for a name that no type of the view has.
     ///
     /// Pinned by: `snapshot::tests::should_list_the_types_below_a_name_when_their_clause_writes_it`
-    /// and `snapshot::tests::should_answer_as_a_fresh_build_when_a_snapshot_is_updated`.
+    /// and `snapshot::tests::should_answer_as_a_fresh_build_when_a_snapshot_is_made_over_the_last_one_s_base`.
     pub fn subtypes_named(&self, name: &str) -> impl Iterator<Item = Subtype> + '_ {
-        let slot = self
-            .names
-            .get(name)
-            .copied()
-            .filter(|_| !self.types_named(name).is_empty());
-        let below = self.below.get_or_init(|| self.every_below());
-        let from = below.entries.partition_point(|b| Some(b.slot) < slot);
-        below
-            .entries
-            .get(from..)
-            .unwrap_or(&[])
-            .iter()
-            .take_while(move |b| Some(b.slot) == slot)
-            .map(|b| b.subtype)
-    }
-
-    fn every_below(&self) -> BelowTable {
-        let mut entries = Vec::new();
-        for file in (0_u32..).take(self.files.len()) {
-            self.below_in(file, &mut entries);
-        }
-        entries.sort_unstable();
-        BelowTable {
-            entries,
-            slots: self.table.slots.len(),
-        }
-    }
-
-    /// Adds the types of `file` that write a name of the view in their clause.
-    fn below_in(&self, file: u32, out: &mut Vec<Below>) {
-        let Some(f) = self.file(file) else {
-            return;
+        let below = match self.type_slot(name) {
+            Some(_) => self.table.below(name),
+            None => Cow::Borrowed(&[][..]),
         };
-        let s = &f.summary;
-        let mut add = |subtype, supertypes| {
-            for written in s.list(supertypes) {
-                // A name the view does not declare has nothing of the view above it.
-                if let Some(&slot) = self.names.get(last_segment(written)) {
-                    out.push(Below { slot, subtype });
-                }
-            }
-        };
-        for (decl, d) in s.declarations() {
-            if d.kind.is_type() {
-                add(Subtype::Declared(Hit { file, decl }), d.supertypes);
-            }
-        }
-        for (at, l) in (0_u32..).zip(s.local_types()) {
-            add(Subtype::Local { file, at }, l.supertypes);
-        }
-    }
-
-    /// Brings `below` from an earlier generation to this one: `kept` is each old file's new index,
-    /// `added` the files to read. A slot never moves, so the kept files' entries stay; but a clause
-    /// may have none for a name that got its slot since, so once that is a type's the table is made
-    /// afresh when it is next asked for.
-    ///
-    /// Pinned by: `snapshot::tests::should_list_the_types_below_a_name_when_its_type_is_declared_later`.
-    fn update_below(&mut self, kept: &[Option<u32>], added: &[u32]) {
-        let slots = &self.table.slots;
-        let current = |below: &BelowTable| {
-            slots
-                .get(below.slots..)
-                .is_some_and(|new| new.iter().all(|s| s.types.is_empty()))
-        };
-        let Some(mut below) = self.below.take().filter(current) else {
-            return;
-        };
-        below.entries.retain_mut(|b| {
-            let (Subtype::Declared(Hit { file, .. }) | Subtype::Local { file, .. }) =
-                &mut b.subtype;
-            renumbered(kept, *file).map(|new| *file = new).is_some()
-        });
-        for &file in added {
-            self.below_in(file, &mut below.entries);
-        }
-        // Stable for its speed on what is in order but for the end.
-        below.entries.sort();
-        self.below = OnceLock::from(below);
+        (0..below.len()).filter_map(move |i| below.get(i).copied())
     }
 
     /// The type declarations of a named package whose qualified name is `qualified` (a type of
@@ -2024,6 +1497,14 @@ mod tests {
             .collect()
     }
 
+    /// The snapshot of `files` that a cache makes after `before`, over its base.
+    fn next(before: &Snapshot, files: Vec<FileEntry>) -> Snapshot {
+        let (after, found) =
+            Snapshot::over(&Bases::default(), Some(before.base()), files, &facts).unwrap();
+        assert!(found && Arc::ptr_eq(after.base(), before.base()));
+        after
+    }
+
     /// Everything a lookup can read of a snapshot, the name scan's order aside.
     #[derive(Debug, PartialEq)]
     struct Observed {
@@ -2053,16 +1534,22 @@ mod tests {
             .map(|f| (f.path.as_str().to_owned(), f.key))
             .collect();
         let mut names = BTreeMap::new();
-        for (name, hits) in snapshot.names() {
+        for (name, slot) in snapshot
+            .names()
+            .filter(|&(_, slot)| snapshot.declares_at(slot))
+        {
             let before = names.insert(
                 name.to_owned(),
-                (hits.to_vec(), snapshot.types_named(name).to_vec()),
+                (
+                    snapshot.declarations_at(slot).into_owned(),
+                    snapshot.types_named(name).into_owned(),
+                ),
             );
             assert!(before.is_none(), "{name} scanned twice");
         }
         for name in POOL {
             assert_eq!(
-                snapshot.named(name).map_or(&[][..], |s| s.hits.as_slice()),
+                &*snapshot.declarations_named(name),
                 names.get(name).map_or(&[][..], |(hits, _)| hits.as_slice()),
             );
         }
@@ -2084,10 +1571,12 @@ mod tests {
         Observed {
             files,
             names,
-            children: snapshot.children.clone(),
+            children: every()
+                .map(|file| snapshot.table.children(file).to_vec())
+                .collect(),
             adds,
             members,
-            generators: snapshot.generators.clone(),
+            generators: every().map(|file| snapshot.generator(file)).collect(),
             writes,
             composed,
             passes_on,
@@ -2124,7 +1613,7 @@ mod tests {
         })]
 
         #[test]
-        fn should_answer_as_a_fresh_build_when_a_snapshot_is_updated(
+        fn should_answer_as_a_fresh_build_when_a_snapshot_is_made_over_the_last_one_s_base(
             start in proptest::collection::vec(proptest::option::of(0_u8..8), 24),
             steps in proptest::collection::vec(
                 proptest::collection::vec((0_usize..24, proptest::option::of(0_u8..8)), 1..4),
@@ -2139,8 +1628,7 @@ mod tests {
                 for (at, variant) in changes {
                     slots[at] = variant;
                 }
-                let files = world(&slots);
-                let (updated, _) = snapshot.update(files.iter().map(|f| (&f.path, &f.key, &f.summary)), &facts);
+                let updated = next(&snapshot, world(&slots));
                 // then: it answers as a fresh build of the new world does
                 let fresh = Snapshot::new(world(&slots), &facts);
                 proptest::prop_assert_eq!(observed(&updated), observed(&fresh));
@@ -2207,12 +1695,8 @@ mod tests {
         let named = |file| POOL.map(|name| snapshot.names_outside_members(file, name));
         assert_eq!(named(0), [true, true, false, false, false, false]);
         assert_eq!(named(1), [false; 6]);
-        let kept: Vec<usize> = snapshot
-            .outside
-            .iter()
-            .map(|(_, names)| names.len())
-            .collect();
-        assert_eq!(kept, [2]);
+        let kept = [0, 1].map(|file| snapshot.table.outside(file).len());
+        assert_eq!(kept, [2, 0]);
     }
 
     #[test]
@@ -2244,7 +1728,7 @@ mod tests {
                 builder.reference(&name, place, shape, arity).unwrap();
             }
             let summary = builder.finish().with_syntax_errors(true);
-            let names = names_outside(&summary).unwrap();
+            let names = names_outside(&summary);
             assert_eq!(names.len(), usize::try_from(n).unwrap());
             let mut looks = 0_u32;
             let found = is_among(&names, |id| {
@@ -2321,12 +1805,7 @@ mod tests {
             ];
             let next = match snapshot.take() {
                 None => Snapshot::new(files.to_vec(), &facts),
-                Some(before) => {
-                    let (after, updated) =
-                        before.update(files.iter().map(|f| (&f.path, &f.key, &f.summary)), &facts);
-                    assert!(updated);
-                    after
-                }
+                Some(before) => next(&before, files.to_vec()),
             };
             counts.push(of(&next));
             snapshot = Some(next);
@@ -2336,7 +1815,7 @@ mod tests {
     }
 
     #[test]
-    fn should_update_in_place_when_one_file_of_many_changes() {
+    fn should_answer_as_a_fresh_build_when_files_change_at_both_ends() {
         // given: twelve files, then the fifth edited, a file created first and the last deleted
         let mut slots: Vec<Option<u8>> = (0..12).map(|i| Some(i % 5)).collect();
         slots.push(None);
@@ -2345,11 +1824,8 @@ mod tests {
         slots[12] = Some(1);
         slots[11] = None;
         // when
-        let files = world(&slots);
-        let (after, updated) =
-            before.update(files.iter().map(|f| (&f.path, &f.key, &f.summary)), &facts);
+        let after = next(&before, world(&slots));
         // then
-        assert!(updated);
         assert_eq!(
             observed(&after),
             observed(&Snapshot::new(world(&slots), &facts))
@@ -2367,32 +1843,9 @@ mod tests {
         after.push(moved);
         let snapshot = Snapshot::new(before, &facts);
         // when
-        let (updated, kept) =
-            snapshot.update(after.iter().map(|f| (&f.path, &f.key, &f.summary)), &facts);
+        let updated = next(&snapshot, after.clone());
         // then
-        assert!(kept);
         assert_eq!(observed(&updated), observed(&Snapshot::new(after, &facts)));
-    }
-
-    #[test]
-    fn should_update_at_half_and_build_afresh_when_one_more_file_changes() {
-        // given: ten files; half of them edited, then one more
-        let slots: Vec<Option<u8>> = (0..10).map(|_| Some(0)).collect();
-        let edited = |n: usize| -> Vec<Option<u8>> {
-            (0..10).map(|i| Some(if i < n { 3 } else { 0 })).collect()
-        };
-        for (n, expected) in [(5, true), (6, false)] {
-            let files = world(&edited(n));
-            // when
-            let (after, updated) = Snapshot::new(world(&slots), &facts)
-                .update(files.iter().map(|f| (&f.path, &f.key, &f.summary)), &facts);
-            // then
-            assert_eq!(updated, expected, "{n} of 10 edited");
-            assert_eq!(
-                observed(&after),
-                observed(&Snapshot::new(files.clone(), &facts))
-            );
-        }
     }
 
     /// A file at `path` declaring a class for each of `names`, its key from `key`.
@@ -2433,62 +1886,5 @@ mod tests {
             ),
             summary: Arc::new(builder.finish()),
         }
-    }
-
-    #[test]
-    fn should_build_afresh_when_half_the_name_slots_are_empty() {
-        // given: four files, one of which declares ten names of its own on every edit
-        let names =
-            |round: u8| -> Vec<String> { (0..10).map(|i| format!("N{round}x{i}")).collect() };
-        let files = |round: u8| -> Vec<FileEntry> {
-            vec![
-                named_file("a/A.java", &names(round), round),
-                named_file("b/B.java", &["B".to_owned()], 200),
-                named_file("c/C.java", &["C".to_owned()], 201),
-                named_file("d/D.java", &["D".to_owned()], 202),
-            ]
-        };
-        let mut snapshot = Snapshot::new(files(0), &facts);
-        let mut rounds = Vec::new();
-        // when: each edit leaves its old ten names' slots empty
-        for round in 1..6 {
-            let next = files(round);
-            let (after, updated) =
-                snapshot.update(next.iter().map(|f| (&f.path, &f.key, &f.summary)), &facts);
-            assert_eq!(observed(&after), observed(&Snapshot::new(next, &facts)));
-            rounds.push((updated, after.table.empty, after.table.slots.len()));
-            snapshot = after;
-        }
-        // then: updated while at most half the slots were empty, afresh once more were
-        assert_eq!(
-            rounds,
-            [
-                (true, 10, 23),
-                (true, 20, 33),
-                (false, 0, 13),
-                (true, 10, 23),
-                (true, 20, 33)
-            ]
-        );
-    }
-
-    #[test]
-    fn should_build_afresh_when_most_files_change() {
-        // given: eight files, then six of them edited
-        let mut slots: Vec<Option<u8>> = (0..8).map(|_| Some(0)).collect();
-        let before = Snapshot::new(world(&slots), &facts);
-        for slot in slots.iter_mut().take(6) {
-            *slot = Some(3);
-        }
-        // when
-        let files = world(&slots);
-        let (after, updated) =
-            before.update(files.iter().map(|f| (&f.path, &f.key, &f.summary)), &facts);
-        // then
-        assert!(!updated);
-        assert_eq!(
-            observed(&after),
-            observed(&Snapshot::new(world(&slots), &facts))
-        );
     }
 }

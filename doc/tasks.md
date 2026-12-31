@@ -121,7 +121,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | IDX-20 | A watched filesystem unmounted, or the FSEvents root changed, is a lost watch | DEP-07, IDX-09 | standard | S |  | IDX-21 |
 | IDX-21 | Raise the daemon's soft `RLIMIT_NOFILE` on macOS (before M1) | DEP-07, IDX-12 | standard | S |  | IDX-20 |
 | IDX-22 | A filesystem mounted inside a watched view is seen on Linux (before M1) | IDX-20 | deep | M |  | IDX-21 |
-| IDX-23 | The summary vocabulary split: a neutral declaration and a per-language extension table (IDX-17's remains); opens the memory lane, right after M1 | IDX-17, IDX-24, LSP-06 | deep | L |  | PREC-01, IDX-25 |
+| IDX-23 | The summary vocabulary split: a neutral declaration and a per-language extension table (IDX-17's remains) | IDX-17, IDX-24, LSP-06 | deep | L |  | PREC-01, IDX-25 |
 | IDX-24 | The scope facts' home and the references query's reading of imports, out of Java's shape (IDX-17's remains) | IDX-17 | deep | M |  | IDX-25 |
 | IDX-25 | Language-neutral tests of `admit`, `other_languages` and `definition_others` over a fake in `jfl-application` (IDX-17's remains) | IDX-17 | standard | M |  | IDX-23, IDX-24 |
 | IDX-27 | The protocol's Java-shaped vocabulary made language-neutral: `SymbolKind`, `SymbolFilter`, `DiagnosticSource::Javac`, `Reason` wording (IDX-17's audit) | IDX-17 | standard | M |  | IDX-23, IDX-24, IDX-25 |
@@ -174,9 +174,9 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | IDX-84 | A parse ends in time when no comment has its end | nothing | deep | S |  | any that leaves `extract.rs::parse` alone |
 | IDX-57 | Implementations past the deadline in a file of many types (after M1; IDX-53) | IDX-53 | deep | S |  | any |
 | IDX-48 | Narrower rules for AspectJ files and for constructors beside Groovy (after M1; IDX-34's plan) | IDX-34 | deep | M |  | any |
-| IDX-36 | Compact summaries in memory, one block each (the memory lane, with IDX-23) | IDX-23 | deep | M |  | lane PREC, IDX-13 |
-| IDX-37 | Flat name tables (the memory lane) | IDX-36 | deep | M |  | lane PREC, IDX-13, IDX-14 |
-| IDX-38 | The large tier's memory measured again; reference sites on disk only if still over (the memory lane) | IDX-37 | deep | L |  | lane PREC, IDX-13, IDX-14 |
+| IDX-36 | Compact summaries in memory, three blocks each (the memory lane) | IDX-37 | deep | M |  | lane PREC, IDX-13 |
+| IDX-37 | Flat name tables, shared by the worktrees of one repository (the memory lane, first) | IDX-29 | deep | M |  | lane PREC, IDX-13, IDX-14 |
+| IDX-38 | The large tier's memory measured again; reference sites on disk only if still over (the memory lane) | IDX-36 | deep | L |  | lane PREC, IDX-13, IDX-14 |
 | LSP-01 | LSP adapter on `lsp-server` and the LSP conformance harness | IDX-03 | deep | L |  | IDX-09, IDX-10 |
 | LSP-02 | `jfl lsp`: lifecycle, encodings, document sync, deadlines | LSP-01, IDX-12 | deep | L |  | IDX-11 |
 | LSP-03 | Navigation methods (`referencesMode` default `superset`, DEC-06) | LSP-02, IDX-11 | standard | L |  | LSP-04 |
@@ -652,8 +652,8 @@ foundation piece by piece (ADR 0035).
 - Asked "Approve the memory exception for M1, and the build order after M1?", the owner said: "I approve but
   optimising memory is fast follow up". M1 may pass with plan §1.7's "Peak RSS of the syntax tier (large)"
   open: 250 MB, about 499 MiB measured. **The budget is unchanged and the row stays "over".**
-- **Fast follow-up:** the memory lane starts right after M1, in parallel with the CLI (since 2026-12-23 with lane PREC and then lane PROJ, ADR 0044, ADR 0047): IDX-23 with IDX-36, then
-  IDX-37, then IDX-38. No other row is waived: the cold large index (IDX-33) is still the owner's.
+- **Fast follow-up:** the memory lane starts right after M1, in parallel with the CLI (since 2026-12-23 with lane PREC and then lane PROJ, ADR 0044, ADR 0047): IDX-37, then
+  IDX-36, then IDX-38 (the order of 2026-12-31; its reason is at the lane). No other row is waived: the cold large index (IDX-33) is still the owner's.
 - **Accept:**
   - [x] plan §1.7 and §10.1, `doc/eval/m1.md` and the LSP-06 and IDX-29 cards say the row is over and waived for M1, with the date; the budget's number is as it was
   - [x] the lane's cards exist, in order, and wait for nothing after LSP-06
@@ -1155,7 +1155,7 @@ foundation piece by piece (ADR 0035).
   - [x] a red seed names itself, the test and the command, in the job's summary too: `::should_name_the_seed_the_test_and_the_command_when_a_test_fails`
   - [x] measured in the sandbox (4 CPUs, 2026-12-31): 53 property tests of 10 crates, 12 new seeds, 12 to 14 s each once they are built, all green. So 90
     seeds a night, about 19 minutes there; how long a runner of GitHub takes shows the first run
-  - [ ] `properties.yml` green on dispatch
+  - [x] `properties.yml` green on dispatch: the property tests' job took 16.5 minutes, the generated traces' 2
 - **Impact:** the gate and the tests only.
 
 #### FND-24: The gate costs less time and less disk
@@ -4517,7 +4517,7 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Impact:** process-wide configuration on macOS; authority (a new process-limit grant).
 
 #### IDX-23: The summary vocabulary split: a neutral declaration and a per-language extension table
-- **Depends on:** IDX-17, LSP-06 (it opens the memory lane, right after M1: BOOT-08), IDX-24. IDX-24 first: once the references query stops reading
+- **Depends on:** IDX-17, LSP-06, IDX-24. IDX-24 first: once the references query stops reading
   `Import`'s Java flags, those flags can move into Java's extension without two lanes editing the
   same fields. **Model:** deep. **Size:** L. **Review:** A. **Parallel with:** IDX-25, and PREC-01 and PREC-02 (no other card of lane PREC: both
   edit the resolver's reading of declarations).
@@ -4539,8 +4539,9 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - the `SyntaxKey` tells languages apart only by the grammar crate's name, a convention nothing
     enforces: two languages read by one grammar crate would share a key, on disk and in memory. Add the
     `Language` to the key, or a test over the wired indexers that each names its own grammar;
-  - decided (the owner, 2026-12-22): the compact in-memory layout, IDX-36, is done together with this card, so
-    that the store's format is bumped once. Design the two layouts as one; keep them two commits.
+  - this card was to share one bump of the store's format with IDX-36 (2026-12-22). **It does not any more** (2026-12-31):
+    IDX-36 packs a summary in memory alone, and the store writes numbers in as many bytes as they need, so it has no bump. Memory
+    gains nothing from this split, which left the memory lane and waits for a second language.
 - **Reuse considered:** to be weighed at intake (a tagged union per language versus a side table;
   the store's existing codec).
 - **Accept:**
@@ -6161,8 +6162,9 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
       that puts nothing is not looked up in the declarations' heads. For every file: the sites are searched for an annotation only when the package is a processor's.
     - `name_tables` on lombok goes from 409.7 to 256.7 million (-37 %), on small from 36.21 to 36.03. The other seven operations move by less than 0.05 %.
     - **Tried and taken out:** one walk of a file's distinct strings to tell whether `generator` has anything to find. On small it took 36.21 to 41.16 million: there are three times as many strings as names that `generator` asks about.
-  - **C.** A new name is hashed to be looked up, again to be put in, and again each time the map grows; and it is stored twice. Two forms, both measured: **C1** makes room in the map for every declaration beforehand; **C2** is a map of slots (`hashbrown`'s table, without its default hasher) with each hash beside its slot and
-    the text read from the name table. **Open:** which of the two. IDX-37 replaces the same map, so it waits until that card's time is known; C2 only if it is clearly better in instructions and in memory.
+  - **C.** A new name was hashed to be looked up, again to be put in, and again each time the map grew; and it was stored twice.
+    **Done by IDX-37**, which replaced the map: `hashbrown`'s table, without its default hasher, holds each name's place in the one text, and
+    a name is hashed once.
 - **Not done:** what `facts` finds kept in the stored summary. It would change the store's format, and make every change of the processor table read all sources again.
 - **Reuse considered:** `hashbrown`, the map std itself uses, in `Cargo.lock` already for the tools; std's keyed hasher stays, since names come from untrusted sources.
 - **Accept:**
@@ -6353,44 +6355,70 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [ ] plan §2.1 says what a pattern pointcut is to an answer
 - **Impact:** `complete` in a repository with aspects or with Groovy tests.
 
-**The memory lane** (BOOT-08; right after M1, beside lane PREC, ADR 0044, then lane PROJ, ADR 0047): IDX-23 with IDX-36, then IDX-37, then IDX-38.
+**The memory lane** (BOOT-08; right after M1, beside lane PREC, ADR 0044, then lane PROJ, ADR 0047): IDX-37, then IDX-36, then IDX-38.
 IDX-29's card has the measurements and what each step should save. Not part of it: a change of allocator, and
-one string table for all summaries.
+one string table for all summaries. **The order of 2026-12-31:** a further worktree of a large repository costs about 90 MiB, 80 of them
+name tables, and a summary is held once however many worktrees have it. With many worktrees the tables count
+most, so they go first. IDX-23 left the lane: packing needs no change of the store's format.
 
-#### IDX-36: Compact summaries in memory, one block each
-- **Depends on:** IDX-23, with which it is designed and done, for one bump of the store's format. **Model:** deep.
-  **Size:** M. **Review:** A. **Parallel with:** lane PREC, IDX-13.
-- **Cites:** plan §1.7, §5.5; fnd §6; ADR 0031; IDX-29's card.
-- **Why:** on large, reference sites take 138 MiB, strings and spans 124 and declarations 50 of the 439 MiB in
-  use, and size-class rounding about 28 (`doc/bench/README.md`, "Memory, part by part").
-- **Scope:** `ReferenceSite` from 16 to about 8 to 10 bytes and `Declaration` from 80 to about 48 to 56, with what
-  does not fit in the short form kept beside it, never cut; one block per summary, with the reference sites as a
-  separate tail, so that IDX-38 can leave them on disk. A summary stays one self-contained value per key.
-- **Reuse considered:** at intake: the store's codec and a zero-copy layout, before one of our own.
-- **Accept:**
-  - [ ] every summary golden and the round trip through the store unchanged in meaning; a value too large for the short form is kept whole (a test for each narrowed field)
-  - [ ] the types' sizes pinned by a test; an old store refused and rebuilt
-  - [ ] one large view measured part by part, before and after, in `doc/bench/README.md`; the cold index and the query rows no slower than `bench-gate` allows
-  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
-- **Impact:** speed (memory); the store's format (a cache), in IDX-23's bump.
-
-#### IDX-37: Flat name tables
-- **Depends on:** IDX-36. **Model:** deep. **Size:** M. **Review:** A. **Parallel with:** lane PREC, IDX-13, IDX-14.
-- **Cites:** plan §1.7, §5.5; ADR 0031; IDX-18's and IDX-29's cards.
-- **Why:** a large view's name tables take 79 MiB: a boxed key, a slot and two lists per name. One sorted arena
-  with offset arrays should save about 60, and every extra worktree pays for tables of its own.
-- **Scope:** the flat tables, and an overlay beside them for an edit's update in place (IDX-18), folded in when
-  it has grown.
+#### IDX-37: Flat name tables, shared by the worktrees of one repository
+- **Depends on:** IDX-29. **Model:** deep. **Size:** M. **Review:** A. **Parallel with:** lane PREC, IDX-13, IDX-14.
+- **Cites:** plan §1.7, §4.3, §5.5; ADR 0014, ADR 0031; IDX-18's and IDX-29's cards.
+- **Why:** a large view's name tables take 80 MiB: a boxed key, a slot and two lists per name. Every worktree has
+  tables of its own, though it has nearly the same files (`doc/bench/README.md`, "Worktrees and name tables").
+- **Scope:** two layers, neither changed once it is made (`queries::name_table`):
+  - **a base**: the paths and keys of the files it was made from, one text of names, and flat lists of what the files
+    declare. The views share it by count, and it is dropped with the last of them;
+  - **a view's own table over it**: which file of the base is which of the view's, and flat tables of the view's other files,
+    made again for each generation.
+  - A name is found by its hash (`hashbrown`'s table over the one text; IDX-72's part C, C2). Sorted names, tried first, cost more to make
+    than the hash map did.
+- **What must hold:**
+  - a file of the base answers for a view only where the view has a file of the same path **and** the same key. Every other
+    file of the base is hidden, and every other file of the view is in its own tables. A file hidden wrongly would leave a use out of an
+    answer that says it is complete, and one shown wrongly would name what is not there: hence class A;
+  - every list is in the order of the view's files, as in a table without a base;
+  - a generation stays one whole. A table is made from the files of one published generation and never changed, and its base holds
+    nothing that the generation does not have by path and key. **So no Quint model changes:** which base a table is over is
+    no state that an answer can show, and generations, pins and freshness are as they were. The property test says so: over any base
+    at all, a table answers as one made afresh.
+- **What it costs:** an edit, one walk over both lists of files and new tables of the view's own files, which are few (the first definition after
+  one on medium: 1.2 to 1.7 ms at p50, 1.3 to 1.6 before, six runs each); a switch of
+  branch by thousands of files, or a view far from every base, a base of its own, as dear as a first one. A view gets one when more than a
+  sixteenth of its files (64 at least) would be hidden or its own. It tries its last base first, then the newest four of the others.
 - **Reuse considered:** the postings' sorted arena (IDX-08), the same shape; `fst` was weighed there.
 - **Accept:**
-  - [ ] the flat tables with an overlay answer as tables built afresh do, over random edits (a property test)
-  - [ ] the freshness and symbol rows of plan §1.7 still within budget; the cost of an edit measured against IDX-18's
-  - [ ] one large view and an extra worktree measured, before and after, in `doc/bench/README.md`
+  - [x] the flat tables over any base answer as tables built afresh do, over random files: `name_table::tests::should_answer_as_a_table_alone_when_it_is_over_any_base`; and in the queries, after edits: `crates/jfl-lang-java/tests/queries.rs::should_answer_as_a_fresh_cache_when_the_tables_are_made_from_the_previous_generation`
+  - [x] a base is shared by two views of nearly the same files, and dropped when no view is over it: `name_table::tests::should_share_a_base_when_two_views_have_nearly_the_same_files`, `::should_drop_a_base_when_no_table_is_over_it`
+  - [x] a name whose declarations are all hidden is no symbol more: `queries.rs::should_not_call_a_symbol_search_capped_when_only_a_deleted_file_had_more`
+  - [x] the freshness and symbol rows of plan §1.7 still within budget (medium, six runs: a symbol search by prefix 7.3 to 8.1 ms at p50, 7.3 to 9.0 before; an edit seen and
+    answered 32 to 36 ms at p95, 33 to 39 before); the cost of an edit, against IDX-18's tables that an update changed in place, above
+  - [x] one large view and further worktrees of it measured, before and after, in `doc/bench/README.md`
+  - [x] runs on the bench corpus (small: no wrong proof, no false `complete`, no use missed) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+- **Impact:** speed (memory).
+
+#### IDX-36: Compact summaries in memory, three blocks each
+- **Depends on:** IDX-37. **Model:** deep.
+  **Size:** M. **Review:** A. **Parallel with:** lane PREC, IDX-13.
+- **Cites:** plan §1.7, §5.5; ADR 0031; IDX-29's card.
+- **Why:** on large, reference sites take 143 MiB, strings and spans 128 and declarations 52 of the 446 MiB in
+  use with one view (`doc/bench/README.md`, "Worktrees and name tables").
+- **Scope:** `ReferenceSite` from 16 to 6 bytes and `Declaration` from 80 to 36, with what does not fit in the short form kept
+  beside it, never cut; a string by its end alone. A summary stays one self-contained value per key.
+  - **Three blocks, not one:** the text, the tables, and the reference sites, which IDX-38 can then leave on disk. Text inside a
+    block of bytes would have to be checked as UTF-8 at every read, since `unsafe` is forbidden.
+  - **No change of the store's format:** it writes numbers in as many bytes as they need, so it gains nothing.
+  - By a calculation over the large corpus's store, the summaries go from 332 to about 199 MiB, and one site in 490 does not fit.
+- **Reuse considered:** at intake: the store's codec and a zero-copy layout, before one of our own.
+- **Accept:**
+  - [ ] every summary golden and the round trip through the store unchanged; a value too large for the short form is kept whole (a test for each narrowed field)
+  - [ ] the types' sizes pinned by a test
+  - [ ] one large view measured part by part, before and after, in `doc/bench/README.md`; the cold index and the query rows no slower than `bench-gate` allows
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** speed (memory).
 
 #### IDX-38: The large tier's memory measured again; reference sites on disk only if still over
-- **Depends on:** IDX-37. **Model:** deep. **Size:** L (S if the measurement is within budget). **Review:** A. **Parallel with:** lane PREC, IDX-13, IDX-14.
+- **Depends on:** IDX-36. **Model:** deep. **Size:** L (S if the measurement is within budget). **Review:** A. **Parallel with:** lane PREC, IDX-13, IDX-14.
 - **Cites:** plan §1.7, §4, §5.5; ADR 0007, ADR 0014, ADR 0031; IDX-29's card.
 - **Measure first:** `just bench jfl-worktrees large`, part by part as IDX-29 did. Within 250 MB: record it, close
   the waiver in plan §1.7 and stop. `rss_base` does not fill the cache of parsed trees, which holds up to about 14 MiB
@@ -6402,7 +6430,7 @@ one string table for all summaries.
   numbers; the budget is not this card's to change.
 - **Reuse considered:** the store's side of the tier, which IDX-08 built.
 - **Accept:**
-  - [ ] the measurement after IDX-37 in `doc/bench/README.md`, before any change
+  - [ ] the measurement after IDX-36 in `doc/bench/README.md`, before any change
   - [ ] if built: no wrong `complete=true` when an entry is evicted, truncated or unreadable (tests), and references, hover and definition on large within plan §1.7
   - [ ] the row within 250 MB and the waiver closed in plan §1.7 and `doc/eval/m1.md`, or (owner) decided
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)

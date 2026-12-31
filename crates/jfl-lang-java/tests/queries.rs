@@ -1282,6 +1282,42 @@ fn should_answer_as_a_fresh_cache_when_the_tables_are_made_from_the_previous_gen
     assert_eq!(kept.updates(), 4);
 }
 
+#[test]
+fn should_not_call_a_symbol_search_capped_when_only_a_deleted_file_had_more() {
+    // given: `Painter` and `Painter2`, and tables made over those of a generation that had both
+    let world = World::new();
+    let mut service = world.service();
+    let clock = still();
+    let config = QueryConfig::default();
+    let deadline = ClockDeadline::new(&clock, config.symbols_budget);
+    let cache = QueryCache::new(resolvers());
+    let search = |service: &Service, answer: &Answer| {
+        let query = SymbolQuery {
+            text: "Painter",
+            filter: None,
+            limit: Some(1),
+        };
+        let (pin, sources) = (pinned(answer), service.sources());
+        block_on(workspace_symbols(
+            &pin, &sources, query, UTF16, &config, &deadline, &cache,
+        ))
+    };
+    let both = ask(&mut service, "shop/Shop.java");
+    let capped = search(&service, &both);
+    service.finish(both.id).unwrap();
+    // when
+    let more = format!("m/{SRC}/probe2/Painter2.java");
+    world.tree.remove(&more).unwrap();
+    let one = ask(&mut service, "shop/Shop.java");
+    let whole = search(&service, &one);
+    // then
+    let limit = IncompleteReason::ResultsCapped { limit: 1 };
+    assert_eq!(capped.completeness.reasons(), [limit]);
+    assert_eq!(whole.symbols.len(), 1);
+    assert!(whole.completeness.is_complete(), "{:?}", whole.completeness);
+    assert_eq!(cache.updates(), 1);
+}
+
 /// One probe of the reviews (2026-11-19, two rounds): a site, and where javac 21 binds it (read
 /// with `javap -c`, `-s` or `-v` from the compiled fixture). The oracle check: `definition` is
 /// `exact` only on javac's declaration; until the syntax-tree resolver, a resolved name is never

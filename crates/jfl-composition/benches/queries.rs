@@ -692,7 +692,7 @@ fn edits_then_queries(
     let made = cache.builds().saturating_sub(builds);
     let updated = cache.updates().saturating_sub(updates);
     println!(
-        "  {}; name tables made {made} times: {updated} from the previous generation's, {} afresh",
+        "  {}; name tables made {made} times: {updated} over a base that was there, {} over a new one",
         line(
             "after an edit: definition alone (the new generation's name tables)",
             &alone

@@ -41,6 +41,7 @@
 mod accessor_calls;
 mod generators;
 mod implementations;
+mod name_table;
 mod others;
 mod references;
 pub mod snapshot;
@@ -70,6 +71,7 @@ use crate::source_tree::{MTime, OtherSources};
 use crate::view_service::{self, Answer, GitObserved, Summary};
 use crate::views::{FileSeen, Published};
 
+use name_table::Bases;
 use snapshot::{Cursor, FileEntry, Hit, Lookup, Outcome, Snapshot, Unproved};
 
 pub use implementations::{implementations, implementations_listed};
@@ -296,11 +298,10 @@ type Pinnable = Published<FileSeen, GitObserved, Summary>;
 type Cached = (Weak<Pinnable>, Arc<Snapshot>);
 
 /// Each view's last queried generation and its [`Snapshot`]: the name tables are made once per
-/// generation (by the first query after a publish), not once per query, and made from the
-/// previous generation's when no query holds that one any more ([`Snapshot::update`]: only the
-/// files that changed are read, so an edit costs its files, not the view). Held by the daemon
-/// beside the view service; a generation no request holds any more is let go with the next
-/// one's snapshot.
+/// generation (by the first query after a publish), not once per query, and over tables that the views of
+/// nearly the same files share ([`name_table`]): only the files that differ from those are read, so an edit or
+/// another worktree costs its own files, not the view. Held by the daemon beside the view service; a generation
+/// no request holds any more is let go with the next one's snapshot.
 ///
 /// The cache holds the languages' resolvers too ([`NameResolvers`]): the tables are built with
 /// what each file's language decides about it, and every query resolves through them, so no
@@ -312,6 +313,8 @@ type Cached = (Weak<Pinnable>, Arc<Snapshot>);
 pub struct QueryCache {
     resolvers: Arc<dyn NameResolvers>,
     views: Mutex<BTreeMap<FileUri, Cached>>,
+    /// What the views' tables are over, shared by those of nearly the same files.
+    bases: Bases,
     libraries: Mutex<Arc<LibraryNames>>,
     builds: AtomicUsize,
     updates: AtomicUsize,
@@ -324,6 +327,7 @@ impl QueryCache {
         Self {
             resolvers,
             views: Mutex::default(),
+            bases: Bases::default(),
             libraries: Mutex::default(),
             builds: AtomicUsize::new(0),
             updates: AtomicUsize::new(0),
@@ -353,13 +357,13 @@ impl QueryCache {
         Arc::clone(&held.unwrap_or_else(PoisonError::into_inner))
     }
 
-    /// How many snapshots it made, afresh or from the previous generation's.
+    /// How many snapshots it made, over a base that was there or a new one.
     #[must_use]
     pub fn builds(&self) -> usize {
         self.builds.load(Ordering::Relaxed)
     }
 
-    /// How many of [`QueryCache::builds`] were made from the previous generation's snapshot.
+    /// How many of [`QueryCache::builds`] are over a base that was there: the view's own before, or another view's.
     #[must_use]
     pub fn updates(&self) -> usize {
         self.updates.load(Ordering::Relaxed)
@@ -388,13 +392,13 @@ impl QueryCache {
     }
 
     /// The snapshot of `answer`'s pinned generation; `None` when `deadline` passed while the
-    /// files of a fresh build were gathered (a previous snapshot is kept then). An update from
-    /// the previous snapshot reads no deadline, nor does its fresh fallback past half the files
-    /// changed: an update costs the generation's diff, and the fallback is the same
-    /// uninterruptible build a fresh cache makes once its files are gathered.
+    /// files of a view that had none before were gathered. A view that had one reads no deadline: it costs the walk over its
+    /// files and those that differ from its base, and a base of its own, once it needs one, is the same uninterruptible
+    /// build that a fresh cache makes once its files are gathered. `None` too for more files or names than the tables can
+    /// count.
     ///
     /// The tables say of the source sets what the build says for `answer`: another answer still working on them would see
-    /// that change, so then these are made afresh.
+    /// that change, so then it gets a snapshot of its own.
     fn snapshot<D: Deadline>(&self, answer: &Answer, deadline: &D) -> Option<Arc<Snapshot>> {
         let generation = Arc::downgrade(&answer.generation);
         let previous = {
@@ -414,10 +418,11 @@ impl QueryCache {
                     views.extend(previous.map(|kept| (answer.view.clone(), kept)));
                     return Some(snapshot);
                 }
-                previous = None;
             }
             previous
         };
+        // The base alone is held on to: the rest of the previous snapshot is freed before this one is made.
+        let held = previous.map(|(_, snapshot)| Arc::clone(snapshot.base()));
         let indexed =
             answer
                 .generation
@@ -427,25 +432,13 @@ impl QueryCache {
                     Some(Summary::Indexed { key, summary }) => Some((path, key, summary)),
                     _ => None,
                 });
-        // The previous snapshot is changed in place only when nothing else holds it: a query
-        // still running on that generation keeps its own, and this one is built afresh.
+        let files = Self::files(
+            indexed,
+            held.is_none().then_some(deadline),
+            answer.generation.index.len(),
+        )?;
         let facts = |summary: &FileSummary| self.resolvers.facts(summary);
-        let (snapshot, updated) = match previous {
-            Some((held, snapshot)) => match Arc::try_unwrap(snapshot) {
-                Ok(previous) => previous.update(indexed, &facts),
-                Err(shared) => {
-                    let Some(files) = Self::files(indexed, deadline) else {
-                        self.keep(&answer.view, (held, shared));
-                        return None;
-                    };
-                    (Snapshot::new(files, &facts), false)
-                }
-            },
-            None => (
-                Snapshot::new(Self::files(indexed, deadline)?, &facts),
-                false,
-            ),
-        };
+        let (snapshot, found) = Snapshot::over(&self.bases, held.as_ref(), files, &facts).ok()?;
         let mut snapshot = snapshot
             .with_others(answer.other_sources(), self.resolvers.generators())
             .with_settings(answer.settings());
@@ -453,7 +446,7 @@ impl QueryCache {
         let snapshot = Arc::new(snapshot);
         snapshot.set_libraries(self.libraries());
         self.builds.fetch_add(1, Ordering::Relaxed);
-        if updated {
+        if found {
             self.updates.fetch_add(1, Ordering::Relaxed);
         }
         self.views
@@ -463,14 +456,16 @@ impl QueryCache {
         Some(snapshot)
     }
 
-    /// The entries of a fresh build; `None` once `deadline` passes (read every 1,024 files).
+    /// The files of `indexed`, `most` at most; `None` once `deadline` passes (read every 1,024 files).
     fn files<'e, D: Deadline>(
         indexed: impl Iterator<Item = (&'e RelPath, &'e SyntaxKey, &'e Arc<FileSummary>)>,
-        deadline: &D,
+        deadline: Option<&D>,
+        most: usize,
     ) -> Option<Vec<FileEntry>> {
-        let mut files = Vec::new();
+        // At its size from the start: a grown one would keep its room for as long as the snapshot lives.
+        let mut files = Vec::with_capacity(most);
         for (i, (path, key, summary)) in indexed.enumerate() {
-            if i % 1024 == 1023 && deadline.passed() {
+            if i % 1024 == 1023 && deadline.is_some_and(Deadline::passed) {
                 return None;
             }
             files.push(FileEntry {
@@ -480,15 +475,6 @@ impl QueryCache {
             });
         }
         Some(files)
-    }
-
-    /// Puts `cached` back for `view`, unless a newer one was kept meanwhile.
-    fn keep(&self, view: &FileUri, cached: Cached) {
-        self.views
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .entry(view.clone())
-            .or_insert(cached);
     }
 }
 

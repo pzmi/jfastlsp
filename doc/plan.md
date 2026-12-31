@@ -895,6 +895,12 @@ store's side of it, but the view service holds whole summaries for every view, w
 the large tier's RSS is over the budget (IDX-29's card says what each step towards it saves; IDX-38
 builds this one if the steps before it are not enough).
 
+**A view's name tables are flat, and worktrees share them (IDX-37).** What the files of a view declare, by name, is a base that
+the views of nearly the same files share, and a layer of the view's other files made again for each generation. A file of the
+base answers for a view only where the view has the same path with the same key; any other is hidden. A view more than a
+sixteenth of its files away from every base gets one of its own. Which base a table is over changes no answer (a property
+test), so the models of §7 do not know of it.
+
 **The postings are a sorted table, not `fst` (IDX-08, 2026-11-18).** The reference-name postings
 are rebuilt at every view open, so their build counts against the warm reopen. They are one sorted
 name arena with flat offset and file arrays, looked up by binary search. In a one-off measurement
@@ -1471,7 +1477,7 @@ same package, and receivers whose type is written; then uses proved to belong to
 implementations told apart (overrides, PREC-09, wait until after the CLI). Judged against javac on the corpus:
 uses proved, definitions answered, and uses of another class among a references list's first 50. No wrong `exact`.
 **Beside it, from the day M1 passes: the memory lane** (the owner, 2026-12-22), for the row waived in §1.7:
-IDX-23 with IDX-36, then IDX-37, then IDX-38.
+IDX-37, then IDX-36, then IDX-38.
 **Then, still before the CLI: M3**, libraries and generated code (ADR 0047, §10.3). The milestones keep their names: M3 comes before M2.
 **Right after the gate: incoming calls** (IDX-35), over LSP and as `jfl calls --incoming` (ADR 0042).
 

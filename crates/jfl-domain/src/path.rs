@@ -5,6 +5,7 @@
 //! name is not UTF-8 has no `RelPath`; the adapter that lists it skips it and says so.
 
 use alloc::string::String;
+use alloc::sync::Arc;
 use core::fmt;
 
 /// The longest path accepted, in bytes: Linux's `PATH_MAX`, so a bound on untrusted input that
@@ -67,22 +68,24 @@ pub(crate) fn check_components(path: &str) -> Result<(), PathError> {
 
 /// A path relative to a worktree root, such as `src/main/java/a/A.java`.
 ///
+/// A copy shares the text: a view's index, its name tables and what is asked of them each hold every path.
+///
 /// Pinned by: `path::tests::should_refuse_a_relative_path_when_it_could_escape_its_root` and
 /// `tests/properties.rs::should_hold_no_dot_dot_when_a_relative_path_is_accepted`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct RelPath(String);
+pub struct RelPath(Arc<str>);
 
 impl RelPath {
     /// Validates `path`: non-empty, at most [`MAX_PATH_LEN`] bytes, not absolute, and no empty,
     /// `.` or `..` component and no NUL.
     pub fn new(path: &str) -> Result<Self, PathError> {
         check_components(path)?;
-        Ok(Self(String::from(path)))
+        Ok(Self(Arc::from(path)))
     }
 
     /// A path already checked by [`check_components`].
-    pub(crate) const fn from_checked(path: String) -> Self {
-        Self(path)
+    pub(crate) fn from_checked(path: &str) -> Self {
+        Self(Arc::from(path))
     }
 
     /// The path as text, `/`-separated.
@@ -114,7 +117,7 @@ impl RelPath {
     #[must_use]
     pub fn parent(&self) -> Option<Self> {
         let (parent, _) = self.0.rsplit_once('/')?;
-        Some(Self(String::from(parent)))
+        Some(Self(Arc::from(parent)))
     }
 
     /// `self/other`; refused only when the result is longer than [`MAX_PATH_LEN`].
@@ -129,7 +132,7 @@ impl RelPath {
         joined.push_str(&self.0);
         joined.push('/');
         joined.push_str(&other.0);
-        Ok(Self(joined))
+        Ok(Self(Arc::from(joined)))
     }
 }
 

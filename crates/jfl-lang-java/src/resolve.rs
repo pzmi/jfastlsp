@@ -216,22 +216,13 @@ pub(crate) enum TypeBinding {
 }
 
 impl Resolver<'_, '_> {
-    /// The declarations of `file` named `name`.
-    fn named_in(&self, file: u32, name: &str) -> &[Hit] {
-        let of_name = self.declarations_named(name);
-        let from = of_name.partition_point(|h| h.file < file);
-        let of_name = of_name.get(from..).unwrap_or(&[]);
-        let here = of_name.partition_point(|h| h.file == file);
-        of_name.get(..here).unwrap_or(&[])
-    }
-
     /// The declarations directly inside `owner` named `name` that `member` accepts.
     pub(crate) fn declared(&self, owner: Hit, name: &str, member: Member) -> Vec<Hit> {
         let Some(f) = self.file(owner.file) else {
             return Vec::new();
         };
         // A type may have many members, and a file many of one name: the fewer are read.
-        let of_name = self.named_in(owner.file, name);
+        let of_name = self.declared_in(owner.file, name);
         let here = of_name.len();
         let wanted = |h: &Hit| {
             f.summary.declaration(h.decl).is_some_and(|d| {
@@ -243,7 +234,7 @@ impl Resolver<'_, '_> {
         if self.children(owner).take(here).count() < here {
             self.children(owner).filter(wanted).collect()
         } else {
-            of_name.iter().copied().filter(wanted).collect()
+            of_name.filter(wanted).collect()
         }
     }
 }
@@ -548,7 +539,7 @@ impl Resolver<'_, '_> {
         }
         let member = Member::of(kind);
         let (mut declares, mut strays) = (false, false);
-        for &hit in self.named_in(owner.file, name) {
+        for hit in self.declared_in(owner.file, name) {
             let Some(d) = f.summary.declaration(hit.decl) else {
                 continue;
             };
@@ -1242,7 +1233,7 @@ impl Resolver<'_, '_> {
         cap: usize,
     ) -> (Vec<Hit>, bool) {
         let mut hits = Vec::new();
-        for &hit in self.declarations_named(name) {
+        for &hit in &*self.declarations_named(name) {
             let Some(d) = self.decl(hit) else {
                 continue;
             };
