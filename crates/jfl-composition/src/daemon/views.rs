@@ -74,13 +74,14 @@ use jfl_adapter_git::{GitConfig, GitRepoProbe};
 use jfl_adapter_ipc::Call;
 use jfl_adapter_store::{Blake3, DiskSummaryStore};
 use jfl_application::Sources as _;
+use jfl_application::library_report::printable;
 use jfl_application::queries::{
     ListName, Listed, MAX_QUERY_BYTES, Missed, Unbound, definition, document_symbols, hover,
     implementations_listed, references_listed, references_name, workspace_symbols,
 };
 use jfl_application::syntax_indexer::{MAX_SOURCE_BYTES, strip_bom};
 use jfl_application::{
-    ClockDeadline, CountingClock, DocumentSymbols, Hover, Pinned, QueryCache, QueryConfig,
+    Broken, ClockDeadline, CountingClock, DocumentSymbols, Hover, Pinned, QueryCache, QueryConfig,
     QueryError, ReferencesQuery, ServiceConfig, ServiceError, Standing, Summary, SymbolFilter,
     SymbolQuery, Symbols, ViewService, WorkspaceSymbol,
 };
@@ -93,9 +94,9 @@ use jfl_protocol::envelope::{
     ClaimedCompleteness, Operation, Query, WireLocation, WireRange, WireTarget, WireView,
 };
 use jfl_protocol::messages::{
-    self, DocumentSymbolsParams, DocumentSymbolsResult, HoverResult, Method, PositionParams,
-    ReferenceSummary, ReferencesParams, StatusParams, SymbolKind, SymbolsParams, SymbolsResult,
-    ViewStatus, WireCountsReason, WireDocumentSymbol, WireSymbol,
+    self, DocumentSymbolsParams, DocumentSymbolsResult, HoverResult, Method, NamedPath, NamedPaths,
+    PositionParams, ReferenceSummary, ReferencesParams, StatusParams, SymbolKind, SymbolsParams,
+    SymbolsResult, ViewStatus, WireCountsReason, WireDocumentSymbol, WireSymbol,
 };
 use jfl_protocol::rpc::ErrorCode;
 use jfl_protocol::{DocumentUri, SCHEMA_VERSION, WireEnvelope};
@@ -1032,6 +1033,29 @@ fn view_status(standing: Standing, head: Option<ObjectId>) -> ViewStatus {
         stale: standing.stale,
         pending_events: standing.pending,
         completeness: ClaimedCompleteness::incomplete(super::status::NOT_ASKED, because),
+        syntax_errors: (standing.broken.files > 0).then(|| named_broken(&standing.broken)),
+    }
+}
+
+/// The files with a syntax error in `jfl/status`, each with where to look for the error (PREC-25).
+///
+/// Pinned by: `views::tests::should_name_the_files_with_a_syntax_error_until_they_are_mended_when_the_status_is_asked_for`.
+fn named_broken(broken: &Broken) -> NamedPaths {
+    let named = broken.first.iter().map(|(path, line)| NamedPath {
+        path: printable(path.as_str()),
+        because: match line {
+            Some(line) => format!(
+                "it has no diagnostic: what starts on line {} may not stand there, as after a misplaced brace",
+                line.saturating_add(1)
+            ),
+            None => "it has a diagnostic".to_owned(),
+        },
+    });
+    let first: Vec<NamedPath> = named.collect();
+    let named = u32::try_from(first.len()).unwrap_or(u32::MAX);
+    NamedPaths {
+        more: broken.files.saturating_sub(named),
+        first,
     }
 }
 
@@ -1661,6 +1685,65 @@ mod tests {
         assert_eq!(view["complete"], false);
         let because = serde_json::json!([super::super::status::NOT_ASKED]);
         assert_eq!(view["incomplete_because"], because);
+        assert_eq!(view["syntax_errors"], serde_json::Value::Null);
+    }
+
+    #[test]
+    fn should_name_the_files_with_a_syntax_error_until_they_are_mended_when_the_status_is_asked_for()
+     {
+        // given: one that the parser reports, and one with a statement behind its class
+        let scratch = jfl_testkit::fixtures::ScratchDir::new(&std::env::temp_dir(), "jfl-views");
+        let scratch = scratch.unwrap();
+        let root = std::fs::canonicalize(scratch.path()).unwrap().join("wt");
+        let files: [(&str, &[u8]); 3] = [
+            ("A.java", b"class A {}\n"),
+            ("p/Lost.java", b"class Lost {\n}\nreturn 1;\n"),
+            ("p/Cut.java", b"class Cut { void f( { }\n"),
+        ];
+        let _repo = jfl_testkit::fixtures::git::Repo::init(&root, &files).unwrap();
+        let runtime = super::super::ports::runtime().unwrap();
+        let entered = runtime.enter();
+        let pool = TokioPool::current().unwrap();
+        let mut views = Views::open(scratch.path(), &pool, "o", &[]).unwrap();
+        drop(entered);
+        let at = format!("file://{}/A.java", root.display());
+        let mut status = || {
+            let params =
+                serde_json::json!({"uri": at, "line": 0, "col": 6, "position_encoding": "utf-16"});
+            answered(&runtime, &mut views, messages::Definition::NAME, params);
+            while let Some(step) = views.background() {
+                runtime.block_on(step);
+            }
+            let params = serde_json::json!({"worktree": null});
+            let answer = answered(&runtime, &mut views, messages::Status::NAME, params);
+            answer["result"]["views"][0].clone()
+        };
+        // when
+        let broken = status();
+        for (path, text) in [
+            ("p/Lost.java", "class Lost {}\n"),
+            ("p/Cut.java", "class Cut {}\n"),
+        ] {
+            std::fs::write(root.join(path), text).unwrap();
+        }
+        let mended = status();
+        // then
+        let named = serde_json::json!({
+            "first": [
+                {
+                    "path": "p/Lost.java",
+                    "because": "it has no diagnostic: what starts on line 3 may not stand there, as after a misplaced brace",
+                },
+                {"path": "p/Cut.java", "because": "it has a diagnostic"},
+            ],
+            "more": 0,
+        });
+        assert_eq!(broken["syntax_errors"], named);
+        assert_eq!(
+            broken["incomplete_because"][1],
+            "2 files have syntax errors"
+        );
+        assert_eq!(mended["syntax_errors"], serde_json::Value::Null);
     }
 
     /// The model that the script writes for a build at `root` with these files and no task.

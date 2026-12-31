@@ -110,8 +110,8 @@ pub use syntax_indexer::{
     SyntaxIndexers, SyntaxProblem,
 };
 pub use view_service::{
-    Answer, GitObserved, ServiceConfig, ServiceError, ServiceSources, Standing, Summary, Unwatched,
-    ViewService,
+    Answer, Broken, GitObserved, ServiceConfig, ServiceError, ServiceSources, Standing, Summary,
+    Unwatched, ViewService,
 };
 pub use views::{
     Build, Cookie, Entry, Event, FileObserved, FileSeen, GitSeen, Look, Mark, Observed, Pin,

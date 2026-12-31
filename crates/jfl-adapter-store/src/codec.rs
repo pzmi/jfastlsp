@@ -41,7 +41,7 @@ use serde::{Deserialize, Serialize};
 /// The card that last changed the format: raised whenever the same summary would encode
 /// differently or an old reader would misread a new entry. The store's marker holds it whole and every header its
 /// code; an entry of another version is a miss.
-pub const FORMAT_VERSION: RaisedBy = RaisedBy::card("PREC-20");
+pub const FORMAT_VERSION: RaisedBy = RaisedBy::card("PREC-25");
 
 /// The header's magic bytes.
 pub const MAGIC: [u8; 4] = *b"JFLS";
@@ -112,6 +112,8 @@ struct Head<'a> {
     local_types: Vec<(u32, u32, u32, u32)>,
     /// [`SummaryParts::types_in_bodies`] (PREC-20).
     types_in_bodies: bool,
+    /// [`SummaryParts::unreported_error`] (PREC-25).
+    unreported_error: Option<u32>,
 }
 
 const STATIC: u8 = 1;
@@ -273,6 +275,7 @@ pub fn encode(key: &SyntaxKey, summary: &FileSummary) -> Result<Vec<u8>, Corrupt
             .map(|l| (l.at.get(), l.name.0, l.supertypes.start, l.supertypes.len))
             .collect(),
         types_in_bodies: parts.types_in_bodies,
+        unreported_error: parts.unreported_error,
     };
     let mut previous = 0_i64;
     let references: Vec<ReferenceRecord> = parts
@@ -390,6 +393,7 @@ fn head_parts(head: &[u8]) -> Result<(SummaryParts, Box<[StrId]>), Corrupt> {
         references: Box::new([]),
         syntax_errors: head.syntax_errors,
         types_in_bodies: head.types_in_bodies,
+        unreported_error: head.unreported_error,
     };
     Ok((parts, head.names.into_iter().map(StrId).collect()))
 }
@@ -530,6 +534,9 @@ mod tests {
         let back = decode(&key(1), &entry).unwrap();
         assert!(back.syntax_errors());
         assert_eq!(back, marked);
+        let unreported = summary().with_unreported_error(Some(7));
+        let entry = encode(&key(1), &unreported).unwrap();
+        assert_eq!(decode(&key(1), &entry), Ok(unreported));
         assert!(
             !decode(&key(1), &encode(&key(1), &summary()).unwrap())
                 .unwrap()
