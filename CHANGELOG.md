@@ -21,4 +21,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   commit; `tools/field-test/`: a probe and scenarios to try jfl on a repository with many worktrees.
 - `jfl status [--json]`: what the running daemon knows of each open worktree, of the cached JARs and of the Gradle models,
   and what keeps an answer from being `exact` or `complete`.
+- Answers while a file has a syntax error (PROJ-12): it is read by its layout, so definitions, references and hover in and to its other
+  parts are given as likely, with the reason `syntax_error`.
 - Agent instructions (`CLAUDE.md`, `.claude/`), the MIT licence (ADR 0033) and repository hygiene files.

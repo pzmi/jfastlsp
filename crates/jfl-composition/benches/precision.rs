@@ -69,6 +69,9 @@
 //! one. An answer that a real deadline cuts short is therefore not seen here: the times are the other
 //! suites' to hold.
 //!
+//! **Files with a syntax error** are asked about in a run of their own (`--broken`, `precision/broken.rs`), over a clone of small
+//! in which some are broken; its figures join these.
+//!
 //! `--plant` spoils one answer of each kind that must never be, so the run has to list them. At the names in static imports of several members: a
 //! proof with a wrong place beside the right ones, a `complete` without one member and a likely answer of another place; and in the references a proof at an
 //! import of others and a `complete` list without its import. The run with the plant fails either way, and says whether it listed them all ([`PLANTED`]).
@@ -87,6 +90,8 @@ use jfl_domain::{
 use jfl_protocol::WireEnvelope;
 use jfl_protocol::envelope::{WirePossible, reason_code};
 use jfl_testkit::parts::{Compared, kept};
+
+pub(super) mod broken;
 
 use super::completeness::{Ask, percent};
 use super::{Picker, Service, block_on};
@@ -724,6 +729,28 @@ impl Open {
             return Ok(());
         };
         service.finish(ask.id()).map_err(|e| e.to_string())
+    }
+}
+
+impl<'a> Run<'a> {
+    fn new(oracle: &'a Oracle, root: &'a FileUri, plant: bool) -> Self {
+        Self {
+            oracle,
+            root,
+            config: QueryConfig {
+                definition_budget: UNHURRIED,
+                references_budget: UNHURRIED,
+                ..QueryConfig::default()
+            },
+            cache: QueryCache::new(jfl_composition::languages::resolvers()),
+            plant,
+            wrong_proofs: Vec::new(),
+            false_complete: Vec::new(),
+            alone: BTreeSet::new(),
+            unjudged: BTreeMap::new(),
+            generated_constructors: BTreeSet::new(),
+            uncovered: Uncovered::default(),
+        }
     }
 }
 
@@ -1588,23 +1615,7 @@ pub(super) fn report(
         oracle.unbound.len(),
         oracle.locals.len()
     );
-    let mut run = Run {
-        oracle: &oracle,
-        root,
-        config: QueryConfig {
-            definition_budget: UNHURRIED,
-            references_budget: UNHURRIED,
-            ..QueryConfig::default()
-        },
-        cache: QueryCache::new(jfl_composition::languages::resolvers()),
-        plant,
-        wrong_proofs: Vec::new(),
-        false_complete: Vec::new(),
-        alone: BTreeSet::new(),
-        unjudged: BTreeMap::new(),
-        generated_constructors: BTreeSet::new(),
-        uncovered: Uncovered::default(),
-    };
+    let mut run = Run::new(&oracle, root, plant);
     let by_lombok = !oracle.generated.is_empty() || !oracle.generated_constructors.is_empty();
     // With Lombok each is asked, as on small: a wrong proof is rare, and a sample may miss it.
     let at_most = |n| if by_lombok { usize::MAX } else { n };

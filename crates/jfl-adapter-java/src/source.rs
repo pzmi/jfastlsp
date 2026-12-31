@@ -36,7 +36,7 @@ pub(crate) struct Translated<'a> {
 }
 
 /// Where each translated escape lies in the translated text and in the file.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct OffsetMap {
     /// `(translated start, translated length, file start, file length)`, in order.
     escapes: Vec<(usize, usize, usize, usize)>,

@@ -13,12 +13,12 @@
 use core::fmt;
 use core::ops::{Deref, Range};
 use std::collections::{BTreeSet, HashMap};
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
 use jfl_domain::{
-    ByteRange, DeclId, DeclKind, Declaration, Evidence, FileSummary, FileUri, Modifiers, Premise,
-    ReferenceSite, RelPath, SyntaxKey, last_segment,
+    ByteOffset, ByteRange, DeclId, DeclKind, Declaration, Evidence, FileSummary, FileUri,
+    Modifiers, Premise, RefShape, ReferenceSite, RelPath, StrId, SyntaxKey, last_segment,
 };
 
 use super::Deadline;
@@ -100,6 +100,8 @@ pub struct Snapshot {
     by_aspectj_alone: bool,
     /// The files with a member that is in no type ([`has_loose_member`]), in order.
     compact: Vec<u32>,
+    /// The files with a syntax error, in order, each with the names that it uses outside its members ([`names_outside`]).
+    outside: Vec<(u32, Box<[StrId]>)>,
     /// How many files no resolver reads.
     unread: u32,
     /// Every type by the types its clause names, in order, made on the first answer that looks down
@@ -175,6 +177,47 @@ fn parent_pairs(f: &FileEntry) -> Vec<(DeclId, DeclId)> {
 fn has_loose_member(summary: &FileSummary) -> bool {
     let mut top = summary.declarations().filter(|(_, d)| d.parent.is_none());
     top.any(|(_, d)| matches!(d.kind, DeclKind::Method | DeclKind::Field))
+}
+
+/// The names that a file with a syntax error uses outside its members, by their text and each once: a header that is broken, or a member that
+/// is cut, leaves its name behind as such a use. One behind a `.` is no declaration's. `None` for a file without an error.
+///
+/// Read once for a file and not for each lookup, which would be its uses times its members each time.
+///
+/// Pinned by: `queries::snapshot::tests::should_know_the_names_outside_the_members_when_a_file_is_broken`.
+fn names_outside(summary: &FileSummary) -> Option<Box<[StrId]>> {
+    if !summary.syntax_errors() {
+        return None;
+    }
+    let members = summary.declarations().filter(|(_, d)| !d.kind.is_type());
+    let mut members: Vec<ByteRange> = members.map(|(_, d)| d.range).collect();
+    members.sort_unstable();
+    // How far those reach that start up to each: a place that the last one before it does not reach is in none.
+    let mut reach = ByteOffset::new(0);
+    let reached: Vec<(ByteOffset, ByteOffset)> = (members.iter())
+        .map(|member| {
+            reach = reach.max(member.end());
+            (member.start(), reach)
+        })
+        .collect();
+    let is_in_one = |at: ByteOffset| {
+        let before = reached.partition_point(|(start, _)| *start <= at);
+        let last = before.checked_sub(1).and_then(|last| reached.get(last));
+        last.is_some_and(|(_, reach)| at < *reach)
+    };
+    let behind = |shape| matches!(shape, RefShape::QualifiedCall | RefShape::QualifiedName);
+    let sites = summary.references().iter();
+    let outside = sites.filter(|site| !behind(site.shape) && !is_in_one(site.range.start()));
+    let mut names: Vec<StrId> = outside.map(|site| site.name).collect();
+    names.sort_unstable();
+    names.dedup();
+    names.sort_by_key(|&name| summary.str(name));
+    Some(names.into())
+}
+
+/// Whether one of `names`, in the order of [`names_outside`], is the one that `is` says equal of. It is asked of few of them.
+fn is_among(names: &[StrId], mut is: impl FnMut(StrId) -> core::cmp::Ordering) -> bool {
+    names.binary_search_by(|&id| is(id)).is_ok()
 }
 
 /// `file` with its `change`, unless that is none.
@@ -267,7 +310,7 @@ pub struct Lookup<'s> {
     /// Whether a premise about the build is granted ([`Lookup::granted`]).
     given: bool,
     /// The premises that were asked for, a bit for each of [`ASKED`] ([`Lookup::leans_on`]).
-    asked: AtomicU8,
+    asked: AtomicU16,
 }
 
 impl fmt::Debug for Lookup<'_> {
@@ -280,7 +323,7 @@ impl fmt::Debug for Lookup<'_> {
 }
 
 /// The premises that a lookup asks for ([`Lookup::refuses`]); the standard layout is known by the evidence of a proof.
-const ASKED: [Premise; 8] = [
+const ASKED: [Premise; 9] = [
     Premise::WrittenClasses,
     Premise::OneBuild,
     Premise::JdkMembers,
@@ -289,6 +332,7 @@ const ASKED: [Premise; 8] = [
     Premise::UnreadJars,
     Premise::AwaitedJars,
     Premise::NoCopy,
+    Premise::BrokenFile,
 ];
 
 /// The directory below which the package `package` has its files in `directory`: `src/main/java` for `src/main/java/a/b` and
@@ -338,7 +382,7 @@ impl<'s> Lookup<'s> {
             deadline,
             cut: AtomicBool::new(false),
             given: false,
-            asked: AtomicU8::new(0),
+            asked: AtomicU16::new(0),
         }
     }
 
@@ -377,15 +421,29 @@ impl<'s> Lookup<'s> {
     /// Notes that `premise` is asked for. Whether it is refused: it is not where the lookup is given each ([`Lookup::granting`]).
     pub fn refuses(&self, premise: Premise) -> bool {
         let bits = (0..).zip(&ASKED).filter(|(_, asked)| **asked == premise);
-        let bits = bits.fold(0, |bits, (bit, _)| bits | 1_u8 << bit);
+        let bits = bits.fold(0, |bits, (bit, _)| bits | 1_u16 << bit);
         self.asked.fetch_or(bits, Ordering::Relaxed);
         !self.given
     }
 
-    /// [`Snapshot::may_lack`], unless classes are taken as they are written ([`Lookup::granted`]).
+    /// [`Snapshot::may_lack`], unless classes are taken as they are written, and a file with a syntax error as its layout has it
+    /// ([`Lookup::granted`]). **Not so a member in no type:** it is in none by the layout as well.
+    ///
+    /// Pinned by: `jfl-composition`'s
+    /// `tests/definitions/broken.rs::should_know_a_member_as_likely_when_its_file_is_broken_elsewhere`.
     pub fn may_lack(&self, file: u32) -> bool {
-        self.snapshot.is_misread(file)
+        self.snapshot.is_loose(file)
+            || (self.snapshot.is_misread(file) && self.refuses(Premise::BrokenFile))
             || (self.snapshot.is_altered(file) && self.refuses(Premise::WrittenClasses))
+    }
+
+    /// [`Snapshot::added_members`], or what the layout says of a file with a syntax error where [`Lookup::may_lack`] takes it so.
+    pub fn added_members(&self, file: u32) -> &'s AddedMembers {
+        if self.may_lack(file) {
+            self.snapshot.added_members(file)
+        } else {
+            self.snapshot.stored_members(file)
+        }
     }
 
     /// Whether what `file` names by its qualified name may be another class than the one that the file `named` declares, since
@@ -600,6 +658,7 @@ impl Snapshot {
         let mut makes_proxies = Vec::new();
         let mut changes = Vec::new();
         let mut compact = Vec::new();
+        let mut outside = Vec::new();
         let mut members = Vec::with_capacity(files.len());
         let (adds, generators) = (0_u32..)
             .zip(&files)
@@ -611,6 +670,7 @@ impl Snapshot {
                 makes_proxies.extend(facts.makes_proxies.then_some(file));
                 changes.extend(changing(file, facts.changes));
                 compact.extend(has_loose_member(&f.summary).then_some(file));
+                outside.extend(names_outside(&f.summary).map(|names| (file, names)));
                 members.push(facts.members);
                 (facts.adds, (facts.generator, facts.unwritten))
             })
@@ -631,6 +691,7 @@ impl Snapshot {
             altered: Vec::new(),
             by_aspectj_alone: false,
             compact,
+            outside,
             unread: 0,
             below: OnceLock::new(),
             roots: OnceLock::new(),
@@ -715,6 +776,8 @@ impl Snapshot {
             .retain_mut(|(file, _)| renumbered(&kept, *file).map(|new| *file = new).is_some());
         self.changes
             .retain_mut(|(file, _)| renumbered(&kept, *file).map(|new| *file = new).is_some());
+        self.outside
+            .retain_mut(|(file, _)| renumbered(&kept, *file).map(|new| *file = new).is_some());
         for files in [&mut self.makes_proxies, &mut self.compact] {
             files.retain_mut(|file| renumbered(&kept, *file).map(|new| *file = new).is_some());
         }
@@ -793,8 +856,11 @@ impl Snapshot {
             self.changes.extend(changing(file, facts.changes));
             self.compact
                 .extend(has_loose_member(&f.summary).then_some(file));
+            self.outside
+                .extend(names_outside(&f.summary).map(|names| (file, names)));
         }
         self.compact.sort_unstable();
+        self.outside.sort_unstable_by_key(|(file, _)| *file);
         // Files with a syntax error, counted from the changed ones (a summary is a cache miss).
         let lost = gone
             .iter()
@@ -1352,8 +1418,12 @@ impl Snapshot {
     /// **Of such a file one thing is still known: which methods it declares, by name and parameter count.** Which type has
     /// one, and which type is in which, is not. Pinned by: `jfl-composition`'s `tests/definitions/compact.rs`.
     pub fn is_misread(&self, file: u32) -> bool {
-        self.file(file).is_none_or(|f| f.summary.syntax_errors())
-            || self.compact.binary_search(&file).is_ok()
+        self.is_loose(file) || self.file(file).is_some_and(|f| f.summary.syntax_errors())
+    }
+
+    /// Whether `file` has a member in no type, or is not one of the view.
+    fn is_loose(&self, file: u32) -> bool {
+        self.file(file).is_none() || self.compact.binary_search(&file).is_ok()
     }
 
     /// What `evidence` is worth here: `None`, a proof; else the premise that the build has still to confirm, and what
@@ -1455,8 +1525,27 @@ impl Snapshot {
         &self.compact
     }
 
-    /// The members `file`'s types may hold that its summary lacks, by type ([`FileFacts::members`]).
+    /// Whether `file`, which has a syntax error, uses `name` outside its members: something of the name may have been declared there.
+    /// `false` for a file without an error.
+    pub fn names_outside_members(&self, file: u32, name: &str) -> bool {
+        let at = self.outside.binary_search_by_key(&file, |(file, _)| *file);
+        let names = at.ok().and_then(|at| self.outside.get(at));
+        names
+            .zip(self.file(file))
+            .is_some_and(|((_, names), f)| is_among(names, |id| f.summary.str(id).cmp(name)))
+    }
+
+    /// The members `file`'s types may hold that its summary lacks, by type ([`FileFacts::members`]). A file with a syntax error may
+    /// have lost the annotation that asks for them, so of one that has any, none is known.
     pub fn added_members(&self, file: u32) -> &AddedMembers {
+        match self.stored_members(file) {
+            AddedMembers::To(_) if self.is_misread(file) => &AddedMembers::Unknown,
+            members => members,
+        }
+    }
+
+    /// What `file`'s summary says of them.
+    fn stored_members(&self, file: u32) -> &AddedMembers {
         usize::try_from(file)
             .ok()
             .and_then(|f| self.members.get(f))
@@ -1648,10 +1737,7 @@ impl Snapshot {
 mod tests {
     use super::*;
     use crate::resolver::AddedTo;
-    use jfl_domain::{
-        ByteOffset, DeclKind, DeclarationInput, Digest, Language, Modifiers, SummaryBuilder,
-        SyntaxInputs,
-    };
+    use jfl_domain::{DeclarationInput, Digest, Language, SummaryBuilder, SyntaxInputs};
     use std::collections::BTreeMap;
 
     struct Zero;
@@ -1904,6 +1990,13 @@ mod tests {
                 .local_type(ByteOffset::new(131), "L", &above)
                 .unwrap();
         }
+        // In the first method and behind every member.
+        for (name, at) in [(name(s), 121), (name(s.wrapping_add(1)), 160)] {
+            let (shape, arity) = (RefShape::Name, jfl_domain::Arity(0));
+            builder
+                .reference(name, range(at, at.saturating_add(1)), shape, arity)
+                .unwrap();
+        }
         let mut digest = [0_u8; 32];
         digest[0] = slot;
         digest[1] = variant;
@@ -1946,6 +2039,7 @@ mod tests {
         makes_proxies: Vec<u32>,
         changes: Vec<(u32, ClassChange)>,
         open: Vec<bool>,
+        outside: Vec<Vec<&'static str>>,
         reached: Vec<&'static str>,
         counts: (u32, u32),
         below: Vec<Vec<Subtype>>,
@@ -2000,6 +2094,13 @@ mod tests {
             makes_proxies,
             changes,
             open: every().map(|file| snapshot.may_lack(file)).collect(),
+            outside: every()
+                .map(|file| {
+                    let mut names = POOL.to_vec();
+                    names.retain(|name| snapshot.names_outside_members(file, name));
+                    names
+                })
+                .collect(),
             reached: POOL
                 .into_iter()
                 .filter(|name| {
@@ -2060,6 +2161,103 @@ mod tests {
         // then: a file that is not there is open too, and the error alone counts as one
         assert_eq!(open, [false, true, true, true]);
         assert_eq!(snapshot.syntax_error_files(), 1);
+    }
+
+    #[test]
+    fn should_know_the_names_outside_the_members_when_a_file_is_broken() {
+        // given: a thousand methods from 100 on, ten places each, the second one inside the first; and in this order a use of `Map`
+        // in each, one of `A` in front of all, two of `B` behind the last and one between two, and one of `run` behind a dot
+        let mut builder = SummaryBuilder::new(Language::Java);
+        let mut uses = vec![("A", 50, RefShape::Name), ("B", 119, RefShape::TypeUse)];
+        for at in 0..1_000_u32 {
+            let start = at.saturating_mul(10).saturating_add(100);
+            let end = start.saturating_add(if at == 0 { 19 } else { 5 });
+            let method = DeclarationInput {
+                kind: DeclKind::Method,
+                modifiers: Modifiers::PUBLIC,
+                parent: None,
+                name: "get",
+                name_range: range(start, start.saturating_add(1)),
+                range: range(start, end),
+                signature: "get",
+                params: &[],
+                supertypes: &[],
+                permits: &[],
+                annotations: &[],
+                javadoc: None,
+            };
+            builder.declaration(&method).unwrap();
+            uses.push(("Map", end.saturating_sub(1), RefShape::Name));
+        }
+        uses.push(("B", 20_000, RefShape::Call));
+        uses.push(("run", 20_010, RefShape::QualifiedCall));
+        for (name, at, shape) in uses {
+            let place = range(at, at.saturating_add(1));
+            let arity = jfl_domain::Arity(0);
+            builder.reference(name, place, shape, arity).unwrap();
+        }
+        let summary = builder.finish();
+        let of = |broken| FileEntry {
+            summary: Arc::new(summary.clone().with_syntax_errors(broken)),
+            ..world_file(0, 0)
+        };
+        // when
+        let snapshot = Snapshot::new(vec![of(true), of(false)], &facts);
+        // then: a lookup searches among two names, however many uses and members there are
+        let named = |file| POOL.map(|name| snapshot.names_outside_members(file, name));
+        assert_eq!(named(0), [true, true, false, false, false, false]);
+        assert_eq!(named(1), [false; 6]);
+        let kept: Vec<usize> = snapshot
+            .outside
+            .iter()
+            .map(|(_, names)| names.len())
+            .collect();
+        assert_eq!(kept, [2]);
+    }
+
+    #[test]
+    fn should_look_at_few_names_when_a_broken_file_has_many_uses_and_fields() {
+        // given: `n` fields and the uses of `n` names behind them, none in a member
+        let looked_at = |n: u32| {
+            let mut builder = SummaryBuilder::new(Language::Java);
+            for at in 0..n {
+                let (name, place) = (format!("f{at}"), range(at, at.saturating_add(1)));
+                let field = DeclarationInput {
+                    kind: DeclKind::Field,
+                    modifiers: Modifiers::PUBLIC,
+                    parent: None,
+                    name: &name,
+                    name_range: place,
+                    range: place,
+                    signature: "",
+                    params: &[],
+                    supertypes: &[],
+                    permits: &[],
+                    annotations: &[],
+                    javadoc: None,
+                };
+                builder.declaration(&field).unwrap();
+            }
+            for at in n..n.saturating_mul(2) {
+                let (name, place) = (format!("u{at}"), range(at, at.saturating_add(1)));
+                let (shape, arity) = (RefShape::Name, jfl_domain::Arity(0));
+                builder.reference(&name, place, shape, arity).unwrap();
+            }
+            let summary = builder.finish().with_syntax_errors(true);
+            let names = names_outside(&summary).unwrap();
+            assert_eq!(names.len(), usize::try_from(n).unwrap());
+            let mut looks = 0_u32;
+            let found = is_among(&names, |id| {
+                looks = looks.saturating_add(1);
+                summary.str(id).cmp("inherited")
+            });
+            assert!(!found);
+            looks
+        };
+        // when
+        let looks = [1_000, 8_000].map(looked_at);
+        // then: eight times the file is three looks more, and not eight times as many
+        assert!(looks[0] <= 11 && looks[1] <= 14, "{looks:?}");
     }
 
     #[test]

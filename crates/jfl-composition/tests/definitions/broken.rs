@@ -9,7 +9,7 @@
 use std::collections::BTreeSet;
 
 use jfl_application::QueryCache;
-use jfl_domain::Envelope;
+use jfl_domain::{Envelope, Location, Premise, Reason};
 
 use super::generator::Rng;
 use super::given::{ROOT, World, fixtures, fnv1a64, indexer};
@@ -29,15 +29,24 @@ fn after(world: &World, path: &str, before: &str) -> u32 {
     u32::try_from(at.saturating_add(before.len())).unwrap()
 }
 
-/// The places of `answer` that are exact: path, line and column.
-fn exact(answer: &Envelope) -> BTreeSet<(String, u32, u32)> {
-    let exact = answer.exact().iter();
-    exact
-        .map(|l| {
-            let start = l.range.start();
-            (l.uri.path().to_owned(), start.line(), start.column())
-        })
-        .collect()
+/// Where a name is: path, line and column.
+type Place = (String, u32, u32);
+
+fn place(of: &Location) -> Place {
+    let start = of.range.start();
+    (of.uri.path().to_owned(), start.line(), start.column())
+}
+
+/// The places of `answer` that are exact.
+fn exact(answer: &Envelope) -> BTreeSet<Place> {
+    answer.exact().iter().map(place).collect()
+}
+
+/// Those that only a syntax error keeps from a proof.
+fn likely(answer: &Envelope) -> BTreeSet<Place> {
+    let possible = answer.possible().iter();
+    let likely = possible.filter(|hit| hit.why.reason() == Reason::SyntaxError);
+    likely.map(|hit| place(&hit.location)).collect()
 }
 
 /// One break of `p/B.java`, and a name in another file that it must take the proof from.
@@ -254,6 +263,106 @@ fn should_prove_nothing_of_a_type_when_its_file_has_a_syntax_error() {
             assert_eq!(answer.complete(), whole && proved == 1, "{}", case.kind);
             assert!(whole || proved == 0, "{}: {answer:?}", case.kind);
         }
+    }
+}
+
+#[test]
+fn should_lead_to_the_method_and_to_no_other_of_its_name_when_a_brace_before_it_is_missing() {
+    // given: `I.c`, and a method of its name that `i.c()` cannot mean
+    let whole = "package p;\ninterface I {\n  default void a() {\n    c();\n  }\n\n  int c();\n}\n";
+    let other = "package p;\nclass A {\n  public int c() { return 1; }\n}\n";
+    let user = "package p;\nclass C {\n  void t(I i) { i.c(); }\n}\n";
+    let broken = [
+        whole.replacen("\n  }\n", "\n", 1),
+        whole.replacen("c();\n  }\n", "", 1),
+        whole.replacen("a() {", "a()", 1),
+        whole.replacen("    c();\n", "    if (a) {\n    c();\n", 1),
+    ];
+    for text in broken {
+        let mut world = world(&[("p/A.java", other), ("p/I.java", &text), ("p/C.java", user)]);
+        // when
+        let answer = world.def("p/C.java", after(&world, "p/C.java", "i."), &cache());
+        // then
+        let led = answer
+            .possible()
+            .iter()
+            .map(|hit| hit.location.uri.path().to_owned());
+        assert_eq!(
+            led.collect::<Vec<_>>(),
+            [format!("{ROOT}/p/I.java")],
+            "{text}"
+        );
+        assert!(answer.exact().is_empty() && !answer.complete(), "{text}");
+    }
+}
+
+#[test]
+fn should_know_a_member_as_likely_when_its_file_is_broken_elsewhere() {
+    // given: a call from a file to one that is broken, one inside that, and one of an accessor that Lombok writes there
+    let text = "package p;\nimport lombok.*;\n@Getter class B {\n  private int own;\n  void f() {\n    if (a) {\n  }\n\n  void g() {\n    h(1);\n  }\n\n  void h(int a) { }\n}\n";
+    let user = "package p;\nclass C {\n  void t(B b) { b.h(2); b.getOwn(); }\n}\n";
+    let other = "package p;\nclass D {\n  void h(int a) { }\n  int getOwn() { return 1; }\n}\n";
+    let mut world = world(&[("p/B.java", text), ("p/C.java", user), ("p/D.java", other)]);
+    let cases = [
+        ("p/C.java", "{ b.", "void h"),
+        ("p/C.java", "(2); b.", "int own"),
+        ("p/B.java", "void g() {\n    ", "void h"),
+    ];
+    for (path, before, declared) in cases {
+        // when
+        let answer = world.def(path, after(&world, path, before), &cache());
+        // then
+        let line = text.lines().position(|line| line.contains(declared));
+        let led: Vec<_> = answer.possible().iter().collect();
+        let [led] = led[..] else {
+            panic!("{path} {before}: {answer:?}");
+        };
+        let at = usize::try_from(led.location.range.start().line()).unwrap();
+        assert_eq!(Some(at), line, "{answer:?}");
+        assert!(
+            led.why.to_string().contains(Premise::BrokenFile.text()),
+            "{answer:?}"
+        );
+        // No build says more of a file that does not compile.
+        assert!(!led.why.to_string().contains("by the build"), "{answer:?}");
+        assert!(
+            answer.exact().is_empty() && !answer.complete(),
+            "{answer:?}"
+        );
+    }
+}
+
+#[test]
+fn should_not_look_above_when_a_broken_file_names_what_its_type_seems_to_lack() {
+    // given: `B`'s own `m`, whose header is broken, or that `B` does not have
+    let upper = "package p;\nclass A {\n  void m() { }\n}\n";
+    let user = "package p;\nclass C {\n  void t(B b) { b.m(); }\n}\n";
+    let of = |member: &str| {
+        format!("package p;\nclass B extends A {{\n  {member}\n  void f( {{ }}\n}}\n")
+    };
+    for (member, likely_above) in [
+        ("void ( m) { }", false),
+        ("int n;", true),
+        ("void k() { m(); }", true),
+        ("void m", false),
+    ] {
+        let mut world = world(&[
+            ("p/A.java", upper),
+            ("p/B.java", &of(member)),
+            ("p/C.java", user),
+        ]);
+        // when
+        let answer = world.def("p/C.java", after(&world, "p/C.java", "b."), &cache());
+        // then
+        assert_eq!(
+            likely(&answer).len(),
+            usize::from(likely_above),
+            "{member}: {answer:?}"
+        );
+        assert!(
+            answer.exact().is_empty() && !answer.complete(),
+            "{answer:?}"
+        );
     }
 }
 
@@ -574,16 +683,21 @@ fn broken(seed: u64) -> String {
     }
 }
 
-/// A question, and the places that its answer proves: in the broken file, whose lines move, the names there.
-type Proved = (String, BTreeSet<(String, String)>);
+/// An answer: the places, a path and what is there each; in the broken file, whose lines move, that is the name.
+struct Told {
+    /// What was asked.
+    what: String,
+    proved: BTreeSet<(String, String)>,
+    likely: BTreeSet<(String, String)>,
+    complete: bool,
+}
 
-/// The answers about every name of [`USER`] and [`UPPER`], with `text` for the class between them, and the questions
-/// whose answers are complete.
-fn asked(text: &str) -> (Vec<Proved>, Vec<String>) {
+/// The answers about every name of [`USER`] and [`UPPER`], with `text` for the class between them.
+fn asked(text: &str) -> Vec<Told> {
     let mut world = world(&[("p/A.java", UPPER), ("p/B.java", text), ("p/C.java", USER)]);
-    let (mut proved, mut complete) = (Vec::new(), Vec::new());
+    let mut told = Vec::new();
     let mut keep = |what: String, answer: &Envelope| {
-        let places = exact(answer).into_iter().map(|(path, line, at)| {
+        let named = |(path, line, at): Place| {
             let place = if path == format!("{ROOT}/p/B.java") {
                 let line = text.lines().nth(usize::try_from(line).unwrap()).unwrap();
                 let name = line.get(usize::try_from(at).unwrap()..).unwrap();
@@ -593,11 +707,13 @@ fn asked(text: &str) -> (Vec<Proved>, Vec<String>) {
                 format!("{line}:{at}")
             };
             (path, place)
+        };
+        told.push(Told {
+            what,
+            proved: exact(answer).into_iter().map(named).collect(),
+            likely: likely(answer).into_iter().map(named).collect(),
+            complete: answer.complete(),
         });
-        proved.push((what.clone(), places.collect()));
-        if answer.complete() {
-            complete.push(what);
-        }
     };
     for site in world.summary("p/C.java").references() {
         let at = site.range.start().get();
@@ -612,16 +728,32 @@ fn asked(text: &str) -> (Vec<Proved>, Vec<String>) {
         let below = world.impls("p/A.java", at, &cache());
         keep(format!("implementations of `{name}` at {at}"), &below);
     }
-    (proved, complete)
+    told
 }
 
-/// Asks what each break of `verdicts` leaves, and what is wrong of it: a mark that is not there, an exact place that the
-/// whole program does not have, a `complete`. Then the breaks that javac refuses, and those that the parser reports none of.
-fn ask(verdicts: &str) -> (Vec<String>, usize, usize) {
-    let (of_whole, complete) = asked(LOWER);
-    let answered = of_whole.iter().filter(|(_, places)| !places.is_empty());
-    assert!(answered.count() > 15 && complete.len() > 15, "{complete:?}");
-    let (mut wrong, mut refused, mut unreported) = (Vec::new(), 0_usize, 0_usize);
+/// What the breaks leave.
+#[derive(Default)]
+struct Left {
+    /// What is wrong: a mark that is not there, an exact place that the whole program does not have, a `complete`.
+    wrong: Vec<String>,
+    /// How many places are likely, and those that the whole program does not prove.
+    likely: usize,
+    misled: Vec<String>,
+    /// The breaks that javac refuses, and those that the parser reports none of.
+    refused: usize,
+    unreported: usize,
+}
+
+/// Of the likely places that the gate's breaks leave, how many may be another member of the name, above the one that is lost.
+const MISLED: usize = 130;
+
+/// Asks what each break of `verdicts` leaves.
+fn ask(verdicts: &str) -> Left {
+    let of_whole = asked(LOWER);
+    let answered = of_whole.iter().filter(|told| !told.proved.is_empty());
+    let complete = of_whole.iter().filter(|told| told.complete);
+    assert!(answered.count() > 15 && complete.count() > 15);
+    let mut left = Left::default();
     for line in verdicts.lines() {
         let [seed, digest, verdict] = line.split('\t').collect::<Vec<_>>()[..] else {
             panic!("an unknown line {line}");
@@ -635,26 +767,30 @@ fn ask(verdicts: &str) -> (Vec<String>, usize, usize) {
         if verdict == "taken" {
             continue;
         }
-        refused = refused.saturating_add(1);
+        left.refused = left.refused.saturating_add(1);
         let indexed = indexer().index_blocking(text.as_bytes()).unwrap();
         if indexed.diagnostics.is_empty() {
-            unreported = unreported.saturating_add(1);
+            left.unreported = left.unreported.saturating_add(1);
             if !indexed.summary.syntax_errors() {
-                wrong.push(format!("{seed}: no mark ({verdict})"));
+                left.wrong.push(format!("{seed}: no mark ({verdict})"));
             }
         }
-        let (proved, complete) = asked(&text);
-        wrong.extend(
-            complete
-                .iter()
-                .map(|what| format!("{seed}: {what}: complete")),
-        );
-        for ((what, places), (_, of_whole)) in proved.iter().zip(&of_whole) {
-            let more = places.difference(of_whole);
-            wrong.extend(more.map(|place| format!("{seed}: {what}: {place:?}")));
+        for (told, of_whole) in asked(&text).iter().zip(&of_whole) {
+            let what = &told.what;
+            let more = |places: &BTreeSet<(String, String)>| {
+                let more = places.difference(&of_whole.proved);
+                more.map(|place| format!("{seed}: {what}: {place:?}"))
+                    .collect::<Vec<_>>()
+            };
+            if told.complete {
+                left.wrong.push(format!("{seed}: {what}: complete"));
+            }
+            left.wrong.extend(more(&told.proved));
+            left.likely = left.likely.saturating_add(told.likely.len());
+            left.misled.extend(more(&told.likely));
         }
     }
-    (wrong, refused, unreported)
+    left
 }
 
 #[test]
@@ -662,10 +798,17 @@ fn should_never_prove_more_than_the_whole_when_a_break_is_one_that_javac_refuses
     // given
     let recording = std::fs::read_to_string(fixtures().join("broken.tsv")).unwrap();
     // when
-    let (wrong, refused, unreported) = ask(&recording);
+    let left = ask(&recording);
     // then
-    assert_eq!(wrong, Vec::<String>::new());
-    assert!(refused > 150 && unreported > 10, "{refused} {unreported}");
+    assert_eq!(left.wrong, Vec::<String>::new());
+    assert!(left.refused > 150 && left.unreported > 10);
+    // A break that takes a member away, or its name, leaves the one above it: nothing tells the two apart. No more than these.
+    let (likely, misled) = (left.likely, left.misled.len());
+    assert!(
+        likely > 1_500 && misled <= MISLED,
+        "{misled} of {likely}: {:?}",
+        left.misled
+    );
 }
 
 /// What `just broken-programs` runs: compiled only for it, so nothing in the environment changes what the gate asks.
@@ -700,11 +843,15 @@ mod daemon_or_jvm {
         // given
         let verdicts = std::fs::read_to_string(given("JFL_FUZZ_TRUTH")).unwrap();
         // when
-        let (wrong, refused, unreported) = ask(&verdicts);
+        let left = ask(&verdicts);
         // then
         println!(
-            "{refused} breaks that javac refuses, {unreported} without an error of the parser's"
+            "{} breaks that javac refuses, {} without an error of the parser's; {} likely places, {} of them not the whole's",
+            left.refused,
+            left.unreported,
+            left.likely,
+            left.misled.len()
         );
-        assert_eq!(wrong, Vec::<String>::new());
+        assert_eq!(left.wrong, Vec::<String>::new());
     }
 }

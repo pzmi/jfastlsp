@@ -20,7 +20,7 @@ use tree_sitter::{Node, ParseOptions, ParseState, Parser, Range, Tree, TreeCurso
 use crate::grammar::Grammar;
 use crate::scopes::past_its_arrow;
 use crate::source::{Translated, clamp_crlf, holds_escape, java_name};
-use crate::strict::Strict;
+use crate::strict::{Strict, is_reserved};
 
 /// The work one file may cost, parse and extraction together (plan §11): `work_budget(len)`
 /// progress callbacks of 100 parser operations each, as units of one operation, and every step
@@ -277,13 +277,8 @@ fn index_within(
     let tree = parse(grammar, worker, src, budget)?;
     *parsed = budget.used.get();
     let root = tree.root_node();
-    let mut captured = run_query(grammar, root, src, budget)?;
-    sort_scopes(&mut captured.scopes);
-    captured
-        .decls
-        .sort_by_key(|d| (d.node.start_byte(), d.name.start_byte()));
-    let mut comments = core::mem::take(&mut captured.comments);
-    comments.sort_unstable();
+    let mut captured = read(grammar, root, src, budget)?;
+    let comments = core::mem::take(&mut captured.comments);
     let file = File {
         grammar,
         original: text.as_bytes(),
@@ -291,21 +286,122 @@ fn index_within(
         budget,
         comments: &comments,
     };
-    let mut builder = SummaryBuilder::new(Language::Java);
-    file.package_and_imports(&captured, &comments, &mut builder)?;
-    file.declarations(&captured, &comments, &mut builder)?;
-    let refs = captured.sites();
-    file.references(refs, &captured, &mut builder)?;
     let (diagnostics, diagnostics_dropped) = file.diagnostics(root, &captured.templates)?;
+    let broken = root.has_error() || captured.misplaced;
+    let mended = broken.then(|| mended(grammar, worker, text, &translated, root));
+    let summary = if let Some(summary) = mended.flatten() {
+        summary
+    } else {
+        let mut builder = SummaryBuilder::new(Language::Java);
+        file.package_and_imports(&captured, &comments, &mut builder)?;
+        let unlisted = file.declarations(&captured, &comments, &mut builder)?;
+        file.local_types(unlisted, &mut builder)?;
+        let refs = captured.sites();
+        file.references(refs, &captured, &mut builder)?;
+        builder.finish()
+    };
     budget.check()?;
     Ok(Indexed {
-        summary: builder
-            .finish()
+        summary: summary
             .with_syntax_errors(captured.misplaced)
             .with_types_in_bodies(captured.types_in_bodies),
         diagnostics,
         diagnostics_dropped,
     })
+}
+
+/// [`run_query`], in the order that the passes read it.
+fn read<'t>(
+    grammar: &Grammar,
+    root: Node<'t>,
+    src: &[u8],
+    budget: &Budget,
+) -> Result<Captured<'t>, SyntaxIndexError> {
+    let mut captured = run_query(grammar, root, src, budget)?;
+    sort_scopes(&mut captured.scopes);
+    captured
+        .decls
+        .sort_by_key(|d| (d.node.start_byte(), d.name.start_byte()));
+    captured.comments.sort_unstable();
+    Ok(captured)
+}
+
+/// The summary of a file with an error, read by its layout ([`crate::mend`]): what it declares from the one text and its uses
+/// from the other. `None` where that reading has more errors than `root`, the file's own, or its budget is spent: each of its
+/// parses has the budget of the file, apart from the file's own.
+///
+/// Pinned by: `mend::tests::should_find_what_the_whole_file_declares_when_one_edit_breaks_it` and
+/// `should_read_a_file_as_the_parser_does_when_its_layout_says_less` there.
+fn mended(
+    grammar: &Grammar,
+    worker: &mut Worker,
+    text: &str,
+    translated: &Translated<'_>,
+    root: Node<'_>,
+) -> Option<jfl_domain::FileSummary> {
+    let budgets = [(); 3].map(|()| Budget::new(text.len()));
+    let [first, for_headers, for_code] = &budgets;
+    let mended = crate::mend::mend(&translated.text, first)?;
+    let as_written = |text: String| Translated {
+        text: Cow::Owned(text),
+        map: translated.map.clone(),
+    };
+    let (headers, code) = (as_written(mended.headers), as_written(mended.code));
+    let of = |translated, budget, comments| File {
+        grammar,
+        original: text.as_bytes(),
+        translated,
+        budget,
+        comments,
+    };
+    let mut builder = SummaryBuilder::new(Language::Java);
+
+    let tree = parse(grammar, worker, headers.text.as_bytes(), for_headers).ok()?;
+    if errors(tree.root_node(), first) > errors(root, first) {
+        return None;
+    }
+    let src = headers.text.as_bytes();
+    let declared = read(grammar, tree.root_node(), src, for_headers).ok()?;
+    let file = of(&headers, for_headers, &declared.comments);
+    file.package_and_imports(&declared, &declared.comments, &mut builder)
+        .ok()?;
+    file.declarations(&declared, &declared.comments, &mut builder)
+        .ok()?;
+
+    let tree = parse(grammar, worker, code.text.as_bytes(), for_code).ok()?;
+    let src = code.text.as_bytes();
+    let mut used = read(grammar, tree.root_node(), src, for_code).ok()?;
+    let comments = core::mem::take(&mut used.comments);
+    let file = of(&code, for_code, &comments);
+    // The types in bodies, which the other text does not have.
+    let mut rest = SummaryBuilder::new(Language::Java);
+    let unlisted = file.declarations(&used, &comments, &mut rest).ok()?;
+    file.local_types(unlisted, &mut builder).ok()?;
+    let names = declared.decls.iter().map(|d| d.name.start_byte());
+    let refs = used.sites();
+    used.skips.extend(names);
+    file.references(refs, &used, &mut builder).ok()?;
+    Some(builder.finish())
+}
+
+/// How many errors the parser found below `root`.
+fn errors(root: Node<'_>, budget: &Budget) -> usize {
+    let mut count = 0_usize;
+    let mut cursor = root.walk();
+    loop {
+        let node = cursor.node();
+        budget.charge(1);
+        let is_one = node.is_error() || node.is_missing();
+        count = count.saturating_add(usize::from(is_one));
+        if !is_one && node.has_error() && cursor.goto_first_child() {
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return count;
+            }
+        }
+    }
 }
 
 pub(crate) fn parse(
@@ -1148,6 +1244,9 @@ impl File<'_> {
             )
         };
         let (start, end) = clamp_crlf(self.original, start, end);
+        // What `mend.rs` ends in a blank ends before it in the file.
+        let own = self.original.get(start..end).unwrap_or_default();
+        let end = start.saturating_add(own.trim_ascii_end().len());
         let offset = |at: usize| {
             ByteOffset::try_from_usize(at)
                 .map_err(|_| SyntaxIndexError::Summary(SummaryError::TooLarge))
@@ -1271,7 +1370,7 @@ impl File<'_> {
         captured: &Captured<'_>,
         comments: &[(usize, usize)],
         builder: &mut SummaryBuilder,
-    ) -> Result<(), SyntaxIndexError> {
+    ) -> Result<Vec<Unlisted>, SyntaxIndexError> {
         let decls = &captured.decls;
         let scopes = &captured.scopes;
         let mut scope_stack: Vec<Scope> = Vec::new();
@@ -1280,7 +1379,7 @@ impl File<'_> {
         let mut types: Vec<OpenType<'_>> = Vec::new();
         let mut unlisted: Vec<Unlisted> = Vec::new();
         let Some(first) = decls.first() else {
-            return Ok(());
+            return Ok(unlisted);
         };
         let mut walker = first.node.walk();
         let mut shared: Option<Shared> = None;
@@ -1288,6 +1387,10 @@ impl File<'_> {
         for decl in decls {
             self.budget.charge(1);
             self.budget.check()?;
+            // `if (a)` where a member belongs, which the parser takes for a constructor.
+            if is_reserved(self.node_text(decl.name).as_bytes()) {
+                continue;
+            }
             let (start, end) = (decl.node.start_byte(), decl.node.end_byte());
             while let Some(scope) = scopes.get(next_scope).copied() {
                 if scope.start < start || (scope.start == start && scope.end > end) {
@@ -1373,7 +1476,7 @@ impl File<'_> {
                 supertypes: self.erased(list.clone()),
             });
         }
-        self.local_types(unlisted, builder)
+        Ok(unlisted)
     }
 
     /// Adds those of `unlisted` that may lend a method: with several supertypes, or the only

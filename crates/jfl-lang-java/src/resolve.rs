@@ -163,6 +163,12 @@ impl Member {
         }
     }
 
+    /// What a member of `kind` is asked for as; `None` for a constructor.
+    fn of(kind: DeclKind) -> Option<Self> {
+        let mut all = [Self::Method, Self::Field, Self::Type].into_iter();
+        all.find(|member| member.accepts(kind))
+    }
+
     fn accepts(self, kind: DeclKind) -> bool {
         match self {
             Self::Method => matches!(
@@ -210,17 +216,23 @@ pub(crate) enum TypeBinding {
 }
 
 impl Resolver<'_, '_> {
+    /// The declarations of `file` named `name`.
+    fn named_in(&self, file: u32, name: &str) -> &[Hit] {
+        let of_name = self.declarations_named(name);
+        let from = of_name.partition_point(|h| h.file < file);
+        let of_name = of_name.get(from..).unwrap_or(&[]);
+        let here = of_name.partition_point(|h| h.file == file);
+        of_name.get(..here).unwrap_or(&[])
+    }
+
     /// The declarations directly inside `owner` named `name` that `member` accepts.
     pub(crate) fn declared(&self, owner: Hit, name: &str, member: Member) -> Vec<Hit> {
         let Some(f) = self.file(owner.file) else {
             return Vec::new();
         };
         // A type may have many members, and a file many of one name: the fewer are read.
-        let of_name = self.declarations_named(name);
-        let from = of_name.partition_point(|h| h.file < owner.file);
-        let of_name = of_name.get(from..).unwrap_or(&[]);
-        let here = of_name.partition_point(|h| h.file == owner.file);
-        let of_name = of_name.get(..here).unwrap_or(&[]);
+        let of_name = self.named_in(owner.file, name);
+        let here = of_name.len();
         let wanted = |h: &Hit| {
             f.summary.declaration(h.decl).is_some_and(|d| {
                 d.parent == Some(owner.decl)
@@ -478,7 +490,7 @@ impl Resolver<'_, '_> {
     /// Pinned by: `resolve::tests::should_count_members_outside_when_lombok_may_have_added_one_of_the_name` and
     /// `jfl-composition`'s `tests/definitions/lombok_members.rs` and `tests/definitions/broken.rs`.
     pub(crate) fn may_add(&self, owner: Hit, kind: DeclKind, name: &str) -> bool {
-        if self.may_lack(owner.file) {
+        if self.may_lack(owner.file) || self.may_have_lost(owner, kind, name) {
             return true;
         }
         let to = match self.added_members(owner.file) {
@@ -519,6 +531,39 @@ impl Resolver<'_, '_> {
                 | DeclKind::Annotation => false,
             },
         }
+    }
+
+    /// Whether the text of `owner`'s file, which has a syntax error, may declare a `name` in it that the summary lacks: outside its members it
+    /// has the word where a declaration has its name, or it declares one in no type, and `owner` has none of the `kind` so called. What a type of such a file surely lacks is what the file
+    /// never names: a header that is broken, or a member that is cut, leaves its name behind as a use.
+    ///
+    /// Pinned by: `jfl-composition`'s
+    /// `tests/definitions/broken.rs::should_not_look_above_when_a_broken_file_names_what_its_type_seems_to_lack`.
+    fn may_have_lost(&self, owner: Hit, kind: DeclKind, name: &str) -> bool {
+        let Some(f) = self.file(owner.file) else {
+            return true;
+        };
+        if !f.summary.syntax_errors() {
+            return false;
+        }
+        let member = Member::of(kind);
+        let (mut declares, mut strays) = (false, false);
+        for &hit in self.named_in(owner.file, name) {
+            let Some(d) = f.summary.declaration(hit.decl) else {
+                continue;
+            };
+            let own = d.parent == Some(owner.decl);
+            let is_one = member.is_some_and(|member| member.accepts(d.kind));
+            declares |= own && is_one;
+            // `void m` without what is behind it reads as a field.
+            strays |=
+                own && !is_one && !d.kind.is_type() || d.parent.is_none() && !d.kind.is_type();
+        }
+        if declares || strays {
+            return !declares;
+        }
+        // A name in a member that is there is a use, whoever has what it names.
+        self.names_outside_members(owner.file, name)
     }
 
     /// Whether Lombok may have put one of the methods of every object into `owner`, or `canEqual`: it writes none that is there.

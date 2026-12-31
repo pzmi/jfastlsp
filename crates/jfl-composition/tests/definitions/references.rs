@@ -804,8 +804,8 @@ fn should_say_syntax_errors_when_a_file_of_the_view_does_not_parse() {
 
 #[test]
 fn should_say_syntax_errors_of_symbols_when_a_file_that_does_not_parse_lost_one() {
-    // given: a file whose syntax error hides its second class from the parser
-    let torn = "package a;\n\nclass Torn {\n    void open(int n {\n        n(\n\nclass Hidden {}\n";
+    // given: a file whose syntax error hides its second class, on a line that says nothing of what is open
+    let torn = "package a;\n\nclass Torn { void open(int n { n( class Hidden {}\n";
     let whole = "package a;\n\nclass Whole {}\n";
     let files = [("a/Torn.java", torn), ("a/Whole.java", whole)];
     let files = files.map(|(path, text)| (path.to_owned(), text.as_bytes().to_vec()));

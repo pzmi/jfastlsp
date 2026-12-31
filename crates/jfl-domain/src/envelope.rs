@@ -973,6 +973,8 @@ pub enum Premise {
     /// The build compiles against the repository's own file, though a JAR in a cache of this machine has a class of its full
     /// name: an older published version, or a copy.
     NoCopy,
+    /// A file with a syntax error declares what the layout of its lines says. No build confirms it: the file is mended first.
+    BrokenFile,
 }
 
 impl Premise {
@@ -995,6 +997,7 @@ impl Premise {
             Self::NoCopy => {
                 "file of this repository, though a published copy of this class is on this machine"
             }
+            Self::BrokenFile => "layout of a file with a syntax error",
         }
     }
 
@@ -1004,7 +1007,11 @@ impl Premise {
     /// `tests/definitions/layout.rs::should_know_a_type_as_likely_only_when_a_test_and_its_main_sources_are_laid_out_so`.
     #[must_use]
     pub fn why(self) -> Why {
-        Why::with_detail(Reason::BuildUnconfirmed, self.text())
+        let reason = match self {
+            Self::BrokenFile => Reason::SyntaxError,
+            _ => Reason::BuildUnconfirmed,
+        };
+        Why::with_detail(reason, self.text())
     }
 }
 
@@ -1029,7 +1036,7 @@ pub enum Reason {
     /// No classpath is known for the file: Java's reason, in Java's words. A language whose missing
     /// dependencies are called something else adds a reason of its own (IDX-27).
     NoClasspath,
-    /// The file has a syntax error around the site.
+    /// A file that the answer rests on has a syntax error, the use's own or the declaration's ([`Premise::BrokenFile`]).
     SyntaxError,
     /// A supertype outside the index may declare a member of this name that would win.
     SupertypeNotIndexed,
@@ -1066,7 +1073,7 @@ impl Reason {
 /// member of a receiver whose type is unknown does.
 ///
 /// Pinned by: `envelope::tests::should_offer_a_likely_definition_only_when_scope_rules_bind_every_candidate`.
-pub const LIKELY_REASONS: [Reason; 6] = [
+pub const LIKELY_REASONS: [Reason; 7] = [
     Reason::NameAndArity,
     Reason::OverloadNotProved,
     Reason::ImportUnresolved,
@@ -1074,6 +1081,8 @@ pub const LIKELY_REASONS: [Reason; 6] = [
     // What generated code's member is made from, where the member itself is written nowhere (PROJ-06).
     Reason::GeneratedMember,
     Reason::BuildUnconfirmed,
+    // What the layout of a file with a syntax error binds (PROJ-12).
+    Reason::SyntaxError,
 ];
 
 /// The most candidates that still make a likely definition: a longer list says too little.

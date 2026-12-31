@@ -354,6 +354,7 @@ fn should_say_the_words_of_every_premise_when_the_lsp_plugin_s_skill_guides_an_a
             Premise::NoCopy,
             "a published copy of this class is on this machine",
         ),
+        (Premise::BrokenFile, "layout of a file with a syntax error"),
     ];
     for (premise, words) in quoted {
         // when

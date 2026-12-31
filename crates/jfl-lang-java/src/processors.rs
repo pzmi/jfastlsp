@@ -895,13 +895,13 @@ struct Given {
 ///
 /// **Not known for the whole file:** a feature that changes calls; an annotation that may be of Lombok's and stands on no
 /// declaration of the summary (on a local class), but for those that add nothing; one that an on-demand import may
-/// bring and the table lacks; one whose name is written in parts, or with a Unicode escape; a file of Lombok's own package; one with a syntax
-/// error, which may have lost an annotation.
+/// bring and the table lacks; one whose name is written in parts, or with a Unicode escape; a file of Lombok's own package. What
+/// is said of a file with a syntax error is held to its layout ([`jfl_application::queries::snapshot::Snapshot::added_members`]).
 ///
 /// Pinned by: `processors::tests::should_tell_what_each_type_may_have_been_given_when_a_file_uses_lombok` and
 /// `jfl-composition`'s `tests/definitions/lombok_members.rs`.
 fn added_members(summary: &FileSummary) -> AddedMembers {
-    if summary.syntax_errors() || summary.package().is_some_and(of_lombok) {
+    if summary.package().is_some_and(of_lombok) {
         return AddedMembers::Unknown;
     }
     let names = LombokNames::of(summary);
@@ -1919,7 +1919,7 @@ mod tests {
     }
 
     #[test]
-    fn should_not_know_a_file_when_it_is_lombok_s_own_or_does_not_parse() {
+    fn should_not_know_a_file_when_it_is_lombok_s_own() {
         // given
         let class = class_with(&["NonNull"]);
         let used = |package: &str, imports: &[&str]| typed(Some(package), imports, &class, &[]);
@@ -1927,7 +1927,6 @@ mod tests {
             used("p", &["lombok.NonNull"]),
             used("lombok", &[]),
             used("lombok.extern.slf4j", &[]),
-            used("p", &["lombok.NonNull"]).with_syntax_errors(true),
             used("p", &[]).with_syntax_errors(true),
         ];
         // when
@@ -1935,10 +1934,7 @@ mod tests {
         // then: one that does not name Lombok is none of its business
         let unknown = || AddedMembers::Unknown;
         let known = AddedMembers::To(Vec::new());
-        assert_eq!(
-            members,
-            [known, unknown(), unknown(), unknown(), AddedMembers::None]
-        );
+        assert_eq!(members, [known, unknown(), unknown(), AddedMembers::None]);
     }
 
     #[test]

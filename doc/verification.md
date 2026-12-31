@@ -339,7 +339,7 @@ and prints how many it kept.
 `crates/jfl-composition/tests/definitions/broken.rs` (PREC-20) breaks one file of a program: a token lost, doubled, put in or
 moved, a statement cut, a merge's markers. Whether that is still Java is what javac's parser says
 (`tools/javac-bindings/SyntaxErrors.java`), never ours, which takes more. Where it is not, no answer about the other files may be `complete`, nor `exact` where the whole program's
-is not. `compact.rs` beside it moves the braces of a file with nested types and without a package, and asks the breaks that leave a
+is not. What is likely by the file's layout (PROJ-12) is held to the whole program too: how many such places it does not have is bounded (`MISLED`), for a break may take a member away. `compact.rs` beside it moves the braces of a file with nested types and without a package, and asks the breaks that leave a
 compact source file, which no parser of a later Java refuses: there an answer that is `complete` has all that the whole program's has.
 `just broken-programs` asks other breaks of both, and `write` records the gate's again.
 

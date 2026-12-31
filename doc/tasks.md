@@ -230,7 +230,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | PREC-08 | Implementations that extend another type of the name come last; the lane's last measurement | PREC-04, PREC-07 | deep | S |  | the memory lane |
 | PROJ-06 | Members Lombok adds, worked out from its annotations, in two steps (first of M3) | IDX-58, PREC-03 | deep | L |  | PROJ-03, PROJ-04 |
 | PROJ-10 | Lombok's `@Value`, `@FieldDefaults`, `@With` and builders worked out (right after PROJ-06's third slice) | PROJ-06 | deep | M |  | PROJ-03, PROJ-04 |
-| PROJ-12 | What Lombok adds, and proofs, in the intact parts of a file with a syntax error (after PROJ-08) | PROJ-10 | deep | M |  | PROJ-03, PROJ-04 |
+| PROJ-12 | Answers while a file has a syntax error (after PROJ-08) | PROJ-10 | deep | M |  | PROJ-03, PROJ-04 |
 | PROJ-03 | Class-file, JAR and `lib/modules` reader on cafebabe and ristretto_jimage (after PROJ-11, which brings its reader of JARs) | FND-10 | deep | L |  | PROJ-04, PROJ-06, PROJ-07 |
 | PROJ-11 | A likely definition is withheld where a cached JAR has the name | PREC-18 | deep | M |  | PROJ-01 |
 | PROJ-04 | The table of the JDK's names, made by a tool and shipped with `jfl` | — (decided by the owner, 2026-12-29) | standard | M |  | PROJ-03, PROJ-06 |
@@ -8981,11 +8981,17 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
   - **A method that is written wins,** as Lombok adds none beside one of its name in the builder's class, whatever arguments it takes. The call leads to it, and the chain goes on where it gives the builder.
   - **Refused, each a case:** an argument but `toBuilder` and a literal `builderClassName`; `lombok.builder.className`; a prefix of the accessors; a second `@Builder` in the class; a builder's class that extends something; another library's `@Builder`; a field with `@Singular`, and one that may be called as its singular is.
   - **Left out:** a builder in a variable, `@SuperBuilder`, `@Singular`, `@Builder` on a constructor or a method, a class written as `Outer.Inner` before the dot, a bare `builder()` in a type nested in the class, which `@Builder` may have given anything (the second part).
-    `Outer.Inner.builder()` is most of what the lombok corpus misses: 43 of its 45 calls on a builder that lead nowhere. Also `builder` itself in `A.<T>builder()`, though the calls behind it lead on; and nothing leads in or to a file with a syntax error (PROJ-12).
+    `Outer.Inner.builder()` is most of what the lombok corpus misses: 43 of its 45 calls on a builder that lead nowhere. Also `builder` itself in `A.<T>builder()`, though the calls behind it lead on; and in or to a file with a syntax error what PROJ-12 leaves.
   - **Misses of a field:** `final int z[];`, and the first of two in one declaration, are read as fields with a value, so what sets them leads nowhere where they are `final`.
   - **Known to be wrong, only in code made for it:** a written method with a type variable called as the builder's class (`<ABuilder extends q.C> ABuilder x(int)`) is taken to give the builder. A class with `@Builder` below another with `@Builder`: javac refuses the call `builder()` as ambiguous, or the class; it leads to the class below.
   - **Result** (2026-12-29, `just precision lombok`): of 805 calls that set a field 96.40 % lead to it and are in its references, of 301 that start or end a chain 94.68 % lead to the class, none elsewhere; no other figure moves (`doc/bench/README.md`, with the cost). `references_complete` neither: a file that uses an annotation of Lombok's had already kept these fields' lists from being `complete`.
   - **Evidence:** `tests/definitions/lombok_builders.rs`, each case held against javac, and 40 random programs, `tests/fixtures/javac/builders.txt`: 2 to 4 classes and records with `@Builder` and its arguments beside the other annotations, builders' classes written in part, chains of 1 to 7 calls over several lines with comments, lambdas and other chains in them.
+- **Step 2b, the proofs in a type with a builder, is measured and not built** (2026-12-31). **At most 320 more definitions of lombok's 139,413 are proved** (+0.23 points: 138 types, 106 methods, 76 fields, no constructor), in 15 of 96 files with `@Builder`; none wrong, and no list becomes `complete`.
+  What would have to hold, each of it:
+  - `@Builder` is imported by a single import, on a class or a record, with no argument but `toBuilder` and a literal `builderClassName`; every other annotation of the type is worked out;
+  - the name asked for is none of `builder`, `toBuilder` and the builder's class, and has no `$`; `x`, `builder()` and `build()` stay `possible`;
+  - every `lombok.config` is read and none names builders; the file has no syntax error, no escape and is not in a package `lombok`.
+  - Refused: a builder's class that is written, types nested in it, `@Builder` on a method or a constructor, `@SuperBuilder`, `@Singular`, `@FieldNameConstants`.
 - **Refused, each a case:** `@Delegate`, `@FieldNameConstants`, `@UtilityClass`; an argument that is no literal; an escape in the header; another library's annotation of the name (`@Value`) beside Lombok's, as today.
 - **Reuse considered:** PROJ-06's question and its table; IDX-68's reader and its rule for private fields.
 - **Accept:** (step 1's evidence: `tests/definitions/lombok_fields.rs`, `accessors.rs`, `accessor_uses.rs`; its random programs are `tests/fixtures/javac/lombok-fields.txt`, 1,122 uses that javac binds with Lombok and without, each feature counted apart. A box is ticked when both steps have it.)
@@ -9112,25 +9118,43 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** more `exact` where there is a model; `--json` schema (additive: the evidence's name).
 
-#### PROJ-12: What Lombok adds, and proofs, in the intact parts of a file with a syntax error
+#### PROJ-12: Answers while a file has a syntax error
 - **Depends on:** PROJ-10. **Model:** deep. **Size:** M. **Review:** A. **Parallel with:** PROJ-03, PROJ-04.
-- **Cites:** plan §2.1, §2.5, §4.4, §5.6; ver §7; ADR 0014, ADR 0045.
-- **Why:** an agent asks in the middle of its edits, when a file often does not parse. One error anywhere in it takes away every lead to a member that Lombok adds, and every proof, in the methods that are whole too.
-- **It holds for both files,** each by itself (tried 2026-12-29 with one broken method beside whole ones):
-  - **the file that asks:** no name of it has scope facts (`Part::of` gives no part, and `scopes.rs` takes no tree with an error), so a call of `getTotal()` or in a builder's chain leads nowhere, and a call of a method of the same class, proved in a whole file, is only `possible`. The references of a field do not list the calls in such a file, and count it as not checked;
-  - **the file that declares:** what Lombok gave its types is not known (`processors::added_members`), since the error may have taken an annotation, so nothing leads there from whole files either, and its fields' references list no such call.
-- **What has to hold to keep the leads of the intact parts:**
-  - **where the error ends is known without trusting the parser's recovery.** A brace that is missing moves every method after it into another, and the parser puts it where it likes. So a member counts as intact only where its own braces, and those of all around it, are paired by a reading of the text that knows comments and literals, and no error or missing token lies in it;
-  - **the file that declares:** the package, the imports, the headers of the type and of those around it, and all its members but for the bodies of methods have no error; then an error inside a body takes no annotation;
-  - **the file that asks:** the member that holds the name is intact, and so are the headers and fields around it, for a field that is lost would let the name mean one further out;
-  - **the change is in leads first,** which are `possible`: the proofs need the same conditions and an argument of their own, for a wrong `exact` is never right (ADR 0014). `complete` stays withdrawn while any file has an error.
-- **At intake:** whether the last whole reading of the file can answer for the parts that did not change, which needs no reading of a broken text; and how much of a real edit is broken inside one body.
-- **Reuse considered:** `jfl_application::part`, which already leaves whole members out of a parse and is held against the whole file; tree-sitter's error nodes, for where the errors are and never for where they end.
+- **Cites:** plan §2.1, §2.5, §4.4, §5.6; ver §7; ADR 0014, ADR 0045, ADR 0049.
+- **Why:** an agent asks in the middle of its edits, when a file often does not parse. **Measured first** (125 files of the lombok corpus, one break each): what was worst was no missing answer but a wrong first one. A method without its last brace made
+  another declaration the first place of 462 of 6,781 uses in whole files, against 21 before the break: the parser goes on where it likes behind the brace, and lost 70 % of what the file declares there, so a use of a lost method led to others of the name. (The card was "What Lombok adds, and proofs, in the intact parts" until then.)
+- **It holds for both files,** each by itself: the file that asks had no scope facts, and the file that declares gave nothing that Lombok adds.
+- **What was built:**
+  - **a file with an error is read by its layout** (`jfl-adapter-java/src/mend.rs`): marks of a merge, a comment without its end, and braces, paired by how the lines are indented; for the declarations also without what the bodies hold and without a member that breaks off. Each text is as long as the file's, so a place in it is one of the file.
+    It is taken only where it has no more errors than the file. The file keeps its mark, so no proof and no `complete` comes of it. Where each brace has a partner, only one behind a later statement is moved;
+  - **what rests on such a file is likely,** with a premise of its own, "layout of a file with a syntax error" (`Premise::BrokenFile`), and `syntax_error` as its reason: definitions, uses, and what Lombok adds;
+  - **the file that asks** gives the facts of a name in an intact member (`Part::of_member`): one without an error, the headers around it and the fields beside it; all else is cut out;
+  - **no lead goes past what the file may have lost** (`Resolver::may_have_lost`): where the broken file has the name outside its members, and its type has no such member, nothing above that type is offered.
+- **Proofs do not come back, and this is on purpose.** Each needs that the text means what its layout says, which no compiler and no build confirms of a file that does not compile: by ADR 0049 such a premise makes an answer likely. An answer is `exact` again once the file parses.
+- **At intake, answered:** the last whole reading of the file is not kept. It would say nothing in a new session or of a file that was broken when it was first read, and it is not needed for the leads.
+- **Result** (the same 125 files; whole, then before and after with a method's last brace gone):
+
+  | | whole | before | after |
+  |:--|--:|--:|--:|
+  | uses in whole files with another declaration first, of 6,781 | 21 | 462 | 21 |
+  | calls in the broken file, outside its broken method, of what Lombok added, that lead somewhere, of 825 | 727 | 418 | 727 |
+  | such calls in whole files, of 272 | 203 | 123 | 200 |
+  | uses in the broken file, outside the method, proved or likely by the layout, of 14,280 | 9,026 | 0 | 8,563 |
+
+  With a `;` gone the figures after are the same. By the kind of the break, over 125 files of each of three corpora, of what the whole file declares: nothing is lost or moved for a missing `;`, `)`, `(`, `{` or `}`, for half a name, call or `if`, for half an annotation and for the marks of a merge;
+  what is left is the member itself that is cut in the middle, up to 9 of 1,121 for a missing quote (one text block), and half a header or annotation with its parenthesis open, which takes the member behind it with it (up to 17 of 2,084).
+  `just precision small` holds the figures (`broken_*`), as `jfl lsp` sends the answers: with 200 files broken at once, 76.57 % of the names in them, outside the broken method, are answered right, where 78.28 % of all uses are in whole files. It was 37.36 % until the reason `syntax_error` counted as a likely one
+  (`LIKELY_REASONS`): the daemon had the answers, and LSP held them back. Pinned by the transcript `fixtures/lsp/definition-broken.jsonl`.
+- **What it costs in a broken file** (the review, 2026-12-31): the names of a member are asked for together, for the walk then reads the member's variables once, and the deadline is read between the members and after each 256 names (`queries::facts_of`).
+  Which names a broken file uses outside its members is read once for the file (`Snapshot::names_outside_members`), no more at each lookup. References with a deadline of 2 s, a release build in the sandbox: 1,000 calls in one method of 900 KB took 66.7 s and take 0.45 s (0.30 s in the whole file);
+  800 calls in 40 methods, 71 KB, take 0.02 s in both. **What is left:** each member's part is read from the file's whole text, so a file of 800 KB with 6,000 methods is cut at the deadline, and its uses are likely as they are without a proof.
+- **Known limits:** an import in a broken file is in no member, so nothing is known of its place, and its answers are those by name (`name_and_arity`). A file laid out by nothing is read as the parser does. A break that takes away a member, or garbles its name, leaves the one above it as the lead: at most 130 of the gate's likely places (`MISLED`). A comment without its end that the next comment's ends is no error, to javac either. `class B { {` puts all members in an initializer.
+- **Reuse considered:** `jfl_application::part`, which already leaves whole members out of a parse and is held against the whole file: used. tree-sitter's error nodes: for whether a member has an error, never for where one ends.
 - **Accept:**
-  - [ ] cases for each file and each place of an error: in a body, a header, an annotation, an import, a brace missing or one too many; a lead only in the intact parts
-  - [ ] random programs with one token removed or added: no lead that the whole program does not have, and no new `exact`; planted faults, each caught by a named test
-  - [ ] how many leads and proofs come back, over files of the lombok corpus broken in one body
-  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+  - [x] cases for each file and each place of an error: `mend::tests::should_find_what_the_whole_file_declares_when_one_edit_breaks_it`, `tests/definitions/broken.rs`
+  - [x] random programs with one token removed or added: no `exact` and no `complete` that the whole does not have, and the leads that it does not have counted and held (`should_never_prove_more_than_the_whole_when_a_break_is_one_that_javac_refuses`)
+  - [x] how many leads come back, over files of the lombok corpus broken in one body: above
+  - [x] runs on the bench corpus (small, `just precision small`), with figures of its own
 - **Impact:** LSP capabilities (definition, hover, references) while a file does not parse.
 
 #### PROJ-11: A likely definition is withheld where a cached JAR has the name

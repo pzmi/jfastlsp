@@ -246,7 +246,9 @@ Every navigation query returns one envelope (ADR 0014):
   requires every source file under it indexed and fresh.
   **A file with a syntax error** takes `complete` from every answer of the view, and what it may have lost or moved proves nothing
   (PREC-20): its types are as open as those outside the view. An error is what the parser reports, and what stands where
-  Java has no place for it, which the grammar lets pass. A compact source file (JEP 512) is no error; as a misplaced brace makes one too,
+  Java has no place for it, which the grammar lets pass.
+  Such a file is read by its layout, by how its lines are indented (PROJ-12), and what rests on that is likely, with the premise `layout of a file with a syntax error` and the reason `syntax_error`: never `exact`.
+  A compact source file (JEP 512) is no error; as a misplaced brace makes one too,
   it is known which methods it declares and not which type has which: they are `possible` implementations of every method of their
   name and parameter count, and no answer about what is below one of them is `complete`,
   nor one about what implements a method while a type stands in a body of such a file.

@@ -1310,6 +1310,17 @@ A file made to be slow, with 3,000 classes in each other and 100,000 constructor
 What a broken file takes from the others: of 5,945 names of lombok whose target is elsewhere, 4,122 are proved; 4,065 with a `;` gone from one widely used class, 4,030 from three. Before, it was 4,122 each time, right in this sample. Where the break loses or moves a member it was not: of 21,200 questions about
 the other files after 2,650 hand-made breaks of a small class, 3,330 were `exact` at another place than the whole file's, and none is now.
 
+**PROJ-12: what a file with a syntax error leaves** (2026-12-31). `just precision small` breaks 200 files of a clone, each by one sign of one method, a blank in its place, so that javac's places of the whole text stay true, and asks for the names in them outside that method and for up to 100 uses of each in whole files:
+
+| | |
+|:--|--:|
+| `broken_answered_inside`: names in the broken files, answered right | 76.57 % |
+| `broken_answered_outside`: names in whole files, of what a broken one declares | 70.07 % |
+| `broken_another_first`: another place is the first, often another overload of the list | 1.32 % |
+| `broken_wrong_proofs`, `broken_complete` | 0, 0 |
+
+All 21485 uses are asked in one run over all the broken files. No other figure of small moves by it, for none of its files has an error. The corpus is never written to: the program breaks only a checkout that the recipe marked. `just precision small plant` spoils one answer there too.
+
 **PREC-21: what rests on the standard source layout alone is likely, not proved** (2026-12-29; the same machine, another lane computing beside it). `just precision`, before and after, in %; "by the layout" is what is likely now for want of the build's word alone, as a share of the uses of the view's declarations:
 
 | | small | lombok | medium | large |

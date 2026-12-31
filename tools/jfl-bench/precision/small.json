@@ -21,5 +21,12 @@
   "wrong_proofs": {"pin": 0, "worse": "higher", "allowance": 0},
   "false_complete": {"pin": 0, "worse": "higher", "allowance": 0},
   "part_facts_differ": {"pin": 0, "worse": "higher", "allowance": 0},
-  "part_facts_missing": {"pin": 0, "worse": "higher", "allowance": 0}
+  "part_facts_missing": {"pin": 0, "worse": "higher", "allowance": 0},
+  "broken_files": {"pin": 200, "worse": "changed", "allowance": 0},
+  "broken_uses": {"pin": 21485, "worse": "changed", "allowance": 0},
+  "broken_answered_inside": {"pin": 76.57, "worse": "lower", "allowance": 0.3},
+  "broken_answered_outside": {"pin": 70.07, "worse": "lower", "allowance": 0.3},
+  "broken_another_first": {"pin": 1.32, "worse": "higher", "allowance": 0.1},
+  "broken_wrong_proofs": {"pin": 0, "worse": "higher", "allowance": 0},
+  "broken_complete": {"pin": 0, "worse": "higher", "allowance": 0}
 }

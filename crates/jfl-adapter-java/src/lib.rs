@@ -54,6 +54,10 @@
 //!   No range ends between the `\r` and `\n` of a line terminator. **What the grammar takes and Java does not** is no
 //!   diagnostic and marks the summary all the same (`strict.rs`).
 //!
+//! - **A file with an error** is read a second time by its layout, with its braces paired by the lines' indentation and without
+//!   what bodies hold, and declares what is found then: for leads, since the file keeps its mark (`mend.rs`). Its diagnostics
+//!   are the first reading's.
+//!
 //! Pinned by: the goldens of `fixtures/java/summaries/` (`tests/goldens.rs`, both grammars), the
 //! `syntax_indexer` contract suite (`tests/contract.rs`) and `tests/properties.rs`.
 
@@ -61,6 +65,7 @@ pub mod grammar;
 pub mod indexer;
 
 mod extract;
+mod mend;
 mod scopes;
 mod source;
 mod strict;

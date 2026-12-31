@@ -342,8 +342,14 @@ pub fn references(
     possible.sort_by_key(|hit| {
         let rank = hit.proximity();
         // A call to generated code was worked out: on the lombok corpus every one that javac judges
-        // is right, and 13 % of a field's other possible uses.
-        let named = hit.reason != reason_code(jfl_domain::Reason::GeneratedMember);
+        // is right, and 13 % of a field's other possible uses. So was what a syntax error alone keeps from a proof.
+        let worked_out = [
+            jfl_domain::Reason::GeneratedMember,
+            jfl_domain::Reason::SyntaxError,
+        ];
+        let named = !worked_out
+            .into_iter()
+            .any(|of| hit.reason == reason_code(of));
         (!waits_for_the_build(hit), rank.is_none(), rank, named)
     });
     let waiting = possible

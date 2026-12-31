@@ -669,7 +669,7 @@ fn is_in(cursor: &TreeCursor<'_>, field: u16) -> bool {
 
 /// Whether `word` is one that no Java program has for a name (JLS 3.9), literals included. `_` is a name's place in some
 /// releases, and is not held to this.
-fn is_reserved(word: &[u8]) -> bool {
+pub(crate) fn is_reserved(word: &[u8]) -> bool {
     matches!(
         word,
         b"abstract"

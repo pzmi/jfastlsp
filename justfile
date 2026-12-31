@@ -631,6 +631,14 @@ precision corpus="small" plant="none": _preflight
     { printf '%s\n' "$root"; git -C "$root" ls-files -z -- '*.java'; } \
       | {{cargo}} bench --locked -p jfl-composition --bench queries -- \
           --precision "$scratch/bindings.tsv" --out "$scratch/figures.json" ${extra[@]+"${extra[@]}"}
+    if [ "$corpus" = small ]; then
+      # And what a syntax error leaves (PROJ-12): files are broken in a clone, whose figures join the others.
+      git -c advice.detachedHead=false clone --quiet "$root" "$scratch/broken"
+      touch "$scratch/broken/.git/jfl-may-break"
+      { printf '%s\n' "$scratch/broken"; git -C "$scratch/broken" ls-files -z -- '*.java'; } \
+        | {{cargo}} bench --locked -p jfl-composition --bench queries -- \
+            --broken "$scratch/bindings.tsv" --out "$scratch/figures.json" ${extra[@]+"${extra[@]}"}
+    fi
     cat "$scratch/figures.json"
     if [ -e "$scratch/figures.known" ]; then
       kept="${CARGO_TARGET_DIR:-target}/precision-lombok.known"

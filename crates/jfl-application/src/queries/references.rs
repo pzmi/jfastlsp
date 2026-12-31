@@ -99,8 +99,8 @@ use super::generators;
 use super::others::Look;
 use super::snapshot::{Cursor, Hit, Lookup, Outcome, Snapshot};
 use super::{
-    Bind, Bound, Deadline, FileText, Pinned, QueryCache, QueryConfig, QueryError, READS_IN_FLIGHT,
-    Sources, Unbound, bind, convert, facts_of,
+    Bind, Bound, Deadline, Facts, FileText, Pinned, QueryCache, QueryConfig, QueryError,
+    READS_IN_FLIGHT, Sources, Unbound, bind, convert, facts_of,
 };
 use crate::other_names::{TypeNames, is_method};
 use crate::resolver::{Heirs, NameResolver, NameResolvers, Proof, Reach};
@@ -1167,8 +1167,17 @@ impl<S: Sources, D: Deadline> Job<'_, S, D> {
         let Some(entry) = self.snapshot.file(file) else {
             return proved;
         };
-        let facts = facts_of(self.sources, &entry.summary, &text, ranges).await;
-        for (&i, syntax) in provable.iter().zip(facts) {
+        let facts = facts_of(self.sources, &entry.summary, &text, ranges, self.deadline).await;
+        for (&i, facts) in provable.iter().zip(facts) {
+            let syntax = match facts {
+                Facts::Read(syntax) => syntax,
+                Facts::Late => {
+                    if let Some(cut) = proved.cut_proofs.get_mut(i) {
+                        *cut = Some(DEADLINE_CUT_PROOF);
+                    }
+                    continue;
+                }
+            };
             let (Some(syntax), Some(site), Some(slot), Some(cut), Some(rules)) = (
                 syntax,
                 sites.get(i),
@@ -1246,6 +1255,10 @@ pub(super) fn why_possible(
     let another = |how: &str| Some(Why::with_detail(Reason::NameAndArity, how));
     match premise {
         None => another("the syntax-tree resolver binds it to another declaration"),
+        Some(Premise::BrokenFile) => another(&format!(
+            "likely of another declaration, by the {}",
+            Premise::BrokenFile.text()
+        )),
         Some(premise) => another(&format!(
             "likely of another declaration, which the build has not confirmed ({})",
             premise.text()

@@ -1,0 +1,12 @@
+{"comment": "A call in a file with a syntax error (PROJ-12): `open` lacks its last brace. By the layout of the file `add` is `Till`'s own, not the one of the class above it that the parser alone would leave: it is sent as the likely definition, and hover says on what it rests."}
+{"send": {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"capabilities": {}}}}
+{"send": {"jsonrpc": "2.0", "method": "initialized", "params": {}}}
+{"send": {"jsonrpc": "2.0", "id": 2, "method": "textDocument/definition", "params": {"textDocument": {"uri": "file://{{root}}/src/demo/broken/Till.java"}, "position": {"line": 11, "character": 8}}}}
+{"send": {"jsonrpc": "2.0", "id": 3, "method": "textDocument/hover", "params": {"textDocument": {"uri": "file://{{root}}/src/demo/broken/Till.java"}, "position": {"line": 11, "character": 8}}}}
+{"send": {"jsonrpc": "2.0", "id": 4, "method": "shutdown"}}
+{"send": {"jsonrpc": "2.0", "method": "exit"}}
+{"expect": {"jsonrpc": "2.0", "id": 1, "result": {"capabilities": {"positionEncoding": "utf-16", "textDocumentSync": {"openClose": true, "change": 2}, "definitionProvider": true, "referencesProvider": true, "hoverProvider": true, "documentSymbolProvider": true, "implementationProvider": true}, "serverInfo": {"name": "jfl", "version": "<any>"}}}}
+{"expect": {"jsonrpc": "2.0", "id": 2, "result": [{"uri": "file://{{root}}/src/demo/broken/Till.java", "range": {"start": {"line": 8, "character": 9}, "end": {"line": 8, "character": 12}}}]}}
+{"expect": {"jsonrpc": "2.0", "id": 3, "result": {"contents": {"kind": "markdown", "value": "```java\nvoid add(int coins)\n```\n\n`likely, not proved: syntax error nearby (layout of a file with a syntax error) (incomplete: 1 file has syntax errors)`\n\nmodule `:`"}, "range": {"start": {"line": 11, "character": 8}, "end": {"line": 11, "character": 11}}}}}
+{"expect": {"jsonrpc": "2.0", "id": 4, "result": null}}
+{"exit": 0}

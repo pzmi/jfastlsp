@@ -578,17 +578,72 @@ fn definition_others(
     }
 }
 
-/// The facts of each of `names` of `text`, whose summary is `summary`, over one parse of the part that holds them.
-async fn facts_of<S: Sources>(
+/// The most names of a member that are asked for at once in a file with a syntax error: the deadline is read between, and each time the member's
+/// variables are read anew.
+const NAMES_AT_ONCE: usize = 256;
+
+/// What came of asking for the facts of a name.
+#[derive(Debug, Clone, PartialEq)]
+enum Facts {
+    /// They were read; `None` where the text gives none.
+    Read(Option<SiteSyntax>),
+    /// The deadline passed before.
+    Late,
+}
+
+/// The facts of each of `names` of `text`, whose summary is `summary`, over one parse of the part that holds them. In a file with a syntax
+/// error each member has a part of its own, so that the one with the error takes the facts of its own names alone; its names are asked for
+/// together, for what a walk reads of the member it reads once for all of them. There `deadline` is read before each.
+///
+/// Pinned by: `queries::tests::should_ask_once_for_a_member_when_a_broken_file_has_many_names_in_it` and
+/// `should_ask_for_no_more_members_when_the_deadline_has_passed`.
+async fn facts_of<S: Sources, D: Deadline>(
     sources: &S,
     summary: &FileSummary,
     text: &Arc<FileText>,
     names: Vec<ByteRange>,
-) -> Vec<Option<SiteSyntax>> {
-    match Part::of(summary, &text.text, &names) {
-        Some(part) => sources.sites_syntax(text, names, part).await,
-        None => vec![None; names.len()],
+    deadline: &D,
+) -> Vec<Facts> {
+    if let Some(part) = Part::of(summary, &text.text, &names) {
+        let facts = sources.sites_syntax(text, names, part).await;
+        return facts.into_iter().map(Facts::Read).collect();
     }
+    let mut facts = vec![Facts::Read(None); names.len()];
+    for (part, places) in Part::of_members(summary, &text.text, &names) {
+        for places in places.chunks(NAMES_AT_ONCE) {
+            let late = deadline.passed();
+            let read = if late {
+                Vec::new()
+            } else {
+                let of = |&at: &usize| names.get(at).copied();
+                let names = places.iter().filter_map(of).collect();
+                sources.sites_syntax(text, names, part.clone()).await
+            };
+            let mut read = read.into_iter();
+            for &at in places {
+                if let Some(slot) = facts.get_mut(at) {
+                    *slot = if late {
+                        Facts::Late
+                    } else {
+                        Facts::Read(read.next().flatten())
+                    };
+                }
+            }
+        }
+    }
+    facts
+}
+
+/// The facts of `name`, as [`facts_of`] has them.
+async fn fact_of<S: Sources>(
+    sources: &S,
+    summary: &FileSummary,
+    text: &Arc<FileText>,
+    name: ByteRange,
+) -> Option<SiteSyntax> {
+    let part = Part::of(summary, &text.text, &[name])
+        .or_else(|| Part::of_member(summary, &text.text, name))?;
+    sources.site_syntax(text, name, part).await
 }
 
 /// The location of `range` in a file's text, in `encoding`.
@@ -843,10 +898,7 @@ async fn bind<S: Sources, D: Deadline>(
     };
     let syntax = match cursor {
         Cursor::Site(site) if !deadline.passed() && may_prove(&site) => {
-            match Part::of(summary, &own.text, &[site.range]) {
-                Some(part) => sources.site_syntax(&own, site.range, part).await,
-                None => None,
-            }
+            fact_of(sources, summary, &own, site.range).await
         }
         _ => None,
     };
@@ -1301,6 +1353,9 @@ fn how_led(snapshot: &Snapshot, led: Accessed) -> String {
     let Some(premise) = snapshot.unconfirmed(led.evidence) else {
         return led.how;
     };
+    if premise == Premise::BrokenFile {
+        return format!("{}, by the {}", led.how, premise.text());
+    }
     let (how, premise) = (led.how, premise.text());
     format!("{how}, its class not confirmed by the build ({premise})")
 }
@@ -1850,6 +1905,111 @@ mod tests {
         fn passed(&self) -> bool {
             true
         }
+    }
+
+    /// Texts that give no facts, and how many names each call asks for.
+    #[derive(Default)]
+    struct Counting(std::sync::Mutex<Vec<usize>>);
+
+    impl Sources for Counting {
+        async fn text(&self, _: &FileUri, _: &RelPath, _: &SyntaxKey) -> Option<Arc<FileText>> {
+            None
+        }
+
+        async fn other_text(
+            &self,
+            _: &FileUri,
+            _: &RelPath,
+            _: Reading,
+            _: &SyntaxKey,
+        ) -> Option<OtherText> {
+            None
+        }
+
+        async fn sites_syntax(
+            &self,
+            _: &Arc<FileText>,
+            names: Vec<ByteRange>,
+            _: Part,
+        ) -> Vec<Option<SiteSyntax>> {
+            self.0.lock().unwrap().push(names.len());
+            vec![None; names.len()]
+        }
+    }
+
+    /// A deadline that passes at the reading after these.
+    struct PassesAfter(AtomicU32);
+
+    impl Deadline for PassesAfter {
+        fn passed(&self) -> bool {
+            let left = self.0.load(std::sync::atomic::Ordering::Relaxed);
+            self.0
+                .store(left.saturating_sub(1), std::sync::atomic::Ordering::Relaxed);
+            left == 0
+        }
+    }
+
+    /// How many names each call asks for, and how many names are late, in a file with a syntax error that has two methods: 600 names in the first
+    /// and one in the second, and one between them.
+    fn asked_in_a_broken_file(readings: u32) -> (Vec<usize>, usize) {
+        let mut builder = SummaryBuilder::new(Language::Java);
+        let mut declare = |kind, parent, range| {
+            let input = DeclarationInput {
+                kind,
+                modifiers: Modifiers::default(),
+                parent,
+                name: "n",
+                name_range: range,
+                range,
+                signature: "n",
+                params: &[],
+                supertypes: &[],
+                permits: &[],
+                annotations: &[],
+                javadoc: None,
+            };
+            builder.declaration(&input).unwrap()
+        };
+        let class = declare(DeclKind::Class, None, range(0, 3000));
+        declare(DeclKind::Method, Some(class), range(100, 2000));
+        declare(DeclKind::Method, Some(class), range(2100, 2200));
+        let summary = builder.finish().with_syntax_errors(true);
+        let text = Arc::new(FileText::new(Language::Java, " ".repeat(3000)).unwrap());
+        let mut names: Vec<ByteRange> = (0..600)
+            .map(|at| range(200_u32.saturating_add(at), 201_u32.saturating_add(at)))
+            .collect();
+        names.push(range(2150, 2151));
+        names.push(range(2050, 2051));
+        let (sources, deadline) = (Counting::default(), PassesAfter(AtomicU32::new(readings)));
+        let mut facts = Box::pin(facts_of(&sources, &summary, &text, names, &deadline));
+        let mut context = core::task::Context::from_waker(core::task::Waker::noop());
+        let core::task::Poll::Ready(facts) = facts.as_mut().poll(&mut context) else {
+            panic!("nothing here waits");
+        };
+        assert_eq!(facts.len(), 602);
+        let late = facts.iter().filter(|facts| **facts == Facts::Late).count();
+        let asked = sources.0.lock().unwrap().clone();
+        (asked, late)
+    }
+
+    #[test]
+    fn should_ask_once_for_a_member_when_a_broken_file_has_many_names_in_it() {
+        // given: time for all
+        // when
+        let (calls, late) = asked_in_a_broken_file(u32::MAX);
+        // then: each call reads its member once. The name between the methods is of the class, whose head is a part of its own
+        assert_eq!(calls, [1, 256, 256, 88, 1]);
+        assert_eq!(late, 0);
+    }
+
+    #[test]
+    fn should_ask_for_no_more_members_when_the_deadline_has_passed() {
+        // given: a deadline that passes in the midst of the first method
+        // when
+        let (calls, late) = asked_in_a_broken_file(2);
+        // then
+        assert_eq!(calls, [1, 256]);
+        assert_eq!(late, 345);
     }
 
     /// How often [`prove`] asks the rules of a site of `A`, and by what it is proved.

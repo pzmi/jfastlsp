@@ -884,6 +884,10 @@ fn main() -> Result<(), String> {
         .join(format!("bench-queries-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&store);
     println!("bench-queries: {checkout}");
+    // Before the view is opened: it breaks files of the checkout.
+    let broken = text_after("--broken")
+        .map(|bindings| precision::broken::break_files(Path::new(&bindings), Path::new(checkout)))
+        .transpose()?;
     let pool = Pool::new(4)?;
     let mut service = service(
         &store,
@@ -972,6 +976,14 @@ fn main() -> Result<(), String> {
             (Path::new(&tokens), out.as_deref().map(Path::new)),
             plant,
         )?;
+        drop(service);
+        let _ = std::fs::remove_dir_all(&store);
+        return Ok(());
+    }
+    if let Some(broken) = broken {
+        let out = text_after("--out").ok_or("--broken needs --out FILE")?;
+        let plant = std::env::args().any(|a| a == "--plant");
+        broken.report(&mut service, &root, &first, Path::new(&out), plant)?;
         drop(service);
         let _ = std::fs::remove_dir_all(&store);
         return Ok(());

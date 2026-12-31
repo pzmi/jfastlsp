@@ -16,6 +16,8 @@ For Java symbols, use the `LSP` tool before grep when it is available; otherwise
   if you may, or tell the user, and hover again a few seconds after it ended. Then such uses are `exact`, or no longer offered as
   likely, until a build file changes.
   It may say instead that a version may change, and name the library: then the build cannot confirm these uses, and nothing is broken.
+  `syntax error nearby (layout of a file with a syntax error)` means: a file does not compile as it stands, and its braces were paired by how its
+  lines are indented. Mend that file, and ask again for a proof.
 - **`target known by the current model of the build`** beside `exact`: the build said which classes the tests are compiled against. It
   is right if the build still behaves as in that run (same environment, same files outside the project), if no class of the same name
   is out of `jfl`'s sight (one that is not generated yet, say, or one in a source file that Git ignores, outside the tests' own directories), and if the build does not change the tests' class path while it runs.

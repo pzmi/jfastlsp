@@ -21,7 +21,7 @@ use crate::trees::{TREE_CACHE_BYTES, TREE_CACHE_FILES, Trees};
 ///
 /// A change of the queries is one of these, and looks like none: pinned by
 /// `indexer::tests::should_ask_for_a_raise_when_a_query_changes`.
-pub const SUMMARISER_VERSION: RaisedBy = RaisedBy::card("PREC-20");
+pub const SUMMARISER_VERSION: RaisedBy = RaisedBy::card("PROJ-12");
 
 thread_local! {
     /// This thread's parser. A parser holds a few kilobytes of tables and its parse stack; making

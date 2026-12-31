@@ -71,6 +71,7 @@ fn should_pass_every_transcript_when_run_against_jfl_lsp() {
         "definition-behind-a-value",
         "definition-accessor",
         "definition-misfit",
+        "definition-broken",
         "malformed-header-unknown-field",
         "oversized-frame",
         "unknown-request",

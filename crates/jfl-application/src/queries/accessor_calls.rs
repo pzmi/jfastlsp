@@ -28,7 +28,7 @@ use jfl_domain::{RefShape, ReferenceSite};
 
 use super::references::{Job, within};
 use super::snapshot::{FileEntry, Hit, Lookup, Snapshot};
-use super::{Deadline, FileText, READS_IN_FLIGHT, Sources, facts_of};
+use super::{Deadline, Facts, FileText, READS_IN_FLIGHT, Sources, facts_of};
 use crate::resolver::{Accessor, AccessorNames, NameResolver, Reach};
 use crate::view_service;
 
@@ -249,12 +249,16 @@ impl<S: Sources, D: Deadline> Job<'_, S, D> {
         let rules = self.bound.resolvers.resolver(text.language)?;
         let entry = self.snapshot.file(file)?;
         let ranges = sites.iter().map(|site| site.range).collect();
-        let facts = facts_of(self.sources, &entry.summary, &text, ranges).await;
+        let facts = facts_of(self.sources, &entry.summary, &text, ranges, self.deadline).await;
         let (mut found, mut whole) = (Vec::new(), true);
         for (site, syntax) in sites.into_iter().zip(facts) {
-            let Some(syntax) = syntax else {
-                whole = false;
-                continue;
+            let syntax = match syntax {
+                Facts::Read(Some(syntax)) => syntax,
+                Facts::Read(None) => {
+                    whole = false;
+                    continue;
+                }
+                Facts::Late => return None,
             };
             // As a definition asks: a call that is proved to be of a written method leads nowhere else.
             let lookup = Lookup::new(self.snapshot, Some(self.deadline));
