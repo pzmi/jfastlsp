@@ -23,7 +23,8 @@ use crate::source::{Translated, clamp_crlf, holds_escape, java_name};
 use crate::strict::{Strict, is_reserved};
 
 /// The work one file may cost, parse and extraction together (plan §11): `work_budget(len)`
-/// progress callbacks of 100 parser operations each, as units of one operation, and every step
+/// progress callbacks of 100 parser operations each, as units of one operation, each byte that the
+/// parser reads on ([`parse`]), and every step
 /// of the extraction (a node walked, a comment or header byte scanned, a site or a local looked
 /// at) charged to the same count. A file that spends it is refused as
 /// [`SyntaxIndexError::TooMuchWork`]. The extraction is linear in the file: pinned by
@@ -404,6 +405,22 @@ fn errors(root: Node<'_>, budget: &Budget) -> usize {
     }
 }
 
+/// The most bytes that the parser is given of a text at once.
+const CHUNK: usize = 4096;
+
+/// What the parser reads of `src` from `at`, up to the end of a character.
+fn chunk_at(src: &[u8], at: usize) -> &[u8] {
+    let rest = src.get(at..).unwrap_or(&[]);
+    let begins_one = |end: &usize| rest.get(*end).is_none_or(|byte| byte & 0xC0 != 0x80);
+    let end = (1..=CHUNK).rev().take(4).find(begins_one);
+    end.and_then(|end| rest.get(..end)).unwrap_or(rest)
+}
+
+/// The tree of `src`. **Its operations are not all that a parse costs:** a comment or a text block without its end is one operation that reads the rest
+/// of the text, and is read again as other tokens; a text of such beginnings would be read as often as it has them. So each byte that is read
+/// on is charged as an operation. Going back is not, for the parser does it a token at a time.
+///
+/// Pinned by: `extract::tests::should_refuse_a_text_when_its_comments_have_no_end` and `should_read_a_text_in_whole_characters_when_it_is_cut_in_chunks`.
 pub(crate) fn parse(
     grammar: &Grammar,
     worker: &mut Worker,
@@ -426,11 +443,21 @@ pub(crate) fn parse(
         }
     };
     let options = ParseOptions::new().progress_callback(&mut progress);
-    let tree = parser.parse_with_options(
-        &mut |at: usize, _| src.get(at..).unwrap_or(&[]),
-        None,
-        Some(options),
-    );
+    let mut read_to = 0_usize;
+    let mut chunk = |at: usize, _| {
+        // Spent within one operation: the text ends here, and with it the token.
+        if budget.check().is_err() {
+            return &[][..];
+        }
+        let chunk = chunk_at(src, at);
+        if at == read_to {
+            budget.charge(chunk.len());
+        }
+        read_to = at.saturating_add(chunk.len());
+        chunk
+    };
+    let tree = parser.parse_with_options(&mut chunk, None, Some(options));
+    let tree = tree.filter(|_| budget.check().is_ok());
     // A cancelled parse leaves the parser mid-way: the next file must start afresh.
     tree.ok_or_else(|| {
         parser.reset();
@@ -2294,10 +2321,13 @@ mod tests {
     use super::*;
     use crate::grammar::GrammarSpec;
 
+    fn grammar() -> std::sync::Arc<Grammar> {
+        Grammar::new(&GrammarSpec::orchard()).unwrap()
+    }
+
     /// Indexes `text` and returns the result and the extraction's steps per input byte.
     fn steps_per_byte(text: &str) -> (Result<Indexed, SyntaxIndexError>, usize) {
-        let grammar = Grammar::new(&GrammarSpec::orchard()).unwrap();
-        let (result, work) = index_counted(&grammar, &mut Worker::new(), text.as_bytes());
+        let (result, work) = index_counted(&grammar(), &mut Worker::new(), text.as_bytes());
         let steps = work.extraction;
         (result, steps.checked_div(text.len()).unwrap_or(steps))
     }
@@ -2541,6 +2571,58 @@ mod tests {
             // then
             assert_eq!(of_a_field, want, "{case}: {text}");
             assert_eq!(of_a_variable, Vec::<usize>::new(), "{case}: {bound}");
+        }
+    }
+
+    #[test]
+    fn should_refuse_a_text_when_its_comments_have_no_end() {
+        // given: beginnings that each read on to the end of the text, alone and with a statement between; and in no language's letters
+        let line = "\u{105}".repeat(40);
+        for of in [
+            "/* a\n".to_owned(),
+            "/* a\n x;\n".to_owned(),
+            format!("/* {line}\n"),
+        ] {
+            for lines in [5_000, 20_000] {
+                let text = format!("class A {{\n{}", of.repeat(lines));
+                // when
+                let (result, work) = index_counted(&grammar(), &mut Worker::new(), text.as_bytes());
+                // then: it ends where the budget does, but for what one look at it takes
+                assert_eq!(result.err(), Some(SyntaxIndexError::TooMuchWork), "{of}");
+                let over = work.used.saturating_sub(work.limit);
+                assert!(over <= 2 * CHUNK, "{of}: {over}");
+            }
+        }
+    }
+
+    #[test]
+    fn should_read_a_text_in_whole_characters_when_it_is_cut_in_chunks() {
+        // given: names of characters of two, three and four bytes, at every place of a chunk's end
+        for (name, before) in ["\u{105}", "\u{4e00}", "\u{20000}"]
+            .iter()
+            .flat_map(|name| (0..4).map(move |before| (name, before)))
+        {
+            let line = format!("    int {};\n", name.repeat(50));
+            let text = format!("class A {{{}\n{}}}\n", " ".repeat(before), line.repeat(200));
+            // when
+            let chunks: Vec<&[u8]> =
+                core::iter::successors(Some((0, chunk_at(text.as_bytes(), 0))), |(at, chunk)| {
+                    let at = at + chunk.len();
+                    (at < text.len()).then(|| (at, chunk_at(text.as_bytes(), at)))
+                })
+                .map(|(_, chunk)| chunk)
+                .collect();
+            let (result, _) = index_counted(&grammar(), &mut Worker::new(), text.as_bytes());
+            // then
+            assert!(
+                chunks.len() > 2
+                    && chunks
+                        .iter()
+                        .all(|chunk| core::str::from_utf8(chunk).is_ok())
+            );
+            let summary = result.unwrap().summary;
+            assert!(!summary.syntax_errors());
+            assert_eq!(summary.declarations().count(), 201);
         }
     }
 

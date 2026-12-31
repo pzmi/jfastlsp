@@ -170,6 +170,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | IDX-81 | An annotation's element had no implementations, and the answer said `complete` | PROJ-06 | standard | XS |  | any that leaves `implementations.rs` alone |
 | IDX-82 | Lombok called an annotation's element in no answer, and the answer said `complete` | IDX-81 | standard | XS |  | any that leaves `generators.rs` alone |
 | IDX-83 | Before `complete` on macOS every file of the view is stat'ed | IDX-09 | deep | M |  | any that leaves `view_service.rs` alone |
+| IDX-84 | A parse ends in time when no comment has its end | nothing | deep | S |  | any that leaves `extract.rs::parse` alone |
 | IDX-57 | Implementations past the deadline in a file of many types (after M1; IDX-53) | IDX-53 | deep | S |  | any |
 | IDX-48 | Narrower rules for AspectJ files and for constructors beside Groovy (after M1; IDX-34's plan) | IDX-34 | deep | M |  | any |
 | IDX-36 | Compact summaries in memory, one block each (the memory lane, with IDX-23) | IDX-23 | deep | M |  | lane PREC, IDX-13 |
@@ -6104,6 +6105,23 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
   - [ ] a sweep that does not end in time: not `complete`, with the reason (test), and no request waits longer than its budget
   - [ ] every text of the interim premise gone; Linux's metrics unchanged (`just bench jfl-instructions small`)
 - **Impact:** a wrong `complete` less on macOS; each `complete` answer there costs a stat of every file.
+
+#### IDX-84: A parse ends in time when no comment has its end
+- **Depends on:** nothing. **Model:** deep. **Size:** S. **Review:** B. **Parallel with:** any that leaves `extract.rs::parse` alone.
+- **Cites:** plan §11, §1.7; IDX-01. **Found by** the review of PROJ-12 (2026-12-31); it is older than that.
+- **Why:** 250 KB of lines `/* a` took 72 s to index (release build, in the sandbox beside other work), and four times as long at twice the length. Any such text in a worktree held a thread for as long.
+- **What was quadratic:** tree-sitter's lexer. The grammar's `block_comment` is one token, so at each `/*` it reads to the end of the text for a `*/`, finds none, and goes on behind the `/`. For the work budget each was one operation, whatever it read. The recovery and our own reading are linear there.
+- **What bounds it:** the parser is given the text in pieces of 4 KB, and each byte that it reads on counts as an operation. A text that spends its budget so is refused as any other: `TooMuchWork`, a gap, and no answer over it is `complete`.
+- **What it costs others:** nothing is refused of 2,273 files of the four corpora (every 23rd), nor of any with one edit: a `/*`, a `"""`, a `"`, a `{` or a `}` put in anywhere, or the last `*/` or `"""` gone. Whole files are read once, and one edit makes that 7 times at most, where 100 is the limit. With every `*/` of a file gone it is 66 times.
+- **After it,** the same machine: 0.2 s for 250 KB, 2.0 s for 2 MB, 13.6 s for 16 MB, the largest file that is read.
+- **On small,** `just bench jfl-instructions small`: `index` is 7,921 million instructions, about 0.5 % over the runs of PROJ-12 the same day.
+- **What is left, linear but slow:** the parser's recovery, where each line is an error. Lines of `x """ a` or `"a \` take 4 to 5.5 µs a byte: 1 s for 250 KB, 10 s for 2 MB, 90 s for 16 MB, with 4 % of the budget spent. Only a lower limit for a file's length, or time read between operations, would end that sooner.
+- **Reuse considered:** tree-sitter's `progress_callback`, which is asked between operations and not within one; the reading callback is.
+- **Accept:**
+  - [x] the texts of the review are refused, in work that is counted (`extract::tests::should_refuse_a_text_when_its_comments_have_no_end`)
+  - [x] no text is cut within a character (`should_read_a_text_in_whole_characters_when_it_is_cut_in_chunks`)
+  - [x] nothing of the corpora is refused, as they are and with one edit
+- **Impact:** none for a file that compiles; a text of comments without their ends is not read, and is said to be so.
 
 #### IDX-72: A generation's first query looks at each file's names once
 - **Depends on:** IDX-68; part B also on PROJ-06's rule, whose code it shares. **Model:** deep. **Size:** M. **Review:** A. **Parallel with:** any that leaves the part's file alone.

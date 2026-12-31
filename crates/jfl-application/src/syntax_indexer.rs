@@ -355,7 +355,7 @@ pub fn source_text(bytes: &[u8]) -> Result<&str, SyntaxIndexError> {
 
 /// The work an implementation may spend on a text of `len` bytes, in tree-sitter progress
 /// callbacks (one per 100 parser operations): a fixed allowance plus one per byte, so 100
-/// operations per byte. No file of the pinned corpus is refused by it (`just bench-syntax`,
+/// operations per byte, and each byte that is read counts as one. No file of the pinned corpus is refused by it (`just bench-syntax`,
 /// `doc/bench/README.md`); arbitrary bytes end within it (`jfl-adapter-java`'s
 /// `tests/properties.rs`).
 #[must_use]
