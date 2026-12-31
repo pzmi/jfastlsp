@@ -196,6 +196,28 @@ impl Resolver<'_, '_> {
         if known { Held::Lacks } else { Held::Unknown }
     }
 
+    /// [`Resolver::held`] for the member that `site` of `file` names behind a value of the view's type `owner`.
+    pub(super) fn held_above(
+        &self,
+        libraries: &LibraryNames,
+        file: u32,
+        site: &ReferenceSite,
+        (owner, member): (Hit, Member),
+    ) -> Held {
+        let Some(f) = self.file(file).filter(|_| !libraries.is_empty()) else {
+            return Held::Unknown;
+        };
+        let asked = Asked {
+            libraries,
+            name: f.summary.str(site.name),
+            member,
+        };
+        if self.meant(owner, asked, site) {
+            return Held::Lacks;
+        }
+        self.above(owner, asked)
+    }
+
     /// Whether the call at `site` passes no argument and the view's type `owner` has a method of the name that takes none, in
     /// itself or in a class above it. One of a library type above `owner` would have the same signature, and so is overridden or
     /// hidden (JLS 8.4.8); a method in an interface above is not enough, for a class's comes before it. It says nothing of a

@@ -340,6 +340,17 @@ pub struct Accessor {
     pub reach: Reach,
 }
 
+/// What [`NameResolver::of_value`] finds: the members of the value's type that may be meant.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OfValue {
+    /// The members, never none.
+    pub hits: Vec<Hit>,
+    /// Whether a type above that is not read, or a generator, may have another.
+    pub outside: bool,
+    /// What the type of the value rests on.
+    pub evidence: Evidence,
+}
+
 /// What [`NameResolver::heirs`] finds.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Heirs {
@@ -373,7 +384,7 @@ pub trait NameResolver: Send + Sync + fmt::Debug {
     /// `lookup`'s budget and deadline are for all of them together: the sites left when it is spent are said to be
     /// provable, since their proofs say what was cut and a site left out here says nothing.
     ///
-    /// Without a `target`, a site that [`NameResolver::accessed`] may say something of counts too.
+    /// Without a `target`, a site that [`NameResolver::accessed`] or [`NameResolver::of_value`] may say something of counts too.
     ///
     /// With a `target`, whose uses are asked for, a site may be left out that is proved another declaration's: that
     /// tells the query no use of the target, and may cost a parse. So may a use of the target whose value has its type
@@ -405,7 +416,7 @@ pub trait NameResolver: Send + Sync + fmt::Debug {
     /// likely definition alone asks it. What lists a name's uses does not: a use left out there for a wrong `false`
     /// would be lost.
     ///
-    /// Nothing else is given `libraries`, so no proof rests on a cached JAR.
+    /// Nothing but this and [`NameResolver::of_value`] is given `libraries`, so no proof rests on a cached JAR.
     fn may_fit(
         &self,
         _lookup: &Lookup<'_>,
@@ -442,6 +453,20 @@ pub trait NameResolver: Send + Sync + fmt::Debug {
         _site: &ReferenceSite,
         _syntax: &SiteSyntax,
     ) -> Option<Accessed> {
+        None
+    }
+
+    /// The members that the name at `site` of `file`, whose text is `text`, may be, where the type of the value before it is
+    /// proved and the member is not: asked where [`NameResolver::prove`] and [`NameResolver::accessed`] say nothing, and only
+    /// ever `possible`. As in [`NameResolver::may_fit`], `libraries` may withhold them and proves nothing.
+    fn of_value(
+        &self,
+        _lookup: &Lookup<'_>,
+        _libraries: &LibraryNames,
+        (_file, _text): (u32, &str),
+        _site: &ReferenceSite,
+        _syntax: &SiteSyntax,
+    ) -> Option<OfValue> {
         None
     }
 

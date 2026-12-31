@@ -62,6 +62,8 @@ mod lombok_fields;
 #[cfg(test)]
 mod lombok_members;
 #[cfg(test)]
+mod of_value;
+#[cfg(test)]
 mod other_languages;
 #[cfg(test)]
 mod parts;

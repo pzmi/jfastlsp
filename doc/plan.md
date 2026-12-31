@@ -477,7 +477,8 @@ labelled interface); it maps the envelope onto plain LSP 3.17:
   `crates/jfl-composition/src/daemon/lsp/losses.rs` (LSP-19).
 - `textDocument/definition` returns one location, or the bounded overload set; where nothing is proved it
   returns the likely one (ADR 0045): what the scope rules bind, one declaration or a type's overloads, five at most, and never
-  a candidate that only shares the name, as a call on a variable has; otherwise an empty list. For `new T(…)` that is
+  a candidate that only shares the name; otherwise an empty list. Behind a value whose type is proved and whose member is not, it is the members of that type, its own and
+  what it inherits, that take the number of arguments (PREC-13). For `new T(…)` that is
   the constructor its argument count leaves, or `T`. The name in a static import means every static member of it that the file
   may use (JLS 7.5.3), so of more than five the first five are returned, and hover says of how many (PREC-27). Where a type that is not read may have the method (one above, one
   that a static import names, or an anonymous class around the call), a call that none of them can take, by the number of its

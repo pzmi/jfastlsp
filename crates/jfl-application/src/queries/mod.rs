@@ -65,7 +65,7 @@ use crate::languages::Reading;
 use crate::library_names::LibraryNames;
 use crate::other_names::NamedTarget;
 use crate::part::Part;
-use crate::resolver::{Accessed, NameResolver, NameResolvers, Proof};
+use crate::resolver::{Accessed, NameResolver, NameResolvers, OfValue, Proof};
 use crate::scope_facts::SiteSyntax;
 use crate::source_tree::{MTime, OtherSources};
 use crate::view_service::{self, Answer, GitObserved, Summary};
@@ -747,7 +747,8 @@ struct Bound {
     /// Definition and hover alone withhold it, for the same reason.
     misfit: bool,
     /// What is offered in the outcome's place where nothing is proved, and why: the members that a static import names
-    /// ([`imported_members`]). Definition and hover alone offer it.
+    /// ([`imported_members`]), or those of the type of the value before the name ([`of_value`]). Definition and hover alone
+    /// offer it.
     offered: Option<(Vec<Hit>, Why)>,
 }
 
@@ -919,7 +920,13 @@ async fn bind<S: Sources, D: Deadline>(
         _ => None,
     };
     let offered = match (cursor, proved, &accessed) {
-        (Cursor::Site(site), None, None) => imported_members(summary, &site, &outcome),
+        (Cursor::Site(site), None, None) => match (&outcome, &syntax) {
+            (Outcome::Receiver { .. }, Some(syntax)) => {
+                let (libraries, at) = (cache.libraries(), (request_file, own.text.as_str()));
+                of_value(rules, &lookup, &libraries, at, &site, syntax)
+            }
+            _ => imported_members(summary, &site, &outcome),
+        },
         _ => None,
     };
     let misfit = match cursor {
@@ -1362,6 +1369,46 @@ fn accessed(
     syntax: &SiteSyntax,
 ) -> Option<Accessed> {
     led(lookup, |lookup| rules.accessed(lookup, file, site, syntax))
+}
+
+/// What the name at `site` of `file` may be of the type of the value before it ([`NameResolver::of_value`]), asked as
+/// [`prove`] asks for a proof, and why each is offered.
+///
+/// Pinned by: `jfl-composition`'s `tests/definitions/of_value.rs`.
+fn of_value(
+    rules: &dyn NameResolver,
+    lookup: &Lookup<'_>,
+    libraries: &LibraryNames,
+    at: (u32, &str),
+    site: &ReferenceSite,
+    syntax: &SiteSyntax,
+) -> Option<(Vec<Hit>, Why)> {
+    let ask = |lookup: &Lookup<'_>| rules.of_value(lookup, libraries, at, site, syntax);
+    let mut found = ask(lookup);
+    if found.is_none() && !lookup.cut() && lookup.leans_on().is_some() {
+        let (given, premise) = lookup.granted(ask)?;
+        found = Some(OfValue {
+            evidence: given.evidence.max(Evidence::Build(premise)),
+            ..given
+        });
+    }
+    let found = found?;
+    let (reason, of) = if found.outside {
+        (Reason::SupertypeNotIndexed, "or a generator may add it")
+    } else {
+        (Reason::OverloadNotProved, "of the type before it")
+    };
+    let why = match lookup.unconfirmed(found.evidence) {
+        None => Why::with_detail(reason, of),
+        Some(premise) => Why::with_detail(
+            reason,
+            &format!(
+                "{of}; that type is not confirmed by the build ({})",
+                premise.text()
+            ),
+        ),
+    };
+    Some((found.hits, why))
 }
 
 /// What `ask` finds, or finds given a premise about the build, which it then rests on.

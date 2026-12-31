@@ -512,8 +512,13 @@ mod checks {
     #[rustfmt::skip]
     const GONE: [(&str, &str, u32, u32); 1] = [("refs.gate.unproved-use.json", "refs/Clerk.java", 14, 14)];
 
+    /// Definitions behind a value whose type the daemon knows and whose member it does not (PREC-13): the golden, and the
+    /// candidate that is no member of that type, as above. Two overloads of `billing.charge` take its arguments.
+    #[rustfmt::skip]
+    const OF_A_VALUE: [(&str, &str, u32, u32); 1] = [("def.receiver-unknown.json", "shop/Cart.java", 14, 17)];
+
     /// The answer a real daemon owes for the golden `name`: the golden itself, but for the
-    /// [`PROVED`], [`CORRECTED`], [`ANOTHERS`], [`LIKELY`] and [`GONE`] locations.
+    /// [`PROVED`], [`CORRECTED`], [`ANOTHERS`], [`LIKELY`], [`OF_A_VALUE`] and [`GONE`] locations.
     pub(crate) fn owed(name: &str, golden: &Value) -> Value {
         let mut owed = golden.clone();
         if let Some((_, file, range, symbol)) = CORRECTED.iter().find(|c| c.0 == name) {
@@ -540,6 +545,15 @@ mod checks {
             hit["why"] = json!(
                 "the build has not confirmed it (members of `Enum` and `Record` in the JDKs so far)"
             );
+        }
+        for (_, file, line, column) in OF_A_VALUE.iter().filter(|a| a.0 == name) {
+            let hits = owed["possible"].as_array_mut().unwrap();
+            let at = hits.iter().position(|h| starts_at(h, file, *line, *column));
+            hits.remove(at.unwrap());
+            for hit in hits {
+                hit["reason"] = json!("overload_not_proved");
+                hit["why"] = json!("overload not proved (of the type before it)");
+            }
         }
         let Some((_, proved, target, complete)) = PROVED.iter().find(|p| p.0 == name) else {
             return owed;

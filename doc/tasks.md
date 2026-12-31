@@ -8245,9 +8245,9 @@ step no longer does.
   over LSP by PREC-01's rule. The resolver's `prove` answers "proved" or "of this type, not proved". Nothing becomes `exact`, and `complete` stays as it is.
 - **Reuse considered:** `Outcome::Overloads` and `Unproved`, the likely definition of PREC-01; nothing new.
 - **Accept:**
-  - [ ] golden first: `other.tip(1)` of `fixtures/lsp/definition-likely.jsonl`, `[]` today, and hover's words
-  - [ ] wrong ones among the likely at most 4 % on small, medium and lombok, as PREC-01 has it; the shares answered before and after
-  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+  - [x] golden first: `other.tip(1)` of `fixtures/lsp/definition-likely.jsonl`, `[]` today, and hover's words
+  - [x] wrong ones among the likely at most 4 % on small, medium and lombok, as PREC-01 has it; the shares answered before and after
+  - [x] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** LSP capabilities (definition); hover's status line; `jfl/definition`'s candidates behind a value.
 
 #### PREC-06: Prove inside lambdas, `switch` and initializers

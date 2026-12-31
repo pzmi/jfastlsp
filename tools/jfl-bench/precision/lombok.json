@@ -17,7 +17,7 @@
   "definitions_proved": {"pin": 64.28, "worse": "lower", "allowance": 0.3},
   "imports_proved": {"pin": 82.17, "worse": "lower", "allowance": 0.3},
   "definitions_by_layout": {"pin": 2.34, "worse": "lower", "allowance": 0.02},
-  "definitions_answered": {"pin": 80.75, "worse": "lower", "allowance": 0.3},
+  "definitions_answered": {"pin": 84.82, "worse": "lower", "allowance": 0.3},
   "definitions_complete": {"pin": 39.97, "worse": "lower", "allowance": 0.3},
   "accessors_led_to_their_field": {"pin": 69.07, "worse": "lower", "allowance": 0.3},
   "accessor_uses_listed_at_their_field": {"pin": 67.97, "worse": "lower", "allowance": 0.3},

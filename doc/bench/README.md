@@ -1321,6 +1321,20 @@ the other files after 2,650 hand-made breaks of a small class, 3,330 were `exact
 
 All 21485 uses are asked in one run over all the broken files. No other figure of small moves by it, for none of its files has an error. The corpus is never written to: the program breaks only a checkout that the recipe marked. `just precision small plant` spoils one answer there too.
 
+**PREC-13: the members of a value whose type is known** (2026-12-31; the same machine). `just precision`, before and after, in %. Where a member is not proved behind a value whose type is, the answer has that type's own members of the name, as likely, and not every member of the view by the name, which leads nowhere over LSP:
+
+| | small | lombok | medium |
+|:--|--:|--:|--:|
+| definitions answered right | 78.28, 78.89 | 80.89, 84.82 | 87.85 after |
+| likely answers | 20,490, 21,124 | 23,316, 28,819 | 32,282 after |
+| of these, of another place | 6, 6 | 1, 1 | 8 after |
+| of these, where javac says nothing | 8.11, 7.93 | 0.46, 0.68 | 2.14 after |
+| `broken_answered_inside` | 76.57, 77.04 | | |
+| `broken_answered_outside` | 70.07, 71.08 | | |
+| `broken_another_first` | 1.31, 1.39 | | |
+
+So 5,503 more likely answers on lombok and 634 on small, and no more of them at another place than before. Each of lombok's 5,503 leads to the right member among its places: 4,522 have one place, 981 have two to five, and the first is the right one in 4,997 (90.8 %). Of all, 5,259 wait because a parent outside the view or a generator may declare the member, and 244 because the overload is not proved. What is proved and what is `complete` did not move, nor any proof's place.
+
 **PREC-21: what rests on the standard source layout alone is likely, not proved** (2026-12-29; the same machine, another lane computing beside it). `just precision`, before and after, in %; "by the layout" is what is likely now for want of the build's word alone, as a share of the uses of the view's declarations:
 
 | | small | lombok | medium | large |

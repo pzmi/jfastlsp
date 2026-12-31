@@ -87,7 +87,7 @@ fn names(asked: BTreeSet<Box<str>>) -> LibraryNames {
 }
 
 /// A cache of queries that knows the JARs, as far as the files of `world` ask for them.
-fn cache(world: &World) -> QueryCache {
+pub(super) fn cache(world: &World) -> QueryCache {
     let cache = QueryCache::new(jfl_composition::languages::resolvers());
     let asked = world.files().iter().flat_map(|(path, _)| {
         let summary = world.summary(path);

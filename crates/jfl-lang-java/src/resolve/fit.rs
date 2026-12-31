@@ -59,7 +59,18 @@ impl Resolver<'_, '_> {
         if hits.is_empty() {
             return true;
         }
-        match self.held(libraries, (file, text), site, hits) {
+        self.fits(
+            self.held(libraries, (file, text), site, hits),
+            text,
+            site,
+            hits,
+        )
+    }
+
+    /// Whether the use at `site` may be of one of `hits`, where a type above them that no file declares is `held` to have the
+    /// name or not ([`Resolver::may_fit`]).
+    pub(super) fn fits(&self, held: Held, text: &str, site: &ReferenceSite, hits: &[Hit]) -> bool {
+        match held {
             Held::Has => return false,
             Held::Lacks => return true,
             Held::Unknown => {}

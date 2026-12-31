@@ -27,8 +27,8 @@ use std::collections::BTreeMap;
 use jfl_application::library_names::LibraryNames;
 use jfl_application::queries::snapshot::{Hit, Lookup, Outcome, Subtype};
 use jfl_application::resolver::{
-    Accessed, AccessorNames, Clause, FileFacts, Generator, Heirs, NameResolver, Proof, Reach,
-    TypeUses,
+    Accessed, AccessorNames, Clause, FileFacts, Generator, Heirs, NameResolver, OfValue, Proof,
+    Reach, TypeUses,
 };
 use jfl_application::scope_facts::SiteSyntax;
 use jfl_application::scope_facts::java::Around;
@@ -456,6 +456,20 @@ impl NameResolver for JavaResolver {
             return None;
         };
         Resolver(lookup).accessed(file, site, syntax)
+    }
+
+    fn of_value(
+        &self,
+        lookup: &Lookup<'_>,
+        libraries: &LibraryNames,
+        (file, text): (u32, &str),
+        site: &ReferenceSite,
+        syntax: &SiteSyntax,
+    ) -> Option<OfValue> {
+        let SiteSyntax::Java(syntax) = syntax else {
+            return None;
+        };
+        Resolver(lookup).of_value(libraries, (file, text), site, syntax)
     }
 
     fn accessors(&self, lookup: &Lookup<'_>, target: Hit) -> AccessorNames {

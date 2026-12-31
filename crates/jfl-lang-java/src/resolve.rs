@@ -77,6 +77,7 @@ pub(crate) mod builders;
 mod fit;
 pub(crate) mod library;
 mod narrowed;
+mod of_value;
 pub(crate) mod prove;
 
 /// The deepest supertype chain followed; a deeper one (or a cycle) is treated as leaving the

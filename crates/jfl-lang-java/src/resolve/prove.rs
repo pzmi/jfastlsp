@@ -284,6 +284,11 @@ impl Wanted {
         !matches!(self, Self::UsesOf(_))
     }
 
+    /// Whether the members of a type that one of them may be are ([`Resolver::of_value`]).
+    pub(super) const fn offers(self) -> bool {
+        matches!(self, Self::Any)
+    }
+
     /// Whether a proof that a site is `hit` is.
     pub(super) fn is_proved(self, hit: Hit) -> bool {
         match self {
@@ -616,11 +621,7 @@ impl Resolver<'_, '_> {
         wanted: Wanted,
     ) -> bool {
         self.types_named(written).iter().any(|&owner| {
-            let proved = || {
-                let found = exact(self.decide(self.members(owner, name, member), member, arity));
-                found.is_some_and(|hit| wanted.is_proved(hit))
-            };
-            (wanted.proves() && proved())
+            (wanted.proves() && self.may_be_of(owner, name, member, arity, wanted))
                 || self.may_lead_to_a_field(owner, name, member, arity, wanted)
         })
     }
@@ -652,9 +653,24 @@ impl Resolver<'_, '_> {
         if !wanted.proves() {
             return false;
         }
-        let members = owner.map(|owner| self.members(owner.hit, name, member));
-        let found = members.and_then(|members| exact(self.decide(members, member, arity)));
-        found.is_some_and(|hit| wanted.is_proved(hit))
+        owner.is_some_and(|owner| self.may_be_of(owner.hit, name, member, arity, wanted))
+    }
+
+    /// Whether the member `name` of the type `owner` is proved to be what is `wanted`, or is one of those that are offered.
+    fn may_be_of(
+        &self,
+        owner: Hit,
+        name: &str,
+        member: Member,
+        arity: Option<u8>,
+        wanted: Wanted,
+    ) -> bool {
+        let members = self.members(owner, name, member);
+        let takes = |&hit: &Hit| arity.is_none_or(|arity| self.applicable(hit, arity));
+        if wanted.offers() {
+            return members.hits.iter().any(takes);
+        }
+        exact(self.decide(members, member, arity)).is_some_and(|hit| wanted.is_proved(hit))
     }
 
     /// The type of the field `name`, seen from inside `types` as a bare name or, with `this`, behind `this`.
