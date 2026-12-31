@@ -152,11 +152,22 @@ fn entry(raw: shape::File) -> Result<PathEntry, ModelRefused> {
         made_by: raw.made_by.map(printable).transpose()?,
         jar,
         absent: raw.absent,
-        runs: raw.runs.map(|kinds| Runs {
-            processor: kinds.contains(&shape::Run::Processor),
-            plugin: kinds.contains(&shape::Run::Plugin),
-        }),
+        runs: raw.runs.as_deref().map(runs).transpose()?,
     })
+}
+
+/// What of a JAR `javac` runs: each once and in the script's order, or the script did not write it.
+///
+/// Pinned by: `tests/model/hostile.rs::should_refuse_a_model_when_a_value_in_it_is_out_of_range`.
+const fn runs(kinds: &[shape::Run]) -> Result<Runs, ModelRefused> {
+    let (processor, plugin) = match kinds {
+        [] => (false, false),
+        [shape::Run::Processor] => (true, false),
+        [shape::Run::Plugin] => (false, true),
+        [shape::Run::Processor, shape::Run::Plugin] => (true, true),
+        _ => return Err(ModelRefused::BadValue("what of an entry is run")),
+    };
+    Ok(Runs { processor, plugin })
 }
 
 fn compile(raw: shape::Compile, known: usize) -> Result<CompileTask, ModelRefused> {

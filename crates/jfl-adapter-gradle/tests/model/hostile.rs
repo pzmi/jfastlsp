@@ -256,6 +256,16 @@ mod tests {
                 "an entry's size and time",
             ),
             (
+                "/files/0",
+                json!({"path": "a", "runs": ["processor", "processor"]}),
+                "what of an entry is run",
+            ),
+            (
+                "/files/0",
+                json!({"path": "a", "runs": ["plugin", "processor"]}),
+                "what of an entry is run",
+            ),
+            (
                 "/compiles/0/task",
                 json!("a\u{7}"),
                 "a name with a control character",

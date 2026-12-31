@@ -68,6 +68,8 @@ What is known not to work yet:
 - Java files reachable only through a symbolic link inside the worktree are not in jfl's answers, even
   when the answer says `complete`.
 - On macOS an answer can say `complete` without what a program has written into a Java file that it still holds open.
+- After the Gradle command was run, a test's answer can be `exact` and wrong when the build adds sources or classes of the same full name
+  from a place that was empty at that run.
 - `goToDefinition` often has no answer until type resolution exists.
 
 ## Design
