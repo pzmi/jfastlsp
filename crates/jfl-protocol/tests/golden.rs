@@ -936,6 +936,19 @@ fn should_match_the_golden_when_diagnostics_status_sync_and_stop_are_encoded() {
             stale: 3,
             pending_events: 2,
             completeness: ClaimedCompleteness::from(&partly),
+            syntax_errors: Some(NamedPaths {
+                first: vec![
+                    NamedPath {
+                        path: "src/main/java/com/acme/Cart.java".into(),
+                        because: "it has no diagnostic: what starts on line 12 may not stand there, as after a misplaced brace".into(),
+                    },
+                    NamedPath {
+                        path: "src/main/java/com/acme/Shop.java".into(),
+                        because: "it has a diagnostic".into(),
+                    },
+                ],
+                more: 3,
+            }),
         }],
         libraries: Some(LibrariesStatus {
             jars: 1237,

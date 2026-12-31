@@ -447,6 +447,43 @@ pub struct Standing {
     /// What keeps an answer of now from being complete. Empty proves nothing: only a request looks for the changes that
     /// nothing told of yet.
     pub because: Vec<IncompleteReason>,
+    /// Its files with a syntax error, as they were read last.
+    pub broken: Broken,
+}
+
+/// The files of a view with a syntax error (PREC-25).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Broken {
+    /// How many there are.
+    pub files: u32,
+    /// The first of them, [`MAX_BROKEN_NAMED`] at most and by path: those first that no diagnostic names, with the line, from
+    /// 0, that the error is seen on.
+    pub first: Vec<(RelPath, Option<u32>)>,
+}
+
+/// The most files with a syntax error that [`Broken`] names.
+pub const MAX_BROKEN_NAMED: usize = 5;
+
+impl Broken {
+    /// Those of `published`: a walk over it, which only a status asks for.
+    fn of(published: &Published<FileSeen, GitObserved, Summary>) -> Self {
+        let broken = || {
+            let entries = published.index.iter();
+            entries.filter_map(|(path, entry)| match &entry.summary {
+                Some(Summary::Indexed { summary, .. }) if summary.syntax_errors() => {
+                    Some((path, summary.unreported_error()))
+                }
+                _ => None,
+            })
+        };
+        let unreported = broken().filter(|(_, line)| line.is_some());
+        let reported = broken().filter(|(_, line)| line.is_none());
+        let first = unreported.chain(reported).take(MAX_BROKEN_NAMED);
+        Self {
+            files: u32::try_from(broken().count()).unwrap_or(u32::MAX),
+            first: first.map(|(path, line)| (path.clone(), line)).collect(),
+        }
+    }
 }
 
 impl Answer {
@@ -1492,14 +1529,18 @@ where
         match self.indexer.index(language, read.bytes).await {
             Ok(indexed) => {
                 // The mark travels with the summary into the store (IDX-11): references read it.
-                let broken = indexed.summary.syntax_errors()
-                    || !indexed.diagnostics.is_empty()
-                    || indexed.diagnostics_dropped > 0;
+                let reported = !indexed.diagnostics.is_empty() || indexed.diagnostics_dropped > 0;
+                let marked = indexed.summary;
+                let unreported = marked.unreported_error().filter(|_| !reported);
+                let broken = marked.syntax_errors() || reported;
+                let summary = marked
+                    .with_syntax_errors(broken)
+                    .with_unreported_error(unreported);
                 (
                     seen,
                     Summary::Indexed {
                         key,
-                        summary: Arc::new(indexed.summary.with_syntax_errors(broken)),
+                        summary: Arc::new(summary),
                     },
                     true,
                 )
@@ -3707,6 +3748,7 @@ where
             let due = usize::from(view.rescan).saturating_add(usize::from(view.build.is_some()));
             let pending = to_u32(known().count().saturating_add(due));
             let module = ModuleName::worktree;
+            let broken = Broken::of(published);
             let because = [
                 (indexed < files).then(|| IncompleteReason::ModulePartlyIndexed {
                     module: module(),
@@ -3720,6 +3762,9 @@ where
                 (pending > 0).then_some(IncompleteReason::PendingChanges { events: pending }),
                 (!view.watched).then_some(IncompleteReason::NotWatched),
                 (!view.certain).then_some(IncompleteReason::WatcherLostEvents),
+                (broken.files > 0).then_some(IncompleteReason::SyntaxErrors {
+                    files: broken.files,
+                }),
             ];
             Some(Standing {
                 root: root.clone(),
@@ -3729,6 +3774,7 @@ where
                 stale,
                 pending,
                 because: because.into_iter().flatten().collect(),
+                broken,
             })
         });
         views.collect()

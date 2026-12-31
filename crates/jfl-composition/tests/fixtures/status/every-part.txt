@@ -14,6 +14,10 @@ Worktrees
     incomplete: reason 4
     incomplete: reason 5
     and 3 more
+    with a syntax error:
+      src/main/java/com/acme/Cart.java: it has no diagnostic: what starts on line 12 may not stand there, as after a misplaced brace
+      src/\u{a}.java: it has a diagnostic
+      and 3 more
 
 Cached JARs of Gradle and Maven
   1237 found, 1 of them not read

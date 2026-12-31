@@ -256,6 +256,9 @@ impl Page {
                 self.line(2, &format!("incomplete: {reason}"));
             }
             self.more(2, reasons.len().saturating_sub(REASONS));
+            if let Some(broken) = &view.syntax_errors {
+                self.named(2, "with a syntax error", broken);
+            }
         }
     }
 
@@ -280,20 +283,26 @@ impl Page {
         if let Some(imports) = &named.imports {
             self.line(1, imports);
         }
-        self.named("not read, or not wholly", &named.unread);
-        self.named("with a class of a worktree", &named.copies);
-        self.named("not followed", &named.not_followed);
+        self.named(1, "not read, or not wholly", &named.unread);
+        self.named(1, "with a class of a worktree", &named.copies);
+        self.named(1, "not followed", &named.not_followed);
     }
 
-    fn named(&mut self, what: &str, paths: &NamedPaths) {
+    fn named(&mut self, depth: usize, what: &str, paths: &NamedPaths) {
         if paths.first.is_empty() {
             return;
         }
-        self.line(1, &format!("{what}:"));
+        self.line(depth, &format!("{what}:"));
         for named in &paths.first {
-            self.line(2, &format!("{}: {}", named.path, named.because));
+            self.line(
+                depth.saturating_add(1),
+                &format!("{}: {}", named.path, named.because),
+            );
         }
-        self.more(2, usize::try_from(paths.more).unwrap_or(usize::MAX));
+        self.more(
+            depth.saturating_add(1),
+            usize::try_from(paths.more).unwrap_or(usize::MAX),
+        );
     }
 
     fn models(&mut self, models: Option<&ModelsStatus>, now: u64) {

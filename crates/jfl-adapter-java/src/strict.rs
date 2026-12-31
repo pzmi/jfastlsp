@@ -9,7 +9,7 @@
 //! ([`jfl_domain::FileSummary::syntax_errors`]).
 //!
 //! It is a mark and no diagnostic: what is read here is what one grammar and one compiler take, and a later Java may
-//! take more.
+//! take more. Which files are marked so, and from where on, `jfl status` says (PREC-25).
 //!
 //! **A compact source file** (JEP 512, Java 25) has methods and fields in no class. It is not marked, since one such
 //! file would take `complete` from every answer of its view: no package, and a method `main`, or it is none. What it
@@ -228,10 +228,12 @@ pub(crate) struct Strict<'g, 't> {
     stage: u8,
     /// Whether the file has a package, a method or a field in no type, and a method `main` among those.
     packaged: bool,
-    loose: bool,
+    /// Where the first method or field in no type starts.
+    loose: Option<usize>,
     launched: bool,
     asked: bool,
-    misplaced: bool,
+    /// Where the first node that is out of its place starts.
+    misplaced: Option<usize>,
     types_in_bodies: bool,
 }
 
@@ -248,16 +250,20 @@ impl<'g, 't> Strict<'g, 't> {
             continued: asked && (holds_escape(src, b'\n') || holds_escape(src, b'\r')),
             stage: 0,
             packaged: false,
-            loose: false,
+            loose: None,
             launched: false,
             asked,
-            misplaced: false,
+            misplaced: None,
             types_in_bodies: false,
         }
     }
 
-    pub(crate) fn is_misplaced(&self) -> bool {
-        self.misplaced || self.loose && (self.packaged || !self.launched)
+    /// Where the first thing starts that Java has no place for there, in bytes; `None` for a file that is not marked.
+    ///
+    /// Pinned by: `strict::tests::should_say_where_a_file_stops_being_java_when_it_is_marked`.
+    pub(crate) fn misplaced(&self) -> Option<usize> {
+        let loose = self.loose.filter(|_| self.packaged || !self.launched);
+        self.misplaced.or(loose)
     }
 
     /// Whether a type stands where the summary holds none of its members: a type with a name in anything but the file and
@@ -345,7 +351,7 @@ impl<'g, 't> Strict<'g, 't> {
         walker: &mut TreeCursor<'t>,
         budget: &Budget,
     ) {
-        if !self.asked || self.misplaced {
+        if !self.asked || self.misplaced.is_some() {
             return;
         }
         let role = self.role(kind);
@@ -375,7 +381,9 @@ impl<'g, 't> Strict<'g, 't> {
         let placed = match parent {
             Role::File => {
                 self.packaged |= role == Role::Package;
-                self.loose |= matches!(role, Role::Method | Role::Local);
+                if matches!(role, Role::Method | Role::Local) {
+                    self.loose = self.loose.or(Some(node.start_byte()));
+                }
                 if role == Role::Method && !self.launched {
                     budget.scan(node);
                     self.launched = node
@@ -400,7 +408,9 @@ impl<'g, 't> Strict<'g, 't> {
             Role::Body if self.above(1) == Role::Record => role != Role::Statements,
             _ => true,
         };
-        self.misplaced = !placed || !self.is_in_place(role, cursor, node, src, walker, budget);
+        if !placed || !self.is_in_place(role, cursor, node, src, walker, budget) {
+            self.misplaced = Some(node.start_byte());
+        }
     }
 
     /// Whether a node of `role` may come next at the top of the file (JLS 7.3).
@@ -831,6 +841,31 @@ mod tests {
                 // then: the parser has nothing to say of any
                 assert_eq!((parsed, mark), (true, marked), "{text}");
             }
+        }
+    }
+
+    #[test]
+    fn should_say_where_a_file_stops_being_java_when_it_is_marked() {
+        // given: a statement in no method, a method in no type of a file with a package, and what only a diagnostic names
+        let grammar = Grammar::new(&GrammarSpec::orchard()).unwrap();
+        let cases = [
+            ("class A {\n}\n\nreturn a;\nreturn b;\n", Some(3)),
+            // each kind of line end is one, as an editor counts them
+            ("class A {\r\n}\rreturn a;\n", Some(2)),
+            (
+                "package p;\nclass A {\n}\nvoid f() { }\nvoid g() { }\n",
+                Some(3),
+            ),
+            ("class A {\n  void f( { }\n}\nreturn a;\n", None),
+            ("class A {\n}\n", None),
+        ];
+        for (text, line) in cases {
+            // when
+            let (indexed, _) = index_counted(&grammar, &mut Worker::new(), text.as_bytes());
+            // then
+            let summary = indexed.unwrap().summary;
+            assert_eq!(summary.unreported_error(), line, "{text}");
+            assert_eq!(summary.syntax_errors(), line.is_some(), "{text}");
         }
     }
 

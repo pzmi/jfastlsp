@@ -787,6 +787,12 @@ pub struct ViewStatus {
     /// changes that nothing told it of, which only a question does. The reasons are those it knows of.
     #[serde(flatten)]
     pub completeness: ClaimedCompleteness,
+    /// The view's files with a syntax error, by path in the worktree: one takes `complete` from every answer. First those that no
+    /// diagnostic names, which nothing else tells. Absent where there is none, and from a daemon older than 1.14.
+    ///
+    /// Pinned by: `tests/golden.rs` (`jfl.status.response`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub syntax_errors: Option<NamedPaths>,
 }
 
 /// The cached JARs in `jfl/status` (PROJ-11): how much of them is known. By them a likely definition may be withheld;
@@ -841,7 +847,7 @@ pub struct NamedPaths {
     pub more: u32,
 }
 
-/// A path in a cache.
+/// A path in a cache, or of a file with a syntax error.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NamedPath {
     /// The path, for a person: a character that does not print is written by its number.

@@ -356,6 +356,9 @@ pub struct SummaryParts {
     /// file (references' `complete`, IDX-11) cannot rely on this summary, and nothing is proved from what it lacks (PREC-20). Kept with the summary,
     /// so a summary read back from the store carries it too.
     pub syntax_errors: bool,
+    /// Where the indexer alone sees a syntax error and the parser reports none, so that no diagnostic names it: the line,
+    /// from 0, of the first thing that Java has no place for there. Only with [`Self::syntax_errors`].
+    pub unreported_error: Option<u32>,
     /// Whether a type stands in a body (a local one, or one without a name that has a method): nothing here says what it
     /// declares. Where a brace may be misplaced (a member outside any type) it may be a member type that other files
     /// name (PREC-20).
@@ -601,6 +604,7 @@ impl SummaryBuilder {
                 type_names: exact(&self.type_names),
                 references: exact(&self.references),
                 syntax_errors: false,
+                unreported_error: None,
                 types_in_bodies: false,
             },
         }
@@ -718,6 +722,23 @@ impl FileSummary {
     #[must_use]
     pub fn with_syntax_errors(mut self, syntax_errors: bool) -> Self {
         self.parts.syntax_errors = syntax_errors;
+        self
+    }
+
+    /// The line of a syntax error that no diagnostic names ([`SummaryParts::unreported_error`]).
+    #[must_use]
+    pub const fn unreported_error(&self) -> Option<u32> {
+        self.parts.unreported_error
+    }
+
+    /// This summary, marked as made from a file with a syntax error at `line` that the parser does not report, or, with
+    /// none, as one where each has its diagnostic: the mark of [`Self::with_syntax_errors`] then stays as it is.
+    ///
+    /// Pinned by: `summary::tests::should_keep_the_syntax_error_mark_when_parts_round_trip`.
+    #[must_use]
+    pub fn with_unreported_error(mut self, line: Option<u32>) -> Self {
+        self.parts.syntax_errors |= line.is_some();
+        self.parts.unreported_error = line;
         self
     }
 
@@ -1556,6 +1577,20 @@ mod tests {
         assert!(back.syntax_errors());
         assert!(without.syntax_errors());
         assert!(!SummaryBuilder::new(Language::Java).finish().syntax_errors());
+        // and where only the indexer sees it, the mark comes with the line and outlives it
+        let unreported = SummaryBuilder::new(Language::Java)
+            .finish()
+            .with_unreported_error(Some(3));
+        let again = FileSummary::from_parts(unreported.parts().clone()).unwrap();
+        assert_eq!(
+            (again.syntax_errors(), again.unreported_error()),
+            (true, Some(3))
+        );
+        let reported = again.with_unreported_error(None);
+        assert_eq!(
+            (reported.syntax_errors(), reported.unreported_error()),
+            (true, None)
+        );
     }
 
     /// Where each part's block starts.

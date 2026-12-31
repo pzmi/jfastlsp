@@ -115,8 +115,8 @@ d7e628796f88b5263d29c44f95677d45e040f6c962405f05682dccab9a83601d  crates/jfl-com
 91fbb04a6e27f5e8d0e230bc2c5bbb6d037a9ac99b8bd50f20b1622cdebcbeba  crates/jfl-composition/tests/fixtures/javac/shop.tsv
 94984ca657a2dd7b1d6b090c9332f38f327ed44935dc5e45e275bcaa0f4c7abc  crates/jfl-composition/tests/fixtures/plugin/lsp-unknown-key.json
 ed7484b12740529877c4295ccd0b594f31432869aa07361c1f9e61d1181fb116  crates/jfl-composition/tests/fixtures/plugin/manifest-unknown-field.json
-cec7511f38c8eec3999f10344afce16056b8b3ede4bc7e57e69b185ca60a2384  crates/jfl-composition/tests/fixtures/status/every-part.json
-5ea3e1247e753e91b07c89cffda1fabf46b068572570bf7a87c9259510f1b237  crates/jfl-composition/tests/fixtures/status/every-part.txt
+f9117ae8a9cd03fd3f732c2f0222f8ae4d6c93d76d63c780defd93e7be430e55  crates/jfl-composition/tests/fixtures/status/every-part.json
+ed99f7a2c60fa3d2b521adf155414c3242e3c28d21269f773686d1cf1e6dcba6  crates/jfl-composition/tests/fixtures/status/every-part.txt
 206b37b3597018413a0f7fdab7102e822cfddae2b1ce700996bc44a44d71e655  crates/jfl-composition/tests/fixtures/status/healthy.json
 d30ca4e1706e36d6d4729c16588d3ff4d662c48a0483fbcd8aac9ac36a807503  crates/jfl-composition/tests/fixtures/status/healthy.txt
 0222d83a102fd33c9ea28bf0b8e1e66559dd6818940d9cbbe70163c42f15d7dd  crates/jfl-composition/tests/fixtures/status/started.json
@@ -196,7 +196,7 @@ b95251d6f28de6e0065c21f58079f30313e638fa941b43479c9990479bb0f313  crates/jfl-pro
 4050837f84a79723bf1c640c934d9b46714085000969fdc3e31f11c548fe12f0  crates/jfl-protocol/tests/fixtures/v1/error.no-symbol.json
 49ff767a2e184467ded396bd6cb9f84b7c8f97f8fa6b925e478531273ffcd4eb  crates/jfl-protocol/tests/fixtures/v1/error.parse.json
 1c5ee8779c52380035430f12139f86731a77fe6d6cfd2fd08bd6d4d73af5ecf6  crates/jfl-protocol/tests/fixtures/v1/error.request-cancelled.json
-aa37a0fb751de2fac0769e6f73ff47636402838b6775f68634923cd7077e5ee9  crates/jfl-protocol/tests/fixtures/v1/error.version-mismatch.json
+35622ac757070b791429c779a9d6fd23f5546e0a4868d77347b04b29d35ba996  crates/jfl-protocol/tests/fixtures/v1/error.version-mismatch.json
 cf352354c377e386ad72b51ea434925e162a03a4ba5a71aa750b05c8277aab8c  crates/jfl-protocol/tests/fixtures/v1/jfl.calls.request.json
 973ddd9a3baa6f3dff4f8ed424e6bcc4ab1c7fc8dd6455b531f0742760cd2447  crates/jfl-protocol/tests/fixtures/v1/jfl.calls.response.json
 02ae4e8f3ee894b3f5a1aec3c9a965ee98243181e32dc1027a45f6bdad1bf541  crates/jfl-protocol/tests/fixtures/v1/jfl.definition.request.json
@@ -211,8 +211,8 @@ aefd5631a9ef383ee0270cf0cf1b5e92fdb47f3ce22c3a5ed32d7a6f73c01bda  crates/jfl-pro
 6904c8b5abf0815010237f5b947ef388c68a39e1882306b038c4eaafb59cb757  crates/jfl-protocol/tests/fixtures/v1/jfl.didOpen.notification.json
 57d655d99144050aa3526806f4008b3b8f731cc5a00f08dd8d6e1a8e636783a6  crates/jfl-protocol/tests/fixtures/v1/jfl.documentSymbols.request.json
 c77b36c59ac076dbb65260776e3c5d0172383aa663fa8589960c33ed6b577367  crates/jfl-protocol/tests/fixtures/v1/jfl.documentSymbols.response.json
-88e89866e20704bd4718d74da9c5d575383e9ac3e91d9d6cb055cb2b23557576  crates/jfl-protocol/tests/fixtures/v1/jfl.handshake.request.json
-b39b1e5fb6ad384580fb8599bd416ca7bc5a18d1b2fca09d341e6e402dddbf7f  crates/jfl-protocol/tests/fixtures/v1/jfl.handshake.response.json
+14dc5caf6409f9acc9f07eb5dcd85648691d20630ffa420f8ee658264b693a92  crates/jfl-protocol/tests/fixtures/v1/jfl.handshake.request.json
+303f469077eb0c48ed02b41c5281393e8835de56202e30cb964331728bc1cb7a  crates/jfl-protocol/tests/fixtures/v1/jfl.handshake.response.json
 60ef3846a4adad43c06074eab8450af5cb52e697976ffc8190fac1717b778af6  crates/jfl-protocol/tests/fixtures/v1/jfl.hover.request.json
 01dc734e414c9eeae6332552db4afe41db31d97a31a9faee2ebf3d33bfb803d2  crates/jfl-protocol/tests/fixtures/v1/jfl.hover.response.counts.json
 43259d1c3f669270baba0b52eca9cecd51e2e881adc2c90ead1622bcd3de9fd5  crates/jfl-protocol/tests/fixtures/v1/jfl.hover.response.json
@@ -232,7 +232,7 @@ b196e9f25a93ca8361ddf5045093d4c8f0a6835eb7d4ff0dfd0099842ad434e0  crates/jfl-pro
 99605ee92564befe0b8fcfdd5301e10474a591b333906300188ec29198d4c2b0  crates/jfl-protocol/tests/fixtures/v1/jfl.references.response.proximity.json
 376460969713099eea8b851a2e20b785adfd8d893c4a2636065a07cd97a36959  crates/jfl-protocol/tests/fixtures/v1/jfl.references.response.unheard.json
 6726722ad2e2959b05ece0db00bdd79c22e218f6c1b63f1a0c569634ee061a21  crates/jfl-protocol/tests/fixtures/v1/jfl.status.request.json
-b07a8b7af67d8287be21b12faaeeccc33cd34fdefabe6b480de65425a623d603  crates/jfl-protocol/tests/fixtures/v1/jfl.status.response.json
+18edf16d4a39edb9e739f59b4faad64d8e17c5b68d3981fc6d8db7c08b5ad13d  crates/jfl-protocol/tests/fixtures/v1/jfl.status.response.json
 384a1e1867f817454dcb8c06987a9d7b638f1f217913a810c853c0da1faaf20b  crates/jfl-protocol/tests/fixtures/v1/jfl.stop.request.json
 5e0fb518ce12645e377a849190df8bcd9af1b54854369c34c30c9d3e6672d3ff  crates/jfl-protocol/tests/fixtures/v1/jfl.stop.response.json
 6223033bfbe3d048ee59bb0d9c506478899f0331346c9962031a7b4517abb144  crates/jfl-protocol/tests/fixtures/v1/jfl.symbols.request.json

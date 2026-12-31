@@ -8137,8 +8137,8 @@ step no longer does.
 - **Scope:** the paths of a view's files with a syntax error in `status`, the first few and the count, those without a diagnostic said to be so. Where in the file, if the walk can say it at no cost.
 - **Reuse considered:** the count is in `Snapshot::syntax_error_files`; `status` lists the view's states already.
 - **Accept:**
-  - [ ] golden first: `status` of a view with one file of each kind, and with more than are listed
-  - [ ] the paths leave when the file is mended
+  - [x] golden first: `status` of a view with one file of each kind, and with more than are listed
+  - [x] the paths leave when the file is mended
 - **Impact:** `status` (additive).
 
 #### PREC-27: A static import's name with more than five overloads leads somewhere

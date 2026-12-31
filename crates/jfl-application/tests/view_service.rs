@@ -15,7 +15,8 @@ use jfl_application::syntax_indexer::{GrammarId, Indexed, SyntaxIndexError, Synt
 use jfl_application::view_service::UNHEARD_CAP;
 use jfl_application::{
     Answer, CountingClock, GitFile, Look, NameRules, RepoProbe, RepoProbeError, RootSeen,
-    ServiceConfig, ServiceError, Summary, SummaryStore, ViewError, ViewService, WallClock,
+    ServiceConfig, ServiceError, Standing, Summary, SummaryStore, ViewError, ViewService,
+    WallClock,
 };
 use jfl_domain::Language;
 use jfl_domain::{
@@ -32,7 +33,9 @@ use jfl_testkit::fakes::summary_store::{Backing, MemorySummaryStore};
 mod given {
     use super::*;
 
-    /// Summarises any file to an empty summary, refuses one that starts with `BAD`, and counts calls.
+    /// Summarises any file to an empty summary, refuses one that starts with `BAD`, and counts calls. One that starts with
+    /// `TOLD` has a syntax error with a diagnostic, one with `LOST` one on its third line that the parser does not see, and one
+    /// with `BOTH` both.
     #[derive(Debug, Clone, Default)]
     pub(crate) struct Indexer(pub(crate) Arc<AtomicUsize>);
 
@@ -57,13 +60,17 @@ mod given {
             bytes: Vec<u8>,
         ) -> impl Future<Output = Result<Indexed, SyntaxIndexError>> + Send {
             self.0.fetch_add(1, Ordering::Relaxed);
-            core::future::ready(if bytes.starts_with(b"BAD") {
+            let starts = |with: &[&[u8]]| with.iter().any(|start| bytes.starts_with(start));
+            core::future::ready(if starts(&[b"BAD"]) {
                 Err(SyntaxIndexError::TooMuchWork)
             } else {
+                let unreported = starts(&[b"LOST", b"BOTH"]).then_some(2);
                 Ok(Indexed {
-                    summary: SummaryBuilder::new(Language::Java).finish(),
+                    summary: SummaryBuilder::new(Language::Java)
+                        .finish()
+                        .with_unreported_error(unreported),
                     diagnostics: Vec::new(),
-                    diagnostics_dropped: 0,
+                    diagnostics_dropped: u32::from(starts(&[b"TOLD", b"BOTH"])),
                 })
             })
         }
@@ -5401,6 +5408,75 @@ fn should_not_watch_another_directory_for_the_old_view_when_its_root_is_replaced
     // then
     assert!(!during.completeness.is_complete());
     assert_eq!(world.tree.watches(), watches);
+}
+
+#[test]
+fn should_name_the_files_with_a_syntax_error_until_they_are_mended_when_a_view_stands() {
+    // given: more of them than are named, and the last by path are two that no diagnostic names
+    let files: [(&str, &[u8]); 9] = [
+        ("A.java", b"TOLD"),
+        ("B.java", b"BOTH"),
+        ("C.java", b"TOLD"),
+        ("D.java", b"TOLD"),
+        ("E.java", b"TOLD"),
+        ("F.java", b""),
+        ("G.java", b"BAD"),
+        ("Y.java", b"LOST"),
+        ("Z.java", b"LOST"),
+    ];
+    let world = World::new(&files);
+    let mut service = world.service();
+    let stands = |service: &mut Service| {
+        let answer = ask(service, "/w/m/F.java");
+        service.finish(answer.id).unwrap();
+        let [view] = service.standing().try_into().unwrap();
+        view
+    };
+    // when
+    let before = stands(&mut service);
+    for path in ["m/A.java", "m/C.java", "m/D.java", "m/Y.java"] {
+        world.tree.write(path, b"mended").unwrap();
+    }
+    let after = stands(&mut service);
+    for path in ["m/B.java", "m/E.java", "m/Z.java"] {
+        world.tree.write(path, b"mended").unwrap();
+    }
+    let none = stands(&mut service);
+    // then: those first that nothing else tells of
+    let named = |view: &Standing| {
+        let first = view.broken.first.iter();
+        let first = first.map(|(path, line)| (path.as_str().to_owned(), *line));
+        (view.broken.files, first.collect::<Vec<_>>())
+    };
+    let of = |files: &[(&str, Option<u32>)]| -> Vec<(String, Option<u32>)> {
+        files
+            .iter()
+            .map(|(p, line)| ((*p).to_owned(), *line))
+            .collect()
+    };
+    let five = [
+        ("Y.java", Some(2)),
+        ("Z.java", Some(2)),
+        ("A.java", None),
+        ("B.java", None),
+        ("C.java", None),
+    ];
+    assert_eq!(named(&before), (7, of(&five)));
+    let left = [("Z.java", Some(2)), ("B.java", None), ("E.java", None)];
+    assert_eq!(named(&after), (3, of(&left)));
+    assert_eq!(named(&none), (0, Vec::new()));
+    let said = |view: &Standing| {
+        let because = view.because.iter();
+        because
+            .filter(|why| matches!(why, IncompleteReason::SyntaxErrors { .. }))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let count = |files| vec![IncompleteReason::SyntaxErrors { files }];
+    assert_eq!(
+        [&before, &after, &none].map(said),
+        [count(7), count(3), Vec::new()]
+    );
 }
 
 #[test]

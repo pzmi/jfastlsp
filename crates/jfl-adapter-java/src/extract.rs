@@ -12,8 +12,9 @@ use jfl_application::syntax_indexer::{
 };
 use jfl_domain::Language;
 use jfl_domain::{
-    Arity, ByteOffset, ByteRange, DeclId, DeclKind, DeclarationInput, Modifiers, RefShape,
-    SummaryBuilder, SummaryError, erase_parameter_type_with, last_segment, parameter_type_base,
+    Arity, ByteOffset, ByteRange, DeclId, DeclKind, DeclarationInput, LineIndex, Modifiers,
+    Position, PositionEncoding, RefShape, SummaryBuilder, SummaryError, erase_parameter_type_with,
+    last_segment, parameter_type_base,
 };
 use tree_sitter::{Node, ParseOptions, ParseState, Parser, Range, Tree, TreeCursor};
 
@@ -157,7 +158,7 @@ struct RefCandidate {
 #[derive(Default)]
 struct Captured<'t> {
     /// Whether something stands where Java has no place for it ([`Strict`]).
-    misplaced: bool,
+    misplaced: Option<usize>,
     /// Whether a type stands in a body ([`Strict::has_types_in_bodies`]).
     types_in_bodies: bool,
     decls: Vec<DeclCapture<'t>>,
@@ -288,7 +289,7 @@ fn index_within(
         comments: &comments,
     };
     let (diagnostics, diagnostics_dropped) = file.diagnostics(root, &captured.templates)?;
-    let broken = root.has_error() || captured.misplaced;
+    let broken = root.has_error() || captured.misplaced.is_some();
     let mended = broken.then(|| mended(grammar, worker, text, &translated, root));
     let summary = if let Some(summary) = mended.flatten() {
         summary
@@ -302,13 +303,22 @@ fn index_within(
         builder.finish()
     };
     budget.check()?;
+    let unreported = captured.misplaced.map(|at| line_of(text, at));
     Ok(Indexed {
         summary: summary
-            .with_syntax_errors(captured.misplaced)
+            .with_unreported_error(unreported)
             .with_types_in_bodies(captured.types_in_bodies),
         diagnostics,
         diagnostics_dropped,
     })
+}
+
+/// The line, from 0, that the byte `at` of `text` is on.
+fn line_of(text: &str, at: usize) -> u32 {
+    let offset = ByteOffset::new(u32::try_from(at).unwrap_or(u32::MAX));
+    LineIndex::new(text)
+        .and_then(|lines| lines.position(offset, PositionEncoding::Utf8))
+        .map_or(0, Position::line)
 }
 
 /// [`run_query`], in the order that the passes read it.
@@ -537,7 +547,7 @@ fn run_query<'t>(
                 // `outer.super(...)` is met before the calls its qualifier holds, and stands after.
                 out.renamed.sort_unstable_by_key(|&(start, _)| start);
                 budget.check()?;
-                out.misplaced = strict.is_misplaced();
+                out.misplaced = strict.misplaced();
                 out.types_in_bodies = strict.has_types_in_bodies();
                 return Ok(out);
             }
