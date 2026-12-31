@@ -24,6 +24,7 @@
 
 use std::collections::BTreeSet;
 
+use crate::class_tools::{Token, tokens};
 use crate::languages::Reading;
 
 /// How far back a name's surroundings are read, in bytes, and over how many qualifiers and comments. Beyond any is
@@ -231,12 +232,22 @@ impl<'t> Header<'t> {
 }
 
 /// The simple names of the types that the Java source `text` may declare, at any depth: read as what AspectJ declares, which is written as
-/// in Java. The text is not parsed, so one with errors has them all too. `None` where a name need not be written as it is: with a `\u`
-/// escape, or in a text that was no UTF-8.
+/// in Java. The text is not parsed, so one with errors has them all too. `None` where a name need not be written as it is, or a word
+/// need not be the one that it looks like:
+///
+/// - with a `\u` escape, or in a text that was no UTF-8;
+/// - with a control character, or outside comments and strings any beyond ASCII but a letter or a digit. `javac` leaves some of these out of
+///   a word (JLS 3.8), so that `T` with a joiner behind it is `T`, and takes others as a part of it (`T€`). Which one does what
+///   depends on the JDK's version of Unicode, and few names have any.
 ///
 /// Pinned by: `supertypes::tests::should_find_a_type_of_a_java_source_when_it_may_declare_it`.
 pub(crate) fn declared_types(text: &str) -> Option<BTreeSet<Box<str>>> {
-    if text.contains("\\u") || text.contains(['\0', char::REPLACEMENT_CHARACTER]) {
+    let hidden = |c: char| c.is_control() && !matches!(c, '\t' | '\n' | '\r' | '\x0c');
+    if text.contains("\\u") || text.contains(|c| hidden(c) || c == char::REPLACEMENT_CHARACTER) {
+        return None;
+    }
+    let odd = |token: &Token<'_>| matches!(token, Token::Mark(mark) if !mark.is_ascii());
+    if !text.is_ascii() && tokens(text)?.iter().any(odd) {
         return None;
     }
     let header = Header::new(Reading::AspectJ, text);
@@ -622,8 +633,21 @@ mod tests {
             "class Other { void f( { } } } class T {",
             "c\0l\0a\0s\0s\0 \0T\0",
             "class \u{FFFD} {}",
+            // What javac may leave out of a word, a name or the keyword, and what may be a part of it.
+            "class T\u{200D} {}",
+            "cla\u{AD}ss T {}",
+            "class\x01 T {}",
+            "class T\u{85} {}",
+            "class \x7fT {}",
+        ];
+        let odd = [
+            "class A\u{20AC} {}",
+            "class A\u{203F}B {}",
+            "class Ae\u{301} {}",
         ];
         let not = [
+            "class Größe { String s = \"€\"; /* T\u{200D} */ char c = '€'; } // © T\u{200D}",
+            "class T$1 {} class $T {}",
             "",
             "class Other { T t; }",
             "class Other extends T {}",
@@ -635,8 +659,15 @@ mod tests {
         let found = declared.map(|text| declared_types(text).is_none_or(|all| all.contains("T")));
         let missed = not.map(|text| declared_types(text).is_none_or(|all| all.contains("T")));
 
+        let whole = declared_types("class A$B {} class Größe {}").unwrap();
+
         // then
         assert!(found.iter().all(|found| *found), "{found:?}");
+        assert_eq!(odd.map(declared_types), [None, None, None]);
+        assert!(
+            whole.contains("A$B") && whole.contains("Größe"),
+            "{whole:?}"
+        );
         assert!(!missed.iter().any(|found| *found), "{missed:?}");
     }
 

@@ -244,9 +244,9 @@ fn turns_aspects_on(word: &str) -> bool {
     !(library || coordinates || catalog || group || version || starter)
 }
 
-/// A piece of an aspect's text.
+/// A piece of a text in Java or AspectJ.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Token<'t> {
+pub(crate) enum Token<'t> {
     Word(&'t str),
     /// A string's or a character's.
     Text,
@@ -428,7 +428,7 @@ fn behind_an_annotation(header: &[Token<'_>], mut at: usize) -> usize {
 
 /// The words and marks of `text`, comments and white space left out; `None` where a comment or a string has no end, or an
 /// escape may be any of them.
-fn tokens(text: &str) -> Option<Vec<Token<'_>>> {
+pub(crate) fn tokens(text: &str) -> Option<Vec<Token<'_>>> {
     if text.contains("\\u") {
         return None;
     }

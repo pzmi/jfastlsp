@@ -359,6 +359,21 @@ mod tests {
                 text("class \u{fffd} {}"),
             ),
             (
+                "a character in the keyword that javac leaves out",
+                "app/src/extra/X.java",
+                text("package p; cl\u{ad}ass T {}"),
+            ),
+            (
+                "a character behind the name that javac leaves out",
+                "app/src/extra/X.java",
+                text("package p; class T\u{200d} {}"),
+            ),
+            (
+                "a name that is the ending alone",
+                "app/src/extra/.java",
+                text("package p; class T {}"),
+            ),
+            (
                 "one that cannot be read",
                 "app/src/extra/X.java",
                 (Content::Size(9), ""),
@@ -458,6 +473,28 @@ mod tests {
         assert_eq!((too_large, just_written, one_more), (false, false, false));
         assert_eq!((just_changed, settled_dir), (false, true));
         assert!(!held_with_another);
+    }
+
+    #[test]
+    fn should_not_hold_when_a_source_comes_beside_one_that_git_does_not_list_and_that_is_as_it_was()
+    {
+        // given: a generated file that declares nothing of the name, written a while ago
+        let mut world = tested();
+        let text = |text| Some((Content::Digest(digest("g")), text));
+        let kept = "app/build/generated/p/Kept.java";
+        hidden(&world, kept, text("package p; class Kept {}"));
+        let at = uri(&format!("/r/{kept}"));
+        world.source.models.set_mtime(&at, 900);
+        let (sets, known) = asked(&mut world);
+        let held = block_on(sets.are_as_they_were(&world.source));
+
+        // when: another comes into its directory, with the name
+        let beside = "app/build/generated/p/Gen.java";
+        hidden(&world, beside, text("package p; class T {}"));
+        let after = block_on(sets.are_as_they_were(&world.source));
+
+        // then
+        assert_eq!((known, held, after), (true, true, false));
     }
 
     /// The state of the only build of the view at `root`.

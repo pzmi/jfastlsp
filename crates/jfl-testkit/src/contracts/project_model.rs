@@ -366,6 +366,7 @@ fn walks_a_source_directory<H: Harness>(h: &mut H) -> Result<(), String> {
         "s/A.java",
         "s/p/B.java",
         "s/p/C.kt",
+        "s/p/q/.java",
         "s/p/q/d.txt",
         "s/r/q/D.java",
         "sx/E.java",
@@ -394,7 +395,13 @@ fn walks_a_source_directory<H: Harness>(h: &mut H) -> Result<(), String> {
         &vec!["s", "s/p", "s/p/q", "s/r", "s/r/q"],
     )?;
     let names: Vec<&str> = files.iter().map(RelPath::as_str).collect();
-    let all = vec!["s/A.java", "s/p/B.java", "s/p/C.kt", "s/r/q/D.java"];
+    let all = vec![
+        "s/A.java",
+        "s/p/B.java",
+        "s/p/C.kt",
+        "s/p/q/.java",
+        "s/r/q/D.java",
+    ];
     want("the files", &names, &all)?;
     let stats = |h: &H| {
         let asked: Vec<Box<str>> = dirs.iter().map(|(dir, _)| dir.clone()).collect();
