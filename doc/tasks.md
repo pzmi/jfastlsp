@@ -8150,11 +8150,12 @@ step no longer does.
 - **At intake, by what an agent does with it:** the first of them in the declaring file, five of them, or all. One place already names the file and the class; 93 fill the answer. And whether such a name is only likely: where the class and those above it are
   in the view and read, all that it may name is known. `exact` would be a change of what the envelope claims, so it needs its own cases, and is not needed for this card.
 - **Kept:** at a call the bound stays as it is. What the envelope, `--json` and hover say does not change if places are only cut for LSP.
+- **Decided at intake:** the first five of them, as for every likely answer: the first names the file and the class, and hover says of how many. The reason is its own, `imported_by_name`, so that an agent does not read of an overload that is still to be proved. They stay likely; `exact` is not claimed.
 - **Reuse considered:** `Envelope::likely_definition` and its twin in the protocol, which have to agree; PREC-19's rows `imports` of the oracle.
 - **Accept:**
-  - [ ] a static import's name of two, five, six and many overloads leads to one that it names; a call of the same overloads answers as before (tests; the LSP transcript first)
-  - [ ] `importing_several_answered` on small and lombok before and after, no likely answer there of another place; the pin moves up
-  - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
+  - [x] a static import's name of two, five, six and many overloads leads to one that it names; a call of the same overloads answers as before (tests; the LSP transcript first)
+  - [x] `importing_several_answered` on small and lombok before and after, no likely answer there of another place; the pin moves up
+  - [x] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** more likely definitions over LSP, at imports alone.
 
 #### PREC-28: A build that another includes is known without a settings file of its own

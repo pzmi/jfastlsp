@@ -1046,6 +1046,9 @@ pub enum Reason {
     /// The language's rules bind it, given something about the build that no build was asked. The detail says what
     /// ([`Premise`]).
     BuildUnconfirmed,
+    /// One of the members that the name in a static import means: it means each (JLS 7.5.3), so no overload is left to
+    /// prove. The detail says how many there are.
+    ImportedByName,
 }
 
 impl Reason {
@@ -1064,6 +1067,7 @@ impl Reason {
             Self::SupertypeNotIndexed => "a supertype outside the index may declare it",
             Self::OtherLanguage => "named in a file of another language",
             Self::BuildUnconfirmed => "the build has not confirmed it",
+            Self::ImportedByName => "imported by name",
         }
     }
 }
@@ -1073,7 +1077,7 @@ impl Reason {
 /// member of a receiver whose type is unknown does.
 ///
 /// Pinned by: `envelope::tests::should_offer_a_likely_definition_only_when_scope_rules_bind_every_candidate`.
-pub const LIKELY_REASONS: [Reason; 7] = [
+pub const LIKELY_REASONS: [Reason; 8] = [
     Reason::NameAndArity,
     Reason::OverloadNotProved,
     Reason::ImportUnresolved,
@@ -1083,9 +1087,11 @@ pub const LIKELY_REASONS: [Reason; 7] = [
     Reason::BuildUnconfirmed,
     // What the layout of a file with a syntax error binds (PROJ-12).
     Reason::SyntaxError,
+    Reason::ImportedByName,
 ];
 
-/// The most candidates that still make a likely definition: a longer list says too little.
+/// The most candidates that still make a likely definition, of which one is meant: a longer list says too little. Where each
+/// is meant ([`Reason::ImportedByName`]) none is a wrong place, and the first of them make one, as many as this.
 pub const MAX_LIKELY: usize = 5;
 
 /// The longest [`Why`] detail kept, in bytes; a longer one is cut at a character boundary.
@@ -1262,20 +1268,22 @@ pub struct Envelope {
 impl Envelope {
     /// The likely definition of **a definition's envelope** (ADR 0045): its candidates, when nothing is
     /// resolved, the scope rules bind every one of them ([`LIKELY_REASONS`]) and they are at most
-    /// [`MAX_LIKELY`]; else empty. They stay `possible`. The `possible` hits of another query are not
+    /// [`MAX_LIKELY`]; else empty. Of the members that a static import names ([`Reason::ImportedByName`]) it is the first,
+    /// [`MAX_LIKELY`] at most, however many there are. They stay `possible`. The `possible` hits of another query are not
     /// definitions, and this says nothing about them.
     ///
     /// Pinned by: `envelope::tests::should_offer_a_likely_definition_only_when_scope_rules_bind_every_candidate`.
     #[must_use]
     pub fn likely_definition(&self) -> &[PossibleHit] {
+        let few = self.possible.get(..MAX_LIKELY).unwrap_or(&self.possible);
+        let each_meant = |hit: &PossibleHit| hit.why.reason() == Reason::ImportedByName;
         let likely = self.target.is_none()
             && self.exact.is_empty()
-            && self.possible.len() <= MAX_LIKELY
-            && self
-                .possible
+            && (few.len() == self.possible.len() || self.possible.iter().all(each_meant))
+            && few
                 .iter()
                 .all(|hit| LIKELY_REASONS.contains(&hit.why.reason()));
-        if likely { &self.possible } else { &[] }
+        if likely { few } else { &[] }
     }
 
     /// The envelope of `parts`: `exact` and `possible` sorted by URI and range and
@@ -2036,8 +2044,12 @@ mod tests {
         let six = [Reason::OverloadNotProved; MAX_LIKELY + 1];
         // No list holds more than the most candidates.
         let bound = LIKELY_REASONS.chunks(MAX_LIKELY).chain([&five[..]]);
+        let mut imported = [Reason::ImportedByName; MAX_LIKELY + 2];
+        let named = envelope(Vec::new(), hits(&imported));
+        imported[MAX_LIKELY + 1] = Reason::OverloadNotProved;
         let not_likely = [
             &six[..],
+            &imported[..],
             &[Reason::ReceiverTypeUnknown],
             &[Reason::MethodReference],
             &[Reason::NameAndArity, Reason::ReceiverTypeUnknown],
@@ -2057,6 +2069,8 @@ mod tests {
             assert_eq!(likely(reasons), 0, "{reasons:?}");
         }
         assert!(beside_a_proof.likely_definition().is_empty());
+        // and of those that are all meant, the first
+        assert_eq!(named.likely_definition(), &named.possible()[..MAX_LIKELY]);
     }
 
     #[test]

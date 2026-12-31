@@ -11,7 +11,7 @@
   "likely_not_judged": {"pin": 8.65, "worse": "higher", "allowance": 1.0},
   "likely_not_judged_in_static_imports": {"pin": 0, "worse": "higher", "allowance": 1.0},
   "uses_importing_several": {"pin": 1131, "worse": "changed", "allowance": 0},
-  "importing_several_answered": {"pin": 59.33, "worse": "lower", "allowance": 0.3},
+  "importing_several_answered": {"pin": 100.0, "worse": "lower", "allowance": 0.3},
   "likely_wrong": {"pin": 0.02, "worse": "higher", "allowance": 0.05},
   "references_proved": {"pin": 56.34, "worse": "lower", "allowance": 0.3},
   "references_by_layout": {"pin": 0.08, "worse": "lower", "allowance": 0.02},

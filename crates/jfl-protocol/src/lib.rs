@@ -35,6 +35,6 @@ pub use messages::{Method, Notify, Payload};
 pub use rpc::{ErrorCode, ErrorObject, Notification, Outcome, Request, RequestId, Response};
 pub use uri::DocumentUri;
 pub use version::{
-    BUILD_UNCONFIRMED_SINCE, MajorMismatch, NOT_COVERED_SINCE, PROTOCOL_VERSION, SCHEMA_VERSION,
-    Version,
+    BUILD_UNCONFIRMED_SINCE, IMPORTED_BY_NAME_SINCE, MajorMismatch, NOT_COVERED_SINCE,
+    PROTOCOL_VERSION, SCHEMA_VERSION, Version,
 };
