@@ -198,6 +198,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | LSP-20 | Replay sessions as Claude Code has them, many and busy among them (the first field test, 2026-12-23) | LSP-14, LSP-16, LSP-17, IDX-56 | standard | S |  | any |
 | LSP-21 | Say when symbols, an outline or implementations are not whole (LSP-19's table) | LSP-19 | deep | M |  | any |
 | LSP-22 | Refuse an empty list of implementations that another language's file contradicts (LSP-21's audit) | LSP-21 | standard | S |  | any |
+| LSP-25 | The answer speaks for itself: a position with no name, and what a list will hold (the small comparison of agents, 2026-12-31) | LSP-23, PREC-07 | standard | M |  | any |
 | LSP-06 | M1 gate suite and the blocking bench gate | BENCH-04, LSP-03, LSP-04, LSP-05, LSP-07, LSP-11, IDX-19, IDX-21, IDX-22, IDX-30, IDX-32, IDX-41, IDX-42, IDX-43 | deep | M | ⛳ | — |
 | PREC-01 | A likely definition over LSP (ADR 0045) | LSP-06 | deep | S |  | PREC-02, IDX-23 |
 | PREC-02 | The shares, measured against javac by one recipe | LSP-06 | standard | M |  | PREC-01 |
@@ -230,6 +231,8 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | PREC-06 | Prove inside lambdas, `switch` and initializers | PREC-05 | deep | S |  | the memory lane |
 | PREC-07 | Uses proved to be another declaration's come last | PREC-03 | deep | S |  | the memory lane |
 | PREC-08 | Implementations that extend another type of the name come last; the lane's last measurement | PREC-04, PREC-07 | deep | S |  | the memory lane |
+| PREC-33 | The type of a call as receiver | PREC-05 | deep | M |  | any that does not touch `prove.rs` |
+| PREC-34 | A JDK type above, without a model: likely only | PREC-13, PROJ-04 | deep | M |  | any that does not touch `library.rs` |
 | PROJ-06 | Members Lombok adds, worked out from its annotations, in two steps (first of M3) | IDX-58, PREC-03 | deep | L |  | PROJ-03, PROJ-04 |
 | PROJ-10 | Lombok's `@Value`, `@FieldDefaults`, `@With` and builders worked out (right after PROJ-06's third slice) | PROJ-06 | deep | M |  | PROJ-03, PROJ-04 |
 | PROJ-12 | Answers while a file has a syntax error (after PROJ-08) | PROJ-10 | deep | M |  | PROJ-03, PROJ-04 |
@@ -7406,6 +7409,24 @@ plugin; LSP-06 is M1's gate and makes the bench gate blocking.
   - [x] runs on the bench corpus: `just bench jfl-instructions small`, against 4e7276e on the same machine: `open` +0.24 %, `name_tables` +0.01 %, no other above +0.01 %; and the figures above
 - **Impact:** LSP `textDocument/implementation`: an error where `[]` was probably wrong. The names of other languages' files are read again once.
 
+#### LSP-25: The answer speaks for itself
+- **Depends on:** LSP-23, PREC-07. **Model:** standard. **Size:** M. **Review:** class B, golden first. **Parallel with:** any.
+- **Cites:** plan §2.2, §2.5; ADR 0014.
+- **Why** (the comparison of 2026-12-31): 7 of 25 runs with `jfl` asked at a position that is no name, by a column counted wrong, and were told that nothing is there. That reads like "no uses". And every agent searched the text beside `jfl`, for no answer says when that is needless.
+- **Scope:**
+  - a request at a position with no name is an error that names the identifiers of that line with their columns, the same for every operation that takes a position. Columns are counted as the client shows them (from 1, UTF-16);
+  - hover on a declaration says in one line what the list will hold: proved, likely, by the name alone, and that it is cut at N;
+  - the skill: one hover first; where it says `complete` and the list has as many places as it counts, that list is every use in this worktree's Java sources and no search for it is needed. Search where hover says `incomplete`, that generated code is not searched, or that the
+    list was cut, and for strings, reflection and other languages. Each word is held against what `complete` covers (plan §2.1, ADR 0043) before it is written.
+- **First:** what the client shows of an error, of `null` and of an empty list, for each operation. An error that the client swallows, or one that disturbs a user's editor on every idle hover, is no gain: hover may have to say it in its text instead.
+- **Reuse considered:** `snapshot::cursor`, which finds the name at a position; `translate::hover`; the refusals of LSP-09 and LSP-22.
+- **Accept:**
+  - [ ] what the client shows of each, seen and written here
+  - [ ] transcripts of each operation at a blank, in a comment, on a keyword and one column beside a name; a line of 10,000 names is cut
+  - [ ] the skill's sentence on `complete`, each part with the test or the section that it rests on
+  - [ ] hover's instructions as before: `just bench jfl-instructions small`
+- **Impact:** LSP answers at a position with no name; hover's text; the plugin's skill.
+
 #### LSP-06: ⛳ M1 gate suite and the blocking bench gate
 - **Depends on:** BENCH-04 (the workflow, its runner class and its history; found missing 2026-12-22), LSP-03, LSP-04, LSP-05, LSP-07, IDX-19 (the cold index, orchestrator 2026-11-25), IDX-21 (macOS's 21-root ceiling, 2026-12-21), IDX-22 (a mount inside a watched view, a known `complete=true` hole, orchestrator 2026-12-21), IDX-30 (a deleted worktree's view is never freed, orchestrator 2026-12-22), IDX-32 (the change fuzzer, orchestrator 2026-12-22), IDX-41 (a `.gitignore` that is a link, a known `complete=true` hole, IDX-39's review, 2026-12-22), IDX-42 (braces in a `.gitignore`, the same, IDX-41's review, 2026-12-22), IDX-43 (`core.ignoreCase`, the same, on macOS by default, 2026-12-22), LSP-11 (hover's unexplained `incomplete`, EVAL-13, 2026-12-22), the owner's word on ADR 0041 (LSP-10; accepted 2026-12-23). DEC-06's first half, the `referencesMode` default, is decided (2026-12-21) and no longer waits for E0, nor this card on it. **Model:** deep. **Size:** M. **Parallel with:** none.
 - **Cites:** plan §1.7, §10.1; ver §7.2, §10, §11; ADR 0014, ADR 0017, ADR 0031, ADR 0034.
@@ -7515,6 +7536,10 @@ Measured at e0a58e7 on 2026-12-23, in the sandbox under load, on uses that javac
 and PROJ-07, then **a new measurement** before anything else is chosen among libraries' supertypes (PROJ-08), overloads told apart by their arguments' types and
 receivers that are calls. The last two have no card. PREC-07 and PREC-08 order what is not proved and are not in it.
 **Since 2026-12-29** what is wrong comes before what is missing: PREC-20, PREC-21, PREC-22, PREC-23, PREC-26, and PREC-30 right after PREC-29. Then what the Gradle model gives back: PROJ-02's first step and PROJ-08, and after them PROJ-12.
+
+**Since 2026-12-31** lists that can be trusted come before proofs through libraries: LSP-23, PREC-07, PREC-08, LSP-25, PREC-33, PREC-34, and only then lane PROJ's PROJ-08 (its S2 and S4), PROJ-07 as `exact`, PROJ-09 and PROJ-05. The reason is a small comparison of agents with
+and without `jfl` on small and medium: 74 of 74 answers were right in both arms, the runs with `jfl` cost 14 % more, and every agent that asked `jfl` searched the text as well. A proof more does not save that search. What saves it is a list that says
+what it is, without the places that are known to be another's. 367 uses that hover calls unresolved were read in the same work: 83 have a receiver whose type has a parent in the JDK, and of 60 read by hand 17 have a call as receiver or a `var` set by one.
 
 What stops a proof was counted at 75c8de5: 60,000 uses drawn evenly from all files of each repository, of which javac binds 37,202 (fineract), 39,773 (small) and 40,914 (medium) to a
 declaration of the view. Per cent of those proved by definition, each row on top of the one above, and the points it adds:
@@ -8274,7 +8299,11 @@ step no longer does.
   declaration's, which it says today and does not use for the order. An override and an overload of the target count with the first.
   The qualifier's own text (another type's name before the dot) decides between equals only if measured to help: alone it moved little.
 - Nothing is left out: the counts, the list without a limit and `complete` stay as they are. Whether LSP leaves such uses out
-  is the owner's question, not decided.
+  is the owner's question, not decided. It is built so that leaving out is a small second commit, for references and implementations both.
+- **For that commit, if the owner wants it:** only a proof that rests on no premise (no model of the build, no standard layout, no table) may take a place out, since a premise that fails would then hide a use. `complete`, `exact` and `referencesLimit: 0` stay as they are,
+  and what was left out is said by its number.
+- **The case it is for** (medium, the comparison of 2026-12-31): the references of `PropertyValues.getPropertyValues`, whose first 50 places have 29 calls of `BeanDefinition.getPropertyValues` and lack 9 right ones. At 5 of the 29 hover says `exact` for that other method.
+  The other 24 it calls unresolved: PREC-13, PREC-33 and PREC-34 are for those.
 - **Accept:**
   - [ ] a transcript whose limit cuts the proved strangers first; with `referencesLimit` 0 the same locations as before
   - [ ] uses of another class among the first 50, before and after, on the three tiers
@@ -8287,6 +8316,8 @@ step no longer does.
 - **Cites:** plan §2.2; ADR 0014, ADR 0044; LSP-08's card.
 - **Scope:** a class whose header is proved to name another type is said to, and goes last with everything that is in
   the closure only through it. Same-package headers are proved by PREC-04. LSP-08's limit then cuts those first.
+- **The case it is for** (medium, the comparison of 2026-12-31): the implementations of `createNamedValueInfo` in `web.service.invoker`'s `AbstractNamedValueArgumentResolver` are 16 places, of which 8 are those of the class of the same name in another package. One more is no
+  declaration: `RequestPartArgumentResolver.java:56`, the class's own name in `RequestPartArgumentResolver.class`. What puts it there is found out first and mended, whatever the order.
 - **The lane's end:** `just precision` on the three tiers beside this lane's table, and SEM-03's list sizes (`exact` is never
   cut), to the owner with DEC-06's criteria. Then lane PROJ starts (ADR 0047).
 - **Accept:**
@@ -8295,6 +8326,33 @@ step no longer does.
   - [ ] the completeness oracle passes for implementations; the list is the same set as before
   - [ ] runs on the bench corpus (small at least, `just bench`) and reports the metrics it affects; its correctness tests also run against the real-corpus cases that apply (BENCH-05)
 - **Impact:** LSP capabilities (the order of implementations).
+
+#### PREC-33: The type of a call as receiver
+- **Depends on:** PREC-05. **Model:** deep. **Size:** M. **Review:** A. **Parallel with:** any that does not touch `prove.rs`.
+- **Cites:** plan §2.1, §2.2; ver §7; ADR 0014, ADR 0044. JLS 14.4.1, 15.12.3.
+- **Why:** 17 of 60 unresolved uses read by hand (2026-12-31) are `a().b()`, or `x.b()` behind `var x = a()`. The receiver's type is what `a` is declared to return.
+- **Scope:** only where the call of `a` is proved and its written return type is not generic: no type variable of the method or of a type around it, no type argument whose member's type depends on it, no raw type. The type's name is resolved where `a` is declared, not where it is
+  used. `exact` is possible, since it rests on the view's files alone. A chain goes on link by link, within the budget of steps.
+- **Refused, each a case:** a callee that is likely or has overloads; `getClass()`, whose type is its own (JLS 4.3.2); an array's `clone`; a callee in a file with a syntax error, or one that Lombok may write; `var` with a diamond, a lambda or a condition behind it. A callee that rests on a
+  premise passes the premise on.
+- **Reuse considered:** PREC-05's typed receivers and what they refuse, PREC-13's members of a value's type.
+- **Accept:**
+  - [ ] a row of `ALLOWLIST` with its differential against javac, the random programs with chains and `var` among them, and planted faults that are caught
+  - [ ] `just precision`: no wrong `exact`, no false `complete`; shares before and after on small, medium and lombok; `just bench jfl-instructions small`
+- **Impact:** more `exact` and more likely definitions.
+
+#### PREC-34: A JDK type above, without a model: likely only
+- **Depends on:** PREC-13, PROJ-04. **Model:** deep. **Size:** M. **Review:** B. **Parallel with:** any that does not touch `library.rs`.
+- **Cites:** plan §2.2, §2.5; ADR 0044, ADR 0045, ADR 0049.
+- **Why:** 83 of 367 unresolved uses (2026-12-31) have a receiver whose type has a parent in the JDK (`PropertyValues extends Iterable`). The walk ends at that parent, though the JDK's table (PROJ-04) knows its members.
+- **Scope:** where the table says that the parent has no member of the name in any release from 8 to 27, the walk goes on as if it were known, and what it finds is likely, by a premise of its own: `java.*` is the JDK's, of one of these releases.
+- **Never `exact`, and never a reason to take a place out of a list** (PREC-07's second commit): no build was asked (ADR 0049). As `exact` it is PROJ-07.
+- **First, and before anything is built:** what the table gives as it is, of the 83 and of small and medium, and what a wider one would cost in bytes.
+- **Reuse considered:** PROJ-04's table, `Premise`, PREC-13's answer.
+- **Accept:**
+  - [ ] the count, here
+  - [ ] `just precision`: likely answers before and after and how many are of another place; nothing more proved or `complete`
+- **Impact:** more likely definitions.
 
 #### PREC-09: Overrides and overloads told apart in references
 - **Depends on:** PREC-06, PREC-07; IDX-15, since it comes after the CLI (ADR 0047): it orders and explains, and proves no use more. **Model:** deep. **Size:** M. **Review:** A. **Parallel with:** any.
@@ -8501,6 +8559,7 @@ rewrites, ends a proof today; this lane lets it go on where what stands behind i
    **PROJ-07, the JDK, moved here from step 2** (the owner, 2026-12-29): its table proves only where a current model shows that the task's `java.*` is the JDK's, so it comes right after the first proof on a model.
    **PREC-21, PREC-22, PREC-23 and PREC-26 come first** (2026-12-29): what is wrong before what is missing.
    **Then PROJ-02's first step and PROJ-08, and PROJ-12 after them** (2026-12-30): a model that says so turns what those cards made likely into `exact` again, and until then a user gains little by having one.
+   **What is left of these waits since 2026-12-31** for LSP-23, PREC-07, PREC-08, LSP-25, PREC-33 and PREC-34: lane PREC has the reason.
 4. **PROJ-09**, generated sources on disk: more places found, nothing more proved. Then **PROJ-05**, and the gate.
 
 Uses of the view's own declarations proved, all / calls only, in per cent, each row on top of the one above. Measured 2026-12-24 with a prototype
