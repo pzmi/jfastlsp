@@ -393,12 +393,31 @@ fn should_generate_twice_and_replay_at_the_printed_seed_when_conformance_runs() 
 }
 
 #[test]
-fn should_print_a_fresh_seed_and_use_it_when_the_stage_runs_without_one() -> TestResult {
+fn should_replay_at_the_gates_seed_when_the_stage_runs() -> TestResult {
+    // given
+    let world = World::new("gate-seed")?;
+
+    // when
+    let output = world.xtask(&["check-only", "conformance-replay"])?;
+
+    // then
+    assert!(output.status.success(), "{}", printed(&output));
+    let text = printed(&output);
+    let repeat = "just conformance smoke 20261231 10 25";
+    assert!(text.contains(repeat), "{text}");
+    let calls = world.calls();
+    let runs = calls.matches("--n-traces 10 --seed 20261231 ").count();
+    assert_eq!(runs, 2, "{calls}");
+    Ok(())
+}
+
+#[test]
+fn should_print_a_fresh_seed_and_use_it_when_none_is_given() -> TestResult {
     // given
     let world = World::new("fresh-seed")?;
 
     // when
-    let output = world.xtask(&["check-only", "conformance-replay"])?;
+    let output = world.xtask(&["conformance"])?;
 
     // then
     assert!(output.status.success(), "{}", printed(&output));

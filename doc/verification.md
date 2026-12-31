@@ -78,7 +78,11 @@ Rules across levels:
    eviction, backoff and freshness stamps are tested on fake time (`tokio::time::pause` where
    Tokio timers are involved).
 2. **Seeded randomness.** Anything randomised (property tests, trace generation, the completeness
-   oracle's choice of module) takes an explicit seed, prints it on failure, and reproduces with it.
+   oracle's choice of module) takes an explicit seed, prints it on failure, and reproduces with it. **In the gate the seed is fixed, in one place**
+   (`SEED` in tools/xtask/src/catalog.rs, for the property tests and `conformance-replay`), so a landing is red only for what
+   it changes. It is changed only deliberately, never to get green. `properties.yml` draws new seeds every night (`just
+   properties`, `just conformance all`); a case found there becomes a named test in the commit that mends it (FND-25). A property
+   test sets no seed itself, or the night could not change it.
 3. **No sleeps** (`ARCH-test-sleep`). Synchronisation is by channels, barriers, scripted fakes and
    fake time.
 4. **The poll helper.** `jfl_testkit::poll::wait_until(deadline, reason, condition)` is the only
@@ -194,8 +198,8 @@ generates traces (it holds the process grant) and the `jfl-conformance` binary r
    regenerates each with `quint run --backend typescript --mbt --seed` and compares byte for byte
    outside the top-level `#meta` (Quint's timestamp and source path), naming a stale trace and
    the command that regenerates it.
-2. `conformance-replay` generates, per registered model, traces with `quint run --mbt` at a fresh
-   seed it prints with the command that repeats the run (`just conformance <model> <seed>
+2. `conformance-replay` generates, per registered model, traces with `quint run --mbt` at the gate's fixed
+   seed (`properties.yml`: a new one every night), which it prints with the command that repeats the run (`just conformance <model> <seed>
    <traces> <steps>`; a budget per model, 10 traces of the model's `sim_steps` steps, measured
    and ratcheted), generates them again and fails unless the seed reproduces them, then replays them
    and the committed traces through the same drivers. Generated traces live in a private scratch
@@ -259,7 +263,7 @@ machine in Rust generates command sequences, the real component executes them, p
 invariants are checked after every command, and a failure shrinks to a minimal sequence. Other
 components whose state outlives a call (the javac worker pool, the summary and library stores, the
 frame decoder) get one too, in the task that builds them. The tests run in the ordinary test
-stages (no Node or JVM), with case counts set in the test and a fixed seed printed on failure.
+stages (no Node or JVM), with case counts set in the test and the gate's fixed seed (§3 rule 2).
 They do not replace the model or its driver: the model states the protocol over interleavings of
 several actors; the state-machine test states the implementation's own bookkeeping with many more
 steps.
@@ -470,7 +474,8 @@ at the end (ADR 0031, BENCH lane).
 |:--|:--|:--|
 | `check` | every stage of fnd §9 | every candidate, before `main` moves to it (CI jobs), before every commit (local) |
 | `bench.yml` | the corpus benchmarks and real-corpus cases; the >10 % gate on one fixed runner class, reporting until LSP-06 | every candidate, by hand |
-| `formal.yml` | Apalache per model, fresh-seed conformance | weekly, by hand |
+| `formal.yml` | Apalache and a simulation per model | weekly, by hand |
+| `properties.yml` | the property tests and conformance at new seeds (§3 rule 2) | nightly, by hand |
 | `fuzz.yml` | each target for a time budget | nightly, by hand |
 | `mutation.yml` | `cargo-mutants` | weekly, by hand |
 | `security.yml` | advisories, secret scan, workflow lint | weekly, by hand |

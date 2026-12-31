@@ -817,7 +817,7 @@ fit the job, so the bound is 5, down from round 1's 6.
 summarise and publish cycle takes 5 steps. It reaches no complete answer after a change: write,
 deliver, reconcile, summarise, publish, request, cookie and pin take 8 steps or more, and the
 second cookie adds 2. **The depth guarantee rests on the simulation,** run weekly in
-`formal-verify` and at a fresh seed in every `conformance-replay`:
+`formal-verify` and at a new seed every night (`properties.yml`):
 
 - **`allInvariants`, no violation:**
   - round 3: 20000 samples of 30 steps at seed 0x3c1, and of 40 steps at 0x7e5;
@@ -1497,7 +1497,7 @@ length 10 did not finish in 10 minutes. Length 8 covers every interleaving of a 
 clean or a stale state directory, two proxies racing to connect, take the spawn lock and spawn)
 up to the first daemon's bind and the first connect; a crash and a respawn take about 20 steps
 and are the simulation's. **The depth rests on the simulation**, run weekly in `formal-verify`
-and at a fresh seed in every `conformance-replay`. Each of these witness states is found by
+and at a new seed every night (`properties.yml`). Each of these witness states is found by
 `quint run --invariant 'not(<witness>)' --max-steps 30 --max-samples 20000` at seed `0x77`:
 
 | Witness (`val`) | State | Found after |
@@ -1865,7 +1865,7 @@ reply dropped after an edit takes 6 steps (open, spawn, start, change, finish, r
 during a compile 6, a crash mid-compile and the compile again 7, a published `a` made stale by
 `c`'s creation 7. Two replies in reverse order
 take 9 and are the simulation's. **The depth rests on the simulation**, run weekly in
-`formal-verify` and at a fresh seed in every `conformance-replay`: 20000 samples of 40 steps in
+`formal-verify` and at a new seed every night (`properties.yml`): 20000 samples of 40 steps in
 `formal-verify`'s run above (seed `0x10023ab3705fa`) found no violation. Each of these witness states is
 found by `quint run --invariant 'not(<witness>)' --max-steps 40 --max-samples 20000` at seed
 `0x77`:

@@ -261,6 +261,8 @@ fn should_refuse_the_gate_when_any_steering_variable_is_set() -> TestResult {
         ("RUSTUP_TOOLCHAIN", "1.99.1-evil"),
         ("__CARGO_TEST_CHANNEL_OVERRIDE_DO_NOT_USE_THIS", "nightly"),
         ("PROPTEST_CASES", "1"),
+        // The gate's seed is xtask's to say (FND-25).
+        ("PROPTEST_RNG_SEED", "1"),
     ];
     let mut accepted = Vec::new();
 

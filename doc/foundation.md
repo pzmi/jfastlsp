@@ -482,7 +482,7 @@ needs is in §3.5); the checker's own sources are code under its meta-test (`tes
 per rule; `tests/gate_config.rs` fails on a crude edit of `gate.rs`), so a neuter must edit both
 in plain sight; `.gitleaks.toml` is compared byte for byte with the pinned generator's output. Independently, every cargo of the gate runs with `RUSTFLAGS="-D
 warnings"`, empty `RUSTDOCFLAGS`, `RUSTC_WRAPPER` and `RUSTC_WORKSPACE_WRAPPER` (which beat any
-config file), and nextest with `--retries 0 --no-tests fail`. Never export a steering variable for
+config file), `PROPTEST_RNG_SEED` at the gate's seed (ver §3 rule 2), and nextest with `--retries 0 --no-tests fail`. Never export a steering variable for
 the gate. Each refusal has a negative case in `tools/jfl-architecture/tests/gate_negative_cases.rs`
 (through the justfile) or `tools/xtask/tests/` (`preflight.rs`, `tool_config.rs`, `launcher.rs`,
 `stages.rs`).
@@ -624,7 +624,8 @@ There is no event store (ADR 0008). What persists:
 | `codeql.yml` | push to `candidate/**` and to `main`, pull request, weekly | CodeQL for Rust and Actions | FND-05 |
 | `scorecard.yml` | push to `main`, weekly | OpenSSF Scorecard, SARIF upload | FND-05 |
 | `bench.yml` | push to `candidate/**`, weekly, dispatch; on a push to `main` only the job that stores | the corpus benchmarks on one fixed runner class; history in `gh-pages` per runner class, written by the one job with `contents: write`, which runs no code of this repository; the `bench-gate` job (§9) reports a >10 % regression, and fails on it from LSP-06 on; the three `precision` jobs fail when the answers get less useful than pinned | BENCH-04, PREC-02 |
-| `formal.yml` | weekly, dispatch | Apalache bounded verification per model (fresh-seed conformance runs in every `ci.yml` run: `conformance-replay` draws a new seed each time) | FORMAL-01, FORMAL-02 |
+| `formal.yml` | weekly, dispatch | Apalache bounded verification per model | FORMAL-01, FORMAL-02 |
+| `properties.yml` | nightly, dispatch | `just properties` and `just conformance all`: the property tests and the generated traces at new seeds, where the gate has a fixed one; the job's summary names seed, test and the command that repeats it; outside `Required` | FND-25 |
 | `jdk-names.yml` | push to `candidate/**` that touches the table, its rules or its tool; weekly, dispatch | `just jdk-names` with the pinned JDK 21 and with the JDK 27 that made the table; `just class-files` in its three modes; outside `Required` | PROJ-04, REL-03 |
 | `fuzz.yml` | nightly, dispatch | each fuzz target for a time budget; crash inputs uploaded | REL-03 |
 | `mutation.yml` | weekly, dispatch | `cargo-mutants` over the configured scope | REL-05 |
@@ -916,6 +917,7 @@ needs one becomes a recipe parameter (`just conformance smoke 0x2a`).
 | `just gradle-tests [mode] [versions]` | clippy of `jfl-adapter-gradle`'s `gradle` target with the `gradle-tests` feature, then our init script in the builds of `fixtures/gradle` under Gradle 8.14.3 and 9.9.1 (`scripts/gradle-fetch.sh`, digests pinned) on the pinned JDK, against the goldens: Linux; what `ci.yml`'s `gradle` job runs, a runner for each version (§7.2 rule 5); `write` takes what was made as the goldens; not a stage of `check` | PROJ-01 |
 | `just fuzz-changes [from] [seeds] [bursts] [mode]` | clippy of the change fuzzer with the `long-fuzz` feature, then its long run (ver §7.4): by default 50 seeds of 150 bursts, `quiet`; `churn` adds a second thread; prints each seed as it ends and shrinks what fails; not a stage of `check`, which runs fixed seeds | IDX-32 |
 | `just fuzz-documents [from] [seeds] [steps]` | clippy of `open_documents` with the `long-fuzz` feature, then its long run (ver §7.5): by default 50 seeds of 200 steps, a question after each; prints each seed as it ends; not a stage of `check`, which runs fixed seeds | LSP-15 |
+| `just properties [seeds] [from]` | every property test of the workspace once for each of `seeds` new seeds, or `from` and those after it; ends at the first seed with a failure and says how to repeat it; outside `check` (ver §3 rule 2) | FND-25 |
 | `just fuzz-properties <crate> [cases]` | the property tests of one crate over 20,000 cases each, or `cases`; one that fails is kept in `proptest-regressions/` (ver §8); outside `check` | REL-03 |
 | `just class-files [mode] [from] [seeds]` | the reader of class files and JARs against the JDK (ver §8): `check` what the pinned `javac` wrote, `fuzz` changed class files, `fuzz-jars` changed archives; needs the pinned JDK; outside `check` | REL-03 |
 | `just lent-programs [mode] [from] [seeds]` | random Java programs, compiled by the pinned JDK, against references and implementations (ver §7.6): `fuzz` asks new seeds, by default 3,000; `write` records the gate's fixed seeds again and `check` compares the recording; not a stage of `check`, which reads the recording without a JDK | IDX-53 |

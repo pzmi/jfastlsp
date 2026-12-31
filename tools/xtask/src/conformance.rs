@@ -14,7 +14,7 @@
 //!   trace and the command that regenerates it. A committed file that is not a trace Quint wrote
 //!   is stale too. Pinned by tools/xtask/tests/conformance.rs.
 //! - **`conformance-replay`** generates, per registered model, [`TRACES`] traces of the model's
-//!   `sim_steps` steps (formal/models.toml: the simulation's depth, not Apalache's bound) with `quint run --mbt` at one seed (fresh unless given; printed with the command that
+//!   `sim_steps` steps (formal/models.toml: the simulation's depth, not Apalache's bound) with `quint run --mbt` at one seed (the gate's in the stage, else fresh unless given; printed with the command that
 //!   repeats the run), generates them a second time and fails unless both runs are equal outside
 //!   their `#meta` (the seed reproduces the run), then runs `jfl-conformance replay` over them and
 //!   the committed traces (cargo, with the gate's compiler flags). The traces live in a fresh
@@ -33,6 +33,7 @@ use regex::Regex;
 use crate::catalog;
 use crate::formal::{self, Model};
 use crate::process::{Call, Context, side_by_side};
+use crate::properties;
 
 /// The committed regression traces, relative to the working directory.
 pub(crate) const DIR: &str = "formal/traces/regression";
@@ -54,7 +55,7 @@ const MOST: u32 = 1000;
 pub(crate) const FRESHNESS: &str = "quint run --backend typescript --mbt --seed <seed> <each trace of formal/traces/regression/manifest.toml>, equal byte for byte to the committed trace outside its #meta";
 
 /// What `conformance-replay` stands for.
-pub(crate) const REPLAY: &str = "quint run --backend typescript --mbt --seed <fresh seed, printed> <each model of formal/models.toml> (10 traces of the model's sim_steps steps, generated twice and equal), then cargo run --locked -q -p jfl-conformance -- replay --seed <seed> --generated <dir> (and formal/traces/regression)";
+pub(crate) const REPLAY: &str = "quint run --backend typescript --mbt --seed <the gate's seed> <each model of formal/models.toml> (10 traces of the model's sim_steps steps, generated twice and equal), then cargo run --locked -q -p jfl-conformance -- replay --seed <seed> --generated <dir> (and formal/traces/regression)";
 
 /// One committed regression trace, as its manifest table says.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,7 +89,12 @@ pub(crate) fn valid_seed(seed: &str) -> bool {
 
 /// A fresh seed: 64 bits from std's per-process random hash keys (no clock, no new dependency).
 pub(crate) fn random_seed() -> String {
-    format!("0x{:016x}", RandomState::new().hash_one(std::process::id()))
+    format!("0x{:016x}", random())
+}
+
+/// 64 bits from the same source.
+pub(crate) fn random() -> u64 {
+    RandomState::new().hash_one(std::process::id())
 }
 
 /// The manifest's keys, each with the shape of its value.
@@ -483,9 +489,16 @@ pub(crate) fn parse_run(words: &[String]) -> Result<Run, String> {
     Ok(run)
 }
 
-/// The `conformance-replay` stage: every model, a fresh seed, the default budget.
+/// The `conformance-replay` stage: every model, the gate's seed, the default budget.
 pub(crate) fn replay_stage(context: &Context) -> i32 {
-    conformance(context, &Run::default())
+    let seed = Some(crate::catalog::SEED.to_owned());
+    conformance(
+        context,
+        &Run {
+            seed,
+            ..Run::default()
+        },
+    )
 }
 
 /// `conformance [MODEL] [SEED] [TRACES] [STEPS]`. Returns the exit code.
@@ -538,6 +551,11 @@ pub(crate) fn conformance(context: &Context, run: &Run) -> i32 {
             "{stage}: FAILED at seed {seed}; kept {} (the generated traces are under run/<model>/)",
             scratch.display()
         );
+        let model = run.model.as_deref().unwrap_or("all");
+        let steps = run.steps.map_or(String::new(), |steps| format!(" {steps}"));
+        properties::summarise(&format!(
+            "### {stage} failed at seed {seed}\n\nRepeat it with `just conformance {model} {seed} {traces}{steps}`; the log says which model.\n"
+        ));
         return code;
     }
     remove(stage, &scratch);

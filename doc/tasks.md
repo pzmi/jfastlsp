@@ -51,6 +51,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | FND-19 | The endpoint contract hangs on macOS | IDX-12b | standard | M |  | — |
 | FND-20 | The architecture tests refuse a tree they were not built from (IDX-53's review) | FND-08 | standard | S |  | any |
 | FND-21 | A version of what is kept is a card's id, never a number (LSP-22's rebase) | IDX-08 | standard | S |  | any |
+| FND-25 | One fixed seed for the gate, new ones every night | FND-23, FORMAL-02 | standard | S |  | any |
 | FND-22 | The field-test kit beside a worktree that Git is still adding | EVAL-13 | standard | S |  | any |
 | XT-01 | Scaffold `tools/xtask` and port the gate composition | FND-08, FND-09 | deep | M |  | FND-10, EVAL lane |
 | XT-02 | Tool pins: `tools/versions.toml`, `cargo xtask doctor`, `install-tools` | XT-01 | standard | M |  | EVAL lane |
@@ -1131,6 +1132,31 @@ foundation piece by piece (ADR 0035).
   - [x] the lists equal the jobs of the workflow files, and the workflows that a candidate starts
   - [ ] a trial on GitHub, by the orchestrator: a candidate that is green, and one that is red
 - **Impact:** the gate, CI and landing. Nothing in `jfl`.
+
+#### FND-25: One fixed seed for the gate, new ones every night
+- **Depends on:** FND-23, FORMAL-02. **Model:** standard. **Size:** S. **Review:** C. **Parallel with:** any.
+- **Cites:** ver §3 rule 2, §6.2, §12; fnd §3.6, §7.1, §9.
+- **Why:** on 2026-12-31 two landings were red for a property test of `jfl-adapter-gradle` that found a case by chance, on a commit that had
+  nothing to do with it. Six files of property tests drew a new seed in every run, and so did `conformance-replay`; nine had a seed of
+  their own in the code, so that no run at all could give them another.
+- **Decided:**
+  - one seed for the gate, `SEED` in tools/xtask/src/catalog.rs, for both. xtask gives it to every cargo of the gate as
+    `PROPTEST_RNG_SEED`, beside `RUSTFLAGS`; the preflight refuses any other value from outside. The nine seeds in the code are gone;
+  - `just properties [seeds] [from]` finds the property tests by the `proptest!` they stand in, asks them once for each seed,
+    and ends at the first with a failure. **Many seeds and not more cases:** some tests set their number of cases, which beats the variable;
+  - `properties.yml` runs it every night, and `just conformance all` beside it, at new seeds. Red there names seed, test and
+    command in the job's summary.
+- **What is lost:** a landing finds no new case any more. A fault shows up to a day later, on `main`, tied to no commit, and
+  someone has to look. A bare `cargo test` outside the gate draws a new seed for every property test.
+- **Reuse considered:** proptest's own `PROPTEST_RNG_SEED`; a helper of ours that reads a seed would do the same once more.
+- **Accept:**
+  - [x] the gate's stages give the fixed seed, and a caller's other one is refused: `tools/xtask/tests/properties.rs::should_draw_from_the_gates_seed_when_a_stage_runs_the_tests`,
+    `tools/xtask/tests/conformance.rs::should_replay_at_the_gates_seed_when_the_stage_runs`, `tools/jfl-architecture/tests/gate_negative_cases.rs`
+  - [x] a red seed names itself, the test and the command, in the job's summary too: `::should_name_the_seed_the_test_and_the_command_when_a_test_fails`
+  - [x] measured in the sandbox (4 CPUs, 2026-12-31): 53 property tests of 10 crates, 12 new seeds, 12 to 14 s each once they are built, all green. So 90
+    seeds a night, about 19 minutes there; how long a runner of GitHub takes shows the first run
+  - [ ] `properties.yml` green on dispatch
+- **Impact:** the gate and the tests only.
 
 #### FND-24: The gate costs less time and less disk
 - **Depends on:** FND-23. **Model:** strong. **Size:** L, in small commits. **Parallel with:** none in the gate's files.

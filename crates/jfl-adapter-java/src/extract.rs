@@ -3076,7 +3076,6 @@ mod tests {
 
     proptest::proptest! {
         #![proptest_config(proptest::test_runner::Config {
-            rng_seed: proptest::test_runner::RngSeed::Fixed(0x1DC0_0703),
             failure_persistence: None,
             ..proptest::test_runner::Config::default()
         })]

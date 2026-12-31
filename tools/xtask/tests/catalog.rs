@@ -24,7 +24,7 @@ const QUICK_STAGES: &str = "fmt-check architecture clippy unit-tests script-test
 
 /// `xtask list --json` as XT-01 froze it: each `command` is the one its recipe ran (without the
 /// recipe's `env RUSTFLAGS='-D warnings' RUSTDOCFLAGS= RUSTC_WRAPPER= RUSTC_WORKSPACE_WRAPPER=`
-/// prefix on cargo, which xtask sets on every cargo of the gate: `CARGO_ENV` in catalog.rs).
+/// prefix on cargo, and the seed of the property tests (FND-25), which xtask sets on every cargo of the gate: `CARGO_ENV` in catalog.rs).
 const FROZEN: &str = r#"[
   {"id": "fmt-check", "command": "cargo fmt --all --check", "quick": true, "check": true},
   {"id": "architecture", "command": "cargo nextest run --workspace --locked --retries 0 --no-tests fail --test architecture --test rules --test ci_lockstep --test gate_config --test workflow_yaml", "quick": true, "check": true},
@@ -39,7 +39,7 @@ const FROZEN: &str = r#"[
   {"id": "formal-typecheck", "command": "quint typecheck <each model of formal/models.toml> (an unregistered formal/**/*.qnt fails)", "quick": false, "check": true},
   {"id": "formal-test", "command": "quint test --backend typescript --main <main> <each model of formal/models.toml> (a model without a test fails)", "quick": false, "check": true},
   {"id": "formal-freshness", "command": "quint run --backend typescript --mbt --seed <seed> <each trace of formal/traces/regression/manifest.toml>, equal byte for byte to the committed trace outside its #meta", "quick": false, "check": true},
-  {"id": "conformance-replay", "command": "quint run --backend typescript --mbt --seed <fresh seed, printed> <each model of formal/models.toml> (10 traces of the model's sim_steps steps, generated twice and equal), then cargo run --locked -q -p jfl-conformance -- replay --seed <seed> --generated <dir> (and formal/traces/regression)", "quick": false, "check": true},
+  {"id": "conformance-replay", "command": "quint run --backend typescript --mbt --seed <the gate's seed> <each model of formal/models.toml> (10 traces of the model's sim_steps steps, generated twice and equal), then cargo run --locked -q -p jfl-conformance -- replay --seed <seed> --generated <dir> (and formal/traces/regression)", "quick": false, "check": true},
   {"id": "deny", "command": "cargo deny --locked check", "quick": false, "check": true},
   {"id": "secrets", "command": "bash scripts/secrets-check.sh", "quick": false, "check": true},
   {"id": "workflows", "command": "bash scripts/workflows-check.sh workflows, then bash scripts/workflows-check.sh shell", "quick": false, "check": true}

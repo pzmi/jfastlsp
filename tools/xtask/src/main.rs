@@ -28,6 +28,8 @@
 //!   repository of TREE: before a commit is pushed where anyone can read it.
 //! - `force-conditions RANGE [PATH] [FROM | beyond=NUMBERS]`: which conditions on the lines of a range no test needs; for who
 //!   reviews a product commit, no part of the gate (FND-06, [`force`]).
+//! - `properties [SEEDS] [FROM]`: every property test once for each of SEEDS seeds, new ones unless FROM names the first; what
+//!   properties.yml runs every night, no part of the gate (FND-25, [`properties`]).
 //! - `install [--to DIR]`: the release `jfl` built and installed, by default into cargo's `bin`,
 //!   and the command that starts Claude Code with it (EVAL-13, [`install`]). Not the gate's: a person
 //!   runs it as `cargo run --locked -p xtask -- install`, which needs no tool but rustup's cargo.
@@ -46,6 +48,7 @@ mod formal;
 mod install;
 mod preflight;
 mod process;
+mod properties;
 mod stages;
 mod tool_config;
 mod tools;
@@ -74,6 +77,8 @@ commands:
                            repeat a conformance-replay run (a printed seed, a budget)
   candidate verdict REPO SHA FILES | unfinished REPO SHA | secrets TREE
                            what GitHub says of a commit to land (scripts/land.sh)
+  properties [SEEDS] [FROM]
+                           the property tests at new seeds (default: 1), or at FROM and those after it
   force-conditions RANGE [PATH] [FROM | beyond=NUMBERS]
                            which conditions on the lines of a range no test needs
   install [--to DIR]       build the release jfl and install it (default: ~/.cargo/bin)";
@@ -97,6 +102,7 @@ enum Command {
     FormalVerify(Option<String>, formal::Part),
     Conformance(conformance::Run),
     ForceConditions(String, force::Asked),
+    Properties(properties::Seeds),
     Install(Option<PathBuf>),
     CandidateVerdict {
         repo: String,
@@ -156,6 +162,9 @@ fn parse(args: &[String]) -> Result<(Option<PathBuf>, Command), String> {
         [c, range, asked @ ..] if c == "force-conditions" && !range.starts_with('-') => {
             let asked = force::Asked::parse(asked).ok_or_else(|| USAGE.to_owned())?;
             Command::ForceConditions(range.clone(), asked)
+        }
+        [c, words @ ..] if c == "properties" => {
+            Command::Properties(properties::Seeds::parse(words).ok_or_else(|| USAGE.to_owned())?)
         }
         [c, what, repo, sha, files] if c == "candidate" && what == "verdict" => {
             Command::CandidateVerdict {
@@ -319,7 +328,8 @@ fn run(root: &Path, command: Command) -> i32 {
         Command::Preflight
         | Command::FormalVerify(..)
         | Command::Conformance(_)
-        | Command::ForceConditions(..) => Vec::new(),
+        | Command::ForceConditions(..)
+        | Command::Properties(_) => Vec::new(),
         Command::Doctor => {
             let tools = match tools::manifest(root) {
                 Ok(tools) => tools,
@@ -379,6 +389,9 @@ fn run(root: &Path, command: Command) -> i32 {
     }
     if let Command::ForceConditions(range, asked) = &command {
         return force::run(&context, range, asked);
+    }
+    if let Command::Properties(seeds) = &command {
+        return properties::run(&context, seeds);
     }
     process::run_stages(&stages, &context)
 }

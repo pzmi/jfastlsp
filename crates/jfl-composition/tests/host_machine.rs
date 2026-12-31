@@ -12,8 +12,8 @@
 //! serves every waiting client within [`RECOVERY`] moves and comes to rest.
 //!
 //! Plain `proptest`, not `proptest-state-machine` (the orchestrator's decision for IDX-12: its
-//! default features add 16 crates against the std-only proptest every crate here takes). Seeded
-//! (ver §3): every run starts from `SEED`; a failure is shrunk and written to
+//! default features add 16 crates against the std-only proptest every crate here takes). The seed is
+//! the runner's (ver §3): the gate's is fixed, `just properties` draws new ones; a failure is shrunk and written to
 //! `proptest-regressions/`, committed.
 
 #[cfg(test)]
@@ -32,10 +32,8 @@ mod machine {
     use jfl_protocol::DocumentUri;
     use jfl_protocol::messages::{ClientKind, Status, StatusParams};
     use proptest::prelude::*;
-    use proptest::test_runner::{FileFailurePersistence, RngSeed};
+    use proptest::test_runner::FileFailurePersistence;
 
-    /// The fixed seed (ver §3 rule 2).
-    pub(crate) const SEED: u64 = 0x1DC0_0012;
     /// The clients.
     pub(crate) const CLIENTS: u8 = 3;
     /// The documents.
@@ -46,7 +44,6 @@ mod machine {
     pub(crate) fn config() -> ProptestConfig {
         ProptestConfig {
             cases: 256,
-            rng_seed: RngSeed::Fixed(SEED),
             failure_persistence: Some(Box::new(FileFailurePersistence::Direct(
                 "proptest-regressions/host_machine.txt",
             ))),

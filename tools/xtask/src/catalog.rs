@@ -29,12 +29,20 @@ pub(crate) struct Row {
 /// `build.rustflags` and `build.rustc-wrapper` in any `.cargo/config.toml` (fnd §3.6); the
 /// preflight still refuses such a file and such variables, so a steered environment fails loudly
 /// rather than being overridden silently. The justfile's `cargo` variable, moved.
-pub(crate) const CARGO_ENV: [(&str, &str); 4] = [
+pub(crate) const CARGO_ENV: [(&str, &str); 5] = [
     ("RUSTFLAGS", "-D warnings"),
     ("RUSTDOCFLAGS", ""),
     ("RUSTC_WRAPPER", ""),
     ("RUSTC_WORKSPACE_WRAPPER", ""),
+    ("PROPTEST_RNG_SEED", SEED),
 ];
+
+/// The seed of whatever the gate draws: the cases of the property tests and the traces of `conformance-replay`. It is
+/// fixed, so that a landing is red only for what it changes; `just properties` and `just conformance` draw new ones, every
+/// night in properties.yml. **It is changed only deliberately, in a commit that says why, and never to get green**: a case that fails at
+/// it is a fault, and stays one. Pinned by tools/xtask/tests/properties.rs
+/// (`should_draw_from_the_gates_seed_when_a_stage_runs_the_tests`).
+pub(crate) const SEED: &str = "20261231";
 
 /// `cargo` with `args` and [`CARGO_ENV`].
 pub(crate) fn cargo(args: &[&str]) -> Call {

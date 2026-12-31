@@ -1,7 +1,7 @@
 //! Properties (ver §2, §8): the frame decoder on arbitrary bytes and chunkings, the lying
 //! `Content-Length`, and encode-then-decode identity for frames and generated messages.
 //!
-//! Seeded (ver §3): every run starts from `SEED`; a failure is shrunk and written to
+//! The seed is the runner's (ver §3): the gate's is fixed, `just properties` draws new ones; proptest writes a shrunk failure to
 //! `proptest-regressions/`, which is committed.
 
 use jfl_domain::{
@@ -19,7 +19,7 @@ use jfl_protocol::messages::{
 };
 use jfl_protocol::{DocumentUri, Outcome, RequestId, Response, WireEnvelope};
 use proptest::prelude::*;
-use proptest::test_runner::{FileFailurePersistence, RngSeed};
+use proptest::test_runner::FileFailurePersistence;
 
 /// The decoder driver and the generators.
 #[cfg(test)]
@@ -30,12 +30,8 @@ mod support {
     /// The smallest refused length.
     pub(super) const ABOVE_LIMIT: u64 = 4097;
 
-    /// The fixed seed of every property here (ver §3 rule 2).
-    pub(super) const SEED: u64 = 0x1DC0_0003;
-
     pub(super) fn config() -> ProptestConfig {
         ProptestConfig {
-            rng_seed: RngSeed::Fixed(SEED),
             // ver §3 rule 6: the crate's `proptest-regressions/`, committed.
             failure_persistence: Some(Box::new(FileFailurePersistence::Direct(
                 "proptest-regressions/properties.txt",

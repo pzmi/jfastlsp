@@ -11,7 +11,7 @@ which also runs `doctor` since it holds every tool `doctor` requires; the toolch
 `rust-toolchain.toml`) and runs `just` recipes, so the same recipes run on a laptop with `just
 check`. Apalache is installed only by `formal.yml` (FORMAL-01), a JDK also by `jdk-names.yml` (PROJ-04). `integration-tests` also needs
 `python3`, which the runner images have (fnd §8 rule 0). The `formal` job's
-`conformance-replay` stage draws a fresh seed on every run and prints it with the command that
+`conformance-replay` stage takes the gate's fixed seed (ver §3 rule 2) and prints it with the command that
 repeats the run (`just conformance <model> <seed> <traces> <steps>`), and builds the replay
 (`jfl-conformance`) with the job's Rust toolchain (FORMAL-02).
 
@@ -146,6 +146,7 @@ Not in `required`:
 | `macos.yml` | nightly, dispatch; disabled since 2026-12-21 (the owner) | `just platform-tests` on `macos-15` (see "Reported checks") |
 | `formal.yml` | weekly, dispatch | `just formal-verify <model> <part>`, one job per model of `formal/models.toml` and part: `apalache` (Apalache's bounded verification; a JVM per model, so outside `check`) and `simulation` (the Quint simulations), each with the job's 60 minutes to itself (IDX-09e); `crates/jfl-conformance/tests/models.rs` keeps the matrix equal to the registry and the parts to xtask's (FORMAL-01) |
 | `jdk-names.yml` | push of a candidate that touches `crates/jfl-lang-java/jdk`, `tools/jdk-names`, `scripts/jdk-names-fetch.sh` or the workflow; weekly, dispatch | `just jdk-names check pinned` (the table of the JDK's names, releases 8 to 21, by the pinned JDK 21) and `just jdk-names check table` (all of it, byte for byte, by the JDK 27 that made it, fetched by its digest and tried once) (PROJ-04); in a job of its own `just class-files` as `check`, `fuzz` and `fuzz-jars`, the reader of class files and JARs against the pinned JDK, with other changes in each run (REL-03) |
+| `properties.yml` | nightly, dispatch | `just properties` (every property test at new seeds) and, in a job of its own, `just conformance all` (the models' generated traces at a new seed): the gate has one fixed seed for both, so that a candidate is red only for what it changes. The summary of a red job names the seed, the test and the command that repeats it (FND-25) |
 | `bench.yml` | push of a candidate, weekly, dispatch; on a push to `main` only the job that stores | `just bench-gate` on `ubuntu-24.04`, blocking since LSP-06: red there is fixed like red CI ([`sdlc.md`](sdlc.md) §5), though it is not in `Required`; when it passed, a job with `contents: write` and no code of this repository stores the results in `gh-pages`, on `main` from the candidate's run. Beside it, on every candidate too, the three `precision` jobs: `just precision small`, `just precision lombok` and `just bench-complete medium-without-aspectj`, the answers' usefulness against javac held to pinned figures (PREC-02), red there likewise. By dispatch also `just bench-views <size> cold` and `just bench-jdtls medium`. Kept out of `ci.yml` because its history is comparable only on one runner class (fnd §9); `tools/jfl-architecture/tests/bench_workflow.rs` holds its triggers, permissions and runner (BENCH-04) |
 
 Planned: `fuzz.yml` (nightly), `mutation.yml` (weekly), `release.yml`

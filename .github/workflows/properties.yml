@@ -1,0 +1,80 @@
+# The property tests and the models' generated traces at new seeds (FND-25, ver §3). The gate asks both at one fixed seed, so
+# that a landing is red only for what it changes; what a new seed finds shows here, at most a day later. Red here is a
+# fault on `main` that no landing brought: it is reported to the owner and fixed as a task, and the case becomes a
+# named test. The job's summary names the seed, the test and the command that repeats it. Outside `Required`.
+name: New seeds
+
+on:
+  schedule:
+    - cron: "37 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: properties-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  properties:
+    name: Property tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: mise and the tools of mise.lock
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.10.10
+          sha256: 7d79972e15549b286dcf9e25ef8c4fcef3d9fd7c0332d11cdfbc7d2842c418be # linux-x64
+          install_args: --locked just aqua:nextest-rs/nextest/cargo-nextest
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+          # mise.toml's [env] stays out of the gate's environment (ARCH-ci-lockstep).
+          env: false
+      - name: Rust toolchain of rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: mise-${{ hashFiles('mise.lock') }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # About 13 s for each seed on four CPUs in the sandbox, once they are built (FND-25).
+      - name: Every property test at new seeds
+        run: just properties 90
+
+  traces:
+    name: Generated traces
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: mise and the tools of mise.lock
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.10.10
+          sha256: 7d79972e15549b286dcf9e25ef8c4fcef3d9fd7c0332d11cdfbc7d2842c418be # linux-x64
+          install_args: --locked just node npm:@informalsystems/quint
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+          # mise.toml's [env] stays out of the gate's environment (ARCH-ci-lockstep).
+          env: false
+      - name: Rust toolchain of rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: mise-${{ hashFiles('mise.lock') }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Every model at a new seed
+        run: just conformance all

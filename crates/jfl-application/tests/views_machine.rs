@@ -18,7 +18,7 @@
 //! [`should_refuse_complete_when_a_reconcile_read_after_the_cookie_published_a_mix`] and the
 //! property fail on the snapshot check.
 //!
-//! Seeded (ver §3): every run starts from [`SEED`]; proptest writes a shrunk failure to
+//! The seed is the runner's (ver §3): the gate's is fixed, `just properties` draws new ones; proptest writes a shrunk failure to
 //! `proptest-regressions/`, which is committed.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -29,14 +29,11 @@ use jfl_application::views::{
 };
 use jfl_domain::{FileUri, RelPath};
 use proptest::prelude::*;
-use proptest::test_runner::{FileFailurePersistence, RngSeed};
+use proptest::test_runner::FileFailurePersistence;
 
 #[cfg(test)]
 mod machine {
     use super::*;
-
-    /// The fixed seed of every property here (ver §3 rule 2).
-    pub(crate) const SEED: u64 = 0x1DC0_0902;
 
     pub(crate) const PATHS: [&str; 3] = ["A.java", "B.java", "C.java"];
     pub(crate) const ROOT: &str = "/w/m";
@@ -679,7 +676,6 @@ mod machine {
     pub(crate) fn config() -> ProptestConfig {
         ProptestConfig {
             cases: 512,
-            rng_seed: RngSeed::Fixed(SEED),
             failure_persistence: Some(Box::new(FileFailurePersistence::Direct(
                 "proptest-regressions/views_machine.txt",
             ))),

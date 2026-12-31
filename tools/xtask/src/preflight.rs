@@ -125,6 +125,8 @@ fn judge(name: &str, value: &OsStr, channel: &str) -> (bool, bool) {
             );
         }
         "RUSTFLAGS" => !matches!(value.as_ref(), "" | "-D warnings"),
+        // What a cargo of the gate gives its tests, which may start `just` (catalog.rs, `CARGO_ENV`).
+        "PROPTEST_RNG_SEED" => value != crate::catalog::SEED,
         "NEXTEST_PROFILE" => !matches!(value.as_ref(), "default" | "ci" | "serial"),
         n => {
             n == "CARGO"

@@ -1,7 +1,7 @@
 //! Properties (ver §2, §8): the adapter's reader on arbitrary bytes in arbitrary reads, and a whole
 //! session on generated traffic.
 //!
-//! Seeded (ver §3): every run starts from `SEED`; a failure is shrunk and persisted to
+//! The seed is the runner's (ver §3): the gate's is fixed, `just properties` draws new ones; proptest writes a shrunk failure to
 //! `proptest-regressions/`, to be committed with the fix.
 
 use std::collections::BTreeMap;
@@ -14,7 +14,7 @@ use jfl_adapter_lsp::{Config, Dispatch, Handler, Job, Reply, serve};
 use jfl_protocol::frame::FrameDecoder;
 use lsp_server::{Message, Notification, Request};
 use proptest::prelude::*;
-use proptest::test_runner::{FileFailurePersistence, RngSeed};
+use proptest::test_runner::FileFailurePersistence;
 use serde_json::{Value, json};
 
 #[cfg(test)]
@@ -24,12 +24,8 @@ mod support {
     /// A small limit, so generated inputs cross it often.
     pub(super) const LIMIT: usize = 256;
 
-    /// The fixed seed of every property here (ver §3 rule 2).
-    pub(super) const SEED: u64 = 0x1DC0_0001;
-
     pub(super) fn config() -> ProptestConfig {
         ProptestConfig {
-            rng_seed: RngSeed::Fixed(SEED),
             failure_persistence: Some(Box::new(FileFailurePersistence::Direct(
                 "proptest-regressions/properties.txt",
             ))),

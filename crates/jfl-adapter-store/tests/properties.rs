@@ -3,7 +3,7 @@
 //! with a valid header and digest, so they reach postcard and `jfl-domain`'s checks. No input
 //! panics; no input but a whole entry decodes; what decodes is a summary the domain accepts.
 //!
-//! Seeded (ver §3): every run starts from [`SEED`]; proptest writes a shrunk failure to
+//! The seed is the runner's (ver §3): the gate's is fixed, `just properties` draws new ones; proptest writes a shrunk failure to
 //! `proptest-regressions/`, which is committed.
 
 use std::sync::OnceLock;
@@ -13,14 +13,10 @@ use jfl_application::Declarations;
 use jfl_domain::FileSummary;
 use jfl_testkit::contracts::summary_store::{corpus_summaries, key};
 use proptest::prelude::*;
-use proptest::test_runner::{FileFailurePersistence, RngSeed};
-
-/// The fixed seed of every property here (ver §3 rule 2).
-const SEED: u64 = 0x1DC0_0801;
+use proptest::test_runner::FileFailurePersistence;
 
 fn config() -> ProptestConfig {
     ProptestConfig {
-        rng_seed: RngSeed::Fixed(SEED),
         failure_persistence: Some(Box::new(FileFailurePersistence::Direct(
             "proptest-regressions/properties.txt",
         ))),

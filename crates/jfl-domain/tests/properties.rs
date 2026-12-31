@@ -2,8 +2,8 @@
 //! (rust-analyzer, ADR 0020) as the independent oracle for UTF-16 and UTF-32 columns; and of
 //! symbol identities, summaries and the result envelope (plan §2.1, IDX-02).
 //!
-//! Seeded (ver §3): every run starts from [`SEED`], so a failure reproduces as it is; proptest
-//! shrinks it and writes the minimal case to `proptest-regressions/`, which is committed.
+//! The seed is the runner's (ver §3): the gate's is fixed, `just properties` draws new ones; proptest writes a shrunk failure to
+//! `proptest-regressions/`, which is committed.
 
 use jfl_domain::Language;
 use jfl_domain::{
@@ -14,10 +14,7 @@ use jfl_domain::{
     Why, completeness,
 };
 use proptest::prelude::*;
-use proptest::test_runner::{FileFailurePersistence, RngSeed};
-
-/// The fixed seed of every property here (ver §3 rule 2).
-const SEED: u64 = 0x1DC0_0001;
+use proptest::test_runner::FileFailurePersistence;
 
 const ENCODINGS: [PositionEncoding; 3] = [
     PositionEncoding::Utf8,
@@ -27,7 +24,6 @@ const ENCODINGS: [PositionEncoding; 3] = [
 
 fn config() -> ProptestConfig {
     ProptestConfig {
-        rng_seed: RngSeed::Fixed(SEED),
         // ver §3 rule 6: the crate's `proptest-regressions/` (the tests' working directory is the
         // crate's), not proptest's default beside a file outside `src/`.
         failure_persistence: Some(Box::new(FileFailurePersistence::Direct(

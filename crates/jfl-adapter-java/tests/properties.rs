@@ -1,7 +1,7 @@
 //! No panic on any bytes, and bounded work (plan §11, ver §8): arbitrary bytes, token soup and
 //! mutated corpus files either summarise, with every range inside the text and convertible to a
-//! position, or are refused with a typed error. Seeded (ver §3): every run starts from [`SEED`],
-//! and a shrunk failure is written to `proptest-regressions/properties.txt` and committed; case
+//! position, or are refused with a typed error. The seed is the runner's (ver §3): the gate's
+//! is fixed, `just properties` draws new ones; a shrunk failure is written to `proptest-regressions/properties.txt` and committed; case
 //! counts come from the gate stage, never from here.
 
 use std::sync::OnceLock;
@@ -14,14 +14,10 @@ use jfl_testkit::exec::InlinePool;
 use jfl_testkit::golden::{self, CorpusFile};
 use jfl_testkit::parts::{Compared, kept};
 use proptest::prelude::*;
-use proptest::test_runner::{FileFailurePersistence, RngSeed};
-
-/// The fixed seed of every property here (ver §3 rule 2).
-const SEED: u64 = 0x1DC0_0007;
+use proptest::test_runner::FileFailurePersistence;
 
 fn config() -> ProptestConfig {
     ProptestConfig {
-        rng_seed: RngSeed::Fixed(SEED),
         failure_persistence: Some(Box::new(FileFailurePersistence::Direct(
             "proptest-regressions/properties.txt",
         ))),

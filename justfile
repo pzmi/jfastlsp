@@ -98,7 +98,7 @@ formal-test:
     bash {{xtask}} check-only formal-test
 
 # Every committed regression trace of formal/traces/regression regenerates byte for byte at its
-# seed outside its `#meta`; then seeded traces of every model (a fresh seed, printed) and the
+# seed outside its `#meta`; then seeded traces of every model (at the gate's fixed seed) and the
 # committed ones are replayed through the conformance drivers against the real code, with each
 # driver's negative control (FORMAL-02, ver §6.2).
 formal-freshness:
@@ -107,8 +107,8 @@ formal-freshness:
 conformance-replay:
     bash {{xtask}} check-only conformance-replay
 
-# Repeat a conformance-replay run: one model (or `all`), a printed seed, a budget of traces and
-# steps (`just conformance smoke 0x2a 10 25`); not a stage of `check`.
+# A conformance-replay run of its own: one model (or `all`), a seed (a new one unless given, printed), a budget of
+# traces and steps (`just conformance smoke 0x2a 10 25`); not a stage of `check`. properties.yml runs it every night at a new seed.
 [positional-arguments]
 conformance *args:
     bash {{xtask}} conformance "$@"
@@ -127,7 +127,9 @@ formal-verify *model:
 # not a stage of `check`, and survivors do not fail it. `just force-conditions HEAD`, or of one file
 # or directory: `just force-conditions main..HEAD crates/jfl-domain/src`. It asks
 # the tests of the crate, ends within about 15 minutes, and names the command that goes on and the one that
-# asks the tests of the other crates of what is left (FND-06).
+# asks the tests of the other crates of what is left (FND-06). One build at a time, of CARGO_BUILD_JOBS jobs (as many as the
+# CPUs unless set), then as many tests at a time as the run may use CPUs, two of them with a daemon or a JVM: `taskset -c 0,1 just
+# force-conditions …` halves both on four CPUs. Each process may take 8 GiB of addresses, which bounds a loop, not the sum.
 [positional-arguments]
 force-conditions range *asked:
     bash {{xtask}} force-conditions "$@"
@@ -666,10 +668,18 @@ javac-bindings mode="check": _preflight
       java tools/javac-bindings/JavacBindings.java {{quote(mode)}} "$out/$project.tsv" "$out/$project"
     done
 
-# The property tests of one crate, over many more cases than the gate's 256, each run with seeds of its own
-# (REL-03, ver §8). A case that fails is written to the crate's `proptest-regressions/`, which is committed with
-# the fix, and every later run begins with it. `just fuzz-properties jfl-adapter-gradle`, `just fuzz-properties
-# jfl-protocol 200000`.
+# Every property test once for each of `seeds` seeds, new ones, or `from` and those after it (FND-25, ver §3): the gate
+# asks them at one fixed seed. It says each seed and the command that repeats it, and ends at the first with a failure. A
+# case that is found becomes a named test in the commit that mends it. properties.yml runs it every night; not a stage of `check`.
+# `just properties 20`, or what a failure printed: `just properties 1 <seed>`.
+[positional-arguments]
+properties *seeds:
+    bash {{xtask}} properties "$@"
+
+# The property tests of one crate, over many more cases than the gate's (REL-03, ver §8), at a new seed each time; a
+# test that sets its number of cases itself keeps it. A case that fails is written to the crate's `proptest-regressions/`, which
+# is committed with the fix, and every later run begins with it. `just fuzz-properties jfl-adapter-gradle`, `just
+# fuzz-properties jfl-protocol 200000`.
 fuzz-properties crate cases="20000": _preflight
     PROPTEST_CASES={{quote(cases)}} {{cargo}} test --locked -p {{quote(crate)}} --tests
 

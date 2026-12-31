@@ -16,7 +16,7 @@
 //! the worker, starting, finishing and reading compiles), at most [`RECOVERY`] of them; then
 //! nothing may be enabled and every open document must show diagnostics of its current inputs.
 //!
-//! Seeded (ver §3): every run starts from [`SEED`]; proptest writes a shrunk failure to
+//! The seed is the runner's (ver §3): the gate's is fixed, `just properties` draws new ones; proptest writes a shrunk failure to
 //! `proptest-regressions/`, which is committed.
 
 #[cfg(test)]
@@ -24,10 +24,8 @@ mod machine {
     use jfl_application::diagnostics::{Coordinator, Delivery, DiagnosticsError, JobId, Text};
     use jfl_testkit::fakes::compiler::{Echo, JobState, ScriptedWorker};
     use proptest::prelude::*;
-    use proptest::test_runner::{FileFailurePersistence, RngSeed};
+    use proptest::test_runner::FileFailurePersistence;
 
-    /// The fixed seed of every property here (ver §3 rule 2).
-    pub(crate) const SEED: u64 = 0x15B0_0004;
     /// System moves allowed after the prefix before every open document must be up to date.
     pub(crate) const RECOVERY: usize = 60;
     const SLOTS: usize = 3;
@@ -641,7 +639,6 @@ mod machine {
     pub(crate) fn config() -> ProptestConfig {
         ProptestConfig {
             cases: 1024,
-            rng_seed: RngSeed::Fixed(SEED),
             failure_persistence: Some(Box::new(FileFailurePersistence::Direct(
                 "proptest-regressions/diagnostics_machine.txt",
             ))),
