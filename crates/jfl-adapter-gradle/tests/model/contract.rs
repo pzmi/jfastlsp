@@ -11,7 +11,7 @@ mod tests {
         Bound, Content, JarStat, MTime, ModelRefused, ProjectModel, ProjectModelSource as _,
         RunInputs, Sha256,
     };
-    use jfl_domain::FileUri;
+    use jfl_domain::{FileUri, RelPath};
     use jfl_testkit::contracts::project_model::{Harness, check};
     use jfl_testkit::exec::{InlinePool, block_on};
 
@@ -121,6 +121,32 @@ mod tests {
 
         // then
         assert!(violations.is_empty(), "{violations:#?}");
+    }
+
+    #[test]
+    fn should_call_a_place_free_only_when_the_disk_says_that_nothing_is_there() {
+        // given: a link that leads to itself, a name longer than any file's, and a link to a directory
+        let mut disk = disk();
+        disk.file("repo/dir/T.class", "").unwrap();
+        disk.link("repo/round", "round").unwrap();
+        disk.link("repo/to", "dir").unwrap();
+        let root = disk.uri("repo");
+        let long = format!("{}/T.class", "n".repeat(300));
+
+        for (path, free) in [
+            ("round/p/T.class", false),
+            (&*long, false),
+            ("to", false),
+            ("to/T.class", false),
+            ("to/U.class", true),
+        ] {
+            // when
+            let paths = [RelPath::new(path).unwrap()].into();
+            let said = block_on(disk.source().are_free(&root, paths));
+
+            // then
+            assert_eq!(said, Ok(free), "{path}");
+        }
     }
 
     #[test]

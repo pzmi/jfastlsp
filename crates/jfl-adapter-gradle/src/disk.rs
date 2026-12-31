@@ -95,6 +95,12 @@ impl<P: BlockingPool> ProjectModelSource for DiskModels<P> {
         Ok(self.pool.run(all).await?)
     }
 
+    async fn are_free(&self, root: &FileUri, paths: Arc<[RelPath]>) -> Result<bool, ModelRefused> {
+        let root = PathBuf::from(root.path());
+        let all = move || paths.iter().all(|path| is_free(&root.join(path.as_str())));
+        Ok(self.pool.run(all).await?)
+    }
+
     async fn nearest(
         &self,
         root: &FileUri,
@@ -171,6 +177,14 @@ fn open(path: &Path, more: OFlags) -> io::Result<File> {
 fn stat(path: &Path) -> Option<FileStat> {
     let meta = fs::symlink_metadata(path).ok()?;
     (meta.is_file() || meta.is_symlink()).then(|| file_stat(&meta))
+}
+
+/// Whether nothing but a directory is at `path`, by an answer that says so.
+fn is_free(path: &Path) -> bool {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => meta.is_dir(),
+        Err(why) => why.kind() == io::ErrorKind::NotFound,
+    }
 }
 
 /// `None` where a link leads to no directory: what comes behind it changes nothing above it.

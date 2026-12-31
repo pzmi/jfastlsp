@@ -302,6 +302,27 @@ impl ProjectModelSource for FakeModels {
         Ok(self.with(|state| paths.iter().map(|path| stat(state, path)).collect()))
     }
 
+    async fn are_free(&self, root: &FileUri, paths: Arc<[RelPath]>) -> Result<bool, ModelRefused> {
+        // Whatever is there, or a file where a directory above it should be. A link leads nowhere here.
+        let is_file = |state: &State, path: &str| {
+            let mut files = state.files.iter();
+            files
+                .any(|(file, (holds, _))| file.path() == path && !matches!(holds, Content::Link(_)))
+        };
+        let free = |state: &State, path: &RelPath| {
+            let at = root.join(path).ok()?;
+            let mut above = at.path();
+            while let Some((dir, _)) = above.rsplit_once('/') {
+                if is_file(state, dir) {
+                    return Some(false);
+                }
+                above = dir;
+            }
+            Some(!state.files.contains_key(&at))
+        };
+        Ok(self.with(|state| paths.iter().all(|path| free(state, path) == Some(true))))
+    }
+
     async fn nearest(
         &self,
         root: &FileUri,

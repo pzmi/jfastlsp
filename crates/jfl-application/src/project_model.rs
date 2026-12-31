@@ -471,6 +471,17 @@ pub trait ProjectModelSource: Send + Sync + 'static {
         paths: Arc<[RelPath]>,
     ) -> impl Future<Output = Result<Box<[Option<FileStat>]>, ModelRefused>> + Send;
 
+    /// Whether there is nothing at any of `paths` below `root`, links above it followed: it is not found, or is a directory. Whatever
+    /// else came of asking says no: a file of any kind or a link there, a file where a directory above it should be, no right to look.
+    /// Cancel-safe.
+    ///
+    /// Pinned by: `jfl_testkit::contracts::project_model`'s case `says_where_nothing_is`.
+    fn are_free(
+        &self,
+        root: &FileUri,
+        paths: Arc<[RelPath]>,
+    ) -> impl Future<Output = Result<bool, ModelRefused>> + Send;
+
     /// The nearest directory to each of `dirs` below `root` (`""` for the root) that is there, itself or one above it, and its
     /// stat, which changes with every entry that comes or goes: one for each, in order, a link to a directory being that
     /// directory. `None` where that cannot be said. Cancel-safe.

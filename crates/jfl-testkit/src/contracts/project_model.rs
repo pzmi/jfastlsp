@@ -76,13 +76,14 @@ type Case<H> = fn(&mut H) -> Result<(), String>;
 
 /// Runs every case, each on a fresh harness; an empty list is a pass.
 pub fn check<H: Harness>(mut fresh: impl FnMut() -> H) -> Vec<Violation> {
-    let cases: [(&'static str, Case<H>); 11] = [
+    let cases: [(&'static str, Case<H>); 12] = [
         ("gives_none_without_a_model", gives_none_without_a_model),
         ("gives_what_was_written", gives_what_was_written),
         ("refuses_a_cut_model", refuses_a_cut_model),
         ("gives_the_newest_run", gives_the_newest_run),
         ("says_what_files_hold", says_what_files_hold),
         ("says_when_files_changed", says_when_files_changed),
+        ("says_where_nothing_is", says_where_nothing_is),
         ("finds_the_nearest_directory", finds_the_nearest_directory),
         ("walks_a_source_directory", walks_a_source_directory),
         ("sees_no_change_where_none_is", sees_no_change_where_none_is),
@@ -332,6 +333,37 @@ fn says_when_files_changed<H: Harness>(h: &mut H) -> Result<(), String> {
     h.file("repo/a/one.txt", "another")?;
     let changed: Vec<bool> = stats(h)?.iter().zip(&first).map(|(a, b)| a != b).collect();
     want("what changed", &changed, &vec![true, false, false, false])
+}
+
+fn says_where_nothing_is<H: Harness>(h: &mut H) -> Result<(), String> {
+    h.file("repo/a/b/T.class", "one")?;
+    h.file("repo/x.jar", "a JAR")?;
+    h.link("repo/a/link", "nowhere")?;
+    let root = h.uri("repo");
+    let cases: [(&str, &[&str], bool); 10] = [
+        ("none is asked for", &[], true),
+        ("not there", &["a/b/U.class"], true),
+        ("no directory there", &["no/such/T.class"], true),
+        ("a directory", &["a/b"], true),
+        ("a file", &["a/b/T.class"], false),
+        ("a link that leads nowhere", &["a/link"], false),
+        ("below that link", &["a/link/T.class"], true),
+        ("below a file", &["x.jar/T.class"], false),
+        ("further below a file", &["x.jar/a/b/T.class"], false),
+        (
+            "one of several",
+            &["a/U.class", "x.jar/U.class", "a/V.class"],
+            false,
+        ),
+    ];
+    for (what, asked, free) in cases {
+        let paths = asked.iter().map(|path| RelPath::new(path));
+        let paths = paths.collect::<Result<Vec<_>, _>>();
+        let paths = paths.map_err(|e| e.to_string())?;
+        let said = block_on(h.source().are_free(&root, paths.into()));
+        want(what, &said.map_err(|e| e.to_string())?, &free)?;
+    }
+    Ok(())
 }
 
 fn finds_the_nearest_directory<H: Harness>(h: &mut H) -> Result<(), String> {
@@ -621,6 +653,7 @@ mod tests {
         AlwaysChanged,
         SettingsNeverChanged,
         OneDirectory,
+        FreeWhereNoFileIs,
     }
 
     struct BrokenSource {
@@ -658,6 +691,20 @@ mod tests {
                 Fault::NoneForRefused => Ok(read.unwrap_or(None)),
                 Fault::AnyRoot if read == Ok(None) => self.models.read(&uri("repo/sub")).await,
                 _ => read,
+            }
+        }
+
+        async fn are_free(
+            &self,
+            root: &FileUri,
+            paths: Arc<[RelPath]>,
+        ) -> Result<bool, ModelRefused> {
+            match self.fault {
+                Fault::FreeWhereNoFileIs => {
+                    let stats = self.models.stats(root, paths).await?;
+                    Ok(stats.iter().all(Option::is_none))
+                }
+                _ => self.models.are_free(root, paths).await,
             }
         }
 
@@ -807,6 +854,7 @@ mod tests {
                 Fault::OneDirectory,
                 vec!["finds_the_nearest_directory", "walks_a_source_directory"],
             ),
+            (Fault::FreeWhereNoFileIs, vec!["says_where_nothing_is"]),
             (
                 Fault::SettingsNeverChanged,
                 vec!["sees_the_users_settings_change"],

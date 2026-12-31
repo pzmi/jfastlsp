@@ -184,10 +184,7 @@ impl SourceSets {
             return false;
         };
         for (root, paths) in others {
-            let Ok(there) = source.stats(&root, paths.into()).await else {
-                return false;
-            };
-            if there.iter().any(Option::is_some) {
+            if source.are_free(&root, paths.into()).await != Ok(true) {
                 return false;
             }
         }
@@ -237,7 +234,8 @@ impl SourceSets {
 
     /// The files that would be another class of a name that they said yes for, by the directory that they are in or below:
     /// the source of it where a task has sources or its processors write them, but for main's own, and its class file where a task
-    /// writes classes and in each directory of the tests' class paths, but for the one that main's own task makes. A source that has another file's name is known beside this
+    /// writes classes and in each directory of the tests' class paths, but for the one that main's own task makes. And each such
+    /// directory itself: where a JAR is by now, or a link, nobody looked. A source that has another file's name is known beside this
     /// ([`super::sources::UnlistedSources`]), and one that is not generated yet is not among them.
     /// `None` where they are more than [`MAX_OTHERS`].
     fn others(&self) -> Option<BTreeMap<FileUri, Vec<RelPath>>> {
@@ -284,6 +282,21 @@ impl SourceSets {
                         others.insert(root.clone(), vec![path]);
                     }
                 }
+            }
+        }
+        let top = FileUri::from_path("/").ok()?;
+        for (build, on_paths) in &rests.directories {
+            let (tasks, unwatched) = self.builds.get(build)?.as_ref()?;
+            for id in on_paths {
+                let (root, path) = match &tasks.model().entry(*id)?.place {
+                    Place::Root => continue,
+                    Place::Inside(dir) => (unwatched.root(), dir.clone()),
+                    Place::Outside(dir) => {
+                        (&top, RelPath::new(dir.path().strip_prefix('/')?).ok()?)
+                    }
+                };
+                count = count.checked_add(1).filter(|count| *count <= MAX_OTHERS)?;
+                others.entry(root.clone()).or_default().push(path);
             }
         }
         Some(others)

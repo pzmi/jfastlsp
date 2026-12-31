@@ -84,6 +84,14 @@ mod tests {
             self.models.stats(root, paths).await
         }
 
+        async fn are_free(
+            &self,
+            root: &FileUri,
+            paths: Arc<[RelPath]>,
+        ) -> Result<bool, ModelRefused> {
+            self.models.are_free(root, paths).await
+        }
+
         async fn nearest(
             &self,
             root: &FileUri,
@@ -263,6 +271,11 @@ mod tests {
 
     /// A build whose tests are compiled from two directories, one for generated sources beside them, against main's output.
     fn tested() -> World {
+        tested_with(|_| {})
+    }
+
+    /// The same, of whose model something else is so.
+    fn tested_with(more: impl FnOnce(&mut ProjectModel)) -> World {
         let world = World::new();
         for (file, text) in [
             (T, "package p; class T {}"),
@@ -300,6 +313,7 @@ mod tests {
             vendor: "made".into(),
         });
         model.compiles = Box::new([main, test]);
+        more(&mut model);
         world.source.models.put(uri("/r"), Ok((model, inputs)));
         world
     }
@@ -495,6 +509,60 @@ mod tests {
 
         // then
         assert_eq!((known, held, after), (true, true, false));
+    }
+
+    #[test]
+    fn should_not_hold_when_a_directory_of_the_class_path_is_a_file_or_a_link_by_now() {
+        // given: another module's output behind main's, which was not there when the build was run
+        for place in [
+            Place::Inside(path("k/out")),
+            Place::Outside(uri("/elsewhere/out")),
+        ] {
+            let mut world = tested_with(|model| {
+                let mut entries = core::mem::take(&mut model.entries).into_vec();
+                let origin = Origin::Module {
+                    project: ":k".into(),
+                    set: Some("main".into()),
+                };
+                entries.push(PathEntry {
+                    place: place.clone(),
+                    origin,
+                    made_by: None,
+                    ..entries[0].clone()
+                });
+                model.entries = entries.into();
+                model.compiles[1].class_path = Box::new([EntryId(0), EntryId(1)]);
+            });
+            let at = match &place {
+                Place::Outside(at) => at.clone(),
+                _ => uri("/r/k/out"),
+            };
+            let put = |world: &World, below: &str, content: Option<Content>| {
+                let file = uri(&format!("{}{below}", at.path()));
+                let holds = content.map(|content| (content, "".into()));
+                world.source.models.set_file(file, holds);
+            };
+            let (sets, known) = asked(&mut world);
+            let held = |world: &World| block_on(sets.are_as_they_were(&world.source));
+            let bytes = || Some(Content::Digest(digest("o")));
+
+            // when: another class comes there, then this one, and then a JAR or a link is there itself
+            let not_there = held(&world);
+            put(&world, "/p/Other.class", bytes());
+            let without = held(&world);
+            put(&world, "/p/T.class", bytes());
+            let with = held(&world);
+            put(&world, "/p/T.class", None);
+            put(&world, "/p/Other.class", None);
+            put(&world, "", bytes());
+            let a_file = held(&world);
+            put(&world, "", Some(Content::Link("other".into())));
+            let a_link = held(&world);
+
+            // then
+            assert_eq!((known, not_there, without), (true, true, true), "{place:?}");
+            assert_eq!((with, a_file, a_link), (false, false, false), "{place:?}");
+        }
     }
 
     /// The state of the only build of the view at `root`.
