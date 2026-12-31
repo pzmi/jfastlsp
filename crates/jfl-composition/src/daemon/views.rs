@@ -1772,8 +1772,13 @@ mod tests {
         );
     }
 
-    /// `model` with a module `m`, whose tests are compiled against its main sources and the library in `jar`.
-    fn with_a_module(mut model: serde_json::Value, jar: &Path) -> serde_json::Value {
+    /// `model` with a module `m`, whose tests are compiled against its main sources, the library in `jar` and, behind main's classes,
+    /// directories that no Java compile task of the model makes: main's resources, another compiler's classes and those in `included`.
+    fn with_a_module(
+        mut model: serde_json::Value,
+        jar: &Path,
+        included: &Path,
+    ) -> serde_json::Value {
         let file = std::fs::metadata(jar).unwrap();
         let mtime = file
             .modified()
@@ -1799,10 +1804,14 @@ mod tests {
         model["projects"] = serde_json::json!(["m"]);
         model["files"] = serde_json::json!([{
             "absent": true, "madeBy": ":m:compileJava", "module": ":m", "path": "m/build/classes/java/main", "set": "main",
-        }, {"library": "made:lib:1", "path": jar, "size": file.len(), "mtime": mtime}]);
+        }, {"library": "made:lib:1", "path": jar, "size": file.len(), "mtime": mtime}, {
+            "absent": true, "module": ":m", "path": "m/build/resources/main", "set": "main",
+        }, {
+            "absent": true, "madeBy": ":m:compileTestKotlin", "module": ":m", "path": "m/build/classes/kotlin/test", "set": "test",
+        }, {"absent": true, "madeBy": ":inc:compileJava", "module": ":inc", "path": included, "set": "main"}]);
         model["compiles"] = serde_json::json!([
             task("main", "compileJava", &[]),
-            task("test", "compileTestJava", &[0, 1]),
+            task("test", "compileTestJava", &[0, 2, 3, 1, 4]),
         ]);
         model
     }
@@ -1866,6 +1875,7 @@ mod tests {
         // Gradle's directory of the user, with no settings in it.
         let home = scratch.path().join("home");
         std::fs::create_dir(&home).unwrap();
+        let included = scratch.path().join("inc/build/classes/java/main");
         let write_model = |settings: &str| {
             let model = gradle_model(
                 &root,
@@ -1874,7 +1884,7 @@ mod tests {
                     ("settings.gradle", settings),
                 ],
             );
-            let mut model = with_a_module(model, &library);
+            let mut model = with_a_module(model, &library, &included);
             model["home"] = home.to_str().into();
             std::fs::create_dir_all(at.parent().unwrap()).unwrap();
             std::fs::write(&at, model.to_string()).unwrap();
@@ -1949,8 +1959,12 @@ mod tests {
             .unwrap();
             known(views)
         };
+        let in_included = included.join("p/T.class").display().to_string();
         for (other, text) in [
             ("classes/java/test/p/T.class", ""),
+            ("classes/kotlin/test/p/T.class", ""),
+            ("resources/main/p/T.class", ""),
+            (in_included.as_str(), ""),
             ("generated/test/p/T.java", ""),
             ("generated/main/p/T.java", ""),
             ("more/main/p/T.java", ""),

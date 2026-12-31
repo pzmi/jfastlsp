@@ -70,6 +70,8 @@ struct Rests {
     jars: BTreeMap<FileUri, FileStat>,
     /// The source directories of the tests, by their build.
     sources: BTreeMap<Box<str>, BTreeSet<Box<str>>>,
+    /// The directories of the class paths, whoever makes them and wherever they stand, by their build.
+    directories: BTreeMap<Box<str>, BTreeSet<EntryId>>,
 }
 
 /// A class of main's that a test is said to mean.
@@ -157,7 +159,7 @@ impl SourceSets {
             let paths = model.compiles.iter().flat_map(|task| &task.class_path);
             let ids: BTreeSet<EntryId> = paths.copied().collect();
             for entry in ids.into_iter().filter_map(|id| model.entry(id)) {
-                if !matches!(entry.origin, Origin::Module { set: Some(_), .. }) {
+                if !is_a_directory(entry) {
                     let file = entry.file_in(unwatched.root());
                     jars.extend(file.map(|file| (file, entry.jar)));
                 }
@@ -235,7 +237,7 @@ impl SourceSets {
 
     /// The files that would be another class of a name that they said yes for, by the directory that they are in or below:
     /// the source of it where a task has sources or its processors write them, but for main's own, and its class file where a task
-    /// writes classes, but for the one that main's own task makes. A source that has another file's name is known beside this
+    /// writes classes and in each directory of the tests' class paths, but for the one that main's own task makes. A source that has another file's name is known beside this
     /// ([`super::sources::UnlistedSources`]), and one that is not generated yet is not among them.
     /// `None` where they are more than [`MAX_OTHERS`].
     fn others(&self) -> Option<BTreeMap<FileUri, Vec<RelPath>>> {
@@ -255,6 +257,14 @@ impl SourceSets {
                     made.filter(|at| Some(*at) != class.output.as_ref())
                         .map(|at| (at, "class")),
                 );
+            }
+            // What no such task makes: resources, another compiler's classes, the output of an included build.
+            let on_paths = rests.directories.get(&class.build).into_iter().flatten();
+            for id in on_paths {
+                let at = &tasks.model().entry(*id)?.place;
+                if Some(at) != class.output.as_ref() {
+                    places.insert((at, "class"));
+                }
             }
             for (at, end) in places {
                 count = count.checked_add(1).filter(|count| *count <= MAX_OTHERS)?;
@@ -323,9 +333,11 @@ impl SourceSets {
             if !unwatched.sources().lack(&dirs, simple) {
                 return None;
             }
-            let mut jars = Vec::new();
-            for entry in &entries {
-                if !matches!(entry.origin, Origin::Module { set: Some(_), .. }) {
+            let (mut jars, mut directories) = (Vec::new(), Vec::new());
+            for (id, entry) in of_test.class_path.iter().zip(&entries) {
+                if is_a_directory(entry) {
+                    directories.push(*id);
+                } else {
                     let jar = entry.file_in(unwatched.root())?;
                     let file = read(&jar)?;
                     jars.push((jar, file));
@@ -340,6 +352,8 @@ impl SourceSets {
             let mut rests = self.rests.lock().unwrap_or_else(PoisonError::into_inner);
             rests.classes.insert(class);
             rests.jars.extend(jars);
+            let on_paths = rests.directories.entry(build.into()).or_default();
+            on_paths.extend(directories);
             let of_build = rests.sources.entry(build.into()).or_default();
             of_build.extend(dirs.into_iter().map(Into::into));
             Some(Borne::Yes(release))
@@ -360,6 +374,12 @@ impl SourceSets {
         // set or of main's, whether it is there yet or not.
         (at == 0).then(seen)?
     }
+}
+
+/// Whether an entry of a class path is a directory of a source set's output, which the disk is asked about; any other has to be a
+/// JAR that was read.
+const fn is_a_directory(entry: &PathEntry) -> bool {
+    matches!(entry.origin, Origin::Module { set: Some(_), .. }) && entry.jar.is_none()
 }
 
 /// Whether nothing that `javac` runs for `task` beside itself writes a class that is not there already: it runs none, or each

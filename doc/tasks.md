@@ -238,6 +238,7 @@ and generated code, before M2), **IDX-15** (M2, the CLI carrier), **SEM-07** (M4
 | PROJ-13 | The models' upkeep: those of deleted worktrees go, a look has an end, its memory a bound | PROJ-01's S1 | standard | S |  | any |
 | PROJ-14 | The Gradle script: what it still misses in a build file's plugins, and what it is too strict about | PROJ-13 | standard | S |  | any |
 | PROJ-15 | The versions of a Maven build's own modules, read from its `pom.xml` files (low priority: when a real case turns up) | PREC-26, the owner's ADR | deep | M |  | any |
+| PROJ-16 | Hover and `status` say why a task of a current model confirms nothing | PROJ-02 | standard | S |  | any |
 | PROJ-02 | Modules, visibility and `EnvironmentKey` in the envelope, in two steps (the first right after PREC-23) | PROJ-01 | deep | M |  | PROJ-08 |
 | PROJ-08 | A proof goes on through a supertype in a third-party JAR | PROJ-01's S1, PROJ-03 | deep | M |  | PROJ-02, PROJ-09 |
 | PROJ-09 | Generated sources found on disk, possibly stale, never a proof | IDX-52, PREC-01 | deep | M |  | PROJ-08 |
@@ -8551,6 +8552,19 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
   - [ ] the live heap of a look over eight worktrees with a model each, before and after
 - **Impact:** the state directory; `status`.
 
+#### PROJ-16: Hover and `status` say why a task of a current model confirms nothing
+- **Depends on:** PROJ-02. **Model:** standard. **Size:** S. **Parallel with:** any.
+- **Cites:** plan §2.1, §5.7; ADR 0049.
+- **Why:** a task may have a reason in the model to claim nothing while the model is current. Then its tests stay likely, hover adds no line, and `status` calls the build current with no reason beside it. The user ran the command and is not told that another run will not help.
+- **Found** in the trials of PROJ-02 on 8.14.3 and 9.9.1: `implementation localGroovy()` puts JARs of Gradle's own installation on every class path, whose origin the script does not know (`origin`), so no test of such a module is confirmed. The script's own line on the terminal says only that "2 of them have a reason in the model to claim nothing".
+- **What to do:** hover names the first reason of the file's task, in the words that `status` has for a reason; `status` says how many tasks of a current build have one and names the first of each kind, within its bound on reasons.
+- **Beside it, to be weighed:** whether the JARs of Gradle's installation can be an origin of their own: they change only with the Gradle version, which the model holds already.
+- **Reuse considered:** `no_claim`'s words and `MAX_REASONS` in `daemon::models`.
+- **Accept:**
+  - [ ] a hover in a test whose task has a reason names it, and one whose task has none stays as it is (test)
+  - [ ] `status` of a current model with such tasks, golden first
+- **Impact:** words in hover and `status`; no answer changes.
+
 #### PROJ-14: The Gradle script: what it still misses in a build file's plugins, and what it is too strict about
 - **Depends on:** PROJ-13, whose fourth review found these on 8.14.3 and 9.9.1; the first before PROJ-08. **Model:** standard. **Size:** S. **Parallel with:** any.
 - **Cites:** plan §4.4, §11; ADR 0048.
@@ -8634,6 +8648,8 @@ is told by the class file found, **never by how the name looks**: `javax.*` is t
       **It costs answers** where a generated class of another package has the simple name, a nested one too: the package is not read.
     - **Another compiler's output** (Kotlin, Groovy, Scala) counts by its place on the class path, whether or not it is there yet: main's Java output has to be the first entry; hover and `status` name what comes before it, and the task. The review found `exact`, before the build and after it,
       with a directory for Kotlin's output ahead of main's (9.9.1): a task of its own stood in for the plugin, which is not to be had offline, so Kotlin's plugin itself was not tried. A source of another JVM language in a source directory of the test's task, whether or not Git lists it, means likely too. Gradle's Groovy plugin was tried on 8.14.3 and 9.9.1: with its output of the tests first, `javac` took Groovy's class of the name, and the answer was likely and named the directory. The place is not the only thing that keeps it likely there: the JARs of `localGroovy()` have an origin that the model does not know, so a build with them gets no proof in the usual order either.
+    - **Behind main's output** a class changes nothing for `javac`, and the answer is likely all the same, for the owner's condition is that no second class is in sight: each JAR of the test's class path was read and has none, and the disk is asked for the class file in each of its directories, whoever makes them
+      (resources, another compiler's output, an included build's), beside the outputs of all Java compile tasks. A directory that the model knows by its path alone gives no proof at all.
     - **An import on demand** may offer the name only where a package is known not to have it: one of the view's own, in no JAR and in no file that is unread, or one of the JDK's with a line in its table. Any other (`import org.junit.jupiter.api.*`, a static one of a library's class) leaves the
       file's names likely. In the four corpora one test in a thousand or fewer has one; a repository that writes them everywhere gets little from this step until the table is asked for these packages too.
     - **Processors** are an allowlist of two. Lombok's processor adds to classes that are being compiled: 1.18.38 left no other file over `tools/javac-bindings/lombok` and nineteen of its annotations, tried with the pinned JDK. Error Prone is a plugin of `javac` that reports, and has no
