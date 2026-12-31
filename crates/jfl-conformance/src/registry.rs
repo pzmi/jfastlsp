@@ -69,9 +69,8 @@ pub const DRIVERS: [Entry; 5] = [
 ];
 
 /// Registered models whose driver has not landed yet, each with the task that brings it. Each
-/// task must have an open card in [`TASKS`] ([`check_pending`]). None since LSP-04 brought the
-/// `diagnostics` driver; a model that lands before its driver is named here again.
-pub const PENDING: [(&str, &str); 0] = [];
+/// task must have an open card in [`TASKS`] ([`check_pending`]).
+pub const PENDING: [(&str, &str); 1] = [("sweep", "IDX-83")];
 
 /// The driver of `model`.
 pub fn driver(model: &str) -> Option<&'static Entry> {

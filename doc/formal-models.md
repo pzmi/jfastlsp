@@ -20,6 +20,7 @@ model.
 |:--|:--|:--|:--|
 | [`views`](#views-views-generations-freshness-and-completeness) | generations, freshness, completeness | FORMAL-03 | IDX-09, `jfl-application`'s view registry |
 | [`looks`](#looks-what-an-answer-knows-of-the-build) | when an answer may rest on what a background look found of the build | PROJ-02 | PROJ-02, the same view registry |
+| [`sweep`](#sweep-complete-where-an-open-file-s-write-is-not-told) | when an answer may be `complete` where an open file's write is not told | IDX-83 | IDX-83, with its code: pending |
 | [`daemon`](#daemon-the-lock-the-socket-spawn-reconnect-and-overlays) | the single owner, spawn, reconnect, overlays | FORMAL-04 | IDX-12, `jfl-composition`'s daemon host and launcher |
 | [`diagnostics`](#diagnostics-versions-epochs-and-publication) | which compile results are published, and with which version | FORMAL-05 | LSP-04, `jfl-application`'s diagnostics coordinator |
 
@@ -997,6 +998,84 @@ without a new mark, a look while unwatched, a mark taken at the look's end, an e
 Apalache to refuse the first of them each time (`looksInductive`).
 
 Eight steps reach the shortest histories that end in a wrong pin (six and seven steps); the tests and the simulation hold those with a scan or a new view on the way.
+
+## `sweep`: complete where an open file's write is not told
+
+`formal/sweep.qnt` (IDX-83; plan §4.3; ADR 0037, ADR 0051). **It has no driver yet**: that comes with IDX-83's code, which waits for the
+figures of a Mac and the owner's word on ADR 0051.
+
+On inotify the event of a write comes with the write, so a request's cookie, once back, has everything before it in front of it. FSEvents
+may tell of a write only when the file is closed. The cookie then comes back, the view is quiet, and an answer would be `complete`
+without what the open file says (`pinWithoutSweep`, `pinWithoutSweepViolatesCompleteIsHonestTest`). The model fixes what repairs that:
+a **sweep**, a stat of every file of the view, before such an answer.
+
+### Why it is apart from `views`
+
+- **The driver.** The `views` driver replays every trace of its model on the registry, so a held-back write or a sweep there needs the
+  product code first, and none is to be written before the owner has decided.
+- **The budget** of `views`, as for `looks`.
+- **It takes from `views` what it does not repeat:** the sweep is one more condition beside `completeAt`, and takes none away.
+
+### The world
+
+One worktree with two files, one request at a time. A write is told at once (the writer closed the file, or the system tells of every
+write), or its event waits for `close`, however many cookies come back meanwhile. A missing file is a version of its own. Bounds: five
+versions, six generations.
+
+Not here, since `views` has it and nothing of it is changed: `HEAD`, the index and their stat at the pin, a view not watched or not certain,
+losses, mounts, a root replaced, nested worktrees, the request's stat of its own file, and `sync`.
+
+### Design decisions the model fixes
+
+- **The sweep comes after the cookie** and only for an answer that would be complete. The cookie stays: the sweep sees the files
+  that the view has, not a mount or a directory that is no longer watched.
+- **It is against the generation to be pinned,** and proves nothing of another (`anotherGenerationViolatesCompleteIsHonestTest`).
+- **The racy rule holds in it** (`noRacyRuleViolatesCompleteIsHonestTest`): a summary read within the tick of its file's last write is proven
+  by no stat, so such a file is read again.
+- **A file that differs is a change** as one that an event told of: it is read, and the request waits for that generation. At most two
+  sweeps for a request, as at most two cookies.
+- **A sweep cut short proves nothing** (`cutAsProofViolatesCompleteIsHonestTest`): the answer is not complete.
+- **A sweep serves the request that made it alone** (`keptSweepViolatesCompleteIsHonestTest`). Two requests that wait at the same time may
+  share one that starts after both of their cookies are back; the model has one request and does not show it.
+- **The answer is of the moment when the sweep began** (`CompleteIsOfTheSweepsStart`). A file found unchanged was so from its reading to its
+  stat, and the sweep's start is in the span of each. So a write behind the sweep's back is no fault (`writtenBehindTheSweepTest`),
+  and the files may be stat'ed in any order and by several threads.
+
+### What the code has to add
+
+- **Files that are made.** The model's sweep sees one, for a missing file is a version. The code has to know that a new file which its writer
+  still holds open is told at once, which `just bench-open-files` measures, or stat the directories of the view too.
+- **What the budget is,** and the reason that the answer gives when it is used up.
+- **A write through a writable `mmap`** stays unseen (ADR 0037).
+
+### Stimuli and observation
+
+`write` (`path`, `racy`, `told`), `close`, `tick`; `deliver`, `reconcile`, `summarise` (`path`), `publish`; `requestStart`, `requestRecookie`,
+`sweepStart`, `sweepStat` (`path`), `sweepEnd`, `sweepCut`, `requestPin`, `finish`. The state is the disk, the files whose write is untold, the
+queue, the view and the request. `history` and `sweptAt` are ghosts.
+
+### Invariants
+
+- `CompleteIsHonest`: as in `views`, a complete answer is of one state that the files had between the request's start and its pin.
+- `CompleteIsOfTheSweepsStart`: and that is the one at the start of its sweep.
+- `WhatIsSweptHolds`: why: what the sweep found unchanged is in the generation as it was when the sweep began.
+- `SweepsAreFew`: at most two sweeps and two cookies.
+
+### Scenarios and regression traces
+
+| Trace | What it pins |
+|:--|:--|
+| `sweep-open-file-found` | a write into a file still open: the first sweep finds it, the second finds the generation that has it to be the disk's, and the answer is complete with it |
+| `sweep-written-behind-the-sweep` | a file written after its stat and before the sweep's end: complete, as of the sweep's start |
+| `sweep-cut-short` | the time is up: not complete |
+| `sweep-new-generation-meanwhile` | a generation published during the sweep: that one proves nothing, the next one does |
+
+### Budget
+
+Measured in the sandbox (4 CPUs, 2026-12-31), with the versions of `looks`: `just formal-verify sweep`, all of it, 135 s, a build of `xtask`
+included. Of that the simulation, 20000 samples of 30 steps, took 87 s and Apalache's bounded run of `steps = 8` 30 s. Eight steps
+hold a write, a request, its cookie, a whole sweep and the pin; the wrong answer without a sweep takes four. The tests and the
+simulation hold what needs a second generation. **It is not inductive yet:** no run says that the invariants hold after any number of steps.
 
 ## `daemon`: the lock, the socket, spawn, reconnect and overlays
 

@@ -6090,17 +6090,16 @@ the loop is held p95 299–307 ms per slice (the whole 4.1–4.3 s settle before
 - **Why:** on a Mac a write into a file that stayed open was not told before the cookie written after it (2026-12-31, `tests/watch.rs::should_hint_a_write_before_a_later_cookie_when_the_file_is_still_open`, which is not run there since). An answer can so be `complete`
   without what a Java file says.
 - **What it removes:** the interim premise that the owner decided on 2026-12-31, that no program still holds open a Java file that it has written into. Its texts go with it: plan §4.3, the plugin's skill and README, the README, `doc/plugins.md` and `doc/formal-models.md`.
-- **The model first** (`formal/views.qnt`):
-  - a write whose event is held back until the file is closed, however many cookies come back meanwhile. The model as it stands then breaks `CompleteIsHonest`: a control that stays;
-  - then the sweep: after the request's cookie, a stat of every file of the view, and `complete` only when each is its summary's. The racy rule holds in it as in every stat. A file that differs asks for a new generation;
-  - a file may be written while the sweep goes on: say, in the model, of which moment the answer is then a snapshot;
-  - on Linux events come with their writes, and the model has both.
+- **The model first: done** (`formal/sweep.qnt`, `doc/formal-models.md`, "`sweep`"). Without the sweep it breaks `CompleteIsHonest`, and that stays as a control. An answer is of the moment when its sweep began. It is a model of its own, since the driver of `views.qnt` would need the
+  code first; its driver comes with the code, and with it the entry in `crates/jfl-conformance/src/registry.rs`, `PENDING`, goes.
+- **What the model leaves to the code:** a new file that its writer still holds open has to be told at once (measured), or the sweep stats the directories too.
 - **Then the code,** macOS only, and only for an answer that would say `complete`: `LATE_EVENTS` chooses it, as it does for the build files. It ends within a fixed share of the request's budget, set from the Mac's figures, or the answer is not `complete`, with a reason of its own (golden first: protocol, hover, the skill).
 - **It closes a gap of ADR 0041 on macOS:** a write in place through a hard link made after the last stat. IDX-31's audit then serves Linux alone.
 - **Reuse considered:** `ViewService::stat_all`, which a rescan runs over every file; IDX-31's slices.
 - **Accept:**
   - [ ] the figures of a Mac in `doc/bench/README.md`: when an open file's event comes, whether a stat sees the write at once, and the time to stat each file of a large view by 1, 4 and 8 threads
-  - [ ] the model breaks `CompleteIsHonest` without the sweep and holds it with it; the driver conforms
+  - [x] the model breaks `CompleteIsHonest` without the sweep and holds it with it
+  - [ ] the driver conforms
   - [ ] a file written and still open: no `complete` without its use, on a Mac (test)
   - [ ] a sweep that does not end in time: not `complete`, with the reason (test), and no request waits longer than its budget
   - [ ] every text of the interim premise gone; Linux's metrics unchanged (`just bench jfl-instructions small`)
